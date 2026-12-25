@@ -10,12 +10,14 @@ const SCAN_ENTRIES = [
   join(WEB_ROOT, "app"),
   join(WEB_ROOT, "components"),
   join(WEB_ROOT, "features"),
+  join(WEB_ROOT, "screens"),
+  join(WEB_ROOT, "parts"),
   join(WEB_ROOT, "lib"),
   join(WEB_ROOT, "proxy.ts"),
 ];
 
 const INTERNAL_ROUTE_LITERAL =
-  /^\/(?:listings|login|profile|forbidden|me\/notifications|api\/auth|api\/proxy|foundation-platform\/events)(?:\/|$|\?)/;
+  /^\/(?:listings|login|me|forbidden|invite|api\/auth|api\/proxy|foundation-platform\/events)(?:\/|$|\?)/;
 const ROUTE_SSOT_FILE = "lib/routes.ts";
 
 function collectSourceFiles(path: string): string[] {

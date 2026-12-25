@@ -7,7 +7,7 @@
 // a code translated here.
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
-import { env } from "@/lib/env";
+import { env } from "@/lib/public-env";
 import { type DataThrough, edgeAnswer, edgeDocument } from "./edge-document";
 import type { components } from "./foundation-data.generated";
 

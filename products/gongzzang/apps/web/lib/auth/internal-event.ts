@@ -10,8 +10,8 @@
  * - server-only (BFF). client bundle 미포함.
  */
 
-import { createServerApi } from "@/lib/api";
 import { env } from "@/lib/env";
+import { createServerApi } from "@/lib/server-api";
 
 export async function emitAuthEvent(
   event: string,

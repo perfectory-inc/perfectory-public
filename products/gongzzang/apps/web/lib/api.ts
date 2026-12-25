@@ -1,5 +1,4 @@
 import ky, { isHTTPError } from "ky";
-import { env } from "./env";
 
 /**
  * SP-Obs T2: 모든 outbound 요청에 `X-Request-Id` 자동 추가.
@@ -62,15 +61,3 @@ export const api = ky.create({
     ],
   },
 });
-
-/**
- * Server-side direct API client (Route Handler / Server Component 만).
- * Browser bundle 에 포함되지 않음.
- */
-export function createServerApi(authHeader?: string) {
-  return ky.create({
-    prefix: env.GONGZZANG_API_URL,
-    timeout: 10000,
-    headers: authHeader ? { Authorization: authHeader } : {},
-  });
-}

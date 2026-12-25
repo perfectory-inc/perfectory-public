@@ -1,5 +1,8 @@
 @import "tailwindcss";
 @import "@gongzzang/ui/tokens";
+/* 두 제품이 같이 쓰는 부품과 공짱의 부품. 바탕(preflight)은 이기고, 옛 화면의 유틸리티에는 져요. */
+@import "@perfectory/ui/styles.css" layer(components);
+@import "../parts/parts.css" layer(components);
 
 /* Tailwind reads class names from the folder the build runs in, this app: the shared components sit outside it. */
 @source "../../../packages/ui";

@@ -1,0 +1,177 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import type { OrganizationMember } from "@perfectory/platform/member";
+import {
+  endMembershipMutation,
+  organizationMembersOptions,
+  setMemberRoleMutation,
+} from "@perfectory/platform/member/query";
+import {
+  Button,
+  Form,
+  InfoList,
+  Panel,
+  PanelSection,
+  RadioCards,
+  Stack,
+  Text,
+  toast,
+} from "@perfectory/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Route } from "next";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import { formatDay, STAFF_ROLES, type StaffRole } from "@/lib/data/business";
+import { useRefusal } from "@/lib/members/use-refusal";
+import { ROUTES } from "@/lib/routes";
+import { WaitingPanel } from "./waiting-panel";
+import { useWayOut } from "./way-out";
+
+/** 사무소의 한 사람: 직위를 바꾸거나 내보내요. */
+export function PersonPanel({
+  id,
+  member,
+}: {
+  readonly id: string;
+  readonly member: string;
+}): React.ReactElement {
+  const t = useTranslations("business.person");
+  const people = useQuery(organizationMembersOptions({ path: { organization_id: id } }));
+  const person = people.data?.find(
+    ({ member_id, role }) => member_id === member && role !== "representative",
+  );
+  if (person) return <One id={id} person={person} />;
+  return (
+    <WaitingPanel
+      title={t("title")}
+      back={ROUTES.me.organization(id)}
+      read={{
+        loading: people.isPending,
+        failed: people.isLoadingError,
+        again: () => void people.refetch(),
+      }}
+    />
+  );
+}
+
+function One({
+  id,
+  person,
+}: {
+  readonly id: string;
+  readonly person: OrganizationMember;
+}): React.ReactElement {
+  const t = useTranslations("business.person");
+  const roleOf = useTranslations("business.role.brokerage");
+  const router = useRouter();
+  const back = ROUTES.me.organization(id);
+  const wayOut = useWayOut(back);
+  const refusal = useRefusal();
+  const queryClient = useQueryClient();
+  const [role, setRole] = useState(person.role as StaffRole);
+  const [asking, setAsking] = useState(false);
+  const name = person.name ?? person.contact_hint ?? t("unknown");
+  const path = { organization_id: id, member_id: person.member_id };
+  const done = async (said: string) => {
+    toast(said);
+    router.push(back as Route);
+    await queryClient.invalidateQueries({
+      queryKey: organizationMembersOptions({ path: { organization_id: id } }).queryKey,
+    });
+  };
+  const change = useMutation({
+    ...setMemberRoleMutation(),
+    onSuccess: () => done(t("changed", { name, role: roleOf(role) })),
+  });
+  const remove = useMutation({
+    ...endMembershipMutation(),
+    onSuccess: () => done(t("removed", { name })),
+  });
+  const same = role === person.role;
+  return (
+    <Form
+      onSubmit={() => (same ? router.push(back as Route) : change.mutate({ path, body: { role } }))}
+    >
+      <Panel
+        title={name}
+        {...wayOut}
+        note={
+          change.isError && (
+            <Text as="p" typography="body-small" color="danger" role="alert">
+              {refusal(change.error, t("changeFailed"))}
+            </Text>
+          )
+        }
+        footer={
+          <>
+            <Button size="l" color="neutral" variant="weak" onPress={() => setAsking(true)}>
+              {t("remove")}
+            </Button>
+            <Button block size="l" type="submit" loading={change.isPending || change.isSuccess}>
+              {t(same ? "keep" : "change")}
+            </Button>
+          </>
+        }
+        ask={
+          asking
+            ? {
+                title: t("ask.title", { name }),
+                description: t("ask.what"),
+                onClose: () => setAsking(false),
+                children: (
+                  <Stack gap="8">
+                    {remove.isError && (
+                      <Text as="p" typography="body-small" color="danger" role="alert">
+                        {refusal(remove.error, t("removeFailed"))}
+                      </Text>
+                    )}
+                    <Button
+                      block
+                      size="l"
+                      color="danger"
+                      loading={remove.isPending || remove.isSuccess}
+                      onPress={() => remove.mutate({ path })}
+                    >
+                      {t("remove")}
+                    </Button>
+                    <Button
+                      block
+                      size="l"
+                      color="neutral"
+                      variant="weak"
+                      onPress={() => setAsking(false)}
+                    >
+                      {t("keep")}
+                    </Button>
+                  </Stack>
+                ),
+              }
+            : undefined
+        }
+      >
+        <PanelSection look="question" title={t("question")} description={t("what")}>
+          <RadioCards
+            label={t("role")}
+            value={role}
+            onChange={setRole}
+            items={STAFF_ROLES.map((each) => ({
+              value: each,
+              label: roleOf(each),
+              note: t(`does.${each}`),
+            }))}
+          />
+        </PanelSection>
+        <PanelSection>
+          <InfoList
+            rows={[
+              person.contact_hint && [t("email"), person.contact_hint],
+              [t("joinedOn"), formatDay(person.joined_at)],
+            ]}
+          />
+        </PanelSection>
+      </Panel>
+    </Form>
+  );
+}

@@ -1,6 +1,6 @@
 import type { z } from "zod";
-import { env } from "@/lib/env";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
+import { env } from "@/lib/public-env";
 
 /**
  * The day (`2026-12-09`) every 시도 of a source dataset is reflected through, by the dataset's name

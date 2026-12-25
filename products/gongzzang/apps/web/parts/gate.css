@@ -1,0 +1,59 @@
+/* 지도 없이 혼자 서는 화면: 로그인, 약관, 막힌 곳. */
+.gate {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  overflow-y: auto;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: center;
+  padding: 72px 20px 40px;
+  background-color: var(--bg-sunken);
+}
+
+.gate__brand {
+  display: block;
+  margin: 0 0 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-m);
+  color: var(--fg-brand);
+  font-size: var(--text-headline-size);
+  font-weight: 800;
+  line-height: var(--text-headline-line);
+  text-decoration: none;
+}
+
+.gate__brand:focus-visible,
+.shell__brand:focus-visible {
+  outline: 2px solid var(--line-brand);
+  outline-offset: 2px;
+}
+
+.gate__card {
+  display: flex;
+  box-sizing: border-box;
+  width: var(--width-panel);
+  max-width: 100%;
+  flex: none;
+  flex-direction: column;
+  gap: 20px;
+  padding: 32px;
+  border: 1px solid var(--line-hairline);
+  border-radius: var(--radius-panel);
+  background-color: var(--bg-surface);
+}
+
+@media (max-width: 1023px) {
+  .gate {
+    padding: 24px 0;
+    background-color: var(--bg-surface);
+  }
+
+  .gate__card {
+    padding: 8px 20px 32px;
+    border: 0;
+  }
+}

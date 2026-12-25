@@ -61,10 +61,6 @@ export const ListResponseSchema = z.object({
   notifications: z.array(NotificationSchema),
 });
 
-export const UnreadCountResponseSchema = z.object({
-  count: z.number().int().nonnegative(),
-});
-
 export interface ListNotificationsInput {
   unreadOnly?: boolean;
   limit?: number;
@@ -78,11 +74,6 @@ export async function fetchNotifications(
   if (input.limit !== undefined) sp.set("limit", String(input.limit));
   const json = await apiProxyClient.notificationsList.getJson<unknown>({ searchParams: sp });
   return ListResponseSchema.parse(json).notifications;
-}
-
-export async function fetchUnreadCount(): Promise<number> {
-  const json = await apiProxyClient.notificationsUnreadCount.getJson<unknown>();
-  return UnreadCountResponseSchema.parse(json).count;
 }
 
 export async function markAllNotificationsRead(kind: NotificationKind): Promise<number> {

@@ -8,7 +8,7 @@ import { ParcelPublicAuctionCard } from "./card";
 import words from "./ko.json";
 import type { PublicAuctionRound } from "./public-auction";
 
-// The parcel edge's default host (lib/env.ts), the connection contract's (SSOT item 7).
+// The parcel edge's default host (lib/public-env.ts), the connection contract's (SSOT item 7).
 const CATALOG = `https://${platformHosts.public.parcel_by_pnu_gateway}`;
 
 // Synthetic 64-hex content addresses only (public-repository-safety): no real onbid media.

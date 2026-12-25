@@ -1,0 +1,204 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import type { Membership } from "@perfectory/platform/member";
+import {
+  endMembershipMutation,
+  organizationMembersOptions,
+} from "@perfectory/platform/member/query";
+import {
+  Button,
+  InfoList,
+  List,
+  ListRow,
+  Panel,
+  PanelSection,
+  Result,
+  Skeleton,
+  Stack,
+  Text,
+  toast,
+} from "@perfectory/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Route } from "next";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import {
+  businessChanged,
+  formatBusinessNo,
+  formatDay,
+  organizationName,
+} from "@/lib/data/business";
+import { useRefusal } from "@/lib/members/use-refusal";
+import { ROUTES } from "@/lib/routes";
+import { useBusiness } from "./use-business";
+import { WaitingPanel } from "./waiting-panel";
+import { useWayOut } from "./way-out";
+
+/** 내 소속 하나(`/me/business/<번호>`). */
+export function OrganizationPanel({ id }: { readonly id: string }): React.ReactElement {
+  const t = useTranslations("business.organization");
+  const business = useBusiness();
+  const mine = business.memberships.find(({ organization }) => organization.organization_id === id);
+  return mine ? <One mine={mine} /> : <WaitingPanel title={t("title")} read={business} />;
+}
+
+function One({ mine }: { readonly mine: Membership }): React.ReactElement {
+  const t = useTranslations("business.organization");
+  const roleOf = useTranslations("business.role");
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const refusal = useRefusal();
+  const wayOut = useWayOut();
+  const [asking, setAsking] = useState(false);
+  const { organization, role, joined_at, member_id } = mine;
+  const { kind, organization_id, registration_number, standing } = organization;
+  const name = organizationName(organization);
+  const open = standing === "open";
+  const leaving = useMutation({
+    ...endMembershipMutation(),
+    onSuccess: async () => {
+      toast(t("left", { name }));
+      router.push(ROUTES.me.index as Route);
+      await businessChanged(queryClient);
+    },
+  });
+  return (
+    <Panel
+      title={t("title")}
+      {...wayOut}
+      footer={
+        open && (
+          <Button block size="l" onPress={() => router.push(ROUTES.listings.new as Route)}>
+            {t("newListing")}
+          </Button>
+        )
+      }
+      ask={
+        asking
+          ? {
+              title: t("leave.title", { name }),
+              description: t(`leave.${kind}`),
+              onClose: () => setAsking(false),
+              children: (
+                <Stack gap="8">
+                  {leaving.isError && (
+                    <Text as="p" typography="body-small" color="danger" role="alert">
+                      {refusal(leaving.error, t("leave.failed"))}
+                    </Text>
+                  )}
+                  <Button
+                    block
+                    size="l"
+                    color="danger"
+                    loading={leaving.isPending || leaving.isSuccess}
+                    onPress={() => leaving.mutate({ path: { organization_id, member_id } })}
+                  >
+                    {t("leave.confirm")}
+                  </Button>
+                  <Button
+                    block
+                    size="l"
+                    color="neutral"
+                    variant="weak"
+                    onPress={() => setAsking(false)}
+                  >
+                    {t("leave.stay")}
+                  </Button>
+                </Stack>
+              ),
+            }
+          : undefined
+      }
+    >
+      <PanelSection
+        look="question"
+        title={open ? t("open.title", { name }) : t(`${standing}.title`)}
+        description={t(`${standing}.what`)}
+        asset={open ? { icon: "check" } : { icon: "warning", color: "red" }}
+      >
+        <InfoList
+          rows={[
+            !open && [t("name"), name],
+            [t("role"), roleOf(`${kind}.${role}`)],
+            [t(role === "representative" ? "verifiedOn" : "joinedOn"), formatDay(joined_at)],
+            [
+              t(`number.${kind}`),
+              kind === "business" ? formatBusinessNo(registration_number) : registration_number,
+            ],
+            [t(`record.${kind}`), t(`standing.${standing}`)],
+          ]}
+        />
+      </PanelSection>
+      {kind === "brokerage" && role === "representative" && <People id={organization_id} />}
+      <PanelSection>
+        <List>
+          {kind === "business" && (
+            <ListRow icon="plus" title={t("another")} href={ROUTES.me.anotherBusiness} />
+          )}
+          <ListRow danger icon="close" title={t(`out.${kind}`)} onPress={() => setAsking(true)} />
+        </List>
+      </PanelSection>
+    </Panel>
+  );
+}
+
+/** 함께하는 사람: 대표 말고 이 사무소의 직원들. */
+function People({ id }: { readonly id: string }): React.ReactElement {
+  const t = useTranslations("business.people");
+  const role = useTranslations("business.role.brokerage");
+  const router = useRouter();
+  const people = useQuery(organizationMembersOptions({ path: { organization_id: id } }));
+  const staff = people.data?.filter((person) => person.role !== "representative") ?? [];
+  return (
+    <PanelSection
+      title={staff.length > 0 ? t("count", { count: staff.length }) : t("title")}
+      side={
+        <Button
+          size="s"
+          variant="weak"
+          onPress={() => router.push(ROUTES.me.organizationInvite(id) as Route)}
+        >
+          {t("invite")}
+        </Button>
+      }
+    >
+      {people.isPending ? (
+        <Skeleton size="block" />
+      ) : people.isLoadingError ? (
+        <Result
+          failed
+          title={t("loadFailed")}
+          action={
+            <Button
+              size="s"
+              color="neutral"
+              variant="weak"
+              loading={people.isFetching}
+              onPress={() => void people.refetch()}
+            >
+              {t("reload")}
+            </Button>
+          }
+        />
+      ) : staff.length > 0 ? (
+        <List>
+          {staff.map((person) => (
+            <ListRow
+              key={person.member_id}
+              icon="person"
+              title={person.name ?? person.contact_hint ?? t("unknown")}
+              note={t("since", { role: role(person.role), day: formatDay(person.joined_at) })}
+              href={ROUTES.me.organizationPerson(id, person.member_id)}
+            />
+          ))}
+        </List>
+      ) : (
+        <Text as="p" typography="body-small" color="tertiary">
+          {t("alone")}
+        </Text>
+      )}
+    </PanelSection>
+  );
+}

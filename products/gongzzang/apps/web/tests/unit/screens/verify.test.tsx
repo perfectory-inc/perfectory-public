@@ -1,0 +1,304 @@
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Verify } from "@/screens/business/verify";
+import { answerPlatform, press, show, words } from "../../show";
+
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/me/business" }));
+vi.mock("@/screens/frame/map-board", () => ({
+  MapBoard: ({ children }: { children: React.ReactNode }) => children,
+}));
+
+const T = words.business;
+const READ = {
+  document_id: "d",
+  kind: "business_certificate",
+  recorded_at: "2026-12-24T00:00:00Z",
+  state: "read",
+  reason: null,
+  certificate: {
+    registration_number: "9999900001",
+    trade_name: "합성 상회",
+    representatives: ["합성대표"],
+    representatives_missing: false,
+    opened_on: "2020-01-02",
+    address: "예시로 99",
+    sectors: ["제조업"],
+    items: ["금속 가공"],
+    corporate_registration_number: null,
+    unsure: ["address"],
+  },
+};
+const claimed = (state: string, next_step: string | null = null, over = {}) => ({
+  claim_id: `c-${state}-${next_step}`,
+  kind: "business",
+  name: "합성 상회",
+  state,
+  next_step,
+  differing_fields: [] as string[],
+  organization_id: state === "joined" ? "o" : null,
+  claimed_at: "2026-12-24T00:00:00Z",
+  decided_at: null,
+  ...over,
+});
+const member = (kind: "brokerage" | "business") => ({
+  member_id: "m",
+  organization: {
+    organization_id: "o",
+    kind,
+    name: "합성 상회",
+    sigungu_code: null,
+    registration_number: "9999900001",
+    standing: "open",
+  },
+  role: "representative",
+  joined_at: "2026-12-01T00:00:00Z",
+});
+
+let memberships: unknown[] = [];
+let claims: unknown[] = [];
+let answer: (body: unknown) => Response = () => Response.json(claimed("checking"));
+let uploads = 0;
+let sent: ReturnType<typeof answerPlatform>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  sessionStorage.clear();
+  memberships = [];
+  claims = [];
+  uploads = 0;
+  sent = answerPlatform((call, body) => {
+    if (call === "GET /me/memberships") return Response.json(memberships);
+    if (call === "GET /me/claims") return Response.json(claims);
+    if (call === "GET /me/documents/d") return Response.json(READ);
+    if (call.startsWith("POST /me/documents")) {
+      uploads += 1;
+      return Response.json({ ...READ, document_id: `paper-${uploads}` }, { status: 201 });
+    }
+    if (call === "POST /me/claims") return answer(body);
+    if (call.startsWith("POST /me/claims/")) return Response.json(claimed("waiting"));
+    return undefined;
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const pick = async (name: string) => {
+  fireEvent.click(await screen.findByRole("radio", { name: new RegExp(`^${name}`) }));
+};
+const start = async (kind: "business" | "brokerage") => {
+  show(<Verify more={false} />);
+  await pick(T.which[kind]);
+  press(T.which.next);
+};
+/** 올린 등록증을 확인하고 대표로 골라, 내기 직전까지. */
+const toPerson = async () => {
+  sessionStorage.setItem("gongzzang:business-certificate", "d");
+  await start("business");
+  await screen.findByText(T.values.title);
+  press(T.values.same);
+  await screen.findByRole("radio", { name: new RegExp(`^${T.who.self}`) });
+};
+
+it("고르지 않고 누르면 넘어가지 않고 무엇을 할지 말해요", async () => {
+  show(<Verify more={false} />);
+  await screen.findByRole("radio", { name: new RegExp(`^${T.which.business}`) });
+  press(T.which.next);
+  expect(await screen.findByText(T.which.check)).toBeTruthy();
+  expect(screen.queryByText(T.certificate.title)).toBeNull();
+});
+
+it("읽은 값으로 칸을 채우고, 흐린 칸을 짚고, 그 등록증과 함께 내요", async () => {
+  sessionStorage.setItem("gongzzang:business-certificate", "d");
+  await start("business");
+  expect(await screen.findByText(T.values.title)).toBeTruthy();
+  expect(screen.getAllByText(T.values.unsure)).toHaveLength(1);
+  // 줄을 누르면 그 칸이 열리고, 확인하면 짚던 말이 없어져요.
+  press(new RegExp(T.field.address));
+  fireEvent.change(await screen.findByRole("textbox", { name: T.field.address }), {
+    target: { value: "예시로 99, 3층" },
+  });
+  press(T.values.done);
+  await waitFor(() => expect(screen.queryByText(T.values.unsure)).toBeNull());
+  press(T.values.same);
+
+  await pick(T.who.self);
+  press(T.who.submit);
+  expect(await screen.findByText(T.answer.checking.title)).toBeTruthy();
+  expect(sent("POST /me/claims")).toEqual([
+    {
+      kind: "business",
+      registration_number: "9999900001",
+      trade_name: "합성 상회",
+      representative_name: "합성대표",
+      opened_on: "2020-01-02",
+      address: "예시로 99, 3층",
+      sector: "제조업",
+      item: "금속 가공",
+      certificate_id: "d",
+    },
+  ]);
+  // 낸 등록증은 다음 인증에 다시 쓰지 않아요.
+  expect(sessionStorage.length).toBe(0);
+});
+
+it("사진이 없으면 모든 칸을 직접 적고, 빈 칸이 있으면 넘어가지 않아요", async () => {
+  await start("business");
+  press(T.certificate.byHand);
+  expect(await screen.findByText(T.values.writeTitle)).toBeTruthy();
+  expect(screen.getAllByRole("textbox").length).toBeGreaterThanOrEqual(6);
+  press(T.values.next);
+  expect((await screen.findAllByText(T.values.asWritten)).length).toBeGreaterThan(0);
+  expect(screen.queryByText(T.who.title)).toBeNull();
+});
+
+it("직원은 서류 두 장과 확인이 있어야 내고, 다시 낼 때 같은 파일을 또 올리지 않아요", async () => {
+  answer = () => Response.json({ status: 503, code: "unavailable" }, { status: 503 });
+  await toPerson();
+  await pick(T.who.agent);
+  press(T.who.submit);
+  expect(await screen.findByText(T.paper.power_of_attorney.check)).toBeTruthy();
+  expect(sent("POST /me/claims")).toEqual([]);
+
+  const files = document.querySelectorAll('input[type="file"]');
+  for (const input of files) {
+    const file = new File(["%PDF"], "paper.pdf", { type: "application/pdf" });
+    fireEvent.change(input, { target: { files: [file] } });
+  }
+  fireEvent.click(screen.getByRole("checkbox"));
+  press(T.who.submit);
+  expect(await screen.findByText(T.failed)).toBeTruthy();
+  answer = () => Response.json(claimed("waiting"));
+  press(T.who.submit);
+  expect(await screen.findByText(T.answer.waiting.title)).toBeTruthy();
+  expect(uploads).toBe(2);
+  expect(sent("POST /me/claims").at(-1)).toMatchObject({
+    delegated: { power_of_attorney_id: "paper-1", seal_certificate_id: "paper-2" },
+  });
+});
+
+it("등록증 그대로 냈는데 국세청이 다르다고 하면 고치라고 하지 않고 문의로 보내요", async () => {
+  answer = () =>
+    Response.json(
+      claimed("refused", "check_values", {
+        differing_fields: ["registration_number", "opened_on", "representative"],
+      }),
+    );
+  await toPerson();
+  await pick(T.who.self);
+  press(T.who.submit);
+  expect(await screen.findByText(T.differs.same.title)).toBeTruthy();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  // 문의할 주소가 아직 없으면 문의하라고 말하지 않아요.
+  expect(screen.getByText(T.differs.same.noInquiry)).toBeTruthy();
+});
+
+it("상호만 다르면 그 칸만 열고, 고치면 바로 다시 내요", async () => {
+  answer = () =>
+    Response.json(claimed("refused", "check_values", { differing_fields: ["trade_name"] }));
+  await toPerson();
+  await pick(T.who.self);
+  press(T.who.submit);
+  expect(await screen.findByText(T.differs.record.title)).toBeTruthy();
+  const [field, ...others] = screen.getAllByRole("textbox");
+  expect(others).toEqual([]);
+  fireEvent.change(field as HTMLElement, { target: { value: "합성 상사" } });
+  answer = () => Response.json(claimed("joined"));
+  press(T.differs.submit);
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/business/o"));
+  expect(sent("POST /me/claims").at(-1)).toMatchObject({ trade_name: "합성 상사" });
+});
+
+it("중개사무소는 번호와 이름만 내고, 명부에 없으면 저절로 된다고 말해요", async () => {
+  answer = () => Response.json(claimed("checking", null, { kind: "brokerage" }));
+  await start("brokerage");
+  fireEvent.change(await screen.findByRole("textbox", { name: T.office.number }), {
+    target: { value: " 99999-2026-00001 " },
+  });
+  fireEvent.change(screen.getByRole("textbox", { name: T.office.name }), {
+    target: { value: "합성대표" },
+  });
+  press(T.office.submit);
+  expect(await screen.findByText(T.answer.unlisted.title)).toBeTruthy();
+  expect(sent("POST /me/claims")).toEqual([
+    {
+      kind: "brokerage",
+      registration_number: "99999-2026-00001",
+      representative_name: "합성대표",
+    },
+  ]);
+  press(new RegExp(T.answer.fixNumber));
+  expect(await screen.findByRole("textbox", { name: T.office.number })).toBeTruthy();
+});
+
+it("하던 인증이 있으면 어느 쪽인지 다시 묻지 않고, 소속이 있으면 그 소속으로 가요", async () => {
+  claims = [claimed("waiting", "retake_certificate")];
+  show(<Verify more={false} />);
+  expect(await screen.findByText(T.answer.waiting.title)).toBeTruthy();
+  expect(screen.getByRole("button", { name: new RegExp(T.answer.clearer) })).toBeTruthy();
+  expect(screen.queryByText(T.which.title)).toBeNull();
+  cleanup();
+
+  claims = [];
+  memberships = [member("business")];
+  show(<Verify more={false} />);
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/me/business/o"));
+  cleanup();
+
+  // 다른 사업자도 인증할 때는 어느 쪽인지 묻지 않아요: 사무소와 함께 있을 수 없어요.
+  show(<Verify more />);
+  expect(await screen.findByText(T.certificate.title)).toBeTruthy();
+});
+
+it.each([
+  ["retake_certificate", "certificate"],
+  ["use_its_certificate", "certificate"],
+  ["show_all_representatives", "certificate"],
+  ["check_values", "certificate"],
+  ["claim_brokerage", "office"],
+  ["ask_for_invite", "close"],
+  ["wait_until_open", "inquiry"],
+  ["verify_again", "identity"],
+  ["leave_first", "organization"],
+  ["contact_us", "inquiry"],
+] as const)("전에 받지 않은 인증(%s)은 할 일 하나를 말해요", async (step, way) => {
+  claims = [claimed("refused", step)];
+  show(<Verify more={false} />, { inquiry: "help@example.invalid" });
+  expect(await screen.findByText(T.answer[step].title)).toBeTruthy();
+  // 판 머리의 X 도 이름이 「닫기」예요.
+  expect(screen.getAllByRole("button", { name: T.answer.to[way] })).toHaveLength(
+    way === "close" ? 2 : 1,
+  );
+  // 문의하기는 어느 때나 한 곳에 있어요.
+  expect(screen.queryAllByRole("link", { name: new RegExp(T.answer.inquiry) })).toHaveLength(
+    way === "inquiry" ? 0 : 1,
+  );
+});
+
+it("문의할 주소가 아직 없으면 문의하기를 그리지 않아요", async () => {
+  claims = [claimed("refused", "contact_us")];
+  show(<Verify more={false} />);
+  expect(await screen.findByText(T.answer.contact_us.title)).toBeTruthy();
+  expect(screen.queryByText(T.answer.inquiry)).toBeNull();
+  expect(screen.getAllByRole("button", { name: T.answer.to.close })).toHaveLength(2);
+});
+
+it("맞지 않았던 서류는 그 자리에서 그것만 다시 보내요", async () => {
+  const claim_id = "c";
+  claims = [claimed("refused", "replace_seal_certificate", { claim_id })];
+  show(<Verify more={false} />);
+  expect(await screen.findByText(T.answer.replace_seal_certificate.title)).toBeTruthy();
+  press(T.answer.sendPaper);
+  expect(await screen.findByText(T.paper.seal_certificate.check)).toBeTruthy();
+  const file = new File(["%PDF"], "seal.pdf", { type: "application/pdf" });
+  fireEvent.change(document.querySelector('input[type="file"]') as HTMLElement, {
+    target: { files: [file] },
+  });
+  fireEvent.click(screen.getByRole("checkbox"));
+  claims = [claimed("waiting", null, { claim_id })];
+  press(T.answer.sendPaper);
+  expect(await screen.findByText(T.answer.waiting.title)).toBeTruthy();
+  expect(sent("POST /me/claims/c/papers")).toEqual([{ seal_certificate_id: "paper-1" }]);
+});

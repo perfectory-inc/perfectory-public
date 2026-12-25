@@ -11,7 +11,7 @@ import {
   GENERATED_PUBLIC_MAP_ROUTE_POLICIES,
 } from "@/lib/policies/traffic-auth-policy.generated";
 import { checkRate } from "@/lib/ratelimit";
-import { API, AUTH_PATH_PREFIX, ROUTES } from "@/lib/routes";
+import { API, AUTH_PATH_PREFIX, INVITE_PATH_PREFIX, ROUTES } from "@/lib/routes";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { hasAnyRole } from "@/lib/session/roles";
 import { getSession, type SessionData } from "@/lib/session/store";
@@ -28,6 +28,8 @@ const PUBLIC_PATHS = [
   ROUTES.login,
   ROUTES.forbidden,
   ROUTES.busy,
+  // An invite opens for anyone: it says a brokerage calls before it asks for a sign-in.
+  INVITE_PATH_PREFIX,
   AUTH_PATH_PREFIX,
   "/fonts",
   "/robots.txt",
@@ -297,15 +299,28 @@ function nextWithSecurityHeaders(reqHeaders: Headers, cspHeader: string): NextRe
   return res;
 }
 
+/** The menus a visitor may press: the address stays and the members' layout says to sign in there. */
+const asksToSignIn = (pathname: string): boolean =>
+  pathname === ROUTES.listings.new ||
+  pathname === ROUTES.me.index ||
+  pathname.startsWith(`${ROUTES.me.index}/`);
+
+/** No session: a menu says to sign in where it stands, any other page goes to the sign-in. */
+function withoutSession(req: NextRequest, reqHeaders: Headers, cspHeader: string): NextResponse {
+  return asksToSignIn(req.nextUrl.pathname)
+    ? nextWithSecurityHeaders(reqHeaders, cspHeader)
+    : redirectToLogin(req);
+}
+
 function redirectWithSecurityHeaders(url: URL, cspHeader: string): NextResponse {
   const res = NextResponse.redirect(url);
   res.headers.set("Content-Security-Policy", cspHeader);
   return res;
 }
 
-function redirectToLogin(req: NextRequest, pathname: string): NextResponse {
+function redirectToLogin(req: NextRequest): NextResponse {
   const loginUrl = new URL(ROUTES.login, req.url);
-  loginUrl.searchParams.set("returnTo", sanitizeReturnTo(pathname));
+  loginUrl.searchParams.set("returnTo", sanitizeReturnTo(req.nextUrl.pathname));
   return NextResponse.redirect(loginUrl);
 }
 
@@ -338,18 +353,18 @@ export async function proxy(req: NextRequest) {
     return redirectWithSecurityHeaders(new URL(ROUTES.listings.index, req.url), cspHeader);
   }
 
-  if (isPublic(url.pathname)) {
+  if (isPublic(url.pathname) && !asksToSignIn(url.pathname)) {
     return nextWithSecurityHeaders(reqHeaders, cspHeader);
   }
 
   const sid = req.cookies.get(SID_COOKIE_NAME)?.value;
   if (!sid) {
-    return redirectToLogin(req, url.pathname);
+    return withoutSession(req, reqHeaders, cspHeader);
   }
 
   const session: SessionData | null = await getSession(sid);
   if (!session) {
-    const res = redirectToLogin(req, url.pathname);
+    const res = withoutSession(req, reqHeaders, cspHeader);
     res.cookies.delete(SID_COOKIE_NAME);
     return res;
   }

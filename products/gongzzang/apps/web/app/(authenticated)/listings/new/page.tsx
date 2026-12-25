@@ -8,7 +8,7 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { ListingForm } from "@/components/listings/listing-form";
+import { ListingForm } from "@/components/earlier-screens";
 import { ROUTES } from "@/lib/routes";
 
 export default async function NewListingPage(): Promise<React.ReactElement> {
@@ -19,7 +19,7 @@ export default async function NewListingPage(): Promise<React.ReactElement> {
       <header className="mb-6">
         <h1 className="text-2xl font-bold text-ink">{t("title")}</h1>
         <p className="mt-2 text-sm text-muted">{t("description")}</p>
-        <Link href={ROUTES.me.brokerage as Route} className="mt-1 inline-block text-sm underline">
+        <Link href={ROUTES.me.business as Route} className="mt-1 inline-block text-sm underline">
           {t("brokerageLink")}
         </Link>
       </header>

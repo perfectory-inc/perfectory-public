@@ -1,6 +1,6 @@
 // apps/web/lib/api/complexes.ts
 import { z } from "zod";
-import { env } from "@/lib/env";
+import { env } from "@/lib/public-env";
 import { IndustrialComplexIndexSchema } from "./complex-index.generated";
 import { IndustrialComplexGoldProfileSchema } from "./complex-profile.generated";
 

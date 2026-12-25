@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { env } from "@/lib/env";
 import {
   buildVectorTileRuntimeSource,
   fetchVectorTileRuntimeManifest,
@@ -10,6 +9,7 @@ import {
   resolveVectorTileRuntimeManifestUrl,
 } from "@/lib/map/vector-tile-manifest";
 import platformHosts from "@/lib/platform-hosts.json";
+import { env } from "@/lib/public-env";
 
 describe("foundation-platform vector tile runtime manifest consumer", () => {
   it("reads the manifest an environment names, and allows its host in the CSP", () => {
@@ -21,7 +21,7 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
     expect(resolveVectorTileAllowedOrigins(env)).toEqual(["https://static.example.com"]);
   });
 
-  it("builds the default runtime env from the validated public env (lib/env.ts)", () => {
+  it("builds the default runtime env from the public env (lib/public-env.ts)", () => {
     expect(resolveVectorTileRuntimeEnv()).toEqual({
       NEXT_PUBLIC_TILES_MANIFEST_URL: env.NEXT_PUBLIC_TILES_MANIFEST_URL,
     });

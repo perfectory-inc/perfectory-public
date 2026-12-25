@@ -12,12 +12,17 @@ test("로그인하지 않은 사람: 첫 화면은 매물, 회원 화면은 로�
   await page.waitForURL((url) => url.pathname === "/listings");
   await expect(page.getByRole("heading").first()).toBeVisible();
   await accessible(page);
+  // A member's page says what it is for and keeps its address, the one it had before too.
   await page.goto("/profile");
-  await page.waitForURL((url) => url.pathname === "/login" && url.searchParams.get("returnTo") === "/profile");
-  await expect(page.getByRole("heading", { name: "로그인" })).toBeVisible();
+  await page.waitForURL((url) => url.pathname === "/me");
+  await expect(page.getByText("로그인이 필요해요")).toBeVisible();
+  await accessible(page);
+  // One that failed waits to be asked: nothing answers behind this build.
+  await page.goto("/login?error=idp");
+  await expect(page.getByRole("heading", { name: "로그인", exact: true })).toBeVisible();
   await accessible(page);
   await page.goto("/forbidden");
-  await expect(page.getByRole("heading", { name: "접근 권한이 없어요" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "볼 수 없는 화면이에요" })).toBeVisible();
   await accessible(page);
 });
 

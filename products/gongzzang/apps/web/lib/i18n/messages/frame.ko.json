@@ -1,0 +1,85 @@
+{
+  "frame": {
+    "brand": "공짱",
+    "me": "내 정보",
+    "login": "로그인",
+    "newListing": "매물 올리기",
+    "inquiry": "문의하기",
+    "nav": {
+      "label": "메뉴",
+      "find": "찾기",
+      "map": "지도",
+      "complexes": "산업단지",
+      "bookmarks": "관심 매물",
+      "notifications": "알림",
+      "sell": "팔기",
+      "myListings": "내 매물",
+      "business": "사업자 인증"
+    },
+    "tab": {
+      "find": "찾기",
+      "bookmarks": "관심",
+      "sell": "팔기"
+    },
+    "search": {
+      "label": "주소, 산업단지, 지역 찾기",
+      "empty": "찾은 곳이 없어요. 주소나 단지 이름을 다시 확인해 주세요.",
+      "failed": "지금은 찾을 수 없어요. 잠시 후 다시 해 주세요.",
+      "unavailable": "이곳은 지금 지도에서 열 수 없어요",
+      "group": {
+        "complex": "산업단지",
+        "region": "지역",
+        "factory": "공장",
+        "lot": "주소",
+        "lotSimilar": "비슷한 주소"
+      }
+    },
+    "need": {
+      "title": "로그인이 필요해요",
+      "login": "로그인하기",
+      "bookmarks": {
+        "title": "관심 매물",
+        "why": "마음에 드는 매물을 담아 두고 다시 볼 수 있어요."
+      },
+      "notifications": {
+        "title": "알림",
+        "why": "올린 매물과 인증 소식을 여기에서 알려 드려요."
+      },
+      "myListings": {
+        "title": "내 매물",
+        "why": "올린 매물을 고치고 내릴 수 있어요."
+      },
+      "newListing": {
+        "title": "매물 올리기",
+        "why": "로그인하고 사업자 인증을 하면 공장을 직접 올릴 수 있어요."
+      },
+      "business": {
+        "title": "사업자 인증",
+        "why": "로그인하면 사업자등록증 한 장으로 인증할 수 있어요."
+      },
+      "me": {
+        "title": "내 정보",
+        "why": "로그인하면 내 정보를 볼 수 있어요."
+      }
+    },
+    "held": {
+      "stopped": "이용이 정지된 동안에는 할 수 없어요",
+      "seeMe": "이유와 언제 풀리는지는 내 정보에 있어요.",
+      "toMe": "내 정보 보기",
+      "title": "이용이 정지됐어요",
+      "still": "지도와 매물은 볼 수 있어요. 새로 올리거나 연락할 수 없고, 내 매물은 손님에게 안 보여요.",
+      "why": "이유",
+      "untilWhen": "언제까지",
+      "until": "{day}. 그날 저절로 풀려요",
+      "noEnd": "정해지지 않았어요",
+      "object": "이의가 있으면 문의하기",
+      "rule": {
+        "false_listing": "허위·과장 매물을 올리거나 다른 사람의 매물을 베낀 일",
+        "impersonation": "다른 사람의 이름을 쓰거나 인증을 속이려 한 일",
+        "scraping": "자동화된 방법으로 정보를 많이 모은 일",
+        "disruption": "서비스 운영을 방해한 일",
+        "personal_data": "다른 이용자의 개인정보를 모으거나 공개한 일"
+      }
+    }
+  }
+}

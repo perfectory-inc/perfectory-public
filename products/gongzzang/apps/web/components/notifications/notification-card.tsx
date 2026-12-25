@@ -141,7 +141,7 @@ function describeDecision(
 
 function linkOf(n: Notification, detail: NotificationDetail): string | undefined {
   if (n.kind === "business_claim_approved" || n.kind === "business_claim_refused") {
-    return ROUTES.me.brokerage;
+    return ROUTES.me.business;
   }
   const id = n.payload.listing_id;
   if (typeof id !== "string") return undefined;

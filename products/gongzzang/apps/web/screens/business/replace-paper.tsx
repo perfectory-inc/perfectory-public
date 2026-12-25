@@ -1,0 +1,59 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import { replaceClaimPapers } from "@perfectory/platform/member";
+import { Button, Form, Panel, PanelSection } from "@perfectory/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import { businessChanged } from "@/lib/data/business";
+import { useWayOut } from "../me/way-out";
+import { type AgentPaper, AgentPaperField } from "./agent-paper";
+import { NotSent, paperIdOf, Statement } from "./person-step";
+
+/** 맞지 않았던 서류 하나만 다시: 보내면 바로 직원에게 돌아가요. */
+export function ReplacePaper({
+  claimId,
+  kind,
+}: {
+  readonly claimId: string;
+  readonly kind: AgentPaper;
+}): React.ReactElement {
+  const t = useTranslations("business");
+  const queryClient = useQueryClient();
+  const wayOut = useWayOut();
+  const [file, setFile] = useState<File>();
+  const [stated, setStated] = useState(false);
+  const replace = useMutation({
+    mutationFn: async (paper: File) =>
+      replaceClaimPapers({
+        path: { claim_id: claimId },
+        body: { [`${kind}_id`]: await paperIdOf(kind, paper) },
+      }),
+    onSuccess: () => businessChanged(queryClient),
+  });
+  return (
+    <Form onSubmit={() => file && replace.mutate(file)}>
+      <Panel
+        title={t("title")}
+        {...wayOut}
+        note={replace.error && <NotSent of={replace.error} />}
+        footer={
+          <Button block size="l" type="submit" loading={replace.isPending || replace.isSuccess}>
+            {t("answer.sendPaper")}
+          </Button>
+        }
+      >
+        <PanelSection
+          look="question"
+          title={t(`answer.replace_${kind}.title`)}
+          description={t(`answer.replace_${kind}.what`)}
+          asset={{ icon: "document", color: "red" }}
+        >
+          <AgentPaperField kind={kind} file={file} onPick={setFile} />
+          <Statement stated={stated} onChange={setStated} />
+        </PanelSection>
+      </Panel>
+    </Form>
+  );
+}

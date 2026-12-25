@@ -1,8 +1,8 @@
 import type { Listing, ListingView, PageListingView } from "@perfectory/platform/listing";
 import { isHTTPError } from "ky";
 import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
-import { env } from "@/lib/env";
 import { type ListingFilters, toCql2 } from "@/lib/listings/filters";
+import { env } from "@/lib/public-env";
 import { API } from "@/lib/routes";
 import { isSignedIn } from "@/lib/session/signed-in";
 

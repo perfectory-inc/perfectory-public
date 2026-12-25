@@ -4,9 +4,6 @@
  * 가 가입과 본인인증 다시 하기에 보내는 결과 토큰이에요. 이름·CI 는 회원 서비스가 기관에 서버끼리 물어 받고, 웹은 보지 않아요.
  */
 
-import { z } from "zod";
-import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
-import { refusalOf } from "@/lib/api/refusal";
 import { ROUTES } from "@/lib/routes";
 
 /** 돌아온 화면이 거래 번호(없으면 null)를 알리는 채널. 창이 opener 를 잃어도(기관 화면의 COOP) 같은 출처면 닿아요. */
@@ -17,29 +14,26 @@ const FINISH_WITHIN_MS = 10 * 60 * 1000;
 
 const WATCH_EVERY_MS = 500;
 
-const StartedSchema = z.object({ auth_url: z.string().url(), handle: z.string().min(1) });
+/** 회원 서비스가 시작한 본인인증: 창에 열 기관 주소와 이 로그인에 봉인된 handle. */
+export type Started = { readonly auth_url: string; readonly handle: string };
 
 /** 창이 막혔어요(팝업 차단). */
 export class IdentityWindowBlocked extends Error {}
 
 /** 본인인증을 시작하는 요청: 창이 끝나고 돌아올 화면을 내면 창 주소와 handle 이 와요. */
-type Start = (return_url: string) => Promise<unknown>;
-
-const startSignedIn: Start = (return_url) =>
-  apiProxyClient.identityVerification.postJson<unknown>({ json: { return_url } });
+type Start = (return_url: string) => Promise<Started>;
 
 /**
  * 본인인증 창을 열고, 끝나면 결과 토큰을 줘요. 취소했거나 창을 닫았거나 10분 안에 끝나지 않으면 null.
  * 클릭 안에서 불러야 해요: 창은 브라우저가 막지 않도록 먼저 열고, 회원 서비스가 답하면 기관 주소로 보내요.
  */
-export async function verifyIdentity(start: Start = startSignedIn): Promise<string | null> {
+export async function verifyIdentity(start: Start): Promise<string | null> {
   const popup = window.open("about:blank", "identity-verification", "width=500,height=800");
   if (!popup) throw new IdentityWindowBlocked("identity verification window blocked");
   const channel = new BroadcastChannel(IDENTITY_RETURN_CHANNEL);
   try {
-    const json = await start(new URL(ROUTES.identityReturn, window.location.origin).toString());
-    const started = StartedSchema.parse(json);
-    popup.location.href = started.auth_url;
+    const started = await start(new URL(ROUTES.identityReturn, window.location.origin).toString());
+    popup.location.href = new URL(started.auth_url).href;
     const id = await returned(channel, popup);
     return id === null ? null : `${started.handle}.${id}`;
   } catch (error) {
@@ -85,11 +79,6 @@ export async function identityToken(verification: Promise<string | null>): Promi
   const token = await verification;
   if (token === null) throw new IdentityNotFinished("identity verification not finished");
   return token;
-}
-
-/** 본인인증이 남긴 이름이 없어 거절됐는가. */
-export function needsIdentity(error: unknown): boolean {
-  return refusalOf(error).code === "not_verified";
 }
 
 /** 본인인증 단계에서 멈춘 사유의 문구 열쇠, 그 단계가 아니면 null. */

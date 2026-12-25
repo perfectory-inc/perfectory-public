@@ -3,7 +3,7 @@
  */
 
 import { getTranslations } from "next-intl/server";
-import { EditListing } from "@/components/listings/edit-listing";
+import { EditListing } from "@/components/earlier-screens";
 
 interface PageProps {
   params: Promise<{ id: string }>;
