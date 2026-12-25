@@ -372,6 +372,7 @@ pub fn place_from(
             scoring::scored_sql(&scoring, model)
         ))?;
     }
+    log_tiers(connection)?;
     if has_table(connection, "lineage")? {
         connection.execute_batch(CARRY_SOURCES_SQL)?;
     }
@@ -390,6 +391,34 @@ pub fn place_from(
         lineage_candidates,
         complex_linked: count(connection, "SELECT count(*) FROM complex_links")?,
     })
+}
+
+/// Logs how many masked deals of each dataset have one parcel, several candidates or none.
+fn log_tiers(connection: &duckdb::Connection) -> anyhow::Result<()> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT dataset_slug, count(*), count(*) FILTER (WHERE tier = '{LINKED}'),
+                count(*) FILTER (WHERE tier = '{SOLE}'), count(*) FILTER (WHERE tier = '{CANDIDATE}')
+         FROM masked_all LEFT JOIN (SELECT row_id, any_value(place_tier) AS tier FROM inferred GROUP BY row_id)
+           USING (row_id)
+         GROUP BY ALL ORDER BY ALL"
+    ))?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let dataset: String = row.get(0)?;
+        let [masked, linked, sole, several]: [i64; 4] =
+            [row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?];
+        let none = masked - linked - sole - several;
+        tracing::info!(
+            dataset,
+            masked,
+            linked,
+            sole,
+            several,
+            none,
+            "masked deals placed"
+        );
+    }
+    Ok(())
 }
 
 /// The Silver columns a deal is placed and served from (the job's `DEAL_COLUMNS`); never the Silver's
