@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -212,6 +213,44 @@ class EveryLaneHasItsVersion(unittest.TestCase):
         self.assertEqual([name for name, lane in LANES.items() if stage in code_versions.parts(PLATFORM, lane)["declared"]],
                          ["gold_parcel_real_transaction_versions_build"])
 
+    def test_the_registry_is_named_for_its_tables_and_never_to_run_a_build(self):
+        # Why reach may stop at it: a module that ran a build through it would leave the build's stage uncounted.
+        source = PLATFORM / code_versions.ENTRY_CRATE / "src"
+        named = set()
+        for path in source.rglob("*.rs"):
+            relative = path.relative_to(source).as_posix()
+            if relative == "main.rs" or "tests" in relative or relative.startswith("kind_versions_build"):
+                continue
+            for group, name in re.findall(r"\bkind_versions_build::(?:\{([^}]*)\}|(\w+))",
+                                          code_versions._code(PLATFORM, path.relative_to(PLATFORM).as_posix())):
+                named |= {each.strip() for each in (group or name).split(",") if each.strip()}
+        self.assertLessEqual({name for name in named if not name.isupper()},
+                             {"KindBuild", "declared", "named", "report", "sido_range"})
+
+    def test_a_lane_counts_the_shared_reader_of_every_table_it_reads(self):
+        # The tables are the lane's grants (the Lakekeeper declaration), which no reading of the Rust makes: a raise of
+        # a shared rule must reach every lane that applies it, or that lane's old rows stay served.
+        readers = {
+            "silver.legal_dong_code_change": {"legal_dong_code_change_stage"},
+            "silver.legal_dong_code_current": {"legal_dong_code_change_stage"},
+            "silver.parcel_lineage": {"parcel_lineage_stage"},
+            # A dataset folder's engine resolves its parcels itself; number_without_place counts the numbers no place
+            # has, by its own SQL.
+            "gold.place_id_bridge": {"place_id_join", "dataset_stage", "computed_current_lane"},
+            # The search names' folder reads the road addresses by its own SQL, which is its entry.
+            "silver.juso_road_address": {"place_identity_stage", "search_name_index_sync", "dataset_whole"},
+        }
+        granted = json.loads((PLATFORM / "config/lakekeeper-declaration.v1.json").read_text(encoding="utf-8"))["lanes"]
+        seen = set()
+        for name in sorted(granted.keys() & LANES.keys()):
+            found = code_versions.parts(PLATFORM, LANES[name])
+            counted = {pathlib.PurePosixPath(path).stem for path in [*found["entry"], *found["declared"]]}
+            for table in readers.keys() & set(granted[name].get("select", [])):
+                seen.add(table)
+                with self.subTest(lane=name, table=table):
+                    self.assertTrue(readers[table] & counted)
+        self.assertEqual(seen, readers.keys())
+
     def test_a_shared_runner_that_declares_counts_by_its_declaration(self):
         # run-silver-refresh's 34 lanes share one runner: its plumbing re-runs none of them, its raise all.
         found = code_versions.parts(PLATFORM, LANES["silver_refresh_land_use_plan"])
@@ -220,8 +259,8 @@ class EveryLaneHasItsVersion(unittest.TestCase):
         self.assertFalse([path for path in found["entry"] if path.startswith(runner.removesuffix(".rs"))])
 
     def test_no_stage_module_is_counted_by_no_lane(self):
-        # A *_stage module in no lane's entry that declares no CODE_VERSION would move no version when its rows
-        # change: declare one in it, or make it a lane's entry.
+        # A *_stage module, or one that declares a CODE_VERSION, that no lane counts would leave its old rows served
+        # when it changes: a lane reaches it by a way code_versions.reach does not follow.
         self.assertEqual(code_versions.uncovered_stages(PLATFORM), [])
 
 
