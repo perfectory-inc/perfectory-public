@@ -37,6 +37,8 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 mod administrative_boundary_load;
 mod administrative_boundary_postgis_publish;
+#[cfg(test)]
+use foundation_publisher_collection::bronze_file_landing;
 use foundation_publisher_collection::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
 use foundation_publisher_collection::bronze_object_storage;
@@ -100,6 +102,12 @@ mod gold_versions_lane;
 mod gold_versions_support;
 mod handoff_object_support;
 mod industrial_complex_silver_load;
+#[cfg(test)]
+#[allow(dead_code)]
+mod juso_electronic_map_base;
+#[cfg(test)]
+#[allow(dead_code)]
+mod juso_electronic_map_collect;
 mod kind_versions_build;
 mod lineage_review_items_load;
 mod lineage_review_queue_versions_build;

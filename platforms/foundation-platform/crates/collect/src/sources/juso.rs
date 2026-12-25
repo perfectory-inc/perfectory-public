@@ -36,14 +36,14 @@ pub fn feed(spec: &Spec) -> anyhow::Result<Box<dyn Feed>> {
     Ok(Box::new(Changes::new(spec.windows()?, &key)))
 }
 
-pub(crate) struct Changes {
+pub struct Changes {
     path: String,
     /// It is asked in the address: no error may show one.
     key: String,
 }
 
 impl Changes {
-    pub(crate) fn new(rules: &WindowRules, key: &str) -> Self {
+    pub fn new(rules: &WindowRules, key: &str) -> Self {
         Self {
             path: rules.path.clone(),
             key: key.trim().to_owned(),
