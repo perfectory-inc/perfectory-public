@@ -234,6 +234,8 @@ export interface components {
         };
         /** @description A 법정동 the complexes are in: a 읍 or 면 whole where the address says no 리 of it. */
         DealRegion: {
+            /** @description What chose it. */
+            chosen_by: components["schemas"]["RegionChoice"];
             /** @description Its name with the regions above it. */
             full_name?: string | null;
             /** @description The 10-digit legal-dong code. */
@@ -311,13 +313,17 @@ export interface components {
         /**
          * @description The deals of the 법정동 the complexes are in, not of the complexes: the source masks a deal's lot number.
          *
-         *     No `regions`: no official source we hold says which 법정동 they are in, or the code asked for is not one in force.
+         *     No `regions`: neither a boundary nor an official source we hold says which 법정동 they are in, or the code asked for
+         *     is not one in force.
          *     `regions` and no `years`: no deal was reported there.
          */
         FactoryDealsResponse: {
             /** @description The newest 20 deals, the newest first. */
             recent: components["schemas"]["FactoryDeal"][];
-            /** @description The 법정동 the figures are of, in the order the complexes' official address says them. */
+            /**
+             * @description The 법정동 the figures are of: with a boundary, the one with the most of its parcels first, else in the order the
+             *     complexes' official address says them.
+             */
             regions: components["schemas"]["DealRegion"][];
             /**
              * @description The complexes are in more than `regions`: the official words name another town, or a part of theirs, and no 법정동
@@ -332,6 +338,20 @@ export interface components {
             /** @description The code as asked for. */
             asked: string;
             region?: null | components["schemas"]["Region"];
+        };
+        /** @description One highway access point. */
+        HighwayAccessPoint: {
+            /** @description The access point. */
+            facility_name?: string | null;
+            /** @description The highway. */
+            route_name?: string | null;
+        };
+        /** @description The highway access points of a 시군구. */
+        HighwayAccessPoints: {
+            /** @description The first 20 by line and name. */
+            records: components["schemas"]["HighwayAccessPoint"][];
+            /** @description How many there are. */
+            total: number;
         };
         /** @description A parcel a lot number or a road address names. */
         LotHit: {
@@ -380,6 +400,40 @@ export interface components {
             sido?: string | null;
             /** @description Its 시군구 code. */
             sigungu?: string | null;
+        };
+        /** @description What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the place). */
+        Nearby: {
+            /** @description The highway access points (고속도로 출입시설) of the parcel's 시군구, whether or not its point is known. */
+            highway_access_points: components["schemas"]["HighwayAccessPoints"];
+            /**
+             * @description Whether the parcel's point is known. False: where the parcel is, is not known yet, which does not say there is
+             *     nothing near it; `nearest` and `stores` are empty.
+             */
+            located: boolean;
+            /**
+             * @description The nearest facility of each kind, in the order `airport`, `railway_station`, `subway_station`, `school`,
+             *     `university`.
+             */
+            nearest: components["schemas"]["NearestFacility"][];
+            /**
+             * @description The stores (상가) around the parcel's point, within each reach a visitor may pick, the nearest reach first; with
+             *     `store_reach_m`, within that one alone.
+             */
+            stores: components["schemas"]["StoresWithin"][];
+        };
+        /** @description The facility of one kind nearest to the parcel. */
+        NearestFacility: {
+            /** @description A subway station's line, a school's level, a university's kind. */
+            detail?: string | null;
+            /**
+             * Format: int64
+             * @description The distance on the WGS 84 spheroid in metres.
+             */
+            distance_m: number;
+            /** @description `airport`, `railway_station`, `subway_station`, `school` (an elementary, middle or high school) or `university`. */
+            kind: string;
+            /** @description Its name in its source. */
+            name?: string | null;
         };
         /** @description A place: what it is now and every version the registry appended. */
         Place: {
@@ -459,6 +513,11 @@ export interface components {
             /** @description The name. */
             name: string;
         };
+        /**
+         * @description What chose a 법정동.
+         * @enum {string}
+         */
+        RegionChoice: "boundary" | "official_source" | "request";
         /** @description The regions asked for by code. */
         RegionLookupResponse: {
             /** @description One for each code asked for, in the order first asked. */
@@ -509,54 +568,6 @@ export interface components {
             role: string;
             /** @description `live`; `gone` when an official record says it ended, so it counts for nothing; `unknown` with no record. */
             state: string;
-        };
-        /** @description One highway access point. */
-        HighwayAccessPoint: {
-            /** @description The access point. */
-            facility_name?: string | null;
-            /** @description The highway. */
-            route_name?: string | null;
-        };
-        /** @description The highway access points of a 시군구. */
-        HighwayAccessPoints: {
-            /** @description The first 20 by line and name. */
-            records: components["schemas"]["HighwayAccessPoint"][];
-            /** @description How many there are. */
-            total: number;
-        };
-        /** @description What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the place). */
-        Nearby: {
-            /** @description The highway access points (고속도로 출입시설) of the parcel's 시군구, whether or not its point is known. */
-            highway_access_points: components["schemas"]["HighwayAccessPoints"];
-            /**
-             * @description Whether the parcel's point is known. False: where the parcel is, is not known yet, which does not say there is
-             *     nothing near it; `nearest` and `stores` are empty.
-             */
-            located: boolean;
-            /**
-             * @description The nearest facility of each kind, in the order `airport`, `railway_station`, `subway_station`, `school`,
-             *     `university`.
-             */
-            nearest: components["schemas"]["NearestFacility"][];
-            /**
-             * @description The stores (상가) around the parcel's point, within each reach a visitor may pick, the nearest reach first; with
-             *     `store_reach_m`, within that one alone.
-             */
-            stores: components["schemas"]["StoresWithin"][];
-        };
-        /** @description The facility of one kind nearest to the parcel. */
-        NearestFacility: {
-            /** @description A subway station's line, a school's level, a university's kind. */
-            detail?: string | null;
-            /**
-             * Format: int64
-             * @description The distance on the WGS 84 spheroid in metres.
-             */
-            distance_m: number;
-            /** @description `airport`, `railway_station`, `subway_station`, `school` (an elementary, middle or high school) or `university`. */
-            kind: string;
-            /** @description Its name in its source. */
-            name?: string | null;
         };
         /** @description How many stores lie within one reach of the parcel. */
         StoresWithin: {
