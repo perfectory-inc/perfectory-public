@@ -13,6 +13,7 @@ use crate::{
 
 pub mod building_hub;
 pub mod code_go_kr;
+pub mod court_auction;
 pub mod data_go_kr_file_data;
 pub mod factoryon;
 pub mod ilis;
@@ -54,6 +55,8 @@ pub enum Make {
     ),
     /// What gives the source's files by the day.
     Feed(fn(&Spec) -> anyhow::Result<Box<dyn Feed>>),
+    /// A site asked as its own screens ask it: what one of its lists shows says what is asked of the others.
+    Site,
     /// The lists of the source's releases.
     Catalogue(fn(&Spec) -> anyhow::Result<Box<dyn Catalogue>>),
 }
@@ -93,6 +96,7 @@ pub fn named(name: &str) -> anyhow::Result<(Spec, Make)> {
             Make::Catalogue(building_hub::of_source),
         ),
         "code-go-kr" => (code_go_kr::SOURCE, Make::Sources(code_go_kr::of_dataset)),
+        "courtauction-go-kr" => (court_auction::SOURCE, Make::Site),
         "data-go-kr-file-data" => (
             data_go_kr_file_data::SOURCE,
             Make::Sources(data_go_kr_file_data::of_dataset),

@@ -30,7 +30,7 @@ use crate::{
     },
     seen::Seen,
     source::Source,
-    sources::{self, code_go_kr, ilis, Make},
+    sources::{self, code_go_kr, court_auction, ilis, Make},
     spec::{Dataset, Mode, Spec},
 };
 
@@ -58,6 +58,9 @@ pub async fn run() -> anyhow::Result<()> {
         }
         let failed = windows::walk(feed.as_ref(), spec.windows()?, &http, &mut outs).await;
         return end(outs.iter().map(|(_, out)| out.landed()).sum(), failed);
+    }
+    if matches!(kind, Make::Site) {
+        return screens(&spec, &datasets, &pool, &ledger, storage.as_ref(), at).await;
     }
     let regions = match kind {
         Make::Regions(_) => Some(code_go_kr::regions(&pool, &ledger, at).await?),
@@ -101,7 +104,7 @@ pub async fn run() -> anyhow::Result<()> {
                     Ok(()) => Vec::new(),
                 }
             }
-            (Make::Board(_) | Make::Feed(_), _) => {
+            (Make::Board(_) | Make::Feed(_) | Make::Site, _) => {
                 bail!("{} is of another shape than its source", dataset.slug)
             }
             (Make::Answers(make, _), _) => {
@@ -144,6 +147,52 @@ pub async fn run() -> anyhow::Result<()> {
     end(landed, failed)
 }
 
+/// Collects a site asked as its own screens ask it, on browser sessions.
+#[cfg(unix)]
+async fn screens(
+    spec: &Spec,
+    datasets: &[&Dataset],
+    pool: &PgPool,
+    ledger: &PgBronzeIngestUnitOfWork,
+    storage: &dyn ObjectStorageService,
+    at: chrono::DateTime<Utc>,
+) -> anyhow::Result<()> {
+    let sessions = court_auction::sessions(spec, &spec.base_url)?;
+    let streaming = live_write_bronze_streaming_object_storage_from_env().await?;
+    let (mut outs, mut failed) = (court_auction::Outs::default(), Failed::new());
+    for &dataset in datasets {
+        let seen = match seen_of(pool, spec, dataset, storage, Make::Site).await {
+            Ok(seen) => seen,
+            Err(error) => {
+                failed.push((format!("{} seen", dataset.slug), error));
+                outs.unknown.insert(dataset.slug.clone());
+                Seen::nothing(&dataset.slug)
+            }
+        };
+        let mut out = Bronze::new(spec, dataset, seen, ledger, storage, at);
+        out.media = Some(MediaStore {
+            head: storage,
+            stream: streaming.as_ref(),
+        });
+        outs.all.insert(dataset.slug.clone(), out);
+    }
+    failed.extend(court_auction::collect(spec, &sessions, &mut outs, at, Utc::now).await);
+    end(outs.all.values().map(Bronze::landed).sum(), failed)
+}
+
+#[cfg(not(unix))]
+#[allow(clippy::unused_async)]
+async fn screens(
+    spec: &Spec,
+    _: &[&Dataset],
+    _: &PgPool,
+    _: &PgBronzeIngestUnitOfWork,
+    _: &dyn ObjectStorageService,
+    _: chrono::DateTime<Utc>,
+) -> anyhow::Result<()> {
+    bail!("{} is asked from Linux only (BoringSSL)", spec.provider)
+}
+
 /// Ends the run: with what it landed, or as failed.
 fn end(landed: usize, failed: Failed) -> anyhow::Result<()> {
     let left = ended(failed)?;
@@ -176,6 +225,10 @@ async fn seen_of(
     let source = spec.bronze_source(dataset)?;
     match (kind, &dataset.mode) {
         (_, Mode::Posts(_)) => Seen::load_answers(ledger, &source, storage, posts::told).await,
+        (Make::Site, _) => match court_auction::told(dataset) {
+            Some(told) => Seen::load_answers(ledger, &source, storage, told).await,
+            None => Seen::load(ledger, &source).await,
+        },
         (Make::Answers(_, told), _) => {
             Seen::load_answers(ledger, &source, storage, told(dataset.answers()?)?).await
         }
