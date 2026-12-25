@@ -7,6 +7,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./index.ts",
+    "./listing": "./generated/listing/index.ts",
+    "./listing/query": "./generated/listing/@tanstack/react-query.gen.ts",
     "./member": "./generated/member/index.ts",
     "./member/query": "./generated/member/@tanstack/react-query.gen.ts",
     "./relay": "./generated/relay.ts"

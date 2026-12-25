@@ -189,7 +189,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "HOSTNAME", value = "127.0.0.1" },
         { name = "PORT", value = tostring(local.gongzzang_service.web_port) },
         { name = "GONGZZANG_API_URL", value = "http://127.0.0.1:${local.gongzzang_service.api_port}" },
-        # The member service, for its sign-in steps and what the pages read and write (lib/platform/server.ts).
+        # The platform's services, for the sign-in steps and what the pages read and write (lib/platform/server.ts).
+        { name = "FOUNDATION_PLATFORM_LISTING_API_URL", value = local.internal_urls["listing_api"] },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_URL", value = local.internal_urls["member_api"] },
         # node-postgres with libpq's meaning of require (encrypted, the server's certificate not checked), as sqlx's.
         { name = "DATABASE_URL", value = "${local.gongzzang_db_url.web}?sslmode=require&uselibpqcompat=true&application_name=gongzzang-web" },
