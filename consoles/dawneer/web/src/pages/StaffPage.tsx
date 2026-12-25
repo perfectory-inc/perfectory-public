@@ -135,11 +135,12 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                   {account.state === "active" && (
                     <ConfirmAction
                       size="s"
-                      label="비밀번호 링크"
+                      label="비밀번호 다시 정하기"
                       title={`${account.name} 직원의 비밀번호를 다시 정하게 합니까?`}
                       effects={[
-                        "새 비밀번호를 정할 링크를 만듭니다. 메일은 가지 않으니 직접 전해 주세요.",
-                        "지금 열려 있는 더니어에서 로그아웃됩니다.",
+                        "한 시간 동안 쓸 수 있는 링크를 만듭니다. 메일은 가지 않으니 직접 전해 주세요.",
+                        "앞에 만든 링크는 못 쓰게 됩니다.",
+                        "이 직원의 더니어 로그인이 모두 끊깁니다.",
                       ]}
                       {...REASON}
                       onConfirm={async (reason) => {
@@ -166,6 +167,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                         ]}
                         effects={[
                           "로그아웃되고, 다시 로그인할 수 없습니다.",
+                          "데이터를 고치는 권한도 함께 없어집니다.",
                           ...(account.roles.includes("DealAgent") ? [RETURNED] : []),
                           "지금까지 한 일의 기록은 남습니다.",
                         ]}
@@ -393,7 +395,7 @@ function OnceLink({ for: what, name, link, until, open, onClose }: Shown & { ope
         </Text>
         <InfoList rows={[["링크", link], until !== null && ["언제까지", formatTime(until)]]} />
         <Alert color="yellow" icon="warning">
-          이 창을 닫으면 링크를 다시 볼 수 없습니다. 잃어버렸으면 「{what === "invite" ? "다시 초대하기" : "비밀번호 링크"}」로 새로
+          이 창을 닫으면 링크를 다시 볼 수 없습니다. 잃어버렸으면 「{what === "invite" ? "다시 초대하기" : "비밀번호 다시 정하기"}」로 새로
           만드세요.
         </Alert>
       </Stack>
