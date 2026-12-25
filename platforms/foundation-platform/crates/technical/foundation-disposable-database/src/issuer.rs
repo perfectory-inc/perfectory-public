@@ -52,6 +52,20 @@ fn key() -> &'static TestKey {
 /// # Errors
 /// The token cannot be signed.
 pub fn token(issuer: &str, audience: &str, subject: &str, roles: &[&str]) -> TestResult<String> {
+    named(issuer, audience, subject, roles, None)
+}
+
+/// The same of a staff member whom an administrator gave the name `staff_name`.
+///
+/// # Errors
+/// The token cannot be signed.
+pub fn named(
+    issuer: &str,
+    audience: &str,
+    subject: &str,
+    roles: &[&str],
+    staff_name: Option<&str>,
+) -> TestResult<String> {
     let mut header = Header::new(Algorithm::RS256);
     header.kid = Some(KID.to_owned());
     let now = chrono::Utc::now().timestamp();
@@ -62,7 +76,7 @@ pub fn token(issuer: &str, audience: &str, subject: &str, roles: &[&str]) -> Tes
     Ok(encode(
         &header,
         &json!({ "sub": subject, "iss": issuer, "aud": audience, "iat": now, "exp": now + 300,
-                 "urn:zitadel:iam:org:project:roles": roles }),
+                 "urn:zitadel:iam:org:project:roles": roles, "staff_name": staff_name }),
         &key().encoding,
     )?)
 }

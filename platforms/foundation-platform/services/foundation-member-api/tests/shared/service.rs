@@ -16,7 +16,7 @@ use axum::{
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use chrono::NaiveDate;
 use foundation_disposable_database::{
-    issuer::{issuer, token},
+    issuer::{issuer, named, token},
     login, TestResult,
 };
 use foundation_identity_token::IdentityTokenVerifier;
@@ -314,6 +314,17 @@ impl Rig {
     /// The token the staff member `sub` holds with `role`.
     pub fn staff_as(&self, sub: &str, role: &str) -> TestResult<String> {
         token(&self.issuer.uri(), STAFF, sub, &[role])
+    }
+
+    /// The token the agent `sub` holds, whom an administrator gave the name `staff_name`.
+    pub fn agent(&self, sub: &str, staff_name: &str) -> TestResult<String> {
+        named(
+            &self.issuer.uri(),
+            STAFF,
+            sub,
+            &["DealAgent"],
+            Some(staff_name),
+        )
     }
 
     pub async fn get(&self, who: &str, path: &str) -> TestResult<(u16, Value)> {

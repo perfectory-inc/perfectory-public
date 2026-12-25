@@ -1032,6 +1032,28 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         assert_eq!(listed("?unread=true").await?.1["items"], json!([]));
         let (_, page) = deals.rig.get(&deals.theirs, &theirs).await?;
         assert_eq!((&page["messages"][1]["text"], &page["other_read"]), (&json!("합성 답"), &json!(1)));
+        assert_eq!(page["messages"][1]["author"], Value::Null, "a token with no name says the office's alone");
+
+        // What an agent writes says their name and what the roster has of it at the brokerage then: nothing when it holds
+        // none so named, or people it says different things of.
+        let load = rows::load(store).await?;
+        let people = [("합성 담당", "중개보조원"), ("합성동명", "공인중개사"), ("합성동명", "중개보조원"), ("합성동종", "공인중개사"), ("합성동종", "공인중개사")];
+        for (name, division) in people {
+            rows::roster_person(store, load, OFFICE, (name, division, None)).await?;
+        }
+        let names = [("합성담당", json!("중개보조원")), ("합성 동명", Value::Null), ("합성 동종", json!("공인중개사")), ("합성 없음", Value::Null)];
+        for (name, division) in &names {
+            let (status, answer) = say(&deals.rig.agent("agent-1", name)?, &said, "합성 답").await?;
+            assert_eq!((status, &answer["author"]), (200, &json!({ "name": name, "division": division })), "{answer}");
+        }
+        assert_eq!(say(&deals.rig.agent("agent-1", " ")?, &said, "합성 답").await?.1["author"], Value::Null);
+        // Later the roster says another thing of them; the message what it said then.
+        sqlx::query("UPDATE member.real_estate_broker_member SET retired_by_load_id = $1")
+            .bind(rows::load(store).await?)
+            .execute(store)
+            .await?;
+        let (_, page) = deals.rig.get(&deals.theirs, &theirs).await?;
+        assert_eq!(page["messages"][2]["author"], json!({ "name": "합성담당", "division": "중개보조원" }));
         assert!(deals.told("sub-buyer").await?.contains(&"conversation_message".to_owned()));
         let looks: Vec<(String, i64)> = sqlx::query_as(
             "SELECT action, count(*) FROM member.audit_event WHERE action LIKE 'staff.conversation%' GROUP BY 1 ORDER BY 1",
