@@ -131,6 +131,9 @@ GRANT INSERT ON TABLE member.conversation, member.conversation_message, member.a
 GRANT UPDATE (holder_organization_id, seeker_organization_id, last_number, seeker_read, holder_read, closed_by, blocked_by_seeker,
     blocked_by_holder, stirred_at) ON TABLE member.conversation TO foundation_member;
 GRANT UPDATE (name) ON TABLE member.alias TO foundation_member;
+-- The photos of a conversation, each said once to be of the message it was sent with.
+GRANT INSERT ON TABLE member.conversation_photo TO foundation_member;
+GRANT UPDATE (message_id, place) ON TABLE member.conversation_photo TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
 GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
@@ -166,7 +169,7 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.membership_version, member.identity_verification, member.refused_attempt,
     member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import, member.deal_request, member.conversation_message, member.alias,
-    member.paper_statement, member.access_record TO foundation_member_erase;
+    member.paper_statement, member.access_record, member.conversation_photo TO foundation_member_erase;
 GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase;
 -- Which messages staff wrote a member.
 GRANT SELECT ON TABLE member.conversation TO foundation_member_erase;

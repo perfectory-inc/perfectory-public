@@ -14,11 +14,12 @@ use foundation_member_api::{
     },
     membership::Role,
     organization::Kind,
+    papers::Area,
 };
 use serde_json::{json, Value};
 use shared::{
     rows::{self, out},
-    service::{ask, code, member, verified, written, Rig},
+    service::{ask, code, member, send, verified, written, Rig},
     MemoryLedger,
 };
 use sqlx::PgPool;
@@ -1165,10 +1166,35 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         let (_, page) = listed("?unread=true").await?;
         assert_eq!(page["items"][0]["listing"]["listing_id"], json!(own));
 
+        // An agent sends a photo, kept under the member it is sent to; a look at it as large as it is, is on record.
+        let photos = format!("{staff}/{id}/photos");
+        let file = || shared::photo(8, 4).map(|file| ("image/jpeg", file));
+        assert_eq!(send(&deals.rig.app, Method::POST, &photos, &deals.admin, file()?).await?.0, 403);
+        let (status, photo) = send(&deals.rig.app, Method::POST, &photos, &deals.agent, file()?).await?;
+        assert_eq!(status, 200, "{photo}");
+        assert!(deals.rig.papers.names(Area::Said).iter().all(|(owner, _)| *owner == deals.member_id));
+        let new = json!({ "text": "합성 사진", "photo_ids": [photo["photo_id"]] });
+        let write = (Method::POST, said.as_str(), None, Some(Uuid::now_v7()));
+        assert_eq!(written(&deals.rig, &deals.agent, write, &new).await?.1["photos"], json!([photo]));
+        let photo_id = photo["photo_id"].as_str().ok_or("no photo")?;
+        let seen = format!("/v1/me/conversations/{id}/photos/{photo_id}");
+        assert_eq!(deals.rig.get(&deals.theirs, &seen).await?.0, 200);
+        let looked_at = format!("{photos}/{photo_id}");
+        for size in ["small", "large"] {
+            assert_eq!(deals.rig.get(&deals.admin, &format!("{looked_at}?size={size}")).await?.0, 200);
+        }
+        let on_record: Vec<Value> = sqlx::query_scalar(
+            "SELECT after FROM member.audit_event WHERE action = 'staff.conversation_read' AND after ? 'photo_id'",
+        )
+        .fetch_all(store)
+        .await?;
+        assert_eq!(on_record, [json!({ "member_id": deals.member_id, "photo_id": photo_id })]);
+
         // Once the consent is taken back nobody of the brokerage reads or writes there; the member still reads.
         deals.consent(false).await?;
         assert_eq!(code(&deals.rig.get(&deals.agent, &said).await?), (403, "consent_required"));
         assert_eq!(code(&say(&deals.agent, &said, "합성").await?), (403, "consent_required"));
+        assert_eq!(code(&deals.rig.get(&deals.agent, &looked_at).await?), (403, "consent_required"));
         let (_, page) = listed("").await?;
         assert!(!page.to_string().contains("합성 답"), "{page}");
         assert_eq!(code(&say(&deals.theirs, &theirs, "합성").await?), (409, "conversation_paused"));

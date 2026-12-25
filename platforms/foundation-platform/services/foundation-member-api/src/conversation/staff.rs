@@ -160,7 +160,7 @@ pub(crate) async fn messages(
         (status = 403, description = "회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`)."),
         (status = 404, description = "중개법인의 대화가 아니다(`no_such_conversation`)."),
         (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
-        (status = 422, description = "글이 비었거나 5000자가 넘는다(`message_invalid`)."),
+        (status = 422, description = "사진 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`)."),
     )
 )]
 pub(crate) async fn say(
@@ -172,7 +172,7 @@ pub(crate) async fn say(
 ) -> Answer<Json<ConversationMessage>> {
     let writer = Reader::Staff(&caller);
     Ok(Json(
-        send(&state, writer, conversation_id, key(&headers)?, &new.text).await?,
+        send(&state, writer, conversation_id, key(&headers)?, &new).await?,
     ))
 }
 
@@ -216,11 +216,19 @@ pub(crate) async fn start_with_seller(
     entrusted(&mut tx, request_id, new.listing_id).await?;
     let conversation_id = store::begin_for_buyer(&mut tx, request_id, new.listing_id).await?;
     let writer = Reader::Staff(&caller);
-    let number = write(&mut tx, writer, conversation_id, &sealed, idempotency_key).await?;
+    let number = write(
+        &mut tx,
+        writer,
+        conversation_id,
+        &sealed,
+        &[],
+        idempotency_key,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(StartedConversation {
         conversation_id,
-        message: as_written(&state, conversation_id, Side::Seeker, number, text).await?,
+        message: as_written(&state, conversation_id, Side::Seeker, number, (text, &[])).await?,
     }))
 }
 
