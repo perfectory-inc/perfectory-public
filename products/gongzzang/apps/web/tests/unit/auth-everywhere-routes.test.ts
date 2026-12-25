@@ -20,10 +20,6 @@ vi.mock("@/lib/session/store", () => ({
 
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 
-vi.mock("@/lib/auth/internal-event", () => ({
-  emitAuthEvent: vi.fn(async () => undefined),
-}));
-
 vi.mock("@/lib/oidc", async () => {
   const actual = await vi.importActual<typeof import("@/lib/oidc")>("@/lib/oidc");
   return { ...actual, discoverAs: discoverMock, revokeRefreshToken: revokeMock };
@@ -82,7 +78,9 @@ describe("withdraw route", () => {
   });
 
   it("after the member API's 202, ends every session of the person and signs out", async () => {
-    fetchMock.mockResolvedValue(new Response(null, { status: 202 }));
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
 
     const response = await POST(signedInRequest());
 
@@ -134,9 +132,15 @@ describe("withdraw route", () => {
   });
 
   it("signs a member out of every device and leaves the member as they are", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
     const response = await signOut(signedInRequest());
 
-    expect(fetchMock).not.toHaveBeenCalled();
+    // One call alone, which keeps the record of it.
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/[^/]\/v1\/sign-out$/),
+      expect.objectContaining({ body: '{"sub":"user_1"}' }),
+    );
     expect(denyTokenMock.mock.calls.map(([jti]) => jti)).toEqual(["jti_1", "jti_2"]);
     expect(revokeMock).toHaveBeenCalledTimes(2);
     expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
