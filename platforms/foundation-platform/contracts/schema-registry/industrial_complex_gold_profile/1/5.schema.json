@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.industrial_complex_gold_profile major 1 revision 4",
-  "description": "One industrial complex's Gold profile (gold.complex_catalog's row, verbatim in attributes), written create-only at gold/industrial-complex/profiles/<artifact_id>.json and served immutable on the parcel edge. Decimals (official_area_sqm, calculated_area_sqm, development_progress_percent) are exact decimal text. A field that is not required may be absent or null. Revision 2 adds the optional document_facts; revision 4 says in it how the notice stands against the official register.",
+  "title": "foundation-platform.industrial_complex_gold_profile major 1 revision 5",
+  "description": "One industrial complex's Gold profile (gold.complex_catalog's row, verbatim in attributes), written create-only at gold/industrial-complex/profiles/<artifact_id>.json and served immutable on the parcel edge. Decimals (official_area_sqm, calculated_area_sqm, development_progress_percent) are exact decimal text. A field that is not required may be absent or null. Revision 2 adds the optional document_facts; revision 4 says in it how the notice stands against the official register; revision 5 adds attributes.lon and attributes.lat.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -236,6 +236,20 @@
             "string",
             "null"
           ]
+        },
+        "lon": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Longitude (EPSG:4326) of the middle of the complex's served boundary, the point search gives it; null without a boundary."
+        },
+        "lat": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Latitude of the same point."
         },
         "source_snapshot_id": {
           "type": "string"

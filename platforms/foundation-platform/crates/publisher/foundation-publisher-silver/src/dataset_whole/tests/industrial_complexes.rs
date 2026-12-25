@@ -10,6 +10,7 @@ const FOLDER: &str = "national/industrial-complexes";
 
 /// Complexes by id, 시도, 시군구, 법정동 and name (SQL literals), and the codes they stand on.
 fn load(connection: &Connection, complexes: &[[&str; 5]]) -> anyhow::Result<()> {
+    connection.execute_batch("INSTALL spatial; LOAD spatial;")?;
     empty_inputs(connection, folder(FOLDER)?)?;
     let rows = complexes
         .iter()
@@ -24,6 +25,14 @@ fn load(connection: &Connection, complexes: &[[&str; 5]]) -> anyhow::Result<()> 
         .collect::<Vec<_>>()
         .join(" UNION ALL ");
     fill(connection, "silver.industrial_complex", &rows)?;
+    // A square in EPSG:4326 around a point in the reserved synthetic coordinates: its middle is the point.
+    fill(
+        connection,
+        "gold.industrial_complex_boundary",
+        "SELECT 'kept' AS complex_id, 4326 AS geometry_srid, 1 AS version_seq, \
+           ST_AsWKB(ST_GeomFromText('POLYGON((127.1231 36.1231, 127.1233 36.1231, 127.1233 36.1233, \
+             127.1231 36.1233, 127.1231 36.1231))')) AS geometry_wkb",
+    )?;
     fill(
         connection,
         "silver.legal_dong_code_current",
@@ -60,11 +69,11 @@ fn the_codes_are_carried_to_the_current_ones_and_named() -> anyhow::Result<()> {
             ["'split'", "'99'", "'99992'", "NULL", "'둘단지'"],
         ],
     )?;
-    assert_eq!(build(&connection, "7/8/9", STAMP)?, 4);
+    assert_eq!(build(&connection, "6/7/8/9", STAMP)?, 4);
     let found = connection
         .prepare(
             "SELECT concat_ws(' ', complex_id, coalesce(sido_code, '-'), coalesce(sigungu_code, '-'), \
-               coalesce(sido_name, '-')) FROM built ORDER BY complex_id",
+               coalesce(sido_name, '-'), round(lon, 4), round(lat, 4)) FROM built ORDER BY complex_id",
         )?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
@@ -72,7 +81,7 @@ fn the_codes_are_carried_to_the_current_ones_and_named() -> anyhow::Result<()> {
         found,
         [
             "bare - - -",
-            "kept 99 99991 가상도",
+            "kept 99 99991 가상도 127.1232 36.1232",
             // 98 has no row of its own in force: the smallest code under it names it.
             "moved 98 98999 새가상도",
             "split 99 - 가상도",
@@ -85,7 +94,7 @@ fn the_codes_are_carried_to_the_current_ones_and_named() -> anyhow::Result<()> {
         [STAMP],
         |row| row.get(0),
     )?;
-    assert_eq!(stamps, "synthetic-2099 7/8/9 0 true");
+    assert_eq!(stamps, "synthetic-2099 6/7/8/9 0 true");
     Ok(())
 }
 
@@ -94,12 +103,12 @@ fn the_digest_is_the_content_and_not_the_build_s_stamps() -> anyhow::Result<()> 
     let connection = Connection::open_in_memory()?;
     let complex = |name| [["'kept'", "'99'", "'99991'", "'9999110200'", name]];
     load(&connection, &complex("'셋단지'"))?;
-    build(&connection, "7/8/9", STAMP)?;
+    build(&connection, "6/7/8/9", STAMP)?;
     let first = digests(&connection, "complex_id")?;
-    build(&connection, "8/8/9", "2099-02-03T00:00:00Z")?;
+    build(&connection, "6/8/8/9", "2099-02-03T00:00:00Z")?;
     assert_eq!(digests(&connection, "complex_id")?, first);
     load(&connection, &complex("'넷단지'"))?;
-    build(&connection, "8/8/9", "2099-02-03T00:00:00Z")?;
+    build(&connection, "6/8/8/9", "2099-02-03T00:00:00Z")?;
     assert_ne!(digests(&connection, "complex_id")?, first);
     Ok(())
 }

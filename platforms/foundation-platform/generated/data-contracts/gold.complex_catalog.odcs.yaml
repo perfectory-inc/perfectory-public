@@ -157,6 +157,14 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "lon"
+        physicalType: "double"
+        logicalType: "number"
+        required: false
+      - name: "lat"
+        physicalType: "double"
+        logicalType: "number"
+        required: false
       - name: "source_snapshot_id"
         physicalType: "string"
         logicalType: "string"

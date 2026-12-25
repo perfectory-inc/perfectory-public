@@ -31,12 +31,9 @@ fn loaded(dongs: &str, moves: &str) -> anyhow::Result<Connection> {
         (
             "gold.industrial_complex_profile",
             "SELECT *, '99' AS sido_code, '99999' AS sigungu_code, 1 AS version_seq \
-             FROM (VALUES ('c1', '가상국가산업단지'), ('c2', '나상농공단지'), ('c3', '')) t(complex_id, name)"
+             FROM (VALUES ('c1', '가상국가산업단지', 127.1232, 36.1232), ('c2', '나상농공단지', NULL, NULL), \
+               ('c3', '', NULL, NULL)) t(complex_id, name, lon, lat)"
                 .to_owned(),
-        ),
-        (
-            "gold.industrial_complex_boundary",
-            format!("SELECT 'c1' AS complex_id, {}", square(127.1232, 36.1232)),
         ),
         (
             "gold.administrative_boundary",
@@ -108,7 +105,7 @@ fn rows(connection: &Connection, columns: &str, filter: &str) -> anyhow::Result<
 #[test]
 fn every_source_gives_its_names() -> anyhow::Result<()> {
     let connection = loaded("", "")?;
-    assert_eq!(build(&connection, "1/2/3/4/5/6/7", STAMP)?, 9);
+    assert_eq!(build(&connection, "1/2/3/4/5/6", STAMP)?, 9);
     assert_eq!(
         rows(
             &connection,
@@ -138,7 +135,7 @@ fn every_source_gives_its_names() -> anyhow::Result<()> {
 #[test]
 fn the_digest_ignores_the_stamps() -> anyhow::Result<()> {
     let connection = loaded("", "")?;
-    build(&connection, "1/2/3/4/5/6/7", STAMP)?;
+    build(&connection, "1/2/3/4/5/6", STAMP)?;
     let first = digests(&connection, "name_id")?;
     build(&connection, "8/9/10/11/12/13/14", "2099-02-03T04:05:06Z")?;
     assert_eq!(digests(&connection, "name_id")?, first);
@@ -159,7 +156,7 @@ fn a_district_is_found_by_the_district_its_dongs_came_from() -> anyhow::Result<(
         ", ('9999700000', NULL), ('9999710100', '9999810100'), ('9999710200', '9999910100'), \
            ('9999810300', '9999910100')",
     )?;
-    build(&connection, "1/2/3/4/5/6/7", STAMP)?;
+    build(&connection, "1/2/3/4/5/6", STAMP)?;
     assert_eq!(
         rows(
             &connection,

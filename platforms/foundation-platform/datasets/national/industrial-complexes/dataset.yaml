@@ -45,4 +45,7 @@ reads:
   dongs:
     table: silver.legal_dong_code
     columns: [region_cd, full_name, status]
+  shapes:
+    table: gold.industrial_complex_boundary
+    columns: [complex_id, geometry_wkb, geometry_srid]
 sql: document.sql

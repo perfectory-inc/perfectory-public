@@ -159,6 +159,14 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "lon"
+        physicalType: "double"
+        logicalType: "number"
+        required: false
+      - name: "lat"
+        physicalType: "double"
+        logicalType: "number"
+        required: false
       - name: "source_snapshot_id"
         physicalType: "string"
         logicalType: "string"
@@ -226,6 +234,7 @@ customProperties:
       - "complex_id"
   - property: "upstreamDatasets"
     value:
+      - "gold.industrial_complex_boundary"
       - "silver.industrial_complex"
       - "silver.legal_dong_code"
       - "silver.legal_dong_code_current"

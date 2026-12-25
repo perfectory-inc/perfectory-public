@@ -60,6 +60,16 @@
         "platforms/foundation-platform/datasets/national/industrial-complexes/document.sql"
       ],
       "description": "현재 시도 코드의 이름을 가장 새 법정동 스냅숏에서 읽는다(시도 행 먼저, 없으면 가장 작은 코드)."
+    },
+    {
+      "from": "gold-industrial-complex-boundary",
+      "to": "gold-industrial-complex-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/national/industrial-complexes/document.sql"
+      ],
+      "description": "산단 경계의 현재 행 중심점을 그 단지의 좌표로 싣는다. 검색과 산단 목록이 이 한 값을 읽는다."
     }
   ],
   "published_schemas": [
@@ -74,9 +84,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 3,
+        "revision": 4,
         "schema_version": "foundation-platform.industrial_complex_index.v1",
-        "reason": "part_complex_ids, optional: every part of a complex, so what stands in a complex drawn by its parts can be asked for by their ids"
+        "reason": "lon and lat, optional: the middle of the complex's served boundary, the point search gives the same complex, so a list can put it on a map"
       },
       "consumers": [
         {
@@ -125,6 +135,14 @@
               "required": false
             },
             {
+              "path": "complexes[].lon",
+              "required": false
+            },
+            {
+              "path": "complexes[].lat",
+              "required": false
+            },
+            {
               "path": "complexes[].official_area_sqm",
               "required": false
             },
@@ -151,9 +169,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 4,
+        "revision": 5,
         "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "reason": "document_facts.*.standing, total_m2 and register, optional: how the notice's table stands against the official register's area, or that no table of it could be proven"
+        "reason": "attributes.lon and attributes.lat, optional: the middle of the complex's served boundary"
       },
       "consumers": [
         {
@@ -387,6 +405,7 @@
       "pipeline_graph_edges": [
         "silver-industrial-complex-to-gold-industrial-complex-profile",
         "silver-legal-dong-code-current-to-gold-industrial-complex-profile",
+        "gold-industrial-complex-boundary-to-gold-industrial-complex-profile",
         "silver-legal-dong-code-to-gold-industrial-complex-profile"
       ],
       "expected_outcome": {

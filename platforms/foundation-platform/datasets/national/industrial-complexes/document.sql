@@ -28,6 +28,15 @@ WITH carried AS (
   FROM dongs
   WHERE status = '존재' AND length(region_cd) = 10 AND trim(full_name) <> ''
   GROUP BY 1
+), centres AS (
+  -- 경계의 가운데 점(경도, 위도). 경계가 없는 단지는 점이 없다.
+  SELECT complex_id, ST_X(point) AS lon, ST_Y(point) AS lat
+  FROM (
+    SELECT complex_id,
+           ST_Transform(ST_Centroid(ST_GeomFromWKB(geometry_wkb)),
+                        'EPSG:' || geometry_srid::VARCHAR, 'EPSG:4326', true) AS point
+    FROM shapes
+  )
 )
 SELECT p.complex_id, p.official_complex_code, p.complex_name AS name, p.complex_kind AS kind, p.status,
        p.development_stage, p.complex_kind_raw AS kind_raw, p.status_raw,
@@ -41,5 +50,7 @@ SELECT p.complex_id, p.official_complex_code, p.complex_name AS name, p.complex_
        p.hierarchy_level, p.parent_official_complex_code, p.parent_method,
        -- 표에 있지만 아무 원본도 주지 않는 세 칸.
        NULL AS calculated_area_sqm, 0 AS parcel_count, NULL AS boundary_object_key,
+       c.lon, c.lat,
        p.source_snapshot_id
 FROM placed p LEFT JOIN sido_names n ON n.sido = p.sido_now
+LEFT JOIN centres c ON c.complex_id = p.complex_id
