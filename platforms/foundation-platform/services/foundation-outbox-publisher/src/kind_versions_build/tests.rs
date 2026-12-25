@@ -108,10 +108,11 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
             .context("a lane of LANES is partitioned by 시도")?;
         let per_sido_commits = !matches!(
             kind.partitioning,
-            Partitioning::Sido {
-                per_sido_commits: false,
-                ..
-            }
+            Partitioning::FolderAtOnce(_)
+                | Partitioning::Sido {
+                    per_sido_commits: false,
+                    ..
+                }
         );
         let national = stage.national_checks();
         if per_sido_commits {
@@ -122,13 +123,14 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
             // W143: a table committed whole holds every 시도's staged files on the task's disk until
             // its one commit, and a run that dies keeps nothing (the parcel profile's partial runs
             // filled the disk, 2026-12-12..15). Only what judges every 시도 together keeps a lane
-            // whole, or a kind that places its small national inputs itself: a run of one 시도 would
+            // whole, or a kind that places its national inputs itself: a run of one 시도 would
             // read them all.
             assert!(
                 !national.is_empty()
                     || stage.batch_input().is_some()
                     || stage.change_explanation().is_some()
-                    || stage.whole_table_inputs() == stage.inputs(),
+                    || stage.whole_table_inputs() == stage.inputs()
+                    || stage.row_sets().iter().any(|set| set.prepared.is_some()),
                 "{} is committed whole with nothing that judges every 시도 together: it commits a \
                  시도 at a time",
                 kind.table
