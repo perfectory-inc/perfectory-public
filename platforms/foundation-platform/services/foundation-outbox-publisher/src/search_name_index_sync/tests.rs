@@ -182,6 +182,26 @@ fn a_parcel_is_copied_with_its_newest_point_or_none() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[test]
+fn a_copy_that_lost_the_points_of_one_sido_is_refused() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    // 시도 98 has every point but one of its thousand; 99 lost one in ten.
+    connection.execute_batch(
+        "CREATE TABLE parcels AS SELECT sido || lpad(n::VARCHAR, 17, '0') AS pnu, \
+           CASE WHEN n % (CASE sido WHEN '98' THEN 1000 ELSE 10 END) > 0 THEN 36.123 END AS lat \
+         FROM range(1000) lots(n), (VALUES ('98'), ('99')) held(sido);",
+    )?;
+    let refused = parcels_have_points(&connection, "parcels")
+        .expect_err("a 시도 whose points are gone")
+        .to_string();
+    assert!(
+        refused.contains("100 parcels of 시도 99") && !refused.contains("시도 98"),
+        "{refused}"
+    );
+    connection.execute_batch("DELETE FROM parcels WHERE starts_with(pnu, '99');")?;
+    parcels_have_points(&connection, "parcels")
+}
+
 /// Little-endian WKB of one polygon of `rings`.
 fn polygon(rings: &[&[(f64, f64)]]) -> anyhow::Result<Vec<u8>> {
     let mut wkb = vec![1, 3, 0, 0, 0];

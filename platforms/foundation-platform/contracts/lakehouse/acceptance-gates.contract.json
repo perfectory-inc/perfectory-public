@@ -506,6 +506,35 @@
       }
     },
     {
+      "id": "search_parcel_point",
+      "name": "A searched parcel has its point",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "error",
+      "description": "Per 시도 (the PNU's first two digits), the share of the current parcels of the search's served copy that no current row of gold.parcel_marker gives a point, under their own number or the one their 법정동 had before it was renumbered. A copy past it is not left, and the last one serves.",
+      "businessImpact": "A renumbered 시도 whose parcels lose their points is refused: a parcel without one is on no map and in no nearby search, and a listing on it is left off the map, with nothing said.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "ADR-0646"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"
+        ],
+        "thresholds": {
+          "parcels_without_a_point": {
+            "measure": "the share of a 시도's current parcels in the copy that have no point",
+            "mustBeLessOrEqualTo": 0.005,
+            "unit": "share",
+            "reason": "Measured 2026-12-25 (read-only): the copy whose join missed the renumbered codes had no point for any parcel of 12, for 18% of 28 and for 2.8% of 27, and with the codes followed every parcel of every 시도 has one. A parcel has none from the day the registry holds it until the markers are next built: the most new lots a 시도 got in a month of the last twelve was 0.28% of its parcels (26, July; 41 at most 0.14%), so 0.5% allows that month and refuses the smallest renumbering seen."
+          }
+        }
+      }
+    },
+    {
       "id": "table_key_unique",
       "name": "Each current row of a table is its own key",
       "type": "custom",
