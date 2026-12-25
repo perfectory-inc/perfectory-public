@@ -104,7 +104,7 @@ impl Members for StoredMembers {
 }
 
 /// The most a photo's or a paper's body may be.
-fn photo() -> DefaultBodyLimit {
+const fn photo() -> DefaultBodyLimit {
     DefaultBodyLimit::max(document::upload::MAX_BYTES)
 }
 
