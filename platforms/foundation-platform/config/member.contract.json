@@ -320,7 +320,8 @@
         "decision": { "description": "결정: 열린 초안은 null.", "enum": ["approved", "withdrawn", null], "x-member": { "pii": "none" } },
         "decided_by": { "description": "결정한 직원(토큰의 sub).", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "decided_at": { "description": "결정한 시각.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } },
-        "members": { "description": "지금 회원 수(탈퇴한 회원과 합성 회원은 뺀다): 중대한 변경을 승인하면 다시 묻는 사람 수. 초안 목록에만 있다.", "type": "integer", "minimum": 0, "x-member": { "pii": "none" } }
+        "members": { "description": "지금 회원 수(탈퇴한 회원과 합성 회원은 뺀다): 중대한 변경을 승인하면 다시 묻는 사람 수. 초안 목록에만 있다.", "type": "integer", "minimum": 0, "x-member": { "pii": "none" } },
+        "deal_requests": { "description": "이 초안을 승인하면 시행일부터 회원이 다시 동의할 때까지 멈추는 의뢰 수: 의뢰를 맡는 중개법인에 넘기는 것이 회원이 동의한 것과 다르다(이름만 고쳐도 센다). 결정된 초안과 제3자 제공이 아닌 초안은 0. 초안 목록에만 있다.", "type": "integer", "minimum": 0, "x-member": { "pii": "none" } }
       }
     },
     "TermsDecision": {
