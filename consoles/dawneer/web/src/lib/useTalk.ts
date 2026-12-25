@@ -1,0 +1,92 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
+import type { Conversation, ConversationMessage, DawneerClient } from "../api/client";
+import { type Outgoing, talkRefused } from "./talk";
+
+interface Held {
+  messages: ConversationMessage[];
+  /** The last number the server has listed. One we wrote may be past it, with the other side's between them. */
+  listed: number;
+  /** There are older ones. */
+  earlier: boolean;
+  otherRead: number;
+  state: Conversation["state"];
+}
+
+const NONE: ConversationMessage[] = [];
+const together = (some: ConversationMessage[], more: ConversationMessage[]) =>
+  [...new Map([...some, ...more].map((message) => [message.number, message])).values()].sort((a, b) => a.number - b.number);
+
+/** One conversation as it goes on: only what is new is asked, every 5 seconds while the tab is seen. */
+export function useTalk(client: DawneerClient, id: string, acts: boolean) {
+  const queries = useQueryClient();
+  const key = ["talk", id];
+  const held = () => queries.getQueryData<Held>(key);
+  const talk = useQuery({
+    queryKey: key,
+    queryFn: async (): Promise<Held> => {
+      const after = held()?.listed;
+      const got = await client.conversationMessages(id, after ? { after } : {});
+      const now = held();
+      return {
+        messages: together(now?.messages ?? NONE, got.messages),
+        listed: got.messages.at(-1)?.number ?? after ?? 0,
+        earlier: after ? (now?.earlier ?? false) : got.more,
+        otherRead: got.other_read,
+        state: got.state,
+      };
+    },
+    refetchInterval: 5_000,
+    // Kept by this screen alone: a person's words are gone when it closes.
+    gcTime: 0,
+  });
+  const earlier = useMutation({
+    mutationFn: () => client.conversationMessages(id, { before: held()?.messages[0]?.number }),
+    onSuccess: ({ messages, more }) =>
+      queries.setQueryData<Held>(key, (now) => now && { ...now, messages: together(messages, now.messages), earlier: more }),
+  });
+
+  const [outgoing, setOutgoing] = useState<Outgoing[]>([]);
+  const [written, setWritten] = useState<ReadonlyMap<number, string>>(new Map());
+  const post = async (one: Outgoing) => {
+    setOutgoing((all) => [...all.filter((other) => other.id !== one.id), one]);
+    try {
+      const message = await client.sendMessage(id, one.id, one.text);
+      setWritten((all) => new Map(all).set(message.number, one.id));
+      queries.setQueryData<Held>(key, (now) => now && { ...now, messages: together(now.messages, [message]) });
+      setOutgoing((all) => all.filter((other) => other.id !== one.id));
+      void queries.invalidateQueries({ queryKey: ["conversations"] });
+    } catch (error) {
+      const why = error instanceof Error ? talkRefused(error) : undefined;
+      setOutgoing((all) => all.map((other) => (other.id === one.id ? { ...one, state: "failed", why } : other)));
+    }
+  };
+
+  const messages = talk.data?.messages ?? NONE;
+  const theirs = messages.findLast(({ mine }) => !mine)?.number;
+  useEffect(() => {
+    if (!acts || theirs === undefined) return;
+    client.readConversation(id, theirs).then(
+      () => {
+        void queries.invalidateQueries({ queryKey: ["conversations"] });
+        void queries.invalidateQueries({ queryKey: ["deals"] });
+      },
+      // Said again when the next message comes or the conversation is opened again.
+      () => {},
+    );
+  }, [acts, client, id, queries, theirs]);
+
+  return {
+    talk,
+    messages,
+    outgoing,
+    idOf: (number: number) => written.get(number) ?? String(number),
+    earlier: talk.data?.earlier ? { onLoad: () => earlier.mutate(), failed: earlier.isError } : undefined,
+    send: (text: string) => void post({ id: crypto.randomUUID(), text, at: new Date().toISOString(), state: "sending" }),
+    resend: (which: string) => {
+      const one = outgoing.find((other) => other.id === which);
+      if (one) void post({ ...one, state: "sending" });
+    },
+  };
+}
