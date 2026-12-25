@@ -929,7 +929,6 @@
         "tables": {
           "gold.land_use_zone_area_by_tile": "gold.regulation_zone_tile_index",
           "gold.map_edit_stale": "gold.stale_map_edit",
-          "gold.real_transaction_region_stats_versions": "gold.real_transaction_region_statistics",
           "intelligence.document_fact": "silver.document_fact",
           "intelligence.document_fact_outcome": "silver.document_fact_outcome",
           "intelligence.document_text_outcome": "silver.document_text_outcome",
@@ -958,7 +957,6 @@
           "gold.parcel_register_masters",
           "gold.parcel_regulation_zones",
           "gold.parcel_sub_parcels",
-          "gold.real_transaction_region_stats",
           "gold.unit_price",
           "silver.building_register_apartment_price",
           "silver.unit_official_price"

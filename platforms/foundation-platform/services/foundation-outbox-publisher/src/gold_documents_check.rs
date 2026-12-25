@@ -196,11 +196,11 @@ mod tests {
             Ok(ByPnuLane::Parcel)
         ));
         assert_eq!(
-            DocumentRules::load("gold.real_transaction_region_stats")
+            DocumentRules::load("gold.search_name")
                 .await?
                 .err()
                 .as_deref(),
-            Some("no by-PNU lane bakes gold.real_transaction_region_stats")
+            Some("no by-PNU lane bakes gold.search_name")
         );
         Ok(())
     }

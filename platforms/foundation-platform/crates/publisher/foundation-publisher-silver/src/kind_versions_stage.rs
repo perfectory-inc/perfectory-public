@@ -274,13 +274,6 @@ pub trait KindVersionsStage: Sync {
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         vec![CODE_CHANGE_SOURCE.as_str()]
     }
-    /// What besides the code moves every row of a time-dependent kind: its period.
-    ///
-    /// The real transactions' build month, recorded after the run's code version,
-    /// so a new period rebuilds whole as a new code version does. None by default.
-    fn period(&self) -> Option<String> {
-        None
-    }
     /// The tables of the kind's rows (each loaded per 시도 by [`load_region`]).
     fn row_sets(&self) -> Vec<RowSet>;
     /// Whether each row carries its parcel's place id (the kind line's `place_identity`):
