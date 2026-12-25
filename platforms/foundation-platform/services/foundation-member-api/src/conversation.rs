@@ -165,7 +165,7 @@ pub struct LastMessage {
     /// 글. 사진만 보냈으면 비어 있다. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null.
     #[schema(required = true)]
     pub text: Option<String>,
-    /// 함께 보낸 사진의 수.
+    /// 함께 보낸 사진의 수. `text` 가 null 이면 0.
     pub photos: i64,
     /// 우리 쪽이 썼다.
     pub mine: bool,
@@ -341,15 +341,15 @@ async fn all_shown(
                 changed_at: row.other_changed_at,
                 changed_to: row.other_changed_to.map(|person| person.0),
             },
-            last_message: row
-                .last_id
-                .zip(row.last_at)
-                .map(|(message_id, sent_at)| LastMessage {
-                    text: words.remove(&message_id),
-                    photos: row.last_photos,
+            last_message: row.last_id.zip(row.last_at).map(|(message_id, sent_at)| {
+                let text = words.remove(&message_id);
+                LastMessage {
+                    photos: text.as_ref().map_or(0, |_| row.last_photos),
+                    text,
                     mine: row.last_side == Some(row.side),
                     sent_at,
-                }),
+                }
+            }),
             unread: row.unread,
             state: row.state,
             mine_to_open: row.mine_to_open,
