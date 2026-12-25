@@ -10,10 +10,13 @@ import {
   myConversation,
   myConversationMessages,
   myConversations,
+  type NewConversationReport,
   readConversation,
   reopenConversation,
+  reportMessage,
   sendMessage,
   unblockConversation,
+  unsendMessage,
 } from "@perfectory/platform/member";
 import { unreadNotificationsQueryKey } from "@perfectory/platform/member/query";
 import {
@@ -26,6 +29,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { forgetStale, type ReadyPhoto, uploadPhotos } from "./talk-photos";
 
 /** 열어 둔 대화와 목록을 다시 묻는 간격. 가려진 창에서는 묻지 않아요. */
 const TALK_MS = 5_000;
@@ -106,7 +110,7 @@ export const saidQuery = (id: string) =>
       } while (page.more && page.messages.length > 0);
       // 묻는 동안 지난 글이 위에 붙었을 수 있어요.
       const now = client.getQueryData<ConversationMessages>(saidKey(id)) ?? had;
-      return { ...page, more: now.more, messages: joined(now.messages, fresh) };
+      return withoutUnsent({ ...page, more: now.more, messages: joined(now.messages, fresh) });
     },
     refetchInterval: TALK_MS,
     refetchOnWindowFocus: true,
@@ -124,13 +128,30 @@ async function readEarlier(client: QueryClient, id: string): Promise<void> {
 }
 
 /** 보내려는 글. `key` 가 같으면 다시 보내도 글은 하나예요. */
-type Saying = { readonly key: string; readonly text: string };
+type Saying = {
+  readonly key: string;
+  readonly text: string;
+  readonly photos: readonly ReadyPhoto[];
+};
 
-/** 화면의 글 하나: 서버가 받은 것이거나, 아직 가지 않은 내 것. */
-export type Line = { readonly id: string } & (
+/** 화면의 글 하나: 서버가 받은 것이거나, 아직 가지 않은 내 것. `photos` 는 이 창에서 붙인 사진이라, 보낸 뒤에도 다시 받지 않아요. */
+export type Line = { readonly id: string; readonly photos?: readonly ReadyPhoto[] | undefined } & (
   | { readonly said: ConversationMessage; readonly error?: never; readonly text?: never }
   | { readonly said?: never; readonly text: string; readonly error: unknown }
 );
+
+/** 지운 글은 이미 받아 둔 것도 비워요. */
+const withoutUnsent = (page: ConversationMessages): ConversationMessages => {
+  const unsent = new Set(page.unsent);
+  return {
+    ...page,
+    messages: page.messages.map((said) =>
+      unsent.has(said.number) && !said.unsent
+        ? { ...said, text: "", photos: [], unsent: true }
+        : said,
+    ),
+  };
+};
 
 /** 대화의 글을 읽고, 쓰고, 읽은 것을 알려요. 못 보낸 글은 다른 화면에 다녀와도 남아 있어요. */
 export function useSaid(id: string) {
@@ -142,8 +163,13 @@ export function useSaid(id: string) {
     // 적은 차례대로 하나씩 가요.
     scope: { id: `talk:${id}` },
     gcTime: Number.POSITIVE_INFINITY,
-    mutationFn: async ({ key, text }: Saying) =>
-      (await sendMessage({ ...at(id), body: { text }, headers: { "Idempotency-Key": key } })).data,
+    mutationFn: async ({ key, text, photos }: Saying) => {
+      const photo_ids = await uploadPhotos(id, photos);
+      const headers = { "Idempotency-Key": key };
+      const body = { text, ...(photo_ids.length > 0 && { photo_ids }) };
+      return (await sendMessage({ ...at(id), body, headers })).data;
+    },
+    onError: (error, { photos }) => forgetStale(error, photos),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: TALKS_KEY });
       void client.invalidateQueries({ queryKey: saidKey(id) });
@@ -159,14 +185,19 @@ export function useSaid(id: string) {
   });
   // 같은 글을 다시 보냈으면 마지막 것만.
   const mine = [...new Map(tries.map((each) => [each.key, each])).values()];
-  const keyOf = new Map(mine.map(({ data, key }) => [data?.number, key]));
+  const mineOf = new Map(mine.map((each) => [each.data?.number, each]));
   const messages = joined(
-    read.data?.messages ?? [],
     mine.flatMap(({ data }) => data ?? []),
+    read.data?.messages ?? [],
   );
   const lines: Line[] = [
-    ...messages.map((said) => ({ id: keyOf.get(said.number) ?? String(said.number), said })),
-    ...mine.filter(({ data }) => !data).map(({ key, text, error }) => ({ id: key, text, error })),
+    ...messages.map((said) => {
+      const { key, photos } = mineOf.get(said.number) ?? {};
+      return { id: key ?? String(said.number), said, photos };
+    }),
+    ...mine
+      .filter(({ data }) => !data)
+      .map(({ key, text, photos, error }) => ({ id: key, text, photos, error })),
   ];
   useRead(id, read.data?.messages.at(-1)?.number);
   return {
@@ -176,10 +207,11 @@ export function useSaid(id: string) {
       failed: earlier.isError,
       load: () => earlier.isPending || earlier.mutate(),
     },
-    say: (text: string) => say.mutate({ key: crypto.randomUUID(), text }),
-    again: (key: string) => {
-      const text = mine.find((each) => each.key === key)?.text;
-      if (text) say.mutate({ key, text });
+    say: (text: string, photos: readonly ReadyPhoto[]) =>
+      say.mutate({ key: crypto.randomUUID(), text, photos }),
+    again: (id: string) => {
+      const had = mine.find(({ key }) => key === id);
+      if (had) say.mutate({ key: id, text: had.text, photos: had.photos });
     },
   };
 }
@@ -223,3 +255,30 @@ export function useTurn(id: string) {
       Promise.all([TALKS_KEY, ["talk"]].map((queryKey) => client.invalidateQueries({ queryKey }))),
   });
 }
+
+/** 보낸 글을 지워요. 상대에게서도 사라져요. */
+export function useUnsay(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (number: number) => {
+      await unsendMessage({ path: { conversation_id: id, number } });
+    },
+    onSuccess: (_, number) =>
+      client.setQueryData<ConversationMessages>(
+        saidKey(id),
+        (now) => now && withoutUnsent({ ...now, unsent: [...now.unsent, number] }),
+      ),
+    onSettled: () =>
+      Promise.all(
+        [TALKS_KEY, saidKey(id)].map((queryKey) => client.invalidateQueries({ queryKey })),
+      ),
+  });
+}
+
+/** 받은 글을 신고해요. 상대에게는 알리지 않아요. */
+export const useReport = (id: string) =>
+  useMutation({
+    mutationFn: async ({ number, ...body }: NewConversationReport & { number: number }) => {
+      await reportMessage({ path: { conversation_id: id, number }, body });
+    },
+  });

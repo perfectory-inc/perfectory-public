@@ -28,6 +28,52 @@
     "closed": "닫힌 대화예요",
     "blocked": "차단한 대화예요",
     "noText": "아직 글이 없어요",
+    "unsent": "지운 글이에요",
+    "photos": "사진 {count, number}장",
+    "write": {
+      "note": "신분증, 통장, 계약서는 여기에 올리지 마세요.",
+      "notPhoto": "{name} 파일은 사진으로 열리지 않아요",
+      "tooMany": "한 번에 {count}장까지 보낼 수 있어요"
+    },
+    "acts": {
+      "report": {
+        "do": "신고하기",
+        "title": "무엇이 문제인가요?",
+        "what": "직원이 이 글과 앞뒤 글을 확인해요. 누가 신고했는지 상대에게 말하지 않아요.",
+        "pick": "무엇이 문제인지 하나 골라 주세요",
+        "reason": {
+          "fraud": "사기 같아요",
+          "abuse": "욕설을 해요",
+          "advertising": "광고예요",
+          "personal_data": "다른 사람의 개인정보가 있어요",
+          "other": "다른 문제예요"
+        },
+        "note": {
+          "fraud": "먼저 돈을 보내라거나, 매물이 가짜 같아요",
+          "personal_data": "신분증, 통장, 계약서 같은 것"
+        },
+        "memo": "어떤 문제인가요?",
+        "memoHelp": "적지 않아도 돼요. 확인하는 직원만 봐요.",
+        "done": "신고했어요",
+        "doneWhat": "직원이 확인할게요.",
+        "doneOrBlock": "직원이 확인할게요. 이 사람의 연락을 더 받고 싶지 않으면 차단할 수 있어요.",
+        "close": "닫기",
+        "failed": "신고하지 못했어요. 잠시 뒤에 다시 해 주세요",
+        "refused": {
+          "too_many_reports": "오늘은 더 신고할 수 없어요. 내일 다시 해 주세요"
+        }
+      },
+      "unsay": {
+        "do": "지우기",
+        "title": "이 글을 지울까요?",
+        "what": "상대에게도 보이지 않게 돼요. 지워도 30일 동안은 상대가 신고하면 직원이 볼 수 있어요.",
+        "done": "글을 지웠어요",
+        "failed": "지우지 못했어요. 잠시 뒤에 다시 해 주세요",
+        "refused": {
+          "unsend_too_late": "보낸 지 24시간이 지나서 지울 수 없어요"
+        }
+      }
+    },
     "talk": {
       "title": "대화",
       "gone": "볼 수 없는 대화예요",
@@ -60,6 +106,7 @@
         "close": "대화 닫기",
         "reopen": "다시 열기",
         "block": "차단하기",
+        "blockThem": "이 사람 차단하기",
         "blockBrokerage": "이 중개법인의 연락 그만 받기",
         "unblock": "차단 풀기"
       },
@@ -80,7 +127,9 @@
         "conversation_closed": "닫힌 대화라 보내지 못했어요",
         "conversation_blocked": "지금은 서로 글을 보낼 수 없어요",
         "conversation_paused": "상대가 지금은 연락을 받을 수 없어요",
-        "message_invalid": "비어 있거나 너무 길어서 보내지 못했어요"
+        "message_invalid": "비어 있거나 너무 길어서 보내지 못했어요",
+        "not_a_photo": "사진으로 열리지 않는 파일이 있어서 보내지 못했어요",
+        "too_many_uploads": "오늘 보낼 수 있는 사진을 다 썼어요. 내일 다시 보내 주세요"
       }
     },
     "new": {
