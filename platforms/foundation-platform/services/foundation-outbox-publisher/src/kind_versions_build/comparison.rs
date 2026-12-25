@@ -414,11 +414,19 @@ struct Cut {
     /// The rounds their documents drop, and those of them still to close.
     rounds: i64,
     open_rounds: i64,
-    /// Of the parcels, those still past the ceiling were what their rounds share written once, and the most bytes one
-    /// of them would take.
+    /// Of the parcels, those still past the ceiling were what their rounds share written once.
     parcels_once: i64,
+    /// The most rounds a parcel has, and the most bytes the rounds of one would take uncut: as they are written, and
+    /// were what they share written once. With each, how many parcels would take more than [`HEAVY`].
+    most_rounds: i64,
+    most_bytes: i64,
+    heavy_parcels: i64,
     most_bytes_once: i64,
+    heavy_parcels_once: i64,
 }
+
+/// The bytes past which a phone is not handed a document in one read.
+const HEAVY: u32 = 1024 * 1024;
 
 impl Cut {
     fn add(&mut self, other: &Self) {
@@ -426,7 +434,11 @@ impl Cut {
         self.rounds += other.rounds;
         self.open_rounds += other.open_rounds;
         self.parcels_once += other.parcels_once;
+        self.most_rounds = self.most_rounds.max(other.most_rounds);
+        self.most_bytes = self.most_bytes.max(other.most_bytes);
+        self.heavy_parcels += other.heavy_parcels;
         self.most_bytes_once = self.most_bytes_once.max(other.most_bytes_once);
+        self.heavy_parcels_once += other.heavy_parcels_once;
     }
 }
 
@@ -443,29 +455,37 @@ fn cut_of(connection: &Connection, placed: &Placed, document: &str) -> anyhow::R
     connection
         .query_row(
             &format!(
-                "WITH cut AS ( \
-                   SELECT pnu, count(*) - coalesce(any_value(json_array_length({document}, '$.rounds')), 0) AS dropped \
-                   FROM {rounds} LEFT JOIN built USING (pnu) GROUP BY pnu HAVING dropped > 0), \
+                "WITH counted AS ( \
+                   SELECT pnu, count(*) AS held, \
+                     held - coalesce(any_value(json_array_length({document}, '$.rounds')), 0) AS dropped \
+                   FROM {rounds} LEFT JOIN built USING (pnu) GROUP BY pnu), \
                  held AS ( \
                    SELECT *, CAST(entry_json AS JSON) AS entry, \
                      row_number() OVER (PARTITION BY pnu ORDER BY {closes} DESC) <= dropped AND {open} AS lost_open \
-                   FROM {rounds} JOIN cut USING (pnu)), \
-                 own AS ( \
+                   FROM {rounds} JOIN (FROM counted WHERE dropped > 0) USING (pnu)), \
+                 entries AS ( \
                    SELECT pnu, any_value(dropped) AS dropped, count(*) FILTER (lost_open) AS open_dropped, \
-                     sum(length(entry_json) + 1 - coalesce(list_sum(list_transform({within}, \
-                       lambda part: length(CAST(part AS VARCHAR)))), 0)) AS bytes \
+                     sum(length(entry_json) + 1) AS bytes, \
+                     sum(coalesce(list_sum(list_transform({within}, \
+                       lambda part: length(CAST(part AS VARCHAR)))), 0)) AS repeated \
                    FROM held GROUP BY pnu), \
-                 shared AS ( \
-                   SELECT pnu, sum(length(part)) AS bytes FROM ( \
-                     SELECT DISTINCT pnu, unnest(list_concat(CAST({within} AS VARCHAR[]), {beside})) AS part FROM held) \
+                 parts AS ( \
+                   SELECT pnu, coalesce(sum(length(part)) FILTER (within), 0) AS within_once, \
+                     coalesce(sum(length(part)) FILTER (NOT within), 0) AS beside_once \
+                   FROM (SELECT DISTINCT pnu, true AS within, unnest(CAST({within} AS VARCHAR[])) AS part FROM held \
+                     UNION ALL \
+                     SELECT DISTINCT pnu, false, unnest(CAST({beside} AS VARCHAR[])) FROM held) \
                    GROUP BY pnu), \
-                 once AS ( \
-                   SELECT dropped, open_dropped, CAST(own.bytes + coalesce(shared.bytes, 0) AS BIGINT) AS bytes \
-                   FROM own LEFT JOIN shared USING (pnu)) \
+                 sized AS ( \
+                   SELECT dropped, open_dropped, CAST(bytes + coalesce(beside_once, 0) AS BIGINT) AS whole, \
+                     CAST(whole - repeated + coalesce(within_once, 0) AS BIGINT) AS once \
+                   FROM entries LEFT JOIN parts USING (pnu)) \
                  SELECT count(*), CAST(coalesce(sum(dropped), 0) AS BIGINT), \
-                   CAST(coalesce(sum(open_dropped), 0) AS BIGINT), count(*) FILTER (bytes > {ceiling}), \
-                   coalesce(max(bytes), 0) \
-                 FROM once"
+                   CAST(coalesce(sum(open_dropped), 0) AS BIGINT), count(*) FILTER (once > {ceiling}), \
+                   coalesce((SELECT max(held) FROM counted), 0), \
+                   coalesce(max(whole), 0), count(*) FILTER (whole > {HEAVY}), \
+                   coalesce(max(once), 0), count(*) FILTER (once > {HEAVY}) \
+                 FROM sized"
             ),
             [],
             |row| {
@@ -474,7 +494,11 @@ fn cut_of(connection: &Connection, placed: &Placed, document: &str) -> anyhow::R
                     rounds: row.get(1)?,
                     open_rounds: row.get(2)?,
                     parcels_once: row.get(3)?,
-                    most_bytes_once: row.get(4)?,
+                    most_rounds: row.get(4)?,
+                    most_bytes: row.get(5)?,
+                    heavy_parcels: row.get(6)?,
+                    most_bytes_once: row.get(7)?,
+                    heavy_parcels_once: row.get(8)?,
                 })
             },
         )
@@ -910,8 +934,12 @@ mod tests {
                 rounds: 3,
                 open_rounds: 1,
                 parcels_once: 1,
-                // Three entries of 29 bytes and a comma, less two of the three photo lists, and one item.
-                most_bytes_once: 3 * 30 - 2 * 12 + 4,
+                most_rounds: 3,
+                // Three entries of 29 bytes and a comma, and one item; then less two of the three photo lists.
+                most_bytes: 3 * 30 + 4,
+                heavy_parcels: 0,
+                most_bytes_once: 3 * 30 + 4 - 2 * 12,
+                heavy_parcels_once: 0,
             }
         );
         Ok(())
