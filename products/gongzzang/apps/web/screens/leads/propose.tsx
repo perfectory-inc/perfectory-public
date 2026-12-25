@@ -71,6 +71,10 @@ export function Propose({
     .map((held) => ({ held, fit: fits(held, conditions) }))
     .toSorted((a, b) => Number(b.fit) - Number(a.fit));
 
+  const shared = listings.some(
+    ({ held: { listing, state } }) => listing.listing_id === picked && state.co_brokerage,
+  );
+
   const submit = () => {
     if (!picked || propose.isPending) return;
     if (picked === NEW) return router.push(ROUTES.listings.newForLead(lead_id) as Route);
@@ -95,9 +99,11 @@ export function Propose({
               {refusalDetail(propose.error, t("failedWhat"))}
             </Alert>
           ) : (
-            <Text typography="caption" color="tertiary">
-              {t("agree")}
-            </Text>
+            !shared && (
+              <Text typography="caption" color="tertiary">
+                {t("agree")}
+              </Text>
+            )
           )
         }
         footer={

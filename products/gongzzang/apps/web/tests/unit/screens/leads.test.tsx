@@ -203,6 +203,15 @@ describe("제안하기", () => {
     expect(router.push).toHaveBeenLastCalledWith("/me/leads/l1");
   });
 
+  it("공동중개가 켜진다고 먼저 말하고, 이미 켜진 매물이면 말하지 않아요", async () => {
+    listings = [ours("12", {}, { co_brokerage: false }), ours("13", {}, { co_brokerage: true })];
+    open();
+    fireEvent.click(await screen.findByRole("radio", { name: /다다동 12/ }));
+    expect(screen.getByText(P.agree)).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /다다동 13/ }));
+    expect(screen.queryByText(P.agree)).toBeNull();
+  });
+
   it("거절되면 이유를 말하고 그대로 있어요", async () => {
     listings = [ours("12")];
     propose = () => refusal(409, "request_ended");
