@@ -118,7 +118,8 @@ function describeDecision(
     case "listing_rejected":
       return t(detail.still_shown ? "rejected.stillShown" : "rejected.description");
     case "listing_given_back":
-      return t(detail.still_shown === false ? "listingGivenBack.inReview" : "listingGivenBack.plain");
+      if (detail.in_review) return t("listingGivenBack.inReview");
+      return t(detail.still_shown === false ? "listingGivenBack.closed" : "listingGivenBack.plain");
     case "listing_report_decided":
       return t(detail.outcome ? `reportDecided.outcome.${detail.outcome}` : "reportDecided.plain");
     case "listing_taken_down":

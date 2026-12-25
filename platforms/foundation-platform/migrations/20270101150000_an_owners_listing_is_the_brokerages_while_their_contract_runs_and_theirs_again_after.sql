@@ -9,8 +9,8 @@ CREATE TABLE listing.entrustment (
     -- The owner's last version before it was the brokerage's: whom it goes back to, and what a review had checked. Null
     -- of one the brokerage listed itself for an owner who never did: it ends with its contract.
     from_version integer,
-    -- The member service's request to sell it.
-    request_id uuid NOT NULL,
+    -- The member service's request to sell it; none once that is erased with its member.
+    request_id uuid REFERENCES member.deal_request (request_id) ON DELETE SET NULL,
     starts_on date NOT NULL,
     ends_on date NOT NULL,
     recorded_at timestamptz NOT NULL DEFAULT now(),
@@ -19,10 +19,13 @@ CREATE TABLE listing.entrustment (
     CONSTRAINT it_ends_after_it_starts CHECK (starts_on <= ends_on),
     CONSTRAINT it_was_the_owners_before CHECK (from_version < version)
 );
+CREATE INDEX entrustment_of_a_request ON listing.entrustment (request_id);
 
 -- The one contract a listing is under: its newest, while the brokerage that wrote it has the listing.
 CREATE VIEW listing.entrusted AS
-SELECT e.listing_id, e.version, e.from_version, e.request_id, e.starts_on, e.ends_on, l.organization_id
+SELECT e.listing_id, e.version, e.from_version, e.request_id, e.starts_on, e.ends_on, l.organization_id,
+       -- One the brokerage took off the market for now goes back too; one it sold stays.
+       l.publication = 'closed' AND l.closed_reason <> 'withdrawn' AS ended
   FROM listing.entrustment e
   JOIN listing.listing_version v USING (listing_id, version)
   JOIN listing.listing l ON l.listing_id = e.listing_id AND l.organization_id = v.organization_id
@@ -57,7 +60,7 @@ CREATE VIEW listing.entrust_news AS
 SELECT v.listing_id, v.version, v.written_tx, v.recorded_at, v.action = 'release' AS given_back,
        CASE v.action WHEN 'release' THEN v.organization_id ELSE prior.organization_id END AS organization_id,
        CASE v.action WHEN 'release' THEN v.owner_member_id ELSE prior.owner_member_id END AS owner_member_id,
-       v.revision = 'in_review' AS in_review, v.body->>'category' AS category,
+       v.publication = 'published' AS shown, v.revision = 'in_review' AS in_review, v.body->>'category' AS category,
        CASE WHEN l.place_id = v.body #>> '{parcels,0,place_id}' THEN listing.address_end(l.address) END AS address
   FROM listing.listing_version v
   JOIN listing.listing_version prior ON prior.listing_id = v.listing_id AND prior.version = v.version - 1
@@ -126,7 +129,8 @@ CREATE OR REPLACE VIEW listing.listing_of AS
 -- The erasure and the standing run write only what is theirs, one rule for both roles. The erasure run ends an old
 -- listing of no organization with the fields it stood with, and lets an organization have its own without its owner; the
 -- standing run ends an organization's, and once the brokerage's contract or the brokerage is over it gives an owner's
--- listing back as it stands, to go on being shown or, of other land by then, to a review, and ends one no owner listed.
+-- listing back as it stands, to go on being shown, to a review when it is of other land by then, or as closed as the
+-- brokerage left it, and ends one no owner listed.
 CREATE OR REPLACE FUNCTION listing.eraser_appends_only_a_closing() RETURNS trigger
     LANGUAGE plpgsql SET search_path = listing, pg_temp AS $$
 BEGIN
@@ -154,17 +158,20 @@ BEGIN
           JOIN listing.listing now ON now.listing_id = e.listing_id AND now.version = NEW.version - 1
           JOIN listing.listing_version prior ON prior.listing_id = now.listing_id AND prior.version = now.version
           LEFT JOIN listing.listing_version was ON was.listing_id = e.listing_id AND was.version = e.from_version
-         WHERE e.listing_id = NEW.listing_id AND now.publication = 'published'
+         WHERE e.listing_id = NEW.listing_id AND (now.publication = 'published' OR now.closed_reason = 'withdrawn')
            AND prior.contract = NEW.contract AND prior.published_at IS NOT DISTINCT FROM NEW.published_at
            AND CASE WHEN was.version IS NULL
-                    THEN EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = e.listing_id)
+                    THEN now.publication = 'published'
+                         AND EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = e.listing_id)
                          AND (NEW.publication, NEW.revision, NEW.closed_reason) = ('closed', 'none', 'withdrawn')
                          AND NEW.organization_id = prior.organization_id AND NEW.organization_kind = prior.organization_kind
                          AND NEW.owner_member_id IS NOT DISTINCT FROM prior.owner_member_id AND NEW.body = now.body
                     ELSE (EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = e.listing_id)
                           OR EXISTS (SELECT FROM member.organization_ending o
                                       WHERE o.organization_id = e.organization_id AND (o.closed OR o.empty_since IS NOT NULL)))
-                         AND (NEW.publication, NEW.revision) IN (('published', 'none'), ('unpublished', 'in_review'))
+                         AND CASE now.publication
+                             WHEN 'published' THEN (NEW.publication, NEW.revision) IN (('published', 'none'), ('unpublished', 'in_review'))
+                             ELSE (NEW.publication, NEW.revision, NEW.closed_reason) = ('closed', 'none', 'withdrawn') END
                          AND NEW.organization_id = was.organization_id AND NEW.organization_kind = was.organization_kind
                          AND NEW.owner_member_id IS NOT DISTINCT FROM member.in_charge(was.organization_id, was.owner_member_id)
                          AND NEW.body - 'transaction_method' - 'real_ownership_verified'

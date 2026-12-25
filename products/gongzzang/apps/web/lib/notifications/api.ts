@@ -48,6 +48,7 @@ export const NotificationDetailSchema = z
   .object({
     visibility: z.enum(["private", "verified_business", "public"]).optional().catch(undefined),
     still_shown: z.boolean().optional().catch(undefined),
+    in_review: z.boolean().optional().catch(undefined),
     outcome: z
       .enum(["taken_down", "already_down", "no_problem", "acted"])
       .optional()

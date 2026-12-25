@@ -103,13 +103,14 @@ const TELL_DECIDED_REPORTS: &str = concat!(
 );
 
 /// Tells who answers for an owner's listing ([`who_holds_it`]) that the brokerage has it now, or that it is theirs again and
-/// whether it is shown. A contract written again is no news.
+/// whether it is shown, waits for a review, or is closed as the brokerage left it. A contract written again is no news.
 const TELL_ENTRUSTED: &str = concat!(
     "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
      SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, \
          CASE WHEN e.given_back THEN 'listing_given_back' ELSE 'listing_entrusted' END, 'listing', e.listing_id::text, \
          jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address, \
-             'still_shown', CASE WHEN e.given_back THEN NOT e.in_review END)) \
+             'still_shown', CASE WHEN e.given_back THEN e.shown END, \
+             'in_review', CASE WHEN e.given_back AND e.in_review THEN true END)) \
      FROM listing.entrust_news e ",
     who_holds_it!(),
     "JOIN member.member_current m ON m.member_id = holder.member_id AND m.left_at IS NULL \

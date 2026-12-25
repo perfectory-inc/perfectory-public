@@ -67,7 +67,8 @@ describe("a notification", () => {
     ["deal_seller_refused", null, "파는 분이 직접 연락만 받아요", null],
     ["listing_entrusted", null, "앞서 직접 나눈 대화는 넘어가지 않고", EDIT],
     ["listing_given_back", { still_shown: true }, "직거래 매물로 다시 보여요", EDIT],
-    ["listing_given_back", { still_shown: false }, "바뀌어 검토하고 있어요", EDIT],
+    ["listing_given_back", { still_shown: false, in_review: true }, "바뀌어 검토하고 있어요", EDIT],
+    ["listing_given_back", { still_shown: false }, "내려 둔 채로 돌아왔어요", EDIT],
     ["deal_seller_withdrew", null, "중개 계약은 끝나는 날까지 이어져요", null],
     ["conversation_message", null, "새 글이 왔어요", null],
   ])("%s %j", (kind, detail, words, href) => {

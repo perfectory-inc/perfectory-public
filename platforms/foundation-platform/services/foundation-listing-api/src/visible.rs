@@ -25,10 +25,10 @@ macro_rules! listed_by_someone {
 pub const LISTED_BY_SOMEONE: &str = listed_by_someone!("EXISTS ");
 
 /// Whether the brokerage may show the listing still: one whose contract is over is its owner's again once the daily run
-/// gives it back, and until then no one's to be sold through it.
+/// gives it back, and until then no one's to be sold through it. Read once a query: they are the few a run is late for.
 macro_rules! under_contract {
     () => {
-        " AND NOT EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = l.listing_id)"
+        " AND l.listing_id <> ALL (ARRAY(SELECT c.listing_id FROM listing.contract_over c))"
     };
 }
 
