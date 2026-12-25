@@ -275,7 +275,7 @@ it("writes the seller's contract on the listing's own version, and says why a li
     .mockResolvedValueOnce(theirs)
     .mockResolvedValueOnce(theirs)
     .mockResolvedValue(seller({ listing_id: id(2), listing: card(), listing_version: 9, contract: { starts_on: "2020-01-02", ends_on: "2999-01-02" } }));
-  const entrustListing = vi.fn().mockRejectedValueOnce(new ApiError(409, "x", "not_published")).mockResolvedValueOnce({});
+  const entrustListing = vi.fn().mockRejectedValueOnce(new ApiError(409, "x", "being_changed")).mockResolvedValueOnce({});
   const user = one({ deal: read, entrustListing });
   await user.click(await screen.findByRole("button", { name: "계약 적고 옮기기" }));
   await user.click(dialog().getByRole("button", { name: "계약 적고 옮기기" }));
@@ -284,7 +284,7 @@ it("writes the seller's contract on the listing's own version, and says why a li
   await user.click(dialog().getByRole("button", { name: /끝나는 날/ }));
   await user.click(screen.getByRole("button", { name: /오늘/ }));
   await user.click(dialog().getByRole("button", { name: "계약 적고 옮기기" }));
-  expect(await dialog().findByText(/지금 나와 있는 매물만 맡을 수 있습니다/)).toBeTruthy();
+  expect(await dialog().findByText(/매도자가 고치던 내용이 남아 있습니다/)).toBeTruthy();
   await user.click(dialog().getByRole("button", { name: "계약 적고 옮기기" }));
   const today = koreaToday();
   expect(entrustListing).toHaveBeenLastCalledWith(id(2), 8, { request_id: id(1), contract_starts_on: today, contract_ends_on: today });
