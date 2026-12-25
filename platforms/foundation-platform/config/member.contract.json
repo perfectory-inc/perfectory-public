@@ -67,7 +67,9 @@
     "deal_staff": ["Admin", "DealAgent"],
     "deal_staff_reason": "The staff roles that read the members' requests for help buying and what members write to the brokerage, and open the name and phone of one who asked: the agents of the brokerage that takes the requests, and the administrator. The list names no one; every request read, every contact opened and every answer with a message writes one audit event naming the request or the conversation and the member by id.",
     "deal_agents": ["DealAgent"],
-    "deal_agents_reason": "The staff role that works on a request: takes it, calls, sends a listing and ends it. The administrator does not by that role alone: offering a listing is a broker's work, done by the brokerage's own people."
+    "deal_agents_reason": "The staff role that works on a request: takes it, calls, sends a listing and ends it. The administrator does not by that role alone: offering a listing is a broker's work, done by the brokerage's own people.",
+    "deal_managers": ["Admin"],
+    "deal_managers_reason": "The staff role that sees how many open requests each agent has and leaves a departed agent's to no one: the one that gives and takes the staff's rights."
   },
   "title": "Members and customers",
   "$defs": {

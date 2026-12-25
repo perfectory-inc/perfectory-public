@@ -4,6 +4,7 @@
 //! request is open (`member.shown_listing`, which the listing service reads); a seller names what they sell, one a request.
 //! Local offices the agent tells of a buyer ([`office`]) propose listings of theirs, and learn no one's name.
 
+pub mod assignee;
 pub mod http;
 pub mod office;
 pub mod rules;

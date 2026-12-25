@@ -181,9 +181,9 @@ pub struct StaffDealListing {
 // No `Debug`: a memo may name a person.
 #[derive(Serialize, ToSchema)]
 pub struct DealStep {
-    /// 무엇: asked 의뢰함, changed 조건을 고침, confirmed 아직 찾는다고 답함, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, listed 맡은 곳을 매물로 올림, `offices_told` 지역 중개사에게 알림(`detail.offices`: 이번에 새로 알린 사무소의 수), contracted 매수자와 중개 계약함(`detail.starts_on`, `detail.ends_on`), `sale_signed` 매매 계약함(`detail.signed_on`, `detail.settle_on`), `sale_broken` 매매 계약이 깨짐, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`).
+    /// 무엇: asked 의뢰함, changed 조건을 고침, confirmed 아직 찾는다고 답함, assigned 맡음(`detail.to`), unassigned 맡은 사람을 비움(`detail.from`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, listed 맡은 곳을 매물로 올림, `offices_told` 지역 중개사에게 알림(`detail.offices`: 이번에 새로 알린 사무소의 수), contracted 매수자와 중개 계약함(`detail.starts_on`, `detail.ends_on`), `sale_signed` 매매 계약함(`detail.signed_on`, `detail.settle_on`), `sale_broken` 매매 계약이 깨짐, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`).
     #[schema(
-        pattern = "^(asked|changed|confirmed|assigned|called|sent|unsent|answered|seller_refused|listed|offices_told|contracted|sale_signed|sale_broken|next_contact|memo|agreed|ended)$"
+        pattern = "^(asked|changed|confirmed|assigned|unassigned|called|sent|unsent|answered|seller_refused|listed|offices_told|contracted|sale_signed|sale_broken|next_contact|memo|agreed|ended)$"
     )]
     pub kind: String,
     /// 누가: `member`, `system`, 아니면 직원의 id(`assigned_to` 와 같은 값).

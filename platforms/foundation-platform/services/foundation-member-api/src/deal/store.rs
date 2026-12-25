@@ -11,8 +11,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::{
-    Actor, Again, Card, Conditions, DealContract, EndReason, HandledBy, Purpose, Said, Side,
-    Status, Words,
+    assignee::DealAssignee, Actor, Again, Card, Conditions, DealContract, EndReason, HandledBy,
+    Purpose, Said, Side, Status, Words,
 };
 pub(crate) use crate::erasure::lock;
 use crate::{
@@ -572,6 +572,51 @@ pub async fn assign(
     .execute(tx)
     .await?;
     Ok(())
+}
+
+/// How many open requests each staff member has who has any.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn assignees(pool: &PgPool) -> sqlx::Result<Vec<DealAssignee>> {
+    sqlx::query_as(
+        "SELECT assigned_to AS staff_id, count(*) AS open FROM member.deal_request \
+         WHERE status <> 'ended' AND assigned_to IS NOT NULL GROUP BY assigned_to ORDER BY assigned_to",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// Leaves every open request of the staff member `agent` to no one, each as far as it had come: how many.
+///
+/// # Errors
+/// The store cannot be written; the members done before it stay done, and asked again it goes on.
+pub async fn release(pool: &PgPool, agent: &str) -> sqlx::Result<u64> {
+    let members: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT member_id FROM member.deal_request WHERE assigned_to = $1 AND status <> 'ended'",
+    )
+    .bind(agent)
+    .fetch_all(pool)
+    .await?;
+    let mut released = 0;
+    for member_id in members {
+        let mut tx = pool.begin().await?;
+        lock(&mut tx, member_id).await?;
+        released += sqlx::query(
+            "WITH moved AS (UPDATE member.deal_request SET version = version + 1, assigned_to = NULL \
+                 WHERE member_id = $1 AND assigned_to = $2 AND status <> 'ended' RETURNING request_id, version) \
+             INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor, detail) \
+             SELECT request_id, version, gen_random_uuid(), 'unassigned', $3, jsonb_build_object('from', $2::text) FROM moved",
+        )
+        .bind(member_id)
+        .bind(agent)
+        .bind(Actor::System.to_string())
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+    }
+    Ok(released)
 }
 
 /// Ends the open requests of `member_id`, `only` that one when given (with the key its end was asked with): what was sent
