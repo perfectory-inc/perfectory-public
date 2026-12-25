@@ -98,7 +98,11 @@ function Contact(): React.ReactElement {
   return (
     <PanelSection>
       {mine.isPending ? (
-        <Skeleton size="block" />
+        <Stack gap="4">
+          <Skeleton />
+          <Skeleton />
+          <Skeleton />
+        </Stack>
       ) : (
         <Stack>
           <Text as="h3" typography="title">

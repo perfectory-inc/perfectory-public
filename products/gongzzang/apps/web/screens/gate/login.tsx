@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePostPage } from "@/lib/http/post-page";
 import { API, ROUTES } from "@/lib/routes";
-import { SocialButton } from "@/parts/social-button";
+import { SOCIAL_LOGOS, SocialButton } from "@/parts/social-button";
 import { Inquiry } from "../inquiry";
 import type { LoginFailure } from "./login-failures";
 import { Head } from "./pieces";
@@ -40,6 +40,11 @@ export function Login({
     const korean = `korean.${name.toLowerCase()}`;
     return t.has(korean) ? t(korean) : name;
   };
+
+  const socials = idps.flatMap(({ id, name }) => {
+    const logo = SOCIAL_LOGOS.get(name.toLowerCase());
+    return logo ? [{ id, name, logo }] : [];
+  });
 
   const started = useRef(asking || failure !== null);
   useEffect(() => {
@@ -94,13 +99,14 @@ export function Login({
       {head}
       {said}
       {failure === "locked" && <Inquiry />}
-      {idps.length > 0 && (
+      {socials.length > 0 && (
         <>
           <Stack gap="8">
-            {idps.map(({ id, name }) => (
+            {socials.map(({ id, name, logo }) => (
               <SocialButton
                 key={id}
                 name={name}
+                logo={logo}
                 onPress={() => post(API.auth.signInIdp, { authRequest, idpId: id })}
               >
                 {t("with", { name: inKorean(name) })}
