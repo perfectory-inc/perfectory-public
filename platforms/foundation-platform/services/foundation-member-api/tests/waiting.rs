@@ -15,7 +15,7 @@ use uuid::{uuid, Uuid};
 
 const WAITING: Uuid = uuid!("99999999-0000-7000-8000-000000000001");
 
-/// The synthetic member [`WAITING`] with a contact and an office.
+/// The synthetic member [`WAITING`] with a contact, an office and a request for help buying.
 const MEMBER: &str = "
 INSERT INTO member.member (member_id, zitadel_sub) VALUES ('99999999-0000-7000-8000-000000000001', 'sub-waiting');
 INSERT INTO member.contact_version (contact_id, version, member_id, name)
@@ -30,7 +30,11 @@ INSERT INTO member.document (document_id, member_id, kind, object_key, sha256, m
 VALUES ('99999999-0000-7000-8000-000000000004', '99999999-0000-7000-8000-000000000001', 'seal_certificate',
         'business-documents/seal', repeat('a', 64), 'image/png', 1),
        ('99999999-0000-7000-8000-000000000005', '99999999-0000-7000-8000-000000000001', 'power_of_attorney',
-        'business-documents/attorney', repeat('b', 64), 'image/png', 1);";
+        'business-documents/attorney', repeat('b', 64), 'image/png', 1);
+INSERT INTO member.deal_notice (version, organization_id, fee_percent) VALUES (1, '99999999-0000-7000-8000-000000000003', 0.5);
+INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, idempotency_key)
+VALUES ('99999999-0000-7000-8000-000000000006', '99999999-0000-7000-8000-000000000001', 1, 'own_use', '{}', 'received', 1,
+        '99999999-0000-7000-8000-000000000006');";
 
 /// A store with [`WAITING`] in it, who has not left, and what the erasure run works with.
 struct World {
@@ -118,6 +122,9 @@ async fn a_member_waiting_to_be_erased_stays_left_after_a_restore_and_loses_only
         for restored in [false, true] {
             if restored {
                 world.forget().await?;
+                sqlx::query("UPDATE member.deal_request SET status = 'received', end_reason = NULL, ended_at = NULL")
+                    .execute(&world.admin)
+                    .await?;
             }
             let nobody = Uuid::now_v7();
             world.ledger.append(nobody, 1, Step::Left).await?;
@@ -142,6 +149,10 @@ async fn a_member_waiting_to_be_erased_stays_left_after_a_restore_and_loses_only
                 (0, 1, 1, "power_of_attorney".to_owned()),
                 "no place is theirs now, and nothing else of theirs is deleted"
             );
+            let request: Option<String> = sqlx::query_scalar("SELECT end_reason FROM member.deal_request")
+                .fetch_one(&world.admin)
+                .await?;
+            assert_eq!(request.as_deref(), Some("member_left"), "restored: {restored}");
         }
         assert_eq!(
             world.papers.deleted(),

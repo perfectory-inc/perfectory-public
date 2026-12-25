@@ -1,4 +1,4 @@
-"""A listing's reviewers, and the member API's office verifier, are roles of the platform project, by the same keys.
+"""A listing's reviewers, and the member API's office verifier and brokerage agents, are roles of the platform project, by the same keys.
 
 What failing this prevents: a contract naming a staff role the platform Zitadel does not define (or spells otherwise),
 so no token ever carries it and every review or office placement is answered 403.
@@ -30,10 +30,12 @@ class AListingsReviewersAreRolesOfThePlatformProject(unittest.TestCase):
         member = json.loads(
             (PLATFORM / "config" / "member.contract.json").read_text(encoding="utf-8")
         )
-        self.assertLessEqual(
-            set(member["x-member"]["office_staff"]),
-            {role["key"] for role in applications["roles"]},
-        )
+        for staff in ("office_staff", "deal_staff", "deal_agents"):
+            self.assertLessEqual(
+                set(member["x-member"][staff]),
+                {role["key"] for role in applications["roles"]},
+                staff,
+            )
 
 
 if __name__ == "__main__":

@@ -109,7 +109,8 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
 /// The member service's terms: the browser asks `/api/member/<path>` and only these are relayed to
 /// `<api edge>/v1/<path>`: the published versions, and the drafts staff write and another staff member
 /// approves; and members' claims to an office or a business, their places in them and the documents they uploaded,
-/// which staff check and decide; and customers' mail to the inquiry address, read alone. The member
+/// which staff check and decide; customers' mail to the inquiry address, read alone; and members' requests for help buying,
+/// which the brokerage's agents take. The member
 /// API checks the staff roles and the two-person rule; this list only narrows what a signed-in browser can ask for.
 const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
     (Method::GET, &[Literal("terms"), Literal("versions")]),
@@ -220,6 +221,31 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
     (
         Method::GET,
         &[Literal("staff"), Literal("inquiries"), MailId],
+    ),
+    // Members' requests for help buying: the list, one opened with the listings that may be sent, its member's contact,
+    // a listing sent, and what an agent does.
+    (Method::GET, &[Literal("staff"), Literal("deal-requests")]),
+    (
+        Method::GET,
+        &[Literal("staff"), Literal("deal-requests"), Uuid],
+    ),
+    (
+        Method::GET,
+        &[
+            Literal("staff"),
+            Literal("deal-requests"),
+            Uuid,
+            Literal("listings"),
+        ],
+    ),
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("deal-requests"),
+            Uuid,
+            OneOf(&["contact", "sends", "steps"]),
+        ],
     ),
 ];
 
@@ -470,6 +496,22 @@ mod tests {
         assert!(member_allowed(&Method::GET, "staff/inquiries/abc123"));
         assert!(!member_allowed(&Method::GET, "staff/inquiries/a%2Fb"));
         assert!(!member_allowed(&Method::POST, "staff/inquiries/abc123"));
+        assert!(member_allowed(&Method::GET, "staff/deal-requests"));
+        assert!(!member_allowed(&Method::POST, "staff/deal-requests"));
+        let deal = format!("staff/deal-requests/{member}");
+        for (method, rest) in [
+            (Method::GET, ""),
+            (Method::GET, "/listings"),
+            (Method::POST, "/contact"),
+            (Method::POST, "/sends"),
+            (Method::POST, "/steps"),
+        ] {
+            assert!(member_allowed(&method, &format!("{deal}{rest}")), "{rest}");
+        }
+        assert!(
+            !member_allowed(&Method::GET, &format!("{deal}/contact")),
+            "a contact is opened, never fetched ahead"
+        );
         assert!(
             !member_allowed(&Method::POST, "staff/members/not-a-uuid/memberships"),
             "a staff route takes a member id alone"

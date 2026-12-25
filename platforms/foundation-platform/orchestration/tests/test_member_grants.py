@@ -18,7 +18,8 @@ GRANT_FILES = [PLATFORM / "infra" / "compose" / "grant-foundation-runtime.sql",
 MEMBER_ROLE = "foundation_member"
 ERASE_ROLE = "foundation_member_erase"
 # The erasure run reads who left, appends a leaving a restore took back (and its audit event), and deletes the rows of
-# the kinds erased on leaving and the kept kinds past their period (rejoin checks, consents); it rewrites nothing.
+# the kinds erased on leaving and the kept kinds past their period (rejoin checks, consents). It rewrites nothing but that
+# a leaving ends the member's requests for help buying.
 ERASE_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_member_erase",
     "GRANT SELECT ON TABLE member.member TO foundation_member_erase",
@@ -31,14 +32,17 @@ ERASE_GRANTS = {
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
     "member.membership_version, member.identity_verification, member.refused_attempt, "
     "member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document, "
-    "member.member_suspension, member.gongzzang_import, member.paper_statement, member.access_record "
+    "member.member_suspension, member.gongzzang_import, member.deal_request, member.paper_statement, member.access_record "
     "TO foundation_member_erase",
+    "GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase",
+    "GRANT INSERT ON TABLE member.deal_request_step TO foundation_member_erase",
     # Which of a member's papers are for a listing that closed, and when it did.
     "GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase",
     "GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase",
 }
 # How a claim stands (each move is a row of claim_decision too), when a paper's file was stored, a reading's start and
-# finish, when a notification was read, and how far the news of listings is told. All else is only added to.
+# finish, when a notification was read, how far the news of listings is told, and how a request for help buying and what
+# was sent for it stand (each move is a row of deal_request_step). All else is only added to.
 MEMBER_REWRITES = {
     "GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member",
     "GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member",
@@ -47,14 +51,20 @@ MEMBER_REWRITES = {
     "GRANT UPDATE (stored_at) ON TABLE member.document TO foundation_member",
     "GRANT UPDATE (started_at, finished_at, pages, unread_fields, unread_reason, waits_for, rules, held, read_values, address) "
     "ON TABLE member.document_reading TO foundation_member",
+    "GRANT UPDATE (version, purpose, conditions, status, end_reason, assigned_to, next_contact_on, worked_at, ended_at) "
+    "ON TABLE member.deal_request TO foundation_member",
+    "GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at) ON TABLE member.deal_offer TO foundation_member",
 }
 IMPORT_ROLE = "foundation_member_import"
-# The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing.
+# The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing but that a
+# leaving ends the member's requests for help buying.
 IMPORT_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_member_import",
     "GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import",
     "GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version, "
     "member.identity_verification, member.identity_record, member.gongzzang_import TO foundation_member_import",
+    "GRANT SELECT, UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_import",
+    "GRANT INSERT ON TABLE member.deal_request_step TO foundation_member_import",
     # Their offices (owner 2026-12-21): the roster read, an office or business and a membership version added.
     "GRANT SELECT ON TABLE member.real_estate_broker_member, member.real_estate_broker_office, "
     "member.membership_current TO foundation_member_import",
@@ -75,9 +85,9 @@ RESTORE_CHECK_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO platform_admin",
     "GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin",
 }
-# What the member role holds outside the schema member: three views the listing schema makes for it, whose a listing is,
-# what a review said of it and what a report's decision did, and no listing itself.
-OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news"}
+# What the member role holds outside the schema member: four views the listing schema makes for it, whose a listing is,
+# what a review said of it, what a report's decision did and what may be sent to a member, and no listing itself.
+OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer"}
 RUNTIME_ROLE = "foundation_api"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.
@@ -107,7 +117,8 @@ LISTING_GRANTS = {role: {f"GRANT {held} TO {role}" for held in ("USAGE ON SCHEMA
         "SELECT (member_id) ON TABLE member.acting_member",
         "SELECT (organization_id, member_id, kind, role, joined_at) ON TABLE member.membership_current",
         "SELECT (organization_id) ON TABLE member.organization_open",
-        "SELECT (organization_id, standing) ON TABLE member.organization_standing"),
+        "SELECT (organization_id, standing) ON TABLE member.organization_standing",
+        "SELECT (member_id, listing_id) ON TABLE member.shown_listing"),
     "foundation_listing_eraser": (
         "SELECT (member_id) ON TABLE member.acting_member",
         "SELECT (organization_id) ON TABLE member.organization_open"),

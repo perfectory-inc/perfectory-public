@@ -27,7 +27,7 @@ use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    audit,
+    audit, deal,
     papers::{Area, PaperStore, S3Papers},
     vault::{MemberKeys, S3MemberKeys},
     Answer, AppState,
@@ -219,8 +219,14 @@ pub(crate) async fn lock(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result
 }
 
 /// Appends the version that makes `member_id` one who left, or one who is here, unless the newest says so already: a
-/// copy of it with `left_at` set or empty. The version it appended, if it appended one.
+/// copy of it with `left_at` set or empty. Their requests end with their leaving, and stay ended when they come back.
+/// The version it appended, if it appended one.
 async fn follow(tx: &mut PgConnection, member_id: Uuid, leaves: bool) -> sqlx::Result<Option<i32>> {
+    if leaves {
+        // First, for the import role writes nothing of one who left.
+        let reason = deal::EndReason::MemberLeft;
+        deal::store::end(tx, member_id, None, deal::Actor::Member, reason).await?;
+    }
     sqlx::query_scalar(
         "INSERT INTO member.member_version (member_id, version, kind, contact_id, left_at) \
          SELECT member_id, version + 1, kind, contact_id, CASE WHEN $2 THEN now() END \
@@ -537,7 +543,7 @@ fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'stati
 
 /// What a leaving member's rows are deleted by, each table's in turn.
 /// A notification the member caused goes with theirs.
-pub const ERASED: [(&str, &str); 14] = [
+pub const ERASED: [(&str, &str); 15] = [
         ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
         ("interest_version", "DELETE FROM member.interest_version WHERE member_id = $1"),
         ("listing_event", "DELETE FROM member.listing_event WHERE owner_member_id = $1"),
@@ -550,6 +556,8 @@ pub const ERASED: [(&str, &str); 14] = [
         ("listing_document", "DELETE FROM member.listing_document WHERE document_id IN \
           (SELECT document_id FROM member.document WHERE member_id = $1)"),
         ("document", "DELETE FROM member.document WHERE member_id = $1"),
+        // Its steps and the listings sent for it go with it.
+        ("deal_request", "DELETE FROM member.deal_request WHERE member_id = $1"),
         ("paper_statement", "DELETE FROM member.paper_statement WHERE member_id = $1"),
         ("member_suspension", "DELETE FROM member.member_suspension WHERE member_id = $1"),
         ("identity_verification", "DELETE FROM member.identity_verification WHERE member_id = $1"),
