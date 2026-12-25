@@ -4,3 +4,4 @@ pub mod files;
 pub mod pages;
 pub mod posts;
 pub mod releases;
+pub mod windows;

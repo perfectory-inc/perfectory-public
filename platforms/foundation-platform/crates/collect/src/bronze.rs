@@ -31,7 +31,10 @@ use crate::{
     bulk_streaming_bronze::BronzeStreamingObjectStorageWriter,
     content_spool::spool_payload,
     media_store::MediaStore,
-    mode::releases::{Body, Listed, Spool},
+    mode::{
+        releases::{Body, Listed, Spool},
+        windows::Given,
+    },
     seen::Seen,
     source::Whole,
     spec::{Dataset, FileFormat, Mode, Spec},
@@ -180,12 +183,66 @@ impl<'a> Bronze<'a> {
             .await
     }
 
+    /// Lands one file a provider gave by the day, under the provider's own name of it.
+    ///
+    /// # Errors
+    /// Bronze holds other bytes under that name, or the ledger or the store refuses.
+    pub async fn given(&mut self, file: &Given) -> anyhow::Result<()> {
+        if self.seen.get(&file.id) == Some(String::from(Sha256Hex::of(&file.bytes)).as_str()) {
+            return Ok(());
+        }
+        let format = self.format_of(&file.bytes);
+        let mut identity = self.identity(file.id.clone(), format.extension());
+        identity.provider_snapshot_date = file.day.or(identity.provider_snapshot_date);
+        let provider_file = ProviderFile {
+            id: file.id.clone(),
+            name: file.name.clone(),
+        };
+        let named = |plan: &mut PublicDataBulkFilePlan| {
+            for (name, said) in file.said.as_object().into_iter().flatten() {
+                plan.request_params[name] = said.clone();
+            }
+            Ok(())
+        };
+        let landed = self
+            .whole(
+                identity,
+                file.bytes.to_vec(),
+                format.content_type(),
+                Some(provider_file),
+                named,
+            )
+            .await?;
+        self.saw(&file.id, &landed.checksum_sha256, landed.run_id, landed.new)
+            .await
+    }
+
     async fn named_by_bytes(
         &self,
         identity: PublicDataBulkFileIdentity,
         bytes: Vec<u8>,
         content_type: &str,
         provider_file: Option<ProviderFile>,
+    ) -> anyhow::Result<Landed> {
+        let named = |plan: &mut PublicDataBulkFilePlan| {
+            let key = build_bronze_content_object_key(&plan.object_key, &plan.checksum_sha256);
+            plan.object_key = key.with_context(|| {
+                format!("failed to content-qualify {}", plan.object_key.as_str())
+            })?;
+            Ok(())
+        };
+        self.whole(identity, bytes, content_type, provider_file, named)
+            .await
+    }
+
+    /// Lands one file as `identity` plans it and `named` amends the plan.
+    async fn whole(
+        &self,
+        identity: PublicDataBulkFileIdentity,
+        bytes: Vec<u8>,
+        content_type: &str,
+        provider_file: Option<ProviderFile>,
+        named: impl FnOnce(&mut PublicDataBulkFilePlan) -> anyhow::Result<()> + Send,
     ) -> anyhow::Result<Landed> {
         let at = self.at;
         let source = self.spec.catalog_entry(self.dataset, at)?;
@@ -207,11 +264,7 @@ impl<'a> Bronze<'a> {
                 content_type: content_type.to_owned(),
             })
             .with_context(|| format!("failed to plan a Bronze object of {}", source.slug))?;
-            plan.object_key =
-                build_bronze_content_object_key(&plan.object_key, &plan.checksum_sha256)
-                    .with_context(|| {
-                        format!("failed to content-qualify {}", plan.object_key.as_str())
-                    })?;
+            named(&mut plan)?;
             Ok(plan)
         };
         land_file(self.ledger, self.storage, landing, plan).await

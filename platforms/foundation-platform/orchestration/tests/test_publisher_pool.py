@@ -22,7 +22,6 @@ CONTRACT = PLATFORM / "config" / "ledger-database.contract.json"
 # command -> (the modules that make its pool, the pool each makes: "connect" or "connect_concurrent")
 LANE_COMMANDS = {
     "collect": {"crates/collect/src/run.rs": {"connect"}},
-    "collect-juso-electronic-map": {f"{SERVICE}/juso_electronic_map_collect.rs": {"connect"}},
     # Its children open the steward database one step at a time.
     "run-lineage-stewardship": {f"{SERVICE}/lineage_review_items_load.rs": {"connect"},
                                 f"{SERVICE}/lineage_steward_fold.rs": {"connect"}},

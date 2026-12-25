@@ -3,6 +3,7 @@
 use std::{future::Future, time::Duration};
 
 use anyhow::{anyhow, Context};
+use bytes::Bytes;
 use collection_domain::CollectionError;
 use outbound_http_infrastructure::{
     execute_paced, redact_transport_error, AttemptError, OutboundHttpError, ProviderRate,
@@ -110,10 +111,21 @@ impl Http {
     /// # Errors
     /// As [`Self::text`].
     pub async fn bytes(&self, what: &str, request: RequestBuilder) -> anyhow::Result<Vec<u8>> {
+        Ok(self.answer(what, request).await?.body.into())
+    }
+
+    /// As [`Self::bytes`], with the headers.
+    ///
+    /// # Errors
+    /// As [`Self::text`].
+    pub async fn answer(
+        &self,
+        what: &str,
+        request: RequestBuilder,
+    ) -> anyhow::Result<Answer<Bytes>> {
         let read =
             |response: Response| async { response.bytes().await.map_err(|e| lost(what, &e)) };
-        let answer = there(what, self.ask(what, request, read).await?)?;
-        Ok(answer.body.into())
+        there(what, self.ask(what, request, read).await?)
     }
 
     /// Whether `url` is on the host the source's files are asked from.

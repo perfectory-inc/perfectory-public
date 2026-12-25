@@ -26,6 +26,7 @@ use crate::{
     mode::{
         posts::{self, walk},
         releases::{distinct, newest_first, receive, Catalogue, Spool},
+        windows,
     },
     seen::Seen,
     source::Source,
@@ -47,6 +48,17 @@ pub async fn run() -> anyhow::Result<()> {
     let storage = live_write_bronze_object_storage_from_env().await?;
     let http = Http::new(&spec, &spec.base_url)?;
     let at = Utc::now();
+    if let Make::Feed(make) = kind {
+        let feed = make(&spec)?;
+        let mut outs = Vec::new();
+        for dataset in datasets {
+            let seen = seen_of(&pool, &spec, dataset, storage.as_ref(), kind).await?;
+            let out = Bronze::new(&spec, dataset, seen, &ledger, storage.as_ref(), at);
+            outs.push((dataset.windows()?, out));
+        }
+        let failed = windows::walk(feed.as_ref(), spec.windows()?, &http, &mut outs).await;
+        return end(outs.iter().map(|(_, out)| out.landed()).sum(), failed);
+    }
     let regions = match kind {
         Make::Regions(_) => Some(code_go_kr::regions(&pool, &ledger, at).await?),
         _ => None,
@@ -89,7 +101,9 @@ pub async fn run() -> anyhow::Result<()> {
                     Ok(()) => Vec::new(),
                 }
             }
-            (Make::Board(_), _) => bail!("{} is no board", dataset.slug),
+            (Make::Board(_) | Make::Feed(_), _) => {
+                bail!("{} is of another shape than its source", dataset.slug)
+            }
             (Make::Answers(make, _), _) => {
                 let listed = match &dataset.answers()?.asked_of {
                     Some(list) => {
@@ -127,6 +141,11 @@ pub async fn run() -> anyhow::Result<()> {
         );
         landed += out.landed();
     }
+    end(landed, failed)
+}
+
+/// Ends the run: with what it landed, or as failed.
+fn end(landed: usize, failed: Failed) -> anyhow::Result<()> {
     let left = ended(failed)?;
     let word = if landed == 0 { "unchanged" } else { "changed" };
     pipes::outcome_warned(word, None, left.as_deref());
@@ -165,7 +184,7 @@ async fn seen_of(
 }
 
 /// What failed of a run, by name.
-type Failed = Vec<(String, anyhow::Error)>;
+pub type Failed = Vec<(String, anyhow::Error)>;
 
 /// What failed as one error, of the provider's own class when the provider is behind every failure: the run then ends as
 /// one whose provider did not serve, or as one that is not worth asking again soon. Each failure is in the log.
