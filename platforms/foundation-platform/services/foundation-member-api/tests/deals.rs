@@ -849,3 +849,78 @@ async fn a_member_who_leaves_is_no_ones_to_call_from_the_next_request_on() -> Te
     })
     .await
 }
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_card_says_its_hoists_and_the_agent_what_else_is_on_the_parcel() -> TestResult {
+    run_in_production_database("deal_card", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let store = &deals.rig.admin;
+        let load = rows::load(store).await?;
+        rows::roster_office(store, load, "99999-2099-00003", "영업중").await?;
+        let rival = rows::organization(store, Kind::Brokerage, "99999-2099-00003").await?;
+        let broker = member(store, "sub-rival", "합성 다른 중개사").await?;
+        rows::place(store, rival, broker, Role::Representative, "roster").await?;
+        let ours = (deals.brokerage, "brokerage");
+        let direct = (business(store).await?, "business");
+        let hidden = out(store, ours, "private", ("factory", 1)).await?;
+        let owners = out(store, direct, "public", ("factory", 1)).await?;
+        let rivals = out(store, (rival, "brokerage"), "public", ("factory", 1)).await?;
+        let locked = out(
+            store,
+            (rival, "brokerage"),
+            "verified_business",
+            ("factory", 1),
+        )
+        .await?;
+        let elsewhere = out(store, ours, "public", ("factory", 1)).await?;
+        let hoist = |ton: f64| json!({ "lifting_type": "hoist", "capacity_ton": ton });
+        let spaces = json!([
+            { "facilities": { "hoist_cranes": [hoist(2.8), hoist(10.0)] } },
+            { "facilities": { "hoist_cranes": [hoist(2.8), {}] } },
+            {},
+        ]);
+        for (listing, place, spaces) in [
+            (hidden, "place-1", spaces),
+            (owners, "place-1", json!([])),
+            (rivals, "place-1", json!([])),
+            (locked, "place-1", json!([])),
+            (elsewhere, "place-2", json!([])),
+        ] {
+            sqlx::query(
+                "UPDATE listing.listing SET place_id = $2, body = body || jsonb_build_object('spaces', $3::jsonb, \
+                     'parcels', jsonb_build_array(jsonb_build_object('place_id', $2::text))) WHERE listing_id = $1",
+            )
+            .bind(listing)
+            .bind(place)
+            .bind(spaces)
+            .execute(store)
+            .await?;
+        }
+
+        let request_id = deals.ask().await?;
+        let path = format!("{STAFF}/{request_id}/listings?match=any");
+        let (_, page) = deals.rig.get(&deals.agent, &path).await?;
+        let items = page["items"].as_array().ok_or("no listings")?;
+        let one = |listing: Uuid| items.iter().find(|one| one["listing_id"] == json!(listing));
+        assert_eq!(items.len(), 3, "{page}");
+        let of = |listing: Uuid| one(listing).map(|one| one["others_on_parcel"].clone());
+        assert_eq!(of(hidden), Some(json!(2)), "the owner's own and the rival's that anyone sees");
+        assert_eq!(of(owners), Some(json!(2)));
+        assert_eq!(of(elsewhere), Some(json!(0)));
+
+        let hoists = json!([
+            { "lifting_type": "hoist", "capacity_ton": 10.0, "count": 1 },
+            { "lifting_type": "hoist", "capacity_ton": 2.8, "count": 2 },
+            { "lifting_type": null, "capacity_ton": null, "count": 1 },
+        ]);
+        assert_eq!(one(hidden).map(|one| &one["card"]["hoists"]), Some(&hoists));
+        assert_eq!(one(owners).map(|one| &one["card"]["hoists"]), Some(&json!([])));
+        assert_eq!(deals.send(request_id, hidden).await?.0, 200);
+        let mine = deals.mine(request_id).await?;
+        assert_eq!(mine["listings"][0]["card"]["hoists"], hoists);
+        assert!(!mine.to_string().contains("others_on_parcel"));
+        Ok(())
+    })
+    .await
+}
