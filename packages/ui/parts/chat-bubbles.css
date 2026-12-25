@@ -106,8 +106,9 @@
   color: var(--fg-inverse);
 }
 
+/* Gives way before the bubble does: a long name wraps rather than narrow what was said. */
 .chat__when {
-  flex: none;
+  flex: 0 1000 auto;
   color: var(--fg-tertiary);
   font-size: var(--text-caption-small-size);
   line-height: var(--text-caption-small-line);
