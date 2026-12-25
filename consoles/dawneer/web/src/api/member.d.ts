@@ -267,6 +267,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/conversations/{conversation_id}/messages/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 이 대화에서 이 말이 든 글을 찾는다. */
+        get: operations["searchMyConversation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/conversations/{conversation_id}/messages/{number}": {
         parameters: {
             query?: never;
@@ -780,6 +797,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/saved-replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내가 자주 쓰는 말들. */
+        get: operations["mySavedReplies"];
+        /** 내가 자주 쓰는 말들을 이 목록으로 바꾼다. 하나를 더하거나 고치거나 지울 때도 목록을 통째로 보낸다. */
+        put: operations["changeSavedReplies"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/standing": {
         parameters: {
             query?: never;
@@ -1241,6 +1276,23 @@ export interface paths {
         put?: never;
         /** 담당자가 답한다. 글에는 그때의 이름과 중개사 명부의 구분이 적힌다. */
         post: operations["staffSendMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversations/{conversation_id}/messages/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 이 대화에서 이 말이 든 글을 찾는다. 찾은 답마다 감사 기록이 남는다. */
+        get: operations["staffSearchConversation"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1775,6 +1827,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/saved-replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 담당자 자신이 자주 쓰는 말들. */
+        get: operations["staffSavedReplies"];
+        /** 담당자 자신이 자주 쓰는 말들을 이 목록으로 바꾼다. 하나를 더하거나 고치거나 지울 때도 목록을 통째로 보낸다. 회원의 이름이나 연락처는 적지 않는다: 회원이 탈퇴해도 지워지지 않는다. */
+        put: operations["staffChangeSavedReplies"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/sessions": {
         parameters: {
             query?: never;
@@ -2278,6 +2348,7 @@ export interface components {
             author: null | components["schemas"]["ConversationAuthor"];
             /** @description 바로 내가 썼다. 같은 쪽의 동료가 쓴 글이면 false 다. 지우기는 내가 쓴 글에만 된다. */
             by_me: boolean;
+            listing: null | components["schemas"]["ConversationListing"];
             /** @description 우리 쪽이 썼다. */
             mine: boolean;
             /**
@@ -2287,6 +2358,7 @@ export interface components {
             number: number;
             /** @description 함께 보낸 사진, 보낸 차례대로. */
             photos: components["schemas"]["ConversationPhoto"][];
+            reply_to: null | components["schemas"]["RepliedMessage"];
             /**
              * Format: date-time
              * @description 쓴 때.
@@ -3079,6 +3151,13 @@ export interface components {
             /** @description 회원의 이름. 회원 정보에 이름이 없으면 null. */
             member_name: string | null;
         };
+        /** @description 대화에서 찾은 글들. 앞뒤의 글은 `myConversationMessages` 의 `before` 와 `after` 로 읽는다. */
+        FoundMessages: {
+            /** @description 찾은 글들 가운데 새것 50개까지, 순번 차례로. 지운 글은 나오지 않는다. */
+            messages: components["schemas"]["ConversationMessage"][];
+            /** @description 더 오래된 것이 있다. */
+            more: boolean;
+        };
         /** @description 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름이나 휴대폰 번호를 바꿨거나 본인인증한 이름이 없는 회원이 다시 한다. */
         IdentityRecord: {
             /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>". 받은 값은 모두 회원의 열쇠로 잠가 두고, 이름과 휴대폰 번호는 이 회원의 연락처가 된다. */
@@ -3171,6 +3250,8 @@ export interface components {
         };
         /** @description 마지막 글. */
         LastMessage: {
+            /** @description 매물을 보냈다. 화면은 글이 비었으면 "매물을 보냈어요"라고 적는다. */
+            listing: boolean;
             /** @description 우리 쪽이 썼다. */
             mine: boolean;
             /**
@@ -3532,9 +3613,19 @@ export interface components {
         };
         /** @description 새 글. */
         NewMessage: {
+            /**
+             * Format: uuid
+             * @description 함께 보낼 매물. 매물의 대화에서 매물을 맡은 쪽이 자기 매물만 보내고, 상대가 지금 볼 수 있는 것만 된다.
+             */
+            listing_id?: string | null;
             /** @description 함께 보낼 사진, 보일 차례대로. 이 대화에 내가 올렸고 아직 보내지 않은 것만 된다. */
             photo_ids?: string[];
-            /** @description 글. 사진을 함께 보내면 비어 있어도 된다. */
+            /**
+             * Format: int32
+             * @description 이 순번의 글에 답한다.
+             */
+            reply_to?: number | null;
+            /** @description 글. 사진이나 매물을 함께 보내면 비어 있어도 된다. */
             text: string;
         };
         /** @description 로그인할 이메일과 비밀번호. */
@@ -4214,6 +4305,27 @@ export interface components {
              */
             seal_certificate_id?: string | null;
         };
+        /** @description 답장이 가리키는 글. */
+        RepliedMessage: {
+            /** @description 매물을 보낸 글이다. */
+            listing: boolean;
+            /** @description 우리 쪽이 썼다. */
+            mine: boolean;
+            /**
+             * Format: int32
+             * @description 순번.
+             */
+            number: number;
+            /**
+             * Format: int64
+             * @description 함께 보낸 사진의 수.
+             */
+            photos: number;
+            /** @description 앞의 100자까지. 사진이나 매물만 보냈거나 지운 글이면 비어 있다. */
+            text: string;
+            /** @description 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다. */
+            unsent: boolean;
+        };
         /** @description 돌아오는 회원의 본인확인. */
         Return: {
             /** @description 본인인증 결과 토큰, `<handle>.<web_transaction_id>`. */
@@ -4250,6 +4362,11 @@ export interface components {
             division: string | null;
             /** @description 명부대로면 어느 역할인가. 대표가 아닌 공인중개사가 소속공인중개사(`broker`)다. */
             role: components["schemas"]["MembershipRole"];
+        };
+        /** @description 자주 쓰는 말들, 적어 둔 차례로. */
+        SavedReplies: {
+            /** @description 말들. 하나가 1자에서 1000자다. */
+            texts: string[];
         };
         /** @description 외부 로그인 끝. */
         SignInFinish: {
@@ -5580,6 +5697,8 @@ export interface operations {
             query?: {
                 /** @description 이 매물의 것만. 없으면 모두. */
                 listing_id?: string;
+                /** @description 상대의 이름이나 매물의 주소, 의뢰 번호에 이 말이 든 것만. 나눈 글에서는 찾지 않는다. */
+                q?: string;
                 /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
                 page_size?: number;
                 /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
@@ -5908,7 +6027,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            /** @description 나의 대화가 아니거나(`no_such_conversation`), 답하려는 글이 없거나 지워졌다(`no_such_message`). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -5922,8 +6041,50 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 사진 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`). */
+            /** @description 사진이나 매물 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`). 함께 보낼 매물이 우리 매물이 아니거나 상대가 지금 볼 수 없다(`listing_not_shown`). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchMyConversation: {
+        parameters: {
+            query: {
+                /** @description 찾을 말. 큰 글자와 작은 글자는 가리지 않고, 비었으면 아무것도 나오지 않는다. */
+                q: string;
+            };
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 찾은 글들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundMessages"];
+                };
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7545,6 +7706,75 @@ export interface operations {
             };
         };
     };
+    mySavedReplies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 말들. 적어 둔 것이 없으면 비었다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedReplies"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeSavedReplies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedReplies"];
+            };
+        };
+        responses: {
+            /** @description 바꾼 말들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedReplies"];
+                };
+            };
+            /** @description 20개가 넘거나, 비었거나 1000자가 넘는 말이 있다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     myStanding: {
         parameters: {
             query?: never;
@@ -8819,6 +9049,8 @@ export interface operations {
                 unread?: boolean;
                 /** @description 내가 맡은 의뢰의 것과, 매물의 대화면 내가 마지막으로 답한 것만. */
                 mine?: boolean;
+                /** @description 상대의 이름이나 매물의 주소, 의뢰 번호에 이 말이 든 것만. 나눈 글에서는 찾지 않는다. */
+                q?: string;
                 /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
                 page_size?: number;
                 /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
@@ -8984,7 +9216,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 중개법인의 대화가 아니다(`no_such_conversation`). */
+            /** @description 중개법인의 대화가 아니거나(`no_such_conversation`), 답하려는 글이 없거나 지워졌다(`no_such_message`). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8998,8 +9230,57 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 사진 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`). */
+            /** @description 사진이나 매물 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`). 함께 보낼 매물이 우리 매물이 아니거나 상대가 지금 볼 수 없다(`listing_not_shown`). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffSearchConversation: {
+        parameters: {
+            query: {
+                /** @description 찾을 말. 큰 글자와 작은 글자는 가리지 않고, 비었으면 아무것도 나오지 않는다. */
+                q: string;
+            };
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 찾은 글들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundMessages"];
+                };
+            };
+            /** @description 회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개법인의 대화가 아니다(`no_such_conversation`). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10598,6 +10879,75 @@ export interface operations {
                 content?: never;
             };
             /** @description 메모가 비었거나 2000자를 넘는다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffSavedReplies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 말들. 적어 둔 것이 없으면 비었다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedReplies"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffChangeSavedReplies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedReplies"];
+            };
+        };
+        responses: {
+            /** @description 바꾼 말들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedReplies"];
+                };
+            };
+            /** @description 20개가 넘거나, 비었거나 1000자가 넘는 말이 있다. */
             422: {
                 headers: {
                     [name: string]: unknown;
