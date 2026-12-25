@@ -38,4 +38,3 @@ pub use collect::{
 pub mod bronze_schema_profile;
 pub mod page_collector;
 pub mod provider_acquisition_import;
-pub mod vworld_cadastral_silver_shard_export;
