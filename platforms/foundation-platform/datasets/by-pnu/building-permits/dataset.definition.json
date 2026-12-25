@@ -71,7 +71,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs",
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
@@ -97,7 +97,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "현재 건축인허가 기본개요 행(관리허가대장PK 마다)을 서빙 법정동 코드로 다시 매겨 지금 서 있는 필지의 PNU 에 접는다(DuckDB). 행이 바뀐 PNU 만 다시 짓는다."
     },
@@ -107,7 +107,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "주차장 대수를 같은 관리허가대장PK 의 인허가에 붙인다: 인허가의 시도 분할 안에서 전국을 한 번 조인한다. 주차장 행이 바뀐 인허가의 PNU 만 다시 짓는다."
     },
@@ -117,7 +117,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "정기점검이력은 PNU 가 없어 관리건축물대장PK 가 가리키는 표제부 하나의 필지에 놓인다. 연결은 전국에서 한 번 정하고(작은 표, 상한이 있다) 시도로 나눈다."
     },
@@ -127,7 +127,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "부설주차장 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
@@ -137,7 +137,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "동별개요 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
@@ -147,7 +147,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "층별개요 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
@@ -157,7 +157,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "대수선 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
@@ -167,7 +167,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "주택인허가 기본개요 행을 자기 PNU 의 필지에 승인일 새것부터 접는다."
     },
@@ -177,7 +177,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "대지위치 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
@@ -187,7 +187,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "공작물관리대장 행을 자기 PNU 의 필지에 목록으로 접는다."
     },
@@ -197,7 +197,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "가설건축물 행을 자기 PNU 의 필지에 존치기간 새것부터 접는다."
     },
@@ -207,7 +207,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "정기점검이력이 가리키는 표제부의 PNU 를 매 실행 현재 행에서 읽는다: 표제부가 바뀌면 그 점검의 필지가 따라 움직인다. 점검이 이름 대는 키의 표제부만 읽는다."
     },
@@ -227,7 +227,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
       "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
@@ -279,7 +279,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_building_permit",
       "gold_table": "gold.parcel_building_permit",
-      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/building_permit_stage/tests.rs"
+      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/dataset_stage/tests/building_permits.rs"
     }
   },
   "published_schemas": [
@@ -290,7 +290,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-building-permits",
-        "producer": "crates/publisher/foundation-publisher-silver/src/building_permit_stage.rs"
+        "producer": "datasets/by-pnu/building-permits/document.sql"
       },
       "revision": {
         "major": 1,
