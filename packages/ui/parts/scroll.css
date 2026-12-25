@@ -26,6 +26,8 @@
   position: absolute;
   top: 0;
   right: 2px;
+  /* 위에 붙은 탭이 막대를 가리지 않는다. */
+  z-index: 1;
   width: 6px;
   border-radius: var(--radius-full);
   background-color: var(--line-field);
