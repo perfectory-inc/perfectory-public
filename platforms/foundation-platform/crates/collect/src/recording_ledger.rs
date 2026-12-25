@@ -132,7 +132,11 @@ impl BronzeIngestUnitOfWork for RecordingLedger {
         // One id per slug, as the ledger's upsert on `slug` returns.
         let mut source = entry.clone();
         source.id = SourceCatalogId::new(Uuid::new_v5(&Uuid::NAMESPACE_OID, entry.slug.as_bytes()));
-        lock(&self.sources)?.push(source.clone());
+        let mut sources = lock(&self.sources)?;
+        if !sources.iter().any(|held| held.id == source.id) {
+            sources.push(source.clone());
+        }
+        drop(sources);
         Ok(source)
     }
 
