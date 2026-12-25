@@ -1,5 +1,6 @@
-//! `GET /v1/factory-deals?complex_ids=`: what factories and warehouses sold for in the 법정동 industrial complexes
-//! stand in, year by year, with the newest deals. Computed from the copy when asked.
+//! `GET /v1/factory-deals?complex_ids=` or `?legal_dong_code=`: what factories and warehouses sold for in the 법정동
+//! industrial complexes stand in, or in one 법정동, year by year, with the newest deals. Computed from the copy when
+//! asked.
 
 use axum::{
     extract::{Query, State},
@@ -21,19 +22,21 @@ const COMPLEXES: usize = 100;
 /// How many of the newest deals the answer lists, as a parcel's document does.
 const RECENT: usize = 20;
 
-/// The query.
+/// The query: one of the two.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct FactoryDealsParams {
     /// Industrial complex ids separated by commas, at most 100: a complex's own and, for one drawn by its parts, its
     /// `part_complex_ids`.
-    pub complex_ids: String,
+    pub complex_ids: Option<String>,
+    /// A 10-digit legal-dong code in force: the first ten digits of a parcel's current PNU.
+    pub legal_dong_code: Option<String>,
 }
 
 /// The deals of the 법정동 the complexes are in, not of the complexes: the source masks a deal's lot number.
 ///
-/// No `regions`: no official source we hold says which 법정동 they are in. `regions` and no `years`: no deal was
-/// reported there.
+/// No `regions`: no official source we hold says which 법정동 they are in, or the code asked for is not one in force.
+/// `regions` and no `years`: no deal was reported there.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FactoryDealsResponse {
     /// The 법정동 the figures are of, in the order the complexes' official address says them.
@@ -99,18 +102,18 @@ pub struct FactoryDeal {
     pub share_dealing_type: Option<String>,
 }
 
-/// What factories and warehouses sold for in the 법정동 industrial complexes stand in.
+/// What factories and warehouses sold for in the 법정동 industrial complexes stand in, or in one 법정동.
 ///
 /// # Errors
-/// No id or too many (400), or the copy did not answer (503).
+/// Neither or both asked for, no id, too many, or not a code (400), or the copy did not answer (503).
 #[utoipa::path(
     get,
     path = "/v1/factory-deals",
     security(()),
     params(FactoryDealsParams),
     responses(
-        (status = 200, description = "The deals of the 법정동 the complexes are in; no `regions` when their 법정동 is not known, no `years` when no deal was reported", body = FactoryDealsResponse),
-        (status = 400, description = "Not 1 to 100 complex ids separated by commas"),
+        (status = 200, description = "The deals of the 법정동; no `regions` when it is not known, no `years` when no deal was reported", body = FactoryDealsResponse),
+        (status = 400, description = "Not one of 1 to 100 complex ids separated by commas and a 10-digit legal-dong code"),
         (status = 503, description = "The registry copy is missing or did not answer")
     )
 )]
@@ -118,15 +121,10 @@ pub async fn factory_deals(
     State(state): State<AppState>,
     Query(params): Query<FactoryDealsParams>,
 ) -> Result<Json<FactoryDealsResponse>, Refusal> {
-    let ids: Vec<String> = params.complex_ids.split(',').map(str::to_owned).collect();
-    if ids.len() > COMPLEXES || ids.iter().any(String::is_empty) {
-        return Err(Refusal(
-            StatusCode::BAD_REQUEST,
-            format!("complex_ids must be 1 to {COMPLEXES} complex ids separated by commas"),
-        ));
-    }
-    let regions = with_copy(&state, move |state, connection| {
-        regions_of(connection, state, &ids)
+    let asked = asked_for(params)?;
+    let regions = with_copy(&state, move |state, connection| match &asked {
+        Asked::Complexes(ids) => regions_of(connection, state, ids),
+        Asked::Dong(code) => region_of(connection, &state.regions.table, code),
     })
     .await?;
     // No deals' copy until their lane's first run.
@@ -150,20 +148,78 @@ pub async fn factory_deals(
     }))
 }
 
-/// The 법정동 the complexes `ids` are in, in the copy's order.
+/// Whose deals are asked for.
+enum Asked {
+    /// The 법정동 of the complexes of these ids, which came separated by commas.
+    Complexes(String),
+    /// The 법정동 of this code.
+    Dong(String),
+}
+
+/// The one thing `params` asks for.
+///
+/// # Errors
+/// It asks for nothing or for two things, or says it wrongly (400).
+fn asked_for(params: FactoryDealsParams) -> Result<Asked, Refusal> {
+    let refused = |why: String| Err(Refusal(StatusCode::BAD_REQUEST, why));
+    match (params.complex_ids, params.legal_dong_code) {
+        (Some(ids), None) => {
+            if ids.split(',').count() > COMPLEXES || ids.split(',').any(str::is_empty) {
+                return refused(format!(
+                    "complex_ids must be 1 to {COMPLEXES} complex ids separated by commas"
+                ));
+            }
+            Ok(Asked::Complexes(ids))
+        }
+        (None, Some(code)) => {
+            if code.len() != 10 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+                return refused("legal_dong_code must be 10 digits".to_owned());
+            }
+            Ok(Asked::Dong(code))
+        }
+        _ => refused("one of complex_ids and legal_dong_code".to_owned()),
+    }
+}
+
+/// The 법정동 of `code` in `table`, the regions in force; none when it is not one.
+///
+/// # Errors
+/// The registry copy cannot be read.
+fn region_of(
+    connection: &duckdb::Connection,
+    table: &str,
+    code: &str,
+) -> anyhow::Result<Vec<DealRegion>> {
+    let region = connection
+        .prepare(&format!(
+            "SELECT code, name, full_name FROM {table} WHERE code = ?"
+        ))?
+        .query_map([code], region)?
+        .collect::<Result<_, _>>()?;
+    Ok(region)
+}
+
+/// A row of a code, a name and a full name.
+fn region(row: &duckdb::Row<'_>) -> duckdb::Result<DealRegion> {
+    Ok(DealRegion {
+        legal_dong_code: row.get(0)?,
+        name: row.get(1)?,
+        full_name: row.get(2)?,
+    })
+}
+
+/// The 법정동 the complexes `ids` (separated by commas) are in, in the copy's order.
 ///
 /// # Errors
 /// The registry copy cannot be read.
 fn regions_of(
     connection: &duckdb::Connection,
     state: &AppState,
-    ids: &[String],
+    ids: &str,
 ) -> anyhow::Result<Vec<DealRegion>> {
     if !holds(connection, &state.complex_region_table)? {
         return Ok(Vec::new());
     }
-    // One parameter: the ids hold no comma, as they came separated by them.
-    let ids = ids.join(",");
     let regions = connection
         .prepare(&format!(
             "SELECT c.code, any_value(r.name), any_value(r.full_name) \
@@ -172,13 +228,7 @@ fn regions_of(
              GROUP BY c.code ORDER BY min(c.rowid)",
             state.complex_region_table, state.regions.table
         ))?
-        .query_map([&ids], |row| {
-            Ok(DealRegion {
-                legal_dong_code: row.get(0)?,
-                name: row.get(1)?,
-                full_name: row.get(2)?,
-            })
-        })?
+        .query_map([ids], region)?
         .collect::<Result<_, _>>()?;
     Ok(regions)
 }

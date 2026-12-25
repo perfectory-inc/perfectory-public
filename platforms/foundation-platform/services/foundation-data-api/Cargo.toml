@@ -21,6 +21,7 @@ axum = { workspace = true }
 clap = { workspace = true }
 duckdb = { workspace = true }
 futures-util = { workspace = true }
+geo = { workspace = true }
 meilisearch-sdk = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }

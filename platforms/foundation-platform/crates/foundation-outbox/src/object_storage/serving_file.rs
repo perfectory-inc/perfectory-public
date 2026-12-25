@@ -30,6 +30,12 @@ pub const DEAL_COPY: ServingFileKind = ServingFileKind {
     extension: "duckdb",
 };
 
+/// The data API's facilities near parcels (`serving_files.nearby`), of every 시도 at once.
+pub const NEARBY_COPY: ServingFileKind = ServingFileKind {
+    name: Cow::Borrowed("nearby"),
+    extension: "duckdb",
+};
+
 /// What the record of a names snapshot starts with, before its engine's release.
 const NAMES: &str = "names-";
 

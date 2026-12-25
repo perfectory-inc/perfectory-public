@@ -17,7 +17,8 @@
     "search_key": "search.key",
     "said_names": "said-names.json",
     "parcels": "parcels.duckdb",
-    "deals": "deals.duckdb"
+    "deals": "deals.duckdb",
+    "nearby": "nearby.duckdb"
   },
   "parcels": {
     "registry": "gold.place_id_registry",
@@ -50,7 +51,13 @@
   "dataset_slug": "real_transaction_industrial_trade",
   "table": "factory_deals"
  },
- "deals_reason": "GET /v1/factory-deals answers what factories sold for in the 법정동 a complex stands in. A file of its own (serving_files.deals), written by the lane factory_deals_sync, holds the standing (not cancelled) factory and warehouse deals of every 시도 once, by the 법정동 in force: they move every day the source gives new ones, and that day must not write the nation's parcels, places and roads again. complex_regions of the parcels' copy names the 법정동 of a complex by official words only (the address ILIS lists, else the 법정동 its registered factories are in), never by its drawn boundary; a complex neither names has none: complexes that share a 법정동 share its deals, and the prices are computed when asked.",
+ "nearby": {
+  "facilities": "nearby_facilities",
+  "store_cells": "nearby_store_cells",
+  "highway_access_points": "nearby_highway_access_points"
+ },
+ "nearby_reason": "GET /v1/places/{place_id}/nearby answers what is near a parcel, computed when asked: twenty thousand points are a millisecond's work, and a document of them for each of 39.9 million parcels was 24 GB to bake again whenever one file of facilities moved. A file of its own (serving_files.nearby), written by the lane nearby_facilities_sync, holds the facilities at their points, the stores counted by H3 cell and the highway access points by the 시군구 in force; the parcel's point is the parcels' copy's (parcels.markers). The kinds, the distance, the tie and the rings are foundation-publisher-silver nearby_facilities', which the lane and the service both read.",
+ "deals_reason": "GET /v1/factory-deals answers what factories sold for in the 법정동 a complex stands in, or in one 법정동. A file of its own (serving_files.deals), written by the lane factory_deals_sync, holds the standing (not cancelled) factory and warehouse deals of every 시도 once, by the 법정동 in force: they move every day the source gives new ones, and that day must not write the nation's parcels, places and roads again. complex_regions of the parcels' copy names the 법정동 of a complex by official words only (the address ILIS lists, else the 법정동 its registered factories are in), never by its drawn boundary; a complex neither names has none: complexes that share a 법정동 share its deals, and the prices are computed when asked.",
  "roads_reason": "Owner 2026-12-20: search takes a road address as it takes a lot number. A road is a name of kind road in the index, one per 시군구 and 도로명, and no group of its own (it is not in kinds): the service asks for it only with the words typed before a building number, as it asks for a dong before a lot number. Its building numbers are the copy's road_addresses: every building's road address the 주소정보 전자지도 gives (silver.juso_road_address, the official source), 지하 kept apart, with the served parcel it stands on, of the index's 시도. Coordinator 2026-12-20: the building register's titles are not the source of road addresses (buildings missing from the register, no 지하); the address resolver's place_register_road keeps reading them for its own matches.",
  "regions": {
     "kind": "region",
