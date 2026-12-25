@@ -10,13 +10,6 @@
 //! release identity, and the state-machine transition all belong to the transaction that holds the
 //! row locks.
 //!
-//! [`RuntimeManifestPublicationCapability`](crate::ports::RuntimeManifestPublicationCapability) is
-//! deliberately *not* consulted here. It gates the v2 outbox event, which the transaction writes: a
-//! deployment with publication off still records the activation in the internal ledger and simply
-//! emits no public v2 event, so v1 behaviour stays byte-identical while v2 rolls out. Refusing the
-//! activation at this layer would make that impossible, and would answer one deployment decision in
-//! a second place — the thing an injected capability type exists to prevent.
-//!
 //! There is no separate input struct. The sibling use cases have one because their transport input
 //! is loose text that they parse into a command; this command is already expressed in validated
 //! domain types, so a second identical struct would only add a copy.

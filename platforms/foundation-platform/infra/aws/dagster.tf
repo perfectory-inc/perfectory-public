@@ -536,8 +536,8 @@ resource "aws_cloudwatch_metric_alarm" "sensor_ticks_failing" {
   treat_missing_data  = "notBreaching"
 }
 
-# An ERROR line of a service that answers people, and the outbox's own line in Dagster's group (contract
-# alarms.logged_errors): each is one alarm, named after the service. A new service's group belongs here.
+# An ERROR line of a service that answers people (contract alarms.logged_errors): each is one alarm, named after the
+# service. A new service's group belongs here.
 locals {
   logged_errors = {
     staff       = { group = aws_cloudwatch_log_group.staff.name, pattern = "\"ERROR\"" }
@@ -548,8 +548,6 @@ locals {
     # Its web server names no level: Next 16.4.6 writes a fault as "⨯ Error: ..." and one of proxy.ts, which every
     # request passes, as "Error: ..." (run and read 2026-12-23). An expression, so it finds a TypeError's too.
     gongzzang = { group = aws_cloudwatch_log_group.gongzzang.name, pattern = "%ERROR|Error:%" }
-    # foundation-outbox worker.rs: an event set aside after its last retry.
-    outbox = { group = aws_cloudwatch_log_group.dagster.name, pattern = "\"outbox event reached max retries\"" }
   }
 }
 

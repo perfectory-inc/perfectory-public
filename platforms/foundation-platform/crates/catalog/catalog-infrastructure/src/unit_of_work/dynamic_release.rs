@@ -3,10 +3,8 @@
 
 use super::{
     is_unique_violation_code, map_sqlx, vector_tile_runtime_manifest_object_key, BTreeMap,
-    CatalogError, CatalogEvent, FileAssetId, MarkTileLayerDynamicCommand, Postgres, Row,
-    RuntimeTileLayer, ServingGeneration, Transaction, Uuid, VectorTileRuntimeManifest,
-    VectorTileRuntimeManifestId, VectorTileRuntimeManifestPublishedV2,
-    VectorTileRuntimeUnitSelectionV2,
+    CatalogError, FileAssetId, MarkTileLayerDynamicCommand, Postgres, Row, RuntimeTileLayer,
+    ServingGeneration, Transaction, Uuid, VectorTileRuntimeManifestId,
 };
 
 /// One publication unit as the activation transaction observed it under `FOR UPDATE`.
@@ -510,37 +508,4 @@ pub(super) async fn insert_manifest_units_tx(
         .map_err(map_sqlx)?;
     }
     Ok(())
-}
-
-/// Builds the additive v2 event from the manifest the gate actually published.
-///
-/// From the manifest, not from the command: the event then reports what serving generation and
-/// which units the pointer really names, including the neighbours this activation carried forward.
-pub(super) fn runtime_manifest_published_event(
-    manifest: &VectorTileRuntimeManifest,
-) -> CatalogEvent {
-    CatalogEvent::VectorTileRuntimeManifestPublished(VectorTileRuntimeManifestPublishedV2 {
-        schema_version: 2,
-        manifest_id: manifest.current_version,
-        manifest_generation: manifest.manifest_generation.value(),
-        publication_units: manifest
-            .publication_units
-            .iter()
-            .map(|(unit_key, unit)| {
-                (
-                    unit_key.clone(),
-                    VectorTileRuntimeUnitSelectionV2 {
-                        active_release_id: unit.active_release_id,
-                        data_revision: unit.data_revision,
-                        serving_generation: unit.serving_generation.value(),
-                        canonical_iceberg_snapshot_id: unit
-                            .canonical_iceberg_snapshot_id
-                            .as_str()
-                            .to_owned(),
-                    },
-                )
-            })
-            .collect(),
-        published_at: manifest.published_at,
-    })
 }

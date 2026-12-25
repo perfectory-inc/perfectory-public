@@ -56,8 +56,7 @@ async fn a_unit_is_born_static_beside_the_units_it_carries_and_then_bakes_like_a
         let pool = login(&admin, PUBLISHER).await?;
         let (_dynamic, before) = seed_static_release(&admin, &pool).await?;
         let complex_before = published_unit(&before, "complex")?.active_release_id;
-        let uow = PgCatalogUnitOfWork::new(pool.clone())
-            .with_runtime_manifest_publication(RuntimeManifestPublicationCapability::enabled());
+        let uow = PgCatalogUnitOfWork::new(pool.clone());
 
         let command = birth_command("zoning-birth-1", Uuid::now_v7())?;
         let born = uow.register_lakehouse_tile_unit(command.clone()).await?;
@@ -76,10 +75,6 @@ async fn a_unit_is_born_static_beside_the_units_it_carries_and_then_bakes_like_a
         .fetch_one(&pool)
         .await?;
         assert_eq!(born_from.as_deref(), Some("lakehouse_bake"));
-        assert!(outbox_types(&pool)
-            .await?
-            .iter()
-            .any(|kind| kind == RUNTIME_MANIFEST_PUBLISHED_V2));
 
         // The birth release has no build row, and a bake still reads it as lakehouse-made; the
         // carried unit's release, seeded by another oven, is not.

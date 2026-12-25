@@ -1,4 +1,4 @@
-//! Idempotency-key claims, recorded artifact identity checks and the mutation outbox event.
+//! Idempotency-key claims, and recorded artifact identity checks.
 //! Moved out of `unit_of_work.rs` unchanged.
 
 use super::{
@@ -334,29 +334,6 @@ pub(super) async fn claim_mutation_key_tx(
                 command.idempotency_key
             ))
         })
-}
-
-/// Ties the ledger row to the event this transaction emitted.
-///
-/// Makes "the mutation, its outbox event and its ledger row are one transaction" assertable rather
-/// than merely intended, and records the consequence of the publication capability being off: the
-/// column stays null, and a later replay does not retro-announce.
-pub(super) async fn record_mutation_outbox_event_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    idempotency_key: &str,
-    event_id: Uuid,
-) -> Result<(), CatalogError> {
-    sqlx::query(
-        "UPDATE catalog.catalog_mutation_idempotency
-         SET outbox_event_id = $2
-         WHERE idempotency_key = $1",
-    )
-    .bind(idempotency_key)
-    .bind(event_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(map_sqlx)?;
-    Ok(())
 }
 
 /// Maps a bounded lock wait to a retryable conflict instead of an opaque infrastructure failure.

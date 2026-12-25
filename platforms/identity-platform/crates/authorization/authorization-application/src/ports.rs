@@ -16,7 +16,7 @@ pub enum RoleGrantPersistenceError {
     StaffNotFound(String),
     /// The staff account already has the requested role.
     DuplicateRole,
-    /// The role grant or its outbox event could not be persisted.
+    /// The role grant or its audit event could not be persisted.
     Infrastructure(String),
 }
 
@@ -34,14 +34,14 @@ impl Display for RoleGrantPersistenceError {
 
 impl Error for RoleGrantPersistenceError {}
 
-/// Atomically records an ordinary role grant and its outbox event.
+/// Atomically records an ordinary role grant and its audit event.
 #[async_trait]
 pub trait RoleGrantUnitOfWork: Send + Sync {
     /// Assigns `role_code` to `staff_id` using the trusted actor as grantor.
     ///
     /// # Errors
     /// Returns [`RoleGrantPersistenceError`] when the target is absent, the grant conflicts, or
-    /// the atomic role/outbox transaction fails.
+    /// the atomic transaction fails.
     async fn assign_role(
         &self,
         staff_id: StaffId,
@@ -59,7 +59,7 @@ pub enum ExternalAccountLinkPersistenceError {
     AlreadyLinked,
     /// The staff member has no link to the account that holds now.
     NotLinked,
-    /// The link record or its outbox event could not be persisted.
+    /// The link record could not be persisted.
     Infrastructure(String),
 }
 
@@ -81,7 +81,7 @@ impl Display for ExternalAccountLinkPersistenceError {
 
 impl Error for ExternalAccountLinkPersistenceError {}
 
-/// Atomically appends an external-account link record and its outbox event.
+/// Appends external-account link records.
 #[async_trait]
 pub trait ExternalAccountLinkUnitOfWork: Send + Sync {
     /// Appends a link of `account` to `staff_id` that holds from `valid_from`.
@@ -119,7 +119,7 @@ pub trait IdentityBootstrapUnitOfWork: Send + Sync {
     /// Returns [`StaffIdentityError`] when the existence check fails.
     async fn master_admin_exists(&self) -> Result<bool, StaffIdentityError>;
 
-    /// Atomically creates the first staff account, self-grant, and matching outbox event.
+    /// Atomically creates the first staff account, self-grant, and matching audit event.
     ///
     /// # Errors
     /// Returns [`StaffIdentityError`] when another administrator wins the race or any write in

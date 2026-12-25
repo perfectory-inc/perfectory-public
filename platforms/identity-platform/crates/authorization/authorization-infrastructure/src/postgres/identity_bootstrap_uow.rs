@@ -3,13 +3,10 @@
 use async_trait::async_trait;
 use authorization_application::ports::IdentityBootstrapUnitOfWork;
 use authorization_domain::RoleGrant;
-use identity_contracts::{IdentityEventV1, PrincipalId, StaffRoleAssignedV1};
-use serde_json::Value;
 use sqlx::PgPool;
 use staff_identity_domain::{Staff, StaffIdentityError};
-use uuid::Uuid;
 
-use super::is_unique_constraint_violation;
+use super::{is_unique_constraint_violation, record_role_given};
 
 const MASTER_ADMIN: &str = "MASTER_ADMIN";
 const ZITADEL_SUBJECT_CONSTRAINT: &str = "identity_staff_zitadel_subject_key";
@@ -22,9 +19,6 @@ const INSERT_STAFF_SQL: &str = "INSERT INTO identity.staff
      VALUES ($1, $2, $3, $4, $5, $6, $7)";
 const INSERT_ROLE_SQL: &str =
     "INSERT INTO identity.staff_role (staff_id, role_code, granted_at, granted_by)
-     VALUES ($1, $2, $3, $4)";
-const INSERT_OUTBOX_SQL: &str =
-    "INSERT INTO identity.outbox_event (event_id, type, payload, occurred_at)
      VALUES ($1, $2, $3, $4)";
 
 /// `PostgreSQL` unit of work for creating the first Identity master administrator.
@@ -90,23 +84,7 @@ impl IdentityBootstrapUnitOfWork for PgIdentityBootstrapUnitOfWork {
             .await
             .map_err(map_sqlx)?;
 
-        let principal_id = PrincipalId::new(staff.id.as_uuid());
-        let event = IdentityEventV1::StaffRoleAssigned(StaffRoleAssignedV1 {
-            schema_version: 1,
-            staff_id: principal_id,
-            role_code: role_grant.role_code.as_str().to_owned(),
-            assigned_at: role_grant.granted_at,
-            assigned_by: principal_id,
-        });
-        let payload = serde_json::to_value(&event)
-            .map_err(|error| StaffIdentityError::Infrastructure(error.to_string()))?;
-        let event_type = event_type_tag_from_value(&payload)?.to_owned();
-        sqlx::query(INSERT_OUTBOX_SQL)
-            .bind(Uuid::now_v7())
-            .bind(event_type)
-            .bind(payload)
-            .bind(role_grant.granted_at)
-            .execute(&mut *transaction)
+        record_role_given(&mut transaction, role_grant)
             .await
             .map_err(map_sqlx)?;
         transaction.commit().await.map_err(map_sqlx)?;
@@ -126,25 +104,6 @@ fn validate_bootstrap(staff: &Staff, role_grant: &RoleGrant) -> Result<(), Staff
     Ok(())
 }
 
-#[cfg(test)]
-const fn bootstrap_sql() -> [&'static str; 3] {
-    [INSERT_STAFF_SQL, INSERT_ROLE_SQL, INSERT_OUTBOX_SQL]
-}
-
-#[cfg(test)]
-fn event_type_tag(event: &IdentityEventV1) -> Result<String, StaffIdentityError> {
-    let payload = serde_json::to_value(event)
-        .map_err(|error| StaffIdentityError::Infrastructure(error.to_string()))?;
-    event_type_tag_from_value(&payload).map(ToOwned::to_owned)
-}
-
-fn event_type_tag_from_value(payload: &Value) -> Result<&str, StaffIdentityError> {
-    payload
-        .get("type")
-        .and_then(Value::as_str)
-        .ok_or_else(|| StaffIdentityError::Infrastructure("event type is missing".to_owned()))
-}
-
 fn map_staff_insert_error(error: sqlx::Error) -> StaffIdentityError {
     if is_unique_constraint_violation(&error, ZITADEL_SUBJECT_CONSTRAINT) {
         return StaffIdentityError::DuplicateZitadelSubject;
@@ -159,40 +118,13 @@ fn map_sqlx(error: sqlx::Error) -> StaffIdentityError {
 
 #[cfg(test)]
 mod tests {
-    use super::{bootstrap_sql, event_type_tag, map_staff_insert_error, validate_bootstrap};
+    use super::{map_staff_insert_error, validate_bootstrap};
     use authorization_domain::{RoleCode, RoleGrant};
     use chrono::{TimeZone, Utc};
-    use identity_contracts::{IdentityEventV1, PrincipalId, StaffRoleAssignedV1};
     use identity_shared_kernel::StaffId;
     use staff_identity_domain::Staff;
     use std::error::Error;
     use uuid::Uuid;
-
-    #[test]
-    fn bootstrap_plan_targets_staff_role_and_outbox_in_identity_schema() {
-        let statements = bootstrap_sql();
-
-        assert_eq!(statements.len(), 3);
-        assert!(statements[0].contains("INSERT INTO identity.staff"));
-        assert!(statements[1].contains("INSERT INTO identity.staff_role"));
-        assert!(statements[2].contains("INSERT INTO identity.outbox_event"));
-    }
-
-    #[test]
-    fn bootstrap_outbox_type_uses_identity_v1_contract() -> Result<(), Box<dyn Error>> {
-        let principal_id = PrincipalId::new(Uuid::nil());
-        let assigned_at = Utc.timestamp_opt(1_700_000_000, 0).single().ok_or("time")?;
-        let event = IdentityEventV1::StaffRoleAssigned(StaffRoleAssignedV1 {
-            schema_version: 1,
-            staff_id: principal_id,
-            role_code: "MASTER_ADMIN".to_owned(),
-            assigned_at,
-            assigned_by: principal_id,
-        });
-
-        assert_eq!(event_type_tag(&event)?, "identity.staff.role_assigned.v1");
-        Ok(())
-    }
 
     #[test]
     fn bootstrap_requires_a_self_granted_master_admin() -> Result<(), Box<dyn Error>> {

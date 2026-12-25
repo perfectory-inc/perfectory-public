@@ -4,17 +4,12 @@ mod row_mapping;
 mod transaction;
 
 use async_trait::async_trait;
-use foundation_shared_kernel::events::catalog_v1::{
-    CatalogEvent, IndustrialComplexGoldPointerPublishedV1,
-};
 use foundation_shared_kernel::ids::ComplexId;
 use lakehouse_application::ports::{
     IndustrialComplexGoldPointerReader, LakehousePublicationUnitOfWork,
 };
 use lakehouse_application::PublishIndustrialComplexGoldPointerCommand;
-use lakehouse_domain::{
-    IndustrialComplexGoldPointer, IndustrialComplexGoldPointerPublished, LakehouseError,
-};
+use lakehouse_domain::{IndustrialComplexGoldPointer, LakehouseError};
 use sqlx::PgPool;
 
 use crate::postgres_error::map_sqlx;
@@ -106,63 +101,5 @@ impl LakehousePublicationUnitOfWork for PgLakehousePublicationUnitOfWork {
         command: PublishIndustrialComplexGoldPointerCommand,
     ) -> Result<IndustrialComplexGoldPointer, LakehouseError> {
         transaction::publish_industrial_complex_gold_pointer(&self.pool, command).await
-    }
-}
-
-fn gold_pointer_published_envelope(event: IndustrialComplexGoldPointerPublished) -> CatalogEvent {
-    CatalogEvent::IndustrialComplexGoldPointerPublished(IndustrialComplexGoldPointerPublishedV1 {
-        schema_version: 1,
-        complex_id: event.complex_id,
-        current_version: event.current_version,
-        previous_version: event.previous_version,
-        profile_object_key: event.profile_object_key,
-        spatial_locator_object_key: event.spatial_locator_object_key,
-        source_record_id: event.source_record_id.as_uuid(),
-        source_snapshot_id: event.source_snapshot_id,
-        iceberg_snapshot_id: event.iceberg_snapshot_id,
-        profile_row_count: event.profile_row_count,
-        profile_checksum_sha256: event.profile_checksum_sha256,
-        published_at: event.published_at,
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use chrono::{DateTime, Utc};
-    use foundation_shared_kernel::ids::{ComplexId, SourceRecordId};
-    use lakehouse_domain::IndustrialComplexGoldPointerPublished;
-    use uuid::Uuid;
-
-    use super::gold_pointer_published_envelope;
-
-    #[test]
-    fn gold_pointer_event_preserves_exact_legacy_json_bytes(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let published_at =
-            DateTime::parse_from_rfc3339("2026-05-18T00:00:00Z")?.with_timezone(&Utc);
-        let event = IndustrialComplexGoldPointerPublished {
-            complex_id: ComplexId::new(Uuid::nil()),
-            current_version: "gold-v2".to_owned(),
-            previous_version: Some("gold-v1".to_owned()),
-            profile_object_key: "gold/industrial-complex/profiles/gold-v2.json".to_owned(),
-            spatial_locator_object_key: Some(
-                "gold/industrial-complex/spatial-locators/gold-v2.parquet".to_owned(),
-            ),
-            source_record_id: SourceRecordId::new(Uuid::nil()),
-            source_snapshot_id: "source-snapshot-42".to_owned(),
-            iceberg_snapshot_id: "iceberg-snapshot-84".to_owned(),
-            profile_row_count: 7,
-            profile_checksum_sha256:
-                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_owned(),
-            published_at,
-        };
-
-        let json = serde_json::to_string(&gold_pointer_published_envelope(event))?;
-
-        assert_eq!(
-            json,
-            r#"{"type":"catalog.industrial_complex.gold_pointer.published.v1","schema_version":1,"complex_id":"00000000-0000-0000-0000-000000000000","current_version":"gold-v2","previous_version":"gold-v1","profile_object_key":"gold/industrial-complex/profiles/gold-v2.json","spatial_locator_object_key":"gold/industrial-complex/spatial-locators/gold-v2.parquet","source_record_id":"00000000-0000-0000-0000-000000000000","source_snapshot_id":"source-snapshot-42","iceberg_snapshot_id":"iceberg-snapshot-84","profile_row_count":7,"profile_checksum_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","published_at":"2026-05-18T00:00:00Z"}"#
-        );
-        Ok(())
     }
 }

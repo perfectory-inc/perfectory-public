@@ -1,7 +1,7 @@
 //! Catalog application outbound ports.
 //!
 //! Read-only queries are separated from mutation unit-of-work operations. Mutations that change
-//! canonical Catalog state and publish outbox events must happen in a single transaction.
+//! canonical Catalog state must happen in a single transaction.
 
 use std::collections::BTreeMap;
 
@@ -20,38 +20,6 @@ use foundation_shared_kernel::ids::{
     VectorTileDataRevisionId, VectorTileReleaseId,
 };
 use uuid::Uuid;
-
-/// Whether this deployment may publish the v2 runtime manifest.
-///
-/// The switch used to be read from the process environment inside the request handler, which made
-/// it untestable without mutating global state and put a deployment decision in the middle of a
-/// per-request code path. As an injected type it is read once at startup and passed down, so the
-/// same decision cannot be answered differently by two call sites.
-///
-/// Absent or unrecognised means disabled. A publication capability that defaulted to on would
-/// publish from any environment that forgot to say no.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct RuntimeManifestPublicationCapability(bool);
-
-impl RuntimeManifestPublicationCapability {
-    /// Publication permitted.
-    #[must_use]
-    pub const fn enabled() -> Self {
-        Self(true)
-    }
-
-    /// Publication refused.
-    #[must_use]
-    pub const fn disabled() -> Self {
-        Self(false)
-    }
-
-    /// Whether publication is permitted.
-    #[must_use]
-    pub const fn is_enabled(self) -> bool {
-        self.0
-    }
-}
 
 /// Command for activating a complete dynamic `PostGIS` source for one publication unit.
 ///
@@ -614,13 +582,13 @@ pub trait CatalogRepository: Send + Sync {
     ) -> Result<Option<VectorTileRuntimeManifest>, CatalogError>;
 }
 
-/// Mutation boundary that writes Catalog state and matching outbox events atomically.
+/// Mutation boundary that writes Catalog state atomically.
 #[async_trait]
 pub trait CatalogUnitOfWork: Send + Sync {
     /// Creates or updates industrial complexes by source-side official code in one transaction.
     ///
     /// # Errors
-    /// Returns `CatalogError` when uniqueness checks, persistence, or outbox writes fail.
+    /// Returns `CatalogError` when uniqueness checks or persistence fail.
     async fn upsert_complexes_by_official_code(
         &self,
         commands: &[UpsertIndustrialComplexCommand],
@@ -645,23 +613,22 @@ pub trait CatalogUnitOfWork: Send + Sync {
     /// Activates a complete dynamic `PostGIS` source for one publication unit.
     ///
     /// One transaction writes the projection rows, the immutable dynamic release, the unit's active
-    /// pointer and serving generation, the new global manifest and its generation, and the additive
-    /// v2 outbox event. A partial activation is never visible: if any write fails the pointer does
-    /// not move.
+    /// pointer and serving generation, and the new global manifest and its generation. A partial
+    /// activation is never visible: if any write fails the pointer does not move.
     ///
     /// The default is an error for the same reason the runtime-manifest promotion above is: a test
     /// double that inherited a silent success would report a publication that never happened.
     ///
     /// A repeated `idempotency_key` carrying the same request returns the first outcome marked
-    /// [`PublishedRuntimeManifest::Replayed`] and writes nothing — no release, no manifest, no second
-    /// outbox event. The same key carrying a *different* request is refused: it is a key reuse, not a
+    /// [`PublishedRuntimeManifest::Replayed`] and writes nothing — no release and no
+    /// manifest. The same key carrying a *different* request is refused: it is a key reuse, not a
     /// retry, and the earlier outcome does not answer it.
     ///
     /// # Errors
     ///
     /// Returns `CatalogError` when the observed release or generation is stale, when the unit is
     /// absent, when the layer set is empty, when the idempotency key was already used for a different
-    /// request, or when persistence and outbox writes fail.
+    /// request, or when persistence fails.
     async fn mark_tile_layer_dynamic(
         &self,
         command: MarkTileLayerDynamicCommand,
@@ -743,8 +710,7 @@ pub trait CatalogUnitOfWork: Send + Sync {
     ///
     /// One transaction writes the immutable static release and its layers copied from the input
     /// release, moves the unit's active pointer while preserving the previous dynamic release as the
-    /// same-revision fallback, advances the serving and manifest generations, and records the
-    /// additive v2 outbox event.
+    /// same-revision fallback, and advances the serving and manifest generations.
     ///
     /// A build whose input release stopped being active is recorded `superseded` rather than
     /// promoted — see `catalog_domain::validate_build_promotion`. The distinction matters because a

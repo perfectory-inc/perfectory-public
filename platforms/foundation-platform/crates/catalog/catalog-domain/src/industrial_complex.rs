@@ -1,9 +1,6 @@
 //! Industrial complex aggregate and wire classification.
 
 use chrono::{DateTime, NaiveDate, Utc};
-use foundation_shared_kernel::events::catalog_v1::{
-    IndustrialComplexCreatedV3, IndustrialComplexUpdatedV1,
-};
 use foundation_shared_kernel::ids::ComplexId;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -30,7 +27,7 @@ impl IndustrialComplexKind {
         Self::UrbanHighTech,
     ];
 
-    /// Returns the stable wire value used by DB rows, outbox payloads, and HTTP DTOs.
+    /// Returns the stable wire value used by DB rows and HTTP DTOs.
     #[must_use]
     pub const fn wire_name(self) -> &'static str {
         match self {
@@ -340,63 +337,4 @@ pub struct IndustrialComplex {
     pub archived_at: Option<DateTime<Utc>>,
     /// Monotonic version used for optimistic concurrency.
     pub version: i64,
-}
-
-impl IndustrialComplex {
-    /// Builds the creation outbox payload for this aggregate.
-    #[must_use]
-    pub fn created_event(&self) -> IndustrialComplexCreatedV3 {
-        IndustrialComplexCreatedV3 {
-            schema_version: 3,
-            complex_id: self.id,
-            official_complex_code: self.official_complex_code.clone(),
-            name: self.name.clone(),
-            primary_bjdong_code: self.primary_bjdong_code.clone(),
-            created_at: self.created_at,
-        }
-    }
-
-    /// Builds the update outbox payload for the given mutation.
-    #[must_use]
-    pub fn updated_event(&self, mutation: &ComplexMutation) -> IndustrialComplexUpdatedV1 {
-        self.updated_fields_event(mutation.changed_fields())
-    }
-
-    /// Builds the update outbox payload for explicit changed-field names.
-    #[must_use]
-    pub const fn updated_fields_event(
-        &self,
-        changed_fields: Vec<String>,
-    ) -> IndustrialComplexUpdatedV1 {
-        IndustrialComplexUpdatedV1 {
-            schema_version: 1,
-            complex_id: self.id,
-            changed_fields,
-            updated_at: self.updated_at,
-        }
-    }
-}
-
-/// Partial industrial complex mutation and changed-field extractor.
-#[derive(Clone, Debug, Default)]
-pub struct ComplexMutation {
-    /// Optional replacement name.
-    pub name: Option<String>,
-    /// Optional replacement area in square meters.
-    pub area_m2: Option<u64>,
-}
-
-impl ComplexMutation {
-    /// Returns the wire field names changed by this mutation.
-    #[must_use]
-    pub fn changed_fields(&self) -> Vec<String> {
-        let mut v = Vec::with_capacity(2);
-        if self.name.is_some() {
-            v.push("name".to_owned());
-        }
-        if self.area_m2.is_some() {
-            v.push("area_m2".to_owned());
-        }
-        v
-    }
 }

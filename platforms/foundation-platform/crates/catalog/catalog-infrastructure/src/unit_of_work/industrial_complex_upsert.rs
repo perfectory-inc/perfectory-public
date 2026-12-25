@@ -3,11 +3,10 @@
 use sqlx::Row;
 
 use super::{
-    insert_outbox_event, is_unique_violation_code, map_sqlx, row_to_complex, u64_to_i64,
-    CatalogError, CatalogEvent, ComplexId, IndustrialComplex, IndustrialComplexDevelopmentStage,
-    IndustrialComplexLotSalesStatus, IndustrialComplexStatus, PgPool, Postgres, Transaction,
-    UpsertIndustrialComplexCommand, UpsertIndustrialComplexEffect, UpsertIndustrialComplexOutcome,
-    Utc, INDUSTRIAL_COMPLEX_COLUMNS,
+    is_unique_violation_code, map_sqlx, row_to_complex, u64_to_i64, CatalogError, ComplexId,
+    IndustrialComplex, IndustrialComplexDevelopmentStage, IndustrialComplexLotSalesStatus,
+    IndustrialComplexStatus, PgPool, Postgres, Transaction, UpsertIndustrialComplexCommand,
+    UpsertIndustrialComplexEffect, UpsertIndustrialComplexOutcome, Utc, INDUSTRIAL_COMPLEX_COLUMNS,
 };
 
 pub(super) async fn upsert_industrial_complexes_by_official_code(
@@ -61,16 +60,12 @@ pub(super) async fn upsert_existing_industrial_complex(
 ) -> Result<UpsertIndustrialComplexOutcome, CatalogError> {
     let existing = row_to_complex(row)?;
     let stored_sido_name: Option<String> = row.try_get("stored_sido_name").map_err(map_sqlx)?;
-    let mut changed_fields = changed_industrial_complex_fields(&existing, command);
-    if stored_sido_name != command.sido_name {
-        changed_fields.push("sido_name".to_owned());
-    }
     let stored_hierarchy_level: Option<i16> =
         row.try_get("stored_hierarchy_level").map_err(map_sqlx)?;
-    if stored_hierarchy_level != command.hierarchy_level {
-        changed_fields.push("hierarchy_level".to_owned());
-    }
-    if changed_fields.is_empty() {
+    if says_the_same(&existing, command)
+        && stored_sido_name == command.sido_name
+        && stored_hierarchy_level == command.hierarchy_level
+    {
         return Ok(UpsertIndustrialComplexOutcome {
             complex: existing,
             effect: UpsertIndustrialComplexEffect::Unchanged,
@@ -78,9 +73,6 @@ pub(super) async fn upsert_existing_industrial_complex(
     }
 
     let updated = update_industrial_complex_from_upsert(tx, &existing, command).await?;
-    let event =
-        CatalogEvent::IndustrialComplexUpdated(updated.updated_fields_event(changed_fields));
-    insert_outbox_event(tx, &event).await?;
     Ok(UpsertIndustrialComplexOutcome {
         complex: updated,
         effect: UpsertIndustrialComplexEffect::Updated,
@@ -254,99 +246,38 @@ pub(super) async fn insert_industrial_complex_from_upsert(
         }
         Err(error) => return Err(map_sqlx(error)),
     };
-    let event = CatalogEvent::IndustrialComplexCreatedV3(inserted.created_event());
-    insert_outbox_event(tx, &event).await?;
     Ok(inserted)
 }
 
-pub(super) fn changed_industrial_complex_fields(
-    existing: &IndustrialComplex,
-    command: &UpsertIndustrialComplexCommand,
-) -> Vec<String> {
-    let mut fields = Vec::new();
-    if existing.name != command.name {
-        fields.push("name".to_owned());
-    }
-    if existing.kind != command.kind {
-        fields.push("kind".to_owned());
-    }
-    if existing.primary_bjdong_code != command.primary_bjdong_code {
-        fields.push("primary_bjdong_code".to_owned());
-    }
-    if existing.area_m2 != command.area_m2 {
-        fields.push("area_m2".to_owned());
-    }
-    if existing.status != command.status {
-        fields.push("status".to_owned());
-    }
-    if existing.sido_code != command.sido_code {
-        fields.push("sido_code".to_owned());
-    }
-    if existing.sigungu_code != command.sigungu_code {
-        fields.push("sigungu_code".to_owned());
-    }
-    if existing.address_text != command.address_text {
-        fields.push("address_text".to_owned());
-    }
-    if existing.management_agency_name != command.management_agency_name {
-        fields.push("management_agency_name".to_owned());
-    }
-    if existing.developer_name != command.developer_name {
-        fields.push("developer_name".to_owned());
-    }
-    if existing.designated_date != command.designated_date {
-        fields.push("designated_date".to_owned());
-    }
-    if existing.completion_date != command.completion_date {
-        fields.push("completion_date".to_owned());
-    }
-    if existing.construction_start_date != command.construction_start_date {
-        fields.push("construction_start_date".to_owned());
-    }
-    // Compared as text, which is how the row carries it. `59.90` and `59.9` are the same number and
-    // different text, and the comparison would call a re-load a change; the producer emits two
-    // decimal places for every value, and Postgres renders `numeric(5,2)` the same way, so both
-    // sides of this comparison are already normalized.
-    if existing.development_progress_percent != command.development_progress_percent {
-        fields.push("development_progress_percent".to_owned());
-    }
-    if existing.lot_sales_status != command.lot_sales_status {
-        fields.push("lot_sales_status".to_owned());
-    }
-    if existing.business_period_raw != command.business_period_raw {
-        fields.push("business_period_raw".to_owned());
-    }
-    if existing.business_period_start_month != command.business_period_start_month {
-        fields.push("business_period_start_month".to_owned());
-    }
-    if existing.business_period_end_month != command.business_period_end_month {
-        fields.push("business_period_end_month".to_owned());
-    }
-    if existing.designation_basis_law_raw != command.designation_basis_law_raw {
-        fields.push("designation_basis_law_raw".to_owned());
-    }
-    if existing.development_method_raw != command.development_method_raw {
-        fields.push("development_method_raw".to_owned());
-    }
-    if existing.development_purpose_raw != command.development_purpose_raw {
-        fields.push("development_purpose_raw".to_owned());
-    }
-    if existing.invited_industries_raw != command.invited_industries_raw {
-        fields.push("invited_industries_raw".to_owned());
-    }
-    if existing.development_stage != command.development_stage {
-        fields.push("development_stage".to_owned());
-    }
-    if existing.kind_raw != command.kind_raw {
-        fields.push("kind_raw".to_owned());
-    }
-    if existing.status_raw != command.status_raw {
-        fields.push("status_raw".to_owned());
-    }
-    if existing.lot_sales_status_raw != command.lot_sales_status_raw {
-        fields.push("lot_sales_status_raw".to_owned());
-    }
-    fields
+/// Whether the stored complex already says all the command does. The progress percent is compared as text: the producer
+/// writes two decimals for every value, as Postgres renders `numeric(5,2)`.
+fn says_the_same(existing: &IndustrialComplex, command: &UpsertIndustrialComplexCommand) -> bool {
+    existing.name == command.name
+        && existing.kind == command.kind
+        && existing.primary_bjdong_code == command.primary_bjdong_code
+        && existing.area_m2 == command.area_m2
+        && existing.status == command.status
+        && existing.sido_code == command.sido_code
+        && existing.sigungu_code == command.sigungu_code
+        && existing.address_text == command.address_text
+        && existing.management_agency_name == command.management_agency_name
+        && existing.developer_name == command.developer_name
+        && existing.designated_date == command.designated_date
+        && existing.completion_date == command.completion_date
+        && existing.construction_start_date == command.construction_start_date
+        && existing.development_progress_percent == command.development_progress_percent
+        && existing.lot_sales_status == command.lot_sales_status
+        && existing.business_period_raw == command.business_period_raw
+        && existing.business_period_start_month == command.business_period_start_month
+        && existing.business_period_end_month == command.business_period_end_month
+        && existing.designation_basis_law_raw == command.designation_basis_law_raw
+        && existing.development_method_raw == command.development_method_raw
+        && existing.development_purpose_raw == command.development_purpose_raw
+        && existing.invited_industries_raw == command.invited_industries_raw
+        && existing.development_stage == command.development_stage
+        && existing.kind_raw == command.kind_raw
+        && existing.status_raw == command.status_raw
+        && existing.lot_sales_status_raw == command.lot_sales_status_raw
 }
 
 pub(super) fn map_industrial_complex_unique_violation(

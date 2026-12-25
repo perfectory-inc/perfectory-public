@@ -102,10 +102,10 @@ from foundation_dagster import event_log_cleanup  # noqa: E402
 from foundation_dagster import member_standing  # noqa: E402
 from foundation_dagster import privacy  # noqa: E402
 from foundation_dagster import approved_rebuilds  # noqa: E402
-from foundation_dagster import outbox  # noqa: E402
 from foundation_dagster import by_pnu_rollback, refetch, rehearsal_lane  # noqa: E402
 from foundation_dagster import restored_database  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
+from foundation_dagster import source_delivery  # noqa: E402
 from foundation_dagster import source_read_checks  # noqa: E402
 from foundation_dagster import task_lane  # noqa: E402
 from foundation_dagster import tile_lane, tile_manifest  # noqa: E402
@@ -290,8 +290,8 @@ def start_condition(lane, key=None, table=None):
 
 
 def inputs_changed(trigger=INPUTS_CHANGED):
-    """A load's condition on its inputs (start_condition, which adds its own code's change: CODE_CHANGED), and the outbox
-    relay's (outbox.py: its inputs' change)."""
+    """A load's condition on its inputs (start_condition, which adds its own code's change: CODE_CHANGED), and the
+    sources' delivery read's (source_delivery.py: its inputs' change)."""
     return (AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
             .replace("any_deps_updated", trigger).with_label("inputs_changed"))
 
@@ -1426,13 +1426,10 @@ def definitions():
     # Each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
     # it changed, after the asset that materializes it.
     tables = sorted({table for job_id in lanes for table in declaration["lanes"].get(job_id, {}).get("write", [])})
-    # The catalog outbox is delivered after a collector here wrote (its orphan_candidate.displaced rows),
-    # and after a load whose job writes a node the pipeline graph says emits outbox events (W130).
-    relay = outbox.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
-                                if not collect_lane.started_by_inputs(lane) or collect_lane.emits_events(job_id)],
-                               inputs_changed(), platform)
+    delivery = source_delivery.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
+                                            if not collect_lane.started_by_inputs(lane)], inputs_changed(), platform)
     # The audit chain's import and witness, defined once the contract's audit.enabled is on.
-    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), relay,
+    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), delivery,
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
                              matching.definitions(platform), privacy.definitions(platform),
                              member_standing.definitions(platform), event_log_cleanup.definitions(platform),

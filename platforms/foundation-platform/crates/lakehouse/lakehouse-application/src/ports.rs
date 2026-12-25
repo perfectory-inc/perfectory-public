@@ -32,7 +32,7 @@ pub trait IndustrialComplexGoldPointerReader: Send + Sync {
 /// Atomic write boundary for industrial-complex Gold publication.
 #[async_trait]
 pub trait LakehousePublicationUnitOfWork: Send + Sync {
-    /// Commits source lineage, file assets, the active pointer, and its outbox event together.
+    /// Commits source lineage, file assets and the active pointer together.
     ///
     /// # Errors
     /// Returns `LakehouseError` and rolls back every mutation when any step fails.

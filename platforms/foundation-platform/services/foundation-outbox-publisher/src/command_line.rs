@@ -1,7 +1,6 @@
 //! The publisher's command line, parsed by clap.
 //!
-//! Every command takes its settings from the environment, so a command line is one word, or none
-//! (`run`). `describe-checks` takes the commands it describes. A command
+//! Every command takes its settings from the environment, so a command line is one word. `describe-checks` takes the commands it describes. A command
 //! whose name a contract spells (a section pack command, a HUB family lane's export) is a `Table`:
 //! clap learns its names from that contract, so they are listed in `--help`, an unknown word is
 //! clap's error, and two commands of the same name fail `Cli::command().debug_assert()`.
@@ -12,13 +11,13 @@ use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::
 
 use crate::{describe_checks, Command};
 
-/// `foundation-outbox-publisher [<command>]`.
+/// `foundation-outbox-publisher <command>`.
 #[derive(Debug, Parser)]
 #[command(name = "foundation-outbox-publisher")]
 pub struct Cli {
-    /// No command is `run`, the outbox publisher.
+    /// What to run.
     #[command(subcommand)]
-    pub invocation: Option<Invocation>,
+    pub invocation: Invocation,
 }
 
 /// What a command line asks for.

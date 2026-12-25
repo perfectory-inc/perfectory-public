@@ -45,6 +45,7 @@ futures-util = { workspace = true }
 proj4rs = { workspace = true }
 reqwest = { workspace = true }
 meilisearch-sdk = { workspace = true }
+hmac = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 tracing = { workspace = true }

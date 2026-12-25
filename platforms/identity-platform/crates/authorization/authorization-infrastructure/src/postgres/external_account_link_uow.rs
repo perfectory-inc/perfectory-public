@@ -9,7 +9,6 @@ use authorization_application::ports::{
     ExternalAccountLinkPersistenceError, ExternalAccountLinkUnitOfWork,
 };
 use chrono::{DateTime, DurationRound, TimeDelta, Utc};
-use identity_contracts::{IdentityEventV1, PrincipalId, StaffExternalAccountChangedV1};
 use identity_shared_kernel::StaffId;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use staff_identity_domain::{ExternalAccount, ExternalAccountLink};
@@ -28,13 +27,9 @@ const LINK_STATES_SQL: &str =
      ORDER BY staff_id, valid_from, record_seq DESC";
 const INSERT_RECORD_SQL: &str = "INSERT INTO identity.staff_external_account
          (staff_id, provider, external_id, valid_from, valid_to, linked_by)
-     VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING recorded_at";
-const INSERT_OUTBOX_SQL: &str =
-    "INSERT INTO identity.outbox_event (event_id, type, payload, occurred_at)
-     VALUES ($1, $2, $3, $4)";
+     VALUES ($1, $2, $3, $4, $5, $6)";
 
-/// `PostgreSQL` unit of work for external-account link records and their outbox events.
+/// `PostgreSQL` unit of work for external-account link records.
 pub struct PgExternalAccountLinkUnitOfWork {
     pool: PgPool,
 }
@@ -144,47 +139,16 @@ async fn append(
     transaction: &mut Transaction<'_, Postgres>,
     record: &ExternalAccountLink,
 ) -> Result<(), ExternalAccountLinkPersistenceError> {
-    let recorded_at: DateTime<Utc> = sqlx::query_scalar(INSERT_RECORD_SQL)
+    sqlx::query(INSERT_RECORD_SQL)
         .bind(record.staff_id.as_uuid())
         .bind(record.account.provider().as_str())
         .bind(record.account.external_id())
         .bind(record.valid_from)
         .bind(record.valid_to)
         .bind(record.linked_by.as_uuid())
-        .fetch_one(&mut **transaction)
-        .await
-        .map_err(|error| map_insert_error(error, record.staff_id))?;
-    let payload = StaffExternalAccountChangedV1 {
-        schema_version: 1,
-        staff_id: PrincipalId::new(record.staff_id.as_uuid()),
-        provider: record.account.provider().as_str().to_owned(),
-        external_id: record.account.external_id().to_owned(),
-        valid_from: record.valid_from,
-        valid_to: record.valid_to,
-        changed_by: PrincipalId::new(record.linked_by.as_uuid()),
-    };
-    let event = if record.valid_to.is_none() {
-        IdentityEventV1::StaffExternalAccountLinked(payload)
-    } else {
-        IdentityEventV1::StaffExternalAccountUnlinked(payload)
-    };
-    let payload = serde_json::to_value(&event)
-        .map_err(|error| ExternalAccountLinkPersistenceError::Infrastructure(error.to_string()))?;
-    let event_type = payload
-        .get("type")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| {
-            ExternalAccountLinkPersistenceError::Infrastructure("event type is missing".to_owned())
-        })?
-        .to_owned();
-    sqlx::query(INSERT_OUTBOX_SQL)
-        .bind(Uuid::now_v7())
-        .bind(event_type)
-        .bind(payload)
-        .bind(recorded_at)
         .execute(&mut **transaction)
         .await
-        .map_err(map_sqlx)?;
+        .map_err(|error| map_insert_error(error, record.staff_id))?;
     Ok(())
 }
 

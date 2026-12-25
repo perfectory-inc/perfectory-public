@@ -45,7 +45,7 @@ pub enum AssignStaffRoleError {
     PermissionDenied(&'static str),
     /// The target staff account already has the requested role.
     DuplicateRole,
-    /// Role or outbox persistence failed.
+    /// The role grant or its audit event could not be persisted.
     Persistence(RoleGrantPersistenceError),
 }
 

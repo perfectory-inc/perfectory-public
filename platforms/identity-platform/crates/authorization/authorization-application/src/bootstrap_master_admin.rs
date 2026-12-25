@@ -48,7 +48,7 @@ impl BootstrapMasterAdmin {
         Self { bootstrap_uow }
     }
 
-    /// Creates the first staff account, self-grant, and outbox event in one adapter transaction.
+    /// Creates the first staff account, self-grant, and audit event in one adapter transaction.
     ///
     /// # Errors
     /// Returns [`StaffIdentityError`] when the existence check, role construction, or atomic

@@ -117,7 +117,6 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | 공공 source HTTP / Foundation | `reqwest` + rustls로 VWorld/data.go.kr/hub.go.kr/rt.molit 호출 | mock/fixture 또는 보호된 live smoke | 같은 HTTP adapter + staging credentials | 같은 HTTP adapter + production credentials/quota | 실행 중. provider credential은 환경별 |
 | Bronze raw bytes / Foundation | 기준은 원격 dev R2지만 출시 전 private 설정은 production R2 공유 | 보호된 live smoke는 전용 CI R2, credential-free smoke는 logging adapter | 전용 staging R2 bucket | 전용 production R2 bucket | 실행 중. `FOUNDATION_PLATFORM_RUNTIME_ENV`와 bucket guard가 강제 |
 | Bronze ledger / Foundation | PostgreSQL + SQLx | ephemeral PostgreSQL | staging PostgreSQL | production PostgreSQL | 실행 중. DB endpoint만 변경 |
-| outbox/event ledger / Foundation | PostgreSQL outbox + 웹훅/로그 전달기 | Postgres round-trip 계약 테스트 | 같은 전달기 | AWS 의 Dagster 자산 `outbox/catalog` 이 RDS 의 outbox 를 전함 | 브로커 없음. Kafka 전달기는 소비자가 없어 지웠다; 소비자가 생기면 관리형 표준으로 다시 연다 |
 | Silver 적재 / Foundation | 발행기 안의 DuckDB | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 자격증명 | 같은 발행기 + R2/Iceberg 자격증명 | 실행 중. Spark 는 Iceberg 표 유지보수에만 남음 |
 | Gold projection / Foundation | 발행기 안의 DuckDB + 공통 판 드라이버(`kind_versions_build`) | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 판 표는 발행기가 짓는다 |
 | Iceberg 조회 / Foundation | 발행기의 `lakehouse-query`(DuckDB) | 작은 Iceberg 표 시험 | 카탈로그가 내주는 읽기 자격증명 | 같은 명령 + 카탈로그가 내주는 읽기 자격증명 | 실행 중. Dagster 자산 검사가 이 명령으로 읽음 |
@@ -133,10 +132,10 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 |---|---|---|
 | Gongzzang | Rust/Axum API·worker, Next.js web | PostgreSQL/PostGIS, Valkey, listing R2 namespace |
 | Foundation | collection, Bronze, Catalog, normalization apply, lakehouse control | PostgreSQL/PostGIS ledger, R2 raw/object, Iceberg contracts |
-| Identity | identity-api, policy worker, provisioner/migrator | PostgreSQL identity schema, Zitadel issuer contract |
+| Identity | identity-api, provisioner/migrator | PostgreSQL identity schema, Zitadel issuer contract |
 | Intelligence | 문서 글자·사실 뽑기 작업(Python), AI 노드 | Foundation 의 `intelligence.document_*` 표, 로컬 모델 런타임 |
 
-플랫폼 간 직접 DB/Cargo path 결합은 금지하고 published HTTP/event contract만 사용한다.
+플랫폼 간 직접 DB/Cargo path 결합은 금지하고 published HTTP contract만 사용한다.
 
 ## 4. 현재 남은 미통합·미선정 항목
 

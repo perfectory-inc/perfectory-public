@@ -411,12 +411,8 @@ fn forest_ledger_commands_are_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn default_command_runs_publisher() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher"])?,
-        Command::RunPublisher
-    );
-    Ok(())
+fn a_line_without_a_command_is_refused() {
+    assert!(parse_command(["foundation-outbox-publisher"]).is_err());
 }
 
 #[test]
@@ -528,7 +524,7 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
             "publish-industrial-complex-gold-pointer",
             Command::PublishIndustrialComplexGoldPointer,
         ),
-        ("publish-outbox-once", Command::PublishOutboxOnce),
+        ("read-source-delivery", Command::ReadSourceDelivery),
     ];
 
     for (command_name, expected) in cases {

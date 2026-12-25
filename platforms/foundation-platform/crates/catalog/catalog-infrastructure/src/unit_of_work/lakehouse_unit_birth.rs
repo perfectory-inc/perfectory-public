@@ -8,17 +8,13 @@
 use super::static_release::insert_static_runtime_manifest_tx;
 use super::{
     claim_manifest_mutation_key_tx, current_manifest_selections_tx, insert_manifest_units_tx,
-    insert_outbox_event, insert_release_layers_tx, invalid_runtime,
-    load_vector_tile_runtime_manifest_by_id, lock_publication_units_tx,
-    lock_runtime_manifest_pointer_tx, map_runtime_manifest_gate_error, map_sqlx,
-    record_mutation_outbox_event_tx, runtime_manifest_published_event, set_lock_timeout_tx,
-    static_release_martin_source_id, u64_to_i64, BTreeMap, CatalogError, CatalogMutationKind,
-    ManifestUnitSelection, MutationClaim, PgPool, Postgres, Transaction, Uuid,
-    VectorTileRuntimeManifest, VectorTileRuntimeManifestId,
+    insert_release_layers_tx, invalid_runtime, load_vector_tile_runtime_manifest_by_id,
+    lock_publication_units_tx, lock_runtime_manifest_pointer_tx, map_runtime_manifest_gate_error,
+    map_sqlx, set_lock_timeout_tx, static_release_martin_source_id, u64_to_i64, BTreeMap,
+    CatalogError, CatalogMutationKind, ManifestUnitSelection, MutationClaim, PgPool, Postgres,
+    Transaction, Uuid, VectorTileRuntimeManifest, VectorTileRuntimeManifestId,
 };
-use catalog_application::ports::{
-    RegisterLakehouseTileUnitCommand, RuntimeManifestPublicationCapability,
-};
+use catalog_application::ports::RegisterLakehouseTileUnitCommand;
 
 /// SQL that is true when a lakehouse bake made `release` of `unit`.
 ///
@@ -47,7 +43,6 @@ pub const RELEASE_IS_LAKEHOUSE_MADE_SQL: &str =
 
 pub(super) async fn register(
     pool: &PgPool,
-    publication: RuntimeManifestPublicationCapability,
     command: RegisterLakehouseTileUnitCommand,
 ) -> Result<VectorTileRuntimeManifest, CatalogError> {
     let mut tx = pool.begin().await.map_err(map_sqlx)?;
@@ -132,11 +127,6 @@ pub(super) async fn register(
     .ok_or_else(|| {
         invalid_runtime("the registration gate left no runtime manifest under its id")
     })?;
-    if publication.is_enabled() {
-        let event_id =
-            insert_outbox_event(&mut tx, &runtime_manifest_published_event(&manifest)).await?;
-        record_mutation_outbox_event_tx(&mut tx, &command.idempotency_key, event_id).await?;
-    }
     tx.commit().await.map_err(map_sqlx)?;
     Ok(manifest)
 }

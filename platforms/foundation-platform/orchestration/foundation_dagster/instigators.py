@@ -1,7 +1,7 @@
 """The default state of each instigator that starts a run: a schedule, or a sensor with a target (a job or an asset
 selection). Its definition says which of two it is by the function it calls:
 
-- `default_status`, what collects or builds data (a lane, and what follows one: the outbox, a table's maintenance, the
+- `default_status`, what collects or builds data (a lane, and what follows one: the sources' delivery read, a table's maintenance, the
   tile manifest, a person's run-now of a lane): RUNNING, or STOPPED while the contract pauses them
   (dagster.automation.paused), so a sensor new in a release starts no run; lowering the flag restarts them all, each
   whose state is its code's (prod-check instigators reset). While the owner's approved rebuilds run

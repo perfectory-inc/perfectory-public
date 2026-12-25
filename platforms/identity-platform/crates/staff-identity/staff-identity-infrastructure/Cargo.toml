@@ -21,8 +21,6 @@ sqlx = { workspace = true }
 staff-identity-application = { workspace = true }
 staff-identity-domain = { workspace = true }
 identity-shared-kernel = { workspace = true }
-identity-contracts = { workspace = true }
-serde_json = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
 uuid = { workspace = true }
 identity-workspace-hack.workspace = true

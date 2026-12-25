@@ -5,6 +5,29 @@ mod external_account_link_uow;
 mod identity_bootstrap_uow;
 mod role_grant_uow;
 
+/// Records a data role given, in the transaction that gives it: the role's own row goes when the role is taken, this
+/// one stays.
+async fn record_role_given(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    grant: &authorization_domain::RoleGrant,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO identity.audit_event
+             (event_id, occurred_at, action, operation, actor_kind, actor_staff_id, object_type, object_id,
+              after, result, change_id)
+         VALUES ($1, $2, 'staff.data_role_given', 'create', 'staff', $3, 'staff_data_role', $4,
+                 jsonb_build_object('role', $5::text), 'succeeded', $1)",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(grant.granted_at)
+    .bind(grant.granted_by.as_uuid())
+    .bind(grant.staff_id.as_uuid().to_string())
+    .bind(grant.role_code.as_str())
+    .execute(&mut **transaction)
+    .await
+    .map(drop)
+}
+
 fn is_unique_constraint_violation(error: &sqlx::Error, constraint: &str) -> bool {
     let sqlx::Error::Database(database_error) = error else {
         return false;

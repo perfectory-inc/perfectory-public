@@ -765,7 +765,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                           "jobs": [{"name": name, "runTags": [{"key": "ecs/task_overrides", "value": f"role of {name}"}] if tagged else []}
                                    for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job",
                                                 "event_log_cleanup_job", "lakehouse_maintenance_job", "privacy_erasure_job",
-                                                "member_standing_job", "member_standing_rehearsal", *jobs)],
+                                                "member_standing_job", "member_standing_rehearsal", "source_delivery_job",
+                                                *jobs)],
                           "assetNodes": [{"jobNames": ["legal_dong_code_current_job"], "opVersion": version},
                                          {"jobNames": ["other_job"], "opVersion": "other"}]}
                          for n in range(holders)]

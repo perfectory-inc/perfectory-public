@@ -48,7 +48,7 @@ pub enum LinkStaffExternalAccountError {
     PermissionDenied(&'static str),
     /// A link may not start in the future: an event is read with the link valid at its time.
     ValidFromInFuture,
-    /// The link record or its outbox event could not be persisted.
+    /// The link record could not be persisted.
     Persistence(ExternalAccountLinkPersistenceError),
 }
 

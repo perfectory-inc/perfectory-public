@@ -24,4 +24,3 @@ foundation-workspace-hack.workspace = true
 fixtures = []
 
 [dev-dependencies]
-uuid = { workspace = true }

@@ -16,18 +16,16 @@ use uuid::Uuid;
 
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 
-const GOLD_EVENT_TYPE: &str = "catalog.industrial_complex.gold_pointer.published.v1";
-
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn outbox_failure_rolls_back_pointer_source_files_and_event() -> TestResult {
+async fn a_failed_pointer_write_rolls_back_its_source_and_files() -> TestResult {
     let suffix = Uuid::now_v7().simple().to_string();
     let label = format!("lakehouse_gold_atomicity_{}", &suffix[..12]);
     run_in_production_database(&label, move |admin| async move {
         let pool = login(&admin, "foundation_api").await?;
         let complex_id = insert_complex(&pool, &suffix).await?;
         let command = publish_command(complex_id, &suffix, "gold-v1", None);
-        let trigger = OutboxFailureTrigger::install(&admin, &suffix).await?;
+        let trigger = PointerFailureTrigger::install(&admin, &suffix).await?;
         let unit_of_work = PgLakehousePublicationUnitOfWork::new(pool.clone());
 
         let result = unit_of_work
@@ -35,14 +33,13 @@ async fn outbox_failure_rolls_back_pointer_source_files_and_event() -> TestResul
             .await;
         trigger.remove(&admin).await?;
 
-        assert!(result.is_err(), "injected outbox failure must surface");
+        assert!(result.is_err(), "injected pointer failure must surface");
         assert_eq!(count_pointer(&pool, complex_id).await?, 0);
         assert_eq!(
             count_source(&pool, command.source_external_id.as_deref()).await?,
             0
         );
         assert_eq!(count_file(&pool, &command.profile_object_key).await?, 0);
-        assert_eq!(count_event(&pool, complex_id).await?, 0);
         Ok(())
     })
     .await
@@ -85,7 +82,6 @@ async fn concurrent_publish_with_same_expectation_allows_exactly_one_winner() ->
             1
         );
         assert_eq!(count_pointer(&pool, complex_id).await?, 1);
-        assert_eq!(count_event(&pool, complex_id).await?, 1);
         let reader = PgIndustrialComplexGoldPointerReader::new(pool.clone());
         let found = reader
             .find_industrial_complex_gold_pointer(complex_id)
@@ -202,41 +198,24 @@ async fn count_file(pool: &PgPool, object_key: &str) -> TestResult<i64> {
     )
 }
 
-async fn count_event(
-    pool: &PgPool,
-    complex_id: foundation_shared_kernel::ids::ComplexId,
-) -> TestResult<i64> {
-    Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM catalog.outbox_event
-         WHERE type = $1 AND payload->>'complex_id' = $2",
-    )
-    .bind(GOLD_EVENT_TYPE)
-    .bind(complex_id.to_string())
-    .fetch_one(pool)
-    .await?)
-}
-
-struct OutboxFailureTrigger {
+struct PointerFailureTrigger {
     trigger_name: String,
     function_name: String,
 }
 
-impl OutboxFailureTrigger {
+impl PointerFailureTrigger {
     async fn install(pool: &PgPool, suffix: &str) -> TestResult<Self> {
-        let trigger_name = format!("fail_gold_outbox_{}", &suffix[..12]);
-        let function_name = format!("fail_gold_outbox_fn_{}", &suffix[..12]);
+        let trigger_name = format!("fail_gold_pointer_{}", &suffix[..12]);
+        let function_name = format!("fail_gold_pointer_fn_{}", &suffix[..12]);
         let sql = format!(
             "CREATE FUNCTION catalog.{function_name}() RETURNS trigger
              LANGUAGE plpgsql AS $$
              BEGIN
-                 IF NEW.type = '{GOLD_EVENT_TYPE}' THEN
-                     RAISE EXCEPTION 'forced Gold outbox failure' USING ERRCODE = 'P0001';
-                 END IF;
-                 RETURN NEW;
+                 RAISE EXCEPTION 'forced Gold pointer failure' USING ERRCODE = 'P0001';
              END;
              $$;
              CREATE TRIGGER {trigger_name}
-             BEFORE INSERT ON catalog.outbox_event
+             BEFORE INSERT ON catalog.industrial_complex_gold_pointer
              FOR EACH ROW EXECUTE FUNCTION catalog.{function_name}();"
         );
         sqlx::raw_sql(&sql).execute(pool).await?;
@@ -248,7 +227,7 @@ impl OutboxFailureTrigger {
 
     async fn remove(self, pool: &PgPool) -> TestResult {
         let sql = format!(
-            "DROP TRIGGER IF EXISTS {} ON catalog.outbox_event;
+            "DROP TRIGGER IF EXISTS {} ON catalog.industrial_complex_gold_pointer;
              DROP FUNCTION IF EXISTS catalog.{}();",
             self.trigger_name, self.function_name
         );

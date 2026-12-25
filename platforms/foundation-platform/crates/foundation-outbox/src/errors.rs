@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-/// Error returned while publishing or polling outbox events.
+/// Error returned while writing or reading objects.
 pub enum PublishError {
     /// Adapter-level publication failure.
     #[error("broadcaster error: {0}")]

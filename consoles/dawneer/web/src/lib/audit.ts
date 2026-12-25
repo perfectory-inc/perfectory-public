@@ -104,6 +104,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "staff.password_link": "비밀번호 다시 정하는 링크 만듦",
   "staff.deactivate": "직원 내보냄",
   "staff.right_given": "전에 준 직원 권한",
+  "staff.data_role_given": "데이터 권한 줌",
   "staff.compared": "직원 권한과 기록을 견줌",
   "staff.baseline": "직원 권한을 처음 적음",
   "staff.settled": "끝나지 않은 권한 바꾸기를 확인함",

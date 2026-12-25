@@ -12,9 +12,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use catalog_application::{
     ports::{
-        CatalogUnitOfWork, MarkTileLayerDynamicCommand, PromoteTileLayerStaticCommand,
-        PublishedRuntimeManifest, RecordVectorTileBuildResultCommand,
-        RuntimeManifestPublicationCapability, StartVectorTileBuildCommand,
+        MarkTileLayerDynamicCommand, PromoteTileLayerStaticCommand, PublishedRuntimeManifest,
+        RecordVectorTileBuildResultCommand, StartVectorTileBuildCommand,
     },
     MarkTileLayerDynamic, PromoteTileLayerStatic, VectorTileBuildLifecycle,
 };
@@ -28,11 +27,11 @@ use catalog_domain::{
     CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
 };
 use catalog_infrastructure::PgCatalogUnitOfWork;
-use foundation_shared_kernel::events::catalog_v1::vector_tile_runtime_manifest_object_key;
 use foundation_shared_kernel::ids::{
     FileAssetId, PostgisProjectionRevisionId, SourceRecordId, StaffId, VectorTileDataRevisionId,
     VectorTileReleaseId,
 };
+use foundation_shared_kernel::vector_tile_manifest::vector_tile_runtime_manifest_object_key;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -58,9 +57,6 @@ mod vocabulary;
 /// The role the tile bakes publish as.
 const PUBLISHER: &str = "foundation_publisher";
 
-/// The event type tag the additive v2 publication writes to the outbox.
-const RUNTIME_MANIFEST_PUBLISHED_V2: &str = "catalog.vector_tile_runtime_manifest.published.v2";
-
 /// The whole vertical slice: application command, one transaction, and the rows it must leave.
 ///
 /// It goes through [`MarkTileLayerDynamic`] rather than calling the unit of work directly, so the
@@ -77,7 +73,7 @@ async fn a_first_activation_publishes_a_complete_dynamic_manifest() -> TestResul
         let revision =
             seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
 
-        let manifest = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let manifest = use_case(&pool)
             .execute(activation_command(
                 "parcels",
                 revision,
@@ -184,21 +180,6 @@ async fn a_first_activation_publishes_a_complete_dynamic_manifest() -> TestResul
                 manifest.current_version
             ))
         );
-
-        assert_eq!(
-            outbox_types(&pool).await?,
-            vec![RUNTIME_MANIFEST_PUBLISHED_V2]
-        );
-
-        // The mutation, its outbox event and its ledger row are one transaction. The recorded event id
-        // is what makes that assertable rather than merely intended.
-        let emitted: Vec<Uuid> = sqlx::query_scalar("SELECT event_id FROM catalog.outbox_event")
-            .fetch_all(&pool)
-            .await?;
-        assert_eq!(
-            ledger_outbox_event_id(&pool, &format!("activate-parcels-{revision}")).await?,
-            emitted.first().copied()
-        );
         Ok(())
     })
     .await
@@ -218,7 +199,7 @@ async fn a_validated_build_is_the_only_source_of_static_release_object_facts() -
         seed_publication_unit(&pool, "complex").await?;
         let revision =
             seed_data_revision(&admin, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
-        let dynamic = use_case(&pool, RuntimeManifestPublicationCapability::disabled())
+        let dynamic = use_case(&pool)
             .execute(activation_command(
                 "complex",
                 revision,
@@ -375,7 +356,7 @@ async fn a_stale_observation_loses_the_compare_and_swap_and_moves_nothing() -> T
         let source_record_id = seed_source_record(&pool).await?;
         let unit_id = seed_publication_unit(&pool, "parcels").await?;
         let revision = seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
-        let published = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let published = use_case(&pool)
             .execute(activation_command(
                 "parcels",
                 revision,
@@ -388,7 +369,7 @@ async fn a_stale_observation_loses_the_compare_and_swap_and_moves_nothing() -> T
         let next_revision = seed_data_revision(&admin, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
 
         // A repeated first-publication claim against a unit that has published.
-        let repeated_first_claim = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let repeated_first_claim = use_case(&pool)
             .attempt(activation_command(
                 "parcels",
                 next_revision,
@@ -409,7 +390,7 @@ async fn a_stale_observation_loses_the_compare_and_swap_and_moves_nothing() -> T
 
         // The right release at the wrong generation. The release id alone is not the state: a
         // same-revision rollback re-activates a preserved release, so one id can be active twice.
-        let stale_generation = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let stale_generation = use_case(&pool)
             .attempt(activation_command(
                 "parcels",
                 next_revision,
@@ -441,7 +422,6 @@ async fn a_stale_observation_loses_the_compare_and_swap_and_moves_nothing() -> T
         assert_eq!(serving_generation, 1);
         assert_eq!(manifest_count(&pool).await?, 1);
         assert_eq!(release_count(&pool).await?, 1);
-        assert_eq!(outbox_types(&pool).await?, vec![RUNTIME_MANIFEST_PUBLISHED_V2]);
         Ok(())
     })
     .await
@@ -464,7 +444,7 @@ async fn activating_one_unit_carries_every_other_unit_into_the_new_manifest() ->
         seed_publication_unit(&pool, "parcels").await?;
         let parcels_revision =
             seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
-        let first = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let first = use_case(&pool)
             .execute(activation_command(
                 "parcels",
                 parcels_revision,
@@ -481,7 +461,7 @@ async fn activating_one_unit_carries_every_other_unit_into_the_new_manifest() ->
         seed_publication_unit(&pool, "complex").await?;
         let complex_revision =
             seed_data_revision(&admin, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
-        let second = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let second = use_case(&pool)
             .execute(activation_command(
                 "complex",
                 complex_revision,
@@ -515,7 +495,7 @@ async fn activating_one_unit_carries_every_other_unit_into_the_new_manifest() ->
         // Its expectation is still generation 1 — publishing `complex` did not invalidate it.
         let third_revision =
             seed_data_revision(&admin, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
-        let third = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let third = use_case(&pool)
             .execute(activation_command(
                 "parcels",
                 third_revision,
@@ -543,14 +523,6 @@ async fn activating_one_unit_carries_every_other_unit_into_the_new_manifest() ->
             active_pointer(&pool).await?,
             third.current_version.as_uuid()
         );
-        assert_eq!(
-            outbox_types(&pool).await?,
-            vec![
-                RUNTIME_MANIFEST_PUBLISHED_V2,
-                RUNTIME_MANIFEST_PUBLISHED_V2,
-                RUNTIME_MANIFEST_PUBLISHED_V2
-            ]
-        );
         Ok(())
     })
     .await
@@ -569,7 +541,7 @@ async fn two_edits_to_one_unit_from_one_observed_state_leave_exactly_one_winner(
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
         let first_revision = seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
-        let published = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let published = use_case(&pool)
             .execute(activation_command(
                 "parcels",
                 first_revision,
@@ -585,9 +557,8 @@ async fn two_edits_to_one_unit_from_one_observed_state_leave_exactly_one_winner(
         // uniqueness key out of it, so the compare-and-swap is the only thing that can decide.
         let left_revision = seed_data_revision(&admin, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
         let right_revision = seed_data_revision(&admin, "parcels", FOURTH_SNAPSHOT, source_record_id).await?;
-        let capability = RuntimeManifestPublicationCapability::enabled();
-        let left_writer = use_case(&pool, capability);
-        let right_writer = use_case(&pool, capability);
+        let left_writer = use_case(&pool);
+        let right_writer = use_case(&pool);
         let (left, right) = tokio::join!(
             left_writer.attempt(activation_command(
                 "parcels",
@@ -637,7 +608,6 @@ async fn two_edits_to_one_unit_from_one_observed_state_leave_exactly_one_winner(
             "the loser's manifest rows must have rolled back with its transaction"
         );
         assert_eq!(release_count(&pool).await?, 2);
-        assert_eq!(outbox_types(&pool).await?.len(), 2);
         Ok(())
     })
     .await
@@ -666,7 +636,7 @@ async fn two_edits_to_different_units_both_commit_and_advance_the_global_generat
         seed_publication_unit(&pool, "parcels").await?;
         let parcels_first =
             seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
-        let bootstrap = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let bootstrap = use_case(&pool)
             .execute(activation_command(
                 "parcels",
                 parcels_first,
@@ -679,7 +649,7 @@ async fn two_edits_to_different_units_both_commit_and_advance_the_global_generat
         seed_publication_unit(&pool, "complex").await?;
         let complex_first =
             seed_data_revision(&admin, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
-        let paired = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let paired = use_case(&pool)
             .execute(activation_command(
                 "complex",
                 complex_first,
@@ -710,11 +680,10 @@ async fn two_edits_to_different_units_both_commit_and_advance_the_global_generat
             source_record_id,
             Some((complex_release, ServingGeneration::new(1)?)),
         )?;
-        let capability = RuntimeManifestPublicationCapability::enabled();
         // Bound rather than inlined: `execute` borrows the use case, and a temporary inside
         // `join!` would be dropped while its future still holds the borrow.
-        let parcels_writer = use_case(&pool, capability);
-        let complex_writer = use_case(&pool, capability);
+        let parcels_writer = use_case(&pool);
+        let complex_writer = use_case(&pool);
         let (parcels_result, complex_result) = tokio::join!(
             parcels_writer.attempt(switch_parcels),
             complex_writer.attempt(switch_complex),
@@ -785,7 +754,6 @@ async fn two_edits_to_different_units_both_commit_and_advance_the_global_generat
                 row.try_get::<String, _>("unit_key")?
             );
         }
-        assert_eq!(outbox_types(&pool).await?.len(), 4);
         Ok(())
     })
     .await
@@ -806,7 +774,7 @@ async fn an_unpublished_neighbour_refuses_the_activation_by_name() -> TestResult
         let revision =
             seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
 
-        let error = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let error = use_case(&pool)
             .attempt(activation_command(
                 "parcels",
                 revision,
@@ -827,7 +795,6 @@ async fn an_unpublished_neighbour_refuses_the_activation_by_name() -> TestResult
 
         assert_eq!(manifest_count(&pool).await?, 0);
         assert_eq!(release_count(&pool).await?, 0);
-        assert!(outbox_types(&pool).await?.is_empty());
         Ok(())
     })
     .await
@@ -848,7 +815,7 @@ async fn an_unknown_publication_unit_is_refused() -> TestResult {
         let revision =
             seed_data_revision(&admin, "complex", PARCELS_SNAPSHOT, source_record_id).await?;
 
-        let error = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let error = use_case(&pool)
             .attempt(activation_command(
                 "parcels",
                 revision,
@@ -893,7 +860,7 @@ async fn re_publishing_one_revision_after_observing_it_leaves_no_partial_state()
         seed_publication_unit(&pool, "parcels").await?;
         let revision =
             seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
-        let published = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let published = use_case(&pool)
             .execute(activation_command(
                 "parcels",
                 revision,
@@ -910,7 +877,7 @@ async fn re_publishing_one_revision_after_observing_it_leaves_no_partial_state()
         // written to roll back. A fresh key is a genuinely new request that happens to target a
         // revision already published, which is the only way to reach the uniqueness key with writes
         // already in the transaction.
-        let error = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let error = use_case(&pool)
             .attempt(activation_command_with_key(
                 "republish-parcels-under-a-new-key",
                 "parcels",
@@ -942,96 +909,6 @@ async fn re_publishing_one_revision_after_observing_it_leaves_no_partial_state()
                 .fetch_one(&pool)
                 .await?;
         assert_eq!(manifest_unit_count, 1);
-        assert_eq!(
-            outbox_types(&pool).await?,
-            vec![RUNTIME_MANIFEST_PUBLISHED_V2]
-        );
-        Ok(())
-    })
-    .await
-}
-
-/// Publication off still records the activation; it only withholds the public event.
-///
-/// This is what keeps v1 behaviour byte-identical while v2 rolls out — a deployment that refused the
-/// activation outright could not also keep an internal ledger of it.
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn publication_capability_off_records_the_activation_without_the_public_event() -> TestResult
-{
-    run_in_production_database("tile_capability_off", |admin| async move {
-        let pool = login(&admin, PUBLISHER).await?;
-        let source_record_id = seed_source_record(&pool).await?;
-        let unit_id = seed_publication_unit(&pool, "parcels").await?;
-        let revision =
-            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
-
-        let manifest = use_case(&pool, RuntimeManifestPublicationCapability::disabled())
-            .execute(activation_command(
-                "parcels",
-                revision,
-                PARCELS_SNAPSHOT,
-                source_record_id,
-                None,
-            )?)
-            .await?;
-
-        assert_eq!(
-            active_pointer(&pool).await?,
-            manifest.current_version.as_uuid()
-        );
-        let active_release_id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT active_release_id FROM catalog.vector_tile_publication_unit WHERE id = $1",
-        )
-        .bind(unit_id)
-        .fetch_one(&pool)
-        .await?;
-        assert_eq!(
-            active_release_id,
-            Some(
-                published_unit(&manifest, "parcels")?
-                    .active_release_id
-                    .as_uuid()
-            )
-        );
-        assert!(
-            outbox_types(&pool).await?.is_empty(),
-            "publication is off, so no public v2 event may be emitted"
-        );
-        // Recorded as null rather than left unstated: a later retry under the same key replays this
-        // outcome and still announces nothing, even if the capability is on by then. Flipping the flag
-        // does not retro-announce — the operator has to publish a new manifest.
-        assert_eq!(
-            ledger_outbox_event_id(&pool, &format!("activate-parcels-{revision}")).await?,
-            None
-        );
-        Ok(())
-    })
-    .await
-}
-
-/// The default is fail-closed: a unit of work built without a stated capability publishes nothing.
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn the_default_unit_of_work_does_not_publish_the_v2_event() -> TestResult {
-    run_in_production_database("tile_default_capability", |admin| async move {
-        let pool = login(&admin, PUBLISHER).await?;
-        let source_record_id = seed_source_record(&pool).await?;
-        seed_publication_unit(&pool, "parcels").await?;
-        let revision =
-            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
-
-        let uow = PgCatalogUnitOfWork::new(pool.clone());
-        uow.mark_tile_layer_dynamic(activation_command(
-            "parcels",
-            revision,
-            PARCELS_SNAPSHOT,
-            source_record_id,
-            None,
-        )?)
-        .await?;
-
-        assert!(outbox_types(&pool).await?.is_empty());
         Ok(())
     })
     .await
@@ -1095,11 +972,9 @@ fn expect_published(outcome: PublishedRuntimeManifest) -> TestResult<VectorTileR
     }
 }
 
-fn use_case(pool: &PgPool, capability: RuntimeManifestPublicationCapability) -> Activator {
+fn use_case(pool: &PgPool) -> Activator {
     Activator {
-        use_case: MarkTileLayerDynamic::new(Arc::new(
-            PgCatalogUnitOfWork::new(pool.clone()).with_runtime_manifest_publication(capability),
-        )),
+        use_case: MarkTileLayerDynamic::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone()))),
     }
 }
 
@@ -1334,24 +1209,6 @@ async fn ledger_row_count(pool: &PgPool) -> TestResult<i64> {
     Ok(
         sqlx::query_scalar("SELECT count(*) FROM catalog.catalog_mutation_idempotency")
             .fetch_one(pool)
-            .await?,
-    )
-}
-
-/// The outbox event id the ledger row records, if the capability let one be emitted.
-async fn ledger_outbox_event_id(pool: &PgPool, key: &str) -> TestResult<Option<Uuid>> {
-    Ok(sqlx::query_scalar(
-        "SELECT outbox_event_id FROM catalog.catalog_mutation_idempotency WHERE idempotency_key = $1",
-    )
-    .bind(key)
-    .fetch_one(pool)
-    .await?)
-}
-
-async fn outbox_types(pool: &PgPool) -> TestResult<Vec<String>> {
-    Ok(
-        sqlx::query_scalar("SELECT type FROM catalog.outbox_event ORDER BY occurred_at, event_id")
-            .fetch_all(pool)
             .await?,
     )
 }

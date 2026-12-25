@@ -1,13 +1,10 @@
 //! Shared kernel types used across foundation-platform bounded contexts.
 //!
 //! Keep this crate intentionally small. It contains only cross-context identifiers, value
-//! objects, and event wire contracts shared by Foundation capabilities.
+//! objects, and object storage layouts shared by Foundation capabilities.
 
 /// Settings as clap arguments the environment gives, and what a command says it needs.
 pub mod settings;
-
-/// Cross-context event wire contracts.
-pub mod events;
 
 /// Strongly typed identifiers shared across contexts.
 pub mod ids;
@@ -32,6 +29,9 @@ pub mod staff_address;
 
 /// The stop signal every server drains on.
 pub mod stop;
+
+/// Where the vector tile runtime manifest lives in object storage.
+pub mod vector_tile_manifest;
 
 pub use ids::{
     BuildingId, ComplexId, ManufacturerId, ParcelId, PostgisProjectionRevisionId, PrincipalId,
