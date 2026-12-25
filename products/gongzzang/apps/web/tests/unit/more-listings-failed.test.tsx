@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 import ErrorPage from "@/app/error";
 import { MyListings } from "@/components/listings/my-listings";
 import koMessages from "@/lib/i18n/ko.json";
-import errorMessages from "@/lib/i18n/messages/error.ko.json";
 import gateMessages from "@/lib/i18n/messages/gate.ko.json";
 import listingMessages from "@/lib/i18n/messages/listings.ko.json";
 import { fetchMyListings } from "@/lib/listings/mutations";
@@ -25,7 +24,7 @@ const renderScreen = (ui: React.ReactNode) =>
   render(
     <NextIntlClientProvider
       locale="ko"
-      messages={{ ...koMessages, ...errorMessages, ...gateMessages, ...listingMessages }}
+      messages={{ ...koMessages, ...gateMessages, ...listingMessages }}
     >
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
