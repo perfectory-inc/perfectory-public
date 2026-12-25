@@ -21,7 +21,7 @@ export function Shell({
   account: ReactNode;
   nav: ReactNode;
   tabs: ReactNode;
-  /** 휴대폰의 아래 메뉴를 보일 화면인가: 메뉴가 바로 여는 첫 화면. */
+  /** 휴대폰의 아래 메뉴를 보일 화면인가: 메뉴가 바로 여는 첫 화면이고, 덮은 판이 없을 때. */
   tabsOnPhone: boolean;
   children: ReactNode;
 }): React.ReactElement {

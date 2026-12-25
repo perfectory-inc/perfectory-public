@@ -22,7 +22,6 @@
   },
   "map": {
     "zoning": {
-      "legend": "규제 구역",
       "families": {
         "greenbelt": "개발제한구역",
         "urbanPlanningFacility": "도시계획시설",
@@ -36,9 +35,7 @@
         "D054": "보전·준보전산지",
         "D125": "관리지역"
       }
-    },
-    "mapFailed": "지도를 불러오지 못했어요",
-    "listingsFailed": "지도의 매물을 불러오지 못했어요"
+    }
   },
   "listingForm": {
     "page": {
@@ -519,39 +516,6 @@
       "planned": "분양 예정",
       "in_progress": "분양중",
       "completed": "분양 완료"
-    }
-  },
-  "complexes": {
-    "page": {
-      "title": "산업단지"
-    },
-    "search": {
-      "placeholder": "단지명 또는 단지번호로 검색해 주세요"
-    },
-    "filter": {
-      "sido": "시도",
-      "anySido": "전체",
-      "developmentStage": "조성 단계",
-      "sort": "정렬"
-    },
-    "sort": {
-      "name_asc": "이름순",
-      "area_desc": "면적 넓은 순",
-      "official_complex_code_asc": "단지번호순"
-    },
-    "countOfTotal": "{total}곳 중 {shown}곳",
-    "empty": "조건에 맞는 산업단지가 없어요",
-    "row": {
-      "noDetail": "상세 정보가 아직 없어요"
-    },
-    "pager": {
-      "label": "산업단지 목록 쪽 이동",
-      "previous": "이전",
-      "next": "다음",
-      "position": "{page} / {pageCount} 쪽"
-    },
-    "errors": {
-      "fetchFailed": "산업단지 목록을 불러오지 못했어요"
     }
   },
   "inquiry": {

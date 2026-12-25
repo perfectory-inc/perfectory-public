@@ -60,7 +60,7 @@ export async function fetchBuildingSites(
 
 /** What choosing a result does: open a panel, read its place first, or move the map. */
 export type HitTarget =
-  | { panel: PanelStackEntry }
+  | { panel: PanelStackEntry; at?: { lat: number; lon: number } }
   | { place: string }
   | { focus: { lat: number; lon: number } }
   | null;
@@ -71,14 +71,15 @@ export function lotTarget(hit: LotHit): HitTarget {
     : null;
 }
 
-/** A complex opens its panel; a name on a place opens that place's parcel; any other name moves the map to it. */
+/** A complex opens its panel, and the map goes to it; a name on a place opens that place's parcel; any other name moves the map to it. */
 export function nameTarget(hit: NameHit): HitTarget {
+  const at = hit.lat != null && hit.lon != null ? { lat: hit.lat, lon: hit.lon } : null;
   if (hit.complex_id && LAKEHOUSE_COMPLEX_ID_PATTERN.test(hit.complex_id)) {
-    return { panel: { kind: "complex", id: hit.complex_id, view: "summary" } };
+    const panel = { kind: "complex", id: hit.complex_id, view: "summary" } as const;
+    return { panel, ...(at && { at }) };
   }
   if (hit.place_id) return { place: hit.place_id };
-  if (hit.lat != null && hit.lon != null) return { focus: { lat: hit.lat, lon: hit.lon } };
-  return null;
+  return at ? { focus: at } : null;
 }
 
 /** The parcel panel of a place, or null when it has no current parcel code. */

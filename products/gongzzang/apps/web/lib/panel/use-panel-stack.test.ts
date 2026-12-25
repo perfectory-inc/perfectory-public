@@ -2,25 +2,22 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mockPush = vi.fn();
-const mockBack = vi.fn();
-const mockReplace = vi.fn();
 const mockSearchParams = new URLSearchParams();
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mockPush, back: mockBack, replace: mockReplace }),
-  useSearchParams: () => mockSearchParams,
-  usePathname: () => "/listings",
-}));
+vi.mock("next/navigation", () => ({ useSearchParams: () => mockSearchParams }));
 
 import { usePanelStack } from "./use-panel-stack";
 
 const TEST_LISTING_ID = "0193b1e2-7c4a-7d3e-8f21-9a0b1c2d3e4f";
 
+const went = vi.spyOn(window.history, "pushState");
+const replaced = vi.spyOn(window.history, "replaceState");
+const address = () => `${window.location.pathname}${window.location.search}`;
+
 beforeEach(() => {
-  mockPush.mockClear();
-  mockBack.mockClear();
-  mockReplace.mockClear();
+  window.history.replaceState(null, "", "/listings?sort=price_asc");
+  went.mockClear();
+  replaced.mockClear();
   mockSearchParams.delete("p");
 });
 
@@ -41,39 +38,43 @@ describe("usePanelStack", () => {
     });
   });
 
-  it("push calls router.push with serialized url", () => {
+  it("push adds a step to the history and keeps the rest of the address", () => {
     const { result } = renderHook(() => usePanelStack());
     act(() => {
       result.current.push({ kind: "parcel", id: "9999900501107370000", view: "summary" });
     });
-    expect(mockPush).toHaveBeenCalledWith("/listings?p=parcel%3A9999900501107370000.summary", {
-      scroll: false,
-    });
+    expect(went).toHaveBeenCalledOnce();
+    expect(address()).toBe("/listings?sort=price_asc&p=parcel%3A9999900501107370000.summary");
   });
 
-  it("pop truncates the stack with router.replace", () => {
+  it("open makes what stood there give way, and the same one again is no step", () => {
     mockSearchParams.set(
       "p",
       `parcel:9999900501107370000.summary>listing:${TEST_LISTING_ID}.summary`,
     );
-    const { result } = renderHook(() => usePanelStack());
-    act(() => {
-      result.current.pop();
-    });
-    expect(mockBack).not.toHaveBeenCalled();
-    expect(mockReplace).toHaveBeenCalledWith("/listings?p=parcel%3A9999900501107370000.summary", {
-      scroll: false,
-    });
+    const { result, rerender } = renderHook(() => usePanelStack());
+    const parcel = { kind: "parcel", id: "9999900501107370001", view: "summary" } as const;
+    act(() => result.current.open(parcel));
+    expect(address()).toBe("/listings?sort=price_asc&p=parcel%3A9999900501107370001.summary");
+    mockSearchParams.set("p", "parcel:9999900501107370001.summary");
+    rerender();
+    act(() => result.current.open(parcel));
+    expect(went).toHaveBeenCalledOnce();
   });
 
-  it("pop removes ?p with router.replace when the stack has one panel", () => {
+  it("pop goes back one panel in place, and the last one leaves no ?p", () => {
+    mockSearchParams.set(
+      "p",
+      `parcel:9999900501107370000.summary>listing:${TEST_LISTING_ID}.summary`,
+    );
+    const { result, rerender } = renderHook(() => usePanelStack());
+    act(() => result.current.pop());
+    expect(address()).toBe("/listings?sort=price_asc&p=parcel%3A9999900501107370000.summary");
     mockSearchParams.set("p", "parcel:9999900501107370000.summary");
-    const { result } = renderHook(() => usePanelStack());
-    act(() => {
-      result.current.pop();
-    });
-    expect(mockBack).not.toHaveBeenCalled();
-    expect(mockReplace).toHaveBeenCalledWith("/listings", { scroll: false });
+    rerender();
+    act(() => result.current.pop());
+    expect(address()).toBe("/listings?sort=price_asc");
+    expect(went).not.toHaveBeenCalled();
   });
 
   it("silent recover from broken url (empty stack)", () => {
@@ -97,22 +98,7 @@ describe("usePanelStack", () => {
         view: "summary",
       });
     });
-    // push must be refused — router.push not called.
-    expect(mockPush).not.toHaveBeenCalled();
-  });
-
-  it("truncate uses router.replace (not push) — does not extend history", () => {
-    mockSearchParams.set(
-      "p",
-      `parcel:9999900501107370000.summary>listing:${TEST_LISTING_ID}.summary`,
-    );
-    const { result } = renderHook(() => usePanelStack());
-    act(() => {
-      result.current.truncate(1);
-    });
-    expect(mockPush).not.toHaveBeenCalled();
-    expect(mockReplace).toHaveBeenCalledWith("/listings?p=parcel%3A9999900501107370000.summary", {
-      scroll: false,
-    });
+    expect(went).not.toHaveBeenCalled();
+    expect(replaced).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef } from "react";
 import { parcelPlaceQuery } from "@/features/parcel";
-import { bringToSight } from "@/lib/map/bring-to-sight";
 import { markOpenedParcel } from "@/lib/map/foundation-vector-fill-layers";
 import type { MapboxGLLike } from "@/lib/map/listing-map-runtime";
 
@@ -15,8 +14,7 @@ const PARCEL_ZOOM = 18;
 export function useOpenedParcel(
   pnu: string | undefined,
   mapbox: MapboxGLLike | null,
-  mapRef: RefObject<naver.maps.Map | null>,
-  containerRef: RefObject<HTMLElement | null>,
+  bring: (at: { lat: number; lon: number }, zoom: number) => void,
 ): RefObject<string | null> {
   const pressed = useRef<string | null>(null);
   const place = useQuery({
@@ -35,9 +33,8 @@ export function useOpenedParcel(
   const { lat, lon } = place ?? {};
   useEffect(() => {
     if (lat == null || lon == null || pressed.current === pnu) return;
-    if (!mapRef.current || !containerRef.current) return;
-    bringToSight(mapRef.current, containerRef.current, { lat, lon }, PARCEL_ZOOM);
-  }, [pnu, lat, lon, mapRef, containerRef]);
+    bring({ lat, lon }, PARCEL_ZOOM);
+  }, [pnu, lat, lon, bring]);
   useEffect(
     () => () => {
       if (pressed.current === pnu) pressed.current = null;

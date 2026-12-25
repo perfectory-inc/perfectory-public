@@ -10,7 +10,7 @@ const baseHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self)" },
 ];
 
 // HSTS preload 는 production 전용 — dev HTTP localhost 에 적용 시 Chrome 이 2년간
@@ -36,6 +36,11 @@ const nextConfig: NextConfig = {
     return [
       { source: "/profile", destination: ROUTES.me.index, permanent: true },
       { source: "/me/brokerage", destination: ROUTES.me.business, permanent: true },
+      {
+        source: ROUTES.complexes.index,
+        destination: `${ROUTES.listings.index}?layer=complex`,
+        permanent: true,
+      },
     ];
   },
   async headers() {

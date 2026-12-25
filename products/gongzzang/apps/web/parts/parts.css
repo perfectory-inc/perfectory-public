@@ -1,5 +1,7 @@
 @import "./shell.css";
 @import "./board.css";
+@import "./ground.css";
+@import "./card.css";
 @import "./gate.css";
 @import "./social-button.css";
 @import "./paper-doc.css";

@@ -22,7 +22,7 @@ import {
   SEARCH_PAUSE_MS,
   type SearchResponse,
 } from "@/lib/search/data-api";
-import { useListingsStore } from "@/stores/listings";
+import { focusMap } from "@/stores/map";
 
 type Found = { id: string; icon: IconName; label: string; target: HitTarget };
 
@@ -63,8 +63,7 @@ export function Search(): React.ReactElement {
   const t = useTranslations("frame.search");
   const router = useRouter();
   const onMap = usePathname() === ROUTES.listings.index;
-  const { push } = usePanelStack();
-  const focusMap = useListingsStore((state) => state.focusMap);
+  const { open } = usePanelStack();
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   const settle = useMemo(
@@ -98,7 +97,8 @@ export function Search(): React.ReactElement {
       if (!onMap) router.push(ROUTES.listings.index as Route);
       return;
     }
-    if (onMap) return push(target.panel);
+    if (target.at) focusMap(target.at);
+    if (onMap) return open(target.panel);
     const opened = new URLSearchParams({ p: g1Codec.serialize({ v: 1, entries: [target.panel] }) });
     router.push(`${ROUTES.listings.index}?${opened}` as Route);
   };

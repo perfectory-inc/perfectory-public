@@ -43,8 +43,8 @@ test("패널: 주소 그대로 열리고, 뒤로 가기·새로 고침·닫기�
   await expect.poll(() => stack(page)).toBe(parcel);
   await page.reload();
   await expect(panel("필지")).toBeVisible();
-  // A phone shows one panel at a time, and the way out of it is back.
-  if (isMobile) await panel("필지").getByRole("button", { name: "뒤로" }).click();
+  // On a phone a parcel leaves half of the map, and closes as a sheet does.
+  if (isMobile) await panel("필지").getByRole("button", { name: "닫기" }).click();
   else await page.keyboard.press("Escape");
   await expect(panel("필지")).toHaveCount(0);
   expect(stack(page)).toBeNull();

@@ -1,14 +1,5 @@
 {
   "listings": {
-    "page": {
-      "title": "매물 검색",
-      "views": {
-        "label": "보는 방법",
-        "map": "지도",
-        "list": "목록",
-        "filters": "필터"
-      }
-    },
     "search": {
       "placeholder": "지역명·지번·도로명주소로 검색해 주세요",
       "loading": "찾는 중…",
@@ -26,26 +17,9 @@
     "filter": {
       "category": "매물 분류",
       "deal_type": "거래 종류",
-      "transaction_method": "올린 사람",
       "sale_price_krw": "매매가",
       "deposit_krw": "보증금",
-      "monthly_rent_krw": "월세",
-      "price_negotiable": "가격 협의",
-      "form": "형태",
-      "jimok": "지목",
-      "floor_area_m2": "건물 면적",
-      "area_m2": "토지 면적",
-      "zone_code": "용도지역",
-      "price_per_m2": "공시지가",
-      "has_building": "건물",
-      "any": "전체",
-      "more": "필터 더 보기",
-      "less": "필터 접기",
-      "on": "{count, number}개 켬",
-      "clear": "모두 지우기",
-      "show": "매물 보기",
-      "minValueAria": "최소값",
-      "maxValueAria": "최대값"
+      "monthly_rent_krw": "월세"
     },
     "values": {
       "Category": {
@@ -154,7 +128,7 @@
       "viewCount": "조회",
       "viewCountWithCount": "조회 {count}",
       "favoritePlaceholder": "즐겨찾기",
-      "leasePrice": "보증금 {deposit} · 월 {rent}",
+      "leasePrice": "보증금 {deposit} · 월 {rent}",
       "negotiable": "협의 가능",
       "noBuilding": "건물은 적지 않음",
       "viewOriginal": "원본 사진 보기"
@@ -164,8 +138,6 @@
       "description": "삭제된 매물이거나 권한이 없는 매물일 수 있어요.",
       "backToSearch": "매물 검색으로 돌아가기"
     },
-    "empty": "조건에 맞는 매물이 없어요",
-    "loading": "매물을 불러오는 중이에요",
     "errors": {
       "fetchFailed": "매물을 불러오지 못했어요",
       "moreFailed": "다음 매물을 불러오지 못했어요"

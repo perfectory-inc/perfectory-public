@@ -10,6 +10,8 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { unreadOptions } from "@/lib/data/notifications";
 import { usePostPage } from "@/lib/http/post-page";
+import { usePanelStack } from "@/lib/panel/use-panel-stack";
+import { useLeavesMap } from "@/lib/panel/use-panel-way";
 import { API, ROUTES } from "@/lib/routes";
 import { DATA_API_SERVING } from "@/lib/search/data-api";
 import { useSignedIn } from "@/lib/session/signed-in";
@@ -42,7 +44,6 @@ export function AppShell({
 
   const find: SideNavItem[] = [
     { href: ROUTES.listings.index, icon: "map", label: t("nav.map") },
-    { href: ROUTES.complexes.index, icon: "factory", label: t("nav.complexes") },
     { href: ROUTES.me.bookmarks, icon: "heart", label: t("nav.bookmarks") },
     { href: ROUTES.me.notifications, icon: "bell", label: t("nav.notifications"), count },
   ];
@@ -50,6 +51,10 @@ export function AppShell({
     { href: ROUTES.me.listings, icon: "list", label: t("nav.myListings") },
     { href: ROUTES.me.business, icon: "document", label: t("nav.business") },
   ];
+  // 휴대폰에서 화면을 덮은 판에는 「뒤로」가 있어요.
+  const top = usePanelStack().stack.entries.at(-1);
+  const half = useLeavesMap(top);
+  const covered = top !== undefined && !half;
   // 매물을 올리는 화면은 지도의 주소 아래에 있지만 지도가 아니에요.
   const onMap = at(ROUTES.listings.index) && !at(ROUTES.listings.new);
   const here = (item: SideNavItem) => ({
@@ -62,7 +67,7 @@ export function AppShell({
       name={t("brand")}
       brand={<Link href={ROUTES.listings.index as Route}>{t("brand")}</Link>}
       search={DATA_API_SERVING ? <Search /> : null}
-      searchOnPhone={path === ROUTES.listings.index}
+      searchOnPhone={path === ROUTES.listings.index && !covered}
       account={
         <>
           <Button variant="weak" onPress={() => router.push(ROUTES.listings.new as Route)}>
@@ -101,18 +106,12 @@ export function AppShell({
           ]}
         />
       }
-      tabsOnPhone={!NEXT_SCREENS.some(at)}
+      tabsOnPhone={!covered && !NEXT_SCREENS.some(at)}
       tabs={
         <TabBar
           label={t("nav.label")}
           items={[
             { href: ROUTES.listings.index, icon: "search", label: t("tab.find"), current: onMap },
-            {
-              href: ROUTES.complexes.index,
-              icon: "factory",
-              label: t("nav.complexes"),
-              current: at(ROUTES.complexes.index),
-            },
             {
               href: ROUTES.me.bookmarks,
               icon: "heart",

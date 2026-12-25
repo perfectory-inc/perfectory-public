@@ -185,7 +185,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
   });
 
   const visitor = await person(browser, refused);
-  const card = visitor.getByTestId("listing-card").filter({ hasText: words });
+  const card = visitor.locator(".press-card").filter({ hasText: words });
   await test.step("승인 전에는 아무에게도 안 보인다", async () => {
     await visitor.goto("/listings");
     await visitor.waitForLoadState("networkidle");
@@ -249,15 +249,15 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
       await expect(card).toHaveCount(1, { timeout: 5_000 });
     }).toPass({ timeout: 60_000 });
     await shows(visitor, card);
-    await expect(card.getByText("건물 일부 · 2층")).toBeVisible();
+    await expect(card.getByText("건물 일부", { exact: true })).toBeVisible();
   });
 
   await test.step("아이폰 사파리에서 매물을 눌러 자세히 본다", async () => {
     const safari = await playwright.webkit.launch();
     const phone = await person(safari, refused, devices["iPhone 15"]);
     await phone.goto("/listings");
-    await phone.getByRole("button", { name: /^목록/ }).click();
-    await phone.getByTestId("listing-card").filter({ hasText: words }).click();
+    await phone.getByRole("button", { name: "판 올리기" }).click();
+    await phone.locator(".press-card").filter({ hasText: words }).click();
     const detail = phone.getByRole("region", { name: "매물", exact: true });
     await expect(detail.getByText(words)).toBeVisible();
     await shows(phone, detail);

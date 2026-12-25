@@ -46,8 +46,7 @@ export const ROUTES = {
     /** The same screen with its review request open. */
     submit: (id: string) => `/listings/${id}/edit?submit` as const,
   },
-  /** 산업단지 목록·검색 (`(authenticated)/complexes/page.tsx`). 단지 상세는 경로가 아니라
-   * 패널 스택(`?p=complex:<lakehouse id>.summary`)이라 detail 자리가 없다. */
+  /** 산업단지 목록의 옛 주소. 지금은 지도의 목록이에요 (`next.config.ts` 가 보내요). */
   complexes: {
     index: "/complexes",
   },

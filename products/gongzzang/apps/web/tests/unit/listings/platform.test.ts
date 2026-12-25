@@ -14,14 +14,14 @@ describe("listingTilesUrl", () => {
     vi.unstubAllGlobals();
   });
 
-  it("asks the platform for anyone, and Gongzzang's own address for a member", () => {
+  it("asks the platform for anyone, and this site's relay for a member", () => {
     expect(listingTilesUrl(DEFAULT_LISTING_FILTERS)).toMatch(
       /^https?:.*\/v1\/listings\/tiles\/\{z\}\/\{x\}\/\{y\}$/,
     );
     signedIn.mockReturnValue(true);
     vi.stubGlobal("window", { location: { origin: "https://site.example.test" } });
     expect(listingTilesUrl(DEFAULT_LISTING_FILTERS)).toBe(
-      "https://site.example.test/api/proxy/listings/tiles/{z}/{x}/{y}",
+      "https://site.example.test/api/platform/v1/listings/tiles/{z}/{x}/{y}",
     );
   });
 

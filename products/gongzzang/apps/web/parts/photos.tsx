@@ -159,17 +159,25 @@ function Viewer({
   );
 }
 
-/** 목록의 한 줄 옆에 놓는 작은 사진. */
+/** 목록의 한 줄 옆에 놓는 작은 사진. 카드에서는 `card`: 조금 더 커요. */
 export function Thumb({
   store,
   photo,
+  card = false,
 }: {
   store: MediaStore;
   photo: StoredFile;
+  card?: boolean;
 }): React.ReactElement {
   return (
-    <div className="thumb">
-      <StoredImage store={store} photo={photo} alt="" sizes="72px" className="photos__image" />
+    <div className={card ? "thumb thumb--card" : "thumb"}>
+      <StoredImage
+        store={store}
+        photo={photo}
+        alt=""
+        sizes={card ? "96px" : "72px"}
+        className="photos__image"
+      />
     </div>
   );
 }

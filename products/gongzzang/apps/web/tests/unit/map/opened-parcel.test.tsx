@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useOpenedParcel } from "@/components/listings/use-opened-parcel";
+import { bringToSight } from "@/lib/map/bring-to-sight";
+import { useOpenedParcel } from "@/lib/map/use-opened-parcel";
 
 const NOW = "9999900501107370000";
 const BEFORE = "9999900502107370000";
@@ -64,10 +65,11 @@ function open(pnu: string, answer: () => Response, { zoom = 8, press = false } =
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  const [mapRef, containerRef] = [{ current: map }, { current: container }];
+  const bring = (at: { lat: number; lon: number }, closer?: number) => {
+    bringToSight(map, container, at, closer);
+  };
   const { result, rerender } = renderHook(
-    ({ opened }: { opened: string | undefined }) =>
-      useOpenedParcel(opened, mapbox, mapRef, containerRef),
+    ({ opened }: { opened: string | undefined }) => useOpenedParcel(opened, mapbox, bring),
     { wrapper, initialProps: { opened: undefined as string | undefined } },
   );
   if (press) result.current.current = pnu;

@@ -199,12 +199,121 @@
         "page": "{page}쪽",
         "pages": "{first}–{last}쪽",
         "original": "원문 {label}"
-      }
+      },
+      "areaOf": "지정면적 {area}"
     },
     "listing": {
       "title": "매물",
       "none": "매물을 찾을 수 없어요",
       "noneWhat": "팔렸거나 내려간 매물일 수 있어요."
+    },
+    "heart": {
+      "keep": "관심 매물",
+      "again": "관심 매물 다시 불러오기",
+      "kept": "관심 매물에 담았어요",
+      "removed": "관심 매물에서 뺐어요",
+      "failed": "바꾸지 못했어요. 잠시 뒤에 다시 해 주세요"
+    },
+    "card": {
+      "unit": "호실",
+      "land": "토지 {area}",
+      "floor": "건물 {area}",
+      "per": "{by} 3.3㎡당 {price}",
+      "perMonth": "{by} 3.3㎡당 월 {price}",
+      "by": {
+        "land": "땅",
+        "floor": "건물"
+      },
+      "as": {
+        "unit": "호실",
+        "part": "건물 일부",
+        "buildingOnly": "건물만 · 땅 제외",
+        "landUnsaid": "땅 포함 여부 확인 필요"
+      }
+    },
+    "list": {
+      "title": "목록",
+      "layer": "지도에서 볼 것",
+      "open": "목록 열기",
+      "listings": "매물",
+      "complexes": "산업단지",
+      "count": "매물 {count}개",
+      "complexCount": "산업단지 {count, number}곳",
+      "sort": "정렬",
+      "sorts": {
+        "newest": "최신순",
+        "price_asc": "낮은 값순",
+        "area_desc": "넓은 면적순"
+      },
+      "none": "여기에는 맞는 매물이 없어요",
+      "noneFiltered": "지도를 넓히거나 조건을 줄여 보세요.",
+      "noneWhat": "지도를 넓히거나 옮겨 보세요.",
+      "clear": "조건 지우기",
+      "noComplexes": "여기에는 산업단지가 없어요",
+      "noComplexesWhat": "지도를 넓히거나 옮겨 보세요.",
+      "failed": "목록을 불러오지 못했어요",
+      "failedWhat": "잠시 뒤에 다시 해 주세요. 지도는 그대로 볼 수 있어요.",
+      "again": "다시 불러오기",
+      "locked": "이 근처에 숨겨진 매물 {count}개",
+      "lockedWhy": "중개사가 아닌 인증 사업자만 볼 수 있어요.",
+      "verify": "사업자 인증하기"
+    },
+    "filter": {
+      "label": "필터",
+      "on": "필터 {count}",
+      "reset": "처음으로",
+      "show": "매물 {count}개 보기",
+      "showAny": "매물 보기",
+      "andMore": "{one} 외 {count}",
+      "from": "{least} 이상",
+      "to": "{most} 이하",
+      "between": "{least}~{most}",
+      "group": {
+        "deal": "거래",
+        "kind": "종류",
+        "price": "가격",
+        "area": "면적",
+        "form": "형태",
+        "from": "올린 사람"
+      },
+      "name": {
+        "deal_type": "거래",
+        "category": "종류",
+        "sale_price_krw": "매매가",
+        "deposit_krw": "보증금",
+        "monthly_rent_krw": "월세",
+        "area_m2": "토지 면적",
+        "floor_area_m2": "건물 면적",
+        "form": "형태",
+        "transaction_method": "올린 사람",
+        "price_negotiable": "값을 협의할 수 있는 것만"
+      },
+      "short": {
+        "deposit_krw": "보증금",
+        "monthly_rent_krw": "월세",
+        "area_m2": "토지",
+        "floor_area_m2": "건물"
+      }
+    },
+    "map": {
+      "look": "지도 보기",
+      "zone": "구역",
+      "zones": "구역 겹쳐 보기",
+      "zonesOpen": "지도에 구역 겹쳐 보기",
+      "linesNear": "구역은 지도를 가까이 하면 보여요.",
+      "pyeong": "평",
+      "m2": "㎡",
+      "asPyeong": "면적을 평으로 보기",
+      "asM2": "면적을 ㎡로 보기",
+      "me": "내 위치",
+      "meDenied": "위치를 쓸 수 없게 되어 있어요. 브라우저 설정에서 허용해 주세요",
+      "meLost": "지금 있는 곳을 찾지 못했어요",
+      "zoom": "확대와 축소",
+      "nearer": "가까이",
+      "farther": "멀리",
+      "failed": "지도를 불러오지 못했어요",
+      "failedWhat": "목록은 그대로 볼 수 있어요.",
+      "again": "다시 불러오기"
     }
   }
 }

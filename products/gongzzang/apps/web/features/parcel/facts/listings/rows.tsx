@@ -23,7 +23,7 @@ export function ListingRows({ views }: { views: readonly ListingView[] }) {
   const placeOf = (listing: Listing) =>
     inOrder.findIndex((space) => listing.spaces.includes(space));
   return (
-    <Stack>
+    <Stack gap="24">
       {views
         .map(({ listing }) => listing)
         .sort((a, b) => placeOf(a) - placeOf(b))
