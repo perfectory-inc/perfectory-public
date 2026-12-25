@@ -97,7 +97,7 @@ RESTORE_CHECK_GRANTS = {
 # it, and no listing itself.
 OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer, "
            "listing.contactable, listing.spoken_of, listing.seller_to_call, "
-           "listing.direct_only"}
+           "listing.direct_only, listing.put_in_charge"}
 RUNTIME_ROLE = "foundation_api"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.
