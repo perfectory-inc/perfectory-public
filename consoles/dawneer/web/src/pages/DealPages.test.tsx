@@ -57,6 +57,7 @@ const deal = (more: Partial<Deal> = {}): Deal => ({
   fee_percent: 0.9,
   assigned_to: "1",
   next_contact_on: null,
+  must_agree_again: null,
   other_requests: [],
   listings: [],
   steps: [{ kind: "asked", actor: "member", listing_id: null, detail: {}, words: null, recorded_at: "2026-12-20T04:58:00Z" }],
@@ -109,10 +110,27 @@ it("shows the member's contact only when asked, and says why it may not", async 
     .mockResolvedValueOnce({ name: "서보기", phone: "010-0000-0000" });
   const user = one({ deal: async () => deal(), dealContact });
   await user.click(await screen.findByRole("button", { name: "연락처 보기" }));
-  expect(await screen.findByText(/바뀐 약관에 아직 답하지 않았습니다/)).toBeTruthy();
+  expect(await screen.findByText(/회원이 다시 동의해야 합니다/)).toBeTruthy();
   await user.click(press("연락처 보기"));
   expect(await screen.findByText("010-0000-0000")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "연락처 보기" })).toBeNull();
+});
+
+it("holds a request whose member must agree again, and names the member's other requests", async () => {
+  one({
+    deal: async () =>
+      deal({
+        must_agree_again: "brokerage_changed",
+        note: null,
+        other_requests: [{ request_id: id(47), number: 1047 }],
+        steps: [{ kind: "agreed", actor: "member", listing_id: null, detail: {}, words: null, recorded_at: "2026-12-21T04:58:00Z" }],
+      }),
+  });
+  expect(await screen.findByText(/중개법인이 바뀌어 회원이 다시 동의해야 합니다/)).toBeTruthy();
+  expect(screen.getByText("회원 · 다시 동의했습니다")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "매수 1047" }).getAttribute("href")).toBe(`#/deals/${id(47)}`);
+  for (const name of ["연락처 보기", "매물 골라 보내기"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  for (const name of ["통화함", "의뢰 끝내기"]) expect(press(name)).toBeTruthy();
 });
 
 it("writes a call down on the version seen, and shows the request as that left it", async () => {

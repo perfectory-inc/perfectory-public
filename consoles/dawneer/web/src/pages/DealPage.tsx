@@ -22,18 +22,18 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
-import { ApiError, type DawneerClient, type Deal, type DealClosing, type DealWork, type SessionInfo } from "../api/client";
+import type { DawneerClient, Deal, DealClosing, DealWork, SessionInfo } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import {
   ANSWER,
   cardSize,
   cardTitle,
   CLOSING,
-  CONSENT_PENDING,
   DEAL_STATUS,
   dealRefusal,
   END_REASON,
   HANDLED_BY,
+  onHold,
   PURPOSE,
   stepText,
   wanted,
@@ -95,11 +95,9 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
             <Text typography="body-small" color="tertiary">
               같은 회원의 다른 의뢰
             </Text>
-            {deal.other_requests.map((other, at) => (
-              <Text key={other} typography="body-small">
-                <TextButton href={`#/deals/${other}`}>
-                  {deal.other_requests.length > 1 ? `${at + 1}번째 보기` : "보기"}
-                </TextButton>
+            {deal.other_requests.map(({ request_id, number }) => (
+              <Text key={request_id} typography="body-small">
+                <TextButton href={`#/deals/${request_id}`}>{`매수 ${number}`}</TextButton>
               </Text>
             ))}
           </Stack>
@@ -108,11 +106,11 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
       {deal.status !== "ended" && !acts && (
         <Alert color="blue">맡기, 매물 보내기, 끝내기는 의뢰 담당만 할 수 있습니다. 관리자는 의뢰와 연락처를 볼 수 있습니다.</Alert>
       )}
-      {deal.status !== "ended" && deal.suspended && (
-        <Alert color="yellow" icon="warning">
-          정지된 회원입니다. 정지가 풀릴 때까지 매물을 새로 보낼 수 없습니다.
+      {onHold(deal).map((why) => (
+        <Alert key={why} color="yellow" icon="warning">
+          {why}
         </Alert>
-      )}
+      ))}
       <Grid min="480">
         <Stack gap="16">
           <Conditions client={client} deal={deal} />
@@ -238,7 +236,7 @@ function Sent({ deal, acts, record, me }: Part) {
           ]}
         />
       )}
-      {acts && !deal.suspended && (
+      {acts && onHold(deal).length === 0 && (
         <Stack align="start">
           <Button
             onPress={() => {
@@ -279,7 +277,6 @@ function Contact({ client, deal, acts, record, me, staffName }: Part & { client:
   const open = deal.status !== "ended";
   // Kept by this screen alone: gone when it closes.
   const contact = useMutation({ mutationFn: () => client.dealContact(deal.request_id), gcTime: 0 });
-  const unconsented = contact.error instanceof ApiError && contact.error.reason === "consent_required";
   const quick = useMutation({
     mutationFn: ({ what, said, words }: { what: DealWork; said: string; words?: string }) => record(deal, what, said, words),
   });
@@ -333,7 +330,7 @@ function Contact({ client, deal, acts, record, me, staffName }: Part & { client:
               refusal={dealRefusal}
             />
           )}
-          {!contact.data && (
+          {!contact.data && !deal.must_agree_again && (
             <Button color="neutral" variant="weak" loading={contact.isPending} onPress={() => contact.mutate()}>
               연락처 보기
             </Button>
@@ -360,18 +357,12 @@ function Contact({ client, deal, acts, record, me, staffName }: Part & { client:
           )}
         </Stack>
       )}
-      {unconsented ? (
-        <Alert color="yellow" icon="lock">
-          {CONSENT_PENDING}
-        </Alert>
-      ) : (
-        contact.error && (
-          <Text role="alert" typography="body-small" color="danger">
-            {dealRefusal(contact.error)}
-          </Text>
-        )
+      {contact.error && (
+        <Text role="alert" typography="body-small" color="danger">
+          {dealRefusal(contact.error)}
+        </Text>
       )}
-      {open && (
+      {open && !deal.must_agree_again && (
         <Text typography="caption" color="tertiary">
           연락처는 볼 때마다 누가 보았는지 기록이 남습니다.
         </Text>
