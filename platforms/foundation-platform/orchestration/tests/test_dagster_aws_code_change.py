@@ -57,6 +57,34 @@ class ACodeChange(unittest.TestCase):
         self.assertTrue(national.success)
         self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {national.run_id})
 
+    def test_the_approved_plan_s_run_may_fill_a_large_table_first_and_still_waits_under_new_code(self):
+        # A load whose own code stands is asked for by the plan alone: nothing else hands it the owner's approval.
+        module, collect_lane = base.load()
+        self.JOB = "industrial_land_sale_notice_silver"
+        asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                     and definition.node_def.name == self.JOB)
+        instance, asked, given = base.dagster.DagsterInstance.ephemeral(), [], module.first_build_environment
+        code_version = collect_lane.asset_code_version
+
+        def approval(*args):
+            asked.append(module.FIRST_BUILD_ENV in given(*args))
+            return given(*args)
+
+        def run(tags=None, code=code_version):
+            with mock.patch.object(collect_lane, "collect", lambda *a, **k: base.ran("changed")), \
+                    mock.patch.object(module, "first_build_environment", approval), \
+                    mock.patch.object(collect_lane, "asset_code_version", code), \
+                    fake_boto3():
+                self.assertTrue(base.dagster.materialize([asset], instance=instance, raise_on_error=False,
+                                                         tags=tags).success)
+
+        plan = {collect_lane.PLAN_TAG: f"{self.JOB}@0"}
+        run()
+        run(plan)
+        self.assertEqual(asked, [False, True])
+        run(plan, code=lambda *a, **k: "new-code")
+        self.assertEqual(len(asked), 2, "its own new code still waits for its own approval")
+
     def test_an_approved_run_that_reports_unchanged_under_new_code_settles_nothing_and_the_lane_stays_held(self):
         # Coordinator 2026-12-18 (A): a command that wrote nothing under the version it was asked to rebuild for did
         # not read it (code_change.outcome), so the version is not settled: no alarm, held again, on the January list.

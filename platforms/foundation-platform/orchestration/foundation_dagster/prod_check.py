@@ -600,7 +600,7 @@ def code_changed_lanes(args, context):
                            for kind, name, _, _, status, default, runs in
                            sorted(instigator_states(context, url), key=lambda state: state[:2])]}
     yield {"acceptance": acceptance_plan(context, url)}
-    yield {"current_tables": current_tables.check(catalog_tables(context, missing_ok=True), set(steps), upstream, set(changed))}
+    yield {"current_tables": current_tables.check(catalog_tables(context, missing_ok=True), set(steps), upstream)}
 
 
 def acceptance_plan(context, url):
