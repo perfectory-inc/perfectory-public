@@ -59,6 +59,86 @@ fn into_place_rows(stage: &DuckDbParquetStage, keep: bool) -> anyhow::Result<()>
     Ok(())
 }
 
+/// What `object` adds to its table beside `current`, the table's rows as its pass shows them: the relation of the rows to
+/// add, after the object's summary line. `rederives`: the pass reads its objects again under a new code version.
+///
+/// An item list is placed on the parcels on the stage.
+fn changed(
+    stage: &DuckDbParquetStage,
+    source: &OnbidSource,
+    object: &PlannedObject,
+    (current, rederives): (&str, bool),
+    ingested_at: chrono::DateTime<chrono::Utc>,
+) -> anyhow::Result<(Value, &'static str)> {
+    let table_contract = contract(object.role.table())?;
+    let read = read_object(stage, source, table_contract, object, ingested_at)?;
+    let mut line = json!({
+        "object": object.object_key,
+        "role": object.role.name(),
+        "rows": read.rows,
+        "unrepresented_fields": read.unrepresented_fields,
+        "unreadable_answers": read.unreadable_answers,
+    });
+    let staged = match object.role {
+        Role::ItemList => {
+            into_place_rows(stage, false)?;
+            let grades = place_identity_stage::place(stage)?;
+            stage.connection().execute_batch(
+                "CREATE OR REPLACE TEMP TABLE onbid_staged AS \
+                 SELECT r.* REPLACE (p.pnu AS pnu, p.pnu_basis AS pnu_basis, p.pnu_unresolved_reason AS pnu_unresolved_reason) \
+                 FROM onbid_rows r JOIN place_rows x USING (cltr_mng_no, pbct_cdtn_no) JOIN place_result p ON p._row = x._row",
+            )?;
+            let (changes, removed) = removal_changes_of(
+                stage,
+                table_contract,
+                Some(current),
+                ("onbid_staged", "onbid_changes"),
+                read.complete,
+                (
+                    &object.object_key,
+                    &object.source_snapshot_id,
+                    ingested_at.timestamp(),
+                ),
+            )?;
+            line["complete"] = json!(read.complete);
+            line["source_coded"] = json!(stage.connection().query_row(
+                "SELECT count(*) FROM onbid_rows WHERE pnu IS NOT NULL",
+                [],
+                |row| row.get::<_, i64>(0)
+            )?);
+            line["resolved_by_grade"] = json!(grades);
+            line["changes"] = json!(changes);
+            line["changes_beyond_the_parcel"] =
+                json!(beyond_the_parcel(stage, table_contract, "onbid_changes")?);
+            line["removed"] = json!(removed);
+            "onbid_changes"
+        }
+        _ => {
+            line["changes"] = json!(compared_changes(stage, table_contract, current, rederives)?);
+            "onbid_changed"
+        }
+    };
+    // After the load's own rows are placed: the folder's go through the same tables of the resolver.
+    let own = match object.role {
+        Role::ItemList => "onbid_staged",
+        // The role keeps a file once per round it was asked through; the later line is the current one.
+        Role::ItemPhoto => {
+            "(FROM onbid_rows QUALIFY row_number() OVER (PARTITION BY cltr_mng_no, sha256 ORDER BY source_line_number DESC) = 1)"
+        }
+        _ => "onbid_rows",
+    };
+    let landed = LandedObject {
+        path: &object.path,
+        object_key: &object.object_key,
+        source_snapshot_id: &object.source_snapshot_id,
+        ingested_at,
+    };
+    line["folder"] = dataset_folders::object(object.role.folder())
+        .and_then(|folder| beside_folder(stage, folder, own, landed))
+        .unwrap_or_else(|error| json!({"refused": format!("{error:#}")}));
+    Ok((line, staged))
+}
+
 /// The run's pass of each role's table, opened by the first object of the role.
 type Passes = std::collections::BTreeMap<Role, TablePass>;
 
@@ -93,86 +173,13 @@ impl Run {
                 .await?,
             ),
         };
-        let (mut line, staged) = {
-            let stage = &*locked(stage)?;
-            let read = read_object(
-                stage,
-                &self.source,
-                table_contract,
-                object,
-                self.ingested_at,
-            )?;
-            let mut line = json!({
-                "object": object.object_key,
-                "role": object.role.name(),
-                "rows": read.rows,
-                "unrepresented_fields": read.unrepresented_fields,
-                "unreadable_answers": read.unreadable_answers,
-            });
-            let staged = match object.role {
-                Role::ItemList => {
-                    into_place_rows(stage, false)?;
-                    let grades = place_identity_stage::place(stage)?;
-                    stage.connection().execute_batch(
-                        "CREATE OR REPLACE TEMP TABLE onbid_staged AS \
-                         SELECT r.* REPLACE (p.pnu AS pnu, p.pnu_basis AS pnu_basis, p.pnu_unresolved_reason AS pnu_unresolved_reason) \
-                         FROM onbid_rows r JOIN place_rows x USING (cltr_mng_no, pbct_cdtn_no) JOIN place_result p ON p._row = x._row",
-                    )?;
-                    let (changes, removed) = removal_changes_of(
-                        stage,
-                        table_contract,
-                        Some(pass.current()),
-                        ("onbid_staged", "onbid_changes"),
-                        read.complete,
-                        (
-                            &object.object_key,
-                            &object.source_snapshot_id,
-                            self.ingested_at.timestamp(),
-                        ),
-                    )?;
-                    line["complete"] = json!(read.complete);
-                    line["source_coded"] = json!(stage.connection().query_row(
-                        "SELECT count(*) FROM onbid_rows WHERE pnu IS NOT NULL",
-                        [],
-                        |row| row.get::<_, i64>(0)
-                    )?);
-                    line["resolved_by_grade"] = json!(grades);
-                    line["changes"] = json!(changes);
-                    line["changes_beyond_the_parcel"] =
-                        json!(beyond_the_parcel(stage, table_contract, "onbid_changes")?);
-                    line["removed"] = json!(removed);
-                    "onbid_changes"
-                }
-                _ => {
-                    line["changes"] = json!(compared_changes(
-                        stage,
-                        table_contract,
-                        pass.current(),
-                        pass.rederives()
-                    )?);
-                    "onbid_changed"
-                }
-            };
-            // After the load's own rows are placed: the folder's go through the same tables of the resolver.
-            let own = match object.role {
-                Role::ItemList => "onbid_staged",
-                // The role keeps a file once per round it was asked through; the later line is the current one.
-                Role::ItemPhoto => {
-                    "(FROM onbid_rows QUALIFY row_number() OVER (PARTITION BY cltr_mng_no, sha256 ORDER BY source_line_number DESC) = 1)"
-                }
-                _ => "onbid_rows",
-            };
-            let landed = LandedObject {
-                path: &object.path,
-                object_key: &object.object_key,
-                source_snapshot_id: &object.source_snapshot_id,
-                ingested_at: self.ingested_at,
-            };
-            line["folder"] = dataset_folders::object(object.role.folder())
-                .and_then(|folder| beside_folder(stage, folder, own, landed))
-                .unwrap_or_else(|error| json!({"refused": format!("{error:#}")}));
-            (line, staged)
-        };
+        let (mut line, staged) = changed(
+            &*locked(stage)?,
+            &self.source,
+            object,
+            (pass.current(), pass.rederives()),
+            self.ingested_at,
+        )?;
         // Recorded with the pass even when it holds no row; an object the table records already
         // is not taken, its rows are at the head.
         line["appended"] = json!(pass.add(
@@ -321,4 +328,68 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     summary["memory_peak_bytes"] = json!(process_memory::cgroup_peak_bytes());
     println!("data-go-kr-onbid-summary-json {summary}");
     Ok(changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use foundation_publisher_silver::silver_load_pass::PassRows;
+
+    use super::*;
+    use crate::stage_beside_folder::synthetic;
+
+    /// A run of one object a role, and the run after a code change: what the load runs over the stage for each table, but
+    /// for its reads of the catalog.
+    #[test]
+    fn every_table_goes_through_the_load_beside_its_folder() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let stage = DuckDbParquetStage::open(directory.path())?;
+        let source = OnbidSource::compiled()?;
+        stage.connection().execute_batch(&source.values_sql())?;
+        synthetic::reference(&stage)?;
+        let ingested_at = chrono::Utc::now();
+        let mut objects = Vec::new();
+        for role in ROLES {
+            let object = PlannedObject {
+                object_key: format!("bronze/source=synthetic/{}.gz", role.name()),
+                role,
+                source_snapshot_id: "20990102T030405Z".to_owned(),
+                path: synthetic::landed(
+                    directory.path(),
+                    &format!("onbid_silver_stage/fixtures/{}.jsonl", role.name()),
+                )?,
+            };
+            if role == Role::ItemList {
+                read_object(
+                    &stage,
+                    &source,
+                    contract(role.table())?,
+                    &object,
+                    ingested_at,
+                )?;
+                into_place_rows(&stage, false)?;
+                place_identity_stage::offers(&stage)?;
+                synthetic::served(&stage)?;
+            }
+            objects.push((
+                object,
+                PassRows::open(&stage, contract(role.table())?, None)?,
+            ));
+        }
+        let mut differences = Vec::new();
+        for rederives in [false, true] {
+            for (object, pass) in &objects {
+                let (line, staged) = changed(
+                    &stage,
+                    &source,
+                    object,
+                    (pass.current(), rederives),
+                    ingested_at,
+                )?;
+                pass.add(&stage, staged)?;
+                differences.extend(synthetic::difference(object.role.table(), &line["folder"]));
+            }
+        }
+        assert_eq!(differences, Vec::<String>::new());
+        Ok(())
+    }
 }

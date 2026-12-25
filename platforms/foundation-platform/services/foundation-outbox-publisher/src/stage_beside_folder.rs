@@ -63,7 +63,8 @@ pub(crate) fn beside_folder(
         {
             "s.legal_dong_code IS NOT DISTINCT FROM f.legal_dong_code"
         } else {
-            "NULL"
+            // The driver aborts the process on a column of no type.
+            "CAST(NULL AS BOOLEAN)"
         };
         let parcels = stage
             .connection()
@@ -112,6 +113,78 @@ pub(crate) fn beyond_the_parcel(
         [],
         |row| row.get(0),
     )?)
+}
+
+/// Made-up inputs of the two loads, for the test of each that runs every table through its statements.
+#[cfg(test)]
+pub(crate) mod synthetic {
+    use std::{
+        io::Write,
+        path::{Path, PathBuf},
+    };
+
+    use anyhow::Context;
+    use foundation_publisher_silver::{
+        duckdb_parquet_stage::{create_contract_table, DuckDbParquetStage},
+        place_identity_stage::reference_from_current,
+    };
+    use serde_json::{json, Value};
+
+    /// The resolver's reference of one made-up 법정동 and the one building on its road.
+    pub(crate) fn reference(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
+        create_contract_table(
+            stage.connection(),
+            &lakehouse_domain::SILVER_LEGAL_DONG_CODE_CURRENT,
+            "codes",
+        )?;
+        stage.connection().execute_batch(
+            "CREATE TEMP TABLE place_dong_names AS SELECT * FROM (VALUES ('9900000000', '합성도', '존재'), \
+               ('9999910100', '합성도 가상시 가나동', '존재')) t(region_cd, full_name, status); \
+             CREATE TEMP TABLE place_titles AS \
+               SELECT '9999910100100070000' AS pnu, '합성도 가상시 가나대로 3' AS road_address_raw;",
+        )?;
+        reference_from_current(stage.connection(), "codes")
+    }
+
+    /// Every parcel asked about is served.
+    pub(crate) fn served(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
+        stage.connection().execute_batch(
+            "CREATE OR REPLACE TEMP TABLE place_parcels AS SELECT pnu FROM place_asked",
+        )?;
+        Ok(())
+    }
+
+    /// The Bronze object of the lines of `fixture`, a file of the stages' own tests, in the one directory the stage opened
+    /// under `parent` may read.
+    pub(crate) fn landed(parent: &Path, fixture: &str) -> anyhow::Result<PathBuf> {
+        let lines = std::fs::read(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../crates/publisher/foundation-publisher-silver/src")
+                .join(fixture),
+        )?;
+        let stage = std::fs::read_dir(parent)?
+            .next()
+            .context("the stage's directory")??;
+        let path = stage
+            .path()
+            .join(format!("{}.gz", fixture.replace('/', "_")));
+        let mut gzip = flate2::write::GzEncoder::new(
+            std::fs::File::create(&path)?,
+            flate2::Compression::default(),
+        );
+        gzip.write_all(&lines)?;
+        gzip.finish()?;
+        Ok(path)
+    }
+
+    /// `found` of `table` unless its folder read the stage's rows, on the stage's parcels.
+    pub(crate) fn difference(table: &str, found: &Value) -> Option<String> {
+        let parcels = found["parcels"].as_array().is_none_or(|parcels| {
+            !parcels.is_empty() && parcels.iter().all(|items| items["parcel"] == "same")
+        });
+        let same = found["only_folder"] == json!(0) && found["only_stage"] == json!(0) && parcels;
+        (!same).then(|| format!("{table}: {found}"))
+    }
 }
 
 #[cfg(test)]
