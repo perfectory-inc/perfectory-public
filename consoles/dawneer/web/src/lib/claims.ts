@@ -187,13 +187,15 @@ export const ENDED_LABEL: Record<
 	organization_closed: "폐업함",
 };
 
-/** The rules of the terms a member is suspended for breaking. */
+/** Why a member is suspended. */
 export const RULE_LABEL: Record<NewSuspension["rule"], string> = {
 	false_listing: "허위·과장 매물, 남의 매물 복제",
 	impersonation: "남의 이름을 쓰거나 인증을 속이려 함",
 	scraping: "자동화된 수단으로 정보를 대량 수집",
 	disruption: "서비스 운영 방해",
 	personal_data: "다른 이용자의 개인정보 수집·공개",
+	fraud: "사기로 의심되는 행동",
+	abuse: "욕설이나 괴롭힘",
 };
 
 export const STANDING: Record<
