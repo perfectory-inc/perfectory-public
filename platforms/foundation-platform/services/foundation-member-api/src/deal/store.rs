@@ -607,9 +607,8 @@ pub async fn tell_a_seller_withdraws(
         "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
          SELECT gen_random_uuid(), m.member_id, 'deal_seller_withdrew', 'deal_request', r.request_id::text \
            FROM member.deal_request r JOIN listing.entrusted e USING (request_id) \
-           JOIN listing.listing_of l ON l.listing_id = e.listing_id AND l.closed_at IS NULL \
            JOIN member.membership_current m ON m.organization_id = e.organization_id \
-          WHERE r.member_id = $1 AND r.status <> 'ended' AND ($2::uuid IS NULL OR r.request_id = $2)",
+          WHERE NOT e.ended AND r.member_id = $1 AND r.status <> 'ended' AND ($2::uuid IS NULL OR r.request_id = $2)",
     )
     .bind(member_id)
     .bind(only)
@@ -1042,6 +1041,9 @@ pub struct StaffDealRow {
     /// 파는 매물. 사는 의뢰거나 아직 올린 매물이 없으면 null.
     #[schema(required = true)]
     pub listing_id: Option<Uuid>,
+    /// 파는 매물의 카드. 매물이 없거나 지금 나와 있지 않으면 null.
+    #[schema(value_type = Option<Card>, required = true)]
+    pub listing: Option<Json<Card>>,
     /// 지금 상태.
     pub status: Status,
     /// 끝난 까닭. 끝났을 때만.
@@ -1106,7 +1108,9 @@ pub async fn list(
 ) -> sqlx::Result<Vec<StaffDealRow>> {
     let (place, request_id) = listed.after.clone().unzip();
     sqlx::query_as(&format!(
-        "SELECT * FROM (SELECT r.request_id, r.number, r.side, r.purpose, r.conditions, r.listing_id, r.status, r.end_reason, r.assigned_to, \
+        "SELECT * FROM (SELECT r.request_id, r.number, r.side, r.purpose, r.conditions, r.listing_id, \
+                (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = r.listing_id) card) AS listing, \
+                r.status, r.end_reason, r.assigned_to, \
                 r.worked_at AS waiting_since, r.next_contact_on, CASE WHEN r.status = 'settling' THEN r.settle_on END AS settle_on, d.due, \
                 (SELECT count(*) FROM member.deal_offer o \
                   WHERE o.request_id = r.request_id AND o.sent AND NOT o.by_member) AS sent_count, \
@@ -1153,8 +1157,9 @@ pub struct ListingUnderContract {
     /// 매물의 카드. 지금 나와 있지 않으면 null.
     #[schema(value_type = Option<Card>, required = true)]
     pub card: Option<Json<Card>>,
-    /// 맡긴 의뢰.
-    pub request_id: Uuid,
+    /// 맡긴 의뢰. 지워진 의뢰면 null.
+    #[schema(required = true)]
+    pub request_id: Option<Uuid>,
     /// 사람이 부르는 그 의뢰의 번호. 지워진 의뢰면 null.
     #[schema(required = true)]
     pub number: Option<i64>,
@@ -1180,9 +1185,9 @@ pub async fn under_contract(
     sqlx::query_as(&format!(
         "SELECT e.listing_id, l.version AS listing_version, e.request_id, r.number, r.assigned_to, e.starts_on, e.ends_on, \
                 (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = e.listing_id) card) AS card \
-         FROM listing.entrusted e JOIN listing.listing_of l ON l.listing_id = e.listing_id AND l.closed_at IS NULL \
+         FROM listing.entrusted e JOIN listing.listing_of l ON l.listing_id = e.listing_id \
          LEFT JOIN member.deal_request r ON r.request_id = e.request_id \
-         WHERE $1::date IS NULL OR (e.ends_on, e.listing_id) > ($1, $2) ORDER BY e.ends_on, e.listing_id LIMIT $3"
+         WHERE NOT e.ended AND ($1::date IS NULL OR (e.ends_on, e.listing_id) > ($1, $2)) ORDER BY e.ends_on, e.listing_id LIMIT $3"
     ))
     .bind(ends_on)
     .bind(listing_id)

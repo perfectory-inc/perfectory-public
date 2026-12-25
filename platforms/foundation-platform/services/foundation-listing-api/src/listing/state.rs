@@ -211,6 +211,12 @@ pub const fn next(
                 (Published, Revision::None)
             }
         }
+        // One it took off the market goes back so: its owner puts it out again, through a review.
+        (Step::Release { .. }, Closed(ClosedReason::Withdrawn), _)
+            if matches!(way, Way::Brokered) =>
+        {
+            (publication, Revision::None)
+        }
 
         _ => return None,
     })
@@ -372,22 +378,26 @@ mod tests {
 
         withdrawn none | edit, edit where -> withdrawn draft
         withdrawn none | take down        -> reported none
+        withdrawn none | brokered release, release where -> withdrawn none
 
         withdrawn draft | edit, edit where -> withdrawn draft
         withdrawn draft | direct submit    -> withdrawn in_review
         withdrawn draft | brokered publish -> published none
         withdrawn draft | discard, erase, wind up -> withdrawn none
         withdrawn draft | take down        -> reported none
+        withdrawn draft | brokered release, release where -> withdrawn none
 
         withdrawn in_review | approve   -> published none
         withdrawn in_review | reject    -> withdrawn rejected
         withdrawn in_review | withdraw  -> withdrawn draft
         withdrawn in_review | erase, wind up -> withdrawn none
         withdrawn in_review | take down -> reported none
+        withdrawn in_review | brokered release, release where -> withdrawn none
 
         withdrawn rejected | edit, edit where -> withdrawn draft
         withdrawn rejected | discard, erase, wind up -> withdrawn none
         withdrawn rejected | take down        -> reported none
+        withdrawn rejected | brokered release, release where -> withdrawn none
     ";
 
     type Pair = (Publication, Revision);
@@ -493,7 +503,8 @@ mod tests {
     }
 
     #[test]
-    fn a_listing_closed_for_any_reason_but_a_report_goes_on_as_a_withdrawn_one() {
+    fn a_listing_closed_for_any_reason_but_a_report_goes_on_as_a_withdrawn_one_but_back_to_its_owner(
+    ) {
         let withdrawn = Publication::Closed(ClosedReason::Withdrawn);
         for reason in [
             ClosedReason::Sold,
@@ -518,6 +529,10 @@ mod tests {
             ] {
                 for way in WAYS {
                     for (_, step) in STEPS {
+                        if matches!(step, Step::Release { .. }) {
+                            assert_eq!(super::next(closed, revision, way, step), None);
+                            continue;
+                        }
                         assert_eq!(
                             super::next(closed, revision, way, step),
                             super::next(withdrawn, revision, way, step).map(same)

@@ -443,10 +443,12 @@ async fn an_owner_hears_that_the_brokerage_has_their_listing_and_that_it_is_back
         let shown = |still_shown: bool| {
             json!({"category": "warehouse", "address": "가동리 603", "still_shown": still_shown})
         };
+        let mut waits = shown(false);
+        waits["in_review"] = json!(true);
         let expected = [
             ("listing_entrusted", which.clone()),
             ("listing_entrusted", which),
-            ("listing_given_back", shown(false)),
+            ("listing_given_back", waits),
             ("listing_given_back", shown(true)),
         ];
         assert_eq!(told, expected.map(|(kind, detail)| (owner, kind.to_owned(), detail)));
