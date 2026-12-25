@@ -131,6 +131,7 @@ export type ConversationReportVerdict =
 	MemberComponents["schemas"]["ConversationReportVerdict"];
 /** A visit proposed in a conversation, by its message's number, and how it stands. */
 export type Visit = MemberComponents["schemas"]["ConversationVisit"];
+type SavedReplies = MemberComponents["schemas"]["SavedReplies"];
 type Page<Item> = { items: Item[]; next_page_token?: string | null };
 /** What a code asked for stands for today. */
 export type FoundRegion = DataComponents["schemas"]["FoundRegion"];
@@ -829,12 +830,15 @@ export class DawneerClient {
 	conversations(filter: {
 		unread?: boolean;
 		mine?: boolean;
+		/** What the other side's name, the listing's address or the request's number holds. */
+		q?: string | undefined;
 		after?: string | undefined;
 	}): Promise<Page<Conversation>> {
 		return this.call(
 			withQuery("staff/conversations", {
 				unread: filter.unread ? "true" : undefined,
 				mine: filter.mine ? "true" : undefined,
+				q: filter.q,
 				page_token: filter.after,
 			}),
 			{},
@@ -871,10 +875,45 @@ export class DawneerClient {
 		id: string,
 		key: string,
 		text: string,
+		/** The number of the message it answers. */
+		replyTo?: number,
 	): Promise<ConversationMessage> {
 		return this.call(
 			`staff/conversations/${encodeURIComponent(id)}/messages`,
-			{ method: "POST", body: JSON.stringify({ text }), idempotencyKey: key },
+			{
+				method: "POST",
+				body: JSON.stringify({ text, reply_to: replyTo }),
+				idempotencyKey: key,
+			},
+			"member",
+		);
+	}
+
+	/** The newest 50 messages whose words hold these. */
+	searchMessages(
+		id: string,
+		words: string,
+	): Promise<MemberComponents["schemas"]["FoundMessages"]> {
+		return this.call(
+			withQuery(
+				`staff/conversations/${encodeURIComponent(id)}/messages/search`,
+				{ q: words },
+			),
+			{},
+			"member",
+		);
+	}
+
+	/** What the asker often writes. */
+	savedReplies(): Promise<SavedReplies> {
+		return this.call("staff/saved-replies", {}, "member");
+	}
+
+	/** Puts these in place of the whole list. */
+	changeSavedReplies(texts: string[]): Promise<SavedReplies> {
+		return this.call(
+			"staff/saved-replies",
+			{ method: "PUT", body: JSON.stringify({ texts }) },
 			"member",
 		);
 	}

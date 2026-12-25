@@ -352,6 +352,21 @@
 			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/messages"
 		},
 		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/messages/search"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/saved-replies"
+		},
+		{
+			"method": "PUT",
+			"api": "member",
+			"path": "staff/saved-replies"
+		},
+		{
 			"method": "POST",
 			"api": "member",
 			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/visits"

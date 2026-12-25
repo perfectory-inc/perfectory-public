@@ -291,6 +291,19 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
         ],
     ),
     (
+        Method::GET,
+        &[
+            Literal("staff"),
+            Literal("conversations"),
+            Uuid,
+            Literal("messages"),
+            Literal("search"),
+        ],
+    ),
+    // What the asker often writes there: their own list, read and changed whole.
+    (Method::GET, &[Literal("staff"), Literal("saved-replies")]),
+    (Method::PUT, &[Literal("staff"), Literal("saved-replies")]),
+    (
         Method::POST,
         &[
             Literal("staff"),
@@ -675,6 +688,13 @@ mod tests {
         assert!(member_allowed(&Method::GET, "staff/conversations"));
         assert!(member_allowed(&Method::GET, &talk));
         assert!(member_allowed(&Method::GET, &format!("{talk}/messages")));
+        assert!(member_allowed(
+            &Method::GET,
+            &format!("{talk}/messages/search")
+        ));
+        assert!(member_allowed(&Method::GET, "staff/saved-replies"));
+        assert!(member_allowed(&Method::PUT, "staff/saved-replies"));
+        assert!(!member_allowed(&Method::PUT, &format!("{talk}/messages")));
         for rest in [
             "messages",
             "read",
