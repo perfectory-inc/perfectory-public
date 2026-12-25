@@ -1,8 +1,9 @@
 /** @jsxImportSource @perfectory/ui */
-import { type AccordionProps, InfoList, Table, Text } from "@perfectory/ui";
+import { type AccordionProps, InfoList, Stack, Table, Text } from "@perfectory/ui";
 import type { ReactNode } from "react";
 import type { GridPhoto } from "@/components/media/photo-grid";
 import { UNSAID } from "./fact";
+import { useSome } from "./use-some";
 
 type Value = string | number | null | undefined | false;
 
@@ -47,14 +48,15 @@ export function SourceTable({
   heads: string[];
   rows: Value[][];
 }): ReactNode {
+  const { some, more } = useSome(rows);
   const filled = heads
     .map((title, at) => ({ title, at }))
     .filter(({ at }) => rows.some((row) => row[at]));
   if (rows.length === 0 || filled.length === 0) return null;
-  return (
+  const table = (
     <Table<Value[]>
       label={label}
-      rows={rows}
+      rows={some}
       rowKey={(_, at) => at}
       columns={filled.map(({ title, at }, column) => ({
         title,
@@ -65,5 +67,13 @@ export function SourceTable({
         cell: (row) => row[at] || (column === 0 ? UNSAID : ""),
       }))}
     />
+  );
+  return more ? (
+    <Stack gap="12">
+      {table}
+      {more}
+    </Stack>
+  ) : (
+    table
   );
 }

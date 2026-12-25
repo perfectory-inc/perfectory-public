@@ -260,6 +260,27 @@ describe("what Onbid sells", () => {
     expect(image().src).toBe(`${CATALOG}/media/display/sha256/${sha("e")}.jpg`);
   });
 
+  it("shows twenty rounds at a time, the newest first", () => {
+    showOnbid(
+      ...Array.from({ length: 45 }, (_, at) => ({
+        ...ends,
+        photos: [],
+        pbct_nsq: String(at + 1),
+        bid_ends_at: new Date(Date.UTC(2090, 0, at + 1)).toISOString(),
+      })),
+    );
+    const rounds = () =>
+      within(screen.getByRole("region", { name: "회차마다의 최저 입찰가" }))
+        .getAllByRole("rowheader")
+        .map((cell) => cell.textContent);
+    expect(rounds()).toHaveLength(20);
+    expect(rounds()[0]).toContain("45");
+    press("25개 더 보기");
+    press("5개 더 보기");
+    expect(rounds()).toHaveLength(45);
+    expect(screen.queryByRole("button", { name: /더 보기/ })).toBeNull();
+  });
+
   it("shows no photo, and no paper, of an item that has none", () => {
     showOnbid({ ...ends, photos: [] });
     expect(screen.queryByRole("button", { name: /크게 보기/ })).toBeNull();
