@@ -175,6 +175,18 @@ pub struct Releases {
     pub pk: String,
     /// The first day to list from, for a dataset whose page shows only its latest files unless asked.
     pub listed_from: Option<String>,
+    /// Which of its past files are received; without it, every listed one.
+    pub past: Option<Past>,
+}
+
+/// The past files of a dataset that are worth their bytes.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Past {
+    /// The first edition that is not past: a file of that day or later is received whatever it is.
+    pub before: NaiveDate,
+    /// What a past file is, as patterns of `<format> <kind> <edition>`; one that matches none is left out.
+    pub only: Vec<String>,
 }
 
 /// Every page of one month, which is the edition.

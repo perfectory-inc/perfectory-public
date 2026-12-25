@@ -99,7 +99,8 @@ impl<S: Shelf> Source for Earlier<S> {
             FileFormat::of(&bytes)
                 .check(&bytes)
                 .with_context(|| format!("the file {}", edition.file))?;
-            out.file(&edition.file, bytes, Whole::body()).await?;
+            out.earlier_file(&edition.file, bytes, Whole::body())
+                .await?;
         }
         let at = out.at;
         out.seen.note(&task.0, &edition.file, at).await
