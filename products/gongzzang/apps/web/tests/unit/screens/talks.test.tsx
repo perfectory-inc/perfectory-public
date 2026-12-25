@@ -33,6 +33,7 @@ const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
     photos: 0,
     unsent: false,
     visit: null,
+    listing: false,
     sent_at: "2026-12-24T01:00:00Z",
     text: "합성: 아직 있어요",
   },
@@ -62,6 +63,8 @@ const said = (number: number, text: string, mine = false, author: object | null 
     photos: [],
     unsent: false,
     visit: null,
+    listing: null,
+    reply_to: null,
     sent_at: `2026-12-24T0${number}:00:00Z`,
   }) as never;
 
