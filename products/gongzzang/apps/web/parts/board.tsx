@@ -1,17 +1,29 @@
 import type { ReactNode } from "react";
 
-/** 지도 위에 판을 놓는 화면. 지도는 판의 뒤에 있어요. */
+/**
+ * 지도 위에 판을 놓는 화면. 지도는 판의 뒤에 있어요. `opened` 는 주소가 연 판이에요: 첫째 판 옆(첫째 판이 없으면 그
+ * 자리)에 서고, 그 자리에 있던 판은 가려져 있다가 닫으면 굴린 자리 그대로 다시 보여요.
+ */
 export function Board({
   behind,
+  opened,
   children,
 }: {
   behind?: ReactNode;
-  children: ReactNode;
+  opened?: ReactNode;
+  children?: ReactNode;
 }): React.ReactElement {
   return (
-    <main className="board">
+    <main className={`board${opened ? " board--opened" : ""}`}>
       <div className="board__behind">{behind}</div>
       {children}
+      {opened && (
+        <div
+          className={`board__slot board__slot--opened${children ? " board__slot--at-second" : ""}`}
+        >
+          {opened}
+        </div>
+      )}
     </main>
   );
 }

@@ -1,0 +1,220 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { describe, expect, it, vi } from "vitest";
+import { type ComplexInfo, ComplexInfoSchema, complexQuery } from "@/lib/api/complexes";
+import ComplexPanel from "@/screens/find/complex-panel";
+import { words } from "@/tests/show";
+
+vi.mock("@/lib/public-env", () => ({
+  env: {
+    NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test",
+    NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: "https://profiles.example.test",
+  },
+}));
+vi.mock("@/lib/panel/use-panel-way", () => ({ usePanelWay: () => ({}) }));
+
+const COMPLEX_ID = "7df3859c-1e0a-51fa-8b7d-9a1c2e3f4a5b";
+
+/** Through the schema, as production does: a test cannot assert a shape the API layer would never produce. */
+function complexInfo(overrides: Record<string, unknown> = {}): ComplexInfo {
+  return ComplexInfoSchema.parse({
+    lakehouse_complex_id: COMPLEX_ID,
+    official_complex_code: "999010",
+    name: "가가산업단지",
+    kind: "national",
+    area_m2: 12_345_678,
+    ...overrides,
+  });
+}
+
+function show(data: ComplexInfo): HTMLElement {
+  const client = new QueryClient();
+  client.setQueryData(complexQuery(COMPLEX_ID).queryKey, data);
+  render(
+    <NextIntlClientProvider locale="ko" messages={words}>
+      <QueryClientProvider client={client}>
+        <ComplexPanel id={COMPLEX_ID} />
+      </QueryClientProvider>
+    </NextIntlClientProvider>,
+  );
+  return screen.getAllByRole("region")[0] as HTMLElement;
+}
+const part = (name: string) =>
+  screen.getByRole("heading", { name }).closest("section") as HTMLElement;
+
+describe("the complex panel", () => {
+  it("leads with what the complex is and where it is", () => {
+    const panel = show(
+      complexInfo({ address_text: "가가시 나나구", development_stage: "site_completed" }),
+    );
+    expect(panel).toHaveAccessibleName("국가산업단지");
+    expect(screen.getByRole("heading", { name: "가가산업단지" })).toBeVisible();
+    expect(screen.getByText("가가시 나나구")).toBeVisible();
+    expect(screen.getByText("조성완료")).toBeVisible();
+  });
+
+  it("omits the row entirely for a column the source did not state", () => {
+    show(complexInfo({ management_agency_name: "   " }));
+    for (const row of ["준공일", "착공일", "관리기관", "개발 방식"]) {
+      expect(screen.queryByText(row)).toBeNull();
+    }
+    expect(screen.queryByRole("heading", { name: "업종" })).toBeNull();
+  });
+
+  it("renders zero progress, because not-started is an answer", () => {
+    show(complexInfo({ development_progress_percent: "0.00" }));
+    expect(screen.getByText("조성률")).toBeVisible();
+    expect(screen.getByText("0%")).toBeVisible();
+  });
+
+  it("shows a wire value it has no Korean label for rather than a message key", () => {
+    show(complexInfo({ lot_sales_status: "some_future_value" }));
+    expect(screen.getByText("some_future_value")).toBeVisible();
+  });
+
+  it("puts the long free text below the short facts, and the industries under their own title", () => {
+    show(
+      complexInfo({
+        designated_date: "1977-03-07",
+        development_purpose_raw: "공업 재배치",
+        invited_industries_raw: "기계, 전기전자",
+      }),
+    );
+    expect(part("단지 정보").textContent).toMatch(/1977\.03\.07.*공업 재배치/);
+    expect(within(part("업종")).getByText("기계, 전기전자")).toBeVisible();
+  });
+});
+
+describe("what a complex's notices state", () => {
+  const SHA = "a".repeat(64);
+  const source = (media_format: string) => ({
+    notice_sequence: 99001,
+    notice_number: "합성시 고시 제2099-1호",
+    notice_date: "2099-01-01",
+    sha256: SHA,
+    media_format,
+  });
+  const fact = (value: Record<string, unknown>, page_number: number) => ({
+    value,
+    page_number,
+    quote: "합성 인용",
+    method: "rule",
+    page_method: "text_layer",
+    check: "table_total",
+  });
+  const facts = (media_format = "pdf") => ({
+    table: "gold.complex_document_facts",
+    iceberg_snapshot_id: "999990000000000001",
+    run_id: "20991231T000000Z",
+    kinds: {
+      land_use_area: {
+        standing: "official",
+        total_m2: 125801.5,
+        source: source(media_format),
+        facts: [
+          fact({ label: "산업시설용지", area_m2: 123456, ratio_pct: 61.5 }, 4),
+          fact({ label: "도로", parent: "공공시설용지", area_m2: 2345.5, ratio_pct: null }, 5),
+        ],
+      },
+      invited_industry: {
+        source: source(media_format),
+        facts: [fact({ ksic_division: "24", ksic_name: "1차 금속 제조업" }, 7)],
+      },
+    },
+  });
+
+  it("labels what the notices state as read by machine and opens the PDF at the page it was read on", () => {
+    show(complexInfo({ document_facts: facts() }));
+    const plan = within(part("토지이용계획"));
+    expect(plan.getByText("고시문에서 자동으로 읽음")).toBeVisible();
+    expect(plan.getByText("산업시설용지")).toBeVisible();
+    expect(plan.getByText("공공시설용지 · 도로")).toBeVisible();
+    expect(plan.getByText("123,456㎡")).toBeVisible();
+    expect(plan.getByText("61.5%")).toBeVisible();
+    expect(
+      plan.getByRole("link", { name: /^원문 합성시 고시 제2099-1호 · 2099\.01\.01 · 4–5쪽/ }),
+    ).toHaveAttribute(
+      "href",
+      `https://catalog.example.test/media/display/sha256/${SHA}.pdf#page=4`,
+    );
+    expect(within(part("업종")).getByText("1차 금속 제조업 (24)")).toBeVisible();
+  });
+
+  it("opens an HWP notice whole, naming its page", () => {
+    show(complexInfo({ document_facts: facts("hwp") }));
+    expect(within(part("업종")).getByRole("link", { name: /· 7쪽/ })).toHaveAttribute(
+      "href",
+      `https://catalog.example.test/media/display/sha256/${SHA}.hwp`,
+    );
+  });
+
+  it("names both total areas while a notice is ahead of the official register", () => {
+    const ahead = facts();
+    Object.assign(ahead.kinds.land_use_area, {
+      standing: "newer_than_official",
+      register: { area_m2: 120000, as_of: "2098-06-01" },
+    });
+    show(complexInfo({ document_facts: ahead }));
+    const { textContent } = part("토지이용계획");
+    expect(textContent).toContain(
+      "합성시 고시 제2099-1호(2099.01.01) 기준이에요. 공식 장부에는 아직 반영되지 않았어요.",
+    );
+    expect(textContent).toContain("고시의 전체 면적 (2099.01.01)125,801.5㎡");
+    expect(textContent).toContain("공식 장부의 전체 면적 (2098.06.01)120,000㎡");
+  });
+
+  it("says a notice whose table was not proven is unread and opens it", () => {
+    const { source } = facts().kinds.land_use_area;
+    show(
+      complexInfo({
+        document_facts: {
+          ...facts(),
+          kinds: { land_use_area: { standing: "unread", source, facts: [] } },
+        },
+      }),
+    );
+    const plan = within(part("토지이용계획"));
+    expect(plan.getByText("못 읽음")).toBeVisible();
+    expect(plan.getByRole("link")).toHaveAttribute(
+      "href",
+      `https://catalog.example.test/media/display/sha256/${SHA}.pdf`,
+    );
+  });
+
+  it("shows nothing for a complex with no admitted facts", () => {
+    show(complexInfo({ document_facts: { ...facts(), kinds: {} } }));
+    expect(screen.queryByRole("heading", { name: "토지이용계획" })).toBeNull();
+  });
+});
+
+describe("ComplexInfoSchema", () => {
+  it("rejects a response missing a column the card always draws", () => {
+    expect(() =>
+      ComplexInfoSchema.parse({
+        lakehouse_complex_id: COMPLEX_ID,
+        official_complex_code: "111010",
+        kind: "national",
+        area_m2: 1,
+      }),
+    ).toThrow();
+  });
+
+  it("does not pass through a column the schema does not name", () => {
+    // The API growing a column must not reach a card until this file admits it. `ComplexInfo` is
+    // derived from this schema, so a card reading an undeclared column also fails to type-check —
+    // this is the runtime half of the same guard.
+    const parsed = ComplexInfoSchema.parse({
+      ...complexInfo(),
+      secret_internal_column: "should not reach the card",
+    }) as Record<string, unknown>;
+
+    expect("secret_internal_column" in parsed).toBe(false);
+  });
+
+  it("accepts both spellings of an absent column", () => {
+    const absent = ComplexInfoSchema.parse({ ...complexInfo(), development_stage: null });
+    expect(absent.development_stage).toBeNull();
+    expect(complexInfo().development_stage).toBeUndefined();
+  });
+});

@@ -1,18 +1,48 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { categories, parcel, renderParcel } from "@/tests/parcel-panel";
+import { opened, PNU, parcel, renderParcel, unfold } from "@/tests/parcel-panel";
+import { press } from "@/tests/show";
+
+// Synthetic only (public-repo fixture-safety): made-up items, no real court data or place names.
+const round = (extra: object) => ({
+  court_office_code: "B999999",
+  case_no: "20990130000001",
+  property_seq: 1,
+  item_seq: 1,
+  user_case_no: "2099타경1",
+  sale_date: "2099-04-15",
+  minimum_bid_price_krw: 70_000_000,
+  appraisal_amount_krw: 100_000_000,
+  failed_bid_count: 1,
+  ...extra,
+});
 
 describe("a parcel's court auctions", () => {
-  it("adds 경매 with its count when the parcel has court auctions", async () => {
-    // Synthetic only (public-repo fixture-safety): made-up items, no real court data or place names.
+  it("counts an item's 목록 once, says its least price, and opens it", () => {
     renderParcel(parcel(), {
       courtAuction: {
-        rounds: [{ building_name: "테스트 물건" }, { building_name: "테스트 물건" }],
-        source_attribution: "대한민국법원 법원경매정보",
+        rounds: [round({}), round({ item_seq: 2 }), round({ property_seq: 2 })],
+        receivedOn: "2099-01-05",
       },
     });
-    await screen.findByRole("navigation", { name: "필지 정보 갈래" });
-    expect(categories()).toEqual(["필지정보", "경매 2"]);
+    expect(screen.getByText("경매 · 공매 2건")).toBeVisible();
+    expect(screen.getAllByText("최저 7,000만원")).toHaveLength(2);
+    expect(screen.getAllByText("감정가의 70% · 유찰 1회 · 매각기일 2099.04.15")).toHaveLength(2);
+    expect(
+      screen.getByText("1월 5일에 받은 법원 자료예요. 입찰 전에 법원경매정보에서 꼭 확인하세요."),
+    ).toBeVisible();
+    screen.getAllByRole("button", { name: /^경매, 최저 7,000만원/ })[1]?.click();
+    expect(opened).toEqual([
+      { kind: "sale", id: expect.stringMatching(`^${PNU}-court-.+-2$`), view: "summary" },
+    ]);
+  });
+
+  it("keeps an item whose day passed and says its result has not come", () => {
+    renderParcel(parcel(), { courtAuction: { rounds: [round({ sale_date: "2020-01-02" })] } });
+    expect(screen.getByText("결과를 아직 받지 못했어요")).toBeVisible();
+    expect(
+      screen.getByText("받은 날을 알 수 없는 자료예요. 입찰 전에 꼭 확인하세요."),
+    ).toBeVisible();
   });
 
   it("says the 경매 it could not read instead of having none", async () => {
@@ -21,13 +51,12 @@ describe("a parcel's court auctions", () => {
       { courtAuction: undefined },
       async () => new Response(null, { status: 503 }),
     );
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "불러오지 못한 정보가 있어요: 경매",
-    );
+    expect(await screen.findByText("불러오지 못한 것이 있어요")).toBeVisible();
+    expect(screen.getByText("경매")).toBeVisible();
+    press("다시 불러오기");
   });
 
-  it("counts a parcel's 매각결과 in 경매 and lists them with their 매각가", async () => {
-    // Synthetic only (public-repo fixture-safety): a made-up result, no real court data or place names.
+  it("folds the parcel's 매각결과, each with what it sold for", () => {
     renderParcel(parcel(), {
       courtAuction: {
         rounds: [],
@@ -44,20 +73,10 @@ describe("a parcel's court auctions", () => {
           },
         ],
         sale_result_total: 3,
-        source_attribution: "대한민국법원 법원경매정보",
       },
     });
-    const bar = await screen.findByRole("navigation", { name: "필지 정보 갈래" });
-    const tab = within(bar)
-      .getAllByRole("button")
-      .find((b) => b.textContent === "경매 3");
-    expect(tab).toBeDefined();
-    fireEvent.click(tab as HTMLElement);
-    expect(await screen.findByText("매각결과 (3)")).toBeInTheDocument();
-    expect(screen.getByText("테스트 결과 물건")).toBeInTheDocument();
-    expect(screen.getByText("매각가")).toBeInTheDocument();
-    expect(screen.queryByText("최저매각가")).toBeNull();
-    expect(screen.queryByText("유찰")).toBeNull();
-    expect(screen.queryByText("대한민국법원 법원경매정보")).toBeNull();
+    unfold("지난 경매 결과");
+    expect(screen.getByText("8,100만원에 팔림")).toBeVisible();
+    expect(screen.getByText("2099타경9 · 테스트 결과 물건 · 감정가 1억원")).toBeVisible();
   });
 });

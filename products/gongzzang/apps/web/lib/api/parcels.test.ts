@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { jibunOf, parseParcelDocument } from "@/lib/api/parcels";
+import { jibunOf, mainZoning, parseParcelDocument } from "@/lib/api/parcels";
 
 // Repository-reserved synthetic PNUs (99999 range, public-repository-safety).
 const PNU = "9999900000100000000";
@@ -47,4 +47,24 @@ describe("jibunOf", () => {
   ])("%s reads as %s", (pnu, expected) => {
     expect(jibunOf(pnu, "산")).toBe(expected);
   });
+});
+
+it("names the zone a parcel is in, not the whole it divides and not one that only crosses it", () => {
+  const zone = (zone_code: string, inclusion_code = "1") => ({
+    zone_code,
+    zone_name: zone_code,
+    inclusion_code,
+  });
+  const main = (...zonings: ReturnType<typeof zone>[]) =>
+    mainZoning(
+      parseParcelDocument({
+        schema_version: "foundation-platform.parcel_by_pnu_profile.v1",
+        pnu: PNU,
+        zonings,
+      }),
+    )?.zone_code;
+  expect(main(zone("UQA001"), zone("UQA320"))).toBe("UQA320");
+  expect(main(zone("UQA001"), zone("UQA320", "2"))).toBe("UQA001");
+  expect(main(zone("UQC001"))).toBe("UQC001");
+  expect(main()).toBeUndefined();
 });

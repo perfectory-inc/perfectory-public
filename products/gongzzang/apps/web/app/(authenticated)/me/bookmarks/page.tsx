@@ -1,22 +1,21 @@
+import { Panel, PanelSection } from "@perfectory/ui";
 import { getTranslations } from "next-intl/server";
-import { Suspense } from "react";
-import { BookmarkList } from "@/components/bookmarks/bookmark-list";
-import { PanelRenderer } from "@/components/panels/panel-renderer";
+import { BookmarkList } from "@/components/earlier-screens";
+import { Slot } from "@/parts/board";
+import { MapBoard } from "@/screens/frame/map-board";
 
-/** `/me/bookmarks` — 관심 매물. 카드를 누르면 지도 화면과 같은 매물 패널이 같은 `?p=` 스택에 열려요. */
+/** `/me/bookmarks` — 관심 매물. 카드를 누르면 지도에서 누른 것과 같은 판이 같은 `?p=` 에 열려요. */
 export default async function BookmarksPage(): Promise<React.ReactElement> {
   const t = await getTranslations("bookmark.page");
-
   return (
-    <main className="mx-auto max-w-2xl px-4 py-8">
-      <header className="mb-6">
-        <h1 className="text-2xl font-bold text-ink">{t("title")}</h1>
-        <p className="mt-2 text-sm text-muted">{t("description")}</p>
-      </header>
-      <BookmarkList />
-      <Suspense fallback={null}>
-        <PanelRenderer />
-      </Suspense>
-    </main>
+    <MapBoard>
+      <Slot>
+        <Panel title={t("title")}>
+          <PanelSection>
+            <BookmarkList />
+          </PanelSection>
+        </Panel>
+      </Slot>
+    </MapBoard>
   );
 }

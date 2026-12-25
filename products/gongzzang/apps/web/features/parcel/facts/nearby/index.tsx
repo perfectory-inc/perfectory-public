@@ -1,8 +1,9 @@
+/** @jsxImportSource @perfectory/ui */
 "use client";
 
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { Group, type ParcelFact, Rows } from "../../fact";
+import { type ParcelFact, Rows } from "../../fact";
 import text from "./ko.json";
 import { distanceLabel, fetchNearby, NEAREST, type Nearby } from "./nearby";
 
@@ -16,9 +17,24 @@ export const nearby: ParcelFact<Nearby | null> = {
     // and the quarterly 상가 file.
     staleTime: 60 * 60_000,
   }),
-  sections(answer) {
-    if (!answer) return [];
-    return [{ id: "nearby", label: text.name, content: <NearbySection nearby={answer} /> }];
+  fold: {
+    under: "nearby",
+    say(answer, _parcel, t) {
+      if (!answer) return null;
+      const near = (["railway_station", "subway_station", "airport"] as const).find(
+        (key) => answer[key],
+      );
+      const gates = answer.highway_access_points?.total ?? 0;
+      return {
+        summary: [
+          near && `${t(near)} ${distanceLabel(answer[near]?.distance_m ?? 0)}`,
+          gates > 0 && t("highwayShort", { count: gates }),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        content: <NearbySection nearby={answer} />,
+      };
+    },
   },
 };
 
@@ -50,19 +66,13 @@ function NearbySection({ nearby }: { nearby: Nearby }) {
   });
   rows.push([t("stores"), t("storeCount", { count: nearby.commercial_store_count })]);
   const access = nearby.highway_access_points;
-  return (
-    <Group title={t("title")}>
-      <Rows rows={rows} />
-      {access && access.records.length > 0 && (
-        <div className="flex flex-col gap-1 text-body-sm">
-          <div className="text-muted">{t("highway", { count: access.total })}</div>
-          <div className="text-ink">
-            {access.records
-              .map((r) => [r.route_name, r.facility_name].filter(Boolean).join(" "))
-              .join(" · ")}
-          </div>
-        </div>
-      )}
-    </Group>
-  );
+  if (access && access.records.length > 0) {
+    rows.push([
+      t("highway", { count: access.total }),
+      access.records
+        .map((r) => [r.route_name, r.facility_name].filter(Boolean).join(" "))
+        .join(" · "),
+    ]);
+  }
+  return <Rows rows={rows} />;
 }

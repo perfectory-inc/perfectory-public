@@ -27,26 +27,24 @@ test("로그인하지 않은 사람: 첫 화면은 매물, 회원 화면은 로�
 });
 
 test("패널: 주소 그대로 열리고, 뒤로 가기·새로 고침·닫기가 주소를 따른다", async ({ page, isMobile }) => {
-  // Beside the page on a wide screen, over it on a phone.
-  const panel = (name: string) => page.getByRole(isMobile ? "dialog" : "region", { name, exact: true });
+  const panel = (name: string) => page.getByRole("region", { name, exact: true });
   await page.goto("/listings?p=invalid:bad.thing");
   await expect(page.getByRole("heading").first()).toBeVisible();
   await expect(panel("필지")).toHaveCount(0);
 
   await page.goto(`/listings?p=${parcel}`);
-  await expect(panel("필지").getByRole("button", { name: "다시 시도" })).toBeVisible();
+  await expect(panel("필지").getByRole("button", { name: "다시 불러오기" })).toBeVisible();
   await accessible(page);
 
   await page.goto(`/listings?p=${parcel}>${listing}`);
   await expect(panel("매물")).toBeVisible();
-  if (!isMobile) await expect(page.getByRole("navigation", { name: "경로" })).toContainText("필지");
+  await expect(panel("매물").getByRole("button", { name: "뒤로" })).toBeVisible();
   await page.goBack();
   await expect.poll(() => stack(page)).toBe(parcel);
   await page.reload();
   await expect(panel("필지")).toBeVisible();
-  // The panel takes the focus once it runs, and hears the keyboard from then on.
-  await expect.poll(() => panel("필지").evaluate((shown) => shown.contains(document.activeElement))).toBe(true);
-  if (isMobile) await page.getByRole("button", { name: /이전/ }).click();
+  // A phone shows one panel at a time, and the way out of it is back.
+  if (isMobile) await panel("필지").getByRole("button", { name: "뒤로" }).click();
   else await page.keyboard.press("Escape");
   await expect(panel("필지")).toHaveCount(0);
   expect(stack(page)).toBeNull();

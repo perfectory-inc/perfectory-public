@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { fetchListing, listingPanelKey, listingTilesUrl } from "@/lib/listings/platform";
-import { bringToSight } from "@/lib/map/bring-to-sight";
+import { bringToSight, coveredLeft } from "@/lib/map/bring-to-sight";
 import { foundationVectorFillLayerId } from "@/lib/map/foundation-vector-fill-layers";
 import { type MapboxGLLike, setupMapboxRuntime } from "@/lib/map/listing-map-runtime";
 import { drawListings, LISTING_OPENED_SOURCE_ID } from "@/lib/map/listing-points";
@@ -58,6 +58,11 @@ function OneListingMap({
     if (mapboxInstance) drawListings(mapboxInstance, tilesUrl);
   }, [mapboxInstance, tilesUrl]);
   const [mapError, setMapError] = useState<unknown>(null);
+  // What failed is said in the middle of the map the panels leave; they change with the address, and this with it.
+  const [covered, setCovered] = useState(0);
+  useEffect(() => {
+    if (containerRef.current) setCovered(coveredLeft(containerRef.current));
+  });
 
   // The listing whose panel is open: marked, and brought to where it is seen. Its panel's own read.
   const openedId = stack.entries.filter(({ kind }) => kind === "listing").at(-1)?.id;
@@ -155,7 +160,7 @@ function OneListingMap({
         },
         ({ listingId, pnu }, at) => {
           if (listingId) pushPanelRef.current({ kind: "listing", id: listingId, view: "summary" });
-          else if (pnu) pushPanelRef.current({ kind: "parcel", id: pnu, view: "listings" });
+          else if (pnu) pushPanelRef.current({ kind: "parcel", id: pnu, view: "summary" });
           // Several parcels' listings in one dot: closer, they come apart.
           else if (at) map.morph(new naverNs.maps.LatLng(at.lat, at.lng), map.getZoom() + 2);
         },
@@ -182,7 +187,10 @@ function OneListingMap({
         <ZoningLayerToggle mapbox={mapboxInstance} />
       ) : null}
       {mapError !== null ? (
-        <div className="absolute inset-x-4 bottom-4 z-10 mx-auto max-w-md">
+        <div
+          style={{ left: covered }}
+          className="absolute top-1/2 right-0 z-10 mx-auto max-w-md -translate-y-1/2 px-4"
+        >
           <LoadFailed what={t("mapFailed")} error={mapError} retry={again} />
         </div>
       ) : null}

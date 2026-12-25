@@ -1,4 +1,5 @@
 // apps/web/lib/api/complexes.ts
+import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { env } from "@/lib/public-env";
 import { IndustrialComplexIndexSchema } from "./complex-index.generated";
@@ -120,3 +121,12 @@ export async function fetchComplex(
     document_facts: profile.document_facts,
   });
 }
+
+/** One complex under its panel's key: one fetch for every screen that shows it. */
+export const complexQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["panel", "complex", "summary", id],
+    queryFn: ({ signal }) => fetchComplex(id, signal),
+    // A designation changes on the order of years, and the panel is opened again and again while panning.
+    staleTime: 5 * 60_000,
+  });

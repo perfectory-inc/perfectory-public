@@ -16,7 +16,7 @@ export interface UsePanelStackResult {
   stack: PanelStack;
   push: (entry: PanelStackEntry) => void;
   pop: () => void;
-  /** stack 을 명시적 길이로 자름 (breadcrumb 클릭 시 사용). */
+  /** stack 을 명시적 길이로 자름 (모두 닫을 때 0). */
   truncate: (depth: number) => void;
 }
 
@@ -105,7 +105,7 @@ export function usePanelStack(): UsePanelStackResult {
   }, [navigate, pathname, router, searchParams, stack]);
 
   /**
-   * Stack 을 명시적 길이로 자름 (breadcrumb 클릭 시 사용).
+   * Stack 을 명시적 길이로 자름 (모두 닫을 때 0).
    *
    * 시맨틱: `router.replace` 사용 — forward history 를 늘리지 않음.
    * 진짜 pop 은 표준 web 으로 불가 (history.go(-N) 은 cross-origin 등 fragile).

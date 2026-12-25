@@ -7,8 +7,10 @@ import { expect, it } from "vitest";
 const PRAGMA = "/** @jsxImportSource @perfectory/ui */\n";
 
 it("화면은 모두 공통 부품으로만 그려요", () => {
-  const drawn = globSync("screens/**/*.tsx");
+  const drawn = ["screens", "features"].flatMap((folder) =>
+    globSync(`${folder}/**/*.tsx`, { exclude: ["**/*.test.tsx", "**/fact-words.tsx"] }),
+  );
   expect(drawn.length).toBeGreaterThan(20);
   expect(drawn.filter((path) => !readFileSync(path, "utf8").startsWith(PRAGMA))).toEqual([]);
-  expect(globSync("screens/**/*.{css,jsx,js}")).toEqual([]);
+  expect(globSync("{screens,features}/**/*.{css,jsx,js}")).toEqual([]);
 });

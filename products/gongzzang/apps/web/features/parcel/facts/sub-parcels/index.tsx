@@ -1,8 +1,10 @@
+/** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { List, ListRow, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
-import { Group, type ParcelFact } from "../../fact";
+import { Group, type ParcelFact, Quiet } from "../../fact";
 import text from "./ko.json";
 import { fetchSubParcels, jibunLabel, type SubParcelLink, type SubParcels } from "./sub-parcels";
 
@@ -15,15 +17,12 @@ export const subParcels: ParcelFact<SubParcels | null> = {
     // The 부속지번 file is published monthly.
     staleTime: 60 * 60_000,
   }),
-  sections(answer) {
-    if (!(answer && answer.on_other_total + answer.from_other_total > 0)) return [];
-    return [
-      {
-        id: "subParcels",
-        label: text.name,
-        content: <SubParcelsSection links={answer} />,
-      },
-    ];
+  fold: {
+    under: "building",
+    say: (answer) =>
+      answer && answer.on_other_total + answer.from_other_total > 0
+        ? { summary: null, content: <SubParcelsSection links={answer} /> }
+        : null,
   },
 };
 
@@ -36,35 +35,27 @@ function SubParcelsSection({ links }: { links: SubParcels }) {
   const t = useTranslations("parcel.subParcels");
   const { push } = usePanelStack();
   const list = (entries: SubParcelLink[], total: number) => (
-    <ul className="flex flex-col gap-1.5">
-      {entries.map((link) => (
-        <li
-          key={[link.mgmt_key, link.other_pnu, link.other_jibun].join("|")}
-          className="flex items-center justify-between gap-2 text-body-sm"
-        >
-          <span className="text-ink">
-            {[jibunLabel(link.other_jibun), link.register_kind_name].filter(Boolean).join(" · ")}
-          </span>
-          {link.other_pnu && (
-            <button
-              type="button"
-              onClick={() =>
-                push({ kind: "parcel", id: link.other_pnu as string, view: "summary" })
-              }
-              className="rounded-md border border-hairline px-2 py-0.5 text-caption hover:bg-surface-cream-strong"
-            >
-              {t("open")} ›
-            </button>
-          )}
-        </li>
-      ))}
-      {total > entries.length && (
-        <li className="text-caption text-muted">{t("more", { shown: entries.length, total })}</li>
-      )}
-    </ul>
+    <Stack gap="8">
+      <List>
+        {entries.map(({ mgmt_key, other_pnu, other_jibun, register_kind_name }) => {
+          const title = [jibunLabel(other_jibun), register_kind_name].filter(Boolean).join(" · ");
+          const key = [mgmt_key, other_pnu, other_jibun].join("|");
+          return other_pnu ? (
+            <ListRow
+              key={key}
+              title={title}
+              onPress={() => push({ kind: "parcel", id: other_pnu, view: "summary" })}
+            />
+          ) : (
+            <ListRow key={key} title={title} />
+          );
+        })}
+      </List>
+      {total > entries.length && <Quiet>{t("more", { shown: entries.length, total })}</Quiet>}
+    </Stack>
   );
   return (
-    <div>
+    <Stack gap="24">
       {links.on_other_total > 0 && (
         <Group title={t("onOther", { count: links.on_other_total })} note={t("source")}>
           {list(links.on_other_parcels, links.on_other_total)}
@@ -75,6 +66,6 @@ function SubParcelsSection({ links }: { links: SubParcels }) {
           {list(links.from_other_parcels, links.from_other_total)}
         </Group>
       )}
-    </div>
+    </Stack>
   );
 }

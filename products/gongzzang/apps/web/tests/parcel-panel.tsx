@@ -1,15 +1,30 @@
+/** The panels of a parcel's place (`screens/find/`), each read already answered or answered by a stand-in. */
+
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, vi } from "vitest";
 import { FactWords } from "@/features/parcel/fact-words";
 import { FACTS } from "@/features/parcel/facts";
-import { ParcelPanel } from "@/features/parcel/panel";
-import { type ParcelDocument, parseParcelDocument } from "@/lib/api/parcels";
-import koMessages from "@/lib/i18n/ko.json";
-import listingMessages from "@/lib/i18n/messages/listings.ko.json";
+import { type ParcelDocument, parcelQuery, parseParcelDocument } from "@/lib/api/parcels";
+import BuildingPanel from "@/screens/find/building-panel";
+import ParcelPanel from "@/screens/find/parcel-panel";
+import SalePanel from "@/screens/find/sale-panel";
+import TradesPanel from "@/screens/find/trades-panel";
+import { words } from "./show";
 
-vi.mock("@/lib/panel/use-panel-stack", () => ({ usePanelStack: () => ({ push: vi.fn() }) }));
+/** What was opened from a panel, newest last. */
+const opened = vi.hoisted(() => [] as { kind: string; id: string; view: string }[]);
+vi.mock("@/lib/panel/use-panel-stack", () => ({
+  usePanelStack: () => ({
+    stack: { v: 1, entries: [] },
+    push: (entry: (typeof opened)[number]) => opened.push(entry),
+    pop: () => {},
+    truncate: () => {},
+  }),
+}));
+
+export { opened };
 
 /** Repository-reserved synthetic number (99999 range, public-repository-safety). */
 export const PNU = "9999900000100120003";
@@ -26,18 +41,31 @@ export function parcel(extra: Record<string, unknown> = {}): ParcelDocument {
 const NOTHING: Record<string, unknown> = {
   buildings: { buildings: [], unlinked_units: [] },
   listings: { items: [], next_page_token: null },
-  publicAuction: [],
+  publicAuction: { rounds: [] },
 };
 
+// Named here, not by the test: a panel imported before the mock above would have the real address.
+const PANELS = {
+  building: BuildingPanel,
+  parcel: ParcelPanel,
+  sale: SalePanel,
+  trades: TradesPanel,
+};
+
+type Fetcher = (url: string) => Promise<Response>;
+const MISSING: Fetcher = async () => new Response(null, { status: 404 });
+
 /**
- * The panel of `data`, each fact already answered: with `answers[<fact>]`, else with nothing. A fact answered
+ * One panel, open on `id`, with each fact of the parcel already answered: with `answers[<fact>]`, else with nothing. A fact answered
  * `undefined` is really read, from `fetcher`.
  */
-export function renderParcel(
-  data: ParcelDocument,
+export function renderFound(
+  panel: keyof typeof PANELS,
+  id: string,
   answers: Record<string, unknown> = {},
-  fetcher: (url: string) => Promise<Response> = async () => new Response(null, { status: 404 }),
+  { data = parcel(), fetcher = MISSING }: { data?: ParcelDocument; fetcher?: Fetcher } = {},
 ): void {
+  const One = PANELS[panel];
   vi.stubGlobal("fetch", (input: RequestInfo | URL) =>
     fetcher(String(input instanceof Request ? input.url : input)),
   );
@@ -45,32 +73,47 @@ export function renderParcel(
   const unknown = Object.keys(answers).filter((id) => !FACTS.some((fact) => fact.id === id));
   if (unknown.length > 0) throw new Error(`the panel has no fact ${unknown.join(", ")}`);
   const told = { ...NOTHING, ...answers };
+  client.setQueryData(parcelQuery(PNU).queryKey, data);
   for (const { id, query } of FACTS) {
     client.setQueryData(query(PNU).queryKey, id in told ? told[id] : null);
   }
   render(
     <QueryClientProvider client={client}>
-      <NextIntlClientProvider locale="ko" messages={{ ...koMessages, ...listingMessages }}>
+      <NextIntlClientProvider locale="ko" timeZone="Asia/Seoul" messages={words}>
         <FactWords>
-          <ParcelPanel entry={{ kind: "parcel", id: PNU, view: "summary" }} data={data} />
+          <One id={id} />
         </FactWords>
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+export const renderParcel = (
+  data: ParcelDocument,
+  answers: Record<string, unknown> = {},
+  fetcher: Fetcher = MISSING,
+): void => renderFound("parcel", PNU, answers, { data, fetcher });
 
-/** The section tabs, as they stand. */
-export const anchors = () =>
-  within(screen.queryByRole("navigation", { name: "구획" }) ?? document.createElement("nav"))
-    .queryAllByRole("button")
-    .map((button) => button.textContent);
+afterEach(() => {
+  opened.length = 0;
+  vi.unstubAllGlobals();
+});
 
-/** The bottom bar, as it stands: only 필지정보 has none. */
-export const categories = () =>
-  within(
-    screen.queryByRole("navigation", { name: "필지 정보 갈래" }) ?? document.createElement("nav"),
-  )
-    .queryAllByRole("button")
-    .map((button) => button.textContent);
+const rows = () =>
+  screen.queryAllByRole("button").filter((button) => button.querySelector(".accordion__words"));
+
+/** The folded rows as they stand, each its title and its gist. */
+export const folds = (): (string | null | undefined)[][] =>
+  rows().map((row) =>
+    [...(row.querySelector(".accordion__words")?.children ?? [])].map((it) => it.textContent),
+  );
+
+/** The titles alone. */
+export const folded = () => folds().map(([title]) => title);
+
+/** Unfolds the row called `title`. */
+export function unfold(title: string): void {
+  const row = rows().find((one) => one.textContent?.startsWith(title));
+  if (!row) throw new Error(`no row ${title}`);
+  fireEvent.click(row);
+}

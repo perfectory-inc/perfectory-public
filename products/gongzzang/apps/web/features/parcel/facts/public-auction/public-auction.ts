@@ -54,20 +54,33 @@ export function joinBlocks(auction: PublicAuction): PublicAuctionRound[] {
   }));
 }
 
-/** The rounds still taking bids: the document keeps a round until Onbid takes it off its list, so one whose bidding ended is dropped here. */
-export function biddable(auction: PublicAuction, now: Date = new Date()): PublicAuction {
-  return {
-    ...auction,
-    rounds: auction.rounds.filter((round) => Date.parse(round.bid_ends_at) > now.getTime()),
-  };
+/** `receivedOn`: the day Onbid's list was last received whole; undefined when no day is known. */
+export type PublicAuctions = { rounds: PublicAuctionRound[]; receivedOn?: string };
+
+/**
+ * The rounds with no result yet: the document keeps a round until Onbid takes it off its list, so one the item's
+ * earlier results already tell of is dropped here. One whose bidding ended without a result stays.
+ */
+export function unsettled(rounds: PublicAuctionRound[]): PublicAuctionRound[] {
+  return rounds.filter(({ item, pbct_nsq, bid_ends_at }) => {
+    // A later announcement counts its rounds from the first again: only what was opened after the bidding ended is its.
+    const told = item?.history?.some(
+      (row) =>
+        row.pbct_nsq === pbct_nsq && Date.parse(row.opened_at ?? "") >= Date.parse(bid_ends_at),
+    );
+    return !told;
+  });
 }
 
 /** A parcel with no on-bid public auction is not served: 404 is "none", not a failure. */
 export async function fetchPublicAuction(
   pnu: string,
   signal?: AbortSignal,
-): Promise<PublicAuctionRound[]> {
+): Promise<PublicAuctions> {
   const document = await parcelLaneDocument("public-auction", DocumentSchema, pnu, signal);
-  if (document === null) return [];
-  return joinBlocks(biddable(document.public_auction));
+  if (document === null) return { rounds: [] };
+  return {
+    rounds: unsettled(joinBlocks(document.public_auction)),
+    receivedOn: document.through.onbid_real_estate_item,
+  };
 }

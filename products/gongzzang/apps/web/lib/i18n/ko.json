@@ -15,32 +15,10 @@
     "missing": "찾는 내용이 없어요",
     "again": "다시 시도"
   },
-  "sidePanel": {
-    "back": "이전",
-    "close": "닫기"
-  },
   "errorPage": {
     "title": "오류가 발생했어요",
     "description": "잠시 후 다시 시도해 주세요. 문제가 계속되면 관리자에게 문의해 주세요.",
     "retry": "다시 시도"
-  },
-  "panel": {
-    "breadcrumb": "경로",
-    "unknown": "열 수 없는 화면이에요",
-    "labels": {
-      "parcel": {
-        "summary": "필지",
-        "buildings": "건축물",
-        "floors": "층 구성",
-        "listings": "이 필지의 매물"
-      },
-      "listing": {
-        "summary": "매물"
-      },
-      "complex": {
-        "summary": "산업단지"
-      }
-    }
   },
   "map": {
     "zoning": {
@@ -491,32 +469,14 @@
   },
   "panels": {
     "parcel": {
-      "empty": "이 주소의 정보가 아직 없어요",
       "sourceThrough": "{source} · {day} 자료까지 반영",
       "errors": {
         "loadFailed": "필지 정보를 불러오지 못했어요"
       },
       "summary": {
-        "categoriesLabel": "필지 정보 갈래",
-        "anchorsLabel": "구획",
-        "categories": {
-          "parcel": "필지정보"
-        },
-        "mountain": "산",
-        "priceLine": "개별공시지가 {value}원/㎡ · {year}년 {month}월 기준",
-        "parcelNumber": "필지 고유번호 {pnu}",
-        "copy": "복사",
-        "copied": "복사됨",
-        "notice": "법적 효력이 없는 참고 정보예요",
-        "partsFailed": "불러오지 못한 정보가 있어요: {parts}"
+        "mountain": "산"
       },
       "floors": {
-        "title": "층 구성",
-        "buildingFallback": "건물",
-        "aboveGround": "지상 {count}층",
-        "belowGround": "지하 {count}층",
-        "rooftop": "옥탑",
-        "none": "층 정보가 없어요",
         "unknownFloor": "층 정보 없음",
         "unitFloor": {
           "above_ground": "{number}층",
@@ -533,51 +493,6 @@
         "stories": "지상 {above}층 / 지하 {below}층",
         "storiesAbove": "지상 {above}층",
         "builtYear": "{year}년 사용승인"
-      }
-    },
-    "complex": {
-      "empty": "산업단지 정보가 없어요",
-      "errors": {
-        "loadFailed": "산업단지 정보를 불러오지 못했어요"
-      },
-      "summary": {
-        "officialCode": "단지번호 {code}",
-        "address": "주소",
-        "developmentStage": "조성 단계",
-        "lotSales": "분양",
-        "progress": "조성진행률",
-        "progressPercent": "{value}%",
-        "area": "지정면적",
-        "areaM2": "{value} ㎡",
-        "designatedDate": "지정일",
-        "constructionStartDate": "착공일",
-        "completionDate": "준공일",
-        "businessPeriod": "사업기간",
-        "managementAgency": "관리기관",
-        "developer": "시행자",
-        "designationBasisLaw": "지정 근거 법률",
-        "developmentMethod": "개발 방식",
-        "developmentPurpose": "조성 목적",
-        "invitedIndustries": "유치 업종",
-        "documentFacts": {
-          "extracted": "자동 추출",
-          "notice": "고시",
-          "aheadOfRegister": "{notice}({date}) 기준, 공식 장부 반영 전",
-          "noticeTotal": "고시 전체 면적 ({date})",
-          "registerTotal": "공식 장부 전체 면적 ({date})",
-          "unread": "못 읽음",
-          "landUse": "토지이용계획",
-          "landUseLabel": "용지",
-          "landUseArea": "면적",
-          "landUseRatio": "비율",
-          "areaM2": "{value} ㎡",
-          "ratio": "{value}%",
-          "invitedIndustries": "고시의 유치 업종",
-          "industry": "{name} ({code})",
-          "page": "{page}쪽",
-          "pages": "{first}–{last}쪽",
-          "original": "원문 {label}"
-        }
       }
     },
     "listing": {

@@ -30,6 +30,10 @@
   left: calc(var(--space-panel-inset) + var(--width-panel) + var(--space-panel-gap));
 }
 
+.board--opened > .board__slot--at-second:not(.board__slot--opened) {
+  visibility: hidden;
+}
+
 @media (max-width: 1023px) {
   .board__slot {
     top: 0;
@@ -39,7 +43,8 @@
     max-width: none;
   }
 
-  .board__slot--covered {
+  .board__slot--covered,
+  .board--opened > .board__slot:not(.board__slot--opened) {
     visibility: hidden;
   }
 }

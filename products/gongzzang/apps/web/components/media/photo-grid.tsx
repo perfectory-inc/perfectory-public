@@ -1,13 +1,7 @@
 // apps/web/components/media/photo-grid.tsx
 "use client";
-import { useState } from "react";
-import {
-  type MediaStore,
-  mediaFileSrc,
-  photoSrc,
-  photoSrcSet,
-  type StoredFile,
-} from "@/lib/media/photo-src";
+import { type MediaStore, mediaFileSrc, type StoredFile } from "@/lib/media/photo-src";
+import { StoredImage } from "./stored-image";
 
 /** One photo of a grid: the stored file its display sizes are made from, and its caption if any. */
 export type GridPhoto = StoredFile & { readonly title?: string | null };
@@ -52,12 +46,7 @@ export function PhotoGrid({
   );
 }
 
-/**
- * One photo at a display size the edge makes from it: AVIF, else WebP, the browser taking
- * the smallest width that fills the tile at its pixel density, loaded lazily. The tile links to the
- * stored file itself (a listing photo's largest size), so it is fetched only when asked for. The same is shown
- * when the edge makes no size of it (a private store, a format it does not read) or a size fails.
- */
+/** One photo as a tile that links to the stored file itself (a listing photo's largest size), fetched only when asked for. */
 export function PhotoTile({
   store,
   photo,
@@ -72,42 +61,21 @@ export function PhotoTile({
   /** The `sizes` of the slot the photo fills; a grid tile by default. */
   sizes?: string;
 }) {
-  const [resized, setResized] = useState(true);
-  const file = mediaFileSrc(store, photo);
-  const webp = photoSrcSet(store, photo, "webp");
-  const avif = photoSrcSet(store, photo, "avif");
   return (
     <a
-      href={file}
+      href={mediaFileSrc(store, photo)}
       target="_blank"
       rel="noopener noreferrer"
       title={viewOriginal}
       className="block h-full w-full"
     >
-      {resized && webp ? (
-        <picture>
-          {avif ? <source type="image/avif" srcSet={avif} sizes={sizes} /> : null}
-          <img
-            src={photoSrc(store, photo)}
-            srcSet={webp}
-            sizes={sizes}
-            alt={alt}
-            loading="lazy"
-            decoding="async"
-            onError={() => setResized(false)}
-            className="h-full w-full object-cover"
-          />
-        </picture>
-      ) : (
-        // biome-ignore lint/performance/noImgElement: immutable content-addressed CDN media (sha256); the Next optimizer adds a hop for no gain.
-        <img
-          src={file}
-          alt={alt}
-          loading="lazy"
-          decoding="async"
-          className="h-full w-full object-cover"
-        />
-      )}
+      <StoredImage
+        store={store}
+        photo={photo}
+        alt={alt}
+        sizes={sizes}
+        className="h-full w-full object-cover"
+      />
     </a>
   );
 }

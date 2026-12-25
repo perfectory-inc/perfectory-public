@@ -42,19 +42,19 @@ export async function edgeAnswer(
 
 /**
  * A parcel's by-PNU document of one lane on the parcel edge. A parcel the lane has no document for (not
- * published yet, or nothing to say of it) is null, not a failure.
+ * published yet, or nothing to say of it) is null, not a failure. `through` is as `edgeAnswer` reads it.
  */
 export async function parcelLaneDocument<Document extends { pnu: string }>(
   lane: string,
   schema: z.ZodType<Document>,
   pnu: string,
   signal?: AbortSignal,
-): Promise<Document | null> {
+): Promise<(Document & { through: DataThrough }) | null> {
   if (!PNU_PATTERN.test(pnu)) throw new Error(`${lane}: not a PNU`);
   const url = `${env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL}/v1/parcels/${lane}/by-pnu/${pnu}`;
-  const body = await edgeDocument(lane, url, signal);
-  if (body === undefined) return null;
-  const document = schema.parse(body);
+  const answer = await edgeAnswer(lane, url, signal);
+  if (answer === undefined) return null;
+  const document = schema.parse(answer.body);
   if (document.pnu !== pnu) throw new Error(`${lane} edge response PNU disagrees with request`);
-  return document;
+  return { ...document, through: answer.through };
 }
