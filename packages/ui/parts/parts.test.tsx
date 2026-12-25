@@ -1105,6 +1105,73 @@ test("ChatBubbles 는 누가 한 말인지 읽어 주고, 못 간 글은 남아�
   expect(line?.textContent).toBe("나: 정문에서 봬요.오전 10:21");
 });
 
+const photo = (id: string) => ({
+  id,
+  src: `/small/${id}`,
+  large: `/large/${id}`,
+  width: 800,
+  height: 600,
+});
+
+test("ChatBubbles 의 큰 사진은 눌러서 그 차례가 왔을 때만 부른다", async () => {
+  const items = [{ id: "a", text: "", when: "오전 10:02", photos: ["1", "2", "3"].map(photo) }];
+  const { rerender } = render(talk(items));
+  const asked = () => [...document.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+  expect(asked()).toEqual(["/small/1", "/small/2", "/small/3"]);
+  await userEvent.click(screen.getByRole("button", { name: "사진 3장 가운데 2 크게 보기" }));
+  expect(asked().slice(3)).toEqual(["/small/1", "/large/2", "/small/3"]);
+  rerender(talk([{ id: "a", text: "", when: "오전 10:02", gone: true }]));
+  expect(asked()).toEqual([]);
+});
+
+test("ChatBubbles 는 지운 글의 내용을 보이지 않고, 글마다 할 일을 연다", async () => {
+  const report = vi.fn();
+  render(
+    talk([
+      {
+        id: "a",
+        text: "계좌로 먼저 보내 주세요",
+        when: "오전 10:02",
+        gone: true,
+        photos: [photo("1")],
+        acts: [{ label: "신고하기", onPress: report }],
+      },
+    ]),
+  );
+  const log = screen.getByRole("log", { name: "느티나무 대화" });
+  expect(log.textContent).toBe("느티나무: 지운 글이에요오전 10:02");
+  await userEvent.click(screen.getByRole("button", { name: "이 글에서 할 일" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "신고하기" }));
+  expect(report).toHaveBeenCalledOnce();
+});
+
+test("보내는 칸은 사진만으로도 보내고, 사진이 있으면 무엇을 올리면 안 되는지 말한다", async () => {
+  const [send, remove, picked] = [vi.fn(), vi.fn(), vi.fn()];
+  const field = (photos: { id: string; src: string }[]) => (
+    <MultilineTextField
+      label="보낼 글"
+      value=""
+      onChange={noop}
+      onSend={send}
+      photos={{ picked: photos, onPick: picked, onRemove: remove, note: "신분증은 안 돼요." }}
+    />
+  );
+  const { container, rerender } = render(field([]));
+  await userEvent.click(screen.getByRole("button", { name: "보내기" }));
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.queryByText("신분증은 안 돼요.")).toBeNull();
+  const file = new File(["x"], "a.jpg", { type: "image/jpeg" });
+  await userEvent.upload(container.querySelector("input[type=file]") as HTMLInputElement, file);
+  expect(picked).toHaveBeenCalledExactlyOnceWith([file]);
+  rerender(field([{ id: "1", src: "/1" }]));
+  expect(screen.getByText("신분증은 안 돼요.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "사진 1 빼기" }));
+  expect(remove).toHaveBeenCalledExactlyOnceWith("1");
+  expect(send).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "보내기" }));
+  expect(send).toHaveBeenCalledOnce();
+});
+
 test("ChatBubbles 는 쓴 사람을 이어 쓴 글의 맨 위에 한 번만 보인다", () => {
   const of = (id: string, by?: string, day?: string): ChatBubble => ({
     id,

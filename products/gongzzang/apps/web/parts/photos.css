@@ -1,4 +1,4 @@
-/* 상세 맨 위의 사진 셋과, 화면을 다 쓰는 크게 보기. */
+/* 상세 맨 위의 사진 셋과 작은 사진. */
 .photos {
   position: relative;
   display: grid;
@@ -78,106 +78,11 @@
   border-radius: var(--radius-m);
 }
 
-.viewer {
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  max-height: none;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background-color: var(--bg-surface);
-  color: var(--fg-primary);
-}
-
-.viewer__head {
-  display: flex;
-  height: var(--height-top-bar);
-  box-sizing: border-box;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 20px;
-  font-size: var(--text-body-size);
-  font-weight: 600;
-}
-
-.viewer__title {
-  margin-left: 12px;
-  color: var(--fg-tertiary);
-  font-size: var(--text-body-small-size);
-  font-weight: 400;
-}
-
-.viewer__body {
-  position: relative;
-  height: calc(100% - var(--height-top-bar));
-  box-sizing: border-box;
-  padding-bottom: 20px;
-}
-
-.viewer__row {
-  display: flex;
-  height: 100%;
-  overflow-x: auto;
-  scroll-behavior: smooth;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-}
-
-.viewer__one {
-  display: flex;
-  box-sizing: border-box;
-  flex: 0 0 100%;
-  align-items: center;
-  justify-content: center;
-  padding: 0 88px;
-  scroll-snap-align: start;
-}
-
-.viewer__one > picture {
-  display: contents;
-}
-
-.viewer__image {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-}
-
-.viewer__go {
-  position: absolute;
-  top: 50%;
-  left: 20px;
-  translate: 0 -50%;
-}
-
-.viewer__go--next {
-  right: 20px;
-  left: auto;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .viewer__row {
-    scroll-behavior: auto;
-  }
-}
-
 @media (max-width: 1023px) {
   .photos {
     height: 260px;
   }
 
-  .viewer__one {
-    padding: 0;
-  }
-
-  .viewer__go {
-    display: none;
-  }
-}
-
-@media (max-width: 1023px) {
   .thumb--card {
     width: 80px;
     height: 80px;

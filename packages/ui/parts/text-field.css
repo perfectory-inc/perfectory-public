@@ -162,3 +162,47 @@
   align-items: flex-end;
   gap: 8px;
 }
+
+/* 고른 사진은 적는 칸 위에 한 줄로. */
+.send-photos {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.send-photos--over {
+  border-radius: var(--radius-m);
+  background-color: var(--bg-brand-weak);
+}
+
+.send-photos__row {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+.send-photos__one {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  width: 80px;
+  height: 80px;
+  flex: none;
+  border-radius: var(--radius-m);
+  background-color: var(--bg-neutral);
+}
+
+.send-photos__image {
+  width: 100%;
+  height: 100%;
+}
+
+.send-photos__remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+}

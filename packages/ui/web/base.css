@@ -93,6 +93,66 @@ body {
   outline: none;
 }
 
+.chat__image {
+  object-fit: cover;
+}
+
+@media (hover: hover) {
+  .chat__acts {
+    opacity: 0;
+  }
+
+  .chat__line:hover > .chat__acts,
+  .chat__acts:focus-within,
+  .chat__acts:has([aria-expanded="true"]) {
+    opacity: 1;
+  }
+}
+
+/* 고른 사진이 많으면 옆으로 민다. */
+.send-photos__row {
+  overflow-x: auto;
+  scrollbar-width: none;
+  list-style: none;
+}
+
+/* 화면을 다 쓰는 사진. 브라우저의 창이라 바탕과 넘기는 것도 브라우저의 것이다. */
+.viewer {
+  max-width: none;
+  max-height: none;
+}
+
+.viewer__row {
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.viewer__one {
+  scroll-snap-align: start;
+}
+
+.viewer__one > picture {
+  display: contents;
+}
+
+.viewer__one img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.viewer__go {
+  translate: 0 -50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewer__row {
+    scroll-behavior: auto;
+  }
+}
+
 /* 위에 글이 붙을 때 읽던 자리는 `ChatBubbles` 가 지킨다. 둘이 하면 두 번 밀린다. */
 .scroll__box:has(.chat) {
   overflow-anchor: none;
@@ -131,7 +191,6 @@ body {
     height var(--motion-small);
 }
 
-.select__list:focus-visible,
 /* 달력은 표다. 칸 사이는 화면의 기본 스타일이 있든 없든 같다. */
 .date-picker__grid {
   border-spacing: 2px;
@@ -142,6 +201,7 @@ body {
   padding: 1px;
 }
 
+.select__list:focus-visible,
 .date-picker__body:focus-visible,
 .popover__in:focus-visible,
 .dialog__in:focus-visible,
@@ -171,7 +231,8 @@ body {
   -webkit-line-clamp: 2;
 }
 
-.photo-upload__image {
+.photo-upload__image,
+.send-photos__image {
   object-fit: cover;
 }
 
