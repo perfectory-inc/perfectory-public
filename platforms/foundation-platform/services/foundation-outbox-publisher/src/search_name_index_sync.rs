@@ -590,6 +590,10 @@ fn write_parcel_copy(
         &contract.complexes,
         heads,
         &format!("SELECT code, current_code FROM {codes}"),
+        &format!(
+            "SELECT DISTINCT road_name, main_no, left(pnu, 10) AS code FROM parcel_copy.{}",
+            contract.roads.table
+        ),
         "parcel_copy",
     )?;
     connection.execute_batch(&format!(

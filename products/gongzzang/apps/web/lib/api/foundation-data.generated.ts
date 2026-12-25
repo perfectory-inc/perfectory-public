@@ -298,6 +298,11 @@ export interface components {
             recent: components["schemas"]["FactoryDeal"][];
             /** @description The 법정동 the figures are of, in the order the complexes' official address says them. */
             regions: components["schemas"]["DealRegion"][];
+            /**
+             * @description The complexes are in more than `regions`: the official words name another town, or a part of theirs, and no 법정동
+             *     of it. False with no `regions`.
+             */
+            regions_partial: boolean;
             /** @description By year, the oldest first; a year without a deal is left out, and the last is still going on. */
             years: components["schemas"]["DealYear"][];
         };

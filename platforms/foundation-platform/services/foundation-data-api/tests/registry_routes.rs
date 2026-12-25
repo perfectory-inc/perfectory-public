@@ -202,7 +202,8 @@ async fn a_place_names_the_one_complex_its_point_lies_in() -> Outcome {
 #[tokio::test]
 async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome {
     let copied = "CREATE TABLE complex_regions AS SELECT * FROM (VALUES \
-           ('c1', '9999910001'), ('c2', '9999910000'), ('c3', '9999940000')) AS t(complex_id, code);";
+           ('c1', '9999910001', false), ('c2', '9999910000', false), ('c3', '9999940000', true)) \
+           AS t(complex_id, code, partial);";
     let deals = "CREATE TABLE factory_deals AS SELECT code, CAST(deal_date AS DATE) AS deal_date, deal_amount_10k_krw, \
              land_area_m2, building_area_m2, building_type, '공장' AS building_use, '일반공업' AS land_use, \
              2001 AS build_year, NULL::VARCHAR AS floor, '9*' AS jibun_raw, NULL::VARCHAR AS share_dealing_type \
@@ -251,8 +252,20 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
     // Its 법정동 is known and no deal was reported there, which is not a 법정동 nobody knows.
     let (_, _, no_deal) = get(&app, "/v1/factory-deals?complex_ids=c3").await?;
     assert_eq!(no_deal["regions"].as_array().map(Vec::len), Some(1));
+    // The copy says so, or one of those asked for has no 법정동.
+    assert_eq!(
+        [&one, &both].map(|answer| &answer["regions_partial"]),
+        [false, false]
+    );
+    assert_eq!(no_deal["regions_partial"], true);
+    let (_, _, some) = get(&app, "/v1/factory-deals?complex_ids=c1,none").await?;
+    assert_eq!(
+        (&some["regions"], &some["regions_partial"]),
+        (&one["regions"], &true.into())
+    );
     assert_eq!(no_deal["years"], serde_json::json!([]));
-    let nothing = serde_json::json!({"regions": [], "years": [], "recent": []});
+    let nothing =
+        serde_json::json!({"regions": [], "regions_partial": false, "years": [], "recent": []});
     let (_, _, unknown) = get(&app, "/v1/factory-deals?complex_ids=none").await?;
     assert_eq!(unknown, nothing);
     for wrong in ["", "c1,,c2", &vec!["c"; 101].join(",")] {
