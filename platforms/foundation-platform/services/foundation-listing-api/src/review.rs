@@ -34,7 +34,7 @@ use crate::{
     photo, place,
     refusal::Reason,
     report::rules::Effect,
-    restore::{self, Before, Restored, TakenBack},
+    restore::{self, Before, RemovalRecord, Restored, TakenBack},
     visible, Answer, AppState,
 };
 
@@ -255,6 +255,8 @@ pub struct ListingCase {
     pub facts: CaseFacts,
     /// 이 매물의 신고. 오래된 것부터.
     pub reports: Vec<Report>,
+    /// 직원이 이 매물을 내린 일과 되돌린 일. 오래된 것부터. 신고가 보관을 마쳐 지워져도 남는다.
+    pub removals: Vec<RemovalRecord>,
     /// 결정할 수 있는 일과, 지금 못 하면 그 까닭.
     pub actions: Vec<CaseAction>,
     /// 지금 보고 있는 것의 지문. 결정할 때 그대로 돌려보낸다. 그 사이 바뀌었으면 결정이 거절된다.
@@ -501,6 +503,7 @@ async fn answer(state: &AppState, staff: &str, listing_id: Uuid) -> Answer<Respo
     let case = read(&mut reads, listing_id, listing)
         .await?
         .ok_or(Reason::NoSuchListing)?;
+    let removals = restore::records(&mut reads, listing_id).await?;
     drop(reads);
     let papers = papers(state, case.listing.as_ref()).await?;
     let listing = match &case.listing {
@@ -523,6 +526,7 @@ async fn answer(state: &AppState, staff: &str, listing_id: Uuid) -> Answer<Respo
             papers,
         },
         reports: case.reports,
+        removals,
     };
     Ok(([(CACHE_CONTROL, "private, no-store")], Json(said)).into_response())
 }

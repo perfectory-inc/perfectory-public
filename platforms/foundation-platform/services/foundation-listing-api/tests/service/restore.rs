@@ -148,7 +148,12 @@ async fn what_its_lister_did_since_or_before_is_kept() -> TestResult {
 
         let moved = land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }));
         stage.edit(owner, listing, &moved).await?.ok()?;
-        stage.decide(listing, &restore(), None).await?.ok()?;
+        let case = stage.decide(listing, &restore(), None).await?.ok()?;
+        let once = &case["removals"][0];
+        assert_eq!(
+            (&once["reason"], &once["note"], &once["undone"]["reason"]),
+            (&json!(why), &json!("직원끼리"), &json!(REASON))
+        );
         assert_eq!(read(&stage, As::Guest, listing).await?, was);
         let mine = read(&stage, As::Member(owner), listing).await?;
         assert_eq!(
@@ -219,6 +224,19 @@ async fn a_restriction_staff_took_back_holds_no_one() -> TestResult {
         let case = stage.decide(listing, &restore(), None).await?.ok()?;
         assert_ne!(case["fingerprint"], read);
         assert!(stage.sees(As::Guest, listing).await?);
+        // Who reported it may again, and staff read with that why it went and why it came back.
+        let again = stage.report(other, listing, "wrong_price").await?;
+        let seen = stage.get(As::Reviewer, &format!("/v1/staff/cases/listing/{listing}")).await?.ok()?;
+        let of = |report: Uuid| seen["reports"].as_array().and_then(|all| all.iter().find(|one| one["report_id"] == json!(report)));
+        assert_eq!(of(again).ok_or("no new report")?["decision"], Value::Null);
+        let before = &of(second).ok_or("no earlier report")?["decision"];
+        assert_eq!((&before["note"], &before["undone"]["reason"]), (&json!("가격"), &json!(REASON)));
+        let once = &seen["removals"][0];
+        assert_eq!(
+            (&once["by_report"], &once["report_reason"], &once["reason"], &once["note"], &once["undone"]["reason"]),
+            (&json!(true), &json!("wrong_price"), &Value::Null, &json!("가격"), &json!(REASON))
+        );
+        assert_eq!(seen["removals"].as_array().map(Vec::len), Some(1));
         assert_eq!(case["facts"]["restrictions"].as_array().map(Vec::len), Some(1), "the other's");
         assert_eq!(stage.decide(waiting, &approve(), None).await?.refused(), held);
 
