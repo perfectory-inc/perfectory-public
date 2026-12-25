@@ -526,7 +526,8 @@ pub fn pairs_sql() -> String {
 /// `score_candidates`: a row per (deal, parcel), the candidate of the higher probability where two
 /// name one parcel: `row_id`, `pnu`, `place_lots` (a bundle's parcels, else NULL),
 /// `place_identity_grade`, `place_tier`, `place_accuracy`, `place_accuracy_state`, `place_area_as_of`,
-/// `place_zone_as_of`, `_p`.
+/// `place_zone_as_of`, `place_probability` (its share of the deal, which no measurement backs:
+/// evidence for a count, never an accuracy).
 #[must_use]
 pub fn scored_sql(scoring: &Scoring, model: &Model) -> String {
     let weight = model
@@ -569,7 +570,8 @@ SELECT row_id, pnu, CASE WHEN len(lots) > 1 THEN lots END AS place_lots,
        CASE WHEN _linked THEN '{LINKED}' ELSE '{CANDIDATE}' END AS place_tier,
        _accuracy AS place_accuracy,
        CASE WHEN _accuracy IS NULL THEN '{UNMEASURED}' ELSE '{MEASURED}' END AS place_accuracy_state,
-       area_as_of AS place_area_as_of, zone_as_of AS place_zone_as_of, _p
+       area_as_of AS place_area_as_of, zone_as_of AS place_zone_as_of,
+       round(_p, 4) AS place_probability
 FROM unnested
 QUALIFY row_number() OVER (PARTITION BY row_id, pnu ORDER BY _p DESC, candidate) = 1",
         floor = scoring.min_pair_weight,

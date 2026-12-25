@@ -231,6 +231,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "place_probability": {
+                "description": "For a scored deal: this candidate's share of the deal by the scoring, 0 to 1. No measurement backs it: it is evidence for a count of deals nearby, never an accuracy to show. Null for a deal that was not scored.",
+                "type": [
+                  "number",
+                  "null"
+                ]
               }
             },
             "required": [
