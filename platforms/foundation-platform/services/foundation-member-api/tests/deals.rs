@@ -909,6 +909,8 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         assert_eq!(say(&deals.admin, &said, "합성").await?.0, 403);
         let broker = deals.rig.member("sub-broker")?;
         assert_eq!(code(&deals.rig.get(&broker, &theirs).await?), (404, "no_such_conversation"));
+        let (_, told) = deals.rig.get(&broker, "/v1/me/notifications").await?;
+        assert_eq!(told.to_string().matches("conversation_message").count(), 1, "told of it all the same");
         let (status, answer) = say(&deals.agent, &said, "합성 답").await?;
         assert_eq!((status, &answer["number"], &answer["mine"]), (200, &json!(2), &json!(true)), "{answer}");
         let read = format!("{staff}/{id}/read");
