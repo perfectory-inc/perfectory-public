@@ -29,7 +29,9 @@ use crate::{
     kind_versions_stage::is_plain,
     personal_names::name_mask,
     place_identity_stage,
-    silver_changes::{is_load_column, removal_column, table_key},
+    silver_changes::{
+        changed_of, content_columns, is_load_column, removal_changes_of, removal_column, table_key,
+    },
 };
 
 /// The version of the rows this module shapes: raise it in the change that changes a row here.
@@ -37,6 +39,9 @@ pub const CODE_VERSION: &str = "1";
 
 /// The stage table [`ObjectDataset::read`] leaves.
 pub const ROWS: &str = "object_rows";
+
+/// The stage table [`ObjectDataset::changes`] leaves.
+pub const CHANGES: &str = "object_changes";
 
 /// What the SQL reads of a line beside its fields, and the column of the table that holds it.
 const LINE_NUMBER: &str = "line_number";
@@ -78,6 +83,15 @@ pub struct ObjectRows {
     pub rows: u64,
     /// Whether it is the whole list: a current key of the table it does not hold has left the source.
     pub whole: bool,
+}
+
+/// What of an object its table does not hold yet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ObjectChanges {
+    /// The rows of [`CHANGES`], the markers among them.
+    pub rows: u64,
+    /// Of them, the markers of the keys that left the source.
+    pub removed: u64,
 }
 
 /// A dataset folder whose rows are read from the objects of one Bronze source.
@@ -409,6 +423,51 @@ impl ObjectDataset {
              DROP TABLE object_tells;",
         )?;
         place_identity_stage::offers(stage)
+    }
+
+    /// Leaves [`CHANGES`]: of [`ROWS`], as [`Self::read`] left them of `object`, what the table does not hold.
+    ///
+    /// Compared with `current`, the table's rows as the load shows them to this object
+    /// (`crate::silver_load_pass::PassRows::current`): the rows whose key is new or whose content changed, and of a whole
+    /// list a marker for each current key it does not hold. `rederived`: the object is read again under a new code
+    /// version, so a row the table holds a newer answer of is not one ([`changed_of`]).
+    ///
+    /// # Errors
+    /// The table keeps no newest row per key, or a `DuckDB` failure.
+    pub fn changes(
+        &self,
+        stage: &DuckDbParquetStage,
+        object: &LandedObject<'_>,
+        read: &ObjectRows,
+        current: &str,
+        rederived: bool,
+    ) -> anyhow::Result<ObjectChanges> {
+        if self.follows_a_list() {
+            let (rows, removed) = removal_changes_of(
+                stage,
+                self.contract,
+                Some(current),
+                (ROWS, CHANGES),
+                read.whole,
+                (
+                    object.object_key,
+                    object.source_snapshot_id,
+                    object.ingested_at.timestamp(),
+                ),
+            )?;
+            return Ok(ObjectChanges { rows, removed });
+        }
+        let mut compared = table_key(self.contract)?;
+        compared.extend(content_columns(self.contract)?);
+        let rows = changed_of(
+            stage,
+            self.contract,
+            Some(current),
+            (ROWS, CHANGES),
+            &compared,
+            rederived,
+        )?;
+        Ok(ObjectChanges { rows, removed: 0 })
     }
 
     /// Leaves `document`: of each of [`ROWS`], its key, its `addresses` and the `code` of a source that gives one; whether

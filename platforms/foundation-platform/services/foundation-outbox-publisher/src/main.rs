@@ -49,6 +49,7 @@ mod complex_catalog_current;
 mod computed_current_lane;
 mod courtauction_silver_load;
 mod data_go_kr_file_data_silver_load;
+mod dataset_object_load;
 mod dbase_table;
 mod describe_checks;
 mod industrial_complex_address_resolution_build;
@@ -58,7 +59,6 @@ mod industrial_complex_bronze_raw_jsonl_export;
 mod industrial_complex_canonical_load;
 mod industrial_complex_gold_pointer_publish;
 mod industrial_complex_gold_profile_export;
-mod onbid_silver_load;
 mod search_engine;
 mod search_name_index_sync;
 mod search_said_names;
@@ -158,8 +158,6 @@ enum Command {
     CollectVWorldParcelEdition,
     #[command(name = "collect-vworld-raon-archives")]
     CollectVWorldRaonArchives,
-    #[command(name = "load-data-go-kr-onbid-silver")]
-    LoadDataGoKrOnbidSilver,
     #[command(name = "load-data-go-kr-file-data-silver")]
     LoadDataGoKrFileDataSilver,
     #[command(name = "export-legal-dong-pairing-inputs")]
@@ -531,7 +529,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::CollectVWorldRaonArchives => Box::pin(vworld_raon_archives_collect::run()),
-        Command::LoadDataGoKrOnbidSilver => Box::pin(onbid_silver_load::run()),
         Command::LoadDataGoKrFileDataSilver => {
             Box::pin(data_go_kr_file_data_silver_load::run())
         }
@@ -730,7 +727,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunGoldVersions => Box::pin(async { gold_versions_lane::run_lane() }),
         Command::RunByPnuBake => Box::pin(async { by_pnu_bake_lane::run_lane() }),
         Command::RunCourtAuctionSilver => Box::pin(courtauction_silver_load::run_lane()),
-        Command::RunOnbidPublicAuctionSilver => Box::pin(onbid_silver_load::run_lane()),
+        Command::RunOnbidPublicAuctionSilver => Box::pin(dataset_object_load::run_onbid()),
         Command::RunRtMolitRealTransactionSilver => Box::pin(rt_molit_silver_load::run_lane()),
     };
     future.await

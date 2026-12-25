@@ -11,7 +11,8 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
 - its ENTRY: the Rust modules its command resolves to, with their child modules and the files they include_str!. A
   lane that names a build in its BUILD setting (run-gold-versions) resolves to the build's stage in the build
   registry (kind_versions_build/kinds.rs: the KindBuild whose job is the build, its stage's module); a build the
-  registry gives a dataset folder has that folder's dataset.yaml and SQL files for its entry, and no Rust; another
+  registry gives a dataset folder has that folder's dataset.yaml and SQL files for its entry, and no Rust, as has a
+  lane that loads folders from Bronze (dataset_object_load.rs); another
   command resolves to the modules its dispatch arm in main.rs calls;
 - the declared CODE_VERSION of every module its entry reaches (`pub const CODE_VERSION: &str = "<n>";`): a shared
   module that can change rows (the legal-dong code change views, place-id rules, shared SQL) declares one and its
@@ -57,7 +58,9 @@ KIND_REGISTRY_PARENT = ("kind_versions_build",)
 # folder lane's version counts it by its declaration, so a plumbing change there builds no lane again.
 DATASETS = "datasets"
 DATASET_ENGINES = {split: ("crates/publisher/foundation-publisher-silver", (module,))
-                   for split, module in (("sido", "dataset_stage"), ("whole", "dataset_whole"))}
+                   for split, module in (("sido", "dataset_stage"), ("whole", "dataset_whole"), ("object", "dataset_object"))}
+# The lanes that load dataset folders from Bronze: each its command and its folders.
+OBJECT_LANES = "services/foundation-outbox-publisher/src/dataset_object_load.rs"
 SPLIT = re.compile(r"^split: (\w+)$", re.M)
 NAMED_FILES = re.compile(r"^(?:contracts|functions):\n((?:  .+\n)+)", re.M)
 # The list of every folder: what names it (the build registry, and all that reaches it) runs none of them by that.
@@ -336,16 +339,28 @@ def _kind_folders(platform: pathlib.Path) -> dict[str, str]:
                            _code(platform, KIND_REGISTRY), flags=re.S))
 
 
+@functools.cache
+def _object_folders(platform: pathlib.Path) -> dict[str, list[str]]:
+    """{lane command: the paths under datasets/ of the folders it loads from Bronze} from OBJECT_LANES."""
+    return {command: re.findall(r'"([^"]+)"', folders) for command, folders in
+            re.findall(r'\bcommand:\s*"([^"]+)"[^}]*?\bfolders:\s*&\[([^\]]*)\]', _code(platform, OBJECT_LANES), flags=re.S)}
+
+
+def _folders(platform: pathlib.Path, lane: dict) -> list[str]:
+    """The paths under datasets/ of the folders `lane` builds its tables from; none for a lane built by a stage."""
+    built = _kind_folders(platform).get(lane.get("environment", {}).get(SELECTOR))
+    return [built] if built else _object_folders(platform).get(lane.get("command"), [])
+
+
 def _folder_files(platform: pathlib.Path, lane: dict) -> set[str]:
-    """The definition and SQL files of `lane`'s dataset folder and the contract and function files it names; none for a
-    lane built by a stage."""
-    folder = _kind_folders(platform).get(lane.get("environment", {}).get(SELECTOR))
-    if folder is None:
-        return set()
-    directory = f"{DATASETS}/{folder}"
-    named = "".join(NAMED_FILES.findall(_read(platform, f"{directory}/dataset.yaml")))
-    return {f"{directory}/dataset.yaml", *re.findall(r": (\S+)", named),
-            *(path.relative_to(platform).as_posix() for path in (platform / directory).glob("*.sql"))}
+    """The definition and SQL files of `lane`'s dataset folders and the contract and function files they name."""
+    files = set()
+    for folder in _folders(platform, lane):
+        directory = f"{DATASETS}/{folder}"
+        named = "".join(NAMED_FILES.findall(_read(platform, f"{directory}/dataset.yaml")))
+        files |= {f"{directory}/dataset.yaml", *re.findall(r": (\S+)", named),
+                  *(path.relative_to(platform).as_posix() for path in (platform / directory).glob("*.sql"))}
+    return files
 
 
 def _with_stages(platform: pathlib.Path, modules: set[tuple]) -> set[tuple]:
@@ -362,11 +377,12 @@ def _with_stages(platform: pathlib.Path, modules: set[tuple]) -> set[tuple]:
 
 
 def entry(platform: pathlib.Path, lane: dict) -> set[tuple]:
-    """The modules a lane resolves to: its BUILD's stage in the build registry, else its commands' dispatch arms with
-    the stage modules they name (_with_stages)."""
+    """The modules a lane resolves to: the engines of its dataset folders, else its BUILD's stage in the build registry,
+    else its commands' dispatch arms with the stage modules they name (_with_stages)."""
     build = lane.get("environment", {}).get(SELECTOR)
-    if folder := _kind_folders(platform).get(build):
-        return {DATASET_ENGINES[SPLIT.search(_read(platform, f"{DATASETS}/{folder}/dataset.yaml"))[1]]}
+    if folders := _folders(platform, lane):
+        return {DATASET_ENGINES[SPLIT.search(_read(platform, f"{DATASETS}/{folder}/dataset.yaml"))[1]]
+                for folder in folders}
     if build:
         stage = _kind_stages(platform).get(build)
         defining = _defining_module(platform, stage) if stage else None

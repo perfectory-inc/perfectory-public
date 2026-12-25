@@ -399,7 +399,7 @@ pub(crate) fn unrecorded(objects: &[String], recorded: &BTreeSet<String>) -> Vec
 
 /// The name a pass's files of `table` get: the same objects always name the same files, so a run that died
 /// leaves at most one pass's files behind.
-fn pass_file_name(table: &str, objects: &[String]) -> String {
+pub(crate) fn pass_file_name(table: &str, objects: &[String]) -> String {
     let sorted = objects.iter().collect::<BTreeSet<_>>();
     let mut digest = Sha256::new();
     for object in sorted {

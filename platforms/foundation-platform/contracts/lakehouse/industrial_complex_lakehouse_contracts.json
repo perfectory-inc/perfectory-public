@@ -12617,7 +12617,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, property_seq, source_snapshot_id, source_line_number) unique",
-        "free text masked by courtauction-go-kr.contract.json personal_names"
+        "free text masked by personal-names.contract.json"
       ],
       "load": {
         "unit": "object",
@@ -13142,7 +13142,7 @@
         "append_only",
         "(court_office_code, case_no, point_seq, source_snapshot_id) unique",
         "a case's rows of one read are appended together, only when its list changed",
-        "free text masked by courtauction-go-kr.contract.json personal_names"
+        "free text masked by personal-names.contract.json"
       ],
       "load": {
         "unit": "object",
@@ -14023,7 +14023,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, round_seq, source_snapshot_id, source_line_number) unique",
-        "free text masked by courtauction-go-kr.contract.json personal_names"
+        "free text masked by personal-names.contract.json"
       ],
       "load": {
         "unit": "object",
@@ -14167,7 +14167,7 @@
         "append_only",
         "(court_office_code, case_no, round_seq, object_seq, source_snapshot_id) unique",
         "a round's rows of one read are appended together, only when its list changed",
-        "free text masked by courtauction-go-kr.contract.json personal_names"
+        "free text masked by personal-names.contract.json"
       ],
       "load": {
         "unit": "object",
