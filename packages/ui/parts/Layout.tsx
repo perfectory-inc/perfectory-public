@@ -12,6 +12,8 @@ export type StackProps = {
   align?: "start" | "center" | "end";
   /** 양 끝으로 벌린다. */
   between?: boolean;
+  /** 옆으로 놓인 가운데 남은 폭을 다 쓴다: 사진이나 배지 옆의 글. */
+  grow?: boolean;
   /** 화면을 내려도 위에 붙어 있는다. */
   sticky?: boolean;
   as?: Tag;
@@ -25,11 +27,14 @@ export function Stack({
   wrap,
   align,
   between,
+  grow,
   sticky,
   as: Tag = "div",
   children,
 }: StackProps) {
-  return <Tag className={cls("stack", { gap, row, wrap, align, between, sticky })}>{children}</Tag>;
+  return (
+    <Tag className={cls("stack", { gap, row, wrap, align, between, grow, sticky })}>{children}</Tag>
+  );
 }
 
 /** 칸 하나가 `min` 보다 좁아지면 아래로 내려간다. */

@@ -32,6 +32,10 @@
   justify-content: space-between;
 }
 
+.stack--grow {
+  flex: 1;
+}
+
 .stack--sticky {
   position: sticky;
   top: 16px;

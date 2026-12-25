@@ -183,6 +183,7 @@ function OneMember({ client, memberId }: { client: DawneerClient; memberId: stri
               {
                 title: "할 일",
                 untitled: true,
+                drops: true,
                 nowrap: true,
                 cell: (one) => <EndOrReturn of={one} onEnd={end} onReturn={place} />,
               },

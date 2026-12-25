@@ -8,6 +8,7 @@ import {
   Accordion,
   Alert,
   AmountField,
+  AnimatePresence,
   Badge,
   BottomSheet,
   Button,
@@ -21,6 +22,7 @@ import {
   ConfirmDialog,
   DatePicker,
   Dialog,
+  Divider,
   FileUpload,
   Form,
   Grid,
@@ -69,6 +71,17 @@ const show = (part: ReactElement) =>
     wrapper: ({ children }) => <I18nProvider locale="ko-KR">{children}</I18nProvider>,
   });
 const noop = () => undefined;
+/** 휴대폰의 폭에서 한다. */
+const onPhone = async (act: () => void | Promise<void>) => {
+  const wide = window.matchMedia;
+  window.matchMedia = (query) =>
+    Object.assign(new EventTarget(), { matches: query === NARROW }) as MediaQueryList;
+  try {
+    await act();
+  } finally {
+    window.matchMedia = wide;
+  }
+};
 const KINDS = [
   { value: "a", label: "가" },
   { value: "b", label: "나" },
@@ -195,7 +208,7 @@ const PARTS: Record<string, ReactElement> = {
       open
       title="매물 올리기"
       progress={{ at: 3, of: 8 }}
-      aside={{ title: "지금까지 적은 것", items: [{ id: "a", children: "공장" }] }}
+      aside={{ title: "지금까지 적은 것", items: [{ id: "a", children: "공장" }], narrow: "none" }}
       ask={{
         title: "내릴까요?",
         description: "바로 안 보여요.",
@@ -227,6 +240,47 @@ const PARTS: Record<string, ReactElement> = {
         ],
       }}
     />
+  ),
+  "Panel 물음": (
+    <Panel title="사업자 인증" note="수수료는 없어요">
+      <PanelSection
+        look="question"
+        title="개업일이 등록증과 달라요"
+        description="등록증을 보고 고쳐 주세요."
+        asset={{ icon: "warning", color: "red" }}
+      >
+        <InfoList
+          look="cells"
+          rows={[
+            ["토지", "3,000㎡"],
+            ["건물", "1,800㎡"],
+            ["층고", null],
+          ]}
+        />
+        <List look="cards">
+          <ListRow
+            icon="person"
+            title="중개 맡기기"
+            note="저희가 찾아요"
+            point="사는 분만 내요"
+            onPress={noop}
+          />
+        </List>
+        <Divider>또는</Divider>
+        <List look="plain">
+          <ListRow icon="camera" title="사진" note="한 장이면 돼요" />
+        </List>
+        <Stack row align="start" gap="12">
+          <Stack grow gap="4">
+            <Text typography="caption">
+              <Divider items={["공장", false, "가람 산업단지"]} />
+            </Text>
+            <Text oneLine>대로변 제조 공장</Text>
+          </Stack>
+          <Badge>새 글</Badge>
+        </Stack>
+      </PanelSection>
+    </Panel>
   ),
   RadioCards: (
     <RadioCards label="종류" items={KINDS} value="a" check="골라 주세요." onChange={noop} />
@@ -922,10 +976,7 @@ test("BottomSheet 의 높이는 단추로도 바뀌고, 글칸을 누르면 다 
 
 test("휴대폰의 폭은 CSS 와 부품이 같고, 그 폭에서 Popover 는 화면을 막는 창이 된다", async () => {
   expect(readFileSync("web/phone.css", "utf8")).toContain(`@media ${NARROW}`);
-  const wide = window.matchMedia;
-  window.matchMedia = (query) =>
-    Object.assign(new EventTarget(), { matches: query === NARROW }) as MediaQueryList;
-  try {
+  await onPhone(async () => {
     show(
       <Popover title="가격" trigger={<Chip>가격</Chip>}>
         10억까지
@@ -933,9 +984,7 @@ test("휴대폰의 폭은 CSS 와 부품이 같고, 그 폭에서 Popover 는 �
     );
     await userEvent.click(screen.getByRole("button", { name: "가격" }));
     expect(screen.getByRole("dialog", { name: "가격" }).closest(".sheet-window")).toBeTruthy();
-  } finally {
-    window.matchMedia = wide;
-  }
+  });
 });
 
 const said: ChatBubble[] = [
@@ -1069,4 +1118,102 @@ test("눌러도 아무 일이 없는 단추는 타입이 막는다", () => {
     <MapButton key="c" icon="list" label="실거래" />,
   ];
   expect(dead).toHaveLength(3);
+});
+
+const Two = ({ at }: { at?: "가" | "나" }) => (
+  <AnimatePresence>
+    {at ? (
+      <Panel key={at} title={at} onClose={noop}>
+        <PanelSection>{at}의 내용</PanelSection>
+      </Panel>
+    ) : null}
+  </AnimatePresence>
+);
+test("다른 판으로 바뀌면 앞 판은 옅어지는 동안만 눌리지 않는 채로 남는다", async () => {
+  const { rerender } = render(<Two at="가" />);
+  const first = screen.getByRole("region", { name: "가" });
+  rerender(<Two at="나" />);
+  expect(first.inert).toBe(true);
+  expect(screen.getByRole("region", { name: "나" }).inert).toBe(false);
+  fireEvent.animationEnd(first);
+  await waitFor(() => expect(first.isConnected).toBe(false));
+  rerender(<Two />);
+  fireEvent.animationEnd(screen.getByText("나의 내용").closest(".panel") as Element);
+  await waitFor(() => expect(screen.queryByText("나의 내용")).toBeNull());
+});
+
+test("이미 닫힌 판이 화면에서 빠져도 자리에 남지 않는다", async () => {
+  const Closed = ({ on }: { on: boolean }) => (
+    <AnimatePresence>
+      {on ? (
+        <Panel key="a" open={false} title="가">
+          글
+        </Panel>
+      ) : (
+        <Panel key="b" title="나">
+          글
+        </Panel>
+      )}
+    </AnimatePresence>
+  );
+  const { container, rerender } = render(<Closed on />);
+  rerender(<Closed on={false} />);
+  await waitFor(() => expect(container.querySelectorAll(".panel")).toHaveLength(1));
+});
+
+test.each([
+  ["above", true, "false"],
+  ["above-open", true, "true"],
+  ["below", false, undefined],
+  ["none", false, undefined],
+] as const)("휴대폰에서 판의 오른쪽 절반은 %s 자리로 간다", async (narrow, folds, expanded) => {
+  await onPhone(() => {
+    show(
+      <Panel
+        title="사업자 인증"
+        aside={{ title: "올린 등록증", items: [{ id: "a", children: "한울정밀" }], narrow }}
+      >
+        <PanelSection>적는 칸</PanelSection>
+      </Panel>,
+    );
+    const fold = screen.queryByRole("button", { name: /올린 등록증/ });
+    expect(fold !== null).toBe(folds);
+    expect(fold?.getAttribute("aria-expanded") ?? undefined).toBe(expanded);
+    const text = document.querySelector(".panel")?.textContent ?? "";
+    expect(text.includes("한울정밀")).toBe(narrow !== "none");
+    if (narrow === "below") expect(text.indexOf("적는 칸")).toBeLessThan(text.indexOf("한울정밀"));
+  });
+});
+
+test("Divider 는 빈 자리의 선을 빼놓는다", () => {
+  show(<Divider items={["공장", false, "", "가람시"]} />);
+  expect(document.querySelectorAll(".divided__item")).toHaveLength(2);
+});
+
+test("표의 단추 칸은 좁은 화면에서 그 줄 아래로 내려온다", async () => {
+  const table = (
+    <Table
+      label="직원"
+      columns={[
+        { title: "직원", rowHeader: true, cell: (row: string) => row },
+        {
+          title: "할 일",
+          drops: true,
+          cell: (row: string) => (row === "가" ? <Button onPress={noop}>내보내기</Button> : null),
+        },
+      ]}
+      rows={["가", "나"]}
+      rowKey={(row) => row}
+    />
+  );
+  show(table);
+  expect(screen.getAllByRole("columnheader")).toHaveLength(2);
+  expect(screen.getAllByRole("row")).toHaveLength(3);
+  cleanup();
+  await onPhone(() => {
+    show(table);
+    expect(screen.getAllByRole("columnheader")).toHaveLength(1);
+    expect(screen.getAllByRole("row")).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "내보내기" }).closest(".table__below")).toBeTruthy();
+  });
 });

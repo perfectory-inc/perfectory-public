@@ -208,13 +208,37 @@
   line-height: var(--text-title-small-line);
 }
 
+.panel-section--look-question {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.panel-section__question {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.panel__aside {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .panel__foot {
   display: flex;
   flex: none;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 12px;
   padding: 12px 20px 16px;
   border-top: 1px solid var(--line-hairline);
+}
+
+.panel__buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 @keyframes panel-in {
@@ -260,7 +284,7 @@
 }
 
 /* 폭을 다 쓰는 버튼은 남은 자리를 나눠 갖는다. */
-.panel__foot .button--block {
+.panel__buttons .button--block {
   width: auto;
   min-width: 0;
   flex: 1;

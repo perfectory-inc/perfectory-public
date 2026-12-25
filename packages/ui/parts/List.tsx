@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { Button } from "react-aria-components/Button";
 import { Link } from "react-aria-components/Link";
 import { cls } from "../cls";
@@ -8,14 +8,31 @@ import { Badge, type BadgeColor } from "./Badge";
 import { Icon, type IconName } from "./Icon";
 import { Text } from "./Text";
 
-/** 누르는 줄들. 흰 카드나 판 안에 놓는다. */
-export function List({ children }: { children: ReactNode }) {
-  return <ul className="list">{children}</ul>;
+export type ListProps = {
+  /**
+   * `plain` 은 읽기만 하는 짧은 말들이다: 준비할 것, 알아 둘 것.
+   * `cards` 는 갈 길을 고르는 테두리 있는 카드들이다.
+   */
+  look?: "plain" | "cards";
+  children: ReactNode;
+};
+
+const Look = createContext<ListProps["look"]>(undefined);
+
+/** 줄들. 흰 카드나 판 안에 놓는다. */
+export function List({ look, children }: ListProps) {
+  return (
+    <Look value={look}>
+      <ul className={cls("list", { look })}>{children}</ul>
+    </Look>
+  );
 }
 
 export type ListRowProps = {
   title: string;
   note?: string;
+  /** 고르기 전에 알아야 할 한 줄: 수수료. */
+  point?: string;
   /** 줄 앞의 그림: 알림, 메뉴. */
   icon?: IconName;
   /** 줄 앞의 이름: 적은 답. 값이 `title` 이다. */
@@ -37,6 +54,7 @@ export type ListRowProps = {
 export function ListRow({
   title,
   note,
+  point,
   icon,
   name,
   empty,
@@ -48,11 +66,12 @@ export function ListRow({
   href,
   onPress,
 }: ListRowProps) {
+  const look = useContext(Look);
   const body = (
     <>
       {icon ? (
-        <span className="list-row__icon">
-          <Icon name={icon} />
+        <span className={cls("list-row__icon", { look })}>
+          <Icon name={icon} size={look === "cards" ? 24 : 20} />
           {fresh ? <span className="list-row__fresh" /> : null}
         </span>
       ) : null}
@@ -63,7 +82,7 @@ export function ListRow({
           </Text>
         </span>
       ) : null}
-      <Words {...{ title, note, mark, empty, fresh, danger }} />
+      <Words {...{ look, title, note, point, mark, empty, fresh, danger }} />
       {side ? (
         <Text typography="caption" color="tertiary">
           {side}
@@ -78,7 +97,7 @@ export function ListRow({
   const act = {
     ...(current ? { "aria-current": true as const } : {}),
     className: (state: object) =>
-      `${cls("pressable", { size: "wide" })} ${cls("list-row", { current, danger }, state)}`,
+      `${cls("pressable", { size: "wide" })} ${cls("list-row", { look, current, danger }, state)}`,
   };
   return (
     <li>
@@ -91,29 +110,34 @@ export function ListRow({
           {body}
         </Button>
       ) : (
-        <div className={cls("list-row", { current, danger })}>{body}</div>
+        <div className={cls("list-row", { look, current, danger })}>{body}</div>
       )}
     </li>
   );
 }
 
+type WordsProps = "title" | "note" | "point" | "mark" | "empty" | "fresh" | "danger";
+
 function Words({
+  look,
   title,
   note,
+  point,
   mark,
   empty = false,
   fresh,
   danger,
 }: {
-  [Key in "title" | "note" | "mark" | "empty" | "fresh" | "danger"]: ListRowProps[Key] | undefined;
-}) {
+  [Key in WordsProps]: ListRowProps[Key] | undefined;
+} & { look: ListProps["look"] }) {
+  const faint = empty || look === "plain";
   return (
     <span className="list-row__words">
       <span className="list-row__title">
         <Text
-          typography="body-small"
-          color={danger ? "danger" : empty ? "tertiary" : "primary"}
-          strong={!empty}
+          typography={look === "cards" ? "body" : "body-small"}
+          color={danger ? "danger" : faint ? "tertiary" : "primary"}
+          strong={!faint}
         >
           {title}
         </Text>
@@ -122,6 +146,11 @@ function Words({
       {note ? (
         <Text typography="caption" color="tertiary">
           {note}
+        </Text>
+      ) : null}
+      {point ? (
+        <Text typography="body-small" color="brand" strong>
+          {point}
         </Text>
       ) : null}
       {mark ? (

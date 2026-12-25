@@ -155,6 +155,7 @@ export function DocumentListPage({ client, query }: { client: DawneerClient; que
               {
                 title: "열기",
                 untitled: true,
+                drops: true,
                 nowrap: true,
                 cell: (row) => <TextButton href={`#/documents/${row.document_id}`}>열기</TextButton>,
               },
