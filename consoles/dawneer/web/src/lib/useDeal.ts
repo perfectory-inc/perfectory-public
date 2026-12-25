@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, type DawneerClient, type Deal, type DealWork, type SessionInfo } from "../api/client";
 
+export type EntrustListing = (seen: Deal, runs: { from: string; to: string }, said: string) => Promise<void>;
 export type RecordWork = (seen: Deal, what: DealWork, said: string, memo?: string) => Promise<void>;
 
 /** One request, and what the person who opened it may do with it. */
@@ -30,6 +31,20 @@ export function useDeal(client: DawneerClient, requestId: string, me: SessionInf
     /** Only an agent of the brokerage acts, and only while the request is open. */
     acts: me.roles.includes("DealAgent") && deal.data !== undefined && deal.data.status !== "ended",
     record: ((seen, what, said, memo) => act(client.recordDealStep(requestId, seen.version, what, memo), said)) satisfies RecordWork,
+    /** The listing service's own act: the request is read again after it, done or refused. */
+    entrust: (async (seen, { from, to }, said) => {
+      if (!seen.listing_id || seen.listing_version === null) return;
+      try {
+        await client.entrustListing(seen.listing_id, seen.listing_version, {
+          request_id: requestId,
+          contract_starts_on: from,
+          contract_ends_on: to,
+        });
+        toast(said);
+      } finally {
+        await Promise.all([key, ["deals"], ["held"]].map((queryKey) => queries.invalidateQueries({ queryKey })));
+      }
+    }) satisfies EntrustListing,
     send: (listingId: string) => act(client.sendDealListing(requestId, listingId), "매물을 보냈습니다"),
   };
 }
