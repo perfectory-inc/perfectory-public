@@ -42,6 +42,7 @@ const page = (messages: ConversationMessage[], more: Partial<ConversationMessage
   other_read: 0,
   state: "open",
   mine_to_open: false,
+  read_only: false,
   ...more,
 });
 const talked = (more: Partial<Conversation>): Conversation => ({
@@ -50,6 +51,7 @@ const talked = (more: Partial<Conversation>): Conversation => ({
   last_message: { text: "네, 볼 수 있어요", mine: false, sent_at: "2026-12-24T01:02:00Z" },
   listing: { listing_id: id(2), address: "가람시 솔안리 300", category: "factory", photo: null, published: true },
   mine_to_open: false,
+  read_only: false,
   other: { kind: "member", name: "느린고래", changed_at: null },
   request: null,
   state: "open",
