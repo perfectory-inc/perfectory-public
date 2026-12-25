@@ -11,7 +11,7 @@ CREATE TABLE member.conversation_report (
     conversation_id uuid NOT NULL,
     message_id uuid NOT NULL,
     number integer NOT NULL,
-    reason text NOT NULL CHECK (reason IN ('fraud', 'abuse', 'advertising', 'personal_data')),
+    reason text NOT NULL CHECK (reason IN ('fraud', 'abuse', 'advertising', 'personal_data', 'other')),
     reporter_member_id uuid NOT NULL REFERENCES member.member (member_id),
     -- The side they are on.
     side text NOT NULL CHECK (side IN ('seeker', 'holder')),
@@ -25,6 +25,14 @@ CREATE TABLE member.conversation_report (
 CREATE INDEX conversation_report_reporter ON member.conversation_report (reporter_member_id, reported_at);
 CREATE INDEX conversation_report_writer ON member.conversation_report (writer_member_id);
 CREATE INDEX conversation_report_in_order ON member.conversation_report (reported_at, report_id);
+
+-- What the reporter said beside the reason, sealed with their key: it goes when they do, and with the report.
+CREATE TABLE member.conversation_report_memo (
+    report_id uuid PRIMARY KEY REFERENCES member.conversation_report (report_id) ON DELETE CASCADE,
+    member_id uuid NOT NULL REFERENCES member.member (member_id),
+    memo bytea NOT NULL
+);
+CREATE INDEX conversation_report_memo_member ON member.conversation_report_memo (member_id);
 
 CREATE TABLE member.conversation_report_decision (
     report_id uuid PRIMARY KEY REFERENCES member.conversation_report (report_id) ON DELETE CASCADE,

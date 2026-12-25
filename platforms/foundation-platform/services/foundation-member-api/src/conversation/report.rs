@@ -24,6 +24,10 @@ use crate::{audit, contract, refusal::Reason, staff::looked, Answer, AppState};
 const AROUND: i32 = 5;
 /// How many reports a member may file in a day: far past what a person does by hand.
 const FILED_A_DAY: i64 = 200;
+/// The most characters of what a report says beside its reason, as of a listing's.
+const MOST_OF_MEMO: usize = 1000;
+/// The vault's column of it.
+const MEMO: &str = "conversation_report_memo";
 
 /// 신고하는 까닭.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema, sqlx::Type)]
@@ -38,6 +42,8 @@ pub enum ConversationReportReason {
     Advertising,
     /// 다른 사람의 개인정보.
     PersonalData,
+    /// 다른 문제.
+    Other,
 }
 
 /// 직원의 결정.
@@ -52,11 +58,15 @@ pub enum ConversationReportVerdict {
 }
 
 /// 신고에 적는 것.
-#[derive(Clone, Copy, Debug, Deserialize, ToSchema)]
+// No `Debug`: a person's words.
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewConversationReport {
     /// 까닭.
     reason: ConversationReportReason,
+    /// 덧붙이는 말. 직원만 본다.
+    #[schema(max_length = 1000)]
+    memo: Option<String>,
 }
 
 /// 받은 신고.
@@ -118,6 +128,9 @@ pub struct ConversationReport {
 pub(crate) struct ConversationReportCase {
     /// 신고.
     report: ConversationReport,
+    /// 신고한 사람이 덧붙인 말. 적지 않았거나 그 사람이 탈퇴해 지워졌으면 null.
+    #[schema(required = true)]
+    memo: Option<String>,
     /// 신고된 글과 앞뒤 다섯까지, 순번 차례로. `mine` 은 신고한 쪽이 썼다는 뜻이다. 신고된 글은 보낸 사람이 지웠어도(`unsent`) 30일 동안, 결정하기 전이면 결정할 때까지 나온다. 이미 없어졌으면 그 순번이 없다.
     messages: Vec<ConversationMessage>,
 }
@@ -152,7 +165,7 @@ async fn one(reads: &mut PgConnection, report_id: Uuid) -> Answer<ConversationRe
     responses(
         (status = 200, description = "받았다.", body = FiledConversationReport),
         (status = 404, description = "나의 대화가 아니거나(`no_such_conversation`), 그런 글이 없다(`no_such_message`)."),
-        (status = 422, description = "우리 쪽이 쓴 글이다(`own_message`)."),
+        (status = 422, description = "우리 쪽이 쓴 글이거나(`own_message`), 덧붙이는 말이 1000자를 넘는다."),
         (status = 429, description = "하루에 신고할 수 있는 200건을 넘었다(`too_many_reports`)."),
     )
 )]
@@ -160,9 +173,17 @@ pub(crate) async fn file(
     State(state): State<AppState>,
     caller: Caller<Member>,
     Path((conversation_id, number)): Path<(Uuid, i32)>,
-    Json(NewConversationReport { reason }): Json<NewConversationReport>,
+    Json(NewConversationReport { reason, memo }): Json<NewConversationReport>,
 ) -> Answer<Json<FiledConversationReport>> {
     let member_id = caller.member_id;
+    let report_id = Uuid::now_v7();
+    let memo = match memo.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(memo) if memo.chars().count() > MOST_OF_MEMO => {
+            return Err(Reason::ValuesInvalid.into())
+        }
+        Some(memo) => Some(state.vault.seal(member_id, MEMO, report_id, memo).await?),
+    };
     let mut tx = state.pool.begin().await?;
     let row = theirs(&mut tx, Reader::Member(member_id), conversation_id).await?;
     let (message_id, side): (Uuid, Side) = sqlx::query_as(
@@ -176,7 +197,7 @@ pub(crate) async fn file(
     if side == row.side {
         return Err(Reason::OwnMessage.into());
     }
-    sqlx::query(
+    let filed = sqlx::query(
         "INSERT INTO member.conversation_report \
              (report_id, conversation_id, message_id, number, reason, reporter_member_id, side, writer_member_id, writer_staff_id) \
          SELECT $1, m.conversation_id, m.message_id, m.number, $3, $4, $5, m.member_id, m.staff_id \
@@ -184,7 +205,7 @@ pub(crate) async fn file(
              WHERE reporter_member_id = $4 AND reported_at > now() - interval '1 day') < $6 \
          ON CONFLICT ON CONSTRAINT reported_once DO NOTHING",
     )
-    .bind(Uuid::now_v7())
+    .bind(report_id)
     .bind(message_id)
     .bind(reason)
     .bind(member_id)
@@ -192,6 +213,14 @@ pub(crate) async fn file(
     .bind(FILED_A_DAY)
     .execute(&mut *tx)
     .await?;
+    if let Some(memo) = memo.filter(|_| filed.rows_affected() > 0) {
+        sqlx::query("INSERT INTO member.conversation_report_memo (report_id, member_id, memo) VALUES ($1, $2, $3)")
+            .bind(report_id)
+            .bind(member_id)
+            .bind(memo)
+            .execute(&mut *tx)
+            .await?;
+    }
     let report_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT report_id FROM member.conversation_report WHERE message_id = $1 AND reporter_member_id = $2",
     )
@@ -248,12 +277,28 @@ pub(crate) async fn case(
     let mut reads = state.pool.acquire().await?;
     let report = one(&mut reads, report_id).await?;
     let (side, rows) = store::reported(&mut reads, report_id, AROUND).await?;
+    let sealed: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT memo FROM member.conversation_report_memo WHERE report_id = $1")
+            .bind(report_id)
+            .fetch_optional(&mut *reads)
+            .await?;
     // Opening asks S3 and KMS: no connection waits with it.
     drop(reads);
     let messages = all_told(state.vault.as_ref(), side, rows).await?;
+    let memo = match sealed {
+        Some(sealed) => {
+            let reporter = report.reporter_member_id;
+            Some(state.vault.open(reporter, MEMO, report_id, &sealed).await?)
+        }
+        None => None,
+    };
     let seen = json!({ "reporter_member_id": report.reporter_member_id, "member_id": report.writer_member_id });
     look(&state, &caller, report_id, &seen).await?;
-    Ok(Json(ConversationReportCase { report, messages }))
+    Ok(Json(ConversationReportCase {
+        report,
+        memo,
+        messages,
+    }))
 }
 
 /// Puts `staff`'s look at what `report_id` shows on record.

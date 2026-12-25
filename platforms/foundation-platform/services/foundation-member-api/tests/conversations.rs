@@ -717,7 +717,8 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
         };
         let report = |who: &str, number: i32| {
             let (who, path) = (who.to_owned(), format!("{messages}/{number}/report"));
-            async move { rig.post(&who, &path, json!({ "reason": "fraud" })).await }
+            let new = json!({ "reason": "other", "memo": " 합성 까닭 " });
+            async move { rig.post(&who, &path, new).await }
         };
 
         // Who wrote one takes it back within a day, and neither side reads it again.
@@ -763,6 +764,10 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
         let (status, filed) = report(buyer, 2).await?;
         assert_eq!(status, 200, "{filed}");
         assert_eq!(report(buyer, 2).await?.1, filed);
+        // With a word beside the reason or none, and not one too long.
+        let third = format!("{messages}/3/report");
+        let long = json!({ "reason": "other", "memo": "가".repeat(1001) });
+        assert_eq!(rig.post(buyer, &third, long).await?.0, 422);
 
         // Staff who suspend see it as it was sent, and around it what is not taken back; each look is on record.
         let reports = "/v1/staff/conversation-reports";
@@ -774,6 +779,8 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
         let one = format!("{reports}/{}", filed["report_id"].as_str().ok_or("no id")?);
         let (_, case) = rig.get(&staff, &one).await?;
         assert_eq!(case["report"], waiting["items"][0]);
+        assert_eq!((&case["report"]["reason"], &case["memo"]), (&json!("other"), &json!("합성 까닭")));
+        assert!(!waiting.to_string().contains("합성 까닭"));
         assert_eq!(
             (&case["report"]["number"], &case["report"]["reports_of_writer"]),
             (&json!(2), &json!(1))
