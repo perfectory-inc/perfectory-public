@@ -340,6 +340,7 @@ async fn foundation(method: Method, Path(path): Path<String>, headers: HeaderMap
         "path": path,
         "authorization": header("authorization"),
         "idempotency_key": header("idempotency-key"),
+        "if_match": header("if-match"),
         "staff_address": header("x-staff-address"),
     }))
 }
@@ -705,7 +706,8 @@ async fn a_signed_in_steward_reaches_only_the_listed_routes_with_their_token() -
         ))
         .header(header::COOKIE, &cookie)
         .header(header::CONTENT_TYPE, "application/json")
-        .header("idempotency-key", "decide-key-0001");
+        .header("idempotency-key", "decide-key-0001")
+        .header(header::IF_MATCH, "\"7\"");
         if let Some(csrf) = csrf {
             request = request.header(CSRF_HEADER, csrf);
         }
@@ -723,7 +725,8 @@ async fn a_signed_in_steward_reaches_only_the_listed_routes_with_their_token() -
     assert_eq!(decided.status(), StatusCode::OK);
     let echoed = body_json(decided).await?;
     assert_eq!(
-        echoed["idempotency_key"], "decide-key-0001",
+        (&echoed["idempotency_key"], &echoed["if_match"]),
+        (&json!("decide-key-0001"), &json!("\"7\"")),
         "business headers pass through"
     );
     assert_eq!(echoed["method"], "POST");
