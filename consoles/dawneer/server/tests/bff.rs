@@ -592,7 +592,11 @@ async fn sign_in(
     assert_eq!(session.status(), StatusCode::OK);
     let body = body_json(session).await?;
     assert_eq!(body["name"], "Synthetic Steward");
-    assert_eq!(body["roles"], json!(["Admin"]), "the menus go by these");
+    assert_eq!(
+        body["roles"],
+        json!(*h.issuer.roles.lock().await),
+        "the menus go by these"
+    );
     assert_eq!(body["gongzzang"], "https://site.example.test");
     assert!(
         body.get("access_token").is_none(),
