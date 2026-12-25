@@ -11,7 +11,7 @@ use foundation_disposable_database::{run_in_production_database, TestResult};
 use foundation_member_api::{deal::store::SELLERS_A_DAY, membership::Role, organization::Kind};
 use serde_json::{json, Value};
 use shared::{
-    rows,
+    rows::{self, pass},
     service::{code, member, verified, written, Rig},
     MemoryLedger,
 };
@@ -236,32 +236,6 @@ async fn listed(store: &PgPool, firm: Uuid, owner: Uuid) -> TestResult<Uuid> {
 /// Gives `listing_id` to `owner` to answer for, its next version.
 async fn give(store: &PgPool, listing_id: Uuid, owner: Uuid) -> TestResult {
     pass(store, listing_id, None, owner).await
-}
-
-/// Gives `listing_id` to `owner` to answer for, in the organization `to` of that kind when it is another's now.
-async fn pass(
-    store: &PgPool,
-    listing_id: Uuid,
-    to: Option<(Uuid, &str)>,
-    owner: Uuid,
-) -> TestResult {
-    let (organization, kind) = to.unzip();
-    sqlx::query(
-        "WITH now AS (UPDATE listing.listing SET version = version + 1, owner_member_id = $2, \
-                 organization_id = coalesce($3, organization_id), organization_kind = coalesce($4, organization_kind) \
-             WHERE listing_id = $1 RETURNING *) \
-         INSERT INTO listing.listing_version (listing_id, version, publication, revision, organization_id, \
-             organization_kind, owner_member_id, contract, body, updated_at) \
-         SELECT listing_id, version, publication, revision, organization_id, organization_kind, owner_member_id, \
-             'synthetic', body, now() FROM now",
-    )
-    .bind(listing_id)
-    .bind(owner)
-    .bind(organization)
-    .bind(kind)
-    .execute(store)
-    .await?;
-    Ok(())
 }
 
 /// A request to sell `listing_id`, or, with none, the place `conditions` name.
@@ -798,7 +772,7 @@ async fn an_agent_writes_to_who_lists_it_for_the_buyer_who_reads_none_of_it() ->
         let one = &listed["items"][0];
         assert_eq!(
             one["other"],
-            json!({ "kind": "brokerage", "name": "합성 중개사무소", "changed_at": null })
+            json!({ "kind": "brokerage", "name": "합성 중개사무소", "changed_at": null, "changed_to": null })
         );
         assert_eq!(
             (&one["for_a_buyer"], &one["request"], &one["unread"]),

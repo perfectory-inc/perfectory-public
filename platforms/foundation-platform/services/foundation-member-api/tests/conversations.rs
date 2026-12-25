@@ -356,6 +356,42 @@ async fn nothing_is_written_once_a_side_closed_blocked_or_may_not_act() -> TestR
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_buyer_is_told_who_of_an_office_answers_now() -> TestResult {
+    run_in_production_database("talk_passed_on", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let store = &talk.rig.admin;
+        let find = "SELECT member_id FROM member.member WHERE zitadel_sub = 'sub-broker'";
+        let broker_id: Uuid = sqlx::query_scalar(find).fetch_one(store).await?;
+        rows::pass(store, talk.listing_id, None, talk.colleague_id).await?;
+        let one = format!("{PATH}/{}", talk.begun("합성 물음").await?);
+        let other = |who: String| {
+            let (rig, one) = (&talk.rig, &one);
+            async move {
+                let (status, mut read) = rig.get(&who, one).await?;
+                assert_eq!(status, 200, "{read}");
+                let changed = read["other"]["changed_at"].is_string();
+                TestResult::Ok((changed, read["other"]["changed_to"].take()))
+            }
+        };
+        assert_eq!(other(talk.buyer.clone()).await?, (false, Value::Null));
+
+        // Given to another of the office, they are who the roster says; one it does not know has no name.
+        let known = json!({ "name": BROKER, "division": "공인중개사" });
+        for (to, named) in [(broker_id, &known), (talk.colleague_id, &Value::Null)] {
+            rows::pass(store, talk.listing_id, None, to).await?;
+            assert_eq!(other(talk.buyer.clone()).await?, (true, named.clone()));
+        }
+        // They leave: the representative answers, and the office itself is told no such thing of the buyer.
+        rows::end(store, talk.office, talk.colleague_id).await?;
+        assert_eq!(other(talk.buyer.clone()).await?, (true, known));
+        assert_eq!(other(talk.broker.clone()).await?, (false, Value::Null));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_offices_assistant_reads_and_leaves_it_to_a_broker_to_answer() -> TestResult {
     run_in_production_database("talk_assistant", |admin| async move {
         let talk = Talk::new(admin).await?;
@@ -458,7 +494,7 @@ async fn a_conversation_is_begun_by_who_looks_for_a_place_about_what_they_may_op
         let (status, _) = shared::service::ask(&talk.rig.app, Method::PUT, "/v1/me/alias", &second, Some(named)).await?;
         assert_eq!(status, 200);
         let (_, listed) = talk.rig.get(&talk.rig.member("sub-owner")?, PATH).await?;
-        assert_eq!(listed["items"][0]["other"], json!({ "kind": "business", "name": "합성 별명", "changed_at": null }));
+        assert_eq!(listed["items"][0]["other"], json!({ "kind": "business", "name": "합성 별명", "changed_at": null, "changed_to": null }));
 
         // Past the day's many, no new one; one already begun goes on.
         let id = talk.begun("합성 물음").await?;

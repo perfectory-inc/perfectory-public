@@ -152,6 +152,9 @@ pub struct ConversationOther {
     /// 대화가 시작된 뒤 담당하는 사람이 바뀐 때. 담당하던 사람이 떠나면 그때부터 대표가 이어받고, 매물을 다른 사람에게 넘기면 그 사람이 받는다. 화면은 이때의 자리에 담당하는 분이 바뀌었다고 적는다. 바뀌지 않았으면 null.
     #[schema(required = true)]
     pub changed_at: Option<DateTime<Utc>>,
+    /// 바뀐 뒤 지금 담당하는 사람. 상대가 중개사무소일 때만 있다. 바뀌지 않았거나, 상대가 사업자나 회원이거나, 이름을 모르면 null.
+    #[schema(required = true)]
+    pub changed_to: Option<ConversationAuthor>,
 }
 
 /// 마지막 글.
@@ -184,7 +187,7 @@ pub struct ConversationMessage {
     pub sent_at: DateTime<Utc>,
 }
 
-/// 중개사무소에서 글을 쓴 사람.
+/// 중개사무소에서 글을 쓰거나 담당하는 사람.
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct ConversationAuthor {
     /// 이름.
@@ -316,6 +319,7 @@ async fn all_shown(
                 kind: row.other_kind,
                 name: row.other_name,
                 changed_at: row.other_changed_at,
+                changed_to: row.other_changed_to.map(|person| person.0),
             },
             last_message: row
                 .last_id
