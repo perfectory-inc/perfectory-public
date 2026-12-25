@@ -100,7 +100,7 @@ GRANT INSERT ON TABLE member.access_record TO foundation_member;
 GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
 -- A member's request for help buying as it stands now, each of its steps, and the listings sent for it.
 GRANT INSERT ON TABLE member.deal_request, member.deal_request_step, member.deal_offer TO foundation_member;
-GRANT UPDATE (version, purpose, conditions, status, end_reason, assigned_to, next_contact_on, worked_at, ended_at,
+GRANT UPDATE (version, purpose, conditions, listing_id, status, end_reason, assigned_to, next_contact_on, settle_on, worked_at, ended_at,
     notice_version, terms_id) ON TABLE member.deal_request TO foundation_member;
 GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at, by_member) ON TABLE member.deal_offer TO foundation_member;
 -- For which listings an agent was given the owner's number, and which businesses want no more from the brokerage.
@@ -115,11 +115,12 @@ GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
 -- Whose a listing is, what a review said of it, what a decision on a report did, what may be sent to a member who asked for
 -- help buying, whom a member may write to about one, what a conversation says of one, whose number an agent may be given for one, and
--- which its owner takes no brokerage for: eight views the listing schema makes for it, and no listing itself.
+-- which its owner takes no brokerage for, who has been in charge of one, and who may have one sold: ten views the listing
+-- schema makes for it, and no listing itself.
 GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase;
 GRANT SELECT ON TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer,
     listing.contactable, listing.spoken_of, listing.seller_to_call, listing.direct_only,
-    listing.put_in_charge TO foundation_member;
+    listing.put_in_charge, listing.to_entrust TO foundation_member;
 GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member;
 GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
 -- Its read audit: one event per answer that returns a person's values, written to its own

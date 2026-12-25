@@ -1,6 +1,6 @@
 //! What a request may say, and when its agent may give up on calling.
 
-use super::{Conditions, HandledBy, Said};
+use super::{Category, Complex, Conditions, HandledBy, Inside, Purpose, Said, Side, Site};
 use crate::refusal::Reason;
 
 /// The most a member writes to the agent.
@@ -12,9 +12,64 @@ pub const DAYS_CALLED: i64 = 3;
 /// The 시군구 of the country are some 250.
 const MOST_REGIONS: usize = 300;
 
-/// Whether someone could look for a place on `conditions`.
+/// The most parcels one request sells.
+const MOST_PLACES: usize = 100;
+
+/// Whether `conditions` are ones a request for `purpose` could have: a seller's without a listing of theirs says what they
+/// sell (`sited`), and only that one does.
 #[must_use]
-pub fn sound(conditions: &Conditions) -> bool {
+pub fn sound(purpose: Purpose, conditions: &Conditions, sited: bool) -> bool {
+    match purpose.side() {
+        Side::Buy => {
+            conditions.site.is_none()
+                && conditions.leaseback.is_none()
+                && conditions.complex.is_none()
+                && looked_for(conditions)
+        }
+        Side::Sell => {
+            // What a buyer looks for says nothing of what is sold.
+            let own = Conditions {
+                site: conditions.site.clone(),
+                leaseback: conditions.leaseback,
+                complex: conditions.complex,
+                ..Conditions::default()
+            };
+            let back = purpose == Purpose::Leaseback;
+            *conditions == own
+                && conditions.site.is_some() == sited
+                && conditions.site.as_ref().is_none_or(|site| {
+                    there_is(site) && !(back && matches!(site.category, Category::Land))
+                })
+                && (back || conditions.leaseback.is_none())
+                && conditions.leaseback.is_none_or(|back| {
+                    [back.deposit_krw, back.monthly_rent_krw]
+                        .into_iter()
+                        .flatten()
+                        .all(|won| won >= 0)
+                })
+                && conditions.complex.is_none_or(
+                    |Complex {
+                         inside,
+                         completed_on,
+                     }| completed_on.is_none() || inside == Inside::Yes,
+                )
+        }
+    }
+}
+
+/// Whether `site` names a place.
+fn there_is(site: &Site) -> bool {
+    (1..=MOST_PLACES).contains(&site.place_ids.len())
+        && site
+            .place_ids
+            .iter()
+            .all(|place| (1..=100).contains(&place.trim().len()))
+        && (1..=200).contains(&site.address.trim().chars().count())
+        && site.price_krw.is_none_or(|won| won >= 0)
+}
+
+/// Whether someone could look for a place on `conditions`.
+fn looked_for(conditions: &Conditions) -> bool {
     /// From nothing up, and not upside down.
     fn range<T: PartialOrd + Default + Copy>(least: Option<T>, most: Option<T>) -> bool {
         let there = |end: Option<T>| end.is_none_or(|end| end >= T::default());
@@ -62,6 +117,7 @@ pub const fn takes(handled_by: HandledBy, said: Said) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::deal::Leaseback;
 
     #[test]
     fn a_request_asks_for_what_there_could_be() {
@@ -69,6 +125,7 @@ mod tests {
             regions: vec![region.to_owned()],
             ..Conditions::default()
         };
+        let sound = |conditions: &Conditions| super::sound(Purpose::Undecided, conditions, false);
         assert!(sound(&Conditions::default()));
         assert!(sound(&regions("99999")));
         assert!(!sound(&regions("9999")));
@@ -88,6 +145,54 @@ mod tests {
         };
         assert!(sound(&area(0.5)));
         assert!(!sound(&area(f64::NAN)));
+    }
+
+    #[test]
+    fn a_seller_says_what_they_sell_and_not_what_a_buyer_looks_for() {
+        let site = |category| Conditions {
+            site: Some(Site {
+                place_ids: vec!["place-1".to_owned()],
+                address: "예시도 예시시 예시동 1".to_owned(),
+                category,
+                price_krw: None,
+            }),
+            ..Conditions::default()
+        };
+        let factory = site(Category::Factory);
+        assert!(sound(Purpose::Plain, &factory, true));
+        assert!(sound(Purpose::Leaseback, &factory, true));
+        assert!(!sound(Purpose::Undecided, &factory, false));
+        // A listing says it already, and with none nothing else does.
+        assert!(!sound(Purpose::Plain, &factory, false));
+        assert!(sound(Purpose::Plain, &Conditions::default(), false));
+        assert!(!sound(Purpose::Plain, &Conditions::default(), true));
+        assert!(!sound(Purpose::Leaseback, &site(Category::Land), true));
+
+        let back = |won| Conditions {
+            leaseback: Some(Leaseback {
+                deposit_krw: Some(won),
+                ..Leaseback::default()
+            }),
+            ..Conditions::default()
+        };
+        assert!(sound(Purpose::Leaseback, &back(0), false));
+        assert!(!sound(Purpose::Leaseback, &back(-1), false));
+        assert!(!sound(Purpose::Plain, &back(0), false));
+
+        let inside = |inside| Conditions {
+            complex: Some(Complex {
+                inside,
+                completed_on: chrono::NaiveDate::from_ymd_opt(2001, 1, 1),
+            }),
+            ..Conditions::default()
+        };
+        assert!(sound(Purpose::Plain, &inside(Inside::Yes), false));
+        assert!(!sound(Purpose::Plain, &inside(Inside::No), false));
+        let looks = Conditions {
+            regions: vec!["99999".to_owned()],
+            ..Conditions::default()
+        };
+        assert!(!sound(Purpose::Plain, &looks, false));
     }
 
     #[test]
