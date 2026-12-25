@@ -15,10 +15,11 @@
   border-color: var(--line-brand);
 }
 
-/* 흰 판 안의 줄. 올렸을 때의 바탕만 양옆으로 나온다. */
+/* 흰 판 안의 줄. 글은 옆의 글과 나란하고, 올렸을 때의 바탕만 사방으로 12 나온다(둘레 1 + 안쪽 11).
+   여럿을 쌓으면 사이가 24 는 되어야 바탕이 겹치지 않는다. */
 .press-card--flat {
-  margin: 0 -12px;
-  padding: 12px;
+  margin: -12px;
+  padding: 11px;
 }
 
 .press-card__hit {
@@ -51,6 +52,6 @@
 }
 
 .press-card__side--flat {
-  top: 16px;
-  right: 16px;
+  top: 15px;
+  right: 15px;
 }
