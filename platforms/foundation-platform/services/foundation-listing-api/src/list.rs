@@ -1,5 +1,6 @@
 //! The listings a caller sees: the public's by the filter or at a parcel, and a member's own and their office's.
 
+pub mod count;
 pub mod filter;
 pub mod tile;
 
@@ -110,6 +111,15 @@ fn corners(text: &str) -> Option<[f64; 4]> {
         .then_some(corners)
 }
 
+/// [`corners`] of what a caller asked, if they asked for a box.
+fn bounds(text: Option<&str>) -> Result<Option<[f64; 4]>, Reason> {
+    text.map(|text| {
+        corners(text)
+            .ok_or_else(|| Reason::BadFilter("bbox 는 서,남,동,북 네 숫자입니다.".to_owned()))
+    })
+    .transpose()
+}
+
 /// 어느 매물을 볼까.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -136,6 +146,17 @@ pub(crate) fn read(text: Option<&str>, properties: &Properties) -> Result<Option
         .transpose()
 }
 
+/// Narrows the listings `l` to those in the box `within`.
+fn in_box(within: Option<[f64; 4]>, sql: &mut QueryBuilder<'_, Postgres>) {
+    if let Some(corners) = within {
+        sql.push(" AND l.point OPERATOR(public.&&) public.ST_MakeEnvelope(");
+        for corner in corners {
+            sql.push_bind(corner).push(", ");
+        }
+        sql.push("4326)");
+    }
+}
+
 /// Narrows the listings `l` to those at the parcel `pnu`, by the number the listing says or today's, in the box `within`,
 /// that `filter` keeps.
 fn narrowed(
@@ -144,13 +165,7 @@ fn narrowed(
     filter: Option<&Filter>,
     sql: &mut QueryBuilder<'_, Postgres>,
 ) {
-    if let Some(corners) = within {
-        sql.push(" AND l.point OPERATOR(public.&&) public.ST_MakeEnvelope(");
-        for corner in corners {
-            sql.push_bind(corner).push(", ");
-        }
-        sql.push("4326)");
-    }
+    in_box(within, sql);
     if let Some(pnu) = pnu {
         sql.push(" AND (l.body->'parcels' @> ")
             .push_bind(json!([{ "pnu": pnu }]))
@@ -213,11 +228,7 @@ pub(crate) async fn list(
     if pnu.is_some_and(|pnu| !is_pnu(pnu)) {
         return Err(Reason::BadFilter("pnu 는 숫자 19자리입니다.".to_owned()).into());
     }
-    let within = asked.bbox.as_deref().map(|text| {
-        corners(text)
-            .ok_or_else(|| Reason::BadFilter("bbox 는 서,남,동,북 네 숫자입니다.".to_owned()))
-    });
-    let within = within.transpose()?;
+    let within = bounds(asked.bbox.as_deref())?;
     if asked.view.is_some() && asked.sort.is_some() {
         return Err(Reason::BadFilter("sort 는 공개된 매물의 차례입니다.".to_owned()).into());
     }

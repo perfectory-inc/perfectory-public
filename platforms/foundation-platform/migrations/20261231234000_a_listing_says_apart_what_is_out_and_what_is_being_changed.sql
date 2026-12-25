@@ -249,6 +249,8 @@ CREATE STATISTICS listing.listing_filterable ON (filterable->>'category'), (filt
     ((filterable->>'sale_price_krw')::double precision), ((filterable->>'deposit_krw')::double precision),
     ((filterable->>'monthly_rent_krw')::double precision) FROM listing.listing;
 CREATE INDEX listing_published_at ON listing.listing USING gist (point) WHERE publication = 'published';
+CREATE INDEX listing_for_businesses_at ON listing.listing USING gist (point)
+    WHERE publication = 'published' AND visibility = 'verified_business';
 CREATE INDEX listing_of_owner ON listing.listing (owner_member_id, updated_at DESC, listing_id DESC);
 CREATE INDEX listing_of_organization ON listing.listing (organization_id, updated_at DESC, listing_id DESC);
 CREATE INDEX listing_at_number ON listing.listing (pnu) WHERE publication = 'published';

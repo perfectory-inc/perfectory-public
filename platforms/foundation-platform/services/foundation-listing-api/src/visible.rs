@@ -53,14 +53,34 @@ pub fn to(reader: Option<Uuid>, out: &'static str, sql: &mut QueryBuilder<'_, Po
         sql.push(" AND l.visibility = 'public'");
         return;
     };
-    sql.push(
-        " AND (l.visibility = 'public' OR (l.visibility = 'verified_business' AND EXISTS \
-             (SELECT FROM member.membership_current m WHERE m.kind = 'business' AND m.member_id = ",
-    )
-    .push_bind(member)
-    .push(")) OR ");
+    sql.push(" AND (l.visibility = 'public' OR (l.visibility = 'verified_business' AND ");
+    of_a_business(member, sql);
+    sql.push(") OR ");
     held_by(member, sql);
     sql.push(")");
+}
+
+/// Whether the listing is out for businesses alone and `reader`, who is of none, does not see it: they are told how many
+/// such there are, and nothing of any one.
+pub fn locked(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
+    sql.push(OUT)
+        .push(" AND l.visibility = 'verified_business'");
+    if let Some(member) = reader {
+        sql.push(" AND NOT ");
+        of_a_business(member, sql);
+        sql.push(" AND (");
+        held_by(member, sql);
+        sql.push(") IS NOT TRUE");
+    }
+}
+
+/// Whether `member` represents a business.
+fn of_a_business(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
+    sql.push(
+        "EXISTS (SELECT FROM member.membership_current m WHERE m.kind = 'business' AND m.member_id = ",
+    )
+    .push_bind(member)
+    .push(")");
 }
 
 /// Whether the listing is `member`'s to see and to change: of an office or a business they are in now, or their own when
