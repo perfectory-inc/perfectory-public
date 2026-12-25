@@ -652,6 +652,10 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
              INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor) VALUES ('{0}', 1, '{0}', 'asked', 'member');
              INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) VALUES ('{0}', '{0}', true, now());
              INSERT INTO member.alias (member_id, name) VALUES ('{leaving}', '합성 별명'), ('{staying}', '합성 별명');
+             INSERT INTO member.conversation_report (report_id, conversation_id, message_id, number, reason, reporter_member_id, side, writer_member_id)
+             VALUES ('{leaving}', '{leaving}', '{leaving}', 1, 'other', '{leaving}', 'seeker', '{staying}'),
+                 ('{staying}', '{leaving}', '{staying}', 2, 'other', '{staying}', 'holder', '{leaving}');
+             INSERT INTO member.conversation_report_memo (report_id, member_id, memo) VALUES ('{leaving}', '{leaving}', 'x'), ('{staying}', '{staying}', 'x');
              INSERT INTO member.conversation (conversation_id, request_id, seeker_member_id, holder_organization_id, last_number)
              VALUES ('{0}', '{0}', '{leaving}', '{business}', 2);
              INSERT INTO member.conversation (conversation_id, listing_id, seeker_member_id, holder_member_id, last_number)
@@ -722,7 +726,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             [
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "restored": false, "deleted": {
                     "notification": 2, "interest_version": 1, "membership_version": 1, "refused_attempt": 1, "claim": 1,
-                    "listing_document": 1, "document": 1, "conversation_photo": 2, "conversation_message": 3, "alias": 1, "deal_request": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
+                    "listing_document": 1, "document": 1, "conversation_photo": 2, "conversation_message": 3, "alias": 1, "conversation_report_memo": 1, "deal_request": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
                     "gongzzang_import": 2, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
