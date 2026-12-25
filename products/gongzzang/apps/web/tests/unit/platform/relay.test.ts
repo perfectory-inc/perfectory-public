@@ -234,6 +234,18 @@ describe("a call that is refused", () => {
     const headers = { "transfer-encoding": "chunked", "content-length": "" };
     const answer = await ask("POST", "/v1/me/claims", { body: "{}", headers });
     expect(await codeOf(answer)).toEqual([411, "length-required"]);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("sends on a write without a body that comes as an empty chunked one", async () => {
+    const headers = { "transfer-encoding": "chunked", "content-length": "" };
+    const body = new ReadableStream({ start: (stream) => stream.close() });
+    const answer = await ask("POST", "/v1/listings/photos/019e0000-0000-7000-8000-000000000001", {
+      body,
+      headers,
+    });
+    expect(answer.status).toBe(200);
+    expect(upstream).toHaveBeenCalledOnce();
   });
 
   it("says the service is not there when it, or the issuer, does not answer", async () => {

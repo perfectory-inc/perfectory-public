@@ -116,9 +116,16 @@ async function withBody(
   subject: string,
   pass: (body: Body) => Promise<Response>,
 ) {
-  if (req.headers.has("transfer-encoding")) throw new Refused("length-required");
-  const size = Number(req.headers.get("content-length") ?? 0);
   const stream = req.body;
+  if (req.headers.has("transfer-encoding")) {
+    // The tunnel over HTTP/2 may put this on a write without a body too; one byte in it is refused.
+    if (stream)
+      await readWhole(stream, 0).catch(() => {
+        throw new Refused("length-required");
+      });
+    return pass(null);
+  }
+  const size = Number(req.headers.get("content-length") ?? 0);
   if (reads(req) || !stream || size === 0) return pass(null);
   const json = req.headers.get("content-type")?.startsWith("application/json") ?? true;
   if (!(size <= (json ? JSON_LIMIT : FILE_LIMIT))) throw new Refused("body-too-large");
