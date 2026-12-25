@@ -5,6 +5,7 @@
 #   arriving/  what a member uploaded, until its pages are painted; what is left goes with the lifecycle.
 #   waiting/   the pages of a paper staff are to paint, until they have or nobody needs it (erasure.rs NEEDED_NO_MORE).
 #   kept/      painted pages.
+#   said/      the photos members and agents sent each other in a conversation (conversation/photo.rs).
 
 locals {
   papers     = local.member_api.papers

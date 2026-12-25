@@ -7,8 +7,8 @@ use sqlx::{types::Json, FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{
-    ConversationAuthor, ConversationListing, ConversationRequest, ConversationWith, Reader, Side,
-    State,
+    photo::ConversationPhoto, ConversationAuthor, ConversationListing, ConversationRequest,
+    ConversationWith, Reader, Side, State,
 };
 
 /// A conversation as one of its sides has it.
@@ -55,6 +55,8 @@ pub struct Row {
     pub last_side: Option<Side>,
     /// Its words, sealed.
     pub last_words: Option<Vec<u8>>,
+    /// How many photos it was sent with.
+    pub last_photos: i64,
     /// When.
     pub last_at: Option<DateTime<Utc>>,
     /// Where it is in the list: the microsecond it was last stirred.
@@ -124,6 +126,7 @@ fn row(reader: Reader<'_>) -> String {
                          ELSE false END AS mine_to_open, \
             n.message_id AS last_id, coalesce(n.member_id, c.seeker_member_id) AS last_key, n.side AS last_side, \
             n.words AS last_words, n.recorded_at AS last_at, \
+            (SELECT count(*) FROM member.conversation_photo p WHERE p.message_id = n.message_id) AS last_photos, \
             (extract(epoch FROM c.stirred_at) * 1000000)::bigint AS place \
          FROM {sides} s JOIN member.conversation c USING (conversation_id) \
          JOIN member.conversation_state t USING (conversation_id) \
@@ -261,6 +264,8 @@ pub struct MessageRow {
     pub key_member_id: Uuid,
     /// Its words, sealed.
     pub words: Vec<u8>,
+    /// The photos sent with it, in order.
+    pub photos: Json<Vec<ConversationPhoto>>,
     /// Who in the office wrote it.
     pub author: Option<Json<ConversationAuthor>>,
     /// When.
@@ -271,6 +276,8 @@ pub struct MessageRow {
 fn message_row() -> String {
     format!(
         "SELECT m.number, m.message_id, m.side, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, m.words, \
+             (SELECT coalesce(jsonb_agg(jsonb_build_object('photo_id', p.photo_id, 'width', p.width, 'height', p.height) \
+                 ORDER BY p.place), '[]') FROM member.conversation_photo p WHERE p.message_id = m.message_id) AS photos, \
              CASE WHEN m.staff_name IS NOT NULL THEN jsonb_build_object('name', m.staff_name, 'division', m.staff_division) \
                   WHEN m.side = 'holder' THEN {author} END AS author, m.recorded_at \
          FROM member.conversation_message m JOIN member.conversation c USING (conversation_id) WHERE m.conversation_id = $1",
@@ -380,7 +387,7 @@ pub async fn written(
 }
 
 /// Who wrote, as the two columns that say it.
-const fn apart(writer: Reader<'_>) -> (Option<Uuid>, Option<&str>) {
+pub(super) const fn apart(writer: Reader<'_>) -> (Option<Uuid>, Option<&str>) {
     match writer {
         Reader::Member(member_id) => (Some(member_id), None),
         Reader::Staff(staff) => (None, Some(staff.staff_id.as_str())),

@@ -178,6 +178,14 @@ pub enum Reason {
     TooManyConversations,
     /// The message is empty or too long.
     MessageInvalid,
+    /// More photos than a message takes.
+    TooManyPhotos,
+    /// Not a photo they uploaded to this conversation and may still send.
+    PhotoNotReady,
+    /// The file does not open as a photo.
+    NotAPhoto,
+    /// No such photo was sent in the conversation.
+    NoSuchPhoto,
     /// Another message was written with the same key.
     MessageDiffers,
     /// The conversation is closed.
@@ -508,6 +516,22 @@ impl Reason {
                 "message_invalid",
                 "글을 1자에서 5000자로 적어 주세요.",
             ),
+            Self::TooManyPhotos => (
+                INVALID,
+                "too_many_photos",
+                "사진은 한 번에 30장까지 보낼 수 있습니다.",
+            ),
+            Self::PhotoNotReady => (
+                INVALID,
+                "photo_not_ready",
+                "보낼 수 없는 사진이 있습니다. 사진을 다시 올려 주세요.",
+            ),
+            Self::NotAPhoto => (
+                INVALID,
+                "not_a_photo",
+                "사진으로 열리지 않는 파일입니다. JPG·PNG·WebP 사진을 골라 주세요.",
+            ),
+            Self::NoSuchPhoto => (MISSING, "no_such_photo", "그런 사진이 없습니다."),
             Self::MessageDiffers => (
                 CONFLICT,
                 "message_differs",

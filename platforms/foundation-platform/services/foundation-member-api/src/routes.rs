@@ -103,6 +103,11 @@ impl Members for StoredMembers {
     }
 }
 
+/// The most a photo's or a paper's body may be.
+fn photo() -> DefaultBodyLimit {
+    DefaultBodyLimit::max(document::upload::MAX_BYTES)
+}
+
 /// `api` with the routes of a member's conversations; apart, for one function's stack holds only so many.
 fn with_conversations(api: Api<AppState>) -> Api<AppState> {
     api.route(MemberEvenSuspended, routes!(conversation::http::mine))
@@ -111,6 +116,12 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(MemberEvenSuspended, routes!(conversation::http::read_up_to))
         .route(Member, routes!(conversation::http::start))
         .route(Member, routes!(conversation::http::say))
+        .route_within(
+            TAKES_A_PHOTO,
+            Member,
+            routes!(conversation::photo::upload).layer(photo()),
+        )
+        .route(MemberEvenSuspended, routes!(conversation::photo::mine))
         .route(Member, routes!(conversation::http::close))
         .route(Member, routes!(conversation::http::reopen))
         .route(Member, routes!(conversation::http::block))
@@ -151,7 +162,13 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
         .route(doors.deals.clone(), routes!(conversation::staff::list))
         .route(doors.deals.clone(), routes!(conversation::staff::shown))
         .route(doors.deals.clone(), routes!(conversation::staff::messages))
+        .route(doors.deals.clone(), routes!(conversation::photo::staffs))
         .route(doors.agents.clone(), routes!(conversation::staff::say))
+        .route_within(
+            TAKES_A_PHOTO,
+            doors.agents.clone(),
+            routes!(conversation::photo::staff_upload).layer(photo()),
+        )
         .route(
             doors.agents.clone(),
             routes!(conversation::staff::start_with_seller),
@@ -178,7 +195,6 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
 fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
     let staff_doors = StaffDoors::from_contract(contract)?;
     let public = |because| Public { because };
-    let photo = || DefaultBodyLimit::max(document::upload::MAX_BYTES);
     let apart = with_staff_deals(
         with_organizations(with_conversations(Api::new())),
         &staff_doors,

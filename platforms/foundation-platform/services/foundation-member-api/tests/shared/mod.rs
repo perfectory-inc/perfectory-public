@@ -36,6 +36,11 @@ pub fn papers(store: Arc<dyn PaperStore>, reader: Arc<dyn TextReader>) -> Papers
     }
 }
 
+/// A synthetic photo `width` by `height` pixels, as a JPEG.
+pub fn photo(width: u32, height: u32) -> anyhow::Result<Vec<u8>> {
+    open::jpeg(&image::RgbImage::new(width, height))
+}
+
 /// A reader nothing is read with.
 pub struct NoReader;
 

@@ -437,6 +437,12 @@ const PAPER_ROWS: [&str; 2] = [
 const LEFT_BEHIND: &str = "SELECT document_id, member_id, object_key FROM member.document \
      WHERE stored_at IS NULL AND recorded_at < now() - interval '1 day'";
 
+/// The photos of a conversation uploaded and never sent, a day old: none is sent past half of one
+/// ([`crate::conversation::photo`]).
+const NEVER_SENT: &str = "SELECT p.photo_id, coalesce(p.member_id, c.seeker_member_id) \
+     FROM member.conversation_photo p JOIN member.conversation c USING (conversation_id) \
+     WHERE p.message_id IS NULL AND p.recorded_at < now() - interval '1 day'";
+
 /// Why the paper `d` waits for staff to paint it, if it does.
 macro_rules! waits_for {
     () => {
@@ -514,6 +520,21 @@ async fn end_papers(
     Ok(ended)
 }
 
+/// Deletes the photos [`NEVER_SENT`] names, each one's files and then its row.
+async fn end_never_sent(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Result<()> {
+    let never_sent: Vec<(Uuid, Uuid)> = sqlx::query_as(NEVER_SENT).fetch_all(pool).await?;
+    for (photo_id, member_id) in never_sent {
+        papers
+            .delete(Area::Said, member_id, Some(&photo_id.to_string()))
+            .await?;
+        sqlx::query("DELETE FROM member.conversation_photo WHERE photo_id = $1")
+            .bind(photo_id)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
 /// `<kind>=<days>`.
 fn kept(raw: &str) -> Result<(String, u16), String> {
     let (kind, days) = raw
@@ -544,7 +565,7 @@ fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'stati
 
 /// What a leaving member's rows are deleted by, each table's in turn.
 /// A notification the member caused goes with theirs.
-pub const ERASED: [(&str, &str); 15] = [
+pub const ERASED: [(&str, &str); 16] = [
         ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
         ("interest_version", "DELETE FROM member.interest_version WHERE member_id = $1"),
         // The place each version is the newest of goes with it, as a claim's decisions and a paper's readings do.
@@ -554,6 +575,9 @@ pub const ERASED: [(&str, &str); 15] = [
         ("listing_document", "DELETE FROM member.listing_document WHERE document_id IN \
           (SELECT document_id FROM member.document WHERE member_id = $1)"),
         ("document", "DELETE FROM member.document WHERE member_id = $1"),
+        // The photos of what the next line deletes, whose files go with their papers.
+        ("conversation_photo", "DELETE FROM member.conversation_photo WHERE member_id = $1 OR (staff_id IS NOT NULL \
+          AND conversation_id IN (SELECT conversation_id FROM member.conversation WHERE seeker_member_id = $1))"),
         // What they wrote, and what staff wrote them, which their key alone opens. What another member wrote them stays that
         // member's, beside no name.
         ("conversation_message", "DELETE FROM member.conversation_message WHERE member_id = $1 OR (staff_id IS NOT NULL \
@@ -844,6 +868,9 @@ pub async fn end_past(
     end_papers(pool, papers, left_behind)
         .await
         .context("deleting the uploads that broke off")?;
+    end_never_sent(pool, papers)
+        .await
+        .context("deleting the photos never sent")?;
     Ok(())
 }
 
