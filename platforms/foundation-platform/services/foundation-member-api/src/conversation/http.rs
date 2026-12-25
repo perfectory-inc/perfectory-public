@@ -11,11 +11,11 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
-    all_shown, as_written, brokerage, read, sealed, send, shut,
+    all_shown, as_written, brokerage, found, read, sealed, send, shut,
     store::{self, Move},
     theirs, theirs_to_answer, unsend, visit, words, write, Attached, Conversation,
-    ConversationMessage, ConversationMessages, MessagesQuery, NewMessage, ReadUpTo, Reader, Side,
-    State as Standing, BEGUN_A_DAY,
+    ConversationMessage, ConversationMessages, FoundMessages, MessageSearchQuery, MessagesQuery,
+    NewMessage, ReadUpTo, Reader, Side, State as Standing, BEGUN_A_DAY,
 };
 use crate::{
     deal::{self, http::key},
@@ -37,11 +37,13 @@ pub struct NewConversation {
 }
 
 /// 어떤 대화들을 볼까.
-#[derive(Clone, Copy, Debug, Deserialize, IntoParams)]
+#[derive(Clone, Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct ConversationsQuery {
     /// 이 매물의 것만. 없으면 모두.
     listing_id: Option<Uuid>,
+    /// 상대의 이름이나 매물의 주소, 의뢰 번호에 이 말이 든 것만. 나눈 글에서는 찾지 않는다.
+    q: Option<String>,
 }
 
 /// 시작한 대화와 쓴 글.
@@ -151,13 +153,21 @@ pub(crate) async fn start(
 pub(crate) async fn mine(
     State(state): State<AppState>,
     caller: Caller<MemberEvenSuspended>,
-    Query(ConversationsQuery { listing_id }): Query<ConversationsQuery>,
+    Query(ConversationsQuery { listing_id, q }): Query<ConversationsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<Conversation>>> {
     let after = page.after_as(place)?;
     let mut reads = state.pool.acquire().await?;
-    let rows =
-        store::of_member(&mut reads, caller.member_id, listing_id, after, page.read()).await?;
+    let named = q.as_deref().map(str::trim);
+    let rows = store::of_member(
+        &mut reads,
+        caller.member_id,
+        listing_id,
+        named,
+        after,
+        page.read(),
+    )
+    .await?;
     drop(reads);
     let rows = page.page(rows, at);
     let reader = Reader::Member(caller.member_id);
@@ -231,6 +241,28 @@ pub(crate) async fn messages(
 ) -> Answer<Json<ConversationMessages>> {
     let reader = Reader::Member(caller.member_id);
     let (_, answer) = read(&state, reader, conversation_id, query).await?;
+    Ok(Json(answer))
+}
+
+/// 이 대화에서 이 말이 든 글을 찾는다.
+#[utoipa::path(
+    get,
+    path = "/v1/me/conversations/{conversation_id}/messages/search",
+    operation_id = "searchMyConversation",
+    params(("conversation_id" = Uuid, Path, description = "대화."), MessageSearchQuery),
+    responses(
+        (status = 200, description = "찾은 글들.", body = FoundMessages),
+        (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
+    )
+)]
+pub(crate) async fn search(
+    State(state): State<AppState>,
+    caller: Caller<MemberEvenSuspended>,
+    Path(conversation_id): Path<Uuid>,
+    Query(query): Query<MessageSearchQuery>,
+) -> Answer<Json<FoundMessages>> {
+    let reader = Reader::Member(caller.member_id);
+    let (_, answer) = found(&state, reader, conversation_id, &query.q).await?;
     Ok(Json(answer))
 }
 
