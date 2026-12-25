@@ -146,6 +146,9 @@ pub struct ConversationOther {
     /// 중개사무소면 상호, 아니면 별명. 지워진 회원이면 null.
     #[schema(required = true)]
     pub name: Option<String>,
+    /// 대화가 시작된 뒤 담당하던 사람이 그곳을 떠난 때. 그때부터 대표가 이어받는다. 화면은 이때의 자리에 담당하는 분이 바뀌었다고 적는다. 바뀌지 않았으면 null.
+    #[schema(required = true)]
+    pub changed_at: Option<DateTime<Utc>>,
 }
 
 /// 마지막 글.
@@ -307,6 +310,7 @@ async fn all_shown(
             other: ConversationOther {
                 kind: row.other_kind,
                 name: row.other_name,
+                changed_at: row.other_changed_at,
             },
             last_message: row
                 .last_id
