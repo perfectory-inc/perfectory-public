@@ -1,8 +1,10 @@
 /** 사무소의 한 사람: 대표가 정한 직위와 중개사 명부의 구분이 다를 때. */
 
 import type { OrganizationMember } from "@perfectory/platform/member";
+import { QueryClient } from "@tanstack/react-query";
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { colleaguesQuery, peopleChanged } from "@/lib/data/business";
 import { PersonPanel } from "@/screens/me/person-panel";
 import { answerPlatform, show, words } from "../../show";
 
@@ -37,4 +39,13 @@ it.each([
   for (const each of [NONE, OTHER]) {
     expect(screen.queryByText(each) !== null).toBe(each === said);
   }
+});
+
+it("직위를 바꾼 뒤에는 들고 있던 그 사무소의 이름과 직위를 다시 읽는다", async () => {
+  const client = new QueryClient();
+  const [ours, theirs] = [colleaguesQuery("o").queryKey, colleaguesQuery("other").queryKey];
+  for (const key of [ours, theirs]) client.setQueryData(key, []);
+  await peopleChanged(client, "o");
+  expect(client.getQueryState(ours)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(theirs)?.isInvalidated).toBe(false);
 });

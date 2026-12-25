@@ -6,7 +6,6 @@ import {
   listingsInChargeOptions,
 } from "@perfectory/platform/listing/query";
 import type { Organization } from "@perfectory/platform/member";
-import { colleaguesOptions } from "@perfectory/platform/member/query";
 import {
   Alert,
   Button,
@@ -28,7 +27,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
-import { organizationName } from "@/lib/data/business";
+import { colleaguesQuery, organizationName } from "@/lib/data/business";
 import { MY_LISTINGS_KEY, type MyListing, newestListingKey } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
@@ -56,7 +55,7 @@ export function HandOver({ held }: { readonly held?: MyListing }): React.ReactEl
   const at = (of?: string | null) => mine.find(({ organization_id }) => organization_id === of);
   const now = held ? at(held.state.organization_id) : (at(picked) ?? mine[0]);
   const people = useQuery({
-    ...colleaguesOptions({ path: { organization_id: now?.organization_id ?? "" } }),
+    ...colleaguesQuery(now?.organization_id ?? ""),
     enabled: now !== undefined,
   });
   if (!now) {

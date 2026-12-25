@@ -1,9 +1,9 @@
 "use client";
 
 import type { Colleague, Organization } from "@perfectory/platform/member";
-import { colleaguesOptions } from "@perfectory/platform/member/query";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { colleaguesQuery } from "@/lib/data/business";
 import { useBusiness } from "../me/use-business";
 
 /** 내가 대표인 사무소와 사업자. 매물을 맡은 사람은 대표만 바꿔요. */
@@ -27,7 +27,7 @@ export function usePeople(of: readonly Organization[]): ReadonlyMap<string, InCh
   const { memberships } = useBusiness();
   const unknown = useTranslations("business.people")("unknown");
   const read = useQueries({
-    queries: of.map(({ organization_id }) => colleaguesOptions({ path: { organization_id } })),
+    queries: of.map(({ organization_id }) => colleaguesQuery(organization_id)),
   });
   return new Map(
     of.flatMap(({ kind }, at) =>
