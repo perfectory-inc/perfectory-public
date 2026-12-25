@@ -1,7 +1,8 @@
 //! 법원경매정보 (courtauction.go.kr) collection rules that hold without I/O.
 //!
-//! Every value these rules use comes from the source's `source.yaml`: the types here carry no
-//! defaults. The transport, the queue and Bronze stay outside.
+//! Every value these rules use comes from `courtauction-go-kr.contract.json`: the types here carry
+//! no defaults. The collector reads the contract, builds these rules and asks them what to do; the
+//! transport, the queue and Bronze stay outside.
 
 /// What a site answer is: data, a block, or a failure.
 pub mod answer;
@@ -12,10 +13,14 @@ pub mod change;
 /// The adaptive number of requests in flight per endpoint group.
 pub mod pace;
 
+/// The PNU a court auction object assembles from its legal-dong code and lot.
+pub mod pnu;
+
 /// When a case's detail is due again.
 pub mod recrawl;
 
 pub use answer::{classify, Answer, BlockSignals, Blocked, Failed};
 pub use change::fingerprint;
 pub use pace::PaceRule;
+pub use pnu::{assemble, PnuAssembly, PnuUnresolved};
 pub use recrawl::{due, CaseView, RecrawlRule};

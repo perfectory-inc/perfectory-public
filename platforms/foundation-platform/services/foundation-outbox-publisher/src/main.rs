@@ -37,6 +37,8 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 mod administrative_boundary_load;
 mod administrative_boundary_postgis_publish;
+#[cfg(all(test, unix))]
+use collect::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
 use foundation_publisher_collection::bronze_object_storage;
 use foundation_publisher_silver::building_register_floor_silver_export;
@@ -48,6 +50,16 @@ mod building_register_unit_silver_export;
 mod command_line;
 mod complex_catalog_current;
 mod computed_current_lane;
+#[cfg(all(test, unix))]
+#[allow(
+    dead_code,
+    unused_imports,
+    clippy::all,
+    clippy::pedantic,
+    clippy::nursery,
+    clippy::unwrap_used
+)]
+mod courtauction_go_kr_collect;
 mod courtauction_silver_load;
 mod data_go_kr_file_data_silver_load;
 mod dbase_table;
