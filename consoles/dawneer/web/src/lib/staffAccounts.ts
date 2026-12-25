@@ -2,28 +2,19 @@ import { ApiError, type InviteSteps, type StaffInvited } from "../api/client";
 
 const STEP: Record<keyof InviteSteps, string> = {
   account: "계정",
-  console_access: "더니어에 접속할 권한",
-  roles: "고른 권한",
+  console_access: "더니어 접속",
+  roles: "권한",
 };
 
-/** What an invitation left undone, or null when all is done. Who has no password yet needs the link too. */
+/** Each part of an invitation and whether it is done, or null when all are. Who has no password yet needs the link too. */
 export function undone({
   account,
   steps,
   invite_link,
-}: Pick<StaffInvited, "account" | "steps" | "invite_link">): { title: string; rest: string } | null {
-  const names = (how: "done" | "failed") =>
-    (Object.keys(STEP) as (keyof InviteSteps)[]).filter((step) => steps[step] === how).map((step) => STEP[step]);
-  const failed = names("failed");
-  if (failed.length === 0)
-    return account.state === "active" || invite_link
-      ? null
-      : { title: "초대 링크를 만들지 못했습니다", rest: "계정과 권한은 됐습니다. 다시 누르면 링크를 만듭니다." };
-  const done = names("done");
-  return {
-    title: steps.account === "failed" ? "계정을 만들지 못했습니다" : `${failed.join("과 ")}을 주지 못했습니다`,
-    rest: `${done.length > 0 ? `${done.join("과 ")}은 됐습니다. ` : ""}다시 누르면 안 된 것만 합니다.`,
-  };
+}: Pick<StaffInvited, "account" | "steps" | "invite_link">): [part: string, done: boolean][] | null {
+  const parts = (Object.keys(STEP) as (keyof InviteSteps)[]).map((step): [string, boolean] => [STEP[step], steps[step] === "done"]);
+  if (parts.some(([, done]) => !done)) return parts;
+  return account.state === "active" || invite_link ? null : [...parts, ["초대 링크", false]];
 }
 
 const REASON: Record<string, string> = {

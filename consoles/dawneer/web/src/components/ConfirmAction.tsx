@@ -30,12 +30,15 @@ interface Act {
  */
 export function ConfirmAction({
   label,
+  confirm = label,
   main,
   size = "m",
   disabled = false,
   ...act
 }: Act & {
   label: string;
+  /** The dialog's own button, when the label does not say what it does. */
+  confirm?: string;
   /** The one act this place is for: the only filled button on it. */
   main?: boolean;
   size?: "s" | "m";
@@ -53,7 +56,7 @@ export function ConfirmAction({
       >
         {label}
       </Button>
-      <ActDialog {...act} open={open} onClose={() => setOpen(false)} confirm={label} />
+      <ActDialog {...act} open={open} onClose={() => setOpen(false)} confirm={confirm} />
     </>
   );
 }
