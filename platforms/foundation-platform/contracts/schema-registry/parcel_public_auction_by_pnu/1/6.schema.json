@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.parcel_public_auction_by_pnu major 1 revision 5",
+  "title": "foundation-platform.parcel_public_auction_by_pnu major 1 revision 6",
   "description": "A parcel's onbid public auction rounds, open or just ended, served by PNU on the parcel edge (lane parcel-public-auction). A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
@@ -29,6 +29,26 @@
         "table",
         "iceberg_snapshot_id"
       ]
+    },
+    "page": {
+      "type": "object",
+      "description": "Which part this is of a document too large for one request. Page 1 answers the parcel's own path, page n the path <pnu>/<n>. The document is its pages in order: each list of the content is continued on the next page, and everything else is the same on every page. Absent from a document served whole.",
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index",
+        "count"
+      ]
+    },
+    "withheld": {
+      "type": "string",
+      "description": "Why the document could not be served at all. Its lists are then empty, which says nothing of the parcel."
     },
     "public_auction": {
       "type": "object",

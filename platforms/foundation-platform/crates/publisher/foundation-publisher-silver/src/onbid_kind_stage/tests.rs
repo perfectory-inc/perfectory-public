@@ -429,7 +429,7 @@ fn a_document_holds_only_the_registry_s_fields() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The renderer reads the registry's revision 5 (`SCHEMA`): a revision added to the subject must
+/// The renderer reads the registry's revision 6 (`SCHEMA`): a revision added to the subject must
 /// move it, or documents would miss its fields.
 #[test]
 fn the_registry_revision_read_is_the_subject_s_current_one() -> anyhow::Result<()> {
@@ -438,7 +438,7 @@ fn the_registry_revision_read_is_the_subject_s_current_one() -> anyhow::Result<(
             .ok_or_else(|| anyhow::anyhow!("the registry lists the lane's documents"))?;
     assert_eq!(
         (subject.current().major, subject.current().revision),
-        (1, 5)
+        (1, 6)
     );
     Ok(())
 }

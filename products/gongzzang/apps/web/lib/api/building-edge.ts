@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { env } from "@/lib/public-env";
-import { edgeDocument } from "./edge-document";
+import { edgePages } from "./edge-document";
 
 // Published foundation-contracts building_panel / UnitResponse wire shapes.
 export const PnuSchema = z.string().regex(PNU_PATTERN);
@@ -106,44 +106,16 @@ export type EdgeBuildingPage = z.infer<typeof EdgeBuildingPageSchema>;
 /** What a parcel's building document says stands on it. */
 export type ParcelBuildings = Pick<EdgeBuildingProfile, "buildings" | "unlinked_units">;
 
-/** The parcel's building document is too large to serve; the bake named why. */
-export class BuildingWithheldError extends Error {
-  constructor(
-    readonly pnu: string,
-    readonly reason: string,
-  ) {
-    super(`buildings for parcel ${pnu} are withheld: ${reason}`);
-    this.name = "BuildingWithheldError";
-  }
-}
-
-function fetchEdge(pnu: string, page: number, signal?: AbortSignal): Promise<unknown> {
-  const path = page === 1 ? pnu : `${pnu}/${page}`;
-  const url = `${env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL}/v1/buildings/by-pnu/${path}?schema=2`;
-  return edgeDocument("building", url, signal);
-}
-
 /**
  * The document its pages hold, joined in order: consecutive buildings of one id are one building,
- * its floors and units continued. Every page must be the same document's: a publish between two
- * page reads fails the read, and the query's retry starts again from page 1.
+ * its floors and units continued.
  */
-export function joinBuildingPages(pnu: string, pages: EdgeBuildingPage[]): EdgeBuildingProfile {
+function joinBuildingPages(pnu: string, pages: EdgeBuildingPage[]): EdgeBuildingProfile {
   const first = pages[0];
   if (first === undefined) throw new Error("building edge document has no pages");
-  if (first.withheld !== undefined) throw new BuildingWithheldError(pnu, first.withheld);
   const buildings: EdgeBuildingProfile["buildings"] = [];
   const unlinked: EdgeBuildingProfile["unlinked_units"] = [];
-  pages.forEach((page, at) => {
-    if (
-      page.pnu !== pnu ||
-      page.page.index !== at + 1 ||
-      page.page.count !== pages.length ||
-      page.source.iceberg_snapshot_id !== first.source.iceberg_snapshot_id ||
-      page.withheld !== undefined
-    ) {
-      throw new Error("building edge pages are not one document's pages in order");
-    }
+  for (const page of pages) {
     for (const building of page.buildings) {
       const last = buildings[buildings.length - 1];
       if (last?.id === building.id) {
@@ -157,7 +129,7 @@ export function joinBuildingPages(pnu: string, pages: EdgeBuildingPage[]): EdgeB
       }
     }
     unlinked.push(...page.unlinked_units);
-  });
+  }
   // A page carries the v5 document's fields, cut; joined, it is that document.
   return {
     schema_version: "foundation-platform.building_by_pnu_profile.v5",
@@ -174,24 +146,22 @@ export async function fetchBuildingProfile(
   signal?: AbortSignal,
 ): Promise<ParcelBuildings> {
   PnuSchema.parse(pnu);
-  const body = await fetchEdge(pnu, 1, signal);
-  if (body === undefined) return { buildings: [], unlinked_units: [] };
-  const paged = PageSchemaVersionSchema.safeParse(
-    (body as { schema_version?: unknown } | null)?.schema_version,
-  ).success;
-  if (!paged) {
-    const profile = EdgeBuildingProfileSchema.parse(body);
-    if (profile.pnu !== pnu) throw new Error("building edge response PNU disagrees with request");
-    return profile;
-  }
-  // A document too large for one request is its pages: never draw page 1 alone.
-  const first = EdgeBuildingPageSchema.parse(body);
-  if (first.pnu !== pnu) throw new Error("building edge response PNU disagrees with request");
-  if (first.withheld !== undefined) throw new BuildingWithheldError(pnu, first.withheld);
-  const rest = await Promise.all(
-    Array.from({ length: first.page.count - 1 }, async (_, at) =>
-      EdgeBuildingPageSchema.parse(await fetchEdge(pnu, at + 2, signal)),
-    ),
+  const url = `${env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL}/v1/buildings/by-pnu/${pnu}`;
+  const answer = await edgePages(
+    "building",
+    pnu,
+    (page) => `${page ? `${url}/${page}` : url}?schema=2`,
+    signal,
   );
-  return joinBuildingPages(pnu, [first, ...rest]);
+  if (answer === undefined) return { buildings: [], unlinked_units: [] };
+  const { pages } = answer;
+  if (pages.length > 1) {
+    return joinBuildingPages(
+      pnu,
+      pages.map((page) => EdgeBuildingPageSchema.parse(page)),
+    );
+  }
+  const profile = EdgeBuildingProfileSchema.parse(pages[0]);
+  if (profile.pnu !== pnu) throw new Error("building edge response PNU disagrees with request");
+  return profile;
 }

@@ -144,6 +144,20 @@ pub fn lane_document_schema(lane: &str) -> Option<&'static str> {
         .map(|(_, schema)| *schema)
 }
 
+/// Whether `lane`'s document schema declares the top-level `field`; no for a lane the registry does
+/// not list.
+///
+/// # Errors
+/// Returns an error when the lane's schema is not JSON.
+pub fn lane_document_declares(lane: &str, field: &str) -> anyhow::Result<bool> {
+    let Some(schema) = lane_document_schema(lane) else {
+        return Ok(false);
+    };
+    let schema: serde_json::Value = serde_json::from_str(schema)
+        .with_context(|| format!("the {lane} lane's schema is not JSON"))?;
+    Ok(schema["properties"].get(field).is_some())
+}
+
 /// Holds one rendered document of `lane` to the JSON Schema of its subject's current revision: every
 /// document the bake renders passes here before it is written, so a document the registry does not
 /// promise fails the run with its key. A lane the registry lists no document schema for (the
@@ -231,9 +245,9 @@ mod tests {
         // 2026-10-29: revision 3 is the first the registry made, so it is written
         // as `<subject>.v1` and its documents carry schema_revision 3; the later ones are
         // written the same way.
-        assert_eq!(subject.current().revision, 5);
+        assert_eq!(subject.current().revision, 6);
         assert_eq!(subject.current().schema_version, format!("{name}.v1"));
-        assert_eq!(subject.written_revision(), Some(5));
+        assert_eq!(subject.written_revision(), Some(6));
         // A host lane keeps its own document schema until it moves.
         assert!(subject_of_lane("building")?.is_none());
         Ok(())

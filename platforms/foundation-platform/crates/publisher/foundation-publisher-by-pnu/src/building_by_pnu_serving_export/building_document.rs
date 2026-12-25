@@ -1,8 +1,10 @@
 //! Pure, typed assembly of the Gold building row; all identities are verified at the boundary.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use crate::building_link_evidence::BuildingLinkEvidence;
+use crate::document_pages::{self, PageOf, Paged, Served};
 use anyhow::{ensure, Context};
 use catalog_domain::{
     building_id_for_register_pk, building_unit_id_for_register_pk, parcel_id_for_pnu,
@@ -59,16 +61,6 @@ impl BuildingByPnuDocument {
     }
 }
 
-/// Where one page sits among its document's pages; page 1 answers the PNU's own
-/// path, page `n` the path `<pnu>/<n>`.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(test, derive(utoipa::ToSchema))]
-pub struct PageOf {
-    pub index: u32,
-    pub count: u32,
-}
-
 /// One page of a building document too large for one request. The pages, in
 /// order, hold the document's buildings and unlinked units; a building cut across pages appears on
 /// each with its fields, its floors on its first page only, and the next page's units continue
@@ -99,62 +91,12 @@ impl BuildingByPnuPage {
     }
 }
 
-/// What one PNU's building document is served as.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum Served {
-    /// The document whole: its member fits what one request may copy.
-    Whole(Vec<u8>),
-    /// Its pages, in order, each member within the contract's page target.
-    Pages(Vec<Vec<u8>>),
-    /// One page saying why the document is withheld, and the reason.
-    Withheld { page: Vec<u8>, reason: String },
-}
-
-/// How `document` is served: whole while its gzip member fits `document_max_bytes`, else cut into
-/// pages; a document no cut fits is withheld, so one document never stops its lane (2026-10-28:
-/// one PNU's 268,404-byte member refused the whole building bake six times).
+/// How `document` is served: whole, as pages, or withheld ([`document_pages::served`]).
 ///
 /// # Errors
 /// Returns an error when the document does not serialize or the contract cannot be read.
 pub(super) fn served(document: &BuildingByPnuDocument) -> anyhow::Result<Served> {
-    let whole = document.to_bytes()?;
-    let budget = &crate::by_pnu_gateway_contract::section_pack_policy()?
-        .read_path
-        .request_cpu_budget;
-    let bound = usize::try_from(budget.document_max_bytes)?;
-    // Deflate adds at most 5 bytes per 16 KiB block and an 18-byte frame: a document this short
-    // fits without compressing it twice.
-    if whole.len() + whole.len() / 1024 + 64 <= bound {
-        return Ok(Served::Whole(whole));
-    }
-    let member = crate::by_pnu_pack::member_length(&whole)?;
-    if member <= bound {
-        return Ok(Served::Whole(whole));
-    }
-    let target = usize::try_from(budget.pages.page_target_bytes)?;
-    let max_pages = usize::try_from(budget.pages.max_pages)?;
-    match paginate(document, member, target, max_pages) {
-        Ok(pages) => Ok(Served::Pages(pages)),
-        Err(error) => {
-            let reason = format!(
-                "document_too_large: its {member}-byte member does not cut into at most \
-                 {max_pages} pages of {target} bytes ({error:#})"
-            );
-            let page = BuildingByPnuPage {
-                schema_version: BUILDING_PAGE_SCHEMA_VERSION.to_owned(),
-                pnu: document.pnu.clone(),
-                source: document.source.clone(),
-                page: PageOf { index: 1, count: 1 },
-                buildings: Vec::new(),
-                unlinked_units: Vec::new(),
-                withheld: Some(reason.clone()),
-            };
-            Ok(Served::Withheld {
-                page: page.to_bytes()?,
-                reason,
-            })
-        }
-    }
+    document_pages::served(&Pager::of(document), document.to_bytes()?, None)
 }
 
 /// One piece of a document a page boundary may fall between: a building with its fields and
@@ -166,132 +108,102 @@ enum Piece {
     Unlinked(usize),
 }
 
-/// The fewest pages, from the member's share of `target` up to `max_pages`, whose every member is
-/// within `target`; they join back into exactly `document`.
-fn paginate(
-    document: &BuildingByPnuDocument,
-    member: usize,
-    target: usize,
-    max_pages: usize,
-) -> anyhow::Result<Vec<Vec<u8>>> {
-    let mut pieces = Vec::new();
-    for (at, building) in document.buildings.iter().enumerate() {
-        let mut fields = building.clone();
-        fields.units.clear();
-        pieces.push((Piece::Building(at), serde_json::to_vec(&fields)?.len()));
-        for (unit, value) in building.units.iter().enumerate() {
-            pieces.push((Piece::Unit(at, unit), serde_json::to_vec(value)?.len()));
-        }
-    }
-    for (at, value) in document.unlinked_units.iter().enumerate() {
-        pieces.push((Piece::Unlinked(at), serde_json::to_vec(value)?.len()));
-    }
-    // A piece no page can hold ends the search at once: more pages never shrink it. Only a piece
-    // longer than the target can compress past it.
-    for (piece, size) in &pieces {
-        if *size > target {
-            let alone = match *piece {
-                Piece::Building(at) => {
-                    let mut fields = document.buildings[at].clone();
-                    fields.units.clear();
-                    serde_json::to_vec(&fields)?
-                }
-                Piece::Unit(at, unit) => serde_json::to_vec(&document.buildings[at].units[unit])?,
-                Piece::Unlinked(at) => serde_json::to_vec(&document.unlinked_units[at])?,
-            };
-            let member = crate::by_pnu_pack::member_length(&alone)?;
-            ensure!(
-                member <= target,
-                "one building or unit alone has a {member}-byte member"
-            );
-        }
-    }
-    let whole = document.to_bytes()?;
-    let mut count = member.div_ceil(target).max(2);
-    let mut largest = member;
-    while count <= max_pages {
-        let pages = cut(document, &pieces, count);
-        let bytes = pages
-            .iter()
-            .map(BuildingByPnuPage::to_bytes)
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        largest = bytes
-            .iter()
-            .map(|page| crate::by_pnu_pack::member_length(page))
-            .collect::<anyhow::Result<Vec<_>>>()?
-            .into_iter()
-            .max()
-            .unwrap_or(0);
-        if largest <= target && bytes.len() >= 2 {
-            ensure!(
-                join_pages(&pages)?.to_bytes()? == whole,
-                "the pages of {} do not join back into its document",
-                document.pnu
-            );
-            return Ok(bytes);
-        }
-        // The largest page's overshoot says about how many more pages it takes; at least one.
-        count = (count + 1).max((count * largest).div_ceil(target));
-    }
-    anyhow::bail!("the largest page still has a {largest}-byte member")
+/// A building document and its pieces, in document order.
+struct Pager<'a> {
+    document: &'a BuildingByPnuDocument,
+    pieces: Vec<Piece>,
 }
 
-/// `document` cut into at most `count` pages of about equal serialized size, in order; a page
-/// left empty is dropped and the rest are numbered as served.
-fn cut(
-    document: &BuildingByPnuDocument,
-    pieces: &[(Piece, usize)],
-    count: usize,
-) -> Vec<BuildingByPnuPage> {
-    let total = pieces.iter().map(|(_, size)| size).sum::<usize>().max(1);
-    let mut pages: Vec<(Vec<BuildingPanelBuilding>, Vec<UnitResponse>)> =
-        vec![(Vec::new(), Vec::new()); count];
-    let mut before = 0;
-    for (piece, size) in pieces {
-        // Each piece goes to the page its middle falls in, so pages stay in document order.
-        let at = ((before + size / 2) * count / total).min(count - 1);
-        before += size;
-        let (buildings, unlinked) = &mut pages[at];
-        match *piece {
-            Piece::Building(building) => {
-                let mut fields = document.buildings[building].clone();
-                fields.units.clear();
-                buildings.push(fields);
-            }
-            Piece::Unit(building, unit) => {
-                let source = &document.buildings[building];
-                let value = source.units[unit].clone();
-                match buildings.last_mut().filter(|last| last.id == source.id) {
-                    Some(last) => last.units.push(value),
-                    None => {
-                        let mut continued = source.clone();
-                        continued.floors.clear();
-                        continued.units = vec![value];
-                        buildings.push(continued);
-                    }
-                }
-            }
-            Piece::Unlinked(unit) => unlinked.push(document.unlinked_units[unit].clone()),
+impl<'a> Pager<'a> {
+    fn of(document: &'a BuildingByPnuDocument) -> Self {
+        let mut pieces = Vec::new();
+        for (at, building) in document.buildings.iter().enumerate() {
+            pieces.push(Piece::Building(at));
+            pieces.extend((0..building.units.len()).map(|unit| Piece::Unit(at, unit)));
+        }
+        pieces.extend((0..document.unlinked_units.len()).map(Piece::Unlinked));
+        Self { document, pieces }
+    }
+
+    /// Building `at` with its fields and floors, its units left out.
+    fn fields(&self, at: usize) -> BuildingPanelBuilding {
+        let mut fields = self.document.buildings[at].clone();
+        fields.units.clear();
+        fields
+    }
+
+    fn empty_page(&self, page: PageOf) -> BuildingByPnuPage {
+        BuildingByPnuPage {
+            schema_version: BUILDING_PAGE_SCHEMA_VERSION.to_owned(),
+            pnu: self.document.pnu.clone(),
+            source: self.document.source.clone(),
+            page,
+            buildings: Vec::new(),
+            unlinked_units: Vec::new(),
+            withheld: None,
         }
     }
-    pages.retain(|(buildings, unlinked)| !buildings.is_empty() || !unlinked.is_empty());
-    let served = u32::try_from(pages.len()).unwrap_or(u32::MAX);
-    pages
-        .into_iter()
-        .zip(1..)
-        .map(|((buildings, unlinked_units), index)| BuildingByPnuPage {
-            schema_version: BUILDING_PAGE_SCHEMA_VERSION.to_owned(),
-            pnu: document.pnu.clone(),
-            source: document.source.clone(),
-            page: PageOf {
-                index,
-                count: served,
-            },
-            buildings,
-            unlinked_units,
-            withheld: None,
-        })
-        .collect()
+}
+
+impl Paged for Pager<'_> {
+    fn pieces(&self) -> anyhow::Result<Vec<Vec<u8>>> {
+        self.pieces
+            .iter()
+            .map(|piece| {
+                Ok(match *piece {
+                    Piece::Building(at) => serde_json::to_vec(&self.fields(at))?,
+                    Piece::Unit(at, unit) => {
+                        serde_json::to_vec(&self.document.buildings[at].units[unit])?
+                    }
+                    Piece::Unlinked(at) => serde_json::to_vec(&self.document.unlinked_units[at])?,
+                })
+            })
+            .collect()
+    }
+
+    fn page(&self, of: PageOf, pieces: Range<usize>) -> anyhow::Result<Vec<u8>> {
+        let mut page = self.empty_page(of);
+        for piece in &self.pieces[pieces] {
+            match *piece {
+                Piece::Building(at) => page.buildings.push(self.fields(at)),
+                Piece::Unit(at, unit) => {
+                    let source = &self.document.buildings[at];
+                    let value = source.units[unit].clone();
+                    match page
+                        .buildings
+                        .last_mut()
+                        .filter(|last| last.id == source.id)
+                    {
+                        Some(last) => last.units.push(value),
+                        None => {
+                            let mut continued = self.fields(at);
+                            continued.floors.clear();
+                            continued.units.push(value);
+                            page.buildings.push(continued);
+                        }
+                    }
+                }
+                Piece::Unlinked(at) => page
+                    .unlinked_units
+                    .push(self.document.unlinked_units[at].clone()),
+            }
+        }
+        page.to_bytes()
+    }
+
+    fn joins(&self, pages: &[Vec<u8>]) -> anyhow::Result<bool> {
+        let pages = pages
+            .iter()
+            .map(|page| Ok(serde_json::from_slice(page)?))
+            .collect::<anyhow::Result<Vec<BuildingByPnuPage>>>()?;
+        Ok(join_pages(&pages)?.to_bytes()? == self.document.to_bytes()?)
+    }
+
+    fn withheld(&self, reason: &str) -> anyhow::Result<Vec<u8>> {
+        let mut page = self.empty_page(PageOf { index: 1, count: 1 });
+        page.withheld = Some(reason.to_owned());
+        page.to_bytes()
+    }
 }
 
 /// The document a set of pages holds, as every reader joins them: pages 1 to

@@ -47,5 +47,6 @@ pub mod by_pnu_serving_patch_export;
 pub mod by_pnu_serving_pins;
 pub mod by_pnu_serving_state;
 pub mod by_pnu_serving_store;
+pub mod document_pages;
 pub mod pack_lane_document;
 pub mod parcel_by_pnu_serving_export;

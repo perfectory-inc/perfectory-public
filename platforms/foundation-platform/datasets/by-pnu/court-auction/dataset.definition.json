@@ -433,9 +433,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 12,
+        "revision": 13,
         "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-        "reason": "the documents hold every item the site lists in progress, one whose sale date passed included until it leaves the list, and the reader leaves it out by its sale_date (descriptions only: no field changes)"
+        "reason": "page and withheld, optional: a document too large for one request is served as pages, so no round is left out to keep it small"
       },
       "consumers": [
         {

@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { env } from "@/lib/public-env";
 
@@ -40,9 +40,77 @@ export async function edgeAnswer(
   return { body: await response.json(), through: dataThroughOf(response.headers) };
 }
 
+// One page of a document too large for one request: page 1 answers the parcel's own path, page n
+// `<pnu>/<n>`. `withheld` says the document could not be served at all, and why.
+const PageSchema = z.object({
+  pnu: z.string(),
+  source: z.object({ iceberg_snapshot_id: z.string() }),
+  page: z.object({ index: z.number().int().positive(), count: z.number().int().positive() }),
+  withheld: z.string().optional(),
+});
+
+/** The parcel's document is too large to serve; the bake named why. */
+export class WithheldError extends Error {
+  constructor(name: string, pnu: string, reason: string) {
+    super(`${name} for parcel ${pnu} is withheld: ${reason}`);
+    this.name = "WithheldError";
+  }
+}
+
+/**
+ * A by-PNU document as it is served: itself alone, or every page of it in order; undefined when the
+ * edge has none. The pages must be one document's: a publish between two page reads fails the read,
+ * and the query's retry starts again from page 1. `url` names page 1 when given no page. `through` is page 1's,
+ * as `edgeAnswer` reads it.
+ */
+export async function edgePages(
+  name: string,
+  pnu: string,
+  url: (page?: number) => string,
+  signal?: AbortSignal,
+): Promise<{ pages: unknown[]; through: DataThrough } | undefined> {
+  const answer = await edgeAnswer(name, url(), signal);
+  if (answer === undefined) return undefined;
+  const { body: first, through } = answer;
+  if ((first as { page?: unknown } | null)?.page === undefined) return { pages: [first], through };
+  const { page, source, withheld } = PageSchema.parse(first);
+  if (withheld !== undefined) throw new WithheldError(name, pnu, withheld);
+  const rest = await Promise.all(
+    Array.from({ length: page.count - 1 }, (_, at) => edgeDocument(name, url(at + 2), signal)),
+  );
+  const pages = [first, ...rest];
+  pages.forEach((body, at) => {
+    const of = PageSchema.safeParse(body).data;
+    if (
+      of?.pnu !== pnu ||
+      of.page.index !== at + 1 ||
+      of.page.count !== pages.length ||
+      of.source.iceberg_snapshot_id !== source.iceberg_snapshot_id ||
+      of.withheld !== undefined
+    ) {
+      throw new Error(`${name} edge pages are not one document's pages in order`);
+    }
+  });
+  return { pages, through };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** `value` with the lists `next` continues, to `depth` levels in; everything else is the same on every page. */
+function continued(value: unknown, next: unknown, depth: number): unknown {
+  if (Array.isArray(value) && Array.isArray(next)) return [...value, ...next];
+  if (depth === 0 || !isRecord(value) || !isRecord(next)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, part]) => [key, continued(part, next[key], depth - 1)]),
+  );
+}
+
 /**
  * A parcel's by-PNU document of one lane on the parcel edge. A parcel the lane has no document for (not
- * published yet, or nothing to say of it) is null, not a failure. `through` is as `edgeAnswer` reads it.
+ * published yet, or nothing to say of it) is null, not a failure. One served as pages is read whole: a
+ * content field that is a list, and each list directly in one that is an object, goes on on the next page.
+ * `through` is as `edgeAnswer` reads it.
  */
 export async function parcelLaneDocument<Document extends { pnu: string }>(
   lane: string,
@@ -52,9 +120,9 @@ export async function parcelLaneDocument<Document extends { pnu: string }>(
 ): Promise<(Document & { through: DataThrough }) | null> {
   if (!PNU_PATTERN.test(pnu)) throw new Error(`${lane}: not a PNU`);
   const url = `${env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL}/v1/parcels/${lane}/by-pnu/${pnu}`;
-  const answer = await edgeAnswer(lane, url, signal);
+  const answer = await edgePages(lane, pnu, (page) => (page ? `${url}/${page}` : url), signal);
   if (answer === undefined) return null;
-  const document = schema.parse(answer.body);
+  const document = schema.parse(answer.pages.reduce((whole, page) => continued(whole, page, 2)));
   if (document.pnu !== pnu) throw new Error(`${lane} edge response PNU disagrees with request`);
   return { ...document, through: answer.through };
 }

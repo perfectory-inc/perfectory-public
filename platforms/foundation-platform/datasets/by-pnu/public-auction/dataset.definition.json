@@ -269,9 +269,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 5,
+        "revision": 6,
         "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
-        "reason": "the documents hold every round Onbid lists, one whose bidding ended included until it leaves the list, and the reader leaves it out by rounds[].bid_ends_at (descriptions only: no field changes)",
+        "reason": "page and withheld, optional: a document too large for one request is served as pages, so no round is left out to keep it small",
         "aliases": [
           "foundation-platform.parcel_public_auction_by_pnu.v2"
         ]
