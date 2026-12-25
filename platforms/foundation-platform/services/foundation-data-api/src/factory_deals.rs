@@ -1,0 +1,223 @@
+//! `GET /v1/factory-deals?complex_ids=`: what factories and warehouses sold for in the 법정동 industrial complexes
+//! stand in, year by year, with the newest deals. Computed from the copy when asked.
+
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    Json,
+};
+use duckdb::params;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+
+use crate::{
+    places::{holds, with_copy},
+    search::Refusal,
+    AppState,
+};
+
+/// How many complexes one request takes: one drawn by its parts is asked for by all of theirs.
+const COMPLEXES: usize = 100;
+/// How many of the newest deals the answer lists, as a parcel's document does.
+const RECENT: usize = 20;
+
+/// The query.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct FactoryDealsParams {
+    /// Industrial complex ids separated by commas, at most 100: a complex's own and, for one drawn by its parts, its
+    /// `part_complex_ids`.
+    pub complex_ids: String,
+}
+
+/// The deals of the 법정동 the complexes stand in, not of the complexes: the source masks a deal's lot number. All
+/// empty when no deal or 법정동 is known.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FactoryDealsResponse {
+    /// The 법정동 the figures are of, the one with most of the complexes' parcels first.
+    pub regions: Vec<DealRegion>,
+    /// By year, the oldest first; a year without a deal is left out, and the last is still going on.
+    pub years: Vec<DealYear>,
+    /// The newest 20 deals, the newest first.
+    pub recent: Vec<FactoryDeal>,
+}
+
+/// A 법정동 the complexes stand in.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DealRegion {
+    /// The 10-digit legal-dong code.
+    pub legal_dong_code: String,
+    /// Its name.
+    pub name: Option<String>,
+    /// Its name with the regions above it.
+    pub full_name: Option<String>,
+    /// How many of its parcels stand in the complexes.
+    pub parcels: i64,
+}
+
+/// The deals of one year, the cancelled ones left out. Prices are medians in 10,000 KRW a square metre.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DealYear {
+    /// The year of the contracts.
+    pub year: i32,
+    /// How many deals.
+    pub deal_count: i64,
+    /// How many of them give a land area: what `land_price_per_m2_10k_krw` is the median of.
+    pub land_deal_count: i64,
+    /// Price over land area.
+    pub land_price_per_m2_10k_krw: Option<f64>,
+    /// Price over building area.
+    pub building_price_per_m2_10k_krw: Option<f64>,
+}
+
+/// A deal as its source gives it.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FactoryDeal {
+    /// The contract's date.
+    pub deal_date: String,
+    /// The 법정동 it is in.
+    pub legal_dong_code: String,
+    /// The lot number, masked by the source.
+    pub jibun_raw: Option<String>,
+    /// The price in 10,000 KRW.
+    pub deal_amount_10k_krw: i64,
+    /// The land's area; none for a unit of a building.
+    pub land_area_m2: Option<f64>,
+    /// The building's area.
+    pub building_area_m2: Option<f64>,
+    /// `일반` or `집합`.
+    pub building_type: Option<String>,
+    /// The building's use.
+    pub building_use: Option<String>,
+    /// The land's zoning.
+    pub land_use: Option<String>,
+    /// The year it was built.
+    pub build_year: Option<i32>,
+    /// The floor.
+    pub floor: Option<String>,
+    /// `지분` when a share was sold.
+    pub share_dealing_type: Option<String>,
+}
+
+/// What factories and warehouses sold for in the 법정동 industrial complexes stand in.
+///
+/// # Errors
+/// No id or too many (400), or the copy did not answer (503).
+#[utoipa::path(
+    get,
+    path = "/v1/factory-deals",
+    security(()),
+    params(FactoryDealsParams),
+    responses(
+        (status = 200, description = "The deals of the 법정동 the complexes stand in, all empty when none is known", body = FactoryDealsResponse),
+        (status = 400, description = "Not 1 to 100 complex ids separated by commas"),
+        (status = 503, description = "The registry copy is missing or did not answer")
+    )
+)]
+pub async fn factory_deals(
+    State(state): State<AppState>,
+    Query(params): Query<FactoryDealsParams>,
+) -> Result<Json<FactoryDealsResponse>, Refusal> {
+    let ids: Vec<String> = params.complex_ids.split(',').map(str::to_owned).collect();
+    if ids.len() > COMPLEXES || ids.iter().any(String::is_empty) {
+        return Err(Refusal(
+            StatusCode::BAD_REQUEST,
+            format!("complex_ids must be 1 to {COMPLEXES} complex ids separated by commas"),
+        ));
+    }
+    with_copy(&state, move |state, connection| {
+        deals_of(connection, state, &ids)
+    })
+    .await
+    .map(Json)
+}
+
+/// The deals of the 법정동 the complexes `ids` stand in.
+///
+/// # Errors
+/// The copy cannot be read.
+fn deals_of(
+    connection: &duckdb::Connection,
+    state: &AppState,
+    ids: &[String],
+) -> anyhow::Result<FactoryDealsResponse> {
+    let mut answer = FactoryDealsResponse {
+        regions: Vec::new(),
+        years: Vec::new(),
+        recent: Vec::new(),
+    };
+    if !holds(connection, &state.deal_table)? || !holds(connection, &state.complex_region_table)? {
+        return Ok(answer);
+    }
+    // One parameter: the ids hold no comma, as they came separated by them.
+    let ids = ids.join(",");
+    answer.regions = connection
+        .prepare(&format!(
+            "SELECT c.code, any_value(r.name), any_value(r.full_name), CAST(sum(c.parcels) AS BIGINT) AS parcels \
+             FROM {} c LEFT JOIN {} r ON r.code = c.code \
+             WHERE list_contains(string_split(?, ','), c.complex_id) \
+             GROUP BY c.code ORDER BY parcels DESC, c.code",
+            state.complex_region_table, state.regions.table
+        ))?
+        .query_map([&ids], |row| {
+            Ok(DealRegion {
+                legal_dong_code: row.get(0)?,
+                name: row.get(1)?,
+                full_name: row.get(2)?,
+                parcels: row.get(3)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    let codes = answer
+        .regions
+        .iter()
+        .map(|region| region.legal_dong_code.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    let deals = format!(
+        "{} WHERE code IN (SELECT unnest(string_split(?, ',')))",
+        state.deal_table
+    );
+    answer.years = connection
+        .prepare(&format!(
+            "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), count(*) FILTER (WHERE land_area_m2 > 0), \
+                    round(quantile_cont(deal_amount_10k_krw / land_area_m2, 0.5) FILTER (WHERE land_area_m2 > 0), 1), \
+                    round(quantile_cont(deal_amount_10k_krw / building_area_m2, 0.5) \
+                      FILTER (WHERE building_area_m2 > 0), 1) \
+             FROM {deals} GROUP BY y ORDER BY y"
+        ))?
+        .query_map([&codes], |row| {
+            Ok(DealYear {
+                year: row.get(0)?,
+                deal_count: row.get(1)?,
+                land_deal_count: row.get(2)?,
+                land_price_per_m2_10k_krw: row.get(3)?,
+                building_price_per_m2_10k_krw: row.get(4)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    answer.recent = connection
+        .prepare(&format!(
+            "SELECT strftime(deal_date, '%Y-%m-%d'), code, jibun_raw, deal_amount_10k_krw, land_area_m2, \
+                    building_area_m2, building_type, building_use, land_use, build_year, floor, share_dealing_type \
+             FROM {deals} ORDER BY deal_date DESC, code, rowid LIMIT {RECENT}"
+        ))?
+        .query_map(params![codes], |row| {
+            Ok(FactoryDeal {
+                deal_date: row.get(0)?,
+                legal_dong_code: row.get(1)?,
+                jibun_raw: row.get(2)?,
+                deal_amount_10k_krw: row.get(3)?,
+                land_area_m2: row.get(4)?,
+                building_area_m2: row.get(5)?,
+                building_type: row.get(6)?,
+                building_use: row.get(7)?,
+                land_use: row.get(8)?,
+                build_year: row.get(9)?,
+                floor: row.get(10)?,
+                share_dealing_type: row.get(11)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(answer)
+}

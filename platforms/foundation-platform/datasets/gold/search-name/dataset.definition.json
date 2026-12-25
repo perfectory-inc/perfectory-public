@@ -34,7 +34,8 @@
         "silver-legal-dong-code-current-to-search-name-index",
         "silver-juso-road-address-to-search-name-index",
         "gold-parcel-marker-to-search-name-index",
-        "gold-industrial-complex-boundary-to-search-name-index"
+        "gold-industrial-complex-boundary-to-search-name-index",
+        "silver-real-transaction-to-search-name-index"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -198,7 +199,15 @@
       "relation": "feeds",
       "status": "implemented",
       "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"],
-      "description": "산업단지 경계의 변을 사본에 싣는다 — 장소 조회가 필지의 점이 어느 단지 안인지 물을 때 셈한다."
+      "description": "산업단지 경계의 변과 단지가 있는 법정동을 사본에 싣는다 — 장소 조회가 필지의 점이 어느 단지 안인지 물을 때 셈하고, 공장 실거래 조회가 단지의 법정동을 읽는다."
+    },
+    {
+      "from": "silver-real-transaction",
+      "to": "search-name-index",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync/deals.rs"],
+      "description": "해제되지 않은 공장·창고 실거래를 지금 법정동 코드로 사본에 싣는다 — GET /v1/factory-deals 가 단지가 있는 법정동의 해마다의 값과 최근 거래를 물을 때 셈한다."
     }
   ]
 }
