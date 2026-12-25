@@ -60,6 +60,7 @@ it("says who did what", () => {
     stepText({ kind, actor, detail, listing_id, words: null, recorded_at: "" }, name, (id) => `매물 ${id}`);
   expect(step("assigned", "1", { to: "1" })).toBe("한보기 · 맡았습니다");
   expect(step("assigned", "system", { to: "1" })).toBe("자동으로 · 맡은 사람이 바뀌었습니다 · 한보기");
+  expect(step("unassigned", "system", { from: "1" })).toBe("자동으로 · 맡은 사람이 없어졌습니다");
   expect(step("answered", "member", { answer: "visit" }, "7")).toBe("회원 · 「보러 가겠습니다」 · 매물 7");
   expect(step("next_contact", "1", { on: "2026-12-28" })).toBe("한보기 · 다음에 연락할 날을 정했습니다 · 2026년 12월 28일");
   expect(step("sale_signed", "1", { signed_on: "2026-12-20", settle_on: "2027-01-15" }, "7")).toBe("한보기 · 매매 계약을 했습니다 · 매물 7 · 잔금 2027년 1월 15일");

@@ -14,6 +14,7 @@ afterEach(cleanup);
 const ROLES = [
   { key: "Admin", display: "관리자" },
   { key: "Operator", display: "운영" },
+  { key: "DealAgent", display: "의뢰 담당" },
 ];
 const account = (n: number, more: Partial<StaffAccount> = {}): StaffAccount => ({
   user_id: String(n),
@@ -31,7 +32,7 @@ function show(items: StaffAccount[], more: Partial<Record<keyof DawneerClient, u
   render(
     <I18nProvider locale="ko-KR">
       <QueryClientProvider client={new QueryClient()}>
-        <StaffPage client={{ staffAccounts, ...more } as unknown as DawneerClient} />
+        <StaffPage client={{ staffAccounts, dealAssignees: async () => [], releaseDeals: async () => ({ released: 0 }), ...more } as unknown as DawneerClient} />
       </QueryClientProvider>
     </I18nProvider>,
   );
@@ -165,6 +166,47 @@ it("tells a let-go that may be half done from a refusal", async () => {
   expect((await dialog().findByRole("alert")).textContent).toContain("남은 것만");
   await user.click(dialog().getByRole("button", { name: "내보내기" }));
   await waitFor(() => expect(dialog().getByRole("alert").textContent).toContain("마지막 관리자"));
+});
+
+it("leaves the requests of who goes to no one, after they are let go", async () => {
+  const said: string[] = [];
+  const deactivateStaff = vi.fn(async () => said.push("gone"));
+  const releaseDeals = vi.fn(async () => (said.push("released"), { released: 3 }));
+  const dealAssignees = async () => (said.includes("released") ? [] : [{ staff_id: "2", open: 3 }]);
+  const { user } = show([account(2, { roles: ["DealAgent"] })], { deactivateStaff, releaseDeals, dealAssignees });
+  expect(await (await row("보기 2")).findByText("3건")).toBeTruthy();
+  expect((await row("보기 2")).queryByRole("button", { name: "돌려놓기" })).toBeNull();
+  await user.click((await row("보기 2")).getByRole("button", { name: "내보내기" }));
+  expect(dialog().getByText("맡은 의뢰 3건은 「맡은 사람 없음」으로 돌아갑니다.")).toBeTruthy();
+  await user.type(dialog().getByRole("textbox", { name: "이유" }), "그만둠");
+  await user.click(dialog().getByRole("button", { name: "내보내기" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(said).toEqual(["gone", "released"]);
+  expect(releaseDeals).toHaveBeenCalledExactlyOnceWith("2");
+  expect(await (await row("보기 2")).findByText("없음")).toBeTruthy();
+});
+
+it("keeps the requests of who is no longer an agent in sight, with a button for them", async () => {
+  let open = 2;
+  const releaseDeals = vi
+    .fn()
+    .mockRejectedValueOnce(new ApiError(503, "x"))
+    .mockImplementation(async () => ({ released: ((open = 0), 2) }));
+  const dealAssignees = async () => (open ? [{ staff_id: "2", open }] : []);
+  let roles = ["DealAgent"];
+  const setStaffRoles = vi.fn(async () => (roles = []));
+  const staffAccounts = async () => ({ roles: ROLES, items: [account(2, { roles })] });
+  const { user } = show([], { staffAccounts, setStaffRoles, releaseDeals, dealAssignees });
+  await user.click((await row("보기 2")).getByRole("checkbox", { name: "의뢰 담당" }));
+  await user.type(dialog().getByRole("textbox", { name: "이유" }), "다른 일을 맡음");
+  await user.click(dialog().getByRole("button", { name: "권한 빼기" }));
+  // The right is gone though the requests are not yet: the dialog does not say that it failed.
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(setStaffRoles).toHaveBeenCalledOnce();
+  await user.click(await (await row("보기 2")).findByRole("button", { name: "돌려놓기" }));
+  await user.click(dialog().getByRole("button", { name: "돌려놓기" }));
+  expect(await (await row("보기 2")).findByText("없음")).toBeTruthy();
+  expect(releaseDeals).toHaveBeenCalledTimes(2);
 });
 
 it("names every step an invitation left undone", () => {

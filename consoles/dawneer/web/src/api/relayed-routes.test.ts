@@ -68,6 +68,8 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	parcelOfPlace: (c) => c.parcelOfPlace(ID),
 	staffInquiry: (c) => c.staffInquiry(ID),
 	deals: (c) => c.deals({}),
+	dealAssignees: (c) => c.dealAssignees(),
+	releaseDeals: (c) => c.releaseDeals(ACCOUNT),
 	deal: (c) => c.deal(ID),
 	dealCandidates: (c) => c.dealCandidates(ID, { match: "all" }),
 	dealContact: (c) => c.dealContact(ID),

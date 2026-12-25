@@ -25,6 +25,7 @@ import { accountRefusal, LINK_FORBIDDEN, undone } from "../lib/staffAccounts";
 import { Failed } from "../parts/Failed";
 
 const ACCOUNTS = ["staff-accounts"];
+const ASSIGNEES = ["deal-assignees"];
 const REASON = { memo: "이유", memoHelp: "기록에 남습니다. 다른 사람이 부탁했으면 그 이름도 적어 주세요", memoMax: 300 };
 const NAME_HELP = "의뢰 담당은 중개사 명부에 있는 이름 그대로 적어 주세요";
 
@@ -39,6 +40,10 @@ export function StaffPage({ client }: { client: DawneerClient }) {
   const queries = useQueryClient();
   const accounts = useQuery({ queryKey: ACCOUNTS, queryFn: () => client.staffAccounts() });
   const roles = accounts.data?.roles ?? [];
+  const assignees = useQuery({ queryKey: ASSIGNEES, queryFn: () => client.dealAssignees() });
+  /** How many requests the person has; nothing while it is not known. */
+  const dealsOf = ({ user_id }: StaffAccount) =>
+    assignees.data && (assignees.data.find(({ staff_id }) => staff_id === user_id)?.open ?? 0);
   const [turn, setTurn] = useState<{ account: StaffAccount; role: StaffRole; on: boolean }>();
   const [turning, setTurning] = useState(false);
   const [invited, setInvited] = useState<{ again: StaffAccount | null; at: number }>({ again: null, at: 0 });
@@ -52,6 +57,23 @@ export function StaffPage({ client }: { client: DawneerClient }) {
       return await doing;
     } finally {
       await queries.invalidateQueries({ queryKey: ACCOUNTS });
+    }
+  };
+  /** Leaves the person's requests to no one, for another agent to take. */
+  const release = async (account: StaffAccount) => {
+    try {
+      return await client.releaseDeals(account.user_id);
+    } finally {
+      await queries.invalidateQueries({ queryKey: ASSIGNEES });
+    }
+  };
+  /** After the person's right is gone. Should it not go through, the table still shows the requests with a button for them. */
+  const releaseAfter = async (account: StaffAccount, done: string) => {
+    try {
+      const { released } = await release(account);
+      toast(released > 0 ? `${done}. 의뢰 ${released}건이 「맡은 사람 없음」으로 돌아갔습니다` : done);
+    } catch {
+      toast(`${done}. 맡은 의뢰는 아직 돌려놓지 못했습니다`, { done: false });
     }
   };
   const invite = (again: StaffAccount | null) => {
@@ -143,6 +165,36 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                 ),
             },
             {
+              title: "맡은 의뢰",
+              nowrap: true,
+              cell: (account) => {
+                const open = dealsOf(account);
+                if (open === undefined) return assignees.isError && <Text color="tertiary">불러오지 못함</Text>;
+                if (open === 0) return <Text color="tertiary">없음</Text>;
+                return (
+                  <Stack gap="4" align="start">
+                    {`${open}건`}
+                    {(account.state === "inactive" || !account.roles.includes(AGENT)) && (
+                      <ConfirmAction
+                        size="s"
+                        label="돌려놓기"
+                        title={`${person(account)}이 맡은 의뢰를 돌려놓습니까?`}
+                        effects={[
+                          `의뢰 ${open}건이 「맡은 사람 없음」으로 돌아갑니다. 다른 담당자가 맡아야 합니다.`,
+                          "지금 의뢰 담당이 아니라서 이 의뢰들을 이어서 볼 사람이 없습니다.",
+                        ]}
+                        onConfirm={async () => {
+                          const { released } = await release(account);
+                          toast(`의뢰 ${released}건을 돌려놓았습니다`);
+                        }}
+                        refusal={(error) => accountRefusal(error, { unanswered: "다시 눌러도 됩니다. 남은 것만 돌려놓습니다." })}
+                      />
+                    )}
+                  </Stack>
+                );
+              },
+            },
+            {
               title: "할 일",
               untitled: true,
               align: "end",
@@ -187,14 +239,14 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                       effects={[
                         "로그아웃되고, 다시 로그인할 수 없습니다.",
                         "더니어의 권한과 데이터 역할이 모두 지워집니다.",
-                        ...(account.roles.includes("DealAgent") ? [RETURNED] : []),
+                        returned(dealsOf(account), account),
                         "지금까지 한 일의 기록은 남습니다.",
-                      ]}
+                      ].filter(Boolean)}
                       {...REASON}
                       seen={account.revision}
                       onConfirm={async (reason) => {
                         await act(client.deactivateStaff(account.user_id, reason));
-                        toast(`${person(account)}을 내보냈습니다`);
+                        await releaseAfter(account, `${person(account)}을 내보냈습니다`);
                       }}
                       refusal={(error) =>
                         accountRefusal(error, { unanswered: "일부만 됐을 수 있습니다. 다시 누르면 남은 것만 합니다." })
@@ -206,7 +258,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
             },
           ]}
         />
-        {roles.some(({ key }) => key === "DealAgent") && (
+        {roles.some(({ key }) => key === AGENT) && (
           <Text as="p" typography="caption" color="tertiary">
             의뢰 담당은 플랫폼중개법인의 공인중개사에게만 줍니다. 매수자에게 매물을 보내는 일은 의뢰 담당만 합니다.
           </Text>
@@ -237,16 +289,18 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                 reason,
               }),
             );
-            toast(on ? `${person(account)}에게 ${role.display} 권한을 줬습니다` : `${person(account)}의 ${role.display} 권한을 뺐습니다`);
+            const done = on ? `${person(account)}에게 ${role.display} 권한을 줬습니다` : `${person(account)}의 ${role.display} 권한을 뺐습니다`;
+            if (!on && role.key === AGENT) await releaseAfter(account, done);
+            else toast(done);
           }}
           refusal={(error) => accountRefusal(error, { unanswered: "바뀐 것은 없습니다. 잠시 뒤 다시 하세요." })}
         >
           {turn.role.key === "Admin" && turn.on && (
             <Alert>관리자는 다른 직원의 권한을 바꾸고 내보낼 수 있습니다.</Alert>
           )}
-          {turn.role.key === "DealAgent" && !turn.on && (
+          {turn.role.key === AGENT && !turn.on && dealsOf(turn.account) !== 0 && (
             <Alert color="yellow" icon="warning">
-              {RETURNED} 다른 담당자가 맡아야 합니다.
+              {returned(dealsOf(turn.account), turn.account)} 다른 담당자가 맡아야 합니다.
             </Alert>
           )}
         </ActDialog>
@@ -268,7 +322,10 @@ export function StaffPage({ client }: { client: DawneerClient }) {
   );
 }
 
-const RETURNED = "맡은 의뢰는 「맡은 사람 없음」으로 돌아갑니다.";
+const AGENT = "DealAgent";
+/** What becomes of the requests the person has, `open` of them if that is known. */
+const returned = (open: number | undefined, { roles }: StaffAccount) =>
+  (open ?? roles.includes(AGENT)) && `맡은 의뢰${open ? ` ${open}건은` : "는"} 「맡은 사람 없음」으로 돌아갑니다.`;
 
 const named = (roles: StaffRole[], keys: string[]) =>
   roles

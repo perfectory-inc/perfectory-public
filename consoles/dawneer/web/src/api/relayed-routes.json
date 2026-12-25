@@ -279,6 +279,16 @@
 		{
 			"method": "GET",
 			"api": "member",
+			"path": "staff/deal-requests/assignees"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/deal-assignees/123456789012345678/release"
+		},
+		{
+			"method": "GET",
+			"api": "member",
 			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001"
 		},
 		{
