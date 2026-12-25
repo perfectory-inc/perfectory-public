@@ -36,8 +36,8 @@ const TALK_MS = 5_000;
 const TALKS_MS = 30_000;
 
 export const TALKS_KEY = ["talks"] as const;
-const talkKey = (id: string) => ["talk", id] as const;
-const saidKey = (id: string) => ["talk", id, "said"] as const;
+export const talkKey = (id: string) => ["talk", id] as const;
+export const saidKey = (id: string) => ["talk", id, "said"] as const;
 const sayKey = (id: string) => ["talk", id, "say"] as const;
 const at = (conversation_id: string) => ({ path: { conversation_id } });
 
@@ -108,6 +108,10 @@ export const saidQuery = (id: string) =>
         fresh.push(...page.messages);
         after = page.messages.at(-1)?.number ?? after;
       } while (page.more && page.messages.length > 0);
+      // 정해진 약속의 만날 곳은 대화의 답에 있어요.
+      if (JSON.stringify(page.visits) !== JSON.stringify(had.visits)) {
+        void client.invalidateQueries({ queryKey: talkKey(id), exact: true });
+      }
       // 묻는 동안 지난 글이 위에 붙었을 수 있어요.
       const now = client.getQueryData<ConversationMessages>(saidKey(id)) ?? had;
       return withoutUnsent({ ...page, more: now.more, messages: joined(now.messages, fresh) });

@@ -35,6 +35,64 @@
       "notPhoto": "{name} 파일은 사진으로 열리지 않아요",
       "tooMany": "한 번에 {count}장까지 보낼 수 있어요"
     },
+    "visit": {
+      "title": "방문 약속",
+      "coming": "{when}에 방문해요",
+      "menu": "약속에서 할 일",
+      "change": "다른 때로 바꾸기",
+      "waiting": "답을 기다리고 있어요",
+      "cancel": "취소하기",
+      "agree": "좋아요",
+      "another": "다른 때로",
+      "refuse": "어려워요",
+      "agreed": "약속이 정해졌어요",
+      "cancelled": "약속을 취소했어요",
+      "failed": "약속을 바꾸지 못했어요. 잠시 뒤에 다시 해 주세요",
+      "state": {
+        "agreed": "정해졌어요",
+        "cancelled": "취소됐어요",
+        "changed": "다른 약속으로 바뀌었어요",
+        "late": "시간이 지났어요"
+      },
+      "said": {
+        "agreed": "좋아요. {when}에 만나요.",
+        "refused": "{when}에는 만나기 어려워요.",
+        "cancelled": "{when} 약속을 취소했어요."
+      },
+      "last": {
+        "proposed": "방문 약속을 제안했어요",
+        "agreed": "방문 약속이 정해졌어요",
+        "cancelled": "방문 약속이 취소됐어요"
+      },
+      "ask": {
+        "title": "언제 만날까요?",
+        "what": "상대가 좋다고 하면 정해져요. 하루 전과 한 시간 전에 공짱 알림으로 알려 드려요.",
+        "keeps": "상대가 좋다고 하면 바뀌어요. 그때까지 앞의 약속은 그대로예요.",
+        "day": "날짜",
+        "dayLack": "만날 날을 골라 주세요",
+        "dayPast": "오늘부터 고를 수 있어요",
+        "dayFar": "1년 안의 날을 골라 주세요",
+        "time": "시간",
+        "timeNone": "고르기",
+        "timeLack": "만날 시간을 골라 주세요",
+        "place": "만날 곳",
+        "placeHelp": "만날 곳은 상대와 정해 주세요.",
+        "placeLater": "만날 곳은 대화로 정해요",
+        "do": "약속 보내기"
+      },
+      "stop": {
+        "title": "약속을 취소할까요?",
+        "what": "상대에게도 취소했다고 보여요.",
+        "do": "약속 취소하기"
+      },
+      "refused": {
+        "visit_over": "이미 바뀌었거나 시간이 지난 약속이에요",
+        "visit_invalid": "지난 시간이거나 너무 먼 날이에요. 다시 골라 주세요",
+        "conversation_closed": "닫힌 대화라 약속을 바꾸지 못했어요",
+        "conversation_blocked": "지금은 서로 글을 보낼 수 없어요",
+        "conversation_paused": "상대가 지금은 연락을 받을 수 없어요"
+      }
+    },
     "acts": {
       "report": {
         "do": "신고하기",

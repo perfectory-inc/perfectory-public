@@ -13,12 +13,17 @@ export function groupOf(at: string, now: number): "today" | "week" | "before" {
   return day >= mondayOf(today) ? "week" : "before";
 }
 
-/** 「12월 23일」, 지난해의 것은 해까지. */
-export function useDay(): (at: string, now: number) => string {
+/** 「12월 23일」, 다른 해의 것은 해까지. `weekday` 면 「12월 23일 수요일」. */
+export function useDay(weekday = false): (at: string, now: number) => string {
   const format = useFormatter();
   return (at, now) => {
     const then = Date.parse(at);
-    const day = { timeZone: "Asia/Seoul", month: "long", day: "numeric" } as const;
+    const day = {
+      timeZone: "Asia/Seoul",
+      month: "long",
+      day: "numeric",
+      ...(weekday && ({ weekday: "long" } as const)),
+    } as const;
     const yearOf = (ms: number) => format.dateTime(ms, { timeZone: "Asia/Seoul", year: "numeric" });
     return format.dateTime(then, yearOf(then) === yearOf(now) ? day : { ...day, year: "numeric" });
   };

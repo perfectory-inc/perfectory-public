@@ -55,7 +55,8 @@ export function About({ of: talk }: { readonly of: Conversation }): React.ReactE
 }
 
 /** 상대가 우리 매물을 보고 연락한 대화. */
-const isMine = ({ other, for_a_buyer }: Conversation) => for_a_buyer || other.kind === "member";
+export const isMine = ({ other, for_a_buyer }: Conversation) =>
+  for_a_buyer || other.kind === "member";
 
 function AboutListing({
   listing,
