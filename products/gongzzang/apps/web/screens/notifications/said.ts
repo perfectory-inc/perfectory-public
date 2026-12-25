@@ -18,6 +18,7 @@ const ICONS: Record<Kind, IconName> = {
   listing_warned: "flag",
   posting_restricted: "lock",
   business_taken_over: "factory",
+  business_number_merged: "factory",
   business_claim_approved: "factory",
   business_claim_refused: "warning",
   deal_request_received: "search",
@@ -100,6 +101,8 @@ export function placeOf({ kind, detail, target_kind, target_id }: Notification):
   switch (target_kind) {
     case "business_claim":
       return ROUTES.me.business;
+    case "business":
+      return kind === "business_number_merged" ? ROUTES.me.business : null;
     // 사무소의 매물 여럿을 한꺼번에 물어요.
     case "brokerage":
       return ROUTES.me.listings;

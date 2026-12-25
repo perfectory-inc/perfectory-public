@@ -70,6 +70,7 @@ describe("a notification", () => {
     ["posting_restricted", { until: "2099-01-01T00:00:00+00:00" }, "2099년 1월 1일까지", null],
     ["business_taken_over", { verified_by: "nts" }, "국세청 확인으로", null],
     ["business_taken_over", { verified_by: "staff" }, "직원이 그분의 서류를 확인했어요", null],
+    ["business_number_merged", null, "본점 사업자등록증으로", "/me/business"],
     ["business_claim_approved", null, "직원이 서류를 확인했어요", "/me/business"],
     ["business_claim_approved", { verified_by: "roster" }, "명부에 올라", "/me/business"],
     ["business_claim_refused", { verified_by: "roster" }, "확인하지 못했어요", "/me/business"],
