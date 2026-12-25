@@ -4,7 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, type DawneerClient, type Deal, type DealWork, type SessionInfo } from "../api/client";
 
 export type EntrustListing = (seen: Deal, runs: { from: string; to: string }, said: string) => Promise<void>;
-export type RecordWork = (seen: Deal, what: DealWork, said: string, memo?: string) => Promise<void>;
+/** What to say once an act is done, by itself or from the request as it left it; nothing when the screen shows it. */
+type Said = string | ((now: Deal) => string | undefined);
+export type RecordWork = (seen: Deal, what: DealWork, said: Said, memo?: string) => Promise<void>;
 
 /** One request, and what the person who opened it may do with it. */
 export function useDeal(client: DawneerClient, requestId: string, me: SessionInfo) {
@@ -13,10 +15,12 @@ export function useDeal(client: DawneerClient, requestId: string, me: SessionInf
   const deal = useQuery({ queryKey: key, queryFn: () => client.deal(requestId) });
 
   /** Does an act and shows the request as it left it; one refused reads the request again, for it is not what was seen. */
-  const act = async (doing: Promise<Deal>, said: string): Promise<void> => {
+  const act = async (doing: Promise<Deal>, said: Said): Promise<void> => {
     try {
-      queries.setQueryData(key, await doing);
-      toast(said);
+      const now = await doing;
+      queries.setQueryData(key, now);
+      const words = typeof said === "string" ? said : said(now);
+      if (words) toast(words);
     } catch (error) {
       if (error instanceof ApiError && error.status < 500) await queries.invalidateQueries({ queryKey: key });
       throw error;
@@ -28,8 +32,8 @@ export function useDeal(client: DawneerClient, requestId: string, me: SessionInf
 
   return {
     deal,
-    /** Only an agent of the brokerage acts, and only while the request is open. */
-    acts: me.roles.includes("DealAgent") && deal.data !== undefined && deal.data.status !== "ended",
+    /** Only an agent of the brokerage acts, and only while the request is open and does not rest. */
+    acts: me.roles.includes("DealAgent") && deal.data !== undefined && deal.data.status !== "ended" && !deal.data.resting,
     record: ((seen, what, said, memo) => act(client.recordDealStep(requestId, seen.version, what, memo), said)) satisfies RecordWork,
     /** The listing service's own act: the request is read again after it, done or refused. */
     entrust: (async (seen, { from, to }, said) => {
