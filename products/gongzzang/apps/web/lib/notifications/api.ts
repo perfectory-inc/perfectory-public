@@ -22,6 +22,7 @@ export const NOTIFICATION_KINDS = [
   "deal_request_new",
   "deal_listing_sent",
   "deal_answered",
+  "deal_brokerage_changed",
   "other",
 ] as const;
 

@@ -63,6 +63,7 @@ describe("a notification", () => {
     ["deal_request_new", null, "새 의뢰가 들어왔어요", null],
     ["deal_listing_sent", null, "담당자가 매물을 보냈어요", null],
     ["deal_answered", null, "보낸 매물에 답이 왔어요", null],
+    ["deal_brokerage_changed", null, "다시 동의하면 이어서 찾아요", null],
   ])("%s %j", (kind, detail, words, href) => {
     const shown = show(kind, detail);
     expect(shown.text).toContain(words);
