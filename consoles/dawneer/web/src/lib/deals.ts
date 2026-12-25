@@ -1,0 +1,169 @@
+// What the 의뢰 screens say about a member's request for help buying.
+import { formatAreaM2, formatDay, formatPriceKrw, koreaToday } from "@perfectory/korean";
+import type { BadgeColor } from "@perfectory/ui";
+
+import {
+  ApiError,
+  type Deal,
+  type DealCard,
+  type DealClosing,
+  type DealConditions,
+  type DealStep,
+  type SessionInfo,
+} from "../api/client";
+import { shortId } from "./documents";
+import { CATEGORY_LABEL } from "./listingReview";
+
+export const DEAL_STATUS: Record<Deal["status"], [label: string, color: BadgeColor]> = {
+  received: ["접수됨", "yellow"],
+  working: ["찾는 중", "blue"],
+  ended: ["끝남", "grey"],
+};
+
+export const PURPOSE: Record<Deal["purpose"], string> = {
+  own_use: "직접 쓸 공장이나 창고",
+  rental_income: "월세 받을 공장",
+  development: "개발할 땅",
+  undecided: "아직 정하지 않음",
+};
+
+export const ANSWER: Record<NonNullable<Deal["listings"][number]["answer"]>, string> = {
+  visit: "보러 가겠습니다",
+  known: "이미 보고 있습니다",
+  no: "안 맞습니다",
+};
+
+export const HANDLED_BY: Record<DealCard["handled_by"], [label: string, color: BadgeColor]> = {
+  platform_brokerage: ["플랫폼중개법인", "blue"],
+  direct: ["직거래", "grey"],
+};
+
+export const END_REASON: Record<NonNullable<Deal["end_reason"]>, string> = {
+  traded: "거래됨",
+  traded_elsewhere: "다른 곳에서 거래됨",
+  withdrawn: "회원이 그만둠",
+  unreachable: "연락 안 됨",
+  consent_withdrawn: "정보를 넘기는 동의를 거둠",
+  member_left: "회원이 탈퇴함",
+};
+
+export const CLOSING: { value: DealClosing; label: string; note?: string }[] = [
+  { value: "traded", label: END_REASON.traded, note: "보낸 매물로 거래가 끝났습니다" },
+  { value: "traded_elsewhere", label: END_REASON.traded_elsewhere },
+  { value: "withdrawn", label: END_REASON.withdrawn, note: "회원이 그만 찾겠다고 했습니다" },
+  { value: "unreachable", label: END_REASON.unreachable, note: "서로 다른 날 세 번 전화했는데 받지 않았습니다" },
+];
+
+/** "10억~30억원", "1,000㎡부터", "20억원까지"; nothing when neither end is asked. */
+function between(
+  least: number | null,
+  most: number | null,
+  say: (value: number) => string,
+): string | undefined {
+  if (least !== null && most !== null) return least === most ? say(most) : `${say(least).replace(/(원|㎡)$/, "")}~${say(most)}`;
+  if (least !== null) return `${say(least)}부터`;
+  return most === null ? undefined : `${say(most)}까지`;
+}
+
+/** The conditions a member gave, in words; what they left open is not there. */
+export function wanted(conditions: DealConditions): {
+  categories: string;
+  price: string | undefined;
+  land: string | undefined;
+  building: string | undefined;
+} {
+  const c = conditions;
+  return {
+    categories: c.categories.map((category) => CATEGORY_LABEL[category]).join(", ") || "공장, 창고, 토지 모두",
+    price: between(c.price_min_krw, c.price_max_krw, formatPriceKrw),
+    land: between(c.land_area_min_m2, c.land_area_max_m2, formatAreaM2),
+    building: between(c.building_area_min_m2, c.building_area_max_m2, formatAreaM2),
+  };
+}
+
+/** A listing as its address and what it is: "가람시 솔안리 300 공장". */
+export function cardTitle(card: DealCard): string {
+  return `${card.address ?? "주소 모름"} ${(card.category && CATEGORY_LABEL[card.category]) || "매물"}`;
+}
+
+export const cardPrice = (card: DealCard): string => (card.price_krw === null ? "가격 없음" : formatPriceKrw(card.price_krw));
+
+/** The price and the area that says most of the place: "22억 1,500만원 · 토지 1,710㎡". */
+export function cardSize(card: DealCard): string {
+  const area =
+    card.land_area_m2 !== null
+      ? `토지 ${formatAreaM2(card.land_area_m2)}`
+      : card.building_area_m2 !== null && `건물 ${formatAreaM2(card.building_area_m2)}`;
+  return [cardPrice(card), area].filter(Boolean).join(" · ");
+}
+
+/** The days, as Seoul counts them, since `at`: "2일", or "오늘". */
+export function waited(at: string, now: Date = new Date()): string {
+  const days = (Date.parse(koreaToday(now)) - Date.parse(koreaToday(new Date(at)))) / 86_400_000;
+  return days > 0 ? `${days}일` : "오늘";
+}
+
+/** Who a staff id is, to the one who looks. */
+export const staffName = (id: string, me: Pick<SessionInfo, "sub" | "name">): string =>
+  id === me.sub ? me.name : `직원 ${shortId(id)}`;
+
+/** Who took a step: "한지우 · 통화했습니다". */
+export function stepText(step: DealStep, me: Pick<SessionInfo, "sub" | "name">, listing: (id: string) => string): string {
+  const who = step.actor === "member" ? "회원" : step.actor === "system" ? "자동으로" : staffName(step.actor, me);
+  return `${who} · ${whatText(step, me, listing)}`;
+}
+
+function whatText(
+  { kind, detail, actor, listing_id }: DealStep,
+  me: Pick<SessionInfo, "sub" | "name">,
+  listing: (id: string) => string,
+): string {
+  const said = detail as { to?: string; reached?: boolean; answer?: keyof typeof ANSWER; on?: string | null; reason?: keyof typeof END_REASON };
+  const which = listing_id ? ` · ${listing(listing_id)}` : "";
+  switch (kind) {
+    case "asked":
+      return "의뢰했습니다";
+    case "changed":
+      return "조건을 고쳤습니다";
+    case "assigned":
+      return said.to && said.to !== actor ? `맡은 사람이 바뀌었습니다 · ${staffName(said.to, me)}` : "맡았습니다";
+    case "called":
+      return said.reached ? "통화했습니다" : "전화를 받지 않았습니다";
+    case "sent":
+      return `매물을 보냈습니다${which}`;
+    case "unsent":
+      return `보낸 매물을 거뒀습니다${which}`;
+    case "answered":
+      return `「${(said.answer && ANSWER[said.answer]) || "대답"}」${which}`;
+    case "next_contact":
+      return said.on ? `다음에 연락할 날을 정했습니다 · ${formatDay(said.on)}` : "다음에 연락할 날을 지웠습니다";
+    case "memo":
+      return "메모를 남겼습니다";
+    case "ended":
+      return `의뢰를 끝냈습니다${said.reason ? ` · ${END_REASON[said.reason]}` : ""}`;
+    default:
+      return "이 화면이 아직 모르는 일입니다";
+  }
+}
+
+export const CONSENT_PENDING = "회원이 바뀐 약관에 아직 답하지 않았습니다. 답하기 전에는 연락처와 회원이 적은 글을 볼 수 없습니다.";
+
+const REASON: Record<string, string> = {
+  consent_required: CONSENT_PENDING,
+  request_ended: "이미 끝난 의뢰입니다.",
+  not_offered: "지금 보낼 수 없는 매물입니다. 내렸거나 공개 범위가 바뀌었습니다.",
+  member_suspended: "정지된 회원입니다. 매물을 보낼 수 없습니다.",
+  called_too_few: "서로 다른 날 세 번 전화한 기록이 있어야 이 이유로 끝낼 수 있습니다.",
+  version_changed: "그 사이에 의뢰가 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 누르세요.",
+};
+
+/** What a refused look or act on a request means to staff. */
+export function dealRefusal(error: Error): string {
+  if (!(error instanceof ApiError)) return "서버에 닿지 못했습니다. 잠시 뒤 다시 하세요.";
+  const why = REASON[error.reason ?? ""];
+  if (why) return why;
+  if (error.status === 403) return "의뢰 담당만 할 수 있습니다. 관리자에게 권한을 받아 주세요.";
+  if (error.status === 404) return "없는 의뢰입니다.";
+  if (error.status === 422) return "적은 글이 너무 길거나 날짜가 맞지 않습니다.";
+  return "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
+}

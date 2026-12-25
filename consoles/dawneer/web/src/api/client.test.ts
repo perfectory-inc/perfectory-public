@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, DawneerClient, loadSession, NotSignedIn, type Fetch, type SessionInfo } from "./client";
 
-const SESSION: SessionInfo = { sub: "1", name: "Synthetic", email: "s@example.test", roles: [], csrf: "csrf-value", ends_in_seconds: 1800 };
+const SESSION: SessionInfo = { sub: "1", name: "Synthetic", email: "s@example.test", roles: [], csrf: "csrf-value", gongzzang: "https://site.example.test", ends_in_seconds: 1800 };
 const ITEM = "00000000-0000-5000-8000-000000000001";
 
 function recording(status = 200, body: unknown = {}) {
@@ -52,6 +52,21 @@ describe("DawneerClient", () => {
     expect(calls[0]?.init.method).toBe("POST");
     expect(headers.get("x-dawneer-csrf")).toBe("csrf-value");
     expect(headers.get("idempotency-key")).toBe("decide-key-0001");
+  });
+
+  it("asks an unanswered act again under the same key, and an answered one under a new one", async () => {
+    const sent: Headers[] = [];
+    const answers = [503, 200, 409, 200];
+    const fetchImpl: Fetch = async (_, init) => {
+      sent.push(new Headers(init?.headers));
+      return new Response("{}", { status: answers.shift() ?? 200 });
+    };
+    const client = new DawneerClient(SESSION, fetchImpl);
+    for (const _ of [1, 2, 3, 4]) await client.recordDealStep(ITEM, 3, { kind: "called", reached: true }).catch(() => {});
+    const [lost, again, refused, next] = sent.map((headers) => headers.get("idempotency-key"));
+    expect(again).toBe(lost);
+    expect(new Set([again, refused, next]).size).toBe(3);
+    expect(sent[0]?.get("if-match")).toBe('"3"');
   });
 
   it("a dry run carries no idempotency key and stores nothing", async () => {
