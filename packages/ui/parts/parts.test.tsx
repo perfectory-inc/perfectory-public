@@ -1079,6 +1079,23 @@ test("지난 글을 읽는 중에 받은 글은 자리를 옮기지 않고 단�
   expect(box.scrollTop).toBe(900);
 });
 
+test("글만 긴 판은 글자판으로 굴릴 수 있고, 누를 것이 있거나 다 보이면 멈추는 자리가 하나 더 생기지 않는다", () => {
+  const long = (inside: ReactElement) => (
+    <Panel open title="실거래">
+      {inside}
+    </Panel>
+  );
+  const { container, rerender } = render(long(<p>2026년 10월</p>));
+  const box = container.querySelector(".scroll__box") as HTMLElement;
+  expect(box.hasAttribute("tabindex")).toBe(false);
+  Object.defineProperties(box, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+  fireEvent.scroll(box);
+  expect(box.tabIndex).toBe(0);
+  rerender(long(<a href="/deals">모두 보기</a>));
+  fireEvent.scroll(box);
+  expect(box.hasAttribute("tabindex")).toBe(false);
+});
+
 test("ChatBubbles 는 위 끝에서 지난 글을 한 번만 부르고, 글이 붙으면 다시 부르고, 못 부르면 단추를 준다", async () => {
   let reach: () => void = noop;
   const real = window.IntersectionObserver;
