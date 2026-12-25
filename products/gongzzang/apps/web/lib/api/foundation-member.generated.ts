@@ -328,7 +328,7 @@ export interface paths {
         /** 나의 의뢰들, 새것부터. 끝난 것도 나온다. */
         get: operations["myDealRequests"];
         put?: never;
-        /** 공장 찾기 도움받기를 의뢰한다. 개수에 한도가 없고, 열린 의뢰가 있으면 같은 담당자가 맡는다. `listing_id` 를 적으면 그 직거래 매물의 중개를 맡긴다. */
+        /** 공장 찾기 도움받기나 중개 맡기기를 의뢰한다: 어느 쪽인지는 `purpose` 가 말한다. 개수에 한도가 없고, 열린 의뢰가 있으면 같은 담당자가 맡는다. 파는 의뢰를 해도 매물은 담당자가 계약을 적을 때까지 그대로다. */
         post: operations["newDealRequest"];
         delete?: never;
         options?: never;
@@ -1133,7 +1133,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 담당자가 한 일을 적는다: 맡음, 전화, 거둠, 다음에 연락할 날, 메모, 끝냄. */
+        /** 담당자가 한 일을 적는다: 맡음, 전화, 거둠, 올림, 중개 계약, 매매 계약과 깨짐, 다음에 연락할 날, 메모, 끝냄. */
         post: operations["recordDealStep"];
         delete?: never;
         options?: never;
@@ -1931,7 +1931,7 @@ export interface components {
             sent: boolean;
         };
         /**
-         * @description 찾는 매물의 분류.
+         * @description 매물의 분류.
          * @enum {string}
          */
         DealCategory: "factory" | "warehouse" | "land";
@@ -1940,7 +1940,22 @@ export interface components {
          * @enum {string}
          */
         DealClosing: "traded" | "traded_elsewhere" | "withdrawn" | "unreachable";
-        /** @description 찾는 조건. 적지 않은 것은 묻지 않는다. */
+        /** @description 파는 곳과 산업단지. */
+        DealComplex: {
+            /**
+             * Format: date
+             * @description 공장설립 완료신고를 한 날. 안일 때만.
+             */
+            completed_on?: string | null;
+            /** @description 산업단지 안인가. */
+            inside: components["schemas"]["DealComplexInside"];
+        };
+        /**
+         * @description 산업단지 안인가.
+         * @enum {string}
+         */
+        DealComplexInside: "yes" | "no" | "unknown";
+        /** @description 조건. 적지 않은 것은 묻지 않는다. 사는 의뢰는 지역부터 건물 면적까지, 파는 의뢰는 `site`, `leaseback`, `complex` 만 적는다. */
         DealConditions: {
             /**
              * Format: double
@@ -1959,6 +1974,8 @@ export interface components {
              * @default []
              */
             categories: components["schemas"]["DealCategory"][];
+            /** @default null */
+            complex: null | components["schemas"]["DealComplex"];
             /**
              * Format: double
              * @description 가장 넓은 대지 면적 (㎡).
@@ -1971,6 +1988,8 @@ export interface components {
              * @default null
              */
             land_area_min_m2: number | null;
+            /** @default null */
+            leaseback: null | components["schemas"]["DealLeaseback"];
             /**
              * Format: int64
              * @description 가장 높은 매매가 (원).
@@ -1988,6 +2007,8 @@ export interface components {
              * @default []
              */
             regions: string[];
+            /** @default null */
+            site: null | components["schemas"]["DealSite"];
         };
         /** @description 한 사람의 연락처. */
         DealContact: {
@@ -2006,6 +2027,27 @@ export interface components {
          * @enum {string}
          */
         DealHandledBy: "platform_brokerage" | "direct";
+        /** @description 팔고 월세로 더 쓰는 조건. 정하지 않은 것은 비운다. */
+        DealLeaseback: {
+            /**
+             * Format: int64
+             * @description 바라는 보증금 (원).
+             * @default null
+             */
+            deposit_krw: number | null;
+            /**
+             * Format: date
+             * @description 나갈 날.
+             * @default null
+             */
+            leave_on: string | null;
+            /**
+             * Format: int64
+             * @description 바라는 월세 (원).
+             * @default null
+             */
+            monthly_rent_krw: number | null;
+        };
         /** @description 받은 매물 하나. */
         DealListing: {
             answer: null | components["schemas"]["DealAnswer"];
@@ -2095,10 +2137,10 @@ export interface components {
             version: number;
         };
         /**
-         * @description 무엇에 쓸 곳을 찾나.
+         * @description 무엇을 하려고 하는 의뢰인가. 앞의 넷은 사는 의뢰, 뒤의 둘은 파는 의뢰다.
          * @enum {string}
          */
-        DealPurpose: "own_use" | "rental_income" | "development" | "undecided";
+        DealPurpose: "own_use" | "rental_income" | "development" | "undecided" | "plain" | "leaseback";
         /** @description 나의 의뢰 하나. */
         DealRequest: {
             /** @description 조건. */
@@ -2124,19 +2166,26 @@ export interface components {
              * @description 동의할 때 본 요율: 거래금액의 몇 퍼센트인가.
              */
             fee_percent: number;
+            /**
+             * Format: uuid
+             * @description 파는 매물(`GET /v1/listings/{listing_id}`). 사는 의뢰거나, 주소로 맡겨 담당자가 아직 올리지 않았으면 null.
+             */
+            listing_id: string | null;
             must_agree_again: null | components["schemas"]["DealAgain"];
             /**
              * Format: int64
              * @description 아직 보지 않은 받은 매물 수.
              */
             new_listings: number;
-            /** @description 무엇에 쓸 곳인가. */
+            /** @description 무엇을 하려고 하는 의뢰인가. */
             purpose: components["schemas"]["DealPurpose"];
             /**
              * Format: uuid
              * @description 의뢰.
              */
             request_id: string;
+            /** @description 사는 의뢰인가 파는 의뢰인가. */
+            side: components["schemas"]["DealSide"];
             /** @description 지금 상태. */
             status: components["schemas"]["DealStatus"];
             /**
@@ -2145,13 +2194,13 @@ export interface components {
              */
             version: number;
         };
-        /** @description 의뢰 고치기. 보낸 것이 전부이고, 뺀 조건은 없어진다. */
+        /** @description 의뢰 고치기. 보낸 것이 전부이고, 뺀 조건은 없어진다. 사는 의뢰를 파는 의뢰로 바꾸거나 파는 매물을 바꿀 수는 없다. */
         DealRequestChange: {
             /** @description 조건. */
             conditions: components["schemas"]["DealConditions"];
             /** @description 담당자에게 할 말. */
             note?: string | null;
-            /** @description 무엇에 쓸 곳인가. */
+            /** @description 무엇을 하려고 하는 의뢰인가. */
             purpose: components["schemas"]["DealPurpose"];
         };
         /** @description 나의 의뢰 하나와 받은 매물들. */
@@ -2172,17 +2221,36 @@ export interface components {
             listing_id: string;
         };
         /**
+         * @description 사는 의뢰인가 파는 의뢰인가.
+         * @enum {string}
+         */
+        DealSide: "buy" | "sell";
+        /** @description 올린 매물 없이 맡기는 곳. */
+        DealSite: {
+            /** @description 대표 주소. */
+            address: string;
+            /** @description 분류. */
+            category: components["schemas"]["DealCategory"];
+            /** @description 필지의 장소 id 들, 맨 앞이 대표. */
+            place_ids: string[];
+            /**
+             * Format: int64
+             * @description 바라는 매매가 (원). 정하지 않았으면 비운다.
+             */
+            price_krw?: number | null;
+        };
+        /**
          * @description 의뢰가 지금 어디까지 왔나.
          * @enum {string}
          */
-        DealStatus: "received" | "working" | "ended";
+        DealStatus: "received" | "working" | "settling" | "ended";
         /** @description 의뢰에 있었던 일 하나. */
         DealStep: {
             /** @description 누가: `member`, `system`, 아니면 직원의 id(`assigned_to` 와 같은 값). */
             actor: string;
             /** @description 자세한 것. */
             detail: unknown;
-            /** @description 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`). */
+            /** @description 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, listed 맡은 곳을 매물로 올림, contracted 매수자와 중개 계약함(`detail.starts_on`, `detail.ends_on`), `sale_signed` 매매 계약함(`detail.signed_on`, `detail.settle_on`), `sale_broken` 매매 계약이 깨짐, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`). */
             kind: string;
             /**
              * Format: uuid
@@ -2214,6 +2282,48 @@ export interface components {
              * @description 매물.
              */
             listing_id: string;
+        } | {
+            /** @enum {string} */
+            kind: "listed";
+            /**
+             * Format: uuid
+             * @description 올린 매물.
+             */
+            listing_id: string;
+        } | {
+            /**
+             * Format: date
+             * @description 끝나는 날.
+             */
+            ends_on: string;
+            /** @enum {string} */
+            kind: "contracted";
+            /**
+             * Format: date
+             * @description 시작일.
+             */
+            starts_on: string;
+        } | {
+            /** @enum {string} */
+            kind: "sale_signed";
+            /**
+             * Format: uuid
+             * @description 계약한 매물: 이 의뢰에 보낸 매물이나, 파는 의뢰의 매물.
+             */
+            listing_id: string;
+            /**
+             * Format: date
+             * @description 잔금을 치를 날.
+             */
+            settle_on: string;
+            /**
+             * Format: date
+             * @description 계약한 날.
+             */
+            signed_on: string;
+        } | {
+            /** @enum {string} */
+            kind: "sale_broken";
         } | {
             /** @enum {string} */
             kind: "next_contact";
@@ -2641,7 +2751,8 @@ export interface components {
             conditions: components["schemas"]["DealConditions"];
             /**
              * Format: uuid
-             * @description 중개를 맡기는 직거래 매물. 열린 의뢰가 있으면 새로 만들지 않고 가장 새 의뢰에 더하며, 그때 나머지 칸은 쓰지 않는다.
+             * @description 사는 의뢰면 중개를 맡기는 직거래 매물: 찾는 중인 의뢰가 있으면 새로 만들지 않고 가장 새 의뢰에 더하며, 그때 나머지 칸은 쓰지 않는다.
+             *     파는 의뢰면 파는 나의 매물: 매물마다 의뢰 하나라 이미 맡긴 매물이면 그 의뢰가 온다. 올린 매물이 아니면 비우고 `conditions.site` 를 적는다.
              */
             listing_id?: string | null;
             /** @description 담당자에게 할 말. 담당자만 본다. */
@@ -2651,7 +2762,7 @@ export interface components {
              * @description 회원이 본 요율과 문구의 판(`GET /v1/deal-notice` 의 `version`).
              */
             notice_version: number;
-            /** @description 무엇에 쓸 곳인가. */
+            /** @description 무엇을 하려고 하는 의뢰인가. */
             purpose: components["schemas"]["DealPurpose"];
         };
         /** @description 담당자가 한 일. */
@@ -2948,19 +3059,26 @@ export interface components {
                  * @description 동의할 때 본 요율: 거래금액의 몇 퍼센트인가.
                  */
                 fee_percent: number;
+                /**
+                 * Format: uuid
+                 * @description 파는 매물(`GET /v1/listings/{listing_id}`). 사는 의뢰거나, 주소로 맡겨 담당자가 아직 올리지 않았으면 null.
+                 */
+                listing_id: string | null;
                 must_agree_again: null | components["schemas"]["DealAgain"];
                 /**
                  * Format: int64
                  * @description 아직 보지 않은 받은 매물 수.
                  */
                 new_listings: number;
-                /** @description 무엇에 쓸 곳인가. */
+                /** @description 무엇을 하려고 하는 의뢰인가. */
                 purpose: components["schemas"]["DealPurpose"];
                 /**
                  * Format: uuid
                  * @description 의뢰.
                  */
                 request_id: string;
+                /** @description 사는 의뢰인가 파는 의뢰인가. */
+                side: components["schemas"]["DealSide"];
                 /** @description 지금 상태. */
                 status: components["schemas"]["DealStatus"];
                 /**
@@ -3030,6 +3148,11 @@ export interface components {
                 /** @description 연락할 날이 됐는데 그날부터 아무 일도 하지 않았다. 목록의 맨 위에 온다. */
                 due: boolean;
                 end_reason: null | components["schemas"]["DealEndReason"];
+                /**
+                 * Format: uuid
+                 * @description 파는 매물. 사는 의뢰거나 아직 올린 매물이 없으면 null.
+                 */
+                listing_id: string | null;
                 must_agree_again: null | components["schemas"]["DealAgain"];
                 /**
                  * Format: date
@@ -3041,7 +3164,7 @@ export interface components {
                  * @description 사람이 부르는 의뢰 번호.
                  */
                 number: number;
-                /** @description 무엇에 쓸 곳인가. */
+                /** @description 무엇을 하려고 하는 의뢰인가. */
                 purpose: components["schemas"]["DealPurpose"];
                 /**
                  * Format: uuid
@@ -3053,6 +3176,13 @@ export interface components {
                  * @description 보낸 매물 수.
                  */
                 sent_count: number;
+                /**
+                 * Format: date
+                 * @description 잔금을 치를 날. 계약한 의뢰만.
+                 */
+                settle_on: string | null;
+                /** @description 사는 의뢰인가 파는 의뢰인가. */
+                side: components["schemas"]["DealSide"];
                 /** @description 지금 상태. */
                 status: components["schemas"]["DealStatus"];
                 /** @description 정지된 회원의 의뢰다. 매물을 새로 보낼 수 없다. */
@@ -3386,6 +3516,12 @@ export interface components {
              * @description 회원이 본 요율: 거래금액의 몇 퍼센트인가.
              */
             fee_percent: number;
+            listing: null | components["schemas"]["DealListingCard"];
+            /**
+             * Format: uuid
+             * @description 파는 매물. 사는 의뢰거나 아직 올린 매물이 없으면 null.
+             */
+            listing_id: string | null;
             /** @description 보낸 매물과 회원이 중개를 맡긴 매물들, 새것부터. */
             listings: components["schemas"]["StaffDealListing"][];
             /**
@@ -3408,13 +3544,20 @@ export interface components {
             number: number;
             /** @description 같은 회원의 다른 열린 의뢰들. 같은 담당자가 맡는다. */
             other_requests: components["schemas"]["OtherDealRequest"][];
-            /** @description 무엇에 쓸 곳인가. */
+            /** @description 무엇을 하려고 하는 의뢰인가. */
             purpose: components["schemas"]["DealPurpose"];
             /**
              * Format: uuid
              * @description 의뢰.
              */
             request_id: string;
+            /**
+             * Format: date
+             * @description 잔금을 치를 날. 계약했을 때만(`settling`).
+             */
+            settle_on: string | null;
+            /** @description 사는 의뢰인가 파는 의뢰인가. */
+            side: components["schemas"]["DealSide"];
             /** @description 지금 상태. */
             status: components["schemas"]["DealStatus"];
             /** @description 있었던 일, 새것부터 200개까지. */
@@ -3446,6 +3589,11 @@ export interface components {
             /** @description 연락할 날이 됐는데 그날부터 아무 일도 하지 않았다. 목록의 맨 위에 온다. */
             due: boolean;
             end_reason: null | components["schemas"]["DealEndReason"];
+            /**
+             * Format: uuid
+             * @description 파는 매물. 사는 의뢰거나 아직 올린 매물이 없으면 null.
+             */
+            listing_id: string | null;
             must_agree_again: null | components["schemas"]["DealAgain"];
             /**
              * Format: date
@@ -3457,7 +3605,7 @@ export interface components {
              * @description 사람이 부르는 의뢰 번호.
              */
             number: number;
-            /** @description 무엇에 쓸 곳인가. */
+            /** @description 무엇을 하려고 하는 의뢰인가. */
             purpose: components["schemas"]["DealPurpose"];
             /**
              * Format: uuid
@@ -3469,6 +3617,13 @@ export interface components {
              * @description 보낸 매물 수.
              */
             sent_count: number;
+            /**
+             * Format: date
+             * @description 잔금을 치를 날. 계약한 의뢰만.
+             */
+            settle_on: string | null;
+            /** @description 사는 의뢰인가 파는 의뢰인가. */
+            side: components["schemas"]["DealSide"];
             /** @description 지금 상태. */
             status: components["schemas"]["DealStatus"];
             /** @description 정지된 회원의 의뢰다. 매물을 새로 보낼 수 없다. */
@@ -4981,7 +5136,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 같은 열쇠로 이미 만든 의뢰, 또는 매물을 더한 열린 의뢰. */
+            /** @description 같은 열쇠로 이미 만든 의뢰, 매물을 더한 열린 의뢰, 또는 그 매물을 이미 맡긴 나의 의뢰. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5013,21 +5168,21 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 맡기려는 매물이 지금 볼 수 있는 매물이 아니다(`no_such_listing`). */
+            /** @description 맡기려는 매물이 지금 볼 수 있는 매물이 아니거나, 파는 의뢰인데 내가 맡길 수 있는 매물이 아니다(`no_such_listing`). */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 요율이나 문구가 바뀌었거나(`notice_changed`: `GET /v1/deal-notice` 를 다시 읽어 보인다), 나의 매물이거나(`own_listing`), 파는 매물이 아니다(`not_offered`). */
+            /** @description 파는 의뢰인데 아직 공개되지 않은 매물이거나(`not_published`), 같은 사업자의 다른 분이 이미 맡겼다(`already_entrusted`). 요율이나 문구가 바뀌었거나(`notice_changed`: `GET /v1/deal-notice` 를 다시 읽어 보인다), 나의 매물이거나(`own_listing`), 파는 매물이 아니다(`not_offered`). */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 조건이 맞지 않거나, 직거래가 아닌 매물의 중개를 맡겼다. */
+            /** @description 조건이 맞지 않거나, 파는 의뢰에 `listing_id` 와 `conditions.site` 가운데 하나가 아니거나, 직거래가 아닌 매물의 중개를 맡겼다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5140,7 +5295,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 조건이 맞지 않다. */
+            /** @description 조건이 맞지 않거나, 사는 의뢰를 파는 의뢰로 바꾸거나 그 반대다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7084,8 +7239,10 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description 이 상태인 것. 없으면 끝나지 않은 것 모두. */
-                status?: "received" | "working" | "ended";
-                /** @description 이 시군구(5자리)에서 찾는 것. 어디든 좋다는 의뢰도 들어간다. */
+                status?: "received" | "working" | "settling" | "ended";
+                /** @description 사는 의뢰만, 또는 파는 의뢰만. 없으면 모두. */
+                side?: "buy" | "sell";
+                /** @description 이 시군구(5자리)에서 찾거나 파는 것. 어디든 좋다는 의뢰와 어디인지 아직 모르는 의뢰도 들어간다. */
                 region?: string;
                 /** @description 누가 맡은 것. 없으면 모두. */
                 assigned?: "me" | "nobody";
@@ -7244,6 +7401,13 @@ export interface operations {
             };
             /** @description 그런 의뢰가 없다. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 파는 의뢰다. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7454,6 +7618,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 파는 의뢰다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {
                 headers: {
@@ -7509,7 +7680,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 끝난 의뢰거나(`request_ended`), 보낸 매물이 아니거나(`not_offered`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`). */
+            /** @description 끝난 의뢰거나(`request_ended`), 보낸 매물이나 이 의뢰의 매물이나 중개법인의 매물이 아니거나(`not_offered`), 다른 의뢰가 파는 매물이거나(`already_entrusted`), 맡지 않은 의뢰의 매매 계약이거나 하지 않은 계약이 깨졌다고 했거나(`wrong_stage`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7523,7 +7694,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 메모나 날이 맞지 않다. */
+            /** @description 메모나 날이 맞지 않거나, 사는 의뢰와 파는 의뢰를 바꾸어 적었다. */
             422: {
                 headers: {
                     [name: string]: unknown;

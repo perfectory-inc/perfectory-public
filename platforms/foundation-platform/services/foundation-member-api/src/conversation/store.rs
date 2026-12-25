@@ -533,8 +533,10 @@ pub async fn contact(
     .await
 }
 
-/// The conversation `member_id`'s side, their business's now or their own, began about `listing_id` with who has it now
-/// (`contact`), for one with who had it before is another; the last begun, when they may not open it now.
+/// The conversation `member_id`'s side began about `listing_id` with who has it now (`contact`).
+///
+/// One with who had it before is another. The last begun, when they may not open it now. A side is a member's business,
+/// or their own.
 ///
 /// # Errors
 /// The store cannot be read.
