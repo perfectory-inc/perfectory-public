@@ -7,14 +7,14 @@ import { useQuery } from "@tanstack/react-query";
 import { uniq } from "es-toolkit";
 import { useMemo, useState } from "react";
 
-import type { AwsLane, DawneerClient, PipelineGraph } from "../api/client";
+import type { AwsLane, DataStatus, DawneerClient, PipelineGraph } from "../api/client";
 import { type Dataset, datasetsOf, findDatasets, STAGES, type Stage } from "../lib/dataFlow";
 import { FLOW_TABS, type FlowFocus, flowHref, type FlowTab } from "../lib/routes";
 import { Failed } from "../parts/Failed";
 import { ListAndOne } from "../parts/ListAndOne";
 import { PageButtons } from "../parts/PageButtons";
+import { DataStatusTab, StateBadge, useDataStatus } from "./DataStatusTab";
 import { FlowOne } from "./FlowOne";
-import { Freshness } from "./Freshness";
 
 const PAGE = 50;
 const options = <Word extends string>(words: readonly Word[]) => words.map((word) => ({ value: word, label: word }));
@@ -36,6 +36,8 @@ export function FlowPage({ client, tab, focus }: { client: DawneerClient; tab: F
     staleTime: 300_000,
   });
   const flow = useMemo<Flow | undefined>(() => read.data && { ...read.data, datasets: datasetsOf(read.data.graph, read.data.lanes) }, [read.data]);
+  const status = useDataStatus(client);
+  const states = status.data?.current && !status.isError ? status.data.datasets : undefined;
   const failed = read.isError && (
     <Failed title="데이터 흐름을 불러오지 못했습니다" why="서버가 답하지 않았습니다. 잠시 뒤 다시 하세요." query={read} />
   );
@@ -61,10 +63,10 @@ export function FlowPage({ client, tab, focus }: { client: DawneerClient; tab: F
               }}
             />
           </Stack>
-          {tab === "freshness" ? (
-            <Freshness client={client} openedId={focus?.id} />
+          {tab === "status" ? (
+            <DataStatusTab read={status} lanes={flow?.lanes} openedId={focus?.id} />
           ) : (
-            <Card gap="16">{failed || <DatasetTable datasets={flow?.datasets} openedId={focus?.id} />}</Card>
+            <Card gap="16">{failed || <DatasetTable datasets={flow?.datasets} states={states} openedId={focus?.id} />}</Card>
           )}
         </Stack>
       }
@@ -74,7 +76,16 @@ export function FlowPage({ client, tab, focus }: { client: DawneerClient; tab: F
 }
 
 /** Every dataset in the order data goes through the steps, found by name, step and what makes it. */
-function DatasetTable({ datasets, openedId }: { datasets: Dataset[] | undefined; openedId: string | undefined }) {
+function DatasetTable({
+  datasets,
+  states,
+  openedId,
+}: {
+  datasets: Dataset[] | undefined;
+  /** Only when they were judged just now. */
+  states: DataStatus["datasets"] | undefined;
+  openedId: string | undefined;
+}) {
   const [shown, setShown] = useState<{ words: string; stage?: Stage | undefined; made?: string | undefined; from: number }>({ words: "", from: 0 });
   const show = (change: Partial<typeof shown>) => setShown({ ...shown, from: 0, ...change });
   const { words, stage, made, from } = shown;
@@ -108,6 +119,18 @@ function DatasetTable({ datasets, openedId }: { datasets: Dataset[] | undefined;
               wide: true,
               cell: (one) => <TextButton href={flowHref("catalog", { kind: "dataset", id: one.id })}>{one.title}</TextButton>,
             },
+            ...(states
+              ? [
+                  {
+                    title: "상태",
+                    nowrap: true,
+                    cell: ({ id }: Dataset) => {
+                      const state = states[id];
+                      return state ? <StateBadge state={state} /> : "-";
+                    },
+                  },
+                ]
+              : []),
             { title: "단계", nowrap: true, cell: (one) => one.stage },
             { title: "만드는 방법", nowrap: true, cell: (one) => one.made },
             { title: "재료", align: "end", nowrap: true, cell: (one) => formatNumber(one.from.length) },
