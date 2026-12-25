@@ -7,6 +7,19 @@ ALTER TABLE member.deal_offer
     DROP CONSTRAINT deal_offer_answer_check,
     ADD CONSTRAINT deal_offer_answer_check CHECK (answer IN ('visit', 'broker', 'direct', 'known', 'no'));
 
+-- What a member found is not shown to them for it: they see it while who lists it lets them.
+CREATE OR REPLACE VIEW member.shown_listing AS
+    SELECT r.member_id, f.listing_id
+      FROM member.deal_request r
+      JOIN member.deal_offer s USING (request_id)
+      JOIN listing.offer f USING (listing_id)
+     WHERE r.status <> 'ended' AND s.sent AND NOT s.by_member
+    UNION ALL
+    SELECT m.member_id, f.listing_id
+      FROM listing.offer f
+     CROSS JOIN member.deal_brokerage b
+      JOIN member.membership_current m ON m.organization_id = b.organization_id AND m.role IN ('representative', 'broker');
+
 -- The listings left to the brokerage that takes requests, while its agent may act on them.
 CREATE VIEW member.deal_entrusted AS
 SELECT o.request_id, o.listing_id

@@ -568,19 +568,26 @@ pub struct Sent {
 }
 
 /// The listings ever sent for `request_id`, newest first. One taken back, off the market, or closed with the request has
-/// no card.
+/// no card; nor, for its member (`theirs`), one they found and may no longer see.
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn sent(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Vec<Sent>> {
+pub async fn sent(
+    reads: &mut PgConnection,
+    request_id: Uuid,
+    theirs: bool,
+) -> sqlx::Result<Vec<Sent>> {
     sqlx::query_as(&format!(
         "SELECT o.listing_id, o.sent, o.sent_at, o.by_member, o.seen_at IS NOT NULL AS seen, o.answer, o.answered_at, \
                 (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = o.listing_id \
-                    AND o.sent AND (r.status <> 'ended' OR f.visibility = 'public')) card) AS card \
+                    AND o.sent AND (f.visibility = 'public' OR (r.status <> 'ended' AND (NOT $2 OR NOT o.by_member \
+                        OR EXISTS (SELECT FROM listing.contactable c \
+                                    WHERE c.listing_id = o.listing_id AND c.member_id = r.member_id))))) card) AS card \
          FROM member.deal_offer o JOIN member.deal_request r USING (request_id) \
          WHERE o.request_id = $1 ORDER BY o.sent_at DESC, o.listing_id"
     ))
     .bind(request_id)
+    .bind(theirs)
     .fetch_all(reads)
     .await
 }
@@ -616,21 +623,24 @@ pub async fn is_sent(
     .await
 }
 
-/// Sends `listing_id` for `request_id`, anew when it was taken back: its member is asked again.
+/// Sends `listing_id` for `request_id`, unless an agent did: whether it was. Its member is asked anew of one taken back,
+/// and what they answered of one they found stands.
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn send(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) VALUES ($1, $2, true, now()) \
+pub async fn send(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> sqlx::Result<bool> {
+    let sent = sqlx::query(
+        "INSERT INTO member.deal_offer AS o (request_id, listing_id, sent, sent_at) VALUES ($1, $2, true, now()) \
          ON CONFLICT (request_id, listing_id) DO UPDATE \
-             SET sent = true, sent_at = now(), seen_at = NULL, answer = NULL, answered_at = NULL, by_member = false",
+             SET sent = true, sent_at = now(), seen_at = NULL, by_member = false, \
+                 answer = CASE WHEN o.sent THEN o.answer END, answered_at = CASE WHEN o.sent THEN o.answered_at END \
+             WHERE NOT o.sent OR o.by_member",
     )
     .bind(request_id)
     .bind(listing_id)
     .execute(tx)
     .await?;
-    Ok(())
+    Ok(sent.rows_affected() > 0)
 }
 
 /// Puts `listing_id`, which its member found themselves, among those of `request_id`, unless it is there.
@@ -1123,6 +1133,11 @@ pub async fn look(
     (request_id, listing_id): (Uuid, Uuid),
     seller_id: Uuid,
 ) -> sqlx::Result<bool> {
+    // Two at once would each count without the other.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('seller_look:' || $1::text, 0))")
+        .bind(staff_id)
+        .execute(&mut *tx)
+        .await?;
     let others: i64 = sqlx::query_scalar(&format!(
         "SELECT count(DISTINCT o.owner_member_id) FROM member.seller_look k JOIN listing.listing_of o USING (listing_id) \
          WHERE k.staff_id = $1 AND k.looked_on = {TODAY} AND o.owner_member_id <> $2"
