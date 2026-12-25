@@ -288,6 +288,15 @@ fn point_of(
         .unwrap_or_default())
 }
 
+/// Whether the copy has `table`: the service is deployed before the lane writes a copy with a new one.
+pub(crate) fn holds(connection: &duckdb::Connection, table: &str) -> anyhow::Result<bool> {
+    Ok(connection.query_row(
+        "SELECT count(*) = 1 FROM duckdb_tables() WHERE database_name = current_database() AND table_name = ?",
+        [table],
+        |row| row.get(0),
+    )?)
+}
+
 /// The one complex the point `(lon, lat)` lies in, by the even-odd rule over the boundaries' edges: a line east from
 /// it crosses the boundary it is inside of an odd number of times. An edge holds its south end and not its north, so a
 /// point on the line two complexes share is never in both.
@@ -296,13 +305,7 @@ fn complex_of(
     state: &AppState,
     (lon, lat): (f64, f64),
 ) -> anyhow::Result<Option<String>> {
-    // The service is deployed before the lane writes a copy with the edges: until then no complex is known.
-    let held: bool = connection.query_row(
-        "SELECT count(*) = 1 FROM duckdb_tables() WHERE database_name = current_database() AND table_name = ?",
-        [state.complex_table.as_ref()],
-        |row| row.get(0),
-    )?;
-    if !held {
+    if !holds(connection, &state.complex_table)? {
         return Ok(None);
     }
     let mut inside = connection
