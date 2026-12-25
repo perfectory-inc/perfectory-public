@@ -952,6 +952,7 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
             // Kept for their own days (`erasure::EXPIRIES`).
             "consent",
             "left_identity",
+            "conversation_report",
             // The mark of a test member, no person's.
             "synthetic_member",
             // They go with the newest version or answer they are.
