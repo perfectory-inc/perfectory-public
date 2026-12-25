@@ -502,6 +502,35 @@ fn a_deal_no_candidate_links_lists_its_candidates_with_their_accuracy() -> anyho
 }
 
 #[test]
+fn a_candidate_the_records_contradict_is_not_listed() -> anyhow::Result<()> {
+    // One parcel has the deal's area and kept its owner; the other was sold in time and has another
+    // area. The deal is on neither. Without the first one's owner on record, it is listed.
+    let (sized, sold) = (pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
+    let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
+    let land = [
+        (sized.clone(), "공장용지", 800.0),
+        (sold.clone(), "공장용지", 500.0),
+    ];
+    let kept_owner = (sized.clone(), "2090-01-01", "소유권이전");
+    let ownership = [
+        (sold.clone(), "2098-05-01", "소유권이전"),
+        (pnu(OTHER, 999, 0), "2098-12-01", "소유권이전"),
+        kept_owner,
+    ];
+    let parcels = [sized.clone(), sold];
+    let connection = inputs(&deals, &[], &parcels, &land, &ownership)?;
+    place(&connection, &inference(true))?;
+    assert!(scored(&connection)?.is_empty());
+    let connection = inputs(&deals, &[], &parcels, &land, &ownership[..2])?;
+    place(&connection, &inference(true))?;
+    assert_eq!(
+        scored(&connection)?,
+        [("m-1".to_owned(), sized, CANDIDATE.to_owned(), 0.4, None)]
+    );
+    Ok(())
+}
+
+#[test]
 fn a_main_building_whose_floor_area_is_the_deal_s_links_the_parcel_it_stands_on(
 ) -> anyhow::Result<()> {
     // Two parcels match the area and neither was sold (each about 0.5 alone);
