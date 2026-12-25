@@ -21,7 +21,7 @@ use crate::parcel_nearby_stage::Source;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "4";
+pub const CODE_VERSION: &str = "5";
 
 /// The place-id release.
 pub const BRIDGE_SOURCE: lakehouse_domain::TableName =
@@ -126,6 +126,16 @@ fn regions(connection: &Connection, source: &Source<'_>) -> anyhow::Result<Vec<S
         .collect()
 }
 
+/// The contract of `table` as the tables are kept: the bridge's own constant still says it is replaced whole.
+fn listed(
+    table: lakehouse_domain::TableName,
+) -> anyhow::Result<&'static lakehouse_domain::LakehouseTableContract> {
+    industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.table_name == table)
+        .with_context(|| format!("no lakehouse contract for {table}"))
+}
+
 /// The current rows of `table` (the registry or the bridge) at `source` among the keys `within`.
 fn current_lines_sql(
     connection: &Connection,
@@ -134,10 +144,7 @@ fn current_lines_sql(
     columns: &[&str],
     within: &str,
 ) -> anyhow::Result<String> {
-    let contract = industrial_complex_lakehouse_contracts()
-        .iter()
-        .find(|contract| contract.table_name == table)
-        .with_context(|| format!("no lakehouse contract for {table}"))?;
+    let contract = listed(table)?;
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{table} keeps no versions per key"))?;
@@ -154,29 +161,39 @@ fn current_lines_sql(
 /// The one reader of the bridge: a caller names [`BRIDGE_SOURCE`] among its inputs (its pin) and
 /// asks this function, so a change of where the ids live is a change here alone.
 ///
-/// It reads every version the bridge appended, not its current rows ([`official_pnus_sql`] does):
-/// the same ids today, as a closed line keeps its open line's id. The fix rides with E, the re-key's
-/// removal; a change that removes a line or moves its id ships it
-/// first.
+/// It reads the bridge's current rows: a line the release took back (a former number whose lot was split since) names no
+/// place.
 ///
 /// # Errors
-/// Returns an error when `source` does not pin the bridge.
-pub fn place_ids_sql(source: &Source<'_>, within: &str) -> anyhow::Result<String> {
+/// Returns an error when `source` does not pin the bridge or `DuckDB` cannot describe it.
+pub fn place_ids_sql(
+    connection: &Connection,
+    source: &Source<'_>,
+    within: &str,
+) -> anyhow::Result<String> {
+    let lines = |columns: &[&str], keys: &str| {
+        let keys = format!("unit = 'parcel' AND ({keys})");
+        current_lines_sql(connection, source, BRIDGE_SOURCE, columns, &keys)
+    };
     let unit_length = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
         .unit_prefix_length;
     Ok(format!(
-        "WITH lines AS (SELECT code, place_id, valid_from, valid_to FROM {bridge} WHERE unit = 'parcel'), \
-         own AS (SELECT code AS pnu, place_id, valid_to AS place_code_until FROM ( \
+        "WITH own AS (SELECT code AS pnu, place_id, valid_to AS place_code_until FROM ( \
            SELECT code, place_id, valid_to, row_number() OVER (PARTITION BY code \
              ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) AS newest \
-           FROM lines WHERE ({within})) \
+           FROM ({asked})) \
          WHERE newest = 1), \
-         births AS (SELECT place_id, substr(arg_min(code, {{'from': coalesce(valid_from, ''), 'code': code}}), \
-             1, {unit_length}) AS place_unit \
-           FROM lines WHERE place_id IN (SELECT place_id FROM own) GROUP BY place_id) \
+         births AS (SELECT place_id, substr(arg_min(code, {{'from': coalesce(valid_from, ''), 'code': code}}) \
+             FILTER (WHERE valid_from <> '{unknown}'), 1, {unit_length}) AS place_unit \
+           FROM ({of_places}) GROUP BY place_id) \
          SELECT own.pnu, own.place_id, births.place_unit, own.place_code_until \
          FROM own LEFT JOIN births USING (place_id)",
-        bridge = source.of(BRIDGE_SOURCE.as_str())?
+        asked = lines(&["code", "place_id", "valid_to"], within)?,
+        of_places = lines(
+            &["code", "place_id", "valid_from"],
+            "place_id IN (SELECT place_id FROM own)"
+        )?,
+        unknown = crate::place_id_release_stage::UNKNOWN_START
     ))
 }
 
@@ -184,7 +201,7 @@ pub fn place_ids_sql(source: &Source<'_>, within: &str) -> anyhow::Result<String
 ///
 /// A place's unit is the pack unit (`by_pnu_section_packs.unit_prefix_length` digits, the legal
 /// dong) of the code the place was born under: its earliest bridge line. The by-PNU bake packs a
-/// place there and never moves it when its code changes. `place_code_until`
+/// place there and never moves it when its code changes, nor when a number from before the first edition is learnt. `place_code_until`
 /// is the end of the row's own code's period (null while the code is the place's open one): of a
 /// place's rows under several codes, the bake answers a code with no row of its own by the newest.
 /// The resolver decides both here, after a stage that carries place ids built its rows, from the
@@ -215,9 +232,10 @@ pub fn fill_place_units(connection: &Connection, place_ids: &str) -> anyhow::Res
 #[cfg(test)]
 pub const TEST_BRIDGE: &str = "\
 CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
-  code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP); \
+  code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP, \
+  version_seq BIGINT); \
 INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-place', '9999999999999999999', \
-  '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01');";
+  '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01', 1);";
 
 /// A registry of the parcel places standing under `current` and of retired ones, each its own id.
 #[cfg(test)]
@@ -384,18 +402,51 @@ mod place_unit_tests {
         Ok(())
     }
 
+    /// A line the release took back names no place, and neither its code nor its start is the place's any more.
+    #[test]
+    fn a_line_taken_back_names_no_place() -> anyhow::Result<()> {
+        let connection = Connection::open_in_memory()?;
+        let removed = crate::silver_changes::removal_column(listed(BRIDGE_SOURCE)?)
+            .context("the bridge marks what it takes back")?;
+        connection.execute_batch(&format!(
+            "CREATE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR, \
+               valid_from VARCHAR, valid_to VARCHAR, version_seq BIGINT, {removed} VARCHAR); \
+             INSERT INTO gold_place_id_bridge VALUES \
+               ('parcel', '99', 'p1', '9999911111100010001', '2090-01-01', '2095-01-01', 1, NULL), \
+               ('parcel', '99', 'p1', '9999911111100010001', '2090-01-01', NULL, 2, 'removed'), \
+               ('parcel', '99', 'p1', '9999922222100010001', '2095-01-01', NULL, 1, NULL), \
+               ('parcel', '99', 'p2', '9999933333100020000', '2091-01-01', NULL, 1, NULL), \
+               ('parcel', '99', 'p2', '9999933333100020000', '2091-01-01', '2096-01-01', 2, NULL);"
+        ))?;
+        let sql = place_ids_sql(&connection, &Source::Local, "TRUE")?;
+        let found = connection
+            .prepare(&format!(
+                "SELECT concat_ws(' ', pnu, place_id, place_unit, place_code_until) FROM ({sql}) ORDER BY 1"
+            ))?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(
+            found,
+            [
+                "9999922222100010001 p1 9999922222",
+                "9999933333100020000 p2 9999933333 2096-01-01"
+            ]
+        );
+        Ok(())
+    }
+
     /// A place keeps the unit of the code it was born under after its code moves to another dong,
     /// each row knows when its own code closed, and both move the row's digest.
     #[test]
     fn a_place_is_packed_where_it_was_born() -> anyhow::Result<()> {
         let connection = Connection::open_in_memory()?;
         connection.execute_batch(
-            "CREATE TABLE gold_place_id_bridge (unit VARCHAR, place_id VARCHAR, code VARCHAR, \
-               valid_from VARCHAR, valid_to VARCHAR); \
+            "CREATE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR, \
+               valid_from VARCHAR, valid_to VARCHAR, version_seq BIGINT); \
              INSERT INTO gold_place_id_bridge VALUES \
-               ('parcel', 'p1', '9999911111100010001', '2090-01-01', '2095-01-01'), \
-               ('parcel', 'p1', '9999922222100010001', '2095-01-01', NULL), \
-               ('parcel', 'p2', '9999933333100020000', '2091-01-01', NULL);",
+               ('parcel', '99', 'p1', '9999911111100010001', '2090-01-01', '2095-01-01', 1), \
+               ('parcel', '99', 'p1', '9999922222100010001', '2095-01-01', NULL, 1), \
+               ('parcel', '99', 'p2', '9999933333100020000', '2091-01-01', NULL, 1);",
         )?;
         let within =
             "code IN ('9999911111100010001', '9999922222100010001', '9999933333100020000')";
@@ -405,7 +456,7 @@ mod place_unit_tests {
              INSERT INTO built VALUES ('9999911111100010001', 'p1', 'd0'), \
                ('9999922222100010001', 'p1', 'd1'), \
                ('9999933333100020000', 'p2', 'd2'), ('9999944444100030000', NULL, 'd3');",
-            place_ids_sql(&Source::Local, within)?
+            place_ids_sql(&connection, &Source::Local, within)?
         ))?;
         fill_place_units(&connection, "place_ids")?;
         let mut rows = connection

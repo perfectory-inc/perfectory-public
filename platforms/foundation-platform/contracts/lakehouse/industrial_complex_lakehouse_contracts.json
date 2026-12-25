@@ -16782,6 +16782,7 @@
         "(unit, scope, place_id, code, valid_from, version_seq) unique",
         "of the current rows: a code maps to one place_id at any time",
         "of the current rows: valid_to is empty only for the open period",
+        "of the current rows: valid_from is empty only for a number no parcel edition we hold drew",
         "of the current rows: row_digest contains content only"
       ],
       "load": {

@@ -49,8 +49,8 @@ use foundation_publisher_silver::place_id_join::{place_ids_sql, BRIDGE_SOURCE};
 use foundation_publisher_silver::place_identity_stage::{self, PlacePins};
 use lakehouse_domain::lakehouse::LakehouseTableContract;
 use lakehouse_domain::{
-    SILVER_BUILDING_REGISTER_TITLES, SILVER_REAL_ESTATE_BROKER_MEMBER,
-    SILVER_REAL_ESTATE_BROKER_OFFICE,
+    industrial_complex_lakehouse_contract_by_table_name, SILVER_BUILDING_REGISTER_TITLES,
+    SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -347,7 +347,11 @@ async fn placed_rows<T: serde::de::DeserializeOwned>(
     cells: &[String],
 ) -> anyhow::Result<Vec<T>> {
     let pins = PlacePins::pin(reader.catalog(), served_edition(reader.catalog()).await?).await?;
-    let bridge = place_identity_stage::pinned(reader.catalog(), BRIDGE_SOURCE).await?;
+    let lines = industrial_complex_lakehouse_contract_by_table_name(BRIDGE_SOURCE.as_str())
+        .and_then(LakehouseTableContract::current_table)
+        .with_context(|| format!("{BRIDGE_SOURCE} keeps no current table"))?
+        .table_name;
+    let bridge = place_identity_stage::pinned(reader.catalog(), lines).await?;
     reader.with_stage(|stage| {
         place_identity_stage::load_reference(stage, &pins)?;
         place_identity_stage::place_addresses(
@@ -359,16 +363,19 @@ async fn placed_rows<T: serde::de::DeserializeOwned>(
         )
     })?;
     let bridge_pins = NearbyPins(std::collections::BTreeMap::from([(
-        BRIDGE_SOURCE.to_string(),
+        lines.to_string(),
         bridge,
     )]));
-    let place_ids = place_ids_sql(
-        &Source::Pinned {
-            catalog: LAKEHOUSE_CATALOG,
-            pins: &bridge_pins,
-        },
-        "code IN (SELECT pnu FROM place_address_result WHERE pnu IS NOT NULL)",
-    )?;
+    let place_ids = reader.with_stage(|stage| {
+        place_ids_sql(
+            stage.connection(),
+            &Source::Pinned {
+                catalog: LAKEHOUSE_CATALOG,
+                pins: &bridge_pins,
+            },
+            "code IN (SELECT pnu FROM place_address_result WHERE pnu IS NOT NULL)",
+        )
+    })?;
     reader.rows(&format!(
         "WITH ids AS ({place_ids}) \
          SELECT o.* EXCLUDE (_row), a.pnu, CAST(i.place_id AS VARCHAR) AS place_id, \

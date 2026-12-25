@@ -173,9 +173,8 @@ pub fn shapes_of_sido_sql(
 pub fn test_places_with_codes(current: &[&str], retired: &[&str]) -> String {
     format!(
         "{} {} INSERT INTO gold_place_id_bridge \
-           SELECT 'parcel', '99', place_id, place_id, '2099-01-01', NULL, 'r', TIMESTAMP '2099-01-01' \
-           FROM gold_place_id_registry; \
-         ALTER TABLE gold_place_id_bridge ADD COLUMN version_seq BIGINT DEFAULT 1;",
+           SELECT 'parcel', '99', place_id, place_id, '2099-01-01', NULL, 'r', TIMESTAMP '2099-01-01', 1 \
+           FROM gold_place_id_registry;",
         crate::place_id_join::test_places(current, retired),
         crate::place_id_join::TEST_BRIDGE,
     )

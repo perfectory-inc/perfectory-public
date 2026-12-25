@@ -74,9 +74,9 @@ fn setup(connection: &Connection) -> anyhow::Result<()> {
          CREATE OR REPLACE TABLE silver_parcel_lineage_run (from_snapshot_id VARCHAR, \
            to_snapshot_id VARCHAR, sido VARCHAR, rules_version VARCHAR, derivation_run_id VARCHAR, \
            row_count BIGINT, derived_at_utc TIMESTAMPTZ, marker_id VARCHAR); \
-         CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, place_id VARCHAR, code VARCHAR, \
-           valid_from VARCHAR, valid_to VARCHAR); \
-         INSERT INTO gold_place_id_bridge VALUES ('parcel', 'P-1', '{PNU}', '2099-01-01', NULL);"
+         CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
+           code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, version_seq BIGINT); \
+         INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'P-1', '{PNU}', '2099-01-01', NULL, 1);"
     ))?;
     for table in [
         ITEM_SOURCE.as_str(),

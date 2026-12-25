@@ -307,7 +307,7 @@ fn a_number_placed_later_is_built_alone_and_as_the_whole_build_has_it() -> anyho
     assert!(rows.iter().all(|row| row.0 != LATER));
     connection.execute_batch(&format!(
         "{} INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', '{LATER}', '{LATER}', \
-           '2099-02-01', NULL, 'synthetic-release', TIMESTAMP '2099-02-01');",
+           '2099-02-01', NULL, 'synthetic-release', TIMESTAMP '2099-02-01', 1);",
         crate::place_id_join::test_place_rows("current", &[LATER])
     ))?;
     read("")?;

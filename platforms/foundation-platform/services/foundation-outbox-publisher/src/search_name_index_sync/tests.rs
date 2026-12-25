@@ -18,7 +18,7 @@ fn bridge(
         .iter()
         .map(|(id, code, from, to)| {
             format!(
-                "('parcel', '99', '{id}', '{code}', '{from}', {}, 'synthetic-release', TIMESTAMP '2099-01-01')",
+                "('parcel', '99', '{id}', '{code}', '{from}', {}, 'synthetic-release', TIMESTAMP '2099-01-01', 1)",
                 to.map_or_else(|| "NULL".to_owned(), |to| format!("'{to}'"))
             )
         })
@@ -26,7 +26,7 @@ fn bridge(
     connection.execute_batch(&format!(
         "CREATE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
            code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, \
-           published_at_utc TIMESTAMP); \
+           published_at_utc TIMESTAMP, version_seq BIGINT); \
          INSERT INTO gold_place_id_bridge VALUES {};",
         rows.join(", ")
     ))?;

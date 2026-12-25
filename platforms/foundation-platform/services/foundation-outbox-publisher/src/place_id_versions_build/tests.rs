@@ -28,6 +28,10 @@ fn pins(registry: i64, admin: i64, changes: i64) -> BTreeMap<String, i64> {
         (REGISTRY_SOURCE.to_string(), registry),
         (ADMIN_SOURCE.to_string(), admin),
         (CODE_CURRENT_SOURCE.to_string(), changes),
+        (LINEAGE_SOURCE.to_string(), 1),
+        (LINEAGE_RUN_SOURCE.to_string(), 1),
+        (HISTORY_SOURCE.to_string(), 1),
+        (LEDGER_SOURCE.to_string(), 1),
     ])
 }
 
@@ -38,6 +42,10 @@ fn at(registry: i64, admin: i64, changes: i64) -> Base {
             (REGISTRY_SOURCE.as_str(), registry),
             (ADMIN_SOURCE.as_str(), admin),
             (CODE_CURRENT_SOURCE.as_str(), changes),
+            (LINEAGE_SOURCE.as_str(), 1),
+            (LINEAGE_RUN_SOURCE.as_str(), 1),
+            (HISTORY_SOURCE.as_str(), 1),
+            (LEDGER_SOURCE.as_str(), 1),
         ],
         "code",
         Some(SERVED),
@@ -81,4 +89,23 @@ fn a_code_change_moves_both_units_and_a_new_edition_the_parcels() {
         units_to_rebuild(Some(&base), &parcels, "code"),
         BTreeSet::from([PARCEL_UNIT])
     );
+}
+
+#[test]
+fn a_new_lineage_moves_the_parcels_and_a_new_land_file_alone_nothing() {
+    let base = at(1, 1, 1);
+    for (input, rebuilt) in [
+        (LINEAGE_SOURCE, BTreeSet::from([PARCEL_UNIT])),
+        (LINEAGE_RUN_SOURCE, BTreeSet::from([PARCEL_UNIT])),
+        (HISTORY_SOURCE, BTreeSet::new()),
+        (LEDGER_SOURCE, BTreeSet::new()),
+    ] {
+        let mut moved = pins(1, 1, 1);
+        moved.insert(input.to_string(), 2);
+        assert_eq!(
+            units_to_rebuild(Some(&base), &moved, "code"),
+            rebuilt,
+            "{input}"
+        );
+    }
 }
