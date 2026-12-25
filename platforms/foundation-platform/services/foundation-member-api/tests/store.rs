@@ -475,6 +475,7 @@ fn keep() -> Vec<(String, u16)> {
         ("consent_record".to_owned(), 1095),
         ("ownership_document".to_owned(), 30),
         ("access_record".to_owned(), 730),
+        ("dispute_record".to_owned(), 1095),
     ]
 }
 
@@ -662,7 +663,9 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
                  ('{leaving}', 2, gen_random_uuid(), 'holder', '{staying}', NULL, 'sealed', '{0}', NULL, NULL);
              INSERT INTO member.conversation_photo (photo_id, conversation_id, member_id, staff_id, width, height) VALUES
                  (gen_random_uuid(), '{leaving}', '{leaving}', NULL, 8, 4), (gen_random_uuid(), '{0}', NULL, 'agent-1', 8, 4),
-                 ('{staying}', '{leaving}', '{staying}', NULL, 8, 4);",
+                 ('{staying}', '{leaving}', '{staying}', NULL, 8, 4);
+             -- What they took back is erased with the rest, however lately.
+             UPDATE member.conversation_message SET unsent_at = now() WHERE member_id = '{leaving}' AND conversation_id = '{leaving}';",
             Uuid::now_v7()
         ))
         .execute(&admin)
@@ -782,7 +785,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         assert_eq!(events, ["member member.withdraw", "erasure member.leave"]);
 
         // The staying one's photo, uploaded and never sent, stays a day and then goes with its files.
-        let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30), ("access_record", 730)]
+        let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30), ("access_record", 730), ("dispute_record", 1095)]
             .map(|(kind, days)| (kind.to_owned(), days));
         for size in ["small", "large"] {
             papers.put(Area::Said, staying, &format!("{staying}/{size}.jpg"), Vec::new()).await?;

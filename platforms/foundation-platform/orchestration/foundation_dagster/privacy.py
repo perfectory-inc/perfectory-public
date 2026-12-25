@@ -109,17 +109,13 @@ def run_config(lane, args):
 # ---------------------------------------------------------------- the stores
 
 
-def owner(kind):
-    """The store a kind belongs to: its first store's schema (member, listing, gongzzang, cloudwatch)."""
-    return kind["stores"][0].split(".", 1)[0]
-
-
 def kept(terms, store):
-    """{kind: days} of each kind `store`'s own run ends by its days: kept after a leaving (on_leave keep), or after the
-    listing it is on closes (days_after_close)."""
+    """{kind: days} of each kind with a table in the schema `store`, whose own run ends it by its days: kept after a
+    leaving (on_leave keep), or after the listing it is on closes (days_after_close)."""
     return {kind["kind"]: kind["days"] if kind["on_leave"] == "keep" else kind["days_after_close"]
             for kind in terms["kinds"]
-            if (kind["on_leave"] == "keep" or "days_after_close" in kind) and owner(kind) == store}
+            if (kind["on_leave"] == "keep" or "days_after_close" in kind)
+            and any(each.startswith(f"{store}.") for each in kind["stores"])}
 
 
 def at_once(terms):

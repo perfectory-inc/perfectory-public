@@ -31,6 +31,7 @@ const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
   last_message: {
     mine: false,
     photos: 0,
+    unsent: false,
     sent_at: "2026-12-24T01:00:00Z",
     text: "합성: 아직 있어요",
   },
@@ -50,7 +51,15 @@ const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
   ...changes,
 });
 const said = (number: number, text: string, mine = false, author: object | null = null) =>
-  ({ number, text, mine, author, photos: [], sent_at: `2026-12-24T0${number}:00:00Z` }) as never;
+  ({
+    number,
+    text,
+    mine,
+    author,
+    photos: [],
+    unsent: false,
+    sent_at: `2026-12-24T0${number}:00:00Z`,
+  }) as never;
 
 let talk: Conversation;
 let page: ConversationMessages;
@@ -70,6 +79,7 @@ beforeEach(() => {
     mine_to_open: false,
     more: false,
     other_read: 1,
+    unsent: [],
     read_only: false,
     state: "open",
   };

@@ -188,6 +188,18 @@ pub enum Reason {
     NoSuchPhoto,
     /// Another message was written with the same key.
     MessageDiffers,
+    /// No such message in the conversation, or not one the caller wrote.
+    NoSuchMessage,
+    /// The message is more than a day old.
+    UnsendTooLate,
+    /// The message is of the caller's own side.
+    OwnMessage,
+    /// They reported as many messages as they may in a day.
+    TooManyReports,
+    /// No such report.
+    NoSuchReport,
+    /// The report has its decision.
+    ReportDecided,
     /// The conversation is closed.
     ConversationClosed,
     /// A side blocked the other.
@@ -537,6 +549,20 @@ impl Reason {
                 "message_differs",
                 "이미 다른 글을 보냈습니다. 새로 고쳐 확인해 주세요.",
             ),
+            Self::NoSuchMessage => (MISSING, "no_such_message", "그런 글이 없습니다."),
+            Self::UnsendTooLate => (
+                CONFLICT,
+                "unsend_too_late",
+                "보낸 지 24시간이 지난 글은 지울 수 없습니다.",
+            ),
+            Self::OwnMessage => (INVALID, "own_message", "상대가 쓴 글만 신고할 수 있습니다."),
+            Self::TooManyReports => (
+                TOO_MANY,
+                "too_many_reports",
+                "오늘 신고할 수 있는 200건을 모두 신고했습니다. 급하면 문의하기로 알려 주세요.",
+            ),
+            Self::NoSuchReport => (MISSING, "no_such_report", "그런 신고가 없습니다."),
+            Self::ReportDecided => (CONFLICT, "report_decided", "이미 결정한 신고입니다."),
             Self::ConversationClosed => (CONFLICT, "conversation_closed", "닫힌 대화입니다."),
             Self::ConversationBlocked => (
                 CONFLICT,

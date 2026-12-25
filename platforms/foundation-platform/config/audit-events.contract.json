@@ -108,6 +108,8 @@
     { "action": "staff.seller_contact_refused", "source": "member" },
     { "action": "staff.conversation_list", "source": "member" },
     { "action": "staff.conversation_read", "source": "member" },
+    { "action": "staff.conversation_report_read", "source": "member" },
+    { "action": "staff.conversation_report_decide", "source": "member" },
     { "action": "inquiry.list", "source": "member" },
     { "action": "inquiry.read", "source": "member" },
     { "action": "listing.create", "source": "listing" },

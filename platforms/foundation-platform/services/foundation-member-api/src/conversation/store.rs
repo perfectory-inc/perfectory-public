@@ -57,6 +57,8 @@ pub struct Row {
     pub last_words: Option<Vec<u8>>,
     /// How many photos it was sent with.
     pub last_photos: i64,
+    /// Whether it was taken back, and says nothing.
+    pub last_unsent: bool,
     /// When.
     pub last_at: Option<DateTime<Utc>>,
     /// Where it is in the list: the microsecond it was last stirred.
@@ -119,14 +121,15 @@ fn row(reader: Reader<'_>) -> String {
             CASE WHEN h.changed_at IS NOT NULL AND g.kind = 'brokerage' THEN {changed_to} END AS other_changed_to, \
             CASE s.side WHEN 'seeker' THEN c.holder_read ELSE c.seeker_read END AS other_read, \
             (SELECT count(*) FROM member.conversation_message m WHERE m.conversation_id = c.conversation_id AND m.side <> s.side \
-                AND m.number > CASE s.side WHEN 'seeker' THEN c.seeker_read ELSE c.holder_read END) AS unread, \
+                AND m.unsent_at IS NULL AND m.number > CASE s.side WHEN 'seeker' THEN c.seeker_read ELSE c.holder_read END) AS unread, \
             t.state, \
             NOT s.read_only AND CASE t.state WHEN 'blocked' THEN CASE s.side WHEN 'seeker' THEN c.blocked_by_seeker ELSE c.blocked_by_holder OR c.for_request_id IS NOT NULL END \
                          WHEN 'closed' THEN coalesce(c.closed_by = s.side, true) \
                          ELSE false END AS mine_to_open, \
             n.message_id AS last_id, coalesce(n.member_id, c.seeker_member_id) AS last_key, n.side AS last_side, \
-            n.words AS last_words, n.recorded_at AS last_at, \
-            (SELECT count(*) FROM member.conversation_photo p WHERE p.message_id = n.message_id) AS last_photos, \
+            CASE WHEN n.unsent_at IS NULL THEN n.words END AS last_words, n.recorded_at AS last_at, \
+            n.unsent_at IS NOT NULL AS last_unsent, \
+            (SELECT count(*) FROM member.conversation_photo p WHERE p.message_id = n.message_id AND n.unsent_at IS NULL) AS last_photos, \
             (extract(epoch FROM c.stirred_at) * 1000000)::bigint AS place \
          FROM {sides} s JOIN member.conversation c USING (conversation_id) \
          JOIN member.conversation_state t USING (conversation_id) \
@@ -262,22 +265,29 @@ pub struct MessageRow {
     pub side: Side,
     /// Whose key its words are sealed with.
     pub key_member_id: Uuid,
-    /// Its words, sealed.
-    pub words: Vec<u8>,
+    /// Its words, sealed; none when it was taken back and is shut to who reads.
+    pub words: Option<Vec<u8>>,
     /// The photos sent with it, in order.
     pub photos: Json<Vec<ConversationPhoto>>,
+    /// Whether it was taken back.
+    pub unsent: bool,
     /// Who in the office wrote it.
     pub author: Option<Json<ConversationAuthor>>,
     /// When.
     pub recorded_at: DateTime<Utc>,
 }
 
-/// The columns of a [`MessageRow`]. An agent is who the message says; a member of an office is who the roster does.
-fn message_row() -> String {
+/// What a side reads of a conversation: the messages not taken back.
+const KEPT: &str = "m.unsent_at IS NULL";
+
+/// The columns of a [`MessageRow`], whose words and photos are there when `open` holds of the message `m`. An agent is who
+/// the message says; a member of an office is who the roster does.
+fn message_row(open: &str) -> String {
     format!(
-        "SELECT m.number, m.message_id, m.side, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, m.words, \
+        "SELECT m.number, m.message_id, m.side, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, \
+             CASE WHEN {open} THEN m.words END AS words, m.unsent_at IS NOT NULL AS unsent, \
              (SELECT coalesce(jsonb_agg(jsonb_build_object('photo_id', p.photo_id, 'width', p.width, 'height', p.height) \
-                 ORDER BY p.place), '[]') FROM member.conversation_photo p WHERE p.message_id = m.message_id) AS photos, \
+                 ORDER BY p.place), '[]') FROM member.conversation_photo p WHERE p.message_id = m.message_id AND ({open})) AS photos, \
              CASE WHEN m.staff_name IS NOT NULL THEN jsonb_build_object('name', m.staff_name, 'division', m.staff_division) \
                   WHEN m.side = 'holder' THEN {author} END AS author, m.recorded_at \
          FROM member.conversation_message m JOIN member.conversation c USING (conversation_id) WHERE m.conversation_id = $1",
@@ -294,7 +304,7 @@ pub async fn message(
     conversation_id: Uuid,
     number: i32,
 ) -> sqlx::Result<Option<MessageRow>> {
-    sqlx::query_as(&format!("{} AND m.number = $2", message_row()))
+    sqlx::query_as(&format!("{} AND m.number = $2", message_row(KEPT)))
         .bind(conversation_id)
         .bind(number)
         .fetch_optional(reads)
@@ -313,7 +323,7 @@ pub async fn messages_after(
 ) -> sqlx::Result<Vec<MessageRow>> {
     sqlx::query_as(&format!(
         "{} AND m.number > $2 ORDER BY m.number LIMIT $3",
-        message_row()
+        message_row(KEPT)
     ))
     .bind(conversation_id)
     .bind(after)
@@ -334,12 +344,80 @@ pub async fn messages_before(
 ) -> sqlx::Result<Vec<MessageRow>> {
     sqlx::query_as(&format!(
         "{} AND ($2::integer IS NULL OR m.number < $2) ORDER BY m.number DESC LIMIT $3",
-        message_row()
+        message_row(KEPT)
     ))
     .bind(conversation_id)
     .bind(before)
     .bind(most)
     .fetch_all(reads)
+    .await
+}
+
+/// The numbers of the messages of `conversation_id` taken back, in order.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn unsent(reads: &mut PgConnection, conversation_id: Uuid) -> sqlx::Result<Vec<i32>> {
+    sqlx::query_scalar(
+        "SELECT number FROM member.conversation_message WHERE conversation_id = $1 AND unsent_at IS NOT NULL ORDER BY number",
+    )
+    .bind(conversation_id)
+    .fetch_all(reads)
+    .await
+}
+
+/// The message the report `report_id` is of, taken back or not, with the `around` before and after it, in order, and the
+/// side of who reported it.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn reported(
+    reads: &mut PgConnection,
+    report_id: Uuid,
+    around: i32,
+) -> sqlx::Result<(Side, Vec<MessageRow>)> {
+    let (conversation_id, message_id, number, side): (Uuid, Uuid, i32, Side) = sqlx::query_as(
+        "SELECT conversation_id, message_id, number, side FROM member.conversation_report WHERE report_id = $1",
+    )
+    .bind(report_id)
+    .fetch_one(&mut *reads)
+    .await?;
+    let rows = sqlx::query_as(&format!(
+        "{} AND abs(m.number - $3) <= $4 ORDER BY m.number",
+        message_row("m.unsent_at IS NULL OR m.message_id = $2")
+    ))
+    .bind(conversation_id)
+    .bind(message_id)
+    .bind(number)
+    .bind(around)
+    .fetch_all(reads)
+    .await?;
+    Ok((side, rows))
+}
+
+/// Takes back the message `number` that `writer` wrote in `conversation_id`: whether it is, for one older than a day stays,
+/// and none when they wrote no such one.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn unsend(
+    tx: &mut PgConnection,
+    writer: Reader<'_>,
+    conversation_id: Uuid,
+    number: i32,
+) -> sqlx::Result<Option<bool>> {
+    let (member_id, staff_id) = apart(writer);
+    sqlx::query_scalar(
+        "UPDATE member.conversation_message SET unsent_at = CASE WHEN recorded_at > now() - interval '24 hours' \
+             THEN coalesce(unsent_at, now()) ELSE unsent_at END \
+         WHERE conversation_id = $1 AND number = $2 AND member_id IS NOT DISTINCT FROM $3 AND staff_id IS NOT DISTINCT FROM $4 \
+         RETURNING unsent_at IS NOT NULL",
+    )
+    .bind(conversation_id)
+    .bind(number)
+    .bind(member_id)
+    .bind(staff_id)
+    .fetch_optional(tx)
     .await
 }
 
@@ -737,7 +815,7 @@ pub async fn waiting(pool: &PgPool, member_id: Uuid) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM member.conversation_side s JOIN member.conversation c USING (conversation_id) \
                  JOIN member.conversation_message m ON m.conversation_id = c.conversation_id AND m.side <> s.side \
-                  AND m.number > CASE s.side WHEN 'seeker' THEN c.seeker_read ELSE c.holder_read END \
+                  AND m.unsent_at IS NULL AND m.number > CASE s.side WHEN 'seeker' THEN c.seeker_read ELSE c.holder_read END \
                  WHERE s.member_id = $1 AND NOT s.read_only) \
               + (SELECT count(*) FROM member.deal_request r JOIN member.deal_offer o USING (request_id) \
                  JOIN listing.offer f ON f.listing_id = o.listing_id \

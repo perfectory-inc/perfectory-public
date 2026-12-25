@@ -80,7 +80,7 @@ class TheStores(unittest.TestCase):
         platform, terms = aws_stack.contract(), privacy.retention()
 
         def run(command, env, **_):
-            self.assertEqual(command[1:], ["erase", "--keep", "access_record=730", "--keep", "consent_record=1095",
+            self.assertEqual(command[1:], ["erase", "--keep", "access_record=730", "--keep", "consent_record=1095", "--keep", "dispute_record=1095",
                                            "--keep", "ownership_document=30", "--keep", "rejoin_check=365", "--after-leave-days", "30", "--at-once",
                                            "seal_certificate", "--now", "m1", "--ordered-by=github:9",
                                            "--reason=they asked", *members])
