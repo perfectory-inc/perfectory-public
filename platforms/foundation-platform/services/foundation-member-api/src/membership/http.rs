@@ -60,6 +60,18 @@ pub struct OrganizationMember {
     pub roster: Option<RosterPerson>,
 }
 
+/// 같은 조직에 있는 사람 하나.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct Colleague {
+    /// 회원 id.
+    pub member_id: Uuid,
+    /// 본인인증한 이름. 없으면 null.
+    #[schema(required = true)]
+    pub name: Option<String>,
+    /// 역할.
+    pub role: Role,
+}
+
 /// 역할 바꾸기.
 #[derive(Clone, Copy, Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -325,6 +337,44 @@ pub(crate) async fn people(
     Ok(Json(
         shown(&state, caller.member_id, organization_id, None).await?,
     ))
+}
+
+/// 그 조직의 사람이면 누구나 함께하는 사람의 이름과 역할을 본다(대표 먼저, 그다음 들어온 순).
+///
+/// 감사 기록은 남기지 않는다.
+#[utoipa::path(
+    get,
+    path = "/v1/organizations/{organization_id}/colleagues",
+    operation_id = "colleagues",
+    responses(
+        (status = 200, description = "지금 함께하는 사람.", body = [Colleague]),
+        (status = 403, description = "이 조직의 사람이 아니다."),
+    )
+)]
+pub(crate) async fn colleagues(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(organization_id): Path<Uuid>,
+) -> Answer<Json<Vec<Colleague>>> {
+    let mut reads = state.pool.acquire().await?;
+    if store::role(&mut reads, organization_id, caller.member_id)
+        .await?
+        .is_none()
+    {
+        return Err(Reason::NotRepresentative.into());
+    }
+    let people = store::people(&mut reads, organization_id, None).await?;
+    drop(reads);
+    // As their representative sees them: only a name their verification gave.
+    let verified = people.iter().filter(|person| person.name.is_some());
+    let verified = verified.map(|person| person.member_id).collect();
+    let mut names = names(&state.pool, state.vault.as_ref(), verified).await?;
+    let colleague = |person: store::Person| Colleague {
+        member_id: person.member_id,
+        name: names.remove(&person.member_id),
+        role: person.role,
+    };
+    Ok(Json(people.into_iter().map(colleague).collect()))
 }
 
 /// Holds two members still, always in one order.

@@ -116,6 +116,23 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(Member, routes!(conversation::alias::change))
 }
 
+/// `api` with the routes of a member's organizations; apart for the same reason.
+fn with_organizations(api: Api<AppState>) -> Api<AppState> {
+    api.route(Member, routes!(membership::http::mine))
+        .route(Member, routes!(membership::http::people))
+        .route(Member, routes!(membership::http::colleagues))
+        .route(
+            Member,
+            routes!(membership::http::set_role, membership::http::end),
+        )
+        .route(
+            Member,
+            routes!(membership::http::invite, membership::http::remake_invite),
+        )
+        .route(Member, routes!(membership::http::invited_to))
+        .route_within(ASKS_OTHERS, Member, routes!(membership::http::join))
+}
+
 /// Every route of the service.
 // One table: splitting it would only scatter the routes.
 #[allow(clippy::too_many_lines)]
@@ -123,7 +140,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
     let staff_doors = StaffDoors::from_contract(contract)?;
     let public = |because| Public { because };
     let photo = || DefaultBodyLimit::max(document::upload::MAX_BYTES);
-    Ok(with_conversations(Api::new())
+    Ok(with_organizations(with_conversations(Api::new()))
         // A person who signed in, a member or not yet one.
         .route(SignedIn, routes!(me::standing))
         .route_within(ASKS_OTHERS, SignedIn, routes!(me::come_back))
@@ -140,18 +157,6 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         )
         // A member who may act.
         .route_within(ASKS_OTHERS, Member, routes!(identity::record_verification))
-        .route(Member, routes!(membership::http::mine))
-        .route(Member, routes!(membership::http::people))
-        .route(
-            Member,
-            routes!(membership::http::set_role, membership::http::end),
-        )
-        .route(
-            Member,
-            routes!(membership::http::invite, membership::http::remake_invite),
-        )
-        .route(Member, routes!(membership::http::invited_to))
-        .route_within(ASKS_OTHERS, Member, routes!(membership::http::join))
         .route_within(
             ASKS_OTHERS,
             Member,

@@ -696,6 +696,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/colleagues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 그 조직의 사람이면 누구나 함께하는 사람의 이름과 역할을 본다(대표 먼저, 그다음 들어온 순).
+         * @description 감사 기록은 남기지 않는다.
+         */
+        get: operations["colleagues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/deal-leads": {
         parameters: {
             query?: never;
@@ -1720,6 +1740,18 @@ export interface components {
          * @enum {string}
          */
         ClaimWaitReason: "other_representative" | "co_representative" | "delegated" | "address_unchecked" | "named_in_building" | "unconfirmed";
+        /** @description 같은 조직에 있는 사람 하나. */
+        Colleague: {
+            /**
+             * Format: uuid
+             * @description 회원 id.
+             */
+            member_id: string;
+            /** @description 본인인증한 이름. 없으면 null. */
+            name: string | null;
+            /** @description 역할. */
+            role: components["schemas"]["MembershipRole"];
+        };
         /** @description 견준 것 하나. 저장하지 않고 볼 때 견준다. */
         Compared: {
             /**
@@ -6593,6 +6625,44 @@ export interface operations {
             };
             /** @description `If-Match` 가 없다. */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    colleagues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 함께하는 사람. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Colleague"][];
+                };
+            };
+            /** @description 이 조직의 사람이 아니다. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
