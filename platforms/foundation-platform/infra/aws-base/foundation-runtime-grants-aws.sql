@@ -116,7 +116,8 @@ REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
 -- which its owner takes no brokerage for: eight views the listing schema makes for it, and no listing itself.
 GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase;
 GRANT SELECT ON TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer,
-    listing.contactable, listing.spoken_of, listing.seller_to_call, listing.direct_only TO foundation_member;
+    listing.contactable, listing.spoken_of, listing.seller_to_call, listing.direct_only,
+    listing.put_in_charge TO foundation_member;
 GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member;
 GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
 -- Its read audit: one event per answer that returns a person's values, written to its own
