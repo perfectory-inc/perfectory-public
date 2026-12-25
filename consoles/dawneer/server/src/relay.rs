@@ -13,11 +13,13 @@ enum Segment {
     OneOf(&'static [&'static str]),
     /// An AWS lane's id: `[a-z][a-z0-9_]*`, as orchestration/jobs.v1.json names it.
     LaneId,
+    /// A person's id at the issuer: digits.
+    AccountId,
     /// The id Amazon SES gives a mail it receives: letters, digits and hyphens.
     MailId,
 }
 
-use Segment::{LaneId, Literal, MailId, OneOf, Uuid};
+use Segment::{AccountId, LaneId, Literal, MailId, OneOf, Uuid};
 
 /// The relayed Foundation routes: the steward API and read-only status views.
 const ROUTES: &[(Method, &[Segment])] = &[
@@ -295,6 +297,27 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
     ),
 ];
 
+/// The identity routes: the browser asks `/api/identity/<path>` and only these are relayed to
+/// `<identity>/identity/v1/<path>`: what the person may do themselves, and the staff's accounts and roles, which an
+/// administrator alone reads and changes. The identity API checks who asks.
+const IDENTITY_ROUTES: &[(Method, &[Segment])] = &[
+    (Method::POST, &[Literal("policy"), Literal("decisions")]),
+    (Method::GET, &[Literal("staff-accounts")]),
+    (Method::POST, &[Literal("staff-accounts")]),
+    (
+        Method::PUT,
+        &[Literal("staff-accounts"), AccountId, Literal("roles")],
+    ),
+    (
+        Method::POST,
+        &[
+            Literal("staff-accounts"),
+            AccountId,
+            OneOf(&["deactivate", "password-link"]),
+        ],
+    ),
+];
+
 /// Whether `method path` (path relative to `/catalog/v1/`) may be relayed.
 #[must_use]
 pub fn allowed(method: &Method, path: &str) -> bool {
@@ -317,6 +340,16 @@ pub fn listing_allowed(method: &Method, path: &str) -> bool {
 #[must_use]
 pub fn member_allowed(method: &Method, path: &str) -> bool {
     matches(MEMBER_ROUTES, method, path)
+}
+
+/// Whether `method path` (path relative to `/identity/v1/`) may be relayed.
+#[must_use]
+pub fn identity_allowed(method: &Method, path: &str) -> bool {
+    matches(IDENTITY_ROUTES, method, path)
+}
+
+fn is_account_id(value: &str) -> bool {
+    (1..=20).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn is_lane_id(value: &str) -> bool {
@@ -343,6 +376,7 @@ fn matches(routes: &[(Method, &[Segment])], method: &Method, path: &str) -> bool
                 .all(|(segment, part)| match segment {
                     Literal(literal) => literal == part,
                     Uuid => is_uuid(part),
+                    AccountId => is_account_id(part),
                     LaneId => is_lane_id(part),
                     MailId => is_mail_id(part),
                     OneOf(options) => options.contains(part),
@@ -579,6 +613,34 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_administrator_reads_and_changes_staff_accounts_and_nothing_else() {
+        assert!(identity_allowed(&Method::POST, "policy/decisions"));
+        assert!(identity_allowed(&Method::GET, "staff-accounts"));
+        assert!(identity_allowed(&Method::POST, "staff-accounts"));
+        assert!(identity_allowed(&Method::PUT, "staff-accounts/123/roles"));
+        for action in ["deactivate", "password-link"] {
+            assert!(identity_allowed(
+                &Method::POST,
+                &format!("staff-accounts/123/{action}")
+            ));
+        }
+        for path in [
+            "staff-accounts/123/password",
+            "staff-accounts/../deactivate",
+            "staff-accounts/a1/deactivate",
+            "staff-accounts//deactivate",
+            "staff/00000000-0000-5000-8000-000000000001/roles",
+            "staff/sessions/revoke",
+        ] {
+            assert!(!identity_allowed(&Method::POST, path), "{path}");
+        }
+        assert!(
+            !identity_allowed(&Method::DELETE, "staff-accounts/123"),
+            "an account is turned off, never deleted"
+        );
+    }
+
     /// `web/src/api/relayed-routes.json` is every route the web client calls (its own test keeps
     /// it equal to the client); each must be relayed.
     #[test]
@@ -596,6 +658,7 @@ mod tests {
                 Some("data-catalog") => data_catalog_allowed(&method, path),
                 Some("listing") => listing_allowed(&method, path),
                 Some("member") => member_allowed(&method, path),
+                Some("identity") => identity_allowed(&method, path),
                 other => return Err(format!("unknown relay {other:?}").into()),
             };
             assert!(
