@@ -173,6 +173,23 @@ pub struct Card {
     /// 첫 사진의 객체 키. 전체 공개되지 않은 매물은 null 이고, 매물 하나를 읽으면 부른 사람만 쓰는 주소를 준다.
     #[schema(required = true)]
     pub photo: Option<String>,
+    /// 호이스트와 크레인, 무거운 것부터. 매물에 적지 않았으면 비어 있다.
+    #[sqlx(json)]
+    pub hoists: Vec<Hoist>,
+}
+
+/// 같은 종류와 하중의 호이스트나 크레인.
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+#[schema(as = DealListingHoist)]
+pub struct Hoist {
+    /// 호이스트인가 크레인인가(매물 계약의 `lifting_type`: `hoist`, `crane`). 적지 않았으면 null.
+    #[schema(required = true)]
+    pub lifting_type: Option<String>,
+    /// 정격 하중 (톤). 적지 않았으면 null.
+    #[schema(required = true)]
+    pub capacity_ton: Option<f64>,
+    /// 몇 대.
+    pub count: i64,
 }
 
 /// Who took a step.
