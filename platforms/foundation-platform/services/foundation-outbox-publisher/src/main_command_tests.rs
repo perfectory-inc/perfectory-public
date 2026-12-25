@@ -128,18 +128,6 @@ fn legal_dong_pairing_commands_are_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn load_courtauction_go_kr_silver_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-courtauction-go-kr-silver"
-        ])?,
-        Command::LoadCourtauctionGoKrSilver
-    );
-    Ok(())
-}
-
-#[test]
 fn derive_parcel_lineage_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command(["foundation-outbox-publisher", "derive-parcel-lineage"])?,

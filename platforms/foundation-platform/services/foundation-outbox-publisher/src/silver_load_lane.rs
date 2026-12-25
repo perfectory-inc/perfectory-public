@@ -97,11 +97,6 @@ impl TableChecks {
         }
     }
 
-    /// Whether the table's pass took a unit of this run.
-    pub(crate) const fn took_any(&self) -> bool {
-        !self.passed.is_empty()
-    }
-
     const fn count(&mut self, checks: ResultChecks) {
         self.objects += 1;
         self.rows += checks.rows;

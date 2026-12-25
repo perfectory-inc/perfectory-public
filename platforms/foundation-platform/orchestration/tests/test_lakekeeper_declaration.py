@@ -139,6 +139,13 @@ class TheDeclaration(unittest.TestCase):
         with self.assertRaises(declared.DefinitionError):
             declared.lakekeeper_declaration(documents(), aws)
 
+    def test_a_table_nothing_loads_any_more_is_held_for_what_it_keeps(self):
+        docs = documents()
+        docs[declared.GRAPH]["edges"][0]["status"] = "disabled"
+        made = declared.lakekeeper_declaration(docs, AWS)
+        self.assertEqual(made["tables"], ["silver.x_attempt", "silver.x_file"])
+        self.assertEqual(made["lanes"], {"x_collect": {"select": ["silver.x_attempt"]}, "x_silver": {"write": ["silver.x_file"]}})
+
     def test_a_lane_that_writes_a_table_the_catalog_does_not_hold_is_refused(self):
         with self.assertRaisesRegex(declared.DefinitionError, "x_silver: writes .*silver.x_attempt"):
             declared.lakekeeper_declaration(documents(marked=False), AWS)

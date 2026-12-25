@@ -127,11 +127,16 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         self.assertEqual(check.metadata[findings.NAMES].value, "port, railway_station")
 
     def test_every_load_in_passes_reports_load_clean(self):
-        # run_passes is what reports it, so the commands named are the modules that call it.
-        services = pathlib.Path(__file__).resolve().parents[2] / "services" / "foundation-outbox-publisher" / "src"
-        callers = [path.name for path in services.glob("*.rs")
-                   if "run_passes(&lane" in path.read_text(encoding="utf-8")]
-        self.assertEqual(len(callers), len(self.findings.LOAD_COMMANDS), callers)
+        # run_passes is what reports it, so the commands named are the modules that call it: the one that loads dataset
+        # folders for each of its lanes, another for its one.
+        from foundation_dagster import code_versions
+        platform = pathlib.Path(__file__).resolve().parents[2]
+        folders = platform / code_versions.OBJECT_LANES
+        callers = [path for path in folders.parent.glob("*.rs") if "run_passes(&lane" in path.read_text(encoding="utf-8")]
+        self.assertIn(folders, callers)
+        of_folders = set(code_versions._object_folders(platform))
+        self.assertLessEqual(of_folders, set(self.findings.LOAD_COMMANDS))
+        self.assertEqual(len(callers) - 1 + len(of_folders), len(self.findings.LOAD_COMMANDS), callers)
 
     def test_a_verified_sido_whose_served_sample_differs_from_its_gold_warns(self):
         # The launch check (thread 6, 2026-12-19): a 시도's Gold sample held to the packs and the live hostname.
