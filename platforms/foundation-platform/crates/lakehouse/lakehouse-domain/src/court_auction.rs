@@ -374,7 +374,7 @@ pub const SILVER_COURT_AUCTION_ITEM_SPEC: LakehouseTableContract = LakehouseTabl
     quality_gates: &[
         "append_only",
         "(court_office_code, case_no, property_seq, source_snapshot_id, source_line_number) unique",
-        "free text masked by courtauction-go-kr.contract.json personal_names",
+        "free text masked by personal-names.contract.json",
     ],
     load: OBJECT_LOAD,
 };
@@ -536,7 +536,7 @@ pub const SILVER_COURT_AUCTION_APPRAISAL_POINT: LakehouseTableContract = Lakehou
         "append_only",
         "(court_office_code, case_no, point_seq, source_snapshot_id) unique",
         "a case's rows of one read are appended together, only when its list changed",
-        "free text masked by courtauction-go-kr.contract.json personal_names",
+        "free text masked by personal-names.contract.json",
     ],
     load: OBJECT_LOAD,
 };
@@ -761,7 +761,7 @@ pub const SILVER_COURT_AUCTION_SURVEY: LakehouseTableContract = LakehouseTableCo
     quality_gates: &[
         "append_only",
         "(court_office_code, case_no, round_seq, source_snapshot_id, source_line_number) unique",
-        "free text masked by courtauction-go-kr.contract.json personal_names",
+        "free text masked by personal-names.contract.json",
     ],
     load: OBJECT_LOAD,
 };
@@ -801,7 +801,7 @@ pub const SILVER_COURT_AUCTION_SURVEY_OBJECT: LakehouseTableContract = Lakehouse
         "append_only",
         "(court_office_code, case_no, round_seq, object_seq, source_snapshot_id) unique",
         "a round's rows of one read are appended together, only when its list changed",
-        "free text masked by courtauction-go-kr.contract.json personal_names",
+        "free text masked by personal-names.contract.json",
     ],
     load: OBJECT_LOAD,
 };

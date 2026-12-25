@@ -187,8 +187,6 @@ pub mod whole_table_stage;
 /// Stages the data.go.kr bulk files as Silver rows, one table per file.
 pub mod data_go_kr_file_data_stage;
 
-/// Stages 차세대 온비드 public sale Bronze objects as Silver rows.
-pub mod onbid_silver_stage;
 /// One table's rows in a pass of a Bronze-object Silver load: compared, then committed once.
 pub mod silver_load_pass;
 pub mod silver_load_plan;

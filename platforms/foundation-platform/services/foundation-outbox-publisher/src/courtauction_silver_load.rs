@@ -38,10 +38,10 @@ use foundation_publisher_silver::{
     dataset_folders,
     dataset_object::{LandedObject, ObjectDataset},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
-    onbid_silver_stage::plan_dirs,
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
     silver_changes::{result_checks, ResultChecks},
+    silver_load_plan::plan_dirs,
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
