@@ -134,7 +134,6 @@
           "gold.parcel_register_master",
           "gold.parcel_regulation_zone",
           "gold.parcel_sub_parcel",
-          "gold.place_filter_attribute",
           "gold.search_name",
           "gold.unit_official_price"
         ],
@@ -195,7 +194,6 @@
           "gold.parcel_register_master",
           "gold.parcel_regulation_zone",
           "gold.parcel_sub_parcel",
-          "gold.place_filter_attribute",
           "gold.search_name",
           "gold.unit_official_price"
         ],

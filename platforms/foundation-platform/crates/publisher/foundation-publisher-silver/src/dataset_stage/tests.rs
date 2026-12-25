@@ -9,7 +9,6 @@ mod building_permits;
 mod building_profile;
 mod energy;
 mod factories;
-mod filter_attributes;
 mod ownership;
 mod parcel_land;
 mod registers;

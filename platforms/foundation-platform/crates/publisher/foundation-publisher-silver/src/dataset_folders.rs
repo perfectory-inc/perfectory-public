@@ -82,7 +82,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 46] = [
+static FOLDERS: [Folder; 45] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -258,32 +258,6 @@ static FOLDERS: [Folder; 46] = [
             (
                 "links.sql",
                 include_str!("../../../../datasets/by-pnu/sub-parcels/links.sql"),
-            ),
-        ],
-    ),
-    Folder::new(
-        "by-pnu/filter-attributes",
-        include_str!("../../../../datasets/by-pnu/filter-attributes/dataset.yaml"),
-        &[
-            (
-                "document.sql",
-                include_str!("../../../../datasets/by-pnu/filter-attributes/document.sql"),
-            ),
-            (
-                "profiles.sql",
-                include_str!("../../../../datasets/by-pnu/filter-attributes/profiles.sql"),
-            ),
-            (
-                "buildings.sql",
-                include_str!("../../../../datasets/by-pnu/filter-attributes/buildings.sql"),
-            ),
-            (
-                "trades.sql",
-                include_str!("../../../../datasets/by-pnu/filter-attributes/trades.sql"),
-            ),
-            (
-                "config/land-categories.contract.json",
-                include_str!("../../../../config/land-categories.contract.json"),
             ),
         ],
     ),

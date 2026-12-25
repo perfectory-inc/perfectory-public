@@ -238,16 +238,6 @@ pub(crate) const SEARCH_NAME_BUILD: KindBuild = KindBuild {
     partitioning: Partitioning::Folder("national/search-names"),
 };
 
-/// The places' filter attributes the place list and count read, keyed and cut
-/// by the parcel; nothing is replaced, so no takeover compares it.
-pub(crate) const PLACE_FILTER_ATTRIBUTE_BUILD: KindBuild = KindBuild {
-    table: "gold.place_filter_attribute",
-    lane: Serves::Table("gold.place_filter_attribute"),
-    replaced: "gold.place_filter_attribute",
-    job: "build-place-filter-attribute-versions",
-    partitioning: Partitioning::Folder("by-pnu/filter-attributes"),
-};
-
 /// The parcels' marker points, of the same rows as the served parcel boundaries. It is a table and
 /// a lane of its own, so building it writes nothing the boundaries' readers follow.
 pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
@@ -262,7 +252,7 @@ pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
 };
 
 /// Every lane the driver builds, by its command (`describe-checks` answers for them).
-pub(crate) const KIND_BUILDS: [&KindBuild; 22] = [
+pub(crate) const KIND_BUILDS: [&KindBuild; 21] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
@@ -283,6 +273,5 @@ pub(crate) const KIND_BUILDS: [&KindBuild; 22] = [
     &ADMINISTRATIVE_BOUNDARY_BUILD,
     &COMPLEX_BOUNDARY_BUILD,
     &SEARCH_NAME_BUILD,
-    &PLACE_FILTER_ATTRIBUTE_BUILD,
     &PARCEL_MARKER_BUILD,
 ];

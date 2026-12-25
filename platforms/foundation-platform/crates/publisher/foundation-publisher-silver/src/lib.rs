@@ -174,7 +174,6 @@ pub mod parcel_marker_stage;
 pub mod parcel_nearby_stage;
 pub mod parcel_registry_stage;
 pub mod parcel_shape;
-/// The places' filter attributes in `DuckDB`.
 /// The parcel place ids every kind row carries, by one rule.
 pub mod place_id_join;
 /// The place-id release's registry and bridge.

@@ -260,7 +260,6 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_ADMINISTRATIVE_BOUNDARY_SERVED,
     &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED,
     &crate::search_name::GOLD_SEARCH_NAME,
-    &crate::place_filter_attribute::GOLD_PLACE_FILTER_ATTRIBUTE,
     &crate::parcel_marker::GOLD_PARCEL_MARKER,
 ];
 

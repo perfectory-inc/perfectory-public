@@ -177,8 +177,8 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                                       if path.startswith("datasets/")} - {"datasets/functions"}, {f"datasets/{folders[build]}"})
                     self.assertIn(f"datasets/{folders[build]}/document.sql", found["entry"])
                     # A contract file the folder names shapes its rows as its SQL does.
-                    self.assertEqual("config/land-categories.contract.json" in found["entry"],
-                                     folders[build] == "by-pnu/filter-attributes")
+                    self.assertEqual("contracts/lakehouse/building-unit-handoff.json" in found["entry"],
+                                     folders[build] in ("by-pnu/building-profile", "by-pnu/unit-price"))
                     engine = "dataset_whole" if folders[build].startswith("national/") else "dataset_stage"
                     self.assertIn(f"crates/publisher/foundation-publisher-silver/src/{engine}.rs", found["declared"])
                 elif build in stages:

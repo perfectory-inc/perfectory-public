@@ -87,20 +87,10 @@
     "protected_namespaces": ["gold"],
     "protected_namespaces_reason": "W142b (coordinator 2026-12-16): every declared table of these namespaces carries Lakekeeper's table protection, set by the reconciler (upstream concepts 'Protection'): a drop through the catalog is refused until the protection is taken off on purpose. Gold holds what the product serves (each by-PNU bake pins a Gold snapshot, the declaration's pin grants); Silver is rebuilt from Bronze. No path of ours drops a declared table (a rebuild is a branch of the same table). To drop one on purpose: take its protection off, then drop without force, so the soft deletion still keeps it for the warehouse's expiry and undrop brings it back; force skips both.",
     "retired": [
-      "gold.parcel_characteristic",
-      "gold.parcel_characteristic__current",
-      "gold.parcel_forest_ledger",
-      "gold.parcel_forest_ledger__current",
-      "gold.parcel_land_right",
-      "gold.parcel_land_right__current",
-      "gold.parcel_price",
-      "gold.parcel_price__current",
-      "gold.parcel_transfer_history",
-      "gold.parcel_transfer_history__current",
-      "gold.parcel_zoning",
-      "gold.parcel_zoning__current"
+      "gold.place_filter_attribute",
+      "gold.place_filter_attribute__current"
     ],
-    "retired_reason": "The tables the reconciler drops with their files (purgeRequested) in the deploy that stops declaring them, so a table no lane writes or reads leaves the catalog instead of failing the run as drift. Only a Gold table can be named, by its whole name: Bronze is the original, and Silver holds what was read from it. These gold.parcel_* tables each held one section of gold.parcel_profile's document a second time, and nothing read them; each can be built again from Silver. An entry stays until that deploy has run; a table that is gone is skipped.",
+    "retired_reason": "The tables the reconciler drops with their files (purgeRequested) in the deploy that stops declaring them, so a table no lane writes or reads leaves the catalog instead of failing the run as drift. Only a Gold table can be named, by its whole name: Bronze is the original, and Silver holds what was read from it. gold.place_filter_attribute was made for a list of places that was not built; nothing read it, and all it held is in gold.parcel_profile, gold.building_profile and gold.parcel_real_transaction. An entry stays until that deploy has run; a table that is gone is skipped.",
     "rebuild": {
       "silver.building_permit_demolition_loss": "2026-12-10-release-history",
       "silver.land_characteristic": "2026-12-10-release-history",
