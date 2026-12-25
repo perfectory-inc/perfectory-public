@@ -75,25 +75,42 @@ def resolution_sql(spec, current):
             f"{estimated} AS estimated FROM {current} GROUP BY 1")
 
 
-MOVES_SQL = ("SELECT DISTINCT substr(old_code, 1, 2) AS old, substr(new_code, 1, 2) AS new FROM {source} "
-             "WHERE kind = 'pair' AND substr(old_code, 1, 2) <> substr(new_code, 1, 2)")
+MOVES_SQL = ("SELECT substr(old_code, 1, 2) AS old, substr(new_code, 1, 2) AS new, "
+             "bool_or(substr(old_code, 3) = '00000000') AS whole FROM {source} "
+             "WHERE kind = 'pair' AND substr(old_code, 1, 2) <> substr(new_code, 1, 2) GROUP BY 1, 2")
 
 
 def moves(rows):
-    """{old 시도: new 시도} of the code change table's pairs (MOVES_SQL), where an old 시도 moved to one new one only."""
+    """{old 시도: (new 시도, whole)} of the code change table's pairs (MOVES_SQL): `whole` when the 시도's own code was
+    renumbered into one new one, else where its parts moved to one new one only (군위 left 경북, which stands)."""
     found = {}
     for row in rows:
-        found.setdefault(row["old"], set()).add(row["new"])
-    return {old: next(iter(new)) for old, new in found.items() if len(new) == 1}
+        found.setdefault(row["old"], {})[row["new"]] = row["whole"]
+    moved = {}
+    for old, into in found.items():
+        whole = [new for new, own in into.items() if own]
+        if len(whole) == 1:
+            moved[old] = (whole[0], True)
+        elif len(into) == 1:
+            moved[old] = (next(iter(into)), False)
+    return moved
 
 
-def renumber(previous, now, renumbered):
-    """`previous` with a 시도 that is gone now and that the code change table moved to one new one counted under it."""
-    before = dict(previous or {})
-    for old, new in renumbered.items():
-        if old in before and old not in now:
-            before[new] = before.get(new, 0) + before.pop(old)
-    return before
+def renumber(groups, moved):
+    """`groups` ({시도: rows}, or an account's {시도: flow}) with each 시도 of `moved` ({old: new}) added to its new one."""
+    found = {}
+    for group, value in groups.items():
+        new = moved.get(group, group)
+        found[new] = added(found[new], value) if new in found else value
+    return found
+
+
+def added(one, other):
+    """The sum of two counts, or of two objects of counts, name by name."""
+    if not isinstance(one, dict):
+        return one + other
+    return {name: added(one[name], other[name]) if name in one and name in other else one.get(name, other.get(name))
+            for name in {**one, **other}}
 
 
 def account_verdict(now, before, account, prop):
@@ -127,8 +144,9 @@ def account_verdict(now, before, account, prop):
 
 def rows_verdict(now, previous, renumbered, account=None, prop=None, counted_at=None):
     """(passed, findings) of the rows per group `now` against `previous` (None at the first evaluation): a group that
-    lost more rows than the gate admits fails. A 시도 that is gone now and that the code change table moved to one new
-    one (`renumbered`) counts under the new one. With `account` (a Lakekeeper table's load, from the Dagster
+    lost more rows than the gate admits fails. A 시도 the code change table renumbered (`renumbered`, moves) counts under
+    its new one before, now and in the account, however many of its rows still carry the old code; one whose parts alone
+    moved does so once it is gone. With `account` (a Lakekeeper table's load, from the Dagster
     instance), every group is also held to it exactly (`account_verdict`), from the second evaluation on, or from the
     first when the load replaced the whole table or started from an empty one (its rows before are then none).
     `counted_at` is the snapshot `previous` counted: one the account's `from_snapshots` do not name is not the rows the
@@ -136,6 +154,8 @@ def rows_verdict(now, previous, renumbered, account=None, prop=None, counted_at=
     are still held to the gate."""
     findings = {"rows": sum(now.values()), "groups": len(now), "rows_by_group": json.dumps(now, sort_keys=True)}
     held = True
+    moved = {old: new for old, (new, whole) in renumbered.items() if whole or old not in now}
+    now, before = renumber(now, moved), renumber(previous or {}, moved)
     if account is not None and previous is None and not (account.get("whole") or account.get("from_empty")):
         # The rows before the load are the previous evaluation's: at the first one they are unknown, and this one is
         # the baseline the next load is held to (2026-12-18: silver.industrial_complex, first judged after a load that
@@ -147,15 +167,19 @@ def rows_verdict(now, previous, renumbered, account=None, prop=None, counted_at=
         # of them), so the last evaluation of each such table counts rows from before loads nobody judged.
         findings["account_not_held"] = f"the last evaluation counted snapshot {counted_at}, not what the load started from"
     elif account is not None:
-        held, found = account_verdict(now, renumber(previous, now, renumbered), account, prop)
+        account = {**account, "groups": renumber(account.get("groups") or {}, moved)}
+        held, found = account_verdict(now, before, account, prop)
         findings.update(found)
     if not previous:
         return held, findings
-    before = renumber(previous, now, renumbered)
     share = acceptance_gates.threshold(ROWS, "group_shrink_share")
     floor = acceptance_gates.argument(ROWS, "shrink_floor_rows")
-    shrunk = {group: [rows, now.get(group, 0)] for group, rows in sorted(before.items())
-              if rows - now.get(group, 0) > floor and not share.admits((rows - now.get(group, 0)) / rows)}
+    lost = {group: rows - now.get(group, 0) for group, rows in sorted(before.items())}
+    if NONE in lost:
+        # A row whose place was found leaves the rows without one for its 시도: only what the table lost is lost.
+        lost[NONE] = min(lost[NONE], sum(before.values()) - sum(now.values()))
+    shrunk = {group: [before[group], now.get(group, 0)] for group, rows in lost.items()
+              if rows > floor and not share.admits(rows / before[group])}
     findings.update(previous_rows=sum(before.values()), shrunk_groups=json.dumps(shrunk, sort_keys=True))
     return held and not shrunk, findings
 

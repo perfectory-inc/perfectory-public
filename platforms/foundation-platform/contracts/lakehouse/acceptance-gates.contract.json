@@ -558,7 +558,7 @@
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "error",
-      "description": "Of a Lakekeeper table's current rows per 시도 (the first two digits of its code column; the table as one group without one), the rows each lost against the check's previous evaluation, read from Dagster's event log; a 시도 the official code change table renumbered counts under its new code. Declared on every table by its data contract, judged after each load that changed it.",
+      "description": "Of a Lakekeeper table's current rows per 시도 (the first two digits of its code column; the table as one group without one), the rows each lost against the check's previous evaluation, read from Dagster's event log; a 시도 the official code change table renumbered counts under its new code, and rows without a code that a load gave one are not lost. Declared on every table by its data contract, judged after each load that changed it.",
       "businessImpact": "The Dagster asset check fails with ERROR: it blocks, so nothing downstream reads a load that lost a region's rows.",
       "authoritativeDefinitions": [
         {
