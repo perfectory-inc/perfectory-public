@@ -518,16 +518,24 @@ impl FileEntry {
         self.entry["snapshot_id"].as_str()
     }
 
-    /// An object of the source this load records with no rows (`recorded_without_rows`: a file kept
-    /// beside the data as evidence, such as the provider's table definition).
+    /// An object of the source this load records with no rows: a file kept beside the data as evidence
+    /// (`recorded_without_rows`), such as the provider's table definition, or an earlier edition of a file whose
+    /// editions take each other's place, which landed after the newer ones and would put its old rows over theirs.
     ///
     /// # Errors
     /// The pattern is no regular expression.
-    pub fn recorded_without_rows(&self, object_key: &str) -> anyhow::Result<bool> {
+    pub fn recorded_without_rows(
+        &self,
+        contract: &LakehouseTableContract,
+        planned: &PlannedFile,
+    ) -> anyhow::Result<bool> {
+        if planned.ledger["earlier_edition"] == true && self.replaces_its_rows(contract) {
+            return Ok(true);
+        }
         self.entry["recorded_without_rows"]
             .as_str()
             .map_or(Ok(false), |pattern| {
-                Ok(regex::Regex::new(pattern)?.is_match(object_key))
+                Ok(regex::Regex::new(pattern)?.is_match(&planned.object_key))
             })
     }
 

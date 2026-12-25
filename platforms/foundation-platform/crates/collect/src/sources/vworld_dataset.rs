@@ -14,13 +14,13 @@ use collection_infrastructure::{
 };
 use foundation_publisher_core::provider_outcome;
 use foundation_shared_kernel::settings;
-use regex::Regex;
+use regex::{Regex, RegexSet};
 use serde_json::Value as JsonValue;
 use tokio::sync::OnceCell;
 
 use crate::{
     mode::releases::{Body, Catalogue, Listed},
-    spec::{Dataset, Spec},
+    spec::{Dataset, Past, Spec},
     vworld_credentials::{vworld_password_name, vworld_username_name, VWorldLoginSettings},
 };
 
@@ -100,8 +100,10 @@ impl Catalogue for Site {
             })
             .await
             .with_context(|| format!("failed to list {}/{}", page.service, page.pk))?;
+        let past = page.past.as_ref().map(PastFiles::of).transpose()?;
         files
             .into_iter()
+            .filter(|file| past.as_ref().is_none_or(|past| past.takes(file)))
             .map(|file| {
                 ensure!(
                     names.is_none_or(|names| names
@@ -171,6 +173,34 @@ impl Catalogue for Site {
                 .context("the provider announced no Content-Length")?,
             stream: given.into_body_stream(),
         })
+    }
+}
+
+/// Which past files a dataset receives ([`Past`]).
+struct PastFiles {
+    before: String,
+    only: RegexSet,
+}
+
+impl PastFiles {
+    fn of(past: &Past) -> anyhow::Result<Self> {
+        Ok(Self {
+            before: past.before.to_string(),
+            only: RegexSet::new(&past.only).context("past.only is no pattern")?,
+        })
+    }
+
+    /// Whether `file` is received. Its edition is a day (`YYYY-MM-DD`), so text orders as the days do; one without a day
+    /// is not known to be past.
+    fn takes(&self, file: &VWorldDatasetFileInventoryItem) -> bool {
+        let edition = file.base_ym.trim();
+        NaiveDate::parse_from_str(edition, "%Y-%m-%d").is_err()
+            || edition >= self.before.as_str()
+            || self.only.is_match(&format!(
+                "{} {} {edition}",
+                file.file_format.trim(),
+                file.provider_file_kind.trim()
+            ))
     }
 }
 

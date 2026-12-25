@@ -3270,7 +3270,7 @@
         ],
         "environment": {
           "SOURCE": "vworld-dataset",
-          "DATASETS": "boundary_census_emd,boundary_census_sido,boundary_census_sigungu,boundary_emd,boundary_sido,boundary_sigungu,industrial_complex_boundary,industrial_complex_facility_land_use,industrial_complex_land_use_zone,industrial_complex_location,industrial_complex_parcel,industrial_complex_permitted_industry,industrial_complex_profile,land_characteristic,land_forest,land_individual_price,land_ownership,land_right_registration,land_transfer_before_after,land_transfer_history,land_use_plan,land_use_zone,land_use_zone_code,parcel_cadastral_change,real_estate_broker"
+          "DATASETS": "boundary_census_emd,boundary_census_sido,boundary_census_sigungu,boundary_emd,boundary_sido,boundary_sigungu,individual_house_price,industrial_complex_boundary,industrial_complex_facility_land_use,industrial_complex_land_use_zone,industrial_complex_location,industrial_complex_parcel,industrial_complex_permitted_industry,industrial_complex_profile,land_characteristic,land_forest,land_individual_price,land_ownership,land_right_registration,land_transfer_before_after,land_transfer_history,land_use_plan,land_use_zone,land_use_zone_code,parcel_cadastral_change,real_estate_broker"
         },
         "files": {
           "command": "collect-files",
@@ -3314,6 +3314,7 @@
           "bronze/source=vworldkr__boundary_emd/",
           "bronze/source=vworldkr__boundary_sido/",
           "bronze/source=vworldkr__boundary_sigungu/",
+          "bronze/source=vworldkr__individual_house_price/",
           "bronze/source=vworldkr__industrial_complex_boundary/",
           "bronze/source=vworldkr__industrial_complex_facility_land_use/",
           "bronze/source=vworldkr__industrial_complex_land_use_zone/",
@@ -3572,6 +3573,7 @@
       },
       "jobs_reason": "Jobs no collect lane runs, launched as a whole lane is (launch-run's `lane` is its name; `block` is the block of this contract that holds its size).",
       "whole_per_day": { "succeeded": 1, "rehearsed": 3, "failed": 3, "reason": "A rehearsal commits nothing, so `rehearsed` of them may succeed in a day, each within its lane's max_cost_usd. Coordinator 2026-12-18: a whole lane runs once a day from here under each code version of its job, counted by its runs that succeeded under the job's current one (prod_check CODE_VERSION_TAG; coordinator 2026-12-18 later: the day limits a version's repeat runs, never the build of a new version); a run that failed (a launch-run defect, a lane bug) does not spend it, and up to three failed runs a day may be retried, each bounded by its approved cost (dagster/max_runtime), so failures cost at most three times the approval." },
+      "files": { "lanes": ["vworld_dataset_sweep"], "max_cost_usd": 0.05, "reason": "One provider file of a collect lane (job files_job, lanes.files_definitions), named by its release, while the lane's sensors are stopped: one file of a dataset whose past was just opened is read before the rest of it is received (coordinator 2026-12-26). No plan runs before it, so nothing else the lane lacks is asked for. The ceiling is on one run, most of it reading the lane's lists." },
       "prefixes": { "max_cost_usd": 0.1, "reason": "One prefix of any tile bake lane (job prefixes, tile_lane.py), while its sensors are stopped before a national run: the same prefix twice, and the second must answer baked false under the same archive name, else unchanged rows would bake the whole map again (coordinator 2026-12-25). It is no whole lane, so whole_per_day does not count it; it publishes nothing, and the ceiling is on one run (about 26 minutes; the largest 시도 takes 45, so a small one is named)." },
       "rollback": { "max_cost_usd": 0.05, "reason": "Every by-PNU bake lane's way back (job rollback, orchestration/foundation_dagster/by_pnu_rollback.py): no lane is listed, because an incident may need any of them. It moves the lane's manifest to a state its history holds and bakes nothing, so its time is that of reading manifests; the ceiling is on one run. A dry run and the rollback after it are the same day's, so whole_per_day does not count them." },
       "lanes": {

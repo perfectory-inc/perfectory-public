@@ -24,6 +24,7 @@ fn listed(key: &str, when: &str) -> LedgerObject {
         former_keys: Vec::new(),
         provider_file_id: None,
         provider_updated_at: None,
+        earlier_edition: false,
     }
 }
 

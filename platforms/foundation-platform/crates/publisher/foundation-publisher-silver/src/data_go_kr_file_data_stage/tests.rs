@@ -18,6 +18,7 @@ use super::{
     PlannedFile, SHRINK_GATE,
 };
 use crate::{
+    dataset_stage::contract,
     duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
     place_identity_stage::PlacePins,
 };
@@ -788,8 +789,34 @@ fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
     // A key naming other bytes is refused.
     planned.object_key = planned.object_key.replace(&checksum, &"0".repeat(64));
     assert!(file.check_bronze_key(&planned).is_err());
-    assert!(file.recorded_without_rows(
+    planned.object_key =
         "bronze/source=vworldkr__parcel_number_change_history/MK30527-20--sha256-00.xlsx"
-    )?);
+            .to_owned();
+    assert!(file.recorded_without_rows(contract, &planned)?);
+    Ok(())
+}
+
+/// The 표준지 of 1996 landed after this year's, and its prices would have become the current ones; a month of the
+/// population is its own period, so an earlier one loads.
+#[test]
+fn an_earlier_edition_loads_only_beside_the_newer_ones() -> anyhow::Result<()> {
+    let source = FileDataSource::compiled()?;
+    for (slug, unread) in [("standard_land_price", true), ("dong_population", false)] {
+        let file = source.file(slug)?;
+        let table = contract(&file.table())?;
+        let mut planned = PlannedFile {
+            object_key: format!("bronze/source=datagokr__{slug}/{slug}--sha256-00.csv"),
+            slug: slug.to_owned(),
+            path: std::path::PathBuf::new(),
+            ledger: json!({"earlier_edition": true}),
+        };
+        assert_eq!(
+            file.recorded_without_rows(table, &planned)?,
+            unread,
+            "{slug}"
+        );
+        planned.ledger = json!({"earlier_edition": false});
+        assert!(!file.recorded_without_rows(table, &planned)?, "{slug}");
+    }
     Ok(())
 }
