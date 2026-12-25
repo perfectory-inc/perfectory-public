@@ -56,10 +56,11 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
 CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, new_code VARCHAR,
   level VARCHAR, effective_date VARCHAR, source VARCHAR);
 CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR,
-  valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP);
+  valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP,
+  version_seq BIGINT);
 INSERT INTO gold_place_id_bridge VALUES
-  ('parcel', '99', 'P-ONE', '{P1}', '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01'),
-  ('parcel', '99', 'P-TWO', '{P2}', '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01');
+  ('parcel', '99', 'P-ONE', '{P1}', '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01', 1),
+  ('parcel', '99', 'P-TWO', '{P2}', '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01', 1);
 CREATE OR REPLACE TABLE gold_parcel_profile (pnu VARCHAR, characteristics_json VARCHAR,
   zonings_json VARCHAR, price_json VARCHAR, version_seq BIGINT, row_state VARCHAR);
 INSERT INTO gold_parcel_profile VALUES

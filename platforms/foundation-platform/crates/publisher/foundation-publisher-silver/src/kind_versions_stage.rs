@@ -740,7 +740,7 @@ fn spool_in_any_order(
             &[
                 (
                     "query",
-                    &place_ids_sql(source, &format!("code IN ({held})"))?,
+                    &place_ids_sql(connection, source, &format!("code IN ({held})"))?,
                 ),
                 ("dir", &dir_text),
                 ("name", &format!("{PLACE_IDS}{suffix}")),

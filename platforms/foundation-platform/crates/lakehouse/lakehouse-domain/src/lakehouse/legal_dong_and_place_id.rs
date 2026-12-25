@@ -739,9 +739,6 @@ pub const GOLD_PLACE_ID_BRIDGE: LakehouseTableContract = LakehouseTableContract 
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
     current_row_predicate: None,
-    // `place_id_join::place_ids_sql` still reads every version
-    // appended, not the current rows; a change that removes a line or moves its id ships that fix first
-    // (planned with E, the re-key's removal).
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["unit", "scope", "place_id", "code", "valid_from"]),
         twin: Some("gold.place_id_bridge"),
@@ -753,6 +750,7 @@ pub const GOLD_PLACE_ID_BRIDGE: LakehouseTableContract = LakehouseTableContract 
     quality_gates: &[
         "a code maps to one place_id at any time",
         "valid_to is empty only for the open period",
+        "valid_from is empty only for a number no parcel edition we hold drew",
     ],
     // silver.parcel_registry · silver.administrative_boundary 에서 발행마다 (unit, scope) 단위로 다시 쓴다.
     load: LakehouseLoadUnit::Derived,

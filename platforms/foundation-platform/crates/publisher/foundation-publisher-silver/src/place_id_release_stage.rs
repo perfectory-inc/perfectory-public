@@ -20,6 +20,12 @@
 //!   link did (an id issued for the PNU). A change with no day
 //!   opens the line with the superseded period and closes nothing. The id's current code in the
 //!   registry is its dated line's code.
+//! - **Former numbers**: a number retired before the first parcel edition we hold has no registry row.
+//!   One that official 1:1 records lead from to a registered number is bridged to that number's place
+//!   (`former_numbers.sql`): a line with no start ([`UNKNOWN_START`]), closed on the day of the record. It
+//!   is not where the place was born, so the place's unit stays. A number the land ledger holds after
+//!   that day was given to another lot and is not bridged, nor is one the land
+//!   transfer history shows used again, or whose lot was split or merged with the change or since.
 //! - **Numbers**: every code a parcel place standing today has held, with that place
 //!   ([`build_numbers`]): what a document asked by an old number is found by.
 
@@ -30,8 +36,11 @@ use std::{
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
+use lakehouse_domain::{
+    LakehouseTableContract, SILVER_LAND_FOREST_LEDGER, SILVER_LAND_TRANSFER_HISTORY,
+};
 
-use crate::parcel_nearby_stage::Source;
+use crate::{duckdb_parquet_stage::with_contract_columns, parcel_nearby_stage::Source};
 
 /// The parcel id registry.
 pub const REGISTRY_SOURCE: lakehouse_domain::TableName =
@@ -43,6 +52,17 @@ pub const ADMIN_SOURCE: lakehouse_domain::TableName =
 /// (SSOT item 1).
 pub const CODE_CURRENT_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_LEGAL_DONG_CODE_CURRENT.table_name;
+/// The parcel lineage, whose official 1:1 links name the numbers from before the first edition.
+pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
+/// The lineage's run markers, read with it (`current_lineage`).
+pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
+    crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
+/// The land and forest ledger, which tells a former number another lot was given since.
+pub const LEDGER_SOURCE: lakehouse_domain::TableName = SILVER_LAND_FOREST_LEDGER.table_name;
+/// The land transfer history, which tells a split or a merge no edition we hold saw.
+pub const HISTORY_SOURCE: lakehouse_domain::TableName = SILVER_LAND_TRANSFER_HISTORY.table_name;
+/// `valid_from` of a number no edition we hold drew: when it began is not known.
+pub const UNKNOWN_START: &str = "";
 /// The unit of the parcel ids.
 pub const PARCEL_UNIT: &str = "parcel";
 /// The unit of the 읍면동 ids.
@@ -94,7 +114,9 @@ COPY (WITH spooled AS (SELECT * FROM read_parquet('@dir@/registry_read.parquet')
   TO '@dir@/registry_rows.parquet' (FORMAT parquet); \
 CREATE OR REPLACE VIEW registry_rows AS SELECT * FROM read_parquet('@dir@/registry_rows.parquet');";
 
-/// One region's registry and bridge from `registry_rows`, inserted into the built tables.
+const FORMER_NUMBERS_SQL: &str = include_str!("place_id_release_stage/former_numbers.sql");
+
+/// One region's registry and bridge from `registry_rows` and `former_numbers`, inserted into the built tables.
 const PARCEL_SCOPE_SQL: &str = "\
 INSERT INTO built_registry \
 SELECT '@unit@', scope, parcel_id, status, \
@@ -136,6 +158,9 @@ FROM scope_periods p LEFT JOIN ( \
 INSERT INTO built_bridge \
 SELECT '@unit@', scope, place_id, code, min(valid_from), CAST(NULL AS VARCHAR), '@method@' \
 FROM scope_carried GROUP BY scope, place_id, code; \
+INSERT INTO built_bridge \
+SELECT '@unit@', b.scope, b.place_id, f.code, '@unknown@', f.day, f.method \
+FROM former_numbers f JOIN built_bridge b ON b.code = f.held WHERE b.unit = '@unit@' AND b.scope = '@scope@'; \
 UPDATE built_registry SET current_code = c.code \
 FROM (SELECT place_id, min(code) AS code FROM scope_carried WHERE dated \
       GROUP BY place_id HAVING count(DISTINCT code) = 1) c \
@@ -151,12 +176,13 @@ CREATE OR REPLACE TABLE number_lines (pnu VARCHAR, place_id VARCHAR, place_unit 
   valid_to VARCHAR, stands BOOLEAN);";
 
 /// Adds the built region's lines to `number_lines`. The birth unit is the bridge's one rule
-/// (`place_id_join::place_ids_sql`): the first `@digits@` digits of the place's earliest code.
+/// (`place_id_join::place_ids_sql`): the first `@digits@` digits of the place's earliest dated code.
 const ADD_NUMBER_LINES_SQL: &str = "\
 INSERT INTO number_lines \
 SELECT b.code, b.place_id, substr(born.code, 1, @digits@), b.valid_to, r.status = '@current@' \
 FROM built_bridge b JOIN built_registry r USING (place_id) JOIN ( \
-    SELECT place_id, arg_min(code, {'from': coalesce(valid_from, ''), 'code': code}) AS code \
+    SELECT place_id, arg_min(code, {'from': coalesce(valid_from, ''), 'code': code}) \
+      FILTER (WHERE valid_from <> '@unknown@') AS code \
     FROM built_bridge GROUP BY place_id) born USING (place_id);";
 
 /// `built_number(pnu, place_id, place_unit)` of the numbers of one 시도: a number's place is that of
@@ -268,8 +294,57 @@ pub fn load_parcel_rows(
     Ok(regions)
 }
 
+/// Leaves `former_numbers`, the numbers the official 1:1 links of `source`'s lineage lead from to a
+/// registered number ([`load_remap`] and [`load_parcel_rows`] first); returns how many.
+///
+/// # Errors
+/// Returns an error when the lineage, the transfer history or the ledger cannot be read.
+pub fn load_former_numbers(connection: &Connection, source: &Source<'_>) -> anyhow::Result<u64> {
+    let lineage = crate::parcel_lineage_stage::current_lineage(
+        &source.of(LINEAGE_SOURCE.as_str())?,
+        Some(&source.of(LINEAGE_RUN_SOURCE.as_str())?),
+    );
+    let rows = |contract: &'static LakehouseTableContract, columns: &[&str], filter: &str| {
+        let table = contract.table_name.as_str();
+        anyhow::Ok(
+            contract
+                .current_row_latest()
+                .with_context(|| format!("{table} keeps versions per key"))?
+                .current_rows_sql(
+                    &with_contract_columns(connection, contract, &source.of(table)?)?,
+                    columns,
+                    filter,
+                ),
+        )
+    };
+    let history = rows(
+        &SILVER_LAND_TRANSFER_HISTORY,
+        &["pnu", "reason_code", "moved_at"],
+        "pnu IN (SELECT pnu FROM former_ends)",
+    )?;
+    let ledger = rows(
+        &SILVER_LAND_FOREST_LEDGER,
+        &["pnu", "data_reference_date"],
+        "pnu IN (SELECT pnu FROM former_found)",
+    )?;
+    connection.execute_batch(&fill(
+        FORMER_NUMBERS_SQL,
+        &[
+            ("lineage", &lineage),
+            ("history", &history),
+            ("ledger", &ledger),
+            ("current", CURRENT),
+        ],
+    ))?;
+    Ok(
+        connection.query_row("SELECT count(*)::UBIGINT FROM former_numbers", [], |row| {
+            row.get(0)
+        })?,
+    )
+}
+
 /// Builds region `scope` of the parcel unit into the built tables ([`load_remap`],
-/// [`create_built`] and [`load_parcel_rows`] first).
+/// [`create_built`], [`load_parcel_rows`] and [`load_former_numbers`] first).
 ///
 /// # Errors
 /// Returns an error when `scope` is not two digits or `DuckDB` refuses the statement.
@@ -286,6 +361,7 @@ pub fn build_parcel_scope(connection: &Connection, scope: &str) -> anyhow::Resul
             ("current", CURRENT),
             ("redirected", REDIRECTED),
             ("method", CODE_CHANGE_METHOD),
+            ("unknown", UNKNOWN_START),
         ],
     ))?;
     Ok(())
@@ -309,7 +385,11 @@ pub fn add_number_lines(connection: &Connection) -> anyhow::Result<()> {
         .to_string();
     Ok(connection.execute_batch(&fill(
         ADD_NUMBER_LINES_SQL,
-        &[("digits", &digits), ("current", CURRENT)],
+        &[
+            ("digits", &digits),
+            ("current", CURRENT),
+            ("unknown", UNKNOWN_START),
+        ],
     ))?)
 }
 

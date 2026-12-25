@@ -237,14 +237,13 @@ fn setup(
             let until = until.map_or_else(|| "NULL".to_owned(), |until| format!("'{until}'"));
             format!(
                 "('parcel', '99', '{place}', '{code}', '2098-01-01', {until}, 'synthetic-release', \
-                 TIMESTAMP '2099-01-01')"
+                 TIMESTAMP '2099-01-01', 1)"
             )
         })
         .collect::<Vec<_>>()
         .join(", ");
     connection.execute_batch(&format!(
         "{places} {bridge} INSERT INTO gold_place_id_bridge VALUES {lines}; \
-         ALTER TABLE gold_place_id_bridge ADD COLUMN version_seq BIGINT DEFAULT 1; \
          CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
          CREATE OR REPLACE TABLE silver_legal_dong_code_current (code VARCHAR, level VARCHAR, \

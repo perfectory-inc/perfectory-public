@@ -45,8 +45,8 @@ use foundation_publisher_silver::{
     parcel_nearby_stage::{NearbyPins, Source},
     parcel_registry_stage::{self as registry_stage, BOUNDARY_TABLE},
     place_id_release_stage::{
-        self as release, ADMIN_SOURCE, ADMIN_UNIT, CODE_CURRENT_SOURCE, PARCEL_UNIT,
-        REGISTRY_SOURCE,
+        self as release, ADMIN_SOURCE, ADMIN_UNIT, CODE_CURRENT_SOURCE, HISTORY_SOURCE,
+        LEDGER_SOURCE, LINEAGE_RUN_SOURCE, LINEAGE_SOURCE, PARCEL_UNIT, REGISTRY_SOURCE,
     },
     process_memory,
 };
@@ -187,7 +187,16 @@ fn units_to_rebuild(
     if moved.contains(CODE_CURRENT_SOURCE.as_str()) {
         return every;
     }
-    if moved.contains(REGISTRY_SOURCE.as_str()) || moved.contains(BOUNDARY_TABLE.as_str()) {
+    // Not the ledger: it moves twice a month and only tells which former numbers another lot was given.
+    if [
+        REGISTRY_SOURCE,
+        BOUNDARY_TABLE,
+        LINEAGE_SOURCE,
+        LINEAGE_RUN_SOURCE,
+    ]
+    .iter()
+    .any(|input| moved.contains(input.as_str()))
+    {
         units.insert(PARCEL_UNIT);
     }
     if moved.contains(ADMIN_SOURCE.as_str()) {
@@ -261,10 +270,23 @@ async fn build() -> anyhow::Result<()> {
             BOUNDARY_TABLE.as_str(),
             ADMIN_SOURCE.as_str(),
             CODE_CURRENT_SOURCE.as_str(),
+            LINEAGE_SOURCE.as_str(),
+            LINEAGE_RUN_SOURCE.as_str(),
+            HISTORY_SOURCE.as_str(),
+            LEDGER_SOURCE.as_str(),
         ],
     )
     .await?;
-    let currents = match versions::current_pins(&catalog, &pins).await? {
+    // The land files are read for a few numbers from their own rows, as the registry reads the ledger: no wait for
+    // their current tables.
+    let read_current = pins
+        .clone()
+        .into_iter()
+        .filter(|(input, _)| {
+            ![HISTORY_SOURCE.as_str(), LEDGER_SOURCE.as_str()].contains(&input.as_str())
+        })
+        .collect();
+    let currents = match versions::current_pins(&catalog, &read_current).await? {
         Ok(currents) => currents,
         Err(why) => {
             let written = [REGISTRY, BRIDGE, NUMBER];
@@ -394,6 +416,8 @@ async fn build() -> anyhow::Result<()> {
             "{REGISTRY_SOURCE} holds no row of the served edition {served}: an empty release would \
              erase the served ids"
         );
+        let former = release::load_former_numbers(connection, &source)?;
+        println!("gold-versions {BRIDGE} bridges {former} numbers from before the first edition");
         steps.extend(regions.keys().map(|scope| {
             (
                 scope.clone(),

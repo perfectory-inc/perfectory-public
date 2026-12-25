@@ -24,7 +24,7 @@
       "id": "gold_place_id_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The place-id release as three tables of appended row versions (publisher build-place-id-versions): gold.place_id_registry, gold.place_id_bridge and gold.place_number (every PNU a parcel standing today has held), the parcel unit from silver.parcel_registry as of the served edition (read once, each region in turn: an id's region is the 시도 of its first row) and the admin unit from the snapshots of silver.administrative_boundary, both with the legal-dong code crosswalk read from silver.legal_dong_code_current (SSOT item 1), computed by DuckDB inside the publisher and appended as the keys whose digest changed, one commit a table. A unit is rebuilt when one of its inputs, the served edition (parcel) or the code moved; nothing to do otherwise. The tables took the replaced Golds' names, gold.place_id_registry and gold.place_id_bridge, in the Lakekeeper catalog: the build is no shadow and reads its inputs at their heads; an input with no snapshot yet makes the run wait. The changelog stays with the Spark release: only the Spark Golds' place_id_join.py reads it, and they retire with their versions tables' moves.",
+      "description": "The place-id release as three tables of appended row versions (publisher build-place-id-versions): gold.place_id_registry, gold.place_id_bridge and gold.place_number (every PNU a parcel standing today has held), the parcel unit from silver.parcel_registry as of the served edition (read once, each region in turn: an id's region is the 시도 of its first row) and the admin unit from the snapshots of silver.administrative_boundary, both with the legal-dong code crosswalk read from silver.legal_dong_code_current (SSOT item 1), and the numbers official 1:1 links of silver.parcel_lineage lead from that no edition we hold drew, unless silver.land_transfer_history says the lot was split or merged with the change or since or that file or silver.land_forest_ledger holds the number for another lot, computed by DuckDB inside the publisher and appended as the keys whose digest changed, one commit a table. A unit is rebuilt when one of its inputs, the served edition (parcel) or the code moved; nothing to do otherwise. The tables took the replaced Golds' names, gold.place_id_registry and gold.place_id_bridge, in the Lakekeeper catalog: the build is no shadow and reads its inputs at their heads; an input with no snapshot yet makes the run wait. The changelog stays with the Spark release: only the Spark Golds' place_id_join.py reads it, and they retire with their versions tables' moves.",
       "pipeline_graph_edges": [
         "silver-parcel-registry-to-gold-place-id-registry",
         "silver-parcel-boundary-to-gold-place-id-registry",
@@ -36,7 +36,15 @@
         "silver-legal-dong-code-current-to-gold-place-id-bridge",
         "silver-parcel-registry-to-gold-place-number",
         "silver-parcel-boundary-to-gold-place-number",
-        "silver-legal-dong-code-current-to-gold-place-number"
+        "silver-legal-dong-code-current-to-gold-place-number",
+        "silver-parcel-lineage-to-gold-place-id-bridge",
+        "silver-parcel-lineage-run-to-gold-place-id-bridge",
+        "silver-land-transfer-history-to-gold-place-id-bridge",
+        "silver-land-forest-ledger-to-gold-place-id-bridge",
+        "silver-parcel-lineage-to-gold-place-number",
+        "silver-parcel-lineage-run-to-gold-place-number",
+        "silver-land-transfer-history-to-gold-place-number",
+        "silver-land-forest-ledger-to-gold-place-number"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -236,6 +244,86 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
       ],
       "description": "법정동 코드가 바뀐 필지는 옛 번호와 지금 번호를 함께 갖는다."
+    },
+    {
+      "from": "silver-parcel-lineage",
+      "to": "gold-place-id-bridge",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
+      ],
+      "description": "공식 1:1 기록(등록전환·지번변경·행정구역 변경)으로 이어지는 옛 번호를 지금 필지에 잇는다. 우리가 가진 첫 지적도보다 먼저 바뀐 번호다."
+    },
+    {
+      "from": "silver-parcel-lineage-run",
+      "to": "gold-place-id-bridge",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
+      ],
+      "description": "계보의 어느 도출을 읽을지 정한다."
+    },
+    {
+      "from": "silver-land-transfer-history",
+      "to": "gold-place-id-bridge",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
+      ],
+      "description": "번호가 바뀌면서 또는 그 뒤에 나뉘거나 합쳐졌거나, 옛 번호를 다른 땅이 다시 썼으면 잇지 않는다."
+    },
+    {
+      "from": "silver-land-forest-ledger",
+      "to": "gold-place-id-bridge",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
+      ],
+      "description": "옛 번호를 지금 다른 땅이 다시 쓰고 있으면 잇지 않는다."
+    },
+    {
+      "from": "silver-parcel-lineage",
+      "to": "gold-place-number",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
+      ],
+      "description": "공식 1:1 기록(등록전환·지번변경·행정구역 변경)으로 이어지는 옛 번호를 지금 필지에 잇는다. 우리가 가진 첫 지적도보다 먼저 바뀐 번호다."
+    },
+    {
+      "from": "silver-parcel-lineage-run",
+      "to": "gold-place-number",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
+      ],
+      "description": "계보의 어느 도출을 읽을지 정한다."
+    },
+    {
+      "from": "silver-land-transfer-history",
+      "to": "gold-place-number",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
+      ],
+      "description": "번호가 바뀌면서 또는 그 뒤에 나뉘거나 합쳐졌거나, 옛 번호를 다른 땅이 다시 썼으면 잇지 않는다."
+    },
+    {
+      "from": "silver-land-forest-ledger",
+      "to": "gold-place-number",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
+      ],
+      "description": "옛 번호를 지금 다른 땅이 다시 쓰고 있으면 잇지 않는다."
     },
     {
       "from": "source-vworld-dataset",

@@ -198,7 +198,18 @@ fn connection(rows: &[RegistryRow], pairs: &[(&str, &str)]) -> anyhow::Result<Co
            to_snapshot_id VARCHAR, id_rules_version VARCHAR, derivation_run_id VARCHAR, \
            recorded_at_utc TIMESTAMPTZ); \
          CREATE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
-           new_code VARCHAR, level VARCHAR, effective_date DATE, source VARCHAR);",
+           new_code VARCHAR, level VARCHAR, effective_date DATE, source VARCHAR); \
+         CREATE TABLE silver_parcel_lineage (predecessor_pnu VARCHAR, successor_pnu VARCHAR, relation VARCHAR, \
+           grade VARCHAR, evidence_kind VARCHAR, effective_date VARCHAR, from_snapshot_id VARCHAR, \
+           to_snapshot_id VARCHAR, derivation_run_id VARCHAR); \
+         CREATE TABLE silver_parcel_lineage_run AS SELECT 'before' AS from_snapshot_id, \
+           'after' AS to_snapshot_id, '99' AS sido, 'run' AS derivation_run_id, 0 AS row_count, \
+           TIMESTAMP '2099-06-01' AS derived_at_utc, 'marker' AS marker_id; \
+         CREATE TABLE silver_land_forest_ledger (pnu VARCHAR, data_reference_date VARCHAR, \
+           source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR); \
+         CREATE TABLE silver_land_transfer_history (pnu VARCHAR, transfer_history_seq VARCHAR, reason_code VARCHAR, \
+           moved_at VARCHAR, data_reference_date VARCHAR, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, \
+           row_state VARCHAR);",
     )?;
     for (id, pnu, status, from, to, redirect, recorded, snapshot) in rows {
         connection.execute_batch(&format!(
@@ -259,6 +270,7 @@ fn release_of(connection: &Connection) -> anyhow::Result<(Registry, Bridge)> {
     create_built(connection)?;
     let dir = tempfile::tempdir()?;
     let regions = load_parcel_rows(connection, &Source::Local, &[SERVED.to_owned()], dir.path())?;
+    load_former_numbers(connection, &Source::Local)?;
     create_number_lines(connection)?;
     for scope in regions.keys() {
         build_parcel_scope(connection, scope)?;
@@ -417,6 +429,107 @@ fn a_number_finds_the_last_place_that_held_it_while_that_place_stands() -> anyho
         ("9999910500100010000", None),
     ] {
         assert_eq!(numbers.get(pnu).cloned(), place, "{pnu}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_number_retired_before_the_first_edition_finds_the_place_official_links_lead_to(
+) -> anyhow::Result<()> {
+    let connection = connection(ROWS, PAIRS)?;
+    let of_a = "9999910200100070000";
+    let of_b = "9999910200100090000";
+    let of_c = "9999910300100070000";
+    let of_d = "9999910400100070000";
+    let of_e = "9999910500100010000";
+    for (old, new, grade, day) in [
+        // Two changes, the first of a number no table we hold names: both lead to `a`.
+        (
+            "9999910600100080000",
+            "9999910600100020000",
+            "official",
+            "19910301",
+        ),
+        ("9999910600100020000", of_a, "official", "1998-05-01"),
+        // Two numbers made into one, and one made into two: neither is one parcel under another number.
+        ("9999910600100030000", of_b, "official", "1998-05-01"),
+        ("9999910600100040000", of_b, "official", "1998-05-01"),
+        ("9999910600100050000", of_b, "official", "1998-05-01"),
+        ("9999910600100050000", of_e, "official", "1998-05-01"),
+        ("9999910600100060000", of_c, "inferred", "1998-05-01"),
+        // Under a code superseded since; the ledger held it only before the change.
+        ("9999910400100080000", of_d, "official", "2098-05-01"),
+        // The ledger holds it today: another lot was given the number.
+        ("9999910600100070000", of_c, "official", "1998-05-01"),
+    ] {
+        connection.execute_batch(&format!(
+            "INSERT INTO silver_parcel_lineage VALUES ('{old}', '{new}', 'parcel_number_change', '{grade}', \
+             'parcel_number_change', '{day}', 'before', 'after', 'run');"
+        ))?;
+    }
+    connection.execute_batch(
+        "INSERT INTO silver_land_forest_ledger VALUES \
+           ('9999910400100080000', '2098-04-01', 's1', TIMESTAMP '2098-04-02', NULL), \
+           ('9999910600100070000', '2099-05-01', 's2', TIMESTAMP '2099-05-02', NULL);",
+    )?;
+    let (_, bridge) = release_of(&connection)?;
+    let former: Vec<(&str, &str, Option<&str>)> = bridge
+        .iter()
+        .filter(|(_, (from, _))| from.as_deref() == Some(UNKNOWN_START))
+        .map(|((id, code), (_, to))| (id.as_str(), code.as_str(), to.as_deref()))
+        .collect();
+    assert_eq!(
+        former,
+        [
+            ("a", "9999910600100020000", Some("1998-05-01")),
+            ("a", "9999910600100080000", Some("1991-03-01")),
+            ("d", "9999910400100080000", Some("2098-05-01")),
+            ("d", "9999920300100080000", Some("2098-05-01")),
+        ]
+    );
+    // The place stays in the unit it was born in, and the old number finds it there.
+    build_numbers(&connection, "99")?;
+    let (place, unit): (String, String) = connection.query_row(
+        "SELECT place_id, place_unit FROM built_number WHERE pnu = '9999910600100080000'",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!((place.as_str(), unit.as_str()), ("a", "9999910200"));
+    Ok(())
+}
+
+#[test]
+fn a_former_number_is_followed_only_while_both_ends_stay_one_lot() -> anyhow::Result<()> {
+    let (old, new, new_now) = (
+        "9999910600100080000",
+        "9999910200100070000",
+        "9999920200100070000",
+    );
+    for (pnu, reason, day, followed) in [
+        (old, "11", "1998-05-01", true),
+        (new, "20", "1998-04-30", true),
+        (new, "40", "1999-01-01", true),
+        // Split the day it was renumbered: `new` is one piece of the old lot.
+        (new, "20", "1998-05-01", false),
+        (new_now, "30", "2001-01-01", false),
+        (old, "20", "1998-05-01", false),
+        // Given to another lot since, which only a renaming does not say.
+        (old, "40", "2001-01-01", false),
+        (old, "50", "2001-01-01", true),
+    ] {
+        let connection = connection(ROWS, PAIRS)?;
+        connection.execute_batch(&format!(
+            "INSERT INTO silver_parcel_lineage VALUES ('{old}', '{new}', 'registration_conversion', 'official', \
+               'registration_conversion', '1998-05-01', 'before', 'after', 'run'); \
+             INSERT INTO silver_land_transfer_history (pnu, transfer_history_seq, reason_code, moved_at) \
+               VALUES ('{pnu}', '1', '{reason}', '{day}');"
+        ))?;
+        let (_, bridge) = release_of(&connection)?;
+        assert_eq!(
+            bridge.contains_key(&("a".to_owned(), old.to_owned())),
+            followed,
+            "{pnu} {reason} {day}"
+        );
     }
     Ok(())
 }

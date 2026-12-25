@@ -82,7 +82,7 @@ pub(super) fn setup(
             let until = if closed { "'2099-01-01'" } else { "NULL" };
             format!(
                 "('parcel', '99', 'place-{place}', '{code}', '2098-01-01', {until}, 'synthetic-release', \
-                 TIMESTAMP '2099-01-01')"
+                 TIMESTAMP '2099-01-01', 1)"
             )
         })
         .collect::<Vec<_>>()
@@ -109,7 +109,6 @@ pub(super) fn setup(
         .join(", ");
     Ok(connection.execute_batch(&format!(
         "{places} {bridge} INSERT INTO gold_place_id_bridge VALUES {numbers}; \
-         ALTER TABLE gold_place_id_bridge ADD COLUMN version_seq BIGINT DEFAULT 1; \
          CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
          INSERT INTO silver_legal_dong_code_change VALUES \
