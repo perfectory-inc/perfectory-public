@@ -547,10 +547,7 @@ async fn load(plan_root: &Path, mut held: Held) -> anyhow::Result<Pass> {
             "dataset": reason.name, "object": object, "why": reason.why,
         })).collect::<Vec<_>>(),
         "commits": commits,
-        "place_pins": run.pins.as_ref().map(|pins| json!({
-            "code_changes": pins.code_changes, "dong_names": pins.dong_names,
-            "parcels": pins.parcels, "titles": pins.titles, "served": pins.served_snapshot_id,
-        })),
+        "place_pins": run.pins.as_ref().map(PlacePins::summary),
         "seconds": seconds(started),
         // The unit's limit is set from this: the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),

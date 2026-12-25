@@ -44,6 +44,7 @@ fn pins() -> PlacePins {
         dong_names: 0,
         parcels: 0,
         titles: 0,
+        road_addresses: 0,
         served_snapshot_id: "e1".to_owned(),
     }
 }

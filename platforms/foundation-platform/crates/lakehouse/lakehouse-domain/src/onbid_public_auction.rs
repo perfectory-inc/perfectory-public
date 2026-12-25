@@ -94,8 +94,9 @@ const SILVER_ONBID_REAL_ESTATE_ITEM_COLUMNS: &[LakehouseColumn] = &[
     column("evc_rsby_trgt_cont", "string", false),
     column("fee_rate", "double", false),
     // The step that placed the item (`legal_dong_code`, `legal_dong_code_superseded`,
-    // `legal_dong_code_served_edition` on the provider's ltnoPnu; `jibun_address`, `road_address` on
-    // the address its item name gives when the provider gives no code), or why none did.
+    // `legal_dong_code_served_edition` on the provider's ltnoPnu; `jibun_address` or one of the
+    // `road_address` steps (as silver.registered_factory's) on the address its item name gives when the
+    // provider gives no code), or why none did.
     column("pnu_basis", "string", false),
     column("pnu_unresolved_reason", "string", false),
 ];

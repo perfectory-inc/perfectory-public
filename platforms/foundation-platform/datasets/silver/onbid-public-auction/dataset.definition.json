@@ -62,6 +62,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-juso-road-address",
+      "to": "silver-onbid-real-estate-item",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     }
   ],
   "aws_jobs": [
@@ -84,6 +94,7 @@
         "silver-legal-dong-code-to-silver-onbid-real-estate-item",
         "silver-parcel-boundary-to-silver-onbid-real-estate-item",
         "gold-place-id-registry-to-silver-onbid-real-estate-item",
+        "silver-juso-road-address-to-silver-onbid-real-estate-item",
         "silver-building-register-title-to-silver-onbid-real-estate-item"
       ],
       "expected_outcome": {

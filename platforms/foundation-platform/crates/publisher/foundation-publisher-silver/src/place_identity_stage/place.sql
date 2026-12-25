@@ -5,7 +5,9 @@
 --
 -- Input: place_rows, place_offers (offers.sql), place_remap, place_ambiguous, place_forms
 -- (reference.sql), place_parcels(pnu): the served parcels among place_asked, place_titles(pnu,
--- road_address_raw): the building register's current titles on the roads place_roads names.
+-- road_address_raw): the building register's current titles on the roads place_roads names,
+-- place_official(pnu, served, road_name, road_main_no, road_sub_no): the lot the official road address
+-- base gives each address on them, and whether the served edition holds it.
 -- Output: place_result(_row, pnu, pnu_basis, pnu_unresolved_reason).
 
 -- held_forms: for each asked PNU whose current form is not served, the served parcel an earlier form of
@@ -74,38 +76,61 @@ FROM (SELECT pnu, place_register_road(road_address_raw) AS road FROM place_title
 LEFT JOIN place_remap m ON m.old_code = left(t.pnu, 10)
 WHERE t.road.road_name <> '';
 
--- The lots each road address names: the titles on its road and number in the 법정동 its 시군구 holds. One
--- parcel under its old and its new code is one lot.
-CREATE OR REPLACE TEMP TABLE place_road_lots AS
-SELECT o.road_sido, o.road_sigungu, o.road_name, o.road_main_no, o.road_sub_no,
-       count(DISTINCT t.code || substr(t.pnu, 11)) AS pnus, min(t.pnu) AS road_pnu
+-- Each road address with the 법정동 its 시군구 holds.
+CREATE OR REPLACE TEMP TABLE place_road_asked AS
+SELECT o.*, g.code
 FROM (SELECT DISTINCT road_sido, road_sigungu, road_name, road_main_no, road_sub_no FROM place_offers WHERE road_name IS NOT NULL) o
-JOIN place_regions g ON g.sido = o.road_sido AND g.sigungu = o.road_sigungu
-JOIN place_road_titles t ON t.code = g.code AND t.road_name = o.road_name
+JOIN place_regions g ON g.sido = o.road_sido AND g.sigungu = o.road_sigungu;
+
+-- The lots the register's titles give it. One parcel under its old and its new code is one lot.
+CREATE OR REPLACE TEMP TABLE place_road_lots AS
+SELECT o.* EXCLUDE (code), list(DISTINCT t.code || substr(t.pnu, 11)) AS lots, min(t.pnu) AS road_pnu
+FROM place_road_asked o
+JOIN place_road_titles t ON t.code = o.code AND t.road_name = o.road_name
  AND t.road_main_no = o.road_main_no AND t.road_sub_no = o.road_sub_no
 GROUP BY ALL;
 
+-- The one lot the official base gives it, when the served edition holds that lot.
+CREATE OR REPLACE TEMP TABLE place_road_official AS
+SELECT o.* EXCLUDE (code), min(t.code || substr(t.pnu, 11)) AS lot, min(t.pnu) AS official_pnu
+FROM place_road_asked o
+JOIN (SELECT p.*, coalesce(m.current_code, left(p.pnu, 10)) AS code
+      FROM place_official p LEFT JOIN place_remap m ON m.old_code = left(p.pnu, 10)) t
+  ON t.code = o.code AND t.road_name = o.road_name
+ AND t.road_main_no = o.road_main_no AND t.road_sub_no = o.road_sub_no
+GROUP BY ALL HAVING count(DISTINCT t.code || substr(t.pnu, 11)) = 1 AND bool_and(t.served);
+
 CREATE OR REPLACE TEMP TABLE place_address_result AS
 SELECT o._row,
-       CASE WHEN x.jibun_ok THEN x.jibun WHEN x.road_ok THEN t.road_pnu END AS pnu,
-       CASE WHEN x.jibun_ok THEN 'jibun_address' WHEN x.road_ok THEN 'road_address' END AS pnu_basis,
-       CASE WHEN x.jibun_ok OR x.road_ok THEN NULL
+       CASE WHEN x.jibun_ok THEN x.jibun WHEN x.road_ok THEN t.road_pnu WHEN x.official_basis IS NOT NULL THEN r.official_pnu END AS pnu,
+       CASE WHEN x.jibun_ok THEN 'jibun_address' WHEN x.road_ok THEN 'road_address' ELSE x.official_basis END AS pnu_basis,
+       CASE WHEN x.jibun_ok OR x.road_ok OR x.official_basis IS NOT NULL THEN NULL
             WHEN o.reason IS NOT NULL THEN o.reason
             WHEN x.jibun IS NOT NULL THEN 'parcel_absent'
-            WHEN t.pnus > 1 THEN 'road_ambiguous'
+            WHEN len(t.lots) > 1 THEN 'road_ambiguous'
             ELSE 'road_not_found' END AS reason,
-       -- pnu_candidate_count: one for a lot found; for a road address, the PNUs its titles name.
-       CASE WHEN x.jibun_ok THEN 1 WHEN o.road_name IS NOT NULL THEN CAST(coalesce(t.pnus, 0) AS INTEGER) END AS candidate_count
+       -- pnu_candidate_count: one for a lot found; for a road address, the lots its titles name, or the
+       -- official one where they name none.
+       CASE WHEN x.jibun_ok THEN 1
+            WHEN o.road_name IS NOT NULL THEN CAST(coalesce(len(t.lots), CASE WHEN x.official_basis IS NOT NULL THEN 1 ELSE 0 END) AS INTEGER) END AS candidate_count
 FROM place_offers o
 JOIN place_code_result c ON c._row = o._row AND c.pnu IS NULL
 LEFT JOIN place_jibun j ON j._row = o._row
 LEFT JOIN place_jibun_forms f ON f.asked = CASE WHEN NOT j.held THEN j.jibun_pnu END
 LEFT JOIN place_road_lots t
   ON o.road_name IS NOT NULL AND t.road_sido = o.road_sido AND t.road_sigungu = o.road_sigungu
- AND t.road_name = o.road_name AND t.road_main_no = o.road_main_no AND t.road_sub_no = o.road_sub_no,
+ AND t.road_name = o.road_name AND t.road_main_no = o.road_main_no AND t.road_sub_no = o.road_sub_no
+LEFT JOIN place_road_official r
+  ON o.road_name IS NOT NULL AND r.road_sido = o.road_sido AND r.road_sigungu = o.road_sigungu
+ AND r.road_name = o.road_name AND r.road_main_no = o.road_main_no AND r.road_sub_no = o.road_sub_no,
 LATERAL (SELECT coalesce(f.served_form, j.jibun_pnu) AS jibun,
                 coalesce(f.served_form, j.jibun_pnu) IS NOT NULL AND (coalesce(j.held, false) OR f.served_form IS NOT NULL) AS jibun_ok,
-                coalesce(t.pnus = 1, false) AS road_ok) x;
+                coalesce(len(t.lots) = 1, false) AS road_ok,
+                -- Second to the titles: where they name no lot, and where they name several and the
+                -- official one is among them. Two sources that disagree place nothing.
+                CASE WHEN r.lot IS NULL OR o.jibun_pnu IS NOT NULL THEN NULL
+                     WHEN t.lots IS NULL THEN 'road_address_official'
+                     WHEN len(t.lots) > 1 AND list_contains(t.lots, r.lot) THEN 'road_address_representative' END AS official_basis) x;
 
 -- placed_items: the code path's grade names its basis; the address's reason replaces the code path's
 -- only where the provider gave no code and the address said something (not "no address", "unparsed").

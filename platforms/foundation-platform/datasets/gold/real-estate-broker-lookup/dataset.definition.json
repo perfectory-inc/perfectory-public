@@ -16,6 +16,7 @@
         "silver-legal-dong-code-to-serving-real-estate-broker-lookup",
         "silver-parcel-boundary-to-serving-real-estate-broker-lookup",
         "gold-place-id-registry-to-serving-real-estate-broker-lookup",
+        "silver-juso-road-address-to-serving-real-estate-broker-lookup",
         "silver-building-register-title-to-serving-real-estate-broker-lookup",
         "gold-place-id-bridge-to-serving-real-estate-broker-lookup"
       ],
@@ -124,6 +125,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.building_register_title at its pinned snapshot: an office's road address is placed through the titles on its road."
+    },
+    {
+      "from": "silver-juso-road-address",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     },
     {
       "from": "gold-place-id-bridge",
