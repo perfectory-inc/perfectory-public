@@ -165,7 +165,7 @@ pub struct LastMessage {
     /// 글. 사진만 보냈으면 비어 있다. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null.
     #[schema(required = true)]
     pub text: Option<String>,
-    /// 함께 보낸 사진의 수. `text` 가 null 이면 0.
+    /// 함께 보낸 사진의 수.
     pub photos: i64,
     /// 우리 쪽이 썼다.
     pub mine: bool,
