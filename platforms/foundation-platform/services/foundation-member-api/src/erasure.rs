@@ -544,12 +544,9 @@ fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'stati
 
 /// What a leaving member's rows are deleted by, each table's in turn.
 /// A notification the member caused goes with theirs.
-pub const ERASED: [(&str, &str); 17] = [
+pub const ERASED: [(&str, &str); 15] = [
         ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
         ("interest_version", "DELETE FROM member.interest_version WHERE member_id = $1"),
-        ("listing_event", "DELETE FROM member.listing_event WHERE owner_member_id = $1"),
-        ("listing_report_event", "DELETE FROM member.listing_report_event \
-          WHERE reporter_member_id = $1 OR owner_member_id = $1"),
         // The place each version is the newest of goes with it, as a claim's decisions and a paper's readings do.
         ("membership_version", "DELETE FROM member.membership_version WHERE member_id = $1"),
         ("refused_attempt", "DELETE FROM member.refused_attempt WHERE member_id = $1"),

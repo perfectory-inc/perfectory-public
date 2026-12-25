@@ -31,7 +31,7 @@ ERASE_GRANTS = {
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
     "member.membership_version, member.identity_verification, member.refused_attempt, "
-    "member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document, "
+    "member.claim, member.document, member.listing_document, "
     "member.member_suspension, member.gongzzang_import, member.deal_request, "
     "member.conversation_message, member.alias, member.paper_statement, member.access_record "
     "TO foundation_member_erase",
@@ -98,7 +98,9 @@ RESTORE_CHECK_GRANTS = {
 OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer, "
            "listing.contactable, listing.spoken_of, listing.seller_to_call, "
            "listing.direct_only, listing.put_in_charge, listing.to_entrust, listing.entrusted, listing.entrust_news, "
-           "listing.proposed, listing.validity_news, listing.removal_news, listing.lifted_news"}
+           "listing.proposed, listing.validity_news, listing.removal_news, listing.lifted_news",
+           # Given again by the migration that made it again.
+           "listing.lifted_news"}
 RUNTIME_ROLE = "foundation_api"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.
