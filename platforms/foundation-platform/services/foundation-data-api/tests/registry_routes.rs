@@ -300,11 +300,21 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
     Ok(())
 }
 
-/// The facilities' file: `p2` stands at (36.1235, 127.1235), under 시군구 99999.
-fn write_facilities(dir: &tempfile::TempDir) -> Outcome {
-    use foundation_publisher_silver::nearby_facilities::store_cells_around;
-    let around = store_cells_around(36.1235, 127.1235)?;
-    let far = store_cells_around(36.5, 127.1235)?;
+/// The point `metres` from where `p2` stands, (36.1235, 127.1235), at `bearing` degrees from north: latitude, longitude.
+fn from_p2(bearing: f64, metres: f64) -> (f64, f64) {
+    use geo::Destination as _;
+    let at = geo::Geodesic.destination(geo::Point::new(127.1235, 36.1235), bearing, metres);
+    (at.y(), at.x())
+}
+
+/// The facilities' file: `p2` stands at (36.1235, 127.1235), under 시군구 99999, with `stores` around it, how many at
+/// each point.
+fn write_facilities(dir: &tempfile::TempDir, stores: &[((f64, f64), i64)]) -> Outcome {
+    let stores = stores
+        .iter()
+        .map(|((lat, lon), held)| format!("({lat}::DOUBLE, {lon}::DOUBLE, {held})"))
+        .collect::<Vec<_>>()
+        .join(", ");
     duckdb::Connection::open(dir.path().join("nearby.duckdb"))?.execute_batch(&format!(
         "CREATE TABLE nearby_facilities AS SELECT * FROM (VALUES \
            ('airport', 'b', '나공항', NULL, 37.1235::DOUBLE, 127.1235::DOUBLE), \
@@ -312,12 +322,10 @@ fn write_facilities(dir: &tempfile::TempDir) -> Outcome {
            ('school', 'east', '동쪽', '초등학교', 36.1235, 127.1239), \
            ('school', 'north', '북쪽', '중학교', 36.12385, 127.1235), \
            ('university', 'u', NULL, '대학교', 36.1235, 127.1235)) AS t(kind, row_key, name, detail, lat, lon); \
-         CREATE TABLE nearby_store_cells (cell UBIGINT, stores BIGINT); \
-         INSERT INTO nearby_store_cells VALUES ({}, 3), ({}, 4), ({}, 50); \
+         CREATE TABLE nearby_stores AS SELECT * FROM (VALUES {stores}) AS t(lat, lon, stores); \
          CREATE TABLE nearby_highway_access_points AS \
            SELECT '99999' AS sigungu, '가상선' AS route_name, printf('%02d IC', n) AS facility_name FROM range(1, 24) AS t(n) \
-           UNION ALL SELECT '99998', '다른선', '다른 IC';",
-        around[0], around[18], far[0]
+           UNION ALL SELECT '99998', '다른선', '다른 IC';"
     ))?;
     Ok(())
 }
@@ -329,7 +337,19 @@ async fn what_is_near_a_parcel_is_measured_when_asked() -> Outcome {
         "UPDATE place_versions SET current_code = '99998' || substr(current_code, 6) \
          WHERE place_id = 'p2' AND version_seq = 1;",
     )?;
-    write_facilities(&dir)?;
+    // 499 m counts and 501 m does not, whichever way it lies.
+    write_facilities(
+        &dir,
+        &[
+            (from_p2(0.0, 0.0), 1),
+            (from_p2(0.0, 499.0), 2),
+            (from_p2(45.0, 499.0), 4),
+            (from_p2(270.0, 499.0), 8),
+            (from_p2(0.0, 501.0), 100),
+            (from_p2(45.0, 501.0), 100),
+            (from_p2(270.0, 501.0), 100),
+        ],
+    )?;
     let app = router(AppState::open(&settings_of(&dir, None))?);
     let (status, _, near) = get(&app, "/v1/places/p2/nearby").await?;
     assert_eq!(status, StatusCode::OK);
@@ -344,7 +364,8 @@ async fn what_is_near_a_parcel_is_measured_when_asked() -> Outcome {
             {"kind": "university", "name": null, "detail": "대학교", "distance_m": 0}
         ])
     );
-    assert_eq!(near["store_count"], 7);
+    assert_eq!(near["store_count"], 15);
+    assert_eq!(near["store_reach_m"], 500);
     let access = &near["highway_access_points"];
     assert_eq!(access["total"], 23);
     assert_eq!(access["records"].as_array().map(Vec::len), Some(20));
@@ -356,9 +377,32 @@ async fn what_is_near_a_parcel_is_measured_when_asked() -> Outcome {
 }
 
 #[tokio::test]
+async fn a_point_three_metres_away_counts_nearly_the_same_stores() -> Outcome {
+    // A store on every metre from 480.5 m to 519.5 m, along each of 72 directions: 20 of 40 are in reach.
+    let stores: Vec<_> = (0..72)
+        .flat_map(|way| (0..40).map(move |step| (way, step)))
+        .map(|(way, step)| (from_p2(f64::from(way) * 5.0, 480.5 + f64::from(step)), 1))
+        .collect();
+    let mut counted = Vec::new();
+    for metres in [0.0, 3.0] {
+        let (lat, lon) = from_p2(90.0, metres);
+        let (_, dir) = state_with(&format!(
+            "UPDATE parcel_codes SET lat = {lat}, lon = {lon} WHERE place_id = 'p2';"
+        ))?;
+        write_facilities(&dir, &stores)?;
+        let app = router(AppState::open(&settings_of(&dir, None))?);
+        let (_, _, near) = get(&app, "/v1/places/p2/nearby").await?;
+        counted.push(near["store_count"].as_i64().ok_or("no count")?);
+    }
+    assert_eq!(counted[0], 72 * 20);
+    assert!((counted[1] - counted[0]).abs() <= 14, "{counted:?}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_parcel_whose_point_is_not_known_does_not_say_nothing_is_near() -> Outcome {
     let (_, dir) = state_with("")?;
-    write_facilities(&dir)?;
+    write_facilities(&dir, &[(from_p2(0.0, 0.0), 1)])?;
     let app = router(AppState::open(&settings_of(&dir, None))?);
     let (status, _, unknown) = get(&app, "/v1/places/p1/nearby").await?;
     assert_eq!(status, StatusCode::OK);
@@ -870,7 +914,7 @@ async fn an_answer_held_is_unchanged_until_a_copy_is_a_new_one() -> Outcome {
         if sha256 == "nearby-1" {
             duckdb::Connection::open(&nearby)?.execute_batch(
                 "CREATE TABLE nearby_facilities (kind VARCHAR); \
-                 CREATE TABLE nearby_store_cells (cell UBIGINT); \
+                 CREATE TABLE nearby_stores (stores BIGINT); \
                  CREATE TABLE nearby_highway_access_points (sigungu VARCHAR);",
             )?;
         }

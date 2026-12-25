@@ -7,7 +7,7 @@
       "id": "nearby_facilities_sync",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "What may be near a parcel, for GET /v1/places/{place_id}/nearby: the publisher's sync-nearby-facilities writes the airports, stations, schools and universities at their points, the stores counted by H3 cell and the highway access points of each 시군구 in force into one DuckDB file in the work store when one of its tables moved; the data API's running tasks take it by themselves and compute the answer when asked.",
+      "description": "What may be near a parcel, for GET /v1/places/{place_id}/nearby: the publisher's sync-nearby-facilities writes the airports, stations, schools and universities at their points, the stores counted by the point they stand at and the highway access points of each 시군구 in force into one DuckDB file in the work store when one of its tables moved; the data API's running tasks take it by themselves and compute the answer when asked.",
       "pipeline_graph_edges": [
         "silver-airport-to-nearby-facility-file",
         "silver-railway-station-to-nearby-facility-file",

@@ -10,14 +10,14 @@ use axum::{
     Json,
 };
 use foundation_publisher_silver::nearby_facilities::{
-    store_cells_around, POINT_FILES, RECORD_BOUND, UNIVERSITY,
+    POINT_FILES, RECORD_BOUND, STORE_REACH_METRES, UNIVERSITY,
 };
 use geo::{Distance as _, Geodesic, Point};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
-    places::{place_of, with, with_copy},
+    places::{parcel_of, with, with_copy},
     search::Refusal,
     AppState,
 };
@@ -26,18 +26,14 @@ use crate::{
 #[derive(Debug, Deserialize)]
 pub struct NearbyCopy {
     facilities: String,
-    store_cells: String,
+    stores: String,
     highway_access_points: String,
 }
 
 impl NearbyCopy {
     /// Every table of the file: one without any of them is not served.
     pub fn tables(&self) -> [&str; 3] {
-        [
-            &self.facilities,
-            &self.store_cells,
-            &self.highway_access_points,
-        ]
+        [&self.facilities, &self.stores, &self.highway_access_points]
     }
 }
 
@@ -50,8 +46,10 @@ pub struct Nearby {
     /// The nearest facility of each kind, in the order `airport`, `railway_station`, `subway_station`, `school`,
     /// `university`.
     pub nearest: Vec<NearestFacility>,
-    /// The stores (상가) in the H3 cells of resolution 9 within two rings of the parcel's: about 2 km² around it.
+    /// The stores (상가) within `store_reach_m` of the parcel's point.
     pub store_count: Option<i64>,
+    /// How far from the parcel's point the stores are counted, in metres.
+    pub store_reach_m: u32,
     /// The highway access points (고속도로 출입시설) of the parcel's 시군구, whether or not its point is known.
     pub highway_access_points: HighwayAccessPoints,
 }
@@ -107,9 +105,7 @@ pub async fn nearby(
     Path(place_id): Path<String>,
 ) -> Result<Json<Nearby>, Refusal> {
     let (pnu, point) = with_copy(&state, move |state, connection| {
-        Ok(place_of(connection, state, &place_id)?
-            .filter(|place| place.document.is_some())
-            .and_then(|place| Some((place.current_code?, place.lat.zip(place.lon)))))
+        parcel_of(connection, state, &place_id)
     })
     .await?
     .ok_or_else(|| Refusal(StatusCode::NOT_FOUND, "no such parcel".to_owned()))?;
@@ -130,7 +126,7 @@ fn near(
     let (nearest, store_count) = match point {
         Some(point) => (
             nearest_of(connection, &tables.facilities, point)?,
-            Some(stores_around(connection, &tables.store_cells, point)?),
+            Some(stores_around(connection, &tables.stores, point)?),
         ),
         None => (Vec::new(), None),
     };
@@ -153,6 +149,7 @@ fn near(
         located: point.is_some(),
         nearest,
         store_count,
+        store_reach_m: STORE_REACH_METRES,
         highway_access_points: HighwayAccessPoints { total, records },
     })
 }
@@ -213,22 +210,37 @@ fn nearest_of(
         .collect())
 }
 
-/// The stores in the cells counted for (`lat`, `lon`).
+/// The stores within [`STORE_REACH_METRES`] of (`lat`, `lon`).
+///
+/// Over so short a reach the spheroid is flat to a few centimetres: what a degree is worth here is measured on it, and
+/// the points are told apart on that plane.
 fn stores_around(
     connection: &duckdb::Connection,
     table: &str,
     (lat, lon): (f64, f64),
 ) -> anyhow::Result<i64> {
-    let cells = store_cells_around(lat, lon)?
-        .iter()
-        .map(u64::to_string)
-        .collect::<Vec<_>>()
-        .join(", ");
+    const STEP: f64 = 0.001;
+    let here = Point::new(lon, lat);
+    let north = Geodesic.distance(here, Point::new(lon, lat + STEP)) / STEP;
+    let east = Geodesic.distance(here, Point::new(lon + STEP, lat)) / STEP;
+    let reach = f64::from(STORE_REACH_METRES);
     Ok(connection.query_row(
         &format!(
-            "SELECT CAST(coalesce(sum(stores), 0) AS BIGINT) FROM {table} WHERE cell IN ({cells})"
+            "SELECT CAST(coalesce(sum(stores), 0) AS BIGINT) FROM {table} \
+             WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? \
+               AND pow((lat - ?) * ?, 2) + pow((lon - ?) * ?, 2) <= pow(?, 2)"
         ),
-        [],
+        duckdb::params![
+            lat - reach / north,
+            lat + reach / north,
+            lon - reach / east,
+            lon + reach / east,
+            lat,
+            north,
+            lon,
+            east,
+            reach
+        ],
         |row| row.get(0),
     )?)
 }

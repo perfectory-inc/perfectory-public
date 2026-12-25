@@ -1,24 +1,24 @@
 //! The facilities' file (`sync-nearby-facilities`): what may be near a parcel, nationwide, a `DuckDB` file of its own
 //! in the work store, which the data API answers `GET /v1/places/{place_id}/nearby` from when asked.
 //!
-//! It holds the 공항, 철도역, 도시철도역, 초중등학교 and 대학 at their points, how many 상가(상권) stores stand in each H3
-//! cell, and the 고속도로 출입시설 of each 시군구 in force; the rules are
+//! It holds the 공항, 철도역, 도시철도역, 초중등학교 and 대학 at their points, how many 상가(상권) stores stand at each
+//! point, and the 고속도로 출입시설 of each 시군구 in force; the rules are
 //! `foundation_publisher_silver::nearby_facilities`'. Nothing of a parcel is in it but the points of the few parcels
 //! the 대학 stand on. A run writes it when a table it is written from moved or a code change asks it whole.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
 use foundation_outbox::object_storage::NEARBY_COPY;
 use foundation_publisher_core::code_change;
-use foundation_publisher_silver::duckdb::{params, Connection};
+use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
 };
 use foundation_publisher_silver::nearby_facilities::{
-    field, inside, store_cell, HIGHWAY_FIELDS, HIGHWAY_SOURCE, POINT_FILES, STORE_COORDINATES,
-    STORE_SOURCE, UNIVERSITY, UNIVERSITY_SOURCE,
+    field, inside, HIGHWAY_FIELDS, HIGHWAY_SOURCE, POINT_FILES, STORE_COORDINATES, STORE_SOURCE,
+    UNIVERSITY, UNIVERSITY_SOURCE,
 };
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
@@ -142,13 +142,11 @@ impl FacilityFile<'_> {
              CREATE OR REPLACE TEMP TABLE nearby_moves AS \
                SELECT code, current_code FROM {codes} WHERE status = '{moved}' AND current_code <> code; \
              CREATE TABLE nearby_copy.{facilities} \
-               (kind VARCHAR, row_key VARCHAR, name VARCHAR, detail VARCHAR, lat DOUBLE, lon DOUBLE); \
-             CREATE TABLE nearby_copy.{cells} (cell UBIGINT, stores BIGINT);",
+               (kind VARCHAR, row_key VARCHAR, name VARCHAR, detail VARCHAR, lat DOUBLE, lon DOUBLE);",
             file = path.to_string_lossy().replace('\'', "''"),
             codes = (self.source)(self.codes)?,
             moved = self.moved,
             facilities = self.copy.facilities,
-            cells = self.copy.store_cells,
         ))?;
         let mut rows = BTreeMap::new();
         for file in &POINT_FILES {
@@ -248,41 +246,30 @@ impl FacilityFile<'_> {
         ))
     }
 
-    /// How many of the located stores stand in each H3 cell; returns the stores.
+    /// How many of the located stores stand at each point (a building's stand at one), from south to north so that a
+    /// reader near one parcel skips the rest; returns the stores.
     fn count_stores(&self) -> anyhow::Result<usize> {
         let (latitude, longitude) = STORE_COORDINATES;
-        let mut cells: HashMap<u64, i64> = HashMap::new();
-        let mut stores = 0;
-        let mut statement = self.connection.prepare(&format!(
-            "SELECT lat, lon FROM (SELECT TRY_CAST(trim({lat}) AS DOUBLE) AS lat, TRY_CAST(trim({lon}) AS DOUBLE) AS lon \
-               FROM ({current})) WHERE {inside}",
+        self.connection.execute_batch(&format!(
+            "CREATE TABLE nearby_copy.{table} AS \
+               SELECT lat, lon, count(*) AS stores FROM ( \
+                 SELECT TRY_CAST(trim({lat}) AS DOUBLE) AS lat, TRY_CAST(trim({lon}) AS DOUBLE) AS lon FROM ({current})) \
+               WHERE {inside} GROUP BY ALL ORDER BY lat, lon;",
+            table = self.copy.stores,
             lat = field(latitude)?,
             lon = field(longitude)?,
             current = self.current(STORE_SOURCE.as_str(), "provider_fields_json", "TRUE")?,
             inside = inside("lat", "lon"),
         ))?;
-        let mut located = statement.query([])?;
-        while let Some(row) = located.next()? {
-            *cells
-                .entry(store_cell(row.get(0)?, row.get(1)?)?)
-                .or_insert(0) += 1;
-            stores += 1;
-        }
-        let mut cells: Vec<_> = cells.into_iter().collect();
-        cells.sort_unstable();
-        self.connection.execute_batch(
-            "CREATE OR REPLACE TEMP TABLE nearby_cells (cell UBIGINT, stores BIGINT);",
+        let held: i64 = self.connection.query_row(
+            &format!(
+                "SELECT CAST(coalesce(sum(stores), 0) AS BIGINT) FROM nearby_copy.{}",
+                self.copy.stores
+            ),
+            [],
+            |row| row.get(0),
         )?;
-        let mut appender = self.connection.appender("nearby_cells")?;
-        for (cell, held) in cells {
-            appender.append_row(params![cell, held])?;
-        }
-        appender.flush()?;
-        self.connection.execute_batch(&format!(
-            "INSERT INTO nearby_copy.{} SELECT * FROM nearby_cells ORDER BY cell;",
-            self.copy.store_cells
-        ))?;
-        Ok(stores)
+        Ok(usize::try_from(held)?)
     }
 
     /// The 고속도로 출입시설 of each 시군구 in force, each said once.
@@ -448,10 +435,10 @@ mod tests {
         );
         assert_eq!(
             texts(format!(
-                "SELECT CAST(stores AS VARCHAR) FROM {} ORDER BY stores",
-                contract.nearby.store_cells
+                "SELECT concat_ws(' ', lat, stores) FROM {}",
+                contract.nearby.stores
             ))?,
-            ["1", "2"]
+            ["36.1235 2", "36.9 1"]
         );
         connection.execute_batch("DELETE FROM silver_airport;")?;
         assert!(file.write(&path).is_err(), "a file without an airport");

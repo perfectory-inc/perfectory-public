@@ -168,7 +168,7 @@ pub struct DealCopy {
 #[derive(Debug, Deserialize)]
 pub struct NearbyCopy {
     pub facilities: String,
-    pub store_cells: String,
+    pub stores: String,
     pub highway_access_points: String,
 }
 

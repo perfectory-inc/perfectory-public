@@ -333,20 +333,6 @@ export interface components {
             asked: string;
             region?: null | components["schemas"]["Region"];
         };
-        /** @description One highway access point. */
-        HighwayAccessPoint: {
-            /** @description The access point. */
-            facility_name?: string | null;
-            /** @description The highway. */
-            route_name?: string | null;
-        };
-        /** @description The highway access points of a 시군구. */
-        HighwayAccessPoints: {
-            /** @description The first 20 by line and name. */
-            records: components["schemas"]["HighwayAccessPoint"][];
-            /** @description How many there are. */
-            total: number;
-        };
         /** @description A parcel a lot number or a road address names. */
         LotHit: {
             /**
@@ -394,40 +380,6 @@ export interface components {
             sido?: string | null;
             /** @description Its 시군구 code. */
             sigungu?: string | null;
-        };
-        /** @description What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the place). */
-        Nearby: {
-            /** @description The highway access points (고속도로 출입시설) of the parcel's 시군구, whether or not its point is known. */
-            highway_access_points: components["schemas"]["HighwayAccessPoints"];
-            /**
-             * @description Whether the parcel's point is known. False: where the parcel is, is not known yet, which does not say there is
-             *     nothing near it; `nearest` is empty and `store_count` null.
-             */
-            located: boolean;
-            /**
-             * @description The nearest facility of each kind, in the order `airport`, `railway_station`, `subway_station`, `school`,
-             *     `university`.
-             */
-            nearest: components["schemas"]["NearestFacility"][];
-            /**
-             * Format: int64
-             * @description The stores (상가) in the H3 cells of resolution 9 within two rings of the parcel's: about 2 km² around it.
-             */
-            store_count?: number | null;
-        };
-        /** @description The facility of one kind nearest to the parcel. */
-        NearestFacility: {
-            /** @description A subway station's line, a school's level, a university's kind. */
-            detail?: string | null;
-            /**
-             * Format: int64
-             * @description The distance on the WGS 84 spheroid in metres.
-             */
-            distance_m: number;
-            /** @description `airport`, `railway_station`, `subway_station`, `school` (an elementary, middle or high school) or `university`. */
-            kind: string;
-            /** @description Its name in its source. */
-            name?: string | null;
         };
         /** @description A place: what it is now and every version the registry appended. */
         Place: {
@@ -557,6 +509,59 @@ export interface components {
             role: string;
             /** @description `live`; `gone` when an official record says it ended, so it counts for nothing; `unknown` with no record. */
             state: string;
+        };
+        /** @description One highway access point. */
+        HighwayAccessPoint: {
+            /** @description The access point. */
+            facility_name?: string | null;
+            /** @description The highway. */
+            route_name?: string | null;
+        };
+        /** @description The highway access points of a 시군구. */
+        HighwayAccessPoints: {
+            /** @description The first 20 by line and name. */
+            records: components["schemas"]["HighwayAccessPoint"][];
+            /** @description How many there are. */
+            total: number;
+        };
+        /** @description What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the place). */
+        Nearby: {
+            /** @description The highway access points (고속도로 출입시설) of the parcel's 시군구, whether or not its point is known. */
+            highway_access_points: components["schemas"]["HighwayAccessPoints"];
+            /**
+             * @description Whether the parcel's point is known. False: where the parcel is, is not known yet, which does not say there is
+             *     nothing near it; `nearest` is empty and `store_count` null.
+             */
+            located: boolean;
+            /**
+             * @description The nearest facility of each kind, in the order `airport`, `railway_station`, `subway_station`, `school`,
+             *     `university`.
+             */
+            nearest: components["schemas"]["NearestFacility"][];
+            /**
+             * Format: int64
+             * @description The stores (상가) within `store_reach_m` of the parcel's point.
+             */
+            store_count?: number | null;
+            /**
+             * Format: int32
+             * @description How far from the parcel's point the stores are counted, in metres.
+             */
+            store_reach_m: number;
+        };
+        /** @description The facility of one kind nearest to the parcel. */
+        NearestFacility: {
+            /** @description A subway station's line, a school's level, a university's kind. */
+            detail?: string | null;
+            /**
+             * Format: int64
+             * @description The distance on the WGS 84 spheroid in metres.
+             */
+            distance_m: number;
+            /** @description `airport`, `railway_station`, `subway_station`, `school` (an elementary, middle or high school) or `university`. */
+            kind: string;
+            /** @description Its name in its source. */
+            name?: string | null;
         };
     };
     responses: never;
