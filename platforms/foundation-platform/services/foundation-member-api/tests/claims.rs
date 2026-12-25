@@ -192,6 +192,7 @@ async fn a_business_is_claimed_by_its_verified_representative_while_the_tax_offi
         assert_eq!(ended, "replaced");
 
         // Three refusals so far; two more, and the next claim is not looked at.
+        office.represented_by(&[ONE]);
         for (number, next) in [("9999900002", "wait_until_open"), ("9999900008", "claim_head_office")] {
             assert_eq!(told(&rig.post(&owner, CLAIMS, business(number, ONE)).await?), (200, "refused", next));
         }
