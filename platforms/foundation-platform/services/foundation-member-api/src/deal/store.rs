@@ -6,11 +6,11 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use serde_json::{json, Value};
-use sqlx::{types::Json, FromRow, PgConnection};
+use sqlx::{types::Json, FromRow, PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{Actor, Card, Conditions, EndReason, HandledBy, Purpose, Said, Status, Words};
+use super::{Actor, Again, Card, Conditions, EndReason, HandledBy, Purpose, Said, Status, Words};
 pub(crate) use crate::erasure::lock;
 use crate::organization::{self, notice::BrokerageNotice};
 
@@ -21,10 +21,6 @@ const TODAY: &str = "(now() AT TIME ZONE 'Asia/Seoul')::date";
 const CARD: &str = "f.handled_by, f.visibility <> 'public' AS not_public, f.category, f.price_krw::bigint AS price_krw, \
      f.area_m2 AS land_area_m2, f.floor_area_m2 AS building_area_m2, f.address, f.photo";
 
-/// Whether a request's notice `n` names another brokerage than takes requests now.
-const OTHER_BROKERAGE: &str =
-    "n.organization_id IS DISTINCT FROM (SELECT b.organization_id FROM member.deal_brokerage b)";
-
 /// 의뢰하기 전에 회원이 보는 것.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct DealNotice {
@@ -34,21 +30,26 @@ pub struct DealNotice {
     pub fee_percent: f64,
     /// 의뢰를 받는 중개법인.
     pub brokerage: BrokerageNotice,
+    /// The third-party terms in force, which list that brokerage.
+    #[serde(skip)]
+    #[schema(ignore)]
+    pub terms_id: String,
 }
 
-/// The notice in force, while its brokerage is open: with none no request is taken.
+/// The notice in force, while its brokerage is open and the third-party terms in force list it: with none no request is
+/// taken.
 ///
 /// # Errors
 /// The store cannot be read.
 pub async fn notice(reads: &mut PgConnection) -> sqlx::Result<Option<DealNotice>> {
-    let newest: Option<(i32, f64, Uuid)> = sqlx::query_as(
-        "SELECT n.version, n.fee_percent::float8, organization_id \
-         FROM (SELECT * FROM member.deal_notice ORDER BY version DESC LIMIT 1) n \
+    let newest: Option<(i32, f64, Uuid, String)> = sqlx::query_as(
+        "SELECT version, n.fee_percent::float8, organization_id, b.terms_id \
+         FROM member.deal_recipient b JOIN member.deal_notice n USING (version, organization_id) \
          JOIN member.organization_open USING (organization_id)",
     )
     .fetch_optional(&mut *reads)
     .await?;
-    let Some((version, fee_percent, organization_id)) = newest else {
+    let Some((version, fee_percent, organization_id, terms_id)) = newest else {
         return Ok(None);
     };
     let brokerage = organization::notice::notice(reads, organization_id).await?;
@@ -98,8 +99,10 @@ pub struct Row {
     pub end_reason: Option<EndReason>,
     /// The fee its member read.
     pub fee_percent: f64,
-    /// Whether another brokerage takes requests now than its member agreed to.
-    pub other_brokerage: bool,
+    /// Why its member must agree again, if they must.
+    pub again: Option<Again>,
+    /// Whether its member took back a consent since, whatever they agreed to after.
+    pub taken_back: bool,
     /// The staff member whose it is.
     pub assigned_to: Option<String>,
     /// The day its agent means to be in touch.
@@ -132,18 +135,25 @@ impl Row {
         self.status != Status::Ended
     }
 
-    /// Whether it waits for its member to agree to the brokerage that takes requests now.
+    /// Why it waits for its member to agree again: an ended one waits for nothing.
     #[must_use]
-    pub fn must_agree_again(&self) -> bool {
-        self.open() && self.other_brokerage
+    pub fn must_agree_again(&self) -> Option<Again> {
+        self.again.filter(|_| self.open())
+    }
+
+    /// Whether what its member told and gave may be read: it is given to whom, and for what, they agreed.
+    #[must_use]
+    pub fn disclosed(&self) -> bool {
+        self.again.is_none() && !self.taken_back
     }
 }
 
-/// Reads [`Row`]s. A member who left has none: their requests ended with them, and a restored store may not know.
-fn rows() -> String {
-    format!(
-        "SELECT r.request_id, r.number, r.member_id, r.version, said.version AS asked_version, r.purpose, r.conditions, \
-     r.status, r.end_reason, n.fee_percent::float8 AS fee_percent, {OTHER_BROKERAGE} AS other_brokerage, r.assigned_to, r.next_contact_on, \
+/// The columns of a [`Row`]. A member who left has none: their requests ended with them, and a restored store may not know.
+const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.version AS asked_version, r.purpose, r.conditions, \
+     r.status, r.end_reason, n.fee_percent::float8 AS fee_percent, (SELECT a.why FROM member.deal_again a WHERE a.request_id = r.request_id) AS again, \
+     r.end_reason IS NOT DISTINCT FROM 'consent_withdrawn' OR EXISTS (SELECT FROM member.consent_answer g \
+         JOIN member.consent_terms t USING (terms_id) WHERE g.member_id = r.member_id AND NOT g.given \
+         AND t.kind = 'third_party' AND g.recorded_at > r.created_at) AS taken_back, r.assigned_to, r.next_contact_on, \
      (SELECT count(*) FROM member.deal_offer o JOIN listing.offer f USING (listing_id) \
        WHERE o.request_id = r.request_id AND o.sent AND o.seen_at IS NULL AND r.status <> 'ended') AS new_listings, \
      coalesce(m.suspended_until > now(), false) AS suspended, r.created_at, r.ended_at, \
@@ -151,16 +161,14 @@ fn rows() -> String {
      FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
      JOIN member.member m ON m.member_id = r.member_id AND m.left_at IS NULL \
      CROSS JOIN LATERAL (SELECT s.version, s.step_id, s.words FROM member.deal_request_step s \
-         WHERE s.request_id = r.request_id AND s.kind IN ('asked', 'changed') ORDER BY s.version DESC LIMIT 1) said"
-    )
-}
+         WHERE s.request_id = r.request_id AND s.kind IN ('asked', 'changed') ORDER BY s.version DESC LIMIT 1) said";
 
 /// The request `request_id`.
 ///
 /// # Errors
 /// The store cannot be read.
 pub async fn one(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Option<Row>> {
-    sqlx::query_as(&format!("{} WHERE r.request_id = $1", rows()))
+    sqlx::query_as(&format!("{ROW} WHERE r.request_id = $1"))
         .bind(request_id)
         .fetch_optional(reads)
         .await
@@ -194,8 +202,7 @@ pub async fn of_member(
     most: i64,
 ) -> sqlx::Result<Vec<Row>> {
     sqlx::query_as(&format!(
-        "{} WHERE r.member_id = $1 AND ($2::uuid IS NULL OR r.request_id < $2) ORDER BY r.request_id DESC LIMIT $3",
-        rows()
+        "{ROW} WHERE r.member_id = $1 AND ($2::uuid IS NULL OR r.request_id < $2) ORDER BY r.request_id DESC LIMIT $3"
     ))
     .bind(member_id)
     .bind(after)
@@ -652,6 +659,25 @@ pub async fn seen(tx: &mut PgConnection, member_id: Uuid, request_id: Uuid) -> s
     Ok(())
 }
 
+/// Tells each member whose open request waits for them to agree again ([`Row::must_agree_again`]), once for a notice and
+/// terms; how many were told.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn tell_to_agree_again(pool: &PgPool) -> sqlx::Result<u64> {
+    let told = sqlx::query(
+        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
+         SELECT md5(r.request_id || ':' || b.version || ':' || t.terms_id)::uuid, r.member_id, 'deal_must_agree_again', \
+                'deal_request', r.request_id::text \
+         FROM member.deal_request r JOIN member.deal_again USING (request_id) CROSS JOIN member.deal_brokerage b \
+         JOIN member.consent_terms_current t ON t.kind = 'third_party' \
+         WHERE r.status <> 'ended' ON CONFLICT DO NOTHING",
+    )
+    .execute(pool)
+    .await?;
+    Ok(told.rows_affected())
+}
+
 /// Tells `request_id`'s member `kind`, once while they have not read it: five listings sent in a row are one piece of news.
 ///
 /// # Errors
@@ -734,8 +760,9 @@ pub struct StaffDealRow {
     pub answered_count: i64,
     /// 정지된 회원의 의뢰다. 매물을 새로 보낼 수 없다.
     pub suspended: bool,
-    /// 맡을 중개법인이 바뀌었고 회원이 아직 다시 동의하지 않았다.
-    pub must_agree_again: bool,
+    /// 회원이 다시 동의해야 이어지는 의뢰면 그 까닭.
+    #[schema(required = true)]
+    pub must_agree_again: Option<Again>,
     /// 의뢰한 때.
     pub created_at: DateTime<Utc>,
     /// Where it is in the list, as text that sorts.
@@ -775,13 +802,13 @@ pub async fn list(
                 (SELECT count(*) FROM member.deal_offer o \
                   WHERE o.request_id = r.request_id AND o.sent AND o.answer IS NOT NULL) AS answered_count, \
                 coalesce(m.suspended_until > now(), false) AS suspended, \
-                r.status <> 'ended' AND {OTHER_BROKERAGE} AS must_agree_again, r.created_at, \
+                CASE WHEN r.status <> 'ended' THEN (SELECT a.why FROM member.deal_again a WHERE a.request_id = r.request_id) END \
+                AS must_agree_again, r.created_at, \
                 (CASE WHEN r.status = 'ended' THEN lpad((9999999999999999 - extract(epoch FROM r.ended_at) * 1000000)::bigint::text, 16, '0') \
                       WHEN d.due THEN '0' || to_char(r.next_contact_on, 'YYYYMMDD') \
                       WHEN r.next_contact_on > {TODAY} THEN '2' || to_char(r.next_contact_on, 'YYYYMMDD') \
                       ELSE '1' || to_char(r.worked_at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISSUS') END) COLLATE \"C\" AS place \
              FROM member.deal_request r JOIN member.member m ON m.member_id = r.member_id AND m.left_at IS NULL \
-             JOIN member.deal_notice n ON n.version = r.notice_version \
              CROSS JOIN LATERAL (SELECT r.status <> 'ended' AND coalesce(r.next_contact_on <= {TODAY} \
                  AND (r.worked_at AT TIME ZONE 'Asia/Seoul')::date < r.next_contact_on, false) AS due) d \
              WHERE CASE WHEN $1::text IS NULL THEN r.status <> 'ended' ELSE r.status = $1 END \
