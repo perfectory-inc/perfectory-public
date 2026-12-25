@@ -47,9 +47,10 @@
       "id": "deals_sync",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The deals the data API answers (GET /v1/deals): the publisher's sync-deals writes every standing land, commercial and factory deal into a DuckDB file for each kind and contract year in the work store, the years whose rows moved alone, when silver.real_transaction moved; the data API's running tasks take them by themselves.",
+      "description": "The deals the data API answers (GET /v1/deals): the publisher's sync-deals writes every standing land, commercial and factory deal into a DuckDB file for each kind and contract year in the work store, the years whose rows moved alone, when silver.real_transaction or the 법정동 code table moved (the codes only count the deals no 법정동 in force holds, so a day they alone moved writes nothing); the data API's running tasks take them by themselves.",
       "pipeline_graph_edges": [
-        "silver-real-transaction-to-deal-year-files"
+        "silver-real-transaction-to-deal-year-files",
+        "silver-legal-dong-code-current-to-deal-year-files"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -276,6 +277,14 @@
       "status": "implemented",
       "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync.rs"],
       "description": "해제되지 않은 토지, 상업·업무, 공장·창고 실거래를 신고된 법정동 코드로 싣는다 — 바뀐 코드는 GET /v1/deals 가 물을 때 지금 코드로 읽는다."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "deal-year-files",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync.rs"],
+      "description": "여러 동으로 나뉜 옛 법정동의 거래처럼 지금 어느 동의 수에도 들어가지 않는 거래를 센다. 파일의 코드는 바꾸지 않는다."
     },
     {
       "from": "silver-real-transaction",

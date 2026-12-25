@@ -26,7 +26,7 @@ use serde_json::json;
 use crate::{
     gold_versions_support::contract as table_contract,
     search_name_index_sync::{
-        beside_the_last, copy_pin, index_contract, serving_store, DealYears, WORK_ENV,
+        beside_the_last, copy_pin, index_contract, serving_store, DealYears, RegionCopy, WORK_ENV,
     },
 };
 
@@ -44,6 +44,9 @@ pub struct YearAbout {
     pub deals: usize,
     /// The standing deals it does not: without a 법정동, a date or a price.
     left_out: usize,
+    /// The deals it holds that no 법정동 in force counts: reported under a code that was divided among several, and which
+    /// of them the lot is in is not known. As of the day it was written.
+    no_dong_in_force: usize,
     from: Rows,
 }
 
@@ -72,6 +75,7 @@ pub async fn run() -> anyhow::Result<()> {
     let copy = &contract.deals_by_year;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let head = copy_pin(&catalog, &copy.source, "deals").await?;
+    let codes_head = copy_pin(&catalog, &contract.regions.codes, "region moves").await?;
     let store = serving_store::<YearAbout>(&[], DEAL_YEARS).await?;
     let last = store.parts().await?;
     let whole = code_change::whole(code_change::rebuild()?.as_deref());
@@ -81,11 +85,15 @@ pub async fn run() -> anyhow::Result<()> {
     {
         let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
         let connection = duck.connection();
-        let at = table_at(
-            &copy.source,
-            lakehouse_infrastructure::SnapshotPin::head(head),
-        )?;
-        let source = with_contract_columns(connection, table_contract(&copy.source)?, &at)?;
+        let pinned = |table: &str, head: i64| -> anyhow::Result<String> {
+            let at = table_at(table, lakehouse_infrastructure::SnapshotPin::head(head))?;
+            with_contract_columns(connection, table_contract(table)?, &at)
+        };
+        let source = pinned(&copy.source, head)?;
+        let in_force = in_force(
+            &pinned(&contract.regions.codes, codes_head)?,
+            &contract.regions,
+        );
         for year in years(connection, copy, &source)? {
             let part = year.part();
             let held = last.as_ref().and_then(|last| last.parts.get(&part));
@@ -94,7 +102,7 @@ pub async fn run() -> anyhow::Result<()> {
                 continue;
             }
             let path = work.join(format!("{part}.duckdb"));
-            let about = write_file(connection, copy, &source, year, &path)?;
+            let about = write_file(connection, copy, &source, &in_force, year, &path)?;
             if about.deals > 0 {
                 moved.push((part, path, about));
             }
@@ -110,7 +118,7 @@ pub async fn run() -> anyhow::Result<()> {
         return Ok(());
     }
     let of_kind = |kind: &str, part: &str| part.split_once('-').is_some_and(|(of, _)| of == kind);
-    let mut left_out = BTreeMap::new();
+    let (mut left_out, mut no_dong) = (BTreeMap::new(), BTreeMap::new());
     let mut counts = Vec::new();
     for kind in copy.kinds.keys() {
         let abouts = || {
@@ -128,15 +136,15 @@ pub async fn run() -> anyhow::Result<()> {
             abouts().map(|(_, about)| about.deals).sum::<usize>(),
             before.filter(|before| *before > 0),
         ));
-        left_out.insert(
-            kind,
-            abouts().map(|(_, about)| about.left_out).sum::<usize>(),
-        );
+        let sum = |of: fn(&YearAbout) -> usize| abouts().map(|(_, about)| of(about)).sum::<usize>();
+        left_out.insert(kind, sum(|about| about.left_out));
+        no_dong.insert(kind, sum(|about| about.no_dong_in_force));
     }
     let beside = beside_the_last(&counts)?;
     let written: Vec<&str> = moved.iter().map(|(part, ..)| part.as_str()).collect();
     let summary = json!({
         "head": head, "written": written, "kept": kept.len(), "beside_the_last": beside, "left_out": left_out,
+        "no_dong_in_force": no_dong,
     });
     store
         .publish_parts(moved, kept, last.as_ref(), &work.join("deals.json"))
@@ -144,6 +152,14 @@ pub async fn run() -> anyhow::Result<()> {
     println!("deals {summary}");
     foundation_publisher_core::pipes::outcome("changed", Some(&summary));
     Ok(())
+}
+
+/// The codes a deal is counted under, as SQL over `codes`: those in force and those that became one of them.
+fn in_force(codes: &str, regions: &RegionCopy) -> String {
+    format!(
+        "SELECT code FROM {codes} WHERE status = '{}'",
+        regions.current_status
+    )
 }
 
 /// Every contract year of every kind in `source`, with what its rows are.
@@ -180,11 +196,12 @@ fn years(connection: &Connection, copy: &DealYears, source: &str) -> anyhow::Res
 }
 
 /// The file of `year` at `path`: its standing deals of `source` by their 법정동, the newest first in each, in a table of
-/// the kind's name.
+/// the kind's name. `in_force` are the codes a deal is counted under.
 fn write_file(
     connection: &Connection,
     copy: &DealYears,
     source: &str,
+    in_force: &str,
     year: KindYear,
     path: &Path,
 ) -> anyhow::Result<YearAbout> {
@@ -220,18 +237,20 @@ fn write_file(
         path = path.to_string_lossy().replace('\'', "''"),
         kind = year.kind,
     ))?;
-    let (deals, standing): (i64, i64) = connection.query_row(
+    let (deals, no_dong, standing): (i64, i64, i64) = connection.query_row(
         &format!(
-            "SELECT (SELECT count(*) FROM deal_part.{}), (SELECT count(*) FROM standing)",
+            "SELECT count(*), count(*) FILTER (WHERE legal_dong_code NOT IN ({in_force})), \
+                    (SELECT count(*) FROM standing) FROM deal_part.{}",
             year.kind
         ),
         [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
     connection.execute_batch("DETACH deal_part; DROP TABLE standing;")?;
     Ok(YearAbout {
         deals: usize::try_from(deals)?,
         left_out: usize::try_from(standing - deals)?,
+        no_dong_in_force: usize::try_from(no_dong)?,
         from: year.from,
     })
 }
@@ -242,6 +261,11 @@ pub mod tests {
 
     use super::*;
 
+    /// The codes of the deals below: one in force, one that became it, and one that was divided.
+    const CODES: &str =
+        "(VALUES ('9999910101', 'current'), ('9999920101', 'current'), ('9999930101', 'split')) \
+                         AS t(code, status)";
+
     /// The files of every year of `source`, in `dir`, by their parts' names.
     pub fn write_years(
         connection: &Connection,
@@ -249,12 +273,16 @@ pub mod tests {
         source: &str,
         dir: &Path,
     ) -> anyhow::Result<BTreeMap<String, YearAbout>> {
+        let in_force = in_force(CODES, &index_contract()?.regions);
         years(connection, copy, source)?
             .into_iter()
             .map(|year| {
                 let part = year.part();
                 let path = dir.join(&part);
-                Ok((part, write_file(connection, copy, source, year, &path)?))
+                Ok((
+                    part,
+                    write_file(connection, copy, source, &in_force, year, &path)?,
+                ))
             })
             .collect()
     }
@@ -317,6 +345,24 @@ pub mod tests {
             "the placed, the masked and the one not found; no cancelled or removed one"
         );
         assert_eq!(prices(&dir.path().join("factory-2099"), "factory")?, [9]);
+        Ok(())
+    }
+
+    /// A code divided among several is no 법정동's now: its deals stay in the file, in none of the new ones' counts, and are
+    /// told.
+    #[test]
+    fn deals_under_a_divided_code_are_told() -> anyhow::Result<()> {
+        let copy = index_contract()?.deals_by_year;
+        let connection = Connection::open_in_memory()?;
+        source(&connection, &copy)?;
+        connection.execute_batch(
+            "UPDATE deals SET legal_dong_code = '9999930101' WHERE row_key = 'masked'; \
+             UPDATE deals SET legal_dong_code = '9999920101' WHERE row_key = 'placed';",
+        )?;
+        let dir = tempfile::tempdir()?;
+        let written = write_years(&connection, &copy, "deals", dir.path())?;
+        let land = &written["land-2099"];
+        assert_eq!((land.deals, land.no_dong_in_force), (3, 1));
         Ok(())
     }
 
