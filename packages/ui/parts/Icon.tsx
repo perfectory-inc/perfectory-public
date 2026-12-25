@@ -30,6 +30,7 @@ const LINES = {
   plus: "M12 5v14M5 12h14",
   power: "M13 3 5 14h6l-1 7 8-11h-6z",
   refresh: "M19 12a7 7 0 1 1-2-5M19 4v4h-4",
+  reply: "M9.5 6 4 11.5 9.5 17M4 11.5h10a6 6 0 0 1 6 6V19",
   right: "M9.5 7l5 5-5 5",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5",
   sell: "M4 20V10l8-6 8 6v10zM12 10v6M9 13h6",

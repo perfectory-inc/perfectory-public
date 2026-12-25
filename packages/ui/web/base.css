@@ -102,7 +102,7 @@ body {
     opacity: 0;
   }
 
-  .chat__line:hover > .chat__acts,
+  .chat__item:hover .chat__acts,
   .chat__acts:focus-within,
   .chat__acts:has([aria-expanded="true"]) {
     opacity: 1;
