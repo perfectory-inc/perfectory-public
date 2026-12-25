@@ -163,8 +163,10 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
     def test_the_signed_in_gongzzang_flow_signs_in_each_load_member_and_answers_the_required_terms(self):
         gongzzang = LOAD["flows"]["gongzzang_member"]
         members = PLATFORM_CONTRACT["identity"]["synthetic_members"]["load"]["count"]
+        # The first member signs in twice, with a sign-out between.
         self.assertEqual(gongzzang["setup_requests"],
-                         1 + gongzzang["setup_sign_in_requests"] * members + gongzzang["setup_listing_requests"])
+                         1 + gongzzang["setup_sign_in_requests"] * (members + 1) + gongzzang["setup_sign_out_requests"]
+                         + gongzzang["setup_listing_requests"])
         # The refusal the run looks for is the listing service's own word for it.
         listing_api = (PLATFORM / "services" / "foundation-listing-api" / "src" / "refusal.rs").read_text(encoding="utf-8")
         self.assertIn(f'"{gongzzang["new_listing_refusal"]}"', listing_api)
