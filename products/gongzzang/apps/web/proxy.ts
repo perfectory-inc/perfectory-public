@@ -5,15 +5,9 @@ import { env } from "@/lib/env";
 import { clientAddress } from "@/lib/http/client-address";
 import { problem } from "@/lib/http/problem";
 import { tStatic } from "@/lib/i18n/static";
-import {
-  GENERATED_AUTH_RATE_ROUTE_POLICIES,
-  GENERATED_PAGE_ROUTE_POLICIES,
-  GENERATED_PUBLIC_MAP_ROUTE_POLICIES,
-} from "@/lib/policies/traffic-auth-policy.generated";
 import { checkRate } from "@/lib/ratelimit";
 import { API, AUTH_PATH_PREFIX, ROUTES } from "@/lib/routes";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
-import { hasAnyRole } from "@/lib/session/roles";
 import { getSession, type SessionData } from "@/lib/session/store";
 import { sanitizeReturnTo } from "@/lib/url";
 
@@ -35,157 +29,50 @@ const PUBLIC_PATHS = [
   "/opengraph-image.png",
 ];
 
-type PublicMapRoutePolicy = {
-  kind: "exact" | "prefix";
-  path: string;
-  exposure: {
-    class: "public_derived";
-    allowedDataClasses: readonly string[];
-    rawRecordAccess: "forbidden";
-    bulkExport: "forbidden";
-  };
-  rate: {
-    keyPrefix: string;
-    limit: number;
-    windowSec: number;
-  };
-};
+/** A minute's requests from one address: far above what an office behind one address does by hand. */
+const PER_MINUTE = { page: 1200, auth: 300, newPassword: 30 } as const;
 
-type AuthRateRoutePolicy = {
-  path: string;
-  methods: readonly string[];
-  rate: {
-    keyPrefix: string;
-    keyStrategy: "client_ip" | "session_or_anon";
-    limit: number;
-    windowSec: number;
-    problemType: string;
-  };
-};
+/** The page anyone browses that `pathname` is under, if any. */
+function publicPage(pathname: string): string | undefined {
+  const { index } = ROUTES.listings;
+  if (pathname === index || pathname.startsWith(`${index}/`)) return index;
+  return pathname === ROUTES.complexes.index ? pathname : undefined;
+}
 
-type PageRoutePolicy =
-  | {
-      kind: "exact";
-      path: string;
-      requiredRoles: readonly string[];
-    }
-  | {
-      kind: "prefix";
-      path: string;
-      requiredRoles: readonly string[];
-    }
-  | {
-      kind: "prefix_suffix";
-      prefix: string;
-      suffix: string;
-      requiredRoles: readonly string[];
-    };
-
-function resolveAuthPath(pathSource: string): string {
-  switch (pathSource) {
-    case "API.auth.login":
-      return API.auth.login;
-    case "API.auth.callback":
-      return API.auth.callback;
-    case "API.auth.refresh":
-      return API.auth.refresh;
-    case "API.auth.logout":
-      return API.auth.logout;
-    case "API.auth.signIn":
-      return API.auth.signIn;
-    case "API.auth.signInIdp":
-      return API.auth.signInIdp;
-    case "API.auth.signInIdpDone":
-      return API.auth.signInIdpDone;
-    case "API.auth.identity":
-      return API.auth.identity;
-    case "API.auth.identityFinish":
-      return API.auth.identityFinish;
-    case "API.auth.passwordNew":
-      return API.auth.passwordNew;
-    default:
-      throw new Error(`Unknown auth rate route policy path source: ${pathSource}`);
+/** The address as the router reads it: `/%6cogin` opens `/login`, so it is counted as it. */
+function routed(pathname: string): string {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return pathname;
   }
 }
 
-// The registry declares no page path source now; a new one adds its case here.
-function resolvePagePathSource(pathSource: string): string {
-  throw new Error(`Unknown page route policy path source: ${pathSource}`);
-}
-
-// The pages anyone browses (the registry's public routes); a new one adds its path source here.
-function resolvePublicMapPath(pathSource: string): string {
-  switch (pathSource) {
-    case "ROUTES.listings.index":
-      return ROUTES.listings.index;
-    case "ROUTES.complexes.index":
-      return ROUTES.complexes.index;
-    default:
-      throw new Error(`Unknown public map route policy path source: ${pathSource}`);
-  }
-}
-
-const AUTH_RATE_ROUTE_POLICIES: readonly AuthRateRoutePolicy[] =
-  GENERATED_AUTH_RATE_ROUTE_POLICIES.map((policy) => ({
-    path: resolveAuthPath(policy.pathSource),
-    methods: policy.methods,
-    rate: policy.rate,
-  }));
-
-const PAGE_ROUTE_POLICIES: readonly PageRoutePolicy[] = GENERATED_PAGE_ROUTE_POLICIES.map(
-  (policy) => {
-    if (policy.kind === "prefix_suffix") {
-      const prefix = policy.prefix ?? resolvePagePathSource(policy.prefixSource ?? "");
-      return {
-        kind: policy.kind,
-        prefix: `${prefix}/`,
-        suffix: policy.suffix ?? "",
-        requiredRoles: policy.requiredRoles,
-      };
-    }
-
+/** What `req` is counted against: whose requests, how many a minute, and the 429 it answers past them. */
+function rateOf(req: NextRequest): { key: string; limit: number; type: string } | undefined {
+  const pathname = routed(req.nextUrl.pathname);
+  if (pathname.startsWith(`${AUTH_PATH_PREFIX}/`)) {
+    // Each of our own addresses by itself, and whatever else is asked for there together.
+    const path = Object.values(API.auth).find((ours) => ours === pathname) ?? AUTH_PATH_PREFIX;
     return {
-      kind: policy.kind,
-      path: policy.path ?? resolvePagePathSource(policy.pathSource ?? ""),
-      requiredRoles: policy.requiredRoles,
+      key: `${path}:${clientAddress(req.headers)}`,
+      limit: path === API.auth.passwordNew ? PER_MINUTE.newPassword : PER_MINUTE.auth,
+      type: "auth/too-many-requests",
     };
-  },
-);
-
-const PUBLIC_MAP_ROUTE_POLICIES: readonly PublicMapRoutePolicy[] =
-  GENERATED_PUBLIC_MAP_ROUTE_POLICIES.map((policy) => ({
-    kind: policy.kind,
-    path: resolvePublicMapPath(policy.pathSource),
-    exposure: policy.exposure,
-    rate: policy.rate,
-  }));
-
-function getPublicMapRoutePolicy(pathname: string): PublicMapRoutePolicy | undefined {
-  return PUBLIC_MAP_ROUTE_POLICIES.find((policy) => {
-    if (policy.kind === "exact") return pathname === policy.path;
-    return pathname === policy.path || pathname.startsWith(`${policy.path}/`);
-  });
-}
-
-function getAuthRateRoutePolicy(pathname: string, method: string): AuthRateRoutePolicy | undefined {
-  return AUTH_RATE_ROUTE_POLICIES.find(
-    (policy) => pathname === policy.path && policy.methods.includes(method),
-  );
-}
-
-function getPageRoutePolicy(pathname: string): PageRoutePolicy | undefined {
-  return PAGE_ROUTE_POLICIES.find((policy) => {
-    if (policy.kind === "exact") return pathname === policy.path;
-    if (policy.kind === "prefix") {
-      return pathname === policy.path || pathname.startsWith(`${policy.path}/`);
-    }
-    return pathname.startsWith(policy.prefix) && pathname.endsWith(policy.suffix);
-  });
+  }
+  const page = publicPage(pathname);
+  return page
+    ? {
+        key: `${page}:${clientAddress(req.headers)}`,
+        limit: PER_MINUTE.page,
+        type: "map/too-many-public-marker-requests",
+      }
+    : undefined;
 }
 
 function isPublic(pathname: string): boolean {
   return (
-    getPublicMapRoutePolicy(pathname) !== undefined ||
+    publicPage(pathname) !== undefined ||
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
   );
 }
@@ -213,44 +100,6 @@ function rateLimited(req: NextRequest, type: string): NextResponse {
     detail: tStatic("server.proxy.retryLaterDetail"),
     instance: req.nextUrl.pathname,
   }).toResponse() as unknown as NextResponse;
-}
-
-async function checkAuthRateLimit(req: NextRequest): Promise<NextResponse | null> {
-  const policy = getAuthRateRoutePolicy(req.nextUrl.pathname, req.method);
-  if (!policy) return null;
-
-  const r = await checkRate(
-    resolveAuthRateKey(req, policy),
-    policy.rate.limit,
-    policy.rate.windowSec,
-    req.headers,
-  );
-  if (r.allowed) return null;
-
-  return rateLimited(req, policy.rate.problemType);
-}
-
-function resolveAuthRateKey(req: NextRequest, policy: AuthRateRoutePolicy): string {
-  const subject =
-    policy.rate.keyStrategy === "session_or_anon"
-      ? (req.cookies.get(SID_COOKIE_NAME)?.value ?? "anon")
-      : clientAddress(req.headers);
-  return `${policy.rate.keyPrefix}:${subject}`;
-}
-
-async function checkPublicMapRateLimit(req: NextRequest): Promise<NextResponse | null> {
-  const policy = getPublicMapRoutePolicy(req.nextUrl.pathname);
-  if (!policy) return null;
-
-  const r = await checkRate(
-    `${policy.rate.keyPrefix}:${clientAddress(req.headers)}`,
-    policy.rate.limit,
-    policy.rate.windowSec,
-    req.headers,
-  );
-  if (r.allowed) return null;
-
-  return rateLimited(req, "map/too-many-public-marker-requests");
 }
 
 // A listing photo is put straight to the photo store (a presigned PUT) and its owner sees it there (a signed GET).
@@ -320,10 +169,10 @@ export async function proxy(req: NextRequest) {
   const url = req.nextUrl;
 
   // 1. Rate limit
-  const rateBlocked = await checkAuthRateLimit(req);
-  if (rateBlocked) return rateBlocked;
-  const publicMapRateBlocked = await checkPublicMapRateLimit(req);
-  if (publicMapRateBlocked) return publicMapRateBlocked;
+  const rate = rateOf(req);
+  if (rate && !(await checkRate(rate.key, rate.limit, 60, req.headers)).allowed) {
+    return rateLimited(req, rate.type);
+  }
 
   // 2. CSP nonce 주입
   const nonce = randomBytes(16).toString("base64");
@@ -352,11 +201,6 @@ export async function proxy(req: NextRequest) {
     const res = redirectToLogin(req, url.pathname);
     res.cookies.delete(SID_COOKIE_NAME);
     return res;
-  }
-
-  const pageRoutePolicy = getPageRoutePolicy(url.pathname);
-  if (pageRoutePolicy && !hasAnyRole(session, pageRoutePolicy.requiredRoles)) {
-    return NextResponse.redirect(new URL(ROUTES.forbidden, req.url));
   }
 
   return nextWithSecurityHeaders(reqHeaders, cspHeader);

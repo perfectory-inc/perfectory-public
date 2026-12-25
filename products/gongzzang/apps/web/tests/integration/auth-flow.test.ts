@@ -33,12 +33,6 @@ vi.mock("@/lib/oidc", async () => {
   };
 });
 
-// Mock fetch so emitAuthEvent does not fail in test environment
-vi.stubGlobal(
-  "fetch",
-  vi.fn(async () => new Response(null, { status: 200 })),
-);
-
 describe("auth flow integration", () => {
   beforeEach(async () => {
     await emptySessionTables();

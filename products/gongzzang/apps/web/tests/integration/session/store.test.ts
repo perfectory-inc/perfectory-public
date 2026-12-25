@@ -3,12 +3,12 @@ import { __resetDbForTest, getDb } from "@/lib/session/db";
 import {
   createSession,
   deleteSession,
-  denyToken,
   getSession,
   replaceSessionIfCurrent,
   type SessionData,
   takeSession,
 } from "@/lib/session/store";
+import { sweepExpired } from "@/lib/session/sweep";
 import { emptySessionTables, sessionTtlSec } from "../db";
 
 const sample: SessionData = {
@@ -111,12 +111,14 @@ describe("SessionStore (Postgres)", () => {
     expect(await takeSession("old-sid")).toBeNull();
   });
 
-  it("denyToken keeps the later of two expiries", async () => {
-    await denyToken("jti-9", 600);
-    await denyToken("jti-9", 1);
-    const { rows } = await getDb().query<{ ttl: number }>(
-      "SELECT extract(epoch FROM expires_at - now())::float8 AS ttl FROM denied_token WHERE jti = 'jti-9'",
+  it("sweeps the expired rows alone", async () => {
+    const sid = await createSession(sample, 300);
+    await getDb().query(
+      "INSERT INTO web_session (sid, data, expires_at) VALUES ('old-sid', $1, now() - interval '1 second')",
+      [sample],
     );
-    expect(rows[0]?.ttl).toBeGreaterThan(500);
+    await sweepExpired();
+    const { rows } = await getDb().query<{ sid: string }>("SELECT sid FROM web_session");
+    expect(rows).toEqual([{ sid }]);
   });
 });

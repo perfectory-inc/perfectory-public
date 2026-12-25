@@ -2,19 +2,18 @@
 
 import { NextRequest } from "next/server";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { GENERATED_AUTH_RATE_ROUTE_POLICIES } from "@/lib/policies/traffic-auth-policy.generated";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { __resetDbForTest } from "@/lib/session/db";
 import { createSession } from "@/lib/session/store";
 import { proxy } from "@/proxy";
 import { emptySessionTables } from "./db";
 
-async function createRoleSession(role: "Admin" | "Buyer" | "Operator"): Promise<string> {
+async function signedIn(): Promise<string> {
   return createSession(
     {
-      sub: `u_${role}`,
-      jti: `j_${role}`,
-      roles: role === "Buyer" ? [] : [role],
+      sub: "u_1",
+      jti: "j_1",
+      roles: [],
       access_token: "at",
       refresh_token: "rt",
       id_token: "it",
@@ -52,19 +51,9 @@ describe("proxy", () => {
     expect(res.headers.get("location")).toContain("/login?returnTo=%2Fprofile");
   });
 
-  it("redirects to /forbidden when role mismatch on /admin", async () => {
-    const sid = await createRoleSession("Buyer");
-    const req = new NextRequest("http://localhost:3000/admin/users", {
-      headers: { cookie: `${SID_COOKIE_NAME}=${sid}` },
-    });
-    const res = await proxy(req);
-    expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toContain("/forbidden");
-  });
-
   it("lets a signed-in member with no role reach the listing pages — the office is the member service's answer", async () => {
     for (const path of ["/listings/new", "/listings/listing_1/edit"]) {
-      const sid = await createRoleSession("Buyer");
+      const sid = await signedIn();
       const req = new NextRequest(`http://localhost:3000${path}`, {
         headers: { cookie: `${SID_COOKIE_NAME}=${sid}` },
       });
@@ -75,17 +64,15 @@ describe("proxy", () => {
     }
   });
 
-  it("rate limits /api/auth/login", async () => {
-    const limit = GENERATED_AUTH_RATE_ROUTE_POLICIES.find((p) => p.pathSource === "API.auth.login")
-      ?.rate.limit;
+  it("rate limits one address", async () => {
     const post = () =>
       proxy(
-        new NextRequest("http://localhost:3000/api/auth/login", {
+        new NextRequest("http://localhost:3000/api/auth/sign-in/password/new", {
           method: "POST",
           headers: { "x-forwarded-for": "1.2.3.4" },
         }),
       );
-    for (let i = 0; i < Number(limit); i++) expect((await post()).status).not.toBe(429);
+    for (let i = 0; i < 30; i++) expect((await post()).status).not.toBe(429);
     expect((await post()).status).toBe(429);
   });
 });

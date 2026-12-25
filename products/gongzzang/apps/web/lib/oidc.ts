@@ -171,8 +171,8 @@ function issuerKeys(as: oauth.AuthorizationServer): JWTVerifyGetKey {
 }
 
 /**
- * access token 의 `jti` — 서명·발급자·만료를 확인한 뒤에만 읽는다. 거부 목록(`jti:deny:*`)과 감사 기록이 이
- * 값을 쓰므로, 서명을 보지 않고 payload 를 풀어 읽는 일은 없다.
+ * access token 의 `jti` — 서명·발급자·만료를 확인한 뒤에만 읽는다. 세션이 이 값으로
+ * 지금 토큰인지 가리므로, 서명을 보지 않고 payload 를 풀어 읽는 일은 없다.
  */
 export async function accessTokenJti(
   accessToken: string,
