@@ -617,6 +617,19 @@ async fn a_hidden_listing_sent_to_a_member_opens_to_them_while_it_is_sent_and_ou
         }
         let listed = stage.get(As::Member(buyer), "/v1/listings").await?.listed();
         assert_eq!(listed, [rivals], "in no list");
+        // The member service lets a member write about those they may open here, and about no other.
+        for who in [broker, colleague, owner, buyer, other] {
+            for listing in [hidden, quiet, secret, rivals, draft] {
+                let contactable: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT FROM listing.contactable WHERE member_id = $1 AND listing_id = $2)",
+                )
+                .bind(who)
+                .bind(listing)
+                .fetch_one(&stage.admin)
+                .await?;
+                assert_eq!(contactable, stage.sees(As::Member(who), listing).await?, "{who} {listing}");
+            }
+        }
 
         // Whose organization paused is out for nobody.
         stage.stands(firm, "paused").await?;

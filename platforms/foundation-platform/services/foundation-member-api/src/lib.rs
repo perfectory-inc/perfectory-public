@@ -27,6 +27,7 @@ pub mod claim;
 mod consent;
 pub mod contact;
 mod contract;
+pub mod conversation;
 pub mod deal;
 pub mod document;
 pub mod email;

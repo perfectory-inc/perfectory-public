@@ -60,7 +60,7 @@
     "suspension_staff": ["Admin", "Operator"],
     "suspension_staff_reason": "The staff roles that suspend a member and lift it (이용약관 제12조; owner 2026-12-23: a suspended member is out at their next request): the roles that answer for the service, as the terms'. Every decision is a version naming the staff member, the day it ends, the rule of the terms the member broke and a note only staff see, and one audit event naming the version, never the note. The member signs in, sees the rule and the day, reads what is theirs, takes a consent back, writes to us and leaves; nothing else.",
     "deal_staff": ["Admin", "DealAgent"],
-    "deal_staff_reason": "The staff roles that read the members' requests for help buying and open the name and phone of one who asked: the agents of the brokerage that takes the requests, and the administrator. The list names no one; every request read and every contact opened writes one audit event naming the request and the member by id.",
+    "deal_staff_reason": "The staff roles that read the members' requests for help buying and what members write to the brokerage, and open the name and phone of one who asked: the agents of the brokerage that takes the requests, and the administrator. The list names no one; every request read, every contact opened and every answer with a message writes one audit event naming the request or the conversation and the member by id.",
     "deal_agents": ["DealAgent"],
     "deal_agents_reason": "The staff role that works on a request: takes it, calls, sends a listing and ends it. The administrator does not by that role alone: offering a listing is a broker's work, done by the brokerage's own people."
   },
@@ -161,8 +161,8 @@
       "required": ["notification_id", "kind", "target_kind", "target_id", "detail", "read_at", "created_at"],
       "properties": {
         "notification_id": { "description": "알림 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
-        "kind": { "description": "알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함.", "enum": ["listing_approved", "listing_rejected", "listing_report_decided", "listing_taken_down", "listing_warned", "posting_restricted", "business_taken_over", "business_claim_approved", "business_claim_refused", "deal_request_received", "deal_request_new", "deal_listing_sent", "deal_answered", "deal_must_agree_again"], "x-member": { "pii": "none" } },
-        "target_kind": { "description": "알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id, 사업자 인증 신청 business_claim: 대상 id 는 claim_id, 의뢰 deal_request: 대상 id 는 request_id).", "enum": ["listing", "parcel", "court_auction", "manufacturer", "industrial_complex", "business", "business_claim", "deal_request"], "x-member": { "pii": "none" } },
+        "kind": { "description": "알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).", "enum": ["listing_approved", "listing_rejected", "listing_report_decided", "listing_taken_down", "listing_warned", "posting_restricted", "business_taken_over", "business_claim_approved", "business_claim_refused", "deal_request_received", "deal_request_new", "deal_listing_sent", "deal_answered", "deal_must_agree_again", "conversation_message"], "x-member": { "pii": "none" } },
+        "target_kind": { "description": "알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id, 사업자 인증 신청 business_claim: 대상 id 는 claim_id, 의뢰 deal_request: 대상 id 는 request_id, 대화 conversation: 대상 id 는 conversation_id).", "enum": ["listing", "parcel", "court_auction", "manufacturer", "industrial_complex", "business", "business_claim", "deal_request", "conversation"], "x-member": { "pii": "none" } },
         "target_id": { "description": "알림이 가리키는 대상의 id.", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
         "detail": {
           "description": "알림의 글에 넣는 결정의 내용. 종류마다 아래에서 자기 것만 싣는다. 이 칸이 생기기 전의 알림은 null.",
@@ -183,12 +183,13 @@
       }
     },
     "UnreadNotifications": {
-      "description": "안 읽은 알림 수 (배지).",
+      "description": "안 읽은 알림 수와, 연락에서 기다리는 것의 수 (배지 둘).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["count"],
+      "required": ["count", "contacts"],
       "properties": {
-        "count": { "description": "안 읽은 알림 수. 1000 에서 멈춘다 (그 값은 그 이상).", "type": "integer", "minimum": 0, "maximum": 1000, "x-member": { "pii": "none" } }
+        "count": { "description": "안 읽은 알림 수. 1000 에서 멈춘다 (그 값은 그 이상).", "type": "integer", "minimum": 0, "maximum": 1000, "x-member": { "pii": "none" } },
+        "contacts": { "description": "나누는 대화의 안 읽은 글과, 담당자가 보낸 뒤 아직 보지 않은 매물의 수를 더한 것.", "type": "integer", "minimum": 0, "x-member": { "pii": "none" } }
       }
     },
     "NotificationsMarked": {
