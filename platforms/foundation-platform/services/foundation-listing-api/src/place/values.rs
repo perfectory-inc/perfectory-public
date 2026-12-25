@@ -31,7 +31,7 @@ const AT_ONCE: usize = 4;
 /// The most listings one round reads.
 const MOST_A_ROUND: i64 = 100;
 /// Which reading of the documents this is. One that tells more has a higher number, and what was read before it is read again.
-const READING: i32 = 1;
+const READING: i32 = 2;
 /// A listing that is not over: out, or being made or changed.
 const NOT_OVER: &str = "NOT (publication = 'closed' AND revision = 'none')";
 /// The one table of 지목: a category's legal name and its code.
@@ -195,7 +195,7 @@ struct Parcel {
     land_category_code: Option<String>,
     area_m2: Option<f64>,
     zone_codes: Vec<String>,
-    /// The name of the first of them, its main one.
+    /// The name of its main one.
     zone_name: Option<String>,
     price_per_m2: Option<f64>,
     last_trade_month: Option<i32>,
@@ -556,7 +556,11 @@ impl Places {
                 .as_ref()
                 .and_then(|land| CATEGORY.get(land.land_category.as_deref()?.trim()).cloned()),
             area_m2,
-            zone_name: zones.values().next().cloned().flatten(),
+            // 일반공업지역 before the 도시지역 it is a part of: a code that ends in 001 is a whole one.
+            zone_name: zones
+                .iter()
+                .min_by_key(|(code, _)| code.ends_with("001"))
+                .and_then(|(_, name)| name.clone()),
             zone_codes: zones.into_keys().collect(),
             price_per_m2: document.price.and_then(|price| price.price_per_m2),
             last_trade_month: trades

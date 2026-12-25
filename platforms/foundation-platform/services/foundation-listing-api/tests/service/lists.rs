@@ -384,6 +384,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "characteristics": { "land_category": "대", "area_m2": 500.0 },
                 "zonings": [
+                    { "zone_code": "UQA001", "zone_name": "도시지역", "inclusion_code": "1" },
                     { "zone_code": "UQA330", "zone_name": "준공업지역", "inclusion_code": "1" },
                     { "zone_code": "UQA320", "zone_name": "일반공업지역", "inclusion_code": "1" },
                     { "zone_code": "UQA100", "zone_name": "닿기만 한 곳", "inclusion_code": "2" }] })))
@@ -488,7 +489,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         // The count goes by the box and the filter; that of the locked ones by neither a filter nor where in its square of
         // 0.05 degrees the box is.
         let quiet = stage
-            .shown(broker, office, &land_but(&json!({ "visibility": "verified_business" })))
+            .shown(broker, office, &land_but(&json!({ "visibility": "verified_business", "sale_price_krw": 777 })))
             .await?;
         values::read(&places, &stage.pool, quiet).await?;
         let cheapest = format!("&filter={}", in_a_query(&compare("<=", "sale_price_krw", json!(100))));
@@ -504,7 +505,6 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
             assert_eq!(told.body, json!({ "count": count, "more": false, "locked_count": locked }), "{asked}");
         }
         assert_eq!(stage.get(As::Guest, "/v1/listings/count?bbox=1,2,3").await?.refused(), (400, "bad_filter"));
-        stage.step(broker, quiet, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
 
         // Far out the two are one point that names neither; the filter leaves one, named.
         let named = |tile: &[u8], listing: Uuid| {
@@ -520,6 +520,19 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         // Close by, a parcel's point tells the price of the newest there.
         let near = stage.get(As::Guest, "/v1/listings/tiles/14/13977/6426").await?;
         assert!(says(&near.bytes, b"land") && says(&near.bytes, &100_f64.to_le_bytes()));
+        // One for businesses is on the map of a business and of who listed it, its point and its price; on no one else's.
+        let its_price = json!({ "op": "and", "args": [
+            compare(">=", "sale_price_krw", json!(777)), compare("<=", "sale_price_krw", json!(777))] });
+        let locked = 777_f64.to_le_bytes();
+        for (who, sees) in [(As::Guest, false), (As::Member(owner), true), (As::Member(broker), true)] {
+            let all = stage.get(who, "/v1/listings/tiles/14/13977/6426").await?;
+            assert_eq!((all.status, says(&all.bytes, &locked)), (StatusCode::OK, sees), "{who:?}");
+            for tile in ["14/13977/6426", "5/27/12"] {
+                let alone = stage.get(who, &format!("/v1/listings/tiles/{tile}?filter={}", in_a_query(&its_price))).await?;
+                assert_eq!((alone.status, named(&alone.bytes, quiet)), (StatusCode::OK, sees), "{who:?} {tile}");
+                assert_eq!(alone.bytes.is_empty(), !sees, "{who:?} {tile}");
+            }
+        }
         // That offices share one with the platform's brokerage is told to no one who asks by it, nor by the map.
         assert!(!says(&near.bytes, b"co_brokerage"));
         let shared = in_a_query(&compare("=", "co_brokerage", json!(true)));
