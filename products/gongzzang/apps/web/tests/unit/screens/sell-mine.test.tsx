@@ -167,7 +167,8 @@ describe("매물 하나", () => {
       listing = {},
       state = {},
       view,
-    }: { listing?: object; state?: object; view?: Partial<MyListing> } = {},
+      inquiry,
+    }: { listing?: object; state?: object; view?: Partial<MyListing>; inquiry?: string } = {},
   ) => {
     newest = held(listing, { publication, revision, ...state }, view);
     show(
@@ -175,6 +176,7 @@ describe("매물 하나", () => {
         <HeldListing id="one" />
         <Toasts />
       </>,
+      inquiry ? { inquiry } : {},
     );
     await screen.findByRole("heading", { name: /4억 8,000만/ });
   };
@@ -242,8 +244,17 @@ describe("매물 하나", () => {
     expect(screen.queryByText(T.manage.closed.withdrawn)).toBeNull();
     cleanup();
     const reported = { ...removed, by_report: true, reason: null, report_reason: "wrong_price" };
-    await open(["closed", "none"], { state: { closed_reason: "reported", removed: reported } });
+    await open(["closed", "none"], {
+      state: { closed_reason: "reported", removed: reported },
+      view: { address: "가람시 다다동 12-3" },
+      inquiry: "help@example.invalid",
+    });
     expect(screen.getByText(/가격이 .*다시 올리거나 고칠 수 없어요/)).toBeTruthy();
+    // 직원이 문의함의 제목만 보고 그 매물을 찾아요.
+    const mail = screen.getByRole("link", { name: T.manage.removed.object }).getAttribute("href");
+    expect(decodeURIComponent(mail ?? "")).toBe(
+      "mailto:help@example.invalid?subject=내려간 매물 문의: 가람시 다다동 12-3 (one)",
+    );
     expect(screen.queryByRole("button", { name: T.act.again })).toBeNull();
   });
 

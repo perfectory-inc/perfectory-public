@@ -288,7 +288,7 @@ function useAsk(direct: boolean) {
 }
 
 /** 직원이 돌려보낸 이유와, 안 보이거나 내려간 이유. */
-function Notes({ held: { state } }: { readonly held: MyListing }) {
+function Notes({ held }: { readonly held: MyListing }) {
   const t = useTranslations("sell.manage");
   const {
     publication,
@@ -297,8 +297,8 @@ function Notes({ held: { state } }: { readonly held: MyListing }) {
     closed_reason: closed,
     rejection_reason: why,
     removed,
-  } = state;
-  const at = standingOf(state);
+  } = held.state;
+  const at = standingOf(held.state);
   const notes = [
     hidden && t(`hidden.${hidden}`),
     closed && !removed && at === "down" && t(`closed.${closed}`),
@@ -313,7 +313,7 @@ function Notes({ held: { state } }: { readonly held: MyListing }) {
           {why}
         </Alert>
       )}
-      {removed && <Removed of={removed} />}
+      {removed && <Removed held={held} of={removed} />}
       {notes.map((note) => (
         <Alert key={note}>{note}</Alert>
       ))}
@@ -322,15 +322,23 @@ function Notes({ held: { state } }: { readonly held: MyListing }) {
 }
 
 /** 직원이 내린 매물: 무엇 때문인지와, 잘못 내렸으면 말할 곳. */
-function Removed({ of }: { readonly of: Removal }) {
+function Removed({
+  held: { listing, address },
+  of,
+}: {
+  readonly held: MyListing;
+  readonly of: Removal;
+}) {
   const t = useTranslations("sell.manage");
   const why = reportReasonOf(of.report_reason)?.label;
+  // 주소만으로는 같은 자리의 다른 매물과 헷갈려서 번호도 함께 보내요.
+  const which = [address, `(${listing.listing_id})`].filter(Boolean).join(" ");
   return (
     <Stack gap="8" align="start">
       <Alert color="red" icon="warning" title={t(`removed.${of.by_report ? "report" : "staff"}`)}>
         {of.reason ?? (why ? t("removed.reportWhat", { reason: why }) : t("closed.reported"))}
       </Alert>
-      <Inquiry>{t("removed.wrong")}</Inquiry>
+      <Inquiry subject={t("removed.subject", { which })}>{t("removed.object")}</Inquiry>
     </Stack>
   );
 }
