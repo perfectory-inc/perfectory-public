@@ -1,4 +1,4 @@
-//! How many listings the public's list has, and how many the caller is only told of.
+//! How many listings the public's list has, how many the caller is only told of, and how many stand in each complex.
 
 use axum::extract::State as Shared;
 use serde::{Deserialize, Serialize};
@@ -74,6 +74,48 @@ pub(crate) async fn count(
     in_box(within.map(squares), &mut sql);
     sql.push(") locked");
     Ok(Json(sql.build_query_as().fetch_one(&state.pool).await?))
+}
+
+/// 어느 매물을 단지마다 셀까.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct CountedByComplex {
+    /// 목록과 같은 CQL2-JSON.
+    filter: Option<String>,
+}
+
+/// 한 단지 안에 있는 매물의 수.
+#[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
+pub(crate) struct ComplexListingCount {
+    /// 단지. 구역으로 나눠 그린 단지면 그 구역의 번호.
+    enclosing_complex_id: String,
+    /// 부른 사람이 목록에서 보는 매물의 수.
+    count: i64,
+}
+
+/// 단지마다 그 경계 안에 있는 매물의 수. 매물이 없는 단지는 없다.
+#[utoipa::path(
+    get,
+    path = "/v1/listings/complex-counts",
+    operation_id = "listingComplexCounts",
+    params(CountedByComplex),
+    responses((status = 200, description = "단지마다의 수.", body = Vec<ComplexListingCount>))
+)]
+pub(crate) async fn by_complex(
+    Shared(state): Shared<AppState>,
+    caller: Caller<GuestOrMember>,
+    Query(CountedByComplex { filter }): Query<CountedByComplex>,
+) -> Answer<Json<Vec<ComplexListingCount>>> {
+    let reader = caller.member.as_ref().map(|member| member.member_id);
+    let filter = read(filter.as_deref(), &state.properties)?;
+    let mut sql = QueryBuilder::new(
+        "SELECT l.enclosing_complex_id, count(*) AS count FROM listing.listing l \
+         WHERE l.enclosing_complex_id IS NOT NULL AND ",
+    );
+    visible::to(reader, visible::OUT, &mut sql);
+    narrowed(None, None, filter.as_ref(), &mut sql);
+    sql.push(" GROUP BY 1 ORDER BY 1");
+    Ok(Json(sql.build_query_as().fetch_all(&state.pool).await?))
 }
 
 #[cfg(test)]

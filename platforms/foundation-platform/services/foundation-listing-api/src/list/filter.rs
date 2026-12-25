@@ -61,8 +61,8 @@ impl Properties {
                 Some("boolean") => (Kind::Flag, "::boolean"),
                 _ => (Kind::Text, ""),
             };
-            // Read of the register's documents with the land's values, and no field of the listing's.
-            let sql = if name == "floor_area_m2" {
+            // Read of the public documents with the land's values, and no field of the listing's.
+            let sql = if ["floor_area_m2", "enclosing_complex_id"].contains(&name.as_str()) {
                 format!("l.{name}")
             } else {
                 format!("(l.filterable->>'{name}'){cast}")

@@ -39,6 +39,15 @@ pub struct ListingView {
     pub address: Option<String>,
     /// 매물의 면적.
     pub area: Area,
+    /// 대장에 적힌 건물. 토지 매물이면 셋 다 null.
+    pub building: Building,
+    /// 맨 앞 필지의 주된 용도지역 이름. 모르면 null.
+    #[schema(required = true)]
+    pub zone_name: Option<String>,
+    /// 맨 앞 필지의 점을 경계 안에 둔 산업단지. 거기 서 있다는 것이고, 그 단지에 속한다는 기록은 아니다. 구역으로 나눠
+    /// 그린 단지면 그 구역의 번호. 없으면 null.
+    #[schema(required = true)]
+    pub enclosing_complex_id: Option<String>,
     /// ㎡당 값. 나눌 면적을 모르거나, 땅을 같이 파는지 말하지 않은 건물 매매이거나, 값이 0원이거나, 공개된 판이 아니면
     /// null.
     #[schema(required = true)]
@@ -81,6 +90,20 @@ pub struct Area {
     pub main: AreaOf,
 }
 
+/// 내놓은 건물이나 호실에 대해 대장이 말하는 것. 모르면 null.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct Building {
+    /// 통째로 내놓은 건물을 지은 해. 여러 동이면 가장 넓은 동의 해.
+    #[schema(required = true)]
+    pub built_year: Option<i32>,
+    /// 호실이 있는 건물의 이름. 호실마다 다르면 null.
+    #[schema(required = true)]
+    pub name: Option<String>,
+    /// 호실의 층, 대장의 말로(`7층`, `지하1층`). 호실마다 다르면 null.
+    #[schema(required = true)]
+    pub floor: Option<String>,
+}
+
 /// ㎡당 값: 매매가나 월세를 면적으로 나눈 것. ㎡당 값의 차례가 이것으로 선다.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct UnitPrice {
@@ -93,6 +116,7 @@ pub struct UnitPrice {
 /// The columns of a [`Placed`] of `l`.
 const PLACED: &str = "public.ST_X(l.point) AS lon, public.ST_Y(l.point) AS lat, l.address, l.area_m2 AS land_m2, \
      l.floor_area_m2 AS floor_m2, CASE WHEN l.filterable ? 'form' THEN 'floor' ELSE 'land' END AS main, \
+     l.built_year, l.building_name, l.floor_label, l.zone_name, l.enclosing_complex_id, \
      l.unit_price_krw, listing.priced_by(l.filterable, l.body) AS priced_by, \
      CASE WHEN l.organization_kind = 'brokerage' THEN l.organization_id END AS office_id";
 
@@ -105,6 +129,11 @@ struct Placed {
     land_m2: Option<f64>,
     floor_m2: Option<f64>,
     main: AreaOf,
+    built_year: Option<i32>,
+    building_name: Option<String>,
+    floor_label: Option<String>,
+    zone_name: Option<String>,
+    enclosing_complex_id: Option<String>,
     unit_price_krw: Option<f64>,
     priced_by: Option<AreaOf>,
     office_id: Option<Uuid>,
@@ -123,6 +152,13 @@ impl Placed {
                 floor_m2: self.floor_m2,
                 main: self.main,
             },
+            building: Building {
+                built_year: self.built_year,
+                name: self.building_name,
+                floor: self.floor_label,
+            },
+            zone_name: self.zone_name,
+            enclosing_complex_id: self.enclosing_complex_id,
             unit_price: self
                 .unit_price_krw
                 .filter(|_| out)

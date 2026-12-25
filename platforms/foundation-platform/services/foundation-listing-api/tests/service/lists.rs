@@ -330,13 +330,16 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
 ) -> TestResult {
     run_in_production_database("listing_found", |admin| async move {
         let stage = Stage::new(admin).await?;
-        for (pnu, place, lon) in [(PNU, "p1", 127.1231), (OTHER_PNU, "p2", 127.1239)] {
+        for (pnu, place, lon, complex) in [
+            (PNU, "p1", 127.1231, None),
+            (OTHER_PNU, "p2", 127.1239, Some("99999-1")),
+        ] {
             stage.placed(pnu, place).await;
             Mock::given(method("GET"))
                 .and(path(format!("/v1/places/{place}")))
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                     "place_id": place, "status": "current", "current_code": pnu, "document": "there",
-                    "lon": lon, "lat": 36.123 })))
+                    "lon": lon, "lat": 36.123, "enclosing_complex_id": complex })))
                 .mount(&stage.others)
                 .await;
         }
@@ -344,7 +347,11 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         Mock::given(method("GET"))
             .and(path(format!("/v1/parcels/by-pnu/{OTHER_PNU}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "legal_dong": { "name": "가동" }, "characteristics": { "land_category": "대", "area_m2": 500.0 } })))
+                "legal_dong": { "name": "가동" }, "characteristics": { "land_category": "대", "area_m2": 500.0 },
+                "zonings": [
+                    { "zone_code": "UQA330", "zone_name": "준공업지역", "inclusion_code": "1" },
+                    { "zone_code": "UQA320", "zone_name": "일반공업지역", "inclusion_code": "1" },
+                    { "zone_code": "UQA100", "zone_name": "닿기만 한 곳", "inclusion_code": "2" }] })))
             .mount(&stage.others)
             .await;
         let broker = stage.member().await?;
@@ -365,6 +372,15 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         let compare = |op: &str, property: &str, value: Value| json!({ "op": op, "args": [{ "property": property }, value] });
         assert_eq!(find(compare("<=", "sale_price_krw", json!(100))).await?, [cheap]);
         assert_eq!(find(compare(">=", "area_m2", json!(100))).await?, [dear], "one whose area is not known is not found by it");
+        let there = json!({ "op": "in", "args": [{ "property": "enclosing_complex_id" }, ["99999-1", "99999-2"]] });
+        assert_eq!(find(there).await?, [dear]);
+        for (asked, counted) in [
+            (String::new(), json!([{ "enclosing_complex_id": "99999-1", "count": 1 }])),
+            (format!("?filter={}", in_a_query(&compare("<=", "sale_price_krw", json!(100)))), json!([])),
+        ] {
+            let counts = stage.get(As::Guest, &format!("/v1/listings/complex-counts{asked}")).await?;
+            assert_eq!(counts.body, counted, "{asked}");
+        }
         assert_eq!(find(compare("like", "admin_code", json!("99999%"))).await?, [dear, cheap]);
         let refused = stage.get(As::Guest, "/v1/listings?filter=%7B%7D").await?;
         assert_eq!(refused.refused(), (400, "bad_filter"));
@@ -396,6 +412,14 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
                 &json!("가동 2"),
                 &json!({ "land_m2": 500.0, "floor_m2": null, "main": "land" }),
                 &json!({ "krw_per_m2": price / 500.0, "by": "land" }),
+            )
+        );
+        assert_eq!(
+            (&said["enclosing_complex_id"], &said["zone_name"], &said["building"]),
+            (
+                &json!("99999-1"),
+                &json!("일반공업지역"),
+                &json!({ "built_year": null, "name": null, "floor": null }),
             )
         );
         // A draft's land is read too: whoever writes it, and whoever reviews it, sees where it is.

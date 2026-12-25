@@ -22,6 +22,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/listings/complex-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 단지마다 그 경계 안에 있는 매물의 수. 매물이 없는 단지는 없다. */
+        get: operations["listingComplexCounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/listings/count": {
         parameters: {
             query?: never;
@@ -323,6 +340,18 @@ export interface components {
          * @enum {string}
          */
         AreaOf: "land" | "floor";
+        /** @description 내놓은 건물이나 호실에 대해 대장이 말하는 것. 모르면 null. */
+        Building: {
+            /**
+             * Format: int32
+             * @description 통째로 내놓은 건물을 지은 해. 여러 동이면 가장 넓은 동의 해.
+             */
+            built_year: number | null;
+            /** @description 호실의 층, 대장의 말로(`7층`, `지하1층`). 호실마다 다르면 null. */
+            floor: string | null;
+            /** @description 호실이 있는 건물의 이름. 호실마다 다르면 null. */
+            name: string | null;
+        };
         /** @description 결정할 수 있는 일 하나. */
         CaseAction: {
             /** @description 일. */
@@ -358,6 +387,16 @@ export interface components {
         Closing: {
             /** @description 까닭. */
             reason: components["schemas"]["CloseReason"];
+        };
+        /** @description 한 단지 안에 있는 매물의 수. */
+        ComplexListingCount: {
+            /**
+             * Format: int64
+             * @description 부른 사람이 목록에서 보는 매물의 수.
+             */
+            count: number;
+            /** @description 단지. 구역으로 나눠 그린 단지면 그 구역의 번호. */
+            enclosing_complex_id: string;
         };
         /** @description 신고에 내린 결정. */
         Decided: {
@@ -789,6 +828,13 @@ export interface components {
             address: string | null;
             /** @description 매물의 면적. */
             area: components["schemas"]["Area"];
+            /** @description 대장에 적힌 건물. 토지 매물이면 셋 다 null. */
+            building: components["schemas"]["Building"];
+            /**
+             * @description 맨 앞 필지의 점을 경계 안에 둔 산업단지. 거기 서 있다는 것이고, 그 단지에 속한다는 기록은 아니다. 구역으로 나눠
+             *     그린 단지면 그 구역의 번호. 없으면 null.
+             */
+            enclosing_complex_id: string | null;
             /** @description 매물에 적힌 것. */
             listing: components["schemas"]["Listing"];
             /**
@@ -801,6 +847,8 @@ export interface components {
             point: number[] | null;
             state?: null | components["schemas"]["ListingState"];
             unit_price: null | components["schemas"]["UnitPrice"];
+            /** @description 맨 앞 필지의 주된 용도지역 이름. 모르면 null. */
+            zone_name: string | null;
         };
         /** @description 매물에 내리는 결정 하나. */
         NewDecision: {
@@ -911,6 +959,13 @@ export interface components {
                 address: string | null;
                 /** @description 매물의 면적. */
                 area: components["schemas"]["Area"];
+                /** @description 대장에 적힌 건물. 토지 매물이면 셋 다 null. */
+                building: components["schemas"]["Building"];
+                /**
+                 * @description 맨 앞 필지의 점을 경계 안에 둔 산업단지. 거기 서 있다는 것이고, 그 단지에 속한다는 기록은 아니다. 구역으로 나눠
+                 *     그린 단지면 그 구역의 번호. 없으면 null.
+                 */
+                enclosing_complex_id: string | null;
                 /** @description 매물에 적힌 것. */
                 listing: components["schemas"]["Listing"];
                 /**
@@ -923,6 +978,8 @@ export interface components {
                 point: number[] | null;
                 state?: null | components["schemas"]["ListingState"];
                 unit_price: null | components["schemas"]["UnitPrice"];
+                /** @description 맨 앞 필지의 주된 용도지역 이름. 모르면 null. */
+                zone_name: string | null;
             }[];
             /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
             next_page_token: string | null;
@@ -1278,6 +1335,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListingView"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listingComplexCounts: {
+        parameters: {
+            query?: {
+                /** @description 목록과 같은 CQL2-JSON. */
+                filter?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 단지마다의 수. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplexListingCount"][];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */

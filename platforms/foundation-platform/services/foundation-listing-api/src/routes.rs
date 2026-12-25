@@ -40,6 +40,7 @@ fn api(contract: &Contract) -> Api<AppState> {
         // Anyone, and a member what is theirs.
         .route(GuestOrMember, routes!(list::list))
         .route(GuestOrMember, routes!(list::count::count))
+        .route(GuestOrMember, routes!(list::count::by_complex))
         .route(GuestOrMember, routes!(list::tile::tile))
         .route(GuestOrMember, routes!(view::one))
         // A member who may act.

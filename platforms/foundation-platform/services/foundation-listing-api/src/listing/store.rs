@@ -358,6 +358,10 @@ pub async fn commit_in(
              filterable = $15, body = $16, published_at = $17, updated_at = $18, \
              idempotency_key = coalesce(idempotency_key, $19), \
              point = CASE WHEN place_id = $12 THEN point END, address = CASE WHEN place_id = $12 THEN address END, \
+             enclosing_complex_id = CASE WHEN place_id = $12 THEN enclosing_complex_id END, \
+             zone_name = CASE WHEN place_id = $12 THEN zone_name END, \
+             built_year = CASE WHEN $20 THEN built_year END, building_name = CASE WHEN $20 THEN building_name END, \
+             floor_label = CASE WHEN $20 THEN floor_label END, \
              land_category_codes = CASE WHEN $20 THEN land_category_codes END, \
              area_m2 = CASE WHEN $20 THEN area_m2 END, floor_area_m2 = CASE WHEN $20 THEN floor_area_m2 END, zone_codes = CASE WHEN $20 THEN zone_codes END, \
              price_per_m2 = CASE WHEN $20 THEN price_per_m2 END, \
