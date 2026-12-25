@@ -96,6 +96,15 @@ export function cardSize(card: DealCard): string {
   return [cardPrice(card), area].filter(Boolean).join(" · ");
 }
 
+/** What it lifts, heaviest first: "5t 2대, 크레인 2.8t 1대". */
+export function cardHoists({ hoists }: DealCard): string {
+  return hoists
+    .map(({ lifting_type, capacity_ton, count }) =>
+      [lifting_type === "crane" && "크레인", capacity_ton === null ? "하중 모름" : `${capacity_ton}t`, `${count}대`].filter(Boolean).join(" "),
+    )
+    .join(", ");
+}
+
 /** The days, as Seoul counts them, since `at`: "2일", or "오늘". */
 export function waited(at: string, now: Date = new Date()): string {
   const days = (Date.parse(koreaToday(now)) - Date.parse(koreaToday(new Date(at)))) / 86_400_000;
