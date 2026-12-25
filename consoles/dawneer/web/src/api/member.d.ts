@@ -1859,7 +1859,7 @@ export interface components {
         ConversationOther: {
             /**
              * Format: date-time
-             * @description 대화가 시작된 뒤 담당하던 사람이 그곳을 떠난 때. 그때부터 대표가 이어받는다. 화면은 이때의 자리에 담당하는 분이 바뀌었다고 적는다. 바뀌지 않았으면 null.
+             * @description 대화가 시작된 뒤 담당하는 사람이 바뀐 때. 담당하던 사람이 떠나면 그때부터 대표가 이어받고, 매물을 다른 사람에게 넘기면 그 사람이 받는다. 화면은 이때의 자리에 담당하는 분이 바뀌었다고 적는다. 바뀌지 않았으면 null.
              */
             changed_at: string | null;
             /** @description 누구인가. */
