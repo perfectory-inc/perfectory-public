@@ -48,7 +48,9 @@ describe("the price of an area", () => {
 
   it("names up to three 법정동 whole, and says of what kind they are", () => {
     const of = (...names: string[]) =>
-      townsOf({ regions: names.map((name) => ({ legal_dong_code: name, name })) });
+      townsOf({
+        regions: names.map((name) => ({ legal_dong_code: name, name, chosen_by: "boundary" })),
+      });
     expect(of("가람시 가동", "가람시 나동", "가람시 다동")).toMatchObject({ many: false });
     expect(of("가동", "나동", "다동", "라동")).toMatchObject({ many: true, kind: "dong" });
     expect(of("가동", "나면")).toEqual({ names: ["가동", "나면"], kind: "mixed", many: false });
