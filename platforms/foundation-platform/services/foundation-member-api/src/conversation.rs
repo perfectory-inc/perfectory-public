@@ -185,6 +185,8 @@ pub struct ConversationMessage {
     pub number: i32,
     /// 우리 쪽이 썼다.
     pub mine: bool,
+    /// 바로 내가 썼다. 같은 쪽의 동료가 쓴 글이면 false 다. 지우기는 내가 쓴 글에만 된다.
+    pub by_me: bool,
     /// 중개사무소의 글이면 쓴 사람. 이름을 모르면 null 이고, 화면은 사무소 이름만 적는다.
     #[schema(required = true)]
     pub author: Option<ConversationAuthor>,
@@ -371,12 +373,13 @@ async fn all_shown(
         .collect())
 }
 
-/// `rows` as the side `side` sees them.
+/// `rows` as the side `side` sees them, `reader` who reads.
 async fn all_told(
     vault: &dyn Vault,
-    side: Side,
+    (side, reader): (Side, Reader<'_>),
     rows: Vec<store::MessageRow>,
 ) -> anyhow::Result<Vec<ConversationMessage>> {
+    let me = store::name(reader);
     let sealed = rows
         .iter()
         .filter_map(|row| Some((row.key_member_id, row.message_id, row.words.clone()?)))
@@ -387,6 +390,7 @@ async fn all_told(
             Ok(ConversationMessage {
                 number: row.number,
                 mine: row.side == side,
+                by_me: row.writer == me,
                 author: row.author.map(|author| author.0),
                 // One with no words is shut to who reads.
                 text: if row.words.is_none() {
@@ -456,7 +460,7 @@ async fn read(
         rows.reverse();
     }
     let answer = ConversationMessages {
-        messages: all_told(state.vault.as_ref(), row.side, rows).await?,
+        messages: all_told(state.vault.as_ref(), (row.side, reader), rows).await?,
         more,
         unsent,
         other_read: row.other_read,
@@ -517,7 +521,7 @@ async fn write(
 async fn as_written(
     state: &AppState,
     conversation_id: Uuid,
-    side: Side,
+    seen: (Side, Reader<'_>),
     number: i32,
     (text, photo_ids): (&str, &[Uuid]),
 ) -> Answer<ConversationMessage> {
@@ -526,7 +530,7 @@ async fn as_written(
         .await?
         .context("a message just written is gone")?;
     drop(reads);
-    let message = all_told(state.vault.as_ref(), side, vec![row])
+    let message = all_told(state.vault.as_ref(), seen, vec![row])
         .await?
         .pop()
         .context("a message was not told")?;
@@ -570,7 +574,14 @@ async fn send(
     )
     .await?;
     tx.commit().await?;
-    as_written(state, conversation_id, row.side, number, (text, photo_ids)).await
+    as_written(
+        state,
+        conversation_id,
+        (row.side, writer),
+        number,
+        (text, photo_ids),
+    )
+    .await
 }
 
 /// Takes back the message `number` of `conversation_id`, which `writer` wrote within a day: neither side reads it again.

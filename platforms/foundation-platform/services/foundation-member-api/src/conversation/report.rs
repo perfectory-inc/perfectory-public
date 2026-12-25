@@ -131,7 +131,7 @@ pub(crate) struct ConversationReportCase {
     /// 신고한 사람이 덧붙인 말. 적지 않았거나 그 사람이 탈퇴해 지워졌으면 null.
     #[schema(required = true)]
     memo: Option<String>,
-    /// 신고된 글과 앞뒤 다섯까지, 순번 차례로. `mine` 은 신고한 쪽이 썼다는 뜻이다. 신고된 글은 보낸 사람이 지웠어도(`unsent`) 30일 동안, 결정하기 전이면 결정할 때까지 나온다. 이미 없어졌으면 그 순번이 없다.
+    /// 신고된 글과 앞뒤 다섯까지, 순번 차례로. `mine` 은 신고한 쪽이, `by_me` 는 신고한 사람이 썼다는 뜻이다. 신고된 글은 보낸 사람이 지웠어도(`unsent`) 30일 동안, 결정하기 전이면 결정할 때까지 나온다. 이미 없어졌으면 그 순번이 없다.
     messages: Vec<ConversationMessage>,
 }
 
@@ -284,7 +284,12 @@ pub(crate) async fn case(
             .await?;
     // Opening asks S3 and KMS: no connection waits with it.
     drop(reads);
-    let messages = all_told(state.vault.as_ref(), side, rows).await?;
+    let messages = all_told(
+        state.vault.as_ref(),
+        (side, Reader::Member(report.reporter_member_id)),
+        rows,
+    )
+    .await?;
     let memo = match sealed {
         Some(sealed) => {
             let reporter = report.reporter_member_id;

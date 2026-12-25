@@ -157,7 +157,7 @@ fn row(reader: Reader<'_>) -> String {
 }
 
 /// Binds who reads as `$1`: a member's id or a staff id, as text either way.
-fn name(reader: Reader<'_>) -> String {
+pub(super) fn name(reader: Reader<'_>) -> String {
     match reader {
         Reader::Member(member_id) => member_id.to_string(),
         Reader::Staff(staff) => staff.staff_id.clone(),
@@ -263,6 +263,8 @@ pub struct MessageRow {
     pub message_id: Uuid,
     /// Which side wrote it.
     pub side: Side,
+    /// Who wrote it: a member's id or a staff id, as [`name`].
+    pub writer: String,
     /// Whose key its words are sealed with.
     pub key_member_id: Uuid,
     /// Its words, sealed; none when it was taken back and is shut to who reads.
@@ -284,7 +286,7 @@ const KEPT: &str = "m.unsent_at IS NULL";
 /// the message says; a member of an office is who the roster does.
 fn message_row(open: &str) -> String {
     format!(
-        "SELECT m.number, m.message_id, m.side, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, \
+        "SELECT m.number, m.message_id, m.side, coalesce(m.member_id::text, m.staff_id) AS writer, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, \
              CASE WHEN {open} THEN m.words END AS words, m.unsent_at IS NOT NULL AS unsent, \
              (SELECT coalesce(jsonb_agg(jsonb_build_object('photo_id', p.photo_id, 'width', p.width, 'height', p.height) \
                  ORDER BY p.place), '[]') FROM member.conversation_photo p WHERE p.message_id = m.message_id AND ({open})) AS photos, \

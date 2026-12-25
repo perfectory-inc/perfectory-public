@@ -1104,7 +1104,7 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         let (_, told) = deals.rig.get(&broker, "/v1/me/notifications").await?;
         assert_eq!(told.to_string().matches("conversation_message").count(), 1, "told of it all the same");
         let (status, answer) = say(&deals.agent, &said, "합성 답").await?;
-        assert_eq!((status, &answer["number"], &answer["mine"]), (200, &json!(2), &json!(true)), "{answer}");
+        assert_eq!((status, &answer["number"], &answer["mine"], &answer["by_me"]), (200, &json!(2), &json!(true), &json!(true)), "{answer}");
         let read = format!("{staff}/{id}/read");
         assert_eq!(deals.rig.post(&deals.agent, &read, json!({ "number": 1 })).await?.0, 204);
         assert_eq!(listed("?unread=true").await?.1["items"], json!([]));

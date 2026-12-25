@@ -721,6 +721,16 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
             async move { rig.post(&who, &path, new).await }
         };
 
+        // Who wrote one is told so, and another of their office that their side did.
+        for (who, mine, by_me) in [
+            (broker, true, true),
+            (talk.colleague.as_str(), true, false),
+            (buyer, false, false),
+        ] {
+            let (_, page) = rig.get(who, &messages).await?;
+            let one = &page["messages"][1];
+            assert_eq!((&one["mine"], &one["by_me"]), (&json!(mine), &json!(by_me)));
+        }
         // Who wrote one takes it back within a day, and neither side reads it again.
         for who in [buyer, talk.colleague.as_str()] {
             assert_eq!(code(&unsend(who, 2).await?), (404, "no_such_message"));

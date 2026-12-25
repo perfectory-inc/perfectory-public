@@ -55,6 +55,7 @@ const said = (number: number, text: string, mine = false, author: object | null 
     number,
     text,
     mine,
+    by_me: mine,
     author,
     photos: [],
     unsent: false,
