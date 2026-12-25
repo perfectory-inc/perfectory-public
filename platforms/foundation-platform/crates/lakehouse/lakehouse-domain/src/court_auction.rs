@@ -58,6 +58,9 @@ macro_rules! court_auction_columns {
             column("pnu", "string", false),
             column("pnu_basis", "string", false),
             column("pnu_unresolved_reason", "string", false),
+            // The lot the building register gives a `road_address_official` row, when the parcel edition no longer
+            // holds it; null on every other row.
+            column("register_pnu", "string", false),
             column("pnu_candidate_count", "int", false),
             column("legal_dong_code", "string", false),
             column("wgs84_x", "double", false),

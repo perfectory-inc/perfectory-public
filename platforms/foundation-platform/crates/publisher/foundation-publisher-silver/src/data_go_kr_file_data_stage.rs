@@ -75,10 +75,11 @@ const SOURCE_CONTRACTS: [(&str, &str); 4] = [
 ];
 const CHANGES_SQL: &str = include_str!("data_go_kr_file_data_stage/changes.sql");
 const SEPARATOR: char = '\u{1f}';
-const PARCEL_LINK_COLUMNS: [&str; 4] = [
+const PARCEL_LINK_COLUMNS: [&str; 5] = [
     "pnu",
     "pnu_basis",
     "pnu_unresolved_reason",
+    "register_pnu",
     "legal_dong_code",
 ];
 const AREA_LINK_COLUMNS: [&str; 3] = [
@@ -985,7 +986,7 @@ fn address_link(
     place_identity_stage::place_addresses(stage, input, &cells, place.pins, place.title_contract)
         .with_context(|| format!("{}: the address link", file.slug))?;
     Ok("CREATE OR REPLACE TEMP TABLE file_link AS \
-     SELECT a._row, a.pnu, a.pnu_basis, a.reason AS pnu_unresolved_reason, \
+     SELECT a._row, a.pnu, a.pnu_basis, a.reason AS pnu_unresolved_reason, a.register_pnu, \
             coalesce(f.legal_dong_code, left(a.pnu, 10)) AS legal_dong_code, \
             a.candidate_count AS pnu_candidate_count \
      FROM place_address_result a JOIN place_address_offers f USING (_row)"
@@ -1068,7 +1069,7 @@ pub fn link(
             place_identity_stage::read_served(stage, place.pins, place.title_contract)?;
             place_identity_stage::place_offered(stage)?;
             "CREATE OR REPLACE TEMP TABLE file_link AS \
-             SELECT _row, pnu, CASE WHEN pnu IS NOT NULL THEN grade END AS pnu_basis, pnu_unresolved_reason, \
+             SELECT _row, pnu, CASE WHEN pnu IS NOT NULL THEN grade END AS pnu_basis, pnu_unresolved_reason, NULL::VARCHAR AS register_pnu, \
                     left(pnu, 10) AS legal_dong_code FROM place_code_result"
                 .to_owned()
         }

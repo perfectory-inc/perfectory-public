@@ -73,7 +73,8 @@ SELECT line_number, ordinal,
   CAST(py_text(v[60]) AS VARCHAR) AS evc_rsby_trgt_cont,
   CAST(onbid_decimal(v[61]) AS DOUBLE) AS fee_rate,
   CAST(NULL AS VARCHAR) AS pnu_basis,
-  CAST(NULL AS VARCHAR) AS pnu_unresolved_reason
+  CAST(NULL AS VARCHAR) AS pnu_unresolved_reason,
+  CAST(NULL AS VARCHAR) AS register_pnu
 FROM onbid_values;
 
 -- One row per key: the object's last line that holds it (a later page is the newer answer).

@@ -41,6 +41,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "register_pnu"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "legal_dong_code"
         physicalType: "string"
         logicalType: "string"
@@ -81,6 +85,7 @@ schema:
             - "pnu"
             - "pnu_basis"
             - "pnu_unresolved_reason"
+            - "register_pnu"
             - "legal_dong_code"
             - "source_record_id"
             - "source_line_number"

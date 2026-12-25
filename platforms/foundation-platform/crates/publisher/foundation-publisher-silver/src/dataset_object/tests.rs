@@ -282,8 +282,8 @@ fn load_reference(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
          CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
            ('9900000000', '합성도', '존재'), ('9999910100', '합성도 가상시 가나동', '존재')) t(region_cd, full_name, status);
          {reference}
-         CREATE TEMP TABLE place_titles AS SELECT * FROM (VALUES ('9999910100100070000', '합성도 가상시 가나대로 3')) \
-           t(pnu, road_address_raw);
+         CREATE TEMP TABLE place_titles AS SELECT * FROM (VALUES ('9999910100100070000', '합성도 가상시 가나대로 3', true)) \
+           t(pnu, road_address_raw, served);
          CREATE TEMP TABLE place_official (pnu VARCHAR, served BOOLEAN, road_name VARCHAR, road_main_no INTEGER, road_sub_no INTEGER);"
     ))?;
     Ok(())
@@ -305,7 +305,7 @@ fn load_places(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
     place_identity_stage::place(stage)?;
     connection.execute_batch(
         "CREATE TEMP TABLE onbid_staged AS \
-         SELECT r.* REPLACE (p.pnu AS pnu, p.pnu_basis AS pnu_basis, p.pnu_unresolved_reason AS pnu_unresolved_reason) \
+         SELECT r.* REPLACE (p.pnu AS pnu, p.pnu_basis AS pnu_basis, p.pnu_unresolved_reason AS pnu_unresolved_reason, p.register_pnu AS register_pnu) \
          FROM onbid_rows r JOIN place_rows x USING (cltr_mng_no, pbct_cdtn_no) JOIN place_result p ON p._row = x._row;",
     )?;
     Ok(())
@@ -392,7 +392,7 @@ fn placed_folder(more: &str, parcel: &str) -> anyhow::Result<ObjectDataset> {
             "pbct_cdtn_no" => Some("1 AS pbct_cdtn_no".to_owned()),
             "item_name" => Some("py_text(road) AS item_name".to_owned()),
             "org_name" => Some("py_text(lot) AS org_name".to_owned()),
-            "pnu" | "pnu_basis" | "pnu_unresolved_reason" => None,
+            "pnu" | "pnu_basis" | "pnu_unresolved_reason" | "register_pnu" => None,
             name if crate::silver_changes::is_load_column(table, name) => None,
             name => Some(format!("NULL AS {name}")),
         })
@@ -427,7 +427,7 @@ fn a_folder_tells_of_each_row_what_its_parcel_is_found_by_and_the_engine_finds_i
     let path = landed(stage.directory(), &lines)?;
     stage.connection().execute_batch(
         "CREATE TEMP TABLE onbid_rows AS SELECT '9999910100100080000' AS pnu, NULL::VARCHAR AS pnu_basis, \
-           NULL::VARCHAR AS pnu_unresolved_reason, '' AS item_name, 'a' AS cltr_mng_no, 1 AS pbct_cdtn_no;",
+           NULL::VARCHAR AS pnu_unresolved_reason, NULL::VARCHAR AS register_pnu, '' AS item_name, 'a' AS cltr_mng_no, 1 AS pbct_cdtn_no;",
     )?;
     stage
         .connection()

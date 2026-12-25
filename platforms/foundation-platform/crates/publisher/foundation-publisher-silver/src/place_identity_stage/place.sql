@@ -5,10 +5,10 @@
 --
 -- Input: place_rows, place_offers (offers.sql), place_remap, place_ambiguous, place_forms
 -- (reference.sql), place_parcels(pnu): the served parcels among place_asked, place_titles(pnu,
--- road_address_raw): the building register's current titles on the roads place_roads names,
+-- road_address_raw, served): the building register's current titles on the roads place_roads names,
 -- place_official(pnu, served, road_name, road_main_no, road_sub_no): the lot the official road address
--- base gives each address on them, and whether the served edition holds it.
--- Output: place_result(_row, pnu, pnu_basis, pnu_unresolved_reason).
+-- base gives each address on them; `served`: whether the served edition holds the lot.
+-- Output: place_result(_row, pnu, pnu_basis, pnu_unresolved_reason, register_pnu).
 
 -- held_forms: for each asked PNU whose current form is not served, the served parcel an earlier form of
 -- its code names, the lowest rank first; ambiguous when that rank holds more than one.
@@ -71,8 +71,8 @@ CREATE OR REPLACE TEMP TABLE place_jibun_forms AS SELECT * FROM place_held_forms
 CREATE OR REPLACE TEMP TABLE place_road_titles AS
 SELECT DISTINCT coalesce(m.current_code, left(t.pnu, 10)) AS code, t.road.road_name AS road_name,
        TRY_CAST(t.road.main_no AS INTEGER) AS road_main_no, coalesce(TRY_CAST(t.road.sub_no AS INTEGER), 0) AS road_sub_no,
-       t.pnu
-FROM (SELECT pnu, place_register_road(road_address_raw) AS road FROM place_titles WHERE pnu IS NOT NULL) t
+       t.pnu, t.served
+FROM (SELECT pnu, served, place_register_road(road_address_raw) AS road FROM place_titles WHERE pnu IS NOT NULL) t
 LEFT JOIN place_remap m ON m.old_code = left(t.pnu, 10)
 WHERE t.road.road_name <> '';
 
@@ -84,7 +84,8 @@ JOIN place_regions g ON g.sido = o.road_sido AND g.sigungu = o.road_sigungu;
 
 -- The lots the register's titles give it. One parcel under its old and its new code is one lot.
 CREATE OR REPLACE TEMP TABLE place_road_lots AS
-SELECT o.* EXCLUDE (code), list(DISTINCT t.code || substr(t.pnu, 11)) AS lots, min(t.pnu) AS road_pnu
+SELECT o.* EXCLUDE (code), list(DISTINCT t.code || substr(t.pnu, 11)) AS lots, min(t.pnu) AS road_pnu,
+       bool_or(t.served) AS served
 FROM place_road_asked o
 JOIN place_road_titles t ON t.code = o.code AND t.road_name = o.road_name
  AND t.road_main_no = o.road_main_no AND t.road_sub_no = o.road_sub_no
@@ -112,7 +113,8 @@ SELECT o._row,
        -- pnu_candidate_count: one for a lot found; for a road address, the lots its titles name, or the
        -- official one where they name none.
        CASE WHEN x.jibun_ok THEN 1
-            WHEN o.road_name IS NOT NULL THEN CAST(coalesce(len(t.lots), CASE WHEN x.official_basis IS NOT NULL THEN 1 ELSE 0 END) AS INTEGER) END AS candidate_count
+            WHEN o.road_name IS NOT NULL THEN CAST(coalesce(len(t.lots), CASE WHEN x.official_basis IS NOT NULL THEN 1 ELSE 0 END) AS INTEGER) END AS candidate_count,
+       CASE WHEN x.official_basis = 'road_address_official' THEN t.road_pnu END AS register_pnu
 FROM place_offers o
 JOIN place_code_result c ON c._row = o._row AND c.pnu IS NULL
 LEFT JOIN place_jibun j ON j._row = o._row
@@ -125,12 +127,13 @@ LEFT JOIN place_road_official r
  AND r.road_name = o.road_name AND r.road_main_no = o.road_main_no AND r.road_sub_no = o.road_sub_no,
 LATERAL (SELECT coalesce(f.served_form, j.jibun_pnu) AS jibun,
                 coalesce(f.served_form, j.jibun_pnu) IS NOT NULL AND (coalesce(j.held, false) OR f.served_form IS NOT NULL) AS jibun_ok,
-                coalesce(len(t.lots) = 1, false) AS road_ok,
-                -- Second to the titles: where they name no lot, and where they name several and the
-                -- official one is among them. Two sources that disagree place nothing.
+                -- Second to the titles: where they name no lot or one the served edition no longer holds, and
+                -- where they name several and the official one is among them. Otherwise two sources that
+                -- disagree place nothing.
                 CASE WHEN r.lot IS NULL OR o.jibun_pnu IS NOT NULL THEN NULL
-                     WHEN t.lots IS NULL THEN 'road_address_official'
-                     WHEN len(t.lots) > 1 AND list_contains(t.lots, r.lot) THEN 'road_address_representative' END AS official_basis) x;
+                     WHEN t.lots IS NULL OR (len(t.lots) = 1 AND NOT t.served) THEN 'road_address_official'
+                     WHEN len(t.lots) > 1 AND list_contains(t.lots, r.lot) THEN 'road_address_representative' END AS official_basis,
+                coalesce(len(t.lots) = 1, false) AND official_basis IS NULL AS road_ok) x;
 
 -- placed_items: the code path's grade names its basis; the address's reason replaces the code path's
 -- only where the provider gave no code and the address said something (not "no address", "unparsed").
@@ -145,5 +148,6 @@ SELECT c._row,
        CASE WHEN coalesce(c.pnu, a.pnu) IS NOT NULL THEN NULL
             WHEN a.reason IS NOT NULL AND a.reason NOT IN ('no_address', 'unparsed')
                  AND c.pnu_unresolved_reason = 'no_source_code' THEN a.reason
-            ELSE c.pnu_unresolved_reason END AS pnu_unresolved_reason
+            ELSE c.pnu_unresolved_reason END AS pnu_unresolved_reason,
+       a.register_pnu
 FROM place_code_result c LEFT JOIN place_address_result a ON a._row = c._row;

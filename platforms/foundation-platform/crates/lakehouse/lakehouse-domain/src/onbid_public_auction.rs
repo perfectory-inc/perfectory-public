@@ -99,6 +99,9 @@ const SILVER_ONBID_REAL_ESTATE_ITEM_COLUMNS: &[LakehouseColumn] = &[
     // provider gives no code), or why none did.
     column("pnu_basis", "string", false),
     column("pnu_unresolved_reason", "string", false),
+    // The lot the building register gives a `road_address_official` row, when the parcel edition no longer
+    // holds it; null on every other row.
+    column("register_pnu", "string", false),
 ];
 
 /// Every open item condition of every real-estate list pass, as its content changes.

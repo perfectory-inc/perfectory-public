@@ -557,7 +557,7 @@ fn a_search_row_takes_the_code_first_then_its_lot_then_its_road() -> anyhow::Res
     stage.connection().execute_batch(
         "CREATE OR REPLACE TABLE place_parcels AS SELECT * FROM (VALUES ('9999910100100070000')) t(pnu);
          CREATE OR REPLACE TABLE place_titles AS SELECT * FROM (VALUES
-           ('9999910100100070000', '합성도 가상시 가나대로 3')) t(pnu, road_address_raw);
+           ('9999910100100070000', '합성도 가상시 가나대로 3', true)) t(pnu, road_address_raw, served);
          CREATE OR REPLACE TABLE place_official (pnu VARCHAR, served BOOLEAN, road_name VARCHAR, road_main_no INTEGER, road_sub_no INTEGER);",
     )?;
     super::finish_search(&stage, table)?;
@@ -755,7 +755,7 @@ fn current_search_table(
     stage.connection().execute_batch(
         "CREATE OR REPLACE TABLE place_parcels AS SELECT * FROM (VALUES ('9999910100100070000')) t(pnu);
          CREATE OR REPLACE TABLE place_titles AS SELECT * FROM (VALUES
-           ('9999910100100070000', '합성도 가상시 가나대로 3')) t(pnu, road_address_raw);
+           ('9999910100100070000', '합성도 가상시 가나대로 3', true)) t(pnu, road_address_raw, served);
          CREATE OR REPLACE TABLE place_official (pnu VARCHAR, served BOOLEAN, road_name VARCHAR, road_main_no INTEGER, road_sub_no INTEGER);",
     )?;
     super::finish_search(&stage, table)?;

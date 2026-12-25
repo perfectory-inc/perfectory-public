@@ -31,6 +31,9 @@ const SILVER_REGISTERED_FACTORY_COLUMNS: &[LakehouseColumn] = &[
     // `road_address_representative` (the register has several lots; this is the official one of them).
     column("pnu_basis", "string", false),
     column("pnu_unresolved_reason", "string", false),
+    // The lot the building register gives a `road_address_official` row, when the parcel edition no longer
+    // holds it; null on every other row.
+    column("register_pnu", "string", false),
     // How many PNUs the address matched; 1 when resolved, more when ambiguous.
     column("pnu_candidate_count", "int", false),
     column("legal_dong_code", "string", false),

@@ -43,6 +43,7 @@ SELECT f.court_office_code, f.case_no, f.property_seq, f.item_seq,
                            ELSE 'legal_dong_code' END
             ELSE a.pnu_basis END AS pnu_basis,
        CASE WHEN c.pnu IS NOT NULL THEN NULL ELSE a.reason END AS pnu_unresolved_reason,
+       a.register_pnu,
        CASE WHEN c.pnu IS NOT NULL THEN 1 ELSE a.candidate_count END AS pnu_candidate_count,
        CASE WHEN c.pnu IS NOT NULL THEN substr(c.pnu, 1, 10) ELSE o.jibun_code END AS legal_dong_code
 FROM ca_place_first f
