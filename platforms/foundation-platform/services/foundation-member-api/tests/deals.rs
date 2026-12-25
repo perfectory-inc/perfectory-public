@@ -502,7 +502,9 @@ async fn one_agent_has_a_members_requests_and_gives_up_after_three_days_of_calli
         assert_eq!(count("assigned=nobody").await?, Some(1));
         assert_eq!((count("status=received").await?, count("status=ended").await?), (Some(1), Some(0)));
         assert_eq!((count("region=99999").await?, count("region=99998").await?), (Some(2), Some(0)));
-        assert_ne!(deals.staff(first).await?["number"], deals.staff(second).await?["number"]);
+        let (one, other) = (deals.staff(first).await?, deals.staff(second).await?);
+        assert_ne!(one["number"], other["number"]);
+        assert_eq!(one["other_requests"], json!([{ "request_id": second, "number": other["number"] }]));
         assert_eq!(deals.step(&deals.agent, first, json!({ "kind": "assigned" })).await?.0, 200);
         assert_eq!(count("assigned=me").await?, Some(2), "who takes one takes the member's others");
 
