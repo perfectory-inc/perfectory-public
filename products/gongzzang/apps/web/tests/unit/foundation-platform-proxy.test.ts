@@ -25,19 +25,6 @@ describe("proxy public map access", () => {
     checkRateMock.mockResolvedValue({ allowed: true, remaining: 99 });
   });
 
-  it("sends an API proxy request without sid to login, with no public map rate check", async () => {
-    // The registry's public routes are pages; every /api/proxy path needs a session.
-    const req = new NextRequest(
-      "http://localhost:3000/api/proxy/listings/01900000-0000-7000-8000-000000000001",
-    );
-
-    const res = await proxy(req);
-
-    expect(res.status).toBe(307);
-    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/login");
-    expect(checkRateMock).not.toHaveBeenCalled();
-  });
-
   it("opens the browsing pages without sid, each counted against its public rate", async () => {
     for (const path of [
       "/listings",

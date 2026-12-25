@@ -325,6 +325,6 @@ it("is the one path proxy.ts does not run on", () => {
   const [matcher] = config.matcher;
   const runs = (path: string) => new RegExp(`^${matcher}$`).test(path);
   expect(runs("/api/platform/v1/me")).toBe(false);
-  for (const path of ["/listings", "/me", "/api/auth/sign-in", "/api/proxy/me", "/api/platforms"])
+  for (const path of ["/listings", "/me", "/api/auth/sign-in", "/api/platforms"])
     expect([path, runs(path)]).toEqual([path, true]);
 });

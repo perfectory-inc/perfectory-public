@@ -21,11 +21,11 @@ Gongzzang 웹 클라이언트다.
 
 화면 경로의 정본은 `app/` 트리다(`(public)`·`(authenticated)` 그룹). 서버 표면은 셋이다.
 
-- `/api/proxy/*`: Rust API 로 가는 같은 출처 프록시
+- `/api/platform/*`: 플랫폼 서비스로 가는 같은 출처 중계. 규격에 있는 부름만 넘긴다
 - `/api/auth/*`: 로그인·콜백·갱신·로그아웃
 
 ## 경계
 
 - 업무 규칙은 Rust 도메인 크레이트와 API 서비스에 둔다.
-- 매물 표지는 플랫폼의 매물 타일(`/v1/listings/tiles/{z}/{x}/{y}?filter=…`, `lib/map/listing-points.ts`)로 그린다: 목록과 같은 필터를 묻고, 로그인한 회원은 `/api/proxy/listings/tiles/…` 로 읽는다.
+- 매물 표지는 플랫폼의 매물 타일(`/v1/listings/tiles/{z}/{x}/{y}?filter=…`, `lib/map/listing-points.ts`)로 그린다: 목록과 같은 필터를 묻고, 로그인한 회원은 `/api/platform/v1/listings/tiles/…` 로 읽는다.
 - PNU/필지 데이터 소유권은 `foundation-platform`에 둔다.

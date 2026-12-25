@@ -20,7 +20,6 @@
       "!**/.mcp-local",
       "!crates/foundation-platform-client/openapi/*.json",
       "!apps/web/**/*.generated.ts",
-      "apps/web/lib/api/api-proxy-client.generated.ts",
       "!apps/web/lib/listings/listing-filters.json",
       "!apps/web/lib/listings/listing-report.json"
     ]

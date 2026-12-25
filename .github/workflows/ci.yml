@@ -379,7 +379,6 @@ jobs:
         run: |
           git diff --exit-code -- \
             services/gongzzang-api/src/traffic_auth_policy.rs \
-            apps/web/lib/api/api-proxy-client.generated.ts \
             apps/web/lib/policies/traffic-auth-policy.generated.ts \
             infra/security/traffic-auth-edge-policy.generated.json \
             infra/security/aws-wafv2-edge-policy.generated.json

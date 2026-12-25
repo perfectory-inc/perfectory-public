@@ -6,13 +6,10 @@
 // 사용처:
 // - <Link href={ROUTES.notifications}>
 // - <form action={API.auth.login}>
-// - ky.create({ prefixUrl: API.proxy.base })
 // - router.push(ROUTES.listings.detail(id))
 //
 // 외부 URL (Naver Maps SDK / V-World source link 등) 은 본 파일 *외부* 에 별도
 // 정의 (도메인 의존).
-
-const API_PROXY_BASE = "/api/proxy";
 
 /** 초대 링크들의 앞. `proxy.ts` 가 로그인 없이 열어요. */
 export const INVITE_PATH_PREFIX = "/invite";
@@ -103,10 +100,6 @@ export const API = {
     identityFinish: "/api/auth/sign-in/identity/finish",
     /** 로그인할 이메일과 비밀번호 정하기. */
     passwordNew: "/api/auth/sign-in/password/new",
-  },
-  proxy: {
-    base: API_PROXY_BASE,
-    listings: `${API_PROXY_BASE}/listings`,
   },
 } as const;
 
