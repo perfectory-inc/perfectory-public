@@ -14,7 +14,8 @@ use uuid::Uuid;
 use super::{
     rules,
     store::{self, DealNotice, Step},
-    Actor, Again, Card, Conditions, EndReason, Purpose, Said, Side, Status, Words, ACTION, WORDS,
+    Actor, Again, Card, Conditions, DealContract, EndReason, Purpose, Said, Side, Status, Words,
+    ACTION, WORDS,
 };
 use crate::{conversation, refusal::Reason, staff::is_member, vault::Vault, Answer, AppState};
 
