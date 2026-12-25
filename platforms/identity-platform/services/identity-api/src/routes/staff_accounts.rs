@@ -138,6 +138,7 @@ pub struct PasswordLinkResponse {
 
 /// Whose names to read.
 #[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct StaffNamesQuery {
     /// Staff numbers, by commas: 100 at most.
     ids: String,
@@ -148,6 +149,14 @@ pub struct StaffNamesQuery {
 pub struct StaffName {
     user_id: String,
     name: String,
+}
+
+/// When the caller's own password was last set. A console session signed in before it is over.
+#[derive(Serialize, ToSchema)]
+pub struct StaffPassword {
+    /// Null when none was ever set.
+    #[schema(required = true)]
+    changed_at: Option<DateTime<Utc>>,
 }
 
 /// The names found: a number that is nobody of the staff, or that no administrator named yet, is not there.
@@ -392,6 +401,29 @@ pub async fn names(
             .map(|(user_id, name)| StaffName { user_id, name })
             .collect(),
     }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/identity/v1/staff/password",
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "When the caller's own password was last set", body = StaffPassword),
+        (status = 401, description = "Credential is invalid, expired, or revoked", body = ApiErrorResponse),
+        (status = 404, description = "The caller is nobody of the staff", body = ApiErrorResponse),
+        (status = 503, description = "The login server did not answer", body = ApiErrorResponse)
+    )
+)]
+pub async fn password(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Json<StaffPassword>, ApiError> {
+    let actor = actor(&state, &headers).await?;
+    let changed_at = state
+        .staff_accounts
+        .password_changed_at(&actor.subject)
+        .await?;
+    Ok(Json(StaffPassword { changed_at }))
 }
 
 fn numbers(ids: &str) -> Option<Vec<String>> {

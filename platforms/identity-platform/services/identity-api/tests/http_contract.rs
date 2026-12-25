@@ -88,6 +88,7 @@ async fn protected_routes_require_a_well_formed_bearer_header() -> Result<(), Bo
             None,
         ),
         (Method::GET, "/identity/v1/staff-names?ids=7", None),
+        (Method::GET, "/identity/v1/staff/password", None),
         (
             Method::GET,
             "/identity/v1/staff-audit-events?since=2027-01-01T00:00:00Z",
@@ -566,6 +567,7 @@ fn openapi_declares_header_bearer_security_without_credential_request_fields(
             "/identity/v1/staff-accounts/{user_id}/roles",
             "/identity/v1/staff-audit-events",
             "/identity/v1/staff-names",
+            "/identity/v1/staff/password",
             "/identity/v1/staff/sessions/revoke",
             "/identity/v1/staff/sessions/verify",
             "/identity/v1/staff/{staff_id}/external-accounts",
@@ -723,6 +725,27 @@ async fn staff_names_are_for_anybody_of_the_staff() -> Result<(), Box<dyn Error>
             );
         }
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_staff_member_is_told_when_their_own_password_was_set() -> Result<(), Box<dyn Error>> {
+    let zitadel = login_server().await;
+    let app = harness(true, true, staff_accounts(&zitadel.uri())).app;
+    let answer = send(
+        &app,
+        Method::GET,
+        "/identity/v1/staff/password",
+        Some(bearer(Some("staff"), "staff-user")),
+        None,
+        &[],
+    )
+    .await?;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&answer.body)?,
+        json!({"changed_at": "2026-12-01T00:00:00Z"})
+    );
     Ok(())
 }
 

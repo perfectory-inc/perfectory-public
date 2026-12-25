@@ -17,6 +17,7 @@ use crate::state::AppState;
 
 /// From when on.
 #[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct StaffAuditQuery {
     /// Rows of this moment and after it, the oldest first.
     since: DateTime<Utc>,

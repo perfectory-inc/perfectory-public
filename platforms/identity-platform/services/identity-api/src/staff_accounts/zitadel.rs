@@ -414,6 +414,25 @@ impl Directory {
         Ok(names)
     }
 
+    /// When the person's password was last set: none in it when it never was, and none at all when they are nobody of the
+    /// staff organization's people.
+    pub async fn password_changed_at(
+        &self,
+        user_id: &str,
+    ) -> Result<Option<Option<DateTime<Utc>>>, Failure> {
+        let people = self.people(Some(&[user_id.to_owned()])).await?;
+        let person = people.iter().find(|person| person["userId"] == user_id);
+        let Some(person) = person else {
+            return Ok(None);
+        };
+        let Some(at) = person["human"]["passwordChanged"].as_str() else {
+            return Ok(Some(None));
+        };
+        at.parse()
+            .map(|at| Some(Some(at)))
+            .map_err(|_| Failure::Unexpected("a password without a time"))
+    }
+
     /// What was done to the account and by whom, newest first and at least back to `since`. It carries no password, and no hash of one.
     pub async fn history(
         &self,

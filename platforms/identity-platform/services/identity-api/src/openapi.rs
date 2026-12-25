@@ -9,7 +9,7 @@ use crate::error::ApiErrorResponse;
 use crate::routes::staff_accounts::{
     ChangeStaffRolesRequest, InviteStaffRequest, InviteStaffResponse, InviteSteps,
     PasswordLinkResponse, RenameStaffRequest, StaffAccount, StaffAccounts, StaffChangeReason,
-    StaffName, StaffNames, StepResult,
+    StaffName, StaffNames, StaffPassword, StepResult,
 };
 use crate::routes::staff_audit::StaffAuditEvents;
 use crate::routes::{HealthResponse, ReadinessResponse};
@@ -43,6 +43,7 @@ use identity_contracts::{
         crate::routes::staff_accounts::deactivate,
         crate::routes::staff_accounts::password_link,
         crate::routes::staff_accounts::names,
+        crate::routes::staff_accounts::password,
         crate::routes::staff_audit::since
     ),
     components(schemas(
@@ -70,6 +71,7 @@ use identity_contracts::{
         StaffExternalAccountResponse,
         StaffName,
         StaffNames,
+        StaffPassword,
         StaffRole,
         StaffRoleResponse,
         StaffState,

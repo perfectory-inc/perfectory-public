@@ -660,7 +660,7 @@
         "parameters": [
           {
             "name": "since",
-            "in": "path",
+            "in": "query",
             "description": "Rows of this moment and after it, the oldest first.",
             "required": true,
             "schema": {
@@ -727,7 +727,7 @@
         "parameters": [
           {
             "name": "ids",
-            "in": "path",
+            "in": "query",
             "description": "Staff numbers, by commas: 100 at most.",
             "required": true,
             "schema": {
@@ -758,6 +758,61 @@
           },
           "401": {
             "description": "Credential is invalid, expired, or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The login server did not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/identity/v1/staff/password": {
+      "get": {
+        "tags": [
+          "crate::routes::staff_accounts"
+        ],
+        "operationId": "password",
+        "responses": {
+          "200": {
+            "description": "When the caller's own password was last set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPassword"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credential is invalid, expired, or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The caller is nobody of the staff",
             "content": {
               "application/json": {
                 "schema": {
@@ -1704,6 +1759,23 @@
             "items": {
               "$ref": "#/components/schemas/StaffName"
             }
+          }
+        }
+      },
+      "StaffPassword": {
+        "type": "object",
+        "description": "When the caller's own password was last set. A console session signed in before it is over.",
+        "required": [
+          "changed_at"
+        ],
+        "properties": {
+          "changed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null when none was ever set."
           }
         }
       },

@@ -186,6 +186,13 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
   });
 
   await test.step("비밀번호를 잊으면 링크로 새로 정한다", async () => {
+    const setAt = async () => {
+      const told = await ask(theirs, "GET", "staff/password");
+      expect(told.status, JSON.stringify(told.body)).toBe(200);
+      return Date.parse(told.body.changed_at);
+    };
+    const before = await setAt();
+    expect(before).toBeLessThan(Date.now());
     const link = await ask(admin, "POST", `staff-accounts/${user}/password-link`, { reason });
     expect(link.status, JSON.stringify(link.body)).toBe(200);
     const other = await (await browser.newContext()).newPage();
@@ -193,6 +200,8 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     await choosePassword(other, second);
     expect(await tokenOf(request, colleague.email, first)).toBeNull();
     expect(await tokenOf(request, colleague.email, second)).not.toBeNull();
+    // What a console session signed in earlier ends by.
+    await expect.poll(setAt).toBeGreaterThan(before);
   });
 
   await test.step("내보내면 아무 데도 못 들어온다", async () => {

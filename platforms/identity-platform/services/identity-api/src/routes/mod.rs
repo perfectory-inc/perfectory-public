@@ -54,6 +54,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(staff_accounts::password_link),
         )
         .route("/identity/v1/staff-names", get(staff_accounts::names))
+        .route("/identity/v1/staff/password", get(staff_accounts::password))
         .route("/identity/v1/staff-audit-events", get(staff_audit::since))
         .route("/identity/v1/policy/decisions", post(policy::decide))
         .route("/healthz", get(live))

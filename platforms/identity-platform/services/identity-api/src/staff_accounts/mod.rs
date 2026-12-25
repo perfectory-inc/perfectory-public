@@ -235,6 +235,17 @@ impl StaffAccounts {
         everybody.pop().ok_or(Refusal::NotFound)
     }
 
+    /// When the person's password was last set, for them alone.
+    pub(crate) async fn password_changed_at(
+        &self,
+        user_id: &str,
+    ) -> Result<Option<DateTime<Utc>>, Refusal> {
+        self.directory
+            .password_changed_at(user_id)
+            .await?
+            .ok_or(Refusal::NotFound)
+    }
+
     /// The names of `ids`, for anybody of the staff.
     pub(crate) async fn names(&self, ids: &[String]) -> Result<Vec<(String, String)>, Refusal> {
         Ok(self.directory.names(ids).await?)
