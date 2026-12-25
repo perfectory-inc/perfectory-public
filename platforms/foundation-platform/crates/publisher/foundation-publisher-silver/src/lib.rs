@@ -144,8 +144,6 @@ pub mod legal_dong_code_snapshot_stage;
 /// What every polygon unit's served edition shares: the judgment of the ledgered edits.
 pub mod map_edit_fold_stage;
 
-pub mod building_permit_stage;
-pub mod building_sub_parcel_stage;
 /// Where a building register unit is served: its building's PNU with evidence, else its own.
 pub mod building_unit_placement;
 /// The industrial-complex catalog in `DuckDB`.
@@ -184,9 +182,6 @@ pub mod parcel_shape;
 pub mod place_id_join;
 /// The place-id release's registry and bridge.
 pub mod place_id_release_stage;
-/// Each source row placed in the three steps, and the first Gold keyed by place id.
-/// How the 건축인허가 document writes a field.
-pub mod record_kind_stage;
 pub mod regulation_zone_stage;
 /// The names text search serves.
 /// One vintage's unit prices in `DuckDB`, the Spark join they replace.

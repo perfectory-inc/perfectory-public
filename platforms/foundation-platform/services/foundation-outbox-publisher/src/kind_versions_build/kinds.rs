@@ -36,10 +36,7 @@ pub(crate) const SUB_PARCELS_BUILD: KindBuild = KindBuild {
     lane: Serves::ByPnuLane("parcel-sub-parcels"),
     replaced: "gold.parcel_sub_parcels",
     job: "build-parcel-sub-parcels-versions",
-    partitioning: Partitioning::Sido {
-        stage: &SUB_PARCELS,
-        per_sido_commits: true,
-    },
+    partitioning: Partitioning::Folder("by-pnu/sub-parcels"),
 };
 
 /// Lane 5: the 건축인허가 and the other files of the permit family.
@@ -48,10 +45,7 @@ pub(crate) const BUILDING_PERMITS_BUILD: KindBuild = KindBuild {
     lane: Serves::ByPnuLane("parcel-building-permits"),
     replaced: "gold.parcel_building_permits",
     job: "build-parcel-building-permits-versions",
-    partitioning: Partitioning::Sido {
-        stage: &BUILDING_PERMITS,
-        per_sido_commits: true,
-    },
+    partitioning: Partitioning::Folder("by-pnu/building-permits"),
 };
 
 /// The parcel panel's versions table, the parcel profile:

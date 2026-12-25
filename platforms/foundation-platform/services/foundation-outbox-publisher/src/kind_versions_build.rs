@@ -25,9 +25,7 @@ use anyhow::{ensure, Context};
 use foundation_publisher_core::code_change;
 use foundation_publisher_silver::{
     administrative_boundary_served_stage,
-    building_permit_stage::BUILDING_PERMITS,
     building_profile_stage::BUILDING_PROFILE,
-    building_sub_parcel_stage::SUB_PARCELS,
     court_kind_stage::COURT_AUCTION,
     dataset_folders::{self, Dataset},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
