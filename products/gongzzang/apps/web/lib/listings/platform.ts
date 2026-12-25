@@ -95,17 +95,18 @@ export function kindOf({ category, spaces }: Pick<Listing, "category" | "spaces"
   return spaces.every(({ unit_id }) => unit_id) ? "AssetType.unit" : "AssetType.building";
 }
 
-type ProseNode = { text?: unknown; content?: unknown };
+type ProseNode = { type?: unknown; text?: unknown; content?: unknown };
 
-/** The description's text (a ProseMirror document), its blocks joined by spaces: the card's one line. */
-export function descriptionText(doc: unknown): string {
+/** The description's text (a ProseMirror document), its lines joined by `between`: a space, for the card's one line. */
+export function descriptionText(doc: unknown, between = " "): string {
   const node = (doc ?? {}) as ProseNode;
   if (typeof node.text === "string") return node.text;
+  if (node.type === "hardBreak") return between;
   if (!Array.isArray(node.content)) return "";
-  // A paragraph's text runs join as they stand; blocks join with a space.
+  // A paragraph's text runs join as they stand.
   const inline = node.content.some((child) => typeof (child as ProseNode)?.text === "string");
   return node.content
-    .map(descriptionText)
+    .map((child) => descriptionText(child, between))
     .filter((t) => t !== "")
-    .join(inline ? "" : " ");
+    .join(inline ? "" : between);
 }

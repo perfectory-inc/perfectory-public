@@ -108,13 +108,15 @@ function Zones({ mapbox }: Pick<DrawnMap, "mapbox">) {
   );
 }
 
-/** 지금 있는 곳으로 가요. 위치는 이 지도만 쓰고 어디에도 보내거나 적지 않아요. */
+/** 지금 있는 곳으로 가요. 그 자리는 주소에 적지 않고, 지도에 보이는 네모의 매물만 물어요. */
 function Me({ map }: Pick<DrawnMap, "map">) {
   const t = useTranslations("find.map");
   const go = () =>
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) =>
-        map.morph(new naver.maps.LatLng(coords.latitude, coords.longitude), FOCUS_ZOOM),
+      ({ coords: { latitude: lat, longitude: lon } }) => {
+        useMapStore.setState({ me: { lat, lon } });
+        map.morph(new naver.maps.LatLng(lat, lon), FOCUS_ZOOM);
+      },
       (error) =>
         toast(t(error.code === error.PERMISSION_DENIED ? "meDenied" : "meLost"), { done: false }),
       { timeout: 10_000, maximumAge: 60_000 },

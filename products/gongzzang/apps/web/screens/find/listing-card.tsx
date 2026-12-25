@@ -26,6 +26,17 @@ function offeredAs({ scope, spaces, category, deal_type }: Listing) {
   return unsaid ? "landUnsaid" : null;
 }
 
+/** 「땅 3.3㎡당 850만원」. 나눌 면적을 모르면 없어요. */
+export function usePer(): (view: ListingView) => string | null {
+  const t = useTranslations("find.card");
+  return ({ listing, unit_price }) =>
+    unit_price &&
+    t(listing.deal_type === "lease" ? "perMonth" : "per", {
+      by: t(`by.${unit_price.by}`),
+      price: formatPricePerPyeong(unit_price.krw_per_m2),
+    });
+}
+
 type PressPanelCard = Extract<PanelCard, { onPress: () => void }>;
 
 /** 목록의 매물 하나: 무엇·어디 → 값 → 면적 → 한마디 → 3.3㎡당 값과 꼬리표. */
@@ -36,8 +47,10 @@ export function useListingCard(): (
   const t = useTranslations("find.card");
   const words = useTranslations("listings.values");
   const priceOf = useListingPrice();
+  const perOf = usePer();
   const pyeong = useMapStore((state) => state.pyeong);
-  return ({ listing, address, area, unit_price }, { current = false, onPress }) => {
+  return (view, { current = false, onPress }) => {
+    const { listing, address, area } = view;
     const as = offeredAs(listing);
     const kind = [words(kindOf(listing)), as === "unit" && listing.category && t("unit")]
       .filter(Boolean)
@@ -45,12 +58,7 @@ export function useListingCard(): (
     const price = `${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`;
     const said = descriptionText(listing.description);
     const photo = storedPhoto(listing.photos?.[0] ?? "");
-    const per =
-      unit_price &&
-      t(listing.deal_type === "lease" ? "perMonth" : "per", {
-        by: t(`by.${unit_price.by}`),
-        price: formatPricePerPyeong(unit_price.krw_per_m2),
-      });
+    const per = perOf(view);
     return {
       id: listing.listing_id,
       label: [`${kind} ${price}`, address].filter(Boolean).join(", "),
@@ -61,7 +69,7 @@ export function useListingCard(): (
         <Stack row gap="12" align="start">
           <Stack gap="4" grow>
             <Text typography="caption" color="secondary">
-              <Split items={[kind, address && townOf(address)]} />
+              <Split items={[kind, address ? townOf(address) : t("addressWait")]} />
             </Text>
             <Text typography="title-small">{price}</Text>
             <Text typography="body-small">

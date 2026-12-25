@@ -5,6 +5,7 @@ import {
   LAKEHOUSE_COMPLEX_ID_PATTERN,
   LISTING_ID_PATTERN,
   PNU_PATTERN,
+  REPORT_ID_PATTERN,
   SALE_ID_PATTERN,
 } from "@/lib/identity/patterns";
 import type { PanelKind, PanelStack, PanelStackEntry, PanelView } from "./types";
@@ -54,6 +55,10 @@ export const KINDS: Record<PanelKind, KindMeta> = {
   sale: {
     views: new Set(["summary"]),
     idPattern: SALE_ID_PATTERN,
+  },
+  report: {
+    views: new Set(["summary"]),
+    idPattern: REPORT_ID_PATTERN,
   },
 };
 

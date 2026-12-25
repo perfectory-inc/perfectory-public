@@ -258,7 +258,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await phone.goto("/listings");
     await phone.getByRole("button", { name: "판 올리기" }).click();
     await phone.locator(".press-card").filter({ hasText: words }).click();
-    const detail = phone.getByRole("region", { name: "매물", exact: true });
+    const detail = phone.getByRole("region", { name: /매매$/ });
     await expect(detail.getByText(words)).toBeVisible();
     await shows(phone, detail);
     await safari.close();

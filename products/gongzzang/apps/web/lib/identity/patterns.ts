@@ -3,6 +3,9 @@ export const PNU_PATTERN = /^[0-9]{10}[1289][0-9]{8}$/;
 /** The platform's listing id: a lowercase hyphenated UUIDv7, the panel's `listing:` entry. */
 export const LISTING_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** A listing being reported, and the reason once it is picked. */
+export const REPORT_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(-[a-z_]+)?$/;
 /**
  * The lakehouse identity of an industrial complex, as a lowercase hyphenated UUIDv5.
  *

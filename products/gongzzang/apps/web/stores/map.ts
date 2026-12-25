@@ -7,6 +7,8 @@ interface MapState {
   readonly focus: { readonly lat: number; readonly lon: number } | null;
   /** 지도가 마지막에 선 자리: 다른 화면에 다녀와도 여기서 이어 봐요. */
   readonly spot: Spot | null;
+  /** 「내 위치」로 간 자리. 지도가 여기 서 있는 동안은 주소에 적지 않아요: 주소는 남에게 보내기도 해요. */
+  readonly me: { readonly lat: number; readonly lon: number } | null;
   /** 지금 보이는 네모(`서,남,동,북`). 지도를 기다리는 동안은 없고, 지도를 못 그리면 `null`: 전국이에요. */
   readonly box: string | null | undefined;
   /** 지금 보이는 산업단지의 번호. 지도가 아직 모르면 `null`. */
@@ -20,6 +22,7 @@ interface MapState {
 export const useMapStore = create<MapState>(() => ({
   focus: null,
   spot: null,
+  me: null,
   box: undefined,
   complexes: null,
   picked: null,

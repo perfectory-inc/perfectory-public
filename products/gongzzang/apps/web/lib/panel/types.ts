@@ -6,11 +6,11 @@
  * Framework 본체 (`lib/panel/*`) 는 그리는 쪽(`screens/find/*`, `features/*`) 을 import 하지 않음.
  */
 
-export type PanelKind = "parcel" | "listing" | "complex" | "building" | "sale";
+export type PanelKind = "parcel" | "listing" | "complex" | "building" | "sale" | "report";
 
 export type PanelView<K extends PanelKind> =
   | (K extends "parcel" ? "summary" | "trades" : never)
-  | (K extends "listing" | "complex" | "building" | "sale" ? "summary" : never);
+  | (K extends "listing" | "complex" | "building" | "sale" | "report" ? "summary" : never);
 
 export type PanelStackEntry = {
   [K in PanelKind]: { kind: K; id: string; view: PanelView<K> };
