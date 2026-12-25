@@ -131,6 +131,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/data-catalog/{*path}", any(data_catalog_route))
         .route("/api/listing/{*path}", any(listing_route))
         .route("/api/member/{*path}", any(member_route))
+        .route("/api/identity/{*path}", any(identity_route))
         .nest("/assets", assets)
         .fallback_service(web)
         .layer(SetResponseHeaderLayer::overriding(
@@ -406,6 +407,7 @@ async fn session(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Resp
             "sub": session.identity.sub,
             "name": session.identity.name,
             "email": session.identity.email,
+            "roles": oidc::issued_roles(&session.access_token),
             "csrf": session.csrf,
             "ends_in_seconds": session.remaining().as_secs(),
         })),
@@ -589,6 +591,33 @@ async fn member_route(
     };
     let origin = state.config.listing_base.clone();
     relay(&state, request, &origin, "v1", relay::member_allowed).await
+}
+
+/// What the person may do, and the staff's accounts: the same relay, to the identity API.
+async fn identity_route(
+    State(state): State<Arc<AppState>>,
+    Path(path): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let request = Relayed {
+        path,
+        method,
+        uri,
+        headers,
+        body,
+    };
+    let origin = state.config.identity_base.clone();
+    relay(
+        &state,
+        request,
+        &origin,
+        "identity/v1",
+        relay::identity_allowed,
+    )
+    .await
 }
 
 /// A browser request to relay.

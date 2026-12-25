@@ -243,6 +243,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "DAWNEER_ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "DAWNEER_ZITADEL_INTERNAL_URL", value = local.identity_internal_url },
         { name = "DAWNEER_FOUNDATION_API_BASE_URL", value = "http://127.0.0.1:${local.staff_service.api_port}" },
+        { name = "DAWNEER_IDENTITY_API_BASE_URL", value = local.staff_identity_api },
         # Listing review goes to the listing API through the API edge, which passes the staff token on.
         { name = "DAWNEER_LISTING_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
         # The papers a reviewer sees: signed addresses of the members' papers' bucket (member-papers.tf).

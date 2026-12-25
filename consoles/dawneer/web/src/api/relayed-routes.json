@@ -225,6 +225,36 @@
 			"method": "GET",
 			"api": "member",
 			"path": "staff/inquiries/00000000-0000-5000-8000-000000000001"
+		},
+		{
+			"method": "POST",
+			"api": "identity",
+			"path": "policy/decisions"
+		},
+		{
+			"method": "GET",
+			"api": "identity",
+			"path": "staff-accounts"
+		},
+		{
+			"method": "POST",
+			"api": "identity",
+			"path": "staff-accounts"
+		},
+		{
+			"method": "PUT",
+			"api": "identity",
+			"path": "staff-accounts/123456789012345678/roles"
+		},
+		{
+			"method": "POST",
+			"api": "identity",
+			"path": "staff-accounts/123456789012345678/deactivate"
+		},
+		{
+			"method": "POST",
+			"api": "identity",
+			"path": "staff-accounts/123456789012345678/password-link"
 		}
 	]
 }

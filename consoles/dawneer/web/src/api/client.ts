@@ -5,6 +5,7 @@
 import type { components as CatalogComponents } from "./catalog";
 import type { components as DataCatalogComponents } from "./data-catalog";
 import type { components } from "./foundation";
+import type { components as IdentityComponents } from "./identity";
 import type { components as ListingComponents } from "./listing";
 import type { components as MemberComponents } from "./member";
 import { type DocumentFilter, documentQuery } from "../lib/documents";
@@ -101,6 +102,46 @@ export type StaffDocumentPage =
 	MemberComponents["schemas"]["StaffDocumentPage"];
 export type FieldRead = MemberComponents["schemas"]["FieldRead"];
 
+/** A role of the platform's project, with the name staff know it by. */
+export interface StaffRole {
+	key: string;
+	display: string;
+}
+/** A staff member's account at the issuer and the roles it holds now. */
+export interface StaffAccount {
+	user_id: string;
+	name: string;
+	email: string;
+	/** `invited`: no password set yet; `inactive`: let go. */
+	state: "active" | "invited" | "inactive";
+	roles: string[];
+	/** What a change of roles was decided on; the server refuses one decided on an older revision. */
+	revision: number;
+	/** The only administrator left: neither the role nor the account may go. */
+	last_admin: boolean;
+}
+export interface StaffAccounts {
+	roles: StaffRole[];
+	items: StaffAccount[];
+}
+/** What inviting is made of, each done or not; asking again does what is not. */
+export type InviteSteps = Record<
+	"account" | "console_access" | "roles",
+	"done" | "failed"
+>;
+export interface StaffInvited {
+	account: StaffAccount;
+	steps: InviteSteps;
+	/** Given in this answer alone; null when the person has a password already. */
+	invite_link: string | null;
+	invite_expires_at: string | null;
+}
+/** A link that sets a new password, given once. */
+export interface PasswordLink {
+	link: string;
+	expires_at: string;
+}
+
 /**
  * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
  * schema: it is the registry `docs/catalog/pipeline-graph.v1.json`, so only the fields read here
@@ -139,6 +180,8 @@ export interface SessionInfo {
 	sub: string;
 	name: string;
 	email: string;
+	/** The platform project's roles the person holds. */
+	roles: string[];
 	csrf: string;
 	/** How long the session still lives. */
 	ends_in_seconds: number;
@@ -194,7 +237,12 @@ export class DawneerClient {
 	private async call<T>(
 		path: string,
 		init: RequestInit & { idempotencyKey?: string } = {},
-		api: "foundation" | "data-catalog" | "listing" | "member" = "foundation",
+		api:
+			| "foundation"
+			| "data-catalog"
+			| "listing"
+			| "member"
+			| "identity" = "foundation",
 	): Promise<T> {
 		const headers = new Headers(init.headers);
 		const method = init.method ?? "GET";
@@ -622,6 +670,84 @@ export class DawneerClient {
 			`staff/claims/${encodeURIComponent(claimId)}`,
 			{ method: "POST", body: JSON.stringify(decision) },
 			"member",
+		);
+	}
+
+	/** Whether the person may do `action` on `resource`, as the identity service answers each data route. */
+	async mayDo(resource: string, action: string): Promise<boolean> {
+		try {
+			const answer = await this.call<
+				IdentityComponents["schemas"]["PolicyDecisionResponse"]
+			>(
+				"policy/decisions",
+				{
+					method: "POST",
+					body: JSON.stringify({
+						resource,
+						action,
+						trace_id: crypto.randomUUID(),
+					}),
+				},
+				"identity",
+			);
+			return answer.decision === "allow";
+		} catch (error) {
+			// Someone the identity service does not know may do nothing with data.
+			if (
+				error instanceof NotSignedIn ||
+				(error instanceof ApiError && error.status === 403)
+			)
+				return false;
+			throw error;
+		}
+	}
+
+	/** Every staff member's account, and the roles there are. */
+	staffAccounts(): Promise<StaffAccounts> {
+		return this.call("staff-accounts", {}, "identity");
+	}
+
+	/** Invites a person, does what an earlier invitation left undone, or takes one let go back in. */
+	inviteStaff(invited: {
+		email: string;
+		name: string;
+		roles: string[];
+		reason: string;
+	}): Promise<StaffInvited> {
+		return this.call(
+			"staff-accounts",
+			{ method: "POST", body: JSON.stringify(invited) },
+			"identity",
+		);
+	}
+
+	/** Sets every role a staff member holds, decided on `revision`. */
+	setStaffRoles(
+		userId: string,
+		change: { roles: string[]; revision: number; reason: string },
+	): Promise<StaffAccount> {
+		return this.call(
+			`staff-accounts/${encodeURIComponent(userId)}/roles`,
+			{ method: "PUT", body: JSON.stringify(change) },
+			"identity",
+		);
+	}
+
+	/** Lets a staff member go: their roles and their sign-in end. */
+	deactivateStaff(userId: string, reason: string): Promise<StaffAccount> {
+		return this.call(
+			`staff-accounts/${encodeURIComponent(userId)}/deactivate`,
+			{ method: "POST", body: JSON.stringify({ reason }) },
+			"identity",
+		);
+	}
+
+	/** Makes a link with which a staff member sets a new password; it signs them out. */
+	staffPasswordLink(userId: string, reason: string): Promise<PasswordLink> {
+		return this.call(
+			`staff-accounts/${encodeURIComponent(userId)}/password-link`,
+			{ method: "POST", body: JSON.stringify({ reason }) },
+			"identity",
 		);
 	}
 
