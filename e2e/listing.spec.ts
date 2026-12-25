@@ -123,7 +123,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(member.getByText("가격을 협의할 수 있어요")).toBeVisible();
     await member.getByLabel("매물 주소").fill("가상동 1");
     await member.getByRole("button", { name: "가상도 가상시 가상동 1", exact: true }).click();
-    await expect(member.getByText("330.5㎡ (100.0평) · 공장용지")).toBeVisible();
+    await expect(member.getByText("330.5㎡ (100평) · 공장용지")).toBeVisible();
     // What is offered has no answer chosen for it, and the listing does not go up without one.
     const offered = member.getByRole("group", { name: "무엇을 파나요?" });
     await expect(offered.getByRole("radio", { checked: true })).toHaveCount(0);

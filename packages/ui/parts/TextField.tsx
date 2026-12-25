@@ -10,6 +10,7 @@ import { TextField as Base } from "react-aria-components/TextField";
 import { cls } from "../cls";
 import { Button as Press } from "./Button";
 import { checked, type FieldCheck, FieldNote } from "./FieldNote";
+import { useWritten } from "./written";
 
 export type MultilineTextFieldProps = FieldCheck & {
   label: string;
@@ -188,6 +189,7 @@ export function Field({
   row,
   type = "text",
   value,
+  onChange,
   children,
   ...field
 }: MultilineTextFieldProps & {
@@ -199,6 +201,7 @@ export function Field({
   const wrong =
     check ?? (required && !value.trim() ? `${objectOf(label)} 적어 주세요.` : undefined);
   const box = useRef<HTMLDivElement>(null);
+  useWritten(box, value, onChange);
   const was = useRef(wrong);
   // 고치는 순간 말이 사라진다. React Aria 는 칸을 떠날 때의 `change` 에서야 다시 본다.
   useEffect(() => {
@@ -213,6 +216,7 @@ export function Field({
       ref={box}
       type={type}
       value={value}
+      onChange={onChange}
       isRequired={required}
       maxLength={maxLength}
       className={cls("text-field", { row })}

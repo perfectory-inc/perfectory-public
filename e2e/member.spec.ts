@@ -23,7 +23,7 @@ test("회원: 로그인 단추를 두 번 눌러도 한 번 로그인된다", as
 });
 
 test("회원: 로그아웃하면 그 전의 쿠키로는 아무것도 열리지 않고, 다시 로그인된다", async ({ page, request }) => {
-  await signIn(page, "/profile");
+  await signIn(page, "/me");
   const home = new URL("/", page.url()).href;
   const cookie = (await page.context().cookies(home)).map(({ name, value }) => `${name}=${value}`).join("; ");
   const read = async () => (await request.get("/api/platform/v1/me/standing", { headers: { cookie } })).status();
@@ -34,7 +34,7 @@ test("회원: 로그아웃하면 그 전의 쿠키로는 아무것도 열리지 
   expect(await (await ending).headerValue("location")).toBe(home);
   await page.waitForURL((url) => url.pathname === "/listings");
   expect(await read()).toBe(401);
-  await signIn(page, "/profile");
+  await signIn(page, "/me");
 });
 
 for (const [who, login] of [
