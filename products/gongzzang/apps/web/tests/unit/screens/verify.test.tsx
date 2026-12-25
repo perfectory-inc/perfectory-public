@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import BusinessPage from "@/app/(authenticated)/me/business/page";
+import { ROUTES } from "@/lib/routes";
 import { Verify } from "@/screens/business/verify";
 import { answerPlatform, press, show, words } from "../../show";
 
@@ -247,8 +249,10 @@ it("하던 인증이 있으면 어느 쪽인지 다시 묻지 않고, 소속이 
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/me/business/o"));
   cleanup();
 
-  // 다른 사업자도 인증할 때는 어느 쪽인지 묻지 않아요: 사무소와 함께 있을 수 없어요.
-  show(<Verify more />);
+  // 다른 사업자도 인증할 때는 어느 쪽인지 묻지 않아요: 사무소와 함께 있을 수 없어요. 알림이 보내는 주소 그대로 열어요.
+  const { pathname, searchParams } = new URL(ROUTES.me.anotherBusiness, "https://example.invalid");
+  expect(pathname).toBe("/me/business");
+  show(await BusinessPage({ searchParams: Promise.resolve(Object.fromEntries(searchParams)) }));
   expect(await screen.findByText(T.certificate.title)).toBeTruthy();
 });
 
