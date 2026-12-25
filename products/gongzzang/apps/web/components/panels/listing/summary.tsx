@@ -36,7 +36,7 @@ type Row = readonly [string, React.ReactNode];
 
 /**
  * The platform's listing: its photos from the shared media store, kind, deal, price,
- * where it is (the parcel's address and area, the parcel panel's own read), its terms, what each building, unit and
+ * where it is, its terms, what each building, unit and
  * parcel offered has, the description and tags.
  */
 export function ListingSummaryCard({
@@ -48,21 +48,15 @@ export function ListingSummaryCard({
   const data = view?.listing ?? null;
   const t = useTranslations("listings.detail");
   const tListings = useTranslations("listings");
-  const tParcel = useTranslations("panels.parcel.summary");
   const tPanels = useTranslations("panels");
   const priceOf = useListingPrice();
   const landWords = useLandWords();
-  const pnu = data?.parcels[0]?.pnu ?? null;
-  const parcel = useQuery({ ...parcelQuery(pnu ?? ""), enabled: pnu !== null });
   const landRows = useLandRows(data);
   // The panel renders "empty" for a null listing before it reaches here.
   if (!data) return null;
   const kind = tListings(`values.${kindOf(data)}`);
   const price = priceOf(data);
   const tags = data.tags ?? [];
-  const address = pnu
-    ? parcelAddress(pnu, parcel.data?.legal_dong?.name, tParcel("mountain"))
-    : null;
   const terms = listingTerms(
     data,
     price,
@@ -81,7 +75,7 @@ export function ListingSummaryCard({
       ) : (
         <ListingPhotos keys={data.photos ?? []} alt={kind} />
       )}
-      <ListingHeader data={data} kind={kind} price={price} address={address} />
+      <ListingHeader data={data} kind={kind} price={price} address={view?.address ?? null} />
       <ReadsFailed what={tPanels("parcel.errors.loadFailed")} reads={landRows.reads} />
       <Rows
         rows={
@@ -176,7 +170,7 @@ function SignedListingPhotos({
   );
 }
 
-/** The kind, deal and terms as badges, the price, and where it is: the parcel's address, which opens the parcel. */
+/** The kind, deal and terms as badges, the price, and where it is: its address, which opens the parcel. */
 function ListingHeader({
   data,
   kind,
@@ -210,7 +204,7 @@ function ListingHeader({
         </div>
       </div>
       <div className="text-title-lg font-semibold text-ink">{price}</div>
-      {pnu && address && (
+      {pnu && address ? (
         <button
           type="button"
           className="self-start text-left text-body-sm pointer-coarse:min-h-11 text-muted underline-offset-2 hover:underline"
@@ -219,6 +213,8 @@ function ListingHeader({
         >
           {address}
         </button>
+      ) : (
+        <p className="text-body-sm text-muted">{tListings("addressPending")}</p>
       )}
     </header>
   );
