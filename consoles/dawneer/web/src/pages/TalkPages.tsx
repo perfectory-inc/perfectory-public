@@ -1,6 +1,6 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatAgo, formatDay } from "@perfectory/korean";
-import { Badge, Card, Count, Grid, Result, SegmentedControl, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
+import { Badge, Card, Count, Grid, Result, SearchField, SegmentedControl, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -31,13 +31,13 @@ export function DealTabs({ current }: { current: "deals" | "talks" | "held" }) {
 
 /** The brokerage's conversations, of requests and of listings together. */
 export function TalksPage({ client, me }: { client: DawneerClient; me: SessionInfo }) {
-  const [shown, setShown] = useState<{ unread?: "yes" | undefined; mine?: "yes" | undefined }>({});
+  const [shown, setShown] = useState<{ unread?: "yes" | undefined; mine?: "yes" | undefined; q: string }>({ q: "" });
   const [cursors, setCursors] = useState<string[]>([]);
-  const show = (change: typeof shown) => {
+  const show = (change: Partial<typeof shown>) => {
     setShown({ ...shown, ...change });
     setCursors([]);
   };
-  const filter = { unread: shown.unread === "yes", mine: shown.mine === "yes", after: cursors.at(-1) };
+  const filter = { unread: shown.unread === "yes", mine: shown.mine === "yes", q: shown.q || undefined, after: cursors.at(-1) };
   const page = useQuery({ queryKey: ["conversations", filter], queryFn: () => client.conversations(filter) });
   const next = page.data?.next_page_token;
   return (
@@ -55,6 +55,7 @@ export function TalksPage({ client, me }: { client: DawneerClient; me: SessionIn
       </Stack>
       <Card gap="16">
         <Stack row wrap gap="8">
+          <SearchField label="이름, 주소, 의뢰 번호" value={shown.q} onSearch={(q) => show({ q })} />
           <Select
             label="글"
             none="모두"
@@ -77,7 +78,7 @@ export function TalksPage({ client, me }: { client: DawneerClient; me: SessionIn
         ) : page.data?.items.length === 0 ? (
           <Result
             title={
-              shown.unread || shown.mine || cursors.length > 0 ? "조건에 맞는 대화가 없습니다" : "아직 주고받은 대화가 없습니다"
+              shown.unread || shown.mine || shown.q || cursors.length > 0 ? "조건에 맞는 대화가 없습니다" : "아직 주고받은 대화가 없습니다"
             }
           />
         ) : (

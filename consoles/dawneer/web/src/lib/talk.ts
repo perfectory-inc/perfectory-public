@@ -6,10 +6,19 @@ import { ApiError, type Conversation, type ConversationMessage } from "../api/cl
 import { SIDE, sideOf } from "./deals";
 import { CATEGORY_LABEL } from "./listingReview";
 
+/** A message that one being written answers. */
+export interface Quoted {
+  number: number;
+  who: string;
+  text: string;
+}
+
 /** A message of this screen that the server has not taken yet. `id` goes with every try, so it is written once. */
 export interface Outgoing {
   id: string;
   text: string;
+  /** The message it answers. */
+  quote?: Quoted | undefined;
   at: string;
   state: "sending" | "failed";
   /** Why trying again would not help. */
@@ -49,9 +58,23 @@ export const saidText = ({ text, visit, listing }: Pick<ConversationMessage, "te
     .filter(Boolean)
     .join(" · ");
 
+const GONE = "지운 글이에요";
 /** The message another answers, in a line. */
 const repliedText = ({ text, photos, listing, unsent }: NonNullable<ConversationMessage["reply_to"]>): string =>
-  unsent ? "지운 글이에요" : text || (listing ? "매물" : photos > 0 ? `사진 ${photos}장` : "방문 약속");
+  unsent ? GONE : text || (listing ? "매물" : photos > 0 ? `사진 ${photos}장` : "방문 약속");
+
+const OURS = "우리 쪽";
+export const quoted = (message: ConversationMessage, who: string): Quoted => ({
+  number: message.number,
+  who: message.mine ? OURS : who,
+  text: saidText(message) || `사진 ${message.photos.length}장`,
+});
+
+/** The part of `text` around the first of `words`, for a line of a list. */
+export function around(text: string, words: string): string {
+  const from = Math.max(0, text.toLowerCase().indexOf(words.toLowerCase()) - 30);
+  return `${from > 0 ? "…" : ""}${text.slice(from, from + 120)}${text.length > from + 120 ? "…" : ""}`;
+}
 
 /** Where a photo is, small in the bubble and large when it is opened. */
 export type PhotoAt = (photo: string, size: "small" | "large") => string;
@@ -89,6 +112,7 @@ export function bubbles(
   },
 ): ChatBubble[] {
   const at = saidAt();
+  const gone = new Set(messages.filter(({ unsent }) => unsent).map(({ number }) => number));
   return [
     ...messages.map((message) => {
       const card = cardOf(message);
@@ -96,7 +120,7 @@ export function bubbles(
         id: idOf(message.number),
         text: card ? "" : saidText(message),
         card,
-        quote: message.reply_to ? { who: message.reply_to.mine ? "우리 쪽" : who, text: repliedText(message.reply_to) } : undefined,
+        quote: message.reply_to ? { who: message.reply_to.mine ? OURS : who, text: repliedText(message.reply_to) } : undefined,
         photos: photosOf(message.photos, photo),
         gone: message.unsent,
         acts: actsOf(message),
@@ -106,7 +130,12 @@ export function bubbles(
         ...at(message.sent_at),
       };
     }),
-    ...outgoing.map(({ at: wrote, ...said }) => ({ ...said, mine: true, ...at(wrote) })),
+    ...outgoing.map(({ at: wrote, quote, ...said }) => ({
+      ...said,
+      quote: quote && (gone.has(quote.number) ? { ...quote, text: GONE } : quote),
+      mine: true,
+      ...at(wrote),
+    })),
   ];
 }
 
@@ -139,9 +168,10 @@ const REASON: Record<string, string> = {
   message_invalid: "글이 너무 깁니다. 5,000자까지 보낼 수 있습니다.",
 };
 
-/** Why trying the same again would be refused the same; nothing when it may go through. */
-export function talkRefused(error: Error): string | undefined {
+/** Why trying the same again would be refused the same; nothing when it may go through. `answers`: it was sent as an answer to another. */
+export function talkRefused(error: Error, answers = false): string | undefined {
   if (!(error instanceof ApiError)) return undefined;
+  if (answers && error.reason === "no_such_message") return "답하려던 글이 지워져 보낼 수 없습니다.";
   return REASON[error.reason ?? ""] ?? (error.status === 403 ? "의뢰 담당만 할 수 있습니다. 관리자에게 권한을 받아 주세요." : undefined);
 }
 

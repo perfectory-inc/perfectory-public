@@ -4,3 +4,8 @@
   height: min(480px, 60vh);
   flex-direction: column;
 }
+
+/* 줄의 바탕이 양옆으로 나올 자리. */
+.talk-box__rows {
+  padding: 0 12px;
+}
