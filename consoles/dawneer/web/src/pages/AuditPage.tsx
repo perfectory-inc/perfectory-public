@@ -275,7 +275,16 @@ function EventDetail({ client, event }: { client: DawneerClient; event: AuditEve
           ],
           !event.actor_verified && event.actor_kind !== "system" && ["한 사람", "적힌 이름만 있고 확인하지 못했습니다"],
           event.on_behalf_of && ["대신 한 것", event.on_behalf_of],
-          ["대상 번호", event.object_id],
+          [
+            "대상 번호",
+            event.object_type === "listing" ? (
+              <TextButton key="listing" href={`#/listings/${event.object_id}`}>
+                {event.object_id}
+              </TextButton>
+            ) : (
+              event.object_id
+            ),
+          ],
           ["기록 번호", formatNumber(event.seq)],
         ]}
       />

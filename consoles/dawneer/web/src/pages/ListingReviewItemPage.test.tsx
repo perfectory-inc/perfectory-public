@@ -33,6 +33,8 @@ it("publishes a direct listing with how each owner of its deed agreed, and why w
   const waiting = {
     listing: { listing, address: null, state: { publication: "unpublished", revision: "in_review" } },
     fingerprint: "seen",
+    reports: [],
+    removals: [],
     actions: [
       { action: "approve", refused: null },
       { action: "reject", refused: null },
@@ -100,6 +102,8 @@ it("sending one back says what to mend", async () => {
   const waiting = {
     listing: { listing, address: null },
     fingerprint: "seen",
+    reports: [],
+    removals: [],
     actions: [
       { action: "approve", refused: null },
       { action: "reject", refused: null },
@@ -117,10 +121,12 @@ it("sending one back says what to mend", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "돌려보내기" }));
   const dialog = within(screen.getByRole("alertdialog"));
   for (const place of ["사진", "가격", "가격"]) await userEvent.click(dialog.getByRole("checkbox", { name: place }));
-  await userEvent.type(dialog.getByRole("textbox"), "다른 땅의 사진입니다");
+  await userEvent.type(dialog.getByRole("textbox", { name: "돌려보내는 이유 (매도자에게 그대로 보여요)" }), "다른 땅의 사진입니다");
+  await userEvent.type(dialog.getByRole("textbox", { name: "메모 (직원끼리만 봐요)" }), "지도와 견줌");
   await userEvent.click(dialog.getByRole("button", { name: "돌려보내기" }));
   expect(decideListingCase).toHaveBeenCalledExactlyOnceWith("l1", {
     fingerprint: "seen",
     decision: { action: "reject", reason: "다른 땅의 사진입니다", to_mend: ["photos"] },
+    note: "지도와 견줌",
   });
 });
