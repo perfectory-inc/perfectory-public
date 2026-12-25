@@ -50,6 +50,34 @@ export function OrganizationPanel({ id }: { readonly id: string }): React.ReactE
   return mine ? <One mine={mine} /> : <WaitingPanel title={t("title")} read={business} />;
 }
 
+function Workplaces({
+  of,
+}: {
+  readonly of: Membership["organization"]["workplaces"];
+}): React.ReactElement | null {
+  const t = useTranslations("business.organization");
+  // The one it has is a row of the record above.
+  if (of.length < 2) return null;
+  return (
+    <PanelSection title={t("workplaces")}>
+      <List>
+        {of.map((one) => (
+          <ListRow
+            key={one.registration_number}
+            title={formatBusinessNo(one.registration_number)}
+            note={[
+              one.trade_name,
+              t(one.standing === "merged" ? "merged" : `standing.${one.standing}`),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          />
+        ))}
+      </List>
+    </PanelSection>
+  );
+}
+
 function One({ mine }: { readonly mine: Membership }): React.ReactElement {
   const t = useTranslations("business.organization");
   const roleOf = useTranslations("business.role");
@@ -59,8 +87,9 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
   const wayOut = useWayOut();
   const [asking, setAsking] = useState(false);
   const { organization, role, joined_at, member_id } = mine;
-  const { kind, organization_id, registration_number, standing } = organization;
+  const { kind, organization_id, registration_number, standing, workplaces } = organization;
   const name = organizationName(organization);
+  const only = workplaces.length === 1 ? workplaces[0] : undefined;
   const open = standing === "open";
   const alias = useAlias("business", organization_id === useNamed());
   const leaving = useMutation({
@@ -131,14 +160,16 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
             !open && [t("name"), name],
             [t("role"), roleOf(`${kind}.${role}`)],
             [t(role === "representative" ? "verifiedOn" : "joinedOn"), formatDay(joined_at)],
-            [
-              t(`number.${kind}`),
-              kind === "business" ? formatBusinessNo(registration_number) : registration_number,
+            registration_number !== null && [t("number.brokerage"), registration_number],
+            only !== undefined && [
+              t("number.business"),
+              formatBusinessNo(only.registration_number),
             ],
             [t(`record.${kind}`), t(`standing.${standing}`)],
           ]}
         />
       </PanelSection>
+      <Workplaces of={workplaces} />
       {kind === "brokerage" && role === "representative" && <People id={organization_id} />}
       {kind === "business" && open && <Brokerage />}
       <PanelSection>

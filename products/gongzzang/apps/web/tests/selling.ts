@@ -159,7 +159,12 @@ export const membership = (
     kind,
     name: kind === "brokerage" ? "합성 중개" : "합성 상회",
     sigungu_code: null,
-    registration_number: "9999900001",
+    registration_number: kind === "brokerage" ? "99999-2026-00001" : null,
+    corporate_registration_number: null,
+    workplaces:
+      kind === "brokerage"
+        ? []
+        : [{ registration_number: "9999900001", trade_name: "합성 상회", standing }],
     standing,
   },
   role,

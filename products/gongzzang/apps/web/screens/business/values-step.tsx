@@ -43,6 +43,14 @@ export function ValuesStep({
   const unsure = FIELDS.map(({ field }) => field).filter(
     (field) => isUnsure(reading, field) && !checked.includes(field),
   );
+  // 적은 번호가 법인의 것이면 법인등록번호도 물어요.
+  const write = (next: BusinessValues) => {
+    setValues(next);
+    const asked = FIELDS.map(({ field }) => field).filter(
+      (field) => lacks(next, field) && !open.includes(field),
+    );
+    if (asked.length > 0) setOpen([...open, ...asked]);
+  };
   const close = (field: BusinessField) => {
     setOpen(open.filter((each) => each !== field));
     setChecked([...checked, field]);
@@ -99,7 +107,7 @@ export function ValuesStep({
               key={field}
               field={field}
               values={values}
-              onChange={setValues}
+              onChange={write}
               representatives={reading?.representatives ?? []}
               {...(field === "representative_name" && { help: t("representative") })}
               {...(reading &&

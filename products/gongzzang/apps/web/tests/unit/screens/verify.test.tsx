@@ -37,6 +37,7 @@ const claimed = (state: string, next_step: string | null = null, over = {}) => (
   name: "합성 상회",
   state,
   next_step,
+  being_checked: null as string | null,
   differing_fields: [] as string[],
   organization_id: state === "joined" ? "o" : null,
   claimed_at: "2026-12-24T00:00:00Z",
@@ -50,7 +51,9 @@ const member = (kind: "brokerage" | "business") => ({
     kind,
     name: "합성 상회",
     sigungu_code: null,
-    registration_number: "9999900001",
+    registration_number: null,
+    corporate_registration_number: null,
+    workplaces: [{ registration_number: "9999900001", trade_name: "합성 상회", standing: "open" }],
     standing: "open",
   },
   role: "representative",
@@ -156,6 +159,25 @@ it("사진이 없으면 모든 칸을 직접 적고, 빈 칸이 있으면 넘어
   expect(screen.queryByText(T.who.title)).toBeNull();
 });
 
+it("법인의 번호를 적으면 법인등록번호도 묻고, 비우면 어디에 있는지 말해요", async () => {
+  sessionStorage.setItem("gongzzang:business-certificate", "d");
+  await start("business");
+  await screen.findByText(T.values.title);
+  press(new RegExp(T.field.registration_number));
+  fireEvent.change(await screen.findByRole("textbox", { name: T.field.registration_number }), {
+    target: { value: "999-81-00001" },
+  });
+  const number = await screen.findByRole("textbox", {
+    name: T.field.corporate_registration_number,
+  });
+  press(T.values.same);
+  expect(await screen.findByText(T.values.corporateNumber)).toBeTruthy();
+  expect(screen.queryByText(T.who.title)).toBeNull();
+  fireEvent.change(number, { target: { value: "110111-1234569" } });
+  press(T.values.same);
+  expect(await screen.findByText(T.who.title)).toBeTruthy();
+});
+
 it("직원은 서류 두 장과 확인이 있어야 내고, 다시 낼 때 같은 파일을 또 올리지 않아요", async () => {
   answer = () => Response.json({ status: 503, code: "unavailable" }, { status: 503 });
   await toPerson();
@@ -236,9 +258,9 @@ it("중개사무소는 번호와 이름만 내고, 명부에 없으면 저절로
 });
 
 it("하던 인증이 있으면 어느 쪽인지 다시 묻지 않고, 소속이 있으면 그 소속으로 가요", async () => {
-  claims = [claimed("waiting", "retake_certificate")];
+  claims = [claimed("waiting", "retake_certificate", { being_checked: "certificate" })];
   show(<Verify more={false} />);
-  expect(await screen.findByText(T.answer.waiting.title)).toBeTruthy();
+  expect(await screen.findByText(T.answer.waiting.certificate)).toBeTruthy();
   expect(screen.getByRole("button", { name: new RegExp(T.answer.clearer) })).toBeTruthy();
   expect(screen.queryByText(T.which.title)).toBeNull();
   cleanup();

@@ -99,9 +99,10 @@ function Waits({ claim, onGo }: Pick<AnswerProps, "claim" | "onGo">): React.Reac
   const router = useRouter();
   const by =
     claim.state === "waiting" ? "waiting" : claim.kind === "brokerage" ? "unlisted" : "checking";
+  const checked = claim.being_checked;
   return (
     <Told
-      title={t(`${by}.title`)}
+      title={t(checked ? `waiting.${checked}` : `${by}.title`)}
       what={t(`${by}.what`)}
       asset={{ icon: by === "waiting" ? "document" : "check" }}
       footer={

@@ -15,7 +15,7 @@ const found: StaffMemberships = {
   suspension: null,
   memberships: [
     {
-      organization: { organization_id: ID, kind: "business", name: "가람보기", sigungu_code: null, registration_number: "0000000000", standing: "open" },
+      organization: { organization_id: ID, kind: "business", name: "가람보기", sigungu_code: null, registration_number: null, corporate_registration_number: null, workplaces: [{ registration_number: "0000000000", trade_name: "가람보기", standing: "open" }], standing: "open" },
       role: "representative",
       active: true,
       verified_through: "staff",

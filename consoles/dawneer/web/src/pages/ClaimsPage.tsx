@@ -32,6 +32,7 @@ import {
   registrationNumber,
   staffRefusal,
   WAITS_FOR,
+  WORKPLACE_STANDING,
 } from "../lib/claims";
 import { FIELD_LABEL, KIND_LABEL as PAPER_LABEL, STATE, TONE_COLOR } from "../lib/documents";
 import { useStaffNames } from "../lib/staffNames";
@@ -213,6 +214,7 @@ function ClaimView({ client, claimId }: { client: DawneerClient; claimId: string
               ]}
             />
           </Card>
+          {seen.joins && <Company of={seen.joins} />}
           {seen.representatives.length > 0 && <Representatives claim={seen} />}
           {seen.confirmed && <Confirmed of={seen.confirmed} />}
         </Stack>
@@ -223,6 +225,43 @@ function ClaimView({ client, claimId }: { client: DawneerClient; claimId: string
       </Grid>
       <Papers client={client} claimId={claimId} />
     </Stack>
+  );
+}
+
+/** The business the claim is of when it is here already, by its workplaces. */
+function Company({ of }: { of: NonNullable<StaffClaim["joins"]> }) {
+  return (
+    <Card>
+      <CardTitle>이미 있는 회사에 들어갑니다</CardTitle>
+      <InfoList
+        rows={[
+          ["회사", of.name ?? "이름 모름"],
+          of.corporate_registration_number && ["법인등록번호", of.corporate_registration_number],
+        ]}
+      />
+      <Table
+        label="이 회사의 사업장"
+        rows={of.workplaces}
+        rowKey={(one) => one.registration_number}
+        columns={[
+          {
+            title: "사업자등록번호",
+            rowHeader: true,
+            nowrap: true,
+            cell: (one) => registrationNumber("business", one.registration_number),
+          },
+          { title: "상호", cell: (one) => one.trade_name ?? "이름 모름" },
+          {
+            title: "상태",
+            nowrap: true,
+            cell: (one) => {
+              const [tone, label] = WORKPLACE_STANDING[one.standing];
+              return <Badge color={TONE_COLOR[tone]}>{label}</Badge>;
+            },
+          },
+        ]}
+      />
+    </Card>
   );
 }
 
@@ -379,7 +418,11 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
     disabled: blocked,
     refusal: staffRefusal,
   };
-  const joins = `인증을 낸 회원이 ${name}의 대표가 되고 알림을 받습니다.`;
+  // Looked at again once the head office's 대표 came: its member is in the business meanwhile.
+  const inside = claim.decisions.some((move) => move.state === "joined");
+  const joins = inside
+    ? `인증을 낸 회원이 ${name}의 대표로 그대로 남고 알림을 받습니다.`
+    : `인증을 낸 회원이 ${name}의 대표가 되고 알림을 받습니다.`;
   const approve = (note: string, end: boolean) =>
     decide({
       decision: "approve",
@@ -445,7 +488,9 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
           effects={[
             "이 인증이 거절로 끝나고, 회원이 알림을 받습니다. 회원은 다시 인증할 수 있습니다.",
             "고른 이유와 메모는 회원에게 나가지 않습니다. 다음에 할 일만 나갑니다.",
-            "앞에 있는 대표는 그대로입니다.",
+            inside
+              ? "회원은 이 회사에 이미 들어와 있습니다. 그 소속이 바로 끝나 매물과 문의를 다룰 수 없습니다."
+              : "앞에 있는 대표는 그대로입니다.",
           ]}
           onConfirm={async (note) =>
             refusal && (await decide({ decision: "refuse", reason: refusal.reason, note, fingerprint }))

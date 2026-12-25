@@ -130,9 +130,16 @@ export function valuesOf(reading: CertificateReading | null): BusinessValues {
 /** 비워 둘 수 있는 칸. */
 const OPTIONAL: readonly BusinessField[] = ["sector", "item", "corporate_registration_number"];
 
-/** 꼭 적어야 하는데 비어 있는가. */
+/** 법인등록번호가 있는 사업자등록번호의 가운데 두 자리: 영리법인의 본점과 지점. */
+const CORPORATION = /^\d{3}(81|85|86|87|88)\d{5}$/;
+
+/** 꼭 적어야 하는데 비어 있는가. 법인이면 법인등록번호도 적어요. */
 export function lacks(values: BusinessValues, field: BusinessField): boolean {
-  return !OPTIONAL.includes(field) && values[field].trim() === "";
+  const asked =
+    field === "corporate_registration_number"
+      ? CORPORATION.test(values.registration_number.replace(/\D/g, ""))
+      : !OPTIONAL.includes(field);
+  return asked && values[field].trim() === "";
 }
 
 /** 흐리게 읽혀 회원이 등록증과 맞춰 볼 칸인가. */
@@ -233,8 +240,8 @@ export function formatBusinessNo(businessNo: string): string {
 }
 
 /** 조직의 이름. 아직 이름을 모르면 등록번호. */
-export function organizationName(organization: Organization): string {
-  return organization.name ?? formatBusinessNo(organization.registration_number);
+export function organizationName({ name, registration_number, workplaces }: Organization): string {
+  return name ?? registration_number ?? formatBusinessNo(workplaces[0]?.registration_number ?? "");
 }
 
 const DAY = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });

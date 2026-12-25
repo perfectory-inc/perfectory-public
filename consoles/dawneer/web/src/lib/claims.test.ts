@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api/client";
-import { ending, registrationNumber, staffRefusal } from "./claims";
+import {
+	ending,
+	organizationNumbers,
+	registrationNumber,
+	staffRefusal,
+} from "./claims";
 
 describe("how an approval may end the earlier representatives", () => {
 	it("asks for a reason unless the tax office denied every one", () => {
@@ -19,6 +24,26 @@ it("writes a business's number in its three parts and an office's as it came", (
 	expect(registrationNumber("brokerage", "99999-2099-00001")).toBe(
 		"99999-2099-00001",
 	);
+});
+
+it("names a business by each workplace's number and an office by its own", () => {
+	const at = (registration_number: string) => ({
+		registration_number,
+		trade_name: null,
+		standing: "open" as const,
+	});
+	expect(
+		organizationNumbers({
+			registration_number: null,
+			workplaces: [at("9998100001"), at("9998500001")],
+		}),
+	).toBe("999-81-00001, 999-85-00001");
+	expect(
+		organizationNumbers({
+			registration_number: "99999-2099-00001",
+			workplaces: [],
+		}),
+	).toBe("99999-2099-00001");
 });
 
 it("names the role a refusal is about, and otherwise says the service's words", () => {

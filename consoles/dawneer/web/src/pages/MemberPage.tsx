@@ -26,7 +26,7 @@ import {
   KIND_LABEL,
   ROLE_LABEL,
   RULE_LABEL,
-  registrationNumber,
+  organizationNumbers,
   STANDING,
   staffRefusal,
   VERIFIED_LABEL,
@@ -320,7 +320,7 @@ function Organization({ of }: { of: StaffMembership["organization"] }) {
       </Stack>
       <Text color="tertiary">
         {KIND_LABEL[of.kind]}
-        {of.sigungu_code && ` ${of.sigungu_code}`} · {registrationNumber(of.kind, of.registration_number)}
+        {of.sigungu_code && ` ${of.sigungu_code}`} · {organizationNumbers(of)}
       </Text>
     </Stack>
   );
@@ -335,12 +335,14 @@ function EndOrReturn({
   onEnd: (organizationId: string, note: string) => Promise<void>;
   onReturn: (placement: StaffPlacement) => Promise<void>;
 }) {
-  const { kind, sigungu_code, registration_number } = organization;
+  const { kind, sigungu_code } = organization;
+  // A business is found by any of its workplaces.
+  const registration_number = organization.registration_number ?? organization.workplaces[0]?.registration_number ?? "";
   const shared = {
     ...MEMO,
     size: "s",
     now: [
-      ["소속", `${organization.name ?? KIND_LABEL[kind]} · ${registrationNumber(kind, registration_number)}`],
+      ["소속", `${organization.name ?? KIND_LABEL[kind]} · ${organizationNumbers(organization)}`],
       ["역할", ROLE_LABEL[role]],
     ] as [string, string][],
     refusal: staffRefusal,

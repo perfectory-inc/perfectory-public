@@ -46,6 +46,10 @@ export const WAITS_FOR: Record<
 		"같은 건물 중개사무소의 대표",
 		"같은 건물에 있는 중개사무소의 명부 대표가 인증을 낸 회원과 이름이 같습니다.",
 	],
+	head_office: [
+		"지점 번호로 들어옴",
+		"지점의 번호로 이미 있는 회사에 들어오려 하는데, 국세청이 이 회원을 본점의 대표로 확인해 주지 않았습니다. 지점 책임자일 수 있으니 회사의 매물을 다뤄도 되는 사람인지 서류로 보세요.",
+	],
 	unconfirmed: [
 		"등록증을 읽지 못함",
 		"번호·개업일·대표자는 국세청이 맞다고 했지만, 나머지 칸은 등록증에서 읽지 못했습니다. 사진에서 그 칸들이 맞는지 보세요.",
@@ -92,6 +96,7 @@ export const NEXT_STEP_LABEL: Record<Choice["next_step"], string> = {
 export const REPRESENTS: Record<Represents, [Tone, string]> = {
 	yes: ["ok", "여전히 대표"],
 	no: ["bad", "대표가 아님"],
+	not_at_head_office: ["warn", "지점에서만 대표"],
 	no_answer: ["idle", "답 없음"],
 	cannot_ask: ["idle", "물을 수 없음"],
 };
@@ -121,6 +126,33 @@ export const KIND_LABEL: Record<Kind, string> = {
 	brokerage: "중개사무소",
 	business: "사업자",
 };
+
+/** What the tax office last said of a workplace. */
+export const WORKPLACE_STANDING: Record<
+	StaffMembership["organization"]["workplaces"][number]["standing"],
+	[Tone, string]
+> = {
+	open: ["ok", "영업 중"],
+	paused: ["warn", "휴업"],
+	closed: ["bad", "폐업"],
+	merged: ["idle", "본점 번호로 합쳐짐"],
+};
+
+/** An organization's numbers: an office's one, or one of each workplace of a business. */
+export function organizationNumbers({
+	registration_number,
+	workplaces,
+}: Pick<
+	StaffMembership["organization"],
+	"registration_number" | "workplaces"
+>): string {
+	return (
+		registration_number ??
+		workplaces
+			.map((one) => formatBusinessNo(one.registration_number))
+			.join(", ")
+	);
+}
 
 /** 123-45-67890; an office's number as the roster writes it. */
 export function registrationNumber(kind: Kind, number: string): string {

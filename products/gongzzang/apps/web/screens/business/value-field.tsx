@@ -30,7 +30,11 @@ export function ValueField({
   const label = t(`field.${field}`);
   const set = (value: string | undefined) => onChange({ ...values, [field]: value ?? "" });
   const missing = lacks(values, field)
-    ? { check: t("values.asWritten") }
+    ? {
+        check: t(
+          field === "corporate_registration_number" ? "values.corporateNumber" : "values.asWritten",
+        ),
+      }
     : values[field] === wrong && { check: t("differs.fix") };
   if (field === "opened_on") {
     return (
