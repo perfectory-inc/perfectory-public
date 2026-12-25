@@ -8,6 +8,7 @@ import {
   setMemberRoleMutation,
 } from "@perfectory/platform/member/query";
 import {
+  Alert,
   Button,
   Form,
   InfoList,
@@ -90,6 +91,9 @@ function One({
     onSuccess: () => done(t("removed", { name })),
   });
   const same = role === person.role;
+  const { roster } = person;
+  // 대표가 정한 직위는 막지 않아요. 손님에게는 명부의 구분이 보인다는 것만 알려요.
+  const differs = role === "broker" && (!roster || roster.role === "assistant");
   return (
     <Form
       onSubmit={() => (same ? router.push(back as Route) : change.mutate({ path, body: { role } }))}
@@ -162,6 +166,19 @@ function One({
               note: t(`does.${each}`),
             }))}
           />
+          {differs && (
+            <Alert
+              color="yellow"
+              icon="warning"
+              title={
+                roster
+                  ? t("roster.other", { division: roster.division ?? roleOf("assistant") })
+                  : t("roster.none")
+              }
+            >
+              {t("roster.what")}
+            </Alert>
+          )}
         </PanelSection>
         <PanelSection>
           <InfoList
