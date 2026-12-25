@@ -1,27 +1,19 @@
-import { Suspense } from "react";
+import { Panel } from "@perfectory/ui";
+import { getTranslations } from "next-intl/server";
 import { ComplexList } from "@/components/earlier-screens";
-import { PanelRenderer } from "@/components/panels/panel-renderer";
+import { Slot } from "@/parts/board";
+import { MapBoard } from "@/screens/frame/map-board";
 
-/**
- * `/complexes` — 산업단지 목록·검색.
- *
- * The map was the only way to reach a complex; this is the other way. Clicking a row pushes the
- * same `complex` panel the map boundary pushes, onto the same `?p=` stack, so nothing about the
- * panel had to be built again — `PanelRenderer` registers the `complex` kind on import.
- *
- * `Suspense` because the whole screen reads `useSearchParams` (the filters are the URL), and Next
- * requires a boundary around that in a statically rendered route.
- */
-export default function ComplexesPage() {
+/** `/complexes` — 산업단지 목록. 줄을 누르면 지도에서 누른 것과 같은 판이 같은 `?p=` 에 열려요. */
+export default async function ComplexesPage(): Promise<React.ReactElement> {
+  const t = await getTranslations("complexes.page");
   return (
-    <main className="flex h-full flex-col bg-canvas">
-      <Suspense fallback={null}>
-        <ComplexList />
-      </Suspense>
-      {/* Single mount, fixed overlay — same placement as the listings page. */}
-      <Suspense fallback={null}>
-        <PanelRenderer />
-      </Suspense>
-    </main>
+    <MapBoard>
+      <Slot>
+        <Panel title={t("title")}>
+          <ComplexList />
+        </Panel>
+      </Slot>
+    </MapBoard>
   );
 }

@@ -6,13 +6,14 @@ import { NextIntlClientProvider } from "next-intl";
 import { vi } from "vitest";
 import common from "@/lib/i18n/ko.json";
 import business from "@/lib/i18n/messages/business.ko.json";
+import find from "@/lib/i18n/messages/find.ko.json";
 import frame from "@/lib/i18n/messages/frame.ko.json";
 import gate from "@/lib/i18n/messages/gate.ko.json";
 import listings from "@/lib/i18n/messages/listings.ko.json";
 import me from "@/lib/i18n/messages/me.ko.json";
 import { InquiryAddress } from "@/lib/inquiry";
 
-export const words = { ...common, ...business, ...frame, ...gate, ...listings, ...me };
+export const words = { ...common, ...business, ...find, ...frame, ...gate, ...listings, ...me };
 
 export function show(ui: React.ReactNode, { inquiry }: { inquiry?: string } = {}) {
   return render(

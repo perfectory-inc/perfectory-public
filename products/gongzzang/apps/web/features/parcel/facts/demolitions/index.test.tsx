@@ -1,9 +1,9 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { anchors, parcel, renderParcel } from "@/tests/parcel-panel";
+import { folds, parcel, renderParcel } from "@/tests/parcel-panel";
 
 describe("a parcel's demolished buildings", () => {
-  it("shows the parcel's 멸실된 건물 in the source's words, newest first", async () => {
+  it("shows the parcel's 멸실된 건물 in the source's words, newest first", () => {
     renderParcel(parcel(), {
       demolitions: {
         records: [
@@ -25,8 +25,7 @@ describe("a parcel's demolished buildings", () => {
         total: 2,
       },
     });
-    expect(await screen.findByText("멸실된 건물 2건")).toBeTruthy();
-    expect(anchors()).toContain("멸실 건물");
+    expect(folds().at(-1)).toEqual(["인허가 · 멸실", "멸실된 건물 2건"]);
     expect(screen.getByText("멸실 · 2099.05.05")).toBeTruthy();
     expect(screen.getByText("창고시설 · 일반철골구조 · 연면적 1200.5㎡ · 건축물수 2")).toBeTruthy();
     expect(screen.getByText("철거 · 2098.01.01~2098.03.01")).toBeTruthy();

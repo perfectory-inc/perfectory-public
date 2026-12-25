@@ -1,9 +1,9 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { anchors, parcel, renderParcel } from "@/tests/parcel-panel";
+import { folds, parcel, renderParcel } from "@/tests/parcel-panel";
 
 describe("a parcel's registered factories", () => {
-  it("shows the parcel's 등록공장 in the source's words, with no source note", async () => {
+  it("shows the parcel's 등록공장 in the source's words, with no source note", () => {
     renderParcel(parcel(), {
       factories: {
         records: [
@@ -13,8 +13,7 @@ describe("a parcel's registered factories", () => {
         total: 3,
       },
     });
-    expect(await screen.findByText("등록공장 3곳")).toBeTruthy();
-    expect(anchors()).toContain("등록공장");
+    expect(folds().at(-1)).toEqual(["등록공장", "3곳"]);
     expect(screen.getByText("가정밀")).toBeTruthy();
     expect(screen.getByText("단지명 가산업단지 · 생산품 금형")).toBeTruthy();
     expect(screen.getByText("나공업")).toBeTruthy();

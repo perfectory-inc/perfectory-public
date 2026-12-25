@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { courtAuctionTotal, fetchCourtAuction, todayKst, upcoming } from "./court-auction";
+import { fetchCourtAuction, todayKst } from "./court-auction";
 
 vi.mock("@/lib/public-env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },
@@ -19,6 +19,7 @@ const document = () => ({
         building_name: "테스트 물건 1",
         court_name: "테스트지방법원",
         case_no: "9999타경00001",
+        property_seq: 1,
         user_case_no: "2099타경1",
         appraisal_amount_krw: 100000000,
         minimum_bid_price_krw: 70000000,
@@ -67,18 +68,32 @@ describe("court auction edge", () => {
     await expect(fetchCourtAuction(pnu)).rejects.toThrow("PNU");
   });
 
-  it("drops an item whose sale date passed since the daily build, by the Korean calendar day", () => {
-    const auction = document().court_auction;
-    const past = { ...auction.rounds[0], case_no: "9999타경00002", sale_date: "2099-01-04" };
-    const both = { ...auction, rounds: [past, ...auction.rounds] };
-    expect(upcoming(both, "2099-01-05").rounds.map((round) => round.case_no)).toEqual([
-      "9999타경00001",
-    ]);
+  it("drops an item the results say was sold on its day, and keeps the day the list was received", async () => {
+    const [round] = document().court_auction.rounds;
+    const rounds = [round, { ...round, sale_date: "2099-02-05" }];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            ...document(),
+            court_auction: { ...document().court_auction, rounds, sale_results: [round] },
+          },
+          { headers: { "x-data-through": "court_auction_item=2099-01-04" } },
+        ),
+      ),
+    );
+    const auction = await fetchCourtAuction(pnu);
+    expect(auction?.rounds.map(({ sale_date }) => sale_date)).toEqual(["2099-02-05"]);
+    expect(auction?.receivedOn).toBe("2099-01-04");
+  });
+
+  it("counts days on the Korean calendar", () => {
     // 15:30 UTC is already the next day in Korea.
     expect(todayKst(new Date("2099-01-04T15:30:00Z"))).toBe("2099-01-05");
   });
 
-  it("reads a document with 매각결과 and counts them with the items ahead", async () => {
+  it("reads a document with 매각결과", async () => {
     const result = {
       court_office_code: "B",
       case_no: "9999타경00003",
@@ -98,8 +113,5 @@ describe("court auction edge", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(withResults)));
     const auction = await fetchCourtAuction(pnu);
     expect(auction?.sale_results?.[0]?.sale_amount_krw).toBe(81000000);
-    expect(courtAuctionTotal(auction as NonNullable<typeof auction>)).toBe(1 + 4);
-    // A revision 1 document has no results: the items ahead alone.
-    expect(courtAuctionTotal(document().court_auction)).toBe(1);
   });
 });

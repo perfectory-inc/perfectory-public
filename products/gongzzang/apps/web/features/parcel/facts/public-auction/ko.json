@@ -1,19 +1,10 @@
 {
   "name": "공매",
-  "title": "이 필지의 공매 ({count})",
-  "none": "이 필지에 진행 중인 공매가 없어요",
-  "fallbackName": "공매 물건",
   "round": "{sequence}차",
-  "appraisal": "감정가",
-  "lowestBid": "최저입찰가",
-  "bidPeriod": "입찰기간",
-  "area": "면적",
-  "landArea": "토지 {area}",
-  "buildingArea": "건물 {area}",
+  "lowestBid": "최저 입찰가",
+  "bidPeriod": "입찰 기간",
   "usage": "용도",
   "share": "지분 물건",
-  "photoAltFallback": "공매 물건 사진",
-  "viewOriginal": "원본 보기",
   "appraisalDocument": "감정평가서",
   "fields": {
     "round": {
@@ -252,13 +243,9 @@
   "sections": {
     "bidInfo": "입찰 정보",
     "history": "이전 회차 입찰결과",
-    "detail": "물건 상세",
-    "rights": "공매재산명세서·권리",
-    "appraisals": "감정평가",
     "corrections": "정정내역",
     "announcement": "공고",
-    "attachments": "첨부파일",
-    "maps": "위치도·지적도"
+    "attachments": "첨부파일"
   },
   "mediaKind": {
     "location_map": "위치도",
@@ -266,5 +253,29 @@
     "photo_360": "360도사진",
     "video": "동영상"
   },
-  "announcementTextOmitted": "공고문전문이 길어 여기에 싣지 않았습니다. 첨부파일을 확인하세요."
+  "announcementTextOmitted": "공고문이 길어 여기에 싣지 않았어요. 첨부파일을 확인해 주세요.",
+  "begins": "입찰 시작",
+  "ends": "입찰 마감",
+  "land": "토지",
+  "building": "건물",
+  "count": "{count}건",
+  "heads": {
+    "round": "회차",
+    "wait": "남은 날"
+  },
+  "tables": {
+    "rounds": "회차마다의 최저 입찰가",
+    "cseq": "회차별 입찰 일정",
+    "evl": "평가항목",
+    "history": "이전 회차 입찰결과",
+    "prcn": "이전 회차 입찰결과",
+    "leas": "임대차 정보",
+    "ocpy": "점유 관계",
+    "rgst": "등기사항 주요 내용",
+    "dtbt": "배분요구와 채권신고",
+    "sqms": "면적",
+    "batc": "함께 파는 물건",
+    "apsl": "감정평가",
+    "crtn": "정정내역"
+  }
 }

@@ -1,18 +1,22 @@
-"use client";
-import type { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
-import { formatPriceKrw } from "@/lib/listings/format";
+/** @jsxImportSource @perfectory/ui */
+import { Stack, Text } from "@perfectory/ui";
+import { useTranslations } from "next-intl";
+import { formatAreaM2, formatPriceKrw } from "@/lib/listings/format";
 import { onbidMediaSrc } from "@/lib/media/parcel-media";
+import { Group, Quiet, UNSAID } from "../../fact";
+import { dayLabel } from "../../provider-values";
+import { type SaleDetails, SourceTable, Written } from "../../sale-parts";
+import { useWaitWords } from "../../sale-words";
+import { type OnbidSale, waitOf } from "../../sales";
 import type {
   PublicAuctionAnnouncement,
   PublicAuctionItem,
   PublicAuctionRound,
 } from "./public-auction";
 
-// What a buyer reads about a round beyond its card: the item's detail, the
-// 공매재산명세서 and rights, the bid conditions and every round's schedule, earlier rounds' results,
-// appraisals, maps and the announcement. Every label is the provider's own item name (data.go.kr
-// 활용가이드 항목명, `parcel.publicAuction.fields`), every coded value the name the provider
+// What a buyer reads about an item beyond its price: its detail, the 공매재산명세서 and rights, the bid conditions and
+// every round's schedule, earlier rounds' results, appraisals, maps and the announcement. Every label is the provider's
+// own item name (data.go.kr 활용가이드 항목명, `parcel.publicAuction.fields`), every coded value the name the provider
 // sent with it (`*_nm`); a field the provider left empty is not shown.
 
 type Translate = ReturnType<typeof useTranslations<"parcel.publicAuction">>;
@@ -23,12 +27,12 @@ const MONEY_KEY = /(_amt|_espc|_tdps|_cmsn|_prc|_krw|_indct_cont)$/;
 const PERCENT_KEY = /(_rto|_rate|_crrt|_cfct)$/;
 
 /** A provider value for the screen: `yyyyMMdd[HHmm]` as a date, a sum of won as won, the rest as given. */
-export function shown(key: string, value: unknown): string | null {
+function shown(key: string, value: unknown): string | null {
   if (value == null || value === "") return null;
   const text = String(value).trim();
   if (text === "") return null;
   if (DATE_KEY.test(key) && /^\d{8}(\d{4}(\d{2})?)?$/.test(text)) {
-    const day = `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`;
+    const day = dayLabel(text.slice(0, 8));
     return text.length >= 12 ? `${day} ${text.slice(8, 10)}:${text.slice(10, 12)}` : day;
   }
   if (MONEY_KEY.test(key) && /^-?\d+(\.\d+)?$/.test(text)) return formatPriceKrw(Number(text));
@@ -36,31 +40,20 @@ export function shown(key: string, value: unknown): string | null {
   return text;
 }
 
-function rowsOf(
-  t: Translate,
-  section: string,
-  values: Values | null | undefined,
-  keys: readonly string[],
-) {
-  if (!values) return [];
-  return keys.flatMap((key) => {
-    const value = shown(key, values[key]);
-    return value == null ? [] : [[t(`fields.${section}.${key}`), value] as [string, string]];
-  });
-}
-
-function Fields({ rows }: { rows: [string, ReactNode][] }) {
-  if (rows.length === 0) return null;
+/** The provider's values under its own names. Null when it filled none of them. */
+function Fields({
+  t,
+  section,
+  values,
+  keys,
+}: {
+  t: Translate;
+  section: string;
+  values: Values | null | undefined;
+  keys: readonly string[];
+}) {
   return (
-    <dl className="mt-1 grid grid-cols-[8em_1fr] gap-x-3 gap-y-1">
-      {rows.map(([label, value], index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: two sources may share a label; the order is fixed.
-        <div key={index} className="contents">
-          <dt className="text-muted">{label}</dt>
-          <dd className="whitespace-pre-wrap break-words">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <Written rows={keys.map((key) => [t(`fields.${section}.${key}`), shown(key, values?.[key])])} />
   );
 }
 
@@ -76,43 +69,12 @@ function ListTable({
   rows: readonly Values[] | null | undefined;
   keys: readonly string[];
 }) {
-  const filled = keys.filter((key) => (rows ?? []).some((row) => shown(key, row[key]) != null));
-  if (!rows || rows.length === 0 || filled.length === 0) return null;
   return (
-    <div className="mt-1 overflow-x-auto">
-      <table className="w-full text-left text-caption">
-        <thead>
-          <tr>
-            {filled.map((key) => (
-              <th key={key} className="pr-2 font-normal text-muted">
-                {t(`fields.${section}.${key}`)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: provider rows carry no id; their order is the provider's.
-            <tr key={index} className="align-top">
-              {filled.map((key) => (
-                <td key={key} className="whitespace-pre-wrap pr-2">
-                  {shown(key, row[key]) ?? ""}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <details className="mt-2">
-      <summary className="cursor-pointer text-primary-active">{title}</summary>
-      <div className="mt-1">{children}</div>
-    </details>
+    <SourceTable
+      label={t(`tables.${section}`)}
+      heads={keys.map((key) => t(`fields.${section}.${key}`))}
+      rows={(rows ?? []).map((row) => keys.map((key) => shown(key, row[key])))}
+    />
   );
 }
 
@@ -295,195 +257,282 @@ const ANNOUNCEMENT = [
   "rltn_pbanc_mng_no",
   "rltn_pbanc_nm",
 ] as const;
-// The item's media beyond its photos: images open in place, the rest link.
+// The item's media beyond its photos: the maps.
 const IMAGE_FORMATS = new Set(["jpg", "png", "gif"]);
 
-/** The bid conditions, the item, its rights, appraisals, history and announcement of one round. */
-export function RoundDetails({ t, round }: { t: Translate; round: PublicAuctionRound }) {
-  const item = round.item;
-  const announcement = round.announcement;
-  return (
-    <>
-      <ItemSections t={t} item={item} />
-      {announcement && <AnnouncementSection t={t} announcement={announcement} />}
-    </>
-  );
+// The round's values a buyer reads beside the money and the window, in the provider's words.
+const ROUND_ROWS = [
+  "prpt_div_nm",
+  "dsps_mthod_nm",
+  "cptn_mthod_nm",
+  "bid_mthod_nm",
+  "bid_div_nm",
+  "pbct_stat_nm",
+  "usbd_nft",
+  "first_bid_price_krw",
+  "org_name",
+  "rqst_org_nm",
+  "dtbt_rqr_edtm_cont",
+  "evc_rsby_trgt_cont",
+  "rent_mthod_nm",
+  "rent_perd_cont",
+  "totalamt_unpc_div_nm",
+  "bid_prgn_nft",
+  "cltr_mng_no",
+] as const;
+// The provider's Y/N conditions shown as a tag when they hold.
+const FLAGS = [
+  "pvct_trgt_yn",
+  "batc_bid_yn",
+  "crtn_yn",
+  "eltr_grpr_use_yn",
+  "collb_bid_psbl_yn",
+  "subt_bid_psbl_yn",
+  "twtm_gthr_bid_psbl_yn",
+] as const;
+
+const some = (list: readonly unknown[] | null | undefined): boolean => (list ?? []).length > 0;
+
+/** One item of Onbid's, in the provider's words. */
+export function useOnbidDetails(sale: OnbidSale): SaleDetails {
+  const t = useTranslations("parcel.publicAuction");
+  const { at: round, day, wait } = sale;
+  const { item, announcement } = round;
+  const appraisals = item?.detail?.apsl_evl_clg_list ?? [];
+  const area = (m2: number | null | undefined) => (m2 ? formatAreaM2(m2) : UNSAID);
+  const usage = round.usg_scls_ctgr_name ?? round.usg_mcls_ctgr_name ?? round.usg_lcls_ctgr_name;
+  return {
+    address: item?.detail?.zadr_nm ?? null,
+    photos: photosOf(t, round),
+    marks: [
+      usage,
+      round.share_item_yn === "Y" && t("share"),
+      ...FLAGS.map((flag) => round[flag] === "Y" && t(`fields.round.${flag}`)),
+    ].filter((mark) => typeof mark === "string"),
+    glance: [
+      [t(wait?.until === "begins" ? "begins" : "ends"), dayLabel(day)],
+      [t("land"), area(round.land_area_m2)],
+      [t("building"), area(round.building_area_m2)],
+    ],
+    days: <Days t={t} sale={sale} />,
+    rights: rights(t, item),
+    items: <Items t={t} item={item} usage={usage} />,
+    record: record(t, item, announcement),
+    papers: [
+      ...round.photos
+        .filter(({ media_kind }) => media_kind === "appraisal")
+        .map((paper) => ({
+          name: paper.title ?? t("appraisalDocument"),
+          href: onbidMediaSrc(paper),
+        })),
+      ...appraisals.flatMap(({ sha256, media_format, apsl_evl_org_nm }) =>
+        sha256
+          ? [
+              {
+                name: [t("appraisalDocument"), apsl_evl_org_nm].filter(Boolean).join(" · "),
+                href: onbidMediaSrc({ sha256, media_format: media_format ?? "pdf" }),
+              },
+            ]
+          : [],
+      ),
+      ...(announcement?.atch_file_list ?? []).flatMap(
+        ({ sha256, media_format, btbd_atch_file_nm }) =>
+          sha256
+            ? [
+                {
+                  name: btbd_atch_file_nm ?? t("sections.attachments"),
+                  href: onbidMediaSrc({ sha256, media_format: media_format ?? "pdf" }),
+                },
+              ]
+            : [],
+      ),
+    ].filter((paper, order, all) => all.findIndex(({ href }) => href === paper.href) === order),
+  };
 }
 
-function ItemSections({ t, item }: { t: Translate; item: PublicAuctionItem | undefined }) {
-  if (!item) return null;
-  return (
-    <>
-      <ItemMaps t={t} item={item} />
-      <BidSections t={t} item={item} />
-      <DetailSections t={t} item={item} />
-    </>
-  );
+/** The item's photos in Onbid's order, then its maps. */
+function photosOf(t: Translate, { photos, item }: PublicAuctionRound): SaleDetails["photos"] {
+  return [
+    ...photos
+      .filter(({ media_kind }) => media_kind === "photo")
+      // The display sizes are made from the original when it has landed, else from the provider's thumbnail.
+      .map((photo) => ({ ...(photo.original ?? photo), title: photo.title })),
+    ...(item?.media ?? []).flatMap(({ sha256, media_format, media_kind }) =>
+      sha256 && media_format && IMAGE_FORMATS.has(media_format)
+        ? [{ sha256, media_format, title: t(`mediaKind.${media_kind}`) }]
+        : [],
+    ),
+  ];
 }
 
-function ItemMaps({ t, item }: { t: Translate; item: PublicAuctionItem }) {
-  const maps = item.media ?? [];
+function Days({ t, sale: { rounds, at: round } }: { t: Translate; sale: OnbidSale }) {
+  const waits = useWaitWords();
+  const bid = round.item?.bid_info;
+  const percent = (value: number | null | undefined) => (value == null ? null : `${value}%`);
   return (
-    <>
-      {maps.length > 0 && (
-        <ul className="mt-2 grid grid-cols-3 gap-2" aria-label={t("sections.maps")}>
-          {maps.map((media) =>
-            IMAGE_FORMATS.has(media.media_format ?? "") ? (
-              <li key={media.sha256} className="aspect-[4/3] overflow-hidden rounded-md">
-                {/* biome-ignore lint/performance/noImgElement: content-addressed onbid media, as the gallery. */}
-                <img
-                  src={onbidMediaSrc({
-                    sha256: media.sha256 ?? "",
-                    media_format: media.media_format ?? "",
-                  })}
-                  alt={t(`mediaKind.${media.media_kind}`)}
-                  loading="lazy"
-                  decoding="async"
-                  className="h-full w-full object-cover"
-                />
-              </li>
-            ) : null,
-          )}
-        </ul>
-      )}
-    </>
-  );
-}
-
-function BidSections({ t, item }: { t: Translate; item: PublicAuctionItem }) {
-  const bidInfo = item.bid_info;
-  const history = item.history ?? [];
-  return (
-    <>
-      {bidInfo && (
-        <Section title={t("sections.bidInfo")}>
-          <Fields rows={rowsOf(t, "bidInfo", bidInfo, BID_INFO)} />
-          <ListTable t={t} section="cseq" rows={bidInfo.cseq_bid_inf_clg_list} keys={SCHEDULE} />
-          <Fields rows={rowsOf(t, "bidInfo", bidInfo, EVALUATION)} />
+    <Stack gap="24">
+      <SourceTable
+        label={t("tables.rounds")}
+        heads={[t("heads.round"), t("lowestBid"), t("bidPeriod"), t("heads.wait")]}
+        rows={rounds.map((one) => [
+          one.pbct_nsq == null ? UNSAID : t("round", { sequence: Number(one.pbct_nsq) }),
+          one.lowest_bid_price_krw != null && formatPriceKrw(one.lowest_bid_price_krw),
+          [one.bid_begins_at, one.bid_ends_at]
+            .flatMap((day) => (day ? [kst(day)] : []))
+            .join(" ~ "),
+          waits(waitOf(one).wait),
+        ])}
+      />
+      <Written
+        rows={[
+          ...ROUND_ROWS.map((key): [string, string | null] => [
+            t(`fields.round.${key}`),
+            shown(key, round[key]),
+          ]),
+          [
+            t("fields.round.apsl_prc_ctrs_lowst_bid_rto"),
+            percent(round.apsl_prc_ctrs_lowst_bid_rto),
+          ],
+          [
+            t("fields.round.frst_ctrs_lowst_bid_prc_rto"),
+            percent(round.frst_ctrs_lowst_bid_prc_rto),
+          ],
+          [t("fields.round.fee_rate"), percent(round.fee_rate)],
+        ]}
+      />
+      {bid && (
+        <Group title={t("sections.bidInfo")}>
+          <Fields t={t} section="bidInfo" values={bid} keys={BID_INFO} />
+          <ListTable t={t} section="cseq" rows={bid.cseq_bid_inf_clg_list} keys={SCHEDULE} />
+          <Fields t={t} section="bidInfo" values={bid} keys={EVALUATION} />
           <ListTable
             t={t}
             section="evl"
-            rows={bidInfo.prpsl_evl_item_clg_list}
+            rows={bid.prpsl_evl_item_clg_list}
             keys={EVALUATION_ITEMS}
           />
-        </Section>
+        </Group>
       )}
-      {(history.length > 0 || (bidInfo?.prcn_bid_clg_list ?? []).length > 0) && (
-        <Section title={t("sections.history")}>
-          {history.length > 0 ? (
-            <ListTable t={t} section="history" rows={history} keys={HISTORY} />
-          ) : (
-            <ListTable t={t} section="prcn" rows={bidInfo?.prcn_bid_clg_list} keys={EARLIER} />
-          )}
-        </Section>
-      )}
-    </>
+    </Stack>
   );
 }
 
-function DetailSections({ t, item }: { t: Translate; item: PublicAuctionItem }) {
-  const detail = item.detail;
-  const appraisals = detail?.apsl_evl_clg_list ?? [];
+/** The 공매재산명세서 and what the provider lists of its rights. Null when it holds none. */
+function rights(t: Translate, item: PublicAuctionItem | undefined) {
+  const detail = item?.detail;
+  if (!detail) return null;
+  const { paps_inf, leas_inf_list, ocpy_rel_list, rgst_prmr_inf_list, dtbt_rqr_mtrs_list } = detail;
+  const lists = [paps_inf, leas_inf_list, ocpy_rel_list, rgst_prmr_inf_list, dtbt_rqr_mtrs_list];
+  if (!lists.some(some)) return null;
   return (
-    <>
-      {detail && (
-        <Section title={t("sections.detail")}>
-          <Fields rows={rowsOf(t, "detail", detail, DETAIL)} />
-          <ListTable t={t} section="sqms" rows={detail.sqms_list} keys={AREAS} />
-          <ListTable t={t} section="batc" rows={detail.batc_bid_cltr_clg_list} keys={BATCH} />
-        </Section>
-      )}
-      {detail &&
-        [
-          detail.paps_inf,
-          detail.leas_inf_list,
-          detail.ocpy_rel_list,
-          detail.rgst_prmr_inf_list,
-          detail.dtbt_rqr_mtrs_list,
-        ].some((list) => (list ?? []).length > 0) && (
-          <Section title={t("sections.rights")}>
-            {(detail.paps_inf ?? []).map((statement, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: the provider's 0..1 statement has no id.
-              <Fields key={index} rows={rowsOf(t, "paps", statement, STATEMENT)} />
-            ))}
-            <ListTable t={t} section="leas" rows={detail.leas_inf_list} keys={LEASES} />
-            <ListTable t={t} section="ocpy" rows={detail.ocpy_rel_list} keys={OCCUPANCY} />
-            <ListTable t={t} section="rgst" rows={detail.rgst_prmr_inf_list} keys={REGISTRY} />
-            <ListTable t={t} section="dtbt" rows={detail.dtbt_rqr_mtrs_list} keys={DISTRIBUTION} />
-          </Section>
-        )}
-      {appraisals.length > 0 && (
-        <Section title={t("sections.appraisals")}>
-          <ListTable t={t} section="apsl" rows={appraisals} keys={APPRAISALS} />
-          <ul className="mt-1 flex flex-col gap-1">
-            {appraisals.map((report, index) =>
-              report.sha256 ? (
-                // biome-ignore lint/suspicious/noArrayIndexKey: one report per provider row, in its order.
-                <li key={index}>
-                  <a
-                    href={onbidMediaSrc({
-                      sha256: report.sha256,
-                      media_format: report.media_format ?? "pdf",
-                    })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-primary-active"
-                  >
-                    {report.apsl_evl_org_nm ?? t("appraisalDocument")}
-                  </a>
-                </li>
-              ) : null,
-            )}
-          </ul>
-        </Section>
-      )}
-      {(detail?.crtn_lst_clg_list ?? []).length > 0 && (
-        <Section title={t("sections.corrections")}>
-          <ListTable t={t} section="crtn" rows={detail?.crtn_lst_clg_list} keys={CORRECTIONS} />
-        </Section>
-      )}
-    </>
+    <Stack gap="24">
+      {(paps_inf ?? []).map((statement, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the provider's 0..1 statement has no id.
+        <Fields key={at} t={t} section="paps" values={statement} keys={STATEMENT} />
+      ))}
+      <Titled t={t} section="leas" rows={leas_inf_list} keys={LEASES} />
+      <Titled t={t} section="ocpy" rows={ocpy_rel_list} keys={OCCUPANCY} />
+      <Titled t={t} section="rgst" rows={rgst_prmr_inf_list} keys={REGISTRY} />
+      <Titled t={t} section="dtbt" rows={dtbt_rqr_mtrs_list} keys={DISTRIBUTION} />
+    </Stack>
   );
 }
 
-function AnnouncementSection({
+/** A provider list under its name, when it has any. */
+function Titled(list: Parameters<typeof ListTable>[0]) {
+  if (!some(list.rows)) return null;
+  return (
+    <Group title={list.t(`tables.${list.section}`)}>
+      <ListTable {...list} />
+    </Group>
+  );
+}
+
+function Items({
   t,
-  announcement,
+  item,
+  usage,
 }: {
   t: Translate;
-  announcement: PublicAuctionAnnouncement;
+  item: PublicAuctionItem | undefined;
+  usage: string | null | undefined;
 }) {
-  const files = (announcement.atch_file_list ?? []).filter((file) => file.sha256);
+  const detail = item?.detail;
+  if (!detail) return <Written rows={[[t("usage"), usage]]} />;
   return (
-    <Section title={t("sections.announcement")}>
-      <Fields rows={rowsOf(t, "announcement", announcement, ANNOUNCEMENT)} />
-      {announcement.anncm_al_cont && (
-        <Section title={t("fields.announcement.anncm_al_cont")}>
-          <p className="whitespace-pre-wrap break-words">{announcement.anncm_al_cont}</p>
-        </Section>
-      )}
-      {announcement.anncm_al_cont_omitted && (
-        <p className="mt-1 text-muted">{t("announcementTextOmitted")}</p>
-      )}
-      {files.length > 0 && (
-        <ul className="mt-1 flex flex-col gap-1" aria-label={t("sections.attachments")}>
-          {files.map((file) => (
-            <li key={file.sha256}>
-              <a
-                href={onbidMediaSrc({
-                  sha256: file.sha256 ?? "",
-                  media_format: file.media_format ?? "pdf",
-                })}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary-active"
-              >
-                {file.btbd_atch_file_nm ?? t("sections.attachments")}
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
+    <Stack gap="24">
+      <Written rows={[[t("usage"), usage]]} />
+      <Fields t={t} section="detail" values={detail} keys={DETAIL} />
+      <Titled t={t} section="sqms" rows={detail.sqms_list} keys={AREAS} />
+      <Titled t={t} section="batc" rows={detail.batc_bid_cltr_clg_list} keys={BATCH} />
+      <Titled t={t} section="apsl" rows={detail.apsl_evl_clg_list} keys={APPRAISALS} />
+    </Stack>
   );
+}
+
+function record(
+  t: Translate,
+  item: PublicAuctionItem | undefined,
+  announcement: PublicAuctionAnnouncement | undefined,
+): SaleDetails["record"] {
+  const opened = item?.history ?? [];
+  const earlier = item?.bid_info?.prcn_bid_clg_list ?? [];
+  const corrections = item?.detail?.crtn_lst_clg_list ?? [];
+  const results = opened.length || earlier.length;
+  const folded: SaleDetails["record"] = [];
+  if (results > 0) {
+    folded.push({
+      id: "history",
+      title: t("sections.history"),
+      summary: t("count", { count: results }),
+      children: opened.length ? (
+        <ListTable t={t} section="history" rows={opened} keys={HISTORY} />
+      ) : (
+        <ListTable t={t} section="prcn" rows={earlier} keys={EARLIER} />
+      ),
+    });
+  }
+  if (corrections.length > 0) {
+    folded.push({
+      id: "corrections",
+      title: t("sections.corrections"),
+      summary: t("count", { count: corrections.length }),
+      children: <ListTable t={t} section="crtn" rows={corrections} keys={CORRECTIONS} />,
+    });
+  }
+  if (announcement) {
+    folded.push({
+      id: "announcement",
+      title: t("sections.announcement"),
+      summary: announcement.org_nm ?? announcement.onbid_pbanc_nm ?? UNSAID,
+      children: (
+        <Stack gap="16">
+          <Fields t={t} section="announcement" values={announcement} keys={ANNOUNCEMENT} />
+          {announcement.anncm_al_cont && (
+            <Group title={t("fields.announcement.anncm_al_cont")}>
+              <Text as="p" typography="caption" color="secondary" lines>
+                {announcement.anncm_al_cont}
+              </Text>
+            </Group>
+          )}
+          {announcement.anncm_al_cont_omitted && <Quiet>{t("announcementTextOmitted")}</Quiet>}
+        </Stack>
+      ),
+    });
+  }
+  return folded;
+}
+
+// 입찰 일시는 UTC(Z)로 발행되므로 한국 시간으로 보여준다.
+const kstFormat = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+function kst(iso: string): string {
+  return kstFormat.format(new Date(iso));
 }

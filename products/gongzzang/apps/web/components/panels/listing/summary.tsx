@@ -1,5 +1,5 @@
 "use client";
-import { Badge, ReadsFailed, WIDE_SCREEN } from "@gongzzang/ui";
+import { Badge, ReadsFailed } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
@@ -29,8 +29,8 @@ import { type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
-/** The cover fills the panel: the whole width of a phone, one 420px column beside a page. */
-const COVER_SIZES = `${WIDE_SCREEN} 420px, 100vw`;
+/** The cover fills the panel: the whole width of a phone, one 430px column over the map. */
+const COVER_SIZES = "(min-width: 1024px) 430px, 100vw";
 
 type Row = readonly [string, React.ReactNode];
 

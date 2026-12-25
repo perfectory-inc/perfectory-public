@@ -22,3 +22,6 @@ export const ListingForm = dynamic(() =>
 export const EditListing = dynamic(() =>
   import("./listings/edit-listing").then((loaded) => loaded.EditListing),
 );
+export const BookmarkList = dynamic(() =>
+  import("./bookmarks/bookmark-list").then((loaded) => loaded.BookmarkList),
+);

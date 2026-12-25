@@ -20,3 +20,8 @@ export const LISTING_ID_PATTERN =
  */
 export const LAKEHOUSE_COMPLEX_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** One building of a parcel, or `loose`: its units the register ties to no building. */
+export const BUILDING_ID_PATTERN =
+  /^[0-9]{10}[1289][0-9]{8}-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|loose)$/;
+/** One thing the court or Onbid sells on a parcel: whose it is, and its number there. */
+export const SALE_ID_PATTERN = /^[0-9]{10}[1289][0-9]{8}-(court|onbid)-[0-9A-Za-z가-힣-]+$/;

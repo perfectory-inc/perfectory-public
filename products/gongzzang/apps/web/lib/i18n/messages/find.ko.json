@@ -1,0 +1,210 @@
+{
+  "find": {
+    "opened": {
+      "title": "자세히"
+    },
+    "share": {
+      "button": "공유",
+      "copied": "주소를 복사했어요",
+      "failed": "주소를 복사하지 못했어요"
+    },
+    "photos": {
+      "open": "{name} {number} 크게 보기",
+      "one": "{name} {number}",
+      "all": "사진 {count}장",
+      "place": "{number} / {count}",
+      "before": "앞 사진",
+      "next": "다음 사진",
+      "close": "닫기"
+    },
+    "parcel": {
+      "title": "필지",
+      "none": "이 땅의 자료가 아직 없어요",
+      "noneWhat": "최근에 나뉘거나 합쳐진 땅일 수 있어요. 지도에서 옆 땅도 눌러 보세요.",
+      "unsaid": "정보 없음",
+      "area": "토지",
+      "zone": "용도지역",
+      "price": "공시지가",
+      "pricePerM2": "㎡당 {price}",
+      "listings": "이 땅의 매물 {count}개",
+      "listingsMore": "이 땅의 매물 {count}개 이상",
+      "listingsHere": "이 땅의 매물",
+      "noListings": "지금은 나온 매물이 없어요.",
+      "deals": "실거래",
+      "dealsHere": "이 땅의 거래",
+      "dealsNear": "같은 동의 공장·창고",
+      "allDeals": "실거래 {count}건 모두 보기",
+      "record": "땅과 건물",
+      "recordSide": "공공 기록",
+      "reading": "읽고 있어요",
+      "look": "펼쳐서 보기",
+      "fold": {
+        "land": "땅",
+        "building": "건물",
+        "rules": "규제",
+        "power": "전기 · 가스",
+        "factories": "등록공장",
+        "permits": "인허가 · 멸실",
+        "nearby": "주변"
+      },
+      "lost": "불러오지 못한 것이 있어요",
+      "again": "다시 불러오기",
+      "number": "필지 고유번호 {number} 복사",
+      "copied": "필지 고유번호를 복사했어요",
+      "copyFailed": "복사하지 못했어요",
+      "notice": "참고로 보는 공공 기록이라 법적 효력은 없어요. 계약하기 전에 등기부와 현장을 꼭 확인하세요."
+    },
+    "building": {
+      "title": "건물",
+      "looseTitle": "동을 모르는 호실",
+      "looseWhy": "건축물대장에 이 호실이 어느 동인지 적혀 있지 않아요.",
+      "unsaid": "정보 없음",
+      "floorArea": "연면적",
+      "floors": "층",
+      "above": "지상 {count}층",
+      "below": "지하 {count}층",
+      "rooftop": "옥탑",
+      "approved": "사용승인",
+      "year": "{year}년",
+      "register": "건축물대장",
+      "purpose": "용도",
+      "structure": "구조",
+      "units": "호실",
+      "unitCount": "호실 {count}개",
+      "noUnits": "등록된 호실이 없어요.",
+      "floor": "층",
+      "allFloors": "모두",
+      "own": "전용 {area}",
+      "ownArea": "전용면적",
+      "price": "공시 {price}",
+      "prices": "공시가격",
+      "priceOn": "공시가격 {day}",
+      "pricesFailed": "공시가격을 불러오지 못했어요",
+      "pricesFailedWhat": "호실은 그대로 볼 수 있어요. 잠시 뒤에 다시 열어 주세요.",
+      "moreUnits": "{count}개 더 보기"
+    },
+    "sale": {
+      "name": "경매 · 공매",
+      "count": "경매 · 공매 {count}건",
+      "way": {
+        "court": "경매",
+        "onbid": "공매"
+      },
+      "photos": {
+        "court": "경매 사진",
+        "onbid": "공매 사진"
+      },
+      "minimum": "최저 {price}",
+      "least": "최저 {price}",
+      "minimumUnsaid": "최저가 정보 없음",
+      "appraisal": "감정가 {price}",
+      "ofAppraisal": "감정가의 {percent}%",
+      "failed": "유찰 {count}회",
+      "day": {
+        "sale": "매각기일 {day}",
+        "begins": "입찰 시작 {day}",
+        "ends": "입찰 마감 {day}"
+      },
+      "wait": {
+        "sale": "{days}일 남음",
+        "saleToday": "오늘",
+        "begins": "입찰까지 {days}일",
+        "beginsToday": "오늘 입찰 시작",
+        "ends": "마감까지 {days}일",
+        "endsToday": "오늘 마감",
+        "unknown": "결과를 아직 받지 못했어요"
+      },
+      "received": {
+        "court": "{month}월 {day}일에 받은 법원 자료예요. 입찰 전에 법원경매정보에서 꼭 확인하세요.",
+        "onbid": "{month}월 {day}일에 받은 온비드 자료예요. 입찰 전에 온비드에서 꼭 확인하세요.",
+        "unknown": "받은 날을 알 수 없는 자료예요. 입찰 전에 꼭 확인하세요."
+      },
+      "ended": {
+        "title": "지난 경매 결과",
+        "count": "{count}건",
+        "sold": "{price}에 팔림"
+      },
+      "tab": {
+        "days": "날짜와 값",
+        "rights": "권리",
+        "items": "물건",
+        "record": "기록"
+      },
+      "title": {
+        "days": "날짜와 값",
+        "rights": "권리",
+        "items": "물건",
+        "record": "기록"
+      },
+      "papers": "서류",
+      "copy": "번호 복사",
+      "copied": {
+        "court": "법원과 사건번호를 복사했어요",
+        "onbid": "물건관리번호를 복사했어요"
+      },
+      "copyFailed": "복사하지 못했어요",
+      "site": {
+        "court": "법원경매정보에서 찾기",
+        "onbid": "온비드에서 찾기"
+      }
+    },
+    "trades": {
+      "title": "실거래",
+      "own": "이 땅의 거래 {count}건",
+      "near": "같은 동의 공장·창고",
+      "none": "이 땅으로 이어진 실거래가 없어요",
+      "noneWhat": "거래가 없었거나, 지번이 가려져 어느 땅인지 알 수 없는 거래일 수 있어요.",
+      "notice": "신고한 값이에요. 가려진 지번은 어느 땅인지 알 수 없어요."
+    },
+    "complex": {
+      "title": "산업단지",
+      "none": "산업단지 정보가 없어요",
+      "noneWhat": "지정이 풀렸거나 이름이 바뀐 단지일 수 있어요.",
+      "unsaid": "정보 없음",
+      "tab": {
+        "about": "단지 정보",
+        "plan": "토지이용계획",
+        "industries": "업종"
+      },
+      "area": "지정면적",
+      "stage": "조성",
+      "lotSales": "분양",
+      "progress": "조성률",
+      "percent": "{value}%",
+      "designated": "지정일",
+      "started": "착공일",
+      "completed": "준공일",
+      "period": "사업기간",
+      "agency": "관리기관",
+      "developer": "시행자",
+      "code": "단지번호",
+      "law": "지정 근거 법률",
+      "method": "개발 방식",
+      "purpose": "조성 목적",
+      "industry": "{name} ({code})",
+      "askAgency": "이 단지에서 공장을 하려면 업종과 계약을 관리기관에 먼저 확인해야 해요.",
+      "notice": {
+        "extracted": "고시문에서 자동으로 읽음",
+        "unread": "못 읽음",
+        "unreadWhat": "고시문의 표를 읽지 못했어요. 원문에서 확인해 주세요.",
+        "notice": "고시",
+        "ahead": "{notice}({date}) 기준이에요. 공식 장부에는 아직 반영되지 않았어요.",
+        "noticeTotal": "고시의 전체 면적 ({date})",
+        "registerTotal": "공식 장부의 전체 면적 ({date})",
+        "plan": "토지이용계획",
+        "use": "용지",
+        "area": "면적",
+        "ratio": "비율",
+        "percent": "{value}%",
+        "page": "{page}쪽",
+        "pages": "{first}–{last}쪽",
+        "original": "원문 {label}"
+      }
+    },
+    "listing": {
+      "title": "매물",
+      "none": "매물을 찾을 수 없어요",
+      "noneWhat": "팔렸거나 내려간 매물일 수 있어요."
+    }
+  }
+}

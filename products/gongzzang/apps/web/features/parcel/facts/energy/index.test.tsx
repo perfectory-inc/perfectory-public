@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { anchors, parcel, renderParcel } from "@/tests/parcel-panel";
+import { folded, parcel, renderParcel } from "@/tests/parcel-panel";
 
 describe("a parcel's energy", () => {
   it("shows the 지번's monthly 전기 in kWh and 가스 as the source's 사용량, a missing month as -", async () => {
@@ -27,7 +27,7 @@ describe("a parcel's energy", () => {
       },
     });
     expect(await screen.findByText("건물 에너지 사용량")).toBeTruthy();
-    expect(anchors()).toContain("에너지");
+    expect(folded()).toContain("전기 · 가스");
     expect(screen.getByText("전기 사용량(kWh)")).toBeTruthy();
     expect(screen.getByText("건축HUB 건물에너지 · 2099.08 사용분까지")).toBeTruthy();
     const july = screen.getByText("2099.07").closest("tr");
@@ -42,7 +42,7 @@ describe("a parcel's energy", () => {
     // The lane's read settles (null: no document) before the sections are counted.
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByText("건물 에너지 사용량")).toBeNull();
-    expect(anchors()).not.toContain("에너지");
+    expect(folded()).not.toContain("전기 · 가스");
   });
 
   it("shows 인입 가능성 from the 가스 사용량 and 도로접면, without a source note", async () => {
@@ -70,8 +70,8 @@ describe("a parcel's energy", () => {
     });
     // The energy read settles after the parcel's own 도로접면 is shown.
     const gas = await screen.findByText("사용 실적 있음 · 2099.07 사용분");
-    expect(anchors()).toContain("인입 가능성");
-    const group = screen.getByRole("heading", { name: "인입 가능성" }).parentElement as HTMLElement;
+    expect(folded()).toContain("전기 · 가스");
+    const group = screen.getByText("인입 가능성").closest("section") as HTMLElement;
     expect(group.contains(gas)).toBe(true);
     expect(within(group).getByText("세로한면(가)")).toBeTruthy();
     expect(group.textContent).not.toContain("건축HUB");

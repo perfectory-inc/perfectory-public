@@ -30,11 +30,6 @@ export function chronological(energy: Energy): EnergyMonth[] {
   return [...energy.months].sort((a, b) => a.use_ym.localeCompare(b.use_ym));
 }
 
-/** The largest 전기 사용량 of the window, the chart's full bar; 0 when no month has one. */
-export function electricityPeak(energy: Energy): number {
-  return Math.max(0, ...energy.months.map((m) => m.electricity_usage ?? 0));
-}
-
 /**
  * 도시가스: the newest month the 지번 used gas in, by its energy document, so a gas line reaches the
  * parcel. Null when no month of the window has a 사용량 above 0: the provider leaves out houses and 산업용 meters,

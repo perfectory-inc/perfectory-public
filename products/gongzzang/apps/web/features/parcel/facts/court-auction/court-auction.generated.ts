@@ -13,6 +13,7 @@ export const ParcelCourtAuctionByPnuSchema = z.object({
   court_auction: z.object({
     rounds: z.array(z.object({
       case_no: z.string(),
+      property_seq: z.number().int(),
       user_case_no: z.string().nullish(),
       court_name: z.string().nullish(),
       department_name: z.string().nullish(),
@@ -144,6 +145,7 @@ export const ParcelCourtAuctionByPnuSchema = z.object({
     })),
     sale_results: z.array(z.object({
       case_no: z.string(),
+      property_seq: z.number().int(),
       user_case_no: z.string().nullish(),
       court_name: z.string().nullish(),
       department_name: z.string().nullish(),

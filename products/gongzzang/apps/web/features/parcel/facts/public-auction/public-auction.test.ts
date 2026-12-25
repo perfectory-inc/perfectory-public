@@ -53,7 +53,7 @@ describe("public auction edge", () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(document()));
     vi.stubGlobal("fetch", fetcher);
     const signal = new AbortController().signal;
-    const rounds = await fetchPublicAuction(pnu, signal);
+    const { rounds } = await fetchPublicAuction(pnu, signal);
     expect(rounds).toEqual(document().public_auction.rounds);
     expect(fetcher).toHaveBeenCalledWith(
       `https://catalog.example.test/v1/parcels/public-auction/by-pnu/${pnu}`,
@@ -61,15 +61,24 @@ describe("public auction edge", () => {
     );
   });
 
-  it("drops a round whose bidding ended since the document was built", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => Promise.resolve(Response.json(document()))),
-    );
-    vi.setSystemTime(new Date("2026-01-05T07:59:59.000Z"));
-    expect(await fetchPublicAuction(pnu)).toHaveLength(1);
-    vi.setSystemTime(new Date("2026-01-05T08:00:00.000Z"));
-    expect(await fetchPublicAuction(pnu)).toEqual([]);
+  it("keeps a round whose bidding ended until its result comes, not another announcement's", async () => {
+    const serve = (opened_at: string) =>
+      vi.stubGlobal("fetch", async () =>
+        Response.json({
+          ...document(),
+          public_auction: {
+            ...document().public_auction,
+            items: [
+              { cltr_mng_no: "X-0001", history: [{ pbct_nsq: "001", opened_at }], media: [] },
+            ],
+          },
+        }),
+      );
+    // Its own ended at 2026-01-05T08:00Z; an earlier announcement had a first round as well.
+    serve("2025-06-01T01:00:00.000Z");
+    expect((await fetchPublicAuction(pnu)).rounds).toHaveLength(1);
+    serve("2026-01-06T01:00:00.000Z");
+    expect((await fetchPublicAuction(pnu)).rounds).toEqual([]);
   });
 
   it("reads 404 as no auctions and propagates outages", async () => {
@@ -78,7 +87,7 @@ describe("public auction edge", () => {
       .mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
     vi.stubGlobal("fetch", fetcher);
-    expect(await fetchPublicAuction(pnu)).toEqual([]);
+    expect(await fetchPublicAuction(pnu)).toEqual({ rounds: [] });
     await expect(fetchPublicAuction(pnu)).rejects.toThrow("503");
   });
 
@@ -200,7 +209,7 @@ describe("public auction blocks", () => {
       },
     };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(revision3)));
-    const rounds = await fetchPublicAuction(pnu);
+    const { rounds } = await fetchPublicAuction(pnu);
     expect(rounds.map((r) => r.item?.detail?.icdl_cdtn_cont ?? null)).toEqual([
       "현 상태대로",
       "현 상태대로",

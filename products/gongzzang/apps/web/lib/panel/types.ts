@@ -3,15 +3,14 @@
 /**
  * SP10 Panel System — typed stack 추상화.
  * Spec § 3 Pattern E. 새 kind 추가 = `PanelKind` union 확장 + `PanelView<K>` 분기.
- * Framework 본체 (`lib/panel/*`) 는 kind 폴더 (`components/panels/*`, `features/*`) 를 import 하지 않음.
+ * Framework 본체 (`lib/panel/*`) 는 그리는 쪽(`screens/find/*`, `features/*`) 을 import 하지 않음.
  */
 
-export type PanelKind = "parcel" | "listing" | "complex";
+export type PanelKind = "parcel" | "listing" | "complex" | "building" | "sale";
 
 export type PanelView<K extends PanelKind> =
-  | (K extends "parcel" ? "summary" | "buildings" | "floors" | "listings" : never)
-  | (K extends "listing" ? "summary" : never)
-  | (K extends "complex" ? "summary" : never);
+  | (K extends "parcel" ? "summary" | "trades" : never)
+  | (K extends "listing" | "complex" | "building" | "sale" ? "summary" : never);
 
 export type PanelStackEntry = {
   [K in PanelKind]: { kind: K; id: string; view: PanelView<K> };

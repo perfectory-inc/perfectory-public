@@ -20,9 +20,7 @@ const mapAt = (zoom: number) => {
   };
   return { map: map as unknown as naver.maps.Map, told };
 };
-const container = {
-  getBoundingClientRect: () => ({ left: 0, right: 1000, width: 1000, height: 800 }),
-} as HTMLElement;
+let container: HTMLElement;
 
 beforeEach(() => {
   const LatLng = class {
@@ -38,10 +36,13 @@ beforeEach(() => {
     ) {}
   };
   vi.stubGlobal("naver", { maps: { LatLng, Point } });
-  // The side panel covers the map from 600 on.
-  const panel = document.body.appendChild(document.createElement("div"));
-  panel.id = "side-panel";
-  Object.defineProperty(panel, "offsetLeft", { value: 600 });
+  // A panel covers the map up to 400.
+  document.body.innerHTML = '<main class="board"><div></div><div class="board__slot"></div></main>';
+  const [map, slot] = document.querySelectorAll<HTMLElement>(".board > div");
+  if (!map || !slot) throw new Error("no board");
+  map.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 800);
+  slot.getBoundingClientRect = () => new DOMRect(0, 0, 400, 800);
+  container = map;
 });
 afterEach(() => {
   document.body.replaceChildren();
@@ -80,20 +81,20 @@ const place = (at: object) => () =>
     history: [{ code: BEFORE }, { code: NOW }],
     ...at,
   });
-const at = { lat: 400, lon: 700 };
+const at = { lat: 400, lon: 300 };
 
 it("comes to a parcel opened by the number it had before, in the part no panel covers, and marks it", async () => {
   const { told, marked } = open(BEFORE, place(at));
   // Marked at once by the number it was opened with, the map's own when that is known.
   expect(marked.at(-1)).toEqual([BEFORE]);
-  await waitFor(() => expect(told).toEqual([["morph", [700 + 200 / 2 ** 10, 400], 18]]));
+  await waitFor(() => expect(told).toEqual([["morph", [300 - 200 / 2 ** 10, 400], 18]]));
   expect(marked.at(-1)).toContain(NOW);
 });
 
 it("keeps the zoom of a map that is close already, and stays where the parcel is seen", async () => {
   const hidden = open(NOW, place(at), { zoom: 19 });
-  await waitFor(() => expect(hidden.told).toEqual([["pan", [900, 400]]]));
-  const seen = open(NOW, place({ lat: 400, lon: 300 }), { zoom: 19 });
+  await waitFor(() => expect(hidden.told).toEqual([["pan", [100, 400]]]));
+  const seen = open(NOW, place({ lat: 400, lon: 700 }), { zoom: 19 });
   await waitFor(() => expect(seen.marked.at(-1)).toContain(BEFORE));
   expect(seen.told).toEqual([]);
 });

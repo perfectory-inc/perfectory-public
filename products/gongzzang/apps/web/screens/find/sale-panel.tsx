@@ -1,0 +1,197 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import {
+  Accordion,
+  Badge,
+  Button,
+  InfoList,
+  Panel,
+  PanelSection,
+  SectionTabs,
+  Stack,
+  Text,
+  TextButton,
+  toast,
+} from "@perfectory/ui";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { courtAuction } from "@/features/parcel/facts/court-auction";
+import { useCourtDetails } from "@/features/parcel/facts/court-auction/details";
+import { publicAuction } from "@/features/parcel/facts/public-auction";
+import { useOnbidDetails } from "@/features/parcel/facts/public-auction/details";
+import type { SaleDetails } from "@/features/parcel/sale-parts";
+import { useReceivedWords, useWaitWords } from "@/features/parcel/sale-words";
+import {
+  type CourtSale,
+  courtSales,
+  type OnbidSale,
+  ofAppraisal,
+  onbidSales,
+  type Sale,
+} from "@/features/parcel/sales";
+import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
+import { formatPriceKrw } from "@/lib/listings/format";
+import { parcelMediaStore } from "@/lib/media/parcel-media";
+import { usePanelWay } from "@/lib/panel/use-panel-way";
+import { Photos } from "@/parts/photos";
+import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ShareButton } from "./share";
+
+const PNU_LENGTH = 19;
+
+/** 경매나 공매로 나온 것 하나. */
+export default function SalePanel({ id }: { readonly id: string }): React.ReactElement {
+  return id.slice(PNU_LENGTH).startsWith("-court-") ? <Court id={id} /> : <Onbid id={id} />;
+}
+
+function Court({ id }: { readonly id: string }) {
+  const t = useTranslations("find.sale");
+  const way = usePanelWay();
+  const pnu = id.slice(0, PNU_LENGTH);
+  const read = useQuery(courtAuction.query(pnu));
+  const sale = courtSales(pnu, read.data ?? null).find((one) => one.id === id);
+  if (!sale) return <WaitingPanel title={t("way.court")} way={way} read={waitOn(read)} />;
+  return <CourtSheet sale={sale} pnu={pnu} receivedOn={read.data?.receivedOn} />;
+}
+
+type SheetProps<Of extends Sale> = {
+  readonly sale: Of;
+  readonly pnu: string;
+  readonly receivedOn: string | undefined;
+};
+
+function CourtSheet({ sale, ...rest }: SheetProps<CourtSale>) {
+  // 법원 누리집은 주소로 물건을 열 수 없어요. 법원과 사건번호로 찾아요.
+  const number = [sale.rounds[0].court_name, sale.number].filter(Boolean).join(" ");
+  return <Sheet sale={sale} number={number} details={useCourtDetails(sale)} {...rest} />;
+}
+
+function Onbid({ id }: { readonly id: string }) {
+  const t = useTranslations("find.sale");
+  const way = usePanelWay();
+  const pnu = id.slice(0, PNU_LENGTH);
+  const read = useQuery(publicAuction.query(pnu));
+  const sale = onbidSales(pnu, read.data).find((one) => one.id === id);
+  if (!sale) return <WaitingPanel title={t("way.onbid")} way={way} read={waitOn(read)} />;
+  return <OnbidSheet sale={sale} pnu={pnu} receivedOn={read.data?.receivedOn} />;
+}
+
+function OnbidSheet({ sale, ...rest }: SheetProps<OnbidSale>) {
+  return <Sheet sale={sale} number={sale.number ?? ""} details={useOnbidDetails(sale)} {...rest} />;
+}
+
+const SITE = {
+  court: "https://www.courtauction.go.kr/",
+  onbid: "https://www.onbid.co.kr/",
+} as const;
+
+function Sheet({
+  sale,
+  number,
+  details,
+  pnu,
+  receivedOn,
+}: SheetProps<Sale> & {
+  /** 원래 누리집에서 찾을 때 쓰는 번호. */
+  readonly number: string;
+  readonly details: SaleDetails;
+}) {
+  const t = useTranslations("find.sale");
+  const mountain = useTranslations("panels.parcel.summary")("mountain");
+  const dong = useQuery(parcelQuery(pnu)).data?.legal_dong?.name;
+  const waits = useWaitWords();
+  const received = useReceivedWords();
+  const { way } = sale;
+  const copy = () =>
+    navigator.clipboard
+      .writeText(number)
+      .then(() => toast(t(`copied.${way}`)))
+      .catch(() => toast(t("copyFailed"), { done: false }));
+  const parts = (["days", "rights", "items"] as const).filter((part) => details[part]);
+  const tabs = [...parts, ...(details.record.length > 0 ? (["record"] as const) : [])];
+  const share = ofAppraisal(sale);
+  return (
+    <Panel
+      title={t(`way.${way}`)}
+      actions={<ShareButton />}
+      footer={
+        <>
+          <Button size="l" color="neutral" variant="weak" onPress={() => void copy()}>
+            {t("copy")}
+          </Button>
+          <Button block size="l" onPress={() => window.open(SITE[way], "_blank", "noopener")}>
+            {t(`site.${way}`)}
+          </Button>
+        </>
+      }
+      {...usePanelWay()}
+    >
+      <Photos store={parcelMediaStore()} photos={details.photos} name={t(`photos.${way}`)} />
+      <PanelSection>
+        <Stack gap="16">
+          <Stack gap="4">
+            <Text typography="body-small" color="secondary">
+              {details.address ?? parcelAddress(pnu, dong, mountain)}
+            </Text>
+            <Text as="h2" typography="title">
+              {sale.minimum === null
+                ? t("minimumUnsaid")
+                : t("minimum", { price: formatPriceKrw(sale.minimum) })}
+            </Text>
+            {sale.appraisal !== null && (
+              <Text typography="body-small" color="tertiary">
+                {[
+                  t("appraisal", { price: formatPriceKrw(sale.appraisal) }),
+                  share !== null && t("ofAppraisal", { percent: share }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
+            )}
+          </Stack>
+          <Stack row gap="8" wrap>
+            <Badge color={sale.wait ? "blue" : "yellow"}>{waits(sale.wait)}</Badge>
+            {[...new Set(details.marks)].map((mark) => (
+              <Badge key={mark}>{mark}</Badge>
+            ))}
+          </Stack>
+          <InfoList look="cells" rows={details.glance} />
+          <Text typography="caption" color="tertiary">
+            {number}
+          </Text>
+        </Stack>
+      </PanelSection>
+      <SectionTabs
+        label={t(`way.${way}`)}
+        items={tabs.map((id) => ({ id, label: t(`tab.${id}`) }))}
+      />
+      {parts.map((part) => (
+        <PanelSection key={part} id={part} title={t(`title.${part}`)}>
+          {details[part]}
+        </PanelSection>
+      ))}
+      {details.record.length > 0 && (
+        <PanelSection id="record" title={t("title.record")}>
+          <Accordion items={details.record} />
+        </PanelSection>
+      )}
+      {details.papers.length > 0 && (
+        <PanelSection title={t("papers")}>
+          <Stack gap="12" align="start">
+            {details.papers.map(({ name, href }) => (
+              <TextButton key={href} size="body-small" href={href} newWindow>
+                {name}
+              </TextButton>
+            ))}
+          </Stack>
+        </PanelSection>
+      )}
+      <PanelSection>
+        <Text as="p" typography="caption" color="tertiary">
+          {received(way, receivedOn)}
+        </Text>
+      </PanelSection>
+    </Panel>
+  );
+}
