@@ -514,8 +514,8 @@ FIRST_BUILD_ENV = collect_lane.env_name("CURRENT_TABLE_FIRST_BUILD")
 
 
 def first_build_environment(reason, sido=""):
-    """The owner's approval (code_change.approval) as FIRST_BUILD_ENV for a national run; nothing for a run of one 시도
-    (sido_partitions.RunScope), which builds no national table, or one without the approval."""
+    """The owner's approval (code_change.approval, or the approved plan's tag) as FIRST_BUILD_ENV for a national run;
+    nothing for a run of one 시도 (sido_partitions.RunScope), which builds no national table, or one without it."""
     return {FIRST_BUILD_ENV: reason} if reason and not sido else {}
 
 
@@ -845,7 +845,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
                      **refetch.environment(lane, context.run.tags),
-                     **first_build_environment(approved, config.sido),
+                     # Past its hold, a run of the approved plan has the owner's approval too: a load whose own code
+                     # stands is in the plan only for what lies above it, and no contract entry names it.
+                     **first_build_environment(approved or context.run.tags.get(collect_lane.PLAN_TAG, ""),
+                                               config.sido),
                      **code_change.environment(lane, versions),
                      **collect_lane.engine_log_environment(),
                      **selected_tables_environment(lane, keys, context.selected_asset_keys),

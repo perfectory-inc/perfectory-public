@@ -17,8 +17,7 @@ def current_state(history, current):
     head = at = snapshots.get(str(history.get("current-snapshot-id")))
     while at and str(at["snapshot-id"]) != stands_at and (at.get("summary") or {}).get("operation") == "replace":
         at = snapshots.get(str(at.get("parent-snapshot-id")))
-    rows = ((head or {}).get("summary") or {}).get("total-records")
-    return {"empty": head is None, "built": stands_at is not None, "rows": None if rows is None else int(rows),
+    return {"empty": head is None, "built": stands_at is not None,
             "at_head": bool(at) and str(at["snapshot-id"]) == stands_at}
 
 
@@ -32,34 +31,26 @@ def above(lane, upstream):
     return found
 
 
-def held_reads(reads, states, writers, planned, upstream, approved, most):
+def held_reads(reads, states, writers, planned, upstream):
     """[{lane, table, why}] of the lanes of the plan (`planned`) that would be held for an input whose current table is
-    not there when they run. `reads` {lane: tables}, `states` {table: current_state}, `writers` {table: its lanes},
-    `approved` the lanes whose run may fill a history of over `most` rows for the first time."""
+    not there when they run. `reads` {lane: tables}, `states` {table: current_state}, `writers` {table: its lanes}.
+    A writer of the plan that runs before the lane fills the table, a first time too (lanes.py first_build_environment)."""
     held = []
     for lane in sorted(planned):
         for table in sorted(set(reads.get(lane, ())) & set(states)):
-            state, before = states[table], writers.get(table, set()) & planned & above(lane, upstream)
-            if state["empty"] or lane in writers.get(table, set()):
+            state, writing = states[table], writers.get(table, set())
+            if state["empty"] or state["at_head"] or lane in writing or writing & planned & above(lane, upstream):
                 continue
-            if before:
-                small = state["rows"] is not None and state["rows"] <= most
-                if state["built"] or small or before & approved:
-                    continue
-                why = f"first fill of {state['rows']} rows, over {most}: its writer {', '.join(sorted(before))} is not approved"
-            elif state["at_head"]:
-                continue
-            else:
-                why = "its current table does not stand at its rows and no lane before this one fills it"
-            held.append({"lane": lane, "table": table, "why": why})
+            held.append({"lane": lane, "table": table,
+                         "why": "its current table does not stand at its rows and no lane before this one fills it"})
     return held
 
 
-def check(load, planned, upstream, approved):
+def check(load, planned, upstream):
     """{"read": the inputs of `planned` that keep a current table, "built": those built once, "held": held_reads}.
     `load(table)` gives a table's catalog metadata, None when the catalog holds none."""
-    contracts, first_fill = (json.loads((collect_lane.LAKEHOUSE_CONTRACTS / name).read_text(encoding="utf-8")) for name in (
-        "industrial_complex_lakehouse_contracts.json", "lakehouse-maintenance.contract.json"))
+    contracts = json.loads((collect_lane.LAKEHOUSE_CONTRACTS / "industrial_complex_lakehouse_contracts.json")
+                           .read_text(encoding="utf-8"))
     declared = collect_lane.lakekeeper_declaration()["lanes"]
     lanes = collect_lane.contract()["collect"]["lanes"]
     # A pinned read takes the table's history at a snapshot it holds, never its current table.
@@ -78,5 +69,4 @@ def check(load, planned, upstream, approved):
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         states = {table: found for table, found in zip(kept, pool.map(state, kept), strict=True) if found}
     return {"read": len(states), "built": sum(state["built"] for state in states.values()),
-            "held": held_reads(reads, states, writers, planned, upstream, approved,
-                               first_fill["current_table_first_fill"]["max_history_rows"])}
+            "held": held_reads(reads, states, writers, planned, upstream)}
