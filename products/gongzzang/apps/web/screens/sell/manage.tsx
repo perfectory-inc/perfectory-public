@@ -18,6 +18,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { formatDay } from "@/lib/data/business";
 import { firstLacking, type Step } from "@/lib/listings/answers";
 import type { MemberAction, MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
@@ -29,9 +30,11 @@ import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
 import { townOf } from "../find/listing-card";
 import { Inquiry } from "../inquiry";
+import { useBusiness } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
 import { Answered } from "./answered";
-import { usePeople, useRepresented } from "./in-charge";
+import { CoBrokerage, Entrust, StillOffered, useDealOf } from "./brokered";
+import { usePeople } from "./in-charge";
 import {
   mainOf,
   mendsOf,
@@ -43,8 +46,60 @@ import {
 } from "./standing";
 import { photosOf, useAct } from "./use-act";
 
+/** 매물 하나. 맡긴 동안이나 중개보조원에게는 읽기만 하는 판이에요. */
+export const Manage = ({ held }: { readonly held: MyListing }): React.ReactElement =>
+  held.state.can_edit ? <Change held={held} /> : <Look held={held} />;
+
+/** 고칠 수 없는 매물: 지금 모습과, 맡긴 매물이면 그 의뢰로 가는 길. */
+function Look({ held }: { readonly held: MyListing }) {
+  const t = useTranslations("sell");
+  const router = useRouter();
+  const way = useWayOut(undefined, ROUTES.me.listings);
+  const { listing, state } = held;
+  const { listing_id: id } = listing;
+  const deal = useDealOf(id, state.contract !== null);
+  const go = (to: string) => () => router.push(to as Route);
+  const shown = state.publication === "published" && !state.hidden;
+  return (
+    <Panel
+      title={t(state.contract ? "manage.held.title" : "manage.look")}
+      {...way}
+      footer={
+        (shown || deal) && (
+          <>
+            {shown && (
+              <Button
+                block={!deal}
+                size="l"
+                color="neutral"
+                variant="weak"
+                onPress={go(ROUTES.listings.detail(id))}
+              >
+                {t("act.see")}
+              </Button>
+            )}
+            {deal && (
+              <Button block size="l" onPress={go(ROUTES.me.deal(deal.request_id))}>
+                {t("manage.held.deal")}
+              </Button>
+            )}
+          </>
+        )
+      }
+    >
+      <PanelSection>
+        <Head held={held} />
+      </PanelSection>
+      <By held={held} />
+      <PanelSection>
+        <Answered answers={answersOf(listing, photosOf(held))} />
+      </PanelSection>
+    </Panel>
+  );
+}
+
 /** 매물 하나를 고치고, 올리고, 내려요. 줄을 누르면 그 물음을 고쳐요. */
-export function Manage({ held }: { readonly held: MyListing }): React.ReactElement {
+function Change({ held }: { readonly held: MyListing }) {
   const t = useTranslations("sell");
   const router = useRouter();
   const way = useWayOut(undefined, ROUTES.me.listings);
@@ -121,8 +176,11 @@ export function Manage({ held }: { readonly held: MyListing }): React.ReactEleme
           <Notes held={held} />
         </Stack>
       </PanelSection>
+      <StillOffered held={held} onNo={() => setAsking("close")} />
       <By held={held} />
+      <CoBrokerage held={held} />
       <Rows held={held} answers={answers} />
+      <Entrust held={held} />
       {(rows.length > 0 || papers) && (
         <PanelSection>
           <List>
@@ -206,13 +264,14 @@ function PapersRow({ id, mark }: { readonly id: string; readonly mark?: ListRowP
   );
 }
 
-/** 이 매물을 맡은 사람. 이름은 대표만 볼 수 있어서 대표에게만 보이고, 누르면 다른 사람에게 맡겨요. */
+/** 이 매물을 맡은 사람. 대표가 누르면 다른 사람에게 맡겨요. */
 function By({ held }: { readonly held: MyListing }) {
   const t = useTranslations("sell.manage");
   const router = useRouter();
   const { organization_id, owner_member_id } = held.state;
-  const of = useRepresented().filter((mine) => mine.organization_id === organization_id);
-  const person = usePeople(of).get(owner_member_id ?? "");
+  const { memberships } = useBusiness();
+  const mine = memberships.find(({ organization: of }) => of.organization_id === organization_id);
+  const person = usePeople(mine ? [mine.organization] : []).get(owner_member_id ?? "");
   if (!person) return null;
   return (
     <PanelSection>
@@ -221,7 +280,9 @@ function By({ held }: { readonly held: MyListing }) {
           name={t("by")}
           title={person.called}
           note={person.does}
-          onPress={() => router.push(ROUTES.me.listingHandOver(held.listing.listing_id) as Route)}
+          {...(mine?.role === "representative" && {
+            onPress: () => router.push(ROUTES.me.listingHandOver(held.listing.listing_id) as Route),
+          })}
         />
       </List>
     </PanelSection>
@@ -352,12 +413,18 @@ function Head({ held }: { readonly held: MyListing }) {
   const { listing, state, address } = held;
   const at = standingOf(state);
   const [photo] = photosOf(held);
-  const straight = at === "shown" && state.revision === "none";
+  const { contract } = state;
+  const straight = at === "shown" && state.revision === "none" && state.can_edit;
   return (
     <Stack row gap="12" align="start">
       <Stack gap="4" grow>
         <Text typography="caption" color={STANDING_COLORS[at]} strong>
-          {t(`standing.${at}`)}
+          {contract
+            ? t("manage.held.status", {
+                starts: formatDay(contract.starts_on),
+                ends: formatDay(contract.ends_on),
+              })
+            : t(`standing.${at}`)}
         </Text>
         <Text as="h3" typography="title-small">
           {`${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`}
@@ -367,11 +434,18 @@ function Head({ held }: { readonly held: MyListing }) {
             items={[words(kindOf(listing)), address ? townOf(address) : wait("addressWait")]}
           />
         </Text>
-        {(straight || at === "down" || at === "draft") && state.closed_reason !== "reported" && (
+        {contract && (
           <Text typography="caption" color="tertiary">
-            {t(`manage.how.${straight ? "shown" : at}`)}
+            {t("manage.held.what")}
           </Text>
         )}
+        {(straight || at === "down" || at === "draft") &&
+          state.can_edit &&
+          state.closed_reason !== "reported" && (
+            <Text typography="caption" color="tertiary">
+              {t(`manage.how.${straight ? "shown" : at}`)}
+            </Text>
+          )}
       </Stack>
       {photo && <OwnThumb src={photo.src} />}
     </Stack>

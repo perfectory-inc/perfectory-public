@@ -8,7 +8,11 @@ import { ADDRESS, landAnswer, membership, PNU } from "../../selling";
 import { answerPlatform, press, refusal, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+let search = "";
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  useSearchParams: () => new URLSearchParams(search),
+}));
 vi.mock("@/screens/frame/map-board", () => ({
   MapBoard: ({ children }: { children: React.ReactNode }) => children,
   MapArea: () => null,
@@ -57,6 +61,7 @@ let sent: ReturnType<typeof answerPlatform>;
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
+  search = "";
   memberships = [membership("business")];
   offered = [];
   make = () => Response.json(MADE, { status: 201 });
@@ -214,6 +219,23 @@ describe("사무소의 매물", () => {
     press(T.go.submit);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/listings"));
     expect(sent("POST /listings/made/publish")).toHaveLength(1);
+  });
+
+  it("매매는 공동중개를 고를 수 있고, 의뢰에 제안하러 왔으면 그 의뢰로 돌아가요", async () => {
+    search = "lead=l1";
+    begin({ ...LAND, step: "open", fixing: true });
+    fireEvent.click(await screen.findByRole("checkbox", { name: /공동중개를 해요/ }));
+    press(T.go.fixed);
+    await asked(T.step.check);
+    press(T.go.submit);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/leads/l1?propose"));
+    expect(sent("PUT /listings/made/co-brokerage")).toEqual([{ agreed: true }]);
+  });
+
+  it("임대나 비공개 매물에는 공동중개가 없어요", async () => {
+    begin({ ...LAND, answers: { ...LAND.answers, visibility: "private" }, step: "open" });
+    await asked(T.step.open);
+    expect(screen.queryByRole("checkbox", { name: /공동중개를 해요/ })).toBeNull();
   });
 
   it("소속이 둘이면 고른 이름으로 올려요", async () => {

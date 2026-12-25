@@ -32,12 +32,14 @@ import { useMembership } from "../frame/member";
 import { Failure } from "../gate/pieces";
 import { BusinessCards } from "./business-cards";
 import { useIdentityAgain } from "./identity-again";
+import { useOffice } from "./use-business";
 
 /** 내 정보의 첫 판: 누구인지, 어디 소속인지, 바꾸고 나가는 길. */
 export function MePanel(): React.ReactElement {
   const t = useTranslations("me");
   const router = useRouter();
   const narrow = useNarrow();
+  const office = useOffice();
   const identity = useIdentityAgain(() => toast(t("identity.done")));
   return (
     <Panel
@@ -57,6 +59,18 @@ export function MePanel(): React.ReactElement {
       <Contact />
       <HeldNote />
       <BusinessCards />
+      {narrow && !office && (
+        <PanelSection>
+          <List>
+            <ListRow
+              icon="search"
+              title={t("help.title")}
+              note={t("help.note")}
+              href={ROUTES.me.help}
+            />
+          </List>
+        </PanelSection>
+      )}
       <PanelSection>
         <Stack gap="12">
           <Failure of={identity.error} fallback={t("identity.failed")} />

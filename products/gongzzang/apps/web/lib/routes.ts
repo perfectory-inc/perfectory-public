@@ -38,6 +38,8 @@ export const ROUTES = {
   listings: {
     index: "/listings",
     new: "/listings/new",
+    /** 새로 올려서 그 매수 의뢰에 제안해요. */
+    newForLead: (lead: string) => `/listings/new?lead=${lead}` as const,
     detail: (id: string) => `/listings/${id}` as const,
   },
   /** 산업단지 목록의 옛 주소. 지금은 지도의 목록이에요 (`next.config.ts` 가 보내요). */
@@ -64,6 +66,8 @@ export const ROUTES = {
     organizationInvite: (id: string) => `/me/business/${id}/invite` as const,
     organizationPerson: (id: string, member: string) =>
       `/me/business/${id}/people/${member}` as const,
+    /** 휴대폰의 「팔기」 첫 화면. */
+    sell: "/me/sell",
     /** 내 매물. 매물 하나는 그 옆의 판이에요 (`(authenticated)/me/listings`). */
     listings: "/me/listings",
     listing: (id: string) => `/me/listings/${id}` as const,
@@ -85,6 +89,7 @@ export const ROUTES = {
     help: "/me/help",
     /** 중개 맡기기(팔기). `listing` 은 맡길 내 매물이에요. */
     agent: "/me/agent",
+    agentFor: (listing: string) => `/me/agent?listing=${listing}` as const,
     /** 사무소가 받은 매수 의뢰와 활동지역 (`(authenticated)/me/leads`). */
     leads: "/me/leads",
     lead: (id: string) => `/me/leads/${id}` as const,

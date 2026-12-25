@@ -22,6 +22,7 @@ import { countText, useListings } from "@/lib/listings/use-listings";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
 import { Seen } from "@/parts/card";
+import { useToldCard } from "../deals/told-card";
 import { useListingCard } from "./listing-card";
 
 type Cards = NonNullable<PanelProps<ListingSort>["cards"]>;
@@ -36,6 +37,7 @@ export function useListingCards(): { readonly cards: Cards; readonly failed: boo
   const { list, count } = useListings();
   const { stack, open } = usePanelStack();
   const cardOf = useListingCard();
+  const told = useToldCard();
   const locked = useLocked(count?.locked_count ?? 0);
   const opened = stack.entries.findLast(({ kind }) => kind === "listing")?.id;
   const failed = list.isLoadingError;
@@ -43,7 +45,8 @@ export function useListingCards(): { readonly cards: Cards; readonly failed: boo
 
   const items = ((): PanelCard[] => {
     if (failed) return [asCard("failed", <Failed again={() => void list.refetch()} />)];
-    if (views.length === 0) return [asCard("none", <None />), ...locked];
+    if (views.length === 0)
+      return [...told, asCard("none", <None told={told.length > 0} />), ...locked];
     const cards = views.map((view): PanelCard => {
       const id = view.listing.listing_id;
       return cardOf(view, {
@@ -51,7 +54,7 @@ export function useListingCards(): { readonly cards: Cards; readonly failed: boo
         onPress: () => open({ kind: "listing", id, view: "summary" }),
       });
     });
-    return cards.toSpliced(LOCKED_AT, 0, ...locked);
+    return [...told, ...cards.toSpliced(LOCKED_AT, 0, ...locked)];
   })();
   const next = () => void list.fetchNextPage();
   if (list.isFetchNextPageError) items.push(asCard("more", <Failed again={next} />));
@@ -99,24 +102,33 @@ export function Failed({ again }: { readonly again: () => void }) {
   );
 }
 
-function None() {
+function None({ told }: { readonly told: boolean }) {
   const t = useTranslations("find.list");
+  const helped = useTranslations("deals.help.told")("none");
+  const router = useRouter();
   const { filters } = useFind();
   const filtered = Object.keys(filters).length > 0;
   return (
     <Result
       title={t("none")}
-      description={t(filtered ? "noneFiltered" : "noneWhat")}
+      description={told ? helped : t(filtered ? "noneFiltered" : "noneWhat")}
       action={
-        filtered && (
-          <Button
-            color="neutral"
-            variant="weak"
-            onPress={() => changeFind({ filters: DEFAULT_LISTING_FILTERS })}
-          >
-            {t("clear")}
-          </Button>
-        )
+        <Stack row gap="8">
+          {filtered && (
+            <Button
+              color="neutral"
+              variant="weak"
+              onPress={() => changeFind({ filters: DEFAULT_LISTING_FILTERS })}
+            >
+              {t("clear")}
+            </Button>
+          )}
+          {!told && (
+            <Button variant="weak" onPress={() => router.push(ROUTES.me.help as Route)}>
+              {t("help")}
+            </Button>
+          )}
+        </Stack>
       }
     />
   );
@@ -135,9 +147,18 @@ function useLocked(count: number): PanelCard[] {
       label,
       onPress: () => setOpen(!open),
       foot: open && (
-        <Button variant="weak" onPress={() => router.push(ROUTES.me.business as Route)}>
-          {t("verify")}
-        </Button>
+        <Stack row gap="8" wrap>
+          <Button variant="weak" onPress={() => router.push(ROUTES.me.business as Route)}>
+            {t("verify")}
+          </Button>
+          <Button
+            color="neutral"
+            variant="weak"
+            onPress={() => router.push(ROUTES.me.help as Route)}
+          >
+            {t("help")}
+          </Button>
+        </Stack>
       ),
       children: (
         <Stack row gap="12" align={open ? "start" : "center"}>

@@ -15,6 +15,11 @@ export type ListingFilterSpec = {
 /** The listing filters, in the contract's order: the ones the platform's list takes in a CQL2 filter. */
 export const LISTING_FILTERS = catalog.filters as readonly ListingFilterSpec[];
 
+/** The amounts a range filter's slider stops at. */
+export const stopsOf = (name: string): number[] => [
+  ...(LISTING_FILTERS.find((spec) => spec.name === name)?.slider?.stops ?? []),
+];
+
 /** A range filter's two bounds; an unset bound is unbounded. */
 export type RangeValue = [number | undefined, number | undefined];
 

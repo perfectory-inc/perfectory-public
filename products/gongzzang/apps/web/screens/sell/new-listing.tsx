@@ -3,28 +3,35 @@
 
 import type { Organization } from "@perfectory/platform/member";
 import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
-import { Button, Panel, PanelSection, Skeleton, toast, useNarrow } from "@perfectory/ui";
+import { Button, Checkbox, Panel, PanelSection, Skeleton, toast } from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { answerTerms, chosenOf } from "@/lib/data/membership";
 import { BLANK, isSaid, isSpare, type Step, stepAfter, stepsOf } from "@/lib/listings/answers";
-import { actOnListing, createListing, MY_LISTINGS_KEY } from "@/lib/listings/mutations";
+import {
+  actOnListing,
+  agreeToShare,
+  createListing,
+  MY_LISTINGS_KEY,
+} from "@/lib/listings/mutations";
 import type { Listing } from "@/lib/listings/platform";
 import { createListingBody } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
+import { useFirmName } from "../deals/terms";
 import { WaitingPanel } from "../frame/waiting-panel";
 import { Inquiry } from "../inquiry";
 import { useBusiness } from "../me/use-business";
-import { useWayOut } from "../me/way-out";
+import { useSellOut } from "../me/way-out";
 import { Answered } from "./answered";
 import { Asking } from "./asking";
 import { AskingBoard } from "./asking-board";
 import type { Asks } from "./check-step";
+import { Ready, ToAgent } from "./home";
 import { NotSaved } from "./not-saved";
 import { useUploads } from "./uploads";
 import { useWriting, type Writing } from "./writing";
@@ -36,15 +43,11 @@ const CheckStep = dynamic(() => import("./check-step").then((loaded) => loaded.C
 /** 새 매물의 적던 답이 이 창에 남는 이름. */
 export const NEW_DRAFT = "gongzzang:listing:new";
 
-/** 닫으면 PC 는 지도로, 휴대폰은 「팔기」로. */
-const useLeaveNew = () =>
-  useWayOut(useNarrow() ? ROUTES.me.listings : undefined, ROUTES.listings.index);
-
 /** 매물 올리기(`/listings/new`). 소속이 곧 올릴 자격이라 먼저 소속을 읽어요. */
 export function NewListing(): React.ReactElement {
   const t = useTranslations("sell");
   const business = useBusiness();
-  const way = useLeaveNew();
+  const way = useSellOut();
   const { memberships } = business;
   const listers = memberships
     .filter(({ role, organization }) => role !== "assistant" && organization.standing === "open")
@@ -75,7 +78,7 @@ export function NewListing(): React.ReactElement {
 function CannotYet({ why }: { readonly why: "none" | "assistant" | "paused" }) {
   const t = useTranslations("sell");
   const router = useRouter();
-  const way = useLeaveNew();
+  const way = useSellOut();
   return (
     <Panel title={t("title")} {...way}>
       <PanelSection look="question" title={t(`why.${why}`)} description={t(`why.${why}What`)}>
@@ -86,26 +89,42 @@ function CannotYet({ why }: { readonly why: "none" | "assistant" | "paused" }) {
         ) : (
           <Inquiry />
         )}
+        {why === "none" && (
+          <>
+            <ToAgent />
+            <Ready />
+          </>
+        )}
       </PanelSection>
     </Panel>
   );
 }
 
 /**
- * 적은 답을 `lister` 의 매물로 만들어요. 사무소의 것은 바로 올리고, 직거래는 회원이 고른 약관(`agreed`)을 남긴 뒤 소유
- * 확인으로 가요.
+ * 적은 답을 `lister` 의 매물로 만들어요. 사무소의 것은 바로 올리고(`share` 면 공동중개도 켜요), 직거래는 회원이 고른
+ * 약관(`agreed`)을 남긴 뒤 소유 확인으로 가요.
  */
-function useSend(writing: Writing, lister: Organization, agreed: readonly string[]) {
+function useSend(
+  writing: Writing,
+  lister: Organization,
+  { agreed, share }: { readonly agreed: readonly string[]; readonly share: boolean },
+) {
   const t = useTranslations("sell");
   const router = useRouter();
   const queryClient = useQueryClient();
   const { draft, answers } = writing;
+  const lead = useSearchParams().get("lead");
   /** 올리고, 다음에 갈 곳을 답해요. 못 올려도 매물은 저장돼 있어요. */
   const publish = async (listing: Listing): Promise<string> => {
     try {
       await actOnListing(listing, { step: "publish" });
+      if (share) {
+        await agreeToShare(listing.listing_id, true).catch(() =>
+          toast(t("open.coFailed"), { done: false }),
+        );
+      }
       toast(t("done.publish"));
-      return ROUTES.me.listings;
+      return lead ? ROUTES.me.leadProposal(lead) : ROUTES.me.listings;
     } catch (error) {
       toast(refusalDetail(error, t("notSaved.publish")), { done: false });
       return ROUTES.me.listing(listing.listing_id);
@@ -163,7 +182,7 @@ function Steps({
   readonly first: Organization;
 }) {
   const t = useTranslations("sell");
-  const way = useLeaveNew();
+  const way = useSellOut();
   const writing = useWriting(NEW_DRAFT, () => ({ answers: BLANK, step: "kind", fixing: false }));
   const { draft, answers, go, register } = writing;
   const uploads = useUploads(writing.change);
@@ -172,7 +191,10 @@ function Steps({
   const { step, fixing } = draft;
   const last = step === "check";
   const { asks, agreed } = useAgreed(last && lister.kind === "business");
-  const send = useSend(writing, lister, agreed);
+  const [co, setCo] = useState(false);
+  const shares =
+    lister.kind === "brokerage" && answers.deal_type === "sale" && answers.visibility !== "private";
+  const send = useSend(writing, lister, { agreed, share: shares && co });
   const steps = stepsOf(answers);
   const at = steps.indexOf(step);
   const before = fixing ? undefined : steps[at - 1];
@@ -227,6 +249,7 @@ function Steps({
           },
         })}
       >
+        {step === "open" && shares && <Share on={co} onChange={setCo} />}
         {last && (
           <CheckStep
             answers={answers}
@@ -239,4 +262,17 @@ function Steps({
       </Asking>
     </AskingBoard>
   );
+}
+
+/** 사무소의 매매를 올리며 우리 중개법인과 공동중개할지. */
+function Share({
+  on,
+  onChange,
+}: {
+  readonly on: boolean;
+  readonly onChange: (on: boolean) => void;
+}) {
+  const t = useTranslations("sell.open");
+  const firm = useFirmName();
+  return <Checkbox label={t("co", { firm })} help={t("coWhat")} checked={on} onChange={onChange} />;
 }

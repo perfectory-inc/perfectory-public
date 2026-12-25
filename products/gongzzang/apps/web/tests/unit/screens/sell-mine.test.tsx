@@ -7,6 +7,7 @@ import type { ListingState, MyListing } from "@/lib/listings/mutations";
 import { HandOver } from "@/screens/sell/hand-over";
 import { HeldListing } from "@/screens/sell/held-listing";
 import { MyListings } from "@/screens/sell/my-listings";
+import { dealOf, NOTICE } from "../../deals";
 import { held, landAnswer, membership, PNU, register, unit } from "../../selling";
 import { answerPlatform, press, refusal, show, words } from "../../show";
 
@@ -44,10 +45,11 @@ let handed: () => Response;
 let memberships: unknown[];
 let people: unknown[];
 let buildings: () => Response;
+let deals: unknown[];
 let sent: ReturnType<typeof answerPlatform>;
 
 function ofOffice(call: string) {
-  if (call.endsWith("/members")) return Response.json(people);
+  if (call.endsWith("/colleagues")) return Response.json(people);
   if (call.endsWith("/listing-counts")) return Response.json([{ member_id: "b", count: 2 }]);
   return handed();
 }
@@ -58,16 +60,23 @@ beforeEach(() => {
   memberships = [];
   people = [];
   pages = {};
+  deals = [];
   buildings = () => Response.json(register([]));
   step = () => Response.json(newest);
   handed = () => Response.json({ count: 1 });
   sent = answerPlatform((call) => {
-    if (call === "GET /me/memberships") return Response.json(memberships);
-    if (call === "GET /me/claims") return Response.json([]);
+    const said = {
+      "GET /me/memberships": memberships,
+      "GET /me/claims": [],
+      "GET /me/deal-requests": { items: deals, next_page_token: null },
+      "GET /deal-notice": NOTICE,
+      "GET /listings/one?view=mine": newest,
+    }[call];
+    if (said) return Response.json(said);
     if (call.includes(" /organizations/")) return ofOffice(call);
     if (call.startsWith("GET /listings?")) return pages[call.replace("GET /listings?", "")]?.();
-    if (call === "GET /listings/one?view=mine") return Response.json(newest);
-    if (call.startsWith("POST /listings/one/") || call === "PUT /listings/one") return step();
+    if (call.startsWith("POST /listings/one/") || call.startsWith("PUT /listings/one"))
+      return step();
     return landAnswer(call, buildings);
   });
 });
@@ -324,6 +333,57 @@ describe("매물 하나", () => {
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
+  describe("중개법인과 함께", () => {
+    const M = T.manage;
+    const shown = ["published", "none"] as const;
+
+    it("보이는 직거래 매매는 맡길 수 있고, 이미 맡긴 의뢰가 있으면 그리로 가요", async () => {
+      await open(shown);
+      fireEvent.click(await screen.findByRole("button", { name: new RegExp(M.entrust.title) }));
+      expect(router.push).toHaveBeenLastCalledWith("/me/agent?listing=one");
+      cleanup();
+      deals = [dealOf({ side: "sell", listing_id: "one", status: "received" })];
+      await open(shown);
+      fireEvent.click(await screen.findByRole("button", { name: new RegExp(M.entrust.asked) }));
+      expect(router.push).toHaveBeenLastCalledWith("/me/contact/deal/r1");
+    });
+
+    it("맡긴 동안에는 읽기만 하고, 언제까지인지와 의뢰로 가는 길이 있어요", async () => {
+      deals = [dealOf({ side: "sell", listing_id: "one" })];
+      const contract = { starts_on: "2026-12-02", ends_on: "2027-03-01" };
+      await open(shown, { state: { contract, can_edit: false } });
+      expect(screen.getByText(/중개 맡김 · 2026.*2027/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: T.act.close })).toBeNull();
+      fireEvent.click(await screen.findByRole("button", { name: M.held.deal }));
+      expect(router.push).toHaveBeenLastCalledWith("/me/contact/deal/r1");
+    });
+
+    it("사무소의 매매는 공동중개를 켜고 꺼요", async () => {
+      await open(shown, { listing: { transaction_method: "brokerage" } });
+      fireEvent.click(await screen.findByRole("switch"));
+      await waitFor(() =>
+        expect(sent("PUT /listings/one/co-brokerage")).toEqual([{ agreed: true }]),
+      );
+      expect(await screen.findByText(M.co.on)).toBeTruthy();
+      cleanup();
+      await open(shown, {
+        listing: { transaction_method: "brokerage", visibility: "private" },
+      });
+      expect(screen.queryByRole("switch")).toBeNull();
+    });
+
+    it("아직 내놓고 있는지 물으면 답하고, 아니면 내릴지 물어요", async () => {
+      await open(shown, { state: { asked_at: "2026-12-24T00:00:00Z" } });
+      press(M.still.no);
+      expect(screen.getByRole("dialog", { name: T.ask.close.title })).toBeTruthy();
+      answer(T.ask.stay);
+      step = () => Response.json({ ask_next_on: "2027-01-24", buyer_matched: true });
+      press(M.still.yes);
+      expect(await screen.findByText(M.still.matched)).toBeTruthy();
+      expect(sent("POST /listings/one/still-offered")).toEqual([{}]);
+    });
+  });
+
   it("없는 매물은 없다고 말해요", async () => {
     newest = held();
     sent = answerPlatform(() => refusal(404, "no_listing"));
@@ -338,7 +398,6 @@ describe("담당자 바꾸기", () => {
     member_id,
     name,
     role,
-    contact_hint: null,
     joined_at: "2026-12-01T00:00:00Z",
     roster: null,
   });
@@ -378,13 +437,12 @@ describe("담당자 바꾸기", () => {
     expect(router.push).toHaveBeenLastCalledWith("/me/listings/hand-over");
   });
 
-  it("대표가 아니면 사람을 묻지 않아요", async () => {
+  it("대표가 아니어도 누가 맡았는지는 보고, 바꾸지는 못해요", async () => {
     memberships = [membership("brokerage", { role: "broker" })];
     show(<MyListings>{null}</MyListings>);
     fireEvent.click(await screen.findByRole("radio", { name: T.mine.office.brokerage }));
-    await screen.findAllByRole("button", { name: /^토지 매매/ });
+    expect(await screen.findByText("담당 나소속")).toBeTruthy();
     expect(screen.queryByRole("button", { name: T.mine.handOver })).toBeNull();
-    expect(sent("GET /organizations/brokerage/members")).toEqual([]);
   });
 
   it("끝난 매물은 빼고 끝까지 읽고, 실제로 바뀌는 것만 세어 넘겨요", async () => {
