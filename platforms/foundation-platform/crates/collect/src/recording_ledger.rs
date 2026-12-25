@@ -5,7 +5,9 @@ use std::sync::{Mutex, MutexGuard};
 use anyhow::{ensure, Context as _};
 use async_trait::async_trait;
 use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
-use collection_domain::{BronzeObject, CollectionError, IngestionRun, SourceCatalogEntry};
+use collection_domain::{
+    BronzeObject, CollectionError, IngestionRun, SchemaProfile, SourceCatalogEntry,
+};
 use foundation_shared_kernel::ids::SourceCatalogId;
 use serde::Serialize;
 use serde_json::{json, Value as JsonValue};
@@ -182,5 +184,12 @@ impl BronzeIngestUnitOfWork for RecordingLedger {
     ) -> Result<BronzeObject, CollectionError> {
         lock(&self.objects)?.push(object.clone());
         Ok(object.clone())
+    }
+
+    async fn upsert_schema_profile(
+        &self,
+        profile: &SchemaProfile,
+    ) -> Result<SchemaProfile, CollectionError> {
+        Ok(profile.clone())
     }
 }

@@ -41,6 +41,11 @@ use foundation_publisher_collection::bronze_file_landing;
 use foundation_publisher_collection::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
 use foundation_publisher_collection::bronze_object_storage;
+#[cfg(test)]
+use foundation_publisher_collection::{bronze_schema_profile, page_collector};
+#[cfg(test)]
+#[allow(dead_code)]
+mod industrial_complex_address_source_collect;
 use foundation_publisher_silver::building_register_floor_silver_export;
 use foundation_publisher_silver::hub_provider_release;
 mod bronze_ledger_objects;

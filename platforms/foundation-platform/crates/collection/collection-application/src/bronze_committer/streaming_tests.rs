@@ -13,7 +13,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use chrono::{NaiveDate, Utc};
 use collection_domain::{
-    BronzeObject, CollectionError, IngestionRun, SnapshotBasis, SnapshotGranularity,
+    BronzeObject, CollectionError, IngestionRun, SchemaProfile, SnapshotBasis, SnapshotGranularity,
     SourceCatalogEntry,
 };
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
@@ -98,6 +98,13 @@ impl BronzeIngestUnitOfWork for RecordingUow {
     ) -> Result<BronzeObject, CollectionError> {
         lock(&self.recorded).push(object.clone());
         Ok(object.clone())
+    }
+
+    async fn upsert_schema_profile(
+        &self,
+        profile: &SchemaProfile,
+    ) -> Result<SchemaProfile, CollectionError> {
+        Ok(profile.clone())
     }
 }
 

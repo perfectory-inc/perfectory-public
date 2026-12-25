@@ -21,6 +21,9 @@ use serde_json::Value as JsonValue;
 use uuid::Uuid;
 
 use crate::ports::BronzeIngestUnitOfWork;
+use crate::public_data_bronze_plan::{
+    PublicDataBronzePagePlan, PublicDataBronzePlanError, PublicDataPageRequest,
+};
 
 /// The `bronze_object` row of this source at `object_key`, settled against `checksum_sha256`: none ->
 /// `Ok(None)` (the key is the run's to write); the same checksum -> idempotent success (already
@@ -107,7 +110,8 @@ pub struct BronzeCommitOutcome {
 /// Outcome returned by a successful streaming bulk commit.
 ///
 /// Richer than [`BronzeCommitOutcome`] because the streaming bulk callers (hub.go.kr / V-World bulk
-/// lanes) carry the streamed size + the recorded `bronze_object` id forward in their run evidence. `size_bytes`/
+/// lanes) carry the streamed size + the recorded `bronze_object` id forward in their run evidence —
+/// the same way [`PublicDataPageCommitOutcome`] carries the page id + plan. `size_bytes`/
 /// `bronze_object_id` are the streamed write's values (normal path), the existing row's values
 /// (idempotent skip), or the GET-rehash + newly recorded row's values (recovery).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -122,9 +126,68 @@ pub struct StreamingBronzeCommitOutcome {
     pub bronze_object_id: BronzeObjectId,
 }
 
+/// Raw data.go.kr page identity + payload handed to
+/// [`BronzeCommitter::commit_public_data_page`], generic over the lane request `Req`.
+///
+/// The committer OWNS the key-compile step: it takes these raw inputs and internally runs
+/// the lane's Bronze plan (via [`PublicDataPageRequest::compile_bronze_page_plan`]) to derive the
+/// object key, checksum, dedupe key, and the `bronze_object` record — instead of the caller
+/// pre-building a [`PlannedBronzeObject`].
+#[derive(Clone, Debug)]
+pub struct PublicDataPageCommitInput<'a, Req> {
+    /// Stable lowercase source slug, for example `industrylandorkr__industrial_complex`.
+    pub source_slug: &'a str,
+    /// Ingestion date recorded as run context (the readable object key is not date-partitioned).
+    pub ingest_date: NaiveDate,
+    /// Ingestion run that owns the page (used by the per-lane plan).
+    pub ingestion_run_id: IngestionRunId,
+    /// Provider request parameters for this page.
+    pub request: Req,
+    /// Raw provider response bytes, stored unchanged in Bronze.
+    pub raw_payload: Vec<u8>,
+    /// Parsed provider response used only for metadata and schema profiling.
+    pub payload: JsonValue,
+    /// Source catalog entry that produced the object (recorded on the `bronze_object` row).
+    pub source_catalog_id: SourceCatalogId,
+    /// UTC timestamp recorded as both `collected_at` and `created_at` on the row.
+    pub collected_at: DateTime<Utc>,
+    /// MIME content type stored with the object and on the row.
+    pub content_type: String,
+    /// Cache-Control header stored with the object.
+    pub cache_control: String,
+}
+
+/// Outcome of committing one data.go.kr page, carrying back the compiled shared plan.
+///
+/// The caller still needs the compiled [`PublicDataBronzePagePlan`] downstream (schema-profile
+/// upserts + the run's logical-record / size accounting), so the committer returns it here instead
+/// of forcing the caller to recompile it.
+#[derive(Clone, Debug)]
+pub struct PublicDataPageCommitOutcome {
+    /// Object key written and recorded.
+    pub object_key: String,
+    /// Lowercase hex SHA-256 of the committed payload.
+    pub checksum_sha256: String,
+    /// Identifier of the recorded `bronze_object` row.
+    pub bronze_object_id: BronzeObjectId,
+    /// The compiled plan the committer derived, for downstream schema-profile + accounting reuse.
+    /// Its `raw_payload` is empty: the bytes went to storage, and a page is held once.
+    pub plan: PublicDataBronzePagePlan,
+}
+
 /// Error returned by a Bronze commit.
 #[derive(Debug, thiserror::Error)]
 pub enum BronzeCommitError {
+    /// The raw page identity could not be compiled into a Bronze object key/plan.
+    ///
+    /// Raised before any storage write or metadata record: the committer owns the key-compile step,
+    /// so an invalid request surfaces here.
+    #[error("failed to compile Bronze object plan: {source}")]
+    Plan {
+        /// Underlying per-lane Bronze plan error.
+        #[source]
+        source: PublicDataBronzePlanError,
+    },
     /// The object storage write failed before the metadata row could be recorded.
     #[error("failed to write Bronze object to storage: {key}: {source}")]
     Storage {
@@ -761,6 +824,94 @@ impl BronzeCommitter {
             checksum_sha256: rehash.checksum_sha256,
             size_bytes: rehash.size_bytes,
             bronze_object_id,
+        })
+    }
+
+    /// Commits one data.go.kr page from its RAW identity + payload — the SINGLE generic page-commit
+    /// path every data.go.kr page lane uses.
+    ///
+    /// The committer owns the key-compile step: it runs the lane's Bronze plan through
+    /// [`PublicDataPageRequest::compile_bronze_page_plan`] to derive the object key, checksum, dedupe
+    /// key, and the `bronze_object` record, then routes the result through the SAME shared
+    /// [`commit`](Self::commit) write+record+recovery core. A new page lane is a new
+    /// [`PublicDataPageRequest`] impl, not a new commit method.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BronzeCommitError::Plan`] when the raw identity cannot be compiled into a valid
+    /// Bronze object key/plan, [`BronzeCommitError::Storage`] when the storage write fails (no
+    /// metadata is recorded), [`BronzeCommitError::Record`] when the object was written but its
+    /// metadata row could not be recorded, or [`BronzeCommitError::ChecksumConflict`] when an existing
+    /// object at the key holds different content than this run's payload.
+    pub async fn commit_public_data_page<Writer, Uow, Req>(
+        &self,
+        writer: &Writer,
+        uow: &Uow,
+        input: PublicDataPageCommitInput<'_, Req>,
+    ) -> Result<PublicDataPageCommitOutcome, BronzeCommitError>
+    where
+        Writer: BronzeRawObjectWriter + ?Sized,
+        Uow: BronzeIngestUnitOfWork + ?Sized,
+        Req: PublicDataPageRequest,
+    {
+        // Each lane supplies its partition shape, validation, logical-items pointer and candidate-key
+        // suffixes through the trait.
+        let mut plan = input
+            .request
+            .compile_bronze_page_plan(
+                input.source_slug,
+                input.ingest_date,
+                input.ingestion_run_id,
+                input.raw_payload,
+                input.payload,
+            )
+            .map_err(|source| BronzeCommitError::Plan { source })?;
+
+        let record = BronzeObject {
+            id: BronzeObjectId::new(Uuid::new_v4()),
+            source_catalog_id: input.source_catalog_id,
+            ingestion_run_id: input.ingestion_run_id,
+            source_record_id: None,
+            source_partition_key: Some(plan.source_partition_key.clone()),
+            source_identity_key: plan.source_identity_key.clone(),
+            dedupe_key: plan.dedupe_key.clone(),
+            request_params: plan.request_params.clone(),
+            object_key: plan.object_key.clone(),
+            checksum_sha256: plan.checksum_sha256.clone(),
+            content_type: input.content_type.clone(),
+            size_bytes: plan.size_bytes,
+            logical_record_count: Some(plan.logical_record_count),
+            collected_at: input.collected_at,
+            snapshot_period: plan.snapshot_period.clone(),
+            snapshot_date: plan.snapshot_date,
+            snapshot_granularity: plan.snapshot_granularity,
+            snapshot_basis: plan.snapshot_basis,
+            provider_file_id: None,
+            provider_file_name: None,
+            provider_updated_at: None,
+            effective_date: None,
+            created_at: input.collected_at,
+        };
+        let bronze_object_id = record.id;
+
+        let planned = PlannedBronzeObject {
+            object_key: plan.object_key.as_str().to_owned(),
+            // Moved, not copied: the outcome's plan is read for its accounting and schema
+            // observations, never for the bytes.
+            payload: BronzePayload::InMemory(std::mem::take(&mut plan.raw_payload)),
+            content_type: input.content_type,
+            cache_control: input.cache_control,
+            checksum_sha256: plan.checksum_sha256.clone(),
+            record,
+        };
+
+        let outcome = self.commit(writer, uow, planned).await?;
+
+        Ok(PublicDataPageCommitOutcome {
+            object_key: outcome.object_key,
+            checksum_sha256: outcome.checksum_sha256,
+            bronze_object_id,
+            plan,
         })
     }
 }

@@ -6,13 +6,16 @@ use collection_application::ports::{
     CompleteIngestionRunCommand,
 };
 use collection_domain::{
-    BronzeObject, CollectionError, IngestionRun, IngestionRunStatus, SourceCatalogEntry,
+    BronzeObject, CollectionError, IngestionRun, IngestionRunStatus, SchemaProfile,
+    SourceCatalogEntry,
 };
 use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
 use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
-use crate::row_map::{row_to_bronze_object, row_to_ingestion_run, row_to_source_catalog_entry};
+use crate::row_map::{
+    row_to_bronze_object, row_to_ingestion_run, row_to_schema_profile, row_to_source_catalog_entry,
+};
 
 const SOURCE_CATALOG_COLUMNS: &str = "id, slug, name, provider, dataset_name, base_url, auth_kind,
  payload_format, license_name, license_url, terms_url, collection_frequency, is_active,
@@ -27,6 +30,10 @@ const BRONZE_OBJECT_COLUMNS: &str = "id, source_catalog_id, ingestion_run_id, so
  checksum_sha256, content_type, size_bytes, logical_record_count, collected_at, snapshot_period,
  snapshot_date, snapshot_granularity, snapshot_basis, provider_file_id, provider_file_name,
  provider_updated_at, effective_date, created_at";
+
+const SCHEMA_PROFILE_COLUMNS: &str = "id, source_catalog_id, ingestion_run_id, field_path,
+ observed_type, nonnull_count, null_count, sample_values, candidate_key_score, profiled_at,
+ created_at, updated_at, version";
 
 fn map_sqlx(error: &sqlx::Error) -> CollectionError {
     CollectionError::Infrastructure(error.to_string())
@@ -161,6 +168,25 @@ impl BronzeIngestRepository for PgBronzeIngestRepository {
 
         rows.iter().map(row_to_bronze_object).collect()
     }
+
+    async fn list_schema_profiles_by_run(
+        &self,
+        run_id: IngestionRunId,
+    ) -> Result<Vec<SchemaProfile>, CollectionError> {
+        let query = format!(
+            "SELECT {SCHEMA_PROFILE_COLUMNS}
+             FROM catalog.schema_profile
+             WHERE ingestion_run_id = $1
+             ORDER BY field_path"
+        );
+        let rows = sqlx::query(&query)
+            .bind(run_id.as_uuid())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|error| map_sqlx(&error))?;
+
+        rows.iter().map(row_to_schema_profile).collect()
+    }
 }
 
 #[async_trait]
@@ -233,6 +259,48 @@ impl BronzeIngestUnitOfWork for PgBronzeIngestUnitOfWork {
             .await
             .map_err(|error| map_sqlx(&error))?;
         record_bronze_object_on(&mut connection, object).await
+    }
+
+    async fn upsert_schema_profile(
+        &self,
+        profile: &SchemaProfile,
+    ) -> Result<SchemaProfile, CollectionError> {
+        let nonnull_count = u64_to_i64("nonnull_count", profile.nonnull_count)?;
+        let null_count = u64_to_i64("null_count", profile.null_count)?;
+        let query = format!(
+            "INSERT INTO catalog.schema_profile
+             ({SCHEMA_PROFILE_COLUMNS})
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+             ON CONFLICT (ingestion_run_id, field_path) DO UPDATE
+             SET observed_type = EXCLUDED.observed_type,
+                 nonnull_count = EXCLUDED.nonnull_count,
+                 null_count = EXCLUDED.null_count,
+                 sample_values = EXCLUDED.sample_values,
+                 candidate_key_score = EXCLUDED.candidate_key_score,
+                 profiled_at = EXCLUDED.profiled_at,
+                 updated_at = now(),
+                 version = catalog.schema_profile.version + 1
+             RETURNING {SCHEMA_PROFILE_COLUMNS}"
+        );
+        let row = sqlx::query(&query)
+            .bind(profile.id.as_uuid())
+            .bind(profile.source_catalog_id.as_uuid())
+            .bind(profile.ingestion_run_id.as_uuid())
+            .bind(profile.field_path.trim())
+            .bind(profile.observed_type.wire_name())
+            .bind(nonnull_count)
+            .bind(null_count)
+            .bind(&profile.sample_values)
+            .bind(profile.candidate_key_score)
+            .bind(profile.profiled_at)
+            .bind(profile.created_at)
+            .bind(profile.updated_at)
+            .bind(profile.version)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|error| map_sqlx(&error))?;
+
+        row_to_schema_profile(&row)
     }
 }
 
