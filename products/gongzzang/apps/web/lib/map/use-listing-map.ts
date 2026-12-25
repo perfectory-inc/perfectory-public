@@ -1,17 +1,21 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { type Find, type Spot, ZOOMS } from "@/lib/listings/address";
 import { fetchListing, listingPanelKey, listingTilesUrl } from "@/lib/listings/platform";
 import { changeFind } from "@/lib/listings/use-find";
 import { bringToSight, fitToSight, inSight } from "@/lib/map/bring-to-sight";
+import { dotsOf } from "@/lib/map/dots-of";
 import { foundationVectorUnitLayerIds, markOpened } from "@/lib/map/foundation-vector-fill-layers";
+import { LISTING_FONT, type TagWords, tagLetters } from "@/lib/map/listing-images";
 import { type MapboxGLLike, setupMapboxRuntime } from "@/lib/map/listing-map-runtime";
 import {
   drawKept,
   drawListings,
   fillPoints,
   LISTING_OPENED_SOURCE_ID,
+  measureTags,
 } from "@/lib/map/listing-points";
 import { useOpenedParcel } from "@/lib/map/use-opened-parcel";
 import { loadNaverMaps } from "@/lib/naver-maps";
@@ -121,6 +125,15 @@ function followComplexes(mapbox: MapboxGLLike, container: HTMLElement) {
   settled();
 }
 
+function useTagWords(): TagWords {
+  const kind = useTranslations("listings.values.Category");
+  const asked = useTranslations("find.map.tag");
+  return {
+    category: { factory: kind("factory"), warehouse: kind("warehouse"), land: kind("land") },
+    price: { sale: asked("sale"), rent: asked("rent"), deposit: asked("deposit") },
+  };
+}
+
 /** The one map of the screens: built once in `container`, it follows the address and the panels. */
 export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wanted) {
   const container = useRef<HTMLDivElement>(null);
@@ -136,7 +149,7 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
 
   // The map is built once. What it calls changes with every address, and an effect keyed on it would tear the whole map
   // down on every press; these keep the latest within reach.
-  const latest = { onListing, open, start: find.spot };
+  const latest = { onListing, open, start: find.spot, words: useTagWords() };
   const now = useRef(latest);
   const onAddress = useRef(addressed);
   useEffect(() => {
@@ -147,7 +160,7 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
   // The listings the filters keep: the list's own question, as the map's tiles.
   const tilesUrl = listingTilesUrl(find.filters);
   useEffect(() => {
-    if (mapbox) drawListings(mapbox, tilesUrl);
+    if (mapbox) drawListings(mapbox, tilesUrl, now.current.words);
   }, [mapbox, tilesUrl]);
 
   // While a member looks through what they kept or offer, the map shows that alone.
@@ -155,6 +168,12 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
   useEffect(() => {
     if (mapbox) drawKept(mapbox, kept?.listings ?? null);
   }, [mapbox, kept]);
+  const pyeong = useMapStore((state) => state.pyeong);
+  const keeps = kept !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the kept ones' layers are made with the first of them.
+  useEffect(() => {
+    if (mapbox) measureTags(mapbox, pyeong);
+  }, [mapbox, pyeong, keeps]);
   // Once, when all of it is read: from then on the map is the visitor's to move.
   const fitted = useRef(false);
   const beside = stack.entries.length > 0 || kept?.on !== undefined;
@@ -180,18 +199,19 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
   }, []);
 
   // The marked listing's own read, its panel's.
-  const point = useQuery({
+  const read = useQuery({
     queryKey: listingPanelKey(marked ?? ""),
     queryFn: ({ signal }) => fetchListing(marked ?? "", signal),
     enabled: marked !== undefined,
     staleTime: 60_000,
-  }).data?.point;
-  const [lon, lat] = kept?.listings.find(({ id }) => id === kept.on)?.at ?? point ?? [];
+  }).data;
+  const dot =
+    kept?.listings.find(({ id }) => id === kept.on) ?? (read ? dotsOf([read])[0] : undefined);
+  const said = JSON.stringify(dot ? [dot] : []);
   useEffect(() => {
-    if (!mapbox) return;
-    const dots = lon === undefined || lat === undefined ? [] : [{ at: [lon, lat] as const }];
-    fillPoints(mapbox, LISTING_OPENED_SOURCE_ID, dots);
-  }, [mapbox, lon, lat]);
+    if (mapbox) fillPoints(mapbox, LISTING_OPENED_SOURCE_ID, JSON.parse(said));
+  }, [mapbox, said]);
+  const [lon, lat] = dot?.at ?? [];
   const depth = stack.entries.length;
   // biome-ignore lint/correctness/useExhaustiveDependencies: another panel beside the listing's covers more of the map.
   useEffect(() => {
@@ -228,9 +248,13 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
     });
 
     const build = async () => {
+      const letters = document.fonts.load(`12px ${LISTING_FONT}`, tagLetters(now.current.words));
       const program = await loadNaverMaps(mapKey);
       const box = container.current;
       if (cancelled || !box) return;
+      // What is written on the map is drawn once and kept: not in another font while the page's is on its way.
+      await letters.catch(() => []);
+      if (cancelled) return;
       const start = now.current.start ?? useMapStore.getState().spot ?? START;
       const map = new program.maps.Map(box, {
         center: new program.maps.LatLng(start.lat, start.lon),

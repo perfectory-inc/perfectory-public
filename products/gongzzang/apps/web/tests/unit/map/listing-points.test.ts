@@ -1,17 +1,24 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
+import { type TagWords, tagLetters } from "@/lib/map/listing-images";
 import { type MapboxGLLike, registerListingClick } from "@/lib/map/listing-map-runtime";
 import {
-  COUNT_IMAGE_PREFIX,
   drawKept,
   drawListings,
   LISTING_OPENED_SOURCE_ID,
   LISTING_POINT_SOURCE_ID,
+  LISTING_PRESS_LAYER_IDS,
+  measureTags,
   moveToSee,
   nearestListing,
 } from "@/lib/map/listing-points";
 
 const TILES = "https://api.example.test/v1/listings/tiles/{z}/{x}/{y}";
+
+const WORDS: TagWords = {
+  category: { factory: "공장", warehouse: "창고", land: "토지" },
+  price: { sale: "매", rent: "월", deposit: "보증금" },
+};
 
 const dot = (listing_id: string, x: number) => ({
   geometry: { coordinates: [x, 0] },
@@ -44,6 +51,10 @@ describe("a press near listing dots", () => {
     expect(nearestListing([dot("top", 30), dot("under", 12)], undefined, undefined)).toMatchObject({
       listingId: "top",
     });
+    const tag = { ...dot("tagged", 90), layer: { id: "listing-points-tag" } };
+    expect(nearestListing([dot("near", 12), tag], { x: 10, y: 0 }, project)).toMatchObject({
+      listingId: "tagged",
+    });
     expect(nearestListing([], { x: 0, y: 0 }, project)).toBeUndefined();
   });
 });
@@ -59,34 +70,53 @@ describe("drawListings", () => {
       addLayer: (layer: Record<string, unknown>) => void layers.push(layer),
     };
 
-    drawListings(mb, TILES);
+    drawListings(mb, TILES, WORDS);
     expect(sources.get(LISTING_POINT_SOURCE_ID)).toMatchObject({ type: "vector", tiles: [TILES] });
     expect(layers.map((layer) => layer.source)).toEqual([
       ...Array(3).fill(LISTING_POINT_SOURCE_ID),
-      LISTING_OPENED_SOURCE_ID,
+      ...Array(2).fill(LISTING_OPENED_SOURCE_ID),
     ]);
 
-    drawListings(mb, `${TILES}?filter=x`);
+    drawListings(mb, `${TILES}?filter=x`, WORDS);
     expect(setTiles).toHaveBeenCalledExactlyOnceWith([`${TILES}?filter=x`]);
-    expect(layers).toHaveLength(4);
+    expect(layers).toHaveLength(5);
   });
 
-  it("makes the image of a count it is asked for, and of no other name", () => {
-    const image = { width: 80, height: 32 };
-    const context = { fillText: vi.fn(), getImageData: () => image };
+  it("makes the images it is asked for by name, and of no other name", () => {
+    const image = {};
+    const written: string[] = [];
+    const context = new Proxy<Record<string, unknown>>(
+      {
+        measureText: (text: string) => ({ width: text.length * 10 }),
+        getImageData: () => image,
+        fillText: (text: string) => written.push(text),
+      },
+      { get: (own, name: string) => own[name] ?? (() => undefined) },
+    );
+    vi.stubGlobal("window", { devicePixelRatio: 3 });
     vi.stubGlobal("document", { createElement: () => ({ getContext: () => context }) });
     const handlers = new Map<string, (e: unknown) => void>();
     const addImage = vi.fn();
     const on = (event: string, handler: unknown) => {
       handlers.set(event, handler as (e: unknown) => void);
     };
-    drawListings({ on, addImage } as MapboxGLLike, TILES);
+    drawListings({ on, addImage } as MapboxGLLike, TILES, WORDS);
+    const asks = (id: string) => {
+      written.length = 0;
+      handlers.get("styleimagemissing")?.({ id });
+      return written.join(" ");
+    };
 
-    handlers.get("styleimagemissing")?.({ id: "someone-elses" });
+    asks("someone-elses");
     expect(addImage).not.toHaveBeenCalled();
-    handlers.get("styleimagemissing")?.({ id: `${COUNT_IMAGE_PREFIX}12` });
-    expect(context.fillText).toHaveBeenCalledWith("12", 40, 16);
-    expect(addImage).toHaveBeenCalledWith(`${COUNT_IMAGE_PREFIX}12`, image, { pixelRatio: 2 });
+    expect(asks("listing-count-12")).toBe("12");
+    expect(addImage).toHaveBeenCalledWith("listing-count-12", image, { pixelRatio: 3 });
+    expect(asks("listing-tag|||factory|1842.4|sale|3850000000")).toBe("공장 1,842㎡ 매 38.5억");
+    expect(asks("listing-tag|on|pyeong|land|330.5|rent|4200000")).toBe("토지 100평 월 420만");
+    // One imported without a category, its area unknown: its price alone.
+    expect(asks("listing-tag||||0|deposit|50000000").trim()).toBe("보증금 5,000만");
+    const letters = tagLetters(WORDS);
+    for (const letter of "공장1,842㎡매38.5억토지100평월420만") expect(letters).toContain(letter);
     vi.unstubAllGlobals();
   });
 });
@@ -104,22 +134,29 @@ describe("drawKept", () => {
       addLayer: (layer: Record<string, unknown>) => void layers.set(String(layer.id), layer),
       setLayoutProperty: (id: string, _: string, value: unknown) => void shown.set(id, value),
     };
-    drawListings(mb, TILES);
+    drawListings(mb, TILES, WORDS);
     const tiles = [...layers.values()].filter(({ source }) => source === LISTING_POINT_SOURCE_ID);
 
-    drawKept(mb, [{ id: "l", at: [127.123, 36.123] }]);
+    drawKept(mb, [
+      { id: "l", at: [127.123, 36.123], tag: { deal_type: "sale", sale_price_krw: 1 } },
+    ]);
     expect(tiles.map(({ id }) => shown.get(String(id)))).toEqual(["none", "none", "none"]);
     expect(setData.mock.lastCall?.[0].features).toEqual([
       {
         type: "Feature",
-        properties: { count: 1, listing_id: "l" },
+        properties: { count: 1, listing_id: "l", deal_type: "sale", sale_price_krw: 1 },
         geometry: { type: "Point", coordinates: [127.123, 36.123] },
       },
     ]);
     // A GeoJSON source has no layers of its own to name.
     const kept = [...layers.values()].filter(({ source }) => source === "listing-kept");
-    expect(kept).toHaveLength(2);
+    expect(kept).toHaveLength(3);
     for (const layer of kept) expect(layer).not.toHaveProperty("source-layer");
+
+    measureTags(mb, true);
+    const tag = (id: string) => JSON.stringify(shown.get(id));
+    expect(tag("listing-kept-tag")).toContain("listing-tag||pyeong|");
+    expect(tag("listing-opened-tag")).toContain("listing-tag|on|pyeong|");
 
     drawKept(mb, null);
     expect(tiles.map(({ id }) => shown.get(String(id)))).toEqual(Array(3).fill("visible"));
@@ -127,23 +164,39 @@ describe("drawKept", () => {
   });
 });
 
-describe("a press on a dot", () => {
-  it("hands on the listing, the parcel or the place it stands for", () => {
+describe("a press on a listing", () => {
+  it("hands on the listing, the parcel or the place it stands for, once", () => {
     let press: ((e: unknown) => void) | undefined;
+    let under: unknown[] = [];
     const hit = vi.fn();
-    const on = (_event: string, _layer: string, handler: (e: unknown) => void) => {
-      press = handler;
+    const mb = {
+      on: (_event: string, handler: unknown) => {
+        press = handler as typeof press;
+      },
+      // The kept listings are not drawn: a map asked of a layer it has not refuses.
+      getLayer: (id: string) => (id.startsWith("listing-kept") ? undefined : {}),
+      queryRenderedFeatures: vi.fn(() => under),
     };
-    registerListingClick({ on }, hit);
+    registerListingClick(mb as MapboxGLLike, hit);
     const at = { lng: 10, lat: 20 };
-    press?.({ lngLat: at, features: [{ properties: { count: 1, listing_id: "l", pnu: "p" } }] });
-    press?.({ lngLat: at, features: [{ properties: { count: 3, pnu: "p" } }] });
-    press?.({ lngLat: at, features: [{ properties: { count: 9 } }] });
-    press?.({ lngLat: at, features: [] });
+    const point = { x: 1, y: 2 };
+    for (const properties of [
+      { count: 1, listing_id: "l", pnu: "p" },
+      { count: 3, pnu: "p" },
+      { count: 9 },
+    ]) {
+      under = [{ properties }];
+      press?.({ lngLat: at, point });
+    }
+    under = [];
+    press?.({ lngLat: at, point });
     expect(hit.mock.calls).toEqual([
       [{ listingId: "l", pnu: "p" }, at],
       [{ listingId: undefined, pnu: "p" }, at],
       [{ listingId: undefined, pnu: undefined }, at],
     ]);
+    expect(mb.queryRenderedFeatures).toHaveBeenCalledWith(point, {
+      layers: LISTING_PRESS_LAYER_IDS.filter((id) => !id.startsWith("listing-kept")),
+    });
   });
 });

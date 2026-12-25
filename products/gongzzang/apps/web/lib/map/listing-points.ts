@@ -1,85 +1,110 @@
-import { LISTING_OPENED_COLOR, LISTING_POINT_COLOR } from "@/lib/map/colors";
+import {
+  COUNT_IMAGE_PREFIX,
+  HAS_TAG,
+  LISTING_DOT_IMAGE,
+  LISTING_DOT_ON_IMAGE,
+  listingImage,
+  MANY,
+  SHADOW,
+  type TagFacts,
+  type TagWords,
+  tagImage,
+} from "@/lib/map/listing-images";
 import type { MapboxGLLike } from "@/lib/map/listing-map-runtime";
 
 /**
  * The map's listings: the platform's vector tiles of them (`/v1/listings/tiles/{z}/{x}/{y}?filter=…`), so the map
  * and the list ask one question. A tile's layer `listings` holds a point per cell, or per parcel from zoom 14: how
- * many listings it stands for (`count`), the one it is (`listing_id`) and the one parcel they are on (`pnu`).
+ * many listings it stands for (`count`), the one parcel they are on (`pnu`), and of a single one which it is
+ * (`listing_id`), its category, area and price.
  */
 export const LISTING_POINT_SOURCE_ID = "listing-points";
-export const LISTING_POINT_LAYER_ID = "listing-points-circle";
 /** The unseen ring round each dot that a finger may land on. */
 export const LISTING_POINT_TOUCH_LAYER_ID = "listing-points-touch";
-export const COUNT_IMAGE_PREFIX = "listing-count-";
 
 /** From this zoom a tile holds each parcel by itself: closer in, the map draws these tiles and asks for no more. */
 const DEEPEST_TILE_ZOOM = 14;
 
-const OF_THE_TILES = { source: LISTING_POINT_SOURCE_ID, "source-layer": "listings" };
-
-/** A dot's radius: `one` for a single listing, larger the more it stands for. */
-const radius = (one: number) => ["step", ["get", "count"], one, 2, 12, 10, 15, 100, 19];
-
-const LISTING_POINT_LAYER = {
-  ...OF_THE_TILES,
-  id: LISTING_POINT_LAYER_ID,
+const TOUCH_LAYER = {
   type: "circle",
-  paint: {
-    "circle-color": LISTING_POINT_COLOR,
-    "circle-opacity": 0.96,
-    "circle-radius": [
-      "interpolate",
-      ["linear"],
-      ["zoom"],
-      8,
-      radius(6),
-      14,
-      radius(8),
-      18,
-      radius(11),
+  paint: { "circle-radius": ["step", ["get", "count"], 22, MANY, 24], "circle-opacity": 0 },
+};
+/** A dot for one listing, a circle with their number for several. None of them ever gives way. */
+const DOT_LAYER = {
+  type: "symbol",
+  layout: {
+    "icon-image": [
+      "case",
+      [">", ["get", "count"], 1],
+      ["concat", COUNT_IMAGE_PREFIX, ["to-string", ["get", "count"]]],
+      LISTING_DOT_IMAGE,
     ],
-    "circle-stroke-color": "#ffffff",
-    "circle-stroke-opacity": 0.96,
-    "circle-stroke-width": 2,
+    "icon-allow-overlap": true,
+    "icon-padding": 0,
   },
 };
-const LISTING_POINT_TOUCH_LAYER = {
-  ...OF_THE_TILES,
-  id: LISTING_POINT_TOUCH_LAYER_ID,
-  type: "circle",
-  paint: { "circle-radius": 22, "circle-opacity": 0 },
+/** Its square corner over the dot, clear of it: a tag that would cover any dot or another tag is not drawn. */
+const tagAbove = (dot: number) => ({
+  "icon-anchor": "bottom-left",
+  "icon-offset": [-dot - SHADOW, -dot - 1],
+  "icon-padding": 0,
+});
+/** What one listing is and asks, over its dot. Under the dots in the drawing, so every dot has its place first. */
+const TAG_LAYER = {
+  type: "symbol",
+  filter: HAS_TAG,
+  layout: { ...tagAbove(8), "icon-image": tagImage(false, false) },
 };
 
-/** The listing whose panel is open: a bigger dot of its own, drawn even when the filters leave the listing out. */
+/** One source's listings: the rings, then the tags, then the dots. */
+const layersOf = (source: string, ofTheTiles = {}) => [
+  { ...TOUCH_LAYER, ...ofTheTiles, source, id: `${source}-touch` },
+  { ...TAG_LAYER, ...ofTheTiles, source, id: `${source}-tag` },
+  { ...DOT_LAYER, ...ofTheTiles, source, id: `${source}-dot` },
+];
+const TILE_LAYERS = layersOf(LISTING_POINT_SOURCE_ID, { "source-layer": "listings" });
+
+/** The listing whose panel is open: a bigger dot and a filled tag, drawn even when the filters leave the listing out. */
 export const LISTING_OPENED_SOURCE_ID = "listing-opened";
 const LISTING_OPENED_SOURCE = {
   type: "geojson",
   data: { type: "FeatureCollection", features: [] },
 };
-const LISTING_OPENED_LAYER = {
-  id: "listing-opened-circle",
-  type: "circle",
-  source: LISTING_OPENED_SOURCE_ID,
-  paint: {
-    "circle-color": LISTING_OPENED_COLOR,
-    "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 10, 14, 12, 18, 15],
-    "circle-stroke-color": "#ffffff",
-    "circle-stroke-width": 3,
+const [OPENED_DOT_LAYER_ID, OPENED_TAG_LAYER_ID] = ["listing-opened-dot", "listing-opened-tag"];
+const OPENED_LAYERS = [
+  {
+    ...DOT_LAYER,
+    id: OPENED_DOT_LAYER_ID,
+    source: LISTING_OPENED_SOURCE_ID,
+    layout: { ...DOT_LAYER.layout, "icon-image": LISTING_DOT_ON_IMAGE },
   },
-};
+  {
+    ...TAG_LAYER,
+    id: OPENED_TAG_LAYER_ID,
+    source: LISTING_OPENED_SOURCE_ID,
+    layout: {
+      ...tagAbove(11),
+      "icon-image": tagImage(true, false),
+      "icon-allow-overlap": true,
+    },
+  },
+];
 
-/** The count on a point of several, as an image: Naver's map style has no glyphs, so it draws no text of ours. */
-const LISTING_COUNT_LAYER = {
-  ...OF_THE_TILES,
-  id: "listing-points-count",
-  type: "symbol",
-  filter: [">", ["get", "count"], 1],
-  layout: {
-    "icon-image": ["concat", COUNT_IMAGE_PREFIX, ["to-string", ["get", "count"]]],
-    "icon-allow-overlap": true,
-    "icon-ignore-placement": true,
-  },
-};
+/** The kept listings, drawn in place of the tiles' while the member looks through them. */
+const LISTING_KEPT_SOURCE_ID = "listing-kept";
+const KEPT_LAYERS = layersOf(LISTING_KEPT_SOURCE_ID);
+
+const TAG_LAYER_IDS = [
+  OPENED_TAG_LAYER_ID,
+  `${LISTING_KEPT_SOURCE_ID}-tag`,
+  `${LISTING_POINT_SOURCE_ID}-tag`,
+];
+/** Every layer a press on which is a press on a listing. */
+export const LISTING_PRESS_LAYER_IDS = [
+  ...TAG_LAYER_IDS,
+  LISTING_POINT_TOUCH_LAYER_ID,
+  `${LISTING_KEPT_SOURCE_ID}-touch`,
+];
 
 /** The map's own images, and its events that name no layer. */
 type ImageBridge = {
@@ -88,8 +113,8 @@ type ImageBridge = {
   addImage?: (id: string, image: ImageData, options: { pixelRatio: number }) => void;
 };
 
-/** Draws the listings of the tiles at `tilesUrl`, in place of the ones drawn before, under the opened one's dot. */
-export function drawListings(mb: MapboxGLLike, tilesUrl: string): void {
+/** Draws the listings of the tiles at `tilesUrl`, in place of the ones drawn before, under the opened one. */
+export function drawListings(mb: MapboxGLLike, tilesUrl: string, words: TagWords): void {
   const drawn = mb.getSource?.(LISTING_POINT_SOURCE_ID) as
     | { setTiles?: (tiles: string[]) => void }
     | undefined;
@@ -99,9 +124,9 @@ export function drawListings(mb: MapboxGLLike, tilesUrl: string): void {
   }
   const images = mb as unknown as ImageBridge;
   images.on?.("styleimagemissing", ({ id }) => {
-    if (!id.startsWith(COUNT_IMAGE_PREFIX) || images.hasImage?.(id)) return;
-    const image = countImage(Number(id.slice(COUNT_IMAGE_PREFIX.length)));
-    if (image) images.addImage?.(id, image, { pixelRatio: COUNT_IMAGE_RATIO });
+    if (images.hasImage?.(id)) return;
+    const made = listingImage(id, words);
+    if (made) images.addImage?.(id, made.image, { pixelRatio: made.pixelRatio });
   });
   mb.addSource?.(LISTING_POINT_SOURCE_ID, {
     type: "vector",
@@ -109,80 +134,54 @@ export function drawListings(mb: MapboxGLLike, tilesUrl: string): void {
     minzoom: 0,
     maxzoom: DEEPEST_TILE_ZOOM,
   });
-  mb.addLayer?.(LISTING_POINT_TOUCH_LAYER);
-  mb.addLayer?.(LISTING_POINT_LAYER);
-  mb.addLayer?.(LISTING_COUNT_LAYER);
+  for (const layer of TILE_LAYERS) mb.addLayer?.(layer);
   mb.addSource?.(LISTING_OPENED_SOURCE_ID, LISTING_OPENED_SOURCE);
-  mb.addLayer?.(LISTING_OPENED_LAYER);
+  for (const layer of OPENED_LAYERS) mb.addLayer?.(layer);
 }
 
-/** The kept listings, each a dot of its own, drawn in place of the tiles' while the member looks through them. */
-const LISTING_KEPT_SOURCE_ID = "listing-kept";
-const LISTING_KEPT_TOUCH_LAYER_ID = "listing-kept-touch";
-/** Every layer whose dots open a listing. */
-export const LISTING_TOUCH_LAYER_IDS = [LISTING_POINT_TOUCH_LAYER_ID, LISTING_KEPT_TOUCH_LAYER_ID];
-const LISTING_KEPT_LAYERS = [
-  { ...LISTING_POINT_TOUCH_LAYER, id: LISTING_KEPT_TOUCH_LAYER_ID },
-  { ...LISTING_POINT_LAYER, id: "listing-kept-circle" },
-].map(({ "source-layer": _, ...layer }) => ({ ...layer, source: LISTING_KEPT_SOURCE_ID }));
-const TILE_LAYER_IDS = [LISTING_POINT_TOUCH_LAYER, LISTING_POINT_LAYER, LISTING_COUNT_LAYER].map(
-  ({ id }) => id,
-);
+/** Writes the areas of the tags in 평, or in ㎡. */
+export function measureTags(mb: MapboxGLLike, pyeong: boolean): void {
+  for (const id of TAG_LAYER_IDS) {
+    if (!mb.getLayer?.(id)) continue;
+    mb.setLayoutProperty?.(id, "icon-image", tagImage(id === OPENED_TAG_LAYER_ID, pyeong));
+  }
+}
 
-export interface KeptDot {
+/** One listing on the map: where it is and what its tag says. */
+export interface ListingDot {
   readonly id: string;
   readonly at: readonly [lon: number, lat: number];
+  readonly tag: TagFacts;
 }
 
-/** Draws only the `kept` listings, under the opened one's dot; with `null` every listing of the tiles again. */
-export function drawKept(mb: MapboxGLLike, kept: readonly KeptDot[] | null): void {
-  for (const id of TILE_LAYER_IDS) {
+/** Draws only the `kept` listings, under the opened one; with `null` every listing of the tiles again. */
+export function drawKept(mb: MapboxGLLike, kept: readonly ListingDot[] | null): void {
+  for (const { id } of TILE_LAYERS) {
     if (mb.getLayer?.(id)) mb.setLayoutProperty?.(id, "visibility", kept ? "none" : "visible");
   }
   if (kept && !mb.getSource?.(LISTING_KEPT_SOURCE_ID)) {
     mb.addSource?.(LISTING_KEPT_SOURCE_ID, LISTING_OPENED_SOURCE);
-    for (const layer of LISTING_KEPT_LAYERS) mb.addLayer?.(layer, LISTING_OPENED_LAYER.id);
+    for (const layer of KEPT_LAYERS) mb.addLayer?.(layer, OPENED_DOT_LAYER_ID);
   }
   fillPoints(mb, LISTING_KEPT_SOURCE_ID, kept ?? []);
 }
 
-/** Puts one point per dot into a GeoJSON source of ours. */
-export function fillPoints(
-  mb: MapboxGLLike,
-  sourceId: string,
-  dots: readonly { readonly id?: string; readonly at: readonly [lon: number, lat: number] }[],
-): void {
+/** Puts one point per dot into a GeoJSON source of ours, said as a tile says it. */
+export function fillPoints(mb: MapboxGLLike, sourceId: string, dots: readonly ListingDot[]): void {
   const source = mb.getSource?.(sourceId) as { setData?: (data: unknown) => void } | undefined;
   source?.setData?.({
     type: "FeatureCollection",
-    features: dots.map(({ id, at }) => ({
+    features: dots.map(({ id, at, tag }) => ({
       type: "Feature",
-      properties: { count: 1, ...(id && { listing_id: id }) },
+      properties: { ...tag, count: 1, listing_id: id },
       geometry: { type: "Point", coordinates: at },
     })),
   });
 }
 
-const COUNT_IMAGE_RATIO = 2;
-
-/** `count` in white, as its circle holds it: 12, 1.2천. */
-function countImage(count: number): ImageData | null {
-  const [width, height] = [40 * COUNT_IMAGE_RATIO, 16 * COUNT_IMAGE_RATIO];
-  const canvas = document.createElement("canvas");
-  [canvas.width, canvas.height] = [width, height];
-  const context = canvas.getContext("2d");
-  if (!context) return null;
-  context.font = `600 ${11 * COUNT_IMAGE_RATIO}px sans-serif`;
-  context.fillStyle = "#ffffff";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  const label = new Intl.NumberFormat("ko", { notation: "compact" }).format(count);
-  context.fillText(label, width / 2, height / 2);
-  return context.getImageData(0, 0, width, height);
-}
-
 type Pixel = { readonly x: number; readonly y: number };
 type Hit = {
+  readonly layer?: { readonly id: string };
   readonly geometry?: { readonly coordinates?: unknown };
   readonly properties?: Readonly<Record<string, unknown>>;
 };
@@ -203,7 +202,7 @@ export interface ListingPoint {
   readonly pnu?: string;
 }
 
-/** Of the dots whose rings a press landed in, what the nearest stands for. */
+/** What a press means: the tag it landed on, or of the dots whose rings it landed in the nearest. */
 export function nearestListing(
   hits: readonly Hit[],
   press: Pixel | undefined,
@@ -214,7 +213,9 @@ export function nearestListing(
     const at = project(hit.geometry.coordinates);
     return (at.x - press.x) ** 2 + (at.y - press.y) ** 2;
   };
-  const [nearest] = [...hits].sort((a, b) => far(a) - far(b));
+  const nearest =
+    hits.find(({ layer }) => layer && TAG_LAYER_IDS.includes(layer.id)) ??
+    [...hits].sort((a, b) => far(a) - far(b))[0];
   if (!nearest) return undefined;
   const said = (name: string) => {
     const value = nearest.properties?.[name];

@@ -5,11 +5,11 @@ import { type PanelCard, Skeleton } from "@perfectory/ui";
 import { useQueries } from "@tanstack/react-query";
 import { useState } from "react";
 import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
+import { dotsOf } from "@/lib/map/dots-of";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Seen } from "@/parts/card";
 import { useListingCard } from "../find/listing-card";
 import { Failed } from "../find/listing-list";
-import { dotsOf } from "../frame/use-on-map";
 import { Gone } from "./gone";
 
 /** 한 번에 읽는 매물의 수. 끝까지 굴리면 그만큼 더 읽어요. */
