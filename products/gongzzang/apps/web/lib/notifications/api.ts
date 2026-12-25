@@ -32,6 +32,7 @@ export const NOTIFICATION_KINDS = [
   "deal_proposal_sent",
   "listing_asked",
   "listing_lapsed",
+  "deal_still_looking",
   "conversation_message",
   "other",
 ] as const;

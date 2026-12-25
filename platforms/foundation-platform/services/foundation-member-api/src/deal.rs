@@ -10,6 +10,7 @@ pub mod rules;
 pub mod seller;
 pub mod staff;
 pub mod store;
+pub mod validity;
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};

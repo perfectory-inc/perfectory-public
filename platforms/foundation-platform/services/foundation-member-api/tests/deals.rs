@@ -8,7 +8,12 @@ use std::sync::Arc;
 use axum::http::Method;
 use foundation_disposable_database::{run_in_production_database, TestResult};
 use foundation_member_api::{
-    deal::store::tell_to_agree_again, membership::Role, organization::Kind,
+    deal::{
+        store::tell_to_agree_again,
+        validity::{self, Validity},
+    },
+    membership::Role,
+    organization::Kind,
 };
 use serde_json::{json, Value};
 use shared::{
@@ -191,6 +196,27 @@ impl Deals {
         self.rig
             .post(&self.theirs, &format!("{MINE}/{request_id}/answers"), said)
             .await
+    }
+
+    /// The daily run asks a month after its member last did something for `request_id`, by `validity`: how many were asked.
+    async fn asked_after_a_month(&self, request_id: Uuid, validity: &Validity) -> TestResult<u64> {
+        sqlx::query(
+            "UPDATE member.deal_request SET confirmed_on = confirmed_on - 30 WHERE request_id = $1",
+        )
+        .bind(request_id)
+        .execute(&self.rig.admin)
+        .await?;
+        Ok(validity::ask(&self.rig.state.pool, validity).await?)
+    }
+
+    /// The last day `request_id` is worked on unanswered was yesterday.
+    async fn unanswered(&self, request_id: Uuid) -> TestResult {
+        let rests = sqlx::query("UPDATE member.deal_request SET lapses_on = listing.today() - 1 WHERE request_id = $1 AND asked_at IS NOT NULL")
+            .bind(request_id)
+            .execute(&self.rig.admin)
+            .await?;
+        assert_eq!(rests.rows_affected(), 1);
+        Ok(())
     }
 
     /// Whether the listing service would open `listing_id` to the member past its own rule.
@@ -553,6 +579,94 @@ async fn a_consent_taken_back_ends_every_request_and_closes_what_was_sent() -> T
         assert_eq!(code(&deals.send(third, hidden).await?), (409, "member_suspended"));
         let end = format!("{MINE}/{third}/end");
         assert_eq!(ask(&deals.rig.app, Method::POST, &end, &deals.theirs, None).await?.0, 200);
+        Ok(())
+    })
+    .await
+}
+
+// One story, read top to bottom: each step stands on the one before.
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_buyer_is_asked_whether_they_still_look_and_a_request_rests_until_they_answer(
+) -> TestResult {
+    run_in_production_database("deal_still_looking", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let theirs = (deals.brokerage, "brokerage");
+        let hidden = out(&deals.rig.admin, theirs, "private", ("factory", 1)).await?;
+        let request_id = deals.ask().await?;
+        assert_eq!(deals.send(request_id, hidden).await?.0, 200);
+        let mut validity = Validity::from_contract()?;
+        let today: chrono::NaiveDate = sqlx::query_scalar("SELECT listing.today()").fetch_one(&deals.rig.admin).await?;
+
+        // Asked once until they answer. Before the day the count begins it never rests.
+        validity.lapses_from = None;
+        assert_eq!(validity::ask(&deals.rig.state.pool, &validity).await?, 0);
+        assert_eq!(deals.asked_after_a_month(request_id, &validity).await?, 1);
+        assert_eq!(validity::ask(&deals.rig.state.pool, &validity).await?, 0);
+        assert_eq!(
+            deals.told("sub-buyer").await?.iter().filter(|kind| *kind == "deal_still_looking").count(),
+            1
+        );
+        let until = || async {
+            TestResult::Ok(
+                sqlx::query_scalar::<_, Option<chrono::NaiveDate>>("SELECT lapses_on FROM member.deal_request WHERE request_id = $1")
+                    .bind(request_id)
+                    .fetch_one(&deals.rig.admin)
+                    .await?,
+            )
+        };
+        assert_eq!(until().await?, None);
+        validity.lapses_from = Some(today + chrono::Duration::days(10));
+        validity::ask(&deals.rig.state.pool, &validity).await?;
+        assert_eq!(until().await?, Some(today + chrono::Duration::days(55)));
+        let mine = deals.mine(request_id).await?;
+        assert_eq!((mine["request"]["asked_at"].is_string(), &mine["request"]["resting"]), (true, &json!(false)));
+
+        // Unanswered it leaves the agents' list, nothing is done for it, and what was sent closes.
+        deals.unanswered(request_id).await?;
+        let mine = deals.mine(request_id).await?;
+        assert_eq!((&mine["request"]["resting"], &mine["listings"][0]["card"]), (&json!(true), &Value::Null));
+        assert!(!deals.opens(hidden).await?);
+        let listed = || async { TestResult::Ok(deals.rig.get(&deals.agent, STAFF).await?.1["items"].as_array().map(Vec::len)) };
+        assert_eq!(listed().await?, Some(0));
+        assert_eq!(deals.staff(request_id).await?["resting"], true);
+        assert_eq!(code(&deals.contact(request_id).await?), (409, "request_ended"));
+        assert_eq!(code(&deals.send(request_id, hidden).await?), (409, "request_ended"));
+        let assigned = json!({ "kind": "assigned" });
+        assert_eq!(code(&deals.step(&deals.agent, request_id, assigned.clone()).await?), (409, "request_ended"));
+
+        // They still look: it goes on as it was, and saying so twice is saying it once.
+        let still = format!("{MINE}/{request_id}/still-looking");
+        for _ in 0..2 {
+            let (status, on) = deals.rig.post(&deals.theirs, &still, json!({})).await?;
+            assert_eq!((status, &on["request"]["resting"], &on["request"]["asked_at"]), (200, &json!(false), &Value::Null), "{on}");
+        }
+        let seen = deals.staff(request_id).await?;
+        assert_eq!((&seen["steps"][0]["kind"], &seen["steps"][1]["kind"]), (&json!("confirmed"), &json!("sent")));
+        assert!(deals.opens(hidden).await?);
+        assert_eq!(listed().await?, Some(1));
+        assert_eq!(deals.contact(request_id).await?.0, 200);
+
+        // So does writing to the agent, whose list a message from a resting one would not reach.
+        assert_eq!(deals.asked_after_a_month(request_id, &validity).await?, 1);
+        deals.unanswered(request_id).await?;
+        let conversation = deals.mine(request_id).await?["request"]["conversation_id"].take();
+        let path = format!("/v1/me/conversations/{}/messages", conversation.as_str().ok_or("no conversation")?);
+        let write = (Method::POST, path.as_str(), None, Some(Uuid::now_v7()));
+        assert_eq!(written(&deals.rig, &deals.theirs, write, &json!({ "text": "합성 물음" })).await?.0, 200);
+        assert_eq!(listed().await?, Some(1));
+
+        // A buyer whose sale is signed is not asked, and after it breaks off is as from that day.
+        assert_eq!(deals.asked_after_a_month(request_id, &validity).await?, 1);
+        deals.step(&deals.agent, request_id, assigned).await?;
+        let signed = json!({ "kind": "sale_signed", "listing_id": hidden, "signed_on": "2001-01-02", "settle_on": "2999-01-02" });
+        let (status, body) = deals.step(&deals.agent, request_id, signed).await?;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(deals.asked_after_a_month(request_id, &validity).await?, 0);
+        assert_eq!(deals.step(&deals.agent, request_id, json!({ "kind": "sale_broken" })).await?.0, 200);
+        assert_eq!(validity::ask(&deals.rig.state.pool, &validity).await?, 0);
+        assert_eq!(deals.mine(request_id).await?["request"]["asked_at"], Value::Null);
         Ok(())
     })
     .await

@@ -176,6 +176,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(Member, routes!(deal::http::ask))
         .route(Member, routes!(deal::http::change))
         .route(Member, routes!(deal::http::agree))
+        .route(Member, routes!(deal::http::still_looking))
         .route(Member, routes!(deal::http::see))
         .route(Member, routes!(deal::http::answer))
         .route(Member, routes!(deal::office::leads))
