@@ -146,6 +146,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "membership.join": "소속에 들어감",
   "membership.role_set": "소속 역할 바꿈",
   "membership.end": "소속 끝남",
+  "membership.listed": "소속 사람이 중개사 명부에 오름",
   "organization.invite_made": "초대 만듦",
   "organization.members_read": "소속 사람 목록 봄",
   "document.upload": "서류 올림",

@@ -1,8 +1,6 @@
 //! The routes of places: a member's own, an organization's people, invites, and staff's.
 
-use anyhow::anyhow;
 use axum::{extract::State, http::StatusCode};
-use catalog_domain::real_estate_broker::BrokerVerifyQuery;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -12,6 +10,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
+    roster::{at_office, RosterPerson},
     rules,
     store::{self, By, Change, NewPlace, Place},
     EndedReason, Role, VerifiedThrough,
@@ -19,7 +18,7 @@ use super::{
 use crate::{
     audit,
     claim::{attempt, file::digits, office::roster_role},
-    identity::{name_is, NameIs},
+    identity,
     organization::{store::named, Kind, Organization, Standing},
     refusal::Reason,
     staff::{evidence, is_member, looked, names},
@@ -56,6 +55,9 @@ pub struct OrganizationMember {
     /// 가린 이메일. 이메일이 없으면 null.
     #[schema(required = true)]
     pub contact_hint: Option<String>,
+    /// 중개사 명부가 지금 적은 그 사람. 명부의 이 사무소에 없으면 null 이고, 오르면 하루 안에 나온다.
+    #[schema(required = true)]
+    pub roster: Option<RosterPerson>,
 }
 
 /// 역할 바꾸기.
@@ -85,15 +87,6 @@ pub struct InvitedTo {
     /// 상호. 명부에 아직 없으면 null.
     #[schema(required = true)]
     pub name: Option<String>,
-}
-
-/// 초대 코드로 들어오기.
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Join {
-    /// 들어오는 회원의 이름. 본인인증한 이름과 같아야 한다.
-    #[schema(min_length = 1, max_length = 50)]
-    pub name: String,
 }
 
 /// 매물 서비스가 묻는 소속 하나: 이 회원이 이 조직으로 지금 매물을 올릴 수 있는지.
@@ -288,12 +281,16 @@ async fn shown(
         };
         let name = open("name", person.name).await?;
         let contact_hint = open("email", person.email).await?;
+        let roster = person
+            .listed
+            .then(|| RosterPerson::new(person.member_kind_name, person.position_name.as_deref()));
         shown.push(OrganizationMember {
             member_id: person.member_id,
             role: person.role,
             joined_at: person.joined_at,
             name,
             contact_hint: contact_hint.as_deref().and_then(email_hint),
+            roster,
         });
     }
     let ids: Vec<Uuid> = shown.iter().map(|person| person.member_id).collect();
@@ -513,18 +510,17 @@ pub(crate) async fn invited_to(
     }
 }
 
-/// 초대 코드로 들어온다. 명부에 있으면 명부의 직위로, 없으면 중개보조원으로 시작한다. 이미 소속이면 그대로 답한다.
+/// 초대 코드로 들어온다. 본인인증한 이름이 명부에 있으면 명부의 직위로, 없으면 중개보조원으로 시작한다. 이미 소속이면 그대로 답한다.
 #[utoipa::path(
     post,
     path = "/v1/invites/{code}/join",
     operation_id = "join",
     params(("code" = String, Path, description = "초대 코드.", min_length = 1, max_length = 32)),
-    request_body = Join,
     responses(
         (status = 200, description = "지금의 소속.", body = Membership),
-        (status = 403, description = "code: not_verified 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다."),
+        (status = 403, description = "code: not_verified 본인인증한 이름이 없다. 본인인증을 하고 다시 한다."),
         (status = 409, description = "code: organization_not_open 사무소가 영업 중이 아님, in_other_kind 사업자에 소속이 있음. 하루 실패 수에 센다."),
-        (status = 422, description = "code: unknown_invite 어느 사무소의 코드도 아님, name_differs 적은 이름이 본인인증한 이름과 다름, values_invalid 이름이 모양에 맞지 않음. 앞의 둘은 하루 실패 수에 센다."),
+        (status = 422, description = "code: unknown_invite 어느 사무소의 코드도 아니다. 하루 실패 수에 센다."),
         (status = 429, description = "지난 하루 거절이 너무 많다."),
     )
 )]
@@ -532,7 +528,6 @@ pub(crate) async fn join(
     State(state): State<AppState>,
     caller: Caller<Member>,
     Path(typed): Path<String>,
-    Json(join): Json<Join>,
 ) -> Answer<Json<Membership>> {
     let member_id = caller.member_id;
     let _answering = state.queries.may_claim(&state.pool, member_id).await??;
@@ -542,22 +537,16 @@ pub(crate) async fn join(
     let Some(office) = office else {
         return refused(&state, member_id, Reason::UnknownInvite).await;
     };
-    let name = join.name.trim();
-    let query = BrokerVerifyQuery::parse(name, None, Some(&office.registration_number))
-        .map_err(|_| Reason::ValuesInvalid)?;
-    match name_is(&state.pool, state.vault.as_ref(), member_id, name).await? {
-        NameIs::Theirs => {}
-        NameIs::Another => return refused(&state, member_id, Reason::NameDiffers).await,
-        NameIs::Unknown | NameIs::Unverified => return Err(Reason::NotVerified.into()),
-    }
-    let found = state
-        .broker
-        .execute(&query)
-        .await
-        .map_err(|_| Problem::unavailable(anyhow!("the roster could not be asked")))?
-        .found
-        // A registration number is the office's only within its 시군구.
-        .filter(|found| found.sigungu_code == office.sigungu_code);
+    let name = identity::verified_name(&state.pool, state.vault.as_ref(), member_id).await?;
+    let (number, sigungu_code) = (&office.registration_number, office.sigungu_code.as_deref());
+    let found = match name.flatten() {
+        Some(name) => at_office(&state.broker, &name, number, sigungu_code)
+            .await
+            .map_err(Problem::unavailable)?,
+        // The owner's temporary member has no name to look for.
+        None if identity::temporary(&state.pool, member_id).await? => None,
+        None => return Err(Reason::NotVerified.into()),
+    };
     // The roster's word is the role a member starts with, never more than a 소속 공인중개사: the representative decides it.
     let role = match found.as_ref().map(roster_role) {
         None | Some(Role::Assistant) => Role::Assistant,

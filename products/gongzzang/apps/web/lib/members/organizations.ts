@@ -81,8 +81,8 @@ export async function fetchInvitedTo(code: string): Promise<Schemas["InvitedTo"]
 }
 
 /** 본인인증한 이름으로 합류해요. 이미 소속이면 그대로. */
-export async function joinByInvite(code: string, name: string): Promise<Membership> {
-  return apiProxyClient.inviteJoin.postJson<Membership>({ code }, { json: { name: name.trim() } });
+export async function joinByInvite(code: string): Promise<Membership> {
+  return apiProxyClient.inviteJoin.postJson<Membership>({ code });
 }
 
 /** 대표가 보는, 함께하는 사람들. */

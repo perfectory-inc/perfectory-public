@@ -302,6 +302,19 @@ pub(crate) async fn verified_name(
     })
 }
 
+/// Whether `member_id` is the owner's temporary member, whose mark stands in for a verification.
+///
+/// # Errors
+/// The store cannot be read.
+pub(crate) async fn temporary(pool: &sqlx::PgPool, member_id: uuid::Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.synthetic_member WHERE member_id = $1 AND kind = 'temporary')",
+    )
+    .bind(member_id)
+    .fetch_one(pool)
+    .await
+}
+
 /// What the name `written` is to `member_id`. The mark of a `load` member stands in for nothing here: only the owner's
 /// `temporary` one claims without a verification.
 ///
@@ -313,13 +326,7 @@ pub(crate) async fn name_is(
     member_id: uuid::Uuid,
     written: &str,
 ) -> anyhow::Result<NameIs> {
-    let temporary: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM member.synthetic_member WHERE member_id = $1 AND kind = 'temporary')",
-    )
-    .bind(member_id)
-    .fetch_one(pool)
-    .await?;
-    if temporary {
+    if temporary(pool, member_id).await? {
         return Ok(NameIs::Theirs);
     }
     Ok(match verified_name(pool, vault, member_id).await? {

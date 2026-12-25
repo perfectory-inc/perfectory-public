@@ -116,8 +116,6 @@ pub enum Reason {
     TooManyUploads,
     /// No office's current invite code is this one.
     UnknownInvite,
-    /// The name written is not the one the member's identity verification gave.
-    NameDiffers,
     /// The member is in an organization of the other kind.
     InOtherKind,
     /// The organization is closed, or paused and no staff put them in.
@@ -374,11 +372,6 @@ impl Reason {
                 INVALID,
                 "unknown_invite",
                 "지금 쓰는 초대 코드가 아닙니다.",
-            ),
-            Self::NameDiffers => (
-                INVALID,
-                "name_differs",
-                "적은 이름이 본인인증한 이름과 다릅니다. 이름을 바꿨으면 본인인증을 다시 해 주세요.",
             ),
             Self::InOtherKind => (
                 CONFLICT,

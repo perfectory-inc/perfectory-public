@@ -6,21 +6,14 @@
 //! the history: neither is a password set.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::Duration;
 
 use anyhow::{ensure, Context as _};
 use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
-use crate::zitadel::Api;
+use crate::{daily::every_day, zitadel::Api};
 
-const DAY: Duration = Duration::from_hours(24);
-/// How soon after the start the first look is, and how soon one that failed is made again.
-const SOON: Duration = Duration::from_secs(60);
-const AGAIN: Duration = Duration::from_mins(10);
-/// The looks that fail in a row before that is told: the login server is away for minutes when it is deployed.
-const FAILURES: u32 = 3;
 /// How far back a look goes: over the last one, so that a restart leaves no gap.
 const BACK: TimeDelta = TimeDelta::days(2);
 /// How far a password and its audit row may be apart.
@@ -48,33 +41,11 @@ impl PasswordWatch {
 
     /// Looks every day for as long as the service runs.
     pub async fn run(self) {
-        let (mut wait, mut failed) = (SOON, 0);
-        loop {
-            tokio::time::sleep(wait).await;
-            match self.look(Utc::now()).await {
-                Ok((changed, strange)) => {
-                    tracing::info!(
-                        changed,
-                        strange = strange.len(),
-                        "members' passwords held against the audit"
-                    );
-                    (wait, failed) = (DAY, 0);
-                }
-                Err(error) => {
-                    failed += 1;
-                    let error = format!("{error:#}");
-                    if failed % FAILURES == 0 {
-                        tracing::error!(
-                            error,
-                            "members' passwords were not held against the audit"
-                        );
-                    } else {
-                        tracing::warn!(error, "members' passwords are looked at again");
-                    }
-                    wait = AGAIN;
-                }
-            }
-        }
+        every_day("members' passwords held against the audit", || async {
+            let (changed, strange) = self.look(Utc::now()).await?;
+            Ok(json!({ "changed": changed, "strange": strange.len() }))
+        })
+        .await;
     }
 
     /// The users whose password changed in the days before `now`, counted, and those of them it was set for elsewhere.

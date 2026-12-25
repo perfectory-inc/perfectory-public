@@ -2,6 +2,7 @@
 
 pub mod http;
 mod invite;
+pub mod roster;
 pub mod rules;
 pub mod store;
 

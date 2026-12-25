@@ -31,9 +31,17 @@ use crate::{
 /// The role the roster's row of a person gives them: an office's 대표 represents it, a 중개보조원 assists, and every other
 /// registered person (공인중개사, 중개인) is a broker.
 pub fn roster_role(found: &BrokerMatch) -> Role {
-    if found.position_name.as_deref() == Some("대표") {
+    role_of(
+        found.member_kind_name.as_deref(),
+        found.position_name.as_deref(),
+    )
+}
+
+/// The role of a person whose roster row says the 종별 `division` and the 직위 `position` ([`roster_role`]).
+pub fn role_of(division: Option<&str>, position: Option<&str>) -> Role {
+    if position == Some("대표") {
         Role::Representative
-    } else if found.member_kind_name.as_deref() == Some("중개보조원") {
+    } else if division == Some("중개보조원") {
         Role::Assistant
     } else {
         Role::Broker

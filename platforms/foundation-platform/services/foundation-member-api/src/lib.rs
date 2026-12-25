@@ -28,6 +28,7 @@ mod consent;
 pub mod contact;
 mod contract;
 pub mod conversation;
+mod daily;
 pub mod deal;
 pub mod document;
 pub mod email;
@@ -1057,6 +1058,12 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         registry: registry.clone(),
     };
     tokio::spawn(decider.run());
+    let listed = membership::roster::RosterWatch {
+        pool: pool.clone(),
+        vault: vault.clone(),
+        roster: broker.clone(),
+    };
+    tokio::spawn(listed.run());
     let state = AppState {
         pool,
         queries,

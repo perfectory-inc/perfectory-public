@@ -91,6 +91,7 @@
     { "action": "membership.join", "source": "member" },
     { "action": "membership.role_set", "source": "member" },
     { "action": "membership.end", "source": "member" },
+    { "action": "membership.listed", "source": "member" },
     { "action": "organization.invite_made", "source": "member" },
     { "action": "organization.members_read", "source": "member" },
     { "action": "document.upload", "source": "member" },

@@ -58,18 +58,15 @@ it("플랫폼의 거절은 우리 말로, 모르는 거절은 정해 둔 말로,
   expect(membership).not.toHaveBeenCalled();
 });
 
-it.each(["name_differs", "not_verified"])(
-  "%s 이면 그 자리에서 본인인증을 다시 하고 다시 신청하라고 알려요",
-  async (code) => {
-    verify.mockResolvedValue("handle.1");
-    record.mockResolvedValue({ kind: "joined" });
-    membership.mockRejectedValue(new Error("읽지 못함"));
-    await refused({ code });
-    fireEvent.click(await screen.findByRole("button", AGAIN));
-    expect((await screen.findByRole("status")).textContent).toContain("다시 신청해 주세요");
-    expect(record).toHaveBeenCalledWith("handle.1");
-  },
-);
+it("본인인증한 이름이 없으면 그 자리에서 본인인증을 다시 하고 다시 신청하라고 알려요", async () => {
+  verify.mockResolvedValue("handle.1");
+  record.mockResolvedValue({ kind: "joined" });
+  membership.mockRejectedValue(new Error("읽지 못함"));
+  await refused({ code: "not_verified" });
+  fireEvent.click(await screen.findByRole("button", AGAIN));
+  expect((await screen.findByRole("status")).textContent).toContain("다시 신청해 주세요");
+  expect(record).toHaveBeenCalledWith("handle.1");
+});
 
 it("본인인증을 받을 수 없는 동안에는 다시 하기 대신 준비 중이라고 알려요", async () => {
   membership.mockResolvedValue({ terms: { identity_ready: false } });

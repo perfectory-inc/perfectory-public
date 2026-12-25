@@ -6,7 +6,11 @@ mod shared;
 
 use axum::http::Method;
 use foundation_disposable_database::{run_in_production_database, TestResult};
-use foundation_member_api::{membership::Role, nts::Registered, organization::Kind};
+use foundation_member_api::{
+    membership::{roster::RosterWatch, Role},
+    nts::Registered,
+    organization::Kind,
+};
 use serde_json::{json, Value};
 use shared::{
     rows::{self, SIGUNGU},
@@ -133,9 +137,8 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         // Remade, the old code lets no one in.
         let now = code(rig.post(&head, &invite, json!({})).await?)?;
         let join = |code: &str| format!("/v1/invites/{code}/join");
-        let as_broker = json!({ "name": BROKER });
-        assert_eq!(refused(&rig.post(&broker, &join(&first), as_broker.clone()).await?), (422, "unknown_invite"));
-        assert_eq!(refused(&rig.post(&broker, &join(&now), json!({ "name": HEAD })).await?), (422, "name_differs"));
+        let nothing = json!({});
+        assert_eq!(refused(&rig.post(&broker, &join(&first), nothing.clone()).await?), (422, "unknown_invite"));
 
         // They join as the roster has them, a name it does not list as the least role; twice changes nothing.
         let (assistant, assistant_id) = person(&rig, "sub-3", ASSISTANT).await?;
@@ -146,15 +149,15 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
             (&assistant, ASSISTANT, "assistant"),
             (&stranger, "합성 아무개", "assistant"),
         ] {
-            let (status, place) = rig.post(who, &join(&now), json!({ "name": name })).await?;
+            let (status, place) = rig.post(who, &join(&now), nothing.clone()).await?;
             assert_eq!((status, &place["role"]), (200, &json!(role)), "{name}");
             assert_eq!(place["organization"]["organization_id"], organization.as_str());
         }
-        // One whose verification kept no name has nothing to compare, and is counted no failure.
+        // One whose verification kept no name has none to look for, and is counted no failure.
         let unnamed = member(&rig.admin, "sub-5", BROKER).await?;
         verified(&rig.admin, unnamed, None).await?;
         let unnamed = rig.member("sub-5")?;
-        assert_eq!(refused(&rig.post(&unnamed, &join(&now), as_broker).await?), (403, "not_verified"));
+        assert_eq!(refused(&rig.post(&unnamed, &join(&now), nothing.clone()).await?), (403, "not_verified"));
         assert_eq!(refused(&rig.post(&unnamed, CLAIMS, office(OFFICE, HEAD)).await?), (403, "not_verified"));
 
         // The 대표 sees their people, sets a role whatever the roster says, and takes one out.
@@ -165,6 +168,10 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         assert_eq!(roles, ["representative", "broker", "assistant", "assistant"]);
         assert_eq!(seen[1]["contact_hint"], "m***@e***.com");
         assert_eq!(seen[1]["name"], BROKER, "the name their verification gave");
+        let on_roster: Vec<&Value> = seen.as_array().ok_or("no people")?.iter().map(|one| &one["roster"]).collect();
+        let word = |division: &str, role: &str| json!({ "division": division, "role": role });
+        let (theirs, assists) = (word("공인중개사", "broker"), word("중개보조원", "assistant"));
+        assert_eq!(on_roster, [&word("공인중개사", "representative"), &theirs, &assists, &Value::Null]);
         for (who, whose, role, answer) in [
             (&broker, stranger_id, "broker", (403, "not_representative")),
             (&head, stranger_id, "representative", (422, "role_not_given")),
@@ -189,7 +196,7 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         }
         let (_, gone) = rig.get(&assistant, "/v1/me/memberships").await?;
         assert_eq!(gone, json!([]));
-        let again = rig.post(&assistant, &join(&now), json!({ "name": ASSISTANT })).await?;
+        let again = rig.post(&assistant, &join(&now), nothing).await?;
         assert_eq!(refused(&again), (422, "unknown_invite"));
         // Anyone leaves by themself, the last 대표 too.
         for (who, whose) in [(&broker, broker_id), (&head, head_id)] {
@@ -235,6 +242,68 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn what_the_roster_says_of_a_person_follows_the_roster_and_leaves_their_role() -> TestResult {
+    run_in_production_database("member_office_roster", |admin| async move {
+        let rig = Rig::new(admin, |_| {}).await?;
+        roster(&rig.admin).await?;
+        let (head, head_id) = person(&rig, "sub-1", HEAD).await?;
+        let (_, late_id) = person(&rig, "sub-2", "합성 새 사람").await?;
+        let office = rows::organization(&rig.admin, Kind::Brokerage, OFFICE).await?;
+        rows::place(&rig.admin, office, head_id, Role::Representative, "import").await?;
+        rows::place(&rig.admin, office, late_id, Role::Broker, "invite").await?;
+        let watch = RosterWatch {
+            pool: rig.state.pool.clone(),
+            vault: rig.state.vault.clone(),
+            roster: rig.state.broker.clone(),
+        };
+        let path = format!("/v1/organizations/{office}/members");
+        let seen = || async {
+            let (_, people) = rig.get(&head, &path).await?;
+            let one = &people[1];
+            TestResult::Ok((one["role"].clone(), one["roster"].clone()))
+        };
+        // The 대표 is on the roster and the other is not yet.
+        assert_eq!(watch.look().await?, (2, 1));
+        assert_eq!(seen().await?, (json!("broker"), Value::Null));
+
+        let load = rows::load(&rig.admin).await?;
+        let late = ("합성 새 사람", "중개보조원", Some("일반"));
+        rows::roster_person(&rig.admin, load, OFFICE, late).await?;
+        assert_eq!(watch.look().await?, (1, 1));
+        assert_eq!(watch.look().await?, (0, 0));
+        let assists = json!({ "division": "중개보조원", "role": "assistant" });
+        assert_eq!(seen().await?, (json!("broker"), assists));
+
+        // The next load writes the office anew, with their licence; the one after does not have them.
+        for (kind, said) in [
+            (Some("공인중개사"), json!({ "division": "공인중개사", "role": "broker" })),
+            (None, Value::Null),
+        ] {
+            let load = rows::load(&rig.admin).await?;
+            sqlx::query("UPDATE member.real_estate_broker_member SET retired_by_load_id = $1 WHERE retired_by_load_id IS NULL")
+                .bind(load)
+                .execute(&rig.admin)
+                .await?;
+            if let Some(kind) = kind {
+                rows::roster_person(&rig.admin, load, OFFICE, ("합성 새 사람", kind, Some("일반"))).await?;
+            }
+            assert_eq!(seen().await?, (json!("broker"), said));
+        }
+        let written: Vec<(i32, bool)> = sqlx::query_as(
+            "SELECT version, by_member_id IS NULL AND by_staff_id IS NULL FROM member.membership_version \
+             WHERE member_id = $1 AND roster_person_id IS NOT NULL",
+        )
+        .bind(late_id)
+        .fetch_all(&rig.admin)
+        .await?;
+        assert_eq!(written, [(2, true)]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_office_that_is_not_open_lets_no_one_in_and_a_day_of_refusals_stops_a_member(
 ) -> TestResult {
     run_in_production_database("member_office_not_open", |admin| async move {
@@ -269,7 +338,7 @@ async fn an_office_that_is_not_open_lets_no_one_in_and_a_day_of_refusals_stops_a
         let join = format!("/v1/invites/{code}/join");
         for status in ["휴업", "폐업"] {
             roster_says(&rig.admin, status).await?;
-            let answer = rig.post(&broker, &join, json!({ "name": BROKER })).await?;
+            let answer = rig.post(&broker, &join, json!({})).await?;
             assert_eq!(refused(&answer), (409, "organization_not_open"), "{status}");
         }
         roster_says(&rig.admin, "영업중").await?;
@@ -280,7 +349,7 @@ async fn an_office_that_is_not_open_lets_no_one_in_and_a_day_of_refusals_stops_a
             );
         }
         for answer in [
-            rig.post(&broker, &join, json!({ "name": BROKER })).await?,
+            rig.post(&broker, &join, json!({})).await?,
             rig.get(&broker, &format!("/v1/invites/{code}")).await?,
             rig.post(&broker, CLAIMS, office(OFFICE, BROKER)).await?,
         ] {

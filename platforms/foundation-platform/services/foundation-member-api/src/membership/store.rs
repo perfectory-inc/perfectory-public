@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{
+    roster,
     rules::{self, Ground, JoinRefusal},
     EndedReason, Role, VerifiedThrough,
 };
@@ -193,6 +194,8 @@ pub enum Change {
     Role(Role),
     /// Its end.
     End(EndedReason),
+    /// The roster's row of them, which it did not have before.
+    Listed(i64),
 }
 
 /// Changes the place `member_id` has in `organization_id` now, keeping what they joined on. Whether they had one that this
@@ -208,18 +211,20 @@ pub async fn change(
     by: By<'_>,
 ) -> sqlx::Result<bool> {
     hold(tx, member_id).await?;
-    let (role, ended_reason) = match change {
-        Change::Role(role) => (Some(role), None),
-        Change::End(reason) => (None, Some(reason)),
+    let (role, ended_reason, roster_person_id) = match change {
+        Change::Role(role) => (Some(role), None, None),
+        Change::End(reason) => (None, Some(reason), None),
+        Change::Listed(row) => (None, None, Some(row)),
     };
     let (by_member_id, by_staff_id, note) = by.columns();
     let version: Option<i32> = sqlx::query_scalar(
         "INSERT INTO member.membership_version (organization_id, member_id, version, role, active, ended_reason, \
                 verified_through, roster_person_id, claim_id, by_member_id, by_staff_id, note) \
          SELECT v.organization_id, v.member_id, v.version + 1, coalesce($3, v.role), $4::text IS NULL, $4, \
-                v.verified_through, v.roster_person_id, v.claim_id, $5, $6, $7 \
+                v.verified_through, coalesce(v.roster_person_id, $8), v.claim_id, $5, $6, $7 \
          FROM member.membership m JOIN member.membership_version v USING (organization_id, member_id, version) \
          WHERE m.organization_id = $1 AND m.member_id = $2 AND m.active AND ($3::text IS NULL OR m.role <> $3) \
+           AND ($8::bigint IS NULL OR v.roster_person_id IS NULL) \
          RETURNING version",
     )
     .bind(organization_id)
@@ -229,6 +234,7 @@ pub async fn change(
     .bind(by_member_id)
     .bind(by_staff_id)
     .bind(note)
+    .bind(roster_person_id)
     .fetch_optional(&mut *tx)
     .await?;
     let Some(version) = version else {
@@ -242,6 +248,10 @@ pub async fn change(
         Change::End(reason) => (
             "membership.end",
             json!({ "organization_id": organization_id, "version": version, "ended_reason": reason }),
+        ),
+        Change::Listed(row) => (
+            "membership.listed",
+            json!({ "organization_id": organization_id, "version": version, "roster_person_id": row }),
         ),
     };
     audit(tx, action, &by.actor(), &member_id.to_string(), &after).await?;
@@ -312,6 +322,12 @@ pub struct Person {
     pub name: Option<Vec<u8>>,
     /// The email.
     pub email: Option<Vec<u8>>,
+    /// Whether the roster holds them at the office now.
+    pub listed: bool,
+    /// The 종별 it has them as.
+    pub member_kind_name: Option<String>,
+    /// The 직위 it has them as.
+    pub position_name: Option<String>,
 }
 
 /// Who is in `organization_id` now, its representatives first: `member_id` alone when it is given.
@@ -323,16 +339,20 @@ pub async fn people(
     organization_id: Uuid,
     member_id: Option<Uuid>,
 ) -> sqlx::Result<Vec<Person>> {
-    sqlx::query_as(
+    sqlx::query_as(&format!(
         "SELECT m.member_id, m.role, m.joined_at, c.contact_id, c.email, \
+                listed.id IS NOT NULL AS listed, listed.member_kind_name, listed.position_name, \
                 CASE WHEN EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = m.member_id) \
                      THEN c.name END AS name \
          FROM member.membership m \
-         JOIN member.member_current v ON v.member_id = m.member_id AND v.left_at IS NULL \
-         JOIN member.contact_current c ON c.contact_id = v.contact_id \
+         JOIN member.membership_version v USING (organization_id, member_id, version) \
+         JOIN member.member_current w ON w.member_id = m.member_id AND w.left_at IS NULL \
+         JOIN member.contact_current c ON c.contact_id = w.contact_id \
+         LEFT JOIN LATERAL ({}) listed ON true \
          WHERE m.organization_id = $1 AND m.active AND ($2::uuid IS NULL OR m.member_id = $2) \
          ORDER BY m.role <> 'representative', m.joined_at, m.member_id",
-    )
+        roster::NOW
+    ))
     .bind(organization_id)
     .bind(member_id)
     .fetch_all(&mut *reads)

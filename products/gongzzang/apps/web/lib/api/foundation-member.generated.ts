@@ -47,7 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 초대 코드로 들어온다. 명부에 있으면 명부의 직위로, 없으면 중개보조원으로 시작한다. 이미 소속이면 그대로 답한다. */
+        /** 초대 코드로 들어온다. 본인인증한 이름이 명부에 있으면 명부의 직위로, 없으면 중개보조원으로 시작한다. 이미 소속이면 그대로 답한다. */
         post: operations["join"];
         delete?: never;
         options?: never;
@@ -2393,11 +2393,6 @@ export interface components {
              */
             organization_id: string;
         };
-        /** @description 초대 코드로 들어오기. */
-        Join: {
-            /** @description 들어오는 회원의 이름. 본인인증한 이름과 같아야 한다. */
-            name: string;
-        };
         /** @description 한 갈래의 수. */
         KindCount: {
             /**
@@ -2809,6 +2804,7 @@ export interface components {
             name: string | null;
             /** @description 역할. */
             role: components["schemas"]["MembershipRole"];
+            roster: null | components["schemas"]["RosterPerson"];
         };
         /**
          * @description 조직의 영업 상태. 중개사무소는 명부, 사업자는 국세청의 말로 정한다.
@@ -3210,6 +3206,13 @@ export interface components {
             registration_number: string;
             /** @description 동·층·호를 견줄 수 있었나. 거짓이면 한쪽에 없다. */
             units_compared: boolean;
+        };
+        /** @description 중개사 명부가 지금 적은 그 사람. 대표가 정한 역할과 다를 수 있다. */
+        RosterPerson: {
+            /** @description 명부의 종별 그대로: 공인중개사, 중개보조원, 중개인, 법인. 명부가 비워 두었으면 null. */
+            division: string | null;
+            /** @description 명부대로면 어느 역할인가. 대표가 아닌 공인중개사가 소속공인중개사(`broker`)다. */
+            role: components["schemas"]["MembershipRole"];
         };
         /** @description 외부 로그인 끝. */
         SignInFinish: {
@@ -3882,11 +3885,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Join"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description 지금의 소속. */
             200: {
@@ -3897,7 +3896,7 @@ export interface operations {
                     "application/json": components["schemas"]["Membership"];
                 };
             };
-            /** @description code: not_verified 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다. */
+            /** @description code: not_verified 본인인증한 이름이 없다. 본인인증을 하고 다시 한다. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3911,7 +3910,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code: unknown_invite 어느 사무소의 코드도 아님, name_differs 적은 이름이 본인인증한 이름과 다름, values_invalid 이름이 모양에 맞지 않음. 앞의 둘은 하루 실패 수에 센다. */
+            /** @description code: unknown_invite 어느 사무소의 코드도 아니다. 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;

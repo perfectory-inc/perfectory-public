@@ -290,7 +290,7 @@ chained() {
 }
 soon chained
 # The members' passwords are looked at a minute after the member service starts, and what the login server answers is read.
-looked() { compose logs member-api | grep "passwords held against the audit"; }
+looked() { compose logs member-api | grep "message\":\"members' passwords held against the audit"; }
 soon looked
 if compose logs member-api | grep "set past the member service"; then exit 1; fi
 # A run of the configuration after it leaves the rights the console gave.
