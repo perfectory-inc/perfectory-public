@@ -88,7 +88,10 @@ fn a_number_is_read_whole_however_the_source_spaced_it() -> anyhow::Result<()> {
          CREATE TABLE place_rows AS SELECT row_number() OVER () AS _row, NULL::VARCHAR AS pnu, address FROM (VALUES
            ('합성도 가상시 첫구 가나동 63 -10'), ('합성도 가상시 첫구 가나동 63 - 10번지 외 1필지'),
            ('합성도 가상시 첫구 가나동번지 63-10번지'), ('합성도 가상시 첫구 가나동 -63번지'),
-           ('합성도 가상시 첫구 가나동(佳那) 63-10'), ('합성도 가상시 첫구 다라로12번길 7 -5(가나동)'),
+           ('합성도 가상시 첫구 가나동(佳那) 63-10'), ('합성도 가상시 첫구 가나동 63- 10(다라빌딩)'),
+           ('합성도 가상시 첫구 가나동 63－10외 2필지'), ('합성도 가상시 첫구 가나동 산63 -10'),
+           ('합성도 가상시 첫구 가나동 63 -10층'), ('합성도 가상시 첫구 다라로12번길 7 -5층'),
+           ('합성도 가상시 첫구 다라로12번길 7 -5(가나동)'),
            ('합성도 가상시 첫구다라로12번길 7'), ('합성도 합성시 첫구다라로 7')) t(address);"
     ))?;
     offers(&stage)?;
@@ -107,6 +110,12 @@ fn a_number_is_read_whole_however_the_source_spaced_it() -> anyhow::Result<()> {
             "100630010",
             "100630000",
             "100630010",
+            "100630010",
+            "100630010",
+            "200630010",
+            // A floor is not a part of the number before it.
+            "100630000",
+            "가상시 첫구 다라로12번길 7 0",
             "가상시 첫구 다라로12번길 7 5",
             "가상시 첫구 다라로12번길 7 0",
             // 합성시 has no 첫구: the word is the road's own name.
