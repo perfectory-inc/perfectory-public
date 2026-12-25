@@ -5,6 +5,7 @@ import { type MapboxGLLike, registerListingClick } from "@/lib/map/listing-map-r
 import {
   drawKept,
   drawListings,
+  drawOpened,
   LISTING_OPENED_SOURCE_ID,
   LISTING_POINT_SOURCE_ID,
   LISTING_PRESS_LAYER_IDS,
@@ -60,11 +61,12 @@ describe("a press near listing dots", () => {
 });
 
 describe("a listing whose tag is drawn", () => {
-  it("shows no dot while the tag is there, whichever of our layers drew it", () => {
+  /** The map with a tag of each listing drawn `[x, y]` off it. */
+  const mapOf = (tags: Map<string, readonly [number, number]>) => {
     let rest: (() => void) | undefined;
     let drawn = false;
-    let tags: string[] = [];
     const setFeatureState = vi.fn();
+    const hits = [...Array(3).keys()];
     const mb = {
       on: (event: string, handler: unknown) => {
         if (event === "idle") rest = handler as typeof rest;
@@ -75,24 +77,61 @@ describe("a listing whose tag is drawn", () => {
       getLayer: () => ({}),
       // The kept listings are not on the map.
       getSource: (id: string) => (drawn && id === LISTING_POINT_SOURCE_ID ? {} : undefined),
-      queryRenderedFeatures: () => tags.map((listing_id) => ({ properties: { listing_id } })),
+      project: ([x, y]: [number, number]) => ({ x, y }),
+      queryRenderedFeatures: (at?: readonly [number, number]) =>
+        hits
+          .map((n) => ({ id: "abc"[n] ?? "", home: [n * 1000, 0] as const }))
+          .filter(({ id, home }) => {
+            const off = tags.get(id);
+            if (!off || !at) return off !== undefined;
+            return (
+              Math.abs(home[0] + off[0] - at[0]) < 15 && Math.abs(home[1] + off[1] - at[1]) < 15
+            );
+          })
+          .map(({ id, home }) => ({
+            geometry: { coordinates: home },
+            properties: { listing_id: id },
+          })),
       setFeatureState,
-    };
-    drawListings(mb as MapboxGLLike, TILES, WORDS);
-    const said = () => {
+    } as unknown as MapboxGLLike;
+    drawListings(mb, TILES, WORDS);
+    const said = (act = () => rest?.()) => {
       setFeatureState.mockClear();
-      rest?.();
-      return setFeatureState.mock.calls.map(([of, state]) => [of.id, state.tagged]);
+      act();
+      return setFeatureState.mock.calls.map(([of, state]) => [of.id, state]);
     };
-    tags = ["a", "b"];
+    return { mb, said, setFeatureState };
+  };
+
+  it("shows no dot while the tag is there, and the tail on the side the tag stands", () => {
+    const tags = new Map<string, readonly [number, number]>([
+      ["a", [0, -25]],
+      ["b", [30, 0]],
+    ]);
+    const { said, setFeatureState } = mapOf(tags);
     expect(said()).toEqual([
-      ["a", true],
-      ["b", true],
+      ["a", { tagged: "bottom" }],
+      ["b", { tagged: "left" }],
     ]);
     expect(said()).toEqual([]);
-    tags = ["b"];
-    expect(said()).toEqual([["a", false]]);
+    tags.delete("a");
+    tags.set("b", [0, 25]);
+    expect(said()).toEqual([
+      ["a", { tagged: "" }],
+      ["b", { tagged: "top" }],
+    ]);
     expect(setFeatureState.mock.lastCall?.[0]).toMatchObject({ sourceLayer: "listings" });
+  });
+
+  it("gives way to its own tag as the opened one, and comes back", () => {
+    const { mb, said } = mapOf(new Map());
+    let back = () => {};
+    expect(
+      said(() => {
+        back = drawOpened(mb, [{ id: "a", at: [127.123, 36.123], tag: { deal_type: "sale" } }]);
+      }),
+    ).toEqual([["a", { opened: true }]]);
+    expect(said(back)).toEqual([["a", { opened: false }]]);
   });
 });
 
@@ -110,13 +149,13 @@ describe("drawListings", () => {
     drawListings(mb, TILES, WORDS);
     expect(sources.get(LISTING_POINT_SOURCE_ID)).toMatchObject({ type: "vector", tiles: [TILES] });
     expect(layers.map((layer) => layer.source)).toEqual([
-      ...Array(4).fill(LISTING_POINT_SOURCE_ID),
+      ...Array(7).fill(LISTING_POINT_SOURCE_ID),
       ...Array(3).fill(LISTING_OPENED_SOURCE_ID),
     ]);
 
     drawListings(mb, `${TILES}?filter=x`, WORDS);
     expect(setTiles).toHaveBeenCalledExactlyOnceWith([`${TILES}?filter=x`]);
-    expect(layers).toHaveLength(7);
+    expect(layers).toHaveLength(10);
   });
 
   it("makes the images it is asked for by name, and of no other name", () => {
@@ -177,7 +216,7 @@ describe("drawKept", () => {
     drawKept(mb, [
       { id: "l", at: [127.123, 36.123], tag: { deal_type: "sale", sale_price_krw: 1 } },
     ]);
-    expect(tiles.map(({ id }) => shown.get(String(id)))).toEqual(Array(4).fill("none"));
+    expect(tiles.map(({ id }) => shown.get(String(id)))).toEqual(Array(7).fill("none"));
     expect(setData.mock.lastCall?.[0].features).toEqual([
       {
         type: "Feature",
@@ -187,7 +226,7 @@ describe("drawKept", () => {
     ]);
     // A GeoJSON source has no layers of its own to name.
     const kept = [...layers.values()].filter(({ source }) => source === "listing-kept");
-    expect(kept).toHaveLength(4);
+    expect(kept).toHaveLength(7);
     for (const layer of kept) expect(layer).not.toHaveProperty("source-layer");
 
     measureTags(mb, true);
@@ -196,7 +235,7 @@ describe("drawKept", () => {
     expect(tag("listing-opened-tag")).toContain("listing-tag|on|pyeong|");
 
     drawKept(mb, null);
-    expect(tiles.map(({ id }) => shown.get(String(id)))).toEqual(Array(4).fill("visible"));
+    expect(tiles.map(({ id }) => shown.get(String(id)))).toEqual(Array(7).fill("visible"));
     expect(setData.mock.lastCall?.[0].features).toEqual([]);
   });
 });

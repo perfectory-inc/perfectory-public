@@ -40,7 +40,12 @@ export type MapboxGLLike = {
   once?: (event: string, handler: () => void) => void;
   project?: (at: unknown) => { x: number; y: number };
   setFilter?: (layerId: string, filter: unknown[] | null) => void;
-  setLayoutProperty?: (layerId: string, name: string, value: unknown) => void;
+  setLayoutProperty?: (
+    layerId: string,
+    name: string,
+    value: unknown,
+    options?: { readonly validate: boolean },
+  ) => void;
   queryRenderedFeatures?: (
     point: unknown,
     options?: { layers?: readonly string[] },

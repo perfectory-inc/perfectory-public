@@ -10,13 +10,7 @@ import { dotsOf } from "@/lib/map/dots-of";
 import { foundationVectorUnitLayerIds, markOpened } from "@/lib/map/foundation-vector-fill-layers";
 import { LISTING_FONT, type TagWords, tagLetters } from "@/lib/map/listing-images";
 import { type MapboxGLLike, setupMapboxRuntime } from "@/lib/map/listing-map-runtime";
-import {
-  drawKept,
-  drawListings,
-  fillPoints,
-  LISTING_OPENED_SOURCE_ID,
-  measureTags,
-} from "@/lib/map/listing-points";
+import { drawKept, drawListings, drawOpened, measureTags } from "@/lib/map/listing-points";
 import { useOpenedParcel } from "@/lib/map/use-opened-parcel";
 import { loadNaverMaps } from "@/lib/naver-maps";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -210,9 +204,11 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
   const pointed = useMapStore((state) => state.pointed);
   const strong = [dot, pointed?.id !== dot?.id && pointed].filter(Boolean);
   const said = JSON.stringify(strong);
-  useEffect(() => {
-    if (mapbox) fillPoints(mapbox, LISTING_OPENED_SOURCE_ID, JSON.parse(said));
-  }, [mapbox, said]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it gives way among the kept ones too, once they are drawn.
+  useEffect(
+    () => (mapbox ? drawOpened(mapbox, JSON.parse(said)) : undefined),
+    [mapbox, said, keeps],
+  );
   const [lon, lat] = dot?.at ?? [];
   const depth = stack.entries.length;
   // biome-ignore lint/correctness/useExhaustiveDependencies: another panel beside the listing's covers more of the map.

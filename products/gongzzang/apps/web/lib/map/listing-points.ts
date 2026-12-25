@@ -28,15 +28,30 @@ export const LISTING_POINT_TOUCH_LAYER_ID = "listing-points-touch";
 /** From this zoom a tile holds each parcel by itself: closer in, the map draws these tiles and asks for no more. */
 const DEEPEST_TILE_ZOOM = 14;
 
+/** From a listing to the edge of its tag's image, whose outermost pixels are shadow. */
+const TAG_GAP = TAIL.height - SHADOW - 1;
+/** The engine seats a text by its letters: this much, in its letters' height, is the image's way back. */
+const TEXT_RISE = 7 / 24;
+
 const TOUCH_LAYER = {
   type: "circle",
   paint: { "circle-radius": ["step", ["get", "count"], 22, MANY, 24], "circle-opacity": 0 },
 };
-/** What a point's tag being on the map turns on: {@link followTags} says it. */
-const TAGGED = ["boolean", ["feature-state", "tagged"], false];
+/** The sides of its listing a tag may stand on, best first, by which of the tag's own edges is at the listing. */
+const SIDES = ["bottom", "top", "left", "right"] as const;
+type Side = (typeof SIDES)[number];
+/** How far the tail of a tag above its listing turns to hang from a tag on another side. */
+const TURNED = { bottom: 0, top: 180, left: 90, right: 270 } as const satisfies Record<
+  Side,
+  number
+>;
+/** The side a point's tag was drawn on, empty while it has none: {@link followTags} says it. */
+const TAGGED = ["coalesce", ["feature-state", "tagged"], ""];
+/** The point is the opened one, whose own tag is drawn. */
+const OPENED = ["boolean", ["feature-state", "opened"], false];
 /**
- * A dot for one listing, a circle with their number for several. None of them ever gives way, and one whose tag is
- * drawn is not seen but keeps its place: another's tag never comes to stand on it.
+ * A dot for one listing, a circle with their number for several, over any dot it meets. None of them ever gives way,
+ * and one whose tag is drawn is not seen but keeps its place: another's tag never comes to stand on it.
  */
 const DOT_LAYER = {
   type: "symbol",
@@ -49,40 +64,52 @@ const DOT_LAYER = {
     ],
     "icon-allow-overlap": true,
     "icon-padding": 0,
+    "symbol-sort-key": ["get", "count"],
   },
-  paint: { "icon-opacity": ["case", TAGGED, 0, 1] },
+  paint: { "icon-opacity": ["case", ["==", TAGGED, ""], 1, 0] },
 };
-/** What one listing is and asks, over its dot. Under the dots in the drawing, so every dot has its place first. */
+/**
+ * What one listing is and asks, beside its dot. Under the dots in the drawing, so every dot has its place first. It is
+ * an image in the place of a text (`text-field`: {@link measureTags}), since only a text tries another side when the
+ * first is taken.
+ */
 const TAG_LAYER = {
   type: "symbol",
   filter: HAS_TAG,
   layout: {
+    "text-size": 16,
+    "text-padding": 0,
+    "text-variable-anchor": SIDES,
     // Clear of its own dot too, which has its place first; the tail reaches down to it.
-    "icon-anchor": "bottom-left",
-    "icon-offset": [-SHADOW - 16, SHADOW + 1 - TAIL.height],
-    "icon-padding": 0,
-    "icon-image": tagImage(false, false),
+    "text-offset": [TAG_GAP / 16, TAG_GAP / 16 + TEXT_RISE],
   },
+  paint: { "text-opacity": ["case", OPENED, 0, 1] },
 };
 /** The tail of a tag that is drawn, its tip where the listing is. It asks no room of its own. */
-const TAIL_LAYER = {
+const tailOf = (side: Side) => ({
   type: "symbol",
   filter: HAS_TAG,
   layout: {
     "icon-image": LISTING_TAIL_IMAGE,
     "icon-anchor": "bottom",
+    "icon-rotate": TURNED[side],
     "icon-allow-overlap": true,
     "icon-ignore-placement": true,
   },
-  paint: { "icon-opacity": ["case", TAGGED, 1, 0] },
-};
+  paint: { "icon-opacity": ["case", OPENED, 0, ["==", TAGGED, side], 1, 0] },
+});
 
 /** One source's listings: the rings, then the tags, then the dots, then the tails. */
 const layersOf = (source: string, ofTheTiles = {}) => [
   { ...TOUCH_LAYER, ...ofTheTiles, source, id: `${source}-touch` },
   { ...TAG_LAYER, ...ofTheTiles, source, id: `${source}-tag` },
   { ...DOT_LAYER, ...ofTheTiles, source, id: `${source}-dot` },
-  { ...TAIL_LAYER, ...ofTheTiles, source, id: `${source}-tail` },
+  ...SIDES.map((side) => ({
+    ...tailOf(side),
+    ...ofTheTiles,
+    source,
+    id: `${source}-tail-${side}`,
+  })),
 ];
 const TILE_LAYER = "listings";
 const TILE_LAYERS = layersOf(LISTING_POINT_SOURCE_ID, { "source-layer": TILE_LAYER });
@@ -107,17 +134,20 @@ const OPENED_LAYERS = [
     ...TAG_LAYER,
     id: OPENED_TAG_LAYER_ID,
     source: LISTING_OPENED_SOURCE_ID,
+    // Always above its listing, over what is there: no other tag moves when one is pointed at.
     layout: {
       ...TAG_LAYER.layout,
-      "icon-image": tagImage(true, false),
-      "icon-allow-overlap": true,
+      "text-variable-anchor": SIDES.slice(0, 1),
+      "text-allow-overlap": true,
+      "text-ignore-placement": true,
     },
+    paint: {},
   },
   {
-    ...TAIL_LAYER,
+    ...tailOf("bottom"),
     id: "listing-opened-tail",
     source: LISTING_OPENED_SOURCE_ID,
-    layout: { ...TAIL_LAYER.layout, "icon-image": LISTING_TAIL_ON_IMAGE },
+    layout: { ...tailOf("bottom").layout, "icon-image": LISTING_TAIL_ON_IMAGE },
     paint: {},
   },
 ];
@@ -126,11 +156,8 @@ const OPENED_LAYERS = [
 const LISTING_KEPT_SOURCE_ID = "listing-kept";
 const KEPT_LAYERS = layersOf(LISTING_KEPT_SOURCE_ID);
 
-const TAG_LAYER_IDS = [
-  OPENED_TAG_LAYER_ID,
-  `${LISTING_KEPT_SOURCE_ID}-tag`,
-  `${LISTING_POINT_SOURCE_ID}-tag`,
-];
+const MANY_TAG_LAYER_IDS = [`${LISTING_KEPT_SOURCE_ID}-tag`, `${LISTING_POINT_SOURCE_ID}-tag`];
+const TAG_LAYER_IDS = [OPENED_TAG_LAYER_ID, ...MANY_TAG_LAYER_IDS];
 /** Every layer a press on which is a press on a listing. */
 export const LISTING_PRESS_LAYER_IDS = [
   ...TAG_LAYER_IDS,
@@ -170,35 +197,61 @@ export function drawListings(mb: MapboxGLLike, tilesUrl: string, words: TagWords
   for (const layer of TILE_LAYERS) mb.addLayer?.(layer);
   mb.addSource?.(LISTING_OPENED_SOURCE_ID, LISTING_OPENED_SOURCE);
   for (const layer of OPENED_LAYERS) mb.addLayer?.(layer);
+  measureTags(mb, false);
   followTags(mb);
 }
 
 /** What {@link followTags} asks of the map. */
 type StateBridge = {
   on?: (event: string, handler: () => void) => void;
-  setFeatureState?: (of: Record<string, unknown>, state: { readonly tagged: boolean }) => void;
+  setFeatureState?: (of: Record<string, unknown>, state: PointState) => void;
+  project?: (at: unknown) => Pixel;
 };
+type PointState = { readonly tagged: Side | "" } | { readonly opened: boolean };
+
+/** Says `state` of the listing `id`, wherever it is drawn as one of many. */
+function sayOf(mb: MapboxGLLike, id: unknown, state: PointState): void {
+  for (const source of [LISTING_POINT_SOURCE_ID, LISTING_KEPT_SOURCE_ID]) {
+    if (!mb.getSource?.(source)) continue;
+    const layer = source === LISTING_POINT_SOURCE_ID && { sourceLayer: TILE_LAYER };
+    (mb as unknown as StateBridge).setFeatureState?.({ source, id, ...layer }, state);
+  }
+}
+
+/** Well inside a tag, from its listing. */
+const INSIDE = TAG_GAP + 12;
+/** Where a tag is when it stands on each side of its listing. */
+const TOWARD = {
+  bottom: [0, -INSIDE],
+  top: [0, INSIDE],
+  left: [INSIDE, 0],
+  right: [-INSIDE, 0],
+} as const satisfies Record<Side, readonly [number, number]>;
 
 /**
- * Shows each listing by its tag or by its dot, never both. Which tags there is room for only the map knows: asked
- * when it comes to rest, it leaves out those it did not draw.
+ * Shows each listing by its tag or by its dot, never both. Which tags there is room for, and on which side, only the
+ * map knows: asked when it comes to rest, it leaves out those it did not draw.
  */
 function followTags(mb: MapboxGLLike): void {
   const map = mb as unknown as StateBridge;
-  let tagged = new Set<unknown>();
-  const say = (id: unknown, now: boolean) => {
-    for (const source of [LISTING_POINT_SOURCE_ID, LISTING_KEPT_SOURCE_ID]) {
-      if (!mb.getSource?.(source)) continue;
-      const layer = source === LISTING_POINT_SOURCE_ID && { sourceLayer: TILE_LAYER };
-      map.setFeatureState?.({ source, id, ...layer }, { tagged: now });
-    }
+  let tagged = new Map<unknown, Side>();
+  const drawnAt = (at?: unknown) => {
+    const layers = MANY_TAG_LAYER_IDS.filter((id) => mb.getLayer?.(id));
+    return (mb.queryRenderedFeatures?.(at, { layers }) ?? []) as readonly Hit[];
+  };
+  const sideOf = ({ geometry, properties }: Hit) => {
+    const at = geometry?.coordinates ? map.project?.(geometry.coordinates) : undefined;
+    if (!at) return SIDES[0];
+    const here = ([x, y]: readonly [number, number]) =>
+      drawnAt([at.x + x, at.y + y]).some(
+        (hit) => hit.properties?.listing_id === properties?.listing_id,
+      );
+    return SIDES.find((side) => here(TOWARD[side])) ?? SIDES[0];
   };
   map.on?.("idle", () => {
-    const layers = TAG_LAYER_IDS.filter((id) => mb.getLayer?.(id));
-    const drawn = (mb.queryRenderedFeatures?.(undefined, { layers }) ?? []) as readonly Hit[];
-    const now = new Set(drawn.map(({ properties }) => properties?.listing_id));
-    for (const id of tagged) if (!now.has(id)) say(id, false);
-    for (const id of now) if (!tagged.has(id)) say(id, true);
+    const now = new Map(drawnAt().map((hit) => [hit.properties?.listing_id, sideOf(hit)]));
+    for (const id of tagged.keys()) if (!now.has(id)) sayOf(mb, id, { tagged: "" });
+    for (const [id, side] of now) if (tagged.get(id) !== side) sayOf(mb, id, { tagged: side });
     tagged = now;
   });
 }
@@ -207,8 +260,19 @@ function followTags(mb: MapboxGLLike): void {
 export function measureTags(mb: MapboxGLLike, pyeong: boolean): void {
   for (const id of TAG_LAYER_IDS) {
     if (!mb.getLayer?.(id)) continue;
-    mb.setLayoutProperty?.(id, "icon-image", tagImage(id === OPENED_TAG_LAYER_ID, pyeong));
+    const image = ["format", ["image", tagImage(id === OPENED_TAG_LAYER_ID, pyeong)], {}];
+    // Unchecked: the check asks for the letters Naver's style does not have, and an image needs none.
+    mb.setLayoutProperty?.(id, "text-field", image, { validate: false });
   }
+}
+
+/** Draws the `opened` listings over the others, in place of their own tags; answers how to give those back. */
+export function drawOpened(mb: MapboxGLLike, opened: readonly ListingDot[]): () => void {
+  fillPoints(mb, LISTING_OPENED_SOURCE_ID, opened);
+  for (const { id } of opened) sayOf(mb, id, { opened: true });
+  return () => {
+    for (const { id } of opened) sayOf(mb, id, { opened: false });
+  };
 }
 
 /** One listing on the map: where it is and what its tag says. */
@@ -231,7 +295,7 @@ export function drawKept(mb: MapboxGLLike, kept: readonly ListingDot[] | null): 
 }
 
 /** Puts one point per dot into a GeoJSON source of ours, said as a tile says it. */
-export function fillPoints(mb: MapboxGLLike, sourceId: string, dots: readonly ListingDot[]): void {
+function fillPoints(mb: MapboxGLLike, sourceId: string, dots: readonly ListingDot[]): void {
   const source = mb.getSource?.(sourceId) as { setData?: (data: unknown) => void } | undefined;
   source?.setData?.({
     type: "FeatureCollection",
