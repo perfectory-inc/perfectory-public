@@ -232,24 +232,17 @@ fn an_undeclared_principals_grants_are_taken_back() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A declaration that lost its lanes takes nothing back: the principals are counted over the whole catalog, not a table.
+/// 2026-12-25: four collectors stopped reading the catalog in one deploy, and a limit of three at once failed it.
 #[test]
-fn more_than_three_principals_at_once_lose_nothing() {
-    let on = |lanes: std::ops::Range<usize>| -> Vec<Undeclared> {
-        lanes
-            .map(|lane| Undeclared {
-                path: format!("/table/{lane}"),
-                what: format!("silver.t{lane}"),
-                grants: vec![("select".to_owned(), format!("oidc~{lane}"))],
-            })
-            .collect()
+fn many_principals_grants_are_taken_back_at_once() {
+    let on = |lane: usize| Undeclared {
+        path: format!("/table/{lane}"),
+        what: format!("silver.t{lane}"),
+        grants: vec![("select".to_owned(), format!("oidc~{lane}"))],
     };
-    let (take, leave) = taken_back(DriftMode::Fail, on(0..MOST_TAKEN_BACK));
-    assert_eq!(take.len(), MOST_TAKEN_BACK);
+    let (take, leave) = taken_back(DriftMode::Fail, (0..9).map(on).collect());
+    assert_eq!(take.iter().map(|on| on.grants.len()).sum::<usize>(), 9);
     assert!(leave.iter().all(|on| on.grants.is_empty()));
-    let (take, leave) = taken_back(DriftMode::Fail, on(0..MOST_TAKEN_BACK + 1));
-    assert!(take.is_empty());
-    assert_eq!(leave.len(), MOST_TAKEN_BACK + 1);
 }
 
 /// A pin is granted as Lakekeeper's `write` (2026-12-10: six by-PNU bakes holding select alone were

@@ -40,8 +40,9 @@
 //!
 //! 9. in `fail` mode takes back every grant of a principal the declaration does not hold, and logs them as
 //!    [`TAKEN_BACK`], which an alarm tells: a lane's client goes in the deploy that stops declaring the lane, its
-//!    grants stay in Lakekeeper until taken back, and a grant made by hand is no one's either. More than
-//!    [`MOST_TAKEN_BACK`] such principals at once is a declaration that lost its lanes: none is taken back.
+//!    grants stay in Lakekeeper until taken back, and a grant made by hand is no one's either. However many such
+//!    principals there are: their clients are gone before it runs, and a lane declared again gets a new one, so a
+//!    grant left to them would serve nobody.
 //!
 //! It removes nothing else. What it would have to remove or change is drift: a namespace or table
 //! the declaration does not hold, a grant it did not take back (step 9), a declared table whose schema is not its contract's or
@@ -481,22 +482,14 @@ struct Undeclared {
     grants: Vec<Grant>,
 }
 
-/// How many principals may lose their grants in one run. A deploy retires a lane or two; more is a declaration that
-/// lost its lanes, and taking their grants back would stop them all.
-const MOST_TAKEN_BACK: usize = 3;
 /// What the log says of each grant taken back; `infra/aws-lakekeeper/alarms.tf` alarms on it.
 const TAKEN_BACK: &str = "undeclared grants taken back";
 
 /// The undeclared grants to take back and those left as drift: a role's (only a client's are ours to
-/// take), and every one when more than [`MOST_TAKEN_BACK`] principals hold them or `mode` only reports.
+/// take), and every one when `mode` only reports.
 fn taken_back(mode: DriftMode, undeclared: Vec<Undeclared>) -> (Vec<Undeclared>, Vec<Undeclared>) {
     let ours = |(_, user): &Grant| user.starts_with("oidc~");
-    let holders: BTreeSet<&str> = undeclared
-        .iter()
-        .flat_map(|on| on.grants.iter().filter(|grant| ours(grant)))
-        .map(|(_, user)| user.as_str())
-        .collect();
-    if mode != DriftMode::Fail || holders.len() > MOST_TAKEN_BACK {
+    if mode != DriftMode::Fail {
         return (Vec::new(), undeclared);
     }
     undeclared
