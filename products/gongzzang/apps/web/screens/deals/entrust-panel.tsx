@@ -19,7 +19,7 @@ import { lotOf } from "../find/listing-card";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Named } from "../sell/steps";
 import { Lines, listingQuery, Photo } from "../talks/about";
-import { isOpenBuy } from "./buy";
+import { isOpenBuy } from "./conditions";
 import { useDealing } from "./dealing";
 import { useDealNames } from "./said";
 import { Closed, Firm, Money, MoneyLine, Who } from "./terms";
