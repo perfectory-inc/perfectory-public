@@ -103,7 +103,7 @@ export function DatePicker({ label, value, onChange, size = "s", ...check }: Dat
                 <Icon name="right" size={16} />
               </Button>
             </div>
-            <CalendarGrid>
+            <CalendarGrid className="date-picker__grid">
               <CalendarGridHeader>
                 {(day) => (
                   <CalendarHeaderCell className="date-picker__weekday">{day}</CalendarHeaderCell>

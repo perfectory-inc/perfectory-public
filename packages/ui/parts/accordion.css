@@ -8,6 +8,8 @@
 
 .accordion__heading {
   margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
 }
 
 .accordion__head {
