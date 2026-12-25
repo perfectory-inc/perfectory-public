@@ -3,6 +3,8 @@
 
 mod shared;
 
+use std::sync::Arc;
+
 use axum::{
     body::{to_bytes, Body},
     http::{header, Method, Request},
@@ -15,6 +17,7 @@ use serde_json::{json, Value};
 use shared::{
     rows,
     service::{ask, member, verified, Rig},
+    MemoryLedger,
 };
 use sqlx::PgPool;
 use tower::ServiceExt as _;
@@ -40,7 +43,10 @@ struct Deals {
 
 impl Deals {
     async fn new(store: PgPool) -> TestResult<Self> {
-        let rig = Rig::new(store, |_| ()).await?;
+        let rig = Rig::new(store, |state| {
+            state.ledger = Arc::new(MemoryLedger::default());
+        })
+        .await?;
         let load = rows::load(&rig.admin).await?;
         rows::roster_office(&rig.admin, load, OFFICE, "영업중").await?;
         let brokerage = rows::organization(&rig.admin, Kind::Brokerage, OFFICE).await?;
