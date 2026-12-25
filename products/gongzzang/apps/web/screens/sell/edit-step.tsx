@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { Button, toast, useNarrow } from "@perfectory/ui";
+import { Alert, Button, toast, useNarrow } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
@@ -26,7 +26,7 @@ export function EditStep({
 }): React.ReactElement {
   const t = useTranslations("sell");
   const router = useRouter();
-  const { listing } = held;
+  const { listing, state } = held;
   const { listing_id: id } = listing;
   const reread = useReread(id);
   const signed = photosOf(held);
@@ -81,7 +81,19 @@ export function EditStep({
       step={step}
       writing={shown}
       uploads={uploads}
-      note={save.error && !isMoved(save.error) && <NotSaved of={save.error} writing={writing} />}
+      note={
+        save.error && !isMoved(save.error) ? (
+          <NotSaved of={save.error} writing={writing} />
+        ) : (
+          // 고친 것이 바로 나가면 아직 내놓고 있다는 답이 돼요. 모르고 다시 보이게 하지 않도록 먼저 말해요.
+          state.hidden === "unanswered" &&
+          state.revision === "none" && (
+            <Alert color="blue" icon="bell">
+              {t("shownAgain")}
+            </Alert>
+          )
+        )
+      }
       onSubmit={next}
       footer={
         <Button

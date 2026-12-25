@@ -79,6 +79,21 @@ describe("물음 하나 고치기", () => {
     expect(calls).toEqual([]);
   });
 
+  it.each([
+    ["unanswered", "none", true],
+    // 고치던 것이 따로 있으면 저장해도 나가지 않아요.
+    ["unanswered", "draft", false],
+    [null, "none", false],
+  ] as const)(
+    "안 보이는 이유가 %s, 고친 것이 %s 이면 저장하기 전에 다시 보인다고 말해요: %s",
+    (hidden, revision, said) => {
+      show(
+        <EditStep held={held({}, { publication: "published", revision, hidden })} first="price" />,
+      );
+      expect(screen.queryByText(T.shownAgain) !== null).toBe(said);
+    },
+  );
+
   it("못 저장하면 적은 것이 남아요", async () => {
     write = () => Response.json({ code: "x", detail: "합성: 저장 안 됨" }, { status: 503 });
     price(held());
