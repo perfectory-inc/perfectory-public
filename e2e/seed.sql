@@ -9,8 +9,9 @@ VALUES ('00000000-0000-7000-8000-000000000002', 1, '00000000-0000-7000-8000-0000
 INSERT INTO member.member_version (member_id, version, kind, contact_id)
 VALUES ('00000000-0000-7000-8000-000000000001', 1, 'person', '00000000-0000-7000-8000-000000000002');
 INSERT INTO member.synthetic_member (member_id, kind) VALUES ('00000000-0000-7000-8000-000000000001', 'load');
-INSERT INTO member.organization (organization_id, kind, registration_number)
-VALUES ('00000000-0000-7000-8000-000000000003', 'business', '0000000000');
+INSERT INTO member.organization (organization_id, kind) VALUES ('00000000-0000-7000-8000-000000000003', 'business');
+INSERT INTO member.workplace (organization_id, registration_number)
+VALUES ('00000000-0000-7000-8000-000000000003', '0000000000');
 INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through)
 VALUES ('00000000-0000-7000-8000-000000000003', '00000000-0000-7000-8000-000000000001', 1, 'representative', true, 'nts');
 -- One office on the broker roster, no member's: the daily standing run takes an empty roster for a load gone wrong.

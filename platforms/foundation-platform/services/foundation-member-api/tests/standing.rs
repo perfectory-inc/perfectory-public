@@ -136,7 +136,7 @@ async fn joined_claim(
         "INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, organization_id, opened_on, \
                 trade_name, address, address_unit, place_id, placed_at) \
          SELECT $1, $2, 'business', registration_number, 'joined', $3, '2020-01-01', $4, '합성시 합성로 1, 3층 301호', \
-                '3층 301호', 'place-of-office', now() FROM member.organization WHERE organization_id = $3",
+                '3층 301호', 'place-of-office', now() FROM member.workplace WHERE organization_id = $3",
     )
     .bind(Uuid::now_v7())
     .bind(member_id)

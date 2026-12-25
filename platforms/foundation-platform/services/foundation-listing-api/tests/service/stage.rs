@@ -268,9 +268,16 @@ impl Stage {
         .bind(organization)
         .bind(kind)
         .bind(district)
-        .bind(number)
+        .bind(district.map(|_| number))
         .execute(&self.admin)
         .await?;
+        if district.is_none() {
+            sqlx::query("INSERT INTO member.workplace (registration_number, organization_id) VALUES ($1, $2)")
+                .bind(number)
+                .bind(organization)
+                .execute(&self.admin)
+                .await?;
+        }
         for (member, role) in held {
             self.joins(*member, organization, role).await?;
         }

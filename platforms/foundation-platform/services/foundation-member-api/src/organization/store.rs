@@ -52,13 +52,10 @@ pub async fn business(tx: &mut PgConnection, registration_number: &str) -> sqlx:
         return Ok(organization_id);
     }
     let organization_id = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO member.organization (organization_id, kind, registration_number) VALUES ($1, 'business', $2)",
-    )
-    .bind(organization_id)
-    .bind(registration_number)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("INSERT INTO member.organization (organization_id, kind) VALUES ($1, 'business')")
+        .bind(organization_id)
+        .execute(&mut *tx)
+        .await?;
     add_workplace(tx, organization_id, registration_number).await?;
     Ok(organization_id)
 }

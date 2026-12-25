@@ -3,7 +3,12 @@
 use std::time::Duration;
 
 use foundation_disposable_database::TestResult;
-use foundation_member_api::{me, membership::Role, organization::Kind, schema, tell_listing_news};
+use foundation_member_api::{
+    me,
+    membership::Role,
+    organization::{store, Kind},
+    schema, tell_listing_news,
+};
 use service_shell::Standing;
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
@@ -36,29 +41,13 @@ pub async fn told_in_other_words(pool: &PgPool) -> TestResult<Vec<(String, Strin
     .await?)
 }
 
-/// The organization of `kind` numbered `number`, made when there is none.
+/// The office numbered `number`, or the business whose workplace `number` is, made when there is none.
 pub async fn organization(pool: &PgPool, kind: Kind, number: &str) -> TestResult<Uuid> {
-    let district = (kind == Kind::Brokerage).then_some(SIGUNGU);
     let mut tx = pool.begin().await?;
-    sqlx::query(
-        "INSERT INTO member.organization (organization_id, kind, sigungu_code, registration_number) \
-         VALUES ($1, $2, $3, $4) ON CONFLICT (kind, sigungu_code, registration_number) DO NOTHING",
-    )
-    .bind(Uuid::now_v7())
-    .bind(kind)
-    .bind(district)
-    .bind(number)
-    .execute(&mut *tx)
-    .await?;
-    let organization_id = sqlx::query_scalar(
-        "SELECT organization_id FROM member.organization \
-         WHERE kind = $1 AND sigungu_code IS NOT DISTINCT FROM $2 AND registration_number = $3",
-    )
-    .bind(kind)
-    .bind(district)
-    .bind(number)
-    .fetch_one(&mut *tx)
-    .await?;
+    let organization_id = match kind {
+        Kind::Brokerage => store::office(&mut tx, SIGUNGU, number).await?,
+        Kind::Business => store::business(&mut tx, number).await?,
+    };
     tx.commit().await?;
     Ok(organization_id)
 }

@@ -92,7 +92,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA member TO foundation_member;
 GRANT INSERT ON TABLE member.member, member.member_version, member.contact_version, member.organization,
     member.membership_version, member.interest_version, member.notification,
     member.consent_terms, member.consent_terms_draft, member.consent_terms_decision, member.consent,
-    member.refused_attempt, member.nts_standing TO foundation_member;
+    member.refused_attempt TO foundation_member;
 -- A business's workplaces, what the tax office says of each, and the corporation's number it confirmed.
 GRANT INSERT ON TABLE member.workplace, member.workplace_standing TO foundation_member;
 GRANT UPDATE (corporate_registration_number) ON TABLE member.organization TO foundation_member;
