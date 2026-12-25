@@ -1,4 +1,5 @@
--- 필지마다 공매 문서 하나. 일찍 마감하는 회차부터 싣고, 물건과 공고는 그것을 처음 부른 회차와 함께 한 번만 싣는다.
+-- 필지마다 공매 문서 하나. 회차를 하나도 빼지 않고 일찍 마감하는 것부터 싣는다(큰 문서는 싣는 레인이 쪽으로 나눈다).
+-- 물건과 공고는 그것을 처음 부른 회차와 함께 한 번만 싣는다.
 WITH named AS (
   SELECT
     *,
@@ -6,23 +7,6 @@ WITH named AS (
     row_number() OVER (PARTITION BY pnu, onbid_pbanc_no, pbct_no ORDER BY ends_us, cltr_mng_no, pbct_cdtn_no) = 1
       AS first_announcement
   FROM entries
-),
-sized AS (
-  SELECT
-    *,
-    length(entry_json) + 1
-    + CASE WHEN first_item AND item_json IS NOT NULL THEN length(item_json) + 1 ELSE 0 END
-    + CASE WHEN first_announcement AND announcement_json IS NOT NULL THEN length(announcement_json) + 1 ELSE 0 END
-      AS size
-  FROM named
-),
-kept AS (
-  -- 문서 한도 256KiB 에서 겉 1KiB 를 뺀 만큼만 싣는다. 늦게 마감하는 회차부터 빠진다.
-  SELECT *
-  FROM sized
-  QUALIFY sum(size) OVER (
-    PARTITION BY pnu ORDER BY ends_us, cltr_mng_no, pbct_cdtn_no ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-  ) <= 261120
 )
 SELECT
   pnu,
@@ -34,5 +18,5 @@ SELECT
        FILTER (WHERE first_announcement AND announcement_json IS NOT NULL), '')
   || '],"source_datasets":["data.go.kr:15157207","data.go.kr:15157254","data.go.kr:15157247","data.go.kr:15157251","data.go.kr:15157216","data.go.kr:15157222","data.go.kr:15157218"]}'
     AS public_auction_json
-FROM kept
+FROM named
 GROUP BY pnu

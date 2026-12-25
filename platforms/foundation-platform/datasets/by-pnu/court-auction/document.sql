@@ -1,34 +1,26 @@
--- 필지마다 경매 문서 하나. 진행 중인 물건은 매각기일이 이른 것부터 191KiB, 매각결과는 새로운 것부터 50건·64KiB 까지 싣고 모두 센다.
-WITH sized_rounds AS (
+-- 필지마다 경매 문서 하나. 진행 중인 물건은 하나도 빼지 않고 매각기일이 이른 것부터(큰 문서는 싣는 레인이 쪽으로 나눈다),
+-- 매각결과는 새로운 것부터 50건까지 싣고 모두 센다.
+WITH round_lists AS (
   SELECT
-    *,
-    sum(length(entry_json) + 1) OVER (
-      PARTITION BY pnu ORDER BY sale_date, court_office_code, case_no, property_seq, item_seq
-      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-    ) AS size
+    pnu,
+    string_agg(entry_json, ',' ORDER BY sale_date, court_office_code, case_no, property_seq, item_seq) AS entries
   FROM rounds
-),
-round_lists AS (
-  SELECT pnu, string_agg(entry_json, ',' ORDER BY sale_date, court_office_code, case_no, property_seq, item_seq)
-    FILTER (WHERE size <= 195584) AS entries
-  FROM sized_rounds
   GROUP BY pnu
 ),
-sized_sales AS (
-  SELECT *, sum(length(entry_json) + 1) OVER newest AS size, row_number() OVER newest AS place
+placed_sales AS (
+  SELECT
+    *,
+    row_number() OVER (
+      PARTITION BY pnu ORDER BY sale_date DESC NULLS LAST, court_office_code, case_no, property_seq, item_seq
+    ) AS place
   FROM sale_results
-  WINDOW newest AS (
-    PARTITION BY pnu ORDER BY sale_date DESC NULLS LAST, court_office_code, case_no, property_seq, item_seq
-    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-  )
 ),
 sale_lists AS (
   SELECT
     pnu,
     count(*) AS total,
-    string_agg(entry_json, ',' ORDER BY sale_date DESC NULLS LAST, court_office_code, case_no, property_seq, item_seq)
-      FILTER (WHERE size <= 65536 AND place <= 50) AS entries
-  FROM sized_sales
+    string_agg(entry_json, ',' ORDER BY place) FILTER (WHERE place <= 50) AS entries
+  FROM placed_sales
   GROUP BY pnu
 )
 SELECT
