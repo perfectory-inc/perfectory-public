@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/v1/factory-deals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What factories and warehouses sold for in the 법정동 industrial complexes stand in.
+         * @description # Errors
+         *     No id or too many (400), or the copy did not answer (503).
+         */
+        get: operations["factory_deals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/places/{place_id}": {
         parameters: {
             query?: never;
@@ -189,6 +210,99 @@ export interface components {
             pnu: string;
             /** @description One a building register that stands on this parcel and others; empty when none does. */
             sites: components["schemas"]["BuildingSite"][];
+        };
+        /** @description A 법정동 the complexes stand in. */
+        DealRegion: {
+            /** @description Its name with the regions above it. */
+            full_name?: string | null;
+            /** @description The 10-digit legal-dong code. */
+            legal_dong_code: string;
+            /** @description Its name. */
+            name?: string | null;
+            /**
+             * Format: int64
+             * @description How many of its parcels stand in the complexes.
+             */
+            parcels: number;
+        };
+        /** @description The deals of one year, the cancelled ones left out. Prices are medians in 10,000 KRW a square metre. */
+        DealYear: {
+            /**
+             * Format: double
+             * @description Price over building area.
+             */
+            building_price_per_m2_10k_krw?: number | null;
+            /**
+             * Format: int64
+             * @description How many deals.
+             */
+            deal_count: number;
+            /**
+             * Format: int64
+             * @description How many of them give a land area: what `land_price_per_m2_10k_krw` is the median of.
+             */
+            land_deal_count: number;
+            /**
+             * Format: double
+             * @description Price over land area.
+             */
+            land_price_per_m2_10k_krw?: number | null;
+            /**
+             * Format: int32
+             * @description The year of the contracts.
+             */
+            year: number;
+        };
+        /** @description A deal as its source gives it. */
+        FactoryDeal: {
+            /**
+             * Format: int32
+             * @description The year it was built.
+             */
+            build_year?: number | null;
+            /**
+             * Format: double
+             * @description The building's area.
+             */
+            building_area_m2?: number | null;
+            /** @description `일반` or `집합`. */
+            building_type?: string | null;
+            /** @description The building's use. */
+            building_use?: string | null;
+            /**
+             * Format: int64
+             * @description The price in 10,000 KRW.
+             */
+            deal_amount_10k_krw: number;
+            /** @description The contract's date. */
+            deal_date: string;
+            /** @description The floor. */
+            floor?: string | null;
+            /** @description The lot number, masked by the source. */
+            jibun_raw?: string | null;
+            /**
+             * Format: double
+             * @description The land's area; none for a unit of a building.
+             */
+            land_area_m2?: number | null;
+            /** @description The land's zoning. */
+            land_use?: string | null;
+            /** @description The 법정동 it is in. */
+            legal_dong_code: string;
+            /** @description `지분` when a share was sold. */
+            share_dealing_type?: string | null;
+        };
+        /**
+         * @description The deals of the 법정동 the complexes stand in, not of the complexes: the source masks a deal's lot number. All
+         *     empty when no deal or 법정동 is known.
+         */
+        FactoryDealsResponse: {
+            /** @description The newest 20 deals, the newest first. */
+            recent: components["schemas"]["FactoryDeal"][];
+            /** @description The 법정동 the figures are of, the one with most of the complexes' parcels first. */
+            regions: components["schemas"]["DealRegion"][];
+            /** @description By year, the oldest first; a year without a deal is left out, and the last is still going on. */
+            years: components["schemas"]["DealYear"][];
         };
         /** @description What one code stands for today. */
         FoundRegion: {
@@ -382,6 +496,46 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    factory_deals: {
+        parameters: {
+            query: {
+                /**
+                 * @description Industrial complex ids separated by commas, at most 100: a complex's own and, for one drawn by its parts, its
+                 *     `part_complex_ids`.
+                 */
+                complex_ids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deals of the 법정동 the complexes stand in, all empty when none is known */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactoryDealsResponse"];
+                };
+            };
+            /** @description Not 1 to 100 complex ids separated by commas */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The registry copy is missing or did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     place: {
         parameters: {
             query?: never;

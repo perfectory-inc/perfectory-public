@@ -78,6 +78,8 @@ describe("routes", () => {
     expect(resolveRoute(`/deals/${requestId}`)).toEqual({ page: "deal", requestId });
     expect(resolveRoute(`/deals/${requestId}/send`)).toEqual({ page: "deal-send", requestId });
     expect(resolveRoute("/deals/not-an-id")).toEqual({ page: "review-list" });
+    expect(resolveRoute("/talks")).toEqual({ page: "talks" });
+    expect(resolveRoute(`/talks/${requestId}`)).toEqual({ page: "talk", conversationId: requestId });
   });
 
   it("opens the staff's accounts", () => {
