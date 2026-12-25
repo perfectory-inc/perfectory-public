@@ -1,109 +1,103 @@
 "use client";
 
-import { groupBy } from "es-toolkit";
 import { useTranslations } from "next-intl";
-import type { ParcelDocument } from "@/lib/api/parcels";
-import {
-  ZONING_FAMILIES,
-  ZONING_PENDING_LAYER_CODES,
-  zoningFamilyOf,
-} from "@/lib/map/zoning-families";
-import { Group, type ParcelFact } from "../../fact";
+import { useState } from "react";
+import type { ParcelDocument, Regulation } from "@/lib/api/parcels";
+import { regulationsInOrder } from "@/lib/parcels/regulations";
+import { Group, type ParcelFact, useSource } from "../../fact";
 import text from "./ko.json";
-import {
-  fetchRegulationZones,
-  type RegulationZone,
-  type RegulationZones,
-} from "./regulation-zones";
 
-export const rules: ParcelFact<RegulationZones | null> = {
+export const rules: ParcelFact<null> = {
   id: "rules",
   text,
+  // Everything it shows is in the parcel's own document.
   query: (pnu) => ({
-    queryKey: ["panel", "parcel", "regulation-zones", pnu],
-    queryFn: ({ signal }) => fetchRegulationZones(pnu, signal),
-    // The lane changes when a 용도지역지구 release does, once a month.
-    staleTime: 60 * 60_000,
+    queryKey: ["panel", "parcel", "rules", pnu],
+    queryFn: async () => null,
+    staleTime: Number.POSITIVE_INFINITY,
   }),
-  sections(answer, { data }) {
-    if ((data.zonings?.length ?? 0) === 0 && !answer) return [];
-    const content = <RulesSection data={data} mapZones={answer ?? null} />;
-    return [{ id: "rules", label: text.name, content }];
+  sections(_answer, { data }) {
+    if ((data.zonings?.length ?? 0) === 0 && data.regulations === undefined) return [];
+    return [{ id: "rules", label: text.name, content: <RulesSection data={data} /> }];
   },
 };
 
-function RulesSection({
-  data,
-  mapZones,
-}: {
-  data: ParcelDocument;
-  mapZones: RegulationZones | null;
-}) {
+function RulesSection({ data }: { data: ParcelDocument }) {
   const t = useTranslations("parcel.rules");
+  const source = useSource(data.through)(t("source"), "land_use_plan");
+  const zonings = data.zonings ?? [];
   return (
     <div>
-      {(data.zonings?.length ?? 0) > 0 && (
-        <Group title={t("zoning")} note={t("zoningSource")}>
+      {zonings.length > 0 && (
+        <Group title={t("zoning")} note={source}>
           <ul className="flex flex-col gap-1.5 text-body-sm">
-            {(data.zonings ?? []).map((zone) => (
+            {zonings.map((zone) => (
               <li key={zone.zone_code} className="flex items-center justify-between gap-2">
                 <span className="text-ink">{zone.zone_name}</span>
                 {(zone.inclusion_code === "1" || zone.inclusion_code === "2") && (
-                  <span className="rounded border border-hairline px-1.5 text-caption text-muted">
-                    {zone.inclusion_code === "1" ? t("included") : t("conflicting")}
-                  </span>
+                  <Mark>{zone.inclusion_code === "1" ? t("included") : t("conflicting")}</Mark>
                 )}
               </li>
             ))}
           </ul>
         </Group>
       )}
-      {mapZones !== null && <MapZonesGroup zones={mapZones} />}
+      {data.regulations !== undefined && (
+        <Group title={t("others")} note={zonings.length > 0 ? undefined : source}>
+          <Regulations regulations={data.regulations} />
+        </Group>
+      )}
     </div>
   );
 }
 
-/**
- * 지도 규제 구역: the zones the Foundation found covering part of the parcel, by
- * family in the map toggles' order, each in the provider's layer and zone names, with the newest
- * release date among them; and which layers are still not collected.
- */
-function MapZonesGroup({ zones }: { zones: RegulationZones }) {
+/** 토지이용계획 of the parcel beyond its 용도지역, in the source's names: not received, none, or every line of it. */
+function Regulations({ regulations }: { regulations: Regulation[] | null }) {
   const t = useTranslations("parcel.rules");
-  const tMap = useTranslations("map.zoning");
-  const byFamily = groupBy(zones.zones, (zone) => zoningFamilyOf(zone.layer_code) ?? "other");
-  const groups = [
-    ...ZONING_FAMILIES.map(({ key }) => [tMap(`families.${key}`), byFamily[key]] as const),
-    [t("otherFamily"), byFamily.other] as const,
-  ].filter((group): group is readonly [string, RegulationZone[]] => (group[1]?.length ?? 0) > 0);
-  const pending = ZONING_PENDING_LAYER_CODES.map((code) => tMap(`pendingLayers.${code}`)).join("·");
-  const asOf = zones.zones
-    .map((zone) => zone.release_date)
-    .filter((date): date is string => !!date)
-    .sort()
-    .at(-1);
-  const more = zones.zoneTotal - zones.zones.length;
+  const [open, setOpen] = useState(false);
+  if (regulations === null) return <Quiet>{t("notReceived")}</Quiet>;
+  if (regulations.length === 0) return <Quiet>{t("onlyZoning")}</Quiet>;
+  const { first, more } = regulationsInOrder(regulations);
   return (
-    <Group title={t("mapZones")} note={asOf ? t("mapZonesAsOf", { date: asOf }) : undefined}>
-      {groups.map(([label, list]) => (
-        <div key={label} className="flex flex-col gap-1">
-          <h4 className="text-caption text-muted">{label}</h4>
-          <ul className="flex flex-col gap-1 text-body-sm">
-            {list.map((zone) => (
-              <li key={zone.zone_id} className="flex items-baseline justify-between gap-2">
-                <span className="text-ink">
-                  {zone.zone_name || zone.layer_name || zone.layer_code}
-                </span>
-                <span className="text-caption text-muted">
-                  {zone.layer_name ?? zone.layer_code}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-      {more > 0 && <p className="text-caption text-muted">{t("mapZonesMore", { count: more })}</p>}
-      <p className="text-caption text-muted">{t("pendingNote", { layers: pending })}</p>
-    </Group>
+    <>
+      <ul className="flex flex-col gap-1.5 text-body-sm">
+        {(open ? [...first, ...more] : first).map((one) => (
+          <li
+            key={`${one.zone_code} ${one.inclusion_code} ${one.remark}`}
+            className="flex items-start justify-between gap-2"
+          >
+            <span className="flex flex-col">
+              <span className="text-ink">
+                {one.zone_name || t("unnamed", { code: one.zone_code })}
+              </span>
+              {one.remark && <span className="text-caption text-muted">{one.remark}</span>}
+            </span>
+            {one.inclusion_code === "2" && <Mark>{t("conflicting")}</Mark>}
+            {one.inclusion_code === "3" && <Mark>{t("adjoining")}</Mark>}
+          </li>
+        ))}
+      </ul>
+      {!open && more.length > 0 && (
+        <button
+          type="button"
+          className="self-start text-body-sm text-primary-active"
+          onClick={() => setOpen(true)}
+        >
+          {t("more", { count: more.length })}
+        </button>
+      )}
+    </>
   );
+}
+
+function Mark({ children }: { children: string }) {
+  return (
+    <span className="shrink-0 rounded border border-hairline px-1.5 text-caption text-muted">
+      {children}
+    </span>
+  );
+}
+
+function Quiet({ children }: { children: string }) {
+  return <p className="text-body-sm text-muted">{children}</p>;
 }

@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::ensure;
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::by_pnu_gateway_contract::{
@@ -43,6 +44,10 @@ pub struct SectionPacksState {
     /// The Iceberg tag pinning `reflected_gold_iceberg_snapshot_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reflected_gold_snapshot_tag: Option<String>,
+    /// Per source dataset (`land_use_plan`), the day of the newest edition every served document
+    /// reflects. A dataset whose loads record no edition is not here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reflected_editions: BTreeMap<String, NaiveDate>,
     /// PNUs that answer.
     pub document_count: u64,
     pub sections: Vec<SectionState>,
@@ -381,6 +386,7 @@ pub mod tests {
             gold_table: "gold.building_panel".to_owned(),
             reflected_gold_iceberg_snapshot_id: "999990000000000001".to_owned(),
             reflected_gold_snapshot_tag: None,
+            reflected_editions: BTreeMap::new(),
             document_count: 2,
             sections: lane
                 .section_packs()?

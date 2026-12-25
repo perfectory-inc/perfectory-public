@@ -9,6 +9,7 @@ import {
   PackReadUnavailable,
   type PackReads,
   packReads,
+  DATA_THROUGH_HEADER,
   parseSectionPacks,
   previewPlan,
   resolvePacks,
@@ -409,6 +410,10 @@ async function packResponse(
   headers.set("ETag", etag);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.append("Vary", "Accept-Encoding");
+  if (plan.dataThrough !== "") {
+    headers.set(DATA_THROUGH_HEADER, plan.dataThrough);
+    if (headers.has("Access-Control-Expose-Headers")) headers.append("Access-Control-Expose-Headers", DATA_THROUGH_HEADER);
+  }
   if (matchesEtag(request, etag)) {
     return timed(new Response(null, { status: 304, headers }), "not-modified");
   }

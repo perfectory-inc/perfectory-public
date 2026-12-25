@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import type { ParcelDocument } from "@/lib/api/parcels";
 import { formatArea, formatPriceKrw, UNITS } from "@/lib/listings/format";
-import { Group, type ParcelFact, Rows, UNSAID } from "../../fact";
+import { Group, type ParcelFact, Rows, UNSAID, useSource } from "../../fact";
 import text from "./ko.json";
 import { fetchOwnership, latestChange, type Ownership, ownerKinds } from "./ownership";
 
@@ -93,6 +93,7 @@ function OwnershipGroup({ ownership }: { ownership: Ownership }) {
 
 function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Ownership | null }) {
   const t = useTranslations("parcel.land");
+  const source = useSource(data.through);
   const area = data.characteristics?.area_m2;
   const price = data.price;
   const moves = [...(data.transfer_history ?? [])].sort((a, b) =>
@@ -100,7 +101,10 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
   );
   return (
     <div>
-      <Group title={t("characteristics")} note={t("characteristicsSource")}>
+      <Group
+        title={t("characteristics")}
+        note={source(t("characteristicsSource"), "land_characteristic")}
+      >
         <Rows rows={characteristicRows(t, data)} />
       </Group>
       <Group
@@ -135,7 +139,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
         <OwnershipGroup ownership={ownership} />
       ) : (
         data.forest_ledger && (
-          <Group title={t("name")} note={t("ownershipSource")}>
+          <Group title={t("name")} note={source(t("ownershipSource"), "land_forest_ledger")}>
             <Rows
               rows={[
                 [t("ownershipKind"), data.forest_ledger.ownership_kind_name ?? UNSAID],
@@ -150,7 +154,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
           </Group>
         )
       )}
-      <Group title={t("moves")} note={moves.length > 0 ? t("movesNote") : undefined}>
+      <Group title={t("moves")} note={source(t("movesSource"), "land_transfer_history")}>
         {moves.length > 0 ? (
           <ol className="flex flex-col gap-1.5 text-body-sm">
             {moves.map((move, i) => (

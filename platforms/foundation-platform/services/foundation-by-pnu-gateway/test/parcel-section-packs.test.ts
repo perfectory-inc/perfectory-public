@@ -4,7 +4,7 @@ import type { Miniflare } from "miniflare";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { packPolicy } from "../src/lane";
-import { startGateway } from "./miniflare";
+import { startGateway, TEST_ALLOWED_ORIGIN } from "./miniflare";
 
 // The parcel lane reads section packs with the same code as the building lane;
 // these hold it to the parcel contract block: its pack root, its bindings, its manifest unit. The
@@ -23,7 +23,7 @@ const fixtures = new URL("fixtures/section-packs-format-1/", import.meta.url);
 const packKey = (root: string) => `${root}/documents/g1/${UNIT}${PACK_POLICY.suffix}`;
 const url = (query = "") => `https://catalog.example.test${GATEWAY.request_path.prefix}${PNU_A}${query}`;
 
-function manifest(withPacks: boolean): string {
+function manifest(withPacks: boolean, editions?: Record<string, string>): string {
   return `${JSON.stringify({
     schema_version: 2,
     unit: "parcel-by-pnu",
@@ -46,6 +46,7 @@ function manifest(withPacks: boolean): string {
             document_schema_version: "foundation-platform.parcel_by_pnu_profile.v2",
             gold_table: "gold.parcel_panel",
             reflected_gold_iceberg_snapshot_id: "999990000000000001",
+            reflected_editions: editions,
             document_count: 2,
             sections: PACKS.sections.map((name) => ({
               name,
@@ -73,9 +74,9 @@ describe("foundation parcel gateway section packs", () => {
     return started;
   }
 
-  async function serve(withPacks: boolean): Promise<void> {
+  async function serve(withPacks: boolean, editions?: Record<string, string>): Promise<void> {
     if (runtime === undefined) throw new Error("Miniflare did not start");
-    await (await runtime.getR2Bucket(R2_BINDING)).put(GATEWAY.object_key.manifest_object, manifest(withPacks));
+    await (await runtime.getR2Bucket(R2_BINDING)).put(GATEWAY.object_key.manifest_object, manifest(withPacks, editions));
   }
 
   beforeEach(async () => {
@@ -92,6 +93,18 @@ describe("foundation parcel gateway section packs", () => {
     const answer = await runtime.dispatchFetch(url(), { headers: { "Accept-Encoding": "gzip" } });
     expect(answer.status).toBe(200);
     expect(await answer.text()).toBe(documents.base[PNU_A]);
+  });
+
+  it("says which edition of each source the documents reflect, and no day it does not know", async () => {
+    runtime = await start();
+    await serve(true, { land_use_plan: "2026-12-09", land_characteristic: "unknown" });
+    const answer = await runtime.dispatchFetch(url(), { headers: { Origin: TEST_ALLOWED_ORIGIN } });
+    expect(answer.headers.get("X-Data-Through")).toBe("land_use_plan=2026-12-09");
+    expect(answer.headers.get("Access-Control-Expose-Headers")).toBe("ETag, X-Data-Through");
+    await runtime.dispose();
+    runtime = await start();
+    await serve(true);
+    expect((await runtime.dispatchFetch(url())).headers.get("X-Data-Through")).toBeNull();
   });
 
   it("never reads the building lane's packs", async () => {

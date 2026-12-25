@@ -1,5 +1,6 @@
-import type { AbstractIntlMessages } from "next-intl";
+import { type AbstractIntlMessages, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import type { DataThrough } from "@/lib/api/edge-document";
 import type { ParcelDocument } from "@/lib/api/parcels";
 import type { Place } from "@/lib/search/data-api";
 
@@ -26,6 +27,15 @@ export interface ParcelFact<Answer = unknown> {
   count?(answer: Answer): number | null;
   /** What it shows, none when the parcel has nothing of it. `answer` is undefined until read, and when that failed. */
   sections(answer: Answer | undefined, parcel: Parcel): Section[];
+}
+
+/** A source's name with the day its data is reflected through, or alone when no day is known. */
+export function useSource(through: DataThrough): (source: string, dataset: string) => string {
+  const t = useTranslations("panels.parcel");
+  return (source, dataset) => {
+    const day = through[dataset];
+    return day ? t("sourceThrough", { source, day }) : source;
+  };
 }
 
 /** What stands where the source says nothing: a value is never made up. */

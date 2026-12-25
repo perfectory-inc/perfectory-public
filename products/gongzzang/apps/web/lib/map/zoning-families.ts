@@ -31,13 +31,6 @@ export type ZoningFamilyKey = (typeof ZONING_FAMILIES)[number]["key"];
  */
 export const ZONING_PENDING_LAYER_CODES = ["D054", "D125"] as const;
 
-/** The family a feature's `layer_code` belongs to, or undefined for a layer no toggle owns. */
-export function zoningFamilyOf(layerCode: string): ZoningFamilyKey | undefined {
-  return ZONING_FAMILIES.find((family) =>
-    (family.layerCodes as readonly string[]).includes(layerCode),
-  )?.key;
-}
-
 /** The family's layers the map does not carry yet. */
 export function zoningPendingLayers(key: ZoningFamilyKey) {
   const codes: readonly string[] =
