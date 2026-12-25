@@ -47,7 +47,7 @@ services:
     environment: { POSTGRES_USER: "${DB_ADMIN}", POSTGRES_DB: postgres, POSTGRES_PASSWORD: "${SECRET:?run.sh sets it}" }
     healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -d, postgres], interval: 2s, retries: 30 }
 
-  # KMS, S3, Secrets Manager, SQS and Textract (moto; every reading finds no words, so staff paint each paper), behind AWS's own host names (Caddyfile).
+  # KMS, S3, Secrets Manager and SQS (moto), behind AWS's own host names (Caddyfile), as is Textract: it finds no words, so staff paint each paper.
   aws:
     <<: *service
     image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
