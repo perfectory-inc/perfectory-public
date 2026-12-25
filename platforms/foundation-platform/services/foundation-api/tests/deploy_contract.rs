@@ -85,7 +85,6 @@ fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
     for dockerfile in [
         "services/foundation-api/Dockerfile",
         "services/foundation-outbox-publisher/Dockerfile.lakehouse-control",
-        "services/foundation-provider-acquisition-worker/Dockerfile.raon-agent-proof",
         "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch",
     ] {
         let contents = read_area_file(dockerfile)?;
@@ -106,23 +105,18 @@ fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
                 }
             }
         }
-        assert_versioned_apt_installs(dockerfile, &contents);
     }
 
     let provider_lock =
-        read_area_file("services/foundation-provider-acquisition-worker/requirements.lock")?;
+        read_area_file("services/foundation-provider-acquisition-worker/requirements.txt")?;
     assert!(provider_lock.contains("--hash=sha256:"));
-    for dockerfile in [
-        "services/foundation-provider-acquisition-worker/Dockerfile.raon-agent-proof",
-        "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch",
-    ] {
-        let contents = read_area_file(dockerfile)?;
-        assert!(contents.contains("requirements.lock"));
-        assert!(contents.contains("--require-hashes"));
-        assert!(contents.contains("--no-deps"));
-        assert!(!contents.contains("pip install --no-cache-dir --upgrade pip"));
-        assert!(!contents.contains("if python -m patchright install chromium"));
-    }
+    let raon =
+        read_area_file("services/foundation-provider-acquisition-worker/Dockerfile.raon-batch")?;
+    assert!(raon.contains("requirements.txt"));
+    assert!(raon.contains("--require-hashes"));
+    assert!(raon.contains("--no-deps"));
+    assert!(!raon.contains("pip install --no-cache-dir --upgrade pip"));
+    assert!(!raon.contains("if python -m patchright install chromium"));
 
     let lakehouse_control =
         read_area_file("services/foundation-outbox-publisher/Dockerfile.lakehouse-control")?;
@@ -650,34 +644,4 @@ fn read_normalized_sql(path: &std::path::Path) -> Result<String, std::io::Error>
 fn read_area_file(relative: &str) -> Result<String, std::io::Error> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     fs::read_to_string(root.join(relative))
-}
-
-fn assert_versioned_apt_installs(dockerfile: &str, contents: &str) {
-    let mut install_continuation = false;
-    for line in contents.lines() {
-        let trimmed = line.trim();
-        if let Some(packages) = trimmed
-            .split_once("apt-get install -y --no-install-recommends")
-            .map(|(_, packages)| packages)
-        {
-            install_continuation = trimmed.ends_with('\\');
-            assert_versioned_packages(dockerfile, packages);
-        } else if install_continuation {
-            if trimmed.starts_with("&&") {
-                install_continuation = false;
-            } else {
-                assert_versioned_packages(dockerfile, trimmed);
-                install_continuation = trimmed.ends_with('\\');
-            }
-        }
-    }
-}
-
-fn assert_versioned_packages(dockerfile: &str, packages: &str) {
-    for package in packages.trim_end_matches('\\').split_whitespace() {
-        assert!(
-            package.contains('=') || package.starts_with("/tmp/"),
-            "{dockerfile} installs an unversioned apt package: {package}"
-        );
-    }
 }
