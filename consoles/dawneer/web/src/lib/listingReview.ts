@@ -2,7 +2,7 @@
 import { formatAreaM2, formatPnu, formatPriceKrw } from "@perfectory/korean";
 import type { BadgeColor } from "@perfectory/ui";
 
-import { ApiError, type Listing, type ListingState, type ListingView, type PlaceParcel } from "../api/client";
+import { ApiError, type Listing, type ListingState, type ListingView, type PlaceParcel, type ToMend } from "../api/client";
 
 const CLOSED: Record<NonNullable<ListingState["closed_reason"]>, string> = {
   sold: "거래됨",
@@ -40,6 +40,17 @@ export const VISIBILITY: Record<Listing["visibility"], [label: string, published
   verified_business: ["인증 사업자만", "인증한 사업자만 볼 수 있습니다. 매물을 올린 회원이 그렇게 골랐습니다."],
   private: ["비공개", "올린 쪽과, 의뢰를 받고 이 매물을 보내 준 회원만 봅니다. 매물을 올린 회원이 비공개로 골랐습니다."],
 };
+
+const MEND_LABEL: Record<ToMend, string> = {
+  address: "주소",
+  offered: "파는 것",
+  price: "가격",
+  photos: "사진",
+  description: "설명",
+  papers: "서류",
+};
+/** What staff may point at when they send a listing back, and its word. */
+export const TO_MEND = Object.entries(MEND_LABEL) as [ToMend, string][];
 
 const CATEGORY_LABEL: Record<string, string> = { factory: "공장", warehouse: "창고", land: "토지" };
 

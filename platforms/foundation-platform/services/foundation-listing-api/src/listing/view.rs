@@ -190,6 +190,8 @@ pub struct ListingState {
     /// 심사가 마지막으로 돌려보낸 까닭. 다시 맡기기 전까지 있다.
     #[schema(required = true)]
     pub rejection_reason: Option<String>,
+    /// 그때 심사한 직원이 고치라고 짚은 곳. 짚지 않았거나 돌려보낸 적이 없으면 비어 있다.
+    pub to_mend: Vec<ToMend>,
     /// 올린 사무소나 사업자. 옛 공짱에서 온 매물은 없을 수 있다.
     #[schema(required = true)]
     pub organization_id: Option<Uuid>,
@@ -199,6 +201,24 @@ pub struct ListingState {
     /// 담당하는 회원.
     #[schema(required = true)]
     pub owner_member_id: Option<Uuid>,
+}
+
+/// 돌려보낸 매물에서 고칠 곳.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ToMend {
+    /// 주소.
+    Address,
+    /// 파는 것: 땅과 건물, 호실, 그 넓이.
+    Offered,
+    /// 가격.
+    Price,
+    /// 사진.
+    Photos,
+    /// 설명.
+    Description,
+    /// 서류.
+    Papers,
 }
 
 /// 공개한 매물이 지금 보이지 않는 까닭.
@@ -219,12 +239,12 @@ const HIDDEN: &str = "CASE WHEN l.publication = 'published' THEN coalesce( \
      (SELECT 'organization_' || s.standing FROM member.organization_standing s \
        WHERE s.organization_id = l.organization_id AND s.standing <> 'open'), 'nobody_acting') END";
 
-/// The reason of the latest rejection of `l` while it has not gone back to a reviewer since.
-const REJECTION: &str = "CASE WHEN l.revision IN ('draft', 'rejected') THEN \
-     (SELECT r.reason FROM listing.rejection_reason r WHERE r.listing_id = l.listing_id::text \
+/// The latest rejection of `l` while it has not gone back to a reviewer since.
+const REJECTION: &str = "LEFT JOIN LATERAL ( \
+     SELECT r.reason, r.to_mend FROM listing.rejection_reason r WHERE r.listing_id = l.listing_id::text \
        AND NOT EXISTS (SELECT FROM listing.listing_version later WHERE later.listing_id = l.listing_id \
                        AND later.version > r.version AND later.revision <> 'draft') \
-       ORDER BY r.version DESC LIMIT 1) END";
+       ORDER BY r.version DESC LIMIT 1) rejection ON l.revision IN ('draft', 'rejected') ";
 
 /// Adds the columns of a [`PublicRow`] of `l`: the version that is out.
 pub fn select_public(sql: &mut QueryBuilder<'_, Postgres>) {
@@ -296,13 +316,12 @@ pub fn select_own(sql: &mut QueryBuilder<'_, Postgres>) {
          v.body #> '{parcels,0,pnu}' IS DISTINCT FROM l.body #> '{parcels,0,pnu}' AS moves, ",
     )
     .push(PLACED)
-    .push(", ")
-    .push(REJECTION)
-    .push(" AS rejection_reason, CASE WHEN NOT (")
+    .push(", rejection.reason AS rejection_reason, rejection.to_mend, CASE WHEN NOT (")
     .push(visible::LISTED_BY_SOMEONE)
     .push(") THEN ")
     .push(HIDDEN)
-    .push(" END AS hidden FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) ");
+    .push(" END AS hidden FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) ")
+    .push(REJECTION);
 }
 
 /// A listing as its lister and staff have it.
@@ -326,6 +345,7 @@ pub struct OwnRow {
     organization_kind: Option<OrganizationKind>,
     owner_member_id: Option<Uuid>,
     rejection_reason: Option<String>,
+    to_mend: Option<Stored<Vec<ToMend>>>,
     hidden: Option<Hidden>,
     /// Whether its newest version is of another land than the one that stands, whose values are read.
     moves: bool,
@@ -363,6 +383,7 @@ impl OwnRow {
                 published_version: self.published_version,
                 hidden: self.hidden,
                 rejection_reason: self.rejection_reason,
+                to_mend: self.to_mend.map(|told| told.0).unwrap_or_default(),
                 organization_id: self.organization_id,
                 organization_kind: self.organization_kind,
                 owner_member_id: self.owner_member_id,

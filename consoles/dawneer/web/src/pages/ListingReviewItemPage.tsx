@@ -1,10 +1,10 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatTime } from "@perfectory/korean";
-import { Badge, Button, Card, Grid, InfoList, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
+import { Badge, Button, Card, Checkbox, Grid, InfoList, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { DawneerClient, ListingCase, ListingDecision, OwnerAgreed } from "../api/client";
+import type { DawneerClient, ListingCase, ListingDecision, OwnerAgreed, ToMend } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { documentRefusal } from "../lib/documents";
 import {
@@ -15,6 +15,7 @@ import {
   listingTitle,
   offeredText,
   PLACE_UNRESOLVED_LABEL,
+  TO_MEND,
   VISIBILITY,
   whereText,
 } from "../lib/listingReview";
@@ -64,6 +65,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
       void view.refetch();
     },
   });
+  const [toMend, setToMend] = useState<readonly ToMend[]>([]);
   const [outcome, setOutcome] = useState<string | null>(null);
 
   const back = (
@@ -111,6 +113,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
     try {
       const next = await client.decideListingCase(listingId, { fingerprint, decision });
       setOutcome(said);
+      setToMend([]);
       queries.setQueryData<ListingCase>(["listing-case", listingId], next);
       void queries.invalidateQueries({ queryKey: ["review-listings"] });
     } catch (error) {
@@ -245,9 +248,23 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                   effects={["이번에 낸 내용은 손님에게 보이지 않습니다. 앞서 공개한 내용이 있으면 그것이 계속 보입니다.", "매물을 올린 회원이 고쳐서 다시 낼 수 있습니다."]}
                   memo="돌려보내는 이유"
                   memoHelp="매물을 올린 회원이 이 글을 그대로 봅니다."
-                  onConfirm={(reason) => decide({ action: "reject", reason }, "돌려보냈습니다.")}
+                  onConfirm={(reason) => decide({ action: "reject", reason, to_mend: [...toMend] }, "돌려보냈습니다.")}
                   refusal={listingRefusal}
-                />
+                >
+                  <Stack gap="4">
+                    <Text as="h3" typography="body-small" strong>
+                      고칠 곳 (고르면 회원의 화면이 그 자리를 짚어 줍니다)
+                    </Text>
+                    {TO_MEND.map(([place, label]) => (
+                      <Checkbox
+                        key={place}
+                        label={label}
+                        checked={toMend.includes(place)}
+                        onChange={(on) => setToMend((now) => (on ? [...now, place] : now.filter((one) => one !== place)))}
+                      />
+                    ))}
+                  </Stack>
+                </ConfirmAction>
               </Stack>
             ) : (
               !outcome && (

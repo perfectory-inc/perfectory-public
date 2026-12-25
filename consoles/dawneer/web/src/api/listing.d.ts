@@ -430,6 +430,8 @@ export interface components {
             action: "reject";
             /** @description 회원에게 보이는 까닭. */
             reason: string;
+            /** @description 고칠 곳. 회원의 화면이 그 줄을 짚어 준다. */
+            to_mend?: components["schemas"]["ToMend"][];
         } | {
             /** @enum {string} */
             action: "close";
@@ -821,6 +823,8 @@ export interface components {
             rejection_reason: string | null;
             /** @description 고치는 중인 것. */
             revision: components["schemas"]["Revision"];
+            /** @description 그때 심사한 직원이 고치라고 짚은 곳. 짚지 않았거나 돌려보낸 적이 없으면 비어 있다. */
+            to_mend: components["schemas"]["ToMend"][];
         };
         /** @description 매물 하나. */
         ListingView: {
@@ -1236,6 +1240,11 @@ export interface components {
              */
             unit_id?: string;
         };
+        /**
+         * @description 돌려보낸 매물에서 고칠 곳.
+         * @enum {string}
+         */
+        ToMend: "address" | "offered" | "price" | "photos" | "description" | "papers";
         /** @description ㎡당 값: 매매가나 월세를 면적으로 나눈 것. ㎡당 값의 차례가 이것으로 선다. */
         UnitPrice: {
             /** @description 무엇으로 나눴나: 땅을 같이 파는 매매와 토지는 `land`, 임대·호실·일부와 땅을 뺀 건물은 `floor`. */

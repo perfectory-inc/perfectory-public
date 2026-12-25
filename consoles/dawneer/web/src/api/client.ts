@@ -41,6 +41,7 @@ export type Listing = ListingSchemas["Listing"];
 /** A listing with where it stands and what its land says of it. */
 export type ListingView = ListingSchemas["ListingView"];
 export type ListingState = ListingSchemas["ListingState"];
+export type ToMend = ListingSchemas["ToMend"];
 /** Everything staff decide on about one listing: its newest version, its lister's standing, its reports and what may be
  * decided now. */
 export type ListingCase = ListingSchemas["ListingCase"];

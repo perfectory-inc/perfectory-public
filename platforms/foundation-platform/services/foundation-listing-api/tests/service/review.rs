@@ -111,17 +111,20 @@ async fn a_decision_is_on_the_case_as_it_was_read() -> TestResult {
         stage
             .decide(
                 listing,
-                &json!({ "action": "reject", "reason": reason }),
+                &json!({ "action": "reject", "reason": reason, "to_mend": ["photos", "address", "photos"] }),
                 None,
             )
             .await?
             .ok()?;
         let mine = format!("/v1/listings/{listing}?view=mine");
         let told = |body: Value| body["state"]["rejection_reason"].clone();
+        let back = stage.get(As::Member(owner), &mine).await?.ok()?;
         assert_eq!(
-            told(stage.get(As::Member(owner), &mine).await?.ok()?),
-            reason
+            back["state"]["to_mend"],
+            json!(["address", "photos"]),
+            "each place once"
         );
+        assert_eq!(told(back), reason);
         stage.edit(owner, listing, &land()).await?.ok()?;
         assert_eq!(
             told(stage.get(As::Member(owner), &mine).await?.ok()?),

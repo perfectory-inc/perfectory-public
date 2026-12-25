@@ -85,3 +85,42 @@ it("publishes a direct listing with how each owner of its deed agreed, and why w
   });
   expect((await screen.findByRole("status")).textContent).toBe("공개했습니다.");
 });
+
+it("sending one back says what to mend", async () => {
+  const listing = {
+    listing_id: "l1",
+    visibility: "public",
+    transaction_method: "brokerage",
+    category: "land",
+    parcels: [],
+    spaces: [],
+    deal_type: "sale",
+    updated_at: "2099-07-02T00:00:00Z",
+  };
+  const waiting = {
+    listing: { listing, address: null },
+    fingerprint: "seen",
+    actions: [
+      { action: "approve", refused: null },
+      { action: "reject", refused: null },
+    ],
+  };
+  const decideListingCase = vi.fn().mockResolvedValue({ ...waiting, actions: [] });
+  const client = { staffListingCase: async () => waiting, decideListingCase };
+  render(
+    <I18nProvider locale="ko-KR">
+      <QueryClientProvider client={new QueryClient()}>
+        <ListingReviewItemPage client={client as unknown as DawneerClient} listingId="l1" />
+      </QueryClientProvider>
+    </I18nProvider>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "돌려보내기" }));
+  const dialog = within(screen.getByRole("alertdialog"));
+  for (const place of ["사진", "가격", "가격"]) await userEvent.click(dialog.getByRole("checkbox", { name: place }));
+  await userEvent.type(dialog.getByRole("textbox"), "다른 땅의 사진입니다");
+  await userEvent.click(dialog.getByRole("button", { name: "돌려보내기" }));
+  expect(decideListingCase).toHaveBeenCalledExactlyOnceWith("l1", {
+    fingerprint: "seen",
+    decision: { action: "reject", reason: "다른 땅의 사진입니다", to_mend: ["photos"] },
+  });
+});

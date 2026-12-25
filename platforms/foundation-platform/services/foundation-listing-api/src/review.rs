@@ -3,6 +3,8 @@
 //! by the same functions; a decision names the case it was made on by its fingerprint, so none is made on facts that
 //! changed meanwhile.
 
+use std::collections::BTreeSet;
+
 use axum::{
     extract::State as Shared,
     http::header::CACHE_CONTROL,
@@ -23,7 +25,7 @@ use crate::{
         rules::{self, By, Facts},
         state::{Ending, Publication, Revision, Step, Way},
         store::{self, commit_in, Listing, Write},
-        view::{self, ListingView, OwnRow},
+        view::{self, ListingView, OwnRow, ToMend},
         write::OWNER_CHECKED,
     },
     members::{self, OwnershipPapers},
@@ -516,6 +518,9 @@ pub enum Decision {
         /// 회원에게 보이는 까닭.
         #[schema(min_length = 1, max_length = 2000)]
         reason: String,
+        /// 고칠 곳. 회원의 화면이 그 줄을 짚어 준다.
+        #[serde(default)]
+        to_mend: BTreeSet<ToMend>,
     },
     /// 공개된 매물을 내린다.
     Close {
@@ -595,16 +600,24 @@ pub async fn decide(
                 .approve(owners, correction, papers.as_ref())
                 .await?;
         }
-        Decision::Reject { reason } => {
+        Decision::Reject { reason, to_mend } => {
             let reason = trimmed(Some(reason))?
                 .ok_or(Reason::BadDecision("돌려보내는 까닭을 적어 주세요."))?;
-            deciding.take(Step::Reject, "reject", Some(reason)).await?;
+            let beside = Map::from_iter([("to_mend".to_owned(), json!(to_mend))]);
+            deciding
+                .take(Step::Reject, "reject", Some(reason), beside)
+                .await?;
         }
         Decision::Close { reason } => {
             let reason =
                 trimmed(Some(reason))?.ok_or(Reason::BadDecision("내리는 까닭을 적어 주세요."))?;
             deciding
-                .take(Step::Close(Ending::Withdrawn), "close", Some(reason))
+                .take(
+                    Step::Close(Ending::Withdrawn),
+                    "close",
+                    Some(reason),
+                    Map::new(),
+                )
                 .await?;
         }
         Decision::DecideReport {
@@ -653,11 +666,17 @@ impl Deciding<'_> {
     }
 
     /// Takes a step that needs no more than the case.
-    async fn take(&mut self, step: Step, action: &str, reason: Option<&str>) -> Answer<()> {
+    async fn take(
+        &mut self,
+        step: Step,
+        action: &str,
+        reason: Option<&str>,
+        beside: Map<String, Value>,
+    ) -> Answer<()> {
         let to = self.case.step(step)?;
         let listing = self.case.listing.as_ref().ok_or(Reason::NoSuchListing)?;
         let next = listing.stepped(step, to);
-        self.write(listing, &next, action, reason, Map::new()).await
+        self.write(listing, &next, action, reason, beside).await
     }
 
     async fn write(
@@ -708,7 +727,7 @@ impl Deciding<'_> {
             if let (Some(listing), Ok(_)) = (&self.case.listing, self.case.step(Step::TakeDown)) {
                 closed = listing.state.publication == Publication::Published;
                 let reason = format!("report {report_id}");
-                self.take(Step::TakeDown, "take_down", Some(&reason))
+                self.take(Step::TakeDown, "take_down", Some(&reason), Map::new())
                     .await?;
             }
         }
