@@ -134,6 +134,8 @@ function whatText(
       return said.on ? `다음에 연락할 날을 정했습니다 · ${formatDay(said.on)}` : "다음에 연락할 날을 지웠습니다";
     case "memo":
       return "메모를 남겼습니다";
+    case "agreed":
+      return "다시 동의했습니다";
     case "ended":
       return `의뢰를 끝냈습니다${said.reason ? ` · ${END_REASON[said.reason]}` : ""}`;
     default:
@@ -141,10 +143,24 @@ function whatText(
   }
 }
 
-export const CONSENT_PENDING = "회원이 바뀐 약관에 아직 답하지 않았습니다. 답하기 전에는 연락처와 회원이 적은 글을 볼 수 없습니다.";
+const AGREE_AGAIN: Record<NonNullable<Deal["must_agree_again"]>, string> = {
+  brokerage_changed: "의뢰를 맡는 중개법인이 바뀌어 회원이 다시 동의해야 합니다.",
+  terms_changed: "중개법인에 정보를 넘기는 약관이 바뀌어 회원이 다시 동의해야 합니다.",
+};
+
+/** Why nothing may be sent for an open request now, one sentence or two for each reason; empty when it may. */
+export function onHold({ status, suspended, must_agree_again: again }: Deal): string[] {
+  if (status === "ended") return [];
+  return [
+    ...(again
+      ? [`${AGREE_AGAIN[again]} 동의할 때까지 연락처와 회원의 말, 메모를 볼 수 없고 매물을 보낼 수 없습니다. 회원에게는 알림이 갑니다.`]
+      : []),
+    ...(suspended ? ["정지된 회원입니다. 정지가 풀릴 때까지 매물을 새로 보낼 수 없습니다."] : []),
+  ];
+}
 
 const REASON: Record<string, string> = {
-  consent_required: CONSENT_PENDING,
+  consent_required: "회원이 다시 동의해야 합니다. 동의할 때까지 연락처를 볼 수 없고 매물을 보낼 수 없습니다.",
   request_ended: "이미 끝난 의뢰입니다.",
   not_offered: "지금 보낼 수 없는 매물입니다. 내렸거나 공개 범위가 바뀌었습니다.",
   member_suspended: "정지된 회원입니다. 매물을 보낼 수 없습니다.",
