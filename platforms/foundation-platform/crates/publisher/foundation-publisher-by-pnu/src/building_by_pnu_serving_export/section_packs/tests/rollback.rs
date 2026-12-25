@@ -476,6 +476,7 @@ impl Parcel {
                 installed_release: self.dirs.work.join("release"),
                 change_set,
                 numbers: Some(numbers),
+                editions: std::collections::BTreeMap::new(),
             },
             &self.store,
             &self.gateway.uri(),
