@@ -261,6 +261,12 @@ describe("매물 하나", () => {
     expect(screen.getByText("합성: 사진이 달라요")).toBeTruthy();
     expect(screen.queryByText(T.manage.closed.withdrawn)).toBeNull();
     cleanup();
+    // 맡긴 매물처럼 읽기만 하는 판에서도 이유는 보여요.
+    await open(["closed", "none"], {
+      state: { can_edit: false, removed: { ...removed, reason: "합성: 사진이 달라요" } },
+    });
+    expect(screen.getByText("합성: 사진이 달라요")).toBeTruthy();
+    cleanup();
     const reported = { ...removed, by_report: true, reason: null, report_reason: "wrong_price" };
     await open(["closed", "none"], {
       state: { closed_reason: "reported", removed: reported },
