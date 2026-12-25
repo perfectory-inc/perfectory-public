@@ -1511,6 +1511,11 @@ export interface components {
              * @description 매물.
              */
             listing_id: string;
+            /**
+             * Format: int64
+             * @description 맨 앞 필지에 나와 있는 다른 매물의 수. 누구나 보는 것과 보낼 수 있는 것만 센다.
+             */
+            others_on_parcel: number;
             /** @description 이 의뢰에 이미 보냈고 거두지 않았다. */
             sent: boolean;
         };
@@ -1625,6 +1630,8 @@ export interface components {
             category: string | null;
             /** @description 누가 맡았나. */
             handled_by: components["schemas"]["DealHandledBy"];
+            /** @description 호이스트와 크레인, 무거운 것부터. 매물에 적지 않았으면 비어 있다. */
+            hoists: components["schemas"]["DealListingHoist"][];
             /**
              * Format: double
              * @description 대지 면적 (㎡).
@@ -1639,6 +1646,21 @@ export interface components {
              * @description 매매가 (원).
              */
             price_krw: number | null;
+        };
+        /** @description 같은 종류와 하중의 호이스트나 크레인. */
+        DealListingHoist: {
+            /**
+             * Format: double
+             * @description 정격 하중 (톤). 적지 않았으면 null.
+             */
+            capacity_ton: number | null;
+            /**
+             * Format: int64
+             * @description 몇 대.
+             */
+            count: number;
+            /** @description 호이스트인가 크레인인가(매물 계약의 `lifting_type`: `hoist`, `crane`). 적지 않았으면 null. */
+            lifting_type: string | null;
         };
         /** @description 의뢰하기 전에 회원이 보는 것. */
         DealNotice: {
@@ -2382,6 +2404,11 @@ export interface components {
                  * @description 매물.
                  */
                 listing_id: string;
+                /**
+                 * Format: int64
+                 * @description 맨 앞 필지에 나와 있는 다른 매물의 수. 누구나 보는 것과 보낼 수 있는 것만 센다.
+                 */
+                others_on_parcel: number;
                 /** @description 이 의뢰에 이미 보냈고 거두지 않았다. */
                 sent: boolean;
             }[];
@@ -3141,6 +3168,8 @@ export interface components {
         };
         /** @description 약관 초안: 직원이 더니어에서 쓴 마지막 개정과 결정. 승인된 개정은 판으로 게시되고 시행일부터 지금의 판이다. 개정·결정·게시된 판은 고치지 않고 쌓기만 한다. */
         TermsDraft: {
+            /** @description 이 초안을 승인하면 시행일부터 회원이 다시 동의할 때까지 멈추는 의뢰 수: 의뢰를 맡는 중개법인에 넘기는 것이 회원이 동의한 것과 다르다(이름만 고쳐도 센다). 결정된 초안과 제3자 제공이 아닌 초안은 0. 초안 목록에만 있다. */
+            deal_requests?: number;
             /**
              * Format: date-time
              * @description 결정한 시각.
