@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { MultilineTextField, toast } from "@perfectory/ui";
+import { type MenuProps, MultilineTextField, toast } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { useEffect, useEffectEvent, useState } from "react";
 import { PHOTOS_MAX, type ReadyPhoto, readyPhoto } from "@/lib/data/talk-photos";
@@ -45,13 +45,15 @@ function usePicked() {
   };
 }
 
-/** 글을 쓰고 사진을 붙여 보내는 칸. 사진을 아직 줄이는 중이면 다 줄인 뒤에 저절로 가요. */
+/** 글을 쓰고 사진을 붙여 보내는 칸. `more` 는 글 말고 보낼 것들이에요. 사진을 아직 줄이는 중이면 다 줄인 뒤에 저절로 가요. */
 export function Write({
   onSay,
   photos: open = PHOTOS_OPEN,
+  more = [],
 }: {
   readonly onSay: (text: string, photos: readonly ReadyPhoto[]) => void;
   readonly photos?: boolean;
+  readonly more?: NonNullable<MenuProps["items"]>;
 }): React.ReactElement {
   const t = useTranslations("talks");
   const [text, setText] = useState("");
@@ -76,6 +78,7 @@ export function Write({
       onChange={setText}
       maxLength={TEXT_MAX}
       onSend={() => setGoing(true)}
+      more={more}
       {...(open && {
         photos: {
           picked: picked.map(({ id, ready }) => ({ id, src: ready?.src })),

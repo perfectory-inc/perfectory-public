@@ -82,7 +82,27 @@ let page: ConversationMessages;
 let talks: Conversation[];
 let memberships: unknown[];
 let write: (text: string) => Response;
+let visit: () => Response;
+let visibility: string;
 let sent: ReturnType<typeof answerPlatform>;
+
+const listing = () =>
+  visibility === "private"
+    ? refusal(404, "no_such_listing")
+    : Response.json({
+        listing: {
+          listing_id: "one",
+          category: "factory",
+          deal_type: "sale",
+          transaction_method: "direct",
+          sale_price_krw: 480_000_000,
+          visibility,
+          parcels: [],
+          spaces: [],
+        },
+        address: "가람시 다다동 12-3",
+        organization_id: null,
+      });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -101,33 +121,24 @@ beforeEach(() => {
     state: "open",
   };
   write = (text) => Response.json(said(3, text, true));
+  visit = () => Response.json(talk);
+  visibility = "public";
+  const reads: Record<string, () => Response> = {
+    "GET /me/memberships": () => Response.json(memberships),
+    "GET /me/conversations/c1": () => Response.json(talk),
+    "GET /listings/one": listing,
+  };
   sent = answerPlatform((call, body) => {
-    if (call === "GET /me/memberships") return Response.json(memberships);
-    if (call.startsWith("GET /me/conversations?") || call === "GET /me/conversations") {
+    if (/^GET \/me\/conversations(\?|$)/.test(call)) {
       return Response.json({ items: talks, next_page_token: null });
     }
-    if (call === "GET /me/conversations/c1") return Response.json(talk);
     if (call.startsWith("GET /me/conversations/c1/messages")) return Response.json(page);
     if (call === "POST /me/conversations/c1/messages") {
       return write((body as { text: string }).text);
     }
-    if (call === "GET /listings/one") {
-      return Response.json({
-        listing: {
-          listing_id: "one",
-          category: "factory",
-          deal_type: "sale",
-          transaction_method: "direct",
-          sale_price_krw: 480_000_000,
-          parcels: [],
-          spaces: [],
-        },
-        address: "가람시 다다동 12-3",
-        organization_id: null,
-      });
-    }
+    if (call.startsWith("POST /me/conversations/c1/visits")) return visit();
     if (call === "POST /me/conversations") return Response.json({ conversation_id: "made" });
-    return undefined;
+    return reads[call]?.();
   });
 });
 afterEach(() => {
@@ -137,10 +148,10 @@ afterEach(() => {
 
 const open = () =>
   show(
-    <>
+    <SignedInProvider signedIn>
       <Talk id="c1" />
       <Toasts />
-    </>,
+    </SignedInProvider>,
   );
 const field = () => screen.findByRole("textbox", { name: T.talk.write });
 const writes = async (text: string) => {
@@ -326,11 +337,159 @@ describe("글 하나에 할 일", () => {
   });
 });
 
+describe("방문 약속", () => {
+  const V = T.visit;
+  const AT = "2099-12-29T01:00:00Z";
+  const WHEN = "2099년 12월 29일 화요일 오전 10:00";
+  const visited = (number: number, step: string, mine: boolean, of = number, at = AT) =>
+    ({
+      ...(said(number, step === "proposed" ? "합성: 정문" : "", mine) as object),
+      visit: { number: of, step, starts_at: at },
+    }) as never;
+  const ask = async () => {
+    open();
+    await field();
+    press("더 보내기");
+    fireEvent.click(await screen.findByRole("menuitem", { name: V.title }));
+    return within(await screen.findByRole("dialog", { name: V.ask.title }));
+  };
+  const placeOf = (dialog: ReturnType<typeof within>) =>
+    dialog.getByRole("textbox", { name: V.ask.place }) as HTMLInputElement;
+
+  it("날을 안 고르고 누르면 고르라고 하고, 만날 곳에는 매물의 주소가 있어요", async () => {
+    const dialog = await ask();
+    await waitFor(() => expect(placeOf(dialog).value).toBe("가람시 다다동 12-3"));
+    expect(dialog.queryByText(V.ask.placeHelp)).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: V.ask.do }));
+    expect(await dialog.findByText(V.ask.dayLack)).toBeTruthy();
+    expect(sent("POST /me/conversations/c1/visits")).toEqual([]);
+  });
+
+  it.each([
+    ["볼 수 없게 된 매물이면 사려는 분에게", "private", {}],
+    [
+      "올린 분에게만 보이는 매물이면 올린 분에게도",
+      "verified_business",
+      { other: { kind: "member", name: "합성 손님", changed_at: null, changed_to: null } },
+    ],
+  ] as const)("%s 주소를 적어 주지 않아요", async (_, seen, changes) => {
+    visibility = seen;
+    talk = talkOf(changes);
+    const dialog = await ask();
+    await waitFor(() => expect(sent("GET /listings/one").length).toBeGreaterThan(0));
+    expect(dialog.getByText(V.ask.placeHelp)).toBeTruthy();
+    expect(placeOf(dialog).value).toBe("");
+  });
+
+  it("상대의 제안에 좋다고 하고, 다른 때로 다시 제안하고, 거절해요", async () => {
+    page.messages = [visited(1, "proposed", false)];
+    page.visits = [{ number: 1, state: "proposed", starts_at: AT }];
+    open();
+    expect(await screen.findByText(WHEN)).toBeTruthy();
+    expect(screen.getByText("합성: 정문")).toBeTruthy();
+    press(V.agree);
+    await waitFor(() => expect(sent("POST /me/conversations/c1/visits/1/agree")).toHaveLength(1));
+    press(V.another);
+    const dialog = within(await screen.findByRole("dialog", { name: V.ask.title }));
+    expect(placeOf(dialog).value).toBe("합성: 정문");
+  });
+
+  it("다른 때로 보내면 고른 때가 서울의 시각으로 가요", async () => {
+    const at = new Date(Date.now() + 40 * 24 * 60 * 60_000);
+    at.setUTCHours(1, 0, 0, 0);
+    page.messages = [visited(1, "proposed", false, 1, at.toISOString())];
+    page.visits = [{ number: 1, state: "proposed", starts_at: at.toISOString() }];
+    open();
+    await screen.findByText("합성: 정문");
+    press(V.another);
+    const dialog = within(await screen.findByRole("dialog", { name: V.ask.title }));
+    visit = () => refusal(409, "conversation_paused");
+    fireEvent.click(dialog.getByRole("button", { name: V.ask.do }));
+    expect(await dialog.findByText(V.refused.conversation_paused)).toBeTruthy();
+    visit = () => Response.json({});
+    fireEvent.click(dialog.getByRole("button", { name: V.ask.do }));
+    const asked = { starts_at: at.toISOString(), place: "합성: 정문" };
+    await waitFor(() => expect(sent("POST /me/conversations/c1/visits")).toEqual([asked, asked]));
+    await waitFor(() =>
+      expect(document.querySelector(".panel-ask")?.hasAttribute("inert")).toBe(true),
+    );
+  });
+
+  it("어려우면 거절하고, 이미 바뀐 약속이면 그렇다고 말해요", async () => {
+    page.messages = [visited(1, "proposed", false)];
+    page.visits = [{ number: 1, state: "proposed", starts_at: AT }];
+    visit = () => refusal(409, "visit_over");
+    open();
+    await screen.findByText(WHEN);
+    press(V.refuse);
+    expect(await screen.findByText(V.refused.visit_over)).toBeTruthy();
+    expect(sent("POST /me/conversations/c1/visits/1/cancel")).toHaveLength(1);
+  });
+
+  it("정해진 약속은 대화 맨 위와 목록에 보이고, 물어보고 나서 취소해요", async () => {
+    talk = talkOf({ visit: { number: 1, starts_at: AT, place: "합성: 후문" } });
+    talks = [talk];
+    page.messages = [visited(1, "proposed", true), visited(2, "agreed", false, 1)];
+    page.visits = [{ number: 1, state: "agreed", starts_at: AT }];
+    open();
+    expect(await screen.findByText("합성: 후문")).toBeTruthy();
+    expect(screen.getByText(V.state.agreed)).toBeTruthy();
+    expect(screen.getByText(`좋아요. ${WHEN}에 만나요.`)).toBeTruthy();
+    expect(screen.queryByText(V.waiting)).toBeNull();
+    press(V.menu);
+    fireEvent.click(await screen.findByRole("menuitem", { name: V.stop.do }));
+    const stop = within(await screen.findByRole("dialog", { name: V.stop.title }));
+    expect(sent("POST /me/conversations/c1/visits/1/cancel")).toEqual([]);
+    fireEvent.click(stop.getByRole("button", { name: V.stop.do }));
+    await waitFor(() => expect(sent("POST /me/conversations/c1/visits/1/cancel")).toHaveLength(1));
+    cleanup();
+    show(<Contact>{null}</Contact>);
+    expect(await screen.findByText(`${WHEN}에 방문해요`)).toBeTruthy();
+  });
+
+  it("거절한 것과 정해진 뒤에 취소한 것을 다르게 말하고, 지난 제안에는 답할 수 없어요", async () => {
+    const past = "2026-12-01T01:00:00Z";
+    page.messages = [
+      visited(1, "proposed", true),
+      visited(2, "cancelled", false, 1),
+      visited(3, "proposed", true),
+      visited(4, "agreed", false, 3),
+      visited(5, "cancelled", false, 3),
+      visited(6, "proposed", false, 6, past),
+    ];
+    page.visits = [
+      { number: 1, state: "cancelled", starts_at: AT },
+      { number: 3, state: "cancelled", starts_at: AT },
+      { number: 6, state: "proposed", starts_at: past },
+    ];
+    open();
+    expect(await screen.findByText(`${WHEN}에는 만나기 어려워요.`)).toBeTruthy();
+    expect(screen.getByText(`${WHEN} 약속을 취소했어요.`)).toBeTruthy();
+    expect(screen.getByText(V.state.late)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: V.agree })).toBeNull();
+  });
+
+  it("의뢰의 대화와 읽기만 하는 분에게는 약속을 잡는 단추가 없어요", async () => {
+    talk = talkOf({ for_a_buyer: true });
+    open();
+    await field();
+    expect(screen.queryByRole("button", { name: "더 보내기" })).toBeNull();
+    cleanup();
+    talk = talkOf({ read_only: true });
+    page = { ...page, read_only: true, messages: [visited(1, "proposed", false)] };
+    open();
+    expect(await screen.findByText(WHEN)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: V.agree })).toBeNull();
+  });
+});
+
 describe("사진", () => {
   it("신고를 다루는 화면이 나오기 전에는 고를 수 없어요", async () => {
     open();
     await field();
-    expect(screen.queryByRole("button", { name: "사진 고르기" })).toBeNull();
+    press("더 보내기");
+    await screen.findByRole("menuitem", { name: T.visit.title });
+    expect(screen.queryByRole("menuitem", { name: "사진" })).toBeNull();
   });
 
   it("준비가 끝나기 전에 보내도 글과 사진이 함께 가고, 못 여는 파일은 빠져요", async () => {
