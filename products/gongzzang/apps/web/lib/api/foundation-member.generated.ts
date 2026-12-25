@@ -1243,6 +1243,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/listings-under-contract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 중개법인이 맡은 매물들과 그 계약, 끝나는 날이 가까운 것부터. */
+        get: operations["staffListingsUnderContract"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/listings/{listing_id}/ownership": {
         parameters: {
             query?: never;
@@ -2017,6 +2034,19 @@ export interface components {
             /** @description 휴대폰 번호. */
             phone: string | null;
         };
+        /** @description 파는 매물의 중개 계약. */
+        DealContract: {
+            /**
+             * Format: date
+             * @description 끝나는 날. 그날까지 중개법인이 맡는다.
+             */
+            ends_on: string;
+            /**
+             * Format: date
+             * @description 시작한 날.
+             */
+            starts_on: string;
+        };
         /**
          * @description 의뢰가 끝난 까닭.
          * @enum {string}
@@ -2145,6 +2175,7 @@ export interface components {
         DealRequest: {
             /** @description 조건. */
             conditions: components["schemas"]["DealConditions"];
+            contract: null | components["schemas"]["DealContract"];
             /**
              * Format: uuid
              * @description 담당자와의 대화(`GET /v1/me/conversations/{conversation_id}`). 의뢰와 함께 열린다.
@@ -2556,6 +2587,42 @@ export interface components {
             /** @description 영업 상태. `open` 일 때만 새 매물을 올린다. */
             standing: components["schemas"]["OrganizationStanding"];
         };
+        /** @description 중개법인이 맡은 매물 하나와 그 계약. */
+        ListingUnderContract: {
+            /** @description 그 의뢰를 맡은 직원의 id. */
+            assigned_to: string | null;
+            card: null | components["schemas"]["DealListingCard"];
+            /**
+             * Format: date
+             * @description 계약이 끝나는 날. 지났으면 곧 맡긴 분에게 돌아간다.
+             */
+            ends_on: string;
+            /**
+             * Format: uuid
+             * @description 매물.
+             */
+            listing_id: string;
+            /**
+             * Format: int32
+             * @description 매물의 판. 계약을 다시 적거나 돌려줄 때 매물 서비스에 `If-Match` 로 보낸다.
+             */
+            listing_version: number;
+            /**
+             * Format: int64
+             * @description 사람이 부르는 그 의뢰의 번호. 지워진 의뢰면 null.
+             */
+            number: number | null;
+            /**
+             * Format: uuid
+             * @description 맡긴 의뢰. 지워진 의뢰면 null.
+             */
+            request_id: string | null;
+            /**
+             * Format: date
+             * @description 계약이 시작한 날.
+             */
+            starts_on: string;
+        };
         /** @description 직원이 까맣게 칠할 자리들. 보이는 번호가 없으면 비어 있다. */
         MaskRegions: {
             /** @description 칠할 자리. */
@@ -2825,6 +2892,8 @@ export interface components {
                 address?: string;
                 /** @description 매물의 알림: 그 매물의 분류(매물 계약의 category). */
                 category?: string;
+                /** @description 돌아온 매물: 맡긴 동안 파는 땅이나 건물이 바뀌어 심사를 기다린다. 아니면 없다. */
+                in_review?: boolean;
                 /**
                  * @description 신고자가 듣는 결과: 매물을 내림, 이미 내려가 있었음, 문제를 찾지 못함, 올린 쪽에 조치함.
                  * @enum {unknown}
@@ -2832,7 +2901,7 @@ export interface components {
                 outcome?: "taken_down" | "already_down" | "no_problem" | "acted";
                 /** @description 내림·경고·게시 제한: 신고의 까닭(매물 계약 x-listing.report.reasons 의 code). 신고한 사람은 싣지 않는다. */
                 reason?: string;
-                /** @description 반려: 앞서 승인된 판이 지금도 공개되어 있나. 반려의 까닭은 매물의 고치는 화면이 보인다. */
+                /** @description 반려: 앞서 승인된 판이 지금도 공개되어 있나. 반려의 까닭은 매물의 고치는 화면이 보인다. 돌아온 매물: 지금 공개되어 있나. 아니면 심사를 기다리거나(in_review), 중개법인이 내려 둔 채다. */
                 still_shown?: boolean;
                 /**
                  * Format: date-time
@@ -2851,10 +2920,10 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "conversation_message";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "conversation_message";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
@@ -3038,6 +3107,7 @@ export interface components {
             items: {
                 /** @description 조건. */
                 conditions: components["schemas"]["DealConditions"];
+                contract: null | components["schemas"]["DealContract"];
                 /**
                  * Format: uuid
                  * @description 담당자와의 대화(`GET /v1/me/conversations/{conversation_id}`). 의뢰와 함께 열린다.
@@ -3086,6 +3156,47 @@ export interface components {
                  * @description 판. 고칠 때 `If-Match` 로 보낸다.
                  */
                 version: number;
+            }[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
+        /** @description One page of a list. */
+        Page_ListingUnderContract: {
+            /** @description 이 쪽의 줄. */
+            items: {
+                /** @description 그 의뢰를 맡은 직원의 id. */
+                assigned_to: string | null;
+                card: null | components["schemas"]["DealListingCard"];
+                /**
+                 * Format: date
+                 * @description 계약이 끝나는 날. 지났으면 곧 맡긴 분에게 돌아간다.
+                 */
+                ends_on: string;
+                /**
+                 * Format: uuid
+                 * @description 매물.
+                 */
+                listing_id: string;
+                /**
+                 * Format: int32
+                 * @description 매물의 판. 계약을 다시 적거나 돌려줄 때 매물 서비스에 `If-Match` 로 보낸다.
+                 */
+                listing_version: number;
+                /**
+                 * Format: int64
+                 * @description 사람이 부르는 그 의뢰의 번호. 지워진 의뢰면 null.
+                 */
+                number: number | null;
+                /**
+                 * Format: uuid
+                 * @description 맡긴 의뢰. 지워진 의뢰면 null.
+                 */
+                request_id: string | null;
+                /**
+                 * Format: date
+                 * @description 계약이 시작한 날.
+                 */
+                starts_on: string;
             }[];
             /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
             next_page_token: string | null;
@@ -3148,6 +3259,7 @@ export interface components {
                 /** @description 연락할 날이 됐는데 그날부터 아무 일도 하지 않았다. 목록의 맨 위에 온다. */
                 due: boolean;
                 end_reason: null | components["schemas"]["DealEndReason"];
+                listing: null | components["schemas"]["DealListingCard"];
                 /**
                  * Format: uuid
                  * @description 파는 매물. 사는 의뢰거나 아직 올린 매물이 없으면 null.
@@ -3495,6 +3607,7 @@ export interface components {
             assigned_to: string | null;
             /** @description 조건. */
             conditions: components["schemas"]["DealConditions"];
+            contract: null | components["schemas"]["DealContract"];
             /**
              * Format: uuid
              * @description 회원과의 대화(`GET /v1/staff/conversations/{conversation_id}/messages`).
@@ -3522,6 +3635,11 @@ export interface components {
              * @description 파는 매물. 사는 의뢰거나 아직 올린 매물이 없으면 null.
              */
             listing_id: string | null;
+            /**
+             * Format: int32
+             * @description 파는 매물의 판. 계약을 적거나 매물을 돌려줄 때 매물 서비스에 `If-Match` 로 보낸다.
+             */
+            listing_version: number | null;
             /** @description 보낸 매물과 회원이 중개를 맡긴 매물들, 새것부터. */
             listings: components["schemas"]["StaffDealListing"][];
             /**
@@ -3589,6 +3707,7 @@ export interface components {
             /** @description 연락할 날이 됐는데 그날부터 아무 일도 하지 않았다. 목록의 맨 위에 온다. */
             due: boolean;
             end_reason: null | components["schemas"]["DealEndReason"];
+            listing: null | components["schemas"]["DealListingCard"];
             /**
              * Format: uuid
              * @description 파는 매물. 사는 의뢰거나 아직 올린 매물이 없으면 null.
@@ -7971,6 +8090,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffListingsUnderContract: {
+        parameters: {
+            query?: {
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ListingUnderContract"];
+                };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {
