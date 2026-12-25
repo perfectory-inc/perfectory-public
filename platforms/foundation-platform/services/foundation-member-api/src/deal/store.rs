@@ -752,6 +752,15 @@ pub async fn list(
     .await
 }
 
+/// 같은 회원의 다른 의뢰.
+#[derive(Clone, Copy, Debug, Serialize, ToSchema, FromRow)]
+pub struct OtherDealRequest {
+    /// 의뢰.
+    pub request_id: Uuid,
+    /// 사람이 부르는 의뢰 번호.
+    pub number: i64,
+}
+
 /// The other open requests of `member_id`.
 ///
 /// # Errors
@@ -760,9 +769,9 @@ pub async fn others(
     reads: &mut PgConnection,
     member_id: Uuid,
     request_id: Uuid,
-) -> sqlx::Result<Vec<Uuid>> {
-    sqlx::query_scalar(
-        "SELECT request_id FROM member.deal_request \
+) -> sqlx::Result<Vec<OtherDealRequest>> {
+    sqlx::query_as(
+        "SELECT request_id, number FROM member.deal_request \
          WHERE member_id = $1 AND request_id <> $2 AND status <> 'ended' ORDER BY request_id DESC",
     )
     .bind(member_id)
