@@ -530,7 +530,7 @@ export interface components {
             highway_access_points: components["schemas"]["HighwayAccessPoints"];
             /**
              * @description Whether the parcel's point is known. False: where the parcel is, is not known yet, which does not say there is
-             *     nothing near it; `nearest` is empty and `store_count` null.
+             *     nothing near it; `nearest` and `stores` are empty.
              */
             located: boolean;
             /**
@@ -538,16 +538,8 @@ export interface components {
              *     `university`.
              */
             nearest: components["schemas"]["NearestFacility"][];
-            /**
-             * Format: int64
-             * @description The stores (상가) within `store_reach_m` of the parcel's point.
-             */
-            store_count?: number | null;
-            /**
-             * Format: int32
-             * @description How far from the parcel's point the stores are counted, in metres.
-             */
-            store_reach_m: number;
+            /** @description The stores (상가) around the parcel's point, within each reach a visitor may pick, the nearest reach first. */
+            stores: components["schemas"]["StoresWithin"][];
         };
         /** @description The facility of one kind nearest to the parcel. */
         NearestFacility: {
@@ -562,6 +554,19 @@ export interface components {
             kind: string;
             /** @description Its name in its source. */
             name?: string | null;
+        };
+        /** @description How many stores lie within one reach of the parcel. */
+        StoresWithin: {
+            /**
+             * Format: int64
+             * @description How many there are.
+             */
+            count: number;
+            /**
+             * Format: int32
+             * @description How far from the parcel's point they are counted, in metres.
+             */
+            reach_m: number;
         };
     };
     responses: never;
