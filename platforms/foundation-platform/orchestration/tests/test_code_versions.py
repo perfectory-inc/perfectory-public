@@ -183,6 +183,24 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                 elif build in stages:
                     self.assertTrue(any(path.endswith("_stage.rs") for path in found["entry"]), found["entry"])
 
+    def test_a_lane_that_loads_folders_from_bronze_counts_each_of_its_own(self):
+        loads = code_versions._object_folders(PLATFORM)
+        self.assertTrue(loads)
+        for name, lane in LANES.items():
+            if (folders := loads.pop(lane.get("command"), None)) is None:
+                continue
+            with self.subTest(lane=name):
+                self.assertTrue(folders)
+                found = code_versions.parts(PLATFORM, lane)
+                self.assertEqual({path for path in found["entry"] if path.endswith("/dataset.yaml")},
+                                 {f"datasets/{folder}/dataset.yaml" for folder in folders})
+                self.assertFalse([path for path in found["entry"] if path.endswith(".rs")])
+                # What the engine does of itself to every folder's rows.
+                self.assertIn("config/personal-names.contract.json", found["entry"])
+                for module in ("dataset_object", "place_identity_stage", "personal_names"):
+                    self.assertIn(f"crates/publisher/foundation-publisher-silver/src/{module}.rs", found["declared"])
+        self.assertEqual(loads, {}, "a load no lane runs")
+
     def test_a_function_file_counts_for_the_folders_that_name_it_alone(self):
         folders = {path.parent.relative_to(PLATFORM / "datasets").as_posix(): path.read_text(encoding="utf-8")
                    for path in (PLATFORM / "datasets").glob("*/*/dataset.yaml")}

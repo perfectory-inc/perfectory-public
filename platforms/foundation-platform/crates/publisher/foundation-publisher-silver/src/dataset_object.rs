@@ -7,8 +7,9 @@
 //! not hold has left the source, is the folder's to say (`removed_when`).
 //!
 //! A row's parcel is not the SQL's to find: the folder names the columns that tell of it (`parcel`), and the rows go
-//! through the one place-identity resolver before they take the table's columns. Nor is a person's name in a text its to
-//! mask: the columns that may hold one are masked in every folder's rows ([`crate::personal_names`]).
+//! through the one place-identity resolver before they take the table's columns. The resolver holds the parcels asked
+//! about alone, so a load asks for all of its objects first ([`ObjectDataset::ask`]). Nor is a person's name in a text
+//! its to mask: the columns that may hold one are masked in every folder's rows ([`crate::personal_names`]).
 
 use std::path::Path;
 
@@ -27,7 +28,9 @@ use crate::{
     kind_versions_stage::is_plain,
     personal_names::name_mask,
     place_identity_stage,
-    silver_changes::{is_load_column, removal_column, table_key},
+    silver_changes::{
+        changed_of, content_columns, is_load_column, removal_changes_of, removal_column, table_key,
+    },
 };
 
 /// The version of the rows this module shapes: raise it in the change that changes a row here.
@@ -35,6 +38,9 @@ pub const CODE_VERSION: &str = "1";
 
 /// The stage table [`ObjectDataset::read`] leaves.
 pub const ROWS: &str = "object_rows";
+
+/// The stage table [`ObjectDataset::changes`] leaves.
+pub const CHANGES: &str = "object_changes";
 
 /// What the SQL reads of a line beside its fields, and the column of the table that holds it.
 const LINE_NUMBER: &str = "line_number";
@@ -69,6 +75,15 @@ pub struct ObjectRows {
     pub rows: u64,
     /// Whether it is the whole list: a current key of the table it does not hold has left the source.
     pub whole: bool,
+}
+
+/// What of an object its table does not hold yet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ObjectChanges {
+    /// The rows of [`CHANGES`], the markers among them.
+    pub rows: u64,
+    /// Of them, the markers of the keys that left the source.
+    pub removed: u64,
 }
 
 /// A dataset folder whose rows are read from the objects of one Bronze source.
@@ -228,6 +243,12 @@ impl ObjectDataset {
         self.removed_when.is_some()
     }
 
+    /// Whether its rows are put on parcels, which a load reads first ([`Self::ask`]).
+    #[must_use]
+    pub const fn names_a_parcel(&self) -> bool {
+        self.parcel.is_some()
+    }
+
     /// The slug of the Bronze source whose objects it reads.
     #[must_use]
     pub fn source(&self) -> &str {
@@ -237,8 +258,8 @@ impl ObjectDataset {
     /// Leaves [`ROWS`]: the rows of `object` in the table's columns, one per key.
     ///
     /// Of a folder that names a `parcel` the resolver's reference tables and the served parcels its rows ask about are on
-    /// the stage ([`place_identity_stage::load_reference`], [`place_identity_stage::read_served`]): a parcel nobody
-    /// asked about reads as absent.
+    /// the stage ([`place_identity_stage::load_reference`], [`Self::ask`], [`place_identity_stage::read_served`]): a
+    /// parcel nobody asked about reads as absent.
     ///
     /// # Errors
     /// A line is no JSON object, the SQL fails or returns other columns than the table's, a row lacks its key or
@@ -250,50 +271,16 @@ impl ObjectDataset {
     ) -> anyhow::Result<ObjectRows> {
         let connection = stage.connection();
         let LandedObject {
-            path,
             object_key,
             source_snapshot_id,
             ingested_at,
+            ..
         } = *object;
         ensure!(
             !object_key.contains('\'') && is_plain(source_snapshot_id),
             "{object_key:?} of the run {source_snapshot_id:?} cannot stamp a row"
         );
-        connection
-            .execute_batch(&readers())
-            .context("the readers of a JSON value and of an address")?;
-        for function in &self.functions {
-            connection.execute_batch(function)?;
-        }
-        let typed = self
-            .fields
-            .iter()
-            .map(|field| format!("{field}: 'JSON'"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        // The file is read by the statement that shapes the rows, not into a table first: a line may hold a page of a
-        // thousand items, and a table hands them on 2,048 lines at a time.
-        let lines = format!(
-            "{} AS (SELECT ordinality AS {LINE_NUMBER}, {} FROM read_json('{}', format = 'newline_delimited', \
-             records = true, columns = {{{typed}}}) WITH ORDINALITY)",
-            self.lines,
-            self.fields.join(", "),
-            sql_path(path)?,
-        );
-        let given = std::iter::once(&lines)
-            .chain(&self.contracts)
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join(", ");
-        connection
-            .execute_batch(&format!(
-                "CREATE OR REPLACE TEMP TABLE document AS WITH {given} FROM (\n{}\n);",
-                self.sql
-            ))
-            .with_context(|| {
-                format!("the SQL of {} over {object_key}", self.contract.table_name)
-            })?;
-        self.owns(&returned(connection)?)?;
+        let given = self.document(stage, object)?;
         if let Some(parcel) = &self.parcel {
             placed(stage, parcel).with_context(|| {
                 format!(
@@ -335,6 +322,134 @@ impl ObjectDataset {
             rows,
             whole,
         })
+    }
+
+    /// Leaves `document`, what the SQL returns over the lines of `object`, and returns the `WITH` entries it reads them by.
+    fn document(
+        &self,
+        stage: &DuckDbParquetStage,
+        object: &LandedObject<'_>,
+    ) -> anyhow::Result<String> {
+        let connection = stage.connection();
+        connection
+            .execute_batch(&readers())
+            .context("the readers of a JSON value and of an address")?;
+        for function in &self.functions {
+            connection.execute_batch(function)?;
+        }
+        let typed = self
+            .fields
+            .iter()
+            .map(|field| format!("{field}: 'JSON'"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        // The file is read by the statement that shapes the rows, not into a table first: a line may hold a page of a
+        // thousand items, and a table hands them on 2,048 lines at a time.
+        let lines = format!(
+            "{} AS (SELECT ordinality AS {LINE_NUMBER}, {} FROM read_json('{}', format = 'newline_delimited', \
+             records = true, columns = {{{typed}}}) WITH ORDINALITY)",
+            self.lines,
+            self.fields.join(", "),
+            sql_path(object.path)?,
+        );
+        let given = std::iter::once(&lines)
+            .chain(&self.contracts)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+        connection
+            .execute_batch(&format!(
+                "CREATE OR REPLACE TEMP TABLE document AS WITH {given} FROM (\n{}\n);",
+                self.sql
+            ))
+            .with_context(|| {
+                format!(
+                    "the SQL of {} over {}",
+                    self.contract.table_name, object.object_key
+                )
+            })?;
+        self.owns(&returned(connection)?)?;
+        Ok(given)
+    }
+
+    /// Puts what the rows of `objects` tell of their parcels where the resolver reads what it is asked about, all of a
+    /// load's at once: [`place_identity_stage::read_served`] then holds every parcel [`Self::read`] looks for.
+    ///
+    /// The resolver's reference tables are on the stage ([`place_identity_stage::load_reference`]).
+    ///
+    /// # Errors
+    /// The SQL of a folder fails over its object, or the addresses cannot be read.
+    pub fn ask(
+        stage: &DuckDbParquetStage,
+        objects: &[(&Self, LandedObject<'_>)],
+    ) -> anyhow::Result<()> {
+        let connection = stage.connection();
+        connection.execute_batch(
+            "CREATE OR REPLACE TEMP TABLE object_tells (pnu VARCHAR, address VARCHAR);",
+        )?;
+        for (folder, object) in objects {
+            let Some(parcel) = &folder.parcel else {
+                continue;
+            };
+            folder.document(stage, object)?;
+            let code = parcel.code.as_deref().unwrap_or("NULL");
+            for address in &parcel.addresses {
+                connection.execute_batch(&format!(
+                    "INSERT INTO object_tells SELECT DISTINCT CAST({code} AS VARCHAR), coalesce({address}, '') FROM document;"
+                ))?;
+            }
+            connection.execute_batch("DROP TABLE document;")?;
+        }
+        connection.execute_batch(
+            "CREATE OR REPLACE TEMP TABLE place_rows AS SELECT row_number() OVER () AS _row, pnu, address FROM object_tells; \
+             DROP TABLE object_tells;",
+        )?;
+        place_identity_stage::offers(stage)
+    }
+
+    /// Leaves [`CHANGES`]: of [`ROWS`], as [`Self::read`] left them of `object`, what the table does not hold.
+    ///
+    /// Compared with `current`, the table's rows as the load shows them to this object
+    /// (`crate::silver_load_pass::PassRows::current`): the rows whose key is new or whose content changed, and of a whole
+    /// list a marker for each current key it does not hold. `rederived`: the object is read again under a new code
+    /// version, so a row the table holds a newer answer of is not one ([`changed_of`]).
+    ///
+    /// # Errors
+    /// The table keeps no newest row per key, or a `DuckDB` failure.
+    pub fn changes(
+        &self,
+        stage: &DuckDbParquetStage,
+        object: &LandedObject<'_>,
+        read: &ObjectRows,
+        current: &str,
+        rederived: bool,
+    ) -> anyhow::Result<ObjectChanges> {
+        if self.follows_a_list() {
+            let (rows, removed) = removal_changes_of(
+                stage,
+                self.contract,
+                Some(current),
+                (ROWS, CHANGES),
+                read.whole,
+                (
+                    object.object_key,
+                    object.source_snapshot_id,
+                    object.ingested_at.timestamp(),
+                ),
+            )?;
+            return Ok(ObjectChanges { rows, removed });
+        }
+        let mut compared = table_key(self.contract)?;
+        compared.extend(content_columns(self.contract)?);
+        let rows = changed_of(
+            stage,
+            self.contract,
+            Some(current),
+            (ROWS, CHANGES),
+            &compared,
+            rederived,
+        )?;
+        Ok(ObjectChanges { rows, removed: 0 })
     }
 
     /// Whether the SQL gives the table's column `name`, or the resolver does.

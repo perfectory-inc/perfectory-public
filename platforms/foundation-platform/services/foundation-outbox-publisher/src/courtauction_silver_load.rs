@@ -36,10 +36,10 @@ use foundation_publisher_silver::{
     },
     data_go_kr_file_data_stage::{follow_record, last_followed, PlaceInputs},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
-    onbid_silver_stage::plan_dirs,
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
     silver_changes::result_checks,
+    silver_load_plan::plan_dirs,
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};

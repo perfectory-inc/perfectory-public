@@ -73,7 +73,7 @@ schema:
       - type: "text"
         description: "a case's rows of one read are appended together, only when its list changed"
       - type: "text"
-        description: "free text masked by courtauction-go-kr.contract.json personal_names"
+        description: "free text masked by personal-names.contract.json"
       - type: "custom"
         engine: "foundation"
         implementation:

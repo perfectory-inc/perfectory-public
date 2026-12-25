@@ -1,4 +1,4 @@
-//! What a folder read from Bronze may say, and the Onbid folders against the rows of the roles they replace.
+//! What a folder read from Bronze may say, and what the engine does with its rows.
 
 use std::path::{Path, PathBuf};
 
@@ -7,19 +7,18 @@ use chrono::DateTime;
 use serde_json::{json, Value};
 
 mod court;
+mod onbid;
 
-use super::{collected_day, LandedObject, ObjectDataset, ObjectRows, ROWS};
+use super::{collected_day, LandedObject, ObjectDataset, ObjectRows, CHANGES, ROWS};
 use crate::{
     dataset_folders::{listed_tables, object},
-    duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
-    onbid_silver_stage::{read_object, OnbidSource, PlannedObject, Role},
+    duckdb_parquet_stage::{contract_table, DuckDbParquetStage, PYTHON_VALUES_SQL},
     place_identity_stage,
+    silver_load_pass::PassRows,
 };
 
 const DEFINITION: &str =
     include_str!("../../../../../datasets/silver/onbid-item-bid-result/dataset.yaml");
-/// The provider's answers with every kind of value it may send, under made-up numbers.
-const ANSWERS: &str = include_str!("../onbid_silver_stage/fixtures/item_bid_result.jsonl");
 const OBJECT_KEY: &str = "bronze/source=synthetic/onbid-20990102t030405z.gz";
 const RUN: &str = "20990102T030405Z";
 
@@ -145,133 +144,16 @@ fn read(
     folder: &ObjectDataset,
     path: &Path,
 ) -> anyhow::Result<ObjectRows> {
-    folder.read(
-        stage,
-        &LandedObject {
-            path,
-            object_key: OBJECT_KEY,
-            source_snapshot_id: RUN,
-            ingested_at: DateTime::UNIX_EPOCH,
-        },
-    )
+    folder.read(stage, &of_run(path))
 }
 
-#[test]
-fn the_bid_results_are_the_rows_of_the_role_they_replace() -> anyhow::Result<()> {
-    let plain = |number| json!([item(number, &json!({}))]);
-    let ok = json!(200);
-    let result = json!({"resultCode": "00"});
-    let answers = [
-        json!({"http_status": 200, "body": "<HTML>503</HTML>"}),
-        json!({"http_status": 200}),
-        json!({"http_status": 200, "body": null}),
-        answer(&json!(500), &items("00", &plain("refused"))),
-        answer(&json!("200"), &items("00", &plain("a text for a status"))),
-        answer(&json!(200.0), &items("00", &plain("a decimal status"))),
-        answer(&ok, &items("03", &plain("no data"))),
-        answer(&ok, &items("00", &item("one item, no list", &json!({})))),
-        answer(&ok, &items("00", &json!([]))),
-        answer(
-            &ok,
-            &json!({"header": {"resultCode": "00"}, "body": {"items": ""}}),
-        ),
-        answer(
-            &ok,
-            &json!({"header": {"resultCode": 0}, "body": {"items": {"item": plain("a number code")}}}),
-        ),
-        answer(
-            &ok,
-            &json!({"result": result, "body": {"items": {"item": plain("result, no header")}}}),
-        ),
-        answer(
-            &ok,
-            &json!({"header": {}, "result": result, "body": {"items": {"item": plain("an empty header")}}}),
-        ),
-        answer(
-            &ok,
-            &items(
-                "00",
-                &json!([item(
-                    "values",
-                    &json!({"cltrBidBgngDt": "209913012359", "opbdBgngDt": " 209901020930 ",
-                        "cltrOpbdDt": "20990230093000", "scfbAmt": "99999999999999999999", "feeRate": "1,234.5"})
-                )]),
-            ),
-        ),
-        answer(
-            &ok,
-            &items("00", &json!([item("twice", &json!({"feeRate": "1"}))])),
-        ),
-        answer(
-            &ok,
-            &items("00", &json!([item("twice", &json!({"feeRate": "2"}))])),
-        ),
-    ];
-    let mut lines = ANSWERS.trim_end().to_owned();
-    for answer in &answers {
-        lines.push_str("\n\n");
-        lines.push_str(&answer.to_string());
+const fn of_run(path: &Path) -> LandedObject<'_> {
+    LandedObject {
+        path,
+        object_key: OBJECT_KEY,
+        source_snapshot_id: RUN,
+        ingested_at: DateTime::UNIX_EPOCH,
     }
-    same_rows(Role::ItemBidResult, &lines)?;
-    Ok(())
-}
-
-/// The rows of `role`'s folder over `lines` are the rows of the role.
-/// Whether the object was read to its end, as the folder and the role both say.
-fn same_rows(role: Role, lines: &str) -> anyhow::Result<bool> {
-    let directory = tempfile::tempdir()?;
-    let stage = DuckDbParquetStage::open(directory.path())?;
-    let path = landed(stage.directory(), lines)?;
-    let source = OnbidSource::compiled()?;
-    stage.connection().execute_batch(&source.values_sql())?;
-    let folder = object(role.folder())?;
-    assert_eq!(folder.contract().table_name, role.table());
-    assert_eq!(folder.source(), source.source_slug(role)?);
-    let before = read_object(
-        &stage,
-        &source,
-        folder.contract(),
-        &PlannedObject {
-            object_key: OBJECT_KEY.to_owned(),
-            role,
-            source_snapshot_id: RUN.to_owned(),
-            path: path.clone(),
-        },
-        DateTime::UNIX_EPOCH,
-    )?;
-    assert!(before.rows > 0, "{} reads no row", role.name());
-    let own = match role {
-        Role::ItemList => {
-            load_places(&stage)?;
-            "onbid_staged"
-        }
-        // The role keeps a file once per round it was asked through; the later line is the current one.
-        Role::ItemPhoto => {
-            "(FROM onbid_rows QUALIFY row_number() OVER (PARTITION BY cltr_mng_no, sha256 ORDER BY source_line_number DESC) = 1)"
-        }
-        _ => "onbid_rows",
-    };
-    let (rows, lines_with_rows): (i64, i64) = stage.connection().query_row(
-        &format!("SELECT count(*), count(DISTINCT source_line_number) FROM {own}"),
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    let expected = ObjectRows {
-        lines: u64::try_from(lines.lines().filter(|line| !line.trim().is_empty()).count())?,
-        lines_with_rows: u64::try_from(lines_with_rows)?,
-        rows: u64::try_from(rows)?,
-        whole: before.complete,
-    };
-    assert_eq!(read(&stage, folder, &path)?, expected);
-    for (of, not_of) in [(own, ROWS), (ROWS, own)] {
-        let found: i64 = stage.connection().query_row(
-            &format!("SELECT count(*) FROM (FROM {of} EXCEPT ALL FROM {not_of})"),
-            [],
-            |row| row.get(0),
-        )?;
-        assert_eq!(found, 0, "{}: rows only in {of}", role.name());
-    }
-    Ok(before.complete)
 }
 
 /// The place-identity reference of the made-up 합성도 (99) with one 법정동 (합성도 가상시 가나동, 9999910100), and the one
@@ -291,24 +173,17 @@ fn load_reference(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The parcels the rows of `onbid_rows` go on, as the load puts them (`onbid_staged`): every parcel they ask about is
+/// Asks for the parcels `path`'s rows tell of, as a load does before it reads its objects: every parcel they ask about is
 /// served but one.
-fn load_places(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
+fn load_places(
+    stage: &DuckDbParquetStage,
+    folder: &ObjectDataset,
+    path: &Path,
+) -> anyhow::Result<()> {
     load_reference(stage)?;
-    let connection = stage.connection();
-    connection.execute_batch(
-        "CREATE TEMP TABLE place_rows AS SELECT row_number() OVER () AS _row, pnu, item_name AS address, \
-           cltr_mng_no, pbct_cdtn_no FROM onbid_rows;",
-    )?;
-    place_identity_stage::offers(stage)?;
-    connection.execute_batch(
+    ObjectDataset::ask(stage, &[(folder, of_run(path))])?;
+    stage.connection().execute_batch(
         "CREATE TEMP TABLE place_parcels AS SELECT pnu FROM place_asked WHERE pnu <> '9999910100100090000';",
-    )?;
-    place_identity_stage::place(stage)?;
-    connection.execute_batch(
-        "CREATE TEMP TABLE onbid_staged AS \
-         SELECT r.* REPLACE (p.pnu AS pnu, p.pnu_basis AS pnu_basis, p.pnu_unresolved_reason AS pnu_unresolved_reason) \
-         FROM onbid_rows r JOIN place_rows x USING (cltr_mng_no, pbct_cdtn_no) JOIN place_result p ON p._row = x._row;",
     )?;
     Ok(())
 }
@@ -325,60 +200,12 @@ fn parcels(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<String>> {
         .collect::<Result<_, _>>()?)
 }
 
-/// The code the provider gives, then the address its item name begins with.
-#[test]
-fn the_items_stand_on_the_parcels_the_load_puts_them_on() -> anyhow::Result<()> {
-    let of = |number: &str, code: Option<&str>, name: &str| {
-        item(number, &json!({"ltnoPnu": code, "onbidCltrNm": name}))
-    };
-    // The provider spells a lot on plain land with a 0 where a PNU has a 1.
-    let listed = json!([
-        of("a", Some("9999910100000070000"), "합성도 가상시 가나동 8"),
-        of(
-            "b",
-            Some("9999910100000090000"),
-            "합성도 가상시 가나동 8, 101호"
-        ),
-        of("c", None, "합성도 가상시 가나대로 3 상가"),
-        of("d", None, "합성도 가상시 다라동 1"),
-        of("e", None, "콘도 회원권"),
-        of("f", Some("9999910100000090000"), "콘도 회원권"),
-    ]);
-    let lines = answer(&json!(200), &items("00", &listed)).to_string();
-    same_rows(Role::ItemList, &lines)?;
-
-    let directory = tempfile::tempdir()?;
-    let stage = DuckDbParquetStage::open(directory.path())?;
-    let path = landed(stage.directory(), &lines)?;
-    let source = OnbidSource::compiled()?;
-    stage.connection().execute_batch(&source.values_sql())?;
-    let folder = object("silver/onbid-item-list")?;
-    read_object(
-        &stage,
-        &source,
-        folder.contract(),
-        &PlannedObject {
-            object_key: OBJECT_KEY.to_owned(),
-            role: Role::ItemList,
-            source_snapshot_id: RUN.to_owned(),
-            path: path.clone(),
-        },
-        DateTime::UNIX_EPOCH,
-    )?;
-    load_places(&stage)?;
-    read(&stage, folder, &path)?;
-    assert_eq!(
-        parcels(&stage)?,
-        [
-            "a 9999910100100070000 legal_dong_code",
-            "b 9999910100100080000 jibun_address",
-            "c 9999910100100070000 road_address",
-            "d - no_legal_dong",
-            "e - no_source_code",
-            "f - parcel_absent",
-        ]
-    );
-    Ok(())
+/// [`placed_folder`] of a list that is always whole.
+fn placed_list() -> anyhow::Result<ObjectDataset> {
+    placed_folder(
+        "{addresses: [lot]}\nremoved_when: whole.sql",
+        ", py_text(lot) AS lot",
+    )
 }
 
 /// A definition of the item list over lines that hold the columns themselves, with `parcel` and the SQL's columns
@@ -403,7 +230,10 @@ fn placed_folder(parcel: &str, more: &str) -> anyhow::Result<ObjectDataset> {
             "table: silver.onbid_real_estate_item\nkey: [cltr_mng_no, pbct_cdtn_no]\nsplit: object\nreads:\n  lines:\n    \
              bronze: synthetic\n    columns: [name, road, lot]\nsql: rows.sql\nparcel: {parcel}\n"
         ),
-        &[("rows.sql", String::leak(sql))],
+        &[
+            ("rows.sql", String::leak(sql)),
+            ("whole.sql", "SELECT true AS whole"),
+        ],
     )
 }
 
@@ -424,14 +254,7 @@ fn a_folder_names_the_columns_that_tell_of_a_parcel_and_the_engine_finds_it() ->
     .map(|line| line.to_string())
     .join("\n");
     let path = landed(stage.directory(), &lines)?;
-    stage.connection().execute_batch(
-        "CREATE TEMP TABLE onbid_rows AS SELECT '9999910100100080000' AS pnu, NULL::VARCHAR AS pnu_basis, \
-           NULL::VARCHAR AS pnu_unresolved_reason, '' AS item_name, 'a' AS cltr_mng_no, 1 AS pbct_cdtn_no;",
-    )?;
-    stage
-        .connection()
-        .execute_batch(crate::duckdb_parquet_stage::PYTHON_VALUES_SQL)?;
-    load_places(&stage)?;
+    load_places(&stage, &folder, &path)?;
     read(&stage, &folder, &path)?;
     assert_eq!(
         parcels(&stage)?,
@@ -460,161 +283,6 @@ fn a_folder_names_the_columns_that_tell_of_a_parcel_and_the_engine_finds_it() ->
     Ok(())
 }
 
-/// The open rounds, and whether the object read every one of them: a combination of division and private contract ends once its
-/// pages hold the total, or at an answer of no data before any item; an empty page is no end.
-#[test]
-fn the_item_list_is_the_rows_of_the_role_and_whole_when_every_combination_ended(
-) -> anyhow::Result<()> {
-    let contract: Value = serde_json::from_str(include_str!(
-        "../../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
-    ))?;
-    let divisions = contract["property_division_codes"]
-        .as_object()
-        .context("the divisions")?;
-    let mut asked = Vec::new();
-    for division in divisions.keys().filter(|code| !code.starts_with('$')) {
-        for private in ["N", "Y"] {
-            asked.push(json!({"prptDivCd": division, "pvctTrgtYn": private}));
-        }
-    }
-    let line = |request: &Value, status: i64, body: &Value| json!({"request": request, "http_status": status, "body": body.to_string()});
-    let page = |numbers: &[&str], total: &Value| {
-        let items: Vec<_> = numbers
-            .iter()
-            .map(|number| item(number, &json!({"ltnoPnu": "9999999999000010000"})))
-            .collect();
-        json!({"header": {"resultCode": "00"}, "body": {"items": {"item": items}, "totalCount": total}})
-    };
-    let none = json!({"header": {"resultCode": "03"}});
-    let (last, others) = asked.split_last().context("a combination")?;
-    let mut ended: Vec<_> = others.iter().map(|asked| line(asked, 200, &none)).collect();
-    // One combination holds a round of its own, so that a list always has a row to compare.
-    ended[0] = line(&others[0], 200, &page(&["z"], &json!(1)));
-    for (pages, whole) in [
-        (
-            vec![
-                (200, page(&["a", "b"], &json!(3))),
-                (200, page(&["c"], &json!(3))),
-            ],
-            true,
-        ),
-        (vec![(200, page(&["a", "b"], &json!("2")))], true),
-        (
-            vec![(200, page(&["a"], &json!(9))), (200, page(&[], &json!(9)))],
-            false,
-        ),
-        (vec![(200, page(&[], &json!(0)))], true),
-        (vec![(200, page(&[], &Value::Null))], false),
-        (
-            vec![(200, page(&["a"], &json!(9))), (200, none.clone())],
-            false,
-        ),
-        (vec![(200, page(&["a", "b"], &json!(3)))], false),
-        (vec![(200, page(&["a"], &Value::Null))], false),
-        (vec![(200, page(&["a"], &json!(2))), (500, none)], false),
-    ] {
-        let mut lines = ended.clone();
-        lines.extend(pages.iter().map(|(status, body)| line(last, *status, body)));
-        let lines: Vec<_> = lines.iter().map(Value::to_string).collect();
-        let lines = lines.join("\n");
-        assert_eq!(same_rows(Role::ItemList, &lines)?, whole, "{pages:?}");
-    }
-    same_rows(
-        Role::ItemList,
-        include_str!("../onbid_silver_stage/fixtures/item_list.jsonl"),
-    )?;
-    Ok(())
-}
-
-#[test]
-fn the_bid_information_is_the_rows_of_the_role_it_replaces() -> anyhow::Result<()> {
-    same_rows(
-        Role::ItemBidInfo,
-        include_str!("../onbid_silver_stage/fixtures/item_bid_info.jsonl"),
-    )?;
-    Ok(())
-}
-
-/// The media of the item detail, and one file named again: by a later field of its item, on a later line, and through
-/// another round.
-#[test]
-fn the_photos_are_the_rows_of_the_role_they_replace() -> anyhow::Result<()> {
-    let fixture = include_str!("../onbid_silver_stage/fixtures/item_photo.jsonl");
-    same_rows(Role::ItemPhoto, fixture)?;
-    let file = |hash: &str| json!([{"sha256": hash, "media_format": "png", "size_bytes": 1}]);
-    let line =
-        |more: Value| answer(&json!(200), &items("00", &json!([item("a", &more)]))).to_string();
-    let lines = [
-        line(
-            json!({"potoUrlList": file("one"), "apslEvlClgList": file("one"), "vdoUrlAdrListMedia": file("two")}),
-        ),
-        line(json!({"pbctCdtnNo": 2, "atchFileList": file("two")})),
-    ];
-    same_rows(Role::ItemPhoto, &lines.join("\n"))?;
-    Ok(())
-}
-
-/// Everything else of the item detail, less the names of people, whichever field and depth hold them.
-#[test]
-fn the_details_are_the_rows_of_the_role_they_replace_and_name_no_one() -> anyhow::Result<()> {
-    let fixture = include_str!("../onbid_silver_stage/fixtures/item_detail.jsonl");
-    same_rows(Role::ItemDetail, fixture)?;
-    let named = json!([item(
-        "a",
-        &json!({
-            "leasInfList": [{"cltrInprNm": "아무개", "b": 1}],
-            "ocpyRelList": [{"a": {"acpmPrptOcpyIrpsFlnm": "아무개", "b": 2}}],
-            "sqmsList": [{"acpmPrptBondDclFlnm": "아무개"}],
-        })
-    )]);
-    let directory = tempfile::tempdir()?;
-    let stage = DuckDbParquetStage::open(directory.path())?;
-    let lines = answer(&json!(200), &items("00", &named)).to_string();
-    let path = landed(stage.directory(), &lines)?;
-    read(&stage, object("silver/onbid-item-detail")?, &path)?;
-    let kept: (String, String, String) = stage.connection().query_row(
-        &format!("SELECT leas_inf_list_json, ocpy_rel_list_json, sqms_list_json FROM {ROWS}"),
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    )?;
-    assert_eq!(
-        kept,
-        (
-            r#"[{"b":1}]"#.to_owned(),
-            r#"[{"a":{"b":2}}]"#.to_owned(),
-            "[{}]".to_owned()
-        )
-    );
-    Ok(())
-}
-
-#[test]
-fn the_announcements_are_the_rows_of_the_role_they_replace() -> anyhow::Result<()> {
-    same_rows(
-        Role::Announcement,
-        include_str!("../onbid_silver_stage/fixtures/announcement.jsonl"),
-    )?;
-    Ok(())
-}
-
-#[test]
-fn the_openings_are_the_rows_of_the_role_they_replace() -> anyhow::Result<()> {
-    same_rows(
-        Role::AnnouncementBidResult,
-        include_str!("../onbid_silver_stage/fixtures/announcement_bid_result.jsonl"),
-    )?;
-    Ok(())
-}
-
-#[test]
-fn the_announcement_details_are_the_rows_of_the_role_they_replace() -> anyhow::Result<()> {
-    same_rows(
-        Role::AnnouncementDetail,
-        include_str!("../onbid_silver_stage/fixtures/announcement_detail.jsonl"),
-    )?;
-    Ok(())
-}
-
 #[test]
 fn a_row_without_its_key_and_a_line_that_is_no_json_refuse_the_object() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -634,5 +302,112 @@ fn a_row_without_its_key_and_a_line_that_is_no_json_refuse_the_object() -> anyho
             "{refused:?}"
         );
     }
+    Ok(())
+}
+
+/// The object at `path` as the run `run` collected it.
+const fn night<'a>(run: &'a str, key: &'a str, path: &'a Path) -> LandedObject<'a> {
+    LandedObject {
+        path,
+        object_key: key,
+        source_snapshot_id: run,
+        ingested_at: DateTime::UNIX_EPOCH,
+    }
+}
+
+/// The items of [`CHANGES`], and whether each is a marker.
+fn changed(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<(String, bool)>> {
+    Ok(stage
+        .connection()
+        .prepare(&format!(
+            "SELECT cltr_mng_no, row_state IS NOT NULL FROM {CHANGES} ORDER BY 1, 2"
+        ))?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// One whole list no longer holds an item, the next list of the same pass holds it again. Against the head and the rows
+/// the first list added, the second appends it again; against the head alone it would read as unchanged and stay marked.
+#[test]
+fn an_item_listed_again_after_it_left_in_one_pass_is_appended() -> anyhow::Result<()> {
+    let folder = placed_list()?;
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let file = |name: &str, numbers: &[&str]| -> anyhow::Result<PathBuf> {
+        let lines: Vec<_> = numbers
+            .iter()
+            .map(|number| json!({"name": number}).to_string())
+            .collect();
+        let path = stage.directory().join(name);
+        std::fs::write(&path, lines.join("\n"))?;
+        Ok(path)
+    };
+    let before = file("before", &["a"])?;
+    let (left, back) = (file("left", &["b"])?, file("back", &["a", "b"])?);
+    load_places(&stage, &folder, &before)?;
+    folder.read(&stage, &night("20990101T000000Z", "before", &before))?;
+    contract_table(
+        stage.connection(),
+        folder.contract(),
+        "head_rows",
+        &format!("FROM {ROWS}"),
+    )?;
+    let pass = PassRows::open(&stage, folder.contract(), Some("head_rows"))?;
+
+    let object = night("20990102T000000Z", "left", &left);
+    let read = folder.read(&stage, &object)?;
+    let found = folder.changes(&stage, &object, &read, pass.current(), false)?;
+    assert_eq!((found.rows, found.removed), (2, 1));
+    let marked = [("a".to_owned(), true), ("b".to_owned(), false)];
+    assert_eq!(changed(&stage)?, marked);
+    pass.add(&stage, CHANGES)?;
+
+    let object = night("20990103T000000Z", "back", &back);
+    let read = folder.read(&stage, &object)?;
+    let found = folder.changes(&stage, &object, &read, pass.current(), false)?;
+    assert_eq!((found.rows, found.removed), (1, 0));
+    assert_eq!(changed(&stage)?, [("a".to_owned(), false)]);
+    folder.changes(&stage, &object, &read, "head_rows", false)?;
+    assert_eq!(
+        changed(&stage)?,
+        [("b".to_owned(), false)],
+        "against the head alone the item that came back is lost"
+    );
+    Ok(())
+}
+
+/// An object read again appends nothing, and one read again under a new code version nothing the table holds a newer
+/// answer of.
+#[test]
+fn an_object_read_again_changes_nothing() -> anyhow::Result<()> {
+    let folder = object("silver/onbid-item-bid-result")?;
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let of = |name: &str, rate: &str| -> anyhow::Result<PathBuf> {
+        let path = stage.directory().join(name);
+        let rounds = json!([item("a", &json!({"feeRate": rate})), item("b", &json!({}))]);
+        std::fs::write(
+            &path,
+            answer(&json!(200), &items("00", &rounds)).to_string(),
+        )?;
+        Ok(path)
+    };
+    let (old, new) = (of("old", "1")?, of("new", "2")?);
+    let pass = PassRows::open(&stage, folder.contract(), None)?;
+    let count = |run: &str, path: &Path, rederived: bool| -> anyhow::Result<u64> {
+        let object = night(run, run, path);
+        let read = folder.read(&stage, &object)?;
+        let found = folder.changes(&stage, &object, &read, pass.current(), rederived)?;
+        pass.add(&stage, CHANGES)?;
+        Ok(found.rows)
+    };
+    assert_eq!(count("20990101T000000Z", &old, false)?, 2);
+    assert_eq!(count("20990101T000000Z", &old, false)?, 0);
+    assert_eq!(count("20990102T000000Z", &new, false)?, 1);
+    assert_eq!(
+        count("20990101T000000Z", &old, true)?,
+        0,
+        "the newer stands"
+    );
     Ok(())
 }
