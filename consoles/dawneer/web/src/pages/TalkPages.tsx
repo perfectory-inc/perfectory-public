@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import type { Conversation, DawneerClient, SessionInfo } from "../api/client";
 import { SIDE, sideOf } from "../lib/deals";
-import { brief, listingName, talkOf, talkRefusal } from "../lib/talk";
+import { lastText, listingName, talkOf, talkRefusal } from "../lib/talk";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
 import { Talk } from "./Talk";
@@ -125,12 +125,7 @@ function TalkTable({ rows }: { rows: Conversation[] | undefined }) {
           title: "마지막 글",
           wide: true,
           cell: ({ last_message: last }) =>
-            last &&
-            (last.text === null ? (
-              <Text color="tertiary">회원이 다시 동의할 때까지 볼 수 없습니다</Text>
-            ) : (
-              `${last.mine ? "보낸 글: " : ""}${brief(last.text)}`
-            )),
+            last && (lastText(last) ?? <Text color="tertiary">회원이 다시 동의할 때까지 볼 수 없습니다</Text>),
         },
         { title: "때", align: "end", nowrap: true, cell: ({ last_message: last }) => last && formatAgo(last.sent_at) },
       ]}

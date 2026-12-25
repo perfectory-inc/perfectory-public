@@ -1,6 +1,6 @@
 // What the 대화 screens say about a conversation with a member.
-import { formatClock, formatDay, koreaToday } from "@perfectory/korean";
-import type { ChatBubble } from "@perfectory/ui";
+import { formatClock, formatDay, formatTime, koreaToday } from "@perfectory/korean";
+import type { ChatBubble, ChatPhoto } from "@perfectory/ui";
 
 import { ApiError, type Conversation, type ConversationMessage } from "../api/client";
 import { SIDE, sideOf } from "./deals";
@@ -41,6 +41,21 @@ export function talkOf({ conversation_id, for_a_buyer, listing, request, other }
 export const authorText = ({ name, division }: NonNullable<ConversationMessage["author"]>): string =>
   `${name} ${division ?? "· 중개사 명부 확인 전"}`;
 
+const VISIT = { proposed: "방문 약속 제안", agreed: "방문 약속 수락", cancelled: "방문 약속 취소" } as const;
+
+/** What a message says. One about a visit says what it did: only a proposal has words of its own, the place. */
+export const saidText = ({ text, visit }: Pick<ConversationMessage, "text" | "visit">): string =>
+  visit ? [`${VISIT[visit.step]}: ${formatTime(visit.starts_at)}`, text].filter(Boolean).join(" · ") : text;
+
+/** Where a photo is, small in the bubble and large when it is opened. */
+export type PhotoAt = (photo: string, size: "small" | "large") => string;
+export const photosOf = (photos: ConversationMessage["photos"], at: PhotoAt): ChatPhoto[] =>
+  photos.map(({ photo_id, width, height }) => ({ id: photo_id, src: at(photo_id, "small"), large: at(photo_id, "large"), width, height }));
+
+/** Whether the one who wrote a message may still take it back: within a day, and not an answer about a visit. */
+export const mayTakeBack = ({ by_me, unsent, sent_at, visit }: ConversationMessage): boolean =>
+  by_me && !unsent && (!visit || visit.step === "proposed") && Date.now() - Date.parse(sent_at) < 86_400_000;
+
 /** Told of each message in turn, answers with its time and, when a day starts with it, that day. */
 export function saidAt(): (at: string) => Pick<ChatBubble, "when" | "day"> {
   const today = koreaToday();
@@ -60,23 +75,32 @@ export function bubbles(
   otherRead: number,
   outgoing: Outgoing[],
   idOf: (number: number) => string,
+  photo: PhotoAt,
+  actsOf: (message: ConversationMessage) => NonNullable<ChatBubble["acts"]>,
 ): ChatBubble[] {
   const at = saidAt();
   return [
-    ...messages.map(({ number, mine, author, text, sent_at }) => ({
-      id: idOf(number),
-      text,
-      mine,
-      read: mine && number <= otherRead,
-      by: author ? authorText(author) : undefined,
-      ...at(sent_at),
+    ...messages.map((message) => ({
+      id: idOf(message.number),
+      text: saidText(message),
+      photos: photosOf(message.photos, photo),
+      gone: message.unsent,
+      acts: actsOf(message),
+      mine: message.mine,
+      read: message.mine && message.number <= otherRead,
+      by: message.author ? authorText(message.author) : undefined,
+      ...at(message.sent_at),
     })),
     ...outgoing.map(({ at: wrote, ...said }) => ({ ...said, mine: true, ...at(wrote) })),
   ];
 }
 
-/** The start of what was said last, for a line of a list. */
-export const brief = (text: string): string => (text.length > 80 ? `${text.slice(0, 80)}…` : text);
+/** What was said last, for a line of a list; null while the member has yet to agree again. */
+export function lastText({ text, visit, photos, unsent, mine }: NonNullable<Conversation["last_message"]>): string | null {
+  if (text === null) return null;
+  const said = unsent ? "지운 글" : [saidText({ text, visit }), photos > 0 && `사진 ${photos}장`].filter(Boolean).join(" · ");
+  return `${mine ? "보낸 글: " : ""}${said.length > 80 ? `${said.slice(0, 80)}…` : said}`;
+}
 
 /** Why nothing can be written now; an open conversation has no such reason. */
 export const SHUT: Record<Exclude<Conversation["state"], "open">, string> = {
@@ -91,6 +115,8 @@ const REASON: Record<string, string> = {
   conversation_closed: SHUT.closed,
   conversation_blocked: SHUT.blocked,
   conversation_paused: SHUT.paused,
+  unsend_too_late: "보낸 지 24시간이 지나 지울 수 없습니다.",
+  no_such_message: "이미 없는 글입니다.",
   message_invalid: "글이 너무 깁니다. 5,000자까지 보낼 수 있습니다.",
 };
 

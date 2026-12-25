@@ -877,6 +877,20 @@ export class DawneerClient {
 		);
 	}
 
+	/** Takes back a message the asker wrote, for both sides, within a day. */
+	takeBackMessage(id: string, number: number): Promise<void> {
+		return this.call(
+			`staff/conversations/${encodeURIComponent(id)}/messages/${number}`,
+			{ method: "DELETE" },
+			"member",
+		);
+	}
+
+	/** Where a photo of a conversation is. Every look at a large one goes on the audit record. */
+	conversationPhoto(id: string, photo: string, size: "small" | "large"): string {
+		return `/api/member/staff/conversations/${encodeURIComponent(id)}/photos/${encodeURIComponent(photo)}?size=${size}`;
+	}
+
 	/** Reported messages waiting for a decision, oldest first. */
 	talkReports(after?: string): Promise<Page<ConversationReport>> {
 		return this.call(

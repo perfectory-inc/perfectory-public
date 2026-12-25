@@ -352,6 +352,16 @@
 			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/messages"
 		},
 		{
+			"method": "DELETE",
+			"api": "member",
+			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/messages/1"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/photos/00000000-0000-5000-8000-000000000001"
+		},
+		{
 			"method": "POST",
 			"api": "member",
 			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/read"

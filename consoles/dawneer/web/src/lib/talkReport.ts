@@ -8,7 +8,7 @@ import {
   type ConversationReportReason,
   type ConversationReportVerdict,
 } from "../api/client";
-import { authorText, saidAt } from "./talk";
+import { authorText, type PhotoAt, photosOf, saidAt, saidText } from "./talk";
 
 /** Why a member reported a message. */
 export const REPORT_REASON: Record<ConversationReportReason, string> = {
@@ -30,24 +30,18 @@ function writerText({ mine, by_me, author }: ConversationMessage): string {
 /** The reported message with those around it. `photo` is where a picture of it is. */
 export function reportedBubbles(
   { report, messages }: ConversationReportCase,
-  photo: (id: string, size: "small" | "large") => string,
+  photo: PhotoAt,
 ): ChatBubble[] {
   const at = saidAt();
   return messages.map((message) => {
-    const { number, text, mine, sent_at, unsent, photos } = message;
+    const { number, mine, sent_at, unsent, photos } = message;
     return {
       id: String(number),
-      text,
+      text: saidText(message),
       mine,
       ...at(sent_at),
       by: [number === report.number && "신고된 글", writerText(message), unsent && "쓴 사람이 지움"].filter(Boolean).join(" · "),
-      photos: photos.map(({ photo_id, width, height }) => ({
-        id: photo_id,
-        src: photo(photo_id, "small"),
-        large: photo(photo_id, "large"),
-        width,
-        height,
-      })),
+      photos: photosOf(photos, photo),
     };
   });
 }
@@ -56,7 +50,7 @@ export function reportedBubbles(
 export function reportedText({ report, messages }: ConversationReportCase): string {
   const found = messages.find(({ number }) => number === report.number);
   if (!found) return "보관 기간이 끝났거나 쓴 회원이 탈퇴해 지워진 글입니다.";
-  return [found.text, found.photos.length > 0 && `사진 ${found.photos.length}장`].filter(Boolean).join(" · ");
+  return [saidText(found), found.photos.length > 0 && `사진 ${found.photos.length}장`].filter(Boolean).join(" · ");
 }
 
 const REFUSED: Record<string, string> = {
