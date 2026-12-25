@@ -8,7 +8,7 @@
 # secret only. The host and issuer are read from the identity endpoints contract, never copied here.
 
 terraform {
-  required_version = "1.13.11"
+  required_version = "1.13.13"
   required_providers {
     cloudflare = {
       source  = "cloudflare/cloudflare"

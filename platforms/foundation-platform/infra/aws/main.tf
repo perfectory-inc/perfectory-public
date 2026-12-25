@@ -31,7 +31,7 @@ locals {
 }
 
 terraform {
-  required_version = "1.13.11"
+  required_version = "1.13.13"
   required_providers {
     aws = {
       source  = "hashicorp/aws"

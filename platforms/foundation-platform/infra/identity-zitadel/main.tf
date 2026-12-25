@@ -18,7 +18,7 @@
 # subjects (the provisioner's bindings, as configure-zitadel.sh --emit-bindings writes them) and the owner's subject.
 
 terraform {
-  required_version = "1.13.11"
+  required_version = "1.13.13"
   required_providers {
     zitadel = {
       source  = "zitadel/zitadel"
