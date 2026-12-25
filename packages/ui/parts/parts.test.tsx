@@ -943,6 +943,27 @@ test("toast 는 한 줄을 알린다", async () => {
   expect(screen.queryByText("관심에 담았어요")).toBeNull();
 });
 
+test("toast 는 한 일에만 체크가 붙고, 창이 열리면 사라진다", async () => {
+  const windowed = (open: boolean) => (
+    <>
+      <Toasts />
+      <Dialog open={open} onClose={noop} title="새로 만들기">
+        새 링크를 만들어요
+      </Dialog>
+    </>
+  );
+  const { container, rerender } = show(windowed(false));
+  act(() => toast("링크를 복사했어요"));
+  await screen.findByText("링크를 복사했어요");
+  expect(container.ownerDocument.querySelector(".toast svg")).toBeTruthy();
+  act(() => toast("메모를 적어 주세요", { done: false }));
+  await screen.findByText("메모를 적어 주세요");
+  expect(container.ownerDocument.querySelector(".toast svg")).toBeNull();
+  rerender(windowed(true));
+  await screen.findByText("새 링크를 만들어요");
+  expect(screen.queryByText("메모를 적어 주세요")).toBeNull();
+});
+
 const stand = (snapIndex: number) =>
   act(() => {
     document
