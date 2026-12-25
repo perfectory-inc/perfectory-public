@@ -3,7 +3,7 @@
 
 import type { Organization } from "@perfectory/platform/member";
 import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
-import { Button, Panel, PanelSection, toast, useNarrow } from "@perfectory/ui";
+import { Button, Panel, PanelSection, Skeleton, toast, useNarrow } from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import dynamic from "next/dynamic";
@@ -29,7 +29,9 @@ import { NotSaved } from "./not-saved";
 import { useUploads } from "./uploads";
 import { useWriting, type Writing } from "./writing";
 
-const CheckStep = dynamic(() => import("./check-step").then((loaded) => loaded.CheckStep));
+const CheckStep = dynamic(() => import("./check-step").then((loaded) => loaded.CheckStep), {
+  loading: () => <Skeleton size="block" />,
+});
 
 /** 새 매물의 적던 답이 이 창에 남는 이름. */
 export const NEW_DRAFT = "gongzzang:listing:new";
