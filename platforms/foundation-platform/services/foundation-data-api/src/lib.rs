@@ -23,8 +23,9 @@ use std::{
 
 use anyhow::Context;
 use axum::{
+    extract::{Request, State},
     http::{header, HeaderValue, StatusCode},
-    middleware::{from_fn, map_response},
+    middleware::{from_fn, from_fn_with_state, map_response, Next},
     response::Response,
     routing::get,
     Router,
@@ -181,6 +182,10 @@ pub struct DataApiSettings {
     /// The host the served documents are read from (`https://…`, no path); the edge contract's when unset.
     #[arg(long = "documents-url", env = "FOUNDATION_PLATFORM_DATA_API_DOCUMENTS_URL", value_parser = non_blank)]
     pub documents_url: Option<String>,
+    /// The release this runs, by its image: with the copies' own bytes it says whether an answer can have changed. Unset
+    /// (a local run), every answer is computed and tagged by its body.
+    #[arg(long = "release", env = "FOUNDATION_PLATFORM_DATA_API_RELEASE", value_parser = non_blank)]
+    pub release: Option<String>,
 }
 
 /// What every request reads.
@@ -195,6 +200,7 @@ pub struct AppState {
     copy_tables: Arc<[String]>,
     first_copy: Arc<Path>,
     first_deals: Arc<Path>,
+    release: Option<Arc<str>>,
     parcel_table: Arc<str>,
     road_kind: Arc<str>,
     road_table: Arc<str>,
@@ -269,6 +275,7 @@ impl AppState {
             copy_tables,
             first_copy: parcels_path.into(),
             first_deals: deals_path.into(),
+            release: settings.release.as_deref().map(Into::into),
             parcel_table: contract.parcels.table.into(),
             road_kind: contract.roads.kind.into(),
             road_table: contract.roads.table.into(),
@@ -326,21 +333,35 @@ impl AppState {
     }
 }
 
+/// Answers "unchanged" to who holds this release's answer from the copies in service, reading none of them.
+async fn unless_changed(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let edition = state.release.as_deref().zip(state.copy.edition());
+    match edition {
+        Some((release, copies)) => {
+            let edition = format!("{release} {copies}");
+            foundation_http_validators::validate_edition(&edition, request, next).await
+        }
+        None => next.run(request).await,
+    }
+}
+
 /// The routes.
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/healthz", get(|| async { "ok" }))
-        .route("/v1/search", get(search::search))
+        // Above the layer, the routes the copies alone answer; below it, those that ask something else too.
         .route("/v1/places/{place_id}", get(places::place))
-        .route(
-            "/v1/places/{place_id}/building-sites",
-            get(building_sites::building_sites),
-        )
         .route("/v1/places:lookup", get(places::lookup))
         .route("/v1/factory-deals", get(factory_deals::factory_deals))
         .route("/v1/queryables", get(queryables::queryables))
         .route("/v1/regions", get(regions::regions))
         .route("/v1/regions:lookup", get(regions::region_lookup))
+        .route_layer(from_fn_with_state(state.clone(), unless_changed))
+        .route("/healthz", get(|| async { "ok" }))
+        .route("/v1/search", get(search::search))
+        .route(
+            "/v1/places/{place_id}/building-sites",
+            get(building_sites::building_sites),
+        )
         .with_state(state)
         .layer(TimeoutLayer::with_status_code(
             StatusCode::SERVICE_UNAVAILABLE,

@@ -1,3 +1,8 @@
+use std::sync::{
+    atomic::{AtomicU32, Ordering},
+    Arc,
+};
+
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -7,7 +12,7 @@ use axum::{
 };
 use tower::ServiceExt;
 
-use super::validate;
+use super::{validate, validate_edition};
 
 fn app() -> Router {
     Router::new()
@@ -56,5 +61,43 @@ async fn an_error_is_never_kept() -> anyhow::Result<()> {
     assert_eq!(gone.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(gone.headers()[header::CACHE_CONTROL], "no-store");
     assert!(gone.headers().get(header::ETAG).is_none());
+    Ok(())
+}
+
+/// 2026-12-25: an answer that took a second was computed again each time the edge asked whether it had changed.
+#[tokio::test]
+async fn an_answer_of_a_held_edition_is_not_made_again() -> anyhow::Result<()> {
+    let made = Arc::new(AtomicU32::new(0));
+    let ask = |edition: &'static str, uri: &'static str, held: Option<String>| {
+        let made = Arc::clone(&made);
+        let app = Router::new()
+            .route(
+                "/page",
+                get(move || async move { made.fetch_add(1, Ordering::Relaxed).to_string() }),
+            )
+            .route_layer(from_fn(move |request, next| async move {
+                validate_edition(edition, request, next).await
+            }))
+            .layer(from_fn(validate));
+        async move {
+            let mut request = Request::get(uri);
+            if let Some(held) = held {
+                request = request.header(header::IF_NONE_MATCH, held);
+            }
+            let answer = app.oneshot(request.body(Body::empty())?).await?;
+            let tag = answer.headers()[header::ETAG].to_str()?.to_owned();
+            anyhow::Ok((answer.status(), tag))
+        }
+    };
+    let (status, tag) = ask("one", "/page?a=1", None).await?;
+    assert_eq!(status, StatusCode::OK);
+    let again = ask("one", "/page?a=1", Some(tag.clone())).await?;
+    assert_eq!(again, (StatusCode::NOT_MODIFIED, tag.clone()));
+    assert_eq!(made.load(Ordering::Relaxed), 1);
+    for (edition, uri) in [("two", "/page?a=1"), ("one", "/page?a=2")] {
+        let (status, other) = ask(edition, uri, Some(tag.clone())).await?;
+        assert_eq!(status, StatusCode::OK, "{edition} {uri}");
+        assert_ne!(other, tag);
+    }
     Ok(())
 }

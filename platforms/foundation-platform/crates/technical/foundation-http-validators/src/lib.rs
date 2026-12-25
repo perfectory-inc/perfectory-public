@@ -6,6 +6,9 @@
 //! tag, so the service sends only headers while the answer is unchanged, and a changed answer (a new
 //! publish) is a new tag at the next request: nothing to purge, nothing stale. Any other status is
 //! `no-store` unless the handler said otherwise, so no error is kept.
+//!
+//! An answer decided by its address and by data whose edition is known needs no body to be tagged:
+//! under [`validate_edition`] a request that names the edition's tag is answered before the handler runs.
 
 use axum::{
     body::{to_bytes, Body},
@@ -39,15 +42,44 @@ pub async fn validate(request: Request, next: Next) -> Response {
     let Ok(bytes) = to_bytes(body, MOST).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let tag = tag(&bytes);
+    let tag = parts
+        .headers
+        .get(header::ETAG)
+        .and_then(|tag| tag.to_str().ok())
+        .map_or_else(|| tag(&bytes), str::to_owned);
     set(&mut parts.headers, &tag);
     if asked.as_ref().is_some_and(|asked| names(asked, &tag)) {
-        let mut not_modified = Response::new(Body::empty());
-        *not_modified.status_mut() = StatusCode::NOT_MODIFIED;
-        set(not_modified.headers_mut(), &tag);
-        return not_modified;
+        return not_modified(&tag);
     }
     Response::from_parts(parts, Body::from(bytes))
+}
+
+/// Tags the answer to a `GET` by `edition`, everything but the request's address that decides it, and answers a request
+/// that names that tag without running the handler. It goes inside [`validate`].
+///
+/// `edition` is what it was before the handler reads: an answer made of newer data than its tag says is only asked
+/// for once more, one made of older data would stay.
+pub async fn validate_edition(edition: &str, request: Request, next: Next) -> Response {
+    if request.method() != Method::GET {
+        return next.run(request).await;
+    }
+    let tag = tag(format!("{edition}\n{}", request.uri()).as_bytes());
+    let asked = request.headers().get(header::IF_NONE_MATCH);
+    if asked.is_some_and(|asked| names(asked, &tag)) {
+        return not_modified(&tag);
+    }
+    let mut response = next.run(request).await;
+    if response.status() == StatusCode::OK {
+        set(response.headers_mut(), &tag);
+    }
+    response
+}
+
+fn not_modified(tag: &str) -> Response {
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::NOT_MODIFIED;
+    set(response.headers_mut(), tag);
+    response
 }
 
 /// The strong tag of `body`: the first half of its SHA-256, quoted.
