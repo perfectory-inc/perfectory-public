@@ -292,13 +292,13 @@ fn days(at: SystemTime) -> u64 {
 fn codes_of(
     connection: &duckdb::Connection,
     moves: &str,
-    moved: &str,
+    moved_status: &str,
     under: &str,
 ) -> anyhow::Result<Vec<(String, String)>> {
     Ok(connection
         .prepare(&format!(
             "WITH asked AS (SELECT DISTINCT unnest(string_split($1, ',')) AS code), \
-                  moves AS (SELECT code, current_code FROM {moves} WHERE status = '{moved}') \
+                  moves AS (SELECT code, current_code FROM {moves} WHERE status = '{moved_status}') \
              SELECT code, code FROM asked WHERE code NOT IN (SELECT code FROM moves) \
              UNION ALL SELECT m.code, m.current_code FROM moves m JOIN asked ON asked.code = m.current_code"
         ))?

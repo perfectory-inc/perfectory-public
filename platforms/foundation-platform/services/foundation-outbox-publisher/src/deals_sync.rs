@@ -380,10 +380,10 @@ pub mod tests {
                 .collect())
         };
         let before = state()?;
-        connection.execute_batch(&format!(
+        connection.execute_batch(
             "INSERT INTO deals BY NAME SELECT * REPLACE ('2' AS source_snapshot_id, true AS cancelled) FROM deals \
-             WHERE row_key = 'masked' OR dataset_slug = 'another';"
-        ))?;
+             WHERE row_key = 'masked' OR dataset_slug = 'another';",
+        )?;
         let after = state()?;
         let moved: Vec<&str> = after
             .iter()

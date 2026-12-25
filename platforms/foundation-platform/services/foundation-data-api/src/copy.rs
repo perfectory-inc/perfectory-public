@@ -675,7 +675,7 @@ mod tests {
             previous: None,
             about: About::new(),
         };
-        keep(&record, &taken, &first)?;
+        Taken::File(record, taken.clone()).keep(&first)?;
         assert_eq!(std::fs::read_to_string(&first)?, "b");
         assert!(!taken.exists());
         assert_eq!(
