@@ -119,11 +119,17 @@ fn on_the_roster(organization: &str, member: &str) -> String {
     )
 }
 
-/// The columns of a [`Row`], for `reader`.
+/// Whether who looks for a place in the conversation `c` may open the listing `l` now: its address is theirs to read only then.
+const OPEN_TO_SEEKER: &str = "EXISTS (SELECT FROM listing.contactable x JOIN member.conversation_side y USING (member_id) \
+     WHERE x.listing_id = l.listing_id AND y.conversation_id = c.conversation_id AND y.side = 'seeker')";
+
+/// The columns of a [`Row`], for `reader`. The brokerage's agent, who asks for a buyer, reads an address as the holder does.
 fn row(reader: Reader<'_>) -> String {
     format!(
         "SELECT c.conversation_id, c.seeker_member_id, s.side, s.read_only, \
-            (SELECT to_jsonb(l) FROM listing.spoken_of l WHERE l.listing_id = c.listing_id) AS listing, \
+            (SELECT CASE WHEN s.side = 'holder' OR c.for_request_id IS NOT NULL OR {OPEN_TO_SEEKER} THEN to_jsonb(l) \
+                         ELSE to_jsonb(l) || jsonb_build_object('address', NULL) END \
+               FROM listing.spoken_of l WHERE l.listing_id = c.listing_id) AS listing, \
             (SELECT to_jsonb(q) FROM (SELECT r.request_id, r.number, r.purpose, r.conditions FROM member.deal_request r \
                 WHERE r.request_id = coalesce(c.request_id, CASE s.side WHEN 'seeker' THEN c.for_request_id END)) q) AS request, \
             c.for_request_id IS NOT NULL AS for_a_buyer, \
@@ -315,6 +321,8 @@ pub struct MessageRow {
     pub visit: Option<Json<MessageVisit>>,
     /// The listing it shows.
     pub listing: Option<Json<ConversationListing>>,
+    /// Whether who looks for a place may open that listing now.
+    pub listing_open: bool,
     /// The message it answers.
     pub replied: Option<Json<Replied>>,
     /// That one's words, sealed; none when it was taken back.
@@ -356,6 +364,7 @@ fn message_row(open: &str) -> String {
              (SELECT coalesce(jsonb_agg(jsonb_build_object('photo_id', p.photo_id, 'width', p.width, 'height', p.height) \
                  ORDER BY p.place), '[]') FROM member.conversation_photo p WHERE p.message_id = m.message_id AND ({open})) AS photos, {visit} AS visit, \
              (SELECT to_jsonb(l) FROM listing.spoken_of l WHERE l.listing_id = m.listing_id AND ({open})) AS listing, \
+             EXISTS (SELECT FROM listing.spoken_of l WHERE l.listing_id = m.listing_id AND {OPEN_TO_SEEKER}) AS listing_open, \
              CASE WHEN {open} THEN a.words END AS replied_words, CASE WHEN a.number IS NOT NULL AND ({open}) THEN jsonb_build_object( \
                  'number', a.number, 'message_id', a.message_id, 'side', a.side, 'key_member_id', coalesce(a.member_id, c.seeker_member_id), \
                  'photos', CASE WHEN a.unsent_at IS NULL THEN (SELECT count(*) FROM member.conversation_photo p WHERE p.message_id = a.message_id) ELSE 0 END, \
