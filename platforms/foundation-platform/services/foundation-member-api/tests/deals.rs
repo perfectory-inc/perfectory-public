@@ -584,6 +584,34 @@ async fn a_consent_taken_back_ends_every_request_and_closes_what_was_sent() -> T
     .await
 }
 
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_contract_names_every_step_a_request_may_have() -> TestResult {
+    run_in_production_database("deal_step_kinds", |admin| async move {
+        let mut kept: Vec<String> = sqlx::query_scalar(
+            "SELECT (regexp_matches(pg_get_constraintdef(oid), '''([a-z_]+)''', 'g'))[1] FROM pg_constraint \
+             WHERE conrelid = 'member.deal_request_step'::regclass AND conname = 'deal_request_step_kind_check'",
+        )
+        .fetch_all(&admin)
+        .await?;
+        let document = serde_json::to_value(foundation_member_api::openapi_document()?)?;
+        let pattern = document["components"]["schemas"]["DealStep"]["properties"]["kind"]["pattern"]
+            .as_str()
+            .ok_or("the kind has no pattern")?;
+        let mut told: Vec<String> = pattern
+            .trim_start_matches("^(")
+            .trim_end_matches(")$")
+            .split('|')
+            .map(str::to_owned)
+            .collect();
+        kept.sort();
+        told.sort();
+        assert_eq!(told, kept);
+        Ok(())
+    })
+    .await
+}
+
 // One story, read top to bottom: each step stands on the one before.
 #[allow(clippy::too_many_lines)]
 #[tokio::test]
