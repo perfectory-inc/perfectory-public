@@ -141,9 +141,12 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
         }
     };
     let mut found = Vec::new();
-    for file in files_under(&root.join(area.dir)) {
+    let mut held: BTreeSet<PathBuf> = BTreeSet::new();
+    let files = files_under(&root.join(area.dir));
+    for file in files.clone() {
         if file.file_name().is_some_and(|name| name == "Cargo.toml") {
             found.extend(own_tests(root, &file));
+            held.extend(files_under(&file.with_file_name("src")));
         }
         // A target is `tests/<target>.rs` or `tests/<target>/main.rs`, as cargo finds them.
         let folder_target = file.parent().filter(|folder| {
@@ -161,8 +164,11 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
         // `tests/common.rs` is a helper module (`mod common;`), not a target `--test` can name.
         if tests_dir.file_name().and_then(|name| name.to_str()) != Some("tests")
             || file.extension().and_then(|ext| ext.to_str()) != Some("rs")
-            || test == "common"
         {
+            continue;
+        }
+        if test == "common" {
+            held.insert(file);
             continue;
         }
         let Some(package) = std::fs::read_to_string(crate_dir.join("Cargo.toml"))
@@ -180,7 +186,9 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
             select: vec!["--test".to_owned(), test.to_owned()],
         };
         let mut reasons = ignore_reasons(&main);
+        held.insert(file.clone());
         for module in files_under(&tests_dir.join(test)) {
+            held.insert(module.clone());
             if module == file {
                 continue;
             }
@@ -189,6 +197,18 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
             }
         }
         found.push((at, reasons, target));
+    }
+    for file in files {
+        let live = file.extension().is_some_and(|ext| ext == "rs")
+            && !held.contains(&file)
+            && std::fs::read_to_string(&file).is_ok_and(|text| !ignore_reasons(&text).is_empty());
+        if live {
+            problems.push(format!(
+                "{}: its #[ignore] tests are in no target a lane runs. Put them under the crate's \
+                 src, or in tests/<target>.rs, tests/<target>/main.rs or a module beside it",
+                relative(root, &file)
+            ));
+        }
     }
     for (at, reasons, target) in found {
         let mut lanes = BTreeSet::new();

@@ -167,6 +167,26 @@ fn an_ignore_that_names_no_lane_or_an_undeclared_one_is_refused() {
     assert!(discover(&root, &IGNORED).0.is_empty());
 }
 
+/// A live test found by no lane would never run and look green.
+#[test]
+fn a_live_test_outside_every_target_is_refused() {
+    let live = "#[ignore = \"live:postgres\"]\nfn a() {}\n";
+    let root = tree(
+        "outside",
+        &[
+            MANIFEST,
+            ("platforms/area/crate/tests/shared/part.rs", live),
+            ("platforms/area/crate/examples/shown.rs", live),
+        ],
+    );
+    let (targets, found) = discover(&root, &IGNORED);
+    assert!(targets.is_empty());
+    assert!(
+        found.len() == 2 && found.iter().all(|line| line.contains("in no target")),
+        "{found:#?}"
+    );
+}
+
 /// `--test <target> -- --ignored` selects every ignored test of the target, its modules included,
 /// so a target whose tests need two backends would run one of them against nothing.
 #[test]
