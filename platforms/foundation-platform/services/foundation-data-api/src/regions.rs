@@ -47,9 +47,9 @@ pub struct Region {
     pub name: String,
     /// The name with the regions above it.
     pub full_name: String,
-    /// Its centre.
+    /// Its centre; of a 시도 or a 시군구, that of the 읍면동 nearest its middle.
     pub lat: Option<f64>,
-    /// Its centre.
+    /// Longitude of the same point.
     pub lon: Option<f64>,
 }
 

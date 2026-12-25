@@ -1,5 +1,5 @@
 //! Each source's names: a complex and the words said for it, every 법정동 level with its centre (a 리 takes its
-//! 읍면동's) and its former names, one row a company on a parcel, a road once in its 시군구, the 초성, and a digest
+//! 읍면동's, a 시도 and a 시군구 that of the 읍면동 nearest its middle) and its former names, one row a company on a parcel, a road once in its 시군구, the 초성, and a digest
 //! that ignores the build's stamps.
 
 use duckdb::Connection;
@@ -9,24 +9,25 @@ use crate::parcel_nearby_stage::Source;
 
 const FOLDER: &str = "national/search-names";
 
+/// A square in EPSG:4326 around a point in the reserved synthetic coordinates
+/// (tools/semgrep/rules/public-repository-safety.yml), so its centre is that point.
+fn square(lon: f64, lat: f64) -> String {
+    format!(
+        "ST_AsWKB(ST_GeomFromText('POLYGON(({a} {b}, {c} {b}, {c} {d}, {a} {d}, {a} {b}))')) AS geometry_wkb, \
+         4326 AS geometry_srid, 1 AS version_seq",
+        a = lon - 0.0001,
+        b = lat - 0.0001,
+        c = lon + 0.0001,
+        d = lat + 0.0001
+    )
+}
+
 /// Made-up rows of every input, on a connection with the spatial extension, as the release loads it by path. `dongs`
 /// and `moves` are more rows of the two code tables.
 fn loaded(dongs: &str, moves: &str) -> anyhow::Result<Connection> {
     let connection = Connection::open_in_memory()?;
     connection.execute_batch("INSTALL spatial; LOAD spatial;")?;
     empty_inputs(&connection, folder(FOLDER)?)?;
-    // Squares in EPSG:4326 around points in the reserved synthetic coordinates
-    // (tools/semgrep/rules/public-repository-safety.yml), so a centre is the square's middle.
-    let square = |lon: f64, lat: f64| {
-        format!(
-            "ST_AsWKB(ST_GeomFromText('POLYGON(({a} {b}, {c} {b}, {c} {d}, {a} {d}, {a} {b}))')) AS geometry_wkb, \
-             4326 AS geometry_srid, 1 AS version_seq",
-            a = lon - 0.0001,
-            b = lat - 0.0001,
-            c = lon + 0.0001,
-            d = lat + 0.0001
-        )
-    };
     let rows = [
         (
             "gold.industrial_complex_profile",
@@ -119,14 +120,14 @@ fn every_source_gives_its_names() -> anyhow::Result<()> {
             "complex:c2 | 나상농공단지 | [] | ㄴㅅㄴㄱㄷㅈ | c2",
             "factory:9999910100100010000:LG | LG | [] |  | P-1",
             "factory:9999910100100010000:가상공업 | 가상공업 · 가상국가산업단지 | [] | ㄱㅅㄱㅇ | P-1",
-            "region:9900000000 | 가상도 | [] | ㄱㅅㄷ | 9900000000",
-            "region:9999900000 | 가상도 하나시 | [] | ㅎㄴㅅ | 9999900000",
+            "region:9900000000 | 가상도 | [] | ㄱㅅㄷ | 9900000000 | 127.1238 | 36.1238",
+            "region:9999900000 | 가상도 하나시 | [] | ㅎㄴㅅ | 9999900000 | 127.1238 | 36.1238",
             // Found by the name of a code that moved into it, not by its own.
             "region:9999910100 | 가상도 하나시 둘동 | [\"옛동\"] | ㄷㄷ | 9999910100 | 127.1238 | 36.1238",
             // Named by the last word of its full name, at its 읍면동's centre.
             "region:9999910121 | 가상도 하나시 둘동 셋리 | [] | ㅅㄹ | 9999910121 | 127.1238 | 36.1238",
             // One name however many buildings stand on it.
-            "road:99999:가나대로 | 가상도 하나시 가나대로 | [] | ㄱㄴㄷㄹ | -",
+            "road:99999:가나대로 | 가상도 하나시 가나대로 | [] | ㄱㄴㄷㄹ | - | 127.1238 | 36.1238",
         ]
     );
     Ok(())
@@ -139,6 +140,55 @@ fn the_digest_ignores_the_stamps() -> anyhow::Result<()> {
     let first = digests(&connection, "name_id")?;
     build(&connection, "8/9/10/11/12/13/14", "2099-02-03T04:05:06Z")?;
     assert_eq!(digests(&connection, "name_id")?, first);
+    Ok(())
+}
+
+/// No boundary of a 시도 or a 시군구 is collected, so they had no point (2026-12-25). A city of 구 has none of its dongs
+/// under its own code.
+#[test]
+fn a_region_above_the_dongs_is_at_the_dong_nearest_its_middle() -> anyhow::Result<()> {
+    let connection = loaded(
+        ", ('9999100000', '가상도 두리시', '존재', '두리시'), \
+           ('9999300000', '가상도 두리시 큰구', '존재', '큰구'), \
+           ('9999310100', '가상도 두리시 큰구 넷동', '존재', '넷동'), \
+           ('9999310200', '가상도 두리시 큰구 다섯동', '존재', '다섯동'), \
+           ('9999310300', '가상도 두리시 큰구 여섯동', '존재', '여섯동'), \
+           ('9999700000', '가상도 빈시', '존재', '빈시')",
+        "",
+    )?;
+    let shapes = [
+        ("9999910100", 127.1238, 36.1238),
+        ("9999310100", 127.1230, 36.1230),
+        ("9999310200", 127.1232, 36.1230),
+        ("9999310300", 127.1238, 36.1230),
+    ]
+    .map(|(code, lon, lat)| {
+        format!(
+            "SELECT 'u{code}' AS administrative_unit_id, 'legal_dong' AS scope_kind, \
+             '{code}' AS canonical_code, {}",
+            square(lon, lat)
+        )
+    });
+    fill(
+        &connection,
+        "gold.administrative_boundary",
+        &shapes.join(" UNION ALL "),
+    )?;
+    build(&connection, "1/2/3/4/5/6", STAMP)?;
+    assert_eq!(
+        rows(
+            &connection,
+            "display_name, lon, lat",
+            "kind = 'region' AND legal_dong_code LIKE '%00000'"
+        )?,
+        [
+            "가상도 | 127.1232 | 36.123",
+            "가상도 두리시 | 127.1232 | 36.123",
+            "가상도 두리시 큰구 | 127.1232 | 36.123",
+            "가상도 빈시",
+            "가상도 하나시 | 127.1238 | 36.1238",
+        ]
+    );
     Ok(())
 }
 

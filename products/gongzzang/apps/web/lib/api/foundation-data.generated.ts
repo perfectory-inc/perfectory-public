@@ -423,7 +423,7 @@ export interface components {
             full_name: string;
             /**
              * Format: double
-             * @description Its centre.
+             * @description Its centre; of a 시도 or a 시군구, that of the 읍면동 nearest its middle.
              */
             lat?: number | null;
             /** @description The 10-digit legal-dong code. */
@@ -432,7 +432,7 @@ export interface components {
             level: string;
             /**
              * Format: double
-             * @description Its centre.
+             * @description Longitude of the same point.
              */
             lon?: number | null;
             /** @description The name. */
