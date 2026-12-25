@@ -2,6 +2,8 @@
 //! `DuckDB` copy, the names' snapshot the task's engine starts from, the search-only key that is in it and the words said
 //! for the regions, which the lane read from that same engine.
 //!
+//! The deals' file is the deals lane's (`factory_deals_sync`); a task starts without one until that lane's first run.
+//!
 //! It takes the lane's files and writes none, and reads nothing of the lakehouse. A scope with no file yet (a new one)
 //! is answered from the one written last under another, until the lane's first run writes its own, and an engine
 //! release the lane has not run yet starts from the release before's. With none at all it fails, so the deployment
@@ -11,14 +13,17 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
 use foundation_outbox::{
-    object_storage::{names_snapshot, write_record, PARCEL_COPY},
+    object_storage::{names_snapshot, write_record, DEAL_COPY, PARCEL_COPY},
     webhook::hmac_sha256,
 };
 use foundation_shared_kernel::settings;
 use serde_json::json;
 
-use crate::search_name_index_sync::{
-    index_contract, run_scope, serving_store, CopyAbout, NamesAbout, ENGINE_IMAGE_ENV, KEY_ENV,
+use crate::{
+    factory_deals_sync::DealsAbout,
+    search_name_index_sync::{
+        index_contract, run_scope, serving_store, CopyAbout, NamesAbout, ENGINE_IMAGE_ENV, KEY_ENV,
+    },
 };
 
 /// The volume the service reads.
@@ -53,6 +58,14 @@ pub async fn run() -> anyhow::Result<()> {
     // Which copy it is, for the service that follows the store's record from here.
     write_record(&copy, &path.with_extension("json"))?;
 
+    let store = serving_store::<DealsAbout>(&[], DEAL_COPY).await?;
+    let deals = store.record().await?;
+    if let Some(deals) = &deals {
+        let path = dir.join(&contract.serving_files.deals);
+        store.take(deals, &path).await?;
+        write_record(deals, &path.with_extension("json"))?;
+    }
+
     let kind = names_snapshot(&settings::required(ENGINE_IMAGE_ENV)?)?;
     let snapshots = serving_store::<NamesAbout>(&scope, kind).await?;
     let names = snapshots.names_to_serve().await?.context(
@@ -75,7 +88,8 @@ pub async fn run() -> anyhow::Result<()> {
         .with_context(|| format!("failed to leave the search key in {}", dir.display()))?;
     println!(
         "search-serving {}",
-        json!({"copy": copy.key, "parcels": copy.about.parcels, "snapshot": names.key, "names": names.about.names, "scope": scope})
+        json!({"copy": copy.key, "parcels": copy.about.parcels, "snapshot": names.key, "names": names.about.names, "scope": scope,
+               "deals": deals.map(|deals| deals.about.deals)})
     );
     Ok(())
 }

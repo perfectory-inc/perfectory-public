@@ -45,7 +45,11 @@ fn state_over(
     std::fs::write(dir.path().join("search.key"), "synthetic")?;
     std::fs::write(dir.path().join("said-names.json"), "{}")?;
     write_copy(&dir.path().join("parcels.duckdb"), more)?;
-    let settings = DataApiSettings {
+    Ok((AppState::open(&settings_of(&dir, documents_url))?, dir))
+}
+
+fn settings_of(dir: &tempfile::TempDir, documents_url: Option<String>) -> DataApiSettings {
+    DataApiSettings {
         listen: "127.0.0.1:0".to_owned(),
         search_url: "http://127.0.0.1:9".to_owned(),
         serving_dir: dir.path().to_string_lossy().into_owned(),
@@ -54,8 +58,7 @@ fn state_over(
         copy_prefix: None,
         sido: Vec::new(),
         documents_url,
-    };
-    Ok((AppState::open(&settings)?, dir))
+    }
 }
 
 fn write_copy(path: &std::path::Path, more: &str) -> Outcome {
@@ -192,8 +195,8 @@ async fn a_place_names_the_one_complex_its_point_lies_in() -> Outcome {
 async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome {
     let copied = "CREATE TABLE complex_regions AS SELECT * FROM (VALUES \
            ('c1', '9999910001', 30), ('c1', '9999910000', 10), ('c2', '9999910000', 90), ('c3', '9999940000', 5)) \
-           AS t(complex_id, code, parcels); \
-         CREATE TABLE factory_deals AS SELECT code, CAST(deal_date AS DATE) AS deal_date, deal_amount_10k_krw, \
+           AS t(complex_id, code, parcels);";
+    let deals = "CREATE TABLE factory_deals AS SELECT code, CAST(deal_date AS DATE) AS deal_date, deal_amount_10k_krw, \
              land_area_m2, building_area_m2, building_type, '공장' AS building_use, '일반공업' AS land_use, \
              2001 AS build_year, NULL::VARCHAR AS floor, '9*' AS jibun_raw, NULL::VARCHAR AS share_dealing_type \
            FROM (VALUES \
@@ -203,7 +206,9 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
              ('9999910001', '2099-04-01', 900, NULL, 10, '집합'), \
              ('9999950000', '2099-05-01', 7000, 100, 50, '일반')) \
            AS t(code, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type);";
-    let (app, _dir) = service_with(copied)?;
+    let (_, dir) = state_with(copied)?;
+    duckdb::Connection::open(dir.path().join("deals.duckdb"))?.execute_batch(deals)?;
+    let app = router(AppState::open(&settings_of(&dir, None))?);
     let (status, _, both) = get(&app, "/v1/factory-deals?complex_ids=c1,c2").await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
@@ -241,10 +246,15 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
         let uri = format!("/v1/factory-deals?complex_ids={wrong}");
         assert_eq!(get(&app, &uri).await?.0, StatusCode::BAD_REQUEST);
     }
-    // The service is deployed before the copy is written with the deals.
-    let (before, _dir) = service()?;
-    let (status, _, empty) = get(&before, "/v1/factory-deals?complex_ids=c1").await?;
-    assert_eq!((status, empty), (StatusCode::OK, nothing));
+    // Before the deals' lane has run once.
+    let (before, _dir) = service_with(copied)?;
+    let (status, _, none_yet) = get(&before, "/v1/factory-deals?complex_ids=c2").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(none_yet["regions"], one["regions"]);
+    assert_eq!(
+        (&none_yet["years"], &none_yet["recent"]),
+        (&nothing["years"], &nothing["recent"])
+    );
     Ok(())
 }
 

@@ -16,20 +16,16 @@ use std::{
 
 use anyhow::Context as _;
 use foundation_outbox::object_storage::{
-    ServingFile, ServingFileStore, WorkStoreSettings, PARCEL_COPY,
+    ServingFile, ServingFileKind, ServingFileStore, WorkStoreSettings,
 };
 use foundation_publisher_silver::duckdb_parquet_stage::open_engine;
-use serde::{Deserialize, Serialize};
 use tokio::{runtime::Handle, sync::OwnedSemaphorePermit, task::AbortHandle};
 
 /// How often the work store's record is asked: the lane writes a copy a day at most.
 const ASK_EVERY: Duration = Duration::from_secs(300);
 
-/// What the service reads of a copy's record beside its file.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-struct About {
-    parcels: usize,
-}
+/// What a copy's record says beside its file: its lane's to know, told in the log as it is.
+type About = serde_json::Map<String, serde_json::Value>;
 
 /// The copy in service, shared by every request, and the one engine every copy is opened on: two copies are open at
 /// once while one takes the other's place, under one memory limit (`open_engine`'s).
@@ -134,6 +130,16 @@ impl Copy {
         })
     }
 
+    /// Another kind of copy on the same engine: one memory limit holds every kind.
+    #[must_use]
+    pub fn beside(&self) -> Self {
+        Self {
+            engine: Arc::clone(&self.engine),
+            serving: Arc::default(),
+            opened: Arc::clone(&self.opened),
+        }
+    }
+
     /// The copy a request reads, to its end.
     pub fn now(&self) -> Option<Arc<Opened>> {
         self.serving
@@ -181,7 +187,8 @@ pub struct Source {
     pub store: WorkStoreSettings,
     pub prefix: String,
     pub scope: Vec<String>,
-    /// The copy the init left; its record is beside it.
+    pub kind: ServingFileKind,
+    /// The copy the init left, if it had one to leave; its record is beside it.
     pub first: PathBuf,
 }
 
@@ -207,7 +214,7 @@ pub async fn follow(copy: Copy, source: Source, tables: Vec<String>) {
                 .and_then(std::convert::identity);
                 let gone = match swapped {
                     Ok(()) => {
-                        tracing::info!(copy = %record.key, parcels = record.about.parcels, "a newer copy is in service");
+                        tracing::info!(copy = %record.key, about = ?record.about, "a newer copy is in service");
                         served = Some(record.key);
                         std::mem::replace(&mut held, path)
                     }
@@ -217,8 +224,11 @@ pub async fn follow(copy: Copy, source: Source, tables: Vec<String>) {
                     }
                 };
                 // A request still on it keeps its open file; the volume holds two copies at most.
-                if let Err(error) = std::fs::remove_file(&gone) {
-                    tracing::warn!(path = %gone.display(), %error, "a copy no longer served was not removed");
+                match std::fs::remove_file(&gone) {
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                        tracing::warn!(path = %gone.display(), %error, "a copy no longer served was not removed");
+                    }
+                    _ => {}
                 }
             }
             Err(error) => {
@@ -244,8 +254,13 @@ async fn newer(
     source: &Source,
     served: Option<&str>,
 ) -> anyhow::Result<Option<(ServingFile<About>, PathBuf)>> {
-    let store: ServingFileStore<About> =
-        ServingFileStore::open(&source.store, &source.prefix, &source.scope, PARCEL_COPY).await?;
+    let store: ServingFileStore<About> = ServingFileStore::open(
+        &source.store,
+        &source.prefix,
+        &source.scope,
+        source.kind.clone(),
+    )
+    .await?;
     let Some(record) = store.record_to_serve().await? else {
         return Ok(None);
     };

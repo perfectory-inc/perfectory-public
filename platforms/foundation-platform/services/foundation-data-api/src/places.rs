@@ -18,7 +18,7 @@ use foundation_shared_kernel::pnu::{is_pnu, sido_range};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::{search::Refusal, AppState};
+use crate::{copy::Copy, search::Refusal, AppState};
 
 /// Why a lookup found no place: the one reason every reader of the rule records.
 pub const NO_PLACE_ID: &str = "no_place_id";
@@ -166,22 +166,31 @@ pub(crate) async fn with_copy<T: Send + 'static>(
     state: &AppState,
     read: impl FnOnce(&AppState, &duckdb::Connection) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, Refusal> {
+    with(state, &state.copy, read).await
+}
+
+/// Runs `read` on the `copy` in service, as [`with_copy`] does on the registry's.
+pub(crate) async fn with<T: Send + 'static>(
+    state: &AppState,
+    copy: &Copy,
+    read: impl FnOnce(&AppState, &duckdb::Connection) -> anyhow::Result<T> + Send + 'static,
+) -> Result<T, Refusal> {
     let unavailable = || {
         Refusal(
             StatusCode::SERVICE_UNAVAILABLE,
-            "the registry copy is unavailable".to_owned(),
+            "the copy is unavailable".to_owned(),
         )
     };
     let turn = Arc::clone(&state.reads)
         .acquire_owned()
         .await
         .map_err(|_| unavailable())?;
-    let copy = state.copy.now().ok_or_else(unavailable)?;
+    let copy = copy.now().ok_or_else(unavailable)?;
     let state = state.clone();
     copy.read(turn, move |connection| read(&state, connection))
         .await
         .map_err(|error| {
-            tracing::warn!(%error, "the registry copy did not answer");
+            tracing::warn!(%error, "the copy did not answer");
             unavailable()
         })
 }
