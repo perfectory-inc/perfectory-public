@@ -730,14 +730,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/ci/gitleaks-scan.sh
       # squawk publishes no Windows binary, so it runs here alone: a migration this branch adds breaks nothing the
-      # running release reads (.squawk.toml). A merged migration is never edited, so it is not judged again.
+      # running release reads (.squawk.toml). A merged migration is never edited, so it is not judged again. A Worker's
+      # own (services/) are SQLite's, for D1.
       - name: Migrations only add
         if: ${{ !cancelled() }}
         run: |
-          git diff --name-only --diff-filter=d origin/main... -- 'platforms/foundation-platform/migrations/*.sql' \
+          git diff --name-only --diff-filter=d origin/main... -- '*/migrations/*.sql' ':!*/services/*' \
             | xargs -r python3 scripts/ci/aqua.py exec -- squawk --config .squawk.toml
       # PostgreSQL takes every area's migrations in order: on 2026-12-21 an index over a STABLE function passed its
-      # branch, and every deploy stopped at the migrate step. A Worker's own (services/) are SQLite's, for D1.
+      # branch, and every deploy stopped at the migrate step.
       - name: Apply each area's migrations to an empty database
         if: ${{ !cancelled() }}
         run: |
