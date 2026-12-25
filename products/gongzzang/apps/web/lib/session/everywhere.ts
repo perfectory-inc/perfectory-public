@@ -5,7 +5,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { emitAuthEvent } from "@/lib/auth/internal-event";
+import { recordSignOut } from "@/lib/auth/sign-out";
 import { env } from "@/lib/env";
 import { buildEndSessionUrl, discoverAs, revokeRefreshToken } from "@/lib/oidc";
 import { siteOrigin } from "@/lib/site-origin";
@@ -34,7 +34,7 @@ export async function endMemberSessions(sub: string, current?: SessionData): Pro
 /** 지금 이 사람을 모든 기기에서 로그아웃하고, 화면이 옮겨 갈 로그인 서버의 로그아웃 주소를 답해요. */
 export async function signOutEverywhere(session: SessionData): Promise<Response> {
   await endMemberSessions(session.sub, session);
-  await emitAuthEvent("Logout", { user_sub: session.sub, jti: session.jti });
+  await recordSignOut(session.sub);
   const endUrl = await discoverAs(env.ZITADEL_ISSUER)
     .then((as) =>
       buildEndSessionUrl(as, {
