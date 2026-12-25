@@ -543,7 +543,7 @@ async fn an_agent_writes_to_who_lists_it_for_the_buyer_who_reads_none_of_it() ->
         let one = &listed["items"][0];
         assert_eq!(
             one["other"],
-            json!({ "kind": "brokerage", "name": "합성 중개사무소" })
+            json!({ "kind": "brokerage", "name": "합성 중개사무소", "changed_at": null })
         );
         assert_eq!(
             (&one["for_a_buyer"], &one["request"], &one["unread"]),
@@ -585,13 +585,10 @@ async fn an_agent_writes_to_who_lists_it_for_the_buyer_who_reads_none_of_it() ->
             ),
             (&json!(id), &json!(request_id), &json!("합성 답"))
         );
-        let told: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM member.notification n JOIN member.member m USING (member_id) \
-             WHERE m.zitadel_sub = 'sub-broker' AND n.kind = 'conversation_message'",
-        )
-        .fetch_one(store)
-        .await?;
-        assert_eq!(told, 1);
+        // The office's members, who do not read it, are told of it all the same.
+        let broker = direct.rig.member("sub-broker")?;
+        let (_, told) = direct.rig.get(&broker, "/v1/me/notifications").await?;
+        assert_eq!(told.to_string().matches("conversation_message").count(), 1);
         let said = format!("/v1/staff/conversations/{id}/messages");
         assert_eq!(direct.say(agent, &said, "합성 셋째").await?.0, 200);
 

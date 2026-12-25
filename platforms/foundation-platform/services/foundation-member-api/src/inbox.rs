@@ -17,10 +17,13 @@ use crate::{contract, conversation, refusal::Reason, Answer, AppState, Queries};
 const INTEREST: &str =
     "jsonb_build_object('target_kind', i.target_kind, 'target_id', i.target_id, 'since', i.since)";
 
-/// What the lists and the badge look back over: a notification is a year's news, and one of a conversation is no more
-/// theirs than it is, once they left whose it is.
-const NOTIFIED_WITHIN: &str = "n.recorded_at > now() - interval '365 days' AND (n.kind <> 'conversation_message' \
-     OR EXISTS (SELECT FROM member.conversation_side s WHERE s.member_id = n.member_id AND s.conversation_id::text = n.target_id))";
+/// What the lists and the badge look back over: a notification is a year's news, and one of a conversation is theirs only
+/// while they are of a side of it. The brokerage's are told of what their agents read as staff.
+const NOTIFIED_WITHIN: &str = "n.recorded_at > now() - interval '365 days' AND CASE WHEN n.kind = 'conversation_message' \
+     THEN EXISTS (SELECT FROM member.conversation c WHERE c.conversation_id = n.target_id::uuid \
+         AND (c.holder_member_id = n.member_id OR (c.seeker_organization_id IS NULL AND c.seeker_member_id = n.member_id) \
+              OR EXISTS (SELECT FROM member.membership_current m WHERE m.member_id = n.member_id \
+                          AND m.organization_id IN (c.seeker_organization_id, c.holder_organization_id)))) ELSE true END";
 
 /// The badge counts no further: past 99 it reads "99+".
 pub const UNREAD_COUNT_CAP: i64 = 1000;
