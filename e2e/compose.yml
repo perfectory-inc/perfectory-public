@@ -205,6 +205,7 @@ services:
       DAWNEER_ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
       DAWNEER_ZITADEL_INTERNAL_URL: http://zitadel:8080
       DAWNEER_FOUNDATION_API_BASE_URL: http://127.0.0.1:8080
+      DAWNEER_IDENTITY_API_BASE_URL: http://127.0.0.1:18082
       DAWNEER_LISTING_API_BASE_URL: https://${API_HOST}
       DAWNEER_DOCUMENT_PHOTO_ORIGIN: https://${MEMBER_PAPERS_BUCKET}.s3.${REGION}.amazonaws.com
       DAWNEER_DATABASE_URL: postgres://dawneer_session@db:5432/foundation?sslmode=require

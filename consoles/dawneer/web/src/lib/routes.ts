@@ -30,6 +30,7 @@ export type Route =
   | { page: "document-list"; query: string }
   | { page: "document"; documentId: string }
   | { page: "inquiries"; inquiryId: string | null }
+  | { page: "staff" }
   | { page: "audit"; actor: string | null; objectType: string | null; objectId: string | null };
 
 /** Addresses that moved, and where they live now; an old link must still land somewhere. */
@@ -72,6 +73,7 @@ export function resolveRoute(path: string): Route {
   if (target === "/inquiries") return { page: "inquiries", inquiryId: null };
   const inquiryId = target.match(/^\/inquiries\/([0-9A-Za-z-]+)$/)?.[1];
   if (inquiryId) return { page: "inquiries", inquiryId };
+  if (target === "/staff") return { page: "staff" };
   if (target === "/audit") return { page: "audit", actor: null, objectType: null, objectId: null };
   const actor = target.match(/^\/audit\/actor\/([0-9a-f-]{36}|me)$/)?.[1];
   if (actor) return { page: "audit", actor, objectType: null, objectId: null };
@@ -99,16 +101,37 @@ function flowFocus(params: URLSearchParams): FlowFocus | null {
   return lane ? { kind: "lane", id: lane } : null;
 }
 
-/** The console's menus; each is a platform's own screen composed here. */
-export const MENU = [
-  { href: "#/", label: "필지 계보 검토", page: ["review-list", "review-item"] },
-  { href: "#/flow", label: "데이터 흐름", page: ["flow"] },
+/** What a data route asks the identity service about a person: `<resource>/<action>`. */
+export type Right = "foundation.lineage/review" | "foundation.metadata/read" | "foundation.operations/audit_read";
+
+interface MenuItem {
+  href: string;
+  label: string;
+  page: readonly Route["page"][];
+  /** One of these roles opens the route the screen reads first; routes.test.ts holds them to the API's own document. */
+  roles?: readonly string[];
+  /** The identity service answers for this one. */
+  right?: Right;
+}
+
+/** The console's menus; each is a platform's own screen composed here. One that names nothing is every staff member's. */
+export const MENU: readonly MenuItem[] = [
+  { href: "#/", label: "필지 계보 검토", page: ["review-list", "review-item"], right: "foundation.lineage/review" },
+  { href: "#/flow", label: "데이터 흐름", page: ["flow"], right: "foundation.metadata/read" },
   { href: "#/complexes", label: "산업단지", page: ["complexes"] },
-  { href: "#/listings", label: "매물 검토", page: ["listing-review-list", "listing-review-item"] },
-  { href: "#/reports", label: "매물 신고", page: ["report-list", "report-item"] },
-  { href: "#/terms", label: "약관", page: ["terms"] },
-  { href: "#/claims", label: "회원·인증", page: ["claims", "members"] },
-  { href: "#/documents", label: "서류", page: ["document-list", "document"] },
-  { href: "#/inquiries", label: "문의함", page: ["inquiries"] },
-  { href: "#/audit", label: "감사 기록", page: ["audit"] },
-] as const;
+  { href: "#/listings", label: "매물 검토", page: ["listing-review-list", "listing-review-item"], roles: ["Admin", "Operator"] },
+  { href: "#/reports", label: "매물 신고", page: ["report-list", "report-item"], roles: ["Admin", "Operator"] },
+  { href: "#/terms", label: "약관", page: ["terms"], roles: ["Admin", "Operator"] },
+  { href: "#/claims", label: "회원·인증", page: ["claims", "members"], roles: ["BrokerVerifier"] },
+  { href: "#/documents", label: "서류", page: ["document-list", "document"], roles: ["BrokerVerifier"] },
+  { href: "#/inquiries", label: "문의함", page: ["inquiries"], roles: ["Admin", "Operator"] },
+  { href: "#/audit", label: "감사 기록", page: ["audit"], right: "foundation.operations/audit_read" },
+  { href: "#/staff", label: "권한 설정", page: ["staff"], roles: ["Admin"] },
+];
+
+export const RIGHTS: readonly Right[] = MENU.flatMap(({ right }) => right ?? []);
+
+/** The menus a person may open, by the roles they hold and what the identity service said they may do. */
+export function menuFor(roles: readonly string[], may: (right: Right) => boolean): MenuItem[] {
+  return MENU.filter((item) => (item.right ? may(item.right) : !item.roles || item.roles.some((role) => roles.includes(role))));
+}

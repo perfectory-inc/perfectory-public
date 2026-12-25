@@ -392,6 +392,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
     *issuer.roles.lock().await = vec!["Admin"];
     let foundation_base =
         serve(Router::new().route("/catalog/v1/{*path}", any(foundation))).await?;
+    let identity_base = serve(Router::new().route("/identity/v1/{*path}", any(foundation))).await?;
     let noted = Noted::default();
     let listing_base = serve(
         Router::new()
@@ -418,6 +419,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
         client_id: CLIENT_ID.to_owned(),
         client_secret: CLIENT_SECRET.to_owned(),
         foundation_base: Url::parse(&foundation_base)?,
+        identity_base: Url::parse(&identity_base)?,
         listing_base: Url::parse(&listing_base)?,
         document_origin: Url::parse("https://documents.example.test")?,
         web_dir,
@@ -589,6 +591,7 @@ async fn sign_in(
     assert_eq!(session.status(), StatusCode::OK);
     let body = body_json(session).await?;
     assert_eq!(body["name"], "Synthetic Steward");
+    assert_eq!(body["roles"], json!(["Admin"]), "the menus go by these");
     assert!(
         body.get("access_token").is_none(),
         "the browser never sees a token"
