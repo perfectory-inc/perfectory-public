@@ -136,7 +136,7 @@ function useTalkCards(on: string | undefined, office: boolean, enabled: boolean)
       id: "together",
       children: (
         <Text typography="caption" color="tertiary">
-          {t("together")}
+          {t(talks.some(({ read_only }) => read_only) ? "talk.shut.readOnly" : "together")}
         </Text>
       ),
     });

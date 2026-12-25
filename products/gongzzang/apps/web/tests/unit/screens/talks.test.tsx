@@ -129,9 +129,12 @@ describe("목록", () => {
 
   it("읽기만 하는 분의 목록에는 안 읽은 수가 없어요", async () => {
     talks = [talkOf({ read_only: true })];
+    memberships = [membership("brokerage", { role: "assistant" })];
     show(<Contact>{null}</Contact>);
     await screen.findByRole("button", { name: "합성 중개, 합성: 아직 있어요" });
     expect(screen.queryByText("2")).toBeNull();
+    expect(await screen.findByText(T.talk.shut.readOnly)).toBeTruthy();
+    expect(screen.queryByText(T.together)).toBeNull();
   });
 
   it("중개사무소는 내 의뢰 대신 함께 읽는다는 말을 봐요", async () => {
