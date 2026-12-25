@@ -1,0 +1,24 @@
+# 공장설립온라인지원시스템(한국산업단지공단)의 분양 및 처분신청 공고: 공단·지사, 시도·시군, 공사, 민간의 공고가 한 게시판에 있다.
+# 그 게시판은 robots.txt 가 막은 자리(/bbs/)라 가장 적게 묻는다: 한 번에 요청 하나, 목록은 새 공고가 끝나는 쪽까지만, 4xx 나
+# 다른 쪽이 오면 그 자리에서 멈추고 실패로 끝난다.
+provider: factoryon.go.kr
+base_url: https://www.factoryon.go.kr
+user_agent: "Mozilla/5.0 (compatible; data-collector/1.0)"
+request_timeout_seconds: 120
+stops_when_refused: true
+media:
+  host: www.factoryon.go.kr
+  timeout_seconds: 600
+  max_file_bytes: 2147483648
+datasets:
+  industrial_land_sale_notice_detail:
+    name_ko: 공장설립온라인 분양 및 처분신청 공고·첨부
+    institution_ko: 한국산업단지공단
+    mode:
+      posts:
+        operation: detail
+        list: /bbs/lttotNdDspsPblancList.do
+        page_rows: 10
+        post: /bbs/lttotNdDspsPblancDetail.do
+        changed_by: [title, kind, publisher, notice_date, period, has_attachment]
+        walked: until_known
