@@ -14,8 +14,8 @@ rules:
       lower crate, or do the joining in the caller.
     paths:
       include:
-        - /crates/catalog/**/Cargo.toml
-        - /crates/collection/**/Cargo.toml
+        - /crates/catalog-*/Cargo.toml
+        - /crates/collection-*/Cargo.toml
     pattern-regex: (?m)^(?:lakehouse|foundation-normalization)-[a-z-]+\s*[.=]
 
   - id: collection-does-not-stand-on-the-catalog
@@ -24,5 +24,5 @@ rules:
     message: A collection crate depends on a catalog crate; collection writes Bronze and knows no catalog.
     paths:
       include:
-        - /crates/collection/**/Cargo.toml
+        - /crates/collection-*/Cargo.toml
     pattern-regex: (?m)^catalog-[a-z-]+\s*[.=]

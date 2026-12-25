@@ -4,7 +4,7 @@
     "$comment": {
       "cargo-tools": "cargo-deny and the pinned tools the Rust jobs install it with.",
       "infra": "the AWS plan: every stack, and every file a stack or its script reads (checked for what a .tf names). A code change that only changes the images is not one: a pull request plans with main's newest release.",
-      "release": "the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing, and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed. Every input of infra-plan but ci.yml itself is an input here (checked): aws-apply applies only a commit whose release is whole, so a stack input outside this scope waited for the next release (the identity configs the platform stack reads).",
+      "release": "the release the host installs, and so whether there is one to install. Its inputs are the platform's folders at the repository root and every other file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing, and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed. Every input of infra-plan but ci.yml itself is an input here (checked): aws-apply applies only a commit whose release is whole, so a stack input outside this scope waited for the next release (the identity configs the platform stack reads).",
       "foundation-base": "A lock, the toolchain or how Foundation CI is wired: any of its jobs may read these."
     },
     "identity": [
@@ -130,6 +130,8 @@
       "apps/identity/infra/compose/*.sql",
       "apps/identity/config/**",
       "scripts/ci/lakekeeper-canary.py",
+      "apps/dawneer/Cargo.lock",
+      "apps/identity/Cargo.lock",
       "apps/identity/migrations/**",
       "apps/dawneer/Dockerfile",
       "dawneer.compose.yml",
@@ -139,7 +141,27 @@
       "apps/gongzzang/web/Dockerfile.dockerignore",
       "apps/identity/services/identity-api/Dockerfile",
       "apps/identity/docker-compose.yml",
-      "**",
+      ".config/**",
+      ".dockerignore",
+      "Cargo.lock",
+      "Cargo.toml",
+      "clippy.toml",
+      "docker-compose.yml",
+      "apps/edge/**",
+      "apps/foundation-*/**",
+      "config/**",
+      "contracts/**",
+      "crates/**",
+      "datasets/**",
+      "docs/catalog/**",
+      "generated/**",
+      "infra/**",
+      "jobs/**",
+      "migrations/**",
+      "orchestration/**",
+      "scripts/lakehouse/**",
+      "scripts/ops/**",
+      "scripts/schema_registry.py",
       "apps/gongzzang/web/lib/map/zoning-families.ts",
       "apps/gongzzang/web/lib/session/db.ts",
       "apps/gongzzang/services/gongzzang-api/src/startup.rs",
@@ -200,7 +222,7 @@
       "paths": [
         "@foundation"
       ],
-      "reaches": "platforms/foundation-platform"
+      "reaches": "."
     },
     "foundation-suites": {
       "workflow": "ci.yml",
@@ -224,9 +246,9 @@
       "paths": [
         "@foundation"
       ],
-      "reaches": "platforms/foundation-platform",
+      "reaches": ".",
       "main_only": true,
-      "database_tests": "platforms/foundation-platform"
+      "database_tests": "."
     },
     "foundation-dagster": {
       "workflow": "ci.yml",
@@ -352,7 +374,7 @@
     }
   },
   "crates": {
-    "$comment": "Which crates of a Cargo workspace a pull request verifies. `cargo xtask verify|integration <area> --affected` asks `change_scope.py crates --workspace <dir>`. A changed path selects the member whose directory holds it, then every member whose Rust sources name it (or a directory above it) in quotes, then every member that depends on those (nextest's rdeps()). A pull request, and a push read as one, narrows: the nightly run and a manual run verify every crate. A path matching `run_all` (from the repository root) or `run_all_in_workspace` (from the workspace directory), Rust outside every member, the selector or this file verifies every crate.",
+    "$comment": "Which crates of a Cargo workspace a pull request verifies. `cargo xtask verify|integration <area> --affected` asks `change_scope.py crates --workspace <dir>`. A changed path selects the member whose directory holds it, then every member whose Rust sources name it (or a directory above it) in quotes, then every member that depends on those (nextest's rdeps()). A pull request, and a push read as one, narrows: the nightly run and a manual run verify every crate. A path matching `run_all` (from the repository root) or `run_all_in_workspace` (from the workspace directory), Rust outside every member (`other_workspaces` are the folders the root workspace's Cargo.toml excludes), the selector or this file verifies every crate.",
     "run_all": [
       "**/Cargo.lock",
       "rust-toolchain.toml",
@@ -367,6 +389,12 @@
       "tools/pinned-artifacts.json",
       "scripts/ci/rust-setup.sh",
       "scripts/ci/generate-declared.sh"
+    ],
+    "other_workspaces": [
+      "apps/dawneer",
+      "apps/gongzzang",
+      "apps/identity",
+      "tools"
     ],
     "run_all_in_workspace": [
       "Cargo.toml",

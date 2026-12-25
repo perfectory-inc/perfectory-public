@@ -3,7 +3,7 @@ packages:
   - "packages/*"
   - "apps/dawneer/web"
   - "apps/gongzzang"
-  - "apps/gongzzang/apps/*"
+  - "apps/gongzzang/web"
   - "apps/gongzzang/packages/*"
 
 # Settings that lived in .npmrc and package.json#pnpm; pnpm 11 and later read them only here

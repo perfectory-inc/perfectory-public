@@ -18,7 +18,8 @@ rules:
       kind_versions_stage::spool_by_sido or kind_versions_parts::build_in_parts.
     paths:
       include:
-        - /platforms/**/*.rs
+        - /apps/**/*.rs
+        - /crates/**/*.rs
         - /tools/semgrep/rules/sido-batches-go-through-the-shared-parts.rs
       exclude:
         - /crates/foundation-publisher-silver/src/kind_versions_stage.rs

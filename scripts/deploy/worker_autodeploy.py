@@ -39,7 +39,6 @@ import time
 from typing import Any
 
 
-PLATFORM = "platforms/foundation-platform"
 VERSION_ID = re.compile(r"Version ID:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
 # Cloudflare's answer for a script the account does not have (2026-10-12, the unit-price Worker).
 WORKER_ABSENT = "[code: 10007]"
@@ -169,7 +168,7 @@ def front_door_origins(platform: pathlib.Path) -> dict[str, str]:
 def load_workers(tree: pathlib.Path) -> list[Worker]:
     """The listed Workers, each checked against its gateway block and its Wrangler config, with its minted secrets."""
 
-    platform = tree / PLATFORM
+    platform = tree
     contract = json.loads((platform / "config/worker-deploys.contract.json").read_text(encoding="utf-8"))
     gateways = json.loads((platform / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
     origins = front_door_origins(platform)
@@ -262,8 +261,8 @@ class Deploy:
 
     def __init__(self, worker: Worker, commit: str, tree: pathlib.Path):
         self.worker, self.commit, self.workspace = worker, commit, tree
-        self.platform = tree / PLATFORM
-        self.service = f"{PLATFORM}/{worker.service_dir}"
+        self.platform = tree
+        self.service = worker.service_dir
         # The config Wrangler is given; resolve_d1_ids() swaps in a derived copy in the workspace.
         self.config = worker.wrangler_config
         self.installed = False
@@ -603,18 +602,17 @@ def changed(tree: pathlib.Path, deployed: str | None, inputs: list[str]) -> bool
         return True
     if subprocess.run([*git, "merge-base", "--is-ancestor", "HEAD", deployed], capture_output=True, check=False).returncode == 0:
         return False
-    paths = [f"{PLATFORM}/{item}" for item in inputs]
     # An input git does not track is generated from the definitions: compared as each commit generates it. 2026-12-18 a
     # document major moved in the registry and no Worker was deployed for it; the next deploy, for another input,
     # carried it 13 hours later.
     generator = tree / "scripts/catalog/declared_definitions.py"
-    for path in paths:
+    for path in inputs:
         if not subprocess.run([*git, "ls-files", "--", path], capture_output=True, check=False).stdout:
             before = subprocess.run([sys.executable, str(generator), "show", "--root", str(tree), "--rev", deployed,
                                      "--path", path], capture_output=True, check=False)
             if before.returncode or before.stdout != (tree / path).read_bytes():
                 return True
-    return subprocess.run([*git, "diff", "--quiet", deployed, "HEAD", "--", *paths, ":(exclude)*.md"],
+    return subprocess.run([*git, "diff", "--quiet", deployed, "HEAD", "--", *inputs, ":(exclude)*.md"],
                           capture_output=True, check=False).returncode != 0
 
 
@@ -681,7 +679,7 @@ def run_ci(tree: pathlib.Path) -> int:
                     continue
                 if worker.smoke["kind"] == "by-pnu":
                     if samples is None:
-                        samples = gate_samples(tree / PLATFORM, pathlib.Path(directory))
+                        samples = gate_samples(tree, pathlib.Path(directory))
                         probe = script_module("by_pnu_edge_probe", "ops/by-pnu-edge-probe.py")
                         os.environ.update({probe.sample_variable(name): path for name, path in samples.items()})
                     lane = worker.smoke["lane"]

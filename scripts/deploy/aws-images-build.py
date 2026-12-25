@@ -124,7 +124,7 @@ TILES_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-tiles"
 TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT = "infra/tiles/tippecanoe/Dockerfile", "infra/tiles/tippecanoe"
 # The documents task: the intelligence platform's notice reader (its own Dockerfile) with the publisher and the lane runner.
 DOCUMENTS_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-documents"
-READER_DOCKERFILE, READER_CONTEXT = "../intelligence-platform/jobs/document_text/Dockerfile", ".."
+READER_DOCKERFILE, READER_CONTEXT = "apps/document-text/Dockerfile", "."
 RELEASE_BUILD_CONTRACT = ROOT / "tools" / "release-build.contract.json"
 # The one AWS image off Graviton (config/aws-platform.contract.json collect.lanes.vworld_dataset_sweep.files.task).
 RAON_TARGET = "linux/amd64"
@@ -140,7 +140,7 @@ RUNTIME_IMAGE = "foundation-platform-runtime"
 # (W130, coordinator D3): <commit>-aws-console and <commit>-aws-identity. Each starts with no network and refuses, by
 # the name of the setting it lacks, before anything is pushed.
 CONSOLE_IMAGE = "dawneer-console"
-IDENTITY_COMPOSE = "../identity-platform/docker-compose.yml"
+IDENTITY_COMPOSE = "apps/identity/docker-compose.yml"
 IDENTITY_SERVICE = "identity-api"
 SERVICE_IMAGES = {
     "console": ("/usr/local/bin/dawneer-server", "--zitadel-issuer-url"),
@@ -152,8 +152,8 @@ SERVICE_IMAGES = {
 # The Gongzzang images (the platform account runs Gongzzang), relative to the platform tree. Their context is the
 # repository root: shared-kernel compiles in a platform contract, and the webs' one lock is there.
 GONGZZANG_BUILDS = {
-    "gongzzang-api": ("gongzzang-api", "../../apps/gongzzang/services/gongzzang-api/Dockerfile", "../..", {}),
-    "gongzzang-web": ("gongzzang-web", "../../apps/gongzzang/web/Dockerfile", "../..", {}),
+    "gongzzang-api": ("gongzzang-api", "apps/gongzzang/services/gongzzang-api/Dockerfile", ".", {}),
+    "gongzzang-web": ("gongzzang-web", "apps/gongzzang/web/Dockerfile", ".", {}),
 }
 # The identity configuration's runner (infra/identity-zitadel/Dockerfile: OpenTofu with the module and its lock file),
 # which the identity config task applies with: <commit>-aws-identity-config. Before anything is pushed it holds both
@@ -706,7 +706,11 @@ def at_commit(commit: str):
     """A reader of the platform tree's files as `commit` holds them (fetched when the checkout is shallow)."""
     subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--depth=1", "origin", commit], cwd=PLATFORM_TREE,
                    check=True, capture_output=True)
-    return lambda path: subprocess.run(["git", "show", f"{commit}:platforms/foundation-platform/{path}"],
+    # An image signed before the platform moved to the repository root (2027-01) was built from its old folder.
+    old = "platforms/foundation-platform"
+    held = subprocess.run(["git", "cat-file", "-e", f"{commit}:{old}/{DAGSTER_DOCKERFILE}"], cwd=PLATFORM_TREE,
+                          check=False, capture_output=True).returncode == 0
+    return lambda path: subprocess.run(["git", "show", f"{commit}:{f'{old}/' if held else ''}{path}"],
                                        cwd=PLATFORM_TREE, check=True, capture_output=True).stdout
 
 

@@ -1,5 +1,5 @@
 {
-  "path": ["consoles", "platforms", "products", "scripts", "tools"],
+  "path": ["."],
   "format": ["rust", "typescript", "tsx", "javascript", "python"],
   "minLines": 20,
   "minTokens": 120,

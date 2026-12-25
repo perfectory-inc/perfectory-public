@@ -43,10 +43,10 @@ RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requ
 DOCKERFILE
 docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dockerfile" ./orchestration/deploy
 echo "foundation-dagster-aws: image ready in ${SECONDS}s"
-(cd platforms/foundation-platform && python3 "$ROOT/scripts/ci/dagster_only_tests.py" orchestration/tests) >"$work/tests"
+python3 scripts/ci/dagster_only_tests.py orchestration/tests >"$work/tests"
 mapfile -t tests <"$work/tests"
 status=0
-docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
+docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo \
   -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=orchestration -e HOME=/tmp foundation-dagster-aws-tests:local \
   python -m pytest -n auto --dist worksteal -p no:cacheprovider -q -rs --durations=10 "${tests[@]}" \
   >"$log" 2>&1 || status=$?
@@ -67,12 +67,12 @@ if [ -z "$base" ] || [ "$base" = "$head" ]; then
   base="$(git rev-parse HEAD~1)"
 fi
 mkdir -p "$work/base" "$work/out"
-git archive "$base" platforms/foundation-platform scripts | tar -x -C "$work/base"
+git archive "$base" | tar -x -C "$work/base"
 python3 "$work/base/scripts/catalog/declared_definitions.py" generate --root "$work/base" >/dev/null
 # Each tree's dg project where its dg.toml is (a move of the location moves it).
 project=orchestration
 base_project=.
-for candidate in "$project/dagster" "$project"; do
+for candidate in "platforms/foundation-platform/$project" "$project"; do
   if [ -f "$work/base/$candidate/dg.toml" ]; then
     base_project="$candidate"
   fi

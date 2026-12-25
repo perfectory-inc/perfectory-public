@@ -36,4 +36,4 @@ reason = "chrono: 취약점이 아니라 '관리 중단' 권고이고 모든 판
 [[IgnoredVulns]]
 id = "CVE-2026-137940"
 effectiveUntil = 2027-01-31
-reason = "pillow: ImageMath 의 정수 나눗셈·나머지가 INT32_MIN / -1 에서 프로세스를 죽인다. 고친 판이 아직 없다(2026-12-22 최신 13.0.0 도 해당, 수정 python-pillow/Pillow#10641 은 11-27 병합, 릴리스 전). 문서 글자 뽑기(jobs/document_text)만 pdfplumber 0.11.10 을 거쳐 들이고, 그 코드도 우리 코드도 ImageMath 를 부르지 않는다(pdfplumber 는 Image·ImageDraw 만). 고친 판이 나오면 올리고 지운다."
+reason = "pillow: ImageMath 의 정수 나눗셈·나머지가 INT32_MIN / -1 에서 프로세스를 죽인다. 고친 판이 아직 없다(2026-12-22 최신 13.0.0 도 해당, 수정 python-pillow/Pillow#10641 은 11-27 병합, 릴리스 전). 문서 글자 뽑기(apps/document-text)만 pdfplumber 0.11.10 을 거쳐 들이고, 그 코드도 우리 코드도 ImageMath 를 부르지 않는다(pdfplumber 는 Image·ImageDraw 만). 고친 판이 나오면 올리고 지운다."

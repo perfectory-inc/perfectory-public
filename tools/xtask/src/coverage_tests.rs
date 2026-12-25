@@ -15,7 +15,7 @@ const LANES: &[LiveLane] = &[
 ];
 const IGNORED: Area = Area {
     slug: "fixture",
-    dir: "platforms/area",
+    dir: "apps/area",
     python_tests: &[PythonTests {
         dir: ".",
         python_path: None,
@@ -43,7 +43,7 @@ fn tree(name: &str, files: &[(&str, &str)]) -> PathBuf {
 }
 
 const MANIFEST: (&str, &str) = (
-    "platforms/area/crate/Cargo.toml",
+    "apps/area/crate/Cargo.toml",
     "[package]\nname = \"fixture-crate\"\n",
 );
 
@@ -65,19 +65,19 @@ fn a_test_that_names_its_lane_is_that_lanes_target_and_a_backend_free_one_is_non
         &[
             MANIFEST,
             (
-                "platforms/area/crate/tests/store.rs",
+                "apps/area/crate/tests/store.rs",
                 "#[test]\n#[ignore = \"live:postgres: needs a database\"]\nfn a() {}\n",
             ),
             (
-                "platforms/area/crate/tests/smoke.rs",
+                "apps/area/crate/tests/smoke.rs",
                 "#[ignore = \"live:r2\"]\nfn b() {}\n",
             ),
             (
-                "platforms/area/crate/tests/pure.rs",
+                "apps/area/crate/tests/pure.rs",
                 "/// not a gate: `#[ignore]`\n#[test]\nfn c() {}\n",
             ),
             (
-                "platforms/area/crate/tests/common.rs",
+                "apps/area/crate/tests/common.rs",
                 "#[ignore = \"helper\"]\n",
             ),
         ],
@@ -99,19 +99,19 @@ fn a_live_test_kept_under_src_runs_in_its_lane_too() {
         package: "fixture-crate".to_owned(),
         select: select.iter().map(|arg| (*arg).to_owned()).collect(),
     };
-    let library = ("platforms/area/crate/src/lib.rs", "mod part;\n");
-    let module = ("platforms/area/crate/src/part.rs", live);
+    let library = ("apps/area/crate/src/lib.rs", "mod part;\n");
+    let module = ("apps/area/crate/src/part.rs", live);
     assert_eq!(
         discover(&tree("own", &[MANIFEST, library, module]), &IGNORED),
         (vec![("postgres", target(&["--lib", "--bins"]))], vec![])
     );
-    let binary = ("platforms/area/crate/src/main.rs", live);
+    let binary = ("apps/area/crate/src/main.rs", live);
     assert_eq!(
         discover(&tree("own-binary", &[MANIFEST, binary]), &IGNORED),
         (vec![("postgres", target(&["--bins"]))], vec![])
     );
     let unnamed = (
-        "platforms/area/crate/src/lib.rs",
+        "apps/area/crate/src/lib.rs",
         "#[ignore = \"needs a database\"]\nfn a() {}\n",
     );
     let found = problems(&tree("own-unnamed", &[MANIFEST, unnamed]), &IGNORED);
@@ -127,16 +127,13 @@ fn an_ignore_that_names_no_lane_or_an_undeclared_one_is_refused() {
         "unnamed",
         &[
             MANIFEST,
+            ("apps/area/crate/tests/bare.rs", "#[ignore]\nfn a() {}\n"),
             (
-                "platforms/area/crate/tests/bare.rs",
-                "#[ignore]\nfn a() {}\n",
-            ),
-            (
-                "platforms/area/crate/tests/prose.rs",
+                "apps/area/crate/tests/prose.rs",
                 "#[ignore = \"requires PostgreSQL\"]\nfn b() {}\n",
             ),
             (
-                "platforms/area/crate/tests/redis.rs",
+                "apps/area/crate/tests/redis.rs",
                 "#[ignore = \"live:redis: needs redis\"]\nfn c() {}\n",
             ),
         ],
@@ -167,16 +164,16 @@ fn a_target_whose_tests_name_two_lanes_is_refused_modules_included() {
         &[
             MANIFEST,
             (
-                "platforms/area/crate/tests/mixed.rs",
+                "apps/area/crate/tests/mixed.rs",
                 "mod part;\n#[ignore = \"live:postgres\"]\nfn a() {}\n",
             ),
             (
-                "platforms/area/crate/tests/mixed/part.rs",
+                "apps/area/crate/tests/mixed/part.rs",
                 "#[ignore = \"live:r2\"]\nfn b() {}\n",
             ),
-            ("platforms/area/crate/tests/whole.rs", "mod part;\n"),
+            ("apps/area/crate/tests/whole.rs", "mod part;\n"),
             (
-                "platforms/area/crate/tests/whole/part.rs",
+                "apps/area/crate/tests/whole/part.rs",
                 "#[ignore = \"live:postgres\"]\nfn c() {}\n",
             ),
         ],
@@ -201,22 +198,18 @@ const TESTCASE: &str = "import unittest\nclass T(unittest.TestCase):\n    def te
 #[test]
 fn a_python_test_file_runs_under_exactly_one_suite_or_a_workflow() {
     let run = |file: &str, workflow: &str| {
-        checked(
-            "python",
-            &[(&format!("platforms/{file}"), TESTCASE)],
-            workflow,
-        )
+        checked("python", &[(&format!("apps/{file}"), TESTCASE)], workflow)
     };
     let root = tree(
         "python-owned",
-        &[("platforms/area/jobs/tests/test_owned.py", TESTCASE)],
+        &[("apps/area/jobs/tests/test_owned.py", TESTCASE)],
     );
     assert_eq!(
         check(&root, &[IGNORED], &root.join(".github/workflows")),
         Vec::<String>::new()
     );
 
-    assert!(run("x/test_named.py", "run: python3 platforms/x/test_named.py").is_empty());
+    assert!(run("x/test_named.py", "run: python3 apps/x/test_named.py").is_empty());
     let orphan = run("x/test_orphan.py", "");
     assert!(
         orphan.len() == 1 && orphan[0].contains("claimed by no"),
@@ -227,12 +220,7 @@ fn a_python_test_file_runs_under_exactly_one_suite_or_a_workflow() {
         misnamed.len() == 1 && misnamed[0].contains("named outside"),
         "{misnamed:#?}"
     );
-    assert!(checked(
-        "helper",
-        &[("platforms/x/helper.py", "def help(): pass\n")],
-        ""
-    )
-    .is_empty());
+    assert!(checked("helper", &[("apps/x/helper.py", "def help(): pass\n")], "").is_empty());
 }
 
 #[test]
@@ -252,12 +240,12 @@ fn a_python_file_two_suites_claim_is_refused() {
                 covers: &["jobs/tests"],
             },
         ],
-        dir: "platforms/area",
+        dir: "apps/area",
         ..IGNORED
     };
     let root = tree(
         "python-twice",
-        &[("platforms/area/jobs/tests/test_twice.py", TESTCASE)],
+        &[("apps/area/jobs/tests/test_twice.py", TESTCASE)],
     );
     let found = check(&root, &[TWICE], &root.join(".github/workflows"));
     assert!(
@@ -280,7 +268,7 @@ fn every_cargo_workspace_is_an_area() {
         found.len() == 1 && found[0].starts_with("tools/stray:"),
         "{found:#?}"
     );
-    let root = tree("ws-area", &[("platforms/area/Cargo.toml", workspace)]);
+    let root = tree("ws-area", &[("apps/area/Cargo.toml", workspace)]);
     assert!(check(&root, &[IGNORED], &root.join(".github/workflows")).is_empty());
 }
 
@@ -289,11 +277,11 @@ fn a_test_script_runs_from_a_workflow_an_area_suite_or_a_local_only_declaration(
     let manifest = r#"{"name": "x", "scripts": {"test": "vitest", "test:e2e": "playwright", "build": "tsc"}, "pnpm": {"scripts": {"test:nested": "no"}}}"#;
 
     const AT_ROOT: Area = Area {
-        dir: "products/app",
+        dir: "apps/app",
         ..IGNORED
     };
-    let root = tree("scripts", &[("products/app/web/package.json", manifest)]);
-    let file = root.join("products/app/web/package.json");
+    let root = tree("scripts", &[("apps/app/web/package.json", manifest)]);
+    let file = root.join("apps/app/web/package.json");
     let found: Vec<String> = scripts_of(&[&file])
         .unwrap()
         .into_iter()

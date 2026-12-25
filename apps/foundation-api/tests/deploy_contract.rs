@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The repository's one check workflow, outside the workspace root that [`read_area_file`] resolves against.
+/// The repository's one check workflow, outside the workspace root that [`read_repo_file`] resolves against.
 const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 
 // These files are the immutable launch baseline. Later schema changes are
@@ -23,7 +23,7 @@ const FOUNDATION_BASELINE_MIGRATIONS: [&str; 4] = [
 
 #[test]
 fn api_image_is_locked_non_root_and_health_checked() -> TestResult {
-    let dockerfile = read_area_file("apps/foundation-api/Dockerfile")?;
+    let dockerfile = read_repo_file("apps/foundation-api/Dockerfile")?;
 
     assert!(dockerfile.contains("cargo build --locked --release"));
     assert!(dockerfile.contains("USER 10001:10001"));
@@ -48,7 +48,7 @@ fn api_image_is_locked_non_root_and_health_checked() -> TestResult {
 
 #[test]
 fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
-    let dockerfile = read_area_file("apps/foundation-api/Dockerfile")?;
+    let dockerfile = read_repo_file("apps/foundation-api/Dockerfile")?;
     let runtime = dockerfile
         .split("AS runtime")
         .nth(1)
@@ -88,7 +88,7 @@ fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
         "apps/foundation-provider-acquisition-worker/Dockerfile.raon-agent-proof",
         "apps/foundation-provider-acquisition-worker/Dockerfile.raon-batch",
     ] {
-        let contents = read_area_file(dockerfile)?;
+        let contents = read_repo_file(dockerfile)?;
         // A FROM that names an earlier stage of the same file is not an image reference, and
         // `scratch` is Docker's reserved empty image, nothing a registry can move (the release
         // build's `FROM scratch AS sccache`).
@@ -110,13 +110,13 @@ fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
     }
 
     let provider_lock =
-        read_area_file("apps/foundation-provider-acquisition-worker/requirements.lock")?;
+        read_repo_file("apps/foundation-provider-acquisition-worker/requirements.lock")?;
     assert!(provider_lock.contains("--hash=sha256:"));
     for dockerfile in [
         "apps/foundation-provider-acquisition-worker/Dockerfile.raon-agent-proof",
         "apps/foundation-provider-acquisition-worker/Dockerfile.raon-batch",
     ] {
-        let contents = read_area_file(dockerfile)?;
+        let contents = read_repo_file(dockerfile)?;
         assert!(contents.contains("requirements.lock"));
         assert!(contents.contains("--require-hashes"));
         assert!(contents.contains("--no-deps"));
@@ -125,7 +125,7 @@ fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
     }
 
     let lakehouse_control =
-        read_area_file("apps/foundation-outbox-publisher/Dockerfile.lakehouse-control")?;
+        read_repo_file("apps/foundation-outbox-publisher/Dockerfile.lakehouse-control")?;
     assert!(lakehouse_control.contains("USER 10001:10001"));
     assert!(lakehouse_control.contains("COPY config /src/config"));
     Ok(())
@@ -133,7 +133,7 @@ fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
 
 #[test]
 fn foundation_api_cannot_write_parcel_publication_ledgers_directly() -> TestResult {
-    let grants = read_area_file("infra/compose/grant-foundation-runtime.sql")?;
+    let grants = read_repo_file("infra/compose/grant-foundation-runtime.sql")?;
     for protected_table in [
         "catalog.parcel_publication_source_evidence",
         "serving_postgis.parcel_boundary_mirror_rebuild_run",
@@ -155,7 +155,7 @@ fn foundation_api_cannot_write_parcel_publication_ledgers_directly() -> TestResu
 
 #[test]
 fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
-    let example = read_area_file(".env.example")?;
+    let example = read_repo_file(".env.example")?;
     for required in [
         "DATABASE_URL=postgres://foundation_api:",
         "IDENTITY_API_BASE_URL=",
@@ -166,7 +166,7 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
             ".env.example is missing {required}"
         );
     }
-    let local_example = read_area_file(".env.local.example")?;
+    let local_example = read_repo_file(".env.local.example")?;
     for required in [
         "DATABASE_URL=postgres://foundation_api:",
         "IDENTITY_API_BASE_URL=",
@@ -179,11 +179,11 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
         );
     }
 
-    let ci = read_area_file(CI_WORKFLOW)?;
+    let ci = read_repo_file(CI_WORKFLOW)?;
     // The Node and pnpm versions CI must install come from the pin contract;
     // restating the numbers here is how this test once pinned CI to a node the repository had
     // already left behind.
-    let version_pins: serde_json::Value = serde_json::from_str(&read_area_file(
+    let version_pins: serde_json::Value = serde_json::from_str(&read_repo_file(
         "./tools/technology-versions.contract.json",
     )?)?;
     let node_pin = version_pins["manifest_exact_pins"]["node"]
@@ -233,7 +233,7 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
 
 #[test]
 fn r2_connection_contract_is_the_single_non_secret_source_for_examples() -> TestResult {
-    let contract_text = read_area_file("config/r2-connections.contract.json")?;
+    let contract_text = read_repo_file("config/r2-connections.contract.json")?;
     let contract: serde_json::Value = serde_json::from_str(&contract_text)?;
     assert_eq!(contract["schema_version"], 2);
     assert_eq!(contract["provider"], "cloudflare-r2");
@@ -241,8 +241,8 @@ fn r2_connection_contract_is_the_single_non_secret_source_for_examples() -> Test
     let connections = contract["connections"]
         .as_object()
         .ok_or("R2 connection contract must contain an object of connections")?;
-    let example = read_area_file(".env.example")?;
-    let local_example = read_area_file(".env.local.example")?;
+    let example = read_repo_file(".env.example")?;
+    let local_example = read_repo_file(".env.local.example")?;
 
     for (purpose, connection) in connections {
         let required_env = connection["required_env"]
@@ -297,7 +297,7 @@ fn r2_connection_contract_is_the_single_non_secret_source_for_examples() -> Test
 #[test]
 fn profile_gateway_policy_is_versioned_and_complete() -> TestResult {
     let contract: serde_json::Value =
-        serde_json::from_str(&read_area_file("config/r2-connections.contract.json")?)?;
+        serde_json::from_str(&read_repo_file("config/r2-connections.contract.json")?)?;
     assert_eq!(contract["schema_version"], 2);
 
     let gateway = contract["profile_gateway"]
@@ -352,7 +352,7 @@ fn profile_gateway_policy_is_versioned_and_complete() -> TestResult {
 #[test]
 fn profile_gateway_reuses_existing_public_url_and_cors_env_contract() -> TestResult {
     let contract: serde_json::Value =
-        serde_json::from_str(&read_area_file("config/r2-connections.contract.json")?)?;
+        serde_json::from_str(&read_repo_file("config/r2-connections.contract.json")?)?;
     let gateway = &contract["profile_gateway"];
     let expected = [
         (
@@ -364,8 +364,8 @@ fn profile_gateway_reuses_existing_public_url_and_cors_env_contract() -> TestRes
             "FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL",
         ),
     ];
-    let example = read_area_file(".env.example")?;
-    let local_example = read_area_file(".env.local.example")?;
+    let example = read_repo_file(".env.example")?;
+    let local_example = read_repo_file(".env.local.example")?;
 
     for (field, key) in expected {
         assert_eq!(gateway[field], key, "profile_gateway.{field} drifted");
@@ -641,13 +641,8 @@ fn read_normalized_sql(path: &std::path::Path) -> Result<String, std::io::Error>
         .map(|contents| contents.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-/// Reads a path relative to the **area** root, `platforms/foundation-platform`.
-///
-/// It was named `read_repo_file`, which reads as the repository root. Sibling tests do resolve
-/// against the repository root, so the two conventions sit side by side and the wrong name made
-/// this file's paths look like repository paths — `scripts/deploy/...` here is
-/// `scripts/deploy/...`, a different file from the one at the root.
-fn read_area_file(relative: &str) -> Result<String, std::io::Error> {
+/// Reads a path relative to the repository root.
+fn read_repo_file(relative: &str) -> Result<String, std::io::Error> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     fs::read_to_string(root.join(relative))
 }

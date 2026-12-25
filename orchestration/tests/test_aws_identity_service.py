@@ -126,7 +126,7 @@ class IdentityOnAws(unittest.TestCase):
                       body("local.identity_config_inputs"))
 
     def test_every_staff_right_records_who_asked_who_approved_and_why(self) -> None:
-        grants = json.loads((aws_stack.PLATFORM.parent / "identity-platform/config/staff-grants.v1.json")
+        grants = json.loads((aws_stack.PLATFORM / "apps/identity/config/staff-grants.v1.json")
                             .read_text(encoding="utf-8"))["grants"]
         for grant in grants:
             with self.subTest(grant=grant):

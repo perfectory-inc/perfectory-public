@@ -40,6 +40,8 @@ members = [
     "apps/foundation-outbox-publisher",
     "crates/foundation-publisher-silver",
 ]
+# Each has its own workspace and lock: its release does not move with the platform's.
+exclude = ["apps/dawneer", "apps/gongzzang", "apps/identity", "tools"]
 
 [workspace.package]
 edition = "2021"

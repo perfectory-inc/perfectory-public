@@ -323,7 +323,7 @@ fn catalog_path() -> Result<PathBuf, &'static str> {
 fn workspace_root() -> Result<PathBuf, &'static str> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
-        .nth(3)
+        .nth(2)
         .map(Path::to_path_buf)
         .ok_or("collection-domain manifest must live under crates/collection-domain")
 }

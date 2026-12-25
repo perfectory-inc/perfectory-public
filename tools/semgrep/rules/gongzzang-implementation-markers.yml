@@ -16,7 +16,7 @@ rules:
     # source (the engine has no AND of directory and extension, so the non-source kinds are listed).
     paths:
       include:
-        - "/apps/gongzzang/apps/**"
+        - "/apps/gongzzang/web/**"
         - "/apps/gongzzang/services/**"
         - "/apps/gongzzang/crates/**"
         - "/apps/gongzzang/packages/**"

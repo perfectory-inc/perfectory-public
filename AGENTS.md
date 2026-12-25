@@ -15,6 +15,7 @@
 |---|---|
 | 어디든 (push 전) | `python scripts/ci/verify_change.py` — 생성물, 저장소 전체 검사, 바뀐 크레이트 하나 clippy, 바뀐 시험 |
 | Rust 영역 전체 | `cargo xtask verify <foundation\|identity\|gongzzang\|dawneer\|tooling>` (CI 가 돌린다) |
+| Dagster 정의 | `python -m pytest orchestration/tests`. 레인을 옮기거나 이름을 바꾼 뒤에는 자산 키와 센서·작업 이름이 그대로인지 `DEFS_SAME=1 bash scripts/verify/foundation-dagster-aws.sh` (Linux). CI 가 돌린다 |
 | `apps/gongzzang` 웹 | `pnpm -C apps/gongzzang lint && pnpm -C apps/gongzzang typecheck && pnpm -C apps/gongzzang test` |
 | `apps/dawneer/web` | `pnpm -C apps/dawneer/web lint && pnpm -C apps/dawneer/web test` |
 | 마크다운 링크 | `cargo xtask docs` |
@@ -36,6 +37,16 @@
 - 비밀과 키 파일은 열거나 출력하거나 복사하거나 커밋하지 않는다. 자격이 찍힐 수 있는 명령은 돌리지 않는다.
 - 계정 번호·비용·내부 주소·사람의 결정은 코드·주석·문서에 쓰지 않는다.
 
+## 자료 파이프라인
+
+- 수집기는 Dagster 자산이다. 상태·재시도·파티션·백필은 Dagster 몫이고 우리 코드에 만들지 않는다.
+- 계산은 발행기 안의 DuckDB 가 한다. Airflow·Trino 는 없고 Spark 는 Iceberg 표 유지보수에만 남았으니 새로 붙이지 않는다.
+- PNU 가 들어오는 원천은 모두 장소 해석기를 지나고 법정동 코드 변경을 따라간다. 해석기를 건너뛰는 길을 만들지 않는다.
+- 처리는 바뀐 것만 다시 한다. 전량은 계약에 이유와 잰 비용을 적은 예외다.
+- 메모리는 공통 부품 안에서 시군구 하나나 한 번의 처리 단위로 묶는다. 레인마다 자기 루프를 만들지 않는다.
+- 새 센서 이름은 켜진 채로 시작한다. 레인을 옮길 때 자산 키·센서·작업 이름을 바꾸지 않는다.
+- Dagster 일은 `dagster:dagster-expert` 스킬부터 본다. Dagster+ 는 쓰지 않는다(OSS 만).
+
 ## 만들기 전에
 
 - 같은 일을 하는 것이 이미 있는지 저장소 전체를 찾는다. 같은 개념의 두 번째 구현은 그 자체가 결함이다.
@@ -48,13 +59,14 @@
 
 | 경로 | 가진 것 |
 |---|---|
-| `platforms/foundation-platform` | 필지·건물·산단 카탈로그, 매물·회원의 정본과 API, 공공데이터 수집, 레이크하우스 |
+| `crates` · `apps/foundation-*` · `apps/edge` · `orchestration` · `datasets` · `infra` · `migrations` | 플랫폼(foundation): 필지·건물·산단 카탈로그, 필지 도형·마커·공공 공간 레이어, 매물(가격·상태·노출·필터)과 회원의 정본과 API, 공공데이터 수집, 레이크하우스 |
 | `apps/identity` | 직원·서비스 인증과 인가 |
-| `infra/ai-node` | 문서에서 글자·사실을 뽑는 작업과 AI 노드 설정 |
+| `apps/document-text` · `infra/ai-node` | 문서에서 글자·사실을 뽑는 작업과 AI 노드 설정 |
 | `apps/gongzzang` | B2C 제품의 웹과 그 뒤의 API. 매물·회원·카탈로그는 플랫폼의 공개 계약으로만 읽고 쓴다 |
 | `apps/dawneer` | 직원 콘솔 |
 | `scripts/` · `tools/` · `.github/` | 검증·가드·CI·버전 핀 |
 
+뿌리의 Cargo 작업공간은 플랫폼 하나다. `apps/identity` · `apps/gongzzang` · `apps/dawneer` · `tools/xtask` 는 저마다 자기 작업공간이고 뿌리 `Cargo.toml` 의 `exclude` 에 있다.
 영역끼리는 공개 HTTP 계약(OpenAPI)과 이벤트로만 잇는다. 다른 영역의 DB 를 읽거나 Cargo path 로 의존하지 않는다.
 
 ## 문서

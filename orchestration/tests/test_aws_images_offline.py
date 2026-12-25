@@ -71,7 +71,7 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
         apart.assert_called_once_with(CONFIG)
         [check] = self.docker_runs()
         self.assert_offline(check)
-        lanes = json.loads((ROOT / TREE / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+        lanes = json.loads((ROOT / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
         pythons = {lane["files"]["task"]["python"] for lane in lanes["collect"]["lanes"].values()
                    if "task" in lane.get("files", {})}
         self.assertEqual({check[check.index("--entrypoint") + 1]}, pythons)
@@ -80,7 +80,7 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
     def test_the_raon_agent_runs_offline_as_the_task_definition_starts_it_and_stops_with_0(self) -> None:
         # W123o: the agent's container (files.task.agent) as its own user, under env -i, says it listens; a stop must
         # end it with 0, for Dagster Pipes fails a run whose task has any container ending otherwise.
-        agent = json.loads((ROOT / TREE / "config" / "aws-platform.contract.json").read_text(
+        agent = json.loads((ROOT / "config" / "aws-platform.contract.json").read_text(
             encoding="utf-8"))["collect"]["lanes"]["vworld_dataset_sweep"]["files"]["task"]["agent"]
         for status, fails in (("0", False), ("143", True)):
             with self.subTest(status=status):
@@ -111,11 +111,11 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
         # W123k 2026-12-03 09:55Z: the release build failed at this check (KeyError 'BATCH_ENTRYPOINT'): it read the
         # lane's environment, where the task's is files.task.environment. It runs here on the real contract, with the
         # image's paths and the lane runner's modules stood in for.
-        lanes = json.loads((ROOT / TREE / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+        lanes = json.loads((ROOT / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
         [python] = {lane["files"]["task"]["python"] for lane in lanes["collect"]["lanes"].values()
                     if "task" in lane.get("files", {})}
         stubs = {"boto3": types.SimpleNamespace(__version__="stub"), "dagster_pipes": types.ModuleType("dagster_pipes")}
-        with mock.patch.dict(sys.modules, stubs), mock.patch.object(sys, "executable", python),                 mock.patch.object(sys, "path", [str(ROOT / TREE / "orchestration"), *sys.path]),                 mock.patch("os.access", return_value=True) as access, mock.patch("subprocess.run"),                 redirect_stdout(io.StringIO()):
+        with mock.patch.dict(sys.modules, stubs), mock.patch.object(sys, "executable", python),                 mock.patch.object(sys, "path", [str(ROOT / "orchestration"), *sys.path]),                 mock.patch("os.access", return_value=True) as access, mock.patch("subprocess.run"),                 redirect_stdout(io.StringIO()):
             exec(compile(self.module.RAON_CHECK, "RAON_CHECK", "exec"), {})
         self.assertIn(mock.call(lanes["collect"]["lanes"]["vworld_dataset_sweep"]["files"]["task"]["environment"]
                                 ["BATCH_ENTRYPOINT"], os.X_OK), access.call_args_list)
@@ -169,15 +169,13 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
 
 PUBLISHER = ("publisher", "apps/foundation-outbox-publisher/Dockerfile.lakehouse-control", ".", {})
 RUNTIME = ("foundation-platform-runtime", "apps/foundation-api/Dockerfile", ".", {})
-TREE = "platforms/foundation-platform"
 
 
 class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
     def test_the_service_images_inputs_are_outside_the_platform_tree_and_normalized(self) -> None:
         # W130: the console's context is apps/dawneer, the identity runtime's apps/identity.
         _, dockerfile, context, args = self.module.identity_build()
-        # Relative to the platform tree, as every build of the release is; checked as monorepo-root paths.
-        self.assertEqual((posixpath.normpath(f"{TREE}/{dockerfile}"), posixpath.normpath(f"{TREE}/{context}"), args),
+        self.assertEqual((posixpath.normpath(dockerfile), posixpath.normpath(context), args),
                          ("apps/identity/services/identity-api/Dockerfile", "apps/identity", {}))
         identity = self.module.dockerfile_inputs(dockerfile, context)
         self.assertIn("apps/identity/services/identity-api/Dockerfile", identity)
@@ -189,14 +187,14 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         _, dockerfile, context, _ = self.module.GONGZZANG_BUILDS["gongzzang-api"]
         api = self.module.dockerfile_inputs(dockerfile, context)
         self.assertIn("config/land-categories.contract.json", api)
-        self.assertIn(posixpath.normpath(f"{TREE}/{dockerfile}.dockerignore"), api)
-        self.assertTrue(any(path.startswith(posixpath.dirname(posixpath.normpath(f"{TREE}/{dockerfile}"))) for path in api))
+        self.assertIn(f"{dockerfile}.dockerignore", api)
+        self.assertTrue(any(path.startswith(posixpath.dirname(posixpath.normpath(dockerfile))) for path in api))
         self.assertTrue(all(part not in ("..", ".") for path in api for part in path.split("/")), api)
         # The identity configuration's runner is built from its module and lock file: a change to either rebuilds it.
         _, dockerfile, context, _ = self.module.CONFIG_BUILD
         config = self.module.dockerfile_inputs(dockerfile, context)
-        self.assertIn(f"{TREE}/infra/identity-zitadel/main.tf", config)
-        self.assertIn(f"{TREE}/infra/identity-zitadel/.terraform.lock.hcl", config)
+        self.assertIn("infra/identity-zitadel/main.tf", config)
+        self.assertIn("infra/identity-zitadel/.terraform.lock.hcl", config)
 
     """--base: an image whose inputs nothing touched since the newest release on the base's line is that release's;
     on a pull request the publisher and the runtime were 762 of the first check run's 893 seconds."""
@@ -206,22 +204,22 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
 
     def test_an_image_s_inputs_are_what_its_dockerfile_copies_and_the_build_s_definitions(self) -> None:
         publisher = self.module.dockerfile_inputs(PUBLISHER[1], PUBLISHER[2])
-        for expected in (f"{TREE}/crates", f"{TREE}/Cargo.lock", f"{TREE}/services", f"{TREE}/contracts",
-                         f"{TREE}/{PUBLISHER[1]}", f"{TREE}/.dockerignore", *self.module.BUILD_DEFINITIONS):
+        for expected in ("crates", "Cargo.lock", "apps/foundation-outbox-publisher", "contracts",
+                         PUBLISHER[1], ".dockerignore", *self.module.BUILD_DEFINITIONS):
             self.assertIn(expected, publisher)
         self.assertFalse([path for path in publisher if "://" in path], "a pinned download is the Dockerfile's own")
         runtime = self.module.dockerfile_inputs(RUNTIME[1], RUNTIME[2])
-        self.assertIn(f"{TREE}/migrations", runtime)
-        self.assertIn(f"{TREE}/orchestration/jobs.v1.json", runtime)
-        self.assertIn(f"{TREE}/contracts", runtime)
+        self.assertIn("migrations", runtime)
+        self.assertIn("orchestration/jobs.v1.json", runtime)
+        self.assertIn("contracts", runtime)
 
     def test_a_change_touches_an_image_by_path_by_directory_or_by_glob(self) -> None:
         runtime = self.module.dockerfile_inputs(RUNTIME[1], RUNTIME[2])
-        self.assertTrue(self.module.touches({f"{TREE}/crates/x/src/lib.rs"}, runtime))
-        self.assertTrue(self.module.touches({f"{TREE}/contracts/lakehouse/hub-lane-family-a.v1.json"}, runtime))
+        self.assertTrue(self.module.touches({"crates/x/src/lib.rs"}, runtime))
+        self.assertTrue(self.module.touches({"contracts/lakehouse/hub-lane-family-a.v1.json"}, runtime))
         self.assertTrue(self.module.touches({"scripts/deploy/foundation-release-admission.py"}, runtime))
-        self.assertFalse(self.module.touches({f"{TREE}/orchestration/deploy/Dockerfile.maintenance"}, runtime))
-        self.assertFalse(self.module.touches({f"{TREE}/orchestration/foundation_dagster/definitions.py"},
+        self.assertFalse(self.module.touches({"orchestration/deploy/Dockerfile.maintenance"}, runtime))
+        self.assertFalse(self.module.touches({"orchestration/foundation_dagster/definitions.py"},
                                              self.module.dockerfile_inputs(PUBLISHER[1], PUBLISHER[2])))
 
     def test_the_raon_image_is_rebuilt_whenever_the_publisher_it_carries_is(self) -> None:
@@ -230,9 +228,9 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         raon = self.module.raon_inputs(PUBLISHER)
         for path in self.module.dockerfile_inputs(PUBLISHER[1], PUBLISHER[2]):
             self.assertIn(path, raon)
-        self.assertIn(f"{TREE}/config/provider-agent-packages.contract.json", raon)
-        self.assertTrue(self.module.touches({f"{TREE}/{self.module.RAON_DOCKERFILE}"}, raon))
-        self.assertTrue(self.module.touches({f"{TREE}/crates/x/src/lib.rs"}, raon))
+        self.assertIn("config/provider-agent-packages.contract.json", raon)
+        self.assertTrue(self.module.touches({self.module.RAON_DOCKERFILE}, raon))
+        self.assertTrue(self.module.touches({"crates/x/src/lib.rs"}, raon))
 
     def inputs(self) -> dict:
         return self.module.image_inputs(PUBLISHER, RUNTIME)
@@ -251,28 +249,28 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         record["images"]["runtime"]["source_commit"] = older
         # The maintenance program, which the code location's copy of orchestration/ holds too: the publisher and the
         # runtime are the release's, each under the commit it was signed for.
-        taken = self.taken({f"{TREE}/orchestration/deploy/maintenance/spark_maintenance.py"}, record)
+        taken = self.taken({"orchestration/deploy/maintenance/spark_maintenance.py"}, record)
         self.assertEqual(sorted(taken), ["publisher", "runtime"])
         self.assertEqual(taken["publisher"]["source_commit"], "c" * 40)
         self.assertEqual(taken["runtime"]["source_commit"], older)
         # A migration reaches the runtime only.
-        self.assertEqual(sorted(self.taken({f"{TREE}/migrations/1_a.sql"}, record)),
+        self.assertEqual(sorted(self.taken({"migrations/1_a.sql"}, record)),
                          ["code-location", "maintenance", "publisher"])
         # A crate reaches the publisher, so the code location that carries it is built again too.
-        self.assertEqual(sorted(self.taken({f"{TREE}/crates/x/src/lib.rs"}, record)), ["maintenance"])
+        self.assertEqual(sorted(self.taken({"crates/x/src/lib.rs"}, record)), ["maintenance"])
         # The extension files the code location carries, and this script, which builds every image.
         self.assertNotIn("code-location", self.taken(
-            {f"{TREE}/contracts/lakehouse/duckdb-extensions.contract.json"}, record))
+            {"contracts/lakehouse/duckdb-extensions.contract.json"}, record))
         self.assertEqual(self.taken({"scripts/deploy/aws-images-build.py"}, record), {})
 
     def test_the_matching_image_is_built_only_when_its_own_files_change(self) -> None:
         # Its Dockerfile, its lock and the training program; a crate or another image's file leaves it.
         record = {"source_commit": "c" * 40, "images": {"matching": {"tag": "t:m", "digest": "sha256:" + "5" * 64}}}
-        for untouched in (f"{TREE}/crates/x/src/lib.rs", f"{TREE}/orchestration/foundation_dagster/maintenance.py",
-                          f"{TREE}/orchestration/deploy/requirements-maintenance.txt"):
+        for untouched in ("crates/x/src/lib.rs", "orchestration/foundation_dagster/maintenance.py",
+                          "orchestration/deploy/requirements-maintenance.txt"):
             self.assertEqual(sorted(self.taken({untouched}, record)), ["matching"], untouched)
         for own in ("Dockerfile.matching", "requirements-matching.txt", "matching/train_masked_lots.py"):
-            self.assertEqual(self.taken({f"{TREE}/orchestration/deploy/{own}"}, record), {}, own)
+            self.assertEqual(self.taken({f"orchestration/deploy/{own}"}, record), {}, own)
 
     def test_with_no_base_record_or_answer_from_git_every_image_is_built(self) -> None:
         self.assertEqual(self.module.reusable(None, self.inputs(), Path(".")), {})

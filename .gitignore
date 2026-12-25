@@ -1,4 +1,4 @@
-# Root ignores (belt-and-suspenders over each area's own .gitignore).
+# Root ignores (belt-and-suspenders over an app's own .gitignore).
 # Rust build output — anywhere in the monorepo, including tools/xtask.
 target/
 
@@ -20,6 +20,7 @@ __pycache__/
 # match, not a longer list of suffixes, because the next backup will be named by
 # whatever tool makes it.
 .env.local.*
+!.env.local.example
 .env.*.local.*
 
 # OpenTofu working files: the working directory, local states, variable files (an address or a key
@@ -33,9 +34,25 @@ infra/aws/.build/
 *.tfvars.json
 *_override.tf
 
+# Map edit store address and writer token for compose; a secret, never committed.
+map-edit.env
+
 # OS / editor cruft
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/
+*.iml
+*.log
+*.rs.bk
+
+# What local tools leave
+.playwright-mcp/
+.wrangler/
+.superpowers/
+.understand-anything/
+.worktrees/
+docker-compose.override.yml
 
 # Internal agent plans/specs stay local; maintained decisions belong in docs/adr or runbooks.
 docs/superpowers/

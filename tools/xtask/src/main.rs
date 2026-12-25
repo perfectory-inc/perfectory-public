@@ -218,7 +218,7 @@ const AREAS: &[Area] = &[
     },
     Area {
         slug: "foundation",
-        dir: "platforms/foundation-platform",
+        dir: ".",
         python_tests: &[
             PythonTests {
                 dir: "apps/foundation-provider-acquisition-worker",
@@ -263,11 +263,11 @@ const AREAS: &[Area] = &[
                     "unittest",
                     "discover",
                     "-s",
-                    "tests/release_admission",
+                    "scripts/deploy",
                     "-p",
                     "test_*.py",
                 ],
-                covers: &["tests/release_admission"],
+                covers: &["scripts/deploy"],
             },
         ],
         node_tests: &[

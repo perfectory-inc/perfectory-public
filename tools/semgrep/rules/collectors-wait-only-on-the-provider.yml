@@ -20,7 +20,7 @@ rules:
         - "/apps/foundation-outbox-publisher/src/*onbid*"
         - "/crates/foundation-publisher-collection/src/**"
         - "/crates/collect/src/**"
-        - "/crates/collection/*/src/**"
+        - "/crates/collection-*/src/**"
       exclude:
         - "tests.rs"
         - "test.rs"

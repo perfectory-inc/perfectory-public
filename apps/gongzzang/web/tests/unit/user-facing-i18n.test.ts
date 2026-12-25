@@ -6,7 +6,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const WEB_ROOT = join(process.cwd());
-const REPO_ROOT = join(WEB_ROOT, "..", "..");
+const REPO_ROOT = join(WEB_ROOT, "..");
 const SCAN_ROOTS = [
   join(WEB_ROOT, "app"),
   join(WEB_ROOT, "components"),

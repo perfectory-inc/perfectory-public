@@ -2,19 +2,19 @@
 status: current
 owner: intelligence-platform
 doc_type: README
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-25
 ---
 
-# Intelligence Platform
+# AI 노드와 문서 추출
 
 문서에서 글자와 사실을 뽑는 작업과, 그 작업이 부르는 로컬 모델 호스트의 설정이다.
 
 ```text
-intelligence-platform/
-├── jobs/document_text   산단 고시 첨부에서 쪽 글자와 사실을 뽑는 작업(Python)
-├── jobs/model_runtime   모델 가중치 받기·확인, 런타임 견줌
-├── infra/ai-node        AI 노드 설정(Ansible)
-└── config/              위 셋이 읽는 계약과 예시 env
+apps/document-text/     산단 고시 첨부에서 쪽 글자와 사실을 뽑는 작업(Python)과 그 계약
+infra/ai-node/
+├── site.yml            AI 노드 설정(Ansible)
+├── model_runtime/      모델 가중치 받기·확인, 런타임 견줌
+└── config/             노드와 런타임의 계약, 예시 env
 ```
 
 - 결과 표(`intelligence.document_*`)를 싣는 것은 Foundation 의 레인이다

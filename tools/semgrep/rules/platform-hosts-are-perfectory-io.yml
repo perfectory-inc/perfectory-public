@@ -18,7 +18,7 @@ rules:
       config/cdn-front-door.contract.json); gongzzang.app belongs to the product.
     paths:
       include:
-        - /apps/*/wrangler*.jsonc
+        - /apps/edge/*/wrangler*.jsonc
         - /jobs/*.json
         - /datasets/**/*.json
         - /config/*.json

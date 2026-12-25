@@ -55,15 +55,12 @@ const TABLES: [&str; 4] = [
 ];
 
 /// The store's prefix, read through the pointer the intelligence contract names into foundation's
-/// (`platforms/foundation-platform/<file>#/<path>`).
+/// (`<file>#/<path>`).
 pub(crate) fn media_prefix(platform: &Path, extraction: &Value) -> anyhow::Result<String> {
     let pointer = extraction["inputs"]["media_store"]["object_prefix_from"]
         .as_str()
         .context("the extraction contract names no inputs.media_store.object_prefix_from")?;
     let (relative, fragment) = pointer.split_once('#').unwrap_or((pointer, ""));
-    let relative = relative
-        .strip_prefix("platforms/foundation-platform/")
-        .unwrap_or(relative);
     let path = platform.join(relative);
     let mut value: &Value = &serde_json::from_slice(
         &std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?,

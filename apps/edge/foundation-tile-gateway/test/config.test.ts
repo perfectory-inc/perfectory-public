@@ -55,9 +55,9 @@ describe("generated Wrangler configuration", () => {
     await mkdir(parent, { recursive: true });
     const fixture = await mkdtemp(join(parent, "tile-config-"));
     try {
-      const script = join(fixture, "services/gateway/scripts/render-wrangler-config.mjs");
+      const script = join(fixture, "apps/edge/gateway/scripts/render-wrangler-config.mjs");
       const contract = join(fixture, "config/r2-connections.contract.json");
-      const output = join(fixture, "services/gateway/wrangler.jsonc");
+      const output = join(fixture, "apps/edge/gateway/wrangler.jsonc");
       await mkdir(dirname(script), { recursive: true });
       await mkdir(dirname(contract), { recursive: true });
       await copyFile(new URL("../scripts/render-wrangler-config.mjs", import.meta.url), script);

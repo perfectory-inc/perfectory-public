@@ -1,0 +1,29 @@
+# The build context of the platform's own images (apps/foundation-*, orchestration/deploy). An image of another app
+# names what it takes in its own <Dockerfile>.dockerignore, which BuildKit reads instead of this file.
+.env
+.env.*
+!.env.example
+!.env.local.example
+.git
+.github
+.pytest_cache
+.superpowers
+.understand-anything
+target
+**/__pycache__
+**/.pytest_cache
+**/tests
+**/*.pyc
+**/*.pyo
+**/*.pyd
+node_modules
+dist
+build
+apps/dawneer
+apps/document-text
+apps/edge
+apps/gongzzang
+apps/identity
+e2e
+packages
+tools

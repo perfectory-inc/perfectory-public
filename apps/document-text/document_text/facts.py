@@ -26,14 +26,12 @@ from pathlib import Path
 
 from .pages import Page, citation_holds
 
-KSIC = Path(__file__).resolve().parents[3] / "config" / "ksic-divisions.json"
+KSIC = Path(__file__).resolve().parents[1] / "config" / "ksic-divisions.json"
 
 TOTAL_LABELS = {"계", "합계", "총계", "총면적"}
 # 지목 28종의 정식 이름·부호와 문서가 쓰는 다른 표기: 플랫폼의 표 하나에서 읽는다 (SSOT 14).
-# The repo and the image lay the platforms out alike (platforms/ and /opt), so one path serves both.
-LAND_CATEGORIES = (
-    Path(__file__).resolve().parents[4] / "foundation-platform" / "config" / "land-categories.contract.json"
-)
+# The image keeps the table as far above this package as the repository does, so one path serves both.
+LAND_CATEGORIES = Path(__file__).resolve().parents[3] / "config" / "land-categories.contract.json"
 
 
 def _jimok() -> set[str]:

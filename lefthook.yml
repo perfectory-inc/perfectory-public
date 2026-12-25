@@ -154,6 +154,6 @@ checks:
       run: python3 scripts/ci/aqua.py exec -- jscpd --baseline-from-ref origin/main --fail-on-new-clones=0 --new-only
     # A published document's schema changes only by a compatible revision.
     schema-registry:
-      run: python3 scripts/schema_registry.py check --platform platforms/foundation-platform --base origin/main
+      run: python3 scripts/schema_registry.py check --base origin/main
     undone-commits:
       run: python3 scripts/ci/undone_commits.py

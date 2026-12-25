@@ -37,25 +37,22 @@ import subprocess
 import sys
 from pathlib import Path
 
-AREA = "platforms/foundation-platform"
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / AREA / "orchestration" / "redaction"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import change_scope  # noqa: E402
 import declared_definitions  # noqa: E402  (scripts/catalog, on the path change_scope set)
 
-CONTRACTS = f"{AREA}/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-JOB_DEFINITIONS = f"{AREA}/jobs"
-# Where the job definitions were at older commits (a base before the repository layout overhaul).
-OLD_DEFINITIONS = (f"{AREA}/definitions", f"{AREA}/platform/definitions")
-DATASETS = f"{AREA}/datasets"
-FAMILIES = f"{AREA}/contracts/lakehouse"
-CATALOG = f"{AREA}/config/lakekeeper-prod.contract.json"
-DECLARATION = f"{AREA}/config/lakekeeper-declaration.v1.json"
-PLATFORM = f"{AREA}/config/aws-platform.contract.json"
-JOBS = f"{AREA}/orchestration/jobs.v1.json"
-DATA_CONTRACTS = f"{AREA}/generated/data-contracts"
+CONTRACTS = "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+JOB_DEFINITIONS = "jobs"
+DATASETS = "datasets"
+FAMILIES = "contracts/lakehouse"
+CATALOG = "config/lakekeeper-prod.contract.json"
+DECLARATION = "config/lakekeeper-declaration.v1.json"
+PLATFORM = "config/aws-platform.contract.json"
+JOBS = "orchestration/jobs.v1.json"
+DATA_CONTRACTS = "generated/data-contracts"
 # Where a reader of a column lives: code and the definitions consumers declare their reads in. A generated contract
 # artifact, a data contract and a document name a column without reading it.
 READER_FILES = ["*.rs", "*.py", "*.sql", "*.ts", "*.tsx", "*.js", f"{JOB_DEFINITIONS}/*.definition.json",
@@ -221,7 +218,7 @@ def held_at(root: Path, base: str) -> set[str]:
     contracts = (at_base(root, base, CONTRACTS) or {}).get("contracts", {})
     named = {declared_definitions.kebab(table.replace(".", "-")): table for table in contracts}
     held = {asset.get("table_name") or named.get(asset.get("id"))
-            for directory in (JOB_DEFINITIONS, *OLD_DEFINITIONS, DATASETS)
+            for directory in (JOB_DEFINITIONS, DATASETS)
             for definition in documents(directory, lambda name: name.endswith(".definition.json"))
             for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper"} - {None}
     families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))

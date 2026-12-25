@@ -56,7 +56,7 @@ description = "Naver Maps client-ID placeholder in the checked-in environment ex
 condition = "AND"
 regexTarget = "secret"
 paths = [
-  '''^products/gongzzang/\.env\.example$''',
+  '''^(apps|products)/gongzzang/\.env\.example$''',
 ]
 regexes = [
   '''^replace_with_naver_maps_client_id$''',
@@ -68,7 +68,7 @@ description = "Known-bad production session-secret fixture enforced by the env v
 condition = "AND"
 regexTarget = "secret"
 paths = [
-  '''^products/gongzzang/apps/web/lib/env\.ts$''',
+  '''^(apps/gongzzang/web|products/gongzzang/apps/web)/lib/env\.ts$''',
 ]
 regexes = [
   '''^ci-placeholder-secret-32-bytes-padding-ok$''',
@@ -81,7 +81,7 @@ description = "Synthetic Naver client IDs used by env-validation unit tests."
 condition = "AND"
 regexTarget = "secret"
 paths = [
-  '''^products/gongzzang/apps/web/tests/unit/env\.test\.ts$''',
+  '''^(apps/gongzzang/web|products/gongzzang/apps/web)/tests/unit/env\.test\.ts$''',
 ]
 regexes = [
   '''^naver-client$''',
@@ -96,8 +96,8 @@ regexTarget = "secret"
 # Both paths are required: the scan runs in `all` mode, so it reads the working tree at the
 # current path and every commit at the path the file had before 0222299f moved it.
 paths = [
-  '''^products/gongzzang/apps/web/tests/setup\.ts$''',
-  '''^products/gongzzang/apps/web/tests/unit/setup\.ts$''',
+  '''^(apps/gongzzang/web|products/gongzzang/apps/web)/tests/setup\.ts$''',
+  '''^(apps/gongzzang/web|products/gongzzang/apps/web)/tests/unit/setup\.ts$''',
 ]
 regexes = [
   '''^test-secret-placeholder-32-chars-x$''',
@@ -110,8 +110,8 @@ condition = "AND"
 regexTarget = "secret"
 # Both paths are required: see the session-secret allowlist above.
 paths = [
-  '''^products/gongzzang/apps/web/tests/setup\.ts$''',
-  '''^products/gongzzang/apps/web/tests/unit/setup\.ts$''',
+  '''^(apps/gongzzang/web|products/gongzzang/apps/web)/tests/setup\.ts$''',
+  '''^(apps/gongzzang/web|products/gongzzang/apps/web)/tests/unit/setup\.ts$''',
 ]
 regexes = [
   '''^test-naver-client$''',

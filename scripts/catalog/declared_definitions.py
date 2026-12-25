@@ -325,7 +325,7 @@ BUCKET_SPELLINGS = (
     (".env.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
     (".env.local.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
 )
-WRANGLER_BUCKETS = ("apps/*/wrangler*.jsonc", r'"bucket_name": "([^"]+)"')
+WRANGLER_BUCKETS = ("apps/edge/*/wrangler*.jsonc", r'"bucket_name": "([^"]+)"')
 
 
 def bucket_spellings(root):

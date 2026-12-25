@@ -1,5 +1,5 @@
 {
-  "$comment": "Foundation 이 intelligence platform 에 넘기는 문서와, intelligence 가 돌려주는 텍스트·사실의 계약 하나. 문서 텍스트 작업(jobs/document_text)이 이 파일을 읽는다. 각 표는 쓰는 쪽이 하나다: inputs 는 foundation 만 쓰고 intelligence 는 읽기만, outputs 는 intelligence 만 쓰고 foundation 은 읽기만 한다. 두 쪽이 함께 쓰는 표는 없다.",
+  "$comment": "Foundation 이 intelligence platform 에 넘기는 문서와, intelligence 가 돌려주는 텍스트·사실의 계약 하나. 문서 텍스트 작업(apps/document-text)이 이 파일을 읽는다. 각 표는 쓰는 쪽이 하나다: inputs 는 foundation 만 쓰고 intelligence 는 읽기만, outputs 는 intelligence 만 쓰고 foundation 은 읽기만 한다. 두 쪽이 함께 쓰는 표는 없다.",
   "schema_version": "intelligence-platform.document-extraction.v1",
   "inputs": {
     "attachment_index": {
@@ -36,7 +36,7 @@
       "methods": ["text_layer", "ocr"]
     },
     "document_fact": {
-      "$comment": "사실 한 줄 = 값 하나와 그 인용 하나(jobs/document_text/document_text/fact_run.py). rule 이 먼저, 규칙이 못 닫은 토지이용계획 표만 local_llm. 쓰인 사실은 모두 check 하나를 통과했다: table_total(표의 용지 행 합이 합계와 같고 구성비가 면적/합계와 같다), ksic_name(코드가 KSIC 중분류이고 적힌 이름이 그 이름이다), row_sequence(토지조서 행 번호가 빠짐없이 이어지고 편입면적 ≤ 공부면적), unit_and_label(분양가 이름과 원/㎡ 단위가 한 줄에). OCR 쪽의 값은 table_total 이 아니면 '+vision' 이 붙어야 한다(쪽 그림을 읽은 비전 모델이 같은 숫자를 읽었다). text_extractor_version 은 인용이 가리키는 쪽 텍스트의 판이다. accuracy_gate.measured 에서 문을 넘긴 (fact_kind, method, page_method) 만 foundation 이 화면에 싣는다.",
+      "$comment": "사실 한 줄 = 값 하나와 그 인용 하나(apps/document-text/document_text/fact_run.py). rule 이 먼저, 규칙이 못 닫은 토지이용계획 표만 local_llm. 쓰인 사실은 모두 check 하나를 통과했다: table_total(표의 용지 행 합이 합계와 같고 구성비가 면적/합계와 같다), ksic_name(코드가 KSIC 중분류이고 적힌 이름이 그 이름이다), row_sequence(토지조서 행 번호가 빠짐없이 이어지고 편입면적 ≤ 공부면적), unit_and_label(분양가 이름과 원/㎡ 단위가 한 줄에). OCR 쪽의 값은 table_total 이 아니면 '+vision' 이 붙어야 한다(쪽 그림을 읽은 비전 모델이 같은 숫자를 읽었다). text_extractor_version 은 인용이 가리키는 쪽 텍스트의 판이다. accuracy_gate.measured 에서 문을 넘긴 (fact_kind, method, page_method) 만 foundation 이 화면에 싣는다.",
       "table": "intelligence.document_fact",
       "key": ["sha256", "extractor_version", "fact_kind", "fact_index"],
       "columns": ["sha256", "extractor_version", "text_extractor_version", "fact_kind", "fact_index", "value_json", "page_number", "char_start", "char_end", "quote", "method", "model", "check", "extracted_at_utc"],
@@ -69,7 +69,7 @@
         },
         "measured": [
           {"fact_kind": "land_use_area", "method": "rule", "page_method": "text_layer", "extractor_version": "land-use-area.v1", "checked": 30, "correct": 30, "measured_on": "2026-12-23",
-           "note": "고시문의 토지이용계획 표를 단지마다 하나 읽는 규칙(jobs/document_text/area_table.py). 한 건은 표 하나이고, 모든 줄의 이름·면적·구성비·상하위를 쪽 그림과 대조해 전부 맞아야 맞은 것으로 센다. 표본은 전국 1,405 단지를 읽은 결과에서 전에 본 적 없는, 묶음 이름이 있는 표 30 개다. 그 뒤 비율을 옛 계획 열에서 고르던 것을 고쳤는데 전국에서 표 3 개의 비율만 바뀌었고(표본에는 없다) 3 개도 대조해 맞는다. 쪽을 넘는 표는 전국 19 개를 모두 따로 대조했다: 1 개가 틀려 규칙을 고쳤고 고친 뒤 19 개가 모두 맞는다. 규칙을 고치면 새 표본으로 다시 잰다."},
+           "note": "고시문의 토지이용계획 표를 단지마다 하나 읽는 규칙(apps/document-text/area_table.py). 한 건은 표 하나이고, 모든 줄의 이름·면적·구성비·상하위를 쪽 그림과 대조해 전부 맞아야 맞은 것으로 센다. 표본은 전국 1,405 단지를 읽은 결과에서 전에 본 적 없는, 묶음 이름이 있는 표 30 개다. 그 뒤 비율을 옛 계획 열에서 고르던 것을 고쳤는데 전국에서 표 3 개의 비율만 바뀌었고(표본에는 없다) 3 개도 대조해 맞는다. 쪽을 넘는 표는 전국 19 개를 모두 따로 대조했다: 1 개가 틀려 규칙을 고쳤고 고친 뒤 19 개가 모두 맞는다. 규칙을 고치면 새 표본으로 다시 잰다."},
           {"fact_kind": "invited_industry", "method": "rule", "page_method": "text_layer", "checked": 30, "correct": 30, "measured_on": "2026-11-11"},
           {"fact_kind": "parcel_lot", "method": "rule", "page_method": "text_layer", "checked": 30, "correct": 30, "measured_on": "2026-11-11"}
         ]
@@ -124,7 +124,7 @@
   "containers": {
     "document_text": {
       "image": "intelligence-document-text:local",
-      "image_from": "jobs/document_text/Dockerfile; the release built it through compose.document-jobs.yml until the host jobs were deleted (2026-12-18), and builds it no more",
+      "image_from": "apps/document-text/Dockerfile; the release built it through compose.document-jobs.yml until the host jobs were deleted (2026-12-18), and builds it no more",
       "memory_limit": "1280m",
       "memory_reason": "1.5 x the measured peak, rounded up: 2026-11-20, with the pages drawn at ocr_raster_dpi 300 first, the 5 documents the 2564m cap still killed and 3 of the largest 2026-11-19 ones, every page OCR'd with the image's packages (ocrmypdf 16.7.0, Tesseract 5.5.0, Ghostscript 10.05.1), ocr_jobs 4: highest container anon 759 MiB; LibreOffice's largest 777 MiB (2026-11-11); plus the run and worker processes (~75 MiB) = 852 MiB -> x1.5 = 1278 -> 1280m. Raising ocr_jobs or ocr_raster_dpi means measuring again.",
       "cpus": 4,

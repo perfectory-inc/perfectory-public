@@ -10,10 +10,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const CATALOG_OPENAPI = resolve(
-  here,
-  "../../../generated/openapi/catalog.v1.json",
-);
+export const CATALOG_OPENAPI = resolve(here, "../../../generated/openapi/catalog.v1.json");
 export const OUTPUT = resolve(here, "../web/lib/complexes/catalog-values.generated.ts");
 
 /** Exported constant name → the contract schema whose `enum` it carries. */

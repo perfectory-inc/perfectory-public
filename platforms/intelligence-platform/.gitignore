@@ -1,7 +1,0 @@
-.superpowers/
-.worktrees/
-worktrees/
-.playwright-mcp/
-/.env
-/.env.*
-!/.env.example

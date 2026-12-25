@@ -2,7 +2,7 @@
 status: current
 owner: repository-maintainers
 doc_type: README
-last_reviewed: 2026-11-05
+last_reviewed: 2026-12-25
 ---
 
 # perfectory
@@ -14,15 +14,23 @@ last_reviewed: 2026-11-05
 
 ```text
 perfectory/
-├── apps/gongzzang/                 B2C 산업용 부동산 제품
-├── platforms/foundation-platform/      공공데이터·카탈로그·레이크하우스 SSOT
-├── apps/identity/        직원·서비스 인증과 인가 정책
-├── infra/ai-node/    문서 글자·사실 뽑기와 AI 노드 설정
-├── apps/dawneer/                   직원 통합 콘솔
-├── docs/                               기술 스택 기준표·공공데이터 카탈로그
-├── scripts/                            검증·가드·생성기
-├── tools/                              버전 핀·CI 계약·xtask
-└── .github/                            전역 CI/CD
+├── apps/            실행되는 것
+│   ├── foundation-*     플랫폼의 API(카탈로그·데이터·매물·회원)와 자료 파이프라인의 실행 파일
+│   ├── edge/            Cloudflare Worker 서빙 관문 (by-pnu·map-edit·profile·tile)
+│   ├── document-text/   산단 고시 첨부에서 쪽 글자와 사실을 뽑는 작업
+│   ├── identity/        직원·서비스 인증과 인가 정책
+│   ├── gongzzang/       B2C 산업용 부동산 제품
+│   └── dawneer/         직원 통합 콘솔
+├── crates/          플랫폼의 Rust 라이브러리
+├── packages/        웹들이 같이 쓰는 부품
+├── orchestration/   Dagster 정의
+├── datasets/ · jobs/ · contracts/ · config/   사람이 고치는 계약: 자료·작업·표 모양·설정
+├── generated/       위에서 만들어 낸 것
+├── migrations/      플랫폼 DB
+├── infra/           AWS·Cloudflare·AI 노드
+├── e2e/             출시할 이미지로 처음부터 끝까지 도는 시험
+├── docs/            기술 스택 기준표·공공데이터 카탈로그
+├── scripts/ · tools/ · .github/   검증·생성기·버전 핀·CI
 ```
 
 ## 시작 순서
@@ -34,10 +42,24 @@ perfectory/
 ## 영역 진입점
 
 - [Gongzzang](./apps/gongzzang/README.md)
-- [Foundation](./README.md)
+- [플랫폼의 Rust 라이브러리](./crates/README.md)
 - [Identity](./apps/identity/README.md)
-- [Intelligence](./infra/ai-node/README.md)
+- [AI 노드와 문서 추출](./infra/ai-node/README.md)
 - [Dawneer](./apps/dawneer/README.md)
+
+## 로컬 개발
+
+Rust 버전은 `tools/technology-versions.contract.json` 의 `rust_toolchain` 이 정본이고 `rust-toolchain.toml` 하나가 자동으로
+적용된다. Docker Desktop 이 필요하다.
+
+```bash
+cp .env.example .env   # placeholder 를 로컬 시크릿으로 교체
+```
+
+시험이 쓰는 데이터베이스는 `cargo xtask integration foundation` 이 스스로 띄운다. 서비스 전체를 운영과 같은 이미지·역할·권한으로
+띄우는 것은 [`e2e/run.sh`](./e2e/run.sh) 하나다. `docker-compose.yml` 은 런타임 이미지를 굽는 정의만 가진다.
+
+`apps/edge` 의 Worker 들은 pnpm 작업공간 하나이고 어느 Worker 폴더에서 `pnpm install` 을 해도 전부 설치된다.
 
 ## 공통 기준
 

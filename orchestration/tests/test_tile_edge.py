@@ -104,7 +104,7 @@ class TheManifestAsset(unittest.TestCase):
 
     def test_no_step_that_moves_a_release_writes_the_manifest_itself(self):
         root = PLATFORM
-        callers = {path.name for area in ("crates", "services") for path in (root / area).glob("**/src/**/*.rs")
+        callers = {path.name for area in ("crates", "apps") for path in (root / area).glob("foundation-*/src/**/*.rs")
                    if "publish_active_runtime_manifest(" in path.read_text(encoding="utf-8")}
         self.assertEqual(callers, {"vector_tile_manifest.rs", "lakehouse_tile_bake_assets.rs"})
         assets = (root / "crates" / "foundation-publisher-tiles" / "src" / "lakehouse_tile_bake_assets.rs").read_text(encoding="utf-8")

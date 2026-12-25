@@ -19,23 +19,17 @@ rules:
       silver.parcel_boundary; the old name stays only on rows written before the switch.
     paths:
       include:
-        - /platforms/**/*.rs
-        - /platforms/**/*.py
-        - /platforms/**/*.sql
-        - /platforms/**/*.sh
-        - /platforms/**/*.json
-        - /platforms/**/*.yaml
-        - /platforms/**/*.yml
-        - /platforms/**/*.conf
-        - /products/**/*.rs
-        - /products/**/*.ts
-        - /products/**/*.tsx
-        - /consoles/**/*.ts
-        - /consoles/**/*.tsx
-        - /scripts/**/*.py
-        - /scripts/**/*.sh
-        - /scripts/**/*.sql
+        - /apps/**
+        - /config/**
+        - /contracts/**
+        - /crates/**
+        - /datasets/**
+        - /generated/**
+        - /infra/**
+        - /jobs/**
+        - /orchestration/**
+        - /scripts/**
         - /tools/semgrep/rules/parcel-boundary-final-name.rs
       exclude:
-        - /platforms/*/migrations/
+        - /apps/identity/migrations/
     pattern-regex: (?<!r2\.)(\bsilver\.parcel_boundaries\b|`silver`\.`parcel_boundaries`)

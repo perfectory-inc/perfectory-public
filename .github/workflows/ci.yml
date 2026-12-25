@@ -87,7 +87,7 @@ jobs:
         uses: ./.github/actions/rust-setup
         with:
           workspaces: |
-            platforms/foundation-platform
+            .
             tools/xtask
           shared-key: rust-quality-dependencies
           save: main
@@ -110,17 +110,17 @@ jobs:
         if: ${{ failure() }}
         working-directory: .
         run: |
-          for writer in platforms/*/target/debug/export-*-openapi; do
+          for writer in {.,apps/*}/target/debug/export-*-openapi; do
             [ -x "$writer" ] || continue
             document="$(basename "$writer" -openapi)"
             "$writer" "${writer%/target/*}/generated/openapi/${document#export-}.v1.json"
           done
-          git add --intent-to-add -- '*/generated/openapi/*.json'
-          changed="$(git diff --name-only -- '*/generated/openapi/*.json')"
+          git add --intent-to-add -- 'generated/openapi/*.json' '*/generated/openapi/*.json'
+          changed="$(git diff --name-only -- 'generated/openapi/*.json' '*/generated/openapi/*.json')"
           [ -n "$changed" ] || exit 0
           mkdir -p "$RUNNER_TEMP/api-documents"
           xargs cp --parents -t "$RUNNER_TEMP/api-documents" <<<"$changed"
-          echo "::notice title=New API documents::At the repository root: gh run download $GITHUB_RUN_ID -n api-documents-$GITHUB_JOB -D target/api-$GITHUB_RUN_ID && cp -r target/api-$GITHUB_RUN_ID/platforms ."
+          echo "::notice title=New API documents::At the repository root: gh run download $GITHUB_RUN_ID -n api-documents-$GITHUB_JOB -D target/api-$GITHUB_RUN_ID && cp -r target/api-$GITHUB_RUN_ID/. ."
       - &api-documents-upload
         name: Upload the API documents this code makes
         if: ${{ failure() }}
@@ -213,12 +213,12 @@ jobs:
         run: cargo xtask ci install-cargo-deny
         working-directory: .
       - name: cargo-deny
-        run: cargo xtask ci cargo-deny platforms/foundation-platform --locked --hide-inclusion-graph
+        run: cargo xtask ci cargo-deny . --locked --hide-inclusion-graph
       - name: SBOM
         run: |
           python3 scripts/ci/aqua.py install syft
           mkdir -p target/supply-chain-tools
-          python3 scripts/ci/aqua.py exec -- syft dir:platforms/foundation-platform --exclude='./target/**' \
+          python3 scripts/ci/aqua.py exec -- syft dir:. --exclude='./target/**' --exclude='./apps/{identity,dawneer,gongzzang}/**' --exclude='./tools/**' \
             --source-name=foundation-platform --source-version="$GITHUB_SHA" \
             --output=cyclonedx-json=target/supply-chain-tools/cyclonedx-bom.json
       - name: Upload the SBOM
@@ -255,12 +255,11 @@ jobs:
         uses: ./.github/actions/rust-setup
         with:
           workspaces: |
-            platforms/foundation-platform
+            .
             tools/xtask
           shared-key: rust-quality-dependencies
           save: never
       - name: Run migrations through the production runner
-        working-directory: platforms/foundation-platform
         run: FOUNDATION_MIGRATOR_DATABASE_URL="$DATABASE_URL" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
       - name: Run the tests that need a database
         env:
@@ -731,20 +730,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/ci/gitleaks-scan.sh
       # squawk publishes no Windows binary, so it runs here alone: a migration this branch adds breaks nothing the
-      # running release reads (.squawk.toml). A merged migration is never edited, so it is not judged again. A Worker's
-      # own (services/) are SQLite's, for D1.
+      # running release reads (.squawk.toml). A merged migration is never edited, so it is not judged again, nor when
+      # its folder moves. A Worker's own (apps/edge/) are SQLite's, for D1.
       - name: Migrations only add
         if: ${{ !cancelled() }}
         run: |
-          git diff --name-only --diff-filter=d origin/main... -- '*/migrations/*.sql' ':!*/apps/*' \
+          git diff --name-only --find-renames=100% --diff-filter=dr origin/main... -- 'migrations/*.sql' '*/migrations/*.sql' ':!apps/edge/*' \
             | xargs -r python3 scripts/ci/aqua.py exec -- squawk --config .squawk.toml
       # PostgreSQL takes every area's migrations in order: on 2026-12-21 an index over a STABLE function passed its
       # branch, and every deploy stopped at the migrate step.
       - name: Apply each area's migrations to an empty database
         if: ${{ !cancelled() }}
         run: |
-          for folder in $(git ls-files '*/migrations/*.sql' ':!*/apps/*' | xargs -n1 dirname | sort -u); do
-            database="$(basename "$(dirname "$folder")" | tr - _)"
+          for folder in $(git ls-files 'migrations/*.sql' '*/migrations/*.sql' ':!apps/edge/*' | xargs -n1 dirname | sort -u); do
+            database="db_$(tr -c 'a-z0-9\n' _ <<< "$folder")"
             createdb "$database"
             for file in "$folder"/*.sql; do
               psql -d "$database" -qX -v ON_ERROR_STOP=1 --single-transaction -f "$file"

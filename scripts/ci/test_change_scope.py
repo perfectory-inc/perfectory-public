@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -52,7 +53,7 @@ class Fixture:
         test.addCleanup(shutil.rmtree, self.root)
         self.contract = {
             "path_sets": {
-                "example": ["platforms/example/**", "tools/xtask/**", ".cargo/config.toml", "rust-toolchain.toml"],
+                "example": ["apps/example/**", "tools/xtask/**", ".cargo/config.toml", "rust-toolchain.toml"],
             },
             "jobs": {
                 "build": {"workflow": "example-ci.yml", "paths": ["@example"]},
@@ -61,14 +62,14 @@ class Fixture:
             "crates": {"run_all": ["rust-toolchain.toml"], "run_all_in_workspace": [".cargo/config.toml"]},
         }
         self.files = {
-            "platforms/example/src/lib.rs": "",
+            "apps/example/src/lib.rs": "",
             "tools/xtask/src/main.rs": "",
             ".cargo/config.toml": "",
             "rust-toolchain.toml": "",
             "scripts/ci/example-setup.sh": "",
             "docs/guide.md": "",
-            "tools/areas.contract.json": json.dumps({"areas": [{"dir": "platforms/example"}]}),
-            "platforms/other/src/lib.rs": "",
+            "tools/areas.contract.json": json.dumps({"areas": [{"dir": "apps/example"}]}),
+            "apps/other/src/lib.rs": "",
             ".github/workflows/guard.yml": ON_BLOCK + "jobs:\n" + PLAN_JOB.replace("example-ci.yml", "guard.yml")
             + "  guard:\n    needs: [plan]\n" + f"    if: {cs.job_if('guard')}\n" + "    runs-on: ubuntu-24.04\n",
         }
@@ -135,19 +136,19 @@ class DecideTest(unittest.TestCase):
     def test_an_area_no_job_takes_or_owns_is_refused(self) -> None:
         fixture = Fixture(self)
         self.assertEqual(fixture.errors(), [])
-        fixture.files["tools/areas.contract.json"] = json.dumps({"areas": [{"dir": "platforms/example"}, {"dir": "platforms/other"}]})
-        self.assertEqual(fixture.errors(), ["no job takes or owns area platforms/other/**"])
+        fixture.files["tools/areas.contract.json"] = json.dumps({"areas": [{"dir": "apps/example"}, {"dir": "apps/other"}]})
+        self.assertEqual(fixture.errors(), ["no job takes or owns area apps/other/**"])
 
     def test_a_declared_crate_read_must_name_a_file_or_directory(self) -> None:
         fixture = Fixture(self)
-        fixture.contract["crates"]["reads"] = {"$comment": "why", "kernel": ["platforms/example/src"]}
+        fixture.contract["crates"]["reads"] = {"$comment": "why", "kernel": ["apps/example/src"]}
         self.assertEqual(fixture.errors(), [])
-        fixture.contract["crates"]["reads"] = {"kernel": ["platforms/example/gone"], "api": []}
+        fixture.contract["crates"]["reads"] = {"kernel": ["apps/example/gone"], "api": []}
         self.assertEqual(
             fixture.errors(),
             [
                 "crates.reads.api must be a non-empty list of paths",
-                "crates.reads.kernel: `platforms/example/gone` names no file or directory of the checkout (stale)",
+                "crates.reads.kernel: `apps/example/gone` names no file or directory of the checkout (stale)",
             ],
         )
 
@@ -156,11 +157,11 @@ class DecideTest(unittest.TestCase):
         self.assertFalse(Fixture(self).decide("pull_request", {"docs/guide.md"}))
 
     def test_path_no_area_claims_runs_everything(self) -> None:
-        self.assertTrue(Fixture(self).decide("pull_request", {"platforms/other/src/lib.rs"}))
+        self.assertTrue(Fixture(self).decide("pull_request", {"apps/other/src/lib.rs"}))
         self.assertTrue(Fixture(self).decide("pull_request", {"docs/guide.md", "lychee.toml"}))
 
     def test_area_change_runs(self) -> None:
-        self.assertTrue(Fixture(self).decide("pull_request", {"platforms/example/src/lib.rs"}))
+        self.assertTrue(Fixture(self).decide("pull_request", {"apps/example/src/lib.rs"}))
 
     def test_implicit_inputs_run(self) -> None:
         fixture = Fixture(self)
@@ -185,23 +186,23 @@ class DecideTest(unittest.TestCase):
 
     def test_a_job_that_reaches_a_workspace_runs_only_when_something_of_it_is_selected(self) -> None:
         fixture = Fixture(self)
-        fixture.contract["jobs"]["build"]["reaches"] = "platforms/example"
+        fixture.contract["jobs"]["build"]["reaches"] = "apps/example"
         root = fixture.write()
         contract = cs.load_contract(root)
         for answer in (True, False):
-            found = cs.select_jobs(contract, "example-ci.yml", "pull_request", {"platforms/example/src/lib.rs"},
+            found = cs.select_jobs(contract, "example-ci.yml", "pull_request", {"apps/example/src/lib.rs"},
                                    reaches=lambda _workspace, answer=answer: answer, root=root)
             self.assertEqual("build" in found, answer)
 
     def test_named_file_relative_to_the_default_working_directory(self) -> None:
         fixture = Fixture(self)
-        fixture.files["platforms/example/scripts/e2e.sh"] = ""
+        fixture.files["apps/example/scripts/e2e.sh"] = ""
         fixture.contract["jobs"]["build"]["paths"] = ["rust-toolchain.toml"]
         fixture.workflow(
-            ON_BLOCK + "jobs:\n  build:\n    defaults:\n      run:\n        working-directory: platforms/example\n"
+            ON_BLOCK + "jobs:\n  build:\n    defaults:\n      run:\n        working-directory: apps/example\n"
             "    steps:\n      - run: bash scripts/e2e.sh\n"
         )
-        self.assertTrue(fixture.decide("pull_request", {"platforms/example/scripts/e2e.sh"}))
+        self.assertTrue(fixture.decide("pull_request", {"apps/example/scripts/e2e.sh"}))
 
     def test_named_file_written_from_the_checkout_root(self) -> None:
         """2026-11-19, #1510: three workflows run `"$GITHUB_WORKSPACE/scripts/ci/<name>.sh"` and a
@@ -398,8 +399,8 @@ class CheckTest(unittest.TestCase):
 
     def test_stale_glob_is_refused(self) -> None:
         fixture = Fixture(self)
-        fixture.contract["path_sets"]["example"].append("platforms/gone/**")
-        self.assertRejected(fixture, "`platforms/gone/**` names no tracked file")
+        fixture.contract["path_sets"]["example"].append("apps/gone/**")
+        self.assertRejected(fixture, "`apps/gone/**` names no tracked file")
 
     def test_an_xtask_job_must_take_xtask_inputs(self) -> None:
         fixture = Fixture(self)
@@ -488,23 +489,22 @@ class MainOnlyTest(unittest.TestCase):
                 self.select("refs/heads/main", unknown, "workflow_dispatch")
 
     def test_a_branch_runs_the_database_tests_its_rust_or_sql_reaches(self) -> None:
-        area = "platforms/foundation-platform"
         reached = (
-            f"{area}/migrations/20260719000001_foundation_platform_schema.sql",
-            f"{area}/infra/aws-base/foundation-runtime-grants-aws.sql",
+            "migrations/20260719000001_foundation_platform_schema.sql",
+            "infra/aws-base/foundation-runtime-grants-aws.sql",
             # A crate with a database test, one such a crate is built from, and the test frame itself.
-            f"{area}/crates/foundation-outbox/src/lib.rs",
-            f"{area}/crates/foundation-shared-kernel/src/lib.rs",
-            f"{area}/crates/foundation-disposable-database/src/production.rs",
+            "crates/foundation-outbox/src/lib.rs",
+            "crates/foundation-shared-kernel/src/lib.rs",
+            "crates/foundation-disposable-database/src/production.rs",
         )
         for path in reached:
             with self.subTest(path=path):
                 self.assertTrue((cs.ROOT / path).is_file(), "the example names a file that exists")
-                self.assertTrue(cs.reaches_database_tests(area, [path]))
-        self.assertTrue(cs.reaches_database_tests(area, None), "unknown paths run")
-        self.assertFalse(cs.reaches_database_tests(area, [
-            f"{area}/README.md", f"{area}/Cargo.lock", f"{area}/config/aws-platform.contract.json",
-            f"{area}/infra/aws-base/foundation-database.tf", "apps/gongzzang/web/page.tsx",
+                self.assertTrue(cs.reaches_database_tests(".", [path]))
+        self.assertTrue(cs.reaches_database_tests(".", None), "unknown paths run")
+        self.assertFalse(cs.reaches_database_tests(".", [
+            "README.md", "Cargo.lock", "config/aws-platform.contract.json",
+            "infra/aws-base/foundation-database.tf", "apps/gongzzang/web/page.tsx",
         ]))
 
     def test_a_job_started_by_hand_runs_on_no_other_event(self) -> None:
@@ -577,14 +577,14 @@ class ReadScanTest(unittest.TestCase):
 
     def test_relative_read_outside_the_area_is_refused(self) -> None:
         errors = self.scan(
-            "platforms/example/web/edge.test.ts",
+            "apps/example/web/edge.test.ts",
             'readFileSync(resolve(__dirname, "../../other/contract.json"), "utf8");\n',
-            {"platforms/other/contract.json": "{}"},
+            {"apps/other/contract.json": "{}"},
         )
-        self.assertTrue(any("reads `platforms/other/contract.json`" in e for e in errors), errors)
+        self.assertTrue(any("reads `apps/other/contract.json`" in e for e in errors), errors)
 
     def test_root_relative_read_is_refused_and_listing_it_clears_it(self) -> None:
-        source = "platforms/example/src/lib.rs"
+        source = "apps/example/src/lib.rs"
         text = 'const S: &str = include_str!("../../../docs/guide.md");\n'
         self.assertTrue(any("reads `docs/guide.md`" in e for e in self.scan(source, text)))
         fixture = Fixture(self)
@@ -594,39 +594,39 @@ class ReadScanTest(unittest.TestCase):
 
     def test_directory_is_narrowed_by_the_names_joined_onto_it(self) -> None:
         errors = self.scan(
-            "platforms/example/web/check.mjs",
+            "apps/example/web/check.mjs",
             'const docs = resolve(here, "../../other");\nconst pairs = [["contract.json", "x.d.ts"]];\n',
-            {"platforms/other/contract.json": "{}", "platforms/other/unread.json": "{}"},
+            {"apps/other/contract.json": "{}", "apps/other/unread.json": "{}"},
         )
-        self.assertTrue(any("reads `platforms/other/contract.json`" in e for e in errors), errors)
-        self.assertFalse(any("unread.json" in e or "reads `platforms/other`" in e for e in errors), errors)
+        self.assertTrue(any("reads `apps/other/contract.json`" in e for e in errors), errors)
+        self.assertFalse(any("unread.json" in e or "reads `apps/other`" in e for e in errors), errors)
 
     def test_a_terraform_file_read_from_its_module_or_a_directory_it_names_is_refused(self) -> None:
         errors = self.scan(
-            "platforms/example/infra/main.tf",
+            "apps/example/infra/main.tf",
             'locals {\n  other = "${path.module}/../../other"\n'
             '  one = file("${path.module}/../../other/one.json")\n  two = file("${local.other}/config/two.sql")\n}\n',
-            {"platforms/other/one.json": "{}", "platforms/other/config/two.sql": "", "platforms/other/unread.json": "{}"},
+            {"apps/other/one.json": "{}", "apps/other/config/two.sql": "", "apps/other/unread.json": "{}"},
         )
         for path in ("one.json", "config/two.sql"):
-            self.assertTrue(any(f"reads `platforms/other/{path}`" in e for e in errors), errors)
+            self.assertTrue(any(f"reads `apps/other/{path}`" in e for e in errors), errors)
         self.assertFalse(any("unread.json" in e for e in errors), errors)
 
     def test_a_path_from_the_package_directory_joined_at_run_time_is_refused(self) -> None:
         # 2026-11-11: gongzzang's media_mirrors_foundation.rs, the read #1302 broke without running it.
         errors = self.scan(
-            "platforms/example/crates/kernel/tests/mirror.rs",
+            "apps/example/crates/kernel/tests/mirror.rs",
             'fn other(path: &str) -> String {\n'
             '    std::fs::read_to_string(PathBuf::from("../../../other").join(path)).unwrap()\n'
             "}\n"
             'fn t() { other("crates/kernel/src/media.rs"); }\n',
             {
-                "platforms/example/crates/kernel/Cargo.toml": "[package]\n",
-                "platforms/other/crates/kernel/src/media.rs": "",
-                "platforms/other/crates/kernel/src/unread.rs": "",
+                "apps/example/crates/kernel/Cargo.toml": "[package]\n",
+                "apps/other/crates/kernel/src/media.rs": "",
+                "apps/other/crates/kernel/src/unread.rs": "",
             },
         )
-        self.assertTrue(any("reads `platforms/other/crates/kernel/src/media.rs`" in e for e in errors), errors)
+        self.assertTrue(any("reads `apps/other/crates/kernel/src/media.rs`" in e for e in errors), errors)
         self.assertFalse(any("unread.rs" in e for e in errors), errors)
 
     def test_the_package_directory_is_the_nearest_manifest_above_the_source(self) -> None:
@@ -636,23 +636,23 @@ class ReadScanTest(unittest.TestCase):
         self.assertIsNone(cs.package_dir("z/q.py", tracked))
 
     def test_comment_is_not_a_read(self) -> None:
-        self.assertEqual(self.scan("platforms/example/src/a.rs", '// see "docs/guide.md"\n'), [])
+        self.assertEqual(self.scan("apps/example/src/a.rs", '// see "docs/guide.md"\n'), [])
 
     def test_read_inside_the_area_needs_nothing(self) -> None:
-        self.assertEqual(self.scan("platforms/example/src/b.rs", 'include_str!("lib.rs");\n'), [])
+        self.assertEqual(self.scan("apps/example/src/b.rs", 'include_str!("lib.rs");\n'), [])
 
 
 class CratesTest(unittest.TestCase):
     """Which crates of a workspace a pull request verifies."""
 
-    WS = "platforms/ws"
+    WS = "apps/ws"
     # kernel <- domain <- api; tool depends on nothing; app dev-depends on domain.
     MEMBERS = {
-        "kernel": ("platforms/ws/crates/kernel", set()),
-        "domain": ("platforms/ws/crates/domain", {"kernel"}),
-        "api": ("platforms/ws/services/api", {"domain"}),
-        "app": ("platforms/ws/services/app", {"domain"}),
-        "tool": ("platforms/ws/tools/tool", set()),
+        "kernel": ("apps/ws/crates/kernel", set()),
+        "domain": ("apps/ws/crates/domain", {"kernel"}),
+        "api": ("apps/ws/services/api", {"domain"}),
+        "app": ("apps/ws/services/app", {"domain"}),
+        "tool": ("apps/ws/tools/tool", set()),
     }
     CONTRACT = {
         "crates": {"run_all": ["**/Cargo.lock", "tools/xtask/**"], "run_all_in_workspace": ["Cargo.toml", ".config/**"]}
@@ -662,49 +662,63 @@ class CratesTest(unittest.TestCase):
         return cs.decide_crates(self.CONTRACT, self.WS, event, changed, self.MEMBERS, reads or {})
 
     def test_a_change_in_one_crate_selects_it_and_its_dependents_only(self) -> None:
-        selected, direct, _, _ = self.decide({"platforms/ws/crates/domain/src/lib.rs"})
+        selected, direct, _, _ = self.decide({"apps/ws/crates/domain/src/lib.rs"})
         self.assertEqual(direct, {"domain"})
         self.assertEqual(selected, {"domain", "api", "app"})
 
     def test_a_leaf_crate_selects_itself(self) -> None:
-        selected, _, _, _ = self.decide({"platforms/ws/services/api/tests/route.rs"})
+        selected, _, _, _ = self.decide({"apps/ws/services/api/tests/route.rs"})
         self.assertEqual(selected, {"api"})
 
     def test_a_full_run_trigger_selects_everything(self) -> None:
         for path in (
-            "platforms/ws/Cargo.lock",
-            "platforms/ws/Cargo.toml",
-            "platforms/ws/.config/nextest.toml",
+            "apps/ws/Cargo.lock",
+            "apps/ws/Cargo.toml",
+            "apps/ws/.config/nextest.toml",
             "tools/xtask/src/main.rs",
             cs.CONTRACT,
             cs.SELECTOR,
-            "platforms/ws/src/stray.rs",
+            "apps/ws/src/stray.rs",
         ):
             with self.subTest(path=path):
-                selected, _, _, reason = self.decide({path, "platforms/ws/services/api/src/lib.rs"})
+                selected, _, _, reason = self.decide({path, "apps/ws/services/api/src/lib.rs"})
                 self.assertIsNone(selected, reason)
+
+    def test_the_root_workspace_leaves_the_workspaces_inside_it_to_themselves(self) -> None:
+        contract = cs.load_contract()
+        excluded = tomllib.loads((cs.ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["exclude"]
+        self.assertEqual(contract["crates"]["other_workspaces"], excluded)
+        members = {"kernel": ("crates/kernel", set()), "api": ("apps/api", {"kernel"})}
+
+        def chosen(path):
+            return cs.decide_crates(contract, ".", "pull_request", {path}, members, {})[0]
+
+        self.assertEqual(chosen("crates/kernel/src/lib.rs"), {"kernel", "api"})
+        self.assertEqual(chosen("apps/identity/crates/x/src/lib.rs"), set())
+        self.assertIsNone(chosen("crates/stray.rs"))
+        self.assertIsNone(chosen("clippy.toml"))
 
     def test_events_other_than_a_pull_request_select_everything(self) -> None:
         for event in ("push", "schedule", "workflow_dispatch", ""):
             with self.subTest(event=event):
-                self.assertIsNone(self.decide({"platforms/ws/services/api/src/lib.rs"}, event)[0])
+                self.assertIsNone(self.decide({"apps/ws/services/api/src/lib.rs"}, event)[0])
         self.assertIsNone(self.decide(None)[0])
 
     def test_a_file_outside_every_crate_selects_its_readers(self) -> None:
-        reads = {"api": {"platforms/ws/config/routes.json"}, "kernel": {"platforms/ws/migrations"}}
-        self.assertEqual(self.decide({"platforms/ws/config/routes.json"}, reads=reads)[0], {"api"})
-        selected, direct, _, _ = self.decide({"platforms/ws/migrations/0001_a.sql"}, reads=reads)
+        reads = {"api": {"apps/ws/config/routes.json"}, "kernel": {"apps/ws/migrations"}}
+        self.assertEqual(self.decide({"apps/ws/config/routes.json"}, reads=reads)[0], {"api"})
+        selected, direct, _, _ = self.decide({"apps/ws/migrations/0001_a.sql"}, reads=reads)
         self.assertEqual(direct, {"kernel"})
         self.assertEqual(selected, set(self.MEMBERS) - {"tool"})
 
     def test_a_file_no_crate_reads_selects_nothing(self) -> None:
-        selected, direct, _, _ = self.decide({"platforms/ws/scripts/job.py", "docs/guide.md"})
+        selected, direct, _, _ = self.decide({"apps/ws/scripts/job.py", "docs/guide.md"})
         self.assertEqual((selected, direct), (set(), set()))
 
     def test_member_reads_resolve_quoted_paths_and_deleted_files(self) -> None:
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
-        source = "platforms/ws/services/api/src/lib.rs"
+        source = "apps/ws/services/api/src/lib.rs"
         (root / source).parent.mkdir(parents=True)
         (root / source).write_text(
             'const C: &str = include_str!("../../../config/routes.json");\n'
@@ -712,25 +726,25 @@ class CratesTest(unittest.TestCase):
             encoding="utf-8",
         )
         # routes.json is deleted on this branch: it is in the list only because it changed.
-        tracked = [source, "platforms/ws/config/routes.json", "platforms/ws/migrations/0001_a.sql"]
+        tracked = [source, "apps/ws/config/routes.json", "apps/ws/migrations/0001_a.sql"]
         reads = cs.member_reads(root, self.WS, self.MEMBERS, tracked)
-        self.assertEqual(reads["api"], {"platforms/ws/config/routes.json", "platforms/ws/migrations"})
+        self.assertEqual(reads["api"], {"apps/ws/config/routes.json", "apps/ws/migrations"})
 
     def test_a_declared_directory_selects_its_reader_for_a_file_its_sources_do_not_quote(self) -> None:
         # 2026-11-11 (#1268, run 42959846237): foundation-jobs opens infra/systemd by the job list's
         # names and quotes two test units, so a third unit's edit selected nothing and main failed.
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
-        source = "platforms/ws/tools/tool/src/lib.rs"
+        source = "apps/ws/tools/tool/src/lib.rs"
         (root / source).parent.mkdir(parents=True)
         (root / source).write_text(
             'pub const UNIT_DIR: &str = "infra/systemd";\n#[test]\nfn t() { name("a.service"); }\n', encoding="utf-8"
         )
-        tracked = [source, "platforms/ws/infra/systemd/a.service", "platforms/ws/infra/systemd/b.service"]
+        tracked = [source, "apps/ws/infra/systemd/a.service", "apps/ws/infra/systemd/b.service"]
         reads = cs.member_reads(root, self.WS, self.MEMBERS, tracked)
-        changed = {"platforms/ws/infra/systemd/b.service"}
+        changed = {"apps/ws/infra/systemd/b.service"}
         self.assertEqual(self.decide(changed, reads=reads)[0], set())
-        contract = {"crates": {**self.CONTRACT["crates"], "reads": {"tool": ["platforms/ws/infra/systemd"], "other-ws": ["x"]}}}
+        contract = {"crates": {**self.CONTRACT["crates"], "reads": {"tool": ["apps/ws/infra/systemd"], "other-ws": ["x"]}}}
         for name, paths in cs.declared_reads(contract, self.MEMBERS, reads).items():
             reads[name] |= paths
         self.assertEqual(cs.decide_crates(contract, self.WS, "pull_request", changed, self.MEMBERS, reads)[0], {"tool"})
@@ -739,10 +753,10 @@ class CratesTest(unittest.TestCase):
         # A job list change (a definition) reaches the crates that quote the job list.
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
-        source = "platforms/ws/tools/tool/src/lib.rs"
+        source = "apps/ws/tools/tool/src/lib.rs"
         (root / source).parent.mkdir(parents=True)
         (root / source).write_text('pub const JOB_LIST: &str = "orchestration/jobs.v1.json";\n', encoding="utf-8")
-        generated = "platforms/ws/orchestration/jobs.v1.json"
+        generated = "apps/ws/orchestration/jobs.v1.json"
         self.assertEqual(cs.member_reads(root, self.WS, self.MEMBERS, [source])["tool"], set())
         self.assertEqual(cs.member_reads(root, self.WS, self.MEMBERS, [source, generated])["tool"], {generated})
         self.assertIn("orchestration/jobs.v1.json", cs.checkout_files(cs.ROOT))
@@ -750,7 +764,7 @@ class CratesTest(unittest.TestCase):
     def test_a_test_that_walks_every_crate_reads_every_crate(self) -> None:
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root)
-        source = "platforms/ws/tools/tool/tests/one_caller.rs"
+        source = "apps/ws/tools/tool/tests/one_caller.rs"
         (root / source).parent.mkdir(parents=True)
         (root / source).write_text(
             'for top in ["crates", "services", "unrelated"] {}\n// "tools" in a comment is no read\n'
@@ -758,35 +772,35 @@ class CratesTest(unittest.TestCase):
             encoding="utf-8",
         )
         reads = cs.member_reads(root, self.WS, self.MEMBERS, [source])
-        self.assertEqual(reads["tool"], {"platforms/ws/crates", "platforms/ws/services"})
-        selected, _, _, _ = self.decide({"platforms/ws/services/api/src/lib.rs"}, reads=reads)
+        self.assertEqual(reads["tool"], {"apps/ws/crates", "apps/ws/services"})
+        selected, _, _, _ = self.decide({"apps/ws/services/api/src/lib.rs"}, reads=reads)
         self.assertEqual(selected, {"api", "tool"})
 
     def test_a_walk_over_every_crate_reruns_the_walker_and_not_its_dependents(self) -> None:
         # domain's test walks every crate under services/; a data file inside api changes: api runs
         # (as the crate holding it), domain runs (it reads it), domain's other dependents do not.
-        reads = {"domain": {"platforms/ws/services"}}
-        selected, direct, readers, _ = self.decide({"platforms/ws/services/api/fixtures/example.json"}, reads=reads)
+        reads = {"domain": {"apps/ws/services"}}
+        selected, direct, readers, _ = self.decide({"apps/ws/services/api/fixtures/example.json"}, reads=reads)
         self.assertEqual((direct, readers), ({"api"}, {"domain"}))
         self.assertEqual(selected, {"api", "domain"})
         # A file a crate names itself may be compiled in: that crate's dependents still run.
-        reads = {"domain": {"platforms/ws/services/api/fixtures/example.json"}}
-        selected, direct, _, _ = self.decide({"platforms/ws/services/api/fixtures/example.json"}, reads=reads)
+        reads = {"domain": {"apps/ws/services/api/fixtures/example.json"}}
+        selected, direct, _, _ = self.decide({"apps/ws/services/api/fixtures/example.json"}, reads=reads)
         self.assertEqual(direct, {"api", "domain"})
         self.assertEqual(selected, {"api", "domain", "app"})
 
     def test_a_crate_whose_tests_read_another_crates_source_is_selected_with_it(self) -> None:
         # tool's test reads kernel's source as text: tool runs, but tool's dependents do not.
-        reads = {"tool": {"platforms/ws/crates/kernel/src/lib.rs"}, "api": {"platforms/ws/crates/domain"}}
-        selected, direct, readers, _ = self.decide({"platforms/ws/crates/kernel/src/lib.rs"}, reads=reads)
+        reads = {"tool": {"apps/ws/crates/kernel/src/lib.rs"}, "api": {"apps/ws/crates/domain"}}
+        selected, direct, readers, _ = self.decide({"apps/ws/crates/kernel/src/lib.rs"}, reads=reads)
         self.assertEqual((direct, readers), ({"kernel"}, {"tool"}))
         self.assertEqual(selected, set(self.MEMBERS))
-        _, direct, readers, _ = self.decide({"platforms/ws/crates/domain/src/lib.rs"}, reads=reads)
+        _, direct, readers, _ = self.decide({"apps/ws/crates/domain/src/lib.rs"}, reads=reads)
         self.assertEqual((direct, readers), ({"domain"}, set()), "api is selected as domain's dependent")
 
     def test_a_data_file_inside_a_crate_selects_its_readers_with_their_dependents(self) -> None:
-        reads = {"domain": {"platforms/ws/tools/tool/fixtures/rows.json"}}
-        selected, direct, readers, _ = self.decide({"platforms/ws/tools/tool/fixtures/rows.json"}, reads=reads)
+        reads = {"domain": {"apps/ws/tools/tool/fixtures/rows.json"}}
+        selected, direct, readers, _ = self.decide({"apps/ws/tools/tool/fixtures/rows.json"}, reads=reads)
         self.assertEqual((direct, readers), ({"tool", "domain"}, set()))
         self.assertEqual(selected, {"tool", "domain", "api", "app"})
 
@@ -817,12 +831,11 @@ class RepositoryTest(unittest.TestCase):
                           "it would wait for the next release"])
 
     def test_the_heavy_jobs_take_what_they_are_built_from(self) -> None:
-        area = "platforms/foundation-platform"
         witnesses = {
-            "foundation-dagster": ("scripts/verify/foundation-dagster-aws.sh", f"{area}/orchestration/deploy/Dockerfile.aws",
-                                   f"{area}/orchestration/deploy/requirements-aws.txt", f"{area}/orchestration/jobs.v1.json",
-                                   f"{area}/orchestration/tests/test_dagster_aws_pipes.py"),
-            "foundation-supply-chain": ("deny.toml", f"{area}/Cargo.lock", f"{area}/crates/foundation-contracts/Cargo.toml", "aqua.yaml"),
+            "foundation-dagster": ("scripts/verify/foundation-dagster-aws.sh", "orchestration/deploy/Dockerfile.aws",
+                                   "orchestration/deploy/requirements-aws.txt", "orchestration/jobs.v1.json",
+                                   "orchestration/tests/test_dagster_aws_pipes.py"),
+            "foundation-supply-chain": ("deny.toml", "Cargo.lock", "crates/foundation-contracts/Cargo.toml", "aqua.yaml"),
         }
         contract = cs.load_contract()
         self.assertTrue(contract["jobs"]["foundation-dagster"]["main_only"])
@@ -831,7 +844,7 @@ class RepositoryTest(unittest.TestCase):
                 with self.subTest(job=job, path=path):
                     self.assertIn(job, cs.select_jobs(contract, "ci.yml", "pull_request", {path}))
             with self.subTest(job=job, path="a document"):
-                self.assertNotIn(job, cs.select_jobs(contract, "ci.yml", "pull_request", {f"{area}/README.md"}))
+                self.assertNotIn(job, cs.select_jobs(contract, "ci.yml", "pull_request", {"README.md"}))
 
     def test_the_aws_images_check_run_holds_no_write_and_publishes_nothing(self) -> None:
         text = (cs.ROOT / cs.WORKFLOWS / "ci.yml").read_text(encoding="utf-8")

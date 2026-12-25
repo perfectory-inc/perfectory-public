@@ -19,7 +19,11 @@
 FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS code-versions
 COPY Cargo.toml /platform/Cargo.toml
 COPY crates /platform/crates
-COPY services /platform/services
+COPY apps/foundation-api /platform/apps/foundation-api
+COPY apps/foundation-data-api /platform/apps/foundation-data-api
+COPY apps/foundation-listing-api /platform/apps/foundation-listing-api
+COPY apps/foundation-member-api /platform/apps/foundation-member-api
+COPY apps/foundation-outbox-publisher /platform/apps/foundation-outbox-publisher
 COPY contracts /platform/contracts
 COPY datasets /platform/datasets
 COPY config /platform/config

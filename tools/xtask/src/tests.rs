@@ -818,7 +818,7 @@ fn executed_python_test_count_reads_both_runner_summaries() {
 #[test]
 fn foundation_node_suite_plan_is_owned_by_verify_ssot() {
     let foundation = AREAS.iter().find(|area| area.slug == "foundation").unwrap();
-    let plans = node_test_plans(foundation, Path::new("platforms/foundation-platform"));
+    let plans = node_test_plans(foundation, Path::new(""));
 
     assert_eq!(plans.len(), 4);
     assert_eq!(

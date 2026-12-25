@@ -2,7 +2,7 @@
 //!
 //! What they share is in the base crates (`object-store`, `lakehouse`, `lane`). A lane reaching into another compiles,
 //! and quietly turns two crates that build side by side back into a chain, so a change in one lane
-//! rebuilds the other. The manifests under `crates/publisher/` are the one statement of the graph;
+//! rebuilds the other. The manifests `crates/foundation-publisher-*` are the one statement of the graph;
 //! this test reads them.
 
 use std::path::{Path, PathBuf};
@@ -50,9 +50,9 @@ fn violations(manifests: &[(String, String)]) -> Vec<String> {
     found
 }
 
-fn publisher_crates_dir() -> anyhow::Result<PathBuf> {
+fn crates_dir() -> anyhow::Result<PathBuf> {
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")?;
-    Ok(Path::new(&manifest_dir).join("../../crates/publisher"))
+    Ok(Path::new(&manifest_dir).join("../../crates"))
 }
 
 fn manifest(name: &str, dependencies: &str) -> (String, String) {
@@ -65,15 +65,15 @@ fn manifest(name: &str, dependencies: &str) -> (String, String) {
 #[test]
 fn the_real_publisher_crates_depend_on_none_of_each_other() -> anyhow::Result<()> {
     let mut manifests = Vec::new();
-    for entry in std::fs::read_dir(publisher_crates_dir()?)? {
+    for entry in std::fs::read_dir(crates_dir()?)? {
         let directory = entry?.path();
+        let name = directory
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| anyhow::anyhow!("crate directory without a UTF-8 name"))?
+            .to_owned();
         let path = directory.join("Cargo.toml");
-        if path.is_file() {
-            let name = directory
-                .file_name()
-                .and_then(|name| name.to_str())
-                .ok_or_else(|| anyhow::anyhow!("crate directory without a UTF-8 name"))?
-                .to_owned();
+        if name.starts_with(PREFIX) && path.is_file() {
             manifests.push((name, std::fs::read_to_string(path)?));
         }
     }
@@ -81,7 +81,7 @@ fn the_real_publisher_crates_depend_on_none_of_each_other() -> anyhow::Result<()
     anyhow::ensure!(
         manifests.len() >= 2,
         "no lane crates under {}",
-        publisher_crates_dir()?.display()
+        crates_dir()?.display()
     );
     let found = violations(&manifests);
     anyhow::ensure!(

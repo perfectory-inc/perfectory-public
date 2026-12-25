@@ -20,7 +20,7 @@ sys.path.insert(0, str(HERE))
 import eval_extraction  # noqa: E402
 import fetch_weights  # noqa: E402
 
-CONTRACT = json.loads((HERE.parents[1] / "config/model-runtime.contract.json").read_text(encoding="utf-8"))
+CONTRACT = json.loads((HERE.parent / "config/model-runtime.contract.json").read_text(encoding="utf-8"))
 
 
 def fake_sys(root: pathlib.Path, path: pathlib.Path, name: str, rotational: str) -> pathlib.Path:

@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::{Area, LOCAL_ONLY_SCRIPTS};
+use crate::{Area, AREAS, LOCAL_ONLY_SCRIPTS};
 
 /// What one `cargo test -p <package> <select>` runs: a target of `tests/` (`--test <name>`), or the
 /// tests a package keeps under `src`, in its library and its binaries.
@@ -24,7 +24,15 @@ pub(crate) struct LaneTarget {
 }
 
 /// Where the checks look: every tree that holds an area, a crate, a script or a workflow input.
-const SCAN_ROOTS: &[&str] = &["platforms", "products", "consoles", "tools", "scripts"];
+const SCAN_ROOTS: &[&str] = &[
+    "apps",
+    "crates",
+    "datasets",
+    "infra",
+    "orchestration",
+    "scripts",
+    "tools",
+];
 /// Directories no source lives under.
 const PRUNED: &[&str] = &["target", "node_modules", ".git", ".venv", "__pycache__"];
 const LIVE: &str = "live:";
@@ -54,6 +62,28 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
     }
     found.sort();
     found
+}
+
+/// `path` of an area, from the repository root.
+fn in_area(area: &Area, path: &str) -> String {
+    if area.dir == "." {
+        path.to_owned()
+    } else {
+        format!("{}/{path}", area.dir)
+    }
+}
+
+/// The files of an area, without those of an area inside it: the root area holds every other one.
+fn area_files(root: &Path, area: &Area) -> Vec<PathBuf> {
+    let inside = in_area(area, "");
+    let nested: Vec<PathBuf> = AREAS
+        .iter()
+        .filter(|other| other.dir != area.dir && other.dir.starts_with(&inside))
+        .map(|other| root.join(other.dir))
+        .collect();
+    let mut files = files_under(&root.join(area.dir));
+    files.retain(|file| !nested.iter().any(|dir| file.starts_with(dir)));
+    files
 }
 
 fn relative(root: &Path, path: &Path) -> String {
@@ -140,7 +170,7 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
         }
     };
     let mut found = Vec::new();
-    for file in files_under(&root.join(area.dir)) {
+    for file in area_files(root, area) {
         if file.file_name().is_some_and(|name| name == "Cargo.toml") {
             found.extend(own_tests(root, &file));
         }
@@ -293,10 +323,10 @@ fn python_problems(
             .iter()
             .flat_map(|area| {
                 area.python_tests.iter().flat_map(move |suite| {
-                    suite.covers.iter().map(move |covers| (area.dir, *covers))
+                    suite.covers.iter().map(move |covers| in_area(area, covers))
                 })
             })
-            .filter(|(dir, covers)| at.starts_with(&format!("{dir}/{covers}/")))
+            .filter(|covers| at.starts_with(&format!("{covers}/")))
             .count();
         match owners {
             1 => {}
@@ -358,7 +388,7 @@ fn script_problems(
             .any(|workflow| invokes(workflow, &format!("run {script}")));
         let owned = areas.iter().any(|area| {
             area.node_tests.iter().any(|suite| {
-                format!("{}/{}/package.json", area.dir, suite.dir) == manifest
+                in_area(area, &format!("{}/package.json", suite.dir)) == manifest
                     && suite.scripts.contains(&script.as_str())
             })
         });

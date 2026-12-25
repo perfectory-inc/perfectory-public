@@ -33,7 +33,6 @@ rules:
       include:
         - /apps/gongzzang/services/**/*.rs
         - /apps/gongzzang/crates/**/*.rs
-        - /apps/gongzzang/apps/**/*.rs
     pattern-regex: (?is)\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:"?\w+"?\.)?"?(industrial_complex|industrial_complexes|parcel|parcels|building|buildings|manufacturer|manufacturers)"?\b
 
   - id: gongzzang-catalog-routes-are-get-or-head
@@ -46,7 +45,6 @@ rules:
       include:
         - /apps/gongzzang/services/**/*.rs
         - /apps/gongzzang/crates/**/*.rs
-        - /apps/gongzzang/apps/**/*.rs
     patterns:
       - pattern-either:
           # A literal path, or a `const` one (constant propagation reads it).
@@ -74,7 +72,6 @@ rules:
       include:
         - /apps/gongzzang/services/**/*.rs
         - /apps/gongzzang/crates/**/*.rs
-        - /apps/gongzzang/apps/**/*.rs
     patterns:
       - pattern-either:
           - pattern: $ROUTER.nest("$PATH", $TARGET)

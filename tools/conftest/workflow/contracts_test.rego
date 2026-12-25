@@ -4,7 +4,7 @@ package workflow
 
 import rego.v1
 
-areas := [{"dir": "products/example"}]
+areas := [{"dir": "apps/example"}]
 
 admitted := ["example/tool@1111111111111111111111111111111111111111"]
 
@@ -18,7 +18,7 @@ valid := {
 	"true": {"pull_request": {"branches": ["main"]}, "push": {"branches": ["main"]}},
 	"permissions": {"contents": "read"},
 	"concurrency": one_at_a_time,
-	"defaults": {"run": {"working-directory": "products/example"}},
+	"defaults": {"run": {"working-directory": "apps/example"}},
 	"jobs": {
 		"build": {"name": "Build", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "steps": [
 			object.union(checkout, {"name": "Checkout"}),
@@ -207,7 +207,7 @@ test_pull_request_path_filter_is_refused if {
 }
 
 test_unsafe_defaults_are_refused if {
-	refused(one(object.union(valid, {"defaults": {"run": {"working-directory": "products/example", "shell": "bash"}}})))
+	refused(one(object.union(valid, {"defaults": {"run": {"working-directory": "apps/example", "shell": "bash"}}})))
 	refused(one(object.union(valid, {"defaults": {"run": {"working-directory": "/tmp"}}})))
 }
 

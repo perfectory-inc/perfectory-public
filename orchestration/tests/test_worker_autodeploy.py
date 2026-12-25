@@ -244,7 +244,7 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         shutil.copytree(PLATFORM / "apps" / "edge" / "edge-worker", platform / "apps" / "edge" / "edge-worker",
                         ignore=shutil.ignore_patterns("node_modules"))
         for name in ("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"):
-            shutil.copy(PLATFORM / "services" / name, platform / "services" / name)
+            shutil.copy(PLATFORM / "apps" / "edge" / name, platform / "apps" / "edge" / name)
         (platform / "scripts/ops").mkdir(parents=True)
         (platform / "scripts/ops/by-pnu-edge-probe.py").write_text(FAKE_PROBE)
         for entry in CONTRACT["workers"]:
@@ -653,7 +653,7 @@ class TheContract(unittest.TestCase):
     def test_every_wrangler_config_in_the_platform_is_listed(self):
         listed = {(e["service_dir"], e["wrangler_config"]) for e in CONTRACT["workers"]}
         found = {(path.parent.relative_to(PLATFORM).as_posix(), path.name)
-                 for path in (PLATFORM / "services").glob("*/wrangler*.jsonc")}
+                 for path in (PLATFORM / "apps" / "edge").glob("*/wrangler*.jsonc")}
         self.assertEqual(found, listed, "a Worker never deployed, or an entry with no config")
 
     def test_a_workers_inputs_hold_every_file_its_code_reads_outside_its_directory(self):

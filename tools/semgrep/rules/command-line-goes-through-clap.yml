@@ -8,7 +8,7 @@
 # server started anyway. With clap the names are declared once, `--help` lists them, an unknown word or
 # an extra argument is an error, and `Cli::command().debug_assert()` refuses a name given twice.
 #
-# Scope: every Cargo workspace (platforms, products, consoles), where a program can take clap. Outside
+# Scope: every Cargo workspace (apps, crates), where a program can take clap. Outside
 # them no Rust takes a crate: `tools/xtask` is standard library only (the cargo-xtask
 # discipline, it builds before any crate is fetched).
 rules:
@@ -21,7 +21,6 @@ rules:
       `clap::ValueEnum`, and `Cli::parse()`. A setting the environment gives is `#[arg(env = "…")]`.
     paths:
       include:
-        - /platforms/**/*.rs
-        - /products/**/*.rs
-        - /consoles/**/*.rs
+        - /apps/**/*.rs
+        - /crates/**/*.rs
     pattern-regex: \benv::args(_os)?\b|\benv::\{[^}]*\bargs(_os)?\b

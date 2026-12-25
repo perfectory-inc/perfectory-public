@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
-        .nth(4)
+        .nth(2)
         .expect("foundation-api must be nested under the repository root")
         .to_path_buf()
 }

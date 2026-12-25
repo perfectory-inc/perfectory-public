@@ -54,7 +54,7 @@ def synthetic(root: pathlib.Path, rules="1", thing_comment="", plumbing="1", tab
                 };
             }
         """,
-        "services/foundation-outbox-publisher/src/thing.rs": f"""
+        "apps/foundation-outbox-publisher/src/thing.rs": f"""
             // {thing_comment}
             use shared::rules::apply;
             pub async fn run() {{ apply(); shared::plumbing::commit(); }}
@@ -140,7 +140,7 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
     def test_the_parts_name_what_it_digests(self):
         with tempfile.TemporaryDirectory() as directory:
             found = code_versions.parts(synthetic(pathlib.Path(directory)), self.LANE)
-        self.assertEqual(found["entry"], ["crates/shared/src/table.json", "services/foundation-outbox-publisher/src/thing.rs"])
+        self.assertEqual(found["entry"], ["apps/foundation-outbox-publisher/src/thing.rs", "crates/shared/src/table.json"])
         self.assertEqual(found["declared"], {"crates/shared/src/rules.rs": "1"})
 
     def test_comments_go_and_strings_stay(self):
@@ -234,7 +234,10 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
             self.skipTest("no base commit to compare with")
         now = code_versions.fixture_record(PLATFORM)
         with tempfile.TemporaryDirectory() as directory:
-            then = code_versions.fixture_record(code_versions.tree_at(base, pathlib.Path(directory), PLATFORM))
+            was = code_versions.tree_at(base, pathlib.Path(directory), PLATFORM)
+            if not (was / code_versions.CONTRACT).is_file():
+                self.skipTest("the base is from before the folders moved: every fixture's path differs")
+            then = code_versions.fixture_record(was)
         self.assertEqual(code_versions.fixture_verdicts(then, now, PLATFORM), [])
 
     def test_moved_fixtures_under_one_version_fail_and_name_the_module(self):

@@ -94,7 +94,7 @@ class SyncTechnologyVersionsTest(unittest.TestCase):
 
     def test_what_no_rewrite_fixes_is_refused(self) -> None:
         self.write({
-            "platforms/x/rust-toolchain.toml": '[toolchain]\nchannel = "1.99.1"\n',
+            "apps/x/rust-toolchain.toml": '[toolchain]\nchannel = "1.99.1"\n',
             "crates/member/Cargo.toml": '[package]\nrust-version = "1.99.1"\n',
             "probes/requirements-other.in": "dagster>=1.13\n",
             "infra/other.tf": 'source  = "example/unlisted"\n      version = "1.0.0"\n',

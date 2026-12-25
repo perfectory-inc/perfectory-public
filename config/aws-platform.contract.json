@@ -144,8 +144,8 @@
         "lakekeeper-prod": {
           "../../${local.reconciler.declaration}": ["config/lakekeeper-declaration.v1.json"],
           "../../config/lakekeeper-${var.environment}.contract.json": ["config/lakekeeper-*.contract.json"],
-          "../../../../${name}": ["config/lakekeeper-canary.contract.json#upgrade_canary.inputs"],
-          "../../../../${…}": ["config/lakekeeper-canary.contract.json#upgrade_canary.inputs"]
+          "../../${name}": ["config/lakekeeper-canary.contract.json#upgrade_canary.inputs"],
+          "../../${…}": ["config/lakekeeper-canary.contract.json#upgrade_canary.inputs"]
         },
         "identity-edge": {
           "../../${document}": ["generated/openapi/*.json"]
@@ -179,7 +179,7 @@
       "path": "/perfectory-ai-node/",
       "document": "perfectory-ai-node-converge",
       "playbook": "infra/ai-node/site.yml",
-      "sparse": ["infra/ai-node/", "infra/ai-node/config/"],
+      "sparse": ["infra/ai-node/"],
       "parameters": "perfectory-platform/ai-node",
       "log_group_prefix": "/perfectory-platform/ai-node",
       "timeout_seconds": 3600,
@@ -1751,7 +1751,7 @@
         "environment": {
           "PYTHON": "/usr/local/bin/python",
           "READER_DIR": "/opt/intelligence/jobs/document_text",
-          "EXTRACTION": "/opt/intelligence/config/document-extraction.contract.json",
+          "EXTRACTION": "/opt/intelligence/jobs/document_text/config/document-extraction.contract.json",
           "PLATFORM_DIR": "/opt/foundation-platform/current",
           "MAX_COMPLEXES": "60"
         },

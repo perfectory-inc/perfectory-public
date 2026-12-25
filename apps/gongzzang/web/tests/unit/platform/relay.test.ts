@@ -61,10 +61,7 @@ beforeEach(() => {
 describe("which operations are relayed", () => {
   type Operation = { operationId: string; security?: Record<string, unknown>[] };
   const document = JSON.parse(
-    readFileSync(
-      "../../../generated/openapi/member.v1.json",
-      "utf8",
-    ),
+    readFileSync("../../../generated/openapi/member.v1.json", "utf8"),
   ) as { paths: Record<string, Record<string, Operation>> };
   const all = Object.entries(document.paths).flatMap(([path, methods]) =>
     Object.entries(methods).map(([method, { operationId, security }]) => ({

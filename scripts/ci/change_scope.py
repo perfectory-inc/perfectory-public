@@ -378,7 +378,8 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
     claimed_globs = {glob for entry in jobs.values() for glob in entry["paths"]} | {
         glob for entry in jobs.values() for glob in entry.get("owns", [])}
     for area in json.loads((root / AREAS).read_text(encoding="utf-8"))["areas"]:
-        if f"{area['dir']}/**" not in claimed_globs:
+        # The root area has no one glob: a path of it that no job takes runs every job.
+        if area["dir"] != "." and f"{area['dir']}/**" not in claimed_globs:
             errors.append(f"no job takes or owns area {area['dir']}/**")
     crates = contract.get("crates", {})
     for key, prefix in (("run_all", ""), ("run_all_in_workspace", "**/")):
@@ -426,9 +427,10 @@ QUOTED_PATH = re.compile(r"""["'`]((?:\.\.?/)*[\w@.-]+(?:/[\w@.-]+)+/?)["'`]""")
 QUOTED_NAME = re.compile(r"""["'`]([\w@.-]+\.[A-Za-z0-9]+)["'`]""")
 VARIABLE_ROOT = re.compile(r"\$\{[^{}]*\}/")
 COMMENT = re.compile(r"^\s*(//|/\*|\*|#)")
-# Areas are the scanned trees. tools/xtask names every area because it dispatches
+# The scanned trees: what the areas are made of. tools/xtask names every area because it dispatches
 # them; a change to it already reruns every workflow that runs it.
-AREA_PREFIXES = ("platforms/", "products/", "consoles/")
+AREA_PREFIXES = ("apps/", "config/", "contracts/", "crates/", "datasets/", "generated/", "infra/", "jobs/",
+                 "migrations/", "orchestration/")
 
 
 def _resolve(base: PurePosixPath, literal: str) -> str | None:
@@ -451,7 +453,8 @@ def source_reads(
 
     A quoted path is resolved from the repository root, the area root and the source's
     own directory (and, given one, its package directory: `migrate!` and `CARGO_MANIFEST_DIR` paths
-    start there); the first resolution that is tracked counts. A directory is
+    start there), one that starts with a dot from the nearest first; the first resolution that is tracked
+    counts. A directory is
     narrowed by the bare file names and relative paths the same source joins onto it.
     Comment lines are ignored.
     """
@@ -464,7 +467,7 @@ def source_reads(
     files: set[str] = set()
     dirs: set[str] = set()
     for literal in set(QUOTED_PATH.findall(code)):
-        for base in bases:
+        for base in reversed(bases) if literal.startswith(".") else bases:
             path = _resolve(base, literal.rstrip("/"))
             if path in tracked:
                 files.add(path)
@@ -496,7 +499,7 @@ def unlisted_reads(root: Path, name: str, globs: list[str], named: set[str], tra
     that reads the set.
 
     A quoted path is also resolved from the source's package directory. 2026-11-11: a gongzzang test
-    opened `../../../../platforms/foundation-platform` (from its crate) joined with
+    opened the platform's folder (from its crate) joined with
     `crates/foundation-shared-kernel/src/media.rs`; resolved from the source's own directory that
     named nothing, the file was no input of the gongzzang jobs, #1302 changed it without running that
     test, and every later queue entry that ran it failed (8 != 6) until #1342.
@@ -553,6 +556,20 @@ def workspace_members(root: Path, workspace: str) -> dict[str, tuple[str, set[st
     return members
 
 
+def in_workspace(workspace: str, path: str) -> str:
+    """`path` of a workspace, from the repository root (`.` is the workspace there)."""
+    return path if workspace == "." else f"{workspace}/{path}"
+
+
+def member_roots(workspace: str, members: dict[str, tuple[str, set[str]]]) -> set[str]:
+    """The workspace's top folders that hold members (`crates`), from the repository root."""
+    return {
+        in_workspace(workspace, PurePosixPath(directory).relative_to(workspace).parts[0])
+        for directory, _ in members.values()
+        if directory.startswith(in_workspace(workspace, ""))
+    }
+
+
 def closure(members: dict[str, tuple[str, set[str]]], changed: set[str]) -> set[str]:
     """`changed` and every member that depends on one of them, directly or not: nextest's `rdeps()`."""
     dependents: dict[str, set[str]] = {name: set() for name in members}
@@ -588,11 +605,7 @@ def member_reads(
     A bare quoted word that is a top folder of the workspace holding members (`"crates"`) reads that
     whole folder: a test that walks every crate's sources is a reader of every crate.
     """
-    member_roots = {
-        f"{workspace}/{PurePosixPath(directory).relative_to(workspace).parts[0]}"
-        for directory, _ in members.values()
-        if directory.startswith(workspace + "/")
-    }
+    walked_roots = member_roots(workspace, members)
     tracked_set = set(tracked)
     tracked_dirs = {p for t in tracked for p in map(str, PurePosixPath(t).parents) if p != "."}
     reads: dict[str, set[str]] = {name: set() for name in members}
@@ -608,7 +621,7 @@ def member_reads(
             continue
         reads[owner] |= source_reads(source, text, tracked_set, tracked_dirs, members[owner][0])
         code = "\n".join(line for line in text.splitlines() if not COMMENT.match(line))
-        reads[owner] |= {f"{workspace}/{word}" for word in QUOTED_WORD.findall(code)} & member_roots
+        reads[owner] |= {in_workspace(workspace, word) for word in QUOTED_WORD.findall(code)} & walked_roots
     return reads
 
 
@@ -657,23 +670,21 @@ def decide_crates(
         return None, set(), set(), "the scope definition changed"
     rules = contract["crates"]
     run_all = [glob_regex(g) for g in rules["run_all"]]
-    run_all += [glob_regex(f"{workspace}/{g}") for g in rules["run_all_in_workspace"]]
+    run_all += [glob_regex(in_workspace(workspace, g)) for g in rules["run_all_in_workspace"]]
     direct: set[str] = set()
     readers: set[str] = set()
     # The top folders that hold members: a quoted bare word naming one is a test that walks every
     # crate's sources (member_reads), which reads them as text and compiles none of them in.
-    walked_roots = {
-        f"{workspace}/{PurePosixPath(directory).relative_to(workspace).parts[0]}"
-        for directory, _ in members.values()
-        if directory.startswith(workspace + "/")
-    }
+    walked_roots = member_roots(workspace, members)
+    # The other workspaces inside this one (the repository root's holds every app with its own).
+    apart = tuple(f"{area}/" for area in rules.get("other_workspaces", []) if area.startswith(in_workspace(workspace, "")))
     for path in sorted(changed):
         if any(pattern.match(path) for pattern in run_all):
             return None, set(), set(), f"run-all input changed: {path}"
         owner = owning_member(members, path)
         if owner is not None:
             direct.add(owner)
-        elif path.startswith(workspace + "/") and path.endswith(".rs"):
+        elif path.startswith(in_workspace(workspace, "")) and path.endswith(".rs") and not path.startswith(apart):
             return None, set(), set(), f"Rust source outside every crate: {path}"
         ancestors = {path} | {str(p) for p in PurePosixPath(path).parents}
         named_by = {name for name, paths in reads.items() if (paths & ancestors) - walked_roots}

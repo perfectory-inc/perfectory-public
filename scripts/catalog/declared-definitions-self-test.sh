@@ -60,7 +60,7 @@ elif edit == "foreign-check":
     rewrite(with_assets[1], lambda doc: doc.setdefault("asset_checks", []).append(
         {"asset": node, "check": "rows_valid_per_sido", "blocking": False}))
 elif edit == "undeclared-bucket":
-    wrangler = next(p for p in sorted(root.glob("apps/*/wrangler*.jsonc"))
+    wrangler = next(p for p in sorted(root.glob("apps/edge/*/wrangler*.jsonc"))
                     if '"bucket_name": "' in p.read_text(encoding="utf-8"))
     wrangler.write_text(wrangler.read_text(encoding="utf-8").replace('"bucket_name": "', '"bucket_name": "undeclared-', 1),
                         encoding="utf-8")

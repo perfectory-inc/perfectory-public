@@ -7,7 +7,7 @@
   connection: local
   gather_facts: true
   vars:
-    contract: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/./config/ai-node.contract.json') | from_json }}"
+    contract: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/config/ai-node.contract.json') | from_json }}"
     cache: /var/cache/perfectory-ai-node
     cloudwatch: /opt/aws/amazon-cloudwatch-agent
     unit: "{{ contract.gpu_unit }}"

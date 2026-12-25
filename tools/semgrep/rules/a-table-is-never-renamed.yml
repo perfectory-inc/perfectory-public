@@ -19,8 +19,13 @@ rules:
       through the reconciler, fill it with INSERT … SELECT or a rebuild, compare, and drop the old one.
     paths:
       include:
-        - /platforms/**/*.rs
-        - /platforms/**/*.py
+        - /apps/**/*.rs
+        - /crates/**/*.rs
+        - /apps/**/*.py
+        - /datasets/**/*.py
+        - /infra/**/*.py
+        - /orchestration/**/*.py
+        - /scripts/**/*.py
         - /tools/semgrep/rules/a-table-is-never-renamed.rs
       exclude:
         - /crates/lakehouse/src/data_commit.rs

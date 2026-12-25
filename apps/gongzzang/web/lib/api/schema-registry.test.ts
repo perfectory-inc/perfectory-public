@@ -11,10 +11,7 @@ import { generate } from "../../codegen/gen-schemas.mjs";
 // paths its pact in the registry lists, which the registry's CI check holds every revision to.
 const REPOSITORY = resolve(__dirname, "../../../../..");
 const registry = JSON.parse(
-  readFileSync(
-    resolve(REPOSITORY, "contracts/schema-registry/registry.json"),
-    "utf8",
-  ),
+  readFileSync(resolve(REPOSITORY, "contracts/schema-registry/registry.json"), "utf8"),
 ) as {
   subjects: {
     subject: string;

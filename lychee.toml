@@ -2,8 +2,7 @@
 #
 # Replaces gongzzang's Python markdown-link checker (retired: violated the
 # Rust-only tooling rule and only covered apps/gongzzang). This gate now
-# validates internal links across ALL areas — products/, platforms/, and root
-# docs — so broken relative links (moved workflows, renamed migrations,
+# validates internal links across ALL areas and the root docs — so broken relative links (moved workflows, renamed migrations,
 # relocated docs) cannot rot undetected outside gongzzang.
 #
 # Consumed by:

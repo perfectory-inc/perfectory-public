@@ -1,9 +1,9 @@
-# The build context is platforms/; only what the Dockerfile copies goes in.
+# The build context is the repository root; only what the Dockerfile copies goes in.
 *
-!intelligence-platform/config/document-extraction.contract.json
-!intelligence-platform/config/ksic-divisions.json
-!intelligence-platform/config/model-runtime.contract.json
-!intelligence-platform/jobs/document_text/requirements.txt
-!intelligence-platform/jobs/document_text/document_text
-intelligence-platform/jobs/document_text/document_text/**/__pycache__
-!foundation-platform/config/land-categories.contract.json
+!apps/document-text/config/document-extraction.contract.json
+!apps/document-text/config/ksic-divisions.json
+!infra/ai-node/config/model-runtime.contract.json
+!apps/document-text/requirements.txt
+!apps/document-text/document_text
+apps/document-text/document_text/**/__pycache__
+!config/land-categories.contract.json

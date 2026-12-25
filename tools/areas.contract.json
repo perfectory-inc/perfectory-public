@@ -1,8 +1,8 @@
 {
-  "$comment": "The monorepo's areas: the ONE hand-written list (root AGENTS.md 영역 지도). Every script that needs the set reads this file. The xtask test `areas_match_the_registry` refuses an xtask area table that disagrees. `slug` is the `cargo xtask verify` name, `dir` the path from the repository root, `title` the owner name in the document inventory. One object per line: xtask is std-only and reads these lines without a JSON parser.",
+  "$comment": "The monorepo's areas: the ONE hand-written list (root AGENTS.md 영역 지도). Every script that needs the set reads this file. The xtask test `areas_match_the_registry` refuses an xtask area table that disagrees. `slug` is the `cargo xtask verify` name, `dir` the path from the repository root (`.` is the root itself: everything no other area holds), `title` the owner name in the document inventory. One object per line: xtask is std-only and reads these lines without a JSON parser.",
   "areas": [
     { "slug": "gongzzang", "dir": "apps/gongzzang", "title": "Gongzzang 제품" },
-    { "slug": "foundation", "dir": "platforms/foundation-platform", "title": "Foundation Platform" },
+    { "slug": "foundation", "dir": ".", "title": "Foundation Platform" },
     { "slug": "identity", "dir": "apps/identity", "title": "Identity Platform" },
     { "slug": "dawneer", "dir": "apps/dawneer", "title": "Dawneer 콘솔" }
   ]
