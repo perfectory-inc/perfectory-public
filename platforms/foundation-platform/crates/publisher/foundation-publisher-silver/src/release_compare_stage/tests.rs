@@ -12,7 +12,10 @@ use super::{
     release_relation, tolerate, Bucket, BucketChanges, CompareRule, GeometryTolerance,
     HistoryChange, Stamp,
 };
-use crate::duckdb_parquet_stage::DuckDbParquetStage;
+use crate::{
+    duckdb_parquet_stage::DuckDbParquetStage,
+    row_account_count::{release_account, Replaces},
+};
 
 const TABLE: lakehouse_domain::TableName = lakehouse_domain::SILVER_LAND_USE_PLAN.table_name;
 
@@ -46,6 +49,35 @@ fn table(stage: &DuckDbParquetStage, name: &str, rows: &str) -> anyhow::Result<(
         "CREATE OR REPLACE TABLE {name} AS SELECT {columns} FROM (VALUES {rows}) \
          v(pnu, zone_code, remark, source_snapshot_id, secs, row_state)"
     ))?;
+    Ok(())
+}
+
+/// Two rows of one key, exported a second apart, are both current once one commit stamps them: the
+/// account of the release drops neither (2026-12-26: 172 rows the table still held were counted as
+/// dropped, and the table's row check refused a load that changed nothing).
+#[test]
+fn a_release_s_account_keeps_every_row_of_a_key_its_commit_keeps() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let contract = contract()?;
+    let rule = CompareRule::of(contract, &content())?;
+    table(
+        &stage,
+        "release",
+        "('9999900000000000001', 'A', 'r', '209901', 1, NULL), \
+         ('9999900000000000001', 'B', 'r', '209901', 2, NULL), \
+         ('9999900000000000002', 'A', 'r', '209901', 1, NULL)",
+    )?;
+    let account = release_account(
+        stage.connection(),
+        contract,
+        &rule.as_committed("release"),
+        Replaces::All,
+    )?;
+    assert_eq!(
+        account.to_json()["groups"],
+        serde_json::json!({"99": {"read": 3, "dropped": {}, "replaced": 0}})
+    );
     Ok(())
 }
 
