@@ -17,10 +17,10 @@ CREATE OR REPLACE MACRO place_gu_split(t) AS
                        WHERE contains(sigungu, ' ')), '\1 \2')
   ELSE t END;
 
--- address_words: the words before any parenthesis, comma or 외, with 산 split from a glued lot and a
+-- address_words: the words before any parenthesis (but a name's 한자: '가나리(佳那) 63'), comma or 외, with 산 split from a glued lot and a
 -- 시 split from its 구.
 CREATE OR REPLACE MACRO place_address_words(a) AS
-  flatten(list_transform(place_words(place_gu_split(place_road_joined(place_mountain_split(place_head(place_number_joined(a)))))),
+  flatten(list_transform(place_words(place_gu_split(place_road_joined(place_mountain_split(place_number_joined(place_head(regexp_replace(a, '\([一-龥]+\)', ' ', 'g'))))))),
                          lambda w: place_city_pieces(w, place_city_cuts(w))));
 
 CREATE OR REPLACE TEMP TABLE place_words_of AS

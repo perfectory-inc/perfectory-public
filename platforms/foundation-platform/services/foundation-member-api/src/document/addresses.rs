@@ -14,10 +14,13 @@ use super::{values::Values, Field};
 /// How long a reading, which nobody waits on at a form, waits for an answer.
 const WITHIN: Duration = Duration::from_secs(3);
 
-/// An address up to its building's or lot's number: `예시로123번길 45`, `예시리 산 12-3`, spaces or none.
+/// An address up to its building's or lot's number: `예시로123번길 45`, `예시리 산 12-3`, spaces or none, also beside the
+/// dash, which the search reads. A floor after it is not a part of it (`예시로 45 -3층`).
 static BUILDING: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"^(.*?(?:로|길|동|리|가)\s*(?:지하\s*|산\s*)?\d+(?:-\d+)?)(?:[^\d번가-]|번지|$)")
-        .ok()
+    Regex::new(
+        r"^(.*?(?:로|길|동|리|가)\s*(?:지하\s*|산\s*)?\d+(?:\s*[-－‐-―−]\s*\d+)?)(?:[^\d번가층－‐-―−-]|번지|$)",
+    )
+    .ok()
 });
 
 /// The addresses the data API finds.
@@ -124,6 +127,9 @@ mod tests {
                 "예시도 예시시 예시로 9 제1동 제3층",
                 Some("예시도 예시시 예시로 9"),
             ),
+            ("예시시 예시동 63 -10", Some("예시시 예시동 63 -10")),
+            ("예시시 예시동 산63－10 외", Some("예시시 예시동 산63－10")),
+            ("예시시 예시로 45 -30층", Some("예시시 예시로 45")),
             ("예시도 예시시", None),
         ] {
             let found = BUILDING
