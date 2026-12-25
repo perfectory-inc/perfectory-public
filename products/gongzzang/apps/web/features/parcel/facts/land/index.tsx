@@ -112,10 +112,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
   );
   return (
     <Stack gap="24">
-      <Group
-        title={t("characteristics")}
-        note={source(t("characteristicsSource"), "land_characteristic")}
-      >
+      <Group title={t("characteristics")} note={source("land_characteristic")}>
         <Rows rows={characteristicRows(t, data)} />
       </Group>
       <Group
@@ -150,7 +147,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
         <OwnershipGroup ownership={ownership} />
       ) : (
         data.forest_ledger && (
-          <Group title={t("name")} note={source(t("ownershipSource"), "land_forest_ledger")}>
+          <Group title={t("name")} note={source("land_forest_ledger", t("ownershipSource"))}>
             <Rows
               rows={[
                 [t("ownershipKind"), data.forest_ledger.ownership_kind_name ?? UNSAID],
@@ -165,7 +162,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
           </Group>
         )
       )}
-      <Group title={t("moves")} note={source(t("movesSource"), "land_transfer_history")}>
+      <Group title={t("moves")} note={source("land_transfer_history", t("movesSource"))}>
         {moves.length > 0 ? (
           <Records
             of={moves.map(({ reason, moved_at }) => ({

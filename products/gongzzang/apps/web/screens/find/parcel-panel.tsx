@@ -91,7 +91,7 @@ export default function ParcelPanel({ id: pnu }: { readonly id: string }): React
         </PanelSection>
       )}
       <Sales pnu={pnu} court={court.data ?? null} onbid={onbid.data} />
-      {deals.data && <Deals pnu={pnu} data={deals.data} />}
+      <Deals pnu={pnu} read={deals.data} land={read.data} />
       <PanelSection
         title={t("record")}
         side={

@@ -52,7 +52,7 @@ import { sawListing } from "@/stores/recent";
 import { useContacting } from "../deals/contacting";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Heart } from "./heart";
-import { Deals, Folds, Lost, useFolded } from "./land-facts";
+import { Deals, dealsOf, Folds, Lost, useFolded } from "./land-facts";
 import { lotOf, useListingCard, usePer } from "./listing-card";
 import {
   useDealRows,
@@ -128,7 +128,7 @@ function Sheet({
   const addresses = useListingAddresses(view);
   const { button, note, ask } = useContacting(view, office.data);
   useSeen(view);
-  const traded = trades.data && (trades.data.transactions[0] ?? trades.data.comparables[0]);
+  const traded = dealsOf(trades.data, parcel.data);
   const kind = words(kindOf(listing));
   const tabs = [
     "deal" as const,
@@ -184,7 +184,7 @@ function Sheet({
       )}
       <About of={listing} />
       <Where listing={listing} addresses={addresses} complex={place?.enclosing_complex_id} />
-      {traded && trades.data && <Deals id="trades" pnu={pnu} data={trades.data} />}
+      <Deals id="trades" pnu={pnu} read={trades.data} land={parcel.data} />
       <Lost reads={[{ fact: realTransaction, read: trades }, ...folded]} />
       {parcel.data && (
         <PanelSection id="land" title={t("tab.land")} side={<RecordOf view={view} />}>

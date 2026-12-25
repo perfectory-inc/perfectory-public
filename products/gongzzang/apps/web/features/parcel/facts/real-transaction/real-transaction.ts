@@ -4,7 +4,7 @@ import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelRealTransactionByPnuSchema as Generated } from "./real-transaction.generated";
 
 // A parcel's 국토교통부 실거래 are their own by-PNU document on the parcel edge (`parcel-real-transaction`
-// lane): the parcel's own deals and, for a 공장용지·창고용지 parcel, the newest 공장창고 deals of its 법정동.
+// lane): the parcel's own deals. Those of its 법정동 are the data API's (`fetchFactoryDeals`).
 // Amounts are the provider's 만원; a masked lot's deal carries its tier (linked or a listed
 // candidate) and the accuracy its band measured, which the panel shows. The document's shape is
 // the schema registry's, narrowed to what the panel reads; this file only extends it.
@@ -14,7 +14,6 @@ export type RealTransaction = z.infer<typeof DocumentSchema>["real_transaction"]
   transactionTotal: number;
 };
 export type Deal = RealTransaction["transactions"][number];
-export type Comparable = RealTransaction["comparables"][number];
 
 /** A parcel the lane has no document for (not published yet, or no deal): null, not a failure. */
 export async function fetchRealTransaction(
@@ -52,26 +51,5 @@ export function isInferred(grade: string | null | undefined): boolean {
   return grade?.startsWith("inferred_") ?? false;
 }
 
-/**
- * The datasets whose history the lane does not hold whole yet, grouped by the month each is held
- * from, oldest month first; `null` for those it holds no month of yet. A dataset the
- * document leaves out is whole, and the screen says nothing about it.
- */
-export function coverageGroups(
-  transaction: RealTransaction,
-): { fromMonth: string | null; datasets: string[] }[] {
-  const groups = new Map<string | null, string[]>();
-  for (const { dataset_slug, from_month } of transaction.coverage ?? []) {
-    groups.set(from_month, [...(groups.get(from_month) ?? []), dataset_slug]);
-  }
-  return [...groups.entries()]
-    .sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : a.localeCompare(b)))
-    .map(([fromMonth, datasets]) => ({ fromMonth, datasets }));
-}
-
-/** The 공장창고 row of the 법정동's 12 months, if the document carries one. */
-export function industrialRegion(transaction: RealTransaction) {
-  return transaction.region.datasets.find(
-    (d) => d.dataset_slug === "real_transaction_industrial_trade",
-  );
-}
+/** The 지목 whose 법정동's factories and warehouses are shown when the parcel has no deal of its own. */
+export const INDUSTRIAL_LAND: ReadonlySet<string> = new Set(["공장용지", "창고용지"]);

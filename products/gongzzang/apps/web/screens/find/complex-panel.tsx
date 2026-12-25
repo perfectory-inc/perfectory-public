@@ -32,8 +32,8 @@ import { mediaFileSrc } from "@/lib/media/photo-src";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { useMapStore } from "@/stores/map";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
-import { ComplexDeals, landPriceOf, useFactoryDeals } from "./complex-deals";
 import { ComplexListings, useComplexListingCount } from "./complex-listings";
+import { FactoryDealsOf, landPriceOf, useFactoryDeals } from "./factory-deals";
 import { Heart } from "./heart";
 import { ShareButton } from "./share";
 
@@ -124,7 +124,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
           ))}
         </Stack>
       </PanelSection>
-      <ComplexDeals ids={ids} />
+      <FactoryDealsOf id="trades" where={{ complexes: ids }} />
       {plan && (
         <PanelSection id="plan" title={t("tab.plan")} side={<FromNotice of={plan} />}>
           <Plan of={plan} />
@@ -145,7 +145,7 @@ function Facts({
 }) {
   const t = useTranslations("find.complex");
   const pyeong = useMapStore((state) => state.pyeong);
-  const deals = useFactoryDeals(ids);
+  const deals = useFactoryDeals({ complexes: ids });
   const land = landPriceOf(deals.data);
   const unknown = deals.isPending ? "waiting" : deals.isLoadingError ? "lost" : "unsaid";
   const count = useComplexListingCount(ids);
