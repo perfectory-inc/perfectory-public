@@ -178,10 +178,11 @@ mod tests {
     #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
     async fn a_source_ages_by_the_days_another_one_delivered(
     ) -> foundation_disposable_database::TestResult {
-        foundation_disposable_database::run_in_disposable_database(
+        foundation_disposable_database::run_in_production_database(
             "days_since_delivery",
-            |pool| async move {
-                sqlx::migrate!("../../migrations").run(&pool).await?;
+            |admin| async move {
+                let pool =
+                    foundation_disposable_database::login(&admin, "foundation_publisher").await?;
                 sqlx::raw_sql(
                     "INSERT INTO catalog.source_catalog
                          (id, slug, name, provider, dataset_name, auth_kind, payload_format)
@@ -203,7 +204,7 @@ mod tests {
                      JOIN catalog.source_catalog source USING (slug)
                      JOIN catalog.ingestion_run run ON run.source_catalog_id = source.id;",
                 )
-                .execute(&pool)
+                .execute(&admin)
                 .await?;
                 let expected = [("synthetic_moving", 0), ("synthetic_silent", 2)]
                     .map(|(slug, days)| (slug.to_owned(), days));

@@ -216,14 +216,11 @@ fn the_auto_promotion_is_the_system_and_an_unlisted_action_keeps_nothing() {
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_service_s_audit_event_is_chained_once_and_its_row_only_marked(
 ) -> foundation_disposable_database::TestResult {
-    foundation_disposable_database::run_in_disposable_database("service_audit_chain", |pool| async move {
-        sqlx::migrate!("../../migrations").run(&pool).await?;
-        // The test's login writes source listing here, as foundation_listing does, and chains it, as the importer does.
-        sqlx::raw_sql("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
-        .execute(&pool)
-        .await?;
+    foundation_disposable_database::run_in_production_database("service_audit_chain", |admin| async move {
+        let listing = foundation_disposable_database::login(&admin, "foundation_listing").await?;
+        let importer = foundation_disposable_database::login(&admin, "foundation_audit_importer").await?;
         let write = |source: &'static str| {
-            let pool = pool.clone();
+            let listing = listing.clone();
             async move {
                 let id = uuid::Uuid::now_v7();
                 sqlx::query(
@@ -233,7 +230,7 @@ async fn a_service_s_audit_event_is_chained_once_and_its_row_only_marked(
                 )
                 .bind(id)
                 .bind(source)
-                .execute(&pool)
+                .execute(&listing)
                 .await
             }
         };
@@ -242,17 +239,17 @@ async fn a_service_s_audit_event_is_chained_once_and_its_row_only_marked(
         // A source the role is not a writer of is refused at the door.
         assert!(write("erasure").await.is_err());
 
-        let mut conn = pool.acquire().await?;
+        let mut conn = importer.acquire().await?;
         assert_eq!(super::chain_service_events(&mut conn).await?, 2);
         assert_eq!(super::chain_service_events(&mut conn).await?, 0);
         let chained: i64 =
             sqlx::query_scalar("SELECT count(*) FROM audit.event WHERE source = 'listing'")
-                .fetch_one(&pool)
+                .fetch_one(&admin)
                 .await?;
         assert_eq!(chained, 2);
         let unmarked: i64 =
             sqlx::query_scalar("SELECT count(*) FROM listing.audit_event WHERE chained_at IS NULL")
-                .fetch_one(&pool)
+                .fetch_one(&admin)
                 .await?;
         assert_eq!(unmarked, 0);
         for change in [
@@ -261,7 +258,7 @@ async fn a_service_s_audit_event_is_chained_once_and_its_row_only_marked(
             "DELETE FROM listing.audit_event",
             "TRUNCATE listing.audit_event",
         ] {
-            assert!(sqlx::query(change).execute(&pool).await.is_err(), "{change}");
+            assert!(sqlx::query(change).execute(&admin).await.is_err(), "{change}");
         }
         Ok(())
     })
