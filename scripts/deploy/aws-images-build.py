@@ -13,7 +13,7 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
 - the code location (orchestration/deploy/Dockerfile.aws) is built for linux/arm64 only, because only
   AWS runs it: <commit>-aws-code-location. It carries the arm64 publisher and the arm64 DuckDB extension
   files the contract pins, and before anything is pushed its publisher loads them with no network.
-- the maintenance Spark task (orchestration/deploy/Dockerfile.maintenance: the stock Spark image
+- the maintenance Spark task (orchestration/deploy/Dockerfile.maintenance: Spark
   with Iceberg's runtime, Dagster Pipes' external half and the procedure program, which the AWS location's
   maintenance runs start through Pipes) is built for linux/arm64 only: <commit>-aws-maintenance. Before anything
   is pushed its jars, program and Pipes are there and spark-submit answers, with no network;
@@ -444,7 +444,7 @@ MAINTENANCE_CHECK = """
 import pathlib, subprocess
 import dagster_pipes
 jars = sorted(path.name for path in pathlib.Path("/opt/spark/jars").glob("iceberg-*.jar"))
-assert jars == ["iceberg-aws-bundle-1.12.0.jar", "iceberg-spark-runtime-3.5_2.12-1.12.0.jar"], jars
+assert jars == ["iceberg-aws-bundle-1.12.0.jar", "iceberg-spark-runtime-4.1_2.13-1.12.0.jar"], jars
 assert pathlib.Path("/opt/maintenance/spark_maintenance.py").is_file(), "the program"
 subprocess.run(["/opt/spark/bin/spark-submit", "--version"], check=True)
 print("aws-images: the maintenance task holds Iceberg, Pipes", dagster_pipes.__version__ if hasattr(dagster_pipes, "__version__") else "", "and Spark")

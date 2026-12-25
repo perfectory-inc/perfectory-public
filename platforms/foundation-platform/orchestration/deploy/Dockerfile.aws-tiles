@@ -11,13 +11,13 @@
 # so the GDAL here is that release for arm64; the bake checks both tools' version banners before it runs them.
 
 # The lane runner's packages (requirements-task-lane.txt, every wheel pure Python and checked by hash), installed for the
-# base's Python 3.12 by the code location's own pinned Python image: the GDAL image carries python3 but no pip or venv.
-FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS lane
+# base's Python 3.14 by the code location's own pinned Python image: the GDAL image carries python3 but no pip or venv.
+FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS lane
 COPY orchestration/deploy/requirements-task-lane.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --disable-pip-version-check --require-hashes --only-binary=:all: \
-        --python-version 3.12 --target /opt/lane -r /tmp/requirements.txt
+        --python-version 3.14 --target /opt/lane -r /tmp/requirements.txt
 
-FROM ghcr.io/osgeo/gdal:ubuntu-small-3.10.2@sha256:a2af3ef63be13b35790ce7a508ff395c409ef7a0b8ddc5ab9685dd4518af9779
+FROM ghcr.io/osgeo/gdal:ubuntu-small-3.13.4@sha256:8e046b5a136714258d371e3b6b56a231832654ed05bf101a116d92db1effa1bf
 
 COPY --from=lane /opt/lane /opt/lane
 COPY --from=foundation-outbox-publisher:local /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

@@ -6,7 +6,7 @@
     "authz": "ghcr.io/openfga/openfga:v1.23.1@sha256:f13741663ffebe9ad606fe9f6ed8b38120f55555cf91cdc6e7f322f642517f54",
     "catalog": "quay.io/lakekeeper/catalog:v0.15.3@sha256:44c71546537d905e6b0a4c4e0b754998e0f8c65b6eab0b7b3c40849082dfb628",
     "issuer": "ghcr.io/navikt/mock-oauth2-server:7.0.2@sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202",
-    "probe": "public.ecr.aws/docker/library/python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76",
+    "probe": "public.ecr.aws/docker/library/python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0",
     "reason": "The stack's own pins (infra/aws-lakekeeper: catalog.tf, authz.tf, probes.tf; the platform's postgres:17-alpine), so the canary runs what prod would run; the issuer is navikt/mock-oauth2-server, the open-source mock OIDC server (coordinator 2026-12-02, G1). Every reference is the version contract's."
   },
   "identity": {

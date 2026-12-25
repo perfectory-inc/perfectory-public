@@ -16,7 +16,7 @@
 # lane's command resolves to, the files they include and the CODE_VERSION its shared modules declare
 # (foundation_dagster/code_versions.py). It copies whole folders (test_code_versions holds every lane's parts under
 # them): a file at a time, each new one a version read failed main's image (12-20, 12-21).
-FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS code-versions
+FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS code-versions
 COPY Cargo.toml /platform/Cargo.toml
 COPY crates /platform/crates
 COPY services /platform/services
@@ -27,11 +27,11 @@ COPY orchestration/foundation_dagster /platform/orchestration/foundation_dagster
 RUN PYTHONPATH=/platform/orchestration python3 -m foundation_dagster.code_versions --write /code-versions.json
 
 # The one font a member's PDF that carries no Korean font is drawn with (foundation-member-api papers/open.rs).
-FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS korean-font
+FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS korean-font
 RUN apt-get update \
     && apt-get install -y --no-install-recommends fonts-nanum=20200506-1
 
-FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
+FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
 # The code location's package (orchestration/foundation_dagster), for the code server, its runs and the processes
 # they start (a lane's credential process, a check).

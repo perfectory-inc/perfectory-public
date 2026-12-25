@@ -3,9 +3,9 @@
   "purpose": "Single source of truth for the container images whose tools the lakehouse tile bake runs, and how each unit is cut. External images are pinned by digest; the tippecanoe image is built from infra/tiles/tippecanoe/Dockerfile, which pins its base digest and source commit.",
   "images": {
     "gdal": {
-      "image": "ghcr.io/osgeo/gdal:ubuntu-small-3.10.2@sha256:a2af3ef63be13b35790ce7a508ff395c409ef7a0b8ddc5ab9685dd4518af9779",
+      "image": "ghcr.io/osgeo/gdal:ubuntu-small-3.13.4@sha256:8e046b5a136714258d371e3b6b56a231832654ed05bf101a116d92db1effa1bf",
       "reason": "ubuntu-small carries GEOS, which -makevalid needs; alpine-small does not.",
-      "version_banner": "GDAL 3.10.2"
+      "version_banner": "GDAL 3.13.4"
     },
     "tippecanoe": {
       "image": "foundation-tippecanoe:2.79.0-local",
