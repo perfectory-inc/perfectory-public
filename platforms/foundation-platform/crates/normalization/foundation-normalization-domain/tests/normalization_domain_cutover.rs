@@ -2,7 +2,7 @@
 
 use foundation_normalization_domain::{
     normalize_building_register_floor, BuildingRegisterFloorKind,
-    BuildingRegisterFloorNormalizationStatus, RawBuildingRegisterFloor, SemanticConceptId,
+    BuildingRegisterFloorNormalizationStatus, RawBuildingRegisterFloor,
 };
 
 #[test]
@@ -20,5 +20,4 @@ fn deterministic_rules_are_owned_by_normalization_domain() {
         normalized.status,
         BuildingRegisterFloorNormalizationStatus::Accepted
     );
-    assert_eq!(SemanticConceptId::FloorNumber.as_str(), "floor_number");
 }

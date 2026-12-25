@@ -263,17 +263,6 @@ impl JsonlWriter {
         Ok(())
     }
 
-    /// Adds each line of `jsonl` that is not blank.
-    ///
-    /// # Errors
-    /// As [`write_line`](Self::write_line).
-    pub fn write_jsonl(&mut self, jsonl: &str) -> anyhow::Result<()> {
-        jsonl
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .try_for_each(|line| self.write_line(line))
-    }
-
     /// Writes what is buffered.
     ///
     /// # Errors

@@ -8,7 +8,6 @@ use super::{
 use anyhow::Context;
 use chrono::{DateTime, Utc};
 use lakehouse_application::{
-    build_building_register_floor_normalization_proposal_input,
     build_building_register_floor_silver_handoff,
     normalize_building_register_floor_silver_rows_with_title_counts,
     BuildingRegisterFloorSilverRowsInput,
@@ -47,7 +46,6 @@ async fn escaped_floor_row_that_expands_past_sink_budget_has_no_ready_summary() 
         source_selector: SourceSelector::Exact(slug.to_owned()),
         exact_inputs: None,
         output_path,
-        proposal_input_path: None,
         summary_path: Some(summary_path.clone()),
         source_snapshot_id: "synthetic-escaped-floor-20990920".to_owned(),
         valid_from_utc: utc("2099-09-20T00:00:00Z")?,
@@ -76,8 +74,7 @@ async fn escaped_floor_row_that_expands_past_sink_budget_has_no_ready_summary() 
 
 #[tokio::test]
 #[allow(clippy::too_many_lines)] // Keep the complete input/output equivalence scenario together.
-async fn exact_zip_interleaved_building_matches_full_input_handoff_and_context(
-) -> anyhow::Result<()> {
+async fn exact_zip_interleaved_building_matches_full_input_handoff() -> anyhow::Result<()> {
     let owned_root = tempfile::tempdir()?;
     let root = owned_root.path().to_path_buf();
     let floor_slug = crate::building_register_source_role::SourceRole::Floor.slug();
@@ -111,7 +108,6 @@ async fn exact_zip_interleaved_building_matches_full_input_handoff_and_context(
     write_zip(&title_path, "mart_djy_03.txt", title_text.as_bytes())?;
 
     let output_path = root.join("silver/floors.jsonl");
-    let proposal_path = root.join("proposals/floors.jsonl");
     let summary_path = root.join("audit/summary.json");
     let config = ExportConfig {
         bronze_local_object_root: root.clone(),
@@ -121,7 +117,6 @@ async fn exact_zip_interleaved_building_matches_full_input_handoff_and_context(
             title: title_name.to_owned(),
         }),
         output_path: output_path.clone(),
-        proposal_input_path: Some(proposal_path.clone()),
         summary_path: Some(summary_path.clone()),
         source_snapshot_id: "synthetic-interleaved-floor-20990920".to_owned(),
         valid_from_utc: utc("2099-09-20T00:00:00Z")?,
@@ -135,7 +130,7 @@ async fn exact_zip_interleaved_building_matches_full_input_handoff_and_context(
     let report = export_handoff(&config).await?;
 
     // The oracle receives all rows from the same physical ZIP at once, so its
-    // building-level resolver and context builder see both A rows together.
+    // building-level resolver sees both A rows together.
     let mut source_rows = Vec::new();
     HubBuildingRegisterFloorBulkDecoder::decode_zip_rows(&floor_path, &object_key, None, |row| {
         source_rows.push(row);
@@ -153,14 +148,6 @@ async fn exact_zip_interleaved_building_matches_full_input_handoff_and_context(
         &title_counts,
     )?;
     let expected_handoff = build_building_register_floor_silver_handoff(&expected_rows)?;
-    let expected_proposals =
-        build_building_register_floor_normalization_proposal_input(&expected_rows)?;
-
-    assert_eq!(
-        fs::read(&proposal_path)?,
-        expected_proposals.jsonl.as_bytes(),
-        "proposal context must include the later accepted A floor in physical input order"
-    );
     let actual_handoff = fs::read(&output_path)?;
     assert_eq!(
         actual_handoff,
@@ -174,10 +161,6 @@ async fn exact_zip_interleaved_building_matches_full_input_handoff_and_context(
     assert_eq!(report.row_count, 3);
     assert_eq!(report.proposal_required_count, 1);
     assert_eq!(
-        report.normalization_proposal_count,
-        expected_proposals.proposal_count
-    );
-    assert_eq!(
         source_rows
             .iter()
             .map(|row| row.source_line_number)
@@ -188,22 +171,6 @@ async fn exact_zip_interleaved_building_matches_full_input_handoff_and_context(
     assert_eq!(title_counts["building-a"].below_ground, None);
     assert_eq!(expected_rows[0].normalization_status, "proposal_required");
     assert_eq!(expected_rows[2].normalization_status, "accepted");
-    let context: serde_json::Value = serde_json::from_str(
-        expected_proposals
-            .jsonl
-            .lines()
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("expected A proposal context"))?,
-    )?;
-    assert_eq!(
-        context["same_building_floor_sequence"]
-            .as_array()
-            .ok_or_else(|| anyhow::anyhow!("expected A floor sequence"))?
-            .iter()
-            .map(|row| row["source_line_number"].as_u64())
-            .collect::<Vec<_>>(),
-        [Some(1), Some(4)]
-    );
     let summary: serde_json::Value = serde_json::from_slice(&fs::read(summary_path)?)?;
     let evidence = summary["selected_input_evidence"]
         .as_array()
@@ -216,7 +183,6 @@ async fn exact_zip_interleaved_building_matches_full_input_handoff_and_context(
     let parquet_root = root.join("silver/floors-parquet");
     let mut parquet_config = config.clone();
     parquet_config.output_path = parquet_root.clone();
-    parquet_config.proposal_input_path = None;
     parquet_config.summary_path = None;
     parquet_config.output_format = OutputFormat::Parquet;
     parquet_config.chunk_rows = Some(1);
@@ -257,112 +223,6 @@ async fn exact_zip_interleaved_building_matches_full_input_handoff_and_context(
 }
 
 #[tokio::test]
-#[allow(clippy::too_many_lines)] // Full input/output equivalence fixture.
-async fn two_separated_proposals_use_complete_building_context_in_target_input_order(
-) -> anyhow::Result<()> {
-    let owned_root = tempfile::tempdir()?;
-    let root = owned_root.path().to_path_buf();
-    let floor_slug = crate::building_register_source_role::SourceRole::Floor.slug();
-    let floor_name = "OPN20990920FLOOR.zip";
-    let title_name = "OPN20990920TITLE.zip";
-    let key = format!("bronze/source={floor_slug}/{floor_name}");
-    let floor_path = root.join(&key);
-    let title_path = root.join(format!(
-        "bronze/source={DEFAULT_TITLE_SOURCE_SLUG}/{title_name}"
-    ));
-    let lines = [
-        floor_line("building-a", "10", "지하", "1", "1층"),
-        floor_line("building-b", "20", "지상", "1", "1층"),
-        floor_line("building-a", "10", "지하", "2", "2층"),
-    ]
-    .join("\n");
-    write_zip(&floor_path, "mart_djy_04.txt", lines.as_bytes())?;
-    write_zip(
-        &title_path,
-        "mart_djy_03.txt",
-        title_line("building-b", "1", "0").as_bytes(),
-    )?;
-    let config = ExportConfig {
-        bronze_local_object_root: root.clone(),
-        source_selector: SourceSelector::Exact(floor_slug.to_owned()),
-        exact_inputs: Some(ExactInputs {
-            floor: floor_name.to_owned(),
-            title: title_name.to_owned(),
-        }),
-        output_path: root.join("silver/floors.jsonl"),
-        proposal_input_path: Some(root.join("proposals/floors.jsonl")),
-        summary_path: None,
-        source_snapshot_id: "synthetic-two-proposals-20990920".to_owned(),
-        valid_from_utc: utc("2099-09-20T00:00:00Z")?,
-        ingested_at_utc: utc("2099-09-21T00:00:00Z")?,
-        max_rows: None,
-        chunk_rows: None,
-        output_format: OutputFormat::Jsonl,
-        title_source_slug: Some(DEFAULT_TITLE_SOURCE_SLUG.to_owned()),
-    };
-    let mut source_rows = Vec::new();
-    HubBuildingRegisterFloorBulkDecoder::decode_zip_rows(&floor_path, &key, None, |row| {
-        source_rows.push(row);
-        Ok(())
-    })?;
-    let title_counts = load_building_title_floor_counts(&[title_path])?;
-    let expected = normalize_building_register_floor_silver_rows_with_title_counts(
-        &BuildingRegisterFloorSilverRowsInput {
-            records: &source_rows,
-            source_snapshot_id: &config.source_snapshot_id,
-            bronze_object_key: &key,
-            valid_from_utc: config.valid_from_utc,
-            ingested_at_utc: config.ingested_at_utc,
-        },
-        &title_counts,
-    )?;
-    assert_eq!(
-        expected
-            .iter()
-            .map(|row| row.normalization_status.as_str())
-            .collect::<Vec<_>>(),
-        ["proposal_required", "accepted", "proposal_required"]
-    );
-    let handoff = build_building_register_floor_silver_handoff(&expected)?;
-    let proposals = build_building_register_floor_normalization_proposal_input(&expected)?;
-    assert_eq!(proposals.proposal_count, 2);
-    let report = export_handoff(&config).await?;
-    assert_eq!(report.normalization_proposal_count, 2);
-    assert_eq!(fs::read(&config.output_path)?, handoff.jsonl.as_bytes());
-    assert_eq!(
-        fs::read(
-            config
-                .proposal_input_path
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("proposal path"))?
-        )?,
-        proposals.jsonl.as_bytes()
-    );
-    let parsed = proposals
-        .jsonl
-        .lines()
-        .map(serde_json::from_str::<serde_json::Value>)
-        .collect::<Result<Vec<_>, _>>()?;
-    assert_eq!(
-        parsed
-            .iter()
-            .map(|value| value["target"]["source_line_number"].as_u64())
-            .collect::<Vec<_>>(),
-        [Some(1), Some(3)]
-    );
-    for proposal in parsed {
-        assert_eq!(
-            proposal["same_building_floor_sequence"]
-                .as_array()
-                .ok_or_else(|| anyhow::anyhow!("floor sequence"))?
-                .len(),
-            2
-        );
-    }
-    Ok(())
-}
-
-#[tokio::test]
 async fn contiguous_zip_keeps_full_input_jsonl_bytes_and_sha() -> anyhow::Result<()> {
     let owned_root = tempfile::tempdir()?;
     let root = owned_root.path().to_path_buf();
@@ -398,7 +258,6 @@ async fn contiguous_zip_keeps_full_input_jsonl_bytes_and_sha() -> anyhow::Result
             title: title_name.to_owned(),
         }),
         output_path: root.join("silver/floors.jsonl"),
-        proposal_input_path: Some(root.join("proposals/floors.jsonl")),
         summary_path: None,
         source_snapshot_id: "synthetic-contiguous-20990920".to_owned(),
         valid_from_utc: utc("2099-09-20T00:00:00Z")?,
@@ -425,7 +284,6 @@ async fn contiguous_zip_keeps_full_input_jsonl_bytes_and_sha() -> anyhow::Result
         &counts,
     )?;
     let expected_handoff = build_building_register_floor_silver_handoff(&expected)?;
-    let expected_proposals = build_building_register_floor_normalization_proposal_input(&expected)?;
     export_handoff(&config).await?;
     let actual = fs::read(&config.output_path)?;
     assert_eq!(actual, expected_handoff.jsonl.as_bytes());
@@ -434,31 +292,16 @@ async fn contiguous_zip_keeps_full_input_jsonl_bytes_and_sha() -> anyhow::Result
         format!("{:x}", Sha256::digest(expected_handoff.jsonl.as_bytes()))
     );
     // Captured from the fixed three-row synthetic CLI fixture at frozen v4.
-    // Its canonical row/context serializers match baseline46; no baseline
+    // Its canonical row serializer matches baseline46; no baseline
     // binary was executed to obtain these literals.
     assert_eq!(std::str::from_utf8(&actual)?.lines().count(), 3);
-    let actual_proposal = fs::read(
-        config
-            .proposal_input_path
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("proposal path"))?,
-    )?;
-    assert_eq!(actual_proposal, expected_proposals.jsonl.as_bytes());
-    assert_eq!(std::str::from_utf8(&actual_proposal)?.lines().count(), 1);
-    // One assertion for all four literals, so a deliberate change (the natural floor id)
+    // One assertion for both literals, so a deliberate change (the natural floor id)
     // shows every new value in one run.
     assert_eq!(
-        (
-            actual.len(),
-            format!("{:x}", Sha256::digest(&actual)),
-            actual_proposal.len(),
-            format!("{:x}", Sha256::digest(&actual_proposal)),
-        ),
+        (actual.len(), format!("{:x}", Sha256::digest(&actual))),
         (
             2585,
             "053520ad322fdc195f346fd037d803614d315fbe03e4e77130e0d89acc7914d9".to_owned(),
-            3827,
-            "ddbc336ac456a18f87e2252c11c361094281ce0b6c578928eaa8a47107c7b850".to_owned(),
         )
     );
     Ok(())
@@ -519,7 +362,7 @@ async fn assert_floor_export_matches_full_input(
     lines: &[String],
     title_lines: &[String],
     expected_statuses: &[&str],
-    proposal_count: usize,
+    proposal_required_count: usize,
     first_reason: Option<&str>,
 ) -> anyhow::Result<()> {
     let owned_root = tempfile::tempdir()?;
@@ -546,7 +389,6 @@ async fn assert_floor_export_matches_full_input(
             title: title_name.to_owned(),
         }),
         output_path: root.join("silver/floors.jsonl"),
-        proposal_input_path: Some(root.join("proposals/floors.jsonl")),
         summary_path: Some(root.join("audit/summary.json")),
         source_snapshot_id: "synthetic-complete-building-20990920".to_owned(),
         valid_from_utc: utc("2099-09-20T00:00:00Z")?,
@@ -595,29 +437,15 @@ async fn assert_floor_export_matches_full_input(
     }
     assert_eq!(counts["building-a"].above_ground, Some(2));
     let expected_handoff = build_building_register_floor_silver_handoff(&expected)?;
-    let expected_proposals = build_building_register_floor_normalization_proposal_input(&expected)?;
-    assert_eq!(
-        usize::try_from(expected_proposals.proposal_count)?,
-        proposal_count
-    );
     let report = export_handoff(&config).await?;
     assert_eq!(report.row_count, lines.len());
     assert_eq!(
         usize::try_from(report.proposal_required_count)?,
-        proposal_count
+        proposal_required_count
     );
     assert_eq!(
         fs::read(&config.output_path)?,
         expected_handoff.jsonl.as_bytes()
-    );
-    assert_eq!(
-        fs::read(
-            config
-                .proposal_input_path
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("proposal path"))?
-        )?,
-        expected_proposals.jsonl.as_bytes()
     );
     Ok(())
 }
@@ -655,7 +483,6 @@ async fn cancelling_live_floor_export_joins_owned_scratch_cleanup_without_ready_
         source_selector: SourceSelector::Exact(slug.to_owned()),
         exact_inputs: None,
         output_path: output_path.clone(),
-        proposal_input_path: None,
         summary_path: Some(summary_path.clone()),
         source_snapshot_id: "synthetic-cancel-floor-20990920".to_owned(),
         valid_from_utc: utc("2099-09-20T00:00:00Z")?,
@@ -775,7 +602,6 @@ async fn completed_floor_artifact_is_immutable_and_fresh_failure_cleans_owned_sc
             title: title_name.to_owned(),
         }),
         output_path: output_path.clone(),
-        proposal_input_path: None,
         summary_path: Some(summary_path.clone()),
         source_snapshot_id: "synthetic-interleaved-floor-20990920".to_owned(),
         valid_from_utc: utc("2099-09-20T00:00:00Z")?,
