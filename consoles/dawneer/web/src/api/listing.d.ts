@@ -321,6 +321,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/listings/{listing_id}/entrust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 매물을 의뢰를 받는 중개법인으로 옮기고 중개 계약의 기간을 적는다. 이미 옮긴 매물이면 새 기간이 앞의 것을 대신하고, 중개법인이 처음부터 올린 매물이면 기간만 적는다. 매물의 내용, 사진, 공개 범위는 그대로다. */
+        post: operations["entrustListing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/listings/{listing_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 맡은 매물을 계약이 끝나기 전에 맡긴 분에게 돌려준다. 그사이 고친 내용은 남고, 어디를 얼마나 파는지가 바뀌었으면 심사를 거쳐 다시 보인다. 중개법인이 내려 둔 매물이면 내린 채로 돌아가고, 맡긴 분이 고쳐 다시 올린다. 중개법인이 처음부터 올린 매물이면 끝난다. 의뢰는 그대로다. */
+        post: operations["releaseListing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/reports": {
         parameters: {
             query?: never;
@@ -431,6 +465,19 @@ export interface components {
             count: number;
             /** @description 단지. 구역으로 나눠 그린 단지면 그 구역의 번호. */
             enclosing_complex_id: string;
+        };
+        /** @description 중개 계약의 기간. */
+        ContractTerm: {
+            /**
+             * Format: date
+             * @description 끝나는 날. 그날까지 맡는다.
+             */
+            ends_on: string;
+            /**
+             * Format: date
+             * @description 시작하는 날.
+             */
+            starts_on: string;
         };
         /** @description 신고에 내린 결정. */
         Decided: {
@@ -589,7 +636,7 @@ export interface components {
          * @description 공개한 매물이 지금 보이지 않는 까닭.
          * @enum {string}
          */
-        Hidden: "organization_paused" | "organization_closed" | "nobody_acting";
+        Hidden: "organization_paused" | "organization_closed" | "nobody_acting" | "contract_over";
         HoistCrane: {
             /** @description 정격 하중 (톤). */
             capacity_ton?: number;
@@ -853,7 +900,10 @@ export interface components {
         } & (unknown & unknown & unknown & unknown & unknown);
         /** @description 매물이 지금 어디까지 왔나. */
         ListingState: {
+            /** @description 부른 회원이 고칠 수 있나. 맡긴 매물은 맡긴 동안 읽기만 한다. 직원에게는 늘 거짓이다. */
+            can_edit: boolean;
             closed_reason: null | components["schemas"]["ClosedReason"];
+            contract: null | components["schemas"]["ContractTerm"];
             hidden: null | components["schemas"]["Hidden"];
             /**
              * Format: uuid
@@ -920,6 +970,24 @@ export interface components {
              * @description 담당하는 회원.
              */
             member_id: string;
+        };
+        /** @description 옮길 매물의 의뢰와 중개 계약의 기간. */
+        NewContract: {
+            /**
+             * Format: date
+             * @description 계약이 끝나는 날. 그날까지 중개법인의 매물이다.
+             */
+            contract_ends_on: string;
+            /**
+             * Format: date
+             * @description 계약이 시작한 날. 오늘이나 그 전.
+             */
+            contract_starts_on: string;
+            /**
+             * Format: uuid
+             * @description 이 매물을 파는 의뢰.
+             */
+            request_id: string;
         };
         /** @description 매물에 내리는 결정 하나. */
         NewDecision: {
@@ -2080,6 +2148,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_ListingView"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    entrustListing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 옮기는 판의 `ETag`(`"<판>"`). */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 매물. */
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewContract"];
+            };
+        };
+        responses: {
+            /** @description 옮긴 매물. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingView"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    releaseListing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 돌려주는 판의 `ETag`(`"<판>"`). */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 매물. */
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 돌려준 매물. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingView"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */

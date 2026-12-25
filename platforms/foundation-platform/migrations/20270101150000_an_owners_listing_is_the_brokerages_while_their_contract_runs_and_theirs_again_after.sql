@@ -134,7 +134,11 @@ CREATE OR REPLACE VIEW listing.listing_of AS
 CREATE OR REPLACE FUNCTION listing.eraser_appends_only_a_closing() RETURNS trigger
     LANGUAGE plpgsql SET search_path = listing, pg_temp AS $$
 BEGIN
-    IF session_user IN ('foundation_listing_eraser', 'foundation_listing_holder') AND NOT EXISTS (
+    -- Each is asked by itself: a statement is refused whole when its role may not read a part of it.
+    IF session_user NOT IN ('foundation_listing_eraser', 'foundation_listing_holder') THEN
+        RETURN NEW;
+    END IF;
+    IF EXISTS (
         SELECT FROM listing.listing_version prior JOIN listing.listing now USING (listing_id, version)
          WHERE prior.listing_id = NEW.listing_id AND prior.version = NEW.version - 1
            AND prior.contract = NEW.contract
@@ -151,9 +155,12 @@ BEGIN
              OR (session_user = 'foundation_listing_eraser' AND NEW.organization_id IS NOT NULL
                  AND prior.owner_member_id IS NOT NULL AND NEW.owner_member_id IS NULL AND NEW.body = prior.body
                  AND (NEW.publication, NEW.revision) = (prior.publication, prior.revision)
-                 AND NEW.closed_reason IS NOT DISTINCT FROM prior.closed_reason)))
-       -- Asked of the standing run alone: the erasure run has no part of a contract, and may not read one's.
-       AND (CASE WHEN session_user = 'foundation_listing_holder' THEN NOT EXISTS (
+                 AND NEW.closed_reason IS NOT DISTINCT FROM prior.closed_reason))) THEN
+        RETURN NEW;
+    END IF;
+    -- The erasure run has no part of a contract, and may not read one's.
+    IF session_user = 'foundation_listing_holder' THEN
+        IF EXISTS (
         SELECT FROM listing.entrusted e
           JOIN listing.listing now ON now.listing_id = e.listing_id AND now.version = NEW.version - 1
           JOIN listing.listing_version prior ON prior.listing_id = now.listing_id AND prior.version = now.version
@@ -175,10 +182,11 @@ BEGIN
                          AND NEW.organization_id = was.organization_id AND NEW.organization_kind = was.organization_kind
                          AND NEW.owner_member_id IS NOT DISTINCT FROM member.in_charge(was.organization_id, was.owner_member_id)
                          AND NEW.body - 'transaction_method' - 'real_ownership_verified'
-                             = now.body - 'transaction_method' - 'real_ownership_verified' END) ELSE true END) THEN
-        RAISE EXCEPTION 'a program ends a listing for its own reason or lets who it is of have it, and writes nothing else'
-            USING ERRCODE = 'insufficient_privilege';
+                             = now.body - 'transaction_method' - 'real_ownership_verified' END) THEN
+            RETURN NEW;
+        END IF;
     END IF;
-    RETURN NEW;
+    RAISE EXCEPTION 'a program ends a listing for its own reason or lets who it is of have it, and writes nothing else'
+        USING ERRCODE = 'insufficient_privilege';
 END;
 $$;
