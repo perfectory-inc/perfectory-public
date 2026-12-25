@@ -646,21 +646,9 @@ async fn an_agent_writes_to_who_lists_it_for_the_buyer_who_reads_none_of_it() ->
             (409, "conversation_paused")
         );
 
-        // Left again, it goes on; the owner may stop it, and it goes with the buyer's request.
+        // Left again, it goes on, and it goes with the buyer's request.
         assert_eq!(direct.answer(request_id, "broker", Some(1)).await?.0, 200);
         assert_eq!(direct.say(agent, &said, "합성 다시").await?.0, 200);
-        assert_eq!(
-            direct
-                .rig
-                .post(seller, &format!("{TALKS}/{id}/block"), json!({}))
-                .await?
-                .0,
-            200
-        );
-        assert_eq!(
-            code(&direct.reach(agent, request_id, "합성").await?),
-            (409, "conversation_blocked")
-        );
         sqlx::query("DELETE FROM member.deal_request WHERE request_id = $1")
             .bind(request_id)
             .execute(store)
@@ -670,6 +658,119 @@ async fn an_agent_writes_to_who_lists_it_for_the_buyer_who_reads_none_of_it() ->
             !listed.to_string().contains(&id)
                 && listed["items"].as_array().map(Vec::len) == Some(1)
         );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
+async fn an_owner_who_wants_none_from_the_brokerage_hears_from_buyers_alone() -> TestResult {
+    run_in_production_database("direct_stopped", |admin| async move {
+        let direct = Direct::new(admin).await?;
+        let store = &direct.rig.admin;
+        let request_id = direct.left().await?;
+        let (buyer, seller, agent) = (&direct.buyer, &direct.seller, &direct.agent);
+        let listing_id = direct.listing_id;
+        direct.consent(seller, "third-party-now", true).await?;
+        let (status, begun) = direct.reach(agent, request_id, "합성 안내").await?;
+        assert_eq!(status, 200, "{begun}");
+        let id = begun["conversation_id"].as_str().ok_or("no id")?.to_owned();
+        let contact = "/v1/me/brokerage-contact";
+        let of_it = format!("/v1/deal-notice?listing_id={listing_id}");
+        let (_, before) = direct.rig.get(seller, contact).await?;
+        assert_eq!(
+            before,
+            json!({ "brokerage": "합성 중개사무소", "refused": false })
+        );
+        assert_eq!(
+            direct.rig.get(buyer, &of_it).await?.1["direct_only"],
+            json!(false)
+        );
+
+        // Pressed twice it is said once.
+        for _ in 0..2 {
+            let (status, stopped) = direct
+                .rig
+                .post(seller, &format!("{TALKS}/{id}/block"), json!({}))
+                .await?;
+            assert_eq!(
+                (status, &stopped["state"], &stopped["mine_to_open"]),
+                (200, &json!("blocked"), &json!(true)),
+                "{stopped}"
+            );
+        }
+        let said = format!("/v1/staff/conversations/{id}/messages");
+        assert_eq!(
+            code(&direct.say(agent, &said, "합성").await?),
+            (409, "conversation_blocked")
+        );
+        assert_eq!(
+            code(&direct.reach(agent, request_id, "합성").await?),
+            (409, "direct_only")
+        );
+        assert_eq!(
+            code(&direct.number(agent, request_id, listing_id).await?),
+            (409, "direct_only")
+        );
+
+        // The agent and the buyer are told at once, and neither who it was.
+        let seen = direct.staff(request_id).await?;
+        assert_eq!(seen["listings"][0]["direct_only"], json!(true));
+        let steps = seen["steps"].as_array().ok_or("no steps")?;
+        assert_eq!(
+            steps
+                .iter()
+                .filter(|step| step["kind"] == "seller_refused")
+                .count(),
+            1
+        );
+        let (_, mine) = direct
+            .rig
+            .get(buyer, &format!("{MINE}/{request_id}"))
+            .await?;
+        assert_eq!(mine["listings"][0]["direct_only"], json!(true), "{mine}");
+        let told: Vec<String> = sqlx::query_scalar(
+            "SELECT m.zitadel_sub FROM member.notification n JOIN member.member m USING (member_id) \
+             WHERE n.kind = 'deal_seller_refused' ORDER BY 1",
+        )
+        .fetch_all(store)
+        .await?;
+        assert_eq!(told, ["sub-broker", "sub-buyer"]);
+        assert!(rows::told_in_other_words(store).await?.is_empty());
+
+        // No other listing of theirs may be left, which the screen knows before; a buyer still writes to them.
+        assert_eq!(
+            direct.rig.get(buyer, &of_it).await?.1["direct_only"],
+            json!(true)
+        );
+        let other = listed(store, direct.firm, direct.seller_id).await?;
+        assert_eq!(
+            code(&direct.leave(other, Uuid::now_v7()).await?),
+            (409, "direct_only")
+        );
+        let own = json!({ "listing_id": listing_id, "text": "합성 직접" });
+        let write = (Method::POST, TALKS, None, Some(Uuid::now_v7()));
+        assert_eq!(written(&direct.rig, buyer, write, &own).await?.0, 200);
+
+        // It stays when the conversation is gone, and is taken back where the business says what it hears of.
+        sqlx::query("DELETE FROM member.deal_request WHERE request_id = $1")
+            .bind(request_id)
+            .execute(store)
+            .await?;
+        let (_, now) = direct.rig.get(seller, contact).await?;
+        assert_eq!(now["refused"], json!(true));
+        let again = (Method::PUT, contact, None, None);
+        let (status, now) =
+            written(&direct.rig, seller, again, &json!({ "refused": false })).await?;
+        assert_eq!((status, &now["refused"]), (200, &json!(false)), "{now}");
+        let request_id = direct.left().await?;
+        let (status, begun) = direct.reach(agent, request_id, "합성 다시").await?;
+        assert_eq!(status, 200, "{begun}");
+        let none = (Method::PUT, contact, None, None);
+        let refused = written(&direct.rig, buyer, none, &json!({ "refused": true })).await?;
+        assert_eq!(refused.0, 422, "one of no business");
         Ok(())
     })
     .await

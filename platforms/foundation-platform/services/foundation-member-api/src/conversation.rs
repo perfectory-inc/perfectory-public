@@ -5,6 +5,7 @@
 //! theirs as staff ([`staff`]), and may begin one with who lists a listing themselves, for a buyer who left it to them.
 
 pub mod alias;
+pub mod brokerage;
 pub mod http;
 pub mod staff;
 pub mod store;

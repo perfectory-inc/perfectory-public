@@ -107,6 +107,8 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(Member, routes!(conversation::http::reopen))
         .route(Member, routes!(conversation::http::block))
         .route(Member, routes!(conversation::http::unblock))
+        .route(MemberEvenSuspended, routes!(conversation::brokerage::mine))
+        .route(Member, routes!(conversation::brokerage::change))
         .route(MemberEvenSuspended, routes!(conversation::alias::mine))
         .route(Member, routes!(conversation::alias::change))
 }

@@ -41,6 +41,7 @@ export function NotificationList(): React.ReactElement {
       case "deal_listing_sent":
       case "deal_answered":
       case "deal_must_agree_again":
+      case "deal_seller_refused":
       case "conversation_message":
         return tKind(kind);
       default:
