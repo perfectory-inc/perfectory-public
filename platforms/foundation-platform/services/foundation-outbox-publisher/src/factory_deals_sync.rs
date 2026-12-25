@@ -97,7 +97,7 @@ pub async fn run() -> anyhow::Result<()> {
 
 /// The file at `path`, of every standing deal of the data set in `source`, by the 법정동 in force its code became (the
 /// rows of `codes` of status `moved`), the newest first in each. Returns how many.
-fn write_file(
+pub fn write_file(
     connection: &Connection,
     copy: &DealCopy,
     source: &str,

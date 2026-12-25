@@ -122,20 +122,20 @@ pub async fn run() -> anyhow::Result<()> {
 }
 
 /// One writing of the file.
-struct FacilityFile<'a> {
-    connection: &'a Connection,
-    copy: &'a NearbyCopy,
+pub struct FacilityFile<'a> {
+    pub connection: &'a Connection,
+    pub copy: &'a NearbyCopy,
     /// The reference a table is read through.
-    source: &'a dyn Fn(&str) -> anyhow::Result<String>,
-    markers: &'a str,
-    codes: &'a str,
+    pub source: &'a dyn Fn(&str) -> anyhow::Result<String>,
+    pub markers: &'a str,
+    pub codes: &'a str,
     /// The status of a code that became one code in force.
-    moved: &'a str,
+    pub moved: &'a str,
 }
 
 impl FacilityFile<'_> {
     /// Writes the file at `path`; returns the rows of each source table it holds.
-    fn write(&self, path: &Path) -> anyhow::Result<BTreeMap<String, usize>> {
+    pub fn write(&self, path: &Path) -> anyhow::Result<BTreeMap<String, usize>> {
         let _ = std::fs::remove_file(path);
         self.connection.execute_batch(&format!(
             "ATTACH '{file}' AS nearby_copy; \

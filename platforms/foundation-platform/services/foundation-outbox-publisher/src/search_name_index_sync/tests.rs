@@ -1,3 +1,6 @@
+use foundation_outbox::object_storage::{DEAL_COPY, NEARBY_COPY};
+use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
+
 use super::*;
 
 #[test]
@@ -511,5 +514,100 @@ fn a_sync_reads_upserts_and_removals_by_the_contract() -> anyhow::Result<()> {
     let whole = current_rows(&connection, "gold.search_name", &in_scope)?;
     assert_eq!(whole.len(), 1);
     assert!(whole[0].geo.is_some());
+    Ok(())
+}
+
+/// Every table of the file at `path` with its columns and their types.
+fn shape(path: &Path) -> anyhow::Result<String> {
+    Ok(Connection::open(path)?.query_row(
+        "SELECT string_agg(said, chr(10) ORDER BY said) FROM ( \
+           SELECT table_name || ': ' || string_agg(column_name || ' ' || data_type, ', ' ORDER BY column_index) AS said \
+           FROM duckdb_columns() WHERE NOT internal GROUP BY table_name)",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+#[test]
+fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
+    let contract = index_contract()?;
+    let connection = Connection::open_in_memory()?;
+    connection.execute_batch("INSTALL spatial; LOAD spatial;")?;
+    create_contract_table(
+        &connection,
+        table_contract(&contract.table)?,
+        "search_versions",
+    )?;
+    let source = |table: &str| -> anyhow::Result<String> {
+        let name = format!("empty_{}", table.replace('.', "_"));
+        connection.execute_batch(&format!("DROP TABLE IF EXISTS {name};"))?;
+        create_contract_table(&connection, table_contract(table)?, &name)?;
+        Ok(name)
+    };
+    let dir = tempfile::tempdir()?;
+    let at = |name: &str| dir.path().join(name);
+
+    write_parcel_copy(&connection, &contract, &source, &[], &at("parcels"))?;
+    crate::factory_deals_sync::write_file(
+        &connection,
+        &contract.deals,
+        &source(&contract.deals.source)?,
+        &source(&contract.regions.codes)?,
+        &contract.regions.current_status,
+        &at("deals"),
+    )?;
+    let refused = crate::nearby_facilities_sync::FacilityFile {
+        connection: &connection,
+        copy: &contract.nearby,
+        source: &source,
+        markers: &contract.parcels.markers,
+        codes: &contract.regions.codes,
+        moved: &contract.regions.current_status,
+    }
+    .write(&at("nearby"));
+    assert!(refused.is_err(), "written whole, then refused for its rows");
+
+    for (kind, file, name, tables) in [
+        (
+            PARCEL_COPY,
+            "parcels",
+            "parcels",
+            "complex_edges: complex_id VARCHAR, x1 DOUBLE, y1 DOUBLE, x2 DOUBLE, y2 DOUBLE\n\
+             complex_regions: complex_id VARCHAR, code VARCHAR, partial BOOLEAN\n\
+             parcel_codes: pnu VARCHAR, place_id VARCHAR, lat DOUBLE, lon DOUBLE\n\
+             place_current: unit VARCHAR, scope VARCHAR, place_id VARCHAR, status VARCHAR, current_code VARCHAR, \
+             redirect_to VARCHAR, version_seq BIGINT\n\
+             place_of_code: pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, place_code_until VARCHAR\n\
+             place_versions: unit VARCHAR, scope VARCHAR, place_id VARCHAR, version_seq BIGINT, status VARCHAR, \
+             current_code VARCHAR, redirect_to VARCHAR, release_id VARCHAR, published_at VARCHAR, removed BOOLEAN\n\
+             region_moves: code VARCHAR, current_code VARCHAR, status VARCHAR\n\
+             regions: code VARCHAR, name VARCHAR, full_name VARCHAR, lat DOUBLE, lon DOUBLE\n\
+             road_addresses: sigungu VARCHAR, road_name VARCHAR, main_no INTEGER, sub_no INTEGER, \
+             underground BOOLEAN, pnu VARCHAR, place_id VARCHAR",
+        ),
+        (
+            DEAL_COPY,
+            "deals",
+            "deals",
+            "factory_deals: code VARCHAR, deal_date DATE, deal_amount_10k_krw BIGINT, land_area_m2 DOUBLE, \
+             building_area_m2 DOUBLE, building_type VARCHAR, building_use VARCHAR, land_use VARCHAR, \
+             build_year INTEGER, floor VARCHAR, jibun_raw VARCHAR, share_dealing_type VARCHAR",
+        ),
+        (
+            NEARBY_COPY,
+            "nearby",
+            "nearby-points",
+            "nearby_facilities: kind VARCHAR, row_key VARCHAR, name VARCHAR, detail VARCHAR, lat DOUBLE, lon DOUBLE\n\
+             nearby_highway_access_points: sigungu VARCHAR, route_name VARCHAR, facility_name VARCHAR\n\
+             nearby_stores: lat DOUBLE, lon DOUBLE, stores BIGINT",
+        ),
+    ] {
+        assert_eq!(
+            (kind.name.as_ref(), shape(&at(file))?.as_str()),
+            (name, tables),
+            "the tables of a serving file changed: a data API that reads the new ones does not start on the file that \
+             stands, so give the kind a new name (foundation_outbox `serving_file.rs`) and write both here"
+        );
+    }
     Ok(())
 }
