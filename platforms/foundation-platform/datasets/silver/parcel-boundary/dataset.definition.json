@@ -76,8 +76,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "export-vworld-cadastral-shapefile-silver-handoff",
-        "export-vworld-cadastral-silver-handoff-shard"
+        "run-parcel-boundaries-silver"
       ],
       "source_slugs": [
         "vworldkr__parcel"

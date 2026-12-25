@@ -13,7 +13,6 @@ workspace = true
 [dependencies]
 async-trait = { workspace = true }
 chrono = { workspace = true }
-collection-domain = { workspace = true }
 foundation-normalization-domain = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 lakehouse-domain = { workspace = true }

@@ -535,10 +535,6 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
             Command::ExportBuildingRegisterFloorSilverHandoff,
         ),
         (
-            "export-vworld-cadastral-silver-handoff-shard",
-            Command::ExportVWorldCadastralSilverHandoffShard,
-        ),
-        (
             "load-industrial-complex-canonical",
             Command::LoadIndustrialComplexCanonical,
         ),

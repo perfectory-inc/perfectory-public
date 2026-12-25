@@ -2,7 +2,7 @@
 //!
 //! It was the hand-run Spark step `vworld_parcel_boundaries_handoff_to_silver.py` over the JSONL
 //! the converter wrote (runbook `vworld-parcel-editions.md` §4). The converter's rows
-//! (`vworld_cadastral_shapefile_silver_export::for_each_silver_row`) now go straight into the stage:
+//! (`vworld_cadastral_shapefile_rows::for_each_silver_row`) now go straight into the stage:
 //! one collected ZIP into [`OBJECT_ROWS`], which the load adds to the pass of its 시도. Before the
 //! pass commits, [`refusals`] counts what the Spark job refused a batch for; any refusal fails the
 //! pass, nothing of it is written.

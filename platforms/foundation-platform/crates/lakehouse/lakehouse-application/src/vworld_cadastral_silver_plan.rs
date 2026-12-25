@@ -1,30 +1,33 @@
 //! Silver normalization helpers for `VWorld` cadastral parcel-boundary rows.
 
-use std::collections::BTreeMap;
-
 use chrono::{DateTime, Utc};
-use collection_domain::VWorldCadastralDedupedFeature;
 use foundation_shared_kernel::{Pnu, Sha256Hex};
-use lakehouse_domain::SILVER_PARCEL_BOUNDARIES;
-use serde_json::{Map as JsonMap, Value as JsonValue};
+use serde_json::Value as JsonValue;
 use thiserror::Error;
 
 use crate::polygonal_geometry::{
     geometry_bounding_box, geometry_to_wkb, GeoPoint, GeometryBoundingBox, LinearRing,
     ParsedPolygonalGeometry, PolygonRings, PolygonalGeometryError,
 };
-use crate::silver_quality::{
-    column_names, hex_lower, increment_metric, json_lines, optional_string_json,
-    record_required_string_quality, required_quality_metrics, timestamp_json,
-    validate_lineage_part,
-};
+use crate::silver_quality::validate_lineage_part;
 
 const GEOMETRY_SRID: i32 = 4326;
 
-/// Input required to normalize deduplicated `VWorld` cadastral features into Silver rows.
+/// One `VWorld` cadastral feature.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VWorldCadastralFeature {
+    /// Nineteen-digit parcel number.
+    pub pnu: String,
+    /// The provider's attributes (`jibun`, `bonbun`, `bubun`).
+    pub properties: JsonValue,
+    /// The `GeoJSON` geometry, `EPSG:4326`.
+    pub geometry: JsonValue,
+}
+
+/// Input required to normalize `VWorld` cadastral features into Silver rows.
 pub struct VWorldCadastralSilverParcelBoundaryRowsInput<'a> {
-    /// Deduplicated feature records ordered by PNU.
-    pub records: &'a [VWorldCadastralDedupedFeature],
+    /// The features to normalize, in the order the rows come out.
+    pub records: &'a [VWorldCadastralFeature],
     /// Source-record lineage id for this normalization batch.
     pub source_record_id: &'a str,
     /// Source-snapshot lineage id for this normalization batch.
@@ -74,28 +77,6 @@ pub struct VWorldCadastralSilverParcelBoundaryRow {
     pub ingested_at_utc: DateTime<Utc>,
 }
 
-/// Writer-neutral JSONL handoff for `silver.parcel_boundary`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct VWorldCadastralSilverParcelBoundaryHandoff {
-    /// Static lakehouse contract table name.
-    pub contract_table_name: &'static str,
-    /// Target table columns in static contract order.
-    pub table_columns: Vec<String>,
-    /// JSONL transport columns in stable writer input order.
-    pub transport_columns: Vec<String>,
-    /// Newline-delimited JSON records for a downstream `GeoParquet` writer, not final lakehouse
-    /// storage.
-    pub jsonl: String,
-    /// Quality metrics, keyed by name.
-    pub quality_metrics: BTreeMap<String, u64>,
-    /// Number of distinct source snapshots represented by the handoff.
-    pub source_snapshot_count: u64,
-    /// Distinct source snapshot ids represented by the handoff.
-    pub source_snapshot_ids: Vec<String>,
-    /// Whether `source_snapshot_ids` was truncated by this builder.
-    pub source_snapshot_truncated: bool,
-}
-
 /// Error returned while normalizing `VWorld` cadastral features into Silver rows.
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
 pub enum VWorldCadastralSilverPlanError {
@@ -110,7 +91,7 @@ impl From<PolygonalGeometryError> for VWorldCadastralSilverPlanError {
     }
 }
 
-/// Normalizes deduplicated `VWorld` cadastral features into Silver parcel-boundary rows.
+/// Normalizes `VWorld` cadastral features into Silver parcel-boundary rows.
 ///
 /// The returned rows are ordered by the input records. Geometry is converted from `GeoJSON`
 /// `Polygon` or `MultiPolygon` into standard little-endian WKB so the downstream `GeoParquet`
@@ -136,55 +117,8 @@ pub fn normalize_vworld_cadastral_silver_parcel_boundary_rows(
         .collect()
 }
 
-/// Builds a writer-neutral JSONL handoff from Silver parcel-boundary rows.
-///
-/// The lakehouse contract remains `geometry_wkb binary`; JSONL cannot carry binary values
-/// losslessly as a native JSON scalar, so this handoff carries `geometry_wkb_hex` plus
-/// `geometry_wkb_encoding=hex`. The downstream writer must decode that field into the target
-/// `geometry_wkb` column before writing `GeoParquet`.
-///
-/// # Errors
-///
-/// Returns `VWorldCadastralSilverPlanError` when a row has invalid lineage, an empty WKB payload,
-/// an invalid bbox, or an invalid checksum shape.
-pub fn build_vworld_cadastral_silver_parcel_boundary_handoff(
-    rows: &[VWorldCadastralSilverParcelBoundaryRow],
-) -> Result<VWorldCadastralSilverParcelBoundaryHandoff, VWorldCadastralSilverPlanError> {
-    let mut quality_metrics = required_quality_metrics(&SILVER_PARCEL_BOUNDARIES);
-    quality_metrics.insert("row_count".to_owned(), rows.len() as u64);
-    quality_metrics.insert("invalid_bbox_count".to_owned(), 0);
-    quality_metrics.insert("invalid_checksum_count".to_owned(), 0);
-    quality_metrics.insert("invalid_geometry_wkb_count".to_owned(), 0);
-    quality_metrics.insert("invalid_pnu_count".to_owned(), 0);
-
-    let mut records = Vec::with_capacity(rows.len());
-    let mut source_snapshot_ids = Vec::<String>::new();
-
-    for row in rows {
-        validate_handoff_row(row, &mut quality_metrics);
-        if !source_snapshot_ids.contains(&row.source_snapshot_id) {
-            source_snapshot_ids.push(row.source_snapshot_id.clone());
-        }
-        records.push(row_to_json_value(row));
-    }
-
-    source_snapshot_ids.sort();
-    let jsonl = json_lines(&records);
-
-    Ok(VWorldCadastralSilverParcelBoundaryHandoff {
-        contract_table_name: SILVER_PARCEL_BOUNDARIES.table_name.as_str(),
-        table_columns: column_names(&SILVER_PARCEL_BOUNDARIES),
-        transport_columns: vworld_cadastral_parcel_boundary_transport_columns(),
-        jsonl,
-        quality_metrics,
-        source_snapshot_count: source_snapshot_ids.len() as u64,
-        source_snapshot_ids,
-        source_snapshot_truncated: false,
-    })
-}
-
 fn normalize_record(
-    record: &VWorldCadastralDedupedFeature,
+    record: &VWorldCadastralFeature,
     input: &VWorldCadastralSilverParcelBoundaryRowsInput<'_>,
 ) -> Result<VWorldCadastralSilverParcelBoundaryRow, VWorldCadastralSilverPlanError> {
     let pnu = Pnu::parse(record.pnu.clone()).map_err(|error| {
@@ -214,161 +148,6 @@ fn normalize_record(
         valid_to_utc: None,
         ingested_at_utc: input.ingested_at_utc,
     })
-}
-
-fn validate_handoff_row(
-    row: &VWorldCadastralSilverParcelBoundaryRow,
-    quality_metrics: &mut BTreeMap<String, u64>,
-) {
-    record_required_string_quality("boundary_id", &row.boundary_id, quality_metrics);
-    record_required_string_quality("pnu", &row.pnu, quality_metrics);
-    record_required_string_quality("sido_code", &row.sido_code, quality_metrics);
-    record_required_string_quality("sigungu_code", &row.sigungu_code, quality_metrics);
-    record_required_string_quality("bjdong_code", &row.bjdong_code, quality_metrics);
-    record_required_binary_quality("geometry_wkb", &row.geometry_wkb, quality_metrics);
-    record_required_f64_quality("bbox_min_x", row.bbox.min_x, quality_metrics);
-    record_required_f64_quality("bbox_min_y", row.bbox.min_y, quality_metrics);
-    record_required_f64_quality("bbox_max_x", row.bbox.max_x, quality_metrics);
-    record_required_f64_quality("bbox_max_y", row.bbox.max_y, quality_metrics);
-    record_required_string_quality(
-        "geometry_checksum_sha256",
-        &row.geometry_checksum_sha256,
-        quality_metrics,
-    );
-    record_required_string_quality("source_record_id", &row.source_record_id, quality_metrics);
-    record_required_string_quality(
-        "source_snapshot_id",
-        &row.source_snapshot_id,
-        quality_metrics,
-    );
-    if Pnu::parse(row.pnu.clone()).is_err() {
-        increment_metric(quality_metrics, "invalid_pnu_count");
-    }
-    if row.geometry_wkb.is_empty() {
-        increment_metric(quality_metrics, "invalid_geometry_wkb_count");
-    }
-    if !row.bbox.is_valid() {
-        increment_metric(quality_metrics, "invalid_bbox_count");
-    }
-    if Sha256Hex::parse(&row.geometry_checksum_sha256).is_err() {
-        increment_metric(quality_metrics, "invalid_checksum_count");
-    }
-}
-
-fn record_required_binary_quality(
-    name: &'static str,
-    value: &[u8],
-    quality_metrics: &mut BTreeMap<String, u64>,
-) {
-    if value.is_empty() {
-        increment_metric(quality_metrics, &format!("{name}__null_count"));
-    }
-}
-
-fn record_required_f64_quality(
-    name: &'static str,
-    value: f64,
-    quality_metrics: &mut BTreeMap<String, u64>,
-) {
-    if !value.is_finite() {
-        increment_metric(quality_metrics, &format!("{name}__null_count"));
-    }
-}
-
-fn row_to_json_value(row: &VWorldCadastralSilverParcelBoundaryRow) -> JsonValue {
-    let mut record = JsonMap::new();
-    record.insert(
-        "boundary_id".to_owned(),
-        JsonValue::String(row.boundary_id.clone()),
-    );
-    record.insert("pnu".to_owned(), JsonValue::String(row.pnu.clone()));
-    record.insert(
-        "sido_code".to_owned(),
-        JsonValue::String(row.sido_code.clone()),
-    );
-    record.insert(
-        "sigungu_code".to_owned(),
-        JsonValue::String(row.sigungu_code.clone()),
-    );
-    record.insert(
-        "bjdong_code".to_owned(),
-        JsonValue::String(row.bjdong_code.clone()),
-    );
-    record.insert("jibun".to_owned(), optional_string_json(row.jibun.as_ref()));
-    record.insert(
-        "bonbun".to_owned(),
-        optional_string_json(row.bonbun.as_ref()),
-    );
-    record.insert("bubun".to_owned(), optional_string_json(row.bubun.as_ref()));
-    record.insert("geometry_wkb".to_owned(), JsonValue::Null);
-    record.insert(
-        "geometry_wkb_hex".to_owned(),
-        JsonValue::String(hex_lower(&row.geometry_wkb)),
-    );
-    record.insert(
-        "geometry_wkb_encoding".to_owned(),
-        JsonValue::String("hex".to_owned()),
-    );
-    record.insert(
-        "geometry_srid".to_owned(),
-        JsonValue::from(row.geometry_srid),
-    );
-    record.insert("bbox_min_x".to_owned(), JsonValue::from(row.bbox.min_x));
-    record.insert("bbox_min_y".to_owned(), JsonValue::from(row.bbox.min_y));
-    record.insert("bbox_max_x".to_owned(), JsonValue::from(row.bbox.max_x));
-    record.insert("bbox_max_y".to_owned(), JsonValue::from(row.bbox.max_y));
-    record.insert(
-        "geometry_checksum_sha256".to_owned(),
-        JsonValue::String(row.geometry_checksum_sha256.clone()),
-    );
-    record.insert(
-        "source_record_id".to_owned(),
-        JsonValue::String(row.source_record_id.clone()),
-    );
-    record.insert(
-        "source_snapshot_id".to_owned(),
-        JsonValue::String(row.source_snapshot_id.clone()),
-    );
-    record.insert(
-        "valid_from_utc".to_owned(),
-        JsonValue::String(timestamp_json(row.valid_from_utc)),
-    );
-    record.insert("valid_to_utc".to_owned(), JsonValue::Null);
-    record.insert(
-        "ingested_at_utc".to_owned(),
-        JsonValue::String(timestamp_json(row.ingested_at_utc)),
-    );
-    JsonValue::Object(record)
-}
-
-fn vworld_cadastral_parcel_boundary_transport_columns() -> Vec<String> {
-    [
-        "boundary_id",
-        "pnu",
-        "sido_code",
-        "sigungu_code",
-        "bjdong_code",
-        "jibun",
-        "bonbun",
-        "bubun",
-        "geometry_wkb",
-        "geometry_wkb_hex",
-        "geometry_wkb_encoding",
-        "geometry_srid",
-        "bbox_min_x",
-        "bbox_min_y",
-        "bbox_max_x",
-        "bbox_max_y",
-        "geometry_checksum_sha256",
-        "source_record_id",
-        "source_snapshot_id",
-        "valid_from_utc",
-        "valid_to_utc",
-        "ingested_at_utc",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect()
 }
 
 fn optional_property_string(

@@ -19,8 +19,8 @@ pub mod administrative_boundary_stage;
 /// Headerless HUB apartment-price ZIP to partitioned Silver handoff.
 pub mod building_register_apartment_price_silver_export;
 
-/// VWorld cadastral zipped-shapefile to Silver JSONL handoff command.
-pub mod vworld_cadastral_shapefile_silver_export;
+/// The Silver rows of one collected `VWorld` cadastral ZIP.
+pub mod vworld_cadastral_shapefile_rows;
 
 mod hub_register_silver_export;
 

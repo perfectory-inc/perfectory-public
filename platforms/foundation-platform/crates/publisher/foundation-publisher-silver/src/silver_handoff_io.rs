@@ -42,19 +42,6 @@ pub const HANDOFF_CONTENT_TYPE: &str = "application/x-ndjson";
 /// The handoff is an input to a load, not something served. Nothing should cache it.
 pub const HANDOFF_CACHE_CONTROL: &str = "no-store";
 
-/// Suffix that asks for the handoff to be compressed on the way out.
-///
-/// Named rather than flagged so the file says what it is: Spark decides by extension, and a
-/// `.gz` that was not gzipped is a file the reader cannot open.
-pub const GZIP_SUFFIX: &str = ".gz";
-
-/// How hard to compress.
-///
-/// Six is the default and the reason to leave it there: measured 2026-08-31 on a 625 MB
-/// national parcel handoff, level 6 leaves 20% and level 9 leaves barely less for noticeably
-/// more CPU.
-pub const GZIP_LEVEL: u32 = 6;
-
 /// Where a source object is read from.
 ///
 /// A local path and an R2 key are both legitimate: a single file being examined by hand is a
@@ -95,20 +82,6 @@ pub enum OutputSink {
 }
 
 impl OutputSink {
-    /// Whether the name asks for the bytes to be compressed.
-    ///
-    /// Taken from the name rather than a separate switch, because the reader decides the same
-    /// way. Two places that answer this differently produce a file one of them cannot open.
-    #[must_use]
-    pub fn is_compressed(&self) -> bool {
-        match self {
-            Self::LocalPath(path) => path
-                .to_str()
-                .is_some_and(|name| name.ends_with(GZIP_SUFFIX)),
-            Self::R2Object(key) => key.ends_with(GZIP_SUFFIX),
-        }
-    }
-
     /// Human-readable form for logs and summaries.
     #[must_use]
     pub fn describe(&self) -> String {
@@ -316,25 +289,12 @@ pub async fn open_sink(
     }
 }
 
-/// Whether this run's output is already in the bucket.
+/// Whether this run's output is already in `storage`: the lane's R2 bucket, or the work store the
+/// handoffs live in.
 ///
 /// Only asked of an R2 output. A local one is answered by [`refuse_existing_outputs`], which
 /// stops rather than skips: a path the operator typed twice is a mistake worth hearing about,
 /// while a key the runner derived is the same key it derived last time.
-///
-/// # Errors
-/// Returns an error when R2 configuration or the existence check fails.
-pub async fn already_exported(output: &OutputSink) -> anyhow::Result<bool> {
-    if !output.is_r2() {
-        return Ok(false);
-    }
-    let storage = R2ObjectStorage::from_env()
-        .context("failed to configure R2 while checking for an existing handoff")?;
-    already_exported_in(output, &storage).await
-}
-
-/// [`already_exported`] in `storage`: an export whose handoffs live elsewhere than the lane's R2
-/// bucket (the work store, W140) asks there.
 ///
 /// # Errors
 /// Returns an error when the existence check fails.
