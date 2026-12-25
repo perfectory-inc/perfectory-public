@@ -19,7 +19,7 @@ pub const CODE_VERSION: &str = "6";
 const DOCUMENT_BUDGET: u32 = 256 * 1024 - 1024;
 /// A deal as the document carries it (`TRANSACTION_FIELDS`): the provider's columns as the Silver
 /// names them, and how it was placed.
-const TRANSACTION_FIELDS: [&str; 30] = [
+const TRANSACTION_FIELDS: [&str; 31] = [
     "dataset_slug",
     "deal_date",
     "deal_amount_10k_krw",
@@ -50,6 +50,7 @@ const TRANSACTION_FIELDS: [&str; 30] = [
     "place_lots",
     "place_area_as_of",
     "place_zone_as_of",
+    "place_probability",
 ];
 const DOCUMENT_SQL: &str = include_str!("real_transaction_gold_stage/document.sql");
 /// A double as JSON text: `DuckDB`'s own shortest text, which is a JSON number, and `NaN` and the
