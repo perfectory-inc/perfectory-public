@@ -8,8 +8,8 @@
     "Security (vulnerability) updates automerge once CI is green, even a major: the vulnerability risk outweighs the regression risk and CI is the gate; this holds for security updates only.",
     "A crate, npm or Python release waits three days before it is raised: a patch merges with no person reading it, and a malicious release is usually found and pulled within that time. Security updates do not wait. minimumReleaseAgePackageManagerSync passes the same age to pnpm (and to cargo from 1.100) for the transitive packages Renovate does not choose; uv gets it from --exclude-newer in each requirements header. pnpm-workspace.yaml sets no age of its own: pnpm checks a set age against every locked package on each install, so a security update younger than it would fail CI. Images, actions and providers do not wait: a registry that gives no release time would hold their updates forever.",
     "Renovate fixes the advisories of direct dependencies only; a transitive one is fixed by the weekly lockfile maintenance. It has no PR limit of its own: the open draft minor PRs held the repository's limits every Monday, so it never opened (2026-12-01, seven transitive advisories).",
-    "No advisory feed Renovate reads covers container images. A base image's fixes arrive as patches and new digests: they are looked for every morning, not only on Monday, and the open drafts do not use up their limit, which kept them from being raised at all until 2026-12-23.",
-    "There is no dependency dashboard: it is a GitHub issue, and this repository's issues are off. scripts/ci/repository_drift.py reports a ready update that stays red.",
+    "No advisory feed Renovate reads covers container images. A base image's fixes arrive as patches and new digests: they are looked for every morning, not only on Monday, and the open drafts do not use up their limit, which kept them from being raised at all until 2026-12-23. A Dockerfile names no version for a system package: the new digest builds that layer again from the current archive.",
+    "There is no dependency dashboard: it is a GitHub issue, and this repository's issues are off. scripts/ci/repository_drift.py reports a ready update that stays red or waits two weeks for a person.",
     "OpenTofu providers and modules (platforms/foundation-platform/infra/*): the terraform manager moves the exact version in every stack and its .terraform.lock.hcl hashes in one branch per update kind, read from the OpenTofu registry the lock files name.",
     "Python pins are the uv-compiled requirements.txt and requirements-<name>.txt files (their header names the uv pip compile command): the pip-compile manager moves the direct pins of the requirements(-<name>).in beside each and regenerates the hashed file, so security fixes reach them too. Renovate reads only options written --option=value (never -o or a separated value) and refuses an option it does not list, such as --python-platform (lib/modules/manager/pip-compile/common.ts)."
   ],
@@ -108,6 +108,26 @@
       "versioningTemplate": "docker"
     },
     {
+      "description": "The images AWS mirrors or runs beside a service, named without a digest; the digest is the version contract's.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^platforms/foundation-platform/config/aws-platform\\.contract\\.json$/"],
+      "matchStrings": [
+        "\"(?<depName>(?:postgres|cloudflare/cloudflared|getmeili/meilisearch|ghcr\\.io/zitadel/zitadel(?:-login)?|public\\.ecr\\.aws/aws-cli/aws-cli)):(?<currentValue>[A-Za-z0-9][A-Za-z0-9._-]*)\""
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "description": "What the tile bake expects GDAL to say it is: the image's version.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^platforms/foundation-platform/config/tile-bake-containers\\.contract\\.json$/"],
+      "matchStrings": ["GDAL (?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "ghcr.io/osgeo/gdal",
+      "datasourceTemplate": "docker",
+      "extractVersionTemplate": "^ubuntu-small-(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver"
+    },
+    {
       "description": "Every copy of a pinned image reference.",
       "customType": "regex",
       "managerFilePatterns": ["/.*/"],
@@ -119,6 +139,19 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "Renovate cannot read a version behind this prefix by itself, so no GDAL was ever raised (until 2026-12).",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/osgeo/gdal"],
+      "matchCurrentValue": "/^ubuntu-small-/",
+      "versioning": "regex:^ubuntu-small-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "Spark's tags name the Scala they carry, and a new Spark drops an old Scala; the docker versioning compares only tags whose whole suffix is equal.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["apache/spark"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-scala[\\d.]+-java17-python3-ubuntu$"
+    },
     {
       "description": "Every stack's lock file names registry.opentofu.org; Renovate's default is the Terraform registry (the terraform manager's readme, 'Terraform vs OpenTofu').",
       "matchDatasources": ["terraform-provider", "terraform-module"],
@@ -278,8 +311,22 @@
       "draftPR": false
     },
     {
+      "description": "Base images a deployed image stands on. They waited in the grouped draft beside Python 3.15, which nobody could merge, so none was raised from 2026-11-22 to 12-25.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["alpine", "public.ecr.aws/aws-cli/aws-cli"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "base image minor updates",
+      "automerge": true,
+      "draftPR": false,
+      "updateNotScheduled": true,
+      "prConcurrentLimit": 0,
+      "branchConcurrentLimit": 0,
+      "prHourlyLimit": 0,
+      "prPriority": 5
+    },
+    {
       "description": "Held until the nationwide run is over, then this rule goes: a merge deploys, and these updates would merge themselves while the run's lanes are working. They open and turn green meanwhile. Security updates still merge (vulnerabilityAlerts).",
-      "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest", "lockFileMaintenance"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest", "lockFileMaintenance"],
       "automerge": false
     },
     {
@@ -304,6 +351,26 @@
       "prHourlyLimit": 0,
       "commitHourlyLimit": 0,
       "prPriority": 10
+    },
+    {
+      "description": "A new Python minor is a runtime move, with every lock compiled for it.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python", "public.ecr.aws/docker/library/python"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "python runtime"
+    },
+    {
+      "description": "Each in a ready pull request of its own that a person merges. A new GDAL bakes every tile again; Spark's Iceberg runtime is built for one Spark minor (Dockerfile.maintenance); a new scrapling brings a browser whose sum Dockerfile.raon-batch names (ci.yml aws-raon-check).",
+      "matchPackageNames": ["ghcr.io/osgeo/gdal", "apache/spark", "scrapling", "browserforge"],
+      "matchUpdateTypes": ["major", "minor", "patch", "digest", "pinDigest"],
+      "groupName": null,
+      "automerge": false,
+      "draftPR": false,
+      "updateNotScheduled": true,
+      "prConcurrentLimit": 0,
+      "branchConcurrentLimit": 0,
+      "prHourlyLimit": 0,
+      "prPriority": 5
     },
     {
       "description": "Zitadel and its sign-in screens are one release; Node's image, engines and workflow versions are one version.",

@@ -297,6 +297,28 @@ jobs:
         with:
           images: ${{ runner.temp }}/aws/images.json
 
+  # The one amd64 image, the RAON archives' task, by hand on a branch that changes it or its base (a Renovate one too):
+  # main's release build would be the first to build it, and a failure there stops every deploy.
+  aws-raon-check:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'aws-raon-check') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+      CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
+      CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
+    steps:
+      - *checkout
+      - *generate
+      - name: Room for the build
+        run: bash scripts/ci/release-build-runner-room.sh
+      - *pinned
+      - name: Build and check the RAON image, push nothing
+        env:
+          GH_TOKEN: ${{ github.token }} # gh: the build cache is imported only at a digest main signed
+        run: python3 scripts/deploy/aws-images-build.py --raon --check-only --out "$RUNNER_TEMP/raon" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
+
   # The orchestration tests that load Dagster skip where there is none. Here they run with the AWS code location's
   # lock, and a test that still skips for want of it fails the job.
   foundation-dagster:
@@ -790,7 +812,7 @@ jobs:
   # The one result a merge waits for. A job `plan` named must have succeeded, so a cancelled job, a failed plan, or a
   # named job that was skipped is red; only a job `plan` did not name may be skipped.
   required:
-    needs: [plan, foundation-rust, foundation-suites, foundation-supply-chain, foundation-db, aws-images-check, foundation-dagster, gongzzang, gongzzang-web, gongzzang-db, identity, dawneer, infra-plan, repo]
+    needs: [plan, foundation-rust, foundation-suites, foundation-supply-chain, foundation-db, aws-images-check, aws-raon-check, foundation-dagster, gongzzang, gongzzang-web, gongzzang-db, identity, dawneer, infra-plan, repo]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
