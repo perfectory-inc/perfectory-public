@@ -251,7 +251,14 @@ pub(crate) async fn start_with_seller(
     tx.commit().await?;
     Ok(Json(StartedConversation {
         conversation_id,
-        message: as_written(&state, conversation_id, Side::Seeker, number, (text, &[])).await?,
+        message: as_written(
+            &state,
+            conversation_id,
+            (Side::Seeker, writer),
+            number,
+            (text, &[]),
+        )
+        .await?,
     }))
 }
 
