@@ -5,8 +5,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient, DealRow, SessionInfo } from "../api/client";
-import { DEAL_STATUS, dealRefusal, PURPOSE, staffName, waited, wanted } from "../lib/deals";
+import { DEAL_STATUS, dealRefusal, PURPOSE, waited, wanted } from "../lib/deals";
 import { type NameOf, useRegionNames } from "../lib/regions";
+import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
 
@@ -31,6 +32,7 @@ export function DealsPage({ client, me }: { client: DawneerClient; me: SessionIn
   const regionsOf = (rows: DealRow[] | undefined) => (rows ?? []).flatMap((row) => row.conditions.regions);
   const regions = [...new Set([...regionsOf(open.data?.items), ...(shown.region ? [shown.region] : [])])];
   const nameOf = useRegionNames(client, [...regions, ...regionsOf(page.data?.items)]);
+  const staffName = useStaffNames(client, page.data?.items.map((row) => row.assigned_to) ?? []);
   const next = page.data?.next_page_token;
 
   return (
@@ -83,7 +85,7 @@ export function DealsPage({ client, me }: { client: DawneerClient; me: SessionIn
             }
           />
         ) : (
-          <DealTable rows={page.data?.items} me={me} nameOf={nameOf} />
+          <DealTable rows={page.data?.items} staffName={staffName} nameOf={nameOf} />
         )}
         <PageButtons
           previous={cursors.length > 0 && (() => setCursors(cursors.slice(0, -1)))}
@@ -99,11 +101,11 @@ export function DealsPage({ client, me }: { client: DawneerClient; me: SessionIn
 
 function DealTable({
   rows,
-  me,
+  staffName,
   nameOf,
 }: {
   rows: DealRow[] | undefined;
-  me: SessionInfo;
+  staffName: StaffNameOf;
   nameOf: NameOf;
 }) {
   return (
@@ -132,7 +134,7 @@ function DealTable({
         {
           title: "맡은 사람",
           nowrap: true,
-          cell: (row) => (row.assigned_to ? staffName(row.assigned_to, me) : <Text color="tertiary">없음</Text>),
+          cell: (row) => (row.assigned_to ? staffName(row.assigned_to) : <Text color="tertiary">없음</Text>),
         },
       ]}
     />

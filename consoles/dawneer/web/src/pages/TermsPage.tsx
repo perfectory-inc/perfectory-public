@@ -22,7 +22,7 @@ import { useState } from "react";
 
 import { ApiError, type ConsentTerms, type DawneerClient, type TermsDraft } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { shortId } from "../lib/documents";
+import { useStaffNames } from "../lib/staffNames";
 import { asSent, changedLines, TERMS_KIND_LABEL, TERMS_STATUS_LABEL, type TermsStatus, termsStatuses } from "../lib/terms";
 import { Failed } from "../parts/Failed";
 
@@ -83,7 +83,8 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
   const statuses = termsStatuses(versions.data ?? [], koreaToday());
   const inEffect = (kind: Kind) =>
     versions.data?.find((version) => version.kind === kind && statuses.get(version.terms_id) === "current");
-  const who = (staff: string) => (staff === me ? "나" : staff === "import" ? "처음 옮긴 글" : `직원 ${shortId(staff)}`);
+  const staffName = useStaffNames(client, drafts.data?.flatMap((draft) => [draft.written_by, draft.decided_by]) ?? []);
+  const who = (staff: string) => (staff === me ? "나" : staff === "import" ? "처음 옮긴 글" : staffName(staff));
   const title = (key: string, version: ConsentTerms) => (
     <TextButton expanded={opened === key} onPress={() => setOpened(opened === key ? null : key)}>
       {version.title}

@@ -35,11 +35,11 @@ import {
   END_REASON,
   HANDLED_BY,
   PURPOSE,
-  staffName,
   stepText,
   wanted,
 } from "../lib/deals";
 import { useRegionNames } from "../lib/regions";
+import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
 import { useDeal } from "../lib/useDeal";
 import { Failed } from "../parts/Failed";
 
@@ -50,6 +50,10 @@ type Part = { deal: Deal; acts: boolean; record: Record; me: SessionInfo };
 /** One request: what is known on the left, what to do on the right. */
 export function DealPage({ client, requestId, me }: { client: DawneerClient; requestId: string; me: SessionInfo }) {
   const { deal: read, acts, record } = useDeal(client, requestId, me);
+  const staffName = useStaffNames(client, [
+    read.data?.assigned_to,
+    ...(read.data?.steps ?? []).flatMap((step) => [step.actor, (step.detail as { to?: string }).to]),
+  ]);
   if (read.data === undefined)
     return read.isError ? (
       <Failed title="의뢰를 불러오지 못했습니다" why={dealRefusal(read.error)} query={read} />
@@ -113,10 +117,10 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
         <Stack gap="16">
           <Conditions client={client} deal={deal} />
           <Sent {...part} />
-          <Steps deal={deal} me={me} />
+          <Steps deal={deal} staffName={staffName} />
         </Stack>
         <Stack gap="16">
-          <Contact client={client} {...part} />
+          <Contact client={client} staffName={staffName} {...part} />
           {acts && <Close {...part} />}
         </Stack>
       </Grid>
@@ -249,7 +253,7 @@ function Sent({ deal, acts, record, me }: Part) {
   );
 }
 
-function Steps({ deal, me }: { deal: Deal; me: SessionInfo }) {
+function Steps({ deal, staffName }: { deal: Deal; staffName: StaffNameOf }) {
   const cards = new Map(deal.listings.map(({ listing_id, card }) => [listing_id, card]));
   const listing = (id: string) => {
     const card = cards.get(id);
@@ -262,7 +266,7 @@ function Steps({ deal, me }: { deal: Deal; me: SessionInfo }) {
           <ListRow
             key={deal.steps.length - at}
             name={formatTime(step.recorded_at)}
-            title={stepText(step, me, listing)}
+            title={stepText(step, staffName, listing)}
             {...(step.words ? { note: step.words } : {})}
           />
         ))}
@@ -271,7 +275,7 @@ function Steps({ deal, me }: { deal: Deal; me: SessionInfo }) {
   );
 }
 
-function Contact({ client, deal, acts, record, me }: Part & { client: DawneerClient }) {
+function Contact({ client, deal, acts, record, me, staffName }: Part & { client: DawneerClient; staffName: StaffNameOf }) {
   const open = deal.status !== "ended";
   // Kept by this screen alone: gone when it closes.
   const contact = useMutation({ mutationFn: () => client.dealContact(deal.request_id), gcTime: 0 });
@@ -287,7 +291,7 @@ function Contact({ client, deal, acts, record, me }: Part & { client: DawneerCli
   const [memo, setMemo] = useState("");
   const planned = deal.next_contact_on ?? undefined;
   const mine = deal.assigned_to === me.sub;
-  const who = deal.assigned_to ? staffName(deal.assigned_to, me) : "없음";
+  const who = deal.assigned_to ? staffName(deal.assigned_to) : "없음";
 
   const plan = () => {
     if (day && day <= koreaToday()) return toast("내일부터의 날을 골라 주세요");
