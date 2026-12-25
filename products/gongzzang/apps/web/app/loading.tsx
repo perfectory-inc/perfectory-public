@@ -1,12 +1,6 @@
 import { tStatic } from "@/lib/i18n/static";
 
+/** 화면의 틀이 오기 전. 곧 그 자리에 틀이 서므로, 바탕만 두고 화면 읽기에만 말해요. */
 export default function Loading() {
-  return (
-    <main className="flex min-h-screen items-center justify-center p-8">
-      <div className="flex flex-col items-center gap-3" role="status" aria-live="polite">
-        <div className="h-12 w-12 animate-spin rounded-full border-4 border-hairline border-t-primary" />
-        <span className="sr-only">{tStatic("common.loading")}</span>
-      </div>
-    </main>
-  );
+  return <main aria-busy="true" aria-label={tStatic("common.loading")} />;
 }

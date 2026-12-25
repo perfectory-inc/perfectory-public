@@ -8,7 +8,6 @@
 !platforms/foundation-platform/generated/openapi/listing.v1.json
 !platforms/foundation-platform/generated/openapi/member.v1.json
 !products/gongzzang/tsconfig.base.json
-!products/gongzzang/packages
 !products/gongzzang/apps/web
 **/node_modules
 packages/platform/generated

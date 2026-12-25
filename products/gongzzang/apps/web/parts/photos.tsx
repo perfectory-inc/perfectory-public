@@ -3,9 +3,8 @@
 import { IconButton } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
-import type { GridPhoto } from "@/components/media/photo-grid";
-import { StoredImage } from "@/components/media/stored-image";
-import type { MediaStore, StoredFile } from "@/lib/media/photo-src";
+import type { GridPhoto, MediaStore, StoredFile } from "@/lib/media/photo-src";
+import { StoredImage } from "./stored-image";
 
 /** 판 맨 위에 보이는 사진의 수. */
 const SHOWN = 3;

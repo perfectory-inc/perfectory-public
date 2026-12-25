@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatPriceShort } from "@perfectory/korean";
 import type { BrokerageNotice } from "@perfectory/platform/member";
 import { organizationNoticeOptions } from "@perfectory/platform/member/query";
 import {
@@ -21,6 +22,7 @@ import {
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { useEffect } from "react";
 import { parcelPlaceQuery } from "@/features/parcel";
 import { Group, Records, Rows } from "@/features/parcel/fact";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
@@ -46,10 +48,11 @@ import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { Split } from "@/parts/card";
 import { Photos } from "@/parts/photos";
 import { useMapStore } from "@/stores/map";
+import { sawListing } from "@/stores/recent";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Heart } from "./heart";
 import { Deals, Folds, Lost, useFolded } from "./land-facts";
-import { useListingCard, usePer } from "./listing-card";
+import { lotOf, useListingCard, usePer } from "./listing-card";
 import {
   useDealRows,
   useListingAddresses,
@@ -82,6 +85,17 @@ export default function ListingPanel({ id }: { readonly id: string }): React.Rea
   return <Sheet view={read.data} pnu={pnu} way={way} />;
 }
 
+/** 「최근 본 매물」에 이 매물을 적어요. */
+function useSeen({ listing, address }: ListingView): void {
+  const words = useTranslations("listings.values");
+  const id = listing.listing_id;
+  // 메뉴는 좁아서 동네의 마지막 이름과 지번, 그리고 매매가나 월세만 적어요.
+  const label = [words(kindOf(listing)), address && lotOf(address)].filter(Boolean).join(" ");
+  const won = listing.deal_type === "sale" ? listing.sale_price_krw : listing.monthly_rent_krw;
+  const note = `${words(`DealType.${listing.deal_type}`)} ${formatPriceShort(won ?? 0)}`;
+  useEffect(() => sawListing({ id, label, note }), [id, label, note]);
+}
+
 function Sheet({
   view,
   pnu,
@@ -111,6 +125,7 @@ function Sheet({
   const units = useOfferedUnits(listing);
   const things = useOfferedThings(listing);
   const addresses = useListingAddresses(view);
+  useSeen(view);
   const traded = trades.data && (trades.data.transactions[0] ?? trades.data.comparables[0]);
   const kind = words(kindOf(listing));
   const tabs = [
@@ -125,7 +140,7 @@ function Sheet({
       title={t("titleOf", { kind, deal: words(`DealType.${listing.deal_type}`) })}
       actions={
         <>
-          <Heart head listing={id} />
+          <Heart head of="listing" id={id} />
           <ShareButton />
           <IconButton
             icon="flag"

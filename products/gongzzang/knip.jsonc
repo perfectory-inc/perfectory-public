@@ -5,8 +5,7 @@
   "workspaces": {
     ".": {},
     "apps/*": {},
-    "apps/web": { "stylelint": { "config": ["parts/stylelint.config.mjs"] } },
-    "packages/*": {}
+    "apps/web": { "stylelint": { "config": ["parts/stylelint.config.mjs"] } }
   },
   "ignoreFiles": [
     "**/*.d.mts", // the types of the .mjs beside it

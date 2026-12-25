@@ -4,7 +4,6 @@ packages:
   - "consoles/dawneer/web"
   - "products/gongzzang"
   - "products/gongzzang/apps/*"
-  - "products/gongzzang/packages/*"
 
 # Settings that lived in .npmrc and package.json#pnpm; pnpm 11 and later read them only here
 # (pnpm's v10 -> v11 migration).

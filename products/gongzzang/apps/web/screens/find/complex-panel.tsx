@@ -34,6 +34,7 @@ import { useMapStore } from "@/stores/map";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { ComplexDeals, landPriceOf, useFactoryDeals } from "./complex-deals";
 import { ComplexListings, useComplexListingCount } from "./complex-listings";
+import { Heart } from "./heart";
 import { ShareButton } from "./share";
 
 /** 산업단지 하나. 원천이 말하지 않은 칸은 줄도 없어요. 조성률 0% 는 아직 시작하지 않았다는 답이에요. */
@@ -70,7 +71,12 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
   return (
     <Panel
       title={complexKindLabel(tValues, of.kind) ?? t("title")}
-      actions={<ShareButton />}
+      actions={
+        <>
+          <Heart head of="complex" id={id} />
+          <ShareButton />
+        </>
+      }
       {...way}
     >
       <PanelSection>

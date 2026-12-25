@@ -14,3 +14,8 @@
   background-repeat: no-repeat;
   background-size: 1px 12px;
 }
+
+.heart-room {
+  width: 24px;
+  flex: none;
+}

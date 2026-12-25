@@ -79,7 +79,7 @@ export function CountPill({
   );
 }
 
-/** 지도에 칠한 색 하나. 색은 지도의 것이에요(`@gongzzang/ui/tokens/map`). */
+/** 지도에 칠한 색 하나. 색은 지도의 것이에요(`lib/map/colors.ts`). */
 export function Swatch({ color }: { color: string }): React.ReactElement {
   return <span aria-hidden="true" className="swatch" style={{ backgroundColor: color }} />;
 }

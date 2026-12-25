@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { MAP_LAYER_COLORS } from "@gongzzang/ui/tokens/map";
+
 import { describe, expect, it, vi } from "vitest";
+import { MAP_LAYER_COLORS } from "@/lib/map/colors";
 import {
   FOUNDATION_VECTOR_FILL_STYLES,
   FOUNDATION_VECTOR_ZOOM_BAND_LEVELS,
@@ -172,12 +173,16 @@ describe("Foundation vector fill layers", () => {
     expect(registered).toEqual([
       "complex-fill",
       "complex-outline",
+      "complex-opened",
       "complex@z6-fill",
       "complex@z6-outline",
+      "complex@z6-opened",
       "complex@z8-fill",
       "complex@z8-outline",
+      "complex@z8-opened",
       "complex@z11-fill",
       "complex@z11-outline",
+      "complex@z11-opened",
     ]);
     // The top band stops at the zoom Martin stops cutting at, so nothing ever requests a tile
     // outside 6..16; its layers are drawn past it from the overzoomed z16 tile.
@@ -284,12 +289,16 @@ describe("Foundation polygon layer setup", () => {
     expect(mb.layerIds()).toEqual([
       "complex-fill",
       "complex-outline",
+      "complex-opened",
       "complex@z6-fill",
       "complex@z6-outline",
+      "complex@z6-opened",
       "complex@z8-fill",
       "complex@z8-outline",
+      "complex@z8-opened",
       "complex@z11-fill",
       "complex@z11-outline",
+      "complex@z11-opened",
       "complex-edits-fill",
       "complex-edits-outline",
       "parcels-fill",
@@ -311,12 +320,16 @@ describe("Foundation polygon layer setup", () => {
     expect(mb.layerIds()).toEqual([
       "complex-fill",
       "complex-outline",
+      "complex-opened",
       "complex@z6-fill",
       "complex@z6-outline",
+      "complex@z6-opened",
       "complex@z8-fill",
       "complex@z8-outline",
+      "complex@z8-opened",
       "complex@z11-fill",
       "complex@z11-outline",
+      "complex@z11-opened",
       "complex-edits-fill",
       "complex-edits-outline",
       "zoning-fill",

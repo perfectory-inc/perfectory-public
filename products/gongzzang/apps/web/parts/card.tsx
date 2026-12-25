@@ -21,6 +21,11 @@ export function Split({
   );
 }
 
+/** 사진이 없는 카드에서 글 옆에 두는 빈 자리: 떠 있는 하트 밑으로 긴 주소가 들어가지 않아요. */
+export function HeartRoom(): React.ReactElement {
+  return <div className="heart-room" />;
+}
+
 /** 굴려서 여기까지 오면 알려요: 목록의 다음 쪽. */
 export function Seen({
   onSeen,

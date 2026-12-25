@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type MapboxGLLike, registerListingClick } from "@/lib/map/listing-map-runtime";
 import {
   COUNT_IMAGE_PREFIX,
+  drawKept,
   drawListings,
   LISTING_OPENED_SOURCE_ID,
   LISTING_POINT_SOURCE_ID,
@@ -87,6 +88,42 @@ describe("drawListings", () => {
     expect(context.fillText).toHaveBeenCalledWith("12", 40, 16);
     expect(addImage).toHaveBeenCalledWith(`${COUNT_IMAGE_PREFIX}12`, image, { pixelRatio: 2 });
     vi.unstubAllGlobals();
+  });
+});
+
+describe("drawKept", () => {
+  it("shows the kept listings alone, each a dot that opens it, and gives the tiles' back", () => {
+    const setData = vi.fn();
+    const shown = new Map<string, unknown>();
+    const layers = new Map<string, Record<string, unknown>>();
+    const sources = new Set<string>();
+    const mb = {
+      getSource: (id: string) => (sources.has(id) ? { setData } : undefined),
+      addSource: (id: string) => void sources.add(id),
+      getLayer: (id: string) => layers.get(id),
+      addLayer: (layer: Record<string, unknown>) => void layers.set(String(layer.id), layer),
+      setLayoutProperty: (id: string, _: string, value: unknown) => void shown.set(id, value),
+    };
+    drawListings(mb, TILES);
+    const tiles = [...layers.values()].filter(({ source }) => source === LISTING_POINT_SOURCE_ID);
+
+    drawKept(mb, [{ id: "l", at: [127.123, 36.123] }]);
+    expect(tiles.map(({ id }) => shown.get(String(id)))).toEqual(["none", "none", "none"]);
+    expect(setData.mock.lastCall?.[0].features).toEqual([
+      {
+        type: "Feature",
+        properties: { count: 1, listing_id: "l" },
+        geometry: { type: "Point", coordinates: [127.123, 36.123] },
+      },
+    ]);
+    // A GeoJSON source has no layers of its own to name.
+    const kept = [...layers.values()].filter(({ source }) => source === "listing-kept");
+    expect(kept).toHaveLength(2);
+    for (const layer of kept) expect(layer).not.toHaveProperty("source-layer");
+
+    drawKept(mb, null);
+    expect(tiles.map(({ id }) => shown.get(String(id)))).toEqual(Array(3).fill("visible"));
+    expect(setData.mock.lastCall?.[0].features).toEqual([]);
   });
 });
 

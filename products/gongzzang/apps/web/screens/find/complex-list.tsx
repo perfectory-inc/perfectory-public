@@ -5,7 +5,7 @@ import { formatNumber } from "@perfectory/korean";
 import { type PanelCard, type PanelProps, Result, Skeleton, Stack, Text } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { type ComplexIndex, complexIndexQuery, wholeSquareMetres } from "@/lib/api/complexes";
 import {
   COMPLEX_VALUES_NAMESPACE,
@@ -16,12 +16,15 @@ import {
 import { formatAreaWide } from "@/lib/listings/format";
 import { fetchComplexCounts } from "@/lib/listings/platform";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
-import { Seen, Split } from "@/parts/card";
+import { HeartRoom, Seen, Split } from "@/parts/card";
 import { useMapStore } from "@/stores/map";
 import { Failed } from "./listing-list";
 
-type Complex = ComplexIndex["complexes"][number];
+export type Complex = ComplexIndex["complexes"][number];
 type Cards = NonNullable<PanelProps["cards"]>;
+type CardMore = { readonly onPress?: () => void; readonly side?: ReactNode };
+
+const areaOf = (one: Complex) => wholeSquareMetres(one.official_area_sqm);
 
 /** 한 번에 그리는 단지의 수. 끝까지 굴리면 그만큼 더 그려요. */
 const STEP = 30;
@@ -37,8 +40,7 @@ export function useComplexesInSight() {
     const codes = new Set(shown.map((one) => one.official_complex_code));
     return shown
       .filter(({ parent_official_complex_code: parent }) => !parent || !codes.has(parent))
-      .map((one) => ({ ...one, area_m2: wholeSquareMetres(one.official_area_sqm) }))
-      .sort((a, b) => (b.area_m2 ?? -1) - (a.area_m2 ?? -1));
+      .sort((a, b) => (areaOf(b) ?? -1) - (areaOf(a) ?? -1));
   };
   const known = seen !== null || mapless;
   return { read, complexes: known && read.data ? inSight(read.data.complexes) : undefined };
@@ -62,58 +64,73 @@ export function useComplexCounts(): (
       : null;
 }
 
-/** 지도에 보이는 산업단지들: 판의 회색 몸통. */
-export function useComplexCards(): { readonly cards: Cards; readonly failed: boolean } {
-  const t = useTranslations("find.list");
-  const tComplex = useTranslations("find.complex");
+/** 목록의 산업단지 하나. 누르면 그 판이 열려요. */
+export function useComplexCard(): (one: Complex, more?: CardMore) => PanelCard {
+  const t = useTranslations("find.complex");
+  const tList = useTranslations("find.list");
   const tValues = useTranslations(COMPLEX_VALUES_NAMESPACE);
   const pyeong = useMapStore((state) => state.pyeong);
-  const { stack, open } = usePanelStack();
-  const { read, complexes } = useComplexesInSight();
   const countOf = useComplexCounts();
-  const [shown, setShown] = useState(STEP);
+  const { stack, open } = usePanelStack();
   const opened = stack.entries.findLast(({ kind }) => kind === "complex")?.id;
-  const failed = read.isLoadingError;
-
-  const cardOf = (one: Complex & { area_m2: number | null }): PanelCard => {
+  return (one, { onPress, side } = {}) => {
+    const area = areaOf(one);
     const count = countOf(one);
-    const listings = count !== null && count > 0 && t("count", { count: formatNumber(count) });
+    const listings = count !== null && count > 0 && tList("count", { count: formatNumber(count) });
+    // 오른쪽에 하트가 있으면 매물의 수는 면적 옆에 적어요.
+    const apart = !side && listings;
     return {
       id: one.complex_id,
       label: [one.name, listings].filter(Boolean).join(", "),
       current: one.complex_id === opened,
-      onPress: () => open({ kind: "complex", id: one.complex_id, view: "summary" }),
+      onPress: () => {
+        open({ kind: "complex", id: one.complex_id, view: "summary" });
+        onPress?.();
+      },
+      ...(side && { side }),
       children: (
-        <Stack gap="4">
-          <Text typography="caption" color="secondary">
-            <Split items={[complexKindLabel(tValues, one.kind), stated(one.address_text)]} />
-          </Text>
-          <Stack row between gap="8">
-            <Text typography="title-small">{one.name}</Text>
-            {listings && (
-              <Text typography="body-small" color="brand" strong>
-                {listings}
+        <Stack row gap="12" align="start">
+          <Stack gap="4" grow>
+            <Text typography="caption" color="secondary">
+              <Split items={[complexKindLabel(tValues, one.kind), stated(one.address_text)]} />
+            </Text>
+            <Stack row between gap="8">
+              <Text typography="title-small">{one.name}</Text>
+              {apart && (
+                <Text typography="body-small" color="brand" strong>
+                  {apart}
+                </Text>
+              )}
+            </Stack>
+            <Text typography="body-small">
+              <Split
+                items={[
+                  area !== null && t("areaOf", { area: formatAreaWide(area, pyeong) }),
+                  side ? listings : developmentStageLabel(tValues, one.development_stage),
+                ]}
+              />
+            </Text>
+            {count === 0 && (
+              <Text typography="caption" color="tertiary">
+                {t("listings.none.all")}
               </Text>
             )}
           </Stack>
-          <Text typography="body-small">
-            <Split
-              items={[
-                one.area_m2 !== null &&
-                  tComplex("areaOf", { area: formatAreaWide(one.area_m2, pyeong) }),
-                developmentStageLabel(tValues, one.development_stage),
-              ]}
-            />
-          </Text>
-          {count === 0 && (
-            <Text typography="caption" color="tertiary">
-              {tComplex("listings.none.all")}
-            </Text>
-          )}
+          {side && <HeartRoom />}
         </Stack>
       ),
     };
   };
+}
+
+/** 지도에 보이는 산업단지들: 판의 회색 몸통. */
+export function useComplexCards(): { readonly cards: Cards; readonly failed: boolean } {
+  const t = useTranslations("find.list");
+  const cardOf = useComplexCard();
+  const { read, complexes } = useComplexesInSight();
+  const [shown, setShown] = useState(STEP);
+  const failed = read.isLoadingError;
+
   const items = ((): PanelCard[] => {
     if (failed) return [{ id: "failed", children: <Failed again={() => void read.refetch()} /> }];
     if (!complexes) return [];
@@ -121,7 +138,7 @@ export function useComplexCards(): { readonly cards: Cards; readonly failed: boo
       const none = <Result title={t("noComplexes")} description={t("noComplexesWhat")} />;
       return [{ id: "none", children: none }];
     }
-    const cards = complexes.slice(0, shown).map(cardOf);
+    const cards = complexes.slice(0, shown).map((one) => cardOf(one));
     if (complexes.length <= shown) return cards;
     const more = (
       <Seen key={shown} onSeen={() => setShown(shown + STEP)}>

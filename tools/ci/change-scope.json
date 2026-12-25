@@ -57,7 +57,6 @@
       "tools/technology-versions.contract.json",
       "scripts/ci/docker-pull.sh",
       "products/gongzzang/apps/web/**",
-      "products/gongzzang/packages/ui/**",
       "platforms/foundation-platform/generated/openapi/member.v1.json",
       "products/gongzzang/migrations/**",
       "packages/**",
