@@ -24,7 +24,7 @@ use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "3";
+pub const CODE_VERSION: &str = "4";
 
 pub(crate) const REFERENCE_SQL: &str = include_str!("place_identity_stage/reference.sql");
 
@@ -234,9 +234,10 @@ pub struct ParcelsRead {
 
 /// Reads the served parcels among `place_asked` and the register titles on the roads offered.
 ///
-/// A title names the PNU the register gives (PR 4a: a merged 시도's code, not the
-/// superseded one); one the served edition does not hold is put under the served form of its code,
-/// the lowest rank first (`place_forms`, as an asked PNU is), so a road address names a served parcel.
+/// A title names the PNU the register gives, which holds a superseded code for years after a 시도 or a
+/// 시군구 changed; one the served edition does not hold is put under the served form of its code, the code
+/// in force first and then the earlier ones, the lowest rank first (`place_forms`, as an asked PNU is), so
+/// a road address names a served parcel.
 ///
 /// The titles are those of every building that ever stood on a road `place_roads` names, current
 /// rows only (the whole register is not carried past the scan), by the titles'
@@ -272,7 +273,7 @@ fn read_served_from(
     );
     let keys = format!(
         "mgm_bldrgst_pk IN (SELECT mgm_bldrgst_pk FROM {titles} \
-         WHERE regexp_extract(road_address_raw, place_register_road(), 2) IN (SELECT road_name FROM place_roads))"
+         WHERE place_register_road(road_address_raw).road_name IN (SELECT road_name FROM place_roads))"
     );
     let connection = stage.connection();
     let title_rows = title_contract
@@ -290,7 +291,8 @@ fn read_served_from(
              CREATE OR REPLACE TEMP TABLE place_title_forms AS \
                SELECT t.pnu, f.form10 || substr(t.pnu, 11) AS form, f.rank \
                FROM (SELECT DISTINCT pnu FROM place_titles_read WHERE pnu IS NOT NULL) t \
-               JOIN place_forms f ON f.code10 = left(t.pnu, 10);\n\
+               JOIN (SELECT code10, form10, rank FROM place_forms \
+                     UNION ALL SELECT old_code, current_code, 0 FROM place_remap) f ON f.code10 = left(t.pnu, 10);\n\
              CREATE OR REPLACE TEMP TABLE place_served_read AS SELECT DISTINCT pnu FROM {parcels} \
              WHERE source_snapshot_id = '{served_snapshot_id}' AND valid_to_utc IS NULL \
                AND (pnu IN (SELECT pnu FROM place_asked) OR pnu IN (SELECT pnu FROM place_titles_read) \

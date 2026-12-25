@@ -13,7 +13,7 @@
 -- address_words: the words before any parenthesis, comma or 외, with 산 split from a glued lot and a
 -- 시 split from its 구.
 CREATE OR REPLACE MACRO place_address_words(a) AS
-  flatten(list_transform(place_words(place_mountain_split(place_head(a))),
+  flatten(list_transform(place_words(place_road_joined(place_mountain_split(place_head(a)))),
                          lambda w: place_city_pieces(w, place_city_cuts(w))));
 
 CREATE OR REPLACE TEMP TABLE place_words_of AS
@@ -32,9 +32,9 @@ SELECT _row, pnu, address, words, sido,
        CASE WHEN len(words) >= 3 AND sido IS NOT NULL THEN
          list_filter(range(3, len(words) + 1), lambda i: regexp_matches(place_lot_word(words, i), place_lot_re()))[1]
        END AS lot_at,
-       -- road_key: the first word from the third on that is a road with a building number after it.
-       CASE WHEN len(words) >= 4 AND sido IS NOT NULL THEN
-         list_filter(range(3, len(words)), lambda i:
+       -- road_key: the first word after the 시도 that is a road with a building number after it.
+       CASE WHEN len(words) >= 3 AND sido IS NOT NULL THEN
+         list_filter(range(2, len(words)), lambda i:
            length(words[i]) >= 2 AND (suffix(words[i], '로') OR suffix(words[i], '길'))
            AND regexp_matches(words[i + 1], '^(\p{Nd}+)(?:-(\p{Nd}+))?$'))[1]
        END AS road_at
@@ -52,7 +52,7 @@ SELECT _row, pnu, address, sido,
        CASE WHEN lot_at IS NOT NULL THEN place_int(regexp_extract(place_lot_word(words, lot_at), place_lot_re(), 2)) END AS bonbun,
        CASE WHEN lot_at IS NOT NULL THEN coalesce(place_int(nullif(regexp_extract(place_lot_word(words, lot_at), place_lot_re(), 3), '')), 0) END AS bubun,
        CASE WHEN road_at IS NOT NULL THEN
-         array_to_string(list_filter(words[2:road_at - 1], lambda w: suffix(w, '시') OR suffix(w, '군') OR suffix(w, '구')), ' ') END AS road_sigungu,
+         place_sigungu(words[2:road_at - 1]) END AS road_sigungu,
        CASE WHEN road_at IS NOT NULL THEN words[road_at] END AS road_name,
        CASE WHEN road_at IS NOT NULL THEN place_int(regexp_extract(words[road_at + 1], '^(\p{Nd}+)(?:-(\p{Nd}+))?$', 1)) END AS road_main_no,
        CASE WHEN road_at IS NOT NULL THEN coalesce(place_int(nullif(regexp_extract(words[road_at + 1], '^(\p{Nd}+)(?:-(\p{Nd}+))?$', 2), '')), 0) END AS road_sub_no
@@ -69,14 +69,17 @@ SELECT k._row,
        CASE WHEN trim(k.address, py_ws()) = '' THEN 'no_address'
             WHEN k.jibun_read AND d.code IS NULL THEN 'no_legal_dong'
             WHEN k.jibun_read THEN NULL
-            WHEN k.road_name IS NOT NULL AND k.road_sigungu <> '' THEN NULL
+            WHEN k.road_name IS NOT NULL AND k.region_read THEN NULL
             ELSE 'unparsed' END AS reason,
-       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.road_sigungu <> '' THEN k.sido END AS road_sido,
-       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.road_sigungu <> '' THEN k.road_sigungu END AS road_sigungu,
-       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.road_sigungu <> '' THEN k.road_name END AS road_name,
-       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.road_sigungu <> '' THEN k.road_main_no END AS road_main_no,
-       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.road_sigungu <> '' THEN k.road_sub_no END AS road_sub_no
-FROM place_keys k LEFT JOIN place_dongs d ON d.sido = k.sido AND d.place = k.jibun_place AND k.jibun_read;
+       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.region_read THEN k.sido END AS road_sido,
+       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.region_read THEN k.road_sigungu END AS road_sigungu,
+       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.region_read THEN k.road_name END AS road_name,
+       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.region_read THEN k.road_main_no END AS road_main_no,
+       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.region_read THEN k.road_sub_no END AS road_sub_no
+FROM (
+  -- A road is read with its 시군구; without one only where the 시도 has none.
+  SELECT *, road_sigungu <> '' OR (sido, '') IN (SELECT (sido, sigungu) FROM place_regions) AS region_read FROM place_keys
+) k LEFT JOIN place_dongs d ON d.sido = k.sido AND d.place = k.jibun_place AND k.jibun_read;
 
 -- candidate_pnus: each code carried to its current legal-dong code, and its earlier forms; a code that
 -- splits asks about nothing. Asked for the source PNUs and the jibun PNUs alike.

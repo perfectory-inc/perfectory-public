@@ -180,3 +180,72 @@ fn titles_pinned_before_a_column_the_contract_gained_are_read_with_it_null() -> 
     );
     Ok(())
 }
+
+/// A 시군구 that became two, whose addresses still say the old name, and a register that still holds the
+/// old codes: the case that left 35,252 factories without a lot.
+///
+/// The road is read by the 법정동 its 시군구 holds, never by the 시군구's name alone.
+#[test]
+fn an_old_region_s_road_address_is_read_as_today_s_and_two_answers_place_nothing(
+) -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    let connection = stage.connection();
+    let reference = super::reference_sql()?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE place_code_changes AS SELECT * FROM (VALUES
+           ('pair', '9999910100', '9999920100', 'eupmyeondong', '2099-01-01', 'steward:someone'),
+           ('pair', '9999910200', '9999930200', 'eupmyeondong', '2099-01-01', 'steward:someone'))
+           t(kind, old_code, new_code, level, effective_date, source);
+         CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
+           ('9900000000', '합성도', '존재'),
+           ('9999910100', '합성도 옛구 가나동', '폐지'), ('9999910200', '합성도 옛구 다라동', '폐지'),
+           ('9999920100', '합성도 첫구 가나동', '존재'), ('9999930200', '합성도 둘구 다라동', '존재'),
+           ('9800000000', '가상특별자치시', '존재'), ('9800010100', '가상특별자치시 마바동', '존재'))
+           t(region_cd, full_name, status);
+         {reference}
+         CREATE TABLE place_rows AS SELECT row_number() OVER () AS _row, NULL::VARCHAR AS pnu, address FROM (VALUES
+           ('합성도 옛구 가나로 1'), ('합성도 첫구 가나로 1'), ('합성도 둘구 가나로 1'), ('합성도 옛구 가나로 2'),
+           ('합성도 옛구 가나로 3'), ('합성도 옛구 가나로 4'), ('합성도 옛구 가나로 5'), ('합성도 옛구 가나로 6'),
+           ('합성도 옛구 가나로 12번길 7'), ('합성도 옛구 남외1길 8 (가나동)'), ('가상특별자치시 사아로 9'),
+           ('합성도 가나로 1')) t(address);"
+    ))?;
+    offers(&stage)?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE lots AS SELECT code || '1' || lpad(lot::VARCHAR, 4, '0') || '0000' AS pnu, road FROM (VALUES
+           ('9999910100', 1, '합성도 첫구 가나로 1'), ('9999910100', 2, '합성도 첫구 가나로 2'),
+           ('9999930200', 2, '합성도 둘구 가나로 2'), ('9999910100', 4, '합성도 첫구 가나로 4'),
+           ('9999920100', 5, '합성도 첫구 가나로 4'), ('9999910100', 6, '합성도 첫구 가나로 5'),
+           ('9999910100', 7, '합성도 첫구 가나로 5'), ('9999910100', 12, '합성도 첫구 가나로12번길 7'),
+           ('9999910100', 13, '합성도 첫구 남외1길 8'), ('9800010100', 9, '가상특별자치시 사아로 9 (마바동)'))
+           t(code, lot, road);
+         CREATE TABLE place_titles AS SELECT pnu, road AS road_address_raw FROM lots;
+         CREATE TABLE place_parcels (pnu VARCHAR);
+         {PLACE_SQL}"
+    ))?;
+    let mut query = connection.prepare(
+        "SELECT concat_ws('|', address, coalesce(left(a.pnu, 10) || ' ' || CAST(substr(a.pnu, 12, 4) AS INTEGER), '-'), \
+                coalesce(a.pnu_basis, reason), candidate_count) \
+         FROM place_rows r JOIN place_address_result a USING (_row) ORDER BY _row",
+    )?;
+    let found = query
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        found,
+        [
+            "합성도 옛구 가나로 1|9999910100 1|road_address|1",
+            "합성도 첫구 가나로 1|9999910100 1|road_address|1",
+            "합성도 둘구 가나로 1|-|road_not_found|0",
+            "합성도 옛구 가나로 2|-|road_ambiguous|2",
+            "합성도 옛구 가나로 3|-|road_not_found|0",
+            "합성도 옛구 가나로 4|-|road_ambiguous|2",
+            "합성도 옛구 가나로 5|-|road_ambiguous|2",
+            "합성도 옛구 가나로 6|-|road_not_found|0",
+            "합성도 옛구 가나로 12번길 7|9999910100 12|road_address|1",
+            "합성도 옛구 남외1길 8 (가나동)|9999910100 13|road_address|1",
+            "가상특별자치시 사아로 9|9800010100 9|road_address|1",
+            "합성도 가나로 1|-|unparsed",
+        ]
+    );
+    Ok(())
+}

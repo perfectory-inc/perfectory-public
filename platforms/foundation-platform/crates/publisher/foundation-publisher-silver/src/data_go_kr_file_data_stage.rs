@@ -1285,24 +1285,29 @@ pub fn linked(stage: &DuckDbParquetStage, link: PlaceLink) -> anyhow::Result<u64
 
 // --- following code changes ----------------------------------------------------------------------
 
-/// The record of one linking against a change-table snapshot; the instant orders the records
-/// (snapshot ids are not ordered).
+/// The record of one linking against a change-table snapshot by the resolver's present rule; the
+/// instant orders the records (snapshot ids are not ordered).
 #[must_use]
 pub fn follow_record(snapshot: i64, at: DateTime<Utc>) -> String {
     format!(
-        "follow:{CODE_CHANGE_TABLE}@{snapshot}@{}",
-        at.format("%Y%m%dT%H%M%SZ")
+        "follow:{CODE_CHANGE_TABLE}@{snapshot}@{}@{}",
+        at.format("%Y%m%dT%H%M%SZ"),
+        place_identity_stage::CODE_VERSION
     )
 }
 
 /// The change-table snapshot a table's links were last made against, from its commit records.
+///
+/// `None` also when another version of the resolver's rule made them: a rule that reads more places the
+/// rows already loaded too, so every row is linked again.
 #[must_use]
 pub fn last_followed<'a>(recorded: impl IntoIterator<Item = &'a str>) -> Option<i64> {
     let prefix = format!("follow:{CODE_CHANGE_TABLE}@");
     recorded
         .into_iter()
         .filter_map(|key| {
-            let (snapshot, at) = key.strip_prefix(&prefix)?.split_once('@')?;
+            let (snapshot, rest) = key.strip_prefix(&prefix)?.split_once('@')?;
+            let (at, rule) = rest.split_once('@').unwrap_or((rest, ""));
             let digits =
                 |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
             let stamped = at.len() == 16
@@ -1313,10 +1318,11 @@ pub fn last_followed<'a>(recorded: impl IntoIterator<Item = &'a str>) -> Option<
             if !(digits(snapshot) && stamped) {
                 return None;
             }
-            Some((at, snapshot.parse::<i64>().ok()?))
+            Some((at, snapshot.parse::<i64>().ok()?, rule))
         })
         .max()
-        .map(|(_, snapshot)| snapshot)
+        .filter(|(_, _, rule)| *rule == place_identity_stage::CODE_VERSION)
+        .map(|(_, snapshot, _)| snapshot)
 }
 
 /// `file_prefixes(prefix)`: the PNU prefixes a change of the code change table can reach.
