@@ -26,7 +26,7 @@ use anyhow::{bail, ensure, Context};
 use foundation_outbox::object_storage::{
     names_snapshot, ServingFileKind, ServingFileStore, WorkStoreSettings, PARCEL_COPY,
 };
-use foundation_publisher_core::code_change;
+use foundation_publisher_core::{acceptance_gates, code_change};
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
@@ -555,6 +555,7 @@ fn write_parcel_copy(
         &codes,
         &parts,
     )?;
+    parcels_have_points(connection, &format!("parcel_copy.{}", copy.table))?;
     connection.execute_batch(&format!(
         "CREATE TABLE parcel_copy.{place_current_table} AS \
            SELECT * FROM copy_place_current ORDER BY place_id; \
@@ -629,9 +630,9 @@ fn write_parcel_copy(
 }
 
 /// `target`: the current parcel codes (`copy_parcel_codes`) in code order, each with the point its current row of the
-/// table `markers` (read from `source`) gives, none when it has none; one 시도 (`parts`) at a time. The markers keep the
-/// numbers of the parcel edition they were drawn from, so a number whose 법정동 `codes` says moved is read by the code in
-/// force: without it no parcel of a renumbered 시도 had a point.
+/// table `markers` (read from `source`) gives, none when it has none; one 시도 (`parts`) at a time. A marker stands under
+/// the number its parcel had when the markers were last built, so a number whose 법정동 `codes` says moved is read by the
+/// code in force: without it no parcel of a renumbered 시도 had a point.
 fn write_parcels(
     connection: &Connection,
     target: &str,
@@ -684,6 +685,35 @@ fn write_parcels(
     Ok(())
 }
 
+/// Refuses the copy's parcels `table` when more of a 시도's have no point than the gate [`POINT_GATE`] admits.
+fn parcels_have_points(connection: &Connection, table: &str) -> anyhow::Result<()> {
+    let bound = acceptance_gates::threshold(POINT_GATE, "parcels_without_a_point")?;
+    let refused = connection
+        .prepare(&format!(
+            "SELECT left(pnu, {PLACE_PART_DIGITS}), count(*) FILTER (lat IS NULL), \
+               count(*) FILTER (lat IS NULL) / count(*) FROM {table} GROUP BY 1 ORDER BY 1"
+        ))?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, f64>(2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .filter(|(_, _, share)| !bound.admits(*share))
+        .map(|(sido, missing, share)| format!("{missing} parcels of 시도 {sido} ({share:.4})"))
+        .collect::<Vec<_>>();
+    ensure!(
+        refused.is_empty(),
+        "no point is held for {} (the acceptance gate {POINT_GATE} admits a share {bound}): the last copy serves; build \
+         the markers again first (gold_parcel_marker_versions_build), a parcel newer than their last build has none",
+        refused.join(", ")
+    );
+    Ok(())
+}
+
 /// The bridge at `head` under the name `place_id_join::place_ids_sql` reads it by
 /// (`Source::Local`: `namespace.table` as `namespace_table`).
 fn pin_bridge(connection: &Connection, places: &PlaceCopy, head: i64) -> anyhow::Result<()> {
@@ -710,6 +740,8 @@ fn pin_bridge(connection: &Connection, places: &PlaceCopy, head: i64) -> anyhow:
 /// nation's codes at once ran out of 15.2 GiB (runs 5ec36462, 93f71378, 2026-12-22); a statement
 /// of several blocking operators runs over one part (`duckdb_parquet_stage::open_engine`).
 const PLACE_PART_DIGITS: usize = 2;
+/// The acceptance gate the copy's parcels are held to: the share of a 시도's that have no point.
+const POINT_GATE: &str = "search_parcel_point";
 
 /// The first `digits` of every `column` of `source`, in order: the parts a nation is built in. Whatever the codes are:
 /// a run does not stop at one it did not expect.
