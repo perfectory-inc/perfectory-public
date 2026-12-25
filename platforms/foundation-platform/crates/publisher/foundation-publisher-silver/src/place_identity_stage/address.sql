@@ -22,6 +22,14 @@ CREATE OR REPLACE MACRO place_head(a) AS
                 place_cut(a, '(?s)^(.*?\p{Nd})외'),
                 place_cut(a, '(?s)^(.*?)외\p{Nd}+(?:번[^길]|번$|[^\p{Nd}번로길]|$)')));
 
+-- One lot or building number is one word after the place it is in, however the source spaced it:
+-- '가나리 63 -10', '가나동번지 63-10번지', '가나리 -63번지', '가나리(佳那) 63'.
+CREATE OR REPLACE MACRO place_number_joined(a) AS
+  regexp_replace(regexp_replace(regexp_replace(a,
+    '\([一-龥]+\)', ' ', 'g'),
+    '(\p{Nd})' || place_s() || '*-' || place_s() || '*(\p{Nd})', '\1-\2', 'g'),
+    '([^\p{Nd}](?:동|리|가))(?:번지' || place_s() || '*|' || place_s() || '*-)(\p{Nd})', '\1 \2', 'g');
+
 -- Step two: re.sub(r"(?<=\s)산(?=\d)", "산 ", head).
 CREATE OR REPLACE MACRO place_mountain_split(h) AS
   regexp_replace(h, '(' || place_s() || ')산(\p{Nd})', '\1산 \2', 'g');

@@ -72,6 +72,50 @@ fn the_code_comes_first_then_the_jibun_then_the_road_and_each_says_how() -> anyh
     Ok(())
 }
 
+/// A number the source spaced otherwise is the same number: read short ('63' of '63 -10') it names a neighbour's lot.
+#[test]
+fn a_number_is_read_whole_however_the_source_spaced_it() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    let connection = stage.connection();
+    let reference = super::reference_sql()?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE place_code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
+         effective_date VARCHAR, source VARCHAR);
+         CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
+           ('9900000000', '합성도', '존재'), ('9999910100', '합성도 가상시 첫구 가나동', '존재'),
+           ('9999920100', '합성도 합성시 가나동', '존재')) t(region_cd, full_name, status);
+         {reference}
+         CREATE TABLE place_rows AS SELECT row_number() OVER () AS _row, NULL::VARCHAR AS pnu, address FROM (VALUES
+           ('합성도 가상시 첫구 가나동 63 -10'), ('합성도 가상시 첫구 가나동 63 - 10번지 외 1필지'),
+           ('합성도 가상시 첫구 가나동번지 63-10번지'), ('합성도 가상시 첫구 가나동 -63번지'),
+           ('합성도 가상시 첫구 가나동(佳那) 63-10'), ('합성도 가상시 첫구 다라로12번길 7 -5(가나동)'),
+           ('합성도 가상시 첫구다라로12번길 7'), ('합성도 합성시 첫구다라로 7')) t(address);"
+    ))?;
+    offers(&stage)?;
+    let mut query = connection.prepare(
+        "SELECT coalesce(substr(jibun_pnu, 11), concat_ws(' ', road_sigungu, road_name, road_main_no, road_sub_no)) \
+         FROM place_offers ORDER BY _row",
+    )?;
+    let found = query
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        found,
+        [
+            "100630010",
+            "100630010",
+            "100630010",
+            "100630000",
+            "100630010",
+            "가상시 첫구 다라로12번길 7 5",
+            "가상시 첫구 다라로12번길 7 0",
+            // 합성시 has no 첫구: the word is the road's own name.
+            "합성시 첫구다라로 7 0",
+        ]
+    );
+    Ok(())
+}
+
 #[test]
 fn a_superseded_code_is_carried_and_a_split_or_withdrawn_pair_is_not() -> anyhow::Result<()> {
     let (_directory, stage) = stage()?;
