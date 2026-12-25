@@ -1251,6 +1251,8 @@
         "command": "run-gold-versions",
         "size": "xlarge",
         "handover": "none",
+        "paused": true,
+        "paused_reason": "The parcel document carries every regulation of the official land-use plan, so no new version of these is wanted; the lane and its table go once every 시도's parcel documents are the new ones.",
         "state": "table",
         "secrets": [],
         "environment": {
@@ -1829,6 +1831,8 @@
         "command": "run-by-pnu-bake",
         "size": "large",
         "handover": "none",
+        "paused": true,
+        "paused_reason": "The parcel document carries every regulation of the official land-use plan, so no new version of these is wanted; the lane and its table go once every 시도's parcel documents are the new ones.",
         "secrets": [],
         "environment": {
           "LANE": "parcel-regulation-zones"
@@ -2101,6 +2105,8 @@
         "command": "run-gold-versions",
         "size": "xlarge",
         "handover": "none",
+        "paused": true,
+        "paused_reason": "A parcel's nearby facilities are worked out when they are asked for, not built for every parcel ahead; the packs baked before stay served until that answer is.",
         "state": "table",
         "secrets": [],
         "environment": {
@@ -3572,6 +3578,7 @@
         "lineage_stewardship": { "scope": "sido" },
         "by_pnu_parcel_bake": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-19: one verification of 인천 (verify_sido 28, thread 6), which bakes nothing: a Gold sample held to the served packs and the live hostname, at most 0.10 USD (xlarge, about 28 minutes)" },
         "gold_parcel_marker_versions_build": { "scope": "partition", "max_cost_usd": 0.25, "approved": "owner 2026-12-22 (coordinator): the marker table's first fill, every 시도, at most 1.5 USD in all with what failed runs spent; 인천 (28) first, measured, then the other 시도 one at a time while the national estimate stays within it (thread 1). This table alone: no new version of gold.parcel_boundary, no fill of its current table, nothing downstream" },
+        "gold_parcel_panel_versions_build": { "scope": "partition", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-25: the parcel documents' first build from their dataset folder is 세종 (36) alone, once gold.place_number is filled and the three editions of past official prices are loaded; its rows are held to the served documents parcel by parcel before any other 시도 (thread 3)" },
         "factory_deals_sync": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-18 standing (a small whole lane at most 0.10 USD): the first fill of the factory deals' file (thread 3), about 0.002 USD" },
         "search_name_index_sync": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-23: listed for one run, started only on the coordinator's word: the chain that brings road addresses and former names back to the search (thread 3), at most 0.15 USD for its five runs together: the nationwide copy after them (479 s on 2026-12-23)" },
         "gold_public_auction_versions_build": { "scope": "whole", "jobs": ["rehearsal"], "max_cost_usd": 0.1, "approved": "coordinator 2026-12-25: the public auction's documents built twice from the same inputs, by the lane's stage and by its dataset folder, compared and nothing committed (thread 9); started only after a word to the coordinator" },
