@@ -113,6 +113,7 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
     api.route(MemberEvenSuspended, routes!(conversation::http::mine))
         .route(MemberEvenSuspended, routes!(conversation::http::my_one))
         .route(MemberEvenSuspended, routes!(conversation::http::messages))
+        .route(MemberEvenSuspended, routes!(conversation::http::search))
         .route(MemberEvenSuspended, routes!(conversation::http::read_up_to))
         .route(Member, routes!(conversation::http::start))
         .route(Member, routes!(conversation::http::say))
@@ -135,6 +136,8 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(Member, routes!(conversation::brokerage::change))
         .route(MemberEvenSuspended, routes!(conversation::alias::mine))
         .route(Member, routes!(conversation::alias::change))
+        .route(MemberEvenSuspended, routes!(conversation::saved::mine))
+        .route(Member, routes!(conversation::saved::change))
 }
 
 /// `api` with the routes of a member's organizations; apart for the same reason.
@@ -167,9 +170,15 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
         .route(doors.deals.clone(), routes!(conversation::staff::list))
         .route(doors.deals.clone(), routes!(conversation::staff::shown))
         .route(doors.deals.clone(), routes!(conversation::staff::messages))
+        .route(doors.deals.clone(), routes!(conversation::staff::search))
         .route(doors.deals.clone(), routes!(conversation::photo::staffs))
         .route(doors.agents.clone(), routes!(conversation::staff::say))
         .route(doors.agents.clone(), routes!(conversation::staff::unsay))
+        .route(doors.agents.clone(), routes!(conversation::saved::staffs))
+        .route(
+            doors.agents.clone(),
+            routes!(conversation::saved::staff_change),
+        )
         .route(doors.agents.clone(), routes!(conversation::visit::staffs))
         .route(
             doors.agents.clone(),

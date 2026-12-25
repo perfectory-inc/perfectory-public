@@ -206,7 +206,16 @@ pub async fn one(
     .await
 }
 
-/// `member_id`'s conversations, of all or about `listing_id`, after the place and id `after`, last stirred first.
+/// Whether the row `listed` is of what the bound words `named` name: its other side, its listing's address or its request's
+/// number, whatever the case.
+fn is_named(named: &str) -> String {
+    format!(
+        "({named}::text IS NULL OR strpos(lower(concat_ws(' ', other_name, listing->>'address', request->>'number')), lower({named})) > 0)"
+    )
+}
+
+/// `member_id`'s conversations, of all or about `listing_id`, and named `named` ([`is_named`]), after the place and id
+/// `after`, last stirred first.
 ///
 /// # Errors
 /// The store cannot be read.
@@ -214,6 +223,7 @@ pub async fn of_member(
     reads: &mut PgConnection,
     member_id: Uuid,
     listing_id: Option<Uuid>,
+    named: Option<&str>,
     after: Option<(i64, Uuid)>,
     most: i64,
 ) -> sqlx::Result<Vec<Row>> {
@@ -221,15 +231,17 @@ pub async fn of_member(
     let (place, conversation_id) = after.unzip();
     sqlx::query_as(&format!(
         "SELECT * FROM ({}) listed WHERE ($2::bigint IS NULL OR (place, conversation_id) < ($2, $3)) \
-         AND ($5::uuid IS NULL OR listing->>'listing_id' = $5::text) \
+         AND ($5::uuid IS NULL OR listing->>'listing_id' = $5::text) AND {} \
          ORDER BY place DESC, conversation_id DESC LIMIT $4",
-        row(reader)
+        row(reader),
+        is_named("$6")
     ))
     .bind(name(reader))
     .bind(place)
     .bind(conversation_id)
     .bind(most)
     .bind(listing_id)
+    .bind(named)
     .fetch_all(reads)
     .await
 }
@@ -243,7 +255,7 @@ pub struct Listed {
     pub mine: bool,
 }
 
-/// The conversations of the brokerage in which something was written, as [`of_member`].
+/// The conversations of the brokerage in which something was written, named `named`, as [`of_member`].
 ///
 /// # Errors
 /// The store cannot be read.
@@ -252,6 +264,7 @@ pub async fn of_brokerage(
     reads: &mut PgConnection,
     staff: &StaffMember,
     listed: Listed,
+    named: Option<&str>,
     after: Option<(i64, Uuid)>,
     most: i64,
 ) -> sqlx::Result<Vec<Row>> {
@@ -263,9 +276,10 @@ pub async fn of_brokerage(
              THEN (SELECT m.staff_id FROM member.conversation_message m WHERE m.conversation_id = listed.conversation_id \
                      AND m.staff_id IS NOT NULL ORDER BY m.number DESC LIMIT 1) \
              ELSE (SELECT r.assigned_to FROM member.conversation c JOIN member.deal_request r ON r.request_id = coalesce(c.request_id, c.for_request_id) \
-                    WHERE c.conversation_id = listed.conversation_id) END) \
+                    WHERE c.conversation_id = listed.conversation_id) END) AND {} \
          ORDER BY place DESC, conversation_id DESC LIMIT $4",
-        row(Reader::Staff(staff))
+        row(Reader::Staff(staff)),
+        is_named("$7")
     ))
     .bind(&staff.staff_id)
     .bind(place)
@@ -273,6 +287,7 @@ pub async fn of_brokerage(
     .bind(most)
     .bind(listed.unread)
     .bind(listed.mine)
+    .bind(named)
     .fetch_all(reads)
     .await
 }
@@ -411,6 +426,61 @@ pub async fn messages_before(
     .bind(conversation_id)
     .bind(before)
     .bind(most)
+    .fetch_all(reads)
+    .await
+}
+
+/// The words of a message, sealed.
+#[derive(Debug, sqlx::FromRow)]
+pub struct SealedWords {
+    /// The message's number.
+    pub number: i32,
+    /// Its id, to which they are sealed.
+    pub message_id: Uuid,
+    /// Whose key they are sealed with.
+    pub key_member_id: Uuid,
+    /// The words.
+    pub words: Vec<u8>,
+}
+
+/// The words of the messages of `conversation_id` before `before`, or its newest, the newest first.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn words_before(
+    reads: &mut PgConnection,
+    conversation_id: Uuid,
+    before: Option<i32>,
+    most: i64,
+) -> sqlx::Result<Vec<SealedWords>> {
+    sqlx::query_as(&format!(
+        "SELECT m.number, m.message_id, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, m.words \
+         FROM member.conversation_message m JOIN member.conversation c USING (conversation_id) \
+         WHERE m.conversation_id = $1 AND ($2::integer IS NULL OR m.number < $2) AND m.words IS NOT NULL AND {KEPT} \
+         ORDER BY m.number DESC LIMIT $3"
+    ))
+    .bind(conversation_id)
+    .bind(before)
+    .bind(most)
+    .fetch_all(reads)
+    .await
+}
+
+/// The messages of `conversation_id` of `numbers`, in order.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn messages_of(
+    reads: &mut PgConnection,
+    conversation_id: Uuid,
+    numbers: &[i32],
+) -> sqlx::Result<Vec<MessageRow>> {
+    sqlx::query_as(&format!(
+        "{} AND m.number = ANY($2) ORDER BY m.number",
+        message_row(KEPT)
+    ))
+    .bind(conversation_id)
+    .bind(numbers)
     .fetch_all(reads)
     .await
 }
