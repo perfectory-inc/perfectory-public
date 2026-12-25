@@ -20,51 +20,48 @@ def current(of):
 class HowItStands(unittest.TestCase):
     def test_it_stands_at_the_history_s_rows_past_a_compaction_and_not_past_an_append(self):
         self.assertEqual(current_tables.current_state(history(), current(2)),
-                         {"empty": False, "built": True, "rows": 10, "at_head": True})
+                         {"empty": False, "built": True, "at_head": True})
         self.assertFalse(current_tables.current_state(history(), current(1))["at_head"])
 
     def test_one_never_built_or_not_there_stands_nowhere(self):
         for never in (None, {}, {"properties": {}}):
             self.assertEqual(current_tables.current_state(history(), never),
-                             {"empty": False, "built": False, "rows": 10, "at_head": False})
+                             {"empty": False, "built": False, "at_head": False})
         self.assertTrue(current_tables.current_state({"snapshots": []}, None)["empty"])
 
 
 class WhoIsHeld(unittest.TestCase):
-    def held(self, state, planned=("build", "load"), approved=("load",), upstream=("load",)):
+    def held(self, state, planned=("build", "load"), upstream=("load",)):
         return [each["lane"] for each in current_tables.held_reads(
             {"build": ["silver.t"], "load": ["silver.t"]}, {"silver.t": state}, {"silver.t": {"load"}}, set(planned),
-            {"build": set(upstream)}, set(approved), 100)]
+            {"build": set(upstream)})]
 
-    def test_a_writer_before_it_fills_it_when_small_built_once_or_approved(self):
-        never = {"empty": False, "built": False, "rows": 1000, "at_head": False}
+    def test_a_writer_of_the_plan_before_it_fills_it(self):
+        never = {"empty": False, "built": False, "at_head": False}
         self.assertEqual(self.held(never), [])
-        self.assertEqual(self.held(never, approved=()), ["build"])
-        self.assertEqual(self.held({**never, "rows": 100}, approved=()), [])
-        self.assertEqual(self.held({**never, "rows": None}, approved=()), ["build"])
-        self.assertEqual(self.held({**never, "built": True}, approved=()), [])
+        self.assertEqual(self.held({**never, "built": True}), [])
 
     def test_without_a_writer_before_it_the_table_must_stand_now(self):
-        behind = {"empty": False, "built": True, "rows": 10, "at_head": False}
+        behind = {"empty": False, "built": True, "at_head": False}
         self.assertEqual(self.held(behind, planned=("build",)), ["build"])
         self.assertEqual(self.held(behind, upstream=()), ["build"])
         self.assertEqual(self.held({**behind, "at_head": True}, planned=("build",)), [])
 
     def test_a_writer_two_lanes_before_it_fills_it_too(self):
         # by_pnu_unit_price_bake reads gold.building_profile, whose build runs before the build it bakes (2026-12-22).
-        never = {"empty": False, "built": False, "rows": 10, "at_head": False}
+        never = {"empty": False, "built": False, "at_head": False}
         self.assertEqual(current_tables.held_reads({"bake": ["gold.t"]}, {"gold.t": never}, {"gold.t": {"first"}},
-                                                   {"first", "build", "bake"}, {"bake": {"build"}, "build": {"first"}}, set(), 100), [])
+                                                   {"first", "build", "bake"}, {"bake": {"build"}, "build": {"first"}}), [])
 
     def test_a_read_pinned_at_a_snapshot_asks_for_no_current_table(self):
         # map_edit_ledger reads the served boundaries at the snapshot an edit was made over.
-        found = current_tables.check(lambda table: None if table.endswith("__current") else history(), {"map_edit_ledger"}, {}, set())
+        found = current_tables.check(lambda table: None if table.endswith("__current") else history(), {"map_edit_ledger"}, {})
         self.assertNotIn("gold.administrative_boundary", {each["table"] for each in found["held"]})
 
     def test_the_declared_inputs_of_a_lane_are_read_from_the_catalog(self):
         # The building profile's rehearsal of 2026-12-22 was held: none of its inputs' current tables was built.
         lane = "gold_building_profile_versions_build"
-        found = current_tables.check(lambda table: None if table.endswith("__current") else history(), {lane}, {}, set())
+        found = current_tables.check(lambda table: None if table.endswith("__current") else history(), {lane}, {})
         self.assertGreater(found["read"], 5)
         self.assertEqual((found["built"], {each["lane"] for each in found["held"]}), (0, {lane}))
         self.assertIn("silver.building_register_unit", {each["table"] for each in found["held"]})
