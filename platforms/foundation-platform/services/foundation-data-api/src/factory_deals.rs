@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    places::{holds, with, with_copy},
+    places::{holds, holds_column, with, with_copy},
     search::Refusal,
     AppState,
 };
@@ -37,6 +37,9 @@ pub struct FactoryDealsParams {
 pub struct FactoryDealsResponse {
     /// The 법정동 the figures are of, in the order the complexes' official address says them.
     pub regions: Vec<DealRegion>,
+    /// The complexes are in more than `regions`: the official words name another town, or a part of theirs, and no 법정동
+    /// of it. False with no `regions`.
+    pub regions_partial: bool,
     /// By year, the oldest first; a year without a deal is left out, and the last is still going on.
     pub years: Vec<DealYear>,
     /// The newest 20 deals, the newest first.
@@ -124,7 +127,7 @@ pub async fn factory_deals(
             format!("complex_ids must be 1 to {COMPLEXES} complex ids separated by commas"),
         ));
     }
-    let regions = with_copy(&state, move |state, connection| {
+    let (regions, regions_partial) = with_copy(&state, move |state, connection| {
         regions_of(connection, state, &ids)
     })
     .await?;
@@ -144,12 +147,14 @@ pub async fn factory_deals(
     };
     Ok(Json(FactoryDealsResponse {
         regions,
+        regions_partial,
         years,
         recent,
     }))
 }
 
-/// The 법정동 the complexes `ids` are in, in the copy's order.
+/// The 법정동 the complexes `ids` are in, in the copy's order, and whether they are in more than those: the copy says so
+/// of one of them, or has no 법정동 of one.
 ///
 /// # Errors
 /// The registry copy cannot be read.
@@ -157,19 +162,34 @@ fn regions_of(
     connection: &duckdb::Connection,
     state: &AppState,
     ids: &[String],
-) -> anyhow::Result<Vec<DealRegion>> {
-    if !holds(connection, &state.complex_region_table)? {
-        return Ok(Vec::new());
+) -> anyhow::Result<(Vec<DealRegion>, bool)> {
+    let table = state.complex_region_table.as_ref();
+    if !holds(connection, table)? {
+        return Ok((Vec::new(), false));
     }
+    // The service is deployed before the lane writes a copy that says it.
+    let said = if holds_column(connection, table, "partial")? {
+        "partial"
+    } else {
+        "false"
+    };
     // One parameter: the ids hold no comma, as they came separated by them.
     let ids = ids.join(",");
+    let partial = connection.query_row(
+        &format!(
+            "SELECT bool_or({said}) OR count(DISTINCT complex_id) < len(list_distinct(string_split($1, ','))) \
+             FROM {table} WHERE list_contains(string_split($1, ','), complex_id)"
+        ),
+        [&ids],
+        |row| row.get::<_, Option<bool>>(0),
+    )?;
     let regions = connection
         .prepare(&format!(
             "SELECT c.code, any_value(r.name), any_value(r.full_name) \
-             FROM {} c LEFT JOIN {} r ON r.code = c.code \
+             FROM {table} c LEFT JOIN {} r ON r.code = c.code \
              WHERE list_contains(string_split(?, ','), c.complex_id) \
              GROUP BY c.code ORDER BY min(c.rowid)",
-            state.complex_region_table, state.regions.table
+            state.regions.table
         ))?
         .query_map([&ids], |row| {
             Ok(DealRegion {
@@ -178,8 +198,9 @@ fn regions_of(
                 full_name: row.get(2)?,
             })
         })?
-        .collect::<Result<_, _>>()?;
-    Ok(regions)
+        .collect::<Result<Vec<_>, _>>()?;
+    let partial = !regions.is_empty() && partial.unwrap_or_default();
+    Ok((regions, partial))
 }
 
 /// The codes a deal under the 법정동 `codes` (separated by commas) can have: a 읍 or 면 is all its 리.

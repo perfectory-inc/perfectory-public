@@ -272,13 +272,7 @@ fn point_of(
     pnu: &str,
 ) -> anyhow::Result<(Option<f64>, Option<f64>)> {
     // The service is deployed before the lane writes a copy with the points: until then a parcel has none.
-    let held: bool = connection.query_row(
-        "SELECT count(*) = 2 FROM duckdb_columns() \
-         WHERE database_name = current_database() AND table_name = ? AND column_name IN ('lat', 'lon')",
-        [state.parcel_table.as_ref()],
-        |row| row.get(0),
-    )?;
-    if !held {
+    if !holds_column(connection, &state.parcel_table, "lat")? {
         return Ok((None, None));
     }
     Ok(connection
@@ -290,6 +284,20 @@ fn point_of(
         .next()
         .transpose()?
         .unwrap_or_default())
+}
+
+/// Whether the copy's `table` has `column`: as [`holds`], for a table that gained one.
+pub(crate) fn holds_column(
+    connection: &duckdb::Connection,
+    table: &str,
+    column: &str,
+) -> anyhow::Result<bool> {
+    Ok(connection.query_row(
+        "SELECT count(*) = 1 FROM duckdb_columns() \
+         WHERE database_name = current_database() AND table_name = ? AND column_name = ?",
+        [table, column],
+        |row| row.get(0),
+    )?)
 }
 
 /// Whether the copy has `table`: the service is deployed before the lane writes a copy with a new one.
