@@ -27,7 +27,13 @@ export type DatePickerProps = FieldCheck & {
   value: string | undefined;
   onChange: (value: string | undefined) => void;
   size?: "s" | "m";
+  /** 달력에서 이보다 앞의 날은 고르지 못한다: `2026-12-25`. 쳐 넣은 날은 `check` 로 살핀다. */
+  min?: string;
+  /** 고른 날의 요일을 같이 보인다: 만날 날. */
+  weekday?: boolean;
 };
+
+const WEEKDAY = new Intl.DateTimeFormat("ko-KR", { weekday: "long", timeZone: "UTC" });
 
 /** 주소에서 온 값은 날짜가 아닐 수 있다. */
 function dateOf(value: string | undefined): CalendarDate | null {
@@ -39,7 +45,16 @@ function dateOf(value: string | undefined): CalendarDate | null {
 }
 
 /** 날짜 하나. 쳐 넣거나 달력에서 고른다. */
-export function DatePicker({ label, value, onChange, size = "s", ...check }: DatePickerProps) {
+export function DatePicker({
+  label,
+  value,
+  onChange,
+  size = "s",
+  min,
+  weekday,
+  ...check
+}: DatePickerProps) {
+  const from = dateOf(min);
   const [draft, setDraft] = useState(() => dateOf(value));
   const [seen, setSeen] = useState(value);
   const [open, setOpen] = useState(false);
@@ -87,13 +102,14 @@ export function DatePicker({ label, value, onChange, size = "s", ...check }: Dat
             />
           )}
         </DateInput>
+        {weekday && draft ? <span>{WEEKDAY.format(draft.toDate("UTC"))}</span> : null}
         <Button className={icon}>
           <Icon name="calendar" size={16} />
         </Button>
       </Group>
       <Popover offset={6} className={(state) => cls("popover", {}, state)}>
         <Dialog className="date-picker__body" aria-label={label}>
-          <Calendar>
+          <Calendar {...(from && { minValue: from })}>
             <div className="date-picker__head">
               <Button slot="previous" className={icon}>
                 <Icon name="back" size={16} />

@@ -2,9 +2,8 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components/Button";
-import { FileTrigger } from "react-aria-components/FileTrigger";
 import { Group } from "react-aria-components/Group";
-import { Input, InputContext } from "react-aria-components/Input";
+import { Input } from "react-aria-components/Input";
 import { Label } from "react-aria-components/Label";
 import { TextArea } from "react-aria-components/TextArea";
 import { TextField as Base } from "react-aria-components/TextField";
@@ -12,6 +11,7 @@ import { cls } from "../cls";
 import { Button as Press } from "./Button";
 import { checked, type FieldCheck, FieldNote } from "./FieldNote";
 import { IconButton } from "./IconButton";
+import { Menu, type MenuProps } from "./Menu";
 import { Text } from "./Text";
 import { useFilePick } from "./useFilePick";
 import { useWritten } from "./written";
@@ -126,10 +126,23 @@ type SendFieldProps = Pick<
     /** 고른 사진 위의 안내: 올리면 안 되는 것. */
     note: string;
   };
+  /** 글 말고 보낼 것들. 「더하기」 안에 사진 다음으로 늘어선다. */
+  more?: MenuProps["items"];
+  /** 답하는 글. 적는 칸 위에 보인다. */
+  quote?: { who: string; text: string; onRemove: () => void } | undefined;
 };
 
 /** 이름은 눈에 보이지 않고, 빈 칸에 무엇을 적을지가 보인다. */
-function SendField({ label, value, onChange, maxLength = 2000, onSend, photos }: SendFieldProps) {
+function SendField({
+  label,
+  value,
+  onChange,
+  maxLength = 2000,
+  onSend,
+  photos,
+  more = [],
+  quote,
+}: SendFieldProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const send = () => {
     if (value.trim() || photos?.picked.length) onSend();
@@ -140,6 +153,12 @@ function SendField({ label, value, onChange, maxLength = 2000, onSend, photos }:
     photos?.onPick(files);
     box.current?.focus();
   });
+  const items: MenuProps["items"] = [
+    ...(photos
+      ? [{ label: "사진", icon: "camera" as const, onPress: () => pick.input.current?.click() }]
+      : []),
+    ...more,
+  ];
   const line = (
     <Base
       aria-label={label}
@@ -157,18 +176,12 @@ function SendField({ label, value, onChange, maxLength = 2000, onSend, photos }:
         send();
       }}
     >
-      {photos ? (
-        // 파일 칸은 글 칸의 값을 물려받지 않는다. 받으면 글을 적는 순간 브라우저가 거절한다.
-        <InputContext value={null}>
-          <FileTrigger
-            ref={pick.input}
-            allowsMultiple
-            acceptedFileTypes={["image/*"]}
-            onSelect={pick.take}
-          >
-            <IconButton opens icon="camera" size="l" label="사진 고르기" />
-          </FileTrigger>
-        </InputContext>
+      {items.length > 0 ? (
+        <Menu
+          label="더 보낼 것"
+          trigger={<IconButton opens icon="plus" size="l" label="더 보내기" />}
+          items={items}
+        />
       ) : null}
       <TextArea
         ref={box}
@@ -181,10 +194,36 @@ function SendField({ label, value, onChange, maxLength = 2000, onSend, photos }:
       </Press>
     </Base>
   );
-  if (!photos) return line;
+  if (!photos && !quote) return line;
   return (
-    <div className={cls("send-photos", { over: pick.over })} {...pick.drop}>
-      {photos.picked.length > 0 ? (
+    <div className={cls("send-photos", { over: pick.over })} {...(photos ? pick.drop : {})}>
+      {photos ? (
+        // 같은 사진을 뺐다가 다시 고를 수 있게 비운다.
+        <input
+          ref={pick.input}
+          type="file"
+          multiple
+          accept="image/*"
+          hidden
+          aria-label="보낼 사진"
+          onChange={({ currentTarget }) => {
+            pick.take(currentTarget.files);
+            currentTarget.value = "";
+          }}
+        />
+      ) : null}
+      {quote ? (
+        <div className="send-quote">
+          <span className="send-quote__words">
+            <Text typography="caption" strong>
+              {quote.who}에게 답장
+            </Text>
+            <span className="send-quote__text">{quote.text}</span>
+          </span>
+          <IconButton icon="close" size="s" label="답장 그만두기" onPress={quote.onRemove} />
+        </div>
+      ) : null}
+      {photos && photos.picked.length > 0 ? (
         <>
           <Text typography="caption" color="secondary">
             {photos.note}
