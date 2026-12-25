@@ -31,8 +31,7 @@
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use collect::recording_ledger;
 pub use collect::{
-    bronze_file_landing, bronze_line_objects, bronze_object_members, bronze_object_storage,
-    bulk_streaming_bronze, content_spool,
+    bronze_file_landing, bronze_object_members, bronze_object_storage, bulk_streaming_bronze,
 };
 
 pub mod provider_acquisition_import;
