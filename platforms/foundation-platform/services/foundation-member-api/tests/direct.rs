@@ -1213,3 +1213,82 @@ async fn what_a_buyer_and_an_owner_wrote_stays_theirs_while_the_brokerage_has_th
     })
     .await
 }
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_contract_is_seen_by_both_and_the_brokerage_hears_that_its_seller_withdraws() -> TestResult
+{
+    run_in_production_database("direct_contract", |admin| async move {
+        let direct = Direct::new(admin).await?;
+        let (rig, store, seller) = (&direct.rig, &direct.rig.admin, direct.seller.as_str());
+        direct.consent(seller, "third-party-now", true).await?;
+        let request_id =
+            made(&direct.asks(seller, &to_sell(Some(direct.listing_id), &json!({}))).await?)?;
+        let mine = format!("{MINE}/{request_id}");
+        assert_eq!(rig.get(seller, &mine).await?.1["request"]["contract"], Value::Null);
+        assert_eq!(direct.staff(request_id).await?["listing_version"], 1);
+        let held = "/v1/staff/listings-under-contract";
+        assert_eq!(rig.get(&direct.agent, held).await?.1["items"], json!([]));
+
+        // As the listing service writes it.
+        let broker_id: Uuid = sqlx::query_scalar(
+            "SELECT member_id FROM member.member WHERE zitadel_sub = 'sub-broker'",
+        )
+        .fetch_one(store)
+        .await?;
+        let brokerages = Some((direct.brokerage, "brokerage"));
+        pass(store, direct.listing_id, brokerages, broker_id).await?;
+        sqlx::query(
+            "INSERT INTO listing.entrustment (listing_id, version, from_version, request_id, starts_on, ends_on) \
+             VALUES ($1, 2, 1, $2, '2001-01-01', '2999-01-01')",
+        )
+        .bind(direct.listing_id)
+        .bind(request_id)
+        .execute(store)
+        .await?;
+        let contract = json!({ "starts_on": "2001-01-01", "ends_on": "2999-01-01" });
+        assert_eq!(rig.get(seller, &mine).await?.1["request"]["contract"], contract);
+        let seen = direct.staff(request_id).await?;
+        assert_eq!((&seen["contract"], &seen["listing_version"]), (&contract, &json!(2)));
+        for who in [&direct.agent, &direct.admin] {
+            let (status, page) = rig.get(who, held).await?;
+            assert_eq!(status, 200, "{page}");
+            let one = &page["items"][0];
+            assert_eq!(
+                (&one["listing_id"], &one["listing_version"], &one["request_id"], &one["ends_on"]),
+                (&json!(direct.listing_id), &json!(2), &json!(request_id), &contract["ends_on"])
+            );
+            assert_eq!(
+                (&one["number"], &one["card"]["handled_by"]),
+                (&seen["number"], &json!("platform_brokerage"))
+            );
+            assert_eq!(page["items"].as_array().map(Vec::len), Some(1));
+        }
+        assert!(matches!(rig.get(seller, held).await?.0, 401 | 403));
+
+        // The request ends and the contract does not: whoever has the listing hears of it, once.
+        let broker = rig.member("sub-broker")?;
+        let heard = || async {
+            let (_, told) = rig.get(&broker, "/v1/me/notifications").await?;
+            TestResult::Ok(told.to_string().matches("deal_seller_withdrew").count())
+        };
+        assert_eq!(heard().await?, 0);
+        for _ in 0..2 {
+            assert_eq!(rig.post(seller, &format!("{mine}/end"), json!({})).await?.0, 200);
+        }
+        assert_eq!(heard().await?, 1);
+        assert_eq!(rig.get(seller, &mine).await?.1["request"]["contract"], contract);
+
+        // Given back, the contract is over and there is nothing to hear of.
+        let back = Some((direct.firm, "business"));
+        pass(store, direct.listing_id, back, direct.seller_id).await?;
+        assert_eq!(rig.get(seller, &mine).await?.1["request"]["contract"], Value::Null);
+        assert_eq!(rig.get(&direct.agent, held).await?.1["items"], json!([]));
+        made(&direct.asks(seller, &to_sell(Some(direct.listing_id), &json!({}))).await?)?;
+        direct.consent(seller, "third-party-now", false).await?;
+        assert_eq!(heard().await?, 1);
+        assert!(rows::told_in_other_words(store).await?.is_empty());
+        Ok(())
+    })
+    .await
+}

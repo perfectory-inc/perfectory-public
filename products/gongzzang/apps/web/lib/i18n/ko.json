@@ -118,7 +118,8 @@
       "hidden": {
         "organization_paused": "사무소·사업자가 휴업이나 업무정지 중이라 잠시 내려가 있어요",
         "organization_closed": "폐업한 사무소·사업자로 나와 내려가 있어요",
-        "nobody_acting": "사무소·사업자에 매물을 맡을 수 있는 회원이 없어 내려가 있어요"
+        "nobody_acting": "사무소·사업자에 매물을 맡을 수 있는 회원이 없어 내려가 있어요",
+        "contract_over": "중개 계약이 끝나 잠시 안 보여요. 곧 직거래 매물로 다시 보여요"
       },
       "closedReason": {
         "sold": "거래된 매물이에요",
@@ -423,6 +424,19 @@
       "title": "파는 분이 직접 연락만 받아요",
       "plain": "중개를 맡긴 매물이에요. 의뢰에서 확인해 주세요."
     },
+    "listingEntrusted": {
+      "title": "매물을 맡았어요",
+      "plain": "계약이 끝나는 날까지 중개법인이 팔아요. 앞서 직접 나눈 대화는 넘어가지 않고 계속 쓸 수 있어요."
+    },
+    "listingGivenBack": {
+      "title": "맡긴 매물이 돌아왔어요",
+      "plain": "직거래 매물로 다시 보여요. 맡긴 동안 고친 내용은 그대로예요.",
+      "inReview": "맡긴 동안 파는 땅이나 건물이 바뀌어 검토하고 있어요. 끝나면 다시 보여요."
+    },
+    "dealSellerWithdrew": {
+      "title": "매도자가 의뢰를 그만뒀어요",
+      "plain": "중개 계약은 끝나는 날까지 이어져요. 일찍 끝낼지 매도자와 이야기해 주세요."
+    },
     "conversationMessage": {
       "title": "새 글이 왔어요",
       "plain": "대화를 열어 확인해 주세요."
@@ -455,6 +469,9 @@
         "deal_answered": "매물의 답",
         "deal_must_agree_again": "다시 동의",
         "deal_seller_refused": "직접 연락만 받는 매물",
+        "listing_entrusted": "맡긴 매물",
+        "listing_given_back": "돌아온 매물",
+        "deal_seller_withdrew": "그만둔 매도자",
         "conversation_message": "새 글",
         "other": "기타"
       }

@@ -11,7 +11,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::{
-    Actor, Again, Card, Conditions, EndReason, HandledBy, Purpose, Said, Side, Status, Words,
+    Actor, Again, Card, Conditions, DealContract, EndReason, HandledBy, Purpose, Said, Side,
+    Status, Words,
 };
 pub(crate) use crate::erasure::lock;
 use crate::{
@@ -143,6 +144,10 @@ pub struct Row {
     pub next_contact_on: Option<NaiveDate>,
     /// The day the balance of its signed sale is due.
     pub settle_on: Option<NaiveDate>,
+    /// The contract the listing it sells is under, or was under last.
+    pub contract: Option<Json<DealContract>>,
+    /// The version of that listing.
+    pub listing_version: Option<i32>,
     /// How many listings its member has not seen.
     pub new_listings: i64,
     /// Whether its member is suspended.
@@ -189,6 +194,9 @@ const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.v
      r.listing_id, r.status, r.end_reason, n.fee_percent::float8 AS fee_percent, (SELECT a.why FROM member.deal_again a WHERE a.request_id = r.request_id) AS again, \
      EXISTS (SELECT FROM member.deal_taken_back b WHERE b.request_id = r.request_id) AS taken_back, r.assigned_to, r.next_contact_on, \
      CASE WHEN r.status = 'settling' THEN r.settle_on END AS settle_on, \
+     (SELECT jsonb_build_object('starts_on', e.starts_on, 'ends_on', e.ends_on) FROM listing.entrusted e \
+       WHERE e.request_id = r.request_id AND e.listing_id = r.listing_id) AS contract, \
+     (SELECT l.version FROM listing.listing_of l WHERE l.listing_id = r.listing_id) AS listing_version, \
      talk.conversation_id, \
      (SELECT count(*) FROM member.deal_offer o JOIN listing.offer f USING (listing_id) \
        WHERE o.request_id = r.request_id AND o.sent AND o.seen_at IS NULL AND r.status <> 'ended') AS new_listings, \
@@ -579,6 +587,32 @@ pub async fn end(
     .bind(reason)
     .bind(request_id)
     .bind(idempotency_key.flatten())
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Tells everyone in the brokerage that `member_id` is about to end their open requests, `only` that one when given, whose
+/// listing it still sells: the contract goes on, and its agent asks whether to end it early.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn tell_a_seller_withdraws(
+    tx: &mut PgConnection,
+    member_id: Uuid,
+    only: Option<Uuid>,
+) -> sqlx::Result<()> {
+    lock(tx, member_id).await?;
+    sqlx::query(
+        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
+         SELECT gen_random_uuid(), m.member_id, 'deal_seller_withdrew', 'deal_request', r.request_id::text \
+           FROM member.deal_request r JOIN listing.entrusted e USING (request_id) \
+           JOIN listing.listing_of l ON l.listing_id = e.listing_id AND l.closed_at IS NULL \
+           JOIN member.membership_current m ON m.organization_id = e.organization_id \
+          WHERE r.member_id = $1 AND r.status <> 'ended' AND ($2::uuid IS NULL OR r.request_id = $2)",
+    )
+    .bind(member_id)
+    .bind(only)
     .execute(tx)
     .await?;
     Ok(())
@@ -1105,6 +1139,54 @@ pub async fn list(
     .bind(listed.assigned_to.is_some())
     .bind(listed.region)
     .bind(listed.side)
+    .fetch_all(reads)
+    .await
+}
+
+/// 중개법인이 맡은 매물 하나와 그 계약.
+#[derive(Clone, Debug, Serialize, ToSchema, FromRow)]
+pub struct ListingUnderContract {
+    /// 매물.
+    pub listing_id: Uuid,
+    /// 매물의 판. 계약을 다시 적거나 돌려줄 때 매물 서비스에 `If-Match` 로 보낸다.
+    pub listing_version: i32,
+    /// 매물의 카드. 지금 나와 있지 않으면 null.
+    #[schema(value_type = Option<Card>, required = true)]
+    pub card: Option<Json<Card>>,
+    /// 맡긴 의뢰.
+    pub request_id: Uuid,
+    /// 사람이 부르는 그 의뢰의 번호. 지워진 의뢰면 null.
+    #[schema(required = true)]
+    pub number: Option<i64>,
+    /// 그 의뢰를 맡은 직원의 id.
+    #[schema(required = true)]
+    pub assigned_to: Option<String>,
+    /// 계약이 시작한 날.
+    pub starts_on: NaiveDate,
+    /// 계약이 끝나는 날. 지났으면 곧 맡긴 분에게 돌아간다.
+    pub ends_on: NaiveDate,
+}
+
+/// The listings the brokerage has under a contract, after `after`, the one that ends first first.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn under_contract(
+    reads: &mut PgConnection,
+    after: Option<(NaiveDate, Uuid)>,
+    most: i64,
+) -> sqlx::Result<Vec<ListingUnderContract>> {
+    let (ends_on, listing_id) = after.unzip();
+    sqlx::query_as(&format!(
+        "SELECT e.listing_id, l.version AS listing_version, e.request_id, r.number, r.assigned_to, e.starts_on, e.ends_on, \
+                (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = e.listing_id) card) AS card \
+         FROM listing.entrusted e JOIN listing.listing_of l ON l.listing_id = e.listing_id AND l.closed_at IS NULL \
+         LEFT JOIN member.deal_request r ON r.request_id = e.request_id \
+         WHERE $1::date IS NULL OR (e.ends_on, e.listing_id) > ($1, $2) ORDER BY e.ends_on, e.listing_id LIMIT $3"
+    ))
+    .bind(ends_on)
+    .bind(listing_id)
+    .bind(most)
     .fetch_all(reads)
     .await
 }
