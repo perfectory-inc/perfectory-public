@@ -21,6 +21,7 @@ use crate::by_pnu_gateway_contract::{ByPnuLane, PackLane};
 use crate::by_pnu_serving_manifest_publish::{
     document_schema_version, readable_document_schema_versions,
 };
+use crate::document_pages::PageOf;
 use crate::pack_lane_document::{fields, Source};
 use crate::parcel_by_pnu_serving_export::parcel_document::ParcelByPnuDocument;
 use crate::schema_registry;
@@ -129,6 +130,14 @@ fn pack_shape(
     }
     for (path, required) in shape_of::<Source<'static>>()? {
         shape.insert(format!("source.{path}"), required);
+    }
+    if lane.document_pages {
+        // Optional: only a page of a document too large for one request names them.
+        shape.insert("page".to_owned(), false);
+        for (path, required) in shape_of::<PageOf>()? {
+            shape.insert(format!("page.{path}"), required);
+        }
+        shape.insert("withheld".to_owned(), false);
     }
     let host = hosts
         .get(lane.documents_follow_lane.as_str())

@@ -66,7 +66,7 @@ const PUBLIC: Auction = Auction {
     stage: &PUBLIC_AUCTION,
     section: "public_auction",
     schema: include_str!(
-        "../../../../../../contracts/schema-registry/parcel_public_auction_by_pnu/1/5.schema.json"
+        "../../../../../../contracts/schema-registry/parcel_public_auction_by_pnu/1/6.schema.json"
     ),
     inputs: "silver.onbid_",
     items: "silver_onbid_real_estate_item",
@@ -101,7 +101,7 @@ const COURT: Auction = Auction {
     stage: &COURT_AUCTION,
     section: "court_auction",
     schema: include_str!(
-        "../../../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/12.schema.json"
+        "../../../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/13.schema.json"
     ),
     inputs: "silver.court_auction_",
     items: "silver_court_auction_item",

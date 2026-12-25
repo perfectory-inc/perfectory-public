@@ -1,13 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  BuildingWithheldError,
-  EdgeBuildingProfileSchema,
-  EdgeUnitSchema,
-  fetchBuildingProfile,
-  joinBuildingPages,
-} from "./building-edge";
+import { EdgeBuildingProfileSchema, EdgeUnitSchema, fetchBuildingProfile } from "./building-edge";
 import { toBuildingUnitsResponse } from "./building-units";
 import { toBuildingsResponse } from "./buildings";
+import { WithheldError } from "./edge-document";
 
 vi.mock("@/lib/public-env", () => ({
   env: { NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: "https://buildings.example.test" },
@@ -204,8 +199,7 @@ describe("building edge transport", () => {
       withheld: "document_too_large: synthetic",
     };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(withheld)));
-    await expect(fetchBuildingProfile(pnu)).rejects.toBeInstanceOf(BuildingWithheldError);
-    expect(() => joinBuildingPages(pnu, [])).toThrow();
+    await expect(fetchBuildingProfile(pnu)).rejects.toBeInstanceOf(WithheldError);
   });
 
   it("refuses a noncanonical request and a response for another parcel", async () => {

@@ -91,6 +91,59 @@ describe("public auction edge", () => {
     await expect(fetchPublicAuction(pnu)).rejects.toThrow("503");
   });
 
+  // A document too large for one request is served as pages: no round of any page may be missing.
+  it("reads every page and joins each round to its item and announcement on another page", async () => {
+    const whole = document();
+    const [round] = whole.public_auction.rounds;
+    const page = (index: number, content: Record<string, unknown[]>, snapshot = "1") => ({
+      ...whole,
+      source: { ...whole.source, iceberg_snapshot_id: snapshot },
+      page: { index, count: 2 },
+      public_auction: { rounds: [], items: [], announcements: [], ...content },
+    });
+    const later = { ...round, pbct_no: 12, pbct_nsq: "002" };
+    const first = page(1, { rounds: [round] });
+    const blocks = {
+      items: [{ cltr_mng_no: "X-0001" }],
+      announcements: [{ onbid_pbanc_no: 1, pbct_no: 11, org_nm: "테스트 기관" }],
+    };
+    const serve = (second: unknown) =>
+      vi.fn(async (url: string) =>
+        url.endsWith(`${pnu}/2`)
+          ? Response.json(second)
+          : Response.json(first, {
+              headers: { "X-Data-Through": "onbid_real_estate_item=2099-01-04" },
+            }),
+      );
+    vi.stubGlobal("fetch", serve(page(2, { rounds: [later], ...blocks })));
+    const { rounds, receivedOn } = await fetchPublicAuction(pnu);
+    expect(receivedOn).toBe("2099-01-04");
+    expect(rounds.map((read) => read.pbct_nsq)).toEqual(["001", "002"]);
+    expect(rounds.map((read) => read.item?.cltr_mng_no)).toEqual(["X-0001", "X-0001"]);
+    expect(rounds[0]?.announcement?.org_nm).toBe("테스트 기관");
+    // Pages of two publishes are never drawn as one, nor page 1 alone.
+    vi.stubGlobal("fetch", serve(page(2, { rounds: [later] }, "2")));
+    await expect(fetchPublicAuction(pnu)).rejects.toThrow("pages");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/2") ? new Response(null, { status: 404 }) : Response.json(first),
+      ),
+    );
+    await expect(fetchPublicAuction(pnu)).rejects.toThrow("pages");
+  });
+
+  it("says a withheld document is withheld, never that the parcel has no auction", async () => {
+    const withheld = {
+      ...document(),
+      page: { index: 1, count: 1 },
+      withheld: "document_too_large: synthetic",
+      public_auction: { rounds: [] },
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(withheld)));
+    await expect(fetchPublicAuction(pnu)).rejects.toThrow("withheld");
+  });
+
   it("refuses a noncanonical PNU before fetching and a response for another parcel", async () => {
     const fetcher = vi
       .fn()

@@ -11,14 +11,20 @@
 //! A lane whose subject the schema registry lists writes `schema_revision` after
 //! `schema_version` once its current revision is one the registry made.
 //!
+//! A document too large for one request is served as pages, when the lane's schema declares `page`:
+//! each page is the document itself, stamped `page`, with its share of the content's lists.
+//!
 //! It is a pure function of the snapshot and the row, so a re-bake writes the same bytes. No code
 //! is written per lane: a new kind of data is a Gold panel and a contract entry.
+
+use std::ops::Range;
 
 use anyhow::{ensure, Context};
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
-use crate::by_pnu_gateway_contract::{pack_lane_content_column, PackLane};
+use crate::by_pnu_gateway_contract::{pack_lane_content_column, section_pack_policy, PackLane};
+use crate::document_pages::{self, PageOf, Paged, Served};
 
 /// Where a document was read from: the Gold table and its snapshot.
 #[derive(Serialize)]
@@ -119,6 +125,123 @@ pub fn render(
     }
     document.push(b'}');
     Ok((key, document))
+}
+
+/// How `lane`'s rendered document `whole` is served: whole, or as pages where the lane serves them.
+///
+/// # Errors
+/// Returns an error when the document is not a rendered one or the contract cannot be read.
+pub fn served(lane: &PackLane, whole: Vec<u8>) -> anyhow::Result<Served> {
+    if !lane.document_pages {
+        return Ok(Served::Whole(whole));
+    }
+    let inflated_max = section_pack_policy()?
+        .read_path
+        .request_cpu_budget
+        .pages
+        .inflated_max_bytes;
+    let pager = Pager::of(lane, serde_json::from_slice(&whole)?);
+    document_pages::served(&pager, whole, Some(inflated_max))
+}
+
+/// Where a page says which it is, and why a document is not served.
+const PAGE: &str = "page";
+const WITHHELD: &str = "withheld";
+
+/// A rendered document and its lists: each content field that is a list, and each list directly in
+/// a content field that is an object. A page boundary falls between their elements; everything
+/// else of the document is on every page.
+struct Pager {
+    document: JsonValue,
+    /// The document with its lists emptied.
+    frame: JsonValue,
+    /// The lists' JSON pointers, in content order.
+    lists: Vec<String>,
+}
+
+impl Pager {
+    fn of(lane: &PackLane, document: JsonValue) -> Self {
+        let mut lists = Vec::new();
+        for (field, _) in fields(lane) {
+            match &document[field] {
+                JsonValue::Array(_) => lists.push(format!("/{field}")),
+                JsonValue::Object(content) => lists.extend(
+                    content
+                        .iter()
+                        .filter(|(_, value)| value.is_array())
+                        .map(|(name, _)| format!("/{field}/{name}")),
+                ),
+                _ => {}
+            }
+        }
+        let mut frame = document.clone();
+        for list in &lists {
+            if let Some(list) = list_mut(&mut frame, list) {
+                list.clear();
+            }
+        }
+        Self {
+            document,
+            frame,
+            lists,
+        }
+    }
+
+    /// Every element of the lists, in order, with the list it is of.
+    fn elements(&self) -> impl Iterator<Item = (&str, &JsonValue)> {
+        self.lists.iter().flat_map(|list| {
+            self.document
+                .pointer(list)
+                .and_then(JsonValue::as_array)
+                .into_iter()
+                .flatten()
+                .map(move |element| (list.as_str(), element))
+        })
+    }
+}
+
+fn list_mut<'a>(document: &'a mut JsonValue, list: &str) -> Option<&'a mut Vec<JsonValue>> {
+    document.pointer_mut(list).and_then(JsonValue::as_array_mut)
+}
+
+impl Paged for Pager {
+    fn pieces(&self) -> anyhow::Result<Vec<Vec<u8>>> {
+        self.elements()
+            .map(|(_, element)| Ok(serde_json::to_vec(element)?))
+            .collect()
+    }
+
+    fn page(&self, of: PageOf, pieces: Range<usize>) -> anyhow::Result<Vec<u8>> {
+        let mut page = self.frame.clone();
+        page[PAGE] = serde_json::to_value(of)?;
+        for (list, element) in self.elements().skip(pieces.start).take(pieces.len()) {
+            list_mut(&mut page, list)
+                .context("a page keeps its document's lists")?
+                .push(element.clone());
+        }
+        Ok(serde_json::to_vec(&page)?)
+    }
+
+    fn joins(&self, pages: &[Vec<u8>]) -> anyhow::Result<bool> {
+        let mut joined = self.frame.clone();
+        for page in pages {
+            let mut page: JsonValue = serde_json::from_slice(page)?;
+            for list in &self.lists {
+                let part = list_mut(&mut page, list).context("a page keeps every list")?;
+                list_mut(&mut joined, list)
+                    .context("a document keeps its lists")?
+                    .append(part);
+            }
+        }
+        Ok(joined == self.document)
+    }
+
+    fn withheld(&self, reason: &str) -> anyhow::Result<Vec<u8>> {
+        let mut page = self.frame.clone();
+        page[PAGE] = serde_json::to_value(PageOf { index: 1, count: 1 })?;
+        page[WITHHELD] = reason.into();
+        Ok(serde_json::to_vec(&page)?)
+    }
 }
 
 /// Checks that `bytes` is a document of `lane`: its schema, a PNU, its source and every field.
@@ -278,6 +401,106 @@ mod tests {
             serde_json::json!(["not", "a", "scalar"]),
         );
         assert!(render(lane, "gold.parcel_zoning", "1", &row).is_err());
+        Ok(())
+    }
+
+    /// A public auction document of `rounds` rounds of about `size` bytes: each its own text when
+    /// `distinct`, so it does not compress, else all alike.
+    fn auction(rounds: usize, size: usize, distinct: bool) -> anyhow::Result<Vec<u8>> {
+        let rounds = (0..rounds)
+            .map(|round| {
+                // Random hex compresses to about half and no further.
+                let mut state = if distinct { round as u64 } else { 0 };
+                let text = (0..size.div_ceil(16))
+                    .map(|_| {
+                        state = state
+                            .wrapping_add(0x9E37_79B9_7F4A_7C15)
+                            .wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                        format!("{:016x}", state ^ (state >> 31))
+                    })
+                    .collect::<String>();
+                serde_json::json!({
+                    "cltr_mng_no": round.to_string(), "pbct_cdtn_no": 1,
+                    "bid_ends_at": "2099-01-01T00:00:00.000Z", "item_name": text,
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut row = row("[]");
+        row.insert("attached_via".to_owned(), JsonValue::Null);
+        row.insert(
+            "public_auction_json".to_owned(),
+            serde_json::json!({
+                "rounds": rounds, "items": [{"cltr_mng_no": "0"}], "announcements": [],
+                "source_datasets": ["synthetic"],
+            })
+            .to_string()
+            .into(),
+        );
+        Ok(render(auctions()?, "gold.parcel_public_auction", "1", &row)?.1)
+    }
+
+    fn auctions() -> anyhow::Result<&'static PackLane> {
+        ByPnuLane::named("parcel-public-auction")?
+            .and_then(ByPnuLane::pack_lane)
+            .context("the contract names the public auction lane")
+    }
+
+    #[test]
+    fn a_document_too_large_for_one_request_loses_no_round_to_its_pages() -> anyhow::Result<()> {
+        let lane = auctions()?;
+        let budget = &section_pack_policy()?.read_path.request_cpu_budget;
+        let small = auction(3, 1_000, true)?;
+        assert_eq!(served(lane, small.clone())?, Served::Whole(small));
+        // Past what a request may copy; then well within it and only long once unzipped.
+        for (rounds, size, distinct) in [(300, 4_000, true), (600, 4_000, false)] {
+            let whole = auction(rounds, size, distinct)?;
+            let member = crate::by_pnu_pack::member_length(&whole)?;
+            assert_eq!(
+                u64::try_from(member)? > budget.document_max_bytes,
+                distinct,
+                "{member}"
+            );
+            assert!(u64::try_from(whole.len())? > budget.pages.inflated_max_bytes);
+            let Served::Pages(pages) = served(lane, whole.clone())? else {
+                anyhow::bail!("a document of {} bytes was not paged", whole.len());
+            };
+            let mut joined = Vec::new();
+            for (page, index) in pages.iter().zip(1..) {
+                // Every page is a document of the lane: its schema, its frame, its share.
+                check(lane, &lane.document_schema_version, page)?;
+                crate::schema_registry::hold_lane_document("parcel-public-auction", "page", page)?;
+                let page: JsonValue = serde_json::from_slice(page)?;
+                assert_eq!(
+                    page["page"],
+                    serde_json::json!({"index": index, "count": pages.len()})
+                );
+                joined.extend(
+                    page["public_auction"]["rounds"]
+                        .as_array()
+                        .context("a page has its rounds")?
+                        .clone(),
+                );
+            }
+            let whole: JsonValue = serde_json::from_slice(&whole)?;
+            assert_eq!(JsonValue::Array(joined), whole["public_auction"]["rounds"]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_round_no_page_holds_is_withheld_and_a_lane_without_pages_stays_whole() -> anyhow::Result<()>
+    {
+        let lane = auctions()?;
+        let Served::Withheld { page, reason } = served(lane, auction(1, 900_000, true)?)? else {
+            anyhow::bail!("a round larger than a page was not withheld");
+        };
+        crate::schema_registry::hold_lane_document("parcel-public-auction", "page", &page)?;
+        let page: JsonValue = serde_json::from_slice(&page)?;
+        assert_eq!(page["withheld"], reason.as_str());
+        assert_eq!(page["public_auction"]["rounds"], serde_json::json!([]));
+        // A lane whose schema declares no page is left whole for the writer to judge.
+        let long = vec![b' '; 2_000_000];
+        assert_eq!(served(self::lane()?, long.clone())?, Served::Whole(long));
         Ok(())
     }
 

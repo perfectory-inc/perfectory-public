@@ -18,8 +18,9 @@ use anyhow::{ensure, Context};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
-use super::super::building_document::{self, BuildingByPnuDocument, BuildingByPnuPage, Served};
+use super::super::building_document::{self, BuildingByPnuDocument, BuildingByPnuPage};
 use crate::by_pnu_gateway_contract::{ByPnuLane, PackLane, PLACES_SECTION};
+use crate::document_pages::Served;
 use crate::pack_lane_document;
 use crate::parcel_by_pnu_serving_export::parcel_document;
 use crate::r2_layout::by_pnu_packs;
@@ -99,6 +100,25 @@ impl PackDocument {
             withheld: None,
             superseded: None,
         }
+    }
+
+    /// A document as `served` says: whole, its pages, or the page saying why it is withheld.
+    fn served(pnu: String, served: Served) -> anyhow::Result<Self> {
+        Ok(match served {
+            Served::Whole(bytes) => Self::whole(pnu, bytes),
+            Served::Pages(pages) => {
+                let mut pages = pages.into_iter();
+                let first = pages.next().context("a paged document has a first page")?;
+                Self {
+                    more_pages: pages.collect(),
+                    ..Self::whole(pnu, first)
+                }
+            }
+            Served::Withheld { page, reason } => Self {
+                withheld: Some(reason),
+                ..Self::whole(pnu, page)
+            },
+        })
     }
 }
 
@@ -221,27 +241,8 @@ impl Renderer {
                     manifest_list_location: provenance.manifest_list_location.clone(),
                 };
                 let document = building_document::document(&provenance, row)?;
-                // A document past one request is served as pages, or withheld.
-                Ok(match building_document::served(&document)? {
-                    Served::Whole(bytes) => PackDocument::whole(document.pnu, bytes),
-                    Served::Pages(pages) => {
-                        let mut pages = pages.into_iter();
-                        PackDocument {
-                            bytes: pages.next().context("a paged document has a first page")?,
-                            more_pages: pages.collect(),
-                            pnu: document.pnu,
-                            withheld: None,
-                            superseded: None,
-                        }
-                    }
-                    Served::Withheld { page, reason } => PackDocument {
-                        pnu: document.pnu,
-                        bytes: page,
-                        more_pages: Vec::new(),
-                        withheld: Some(reason),
-                        superseded: None,
-                    },
-                })
+                let served = building_document::served(&document)?;
+                PackDocument::served(document.pnu, served)
             }
             Self::Parcel => {
                 let provenance = parcel_document::GoldSnapshotProvenance {
@@ -259,7 +260,7 @@ impl Renderer {
                 Ok(PackDocument::whole(artifact.pnu, artifact.body))
             }
             Self::Pack(lane) => {
-                let (pnu, bytes) = pack_lane_document::render(
+                let (pnu, whole) = pack_lane_document::render(
                     lane,
                     &provenance.table,
                     &provenance.iceberg_snapshot_id,
@@ -268,9 +269,9 @@ impl Renderer {
                 crate::schema_registry::hold_lane_document(
                     ByPnuLane::Pack(lane).name(),
                     &pnu,
-                    &bytes,
+                    &whole,
                 )?;
-                Ok(PackDocument::whole(pnu, bytes))
+                PackDocument::served(pnu, pack_lane_document::served(lane, whole)?)
             }
         }
     }

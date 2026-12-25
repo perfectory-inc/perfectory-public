@@ -308,7 +308,8 @@ fn pages_join_back_into_the_document_they_cut() -> anyhow::Result<()> {
     let whole = document.to_bytes()?;
     let member = crate::by_pnu_pack::member_length(&whole)?;
     for target in [member / 2 + 1, member / 3, member / 7] {
-        let bytes = paginate(&document, member, target, 64)?;
+        let bytes =
+            document_pages::paginate(&Pager::of(&document), member.div_ceil(target), target, 64)?;
         let pages = pages_of(&bytes)?;
         assert!(pages.len() >= 2, "{target}: {} pages", pages.len());
         for (page, served) in pages.iter().zip(&bytes) {
@@ -333,7 +334,12 @@ fn pages_join_back_into_the_document_they_cut() -> anyhow::Result<()> {
 fn pages_of_another_document_or_order_are_refused() -> anyhow::Result<()> {
     let document = document(&provenance(), &large_row(PNU, 2, 30, 3, 64)?)?;
     let member = crate::by_pnu_pack::member_length(&document.to_bytes()?)?;
-    let pages = pages_of(&paginate(&document, member, member / 3, 64)?)?;
+    let pages = pages_of(&document_pages::paginate(
+        &Pager::of(&document),
+        3,
+        member / 3,
+        64,
+    )?)?;
     let mut reversed = pages.clone();
     reversed.reverse();
     assert!(join_pages(&reversed).is_err());

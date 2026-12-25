@@ -57,7 +57,7 @@ pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
     crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The registry's current revision of the document.
 pub const SCHEMA: &str = include_str!(
-    "../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/12.schema.json"
+    "../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/13.schema.json"
 );
 /// The 법원경매정보 source contract: which 공통코드 group names which column.
 const SOURCE_CONTRACT: &str = include_str!(

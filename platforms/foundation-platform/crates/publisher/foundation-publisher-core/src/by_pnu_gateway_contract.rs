@@ -488,6 +488,9 @@ pub struct PackLane {
     /// The `schema_revision` the lane's documents carry: its registered subject's current revision,
     /// once the registry made one; `None` for every other lane.
     pub document_schema_revision: Option<u32>,
+    /// Whether a document too large for one request is served as pages: the lane's schema declares
+    /// `page`, so its readers know a page from a whole document.
+    pub document_pages: bool,
     pub documents_follow_lane: String,
     /// The document key's suffix, for a lane keyed narrower than a PNU.
     pub key_suffix: Option<KeySuffix>,
@@ -644,6 +647,8 @@ fn pack_lane(name: &str, entry: PackLaneEntry) -> Result<PackLane, String> {
         document_schema_version: entry.document_schema_version,
         document_schema_expands: entry.document_schema_expands,
         document_schema_revision: entry.document_schema_revision,
+        document_pages: crate::schema_registry::lane_document_declares(name, "page")
+            .map_err(|error| format!("{error:#}"))?,
         documents_follow_lane: entry.documents_follow_lane,
         key_suffix,
         spark_held_test: entry.spark_held_test,
@@ -782,6 +787,8 @@ pub struct RequestCpuBudget {
 #[derive(Debug, Deserialize)]
 pub struct DocumentPagesPolicy {
     pub page_target_bytes: u64,
+    /// Past this many bytes unzipped a registered pack lane's document is cut into pages too.
+    pub inflated_max_bytes: u64,
     pub max_pages: u32,
 }
 
@@ -1005,6 +1012,7 @@ fn check_section_packs(contract: &R2ConnectionContract) -> Result<(), String> {
         || packs.read_path.request_cpu_budget.pages.page_target_bytes == 0
         || packs.read_path.request_cpu_budget.pages.page_target_bytes
             > packs.read_path.request_cpu_budget.document_max_bytes
+        || packs.read_path.request_cpu_budget.pages.inflated_max_bytes == 0
         || !(2..=99).contains(&packs.read_path.request_cpu_budget.pages.max_pages)
         || parts.part_target_bytes > packs.read_path.whole_pack_max_bytes
         || parts.index_file_name.is_empty()
