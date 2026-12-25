@@ -7,6 +7,7 @@
 
 mod building_sites;
 mod copy;
+mod factory_deals;
 pub mod lot;
 pub mod places;
 mod queryables;
@@ -37,6 +38,7 @@ use tower_http::timeout::TimeoutLayer;
 use utoipa::OpenApi;
 
 pub use building_sites::{BuildingSite, BuildingSites, SiteLot};
+pub use factory_deals::{DealRegion, DealYear, FactoryDeal, FactoryDealsResponse};
 pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};
 pub use regions::{FoundRegion, Level, Region, RegionLookupResponse, RegionsResponse};
 pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};
@@ -62,6 +64,7 @@ struct IndexContract {
     regions: RegionCopy,
     roads: RoadCopy,
     complexes: ComplexCopy,
+    deals: DealCopy,
 }
 
 impl IndexContract {
@@ -79,9 +82,16 @@ impl IndexContract {
     }
 }
 
-/// The copy's table of the edges of the industrial complexes' boundaries.
+/// The copy's tables of the edges of the industrial complexes' boundaries and of the 법정동 they stand in.
 #[derive(Debug, Deserialize)]
 struct ComplexCopy {
+    table: String,
+    regions_table: String,
+}
+
+/// The copy's table of the factory deals.
+#[derive(Debug, Deserialize)]
+struct DealCopy {
     table: String,
 }
 
@@ -190,6 +200,8 @@ pub struct AppState {
     road_kind: Arc<str>,
     road_table: Arc<str>,
     complex_table: Arc<str>,
+    complex_region_table: Arc<str>,
+    deal_table: Arc<str>,
     parcel_unit: Arc<str>,
     parcel_status: Arc<str>,
     places: Arc<PlaceCopy>,
@@ -254,6 +266,8 @@ impl AppState {
             road_kind: contract.roads.kind.into(),
             road_table: contract.roads.table.into(),
             complex_table: contract.complexes.table.into(),
+            complex_region_table: contract.complexes.regions_table.into(),
+            deal_table: contract.deals.table.into(),
             parcel_unit: contract.parcels.unit.into(),
             parcel_status: contract.parcels.status.into(),
             places: Arc::new(contract.places),
@@ -307,6 +321,7 @@ pub fn router(state: AppState) -> Router {
             get(building_sites::building_sites),
         )
         .route("/v1/places:lookup", get(places::lookup))
+        .route("/v1/factory-deals", get(factory_deals::factory_deals))
         .route("/v1/queryables", get(queryables::queryables))
         .route("/v1/regions", get(regions::regions))
         .route("/v1/regions:lookup", get(regions::region_lookup))
@@ -336,6 +351,7 @@ pub fn router(state: AppState) -> Router {
         places::place,
         places::lookup,
         building_sites::building_sites,
+        factory_deals::factory_deals,
         queryables::queryables,
         regions::regions,
         regions::region_lookup
@@ -350,6 +366,10 @@ pub fn router(state: AppState) -> Router {
         BuildingSites,
         BuildingSite,
         SiteLot,
+        FactoryDealsResponse,
+        DealRegion,
+        DealYear,
+        FactoryDeal,
         RegionsResponse,
         RegionLookupResponse,
         FoundRegion,
