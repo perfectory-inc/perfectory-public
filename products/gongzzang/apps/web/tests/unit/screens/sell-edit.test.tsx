@@ -53,7 +53,7 @@ describe("물음 하나 고치기", () => {
     press(T.go.fixed);
   };
 
-  it("직거래 매물은 고친 판으로 남고, 그 매물로 돌아가요", async () => {
+  it("고친 것을 저장하고 그 매물로 돌아가요", async () => {
     price(held({}, { publication: "published", revision: "none" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/listings/one"));
     expect(sent("PUT /listings/one")).toEqual([
@@ -63,14 +63,12 @@ describe("물음 하나 고치기", () => {
     expect(sessionStorage).toHaveLength(0);
   });
 
-  it.each([
-    ["none", ["PUT /listings/one", "POST /listings/one/publish"]],
-    // 이미 고치던 것이 있으면, 올리는 것은 회원이 눌러요.
-    ["draft", ["PUT /listings/one"]],
-  ])("보이던 중개 매물은 물어볼 것이 없어 바로 올라가요(고친 것 %s)", async (revision, made) => {
-    price(held({ transaction_method: "brokerage" }, { publication: "published", revision }));
-    await waitFor(() => expect(router.push).toHaveBeenCalled());
-    expect(calls).toEqual(made);
+  it("보이던 중개 매물도 저장하면 서버가 바로 내보내서, 올리기를 또 누르지 않아요", async () => {
+    price(
+      held({ transaction_method: "brokerage" }, { publication: "published", revision: "none" }),
+    );
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/listings/one"));
+    expect(calls).toEqual(["PUT /listings/one"]);
   });
 
   it("고친 답 때문에 빠진 것이 생기면 그것만 이어서 물어요", async () => {
