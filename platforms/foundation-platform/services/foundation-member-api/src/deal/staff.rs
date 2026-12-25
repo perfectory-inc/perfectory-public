@@ -508,7 +508,7 @@ pub(crate) async fn contact(
 }
 
 /// Whether `row` looks for a place to buy: a seller is sent nothing.
-fn buyers(row: &store::Row) -> Result<(), Reason> {
+const fn buyers(row: &store::Row) -> Result<(), Reason> {
     match row.purpose.side() {
         Side::Buy => Ok(()),
         Side::Sell => Err(Reason::ValuesInvalid),
