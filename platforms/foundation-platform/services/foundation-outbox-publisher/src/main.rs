@@ -47,7 +47,6 @@ mod building_register_unit_silver_export;
 mod command_line;
 mod complex_catalog_current;
 mod computed_current_lane;
-mod courtauction_silver_load;
 mod data_go_kr_file_data_silver_load;
 mod dataset_object_load;
 mod dbase_table;
@@ -133,7 +132,6 @@ mod rt_molit_silver_load;
 mod scoring_pairs_export;
 mod served_handoff;
 mod shapefile_polygon_reader;
-mod stage_beside_folder;
 mod tile_assets;
 mod unit_official_price_versions_build;
 mod zoning_handoff_export;
@@ -167,8 +165,6 @@ enum Command {
     AppendLegalDongCodeChanges,
     #[command(name = "intelligence-documents")]
     IntelligenceDocuments,
-    #[command(name = "load-courtauction-go-kr-silver")]
-    LoadCourtauctionGoKrSilver,
     #[command(name = "collect")]
     Collect,
     #[command(name = "collect-plan")]
@@ -540,7 +536,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportLegalDongPairingInputs => Box::pin(legal_dong_pairing_load::export()),
         Command::AppendLegalDongCodeChanges => Box::pin(legal_dong_pairing_load::append_changes()),
         Command::IntelligenceDocuments => Box::pin(intelligence_documents_load::run()),
-        Command::LoadCourtauctionGoKrSilver => Box::pin(courtauction_silver_load::run()),
         Command::Collect => Box::pin(collect::run::run()),
         Command::CollectPlan => Box::pin(collect::lane::plan()),
         Command::CollectFiles => Box::pin(collect::lane::files(None)),
@@ -735,7 +730,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunComputedCurrentTable => Box::pin(computed_current_lane::run_lane()),
         Command::RunGoldVersions => Box::pin(async { gold_versions_lane::run_lane() }),
         Command::RunByPnuBake => Box::pin(async { by_pnu_bake_lane::run_lane() }),
-        Command::RunCourtAuctionSilver => Box::pin(courtauction_silver_load::run_lane()),
+        Command::RunCourtAuctionSilver => Box::pin(dataset_object_load::run_court()),
         Command::RunOnbidPublicAuctionSilver => Box::pin(dataset_object_load::run_onbid()),
         Command::RunRtMolitRealTransactionSilver => Box::pin(rt_molit_silver_load::run_lane()),
     };

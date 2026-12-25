@@ -1,5 +1,5 @@
 {
-  "$comment": "법원경매정보(courtauction.go.kr)의 답을 어떻게 읽는가. 적재(courtauction_silver_stage)와 수집기(crates/collect/src/sources/court_auction.rs)가 같이 읽는 이름만 있다. 목록의 조건과 기간(conditions, date_window)도 적재가 그것으로 목록이 온전한지 보므로 여기 있다. 그 밖에 무엇을 어떻게 묻는지는 옆의 source.yaml 에 있다.",
+  "$comment": "법원경매정보(courtauction.go.kr)의 답을 어떻게 읽는가. 자료 폴더(datasets/silver/court-auction-*)와 수집기(crates/collect/src/sources/court_auction.rs)가 같이 읽는 이름만 있다. 목록의 조건과 기간(conditions, date_window)도 적재가 그것으로 목록이 온전한지 보므로 여기 있다. 그 밖에 무엇을 어떻게 묻는지는 옆의 source.yaml 에 있다.",
   "version": 1,
   "item_search": {
     "dataset_slug": "item",
@@ -173,11 +173,6 @@
       }
     ]
   },
-  "appraisal_reports": {
-    "$comment": "The 감정평가서 PDF of each 감정평가 round, as the collector stored them until 2026-12-02 from the viewer of ca.kapanet.or.kr, which blocks this platform's addresses. Nothing asks for them now; the Silver load still reads what Bronze holds.",
-    "dataset_slug": "appraisal_report",
-    "operation": "kapanetAppraisalReport"
-  },
   "sale_notices": {
     "dataset_slug": "sale_notice",
     "operation": "selectRletDspslPbanc",
@@ -203,27 +198,9 @@
     }
   },
   "silver_load": {
-    "$comment": "What one Silver load may take (plan-silver-load-objects): objects of each search that no commit of its table records, landed within window_days, oldest first, at most max_objects per table (a week of nights). The window stays shorter than the snapshot retention (lakehouse-maintenance.contract.json retain_days, refused otherwise): an expired snapshot takes its load record with it.",
+    "$comment": "What one Silver load may take (silver_load_lane): the Bronze objects that no commit of its table records, landed within window_days, oldest first, at most max_objects per table (a week of nights). The window stays shorter than the snapshot retention (lakehouse-maintenance.contract.json retain_days, refused otherwise): an expired snapshot takes its load record with it.",
     "window_days": 7,
-    "max_objects": 7,
-    "maximum_line_bytes": 16777216,
-    "maximum_line_bytes_reason": "The longest line every read of an object takes (read_json's maximum_object_size; a longer one fails the read by name). DuckDB's JSON reader holds a buffer of twice it per scan (v2.0.0 extension/json/json_scan.cpp), so it is memory: at 32 MiB the 2026-11-22 매각공고 object (52 MiB of text) needed more than 1.4 GiB on one thread and passed at 16 MiB. 16 MiB is DuckDB's own default. Longest lines measured 2026-11-27 on each role's largest object in the lakehouse: 물건상세 5.3 MiB, 현황조사 2.5 MiB, 사건상세 1.3 MiB, 매각공고 0.7 MiB, the rest below 0.4 MiB.",
-    "memory_per_text_byte": {
-      "$comment": "What each role's statements took in DuckDB memory per byte of an object's text, read through lines.sql or, for the searches and the sale notices, by their own reads: the load refuses an object whose text times its role's figure is above the stage's memory limit, with that reason, instead of running out of memory part way. Measured 2026-11-27 in the run's shape: DuckDB 2.0.0, a file-backed stage with its spill (as open_reading_lakehouse opens it), the place reference loaded, one thread (what open_engine gives a limit below 2 GB, MEMORY_PER_THREAD) and maximum_line_bytes, the role's own SQL and its largest object in the lakehouse: the smallest limit of 2048, 1792, 1536, 1434, 1280, 1152, 1024, 896, 768, 640, 512, 448, 384, 320, 256, 192, 128 MiB at which it passed, over its text bytes, rounded up (case_detail 352 MiB passed at 1280; case_survey 166 MiB at 1024; case_appraisal 26 MiB at 192; case_filings 35 MiB at 512; case_survey_report 13 MiB at 256; item_detail 253 MiB at 1024; dividend_notices 54 MiB at 1434; item_search 394 MiB (2026-11-09; 2026-11-22's 370 MiB the same) at 640; sale_result_search 61 MiB at 512; sale_notices 52 MiB at 1024; appraisal_reports, sale_specifications and common_codes 2.4, 1.4 and 0.07 MiB at 128, the lowest asked). The figure is the largest object's: a small object has a fixed part (item_detail 2026-11-22, 48 MiB, needed 768). Measure a role again when its SQL or the engine's thread rule changes; a role whose objects outgrow its class reads its lines in a declared shape.",
-      "case_detail": 4,
-      "case_survey": 7,
-      "case_appraisal": 8,
-      "case_filings": 15,
-      "case_survey_report": 20,
-      "item_detail": 5,
-      "item_search": 2,
-      "sale_result_search": 9,
-      "sale_notices": 20,
-      "dividend_notices": 27,
-      "appraisal_reports": 53,
-      "sale_specifications": 90,
-      "common_codes": 1950
-    }
+    "max_objects": 7
   },
   "pnu_resolution": {
     "$comment": "The list rows carry the representative parcel's 10-digit legal-dong code in four fields (from_code.legal_dong_code_fields, widths 2+3+3+2) and its lot (from_code.lot_field); code + lot is the row's source PNU (source_code_pnu_raw), carried to the current code by place_identity_resolver.resolve, the code path every parcel source takes. Measured 2026-10-21 on a full list crawl (124,533 rows, read-only): 121,963 (97.9%) assemble; the rest are blank codes or prose lots. A row the code path leaves unresolved falls back to the address: the 행정구역 names (hjguSido, hjguSigu, hjguDong, hjguRd) with daepyoLotno as a jibun address, else rdNm with buldNo as a road address, through address_pnu.py, whose 시도 prefixes come from the 법정동 code table and its recorded pairs each load.",

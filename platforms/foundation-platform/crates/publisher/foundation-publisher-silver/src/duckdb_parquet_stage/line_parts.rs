@@ -1,8 +1,4 @@
-//! A JSON Lines file a Silver load reads, streamed into the stage whole, and the measures a lane
-//! sizes its reads by (the stage's memory limit, a file's text).
-//!
-//! The court auction lane reads its objects with `DuckDB`'s own `read_json`
-//! and uses only the measures; the other lanes load their lines here ([`DuckDbParquetStage::load_lines`]).
+//! A JSON Lines file a Silver load reads, streamed into the stage whole, and the stage's memory limit.
 
 use std::{
     io::{BufRead, BufReader, Read},
@@ -64,16 +60,6 @@ pub(super) fn reported_memory_limit(connection: &duckdb::Connection) -> anyhow::
             row.get(0)
         })?;
     human_bytes(&text).with_context(|| format!("DuckDB reports its memory limit as {text:?}"))
-}
-
-/// The bytes of text in the gzip or plain file at `path`, uncompressed (counted as it streams).
-///
-/// # Errors
-/// Returns an error when the file cannot be read or its gzip is broken.
-pub fn text_bytes(path: &Path) -> anyhow::Result<u64> {
-    let (mut reader, _) = open_text(path)?;
-    std::io::copy(&mut reader, &mut std::io::sink())
-        .with_context(|| format!("cannot read the text of {}", path.display()))
 }
 
 /// `DuckDB`'s human form of a byte count (`StringUtil::BytesToHumanReadableString`): a number and
@@ -149,9 +135,7 @@ fn for_each_line(
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write as _;
-
-    use super::{human_bytes, text_bytes};
+    use super::human_bytes;
 
     #[test]
     fn duckdb_s_human_limit_is_read_as_bytes() {
@@ -160,22 +144,5 @@ mod tests {
         assert_eq!(human_bytes("1.5 GB"), Some(1_500_000_000));
         assert_eq!(human_bytes("900 bytes"), Some(900));
         assert_eq!(human_bytes("lots"), None);
-    }
-
-    #[test]
-    fn a_file_s_text_is_counted_uncompressed() -> anyhow::Result<()> {
-        let directory = tempfile::tempdir()?;
-        let plain = directory.path().join("lines.jsonl");
-        std::fs::write(&plain, "{\"a\": 1}\n\n{\"a\": 2}\n")?;
-        assert_eq!(text_bytes(&plain)?, 19);
-        let packed = directory.path().join("lines.jsonl.gz");
-        let mut gzip = flate2::write::GzEncoder::new(
-            std::fs::File::create(&packed)?,
-            flate2::Compression::default(),
-        );
-        gzip.write_all(&[b'x'; 10_000])?;
-        gzip.finish()?;
-        assert_eq!(text_bytes(&packed)?, 10_000);
-        Ok(())
     }
 }

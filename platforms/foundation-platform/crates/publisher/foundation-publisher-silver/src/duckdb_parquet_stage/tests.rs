@@ -793,17 +793,11 @@ async fn a_real_transaction_export_is_the_first_append_into_each_empty_table() -
     Ok(())
 }
 
-/// The 법원경매정보 `DuckDB` load's first object into each of the tables its documents write, as
-/// `load-courtauction-go-kr-silver` appends it.
-///
-/// Into a catalog that holds none of them yet: the load makes each table before its first commit.
+/// The first object of each table `run-court-auction-silver` loads, into a catalog that holds no row of it yet.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_court_auction_object_is_the_first_append_into_each_empty_table() -> anyhow::Result<()> {
     let tables = [
         contract("silver.court_auction_code")?,
-        contract("silver.court_auction_appraisal_report")?,
-        contract("silver.court_auction_appraisal_report_fetch_attempt")?,
-        contract("silver.court_auction_sale_specification_fetch_attempt")?,
         contract("silver.court_auction_dividend_notice")?,
         contract("silver.court_auction_dividend_property")?,
         contract("silver.court_auction_sale_notice")?,
@@ -812,7 +806,6 @@ async fn a_court_auction_object_is_the_first_append_into_each_empty_table() -> a
         contract("silver.court_auction_related_case")?,
         contract("silver.court_auction_case_property")?,
         contract("silver.court_auction_case_party")?,
-        contract("silver.court_auction_case_document_fetch_attempt")?,
         contract("silver.court_auction_survey")?,
         contract("silver.court_auction_survey_property")?,
         contract("silver.court_auction_appraisal")?,
@@ -825,7 +818,6 @@ async fn a_court_auction_object_is_the_first_append_into_each_empty_table() -> a
         contract("silver.court_auction_item_property")?,
         contract("silver.court_auction_item_annex")?,
         contract("silver.court_auction_appraisal_point")?,
-        contract("silver.court_auction_item_detail")?,
         contract("silver.court_auction_item")?,
         contract("silver.court_auction_sale_result")?,
     ];

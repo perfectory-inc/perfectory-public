@@ -611,7 +611,6 @@ fn fresh_credentials(command: &str) -> anyhow::Result<(String, String, Option<St
 }
 
 mod line_parts;
-pub use line_parts::text_bytes;
 
 /// `table` of the lakehouse catalog as it was at `snapshot`.
 ///

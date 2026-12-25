@@ -195,9 +195,6 @@ pub mod row_fold;
 /// What a Silver load that left Spark appends of a newest-per-key table: its changed keys.
 pub mod silver_changes;
 
-/// Stages 법원경매정보 Bronze objects as Silver rows, the roles that left Spark.
-pub mod courtauction_silver_stage;
-
 /// The served parcel boundaries and the fold of staff edits.
 pub mod parcel_boundary_served_stage;
 

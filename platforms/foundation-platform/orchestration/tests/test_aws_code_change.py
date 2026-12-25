@@ -42,7 +42,8 @@ def body(text, item):
 def adopts(lanes):
     """{lane: whether a module it runs decides with the shared part}, for each lane started by its inputs. A versions
     build counts by the module that builds it (the build registry's runner, kind_versions_build, or the command's own),
-    not by its stage or the runner that starts it (gold_versions_lane): that module compares the code versions."""
+    not by its stage or the runner that starts it (gold_versions_lane): that module compares the code versions. So does a
+    lane that loads dataset folders from Bronze by the module that loads them, not by the folders' engine."""
     texts = {}
 
     def text(relative):
@@ -60,6 +61,7 @@ def adopts(lanes):
         return bool(DECIDES.search(own)) or any(DECIDES.search(body(text(deciders[stem]), item))
                                                 for stem, item in named.findall(code_versions._expand(own)))
 
+    of_objects = (code_versions.ENTRY_CRATE, (pathlib.PurePosixPath(code_versions.OBJECT_LANES).stem,))
     found = {}
     for name, lane in lanes.items():
         if not collect_lane.started_by_inputs(lane):
@@ -67,6 +69,7 @@ def adopts(lanes):
         build = lane.get("environment", {}).get(code_versions.SELECTOR)
         modules = ({(code_versions.ENTRY_CRATE, code_versions.KIND_REGISTRY_PARENT)}
                    if build in {**code_versions._kind_stages(PLATFORM), **code_versions._kind_folders(PLATFORM)} else
+                   {of_objects} if lane["command"] in code_versions._object_folders(PLATFORM) else
                    code_versions.arm_modules(PLATFORM, build) if build else code_versions.entry(PLATFORM, lane))
         files = set().union(*(code_versions._with_children(PLATFORM, crate, path) for crate, path in modules))
         found[name] = any(decides(each) for each in files)

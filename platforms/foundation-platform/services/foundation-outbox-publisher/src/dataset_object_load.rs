@@ -66,6 +66,41 @@ const ONBID: ObjectLane = ObjectLane {
     ],
 };
 
+/// The read records of the 사건 문서, the 물건상세 and the PDFs are loaded no more, nor the 감정평가서 index, whose source is asked
+/// no more: what they hold stays.
+const COURT: ObjectLane = ObjectLane {
+    command: "run-court-auction-silver",
+    contract: include_str!(
+        "../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
+    ),
+    output: "FOUNDATION_PLATFORM_COURT_AUCTION_SILVER_OUTPUT_DIR",
+    folders: &[
+        "silver/court-auction-code",
+        "silver/court-auction-dividend-notice",
+        "silver/court-auction-dividend-property",
+        "silver/court-auction-sale-notice",
+        "silver/court-auction-sale-notice-item",
+        "silver/court-auction-case",
+        "silver/court-auction-related-case",
+        "silver/court-auction-case-property",
+        "silver/court-auction-case-party",
+        "silver/court-auction-survey",
+        "silver/court-auction-survey-property",
+        "silver/court-auction-survey-tenant",
+        "silver/court-auction-appraisal",
+        "silver/court-auction-case-filing",
+        "silver/court-auction-case-delivery",
+        "silver/court-auction-item-photo",
+        "silver/court-auction-item-spec",
+        "silver/court-auction-item-schedule",
+        "silver/court-auction-item-property",
+        "silver/court-auction-item-annex",
+        "silver/court-auction-appraisal-point",
+        "silver/court-auction-item",
+        "silver/court-auction-sale-result",
+    ],
+};
+
 /// The folders of a lane, by their table.
 type Folders = BTreeMap<&'static str, &'static ObjectDataset>;
 
@@ -85,17 +120,16 @@ impl ObjectLane {
             .collect()
     }
 
-    /// How long a pass starts objects for.
+    /// How long a pass starts objects for: as long as it has any, of a contract that names no budget.
     fn time_budget(&self) -> anyhow::Result<Duration> {
-        serde_json::from_str::<Value>(self.contract)?["silver_load"]["run_time_budget_seconds"]
-            .as_u64()
-            .map(Duration::from_secs)
-            .with_context(|| {
-                format!(
-                    "the contract of {} names no silver_load.run_time_budget_seconds",
-                    self.name()
-                )
-            })
+        let contract: Value = serde_json::from_str(self.contract)?;
+        match &contract["silver_load"]["run_time_budget_seconds"] {
+            Value::Null => Ok(Duration::MAX),
+            budget => budget
+                .as_u64()
+                .map(Duration::from_secs)
+                .with_context(|| format!("{}: a budget of {budget} seconds", self.name())),
+        }
     }
 
     async fn run(&self) -> anyhow::Result<()> {
@@ -137,6 +171,14 @@ impl ObjectLane {
 /// As `silver_load_lane::run_passes`.
 pub(crate) async fn run_onbid() -> anyhow::Result<()> {
     ONBID.run().await
+}
+
+/// `run-court-auction-silver`: 법원경매정보.
+///
+/// # Errors
+/// As `silver_load_lane::run_passes`.
+pub(crate) async fn run_court() -> anyhow::Result<()> {
+    COURT.run().await
 }
 
 /// The folder `object` is planned for.
@@ -345,11 +387,11 @@ mod tests {
 
     use foundation_publisher_silver::silver_load_plan::PlannedObject;
 
-    use super::{folder_of, ObjectLane, ONBID};
+    use super::{folder_of, ObjectLane, COURT, ONBID};
 
     #[test]
     fn a_lane_loads_a_table_from_the_source_its_folder_names_alone() -> anyhow::Result<()> {
-        let lanes: [&ObjectLane; 1] = [&ONBID];
+        let lanes: [&ObjectLane; 2] = [&COURT, &ONBID];
         for lane in lanes {
             let folders = lane.folders()?;
             assert_eq!(folders.len(), lane.folders.len(), "{}", lane.command);
