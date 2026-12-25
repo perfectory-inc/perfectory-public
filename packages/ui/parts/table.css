@@ -41,6 +41,11 @@
   text-align: end;
 }
 
+/* 단추 여럿인 칸도 같은 쪽에 붙는다. */
+.table__cell--align-end > .stack--row {
+  justify-content: flex-end;
+}
+
 .table__cell--wide {
   box-sizing: border-box;
   min-width: 200px;

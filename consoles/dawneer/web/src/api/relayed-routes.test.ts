@@ -7,10 +7,12 @@ const SESSION: SessionInfo = {
 	sub: "1",
 	name: "Synthetic",
 	email: "s@example.test",
+	roles: [],
 	csrf: "csrf-value",
 	ends_in_seconds: 1800,
 };
 const ID = "00000000-0000-5000-8000-000000000001";
+const ACCOUNT = "123456789012345678";
 const LANE = "admin_boundary_release";
 
 type Route = { method: string; api: string; path: string };
@@ -64,6 +66,12 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	staffInquiries: (c) => c.staffInquiries(),
 	parcelOfPlace: (c) => c.parcelOfPlace(ID),
 	staffInquiry: (c) => c.staffInquiry(ID),
+	mayDo: (c) => c.mayDo("foundation.lineage", "review"),
+	staffAccounts: (c) => c.staffAccounts(),
+	inviteStaff: (c) => c.inviteStaff({} as never),
+	setStaffRoles: (c) => c.setStaffRoles(ACCOUNT, {} as never),
+	deactivateStaff: (c) => c.deactivateStaff(ACCOUNT, "x"),
+	staffPasswordLink: (c) => c.staffPasswordLink(ACCOUNT, "x"),
 };
 
 describe("relayed routes", () => {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, DawneerClient, loadSession, NotSignedIn, type Fetch, type SessionInfo } from "./client";
 
-const SESSION: SessionInfo = { sub: "1", name: "Synthetic", email: "s@example.test", csrf: "csrf-value", ends_in_seconds: 1800 };
+const SESSION: SessionInfo = { sub: "1", name: "Synthetic", email: "s@example.test", roles: [], csrf: "csrf-value", ends_in_seconds: 1800 };
 const ITEM = "00000000-0000-5000-8000-000000000001";
 
 function recording(status = 200, body: unknown = {}) {

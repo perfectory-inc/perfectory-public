@@ -33,6 +33,8 @@ pub struct Config {
     pub client_secret: String,
     /// Foundation API base.
     pub foundation_base: Url,
+    /// Identity API base.
+    pub identity_base: Url,
     /// The listing API's base: the API edge, which passes the staff token on.
     pub listing_base: Url,
     /// The origin a member's document photo is shown from (a signed address of the member service's bucket).
@@ -78,6 +80,8 @@ struct Settings {
         default_value = "http://127.0.0.1:18080"
     )]
     foundation_base: Url,
+    #[arg(long = "identity-api-base-url", env = "DAWNEER_IDENTITY_API_BASE_URL")]
+    identity_base: Url,
     #[arg(long = "listing-api-base-url", env = "DAWNEER_LISTING_API_BASE_URL")]
     listing_base: Url,
     #[arg(long = "document-photo-origin", env = "DAWNEER_DOCUMENT_PHOTO_ORIGIN")]
@@ -110,6 +114,7 @@ impl Config {
             client_id: given.client_id,
             client_secret: given.client_secret,
             foundation_base: given.foundation_base,
+            identity_base: given.identity_base,
             listing_base: given.listing_base,
             document_origin: given.document_origin,
             web_dir: given.web_dir,

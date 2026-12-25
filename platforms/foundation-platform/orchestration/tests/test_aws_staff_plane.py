@@ -42,6 +42,7 @@ class StaffPlaneOnAws(unittest.TestCase):
         console = container("console")
         self.assertIn('{ name = "DAWNEER_BIND", value = "127.0.0.1:${local.staff_service.console_port}" }', console)
         self.assertIn('{ name = "DAWNEER_FOUNDATION_API_BASE_URL", value = "http://127.0.0.1:${local.staff_service.api_port}" }', console)
+        self.assertIn('{ name = "DAWNEER_IDENTITY_API_BASE_URL", value = local.staff_identity_api }', console)
         self.assertIn('{ containerName = "api", condition = "HEALTHY" }', console)
         self.assertIn('healthCheck', container("api"))
 
