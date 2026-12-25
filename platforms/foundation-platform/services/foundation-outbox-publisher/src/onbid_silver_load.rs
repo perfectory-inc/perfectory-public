@@ -26,7 +26,7 @@ use foundation_publisher_core::{
 };
 use foundation_publisher_silver::{
     dataset_folders,
-    dataset_object::{LandedObject, ROWS},
+    dataset_object::LandedObject,
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::{
         compared_changes, plan_dirs, planned_objects, read_object, OnbidSource, PlannedObject,
@@ -40,8 +40,8 @@ use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::gold_versions_support::served_edition;
-use crate::parcel_changes::beyond_the_parcel;
 use crate::silver_load_lane::{contract, locked, seconds, LanePlan, PlanSource, TablePass};
+use crate::stage_beside_folder::{beside_folder, beyond_the_parcel};
 use foundation_shared_kernel::settings;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PLAN_ROOT";
@@ -57,41 +57,6 @@ fn into_place_rows(stage: &DuckDbParquetStage, keep: bool) -> anyhow::Result<()>
     };
     stage.connection().execute_batch(insert)?;
     Ok(())
-}
-
-/// The rows the dataset folder `folder` reads from `object` beside `own`, which are the ones loaded: how many only one of
-/// them holds. The folder takes the stage's place once no object differs.
-fn against_folder(
-    stage: &DuckDbParquetStage,
-    folder: &str,
-    own: &str,
-    object: &PlannedObject,
-    ingested_at: chrono::DateTime<chrono::Utc>,
-) -> anyhow::Result<Value> {
-    let read = dataset_folders::object(folder)?.read(
-        stage,
-        &LandedObject {
-            path: &object.path,
-            object_key: &object.object_key,
-            source_snapshot_id: &object.source_snapshot_id,
-            ingested_at,
-        },
-    )?;
-    let only = |of: &str, not_of: &str| -> anyhow::Result<i64> {
-        Ok(stage.connection().query_row(
-            &format!("SELECT count(*) FROM (FROM {of} EXCEPT ALL FROM {not_of})"),
-            [],
-            |row| row.get(0),
-        )?)
-    };
-    Ok(json!({
-        "lines": read.lines,
-        "lines_with_rows": read.lines_with_rows,
-        "rows": read.rows,
-        "whole": read.whole,
-        "only_folder": only(ROWS, own)?,
-        "only_stage": only(own, ROWS)?,
-    }))
 }
 
 /// The run's pass of each role's table, opened by the first object of the role.
@@ -197,11 +162,15 @@ impl Run {
                 }
                 _ => "onbid_rows",
             };
-            line["folder"] =
-                match against_folder(stage, object.role.folder(), own, object, self.ingested_at) {
-                    Ok(found) => found,
-                    Err(error) => json!({"refused": format!("{error:#}")}),
-                };
+            let landed = LandedObject {
+                path: &object.path,
+                object_key: &object.object_key,
+                source_snapshot_id: &object.source_snapshot_id,
+                ingested_at: self.ingested_at,
+            };
+            line["folder"] = dataset_folders::object(object.role.folder())
+                .and_then(|folder| beside_folder(stage, folder, own, landed))
+                .unwrap_or_else(|error| json!({"refused": format!("{error:#}")}));
             (line, staged)
         };
         // Recorded with the pass even when it holds no row; an object the table records already
