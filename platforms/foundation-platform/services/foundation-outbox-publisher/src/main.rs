@@ -518,9 +518,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::CollectVWorldRaonArchives => Box::pin(vworld_raon_archives_collect::run()),
-        Command::LoadDataGoKrFileDataSilver => {
-            Box::pin(data_go_kr_file_data_silver_load::run())
-        }
+        Command::LoadDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run()),
         Command::ExportLegalDongPairingInputs => Box::pin(legal_dong_pairing_load::export()),
         Command::AppendLegalDongCodeChanges => Box::pin(legal_dong_pairing_load::append_changes()),
         Command::IntelligenceDocuments => Box::pin(intelligence_documents_load::run()),
@@ -554,63 +552,63 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::ShowParcelByPnuServingState => Box::pin(by_pnu_serving_state::run_parcel()),
         Command::ShowBuildingByPnuServingState => Box::pin(by_pnu_serving_state::run_building()),
-        Command::ExportBuildingRegisterExclusiveUnitSilverHandoff => Box::pin(
-            foundation_publisher_silver::building_register_exclusive_unit_silver_export::run(),
-        ),
-        Command::ExportBuildingPermitBasisOutlineSilverHandoff => Box::pin(
-            foundation_publisher_silver::building_permit_basis_outline_silver_export::run(),
-        ),
+        Command::ExportBuildingRegisterExclusiveUnitSilverHandoff => {
+            Box::pin(foundation_publisher_silver::hub_register_lanes::EXCLUSIVE_UNIT.run())
+        }
+        Command::ExportBuildingPermitBasisOutlineSilverHandoff => {
+            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_BASIS.run())
+        }
         Command::ExportHousingPermitBasisOutlineSilverHandoff => Box::pin(
-            foundation_publisher_silver::housing_permit_basis_outline_silver_export::run(),
+            foundation_publisher_silver::hub_register_lanes::HOUSING_PERMIT_BASIS_OUTLINE.run(),
         ),
         Command::ExportBuildingRegisterMasterSilverHandoff => {
-            Box::pin(foundation_publisher_silver::building_register_master_silver_export::run())
+            Box::pin(foundation_publisher_silver::hub_register_lanes::REGISTER_MASTER.run())
         }
-        Command::ExportBuildingPermitDemolitionLossSilverHandoff => Box::pin(
-            foundation_publisher_silver::building_permit_demolition_loss_silver_export::run(),
-        ),
-        Command::ExportBuildingEnergyMonthlyElectricitySilverHandoff => Box::pin(
-            foundation_publisher_silver::building_energy_monthly_silver_export::run_electricity(),
-        ),
+        Command::ExportBuildingPermitDemolitionLossSilverHandoff => {
+            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_DEMOLITION_LOSS.run())
+        }
+        Command::ExportBuildingEnergyMonthlyElectricitySilverHandoff => {
+            Box::pin(foundation_publisher_silver::hub_register_lanes::ENERGY_ELECTRICITY.run())
+        }
         Command::ExportBuildingEnergyMonthlyGasSilverHandoff => {
-            Box::pin(foundation_publisher_silver::building_energy_monthly_silver_export::run_gas())
+            Box::pin(foundation_publisher_silver::hub_register_lanes::ENERGY_GAS.run())
         }
         Command::ExportBuildingRegisterSubParcelSilverHandoff => {
-            Box::pin(foundation_publisher_silver::building_register_sub_parcel_silver_export::run())
+            Box::pin(foundation_publisher_silver::hub_register_lanes::REGISTER_SUB_PARCEL.run())
         }
         Command::ExportBuildingPermitParkingSilverHandoff => {
-            Box::pin(foundation_publisher_silver::building_permit_parking_silver_export::run())
+            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_PARKING.run())
         }
-        Command::ExportBuildingPermitAnnexParkingSilverHandoff => Box::pin(
-            foundation_publisher_silver::building_permit_annex_parking_silver_export::run(),
-        ),
-        Command::ExportBuildingPermitBuildingOutlineSilverHandoff => Box::pin(
-            foundation_publisher_silver::building_permit_building_outline_silver_export::run(),
-        ),
+        Command::ExportBuildingPermitAnnexParkingSilverHandoff => {
+            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_ANNEX_PARKING.run())
+        }
+        Command::ExportBuildingPermitBuildingOutlineSilverHandoff => {
+            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_BUILDING_OUTLINE.run())
+        }
         Command::ExportBuildingPermitMajorRepairSilverHandoff => {
-            Box::pin(foundation_publisher_silver::building_permit_major_repair_silver_export::run())
+            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_MAJOR_REPAIR.run())
         }
-        Command::ExportBuildingPermitStructureLedgerSilverHandoff => Box::pin(
-            foundation_publisher_silver::building_permit_structure_ledger_silver_export::run(),
-        ),
-        Command::ExportBuildingPermitFloorOverviewSilverHandoff => Box::pin(
-            foundation_publisher_silver::building_permit_floor_overview_silver_export::run(),
-        ),
+        Command::ExportBuildingPermitStructureLedgerSilverHandoff => {
+            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_STRUCTURE_LEDGER.run())
+        }
+        Command::ExportBuildingPermitFloorOverviewSilverHandoff => {
+            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_FLOOR_OVERVIEW.run())
+        }
         Command::ExportBuildingPermitTemporaryBuildingSilverHandoff => Box::pin(
-            foundation_publisher_silver::building_permit_temporary_building_silver_export::run(),
+            foundation_publisher_silver::hub_register_lanes::PERMIT_TEMPORARY_BUILDING.run(),
         ),
-        Command::ExportHubFamilySilverHandoff(Table(HubFamilyExport(lane))) => {
-            Box::pin(foundation_publisher_silver::hub_family_silver_export::run(lane))
+        Command::ExportHubFamilySilverHandoff(Table(HubFamilyExport(lane))) => Box::pin(
+            foundation_publisher_silver::hub_family_silver_export::run(lane),
+        ),
+        Command::ExportBuildingPermitSiteLocationSilverHandoff => {
+            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_SITE_LOCATION.run())
         }
-        Command::ExportBuildingPermitSiteLocationSilverHandoff => Box::pin(
-            foundation_publisher_silver::building_permit_site_location_silver_export::run(),
+        Command::ExportBuildingMaintenanceRegularInspectionSilverHandoff => Box::pin(
+            foundation_publisher_silver::hub_register_lanes::MAINTENANCE_REGULAR_INSPECTION.run(),
         ),
-        Command::ExportBuildingMaintenanceRegularInspectionSilverHandoff => {
-            Box::pin(foundation_publisher_silver::building_maintenance_regular_inspection_history_silver_export::run())
+        Command::ExportBuildingRegisterApartmentPriceSilverHandoff => {
+            Box::pin(foundation_publisher_silver::hub_register_lanes::APARTMENT_PRICE.run())
         }
-        Command::ExportBuildingRegisterApartmentPriceSilverHandoff => Box::pin(
-            foundation_publisher_silver::building_register_apartment_price_silver_export::run(),
-        ),
         Command::ExportLandUsePlanSilverHandoff => Box::pin(land_use_silver_export::run_plan()),
         Command::ExportLandUseZoneCodeSilverHandoff => {
             Box::pin(land_use_silver_export::run_zone_code())
@@ -705,7 +703,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::VerifySearchEngine => Box::pin(search_engine::verify()),
         Command::CheckLakehouseCatalogWrites => Box::pin(lakehouse_catalog_writes_check::run()),
         Command::ReconcileLakehouseCatalog => Box::pin(lakehouse_catalog_reconcile::run()),
-        Command::RunDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run_lane()),
+        Command::RunDataGoKrFileDataSilver => {
+            Box::pin(data_go_kr_file_data_silver_load::run_lane())
+        }
         Command::RunLegalDongCodeSnapshotSilver => {
             Box::pin(legal_dong_code_snapshot_load::run_lane())
         }
