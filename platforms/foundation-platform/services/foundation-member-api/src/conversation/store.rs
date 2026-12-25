@@ -13,6 +13,7 @@ use super::{
 
 /// A conversation as one of its sides has it.
 #[derive(FromRow)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Row {
     /// Its id.
     pub conversation_id: Uuid,

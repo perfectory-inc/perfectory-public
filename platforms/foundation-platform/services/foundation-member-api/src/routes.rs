@@ -138,6 +138,40 @@ fn with_organizations(api: Api<AppState>) -> Api<AppState> {
         .route_within(ASKS_OTHERS, Member, routes!(membership::http::join))
 }
 
+/// `api` with the routes of the staff who work the requests, and of their conversations; apart for the same reason.
+fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
+    api.route(doors.managers.clone(), routes!(deal::assignee::list))
+        .route(doors.managers.clone(), routes!(deal::assignee::release))
+        .route(doors.deals.clone(), routes!(deal::staff::list))
+        .route_within(ASKS_OTHERS, doors.deals.clone(), routes!(deal::staff::one))
+        .route(doors.deals.clone(), routes!(deal::staff::under_contract))
+        .route(doors.deals.clone(), routes!(deal::staff::contact))
+        .route(doors.deals.clone(), routes!(deal::seller::contact))
+        .route(doors.deals.clone(), routes!(deal::staff::candidates))
+        .route(doors.deals.clone(), routes!(conversation::staff::list))
+        .route(doors.deals.clone(), routes!(conversation::staff::shown))
+        .route(doors.deals.clone(), routes!(conversation::staff::messages))
+        .route(doors.agents.clone(), routes!(conversation::staff::say))
+        .route(
+            doors.agents.clone(),
+            routes!(conversation::staff::start_with_seller),
+        )
+        .route(
+            doors.agents.clone(),
+            routes!(conversation::staff::read_up_to),
+        )
+        .route_within(
+            ASKS_OTHERS,
+            doors.agents.clone(),
+            routes!(deal::staff::send),
+        )
+        .route_within(
+            ASKS_OTHERS,
+            doors.agents.clone(),
+            routes!(deal::staff::step),
+        )
+}
+
 /// Every route of the service.
 // One table: splitting it would only scatter the routes.
 #[allow(clippy::too_many_lines)]
@@ -145,7 +179,11 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
     let staff_doors = StaffDoors::from_contract(contract)?;
     let public = |because| Public { because };
     let photo = || DefaultBodyLimit::max(document::upload::MAX_BYTES);
-    Ok(with_organizations(with_conversations(Api::new()))
+    let apart = with_staff_deals(
+        with_organizations(with_conversations(Api::new())),
+        &staff_doors,
+    );
+    Ok(apart
         // A person who signed in, a member or not yet one.
         .route(SignedIn, routes!(me::standing))
         .route_within(ASKS_OTHERS, SignedIn, routes!(me::come_back))
@@ -274,48 +312,6 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             staff_doors.office,
             routes!(document::http::staff_of_member),
         )
-        .route(staff_doors.managers.clone(), routes!(deal::assignee::list))
-        .route(staff_doors.managers, routes!(deal::assignee::release))
-        .route(staff_doors.deals.clone(), routes!(deal::staff::list))
-        .route_within(
-            ASKS_OTHERS,
-            staff_doors.deals.clone(),
-            routes!(deal::staff::one),
-        )
-        .route(
-            staff_doors.deals.clone(),
-            routes!(deal::staff::under_contract),
-        )
-        .route(staff_doors.deals.clone(), routes!(deal::staff::contact))
-        .route(staff_doors.deals.clone(), routes!(deal::seller::contact))
-        .route(staff_doors.deals.clone(), routes!(deal::staff::candidates))
-        .route(
-            staff_doors.deals.clone(),
-            routes!(conversation::staff::list),
-        )
-        .route(
-            staff_doors.deals.clone(),
-            routes!(conversation::staff::shown),
-        )
-        .route(staff_doors.deals, routes!(conversation::staff::messages))
-        .route(
-            staff_doors.agents.clone(),
-            routes!(conversation::staff::say),
-        )
-        .route(
-            staff_doors.agents.clone(),
-            routes!(conversation::staff::start_with_seller),
-        )
-        .route(
-            staff_doors.agents.clone(),
-            routes!(conversation::staff::read_up_to),
-        )
-        .route_within(
-            ASKS_OTHERS,
-            staff_doors.agents.clone(),
-            routes!(deal::staff::send),
-        )
-        .route_within(ASKS_OTHERS, staff_doors.agents, routes!(deal::staff::step))
         .route(staff_doors.suspension.clone(), routes!(suspension::suspend))
         .route(staff_doors.suspension, routes!(suspension::end))
         .route_within(
