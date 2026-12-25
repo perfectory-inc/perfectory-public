@@ -6,6 +6,8 @@ SELECT format(
 )
 \gexec
 REVOKE CREATE ON SCHEMA public FROM identity_migrator;
+-- One-off: the login of the event box's reader leaves with the box. This line goes once it has run.
+DROP ROLE IF EXISTS identity_policy_worker;
 
 DO $identity_compose_role_contract$
 BEGIN
@@ -15,7 +17,6 @@ BEGIN
         WHERE rolname IN (
             'identity_migrator',
             'identity_api',
-            'identity_policy_worker',
             'identity_provisioner'
         )
           AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolinherit OR rolreplication OR rolbypassrls)

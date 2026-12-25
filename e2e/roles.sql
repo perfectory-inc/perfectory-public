@@ -6,12 +6,9 @@ CREATE TEMP TABLE rule (role name, relation text, privilege text, allowed boolea
 INSERT INTO rule VALUES
   ('identity_api', 'identity.staff', 'SELECT', true),
   ('identity_api', 'identity.staff', 'UPDATE', false),
-  ('identity_api', 'identity.outbox_event', 'UPDATE', false),
   ('identity_api', 'identity.audit_event', 'INSERT', true),
   ('identity_api', 'identity.audit_event', 'UPDATE', false),
   ('identity_api', 'identity.audit_event', 'DELETE', false),
-  ('identity_policy_worker', 'identity.outbox_event', 'UPDATE', true),
-  ('identity_policy_worker', 'identity.staff', 'SELECT', false),
   ('identity_provisioner', 'identity.staff', 'SELECT', false),
   ('identity_provisioner', 'identity.service_principal', 'UPDATE', true),
   ('identity_provisioner', 'identity.service_principal', 'DELETE', false);
