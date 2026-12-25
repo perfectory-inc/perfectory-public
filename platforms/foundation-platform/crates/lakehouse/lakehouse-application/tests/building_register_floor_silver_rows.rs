@@ -1,13 +1,11 @@
 //! Contract tests for building-register floor Silver row normalization.
 
 use chrono::{DateTime, Utc};
-use lakehouse_application::building_register_row_identity::natural_row_identity;
 use lakehouse_application::{
     build_building_register_floor_silver_handoff, normalize_building_register_floor_silver_rows,
     parse_building_register_floor_source_row_from_hub_bulk_text_line,
     parse_building_register_floor_source_rows_from_public_data_json,
-    BuildingRegisterFloorSilverRow, BuildingRegisterFloorSilverRowsInput,
-    BuildingRegisterFloorSourceRow,
+    BuildingRegisterFloorSilverRowsInput, BuildingRegisterFloorSourceRow,
 };
 use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
 use serde_json::json;
@@ -17,8 +15,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 /// The line a fixture's stand-in record name stands for.
 ///
 /// The fixtures name records `line-42` rather than carrying a bronze key and a separate
-/// number. Both the input builder and the expected-row builder need the same reading of that
-/// name, and two readings of it is how they would stop agreeing.
+/// number.
 fn fixture_line_number(source_record_id: &str) -> u64 {
     source_record_id
         .strip_prefix("line-")
@@ -337,45 +334,6 @@ fn floor_source_row(
         floor_label_raw: floor_label_raw.map(str::to_owned),
         source_line_number,
     }
-}
-
-fn silver_row(
-    source_record_id: &str,
-    normalization_status: &str,
-    normalization_reason: &str,
-) -> TestResult<BuildingRegisterFloorSilverRow> {
-    Ok(BuildingRegisterFloorSilverRow {
-        // Built by the production rule, not by a second spelling of it here. What the rule
-        // produces is pinned once, in `building_register_row_identity`; the fixture line stands
-        // in for the occurrence so two hand-built rows never share an id.
-        floor_row_id: natural_row_identity(
-            "building-register-floor",
-            &["SYNTHETIC-BUILDING-0001", "10", "1"],
-            u32::try_from(fixture_line_number(source_record_id))?,
-        ),
-        mgm_bldrgst_pk: "SYNTHETIC-BUILDING-0001".to_owned(),
-        floor_type_code_raw: "10".to_owned(),
-        floor_type_name_raw: "basement_raw".to_owned(),
-        floor_number_raw: "1".to_owned(),
-        floor_label_raw: Some("ambiguous_label".to_owned()),
-        floor_kind: "basement".to_owned(),
-        floor_number: None,
-        floor_index: None,
-        floor_display_ko: None,
-        normalization_status: normalization_status.to_owned(),
-        normalization_reason: normalization_reason.to_owned(),
-        source_record_id: source_record_id.to_owned(),
-        source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
-        bronze_object_key:
-            "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip"
-                .to_owned(),
-        source_line_number: Some(43),
-        valid_from_utc: parse_utc(FIXTURE_VALID_FROM_UTC)?,
-        valid_to_utc: None,
-        ingested_at_utc: parse_utc(FIXTURE_INGESTED_AT_UTC)?,
-        row_checksum_sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-            .to_owned(),
-    })
 }
 
 fn parse_utc(raw: &str) -> Result<DateTime<Utc>, chrono::ParseError> {
