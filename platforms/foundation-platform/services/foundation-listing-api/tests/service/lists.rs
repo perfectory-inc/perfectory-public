@@ -11,7 +11,7 @@ use foundation_listing_api::{
 use serde_json::{json, Value};
 use uuid::Uuid;
 use wiremock::{
-    matchers::{method, path},
+    matchers::{method, path, query_param},
     Mock, ResponseTemplate,
 };
 
@@ -371,11 +371,18 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
                 .mount(&stage.others)
                 .await;
         }
+        let dong = json!({ "found": [{ "asked": &PNU[..10], "region": { "name": "가동", "full_name": "가상시 가동" } }] });
+        Mock::given(method("GET"))
+            .and(path("/v1/regions:lookup"))
+            .and(query_param("codes", &PNU[..10]))
+            .respond_with(ResponseTemplate::new(200).set_body_json(dong))
+            .mount(&stage.others)
+            .await;
         // The second's land alone has an area.
         Mock::given(method("GET"))
             .and(path(format!("/v1/parcels/by-pnu/{OTHER_PNU}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "legal_dong": { "name": "가동" }, "characteristics": { "land_category": "대", "area_m2": 500.0 },
+                "characteristics": { "land_category": "대", "area_m2": 500.0 },
                 "zonings": [
                     { "zone_code": "UQA330", "zone_name": "준공업지역", "inclusion_code": "1" },
                     { "zone_code": "UQA320", "zone_name": "일반공업지역", "inclusion_code": "1" },
@@ -413,7 +420,9 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         let refused = stage.get(As::Guest, "/v1/listings?filter=%7B%7D").await?;
         assert_eq!(refused.refused(), (400, "bad_filter"));
         let at = stage.get(As::Guest, &format!("/v1/listings?pnu={PNU}")).await?;
-        assert_eq!((at.listed(), &at.body["items"][0]["point"]), (vec![cheap], &json!([127.1231, 36.123])));
+        let said = &at.body["items"][0];
+        assert_eq!((at.listed(), &said["point"]), (vec![cheap], &json!([127.1231, 36.123])));
+        assert_eq!(said["address"], json!("가상시 가동 1"), "a parcel with no document has its address");
 
         // In every order; one that does not say what it goes by is last, and a page goes on where the one before ended.
         for (sort, order) in [
@@ -437,7 +446,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         assert_eq!(
             (&said["address"], &said["area"], &said["unit_price"]),
             (
-                &json!("가동 2"),
+                &json!("가상시 가동 2"),
                 &json!({ "land_m2": 500.0, "floor_m2": null, "main": "land" }),
                 &json!({ "krw_per_m2": price / 500.0, "by": "land" }),
             )
@@ -454,7 +463,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         let draft = stage.draft(broker, office, &land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }))).await?;
         values::read(&places, &stage.pool, draft).await?;
         let mine = stage.get(As::Member(broker), &format!("/v1/listings/{draft}?view=mine")).await?;
-        assert_eq!((&mine.body["address"], &mine.body["area"]["land_m2"]), (&json!("가동 2"), &json!(500.0)));
+        assert_eq!((&mine.body["address"], &mine.body["area"]["land_m2"]), (&json!("가상시 가동 2"), &json!(500.0)));
         // One moving to another land under review says no address: the one it stands at is not what the reviewer reads.
         let owner = stage.member().await?;
         let firm = stage.business(&[owner]).await?;

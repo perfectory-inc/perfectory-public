@@ -88,7 +88,6 @@ struct Lot {
 
 #[derive(Default, Deserialize)]
 struct ParcelDocument {
-    legal_dong: Option<LegalDong>,
     characteristics: Option<Ledger>,
     forest_ledger: Option<Ledger>,
     #[serde(default)]
@@ -115,8 +114,18 @@ struct Price {
 }
 
 #[derive(Deserialize)]
-struct LegalDong {
-    name: Option<String>,
+struct Regions {
+    found: Vec<FoundRegion>,
+}
+
+#[derive(Deserialize)]
+struct FoundRegion {
+    region: Option<Region>,
+}
+
+#[derive(Deserialize)]
+struct Region {
+    full_name: String,
 }
 
 /// A parcel's buildings, or the first page of one too large for one answer; page `n` is at `<pnu>/<n>`.
@@ -183,7 +192,6 @@ struct Deal {
 /// What one parcel's documents say.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Parcel {
-    address: Option<String>,
     land_category_code: Option<String>,
     area_m2: Option<f64>,
     zone_codes: Vec<String>,
@@ -498,6 +506,19 @@ impl Places {
         Ok(told)
     }
 
+    /// The address of the parcel `pnu`, its legal dong named by the data API as the place is: a parcel's document is of the
+    /// numbers it was baked by, and there is none yet under a number that changed since.
+    async fn address(&self, pnu: &str) -> anyhow::Result<Option<String>> {
+        let Some(dong) = pnu.get(..10) else {
+            return Ok(None);
+        };
+        let url = format!("{}/v1/regions:lookup?codes={dong}", self.data_api);
+        let named = self.read::<Regions>(&url).await?;
+        Ok(named
+            .and_then(|named| named.found.into_iter().next()?.region)
+            .and_then(|region| address(&region.full_name, pnu)))
+    }
+
     /// What the documents of the parcel `pnu` say, and what of its buildings and units when the listing `builds`.
     async fn parcel(&self, pnu: &str, builds: bool) -> anyhow::Result<Parcel> {
         let trades = self
@@ -530,9 +551,6 @@ impl Places {
             .flatten()
             .find_map(|ledger| ledger.area_m2.filter(|area| *area > 0.0));
         Ok(Parcel {
-            address: document
-                .legal_dong
-                .and_then(|dong| address(&dong.name?, pnu)),
             land_category_code: document
                 .characteristics
                 .as_ref()
@@ -574,12 +592,14 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
         .buffer_unordered(AT_ONCE)
         .try_collect()
         .await?;
-    let (address, zone_name) = land
-        .first
-        .as_ref()
-        .and_then(|first| read.get_mut(&first.pnu))
-        .map(|parcel| (parcel.address.take(), parcel.zone_name.take()))
-        .unwrap_or_default();
+    let (address, zone_name) = match &land.first {
+        Some(first) => (
+            places.address(&first.pnu).await?,
+            read.get_mut(&first.pnu)
+                .and_then(|parcel| parcel.zone_name.take()),
+        ),
+        None => (None, None),
+    };
     let mut parcels: Vec<Parcel> = read.into_values().collect();
     let told = parcels
         .iter_mut()
