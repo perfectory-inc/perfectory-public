@@ -19,7 +19,7 @@ export function OwnersAgreed({
 }) {
   const read = ownersRead(documents);
   const ways: { agreed: OwnerAgreed; label: string }[] = [
-    { agreed: "self", label: "매물을 낸 본인 (사업자 매물이면 그 사업자)" },
+    { agreed: "self", label: "매물을 낸 본인이나 그 사업자" },
     ...papersOfAnother(documents),
   ];
   return (
