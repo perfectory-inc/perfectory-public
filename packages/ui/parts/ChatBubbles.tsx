@@ -69,6 +69,8 @@ export type ChatBubblesProps = {
   earlier?: { onLoad: () => void; failed?: boolean } | undefined;
   /** 무엇에 대한 이야기인지. 글이 밀려도 위에 남는다. */
   about?: ReactNode;
+  /** 처음에 가운데 보일 글의 번호. 없으면 마지막 글이 보인다. */
+  from?: string;
   /** 아직 글이 없을 때의 말. */
   none?: string;
 };
@@ -83,6 +85,7 @@ export function ChatBubbles({
   onResend,
   earlier,
   about,
+  from,
   none,
 }: ChatBubblesProps) {
   const chat = useRef<HTMLDivElement>(null);
@@ -153,6 +156,18 @@ export function ChatBubbles({
     if (last?.mine) toEnd("instant");
     else if (last && !atEnd.current) setFresh(true);
   }, [last?.id]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 처음 한 번만 옮긴다.
+  useLayoutEffect(() => {
+    const box = boxOf(chat);
+    const line =
+      log.current?.querySelectorAll(".chat__item")[items.findIndex(({ id }) => id === from)];
+    if (!box || !line) return;
+    const [seen, said] = [box.getBoundingClientRect(), line.getBoundingClientRect()];
+    atEnd.current = false;
+    box.scrollTop += said.top - seen.top - (seen.height - said.height) / 2;
+    keep();
+  }, []);
 
   const load = useEffectEvent(() => {
     if (!earlier || asked.current === first) return;
