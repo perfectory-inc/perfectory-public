@@ -42,6 +42,7 @@ import { useRegionNames } from "../lib/regions";
 import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
 import { useDeal } from "../lib/useDeal";
 import { Failed } from "../parts/Failed";
+import { Talk } from "./Talk";
 
 type Record = (seen: Deal, what: DealWork, said: string, memo?: string) => Promise<void>;
 /** What each part of the screen is given: the request, whether this person acts on it, and how. */
@@ -119,6 +120,7 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
         </Stack>
         <Stack gap="16">
           <Contact client={client} staffName={staffName} {...part} />
+          <Talk client={client} id={deal.conversation_id} title="회원과의 대화" who="의뢰한 회원" acts={acts} />
           {acts && <Close {...part} />}
         </Stack>
       </Grid>

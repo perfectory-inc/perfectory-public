@@ -82,7 +82,7 @@ body {
   overflow-wrap: anywhere;
 }
 
-.chat__log {
+.chat__log:focus:not(:focus-visible) {
   outline: none;
 }
 

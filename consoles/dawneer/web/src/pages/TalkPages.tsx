@@ -1,0 +1,199 @@
+/** @jsxImportSource @perfectory/ui */
+import { formatAgo } from "@perfectory/korean";
+import { Badge, Card, Count, Grid, Result, SegmentedControl, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+
+import type { Conversation, DawneerClient, SessionInfo } from "../api/client";
+import { brief, listingName, talkOf, talkRefusal } from "../lib/talk";
+import { Failed } from "../parts/Failed";
+import { PageButtons } from "../parts/PageButtons";
+import { Talk } from "./Talk";
+
+/** The two lists of the 의뢰 menu. */
+export function DealTabs({ current }: { current: "deals" | "talks" }) {
+  return (
+    <SegmentedControl
+      label="볼 것"
+      value={current}
+      items={[
+        { value: "deals", label: "의뢰" },
+        { value: "talks", label: "대화" },
+      ]}
+      onChange={(to) => {
+        window.location.hash = `/${to}`;
+      }}
+    />
+  );
+}
+
+/** The brokerage's conversations, of requests and of listings together. */
+export function TalksPage({ client, me }: { client: DawneerClient; me: SessionInfo }) {
+  const [shown, setShown] = useState<{ unread?: "yes" | undefined; mine?: "yes" | undefined }>({});
+  const [cursors, setCursors] = useState<string[]>([]);
+  const show = (change: typeof shown) => {
+    setShown({ ...shown, ...change });
+    setCursors([]);
+  };
+  const filter = { unread: shown.unread === "yes", mine: shown.mine === "yes", after: cursors.at(-1) };
+  const page = useQuery({ queryKey: ["conversations", filter], queryFn: () => client.conversations(filter) });
+  const next = page.data?.next_page_token;
+  return (
+    <Stack as="section" gap="16">
+      <Stack row between align="end" gap="16" wrap>
+        <Stack gap="4">
+          <Text as="h1" typography="title">
+            대화
+          </Text>
+          <Text as="p" typography="body-small" color="tertiary">
+            마지막 글이 새것인 대화가 위에 있습니다.
+          </Text>
+        </Stack>
+        <DealTabs current="talks" />
+      </Stack>
+      <Card gap="16">
+        <Stack row wrap gap="8">
+          <Select
+            label="글"
+            none="모두"
+            value={shown.unread}
+            options={[{ value: "yes", label: "안 읽은 것만" }]}
+            onChange={(unread) => show({ unread })}
+          />
+          {me.roles.includes("DealAgent") && (
+            <Select
+              label="맡은 사람"
+              none="모두"
+              value={shown.mine}
+              options={[{ value: "yes", label: "나" }]}
+              onChange={(mine) => show({ mine })}
+            />
+          )}
+        </Stack>
+        {page.isError ? (
+          <Failed title="대화를 불러오지 못했습니다" why={talkRefusal(page.error)} query={page} />
+        ) : page.data?.items.length === 0 ? (
+          <Result
+            title={
+              shown.unread || shown.mine || cursors.length > 0 ? "조건에 맞는 대화가 없습니다" : "아직 주고받은 대화가 없습니다"
+            }
+          />
+        ) : (
+          <TalkTable rows={page.data?.items} />
+        )}
+        <PageButtons
+          previous={cursors.length > 0 && (() => setCursors(cursors.slice(0, -1)))}
+          next={Boolean(next) && (() => next && setCursors([...cursors, next]))}
+        />
+      </Card>
+    </Stack>
+  );
+}
+
+function TalkTable({ rows }: { rows: Conversation[] | undefined }) {
+  return (
+    <Table
+      label="대화"
+      rows={rows}
+      rowKey={(row) => row.conversation_id}
+      columns={[
+        {
+          title: "상대",
+          rowHeader: true,
+          nowrap: true,
+          cell: (row) => {
+            const { who, role, href } = talkOf(row);
+            return (
+              <Stack gap="4">
+                <Stack row gap="8" align="center">
+                  <TextButton href={href}>{who}</TextButton>
+                  {row.unread > 0 && <Count value={row.unread} label="안 읽은 글" />}
+                </Stack>
+                {role && (
+                  <Text typography="caption" color="tertiary">
+                    {role}
+                  </Text>
+                )}
+              </Stack>
+            );
+          },
+        },
+        { title: "무엇에 대한 대화", wide: true, cell: (row) => talkOf(row).about },
+        {
+          title: "마지막 글",
+          wide: true,
+          cell: ({ last_message: last }) =>
+            last &&
+            (last.text === null ? (
+              <Text color="tertiary">회원이 다시 동의할 때까지 볼 수 없습니다</Text>
+            ) : (
+              `${last.mine ? "보낸 글: " : ""}${brief(last.text)}`
+            )),
+        },
+        { title: "때", align: "end", nowrap: true, cell: ({ last_message: last }) => last && formatAgo(last.sent_at) },
+      ]}
+    />
+  );
+}
+
+/** A conversation about a listing; a request's is on the request's own screen. */
+export function TalkPage({ client, conversationId, me }: { client: DawneerClient; conversationId: string; me: SessionInfo }) {
+  // shortcut: only the newest page says what a conversation is about; ask for the one when the service answers it.
+  const page = useQuery({
+    queryKey: ["conversations", { unread: false, mine: false, after: undefined }],
+    queryFn: () => client.conversations({}),
+  });
+  const found = page.data?.items.find((one) => one.conversation_id === conversationId);
+  const { who, role, about } = found ? talkOf(found) : { who: "상대", role: "", about: "" };
+  return (
+    <Stack as="section" gap="16">
+      <Text typography="body-small">
+        <TextButton href="#/talks" back color="neutral">
+          대화
+        </TextButton>
+      </Text>
+      <Stack gap="4">
+        <Text as="h1" typography="title">
+          {found ? who : "대화"}
+        </Text>
+        <Text as="p" typography="body-small" color="tertiary">
+          {[role, about].filter(Boolean).join(" · ")}
+        </Text>
+      </Stack>
+      <Grid min="480">
+        <Talk client={client} id={conversationId} title="주고받은 글" who={who} acts={me.roles.includes("DealAgent")} />
+        {found?.listing && <About {...found} listing={found.listing} me={me} />}
+      </Grid>
+    </Stack>
+  );
+}
+
+function About({
+  listing,
+  request,
+  me,
+}: Pick<Conversation, "request"> & { listing: NonNullable<Conversation["listing"]>; me: SessionInfo }) {
+  return (
+    <Card gap="12">
+      <Text as="h2" typography="body" strong>
+        매물
+      </Text>
+      <Stack row gap="8" align="center" wrap>
+        <TextButton href={`${me.gongzzang}/listings/${listing.listing_id}`} newWindow>
+          {listingName(listing)}
+        </TextButton>
+        {!listing.published && <Badge>지금 나와 있지 않음</Badge>}
+      </Stack>
+      {request && (
+        <>
+          <Text typography="body-small">
+            <TextButton href={`#/deals/${request.request_id}`}>{`매수 의뢰 ${request.number}`}</TextButton>
+          </Text>
+          <Text as="p" typography="body-small" color="tertiary">
+            매수자가 중개를 맡긴 매물입니다. 매수자는 이 대화를 볼 수 없습니다.
+          </Text>
+        </>
+      )}
+    </Card>
+  );
+}

@@ -113,6 +113,11 @@ export type DealClosing = MemberComponents["schemas"]["DealClosing"];
 /** The member's name and phone. */
 export type DealContact = MemberComponents["schemas"]["DealContact"];
 export type DealCandidate = MemberComponents["schemas"]["DealCandidate"];
+export type Conversation = MemberComponents["schemas"]["Conversation"];
+export type ConversationMessage =
+	MemberComponents["schemas"]["ConversationMessage"];
+export type ConversationMessages =
+	MemberComponents["schemas"]["ConversationMessages"];
 type Page<Item> = { items: Item[]; next_page_token?: string | null };
 /** What a code asked for stands for today. */
 export type FoundRegion = DataComponents["schemas"]["FoundRegion"];
@@ -779,6 +784,60 @@ export class DawneerClient {
 			`staff/deal-requests/${encodeURIComponent(id)}/steps`,
 			{ what, ...(memo ? { memo } : {}) },
 			{ "if-match": `"${version}"` },
+		);
+	}
+
+	/** The brokerage's conversations in which something was written, the newest first. Every look goes on the audit record. */
+	conversations(filter: {
+		unread?: boolean;
+		mine?: boolean;
+		after?: string | undefined;
+	}): Promise<Page<Conversation>> {
+		return this.call(
+			withQuery("staff/conversations", {
+				unread: filter.unread ? "true" : undefined,
+				mine: filter.mine ? "true" : undefined,
+				page_token: filter.after,
+			}),
+			{},
+			"member",
+		);
+	}
+
+	/** Up to 50 messages: those after a number, those before one, or the newest. */
+	conversationMessages(
+		id: string,
+		at: { after?: number | undefined; before?: number | undefined },
+	): Promise<ConversationMessages> {
+		return this.call(
+			withQuery(`staff/conversations/${encodeURIComponent(id)}/messages`, {
+				after: at.after?.toString(),
+				before: at.before?.toString(),
+			}),
+			{},
+			"member",
+		);
+	}
+
+	/** Writes a message once, however often it is asked with the same key. */
+	sendMessage(
+		id: string,
+		key: string,
+		text: string,
+	): Promise<ConversationMessage> {
+		return this.call(
+			`staff/conversations/${encodeURIComponent(id)}/messages`,
+			{ method: "POST", body: JSON.stringify({ text }), idempotencyKey: key },
+			"member",
+		);
+	}
+
+	/** Says that the brokerage read up to a message. */
+	readConversation(id: string, number: number): Promise<void> {
+		return this.call(
+			`staff/conversations/${encodeURIComponent(id)}/read`,
+			{ method: "POST", body: JSON.stringify({ number }) },
+			"member",
 		);
 	}
 

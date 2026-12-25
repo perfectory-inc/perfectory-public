@@ -10,6 +10,7 @@ import { type NameOf, useRegionNames } from "../lib/regions";
 import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
+import { DealTabs } from "./TalkPages";
 
 type Shown = {
   status?: DealRow["status"] | undefined;
@@ -37,13 +38,16 @@ export function DealsPage({ client, me }: { client: DawneerClient; me: SessionIn
 
   return (
     <Stack as="section" gap="16">
-      <Stack gap="4">
-        <Text as="h1" typography="title">
-          의뢰
-        </Text>
-        <Text as="p" typography="body-small" color="tertiary">
-          연락할 날이 된 것이 맨 위에 있고, 그다음은 오래 기다린 차례입니다.
-        </Text>
+      <Stack row between align="end" gap="16" wrap>
+        <Stack gap="4">
+          <Text as="h1" typography="title">
+            의뢰
+          </Text>
+          <Text as="p" typography="body-small" color="tertiary">
+            연락할 날이 된 것이 맨 위에 있고, 그다음은 오래 기다린 차례입니다.
+          </Text>
+        </Stack>
+        <DealTabs current="deals" />
       </Stack>
       <Card gap="16">
         <Stack row wrap gap="8">
@@ -158,6 +162,11 @@ function Status({ row }: { row: DealRow }) {
         {row.must_agree_again && <Badge color="yellow">다시 동의 기다림</Badge>}
         {row.suspended && <Badge color="red">정지된 회원</Badge>}
       </Stack>
+      {row.unread_messages > 0 && (
+        <Text typography="caption" color="brand">
+          {`안 읽은 글 ${row.unread_messages}개`}
+        </Text>
+      )}
       <Text typography="caption" color="tertiary">
         {row.sent_count > 0 ? `보낸 매물 ${row.sent_count}개, 대답 ${row.answered_count}개` : "보낸 매물 없음"}
       </Text>

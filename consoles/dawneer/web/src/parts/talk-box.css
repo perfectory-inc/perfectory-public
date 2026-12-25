@@ -1,0 +1,6 @@
+/* 글이 많아도 적는 칸이 화면 안에 있다. */
+.talk-box {
+  display: flex;
+  height: min(480px, 60vh);
+  flex-direction: column;
+}
