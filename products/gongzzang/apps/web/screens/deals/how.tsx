@@ -20,7 +20,7 @@ export function HowToContact({
 }): React.ReactElement {
   const t = useTranslations("deals.how");
   return (
-    <Stack gap="12">
+    <Stack gap="8">
       <Way
         icon="chat"
         title={t("direct")}
@@ -57,9 +57,9 @@ export function Way({
   readonly onPress: () => void;
 }) {
   return (
-    <PressCard label={[title, fee].filter(Boolean).join(", ")} onPress={onPress}>
-      <Stack row gap="12" align="center">
-        <Icon name={icon} />
+    <PressCard lined label={[title, fee].filter(Boolean).join(", ")} onPress={onPress}>
+      <Stack row gap="12" align="start">
+        <Icon name={icon} size={24} />
         <Stack gap="4" grow>
           <Text typography="body" strong>
             {title}

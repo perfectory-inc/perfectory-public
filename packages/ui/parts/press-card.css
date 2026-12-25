@@ -11,6 +11,10 @@
     border-color var(--motion-quick);
 }
 
+.press-card--lined {
+  border-color: var(--line-field);
+}
+
 .press-card--current {
   border-color: var(--line-brand);
 }

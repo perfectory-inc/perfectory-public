@@ -19,7 +19,7 @@ import { lotOf } from "../find/listing-card";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Inquiry } from "../inquiry";
 import { useWayOut } from "../me/way-out";
-import { Lines, listingQuery } from "./about";
+import { Lines, listingQuery, Photo } from "./about";
 import { TEXT_MAX } from "./talk";
 
 const nothing = () => {};
@@ -129,6 +129,7 @@ function First({
             <Lines
               small={`${role} · ${what}`}
               big={`${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`}
+              photo={<Photo of={{ photo: view.photos ? null : (listing.photos?.[0] ?? null) }} />}
             />
           </PressCard>
         }

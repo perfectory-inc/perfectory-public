@@ -25,8 +25,8 @@ import { Points, useFirmName } from "../deals/terms";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useBusiness, useOffice } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
-import { useDay } from "../notifications/when";
 import { useShortName } from "../talks/who";
+import { useCame } from "./labels";
 
 const Propose = dynamic(() => import("./propose").then((loaded) => loaded.Propose), {
   loading: () => null,
@@ -71,7 +71,7 @@ export function Lead({ id }: { readonly id: string }): React.ReactElement {
 
 function One({ lead, office }: { readonly lead: DealLead; readonly office: string | undefined }) {
   const t = useTranslations("leads.lead");
-  const came = useTranslations("leads")("came", { day: useDay()(lead.told_at, Date.now()) });
+  const came = useCame()(lead.told_at);
   const deals = useTranslations("deals");
   const router = useRouter();
   const way = useWayOut(undefined, ROUTES.me.leads);

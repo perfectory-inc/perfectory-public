@@ -75,7 +75,7 @@ describe("목록", () => {
   it("활동지역이 맨 위에 있고, 의뢰는 조건과 제안한 수를 말해요", async () => {
     leads[""] = {
       items: [
-        leadOf({ new: true }),
+        leadOf({ new: true, told_at: new Date().toISOString() }),
         leadOf({ lead_id: "l2", ended: true }),
         leadOf({
           lead_id: "l3",
@@ -98,6 +98,7 @@ describe("목록", () => {
     expect(screen.getByText("의뢰 2개")).toBeTruthy();
     expect(screen.getByText(T.ended)).toBeTruthy();
     expect(screen.getByText("제안 1개")).toBeTruthy();
+    expect(screen.getAllByText(/도착/).map((said) => said.textContent)[0]).toContain(T.cameToday);
     fireEvent.click(await screen.findByRole("button", { name: /^가람시 · 공장, 10억.*제안하지/ }));
     expect(router.push).toHaveBeenLastCalledWith("/me/leads/l1");
   });

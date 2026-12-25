@@ -61,45 +61,47 @@ export function Got({
     </Button>
   );
   return (
-    <Stack gap="8">
+    <Stack gap="16">
       <Card id={of.listing_id} card={card} />
-      <Stack row gap="8" wrap>
-        <Badge {...(direct && { color: "blue" as const })}>{t(`by.${card.handled_by}`)}</Badge>
-        {card.not_public && <Badge>{t("hidden")}</Badge>}
-      </Stack>
-      {answer && (
-        <Stack row between align="center" gap="8">
-          <Text typography="caption" color="secondary">
-            {t(`said.${answer}`)}
-          </Text>
-          {open && (
-            <TextButton
-              size="caption"
-              color="neutral"
-              underline
-              onPress={() => setChanging(!changing)}
-            >
-              {t(changing ? "keep" : "change")}
-            </TextButton>
-          )}
-        </Stack>
-      )}
-      {open && answer === "broker" && of.direct_only && <Alert>{t("directOnly")}</Alert>}
-      {open && (!answer || changing) && (
+      <Stack gap="8">
         <Stack row gap="8" wrap>
-          {direct ? (
-            <Button disabled={busy} onPress={onContact}>
-              {t("contact")}
-            </Button>
-          ) : (
-            <Button disabled={busy} onPress={() => say("visit")}>
-              {t("visit")}
-            </Button>
-          )}
-          {weak("known")}
-          {weak("no")}
+          <Badge {...(direct && { color: "blue" as const })}>{t(`by.${card.handled_by}`)}</Badge>
+          {card.not_public && <Badge>{t("hidden")}</Badge>}
         </Stack>
-      )}
+        {answer && (
+          <Stack row between align="center" gap="8">
+            <Text typography="caption" color="secondary">
+              {t(`said.${answer}`)}
+            </Text>
+            {open && (
+              <TextButton
+                size="caption"
+                color="neutral"
+                underline
+                onPress={() => setChanging(!changing)}
+              >
+                {t(changing ? "keep" : "change")}
+              </TextButton>
+            )}
+          </Stack>
+        )}
+        {open && answer === "broker" && of.direct_only && <Alert>{t("directOnly")}</Alert>}
+        {open && (!answer || changing) && (
+          <Stack row gap="8" wrap>
+            {direct ? (
+              <Button disabled={busy} onPress={onContact}>
+                {t("contact")}
+              </Button>
+            ) : (
+              <Button disabled={busy} onPress={() => say("visit")}>
+                {t("visit")}
+              </Button>
+            )}
+            {weak("known")}
+            {weak("no")}
+          </Stack>
+        )}
+      </Stack>
     </Stack>
   );
 }

@@ -12,6 +12,8 @@ export type PressCardProps = {
   current?: boolean;
   /** 바탕과 둘레 없이 흰 판 안에 놓는 줄. */
   flat?: boolean;
+  /** 흰 판 위에서 고르는 길: 둘레 선이 보인다. */
+  lined?: boolean;
   /** 오른쪽 위에 따로 눌리는 단추 하나: 관심. */
   side?: ReactNode;
   /** 카드 맨 아래에 따로 눌리는 단추: 「고칠 곳 보기」. */
@@ -26,6 +28,7 @@ export function PressCard({
   label,
   current = false,
   flat,
+  lined,
   side,
   foot,
   onHoverChange,
@@ -39,7 +42,7 @@ export function PressCard({
     className: (state: object) => `${cls("pressable")} ${cls("press-card__hit", {}, state)}`,
   };
   return (
-    <div className={cls("press-card", { current, flat })}>
+    <div className={cls("press-card", { current, flat, lined })}>
       {"href" in act ? (
         <Link {...hit} href={act.href} />
       ) : (
