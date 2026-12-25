@@ -6,10 +6,11 @@ import { useState } from "react";
 
 import type { DawneerClient, HeldListing, SessionInfo } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { cardSize, cardTitle, daysLeft, dealRefusal, LISTING_REASON, NOT_SHOWN, runs, SIDE } from "../lib/deals";
+import { cardTitle, daysLeft, dealRefusal, LISTING_REASON, NOT_SHOWN, runs, SIDE } from "../lib/deals";
 import { useStaffNames } from "../lib/staffNames";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
+import { ListingName } from "./ListingName";
 import { DealTabs } from "./TalkPages";
 
 /** The listings the brokerage holds under a contract, and giving one back before its end. */
@@ -58,19 +59,7 @@ export function HeldPage({ client, me }: { client: DawneerClient; me: SessionInf
                 title: "매물",
                 rowHeader: true,
                 wide: true,
-                cell: ({ card, listing_id }) =>
-                  card ? (
-                    <Stack gap="4" align="start">
-                      <TextButton href={`${me.gongzzang}/listings/${listing_id}`} newWindow>
-                        {cardTitle(card)}
-                      </TextButton>
-                      <Text typography="caption" color="tertiary">
-                        {cardSize(card)}
-                      </Text>
-                    </Stack>
-                  ) : (
-                    <Text color="tertiary">{NOT_SHOWN}</Text>
-                  ),
+                cell: ({ card, listing_id }) => <ListingName id={listing_id} card={card} me={me} />,
               },
               {
                 title: "의뢰",
