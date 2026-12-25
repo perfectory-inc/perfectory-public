@@ -25,16 +25,15 @@ pub use bronze::{
     bronze_content_object_key_checksum, build_bronze_content_object_key, build_bronze_object_key,
     validate_bronze_object_key_contract, BronzeObject, BronzeObjectKeyError, BronzeObjectKeyParts,
     BronzeSnapshotMetadataError, IngestionRun, IngestionRunStatus, IngestionTrigger,
-    ParseIngestionRunStatusError, ParseIngestionTriggerError, ParseSchemaObservedTypeError,
-    ParseSourceAuthKindError, ParseSourcePayloadFormatError, SchemaObservedType, SchemaProfile,
-    SnapshotBasis, SnapshotGranularity, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
-    BRONZE_CONTENT_KEY_SEPARATOR,
+    ParseIngestionRunStatusError, ParseIngestionTriggerError, ParseSourceAuthKindError,
+    ParseSourcePayloadFormatError, SnapshotBasis, SnapshotGranularity, SourceAuthKind,
+    SourceCatalogEntry, SourcePayloadFormat, BRONZE_CONTENT_KEY_SEPARATOR,
 };
 pub use errors::CollectionError;
 pub use operation_dataset_slug::{
-    building_register_dataset_slug, canonical_page_size, file_data_dataset_slug,
-    lh_land_notice_dataset_slug, onbid_dataset_slug, operation_collapses_into_slug,
-    real_transaction_dataset_slug, standard_code_dataset_slug, vworld_ned_dataset_slug,
+    building_register_dataset_slug, file_data_dataset_slug, lh_land_notice_dataset_slug,
+    onbid_dataset_slug, operation_collapses_into_slug, real_transaction_dataset_slug,
+    standard_code_dataset_slug, vworld_ned_dataset_slug,
 };
 pub use run_stamp::run_stamp_range;
 pub use source_slug::{
