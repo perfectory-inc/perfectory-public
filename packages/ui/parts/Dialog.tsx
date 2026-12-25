@@ -5,6 +5,7 @@ import { Dialog as Base } from "react-aria-components/Dialog";
 import { Modal, ModalOverlay } from "react-aria-components/Modal";
 import { cls } from "../cls";
 import { useBack } from "./escape";
+import { useNoToast } from "./Toast";
 import { Window } from "./Window";
 
 export type DialogProps = {
@@ -45,6 +46,7 @@ export function Overlay({
   children: ReactNode;
 }) {
   useBack(open && !locked, onClose);
+  useNoToast(open);
   return (
     <ModalOverlay
       isOpen={open}

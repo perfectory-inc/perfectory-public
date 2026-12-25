@@ -5,6 +5,7 @@ import { cls } from "../cls";
 import { useReturnFocus } from "./focus";
 import { IconButton } from "./IconButton";
 import { Text } from "./Text";
+import { useNoToast } from "./Toast";
 
 export type PanelQuestion = {
   title: string;
@@ -25,6 +26,7 @@ export function PanelAsk({ question }: { question: PanelQuestion | undefined }) 
   if (open) last.current = question;
   if (open && !shown) setShown(true);
 
+  useNoToast(open);
   useReturnFocus(open, box);
   useEffect(() => {
     if (open) box.current?.focus({ preventScroll: true });
