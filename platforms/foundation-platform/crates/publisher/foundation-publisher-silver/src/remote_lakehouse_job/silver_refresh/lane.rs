@@ -36,75 +36,75 @@ const HAND_FILES: &[(&str, &str)] = &[
     ),
     (
         "hub-building-register-apartment-price-source-objects.json",
-        crate::building_register_apartment_price_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::APARTMENT_PRICE.contract,
     ),
     (
         "hub-building-register-exclusive-unit-source-objects.json",
-        crate::building_register_exclusive_unit_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::EXCLUSIVE_UNIT.contract,
     ),
     (
         "hub-building-permit-basis-outline-source-objects.json",
-        crate::building_permit_basis_outline_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::PERMIT_BASIS.contract,
     ),
     (
         "hub-building-register-master-source-objects.json",
-        crate::building_register_master_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::REGISTER_MASTER.contract,
     ),
     (
         "hub-building-permit-demolition-loss-source-objects.json",
-        crate::building_permit_demolition_loss_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::PERMIT_DEMOLITION_LOSS.contract,
     ),
     (
         "hub-building-energy-monthly-electricity-source-objects.json",
-        crate::building_energy_monthly_silver_export::ELECTRICITY_CONTRACT_JSON,
+        crate::hub_register_lanes::ENERGY_ELECTRICITY.contract,
     ),
     (
         "hub-building-energy-monthly-gas-source-objects.json",
-        crate::building_energy_monthly_silver_export::GAS_CONTRACT_JSON,
+        crate::hub_register_lanes::ENERGY_GAS.contract,
     ),
     (
         "hub-building-register-sub-parcel-source-objects.json",
-        crate::building_register_sub_parcel_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::REGISTER_SUB_PARCEL.contract,
     ),
     (
         "hub-building-permit-parking-source-objects.json",
-        crate::building_permit_parking_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::PERMIT_PARKING.contract,
     ),
     (
         "hub-building-permit-annex-parking-source-objects.json",
-        crate::building_permit_annex_parking_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::PERMIT_ANNEX_PARKING.contract,
     ),
     (
         "hub-building-permit-building-outline-source-objects.json",
-        crate::building_permit_building_outline_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::PERMIT_BUILDING_OUTLINE.contract,
     ),
     (
         "hub-building-permit-major-repair-source-objects.json",
-        crate::building_permit_major_repair_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::PERMIT_MAJOR_REPAIR.contract,
     ),
     (
         "hub-building-permit-structure-ledger-source-objects.json",
-        crate::building_permit_structure_ledger_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::PERMIT_STRUCTURE_LEDGER.contract,
     ),
     (
         "hub-building-permit-floor-overview-source-objects.json",
-        crate::building_permit_floor_overview_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::PERMIT_FLOOR_OVERVIEW.contract,
     ),
     (
         "hub-building-permit-temporary-building-source-objects.json",
-        crate::building_permit_temporary_building_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::PERMIT_TEMPORARY_BUILDING.contract,
     ),
     (
         "hub-building-permit-site-location-source-objects.json",
-        crate::building_permit_site_location_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::PERMIT_SITE_LOCATION.contract,
     ),
     (
         "hub-housing-permit-basis-outline-source-objects.json",
-        crate::housing_permit_basis_outline_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::HOUSING_PERMIT_BASIS_OUTLINE.contract,
     ),
     (
         "hub-building-maintenance-regular-inspection-history-source-objects.json",
-        crate::building_maintenance_regular_inspection_history_silver_export::CONTRACT_JSON,
+        crate::hub_register_lanes::MAINTENANCE_REGULAR_INSPECTION.contract,
     ),
     (
         "vworld-land-characteristic-source-objects.json",

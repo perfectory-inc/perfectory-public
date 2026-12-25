@@ -23,7 +23,7 @@ fn row(key: &str, permit: &str, building: &str, san: &str) -> String {
 }
 
 fn convert_text(text: &str) -> anyhow::Result<Value> {
-    let layout = crate::building_permit_site_location_silver_export::layout()?;
+    let layout = crate::hub_register_lanes::PERMIT_SITE_LOCATION.layout()?;
     let zip = test_support::fixture_named(text, &layout.inner_file)?;
     test_support::convert_fixture(zip, layout, 2)
 }
