@@ -1,10 +1,12 @@
 //! The record of every right given and taken (`identity.audit_event`), and the data roles this platform keeps itself.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use sqlx::{PgPool, Postgres, Transaction};
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use uuid::Uuid;
 
 use super::account::Rights;
@@ -57,23 +59,38 @@ pub enum Recorded {
 /// The record's table and the staff's own rows.
 pub struct Ledger {
     pool: PgPool,
+    turn: Arc<Mutex<()>>,
+}
+
+/// Every other change is held off until this is dropped.
+pub struct Alone {
+    _held: Transaction<'static, Postgres>,
+    _turn: OwnedMutexGuard<()>,
 }
 
 type Newest = (String, Option<Value>, Option<Value>, String, String);
 
 impl Ledger {
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool) -> Self {
+        Self {
+            pool,
+            turn: Arc::default(),
+        }
     }
 
     /// Holds every other change off until the answer is dropped.
-    pub async fn alone(&self) -> sqlx::Result<Transaction<'static, Postgres>> {
+    pub async fn alone(&self) -> sqlx::Result<Alone> {
+        // Those of this program wait here, without a connection: waiting with one, they would leave none to who is let in.
+        let turn = Arc::clone(&self.turn).lock_owned().await;
         let mut held = self.pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(ONE_AT_A_TIME)
             .execute(&mut *held)
             .await?;
-        Ok(held)
+        Ok(Alone {
+            _held: held,
+            _turn: turn,
+        })
     }
 
     pub async fn append(&self, entry: &Entry, outcome: Outcome<'_>) -> sqlx::Result<()> {

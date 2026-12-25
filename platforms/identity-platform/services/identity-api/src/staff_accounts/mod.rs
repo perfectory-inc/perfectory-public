@@ -17,8 +17,8 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-pub use account::StaffState;
-pub use ledger::Actor;
+pub(crate) use account::StaffState;
+pub(crate) use ledger::Actor;
 pub use zitadel::StaffDirectorySettings;
 
 use account::{is_admin, last_admin, last_master, Account, Rights, ADMIN};
@@ -40,7 +40,7 @@ pub struct StaffRole {
 
 /// Why a change was not made.
 #[derive(Debug)]
-pub enum Refusal {
+pub(crate) enum Refusal {
     /// Who asks is no working administrator.
     Forbidden,
     /// A field no change can have.
@@ -82,7 +82,7 @@ impl From<sqlx::Error> for Refusal {
 
 /// What the console asks for.
 #[derive(Debug, Clone)]
-pub enum Change {
+pub(crate) enum Change {
     Invite {
         email: String,
         name: String,
@@ -103,7 +103,7 @@ pub enum Change {
 
 /// A person as the console lists them.
 #[derive(Debug, Clone)]
-pub struct Listed {
+pub(crate) struct Listed {
     pub user_id: String,
     pub name: String,
     pub email: String,
@@ -115,14 +115,14 @@ pub struct Listed {
 
 /// A link that is shown once and written nowhere.
 #[derive(Clone)]
-pub struct Link {
+pub(crate) struct Link {
     pub url: String,
     pub expires_at: DateTime<Utc>,
 }
 
 /// Which of an invitation's steps are done.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Steps {
+pub(crate) struct Steps {
     pub account: bool,
     pub roles: bool,
     pub console_access: bool,
@@ -130,7 +130,7 @@ pub struct Steps {
 
 /// What a change made.
 #[derive(Clone)]
-pub struct Done {
+pub(crate) struct Done {
     pub account: Option<Listed>,
     pub steps: Steps,
     pub link: Option<Link>,
@@ -170,17 +170,22 @@ impl StaffAccounts {
     }
 
     /// The roles a staff member may hold.
-    pub fn roles(&self) -> &[StaffRole] {
+    pub(crate) fn roles(&self) -> &[StaffRole] {
         &self.roles
     }
 
     /// Everybody of the staff, for a working administrator.
-    pub async fn list(&self, actor: &Actor) -> Result<Vec<Listed>, Refusal> {
-        let accounts = self.directory.accounts().await?;
-        if !is_admin(&accounts, &actor.subject) {
-            return Err(Refusal::Forbidden);
-        }
+    pub(crate) async fn list(&self, actor: &Actor) -> Result<Vec<Listed>, Refusal> {
+        let accounts = self.accounts_for(actor).await?;
         self.listed(&accounts).await
+    }
+
+    /// Everybody as Zitadel has them now, when `actor` is a working administrator among them.
+    async fn accounts_for(&self, actor: &Actor) -> Result<Vec<Account>, Refusal> {
+        let accounts = self.directory.accounts().await?;
+        is_admin(&accounts, &actor.subject)
+            .then_some(accounts)
+            .ok_or(Refusal::Forbidden)
     }
 
     async fn listed(&self, accounts: &[Account]) -> Result<Vec<Listed>, Refusal> {
@@ -212,12 +217,12 @@ impl StaffAccounts {
     }
 
     /// The names of `ids`, for anybody of the staff.
-    pub async fn names(&self, ids: &[String]) -> Result<Vec<(String, String)>, Refusal> {
+    pub(crate) async fn names(&self, ids: &[String]) -> Result<Vec<(String, String)>, Refusal> {
         Ok(self.directory.names(ids).await?)
     }
 
     /// Makes a change to its end, though the caller hangs up: half a change is worse than an unread answer.
-    pub async fn change(
+    pub(crate) async fn change(
         self: &Arc<Self>,
         actor: Actor,
         change: Change,
@@ -231,11 +236,10 @@ impl StaffAccounts {
 
     async fn make(&self, actor: Actor, change: Change, reason: String) -> Result<Done, Refusal> {
         let reason = one_line(&reason, 300)?;
+        // Asked before the wait too: nobody else makes an administrator wait.
+        self.accounts_for(&actor).await?;
         let _alone = self.ledger.alone().await?;
-        let accounts = self.directory.accounts().await?;
-        if !is_admin(&accounts, &actor.subject) {
-            return Err(Refusal::Forbidden);
-        }
+        let accounts = self.accounts_for(&actor).await?;
         // What was done past the console is told now: after this change the record would say the same as Zitadel.
         self.compare(&accounts).await?;
         match change {
@@ -277,6 +281,11 @@ impl StaffAccounts {
                 let account = found(&accounts, &user_id)?;
                 if account.state() != StaffState::Active {
                     return Err(Refusal::NotActive);
+                }
+                // The link opens the account: whoever may not give the data roles does not reach them by it either.
+                let holds_data = !self.ledger.data_roles(&user_id).await?.is_empty();
+                if holds_data && !self.ledger.masters().await?.contains(&actor.subject) {
+                    return Err(Refusal::Forbidden);
                 }
                 self.link_to_a_new_password(account, actor, reason).await
             }

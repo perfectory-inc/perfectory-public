@@ -47,6 +47,7 @@ pub mod nts;
 pub mod organization;
 pub mod paper_check;
 pub mod papers;
+pub mod password_watch;
 mod refusal;
 pub mod roster;
 mod routes;
@@ -914,11 +915,11 @@ fn identity(
     )?)))
 }
 
-/// The sign-in directory the settings name: none without its URL, and then all three.
+/// The members' organization's user manager, and that organization: none without its URL, and then all three.
 ///
 /// # Errors
 /// The URL comes without the token or the organization, the issuer has no host, or the HTTP client cannot be built.
-fn logins(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<dyn link::Logins>>> {
+fn user_manager(settings: &MemberApiSettings) -> anyhow::Result<Option<(zitadel::Api, String)>> {
     let Some(url) = &settings.zitadel_url else {
         return Ok(None);
     };
@@ -932,10 +933,7 @@ fn logins(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<dyn link::L
         .and_then(|issuer| issuer.host_str().map(str::to_owned))
         .context("the issuer names no host")?;
     let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
-    Ok(Some(Arc::new(link::ZitadelLogins::new(
-        api,
-        organization.clone(),
-    ))))
+    Ok(Some((api, organization.clone())))
 }
 
 /// The members' sign-in the settings name: none without the login client's token.
@@ -1024,7 +1022,13 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         .await?,
     );
     canary::make(&pool, &*vault).await?;
-    let logins = logins(settings)?;
+    let logins = user_manager(settings)?.map(|(api, organization)| -> Arc<dyn link::Logins> {
+        Arc::new(link::ZitadelLogins::new(api, organization))
+    });
+    if let Some((api, organization)) = user_manager(settings)? {
+        let watch = password_watch::PasswordWatch::new(api, organization, pool.clone());
+        tokio::spawn(watch.run());
+    }
     // One registry, so a claim's 진위확인 and a listing's 상태조회 share the tax office's one pace.
     let tax_office = settings
         .data_go_kr_service_key

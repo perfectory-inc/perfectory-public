@@ -278,6 +278,9 @@ done
 if grep -q failed <<<"$staff_rows"; then exit 1; fi
 [[ "$(old_members -d identity <<<"SELECT count(*) FROM identity.audit_event told WHERE told::text ~ 'code=|example\.test'")" == 0 ]]
 if compose logs identity-api | grep -E 'code=|differ'; then exit 1; fi
+# The members' passwords are looked at a minute after the member service starts, and what the login server answers is read.
+if compose logs member-api | grep "set past the member service"; then exit 1; fi
+compose logs member-api | grep "passwords held against the audit"
 # A run of the configuration after it leaves the rights the console gave.
 rights() { at "$ISSUER_HOST" /zitadel.authorization.v2.AuthorizationService/ListAuthorizations --header "Authorization: Bearer $TF_VAR_admin_token" --json '{}' |
   jq -c '[.authorizations[] | [.user.id, .project.id, .state, ([.roles[]?.key] | sort)]] | sort'; }

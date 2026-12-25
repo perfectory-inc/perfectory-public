@@ -73,7 +73,7 @@ fn strange<'a>(
 
 impl StaffAccounts {
     /// Looks once a day for as long as the program runs, from a day after the last look, whichever copy made it.
-    pub async fn look_daily(self: Arc<Self>) {
+    pub(crate) async fn look_daily(self: Arc<Self>) {
         loop {
             let wait = match self.look_when_due().await {
                 Ok(wait) => wait,
@@ -166,7 +166,7 @@ impl StaffAccounts {
         let settings = &self.directory.settings;
         let mut found = 0;
         for account in accounts {
-            let history = self.directory.history(&account.user_id).await?;
+            let history = self.directory.history(&account.user_id, since).await?;
             let asked = asked.get(&account.user_id).map_or(&[][..], Vec::as_slice);
             let setters = [settings.login_pages.as_str(), account.user_id.as_str()];
             for event in strange(&history, since, setters, &settings.user, asked) {
@@ -200,7 +200,7 @@ impl StaffAccounts {
 }
 
 /// An invitation that made no account: it held nothing before, and Zitadel never had it.
-fn never_was(known: &Recorded) -> bool {
+const fn never_was(known: &Recorded) -> bool {
     matches!(known, Recorded::Unsettled { before, .. } if !before.console && before.roles.is_empty())
 }
 

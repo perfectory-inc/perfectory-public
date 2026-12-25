@@ -404,13 +404,17 @@ impl Directory {
         Ok(names)
     }
 
-    /// What was done to the account and by whom, newest first. It carries no password, and no hash of one.
-    pub async fn history(&self, user_id: &str) -> Result<Vec<Event>, Failure> {
+    /// What was done to the account and by whom, newest first and at least back to `since`. It carries no password, and no hash of one.
+    pub async fn history(
+        &self,
+        user_id: &str,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Event>, Failure> {
         let path = format!("management/v1/users/{user_id}/changes/_search");
         let body = json!({"query": {"limit": PAGE}});
         let answer = self.post("ListUserChanges", &path, &body).await?;
         let lines = answer["result"].as_array().map_or(&[][..], Vec::as_slice);
-        lines
+        let events = lines
             .iter()
             .map(|line| {
                 Some(Event {
@@ -419,10 +423,14 @@ impl Directory {
                     by: line["editorId"].as_str().unwrap_or_default().to_owned(),
                 })
             })
-            .collect::<Option<_>>()
+            .collect::<Option<Vec<_>>>()
             .ok_or(Failure::Unexpected(
                 "a line of a history without a time or a kind",
-            ))
+            ))?;
+        if events.len() as u64 >= PAGE && events.iter().all(|event| event.at >= since) {
+            return Err(Failure::Unexpected("a history longer than one answer"));
+        }
+        Ok(events)
     }
 }
 
