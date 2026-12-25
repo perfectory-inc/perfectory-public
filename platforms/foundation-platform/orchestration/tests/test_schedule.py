@@ -64,10 +64,7 @@ class Placing(unittest.TestCase):
             quarter, _ = schedule.placed(name, {"every": "15 minutes"}, None)
             self.assertRegex(quarter, r"^([0-9]|1[0-4])-59/15 \* \* \* \*$")
 
-    def test_a_window_may_start_at_a_contract_s_hour_and_a_table_s_day_is_its_own(self):
-        cron, _ = schedule.placed("x", {"every": "day", "window": {"from_hour_of": "h", "hours": 1, "timezone": "UTC"}},
-                                  {"h": 17}.get)
-        self.assertEqual(cron.split()[1], "17")
+    def test_a_table_s_day_is_its_own_and_a_window_is_inside_the_day(self):
         day = {"cron": "0 0 * * *", "timezone": "Asia/Seoul"}
         self.assertEqual(schedule.placed("x", {"every": "day", "at": "d"}, {"d": day}.get), ("0 0 * * *", "Asia/Seoul"))
         for window in ({"from": 24, "hours": 1, "timezone": "UTC"}, {"from": 3, "hours": 0, "timezone": "UTC"}):

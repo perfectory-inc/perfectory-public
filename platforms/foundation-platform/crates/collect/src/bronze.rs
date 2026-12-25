@@ -79,6 +79,10 @@ pub async fn objects_of<'a>(
         .collect()
 }
 
+/// What lands lines as they come.
+pub type LineWriter<'a> =
+    JsonLinesWriter<'a, dyn BronzeIngestUnitOfWork + 'a, dyn ObjectStorageService + 'a>;
+
 /// The Bronze source of one dataset in one run.
 pub struct Bronze<'a> {
     /// What the dataset gave before, and what this run adds.
@@ -149,18 +153,48 @@ impl<'a> Bronze<'a> {
     pub async fn file(&mut self, id: &str, bytes: Vec<u8>, _whole: Whole) -> anyhow::Result<()> {
         let format = self.format_of(&bytes);
         let item = self.dataset.edition_id(id);
-        let (operation, at) = (self.dataset.operation(), self.at);
         let identity = self.identity(self.dataset.leaf(), format.extension());
+        let file = ProviderFile {
+            name: format!("{item}.{}", format.extension()),
+            id: item.clone(),
+        };
+        let landed = self
+            .named_by_bytes(identity, bytes, format.content_type(), Some(file))
+            .await?;
+        self.saw(&item, &landed.checksum_sha256, landed.run_id, landed.new)
+            .await
+    }
+
+    /// Lands one page of a list as the provider sent it, named by the dataset, the page and the bytes: a page that is as it
+    /// was is the same object.
+    ///
+    /// # Errors
+    /// The ledger or the store refuses.
+    pub async fn listing(&mut self, page: u32, answer: Vec<u8>) -> anyhow::Result<()> {
+        let item = format!("{}-{page:04}", self.dataset.leaf());
+        let identity = self.identity(item.clone(), "json");
+        let landed = self
+            .named_by_bytes(identity, answer, "application/json", None)
+            .await?;
+        self.saw(&item, &landed.checksum_sha256, landed.run_id, landed.new)
+            .await
+    }
+
+    async fn named_by_bytes(
+        &self,
+        identity: PublicDataBulkFileIdentity,
+        bytes: Vec<u8>,
+        content_type: &str,
+        provider_file: Option<ProviderFile>,
+    ) -> anyhow::Result<Landed> {
+        let at = self.at;
         let source = self.spec.catalog_entry(self.dataset, at)?;
         let landing = Landing {
             source: &source,
             trigger: IngestionTrigger::Scheduled,
-            run_params: json!({"operation": operation, "objects": 1}),
+            run_params: json!({"operation": identity.operation, "objects": 1}),
             records: None,
-            provider_file: Some(ProviderFile {
-                name: format!("{item}.{}", format.extension()),
-                id: item.clone(),
-            }),
+            provider_file,
             at,
         };
         let plan = |run: IngestionRunId| {
@@ -170,9 +204,9 @@ impl<'a> Bronze<'a> {
                 ingestion_run_id: run,
                 identity,
                 raw_payload: bytes,
-                content_type: format.content_type().to_owned(),
+                content_type: content_type.to_owned(),
             })
-            .with_context(|| format!("failed to plan the Bronze object of {item}"))?;
+            .with_context(|| format!("failed to plan a Bronze object of {}", source.slug))?;
             plan.object_key =
                 build_bronze_content_object_key(&plan.object_key, &plan.checksum_sha256)
                     .with_context(|| {
@@ -180,9 +214,7 @@ impl<'a> Bronze<'a> {
                     })?;
             Ok(plan)
         };
-        let landed = land_file(self.ledger, self.storage, landing, plan).await?;
-        self.saw(&item, &landed.checksum_sha256, landed.run_id, landed.new)
-            .await
+        land_file(self.ledger, self.storage, landing, plan).await
     }
 
     /// The bytes [`Self::file`] landed last as `id`; none when it never did.
@@ -293,6 +325,34 @@ impl<'a> Bronze<'a> {
             .await?;
         self.landed += usize::from(object.new);
         Ok(())
+    }
+
+    /// Lands the lines of answers as they come, an object every few minutes, numbered in the run (`<dataset>-<nnn>`). What
+    /// they tell is counted by the next [`Seen::load_answers`]; what landed is told to [`Self::came`].
+    ///
+    /// # Errors
+    /// The dataset is no board, or the writer's contract does not read.
+    pub fn lines_as_they_come(&self) -> anyhow::Result<LineWriter<'a>> {
+        let dataset = self.dataset;
+        JsonLinesWriter::new(
+            LineObjects {
+                source: self.spec.catalog_entry(dataset, self.at)?,
+                operation: &dataset.posts()?.operation,
+                collected_at: self.at,
+                file_id: Box::new(|number| format!("{}-{number:03}", dataset.leaf())),
+                content_qualified: true,
+                params: Box::new(|| JsonValue::Null),
+            },
+            Target::Live {
+                uow: self.ledger,
+                storage: self.storage,
+            },
+        )
+    }
+
+    /// Counts what [`Self::lines_as_they_come`] landed.
+    pub fn came(&mut self, objects: &[LineObject]) {
+        self.landed += objects.iter().filter(|object| object.new).count();
     }
 
     async fn lines(

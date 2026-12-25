@@ -23,8 +23,6 @@ CONTRACT = PLATFORM / "config" / "ledger-database.contract.json"
 LANE_COMMANDS = {
     "collect": {"crates/collect/src/run.rs": {"connect"}},
     "collect-juso-electronic-map": {f"{SERVICE}/juso_electronic_map_collect.rs": {"connect"}},
-    "collect-industrial-land-sale-notices": {f"{SERVICE}/industrial_land_sale_notice_collect.rs": {"connect"}},
-    "collect-industrial-complex-notice-attachments": {f"{SERVICE}/industrial_complex_notice_collect.rs": {"connect"}},
     # Its children open the steward database one step at a time.
     "run-lineage-stewardship": {f"{SERVICE}/lineage_review_items_load.rs": {"connect"},
                                 f"{SERVICE}/lineage_steward_fold.rs": {"connect"}},

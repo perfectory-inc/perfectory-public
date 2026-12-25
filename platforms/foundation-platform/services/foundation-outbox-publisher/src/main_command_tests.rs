@@ -151,20 +151,6 @@ fn load_data_go_kr_onbid_silver_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The collecting half of the industrial land sale notice lane; its Silver half is
-/// a contract entry of the file data part.
-#[test]
-fn industrial_land_sale_notice_commands_are_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "collect-industrial-land-sale-notices"
-        ])?,
-        Command::CollectIndustrialLandSaleNotices
-    );
-    Ok(())
-}
-
 #[test]
 fn derive_parcel_lineage_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
@@ -604,14 +590,7 @@ fn export_industrial_complex_bronze_raw_jsonl_command_is_explicit() -> anyhow::R
 }
 
 #[test]
-fn industrial_complex_address_source_commands_are_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "collect-industrial-complex-notice-attachments",
-        ])?,
-        Command::CollectIndustrialComplexNoticeAttachments
-    );
+fn build_industrial_complex_address_resolution_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
             "foundation-outbox-publisher",
