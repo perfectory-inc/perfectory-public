@@ -9,6 +9,7 @@ is not installed.
 """
 
 import datetime
+import types
 import unittest
 
 import test_dagster_aws_collectors as collectors  # noqa: E402
@@ -49,6 +50,29 @@ class EveryLaneIsHeldToItsCadence(unittest.TestCase):
                     elif "tiles" not in lane:
                         self.assertEqual((policy.deadline_cron, policy.timezone), collect_lane.beat(lane))
         self.assertTrue(windows, "some load states the window its outcome changes in, so the window is read")
+
+    def test_the_console_s_judgement_finds_the_lane_of_everything_the_real_definitions_hold_to_a_rule(self):
+        # 2026-12-25: `source_read/<job>` has a rule and no op; one of them late stopped every tick's judgement.
+        from dagster import DagsterInstance
+
+        from foundation_dagster import alerts, data_status
+
+        module, collect_lane = collectors.load()
+        graph = module.defs.get_repository_def().asset_graph
+        late = types.SimpleNamespace(freshness_state=types.SimpleNamespace(value="FAIL"),
+                                     updated_at=datetime.datetime.now(datetime.timezone.utc))
+        state = {"failed": {}, "check_failed": {}, "named_by": {}, "behind_read": 0.0}
+        held = {key: late for key in graph.get_all_asset_keys() if graph.get(key).freshness_policy is not None}
+        self.assertTrue([key for key in held if not graph.get(key).assets_def.is_executable])
+        with DagsterInstance.ephemeral() as instance:
+            facts = alerts.data_facts(instance, graph, held, state, 0.0)
+            self.assertEqual(facts["unowned"], set())
+            answer = data_status.judge(facts, collect_lane.contract())
+            self.assertEqual([step for step in answer["steps"] if step["state"] == data_status.UNJUDGED], [])
+            # And whatever else is in the graph, a rule or none, or left it since, names something.
+            gone = {key.to_user_string(): 0.0 for key in graph.get_all_asset_keys()} | {"gone/table": 0.0}
+            facts = alerts.data_facts(instance, graph, {}, {**state, "behind": gone}, 2 * alerts.BEHIND_FOR.total_seconds())
+            self.assertIn("gone/table", facts["unowned"])
 
 
 if __name__ == "__main__":

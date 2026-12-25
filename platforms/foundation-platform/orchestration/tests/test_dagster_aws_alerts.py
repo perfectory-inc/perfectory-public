@@ -124,6 +124,25 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertNotIn(failed.run_id, " ".join(self.texts()))
         self.assertIn(again.run_id, self.texts()[-1])
 
+    def test_a_data_status_not_written_for_a_while_is_one_incident_and_written_again_ends_it(self):
+        from dagster import Definitions
+
+        repository = Definitions(assets=[]).get_repository_def()
+        cursor, minute = self.tick(repository), 60.0
+        with mock.patch.object(self.alerts.data_status, "write", side_effect=OSError("no database")) as write, \
+                mock.patch.object(self.alerts, "get_current_timestamp") as clock:
+            for at in range(1, 40):
+                clock.return_value = 1_800_000_000.0 + at * minute
+                if at == 30:
+                    write.side_effect = None
+                cursor = self.tick(repository, cursor)
+                self.assertEqual(len(self.topic.messages), 0 if at < 16 else 1 if at < 30 else 2, at)
+        failed, written = self.texts()
+        self.assertIn("실패: 자료 상태 적기", failed)
+        self.assertIn("OSError", failed)
+        self.assertNotIn("no database", failed)
+        self.assertIn("정상: 자료 상태 적기", written)
+
     def test_a_lane_a_rollback_holds_is_paused_on_the_screen_with_its_reason_and_no_alarm_quotes_it(self):
         from dagster import Definitions, MaterializeResult, asset, materialize
 
@@ -405,7 +424,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
             return MaterializeResult()
 
         paused = {**CONTRACT, "collect": {**CONTRACT["collect"], "lanes": {**CONTRACT["collect"]["lanes"],
-                                                              "x_load": {"started_by": "inputs", "paused": True}}}}
+                                                              "x_load": {**CONTRACT["collect"]["lanes"]["x_load"], "paused": True}}}}
         repository = Definitions(assets=[source, table]).get_repository_def()
         start, hour = 1_800_000_000.0, 3600.0
         with mock.patch.object(self.alerts.collect_lane, "contract", return_value=paused):

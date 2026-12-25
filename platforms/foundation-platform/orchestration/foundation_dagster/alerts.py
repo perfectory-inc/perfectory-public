@@ -25,7 +25,9 @@ that is not fresh:
   again, not when a run succeeds. The incident sensor cannot report itself; its stored state is in Dagster's UI;
 - a lane's shared findings check that failed (findings.py: a skip that holds, a rising share of rejected rows, a
   quarantine or a refusal); it ends when the same check passes again, not when a run succeeds (the run that failed it
-  succeeded too).
+  succeeded too);
+- this sensor's own judgement for the console (tell_data_status) not written for UNWRITTEN_FOR: it failed every minute
+  and only the log said so (2026-12-25). A tick that fails whole is CloudWatch's (contract alarms sensor_ticks_failing).
 
 The incident is named by its lane (the run's `perfectory-platform/lane`; for an asset, the lane of the run that last
 materialized it), else the run's assets, else its job. A lane with an open incident sends nothing more until a run of it
@@ -102,6 +104,9 @@ CHECK_INCIDENT = "check:"
 # An open incident of a load behind its inputs, and of a sensor or schedule whose stored state is not its code's.
 BEHIND_INCIDENT = "behind:"
 DRIFT_INCIDENT = "drift:"
+# How long the console's data status may go unwritten before it is an incident, and what the incident is called.
+UNWRITTEN_FOR = datetime.timedelta(minutes=15)
+DATA_STATUS = "data_status"
 # How long a load may stay behind its inputs with no materialization of it (coordinator 2026-12-10: within a day).
 BEHIND_FOR = datetime.timedelta(days=1)
 # How often the loads' stale status is read: each read asks the event log of every load and its inputs.
@@ -173,6 +178,18 @@ def lane_recovered(name, by):
     return notification(f":white_check_mark: {says(data_status.OK, name)}",
                         f"lane `{name}` · {by} · location `{LOCATION}`",
                         ["dagster", "recovered", name])
+
+
+def data_status_unwritten(why):
+    return notification(f":rotating_light: {data_status.WORDS[data_status.FAILED]}: {data_status.OWN_NAME}",
+                        f"`{DATA_STATUS}` · {why} · location `{LOCATION}`",
+                        ["dagster", "data-status", DATA_STATUS])
+
+
+def data_status_written():
+    return notification(f":white_check_mark: {data_status.WORDS[data_status.OK]}: {data_status.OWN_NAME}",
+                        f"`{DATA_STATUS}` · written again · location `{LOCATION}`",
+                        ["dagster", "recovered", DATA_STATUS])
 
 
 def named(names):
@@ -408,7 +425,10 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
         sent += judge()
     else:
         if state["after"] == (changes[-1][0] if changes else state["after"]):
-            tell_data_status(context, freshness, state)
+            state["unwritten"] = tell_data_status(context, freshness, state)
+            if state["unwritten"] is None:
+                state["written_at"] = started
+    sent += judge_unwritten(state, started)
     context.update_cursor(json.dumps(state, sort_keys=True))
     if not sent:
         return SkipReason(f"{len(changes)} run status change(s), {len(opened)} open incident(s), nothing new")
@@ -429,10 +449,15 @@ def failed_lanes(instance):
 
 def data_facts(instance, asset_graph, freshness, state, now):
     """What data_status.judge reads, from this tick's judges, by lane: the one judge_behind read (a tile bake's assets
-    are not named by theirs), else the asset's op, which a lane names."""
+    are not named by theirs), else the asset's op, which a lane names, or of an asset nothing runs (`source_read/<job>`)
+    its key's last part. An asset held to a rule whose name is no lane of the contract is in `unowned`."""
+    lanes = collect_lane.contract()["collect"]["lanes"]
 
     def lane(asset):
-        return state.get("behind_lanes", {}).get(asset) or asset_graph.get(AssetKey.from_user_string(asset.split("[")[0])).assets_def.node_def.name
+        key = AssetKey.from_user_string(asset.split("[")[0])
+        definition = asset_graph.get(key).assets_def if asset_graph.has(key) else None
+        return state.get("behind_lanes", {}).get(asset) or (
+            definition.node_def.name if definition is not None and definition.is_executable else key.path[-1])
 
     behind, unread = {}, set()
     for asset, since in state.get("behind", {}).items():
@@ -455,6 +480,8 @@ def data_facts(instance, asset_graph, freshness, state, now):
         if by_pnu_rollback.ROLLED_BACK in metadata:
             held[bakes[record.asset_entry.asset_key]] = str(metadata[by_pnu_rollback.ROLLED_BACK].value)
     return {"failed": state["failed"], "held": held, "check_failed": state["check_failed"], "named": state["named_by"],
+            "unowned": {asset for asset in {*state.get("behind", {}), *(key.to_user_string() for key in freshness)}
+                        if lane(asset) not in lanes},
             "stale": {lane(key.to_user_string()): record.updated_at.timestamp() for key, record in freshness.items()
                       if record.freshness_state.value == "FAIL"},
             "behind": behind, "unread": unread, "queue_stuck": queue is not None and not queue[1],
@@ -462,13 +489,27 @@ def data_facts(instance, asset_graph, freshness, state, now):
 
 
 def tell_data_status(context, freshness, state):
-    """The tick's judgement for the console (data_status.py). A database that does not answer fails no alarm: the row's
-    age says it."""
+    """The tick's judgement for the console (data_status.py). A database that does not answer fails no alarm. Answers what
+    kept it from being written, None when it was."""
     try:
         facts = data_facts(context.instance, context.repository_def.asset_graph, freshness, state, get_current_timestamp())
         data_status.write(data_status.judge(facts, collect_lane.contract()), state, operator_requests.connect)
     except Exception as error:  # noqa: BLE001 - whatever it is, the alarms go on
         context.log.warning(f"the data status was not written: {type(error).__name__}")
+        return type(error).__name__
+    return None
+
+
+def judge_unwritten(state, now):
+    """The console's data status not written for UNWRITTEN_FOR opens its incident unless it is open; written again, by the
+    tick that began `now`, ends it. Answers how many it sent."""
+    opened = state["open"]
+    if state.setdefault("written_at", now) == now:
+        return publish(data_status_written()) if opened.pop(DATA_STATUS, None) else 0
+    if now - state["written_at"] < UNWRITTEN_FOR.total_seconds() or DATA_STATUS in opened:
+        return 0
+    opened[DATA_STATUS] = state.get("unwritten") or "not reached"
+    return publish(data_status_unwritten(opened[DATA_STATUS]))
 
 
 def finding_checks(asset_graph):
