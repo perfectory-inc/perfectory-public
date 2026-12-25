@@ -3093,6 +3093,7 @@
       "rt_molit_real_transaction_silver": {
         "role": "silver-rt-molit",
         "command": "run-rt-molit-real-transaction-silver",
+        "after_whole": { "collector": "data_go_kr_rtms_collect", "reason": "A national rebuild reads every month's newest file. The collection adds a newly listed 시군구 to every month it holds, so a rebuild started before that has ended reads those months again after it. The approved rebuilds ask for this lane only once the collector's newest run read its source to the end (approved_rebuilds.py)." },
         "size": "xlarge",
         "handover": "none",
         "state": "table",
