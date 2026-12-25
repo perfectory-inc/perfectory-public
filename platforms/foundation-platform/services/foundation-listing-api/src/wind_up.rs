@@ -2,7 +2,7 @@
 //! back to its owner, and the listings of an office or business that is over end.
 //!
 //! First they go back (`entrust`): the day after the contract's last, or when the brokerage itself is over, whose closing
-//! ends nothing an owner has it sell. One the brokerage listed for an owner who never did ends with its contract. A day
+//! ends nothing an owner has it sell; one it took off the market goes back so. One the brokerage listed for an owner who never did ends with its contract. A day
 //! without the run shows none of them meanwhile (`visible`), and the next day's gives them back.
 //!
 //! An office or business is over when it closed for good, or when no one has been in it for the days one who left may
@@ -60,7 +60,7 @@ pub async fn wind_up(
     let over: Vec<Uuid> = sqlx::query_scalar(
         "SELECT e.listing_id FROM listing.entrusted e JOIN listing.listing l USING (listing_id) \
            LEFT JOIN member.organization_ending o ON o.organization_id = e.organization_id \
-          WHERE l.publication = 'published' \
+          WHERE (l.publication = 'published' OR (e.from_version IS NOT NULL AND l.closed_reason = 'withdrawn')) \
             AND (EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = e.listing_id) \
                  OR (e.from_version IS NOT NULL AND (o.closed OR o.empty_since < now() - make_interval(days => $1)))) \
           ORDER BY e.listing_id",

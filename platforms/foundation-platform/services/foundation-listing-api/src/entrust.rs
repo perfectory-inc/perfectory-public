@@ -82,6 +82,22 @@ fn sold_by(mut body: Fields, way: Way) -> Fields {
     body
 }
 
+/// Whether `member` had the brokerage take `listing_id`, or no owner did: the brokerage listed it itself.
+async fn entrusted_it(
+    reads: &mut PgConnection,
+    listing_id: Uuid,
+    member: Uuid,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT NOT EXISTS (SELECT FROM listing.entrusted WHERE listing_id = $1 AND from_version IS NOT NULL) \
+             OR EXISTS (SELECT FROM listing.entrusted_by WHERE listing_id = $1 AND member_id = $2)",
+    )
+    .bind(listing_id)
+    .bind(member)
+    .fetch_one(reads)
+    .await
+}
+
 /// The brokerage that `request_id` has sell `listing`.
 async fn brokerage_for(tx: &mut PgConnection, listing: &Listing, request_id: Uuid) -> Answer<Uuid> {
     let asked: Option<(Uuid, Uuid, Uuid)> = sqlx::query_as(
@@ -102,7 +118,10 @@ async fn brokerage_for(tx: &mut PgConnection, listing: &Listing, request_id: Uui
             Some(seat) => seat.role == "representative" || listing.owner == Some(member),
             None => false,
         },
-        Some(office) => office.organization_id == brokerage,
+        Some(office) => {
+            office.organization_id == brokerage
+                && entrusted_it(tx, listing.listing_id, member).await?
+        }
         None => false,
     };
     if theirs {
@@ -234,12 +253,11 @@ fn given_back(contract: &Contract, listing: &Listing, entrusted: Entrusted) -> O
         let to = state::next(from.0, from.1, listing.way(), step)?;
         return Some(listing.stepped(step, to));
     };
-    let step = Step::Release {
-        reviewed_fields: contract.reviews_again(&before, &listing.standing),
-    };
+    let reviewed_fields = contract.reviews_again(&before, &listing.standing);
+    let step = Step::Release { reviewed_fields };
     let to = state::next(from.0, from.1, listing.way(), step)?;
     let mut body = sold_by(listing.standing.clone(), Way::Direct);
-    if to.1 == Revision::None {
+    if !reviewed_fields {
         if let Some(checked) = before.get(OWNER_CHECKED) {
             body.insert(OWNER_CHECKED.to_owned(), checked.clone());
         }
@@ -281,7 +299,7 @@ async fn give_back(
     Ok(true)
 }
 
-/// 맡은 매물을 계약이 끝나기 전에 맡긴 분에게 돌려준다. 그사이 고친 내용은 남고, 어디를 얼마나 파는지가 바뀌었으면 심사를 거쳐 다시 보인다. 중개법인이 처음부터 올린 매물이면 끝난다. 의뢰는 그대로다.
+/// 맡은 매물을 계약이 끝나기 전에 맡긴 분에게 돌려준다. 그사이 고친 내용은 남고, 어디를 얼마나 파는지가 바뀌었으면 심사를 거쳐 다시 보인다. 중개법인이 내려 둔 매물이면 내린 채로 돌아가고, 맡긴 분이 고쳐 다시 올린다. 중개법인이 처음부터 올린 매물이면 끝난다. 의뢰는 그대로다.
 #[utoipa::path(
     post,
     path = "/v1/staff/listings/{listing_id}/release",

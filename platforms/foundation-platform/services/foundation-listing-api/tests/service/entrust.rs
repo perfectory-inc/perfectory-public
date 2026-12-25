@@ -302,6 +302,56 @@ async fn the_daily_run_gives_back_what_a_contract_no_longer_covers() -> TestResu
     .await
 }
 
+/// One the brokerage took off the market goes back closed, to be put out again by its owner through a review.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_the_brokerage_took_off_the_market_goes_back_to_its_owner_too() -> TestResult {
+    run_in_production_database("listing_entrust_closed", |admin| async move {
+        let sale = Sale::new(admin).await?;
+        let (stage, listing) = (&sale.stage, sale.listing);
+        let sold = stage.shown(sale.owner, sale.firm, &land()).await?;
+        for (one, reason) in [(listing, "withdrawn"), (sold, "sold")] {
+            sale.entrusted(one).await?;
+            let why = json!({ "reason": reason });
+            stage
+                .step(sale.broker, one, "close", Some(&why))
+                .await?
+                .ok()?;
+            stage.contract_ends(one).await?;
+        }
+        let pool = login(&stage.admin, HOLDER).await?;
+        let contract = Contract::load()?;
+        let released = WoundUp {
+            released: 1,
+            closed: 0,
+        };
+        assert_eq!(wind_up(&pool, &contract, DAYS).await?, released);
+        assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp::default());
+        assert_eq!(sale.whose(sold).await?.0, Some(sale.office));
+        assert_eq!(
+            sale.whose(listing).await?,
+            (Some(sale.firm), Some(sale.owner))
+        );
+        let closed = stage.state(listing).await?;
+        assert_eq!(
+            (closed.0.as_str(), closed.2.as_deref()),
+            ("closed", Some("withdrawn"))
+        );
+        assert!(!stage.sees(As::Guest, listing).await?);
+
+        stage.edit(sale.owner, listing, &land()).await?.ok()?;
+        stage
+            .step(sale.owner, listing, "submit", None)
+            .await?
+            .ok()?;
+        assert!(!stage.sees(As::Guest, listing).await?);
+        stage.decide(listing, &approve(), None).await?.ok()?;
+        assert!(stage.sees(As::Guest, listing).await?);
+        Ok(())
+    })
+    .await
+}
+
 /// A listing goes to the brokerage once, for who may have it sold, while it is out and nothing of it is being changed.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
@@ -365,6 +415,18 @@ async fn a_contract_is_of_a_listing_that_is_out_and_of_who_answers_for_it() -> T
             .await?;
         assert_eq!(stage.entrust(listing, request, RUNS).await?.refused(), (409, "request_ended"));
         assert_eq!(sale.whose(listing).await?.0, Some(sale.office));
+        // Nor one of who never had it sold.
+        let of_another = stage.asks_to_sell(stranger, listing).await?;
+        assert_eq!(stage.entrust(listing, of_another, RUNS).await?.refused(), (409, "not_the_sellers"));
+
+        // Erased with its member, the request is named no more, and the contract runs on.
+        sqlx::query("DELETE FROM member.deal_request WHERE request_id = $1").bind(request).execute(&stage.admin).await?;
+        let named: Option<Uuid> = sqlx::query_scalar("SELECT request_id FROM listing.entrustment WHERE listing_id = $1")
+            .bind(listing)
+            .fetch_one(&stage.admin)
+            .await?;
+        assert_eq!(named, None);
+        assert_eq!(sale.mine(sale.owner, listing).await?["state"]["contract"]["ends_on"].as_str().map(|day| &day[..4]), Some("2999"));
         Ok(())
     })
     .await

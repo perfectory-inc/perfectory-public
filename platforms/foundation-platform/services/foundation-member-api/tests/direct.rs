@@ -1250,6 +1250,10 @@ async fn a_contract_is_seen_by_both_and_the_brokerage_hears_that_its_seller_with
         assert_eq!(rig.get(seller, &mine).await?.1["request"]["contract"], contract);
         let seen = direct.staff(request_id).await?;
         assert_eq!((&seen["contract"], &seen["listing_version"]), (&contract, &json!(2)));
+        // The list says what is sold as the request itself does.
+        let listed = rig.get(&direct.agent, "/v1/staff/deal-requests?side=sell").await?.1;
+        assert_eq!(listed["items"][0]["listing"], seen["listing"]);
+        assert_eq!(seen["listing"]["handled_by"], "platform_brokerage");
         for who in [&direct.agent, &direct.admin] {
             let (status, page) = rig.get(who, held).await?;
             assert_eq!(status, 200, "{page}");
