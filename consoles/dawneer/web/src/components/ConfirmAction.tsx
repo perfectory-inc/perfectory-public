@@ -11,6 +11,8 @@ interface Act {
   /** What to write and who reads it. */
   memoHelp?: string;
   memoOptional?: boolean;
+  /** The most letters the memo may have. */
+  memoMax?: number;
   danger?: boolean;
   /** Names the state staff decide on, such as its version. */
   seen?: string | number | undefined;
@@ -67,6 +69,7 @@ export function ActDialog({
   memo,
   memoHelp,
   memoOptional = false,
+  memoMax,
   danger = false,
   seen,
   onConfirm,
@@ -132,6 +135,7 @@ export function ActDialog({
           <MultilineTextField
             label={memo}
             {...(memoHelp ? { help: memoHelp } : {})}
+            {...(memoMax ? { maxLength: memoMax } : {})}
             required={!memoOptional}
             value={written}
             onChange={setWritten}
