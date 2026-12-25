@@ -12,7 +12,8 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
   lane that names a build in its BUILD setting (run-gold-versions) resolves to the build's stage in the build
   registry (kind_versions_build/kinds.rs: the KindBuild whose job is the build, its stage's module); a build the
   registry gives a dataset folder has that folder's dataset.yaml and SQL files for its entry, and no Rust; another
-  command resolves to the modules its dispatch arm in main.rs calls;
+  command resolves to the modules its dispatch arm in main.rs calls, and reaches the arm of every other command it
+  names (a step it starts as its child);
 - the declared CODE_VERSION of every module its entry reaches (`pub const CODE_VERSION: &str = "<n>";`): a shared
   module that can change rows (the legal-dong code change views, place-id rules, shared SQL) declares one and its
   author raises it, as a Gold's author declares its version; the SQL and data files such a module
@@ -69,6 +70,7 @@ DECLARED = re.compile(r'\bpub(?:\([^)]*\))?\s+const\s+CODE_VERSION\s*:\s*&(?:\'s
 MOD_DECL = re.compile(r'^(\s*(?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;', re.M)
 PATH = re.compile(r'\b(?:crate|super|self|[a-z_][a-z0-9_]*)(?:::[A-Za-z_][A-Za-z0-9_]*)+')
 INCLUDED = re.compile(r'\binclude_(?:str|bytes)!\s*\(\s*"([^"]+)"\s*\)')
+COMMAND_NAME = re.compile(r'"([a-z0-9]+(?:-[a-z0-9]+)+)"')
 TEST_FILE = re.compile(r'(^|/)(tests?\.rs|[^/]*_tests\.rs)$|/tests/')
 # Where a module keeps the rows its tests expect (fixtures_beside).
 FIXTURES = "fixtures"
@@ -243,7 +245,13 @@ def _module_targets(platform: pathlib.Path, crate: str, path: tuple) -> frozense
     text = _code(platform, own) if own else ""
     if not path:
         text = "\n".join(re.findall(r'\buse\s[^;]*;', text, flags=re.S))
-    return frozenset(_targets(platform, crate, path, text))
+    found = _targets(platform, crate, path, text)
+    if crate == ENTRY_CRATE and path:
+        # A lane that starts another command of the binary as its child names it by its name (lineage_stewardship_lane).
+        variants = _dispatch(platform)[0]
+        for command in set(COMMAND_NAME.findall(text)) & set(variants):
+            found |= arm_modules(platform, command)
+    return frozenset(found)
 
 
 def reach(platform: pathlib.Path, entry_modules: set[tuple]) -> set[str]:
@@ -536,14 +544,16 @@ def tree_at(commit: str, into: pathlib.Path, platform: pathlib.Path = PLATFORM_R
 
 
 def uncovered_stages(platform: pathlib.Path = PLATFORM_ROOT) -> list[str]:
-    """The stage modules (*_stage.rs) no lane counts: in no lane's entry and declaring no CODE_VERSION. A change to
-    one would move no lane's version, so CI refuses any (test_code_versions)."""
+    """The stage modules (*_stage.rs) and the modules declaring a CODE_VERSION that no lane counts. A change to one
+    would move no lane's version and leave its old rows served, so CI refuses any (test_code_versions)."""
     counted = set()
     for lane in lanes(platform).values():
         found = parts(platform, lane)
         counted |= set(found["entry"]) | set(found["declared"])
-    stages = sorted(path.relative_to(platform).as_posix() for path in (platform / "crates").rglob("*_stage.rs"))
-    return [stage for stage in stages if stage not in counted and not _declared(platform, stage)]
+    sources = sorted(path.relative_to(platform).as_posix() for folder in ("crates", "services")
+                     for path in (platform / folder).rglob("*.rs"))
+    return [source for source in sources if source not in counted and not TEST_FILE.search(source)
+            and (source.endswith("_stage.rs") or _declared(platform, source))]
 
 
 def lanes(platform: pathlib.Path) -> dict:
