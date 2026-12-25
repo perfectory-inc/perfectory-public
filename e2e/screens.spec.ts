@@ -42,7 +42,8 @@ test("패널: 주소 그대로 열리고, 뒤로 가기·새로 고침·닫기�
   await page.goBack();
   await expect.poll(() => stack(page)).toBe(parcel);
   await page.reload();
-  await expect(panel("필지")).toBeVisible();
+  // The server draws the panel before it listens: what it says once it has asked is the browser's own.
+  await expect(panel("필지").getByRole("button", { name: "다시 불러오기" })).toBeVisible();
   // On a phone a parcel leaves half of the map, and closes as a sheet does.
   if (isMobile) await panel("필지").getByRole("button", { name: "닫기" }).click();
   else await page.keyboard.press("Escape");

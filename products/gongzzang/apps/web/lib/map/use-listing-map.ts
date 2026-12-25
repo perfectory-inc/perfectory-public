@@ -54,8 +54,13 @@ const holds = (box: Box | null, now: Box) => {
   return x > box[0] && x < box[2] && y > box[1] && y < box[3];
 };
 
+type At = Pick<Spot, "lat" | "lon">;
+/** Some ten metres apart: the same place. */
+const near = (one: At, other: At) =>
+  Math.abs(one.lat - other.lat) + Math.abs(one.lon - other.lon) < 1e-4;
+
 /** Tells the list what the map shows. Only a visitor's own move changes it: a panel that opens does not. */
-function followMap(
+export function followMap(
   map: naver.maps.Map,
   container: HTMLElement,
   quiet: RefObject<boolean>,
@@ -72,12 +77,10 @@ function followMap(
     quiet.current = false;
     const center = map.getCenter() as naver.maps.LatLng;
     const spot = { lat: center.y, lon: center.x, zoom: map.getZoom() };
-    const moved =
-      spot.zoom !== start.zoom ||
-      Math.abs(spot.lat - start.lat) + Math.abs(spot.lon - start.lon) > 1e-4;
-    if (!moved && !useMapStore.getState().spot) return;
+    const before = useMapStore.getState();
+    if (spot.zoom === start.zoom && near(spot, start) && !before.spot) return;
     useMapStore.setState({ spot });
-    if (addressed.current) changeFind({ spot });
+    if (addressed.current && !(before.me && near(spot, before.me))) changeFind({ spot });
   };
   const listener = naver.maps.Event.addListener(map, "idle", settled);
   settled();

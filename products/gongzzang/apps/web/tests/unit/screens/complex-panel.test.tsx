@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ComplexInfo, ComplexInfoSchema, complexQuery } from "@/lib/api/complexes";
 import ComplexPanel from "@/screens/find/complex-panel";
 import { words } from "@/tests/show";
@@ -10,11 +10,16 @@ vi.mock("@/lib/public-env", () => ({
   env: {
     NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test",
     NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: "https://profiles.example.test",
+    NEXT_PUBLIC_PLATFORM_API_BASE_URL: "https://api.example.test",
   },
 }));
 vi.mock("@/lib/panel/use-panel-way", () => ({ usePanelWay: () => ({}) }));
 
 const COMPLEX_ID = "7df3859c-1e0a-51fa-8b7d-9a1c2e3f4a5b";
+
+// No answer yet for what the panel asks on its own: a test that reads it answers it.
+beforeEach(() => vi.stubGlobal("fetch", () => new Promise(() => {})));
+afterEach(() => vi.unstubAllGlobals());
 
 /** Through the schema, as production does: a test cannot assert a shape the API layer would never produce. */
 function complexInfo(overrides: Record<string, unknown> = {}): ComplexInfo {
@@ -185,6 +190,56 @@ describe("what a complex's notices state", () => {
   it("shows nothing for a complex with no admitted facts", () => {
     show(complexInfo({ document_facts: { ...facts(), kinds: {} } }));
     expect(screen.queryByRole("heading", { name: "토지이용계획" })).toBeNull();
+  });
+});
+
+describe("what factories near a complex sold for", () => {
+  const region = { legal_dong_code: "9999900501", name: "가상동" };
+  const answer = (body: unknown) => {
+    const asked = vi.fn(async (_: URL) => Response.json(body));
+    vi.stubGlobal("fetch", asked);
+    return asked;
+  };
+
+  it("asks for every part of the complex, and says whose deals they are", async () => {
+    const asked = answer({
+      regions: [region, { legal_dong_code: "9999900502", name: "나상동" }],
+      years: [2097, 2099].map((year) => ({
+        year,
+        deal_count: 3,
+        land_price_per_m2_10k_krw: 100,
+      })),
+      recent: [
+        {
+          legal_dong_code: "9999900501",
+          deal_date: "2099-03-02",
+          deal_amount_10k_krw: 250_000,
+          land_area_m2: 1000,
+          building_area_m2: null,
+          land_use: null,
+          share_dealing_type: "지분",
+        },
+      ],
+    });
+    show(complexInfo({ part_complex_ids: ["part-2"] }));
+    const deals = within(part("근처 공장 실거래"));
+    expect(await deals.findByText(/^가상동 외 1곳의 공장과 창고 거래예요/)).toBeVisible();
+    expect(asked.mock.calls[0]?.[0].searchParams.get("complex_ids")).toBe(`${COMPLEX_ID},part-2`);
+    expect(deals.getByRole("img", { name: /2097년 .*2099년 / })).toBeVisible();
+    expect(deals.getByText("25억원")).toBeVisible();
+    expect(deals.getByText("지분")).toBeVisible();
+  });
+
+  it("tells a complex whose 동 is not known from one where nothing sold", async () => {
+    answer({ regions: [], years: [], recent: [] });
+    show(complexInfo());
+    expect(await screen.findByText("이 단지가 있는 동을 아직 확인하지 못했어요")).toBeVisible();
+  });
+
+  it("says nothing sold only where the 동 is known", async () => {
+    answer({ regions: [region], years: [], recent: [] });
+    show(complexInfo());
+    expect(await screen.findByText("신고된 공장 거래가 없어요")).toBeVisible();
   });
 });
 

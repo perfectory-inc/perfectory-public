@@ -93,6 +93,8 @@ export const ComplexInfoSchema = z.object({
   development_purpose_raw: z.string().nullish(),
   invited_industries_raw: z.string().nullish(),
   document_facts: ComplexDocumentFactsSchema.nullish(),
+  /** The ids of its parts, for what is asked by where a complex stands: one drawn by its parts stands only there. */
+  part_complex_ids: z.array(z.string()).nullish(),
 });
 
 export type ComplexInfo = z.infer<typeof ComplexInfoSchema>;
@@ -119,6 +121,7 @@ export async function fetchComplex(
     lakehouse_complex_id: a.complex_id,
     area_m2: wholeSquareMetres(a.official_area_sqm),
     document_facts: profile.document_facts,
+    part_complex_ids: entry.part_complex_ids,
   });
 }
 

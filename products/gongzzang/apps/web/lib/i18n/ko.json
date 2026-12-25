@@ -291,11 +291,8 @@
     }
   },
   "bookmark": {
-    "added": "관심 매물에 담았어요",
     "removed": "관심 매물에서 뺐어요",
     "error": "관심 매물을 바꾸지 못했어요",
-    "ariaAdd": "관심 매물에 담기",
-    "ariaRemove": "관심 매물에서 빼기",
     "page": {
       "title": "관심 매물",
       "description": "담아 둔 매물이에요."
@@ -306,8 +303,7 @@
       "gone": "더 이상 볼 수 없는 매물이에요.",
       "remove": "빼기",
       "listingFailed": "이 매물을 불러오지 못했어요"
-    },
-    "ariaLoadFailed": "관심 매물인지 불러오지 못했어요. 다시 시도"
+    }
   },
   "meta": {
     "title": "공짱 — 산업용 부동산 정보",

@@ -2,9 +2,6 @@
 "use client";
 
 import {
-  Accordion,
-  Alert,
-  Button,
   InfoList,
   Panel,
   PanelSection,
@@ -14,31 +11,25 @@ import {
   TextButton,
   toast,
 } from "@perfectory/ui";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { parcelPlaceQuery } from "@/features/parcel";
-import { FOLDS, type Parcel, type ParcelFact } from "@/features/parcel/fact";
-import { FACTS } from "@/features/parcel/facts";
+import type { Parcel } from "@/features/parcel/fact";
 import { courtAuction } from "@/features/parcel/facts/court-auction";
 import { listings } from "@/features/parcel/facts/listings";
 import { ListingRows } from "@/features/parcel/facts/listings/rows";
 import { publicAuction } from "@/features/parcel/facts/public-auction";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
-import { NearDeals, OwnDeals } from "@/features/parcel/facts/real-transaction/deals";
-import type { RealTransaction } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
 import { jibunOf, mainZoning, type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
 import { formatAreaM2 } from "@/lib/listings/format";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { Deals, Folds, Lost, useFolded } from "./land-facts";
 import { Sales } from "./sale-rows";
 import { ShareButton } from "./share";
 
-const FOLDED = FACTS.filter((fact) => fact.fold);
-const APART = [listings, courtAuction, publicAuction, realTransaction] as const;
-/** 필지 판에서 바로 보이는 실거래. */
-const DEALS = 3;
 const won = new Intl.NumberFormat("ko-KR", { notation: "compact", maximumFractionDigits: 1 });
 
 /** 땅 하나: 여기 나온 매물, 경매와 공매, 실거래, 그리고 공공 기록에 적힌 땅과 건물. */
@@ -53,7 +44,7 @@ export default function ParcelPanel({ id: pnu }: { readonly id: string }): React
     useQuery(publicAuction.query(pnu)),
     useQuery(realTransaction.query(pnu)),
   ];
-  const folded = useQueries({ queries: FOLDED.map((fact) => fact.query(pnu)) });
+  const folded = useFolded(pnu);
   if (!read.data)
     return (
       <WaitingPanel
@@ -71,8 +62,11 @@ export default function ParcelPanel({ id: pnu }: { readonly id: string }): React
       </PanelSection>
       <Lost
         reads={[
-          ...APART.map((fact, at) => ({ fact, read: [here, court, onbid, deals][at] })),
-          ...FOLDED.map((fact, at) => ({ fact, read: folded[at] })),
+          { fact: listings, read: here },
+          { fact: courtAuction, read: court },
+          { fact: publicAuction, read: onbid },
+          { fact: realTransaction, read: deals },
+          ...folded,
         ]}
       />
       {!here.isError && (
@@ -167,106 +161,6 @@ function Head({
       />
     </Stack>
   );
-}
-
-type Read = ReturnType<typeof useQueries<ReturnType<ParcelFact["query"]>[]>>[number];
-
-/** 읽지 못한 것들의 이름. 말없이 빠지면 이 땅에 없는 것으로 읽혀요. */
-function Lost({
-  reads,
-}: {
-  readonly reads: readonly {
-    readonly fact: Pick<ParcelFact, "text">;
-    readonly read: Pick<Read, "isError" | "data" | "refetch"> | undefined;
-  }[];
-}) {
-  const t = useTranslations("find.parcel");
-  const lost = reads.filter(({ read }) => read?.isError && read.data === undefined);
-  if (lost.length === 0) return null;
-  const again = () => {
-    for (const { read } of lost) void read?.refetch();
-  };
-  return (
-    <PanelSection>
-      <Stack gap="12">
-        <Alert color="red" icon="warning" title={t("lost")}>
-          {lost.map(({ fact }) => fact.text.name).join(" · ")}
-        </Alert>
-        <Button block size="s" color="neutral" variant="weak" onPress={again}>
-          {t("again")}
-        </Button>
-      </Stack>
-    </PanelSection>
-  );
-}
-
-/** 이 땅의 거래가 먼저이고, 없으면 같은 동의 공장·창고 거래예요. */
-function Deals({ pnu, data }: { readonly pnu: string; readonly data: RealTransaction }) {
-  const t = useTranslations("find.parcel");
-  const { push } = usePanelStack();
-  const own = data.transactions.length > 0;
-  if (!own && data.comparables.length === 0) return null;
-  const count = data.transactionTotal + data.comparables.length;
-  return (
-    <PanelSection
-      title={t("deals")}
-      side={
-        <Text typography="caption" color="tertiary">
-          {t(own ? "dealsHere" : "dealsNear")}
-        </Text>
-      }
-    >
-      <Stack gap="16">
-        {own ? <OwnDeals data={data} only={DEALS} /> : <NearDeals data={data} only={DEALS} />}
-        <Button
-          block
-          color="neutral"
-          variant="weak"
-          onPress={() => push({ kind: "parcel", id: pnu, view: "trades" })}
-        >
-          {t("allDeals", { count })}
-        </Button>
-      </Stack>
-    </PanelSection>
-  );
-}
-
-/** 접힌 줄 일곱. 줄에 모인 것을 다 읽어야 요점을 말하니, 그때까지는 자리만 보여요. */
-function Folds({ parcel, reads }: { readonly parcel: Parcel; readonly reads: readonly Read[] }) {
-  const t = useTranslations("find.parcel");
-  const words = useTranslations("parcel");
-  const items = FOLDS.flatMap((id) => {
-    const here = FOLDED.map((fact, at) => ({ fact, read: reads[at] })).filter(
-      ({ fact }) => fact.fold?.under === id,
-    );
-    const title = t(`fold.${id}`);
-    if (here.some(({ read }) => read?.isPending)) {
-      return [{ id: `${id}-waiting`, title, summary: t("reading"), children: <Skeleton /> }];
-    }
-    const said = here.flatMap(({ fact, read }) => {
-      const say = fact.fold?.say(read?.data, parcel, (key, values) =>
-        words(`${fact.id}.${key}`, values),
-      );
-      return say ? [{ id: fact.id, ...say }] : [];
-    });
-    if (said.length === 0) return [];
-    return [
-      {
-        id,
-        title,
-        summary: said.flatMap(({ summary }) => summary || []).join(" · ") || t("look"),
-        open: said.some(({ open }) => open),
-        children: (
-          <Stack gap="24">
-            {said.map((one) => (
-              <div key={one.id}>{one.content}</div>
-            ))}
-          </Stack>
-        ),
-      },
-    ];
-  });
-  return <Accordion items={items} />;
 }
 
 function CopyNumber({ pnu }: { readonly pnu: string }) {

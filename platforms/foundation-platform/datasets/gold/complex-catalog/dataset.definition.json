@@ -131,6 +131,10 @@
             {
               "path": "complexes[].parent_official_complex_code",
               "required": false
+            },
+            {
+              "path": "complexes[].part_complex_ids",
+              "required": false
             }
           ]
         }

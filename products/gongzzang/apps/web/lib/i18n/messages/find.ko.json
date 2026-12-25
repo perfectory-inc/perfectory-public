@@ -163,6 +163,7 @@
       "unsaid": "정보 없음",
       "tab": {
         "about": "단지 정보",
+        "trades": "실거래",
         "plan": "토지이용계획",
         "industries": "업종"
       },
@@ -200,12 +201,120 @@
         "pages": "{first}–{last}쪽",
         "original": "원문 {label}"
       },
-      "areaOf": "지정면적 {area}"
+      "areaOf": "지정면적 {area}",
+      "deals": {
+        "title": "근처 공장 실거래",
+        "side": "땅 3.3㎡당, 해마다 가운데 값",
+        "where": "{places}의 공장과 창고 거래예요. 단지 안의 것만 모은 값이 아니에요.",
+        "andMore": "{one} 외 {count, number}곳",
+        "trend": "땅 3.3㎡당 값: {years}",
+        "year": "{year}년 {price}",
+        "going": "{year}년은 아직 끝나지 않아 바뀔 수 있어요.",
+        "land": "땅 {area}",
+        "building": "건물 {area}",
+        "more": "최근 거래 {count, number}건 모두 보기",
+        "unknown": "이 단지가 있는 동을 아직 확인하지 못했어요",
+        "none": "신고된 공장 거래가 없어요",
+        "failed": "실거래를 불러오지 못했어요",
+        "again": "다시 불러오기"
+      }
     },
     "listing": {
       "title": "매물",
       "none": "매물을 찾을 수 없어요",
-      "noneWhat": "팔렸거나 내려간 매물일 수 있어요."
+      "noneWhat": "팔렸거나 내려간 매물일 수 있어요.",
+      "titleOf": "{kind} {deal}",
+      "report": "신고하기",
+      "negotiable": "값을 협의할 수 있어요",
+      "posted": "{day}에 올림",
+      "leaseback": "팔고 월세로 더 쓰기",
+      "byMember": "사업자 인증을 마친 회원이 직접 올렸어요",
+      "byOffice": "{office}에서 올렸어요",
+      "asPyeong": "평으로 보기",
+      "asM2": "㎡로 보기",
+      "tabs": "매물 자세히",
+      "tab": {
+        "deal": "거래",
+        "facility": "시설",
+        "place": "위치",
+        "trades": "실거래",
+        "land": "땅과 건물"
+      },
+      "dealTitle": "거래 조건",
+      "landLost": "땅의 면적을 불러오지 못했어요",
+      "again": "다시 불러오기",
+      "about": "설명",
+      "address": "지번 주소",
+      "complex": "산업단지",
+      "openParcel": "이 땅 자세히 보기",
+      "record": "공공 기록",
+      "recordOf": "{address}의 공공 기록",
+      "top": {
+        "land": "토지",
+        "floor": "건물",
+        "zone": "용도지역",
+        "road": "도로",
+        "height": "층고",
+        "power": "전력",
+        "dock": "도크",
+        "truck": "들어오는 차",
+        "m": "{value}m",
+        "kw": "{value, number}kW",
+        "docks": "{count, number}면"
+      },
+      "deal": {
+        "sale": "매매가",
+        "deposit": "보증금",
+        "rent": "월세",
+        "fee": "관리비",
+        "depositOf": "보증금 {price}",
+        "rentOf": "월 {price}",
+        "months": "{count, number}개월",
+        "leaseback": "판 뒤에 월세로",
+        "leasebackAsk": "조건은 올린 분에게 물어보세요",
+        "offered": "내놓는 것",
+        "lots": "땅 {count, number}필지",
+        "land": "토지 면적",
+        "landUnder": "건물이 선 땅",
+        "landOf": "{area}, {count, number}필지 합계",
+        "landAlone": "적힌 주소만 {area}",
+        "landOthers": "외 {count, number}필지",
+        "landKept": "빠지는 땅",
+        "building": "건물",
+        "buildingUnsaid": "올린 분이 적지 않았어요",
+        "buildingNone": "올린 분이 적지 않았고, 건축물대장에도 건물이 없어요",
+        "buildingThere": "건축물대장에 {found}. 매물에 드는지는 올린 분이 적지 않았어요",
+        "buildings": "{count, number}동",
+        "equipment": "기계와 설비",
+        "equipmentIn": "값에 들어 있어요",
+        "company": "회사",
+        "companyIn": "회사째 넘겨요",
+        "user": "지금 쓰는 사람",
+        "uses": {
+          "owner_occupied": "주인이 쓰고 있어요",
+          "tenant_occupied": "세입자가 쓰고 있어요",
+          "vacant": "비어 있어요"
+        },
+        "until": "{day}까지",
+        "moveIn": "입주",
+        "now": "바로 들어갈 수 있어요",
+        "from": "{day}부터",
+        "moveInAsk": "날짜는 협의할 수 있어요",
+        "edited": "마지막으로 고친 날"
+      },
+      "office": {
+        "title": "중개사",
+        "name": "사무소",
+        "owner": "대표",
+        "number": "등록번호",
+        "address": "주소",
+        "phone": "전화",
+        "unsaid": "확인되지 않아요",
+        "failed": "중개사무소 정보를 불러오지 못했어요",
+        "failedWhat": "이 정보를 확인하기 전에는 계약하지 마세요."
+      },
+      "near": "근처의 비슷한 매물",
+      "notice": "올린 분이 적은 내용이에요. 계약하기 전에 등기부와 현장을 꼭 확인하세요."
     },
     "heart": {
       "keep": "관심 매물",
@@ -215,6 +324,7 @@
       "failed": "바꾸지 못했어요. 잠시 뒤에 다시 해 주세요"
     },
     "card": {
+      "addressWait": "주소를 확인하고 있어요",
       "unit": "호실",
       "land": "토지 {area}",
       "floor": "건물 {area}",
@@ -314,6 +424,40 @@
       "failed": "지도를 불러오지 못했어요",
       "failedWhat": "목록은 그대로 볼 수 있어요.",
       "again": "다시 불러오기"
+    },
+    "report": {
+      "title": "신고하기",
+      "ask": "무엇이 잘못됐나요?",
+      "memo": "더 알려 주실 것",
+      "memoHelp": "적지 않아도 돼요. 적어 주시면 더 빨리 확인할 수 있어요.",
+      "otherMemo": "어떤 점이 잘못됐나요?",
+      "otherHelp": "확인하는 직원만 봐요.",
+      "otherCheck": "무엇이 잘못됐는지 적어 주세요",
+      "back": "매물로 돌아가기",
+      "sent": {
+        "title": "신고했어요",
+        "what": "저희가 확인하고 결과를 알림으로 알려 드려요."
+      },
+      "no": {
+        "own_listing": {
+          "title": "내가 올린 매물은 신고할 수 없어요",
+          "what": "내용이 다르면 내 매물에서 고쳐 주세요."
+        },
+        "report_waits": {
+          "title": "이미 신고한 매물이에요",
+          "what": "확인하고 있어요. 끝나면 알림으로 알려 드려요."
+        },
+        "too_many_reports": {
+          "title": "오늘은 더 신고할 수 없어요",
+          "what": "하루에 할 수 있는 횟수를 다 썼어요. 내일 다시 해 주세요."
+        },
+        "no_such_listing": {
+          "title": "이미 내려간 매물이에요",
+          "what": "팔렸거나 올린 분이 내렸을 수 있어요."
+        }
+      },
+      "failed": "신고를 보내지 못했어요",
+      "failedWhat": "적은 글은 그대로 있어요. 잠시 뒤에 다시 눌러 주세요."
     }
   }
 }

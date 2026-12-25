@@ -29,6 +29,7 @@ import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { mediaFileSrc } from "@/lib/media/photo-src";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ComplexDeals } from "./complex-deals";
 import { ShareButton } from "./share";
 
 /** 산업단지 하나. 원천이 말하지 않은 칸은 줄도 없어요. 조성률 0% 는 아직 시작하지 않았다는 답이에요. */
@@ -54,6 +55,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
   const invited = stated(of.invited_industries_raw);
   const tabs = [
     "about" as const,
+    "trades" as const,
     plan && ("plan" as const),
     (invited || industries?.facts.length) && ("industries" as const),
   ].filter((tab) => typeof tab === "string");
@@ -85,12 +87,10 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
           />
         </Stack>
       </PanelSection>
-      {tabs.length > 1 && (
-        <SectionTabs
-          label={t("title")}
-          items={tabs.map((tab) => ({ id: tab, label: t(`tab.${tab}`) }))}
-        />
-      )}
+      <SectionTabs
+        label={t("title")}
+        items={tabs.map((tab) => ({ id: tab, label: t(`tab.${tab}`) }))}
+      />
       <PanelSection id="about" title={t("tab.about")}>
         <Stack gap="24">
           <About of={of} />
@@ -106,6 +106,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
           ))}
         </Stack>
       </PanelSection>
+      <ComplexDeals ids={[id, ...(of.part_complex_ids ?? [])]} />
       {plan && (
         <PanelSection id="plan" title={t("tab.plan")} side={<FromNotice of={plan} />}>
           <Plan of={plan} />

@@ -11,6 +11,7 @@ export type NameHit = components["schemas"]["NameHit"];
 export type LotHit = components["schemas"]["LotHit"];
 export type Place = components["schemas"]["Place"];
 export type BuildingSites = components["schemas"]["BuildingSites"];
+export type FactoryDeals = components["schemas"]["FactoryDealsResponse"];
 
 /** Whether the data API runs (the platform contract's task count): until it does, nothing asks it. */
 export const DATA_API_SERVING: boolean = platformHosts.serving.data_api;
@@ -56,6 +57,21 @@ export async function fetchBuildingSites(
 ): Promise<BuildingSites> {
   const { place_id } = await fetchParcelPlace(pnu, signal);
   return readPlace(`/${encodeURIComponent(place_id)}/building-sites`, signal);
+}
+
+/** How many complexes one question may name. */
+const COMPLEXES_ASKED = 100;
+
+/** What factories and warehouses sold for in the 법정동 the complexes stand in: not in the complexes alone. */
+export async function fetchFactoryDeals(
+  complexIds: readonly string[],
+  signal?: AbortSignal,
+): Promise<FactoryDeals> {
+  const url = new URL(`${base()}/v1/factory-deals`);
+  url.searchParams.set("complex_ids", complexIds.slice(0, COMPLEXES_ASKED).join(","));
+  const response = await fetch(url, { signal, headers: { accept: "application/json" } });
+  if (!response.ok) throw new Error(`factory deals failed: ${response.status}`);
+  return response.json();
 }
 
 /** What choosing a result does: open a panel, read its place first, or move the map. */

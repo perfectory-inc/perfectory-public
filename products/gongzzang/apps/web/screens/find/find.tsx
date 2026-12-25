@@ -52,8 +52,10 @@ export function Find(): React.ReactElement {
   );
   const list = <List {...(!phone && { onClose: () => setListed(false) })} onFailed={setFailed} />;
   if (!phone) {
+    // 휴대폰에서는 곧 다른 자리에 다시 서요: 알기 전에 열면 그 판이 읽는 것을 모두 두 번 물어요.
+    const opened = known && top && <Opened entry={top} />;
     return (
-      <Board behind={behind} opened={top && <Opened entry={top} />}>
+      <Board behind={behind} opened={opened}>
         {(listed || top) && <Slot>{list}</Slot>}
       </Board>
     );
@@ -75,11 +77,11 @@ export function Find(): React.ReactElement {
   );
 }
 
-/** 휴대폰에서 지도를 남기고 반만 올라온 판. 끝까지 내리면 닫혀요. */
+/** 휴대폰에서 지도를 남기고 반만 올라온 판. 끝까지 올려도 찾기 칸 아래에 서고, 끝까지 내리면 닫혀요. */
 function Half({ entry }: Parameters<typeof Opened>[0]) {
   const { truncate } = usePanelStack();
   return (
-    <Drawer stops={["52%"]} room={12} onTabBar onClose={() => truncate(0)} reset={entry.id}>
+    <Drawer stops={["56%"]} room={68} onTabBar onClose={() => truncate(0)} reset={entry.id}>
       <Opened entry={entry} />
     </Drawer>
   );
