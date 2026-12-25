@@ -30,7 +30,6 @@ use foundation_publisher_core::{
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
-    onbid_silver_stage::plan_dirs,
     place_identity_stage::{CODE_CURRENT_TABLE, DONG_NAME_TABLE, PARCEL_TABLE},
     process_memory,
     rt_molit_silver_stage::{
@@ -39,6 +38,7 @@ use foundation_publisher_silver::{
         RtMolitSource, Staged, REJECTED_TABLE, TABLE,
     },
     silver_changes::{result_checks, ResultChecks},
+    silver_load_plan::plan_dirs,
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};

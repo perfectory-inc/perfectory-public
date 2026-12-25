@@ -1,6 +1,6 @@
 //! The masking of a person's name in the free text a Silver table keeps.
 //!
-//! The rules, and the columns they hold for, are the source contract's `personal_names`; the patterns are the Spark
+//! The rules, and the columns they hold for, are `config/personal-names.contract.json`; the patterns are the Spark
 //! job's `name_patterns`, which look around a word, so they run on `fancy-regex` (`DuckDB`'s RE2 and the `regex` crate
 //! have no look-around). Bronze keeps the text as received.
 
@@ -21,10 +21,7 @@ use crate::duckdb_parquet_stage::DuckDbParquetStage;
 /// The version of the text this module makes: raise it in the change that masks another word.
 pub const CODE_VERSION: &str = "1";
 
-/// The one source whose tables keep text that may name a person.
-const SOURCE_CONTRACT: &str = include_str!(
-    "../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
-);
+const CONTRACT: &str = include_str!("../../../../config/personal-names.contract.json");
 
 /// The one-syllable particles a name may be followed by in the site's text.
 const PARTICLES: [char; 10] = ['은', '는', '이', '가', '의', '에', '와', '과', '도', '로'];
@@ -45,7 +42,7 @@ pub struct NameMask {
     columns: BTreeMap<String, Vec<String>>,
 }
 
-/// The mask of the source contract.
+/// The mask of the contract.
 ///
 /// # Errors
 /// As [`NameMask::new`].
@@ -54,40 +51,39 @@ pub fn name_mask() -> anyhow::Result<&'static NameMask> {
     if let Some(mask) = MASK.get() {
         return Ok(mask);
     }
-    let source: Value = serde_json::from_str(SOURCE_CONTRACT)?;
-    let mask = NameMask::new(&source["personal_names"])?;
+    let mask = NameMask::new(&serde_json::from_str(CONTRACT)?)?;
     Ok(MASK.get_or_init(|| mask))
 }
 
 fn strings(rules: &Value, name: &str) -> anyhow::Result<Vec<String>> {
     rules[name]
         .as_array()
-        .with_context(|| format!("personal_names.{name} is not a list"))?
+        .with_context(|| format!("personal-names {name} is not a list"))?
         .iter()
         .map(|value| {
             value
                 .as_str()
                 .map(str::to_owned)
-                .with_context(|| format!("personal_names.{name} holds a non-string"))
+                .with_context(|| format!("personal-names {name} holds a non-string"))
         })
         .collect()
 }
 
 impl NameMask {
-    /// The source contract's `personal_names` compiled.
+    /// The contract's rules compiled.
     ///
     /// # Errors
     /// Refuses rules that are not the contract's shape, a pattern that does not compile, and a column no table has.
     pub fn new(rules: &Value) -> anyhow::Result<Self> {
         let syllables = rules["name_syllables"]
             .as_array()
-            .context("personal_names.name_syllables is not a list")?;
+            .context("personal-names name_syllables is not a list")?;
         let bound = |index: usize| -> anyhow::Result<usize> {
             Ok(usize::try_from(
                 syllables
                     .get(index)
                     .and_then(Value::as_u64)
-                    .context("personal_names.name_syllables is not two counts")?,
+                    .context("personal-names name_syllables is not two counts")?,
             )?)
         };
         let (low, high) = (bound(0)?, bound(1)?);
@@ -116,7 +112,7 @@ impl NameMask {
             not_names: strings(rules, "not_names")?.into_iter().collect(),
             mask: rules["mask"]
                 .as_str()
-                .context("personal_names.mask is not text")?
+                .context("personal-names mask is not text")?
                 .to_owned(),
             shortest: low,
             columns: columns(&rules["columns"])?,
@@ -207,12 +203,12 @@ impl NameMask {
 fn columns(rules: &Value) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
     rules
         .as_object()
-        .context("personal_names.columns names no table")?
+        .context("personal-names columns names no table")?
         .keys()
         .map(|table| {
             let own =
                 industrial_complex_lakehouse_contract_by_table_name(table).with_context(|| {
-                    format!("personal_names.columns names {table}, which is no table")
+                    format!("personal-names columns names {table}, which is no table")
                 })?;
             let named = strings(rules, table)?;
             for name in &named {
@@ -221,7 +217,7 @@ fn columns(rules: &Value) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
                         .iter()
                         .any(|column| column.name == name.as_str()
                             && column.logical_type == "string"),
-                    "personal_names masks {name}, which is no text column of {table}"
+                    "personal-names masks {name}, which is no text column of {table}"
                 );
             }
             Ok((table.clone(), named))

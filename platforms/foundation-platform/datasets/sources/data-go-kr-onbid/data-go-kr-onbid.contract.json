@@ -65,7 +65,7 @@
     "0012": "취소"
   },
   "silver_load": {
-    "$comment": "What one Silver load may take (plan-silver-load-objects): Bronze objects of item_list and item_bid_result that no commit of their table records, landed within window_days, oldest first, at most max_objects per table. The window stays shorter than the snapshot retention (lakehouse-maintenance.contract.json retain_days, refused otherwise): an expired snapshot takes its load record with it. A day of item passes (8) and results (24) fits one run.",
+    "$comment": "What one Silver load may take (silver_load_lane): the Bronze objects that no commit of their table records, landed within window_days, oldest first, at most max_objects per table. Which source loads into which table is each folder's to say (datasets/silver/onbid-*/dataset.yaml). The window stays shorter than the snapshot retention (lakehouse-maintenance.contract.json retain_days, refused otherwise): an expired snapshot takes its load record with it. A day of item passes (8) and results (24) fits one run.",
     "window_days": 7,
     "max_objects": 6,
     "$max_objects": "W83b, measured 2026-11-14..18 on ai-server: from 00:46Z on 11-14 every run (32 in 36 h, none since 11-13 23:07Z) ended `lakehouse-spark-run: oom-kill: the spark-small container ... ran out of its memory limit` at exit 137. Two deploy stops (11-13 19:17Z, 11-14 00:05Z) left a backlog, and a run of 24 objects per table read the parcels of every item list object at once: the run held more than the 2560m container, committed little or nothing, and the backlog only grew. The Bronze objects are small (item list at most 6.7 MB, 40 of them over those days), so the bound is the number a run reads together. 6 per table is 144 an item-list day at hourly runs against at most 104 objects a day landed, drains four days of item lists in seven runs, and 540 + 6 x 54 = 864 s stays inside the 1500 s budget.",
@@ -73,18 +73,7 @@
     "run_start_seconds": 540,
     "measured_object_seconds": {"p50": 16, "p90": 54, "max": 563, "measured_on": "2026-11-03"},
     "measured_objects_per_day": 104,
-    "per_run_reason": "Measured 2026-11-03 (read-only Trino, the eight onbid Silver tables' $snapshots 10-27..11-03, 837 commits; one commit per object, objects in turn): an object that reads no parcels took p50 16 s, p90 54 s, max 563 s (702 objects; gaps over 600 s span a run boundary or an object that never committed). An item list object took p50 482 s, p90 957 s, max 2424 s, almost all of it reading and de-duplicating every current parcel again; the load now reads them once a run, cut to the PNUs its objects ask about, so that read is in run_start_seconds (31 s from the unit's start to its first commit, measured in the journal, plus 482 s, the per-object read it replaces, as its upper bound) and an item list object costs what a compared object does. At 1500 s the run stops starting objects: (1500 - 540) / 54 = 17 objects a run, 408 a day, against at most 104 a day the collector landed outside the 10-29/30 first loads; the object in flight (max 563 s) and the exit fit the unit's 40 minutes.",
-    "tables": {
-      "$comment": "The table each endpoint's objects load into (the item detail feeds both the media index and the detail table, each recording its own loads): the AWS lane's run-onbid-public-auction-silver plans one table at a time from this, and the publisher's load-data-go-kr-onbid-silver refuses a plan of a table not here (its Rust roles are held equal to it by a test).",
-      "silver.onbid_real_estate_item": "item_list",
-      "silver.onbid_item_bid_result": "item_bid_result",
-      "silver.onbid_real_estate_item_photo": "item_detail",
-      "silver.onbid_real_estate_item_detail": "item_detail",
-      "silver.onbid_item_bid_info": "item_bid_info",
-      "silver.onbid_announcement": "announcement_list",
-      "silver.onbid_announcement_bid_result": "announcement_bid_result_list",
-      "silver.onbid_announcement_detail": "announcement_detail"
-    }
+    "per_run_reason": "Measured 2026-11-03 (read-only Trino, the eight onbid Silver tables' $snapshots 10-27..11-03, 837 commits; one commit per object, objects in turn): an object that reads no parcels took p50 16 s, p90 54 s, max 563 s (702 objects; gaps over 600 s span a run boundary or an object that never committed). An item list object took p50 482 s, p90 957 s, max 2424 s, almost all of it reading and de-duplicating every current parcel again; the load now reads them once a run, cut to the PNUs its objects ask about, so that read is in run_start_seconds (31 s from the unit's start to its first commit, measured in the journal, plus 482 s, the per-object read it replaces, as its upper bound) and an item list object costs what a compared object does. At 1500 s the run stops starting objects: (1500 - 540) / 54 = 17 objects a run, 408 a day, against at most 104 a day the collector landed outside the 10-29/30 first loads; the object in flight (max 563 s) and the exit fit the unit's 40 minutes."
   },
   "pnu": {
     "$comment": "the provider's ltnoPnu is the key, its 11th digit read through provider_ledger_kind_digits. A value that is then not a PNU (pnu.contract.json, the one definition) keeps pnu null and its raw text in ltno_pnu_raw.",

@@ -744,7 +744,7 @@ fn a_task_that_owns_its_disk_spills_into_what_its_declared_files_leave() {
 }
 
 /// The 차세대 온비드 Silver load's first object into each of its eight empty tables, as
-/// `load-data-go-kr-onbid-silver` appends it.
+/// `run-onbid-public-auction-silver` appends it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_onbid_object_is_the_first_append_into_each_empty_table() -> anyhow::Result<()> {
     let tables = [
