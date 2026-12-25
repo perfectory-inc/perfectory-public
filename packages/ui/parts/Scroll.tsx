@@ -3,6 +3,8 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
 const SHORTEST = 32;
+const PRESSABLE =
+  "a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex='0']";
 
 /** 위아래로 움직이는 자리. 막대는 내용 위에 얹혀서 폭을 줄이지 않는다. 움직이는 것은 브라우저가 한다. */
 export function Scroll({
@@ -26,6 +28,10 @@ export function Scroll({
   const draw = () => {
     if (!thumb.current) return;
     const { top, rest, length, road } = measure();
+    // 글만 긴 판도 글자판으로 굴린다. 누를 것이 있으면 그리로 옮겨 가며 구른다.
+    if (rest >= 1 && !content.current?.querySelector(PRESSABLE))
+      box.current?.setAttribute("tabindex", "0");
+    else box.current?.removeAttribute("tabindex");
     thumb.current.hidden = rest < 1;
     thumb.current.style.height = `${length}px`;
     thumb.current.style.transform = `translateY(${rest < 1 ? 0 : (top / rest) * road}px)`;
