@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{
     rules,
     store::{self, DealNotice, Step},
-    Actor, Card, Conditions, EndReason, Purpose, Said, Status, Words, ACTION, WORDS,
+    Actor, Again, Card, Conditions, EndReason, Purpose, Said, Status, Words, ACTION, WORDS,
 };
 use crate::{refusal::Reason, staff::is_member, vault::Vault, Answer, AppState};
 
@@ -84,8 +84,9 @@ pub struct DealRequest {
     pub end_reason: Option<EndReason>,
     /// 동의할 때 본 요율: 거래금액의 몇 퍼센트인가.
     pub fee_percent: f64,
-    /// 맡을 중개법인이 바뀌었다. 회원이 다시 동의할 때까지 담당자는 연락하거나 매물을 보낼 수 없다.
-    pub must_agree_again: bool,
+    /// 다시 동의해야 이어지는 의뢰면 그 까닭. 그때까지 담당자는 연락하거나 매물을 보낼 수 없다.
+    #[schema(required = true)]
+    pub must_agree_again: Option<Again>,
     /// 아직 보지 않은 받은 매물 수.
     pub new_listings: i64,
     /// 의뢰한 때.
@@ -235,7 +236,7 @@ async fn theirs(state: &AppState, member_id: Uuid, request_id: Uuid) -> Answer<D
     operation_id = "dealNotice",
     responses(
         (status = 200, description = "지금 요율과 중개법인.", body = DealNotice),
-        (status = 503, description = "아직 의뢰를 받지 않는다(`deals_unready`): 요율, 중개법인, 정보를 넘기는 약관 가운데 정해지지 않은 것이 있다."),
+        (status = 503, description = "아직 의뢰를 받지 않는다(`deals_unready`): 요율, 중개법인, 정보를 넘기는 약관 가운데 정해지지 않은 것이 있거나, 약관의 받는 자에 그 중개법인이 없다."),
     )
 )]
 pub(crate) async fn notice(State(state): State<AppState>) -> Answer<Json<DealNotice>> {
@@ -279,12 +280,13 @@ async fn agreed(
     if !store::callable(tx, member_id).await? {
         return Err(Reason::NotVerified.into());
     }
-    let terms = state.queries.agreed(tx, ACTION, member_id).await?;
-    let terms = terms.filter(|_| !left).ok_or(Reason::ConsentRequired)?;
+    if left {
+        return Err(Reason::ConsentRequired.into());
+    }
     if notice.version != notice_version {
         return Err(Reason::NoticeChanged.into());
     }
-    Ok(terms)
+    Ok(notice.terms_id)
 }
 
 /// 공장 찾기 도움받기를 의뢰한다. 개수에 한도가 없고, 열린 의뢰가 있으면 같은 담당자가 맡는다.
@@ -447,7 +449,7 @@ pub(crate) async fn change(
     Ok(Json(theirs(&state, member_id, request_id).await?))
 }
 
-/// 맡을 중개법인이 바뀐 의뢰(`must_agree_again`)를 새 중개법인에 맡긴다. 새 판의 약관에 먼저 동의한다. 바뀌지 않았으면 아무 일도 없다.
+/// 멈춘 의뢰(`must_agree_again`)를 다시 잇는다. 지금 약관에 먼저 동의한다. 멈추지 않은 의뢰면 아무 일도 없다.
 #[utoipa::path(
     post,
     path = "/v1/me/deal-requests/{request_id}/agreement",
@@ -473,6 +475,7 @@ pub(crate) async fn agree(
     if open_to(&mut tx, member_id, request_id)
         .await?
         .must_agree_again()
+        .is_some()
     {
         let terms = agreed(&state, &mut tx, member_id, notice_version).await?;
         store::agree(&mut tx, request_id, (notice_version, &terms)).await?;

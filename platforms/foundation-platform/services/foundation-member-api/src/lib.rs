@@ -1043,6 +1043,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     };
     let sign_in = members_sign_in(settings, emails)?;
     tokio::spawn(inbox::follow_listing_news(pool.clone()));
+    tokio::spawn(deal::follow_agreements(pool.clone()));
     let decider = claim::decide::Decider {
         pool: pool.clone(),
         queries: queries.clone(),

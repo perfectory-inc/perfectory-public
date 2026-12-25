@@ -109,6 +109,18 @@ pub enum EndReason {
     MemberLeft,
 }
 
+/// 회원이 다시 동의해야 하는 까닭.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[schema(as = DealAgain)]
+#[serde(rename_all = "snake_case")]
+pub enum Again {
+    /// 맡을 중개법인이 바뀌었다.
+    BrokerageChanged,
+    /// 중개법인에 넘기는 항목이 늘었거나, 목적이나 기간이 바뀌었다.
+    TermsChanged,
+}
+
 /// 받은 매물에 대한 회원의 답.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
@@ -191,6 +203,24 @@ pub struct Words {
     pub step_id: Uuid,
     /// Sealed.
     pub sealed: Option<Vec<u8>>,
+}
+
+/// How often the service looks for requests that wait for their member to agree again: terms begin with a day.
+const LOOKS_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Tells the members whose requests wait for them, every [`LOOKS_EVERY`] while the service runs; a look that fails is
+/// tried again at the next.
+pub async fn follow_agreements(pool: sqlx::PgPool) {
+    let mut every = tokio::time::interval(LOOKS_EVERY);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        every.tick().await;
+        match store::tell_to_agree_again(&pool).await {
+            Ok(0) => {}
+            Ok(told) => tracing::info!(told, "members told to agree again"),
+            Err(error) => tracing::warn!(%error, "the requests to agree again to were not read"),
+        }
+    }
 }
 
 /// The vault's column of [`Words`].

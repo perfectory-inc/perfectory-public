@@ -8,7 +8,9 @@ use axum::{
     http::{header, Method, Request},
 };
 use foundation_disposable_database::{run_in_production_database, TestResult};
-use foundation_member_api::{membership::Role, organization::Kind};
+use foundation_member_api::{
+    deal::store::tell_to_agree_again, membership::Role, organization::Kind,
+};
 use serde_json::{json, Value};
 use shared::{
     rows,
@@ -51,7 +53,7 @@ impl Deals {
             "roster",
         )
         .await?;
-        fee(&rig.admin, 1, brokerage).await?;
+        fee(&rig.admin, 1, (brokerage, "recipient-a")).await?;
         rows::publish(
             &rig.admin,
             &json!([rows::third_party("third-party-now", "2001-01-01")]),
@@ -79,9 +81,20 @@ impl Deals {
         Ok(())
     }
 
-    /// New third-party terms in force since `from`.
-    async fn publish(&self, terms_id: &str, from: &str) -> TestResult {
-        rows::publish(&self.rig.admin, &json!([rows::third_party(terms_id, from)])).await
+    /// New third-party terms in force since `from`, with `change` made to their brokerage's line.
+    async fn publish(&self, terms_id: &str, from: &str, change: &Value) -> TestResult {
+        let mut terms = rows::third_party(terms_id, from);
+        for (field, value) in change.as_object().ok_or("no change")? {
+            terms["recipients"][0][field] = value.clone();
+        }
+        rows::publish(&self.rig.admin, &json!([terms])).await
+    }
+
+    async fn agrees_to(&self, terms_id: &str) -> TestResult {
+        let said = json!({ "terms_id": terms_id, "given": true });
+        let (status, body) = self.rig.post(&self.theirs, "/v1/me/consents", said).await?;
+        assert_eq!(status, 201, "{body}");
+        Ok(())
     }
 
     /// The agent looks at the contact of who asked.
@@ -215,11 +228,12 @@ async fn asks(rig: &Rig, who: &str, key: Uuid) -> TestResult<(u16, Value)> {
     written(rig, who, (Method::POST, MINE, None, Some(key)), &wanted()).await
 }
 
-/// A new notice of `brokerage`'s fee.
-async fn fee(store: &PgPool, version: i32, brokerage: Uuid) -> TestResult {
-    sqlx::query("INSERT INTO member.deal_notice (version, organization_id, fee_percent) VALUES ($1, $2, 0.5)")
+/// A new notice of `brokerage`'s fee, which the terms call `recipient_id`.
+async fn fee(store: &PgPool, version: i32, (brokerage, recipient_id): (Uuid, &str)) -> TestResult {
+    sqlx::query("INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent) VALUES ($1, $2, $3, 0.5)")
         .bind(version)
         .bind(brokerage)
+        .bind(recipient_id)
         .execute(store)
         .await?;
     Ok(())
@@ -449,7 +463,7 @@ async fn a_request_is_taken_from_who_can_be_called_and_agreed_on_the_fee_they_re
             (200, &json!("undecided"), &Value::Null)
         );
 
-        fee(&rig.admin, 2, deals.brokerage).await?;
+        fee(&rig.admin, 2, (deals.brokerage, "recipient-a")).await?;
         assert_eq!(
             code(&asks(rig, &deals.theirs, Uuid::now_v7()).await?),
             (409, "notice_changed")
@@ -579,6 +593,7 @@ async fn a_consent_taken_back_ends_every_request_and_closes_what_was_sent() -> T
         );
         // Suspended, they read what is theirs and ask for nothing.
         deals.consent(true).await?;
+        assert_eq!(deals.staff(first).await?["note"], Value::Null, "agreeing anew opens nothing of before");
         let third = deals.ask().await?;
         sqlx::query(
             "INSERT INTO member.member_suspension (member_id, version, suspended, suspended_until, rule, staff_subject, reason) \
@@ -605,13 +620,16 @@ async fn an_open_request_goes_on_under_new_terms_and_a_new_one_asks_them_first()
         let theirs = (deals.brokerage, "brokerage");
         let hidden = out(&deals.rig.admin, theirs, "private", ("factory", 1)).await?;
         let request_id = deals.ask().await?;
-        deals.publish("third-party-next", "2001-01-02").await?;
+        // Its text alone is new.
+        deals
+            .publish("third-party-next", "2001-01-02", &json!({}))
+            .await?;
         assert_eq!(deals.contact(request_id).await?.0, 200);
         assert_eq!(deals.staff(request_id).await?["note"], "합성 부탁");
         assert_eq!(deals.send(request_id, hidden).await?.0, 200);
         assert_eq!(
             deals.mine(request_id).await?["request"]["must_agree_again"],
-            false
+            Value::Null
         );
         let anew = asks(&deals.rig, &deals.theirs, Uuid::now_v7()).await?;
         assert_eq!(code(&anew), (403, "consent_required"));
@@ -631,7 +649,8 @@ async fn an_open_request_goes_on_under_new_terms_and_a_new_one_asks_them_first()
         .await?;
         assert_eq!(reads, 4);
 
-        // Taking back the version they asked under ends it, whatever came after.
+        // Taking back the version they asked under ends it and closes what they said, though they agreed to the next.
+        deals.agrees_to("third-party-next").await?;
         deals.consent(false).await?;
         assert_eq!(
             code(&deals.contact(request_id).await?),
@@ -639,6 +658,11 @@ async fn an_open_request_goes_on_under_new_terms_and_a_new_one_asks_them_first()
         );
         assert_eq!(deals.staff(request_id).await?["note"], Value::Null);
         assert!(!deals.opens(hidden).await?);
+        // The terms in force they still agree to, so they may ask again.
+        assert_eq!(
+            asks(&deals.rig, &deals.theirs, Uuid::now_v7()).await?.0,
+            201
+        );
         Ok(())
     })
     .await
@@ -657,13 +681,25 @@ async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> 
         let broker = member(store, "sub-next-broker", "합성 다음 중개사").await?;
         rows::place(store, other, broker, Role::Representative, "roster").await?;
         let hidden = out(store, (other, "brokerage"), "private", ("factory", 1)).await?;
-        deals.publish("third-party-next", "2001-01-02").await?;
-        fee(store, 2, other).await?;
+        // While the terms in force do not list it, no one agrees to them for it.
+        fee(store, 2, (other, "recipient-b")).await?;
+        for refused in [
+            deals.rig.get("", "/v1/deal-notice").await?,
+            asks(&deals.rig, &deals.theirs, Uuid::now_v7()).await?,
+        ] {
+            assert_eq!(code(&refused), (503, "deals_unready"));
+        }
+        let next = json!({ "recipient_id": "recipient-b" });
+        deals
+            .publish("third-party-next", "2001-01-02", &next)
+            .await?;
 
-        // Nobody reads who asked or what they said, nothing is sent, and the member is told why.
+        // Nobody reads who asked or what they said, nothing is sent, and the member is told, once.
+        assert_eq!(tell_to_agree_again(store).await?, 1);
+        assert_eq!(tell_to_agree_again(store).await?, 0);
         assert_eq!(
             deals.told("sub-buyer").await?,
-            ["deal_request_received", "deal_brokerage_changed"]
+            ["deal_request_received", "deal_must_agree_again"]
         );
         let seen = deals.staff(request_id).await?;
         assert_eq!(
@@ -672,10 +708,10 @@ async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> 
                 &seen["note"],
                 &seen["steps"][0]["words"]
             ),
-            (&json!(true), &Value::Null, &Value::Null)
+            (&json!("brokerage_changed"), &Value::Null, &Value::Null)
         );
         let (_, listed) = deals.rig.get(&deals.agent, STAFF).await?;
-        assert_eq!(listed["items"][0]["must_agree_again"], true);
+        assert_eq!(listed["items"][0]["must_agree_again"], "brokerage_changed");
         assert_eq!(
             code(&deals.contact(request_id).await?),
             (403, "consent_required")
@@ -685,7 +721,7 @@ async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> 
             (403, "consent_required")
         );
         let mine = deals.mine(request_id).await?;
-        assert_eq!(mine["request"]["must_agree_again"], true);
+        assert_eq!(mine["request"]["must_agree_again"], "brokerage_changed");
 
         // They read the notice in force and agree to the terms in force; then it goes on.
         let agree = |notice_version: i32| {
@@ -697,12 +733,7 @@ async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> 
             }
         };
         assert_eq!(code(&agree(2).await?), (403, "consent_required"));
-        let said = json!({ "terms_id": "third-party-next", "given": true });
-        let (status, _) = deals
-            .rig
-            .post(&deals.theirs, "/v1/me/consents", said)
-            .await?;
-        assert_eq!(status, 201);
+        deals.agrees_to("third-party-next").await?;
         assert_eq!(
             code(&deals.contact(request_id).await?),
             (403, "consent_required"),
@@ -713,7 +744,7 @@ async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> 
             let (status, agreed) = agree(2).await?;
             assert_eq!(
                 (status, &agreed["request"]["must_agree_again"]),
-                (200, &json!(false)),
+                (200, &Value::Null),
                 "once, however often"
             );
         }
@@ -726,6 +757,57 @@ async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> 
             .map(|step| seen["steps"][step]["kind"].as_str())
             .collect();
         assert_eq!(kinds, [Some("sent"), Some("agreed"), Some("asked")]);
+        assert!(rows::told_in_other_words(store).await?.is_empty());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn terms_that_give_the_brokerage_no_more_than_was_agreed_stop_nothing() -> TestResult {
+    run_in_production_database("deal_terms_line", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let store = &deals.rig.admin;
+        let request_id = deals.ask().await?;
+        // Each beside what the member agreed to: a name, a contact, for no purpose or period said.
+        let changes = [
+            (json!({ "items": ["이름"] }), true),
+            (json!({ "items": ["이름", "연락처", "이메일"] }), false),
+            (json!({ "items": ["연락처", "이름"] }), true),
+            (json!({ "purpose": "합성 다른 목적" }), false),
+            (json!({ "retention": "합성 다른 기간" }), false),
+            (json!({ "name": "합성 다른 이름" }), false),
+        ];
+        for (at, (change, goes_on)) in changes.iter().enumerate() {
+            let from = format!("2001-01-{:02}", at + 2);
+            deals
+                .publish(&format!("third-party-{at}"), &from, change)
+                .await?;
+            let again = deals.mine(request_id).await?["request"]["must_agree_again"].clone();
+            let contact = deals.contact(request_id).await?.0;
+            if *goes_on {
+                assert_eq!((again, contact), (Value::Null, 200), "{change}");
+            } else {
+                assert_eq!((again, contact), (json!("terms_changed"), 403), "{change}");
+            }
+        }
+        // Another recipient beside it is not its business.
+        let mut terms = rows::third_party("third-party-beside", "2001-02-01");
+        let beside = json!({ "recipient_id": "recipient-c", "name": "합성 다른 곳", "purpose": "", "items": ["주소"], "retention": "" });
+        terms["recipients"] = json!([beside, terms["recipients"][0]]);
+        rows::publish(store, &json!([terms])).await?;
+        assert_eq!(deals.contact(request_id).await?.0, 200);
+        assert_eq!(tell_to_agree_again(store).await?, 0);
+
+        // Told of what stopped it, they agree to the terms and it goes on.
+        let more = json!({ "items": ["이름", "연락처", "이메일"] });
+        deals
+            .publish("third-party-more", "2001-02-02", &more)
+            .await?;
+        assert_eq!(tell_to_agree_again(store).await?, 1);
+        deals.agrees_to("third-party-more").await?;
+        assert_eq!(deals.contact(request_id).await?.0, 200);
         assert!(rows::told_in_other_words(store).await?.is_empty());
         Ok(())
     })
