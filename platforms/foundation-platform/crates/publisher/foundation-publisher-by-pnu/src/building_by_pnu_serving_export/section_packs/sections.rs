@@ -350,11 +350,11 @@ pub fn join(lane: ByPnuLane, schema: &str, fragments: &[(&str, &[u8])]) -> anyho
             let schema_of = serde_json::from_slice::<JsonValue>(bytes)
                 .ok()
                 .and_then(|value| value.get("schema_version").cloned());
-            if schema_of
-                == Some(JsonValue::from(
-                    building_document::BUILDING_PAGE_SCHEMA_VERSION,
-                ))
-            {
+            let schema_of = schema_of.as_ref().and_then(JsonValue::as_str);
+            if schema_of.is_some_and(|named| {
+                named == building_document::BUILDING_PAGE_SCHEMA_VERSION
+                    || building_document::BUILDING_PAGE_SCHEMA_EXPANDS.contains(&named)
+            }) {
                 serde_json::from_slice::<BuildingByPnuPage>(bytes)
                     .context("the documents fragment is not a building page")?;
                 return Ok(());

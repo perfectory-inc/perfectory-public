@@ -100,6 +100,23 @@ fn a_served_document_is_held_to_the_schema_its_state_records() -> anyhow::Result
         &[(DOCUMENTS, older.bytes.as_slice())]
     )
     .is_err());
+    // A page an earlier release baked answers beside them until the next whole generation.
+    for (page, read) in [
+        ("foundation-platform.building_by_pnu_page.v1", true),
+        (building_document::BUILDING_PAGE_SCHEMA_VERSION, true),
+        ("foundation-platform.building_by_pnu_page.v999", false),
+    ] {
+        let page = serde_json::to_vec(&serde_json::json!({
+            "schema_version": page, "pnu": building.pnu, "source": building.source,
+            "page": {"index": 1, "count": 2}, "buildings": building.buildings, "unlinked_units": [],
+        }))?;
+        let joined = join(
+            ByPnuLane::Building,
+            schema_of(ByPnuLane::Building),
+            &[(DOCUMENTS, page.as_slice())],
+        );
+        assert_eq!(joined.is_ok(), read);
+    }
     // A state whose patch expanded v2 to this release's version answers both.
     let newer = pack_document(&building)?;
     let served = [

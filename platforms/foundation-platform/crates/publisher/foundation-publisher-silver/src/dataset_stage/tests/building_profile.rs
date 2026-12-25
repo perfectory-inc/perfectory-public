@@ -195,9 +195,9 @@ DELETE FROM silver_building_register_title; DELETE FROM silver_building_register
 DELETE FROM silver_building_register_unit; DELETE FROM silver_building_register_unit_area; \
 DELETE FROM silver_unit_official_price; \
 INSERT INTO silver_building_register_title BY NAME SELECT * FROM (VALUES \
-  ('t2', '9999910100100010000', ' 02000 ', '공동주택', '11', '철근콘크리트구조', 0.0, 5, NULL, 2001), \
-  ('t1', '9999910100100010000', '', NULL, NULL, NULL, 120.5, 2, 1, 1999)) \
-  v(mgm_bldrgst_pk, pnu, purpose_code_raw, purpose_name_raw, structure_code_raw, structure_name_raw, floor_area_m2, \
+  ('t2', '9999910100100010000', '집합', ' 02000 ', '공동주택', '11', '철근콘크리트구조', 0.0, 5, NULL, 2001), \
+  ('t1', '9999910100100010000', '', '', NULL, NULL, NULL, 120.5, 2, 1, 1999)) \
+  v(mgm_bldrgst_pk, pnu, register_kind_name_raw, purpose_code_raw, purpose_name_raw, structure_code_raw, structure_name_raw, floor_area_m2, \
     ground_floor_count, basement_floor_count, approval_year); \
 INSERT INTO silver_building_register_unit BY NAME SELECT *, 'parent_key' AS building_link_method, \
   'record' AS building_link_source_record_id FROM (VALUES \
@@ -246,14 +246,14 @@ fn a_document_says_what_the_registers_say() -> anyhow::Result<()> {
     // An empty code is null and a filled one trimmed, a floor area of 0 is null, an absent basement count 0; the rooftop
     // area is the title's own and its linked unit's, not the unlinked unit's; a floor of no title is in no document.
     let (t1, t2) = (&buildings[0], &buildings[1]);
-    let expected = json!({"register_pk": "t1", "purpose_code": null, "floor_area_m2": 120.5, "stories": 2,
+    let expected = json!({"register_pk": "t1", "register_division_name": null, "purpose_code": null, "floor_area_m2": 120.5, "stories": 2,
         "below_ground_floors": 1, "built_year": 1999, "has_rooftop": true, "rooftop_area_m2": 6.0,
         "rooftop_usage": "계단실 · 물탱크", "parcel_id": t2["parcel_id"], "floors": [
             {"floor_row_id": "f1", "floor_kind": "ground", "floor_number": 1, "floor_index": 1, "floor_display_ko": "1층"},
             {"floor_row_id": "f2", "floor_kind": "rooftop", "floor_number": 1, "floor_index": 3,
              "floor_display_ko": "옥탑1층"}]});
     assert_eq!(named(t1, &expected), expected);
-    let expected = json!({"register_pk": "t2", "purpose_code": "02000", "purpose_name": "공동주택", "structure_code": "11",
+    let expected = json!({"register_pk": "t2", "register_division_name": "집합", "purpose_code": "02000", "purpose_name": "공동주택", "structure_code": "11",
         "structure_name": "철근콘크리트구조", "floor_area_m2": null, "stories": 5, "below_ground_floors": 0,
         "has_rooftop": false, "rooftop_area_m2": null, "rooftop_usage": "", "floors": [], "units": []});
     assert_eq!(named(t2, &expected), expected);
