@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { firstToAnswer, readMembership } from "@/lib/data/membership";
 import { memberClient } from "@/lib/platform/server";
 import { ROUTES } from "@/lib/routes";
-import { toAnswer } from "@/lib/session/answer-first";
+import { toAnswer } from "@/lib/url";
 import { Invited, InviteOut } from "@/screens/gate/invite";
 
 /** `/invite/{code}` — 사무소 초대 링크. 로그인·가입·본인인증 뒤 그 사무소에 바로 들어가요(대표가 받는 단계 없음). */

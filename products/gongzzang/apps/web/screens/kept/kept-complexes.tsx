@@ -17,7 +17,9 @@ export function useKeptComplexes(ids: readonly string[], kept: readonly string[]
   const narrow = useNarrow();
   const read = useQuery({ ...complexIndexQuery, enabled: ids.length > 0 });
   if (read.isLoadingError) {
-    return [{ id: "failed", children: <Failed again={() => void read.refetch()} /> }];
+    return [
+      { id: "failed", children: <Failed of={read.error} again={() => void read.refetch()} /> },
+    ];
   }
   if (!read.data) return ids.map((id) => ({ id, children: <Skeleton size="block" /> }));
   const known = new Map(read.data.complexes.map((one) => [one.complex_id, one]));

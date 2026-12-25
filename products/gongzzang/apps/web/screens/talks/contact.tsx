@@ -57,12 +57,15 @@ type Pages = {
   readonly hasNextPage: boolean;
   readonly fetchNextPage: () => unknown;
   readonly refetch: () => unknown;
+  readonly error: unknown;
 };
 
 /** 한 쪽씩 이어 읽는 목록의 카드들: 못 읽었으면 다시 읽기, 비었으면 `none`, 남았으면 끝에서 더 읽어요. */
 export function pagedCards(read: Pages, cards: readonly PanelCard[], none: ReactNode): PanelCard[] {
   if (read.isLoadingError) {
-    return [{ id: "failed", children: <Failed again={() => void read.refetch()} /> }];
+    return [
+      { id: "failed", children: <Failed of={read.error} again={() => void read.refetch()} /> },
+    ];
   }
   if (cards.length === 0) return [{ id: "none", children: none }];
   if (!read.hasNextPage) return [...cards];

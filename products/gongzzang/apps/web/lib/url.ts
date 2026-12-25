@@ -34,3 +34,7 @@ export function sanitizeReturnTo(value: string | null | undefined): string {
   if (parsed.pathname.startsWith("//")) return ROUTES.me.index;
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
+
+/** 먼저 답할 화면(`first`)의 주소. 답하고 나면 `next` 로 돌아와요. */
+export const toAnswer = (first: string, next: string): string =>
+  `${first}?${new URLSearchParams({ returnTo: next })}`;

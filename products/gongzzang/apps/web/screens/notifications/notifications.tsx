@@ -59,7 +59,7 @@ function NotificationsPanel() {
   const all = news.data ?? [];
   const now = Date.now();
   const items: PanelCard[] = news.isLoadingError
-    ? [{ id: "failed", children: <Failed again={() => void news.refetch()} /> }]
+    ? [{ id: "failed", children: <Failed of={news.error} again={() => void news.refetch()} /> }]
     : all.length === 0
       ? [{ id: "none", children: <Result title={t("none")} description={t("noneWhat")} /> }]
       : GROUPS.flatMap((group) => {
