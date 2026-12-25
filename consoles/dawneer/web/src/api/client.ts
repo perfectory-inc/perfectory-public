@@ -125,7 +125,8 @@ export interface StaffRole {
 /** A staff member's account at the issuer and the roles it holds now. */
 export interface StaffAccount {
 	user_id: string;
-	name: string;
+	/** What an administrator wrote; null until one has. */
+	name: string | null;
 	email: string;
 	/** `invited`: no password set yet; `inactive`: let go. */
 	state: "active" | "invited" | "inactive";
