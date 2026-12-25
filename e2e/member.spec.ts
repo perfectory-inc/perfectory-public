@@ -1,29 +1,33 @@
 import { expect } from "@playwright/test";
-import { accessible, setting, signIn, signInForm, test } from "./people.ts";
+import { accessible, setting, signIn, test } from "./people.ts";
 
 test("회원: 로그인하면 보려던 화면이 열리고, 없는 주소는 없다고 말한다", async ({ page }) => {
-  await signIn(page, "/me");
+  await signIn(page, "/profile");
   await expect(page.getByRole("heading", { name: "내 정보" })).toBeVisible();
   await accessible(page);
-  // The member stands for a business already: the address opens it and asks for no kind, another business alone is offered.
-  await page.goto("/me/business");
+  // The member stands for a business already: the page names it and asks for no kind, another business alone is offered.
+  await page.goto("/me/brokerage");
   await expect(page.getByRole("heading", { name: "내 소속" })).toBeVisible();
   await expect(page.getByText("어느 쪽이세요?")).toHaveCount(0);
-  await page.getByRole("link", { name: "다른 사업자도 인증하기" }).click();
+  await page.getByRole("button", { name: "다른 사업자도 인증하기" }).click();
   await expect(page.getByRole("button", { name: "사진이 없으면 직접 적기" })).toBeVisible();
   await accessible(page);
   await page.goto("/nowhere");
-  await expect(page.getByRole("heading", { name: "찾는 화면이 없어요" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없어요" })).toBeVisible();
   await accessible(page);
 });
 
 test("회원: 로그인 단추를 두 번 눌러도 한 번 로그인된다", async ({ page }) => {
-  await (await signInForm(page, "/me", setting("MEMBER_LOGIN"), setting("PASSWORD"))).dblclick();
+  await page.goto("/login?returnTo=/profile");
+  await page.getByRole("button", { name: "로그인" }).dblclick();
+  await page.locator("#login-name").fill(setting("MEMBER_LOGIN"));
+  await page.locator("#login-password").fill(setting("PASSWORD"));
+  await page.locator("form", { has: page.locator("#login-password") }).getByRole("button").dblclick();
   await expect(page.getByRole("heading", { name: "내 정보" })).toBeVisible();
 });
 
 test("회원: 로그아웃하면 그 전의 쿠키로는 아무것도 열리지 않고, 다시 로그인된다", async ({ page, request }) => {
-  await signIn(page, "/me");
+  await signIn(page, "/profile");
   const home = new URL("/", page.url()).href;
   const cookie = (await page.context().cookies(home)).map(({ name, value }) => `${name}=${value}`).join("; ");
   const read = async () => (await request.get("/api/platform/v1/me/standing", { headers: { cookie } })).status();
@@ -34,7 +38,7 @@ test("회원: 로그아웃하면 그 전의 쿠키로는 아무것도 열리지 
   expect(await (await ending).headerValue("location")).toBe(home);
   await page.waitForURL((url) => url.pathname === "/listings");
   expect(await read()).toBe(401);
-  await signIn(page, "/me");
+  await signIn(page, "/profile");
 });
 
 for (const [who, login] of [
@@ -42,13 +46,13 @@ for (const [who, login] of [
   ["메일을 확인하지 않은", "OLD_UNCONFIRMED"],
 ] as const) {
   test(`${who} 옛 회원: 옛 비밀번호로 바로 로그인되고, 회원이라 약관만 다시 묻는다`, async ({ page }) => {
-    await (await signInForm(page, "/me/terms", setting(login), setting("OLD_PASSWORD"))).click();
-    await expect(page.getByRole("heading", { name: /^(약관이 바뀌었어요|약관과 동의)$/ })).toBeVisible();
+    await signIn(page, "/consents", setting(login), setting("OLD_PASSWORD"));
+    await expect(page.getByRole("heading", { name: /^(바뀐 약관에 동의해 주세요|동의 관리)$/ })).toBeVisible();
   });
 }
 
 test("회원: 화면이 쓰는 새 중계로 읽고, 쓰고, 서류를 올린다", async ({ page }) => {
-  await signIn(page, "/me");
+  await signIn(page, "/profile");
   const paper = [...(await page.screenshot())];
   const call = (method: string, path: string, file?: number[]) =>
     page.evaluate(

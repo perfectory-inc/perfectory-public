@@ -1,9 +1,9 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { folds, parcel, renderParcel } from "@/tests/parcel-panel";
+import { anchors, parcel, renderParcel } from "@/tests/parcel-panel";
 
 describe("what is near a parcel", () => {
-  it("shows what is near the parcel with distances, and leaves out what the files lack", () => {
+  it("shows what is near the parcel with distances, and leaves out what the files lack", async () => {
     renderParcel(parcel(), {
       nearby: {
         airport: { name: "공항", distance_m: 12_345 },
@@ -18,7 +18,8 @@ describe("what is near a parcel", () => {
         },
       },
     });
-    expect(folds().at(-1)).toEqual(["주변", "도시철도역 850m · 고속도로 출입시설 1곳"]);
+    expect(await screen.findByText("주변 시설")).toBeTruthy();
+    expect(anchors()).toContain("주변");
     expect(screen.getByText("공항 · 12.3km")).toBeTruthy();
     expect(screen.getByText("역 · 1호선 · 850m")).toBeTruthy();
     expect(screen.getByText("주변 약 800m 권역 42곳")).toBeTruthy();

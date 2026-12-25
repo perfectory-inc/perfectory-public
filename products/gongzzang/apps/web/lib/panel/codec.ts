@@ -1,12 +1,9 @@
 // apps/web/lib/panel/codec.ts
 
 import {
-  BUILDING_ID_PATTERN,
   LAKEHOUSE_COMPLEX_ID_PATTERN,
   LISTING_ID_PATTERN,
   PNU_PATTERN,
-  REPORT_ID_PATTERN,
-  SALE_ID_PATTERN,
 } from "@/lib/identity/patterns";
 import type { PanelKind, PanelStack, PanelStackEntry, PanelView } from "./types";
 import { PANEL_DEPTH_MAX } from "./types";
@@ -33,11 +30,15 @@ export interface KindMeta {
 }
 
 /**
- * SSOT for kind regex + valid views. spec § 5.3 + § 6. Exported for the test that every pair opens a panel.
+ * SSOT for kind regex + valid views. spec § 5.3 + § 6.
+ *
+ * Exported so that anything else which has to answer "which kind/view pairs exist" — the panel
+ * header label lookup, and the test that proves every pair has one — reads this rather than
+ * carrying its own list.
  */
 export const KINDS: Record<PanelKind, KindMeta> = {
   parcel: {
-    views: new Set(["summary", "trades"]),
+    views: new Set(["summary", "buildings", "floors", "listings"]),
     idPattern: PNU_PATTERN,
   },
   listing: {
@@ -48,22 +49,7 @@ export const KINDS: Record<PanelKind, KindMeta> = {
     views: new Set(["summary"]),
     idPattern: LAKEHOUSE_COMPLEX_ID_PATTERN,
   },
-  building: {
-    views: new Set(["summary"]),
-    idPattern: BUILDING_ID_PATTERN,
-  },
-  sale: {
-    views: new Set(["summary"]),
-    idPattern: SALE_ID_PATTERN,
-  },
-  report: {
-    views: new Set(["summary"]),
-    idPattern: REPORT_ID_PATTERN,
-  },
 };
-
-/** Views a parcel had once: what they showed is in its panel now, so an address kept from then opens that. */
-const MOVED_INTO_SUMMARY = new Set(["parcel.buildings", "parcel.floors", "parcel.listings"]);
 
 const VALID_KINDS = Object.keys(KINDS) as PanelKind[];
 
@@ -90,8 +76,7 @@ function deserializeEntry(raw: string): Result<PanelStackEntry, ParseError> {
   const lastDot = rest.lastIndexOf(".");
   if (lastDot < 1) return { ok: false, error: ParseError.Malformed };
   const id = rest.slice(0, lastDot);
-  const said = rest.slice(lastDot + 1);
-  const view = MOVED_INTO_SUMMARY.has(`${kind}.${said}`) ? "summary" : said;
+  const view = rest.slice(lastDot + 1);
   if (!id || !view) return { ok: false, error: ParseError.Malformed };
   if (!isPanelKind(kind)) return { ok: false, error: ParseError.UnknownKind };
   const meta = KINDS[kind];

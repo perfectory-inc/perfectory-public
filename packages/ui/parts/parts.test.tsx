@@ -3,7 +3,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { type ReactElement, useState } from "react";
-import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   Accordion,
@@ -1271,46 +1270,4 @@ test("표의 단추 칸은 좁은 화면에서 그 줄 아래로 내려온다", 
     expect(screen.getAllByRole("row")).toHaveLength(4);
     expect(screen.getByRole("button", { name: "내보내기" }).closest(".table__below")).toBeTruthy();
   });
-});
-
-test("스크립트가 붙기 전에 적은 글은 붙은 뒤에도 남는다", async () => {
-  const Fields = () => {
-    const [name, setName] = useState("");
-    const [why, setWhy] = useState("");
-    const [price, setPrice] = useState<number>();
-    const [place, setPlace] = useState("");
-    const [found, setFound] = useState("");
-    return (
-      <I18nProvider locale="ko-KR">
-        <TextField label="이메일" value={name} onChange={setName} />
-        <MultilineTextField label="이유" value={why} onChange={setWhy} />
-        <AmountField label="매매가" value={price} onChange={setPrice} say={String} />
-        <SearchSuggest
-          label="지역"
-          none=""
-          groups={[]}
-          onPick={noop}
-          value={place}
-          onChange={setPlace}
-        />
-        <SearchField label="이름" value={found} onSearch={setFound} />
-        <output>{[name, why, price, place].join("|")}</output>
-      </I18nProvider>
-    );
-  };
-  const container = document.body.appendChild(document.createElement("main"));
-  container.innerHTML = renderToString(<Fields />);
-  const fields = [...container.querySelectorAll<HTMLInputElement>("input, textarea")].filter(
-    ({ type }) => type !== "hidden",
-  );
-  const early = ["a@b.c", "그냥", "5000", "가람", "정밀"];
-  expect(fields).toHaveLength(early.length);
-  for (const [at, field] of fields.entries()) field.value = early[at] ?? "";
-  render(<Fields />, { container, hydrate: true });
-  await waitFor(() =>
-    expect(container.querySelector("output")?.textContent).toBe("a@b.c|그냥|5000|가람"),
-  );
-  // 다른 칸을 고쳐 다시 그려도 그대로다.
-  await userEvent.type(fields[0] as HTMLInputElement, "d");
-  expect(fields.map(({ value }) => value)).toEqual(["a@b.cd", "그냥", "5,000", "가람", "정밀"]);
 });

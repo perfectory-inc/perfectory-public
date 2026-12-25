@@ -11,8 +11,8 @@ rules:
     languages: [typescript]
     severity: ERROR
     message: >-
-      lib/panel/** imports $MOD. The panel framework must not depend on components/panels/**, features/** or
-      screens/** (screens/find/opened.tsx knows the panels) — SP10 spec § 9 #5.
+      lib/panel/** imports $MOD. The panel framework must not depend on components/panels/** or features/**
+      (kinds register themselves) — SP10 spec § 9 #5.
     paths:
       include:
         - "/products/gongzzang/apps/web/lib/panel/**"
@@ -27,7 +27,7 @@ rules:
           - pattern: import("$MOD")
       - metavariable-regex:
           metavariable: $MOD
-          regex: ^@/(components/panels|features|screens)/
+          regex: ^@/(components/panels|features)/
 
   - id: gongzzang-panel-url-grammar-stays-in-the-codec
     languages: [typescript]

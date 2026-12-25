@@ -1,8 +1,8 @@
+import { env } from "@/lib/env";
 import {
   resolveVectorTileAllowedOrigins,
   resolveVectorTileRuntimeManifestUrl,
 } from "@/lib/map/vector-tile-manifest";
-import { env } from "@/lib/public-env";
 
 /**
  * The cross-origin hosts the browser reads map data, panel data and photos from directly. proxy.ts's CSP

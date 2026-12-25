@@ -8,8 +8,9 @@ import {
 } from "./building-edge";
 import { toBuildingUnitsResponse } from "./building-units";
 import { toBuildingsResponse } from "./buildings";
+import { toFloorsResponse } from "./floors";
 
-vi.mock("@/lib/public-env", () => ({
+vi.mock("@/lib/env", () => ({
   env: { NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: "https://buildings.example.test" },
 }));
 
@@ -92,7 +93,9 @@ describe("building edge document mappings", () => {
       approved_at: null,
     });
     expect(buildings.unlinked_units).toEqual(profile.unlinked_units);
-    expect(buildings.buildings[0]?.floors).toEqual(profile.buildings[0]?.floors);
+    const floors = toFloorsResponse(profile).buildings[0];
+    expect(floors).toMatchObject({ above_ground: null, below_ground: 0, has_rooftop: false });
+    expect(floors?.floors).toEqual(profile.buildings[0]?.floors);
     expect(toBuildingUnitsResponse(profile).units).toHaveLength(2);
     expect(toBuildingUnitsResponse(profile, buildingId).units).toHaveLength(1);
     expect(toBuildingUnitsResponse(profile, null).units).toEqual(profile.unlinked_units);
@@ -106,6 +109,7 @@ describe("building edge document mappings", () => {
       unlinked_units: [],
     });
     expect(toBuildingsResponse(profile)).toEqual({ buildings: [], unlinked_units: [] });
+    expect(toFloorsResponse(profile)).toEqual({ buildings: [] });
   });
 
   it("rejects a different schema and malformed required sections", () => {

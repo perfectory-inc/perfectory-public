@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { folded, folds, parcel, renderParcel } from "@/tests/parcel-panel";
+import { anchors, parcel, renderParcel } from "@/tests/parcel-panel";
 
 describe("a parcel's building permits", () => {
   it("shows the parcel's 건축인허가 in the register's words, without empty or zero figures", async () => {
@@ -26,14 +26,12 @@ describe("a parcel's building permits", () => {
         total: 3,
       },
     });
-    expect(folds().at(-1)).toEqual(["인허가 · 멸실", "건축인허가 3건"]);
-    expect(folded()).toContain("인허가 · 멸실");
+    expect(await screen.findByText("건축인허가 3건")).toBeTruthy();
+    expect(anchors()).toContain("인허가 이력");
     expect(screen.getByText("신축 · 공장")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "대지면적 1,000.5㎡ · 연면적 800㎡ · 건축허가일 2098.01.01 · 실제착공일 2098.03.01 · 옥내자주식 12대 · 옥내기계식 3대",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("대지면적 1000.5㎡ · 연면적 800㎡")).toBeTruthy();
+    expect(screen.getByText("건축허가일 2098.01.01 · 실제착공일 2098.03.01")).toBeTruthy();
+    expect(screen.getByText("옥내자주식 12대 · 옥내기계식 3대")).toBeTruthy();
     expect(screen.getByText("최근 1건만 보임 · 전체 3건")).toBeTruthy();
   });
 
@@ -91,10 +89,10 @@ describe("a parcel's building permits", () => {
     expect(screen.getByText("주택인허가 1건")).toBeTruthy();
     expect(
       screen.getByText(
-        "총세대수 150세대 · 주건축물수 3 · 연면적 12,000.5㎡ · 승인일 2098.01.15 · 착공일 2098.07.10",
+        "총세대수 150세대 · 주건축물수 3 · 연면적 12000.5㎡ · 승인일 2098.01.15 · 착공일 2098.07.10",
       ),
     ).toBeTruthy();
-    expect(folded()).toContain("인허가 · 멸실");
+    expect(anchors()).toContain("인허가 이력");
     expect(screen.queryByText(/^건축인허가 \d+건$/)).toBeNull();
     expect(screen.getByText("창고시설 · 컨테이너조")).toBeTruthy();
     expect(

@@ -16,10 +16,11 @@ export const IndustrialComplexIndexSchema = z.object({
     name: z.string(),
     kind: z.string(),
     development_stage: z.string().nullish(),
+    sido_code: z.string().nullish(),
+    sido_name: z.string().nullish(),
     address_text: z.string().nullish(),
     official_area_sqm: z.string().nullish(),
-    parent_official_complex_code: z.string().nullish(),
-    part_complex_ids: z.array(z.string()).nullish(),
+    hierarchy_level: z.number().int().nullish(),
     profile_object_key: z.string(),
   })),
 });

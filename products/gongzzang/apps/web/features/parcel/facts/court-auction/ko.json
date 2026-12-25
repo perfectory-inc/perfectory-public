@@ -1,12 +1,23 @@
 {
   "name": "경매",
+  "title": "이 필지의 경매 ({count})",
+  "saleResults": "매각결과 ({count})",
+  "none": "이 필지에 진행 중인 경매가 없어요",
+  "fallbackName": "경매 물건",
+  "copyCase": "법원·사건번호 복사",
+  "caseCopied": "복사했어요",
+  "courtSite": "법원경매정보에서 찾기",
   "address": "소재지",
   "court": "법원",
+  "appraisal": "감정가",
+  "minimumBid": "최저매각가",
   "saleAmount": "매각가",
   "saleDate": "매각기일",
   "salePlace": "매각장소",
   "failedBids": "유찰",
   "failedBidsCount": "{count}회",
+  "photoAltFallback": "경매 물건 사진",
+  "viewOriginal": "원본 보기",
   "detail": {
     "caseName": "사건명",
     "caseReceived": "사건접수",
@@ -50,7 +61,13 @@
     "opinion": "평가의견",
     "appraisalReport": "감정평가서",
     "filings": "문건처리내역",
+    "filingDate": "접수일",
+    "filingText": "접수내역",
+    "filingResult": "결과",
     "deliveries": "송달내역",
+    "deliveryDate": "송달일",
+    "deliveryText": "송달내역",
+    "deliveryResult": "송달결과",
     "tenantPart": "점유부분",
     "tenantUsage": "용도",
     "tenantDeposit": "보증(전세)금",
@@ -60,8 +77,6 @@
     "noticeChanges": "매각공고 정정·취소",
     "noticeCorrection": "정정공고",
     "noticeCancellation": "취소·변경공고",
-    "dividendNoticeDate": "배당요구종기 공고일",
-    "count": "{count}건"
-  },
-  "buildingName": "건물 이름"
+    "dividendNoticeDate": "배당요구종기 공고일"
+  }
 }

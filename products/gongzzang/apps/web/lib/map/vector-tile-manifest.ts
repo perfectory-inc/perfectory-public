@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { components } from "@/lib/api/foundation-catalog.generated";
+import { env } from "@/lib/env";
 import platformHosts from "@/lib/platform-hosts.json";
-import { env } from "@/lib/public-env";
 
 type Contract = components["schemas"];
 type SameKeys<A, B> = [Exclude<keyof A, keyof B> | Exclude<keyof B, keyof A>] extends [never]

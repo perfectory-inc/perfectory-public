@@ -4,12 +4,11 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import "./globals.css";
 import { Toaster } from "@gongzzang/ui";
+import { InquiryAddress } from "@/components/members/inquiry";
 import { preconnectDataOrigins } from "@/lib/browser-data-origins";
 import { env } from "@/lib/env";
-import { InquiryAddress } from "@/lib/inquiry";
 import { QueryProvider } from "@/lib/query";
 import { siteOrigin } from "@/lib/site-origin";
-import { Providers } from "@/screens/frame/providers";
 
 // Pretendard Variable v1.3.9 — OFL 1.1 (https://github.com/orioncactus/pretendard)
 // dynamic-subset CSS 는 unicode-range 단위로 92개 woff2 를 분리 → 브라우저가 실제
@@ -48,7 +47,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <NextIntlClientProvider messages={messages}>
           <InquiryAddress value={env.INQUIRY_ADDRESS}>
             <QueryProvider>
-              <Providers>{children}</Providers>
+              {children}
               <Toaster />
             </QueryProvider>
           </InquiryAddress>

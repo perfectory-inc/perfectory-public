@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chronological, type Energy, fetchEnergy, gasConnection, monthLabel } from "./energy";
+import {
+  chronological,
+  type Energy,
+  electricityPeak,
+  fetchEnergy,
+  gasConnection,
+  monthLabel,
+} from "./energy";
 
-vi.mock("@/lib/public-env", () => ({
+vi.mock("@/lib/env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },
 }));
 
@@ -64,7 +71,7 @@ describe("fetchEnergy", () => {
 });
 
 describe("energy helpers", () => {
-  it("orders months oldest first and labels them", async () => {
+  it("orders months oldest first, labels them and finds the 전기 peak", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response(JSON.stringify(document()), { status: 200 })),
@@ -72,6 +79,7 @@ describe("energy helpers", () => {
     const energy = await fetchEnergy(pnu);
     if (!energy) throw new Error("expected a document");
     expect(chronological(energy).map((m) => monthLabel(m.use_ym))).toEqual(["2099.07", "2099.08"]);
+    expect(electricityPeak(energy)).toBe(350.5);
   });
 });
 

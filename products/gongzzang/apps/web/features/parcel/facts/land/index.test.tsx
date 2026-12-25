@@ -38,8 +38,8 @@ describe("a parcel's land", () => {
       },
     );
     expect(await screen.findByText("법인 2")).toBeTruthy();
-    expect(screen.getByText("2024.01.02 소유권이전")).toBeTruthy();
-    expect(screen.getByText("토지소유정보 · 2024.12 기준")).toBeTruthy();
+    expect(screen.getByText("2024-01-02 소유권이전")).toBeTruthy();
+    expect(screen.getByText("토지소유정보 · 2024-12 기준")).toBeTruthy();
     expect(screen.queryByText("임야소유")).toBeNull();
   });
 });

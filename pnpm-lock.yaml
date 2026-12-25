@@ -375,15 +375,9 @@ importers:
       '@hookform/resolvers':
         specifier: ^5.9.1
         version: 5.9.2(@standard-schema/spec@1.1.0)(react-hook-form@7.94.0(@types/react@19.3.4)(react@19.2.8))(zod@4.6.7)
-      '@perfectory/korean':
-        specifier: workspace:*
-        version: link:../../../../packages/korean
       '@perfectory/platform':
         specifier: workspace:*
         version: link:../../../../packages/platform
-      '@perfectory/ui':
-        specifier: workspace:*
-        version: link:../../../../packages/ui
       '@suspensive/react':
         specifier: ^3.21.4
         version: 3.21.4(react@19.2.8)
@@ -445,9 +439,6 @@ importers:
       '@playwright/test':
         specifier: ^1.63.0
         version: 1.66.1
-      '@react-aria/optimize-locales-plugin':
-        specifier: 2.1.1
-        version: 2.1.1
       '@size-limit/file':
         specifier: ^13.1.1
         version: 13.1.1(size-limit@13.1.1)
@@ -487,9 +478,6 @@ importers:
       size-limit:
         specifier: ^13.1.1
         version: 13.1.1
-      stylelint:
-        specifier: 18.3.0
-        version: 18.3.0
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5

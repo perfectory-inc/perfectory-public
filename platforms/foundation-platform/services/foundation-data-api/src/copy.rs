@@ -19,17 +19,7 @@ use foundation_outbox::object_storage::{
     ServingFile, ServingFileKind, ServingFileStore, WorkStoreSettings,
 };
 use foundation_publisher_silver::duckdb_parquet_stage::open_engine;
-use tokio::{
-    runtime::Handle,
-    sync::{AcquireError, OwnedSemaphorePermit, Semaphore},
-    task::AbortHandle,
-};
-
-/// Reads of the registry copy at once; the next waits its turn. The edge's allowance is each visitor's, not the sum's.
-const COPY_READS: usize = 16;
-/// Reads at once of each copy beside it. Few: every read shares the engine and the task's CPU, so reads that take long
-/// wait for one another, never a search or a place for them.
-const BESIDE_READS: usize = 2;
+use tokio::{runtime::Handle, sync::OwnedSemaphorePermit, task::AbortHandle};
 
 /// How often the work store's record is asked: the lane writes a copy a day at most.
 const ASK_EVERY: Duration = Duration::from_secs(300);
@@ -44,7 +34,6 @@ pub struct Copy {
     engine: Arc<Mutex<duckdb::Connection>>,
     serving: Arc<RwLock<Option<Arc<Opened>>>>,
     opened: Arc<AtomicU64>,
-    turns: Arc<Semaphore>,
 }
 
 /// One copy open on the service's engine; the engine lets go of its file and memory with this value.
@@ -138,24 +127,17 @@ impl Copy {
             engine: Arc::new(Mutex::new(open_engine(None, None)?)),
             serving: Arc::default(),
             opened: Arc::default(),
-            turns: Arc::new(Semaphore::new(COPY_READS)),
         })
     }
 
-    /// Another kind of copy on the same engine: one memory limit holds every kind, and each has turns of its own.
+    /// Another kind of copy on the same engine: one memory limit holds every kind.
     #[must_use]
     pub fn beside(&self) -> Self {
         Self {
             engine: Arc::clone(&self.engine),
             serving: Arc::default(),
             opened: Arc::clone(&self.opened),
-            turns: Arc::new(Semaphore::new(BESIDE_READS)),
         }
-    }
-
-    /// A turn to read this copy, held to the read's end.
-    pub async fn turn(&self) -> Result<OwnedSemaphorePermit, AcquireError> {
-        Arc::clone(&self.turns).acquire_owned().await
     }
 
     /// The copy a request reads, to its end.
@@ -314,26 +296,6 @@ mod tests {
         let second = opened.connect()?;
         assert_eq!(count(&second)?, 1, "while the first has not ended");
         first.execute_batch("COMMIT;")?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn reads_of_a_copy_beside_leave_the_registry_its_turns() -> anyhow::Result<()> {
-        let registry = Copy::open()?;
-        let (deals, nearby) = (registry.beside(), registry.beside());
-        let soon = Duration::from_millis(100);
-        let mut held = Vec::new();
-        while let Ok(turn) = tokio::time::timeout(soon, deals.turn()).await {
-            held.push(turn?);
-        }
-        assert_eq!(held.len(), BESIDE_READS);
-        for other in [&registry, &nearby] {
-            let turn = tokio::time::timeout(soon, other.turn())
-                .await
-                .context("a read waits for another kind's")?;
-            held.push(turn?);
-        }
-        drop(held);
         Ok(())
     }
 

@@ -28,18 +28,6 @@ export function formatPriceKrw(won: number): string {
   return `${parts.join(" ")}${UNITS.krw}`;
 }
 
-/** 목록과 표의 값: 조·억·만으로 떨어지면 「원」을 뺀다. "38억 5,000만", "45만", "612,300원". */
-export function formatPrice(won: number): string {
-  if (won > 0 && won < 1_000_000 && won % 10_000 === 0) return `${won / 10_000}만`;
-  return formatPriceKrw(won).replace(/(?<=[조억만])원$/, "");
-}
-
-/** 좁은 자리의 값: 1억부터 소수 한 자리까지. "38.5억", "1,850만". */
-export function formatPriceShort(won: number): string {
-  if (won < 100_000_000) return formatPrice(won);
-  return `${formatNumber(won / 100_000_000, { maximumFractionDigits: 1 })}억`;
-}
-
 /** 원천이 만원으로 준 금액: 52300 → "5억 2,300만원", 8000 → "8,000만원". */
 export function formatManwon(value: number): string {
   const eok = Math.floor(value / 10_000);

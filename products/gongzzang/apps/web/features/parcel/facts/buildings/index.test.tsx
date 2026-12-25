@@ -1,11 +1,11 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { folds, opened, PNU, parcel, renderParcel } from "@/tests/parcel-panel";
+import { anchors, PNU, parcel, renderParcel } from "@/tests/parcel-panel";
 
 describe("a parcel's buildings", () => {
   it.each([
-    [404, "건축물대장에서 찾은 건물이 없어요", "다시 불러오기"],
-    [503, "다시 불러오기", "건축물대장에서 찾은 건물이 없어요"],
+    [404, "건축물대장에서 찾은 건물이 없어요", "다시 시도"],
+    [503, "다시 시도", "건축물대장에서 찾은 건물이 없어요"],
   ])("tells no building in the register from a failure: %i", async (status, said, unsaid) => {
     // Only the building document fails: every other read is answered or missing.
     renderParcel(parcel(), { buildings: undefined }, async (url) => {
@@ -28,7 +28,7 @@ describe("a parcel's buildings", () => {
     expect(screen.queryByText("건축물대장에서 찾은 건물이 없어요")).toBeNull();
   });
 
-  it("counts the parcel's buildings, and opens the one pressed", () => {
+  it("adds a 건물 anchor once the parcel's buildings are read", async () => {
     renderParcel(parcel(), {
       buildings: {
         buildings: [
@@ -60,12 +60,10 @@ describe("a parcel's buildings", () => {
         unlinked_units: [],
       },
     });
-    expect(folds()[1]).toEqual(["건물", "건축물 2동 · 연면적 합계 1,500㎡"]);
+    await waitFor(() => expect(anchors()).toEqual(["토지", "건물"]));
     expect(screen.getByText("업무시설")).toBeTruthy();
     expect(screen.getByText(/지상 5층 \/ 지하 1층/)).toBeTruthy();
     expect(screen.getByText(/지상 2층/)).toBeTruthy();
     expect(screen.queryByText(/지하 0층/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /창고시설/ }));
-    expect(opened).toEqual([{ kind: "building", id: `${PNU}-b2`, view: "summary" }]);
   });
 });

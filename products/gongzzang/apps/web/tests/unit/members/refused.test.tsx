@@ -2,8 +2,8 @@ import { PlatformError } from "@perfectory/platform";
 import { renderHook } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { expect, it } from "vitest";
+import { useRefusal } from "@/components/members/refused";
 import messages from "@/lib/i18n/ko.json";
-import { useRefusal } from "@/lib/members/use-refusal";
 
 it.each([
   [422, { code: "unknown_invite", detail: "x" }, messages.organization.refused.unknown_invite],

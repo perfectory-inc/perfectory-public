@@ -2,8 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { bringToSight } from "@/lib/map/bring-to-sight";
-import { useOpenedParcel } from "@/lib/map/use-opened-parcel";
+import { useOpenedParcel } from "@/components/listings/use-opened-parcel";
 
 const NOW = "9999900501107370000";
 const BEFORE = "9999900502107370000";
@@ -21,7 +20,9 @@ const mapAt = (zoom: number) => {
   };
   return { map: map as unknown as naver.maps.Map, told };
 };
-let container: HTMLElement;
+const container = {
+  getBoundingClientRect: () => ({ left: 0, right: 1000, width: 1000, height: 800 }),
+} as HTMLElement;
 
 beforeEach(() => {
   const LatLng = class {
@@ -37,13 +38,10 @@ beforeEach(() => {
     ) {}
   };
   vi.stubGlobal("naver", { maps: { LatLng, Point } });
-  // A panel covers the map up to 400.
-  document.body.innerHTML = '<main class="board"><div></div><div class="board__slot"></div></main>';
-  const [map, slot] = document.querySelectorAll<HTMLElement>(".board > div");
-  if (!map || !slot) throw new Error("no board");
-  map.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 800);
-  slot.getBoundingClientRect = () => new DOMRect(0, 0, 400, 800);
-  container = map;
+  // The side panel covers the map from 600 on.
+  const panel = document.body.appendChild(document.createElement("div"));
+  panel.id = "side-panel";
+  Object.defineProperty(panel, "offsetLeft", { value: 600 });
 });
 afterEach(() => {
   document.body.replaceChildren();
@@ -65,11 +63,10 @@ function open(pnu: string, answer: () => Response, { zoom = 8, press = false } =
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  const bring = (at: { lat: number; lon: number }, closer?: number) => {
-    bringToSight(map, container, at, closer);
-  };
+  const [mapRef, containerRef] = [{ current: map }, { current: container }];
   const { result, rerender } = renderHook(
-    ({ opened }: { opened: string | undefined }) => useOpenedParcel(opened, mapbox, bring),
+    ({ opened }: { opened: string | undefined }) =>
+      useOpenedParcel(opened, mapbox, mapRef, containerRef),
     { wrapper, initialProps: { opened: undefined as string | undefined } },
   );
   if (press) result.current.current = pnu;
@@ -83,20 +80,20 @@ const place = (at: object) => () =>
     history: [{ code: BEFORE }, { code: NOW }],
     ...at,
   });
-const at = { lat: 400, lon: 300 };
+const at = { lat: 400, lon: 700 };
 
 it("comes to a parcel opened by the number it had before, in the part no panel covers, and marks it", async () => {
   const { told, marked } = open(BEFORE, place(at));
   // Marked at once by the number it was opened with, the map's own when that is known.
   expect(marked.at(-1)).toEqual([BEFORE]);
-  await waitFor(() => expect(told).toEqual([["morph", [300 - 200 / 2 ** 10, 400], 18]]));
+  await waitFor(() => expect(told).toEqual([["morph", [700 + 200 / 2 ** 10, 400], 18]]));
   expect(marked.at(-1)).toContain(NOW);
 });
 
 it("keeps the zoom of a map that is close already, and stays where the parcel is seen", async () => {
   const hidden = open(NOW, place(at), { zoom: 19 });
-  await waitFor(() => expect(hidden.told).toEqual([["pan", [100, 400]]]));
-  const seen = open(NOW, place({ lat: 400, lon: 700 }), { zoom: 19 });
+  await waitFor(() => expect(hidden.told).toEqual([["pan", [900, 400]]]));
+  const seen = open(NOW, place({ lat: 400, lon: 300 }), { zoom: 19 });
   await waitFor(() => expect(seen.marked.at(-1)).toContain(BEFORE));
   expect(seen.told).toEqual([]);
 });

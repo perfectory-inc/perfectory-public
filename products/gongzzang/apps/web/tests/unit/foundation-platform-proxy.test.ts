@@ -68,8 +68,8 @@ describe("proxy public map access", () => {
     expect(res.status).toBe(429);
   });
 
-  it("still sends the pages behind a sign-in to login", async () => {
-    for (const path of ["/admin", "/complexes/x"]) {
+  it("still sends the member pages without sid to login", async () => {
+    for (const path of ["/me/listings", "/profile", "/complexes/x"]) {
       const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
 
       expect(res.status, path).toBe(307);

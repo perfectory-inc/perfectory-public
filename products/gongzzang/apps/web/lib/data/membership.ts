@@ -21,7 +21,6 @@ import {
 } from "@perfectory/platform/member";
 import { queryOptions } from "@tanstack/react-query";
 import { verifyIdentity } from "@/lib/members/identity";
-import { ROUTES } from "@/lib/routes";
 
 const MEMBERSHIP = { path: { action: "membership" } } as const;
 
@@ -38,18 +37,6 @@ export async function readMembership(client?: PlatformClient): Promise<Membershi
     ...MEMBERSHIP,
   });
   return { ...standing, terms };
-}
-
-/**
- * 로그인한 사람이 먼저 답할 화면, 없으면 null. 한 사람은 한 회원이라 옛 공짱에서 CI 없이 온 회원은 한 번 본인인증하고,
- * 약관은 가입의 필수 판만 여기서 물어요. 정지된 회원에게는 아무것도 묻지 않아요.
- */
-export function firstToAnswer(membership: Membership): string | null {
-  if (membership.state === "none") return ROUTES.signUp;
-  if (membership.state === "left") return ROUTES.comeBack;
-  if (membership.state === "suspended") return null;
-  if (!membership.identity_verified) return ROUTES.identity;
-  return membership.terms.required.length > 0 ? ROUTES.consents : null;
 }
 
 /** `linked`: 본인인증한 사람이 이미 회원이라 이 로그인이 그 회원에 붙었어요. 다시 로그인해야 해요. */

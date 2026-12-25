@@ -5,7 +5,7 @@ const RETURN_TO_BASE = "https://return-to.invalid";
 
 /**
  * returnTo 값을 same-origin path 로만 제한.
- * 외부 URL / scheme 시도 → `/me` 로 fallback.
+ * 외부 URL / scheme 시도 → "/profile" 로 fallback.
  * Open redirect 차단 (security-critical).
  *
  * 글자 검사만으로는 모자란다: 브라우저의 URL 파서(WHATWG)는 탭·개행을 지우고 풀기 때문에
@@ -13,21 +13,21 @@ const RETURN_TO_BASE = "https://return-to.invalid";
  * 풀어 origin 이 그대로인지 보고, 돌려주는 값도 풀린 path 로 정규화한다.
  */
 export function sanitizeReturnTo(value: string | null | undefined): string {
-  if (!value || typeof value !== "string") return ROUTES.me.index;
+  if (!value || typeof value !== "string") return ROUTES.profile;
   // path 만 허용 — "/foo", "/foo?bar=1", "/foo#x"
-  if (!value.startsWith("/")) return ROUTES.me.index;
+  if (!value.startsWith("/")) return ROUTES.profile;
   // protocol-relative URL 차단 ("//evil.com")
-  if (value.startsWith("//")) return ROUTES.me.index;
+  if (value.startsWith("//")) return ROUTES.profile;
   // backslash 우회 차단 ("/\evil.com")
-  if (value.includes("\\")) return ROUTES.me.index;
+  if (value.includes("\\")) return ROUTES.profile;
   let parsed: URL;
   try {
     parsed = new URL(value, RETURN_TO_BASE);
   } catch {
-    return ROUTES.me.index;
+    return ROUTES.profile;
   }
-  if (parsed.origin !== RETURN_TO_BASE) return ROUTES.me.index;
+  if (parsed.origin !== RETURN_TO_BASE) return ROUTES.profile;
   // "." 과 ".." 을 풀면 앞의 글자 검사를 지난 값도 "//" 로 시작할 수 있다.
-  if (parsed.pathname.startsWith("//")) return ROUTES.me.index;
+  if (parsed.pathname.startsWith("//")) return ROUTES.profile;
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }

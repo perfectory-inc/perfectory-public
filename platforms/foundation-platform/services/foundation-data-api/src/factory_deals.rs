@@ -6,6 +6,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
+use duckdb::params;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -182,24 +183,7 @@ fn regions_of(
     Ok(regions)
 }
 
-/// The codes a deal under the 법정동 `codes` (separated by commas) can have: a 읍 or 면 is all its 리.
-///
-/// Spelled out, so the deals are joined by their code: comparing each deal of the country with the list took a second,
-/// and a few such requests at once held every other one past its limit.
-fn codes_under(codes: &str) -> String {
-    codes
-        .split(',')
-        .flat_map(|code| {
-            code.strip_suffix("00").map_or_else(
-                || vec![code.to_owned()],
-                |whole| (0..100).map(|ri| format!("{whole}{ri:02}")).collect(),
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
-/// The years and the newest deals of the 법정동 `codes` (separated by commas) in `table`.
+/// The years and the newest deals of the 법정동 `codes` (separated by commas) in `table`: a 읍 or 면 is all its 리.
 ///
 /// # Errors
 /// The deals' copy cannot be read.
@@ -208,11 +192,8 @@ fn deals_of(
     table: &str,
     codes: &str,
 ) -> anyhow::Result<(Vec<DealYear>, Vec<FactoryDeal>)> {
-    let codes = codes_under(codes);
-    // The span is what lets the copy, kept in code order, skip the rest of the country.
     let deals = format!(
-        "{table} WHERE code BETWEEN list_min(string_split($1, ',')) AND list_max(string_split($1, ',')) \
-           AND code IN (SELECT unnest(string_split($1, ',')))"
+        "{table} WHERE len(list_intersect([code, left(code, 8) || '00'], string_split(?, ','))) > 0"
     );
     let years = connection
         .prepare(&format!(
@@ -222,7 +203,7 @@ fn deals_of(
                       FILTER (WHERE building_area_m2 > 0), 1) \
              FROM {deals} GROUP BY y ORDER BY y"
         ))?
-        .query_map([&codes], |row| {
+        .query_map([codes], |row| {
             Ok(DealYear {
                 year: row.get(0)?,
                 deal_count: row.get(1)?,
@@ -238,7 +219,7 @@ fn deals_of(
                     building_area_m2, building_type, building_use, land_use, build_year, floor, share_dealing_type \
              FROM {deals} ORDER BY deal_date DESC, code, rowid LIMIT {RECENT}"
         ))?
-        .query_map([&codes], |row| {
+        .query_map(params![codes], |row| {
             Ok(FactoryDeal {
                 deal_date: row.get(0)?,
                 legal_dong_code: row.get(1)?,
@@ -256,20 +237,4 @@ fn deals_of(
         })?
         .collect::<Result<_, _>>()?;
     Ok((years, recent))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::codes_under;
-
-    #[test]
-    fn a_town_is_all_its_ri_and_a_ri_itself() {
-        let codes = codes_under("9999925300,9999925021");
-        let codes: Vec<&str> = codes.split(',').collect();
-        assert_eq!(codes.len(), 101);
-        assert_eq!(
-            [codes[0], codes[99], codes[100]],
-            ["9999925300", "9999925399", "9999925021"]
-        );
-    }
 }

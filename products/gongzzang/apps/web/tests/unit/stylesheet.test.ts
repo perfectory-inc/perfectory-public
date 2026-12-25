@@ -35,23 +35,9 @@ describe("the stylesheet", () => {
     expect(unknown).toEqual([]);
   });
 
-  /** What the script sets on the element: React Aria's measures, the room a phone's sheet leaves, and what the panels cover of the map. */
-  const MEASURED = [
-    "--trigger-width",
-    "--disclosure-panel-height",
-    "--sheet-scroll-padding-y",
-    "--room",
-    "--covered",
-  ];
-
   it("reads no variable nothing sets", () => {
     const read = [...css.matchAll(/var\((--[\w-]+)\)/g)].map(([, name]) => name);
-    const unset = read.filter(
-      (name) =>
-        !name?.startsWith("--radix-") &&
-        !css.includes(`${name}:`) &&
-        !MEASURED.includes(name ?? ""),
-    );
+    const unset = read.filter((name) => !name?.startsWith("--radix-") && !css.includes(`${name}:`));
     expect([...new Set(unset)]).toEqual([]);
   });
 });

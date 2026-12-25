@@ -1,41 +1,28 @@
 // apps/web/lib/panel/use-panel-stack.ts
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { g1Codec } from "./codec";
 import type { PanelStack, PanelStackEntry } from "./types";
 import { EMPTY_STACK, PANEL_DEPTH_MAX } from "./types";
 
 /**
- * The panels the address names (`?p=`); nothing keeps a copy. The browser's own history takes the change: no server has
- * a part in it, and the address the map writes as it moves cannot undo a panel still on its way.
+ * Spec § 5.4 — URL = SSOT. zustand 의 panelStack 사본은 *없음* — useSearchParams 직접.
+ * mutation 은 router.push (URL grammar), pop 은 router.back (브라우저 stack).
  */
-function go(next: PanelStack, how: "pushState" | "replaceState"): void {
-  const { pathname, search } = window.location;
-  const params = new URLSearchParams(search);
-  const serialized = g1Codec.serialize(next);
-  if (serialized) params.set("p", serialized);
-  else params.delete("p");
-  const query = params.toString();
-  window.history[how](null, "", query ? `${pathname}?${query}` : pathname);
-}
-
-const same = (one: PanelStackEntry | undefined, other: PanelStackEntry) =>
-  one?.kind === other.kind && one.id === other.id && one.view === other.view;
 
 export interface UsePanelStackResult {
   stack: PanelStack;
-  /** Opens it from the map, the list or the search: what stood open there makes way. */
-  open: (entry: PanelStackEntry) => void;
-  /** Opens it from inside the panel now on top, which it goes back to. */
   push: (entry: PanelStackEntry) => void;
   pop: () => void;
-  /** stack 을 명시적 길이로 자름 (모두 닫을 때 0). */
+  /** stack 을 명시적 길이로 자름 (breadcrumb 클릭 시 사용). */
   truncate: (depth: number) => void;
 }
 
 export function usePanelStack(): UsePanelStackResult {
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const raw = searchParams.get("p");
 
@@ -45,12 +32,22 @@ export function usePanelStack(): UsePanelStackResult {
     return r.ok ? r.value : EMPTY_STACK;
   }, [raw]);
 
-  const open = useCallback(
-    (entry: PanelStackEntry) => {
-      if (stack.entries.length === 1 && same(stack.entries[0], entry)) return;
-      go({ v: 1, entries: [entry] }, "pushState");
+  const navigate = useCallback(
+    (next: PanelStack, mode: "push" | "replace") => {
+      const sp = new URLSearchParams(searchParams.toString());
+      const serialized = g1Codec.serialize(next);
+      if (serialized) sp.set("p", serialized);
+      else sp.delete("p");
+      const qs = sp.toString();
+      const url = `${pathname}${qs ? `?${qs}` : ""}`;
+      // Next.js typed routes — the `?p=...` URL is dynamic, not statically routable.
+      if (mode === "push") {
+        router.push(url as never, { scroll: false });
+      } else {
+        router.replace(url as never, { scroll: false });
+      }
     },
-    [stack],
+    [pathname, router, searchParams],
   );
 
   const push = useCallback(
@@ -63,23 +60,64 @@ export function usePanelStack(): UsePanelStackResult {
         }
         return;
       }
-      // One pressed again must not stack a twin.
-      if (same(stack.entries.at(-1), entry)) return;
+      // Re-clicking the polygon that is already on top must not stack a twin: the
+      // duplicate makes two children share one React key, and React then omits the
+      // panel from the tree entirely — measured 2026-09-05 as "the parcel panel never
+      // shows" while its data request returned 200.
+      const top = stack.entries.at(-1);
+      if (top && top.kind === entry.kind && top.id === entry.id && top.view === entry.view) {
+        return;
+      }
       const next: PanelStack = { v: 1, entries: [...stack.entries, entry] };
-      go(next, "pushState");
+      navigate(next, "push");
     },
-    [stack],
+    [navigate, stack],
   );
 
-  // A panel is let go in place, not by the browser's 뒤로: one opened by a link has nothing of ours behind it.
-  const truncate = useCallback(
-    (depth: number) =>
-      go({ v: 1, entries: stack.entries.slice(0, Math.max(0, depth)) }, "replaceState"),
-    [stack],
-  );
+  /**
+   * Pop the top panel entry.
+   *
+   * Fix #1 (2026-05-11): 이전 코드는 `router.back()` 만 호출 → 패널이 *직접 URL
+   * 진입* (외부 링크 / 새 탭 / 북마크) 으로 열렸으면 brower history 에 in-app
+   * entry 가 없어 *페이지 밖으로* navigate (이전 사이트 또는 about:blank). 사용자
+   * 짜증의 주범.
+   *
+   * Fix: 현 stack 길이를 검사. depth > 0 이면 `replace` 로 stack 한 단계 잘라
+   * navigation. router.back() 은 only when history depth > 1 (in-app push 가 있을 때).
+   */
   const pop = useCallback(() => {
-    if (stack.entries.length > 0) truncate(stack.entries.length - 1);
-  }, [stack, truncate]);
+    if (stack.entries.length === 0) return;
+    if (stack.entries.length === 1) {
+      // 마지막 panel — `?p=` 자체 제거. URL 직접 진입 시 안전.
+      const sp = new URLSearchParams(searchParams.toString());
+      sp.delete("p");
+      const qs = sp.toString();
+      const url = `${pathname}${qs ? `?${qs}` : ""}`;
+      router.replace(url as never, { scroll: false });
+      return;
+    }
+    // depth > 1 — 한 단계 자르기. browser back 으로 안전하게 복귀 가능.
+    const next: PanelStack = {
+      v: 1,
+      entries: stack.entries.slice(0, -1),
+    };
+    navigate(next, "replace");
+  }, [navigate, pathname, router, searchParams, stack]);
 
-  return { stack, open, push, pop, truncate };
+  /**
+   * Stack 을 명시적 길이로 자름 (breadcrumb 클릭 시 사용).
+   *
+   * 시맨틱: `router.replace` 사용 — forward history 를 늘리지 않음.
+   * 진짜 pop 은 표준 web 으로 불가 (history.go(-N) 은 cross-origin 등 fragile).
+   * Replace 가 차선책: 사용자가 system back 누르면 truncate 이전 상태로 복귀.
+   */
+  const truncate = useCallback(
+    (depth: number) => {
+      const safeDepth = Math.max(0, Math.min(depth, stack.entries.length));
+      navigate({ v: 1, entries: stack.entries.slice(0, safeDepth) }, "replace");
+    },
+    [navigate, stack],
+  );
+
+  return { stack, push, pop, truncate };
 }

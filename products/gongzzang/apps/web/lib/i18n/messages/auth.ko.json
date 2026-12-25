@@ -1,0 +1,53 @@
+{
+  "auth": {
+    "login": {
+      "title": "로그인",
+      "description": "공짱에 오신 것을 환영해요",
+      "loginButton": "로그인하기",
+      "signupButton": "가입하기",
+      "returnTo": "원래 보던 페이지로 돌아가요",
+      "loginName": "이메일 또는 아이디",
+      "password": "비밀번호",
+      "submit": "로그인",
+      "pending": "로그인 중",
+      "forgot": "아이디나 비밀번호를 잊었어요",
+      "orWith": "다른 방법으로 로그인",
+      "withProvider": "{name}로 계속하기",
+      "restart": "처음부터 다시 로그인",
+      "failures": {
+        "wrong": "이메일(아이디)이나 비밀번호가 맞지 않아요. 잊었다면 아래에서 본인인증하고 다시 정해 주세요.",
+        "locked": "관리자가 잠근 계정이에요.",
+        "resting": "여러 번 틀려서 잠깐 쉬어요. 1분 뒤에 다시 해 주세요.",
+        "gone": "로그인 시간이 지났어요. 처음부터 다시 로그인해 주세요.",
+        "refused": "이 계정으로는 공짱에 로그인할 수 없어요.",
+        "idp": "다른 서비스로 로그인하지 못했어요. 다시 시도해 주세요.",
+        "unavailable": "로그인 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.",
+        "internal": "로그인을 끝내지 못했어요. 처음부터 다시 로그인해 주세요."
+      }
+    },
+    "profile": {
+      "title": "내 정보",
+      "logoutButton": "로그아웃",
+      "logoutNote": "로그아웃하면 지도와 매물은 볼 수 있어요.",
+      "brokerageLink": "중개사 인증",
+      "consentsLink": "동의 관리"
+    },
+    "busy": {
+      "title": "잠시 뒤 다시 해 주세요",
+      "description": "짧은 시간에 요청이 많이 들어왔어요. 1분쯤 뒤에 다시 하면 돼요.",
+      "retry": "다시 하기"
+    },
+    "forbidden": {
+      "title": "접근 권한이 없어요",
+      "description": "이 페이지를 보려면 권한이 필요해요. 관리자에게 문의해 주세요."
+    },
+    "errors": {
+      "idp_unavailable": "로그인 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.",
+      "state_mismatch": "보안을 위해 다시 로그인해 주세요.",
+      "session_expired": "로그인 세션이 만료되었어요. 다시 로그인해 주세요.",
+      "token_revoked": "이 로그인은 더 이상 유효하지 않아요. 다시 로그인해 주세요.",
+      "rate_limit": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
+      "insufficient_role": "이 작업을 수행할 권한이 없어요."
+    }
+  }
+}

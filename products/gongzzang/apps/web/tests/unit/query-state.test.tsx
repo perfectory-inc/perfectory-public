@@ -4,7 +4,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { HTTPError, type NormalizedOptions } from "ky";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
+import { NotificationBell } from "@/components/notifications/notification-bell";
 import koMessages from "@/lib/i18n/ko.json";
+import { fetchUnreadCount } from "@/lib/notifications/api";
+
+vi.mock("@/lib/notifications/api", () => ({ fetchUnreadCount: vi.fn() }));
 
 const renderScreen = (ui: React.ReactNode) =>
   render(
@@ -36,6 +40,14 @@ describe("a read that failed is said, not shown as nothing", () => {
     fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(screen.getByText("3")).toBeTruthy();
+  });
+
+  it("does not show the alarm count as 0", async () => {
+    vi.mocked(fetchUnreadCount).mockRejectedValue(new Error("503"));
+    renderScreen(<NotificationBell />);
+    expect(
+      (await screen.findByRole("link", { name: "알림 수를 불러오지 못했어요" })).textContent,
+    ).toBe("!");
   });
 });
 

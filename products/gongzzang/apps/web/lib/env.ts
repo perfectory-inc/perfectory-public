@@ -1,6 +1,14 @@
 import { z } from "zod";
 import platformHosts from "./platform-hosts.json";
-import { env as publicEnv } from "./public-env";
+
+/**
+ * Shared client/server schema. Only NEXT_PUBLIC_* values are inlined into the
+ * browser bundle.
+ */
+const optionalUrl = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().url().optional(),
+);
 
 const forbiddenPublicClientIds = new Set(["naver-maps-placeholder", "your_naver_client_id_here"]);
 const devInternalAuthSecret = "dev-internal-auth-must-be-shared";
@@ -69,6 +77,11 @@ const requiredProductionDatabaseUrl = requiredUrl.refine(
   },
 );
 
+const optionalProductionPublicUrl = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  requiredProductionPublicUrl.optional(),
+);
+
 const requiredPublicClientId = z
   .string()
   .trim()
@@ -113,24 +126,42 @@ const requiredZitadelIdentifier = z
 // The Gongzzang API, which only the server calls (the browser goes through /api/proxy): in the same task, so a
 // loopback http URL is right in production too.
 const gongzzangApiUrl = isProduction ? requiredUrl : requiredUrl.default("http://localhost:8080");
-// Outside production a manifest of this machine is taken over http.
-const publicUrl = isProduction ? requiredProductionPublicUrl : requiredUrl;
+// The runtime manifest the map reads; absent, the tile gateway's (lib/map/vector-tile-manifest.ts).
+const tilesManifestUrl = isProduction ? optionalProductionPublicUrl : optionalUrl;
+// The R2 edge that serves pre-baked parcel-by-PNU JSON. Parcel detail reads
+// this directly, no server hop: the browser fetches the baked object through the thin
+// Cloudflare Worker. Defaults to the platform serving host in development.
+// Symmetric with NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: a real serving default that is still a
+// public https URL in production, overridable per environment.
+// The serving hosts are the gateways' `public_hostname`s of the foundation connection contract, generated into
+// ./platform-hosts.json (scripts/catalog/declared_definitions.py, SSOT item 7): no host is written here. Every
+// gateway answers on the one front door host, each under its own path, so a reader adds its path.
+const platformServingUrl = (gateway: keyof typeof platformHosts.public) =>
+  requiredProductionPublicUrl.default(`https://${platformHosts.public[gateway]}`).transform(asBase);
+const parcelEdgeBaseUrl = platformServingUrl("parcel_by_pnu_gateway");
+
+const PublicEnvSchema = z.object({
+  NEXT_PUBLIC_TILES_MANIFEST_URL: tilesManifestUrl,
+  NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: parcelEdgeBaseUrl,
+  NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: platformServingUrl("building_by_pnu_gateway"),
+  // The industrial-complex index and profiles.
+  NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: platformServingUrl("profile_gateway"),
+  // The unit price lane's gateway.
+  NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: platformServingUrl("by_pnu_lanes.unit-price"),
+  // The edit store's public overlay of admin polygon edits not yet baked into the tiles.
+  NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: platformServingUrl("map_edit_gateway"),
+  // The API platform's edge Worker: the listings.
+  NEXT_PUBLIC_PLATFORM_API_BASE_URL: platformServingUrl("api_edge"),
+});
 
 const serviceUrl = requiredUrl
   .default(`https://${platformHosts.public.api_edge}`)
   .transform(asBase);
 
 /**
- * What the server runs on, checked once as it starts. Never read from browser code, which has `public-env.ts`.
+ * Server-only schema. These values must never be read from browser code.
  */
-const ServerEnvSchema = z.object({
-  NEXT_PUBLIC_TILES_MANIFEST_URL: publicUrl.optional(),
-  NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: requiredProductionPublicUrl,
-  NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: requiredProductionPublicUrl,
-  NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: requiredProductionPublicUrl,
-  NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: requiredProductionPublicUrl,
-  NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: requiredProductionPublicUrl,
-  NEXT_PUBLIC_PLATFORM_API_BASE_URL: requiredProductionPublicUrl,
+const ServerEnvSchema = PublicEnvSchema.extend({
   GONGZZANG_API_URL: gongzzangApiUrl,
   // The platform's services as the server asks them: in AWS their names inside the VPC, over http.
   FOUNDATION_PLATFORM_LISTING_API_URL: serviceUrl,
@@ -172,8 +203,17 @@ const ServerEnvSchema = z.object({
   GONGZZANG_LOAD_TOKEN: z.string().min(1).optional(),
 });
 
-const parsed = ServerEnvSchema.safeParse({
-  ...publicEnv,
+const isServer = typeof window === "undefined";
+const Schema = isServer ? ServerEnvSchema : PublicEnvSchema;
+
+const parsed = Schema.safeParse({
+  NEXT_PUBLIC_TILES_MANIFEST_URL: process.env.NEXT_PUBLIC_TILES_MANIFEST_URL,
+  NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: process.env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL,
+  NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: process.env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL,
+  NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: process.env.NEXT_PUBLIC_PROFILE_EDGE_BASE_URL,
+  NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: process.env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL,
+  NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: process.env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL,
+  NEXT_PUBLIC_PLATFORM_API_BASE_URL: process.env.NEXT_PUBLIC_PLATFORM_API_BASE_URL,
   GONGZZANG_API_URL: process.env.GONGZZANG_API_URL,
   FOUNDATION_PLATFORM_LISTING_API_URL: process.env.FOUNDATION_PLATFORM_LISTING_API_URL,
   FOUNDATION_PLATFORM_MEMBER_API_URL: process.env.FOUNDATION_PLATFORM_MEMBER_API_URL,
@@ -202,5 +242,5 @@ if (!parsed.success) {
  * Server-only env export. Use secrets only from Route Handlers or Server
  * Components.
  */
-export const env = parsed.data;
+export const env = parsed.data as z.infer<typeof ServerEnvSchema>;
 export type Env = z.infer<typeof ServerEnvSchema>;

@@ -1,8 +1,6 @@
-import { GateFrame } from "@/screens/gate/gate-frame";
-
 export const dynamic = "force-dynamic";
 
-/** 앱의 메뉴 없이 혼자 서는 화면: 가입, 약관, 본인인증, 초대. 로그인 확인은 화면마다 해요. */
+/** 가입·약관 동의 화면: 회원이 되기 전이라 앱 메뉴 없이 보여요. 로그인 확인은 각 화면이 해요. */
 export default function OnboardingLayout({ children }: { children: React.ReactNode }) {
-  return <GateFrame>{children}</GateFrame>;
+  return <main className="mx-auto max-w-xl px-4 py-8">{children}</main>;
 }

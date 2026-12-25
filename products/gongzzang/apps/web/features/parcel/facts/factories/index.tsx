@@ -1,8 +1,7 @@
-/** @jsxImportSource @perfectory/ui */
 "use client";
 
 import { useTranslations } from "next-intl";
-import { type ParcelFact, Records, UNSAID } from "../../fact";
+import { Group, type ParcelFact, UNSAID } from "../../fact";
 import { type Factories, fetchFactories } from "./factories";
 import text from "./ko.json";
 
@@ -15,15 +14,15 @@ export const factories: ParcelFact<Factories | null> = {
     // The 등록공장 file is a yearly edition.
     staleTime: 60 * 60_000,
   }),
-  fold: {
-    under: "factories",
-    say(answer, _parcel, t) {
-      if (!(answer && answer.records.length > 0)) return null;
-      return {
-        summary: t("count", { count: answer.total }),
+  sections(answer) {
+    if (!(answer && answer.records.length > 0)) return [];
+    return [
+      {
+        id: "factories",
+        label: text.name,
         content: <FactoriesSection factories={answer} />,
-      };
-    },
+      },
+    ];
   },
 };
 
@@ -33,17 +32,31 @@ export const factories: ParcelFact<Factories | null> = {
  */
 function FactoriesSection({ factories }: { factories: Factories }) {
   const t = useTranslations("parcel.factories");
-  const { records, total } = factories;
   return (
-    <Records
-      of={records.map((record) => ({
-        title: record.company_name ?? UNSAID,
-        notes: [
-          record.complex_name && t("complex", { name: record.complex_name }),
-          record.products && t("products", { products: record.products }),
-        ],
-      }))}
-      more={total > records.length && t("more", { shown: records.length, total })}
-    />
+    <Group title={t("title", { count: factories.total })}>
+      <ul className="flex flex-col gap-2">
+        {factories.records.map((record) => (
+          <li
+            key={[record.company_name, record.complex_name, record.products].join("|")}
+            className="rounded-md border border-hairline px-3 py-2 text-body-sm"
+          >
+            <div className="font-semibold text-ink">{record.company_name ?? UNSAID}</div>
+            <div className="text-muted">
+              {[
+                record.complex_name ? t("complex", { name: record.complex_name }) : null,
+                record.products ? t("products", { products: record.products }) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {factories.total > factories.records.length && (
+        <p className="text-caption text-muted">
+          {t("more", { shown: factories.records.length, total: factories.total })}
+        </p>
+      )}
+    </Group>
   );
 }

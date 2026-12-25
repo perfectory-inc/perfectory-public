@@ -1,7 +1,6 @@
 "use client";
 
 import { Button, Field } from "@gongzzang/ui";
-import { formatArea } from "@perfectory/korean";
 import { type UseQueryResult, useQueries, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -11,6 +10,7 @@ import { SearchBox } from "@/components/listings/search-box";
 import { Facts } from "@/components/panels/facts";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { dongQuery, parcelAddress, parcelQuery } from "@/lib/api/parcels";
+import { formatArea } from "@/lib/listings/format";
 import { countedIn, type Land, type Lot, landOf } from "@/lib/listings/land";
 import { newPlace, type Place } from "@/lib/listings/schema";
 import type { BuildingSites } from "@/lib/search/data-api";

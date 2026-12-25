@@ -10,12 +10,14 @@ import { ParcelCourtAuctionByPnuSchema as Generated } from "./court-auction.gene
 // `source_attribution` stays in the document but is not shown.
 export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
 
-/** `receivedOn`: the day the court's list was last received whole; undefined when no day is known. */
-export type CourtAuction = z.infer<typeof DocumentSchema>["court_auction"] & {
-  receivedOn?: string;
-};
+export type CourtAuction = z.infer<typeof DocumentSchema>["court_auction"];
 export type CourtAuctionRound = CourtAuction["rounds"][number];
 export type CourtAuctionSaleResult = NonNullable<CourtAuction["sale_results"]>[number];
+
+/** What the 경매 page counts: the items still ahead and every 매각결과 of the parcel. */
+export function courtAuctionTotal(auction: CourtAuction): number {
+  return auction.rounds.length + (auction.sale_result_total ?? auction.sale_results?.length ?? 0);
+}
 
 /** Today's date in Korea (the court's sale dates are KST calendar dates), as `YYYY-MM-DD`. */
 export function todayKst(now: Date = new Date()): string {
@@ -23,22 +25,12 @@ export function todayKst(now: Date = new Date()): string {
 }
 
 /**
- * The items with no 매각결과 yet: the document keeps an item until the court takes it off its list, so one
- * whose sale date has a result is dropped here. One whose date passed without a result stays: nobody knows how it went.
+ * The items still ahead: the document keeps an item until the court takes it off its list, so one
+ * whose sale date passed is dropped here.
  */
-export function unsettled(auction: CourtAuction): CourtAuction {
-  const settled = new Set(
-    (auction.sale_results ?? []).map((sold) => `${itemOf(sold)} ${sold.sale_date}`),
-  );
-  return {
-    ...auction,
-    rounds: auction.rounds.filter((round) => !settled.has(`${itemOf(round)} ${round.sale_date}`)),
-  };
+export function upcoming(auction: CourtAuction, today: string = todayKst()): CourtAuction {
+  return { ...auction, rounds: auction.rounds.filter((round) => round.sale_date >= today) };
 }
-
-/** What the court sells as one: a case's 물건번호. Several of its 목록 may lie on one parcel. */
-export const itemOf = (row: { case_no: string; property_seq?: number | null }): string =>
-  `${row.case_no}-${row.property_seq ?? 0}`;
 
 /** A parcel with no 법원경매 is not served: 404 is "none" (null), not a failure. */
 export async function fetchCourtAuction(
@@ -47,8 +39,5 @@ export async function fetchCourtAuction(
 ): Promise<CourtAuction | null> {
   const document = await parcelLaneDocument("court-auction", DocumentSchema, pnu, signal);
   if (document === null) return null;
-  return {
-    ...unsettled(document.court_auction),
-    receivedOn: document.through.court_auction_item,
-  };
+  return upcoming(document.court_auction);
 }

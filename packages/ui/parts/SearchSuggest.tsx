@@ -12,7 +12,6 @@ import { cls } from "../cls";
 import { Icon, type IconName } from "./Icon";
 import { Scroll } from "./Scroll";
 import { Text } from "./Text";
-import { useWritten } from "./written";
 
 export type SearchSuggestProps = {
   /** 무엇으로 찾는지. 빈 칸에 흐리게 보인다. */
@@ -49,7 +48,6 @@ export function SearchSuggest({
 }: SearchSuggestProps) {
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  useWritten(input, value, onChange);
   const found = groups.filter(({ items }) => items.length > 0);
   const pick = (id: string) => {
     // React Aria 는 누른 그 순간에 칸을 떠난 초점을 되돌린다. 한 그림 뒤에 떠난다.

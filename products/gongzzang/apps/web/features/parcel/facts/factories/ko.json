@@ -1,7 +1,7 @@
 {
   "name": "등록공장",
+  "title": "등록공장 {count}곳",
   "complex": "단지명 {name}",
   "products": "생산품 {products}",
-  "more": "{shown}곳만 보임 · 전체 {total}곳",
-  "count": "{count}곳"
+  "more": "{shown}곳만 보임 · 전체 {total}곳"
 }

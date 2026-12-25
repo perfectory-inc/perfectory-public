@@ -10,6 +10,5 @@
   "beingPrepared": "나머지 규제는 준비 중이에요",
   "notReceived": "아직 받은 자료가 없어요",
   "onlyZoning": "용도지역 말고 다른 규제는 자료에 없어요",
-  "more": "{count}개 더 보기",
-  "count": "그 밖의 규제 {count}개"
+  "more": "{count}개 더 보기"
 }

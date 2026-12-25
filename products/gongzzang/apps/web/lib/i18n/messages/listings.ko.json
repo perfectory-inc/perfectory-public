@@ -1,5 +1,14 @@
 {
   "listings": {
+    "page": {
+      "title": "매물 검색",
+      "views": {
+        "label": "보는 방법",
+        "map": "지도",
+        "list": "목록",
+        "filters": "필터"
+      }
+    },
     "search": {
       "placeholder": "지역명·지번·도로명주소로 검색해 주세요",
       "loading": "찾는 중…",
@@ -17,9 +26,26 @@
     "filter": {
       "category": "매물 분류",
       "deal_type": "거래 종류",
+      "transaction_method": "올린 사람",
       "sale_price_krw": "매매가",
       "deposit_krw": "보증금",
-      "monthly_rent_krw": "월세"
+      "monthly_rent_krw": "월세",
+      "price_negotiable": "가격 협의",
+      "form": "형태",
+      "jimok": "지목",
+      "floor_area_m2": "건물 면적",
+      "area_m2": "토지 면적",
+      "zone_code": "용도지역",
+      "price_per_m2": "공시지가",
+      "has_building": "건물",
+      "any": "전체",
+      "more": "필터 더 보기",
+      "less": "필터 접기",
+      "on": "{count, number}개 켬",
+      "clear": "모두 지우기",
+      "show": "매물 보기",
+      "minValueAria": "최소값",
+      "maxValueAria": "최대값"
     },
     "values": {
       "Category": {
@@ -125,7 +151,10 @@
       }
     },
     "card": {
-      "leasePrice": "{deposit} / 월 {rent}",
+      "viewCount": "조회",
+      "viewCountWithCount": "조회 {count}",
+      "favoritePlaceholder": "즐겨찾기",
+      "leasePrice": "보증금 {deposit} · 월 {rent}",
       "negotiable": "협의 가능",
       "noBuilding": "건물은 적지 않음",
       "viewOriginal": "원본 사진 보기"
@@ -135,7 +164,10 @@
       "description": "삭제된 매물이거나 권한이 없는 매물일 수 있어요.",
       "backToSearch": "매물 검색으로 돌아가기"
     },
+    "empty": "조건에 맞는 매물이 없어요",
+    "loading": "매물을 불러오는 중이에요",
     "errors": {
+      "fetchFailed": "매물을 불러오지 못했어요",
       "moreFailed": "다음 매물을 불러오지 못했어요"
     },
     "fields": {
@@ -193,6 +225,41 @@
       "power_rate_type": "전기 요금제"
     },
     "addressPending": "주소를 확인하고 있어요",
+    "detail": {
+      "yes": "예",
+      "buildingUnsaid": "등록한 분이 적지 않았어요",
+      "buildingUnsaidNone": "등록한 분이 적지 않았어요. 대장에도 건물이 없어요",
+      "buildingUnsaidRegistered": "대장에 건물 {found}. 매물에 드는지는 등록한 분이 적지 않았어요",
+      "buildingCount": "{count}동",
+      "price": "가격",
+      "offered": "내놓는 것",
+      "managementFee": "관리비 (월)",
+      "transactionMethod": "거래 방식",
+      "occupancy": "현재 사용",
+      "moveIn": "입주",
+      "moveInNegotiable": "{moveIn} · 협의 가능",
+      "area": "토지 면적",
+      "areaUnder": "건물이 선 땅",
+      "areaOf": "{area} ({count}필지 합계)",
+      "areaAlone": "적힌 주소만 {area}",
+      "areaOthers": "외 {count}필지",
+      "areaKept": "빠지는 땅",
+      "publishedAt": "게시",
+      "updatedAt": "수정",
+      "openParcel": "필지 정보 보기"
+    },
+    "report": {
+      "open": "매물 신고",
+      "title": "이 매물을 신고할까요?",
+      "description": "검토자가 확인하고 결과를 알려 드려요.",
+      "reason": "사유",
+      "reasonPlaceholder": "사유를 골라 주세요",
+      "memo": "설명(선택)",
+      "cancel": "취소",
+      "send": "신고하기",
+      "done": "신고를 받았어요. 결과를 알려 드릴게요",
+      "error": "신고하지 못했어요. 잠시 뒤 다시 해 주세요"
+    },
     "offered": {
       "ho": "{ho}호",
       "unnamed": "호실",
@@ -206,7 +273,6 @@
       "allOfBuilding": "건물 전부",
       "landUnsaid": "땅 포함 여부 확인 필요",
       "areaUnsaid": "넓이 적지 않음"
-    },
-    "yes": "예"
+    }
   }
 }

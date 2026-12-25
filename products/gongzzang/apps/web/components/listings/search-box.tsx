@@ -8,14 +8,16 @@ import {
   fetchPlace,
   fetchSearch,
   type HitTarget,
-  isUnfinished,
   lotTarget,
   nameTarget,
   placeTarget,
-  SEARCH_PAUSE_MS,
   type SearchResponse,
 } from "@/lib/search/data-api";
 
+/** How long typing must pause before the search is asked. */
+const DEBOUNCE_MS = 150;
+/** A letter still being typed after whole syllables ("가상ㄷ"). Initials alone ("ㄱㅅㄷ") are a search. */
+const UNFINISHED = /[가-힣].*[ㄱ-ㅎㅏ-ㅣ]$/;
 const GROUP_KINDS = ["complex", "region", "factory"] as const;
 
 /** What a chosen result comes to: a panel to open or a point to move the map to. */
@@ -52,8 +54,8 @@ export function SearchBox({
   const settle = useMemo(
     () =>
       debounce((next: string) => {
-        if (!isUnfinished(next)) setQuery(next.trim());
-      }, SEARCH_PAUSE_MS),
+        if (!UNFINISHED.test(next)) setQuery(next.trim());
+      }, DEBOUNCE_MS),
     [],
   );
   useEffect(() => () => settle.cancel(), [settle]);

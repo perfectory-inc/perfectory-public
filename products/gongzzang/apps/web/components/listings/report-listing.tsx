@@ -1,0 +1,124 @@
+"use client";
+
+/**
+ * A member reports someone's published listing: one of the contract's reasons and an optional memo. The platform
+ * refuses the owner's own listing, a second report while the first waits for its decision and more than the day's.
+ */
+
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  Field,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+} from "@gongzzang/ui";
+import { useMutation } from "@tanstack/react-query";
+import { Flag } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { refusalDetail } from "@/lib/api/refusal";
+import {
+  REPORT_MEMO_MAX,
+  REPORT_REASONS,
+  type ReportReason,
+  reportListing,
+} from "@/lib/listings/report";
+import { useSignedIn } from "@/lib/session/signed-in";
+
+/** 남의 게시된 매물을 신고하는 깃발. 로그인하지 않았으면 그리지 않아요. */
+export function ReportListingButton({ listingId }: { listingId: string }) {
+  const signedIn = useSignedIn();
+  if (!signedIn) return null;
+  return <ReportDialog listingId={listingId} />;
+}
+
+function ReportDialog({ listingId }: { listingId: string }) {
+  const t = useTranslations("listings.report");
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState<ReportReason | null>(null);
+  const [memo, setMemo] = useState("");
+  const send = useMutation({
+    mutationFn: (chosen: ReportReason) =>
+      reportListing(listingId, { reason: chosen, memo: memo.trim() || null }),
+    onSuccess() {
+      toast.success(t("done"));
+      setOpen(false);
+      setReason(null);
+      setMemo("");
+    },
+    onError(error) {
+      toast.error(refusalDetail(error, t("error")));
+    },
+  });
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={t("open")}
+        title={t("open")}
+        onClick={() => setOpen(true)}
+      >
+        <Flag className="h-5 w-5" aria-hidden="true" />
+      </Button>
+      <DialogContent closeLabel={t("cancel")}>
+        <DialogTitle className="text-lg font-semibold">{t("title")}</DialogTitle>
+        <DialogDescription className="text-sm text-muted">{t("description")}</DialogDescription>
+        <div className="space-y-2">
+          <Label htmlFor="report-reason">{t("reason")}</Label>
+          <Select value={reason ?? undefined} onValueChange={(v) => setReason(v as ReportReason)}>
+            <SelectTrigger id="report-reason">
+              <SelectValue placeholder={t("reasonPlaceholder")} />
+            </SelectTrigger>
+            <SelectContent>
+              {REPORT_REASONS.map(({ code, label }) => (
+                <SelectItem key={code} value={code}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <Field id="report-memo" label={t("memo")}>
+          {(control) => (
+            <Textarea
+              {...control}
+              rows={4}
+              maxLength={REPORT_MEMO_MAX}
+              value={memo}
+              onChange={(event) => setMemo(event.target.value)}
+            />
+          )}
+        </Field>
+        <div className="flex justify-end gap-2">
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" size="sm">
+              {t("cancel")}
+            </Button>
+          </DialogClose>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={reason === null || send.isPending}
+            onClick={() => reason && send.mutate(reason)}
+          >
+            {t("send")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

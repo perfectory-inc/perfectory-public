@@ -49,7 +49,9 @@ it("tells one listing from another by the part it offers, its price and its addr
     ]),
   );
   shown();
-  expect(await screen.findAllByText("공장 · 매매 · 건물 일부 · 7층 · 4억 8,000만")).toHaveLength(2);
+  expect(await screen.findAllByText("공장 · 매매 · 건물 일부 · 7층 · 4억 8,000만원")).toHaveLength(
+    2,
+  );
   expect(screen.getByText("가상도 가상시 가상동 1-2")).toBeTruthy();
   // One the platform has no address of yet says so.
   expect(screen.getByText("주소를 확인하고 있어요")).toBeTruthy();
@@ -99,8 +101,8 @@ it("names the units its owner offers, so two on one floor are told apart", async
     page([of("one", units.slice(0, 1)), of("two", units.slice(1, 3))]),
   );
   shown();
-  expect(await screen.findByText("공장 · 매매 · 701호 · 7층 · 4억 8,000만")).toBeTruthy();
-  expect(await screen.findByText("공장 · 매매 · 702호 외 1곳 · 4억 8,000만")).toBeTruthy();
+  expect(await screen.findByText("공장 · 매매 · 701호 · 7층 · 4억 8,000만원")).toBeTruthy();
+  expect(await screen.findByText("공장 · 매매 · 702호 외 1곳 · 4억 8,000만원")).toBeTruthy();
 });
 
 it("asks the seller of an imported listing what is offered, and nobody who answered or sells land", async () => {

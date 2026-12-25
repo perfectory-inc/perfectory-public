@@ -1,13 +1,10 @@
-/** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatArea, formatAreaM2, formatPrice, UNITS } from "@perfectory/korean";
-import { Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { mainZoning, type ParcelDocument } from "@/lib/api/parcels";
-import { Group, type ParcelFact, Quiet, Records, Rows, UNSAID, useSource } from "../../fact";
-import { dayLabel } from "../../provider-values";
+import type { ParcelDocument } from "@/lib/api/parcels";
+import { formatArea, formatPriceKrw, UNITS } from "@/lib/listings/format";
+import { Group, type ParcelFact, Rows, UNSAID, useSource } from "../../fact";
 import text from "./ko.json";
 import { fetchOwnership, latestChange, type Ownership, ownerKinds } from "./ownership";
 
@@ -20,17 +17,9 @@ export const land: ParcelFact<Ownership | null> = {
     // The lane changes when the 토지소유 file does, twice a year.
     staleTime: 60 * 60_000,
   }),
-  fold: {
-    under: "land",
-    say: (answer, { data }) => ({
-      summary: [mainZoning(data)?.zone_name, data.characteristics?.area_m2]
-        .flatMap((said) =>
-          said == null ? [] : typeof said === "number" ? formatAreaM2(said) : said,
-        )
-        .join(" · "),
-      content: <LandSection data={data} ownership={answer ?? null} />,
-      open: true,
-    }),
+  sections(answer, { data }) {
+    const content = <LandSection data={data} ownership={answer ?? null} />;
+    return [{ id: "land", label: text.section, content }];
   },
 };
 
@@ -76,7 +65,7 @@ function OwnershipGroup({ ownership }: { ownership: Ownership }) {
     rows.push([
       t("latestChange"),
       latest
-        ? `${dayLabel(latest.ownership_changed_on ?? "")} ${latest.ownership_change_reason ?? ""}`.trim()
+        ? `${latest.ownership_changed_on} ${latest.ownership_change_reason ?? ""}`.trim()
         : UNSAID,
     ]);
     rows.push([t("residence"), residences.length > 0 ? residences.join(" · ") : UNSAID]);
@@ -93,7 +82,7 @@ function OwnershipGroup({ ownership }: { ownership: Ownership }) {
       title={t("name")}
       note={
         ownership.base_year_month
-          ? t("ownershipLaneSource", { month: dayLabel(ownership.base_year_month) })
+          ? t("ownershipLaneSource", { month: ownership.base_year_month })
           : t("ownershipLaneSourceUndated")
       }
     >
@@ -111,7 +100,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
     (b.moved_at ?? "").localeCompare(a.moved_at ?? ""),
   );
   return (
-    <Stack gap="24">
+    <div>
       <Group
         title={t("characteristics")}
         note={source(t("characteristicsSource"), "land_characteristic")}
@@ -125,7 +114,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
             ? t("priceBase", {
                 year: price.base_year,
                 month: price.base_month,
-                announced: dayLabel(price.announced_date ?? UNSAID),
+                announced: price.announced_date ?? UNSAID,
               })
             : undefined
         }
@@ -135,7 +124,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
             rows={[
               [t("pricePerM2"), `${price.price_per_m2.toLocaleString("ko-KR")}${UNITS.krw}`],
               ...(area != null
-                ? ([[t("priceTotal"), formatPrice(price.price_per_m2 * area)]] as [
+                ? ([[t("priceTotal"), formatPriceKrw(price.price_per_m2 * area)]] as [
                     string,
                     ReactNode,
                   ][])
@@ -143,7 +132,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
             ]}
           />
         ) : (
-          <Quiet>{t("noPrice")}</Quiet>
+          <p className="text-body-sm text-muted">{t("noPrice")}</p>
         )}
       </Group>
       {ownership ? (
@@ -167,16 +156,22 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
       )}
       <Group title={t("moves")} note={source(t("movesSource"), "land_transfer_history")}>
         {moves.length > 0 ? (
-          <Records
-            of={moves.map(({ reason, moved_at }) => ({
-              title: reason ?? UNSAID,
-              notes: [dayLabel(moved_at ?? UNSAID)],
-            }))}
-          />
+          <ol className="flex flex-col gap-1.5 text-body-sm">
+            {moves.map((move, i) => (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: two moves may share a date and a reason; their order is the identity.
+                key={i}
+                className="grid grid-cols-[6.5em_1fr] gap-3"
+              >
+                <time className="text-muted tabular-nums">{move.moved_at ?? UNSAID}</time>
+                <span className="text-ink">{move.reason ?? UNSAID}</span>
+              </li>
+            ))}
+          </ol>
         ) : (
-          <Quiet>{t("noMoves")}</Quiet>
+          <p className="text-body-sm text-muted">{t("noMoves")}</p>
         )}
       </Group>
-    </Stack>
+    </div>
   );
 }

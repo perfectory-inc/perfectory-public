@@ -46,26 +46,10 @@ describe("proxy", () => {
   });
 
   it("redirects unauthenticated to /login with returnTo", async () => {
-    const req = new NextRequest("http://localhost:3000/complexes/x");
+    const req = new NextRequest("http://localhost:3000/profile");
     const res = await proxy(req);
     expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toContain("/login?returnTo=%2Fcomplexes%2Fx");
-  });
-
-  it.each(["/me", "/me/business", "/me/listings", "/listings/new"])(
-    "lets %s open at its address, where the members' layout says to log in",
-    async (path) => {
-      const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
-      expect(res.status).toBe(200);
-      expect(res.headers.get("x-middleware-rewrite")).toBeNull();
-      expect(res.headers.get("content-security-policy")).toContain("default-src 'self'");
-    },
-  );
-
-  it("opens an invite to one who is not signed in", async () => {
-    const res = await proxy(new NextRequest("http://localhost:3000/invite/K7QM2XRD"));
-    expect(res.status).toBe(200);
-    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(res.headers.get("location")).toContain("/login?returnTo=%2Fprofile");
   });
 
   it("redirects to /forbidden when role mismatch on /admin", async () => {

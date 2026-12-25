@@ -19,6 +19,11 @@ export async function fetchMyBookmarks(): Promise<Bookmark[]> {
   return MyBookmarksSchema.parse(json).listings;
 }
 
+/** `POST /listings/:id/bookmark` — 멱등, 이미 담았으면 그대로. */
+export async function addBookmark(listingId: string): Promise<void> {
+  await apiProxyClient.listingBookmark.post({ id: listingId });
+}
+
 /** `DELETE /listings/:id/bookmark` — 멱등, 없어도 성공. */
 export async function removeBookmark(listingId: string): Promise<void> {
   await apiProxyClient.listingBookmark.delete({ id: listingId });

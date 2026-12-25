@@ -1,6 +1,6 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { folded, opened, parcel, renderParcel, unfold } from "@/tests/parcel-panel";
+import { anchors, parcel, renderParcel } from "@/tests/parcel-panel";
 
 describe("a parcel's shared buildings", () => {
   it("shows 부속지번 both ways, each other parcel by its 지번 and 대장종류", async () => {
@@ -27,14 +27,11 @@ describe("a parcel's shared buildings", () => {
       },
     });
     expect(await screen.findByText("이 필지 건물이 함께 선 필지 1건")).toBeTruthy();
-    expect(folded()).toContain("건물");
+    expect(anchors()).toContain("부속지번");
     expect(screen.getByText("2 · 일반건축물")).toBeTruthy();
     expect(screen.getByText("이 필지에 걸친 다른 필지의 건물 1건")).toBeTruthy();
     expect(screen.getByText("산 12-3 · 표제부")).toBeTruthy();
     // A parcel Foundation has no PNU for is named, not linked.
-    unfold("건물");
-    fireEvent.click(screen.getByRole("button", { name: /일반건축물/ }));
-    expect(opened).toEqual([{ kind: "parcel", id: "9999900000100020000", view: "summary" }]);
-    expect(screen.queryByRole("button", { name: /표제부/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /필지 보기/ })).toHaveLength(1);
   });
 });

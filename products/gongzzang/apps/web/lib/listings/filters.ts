@@ -1,19 +1,4 @@
-import catalog from "./listing-filters.json";
-
-/**
- * One listing filter as declared_definitions.py writes it: a listing contract property with `x-listing.filter`, or a
- * place attribute of the filter catalog (`prefix`: a code prefix). `slider.stops`: the amounts its handles stop at.
- */
-export type ListingFilterSpec = {
-  name: string;
-  op: "in" | "range" | "eq" | "prefix";
-  type: string;
-  values?: readonly (string | boolean)[];
-  slider?: { stops?: readonly number[] };
-};
-
-/** The listing filters, in the contract's order: the ones the platform's list takes in a CQL2 filter. */
-export const LISTING_FILTERS = catalog.filters as readonly ListingFilterSpec[];
+import { LISTING_FILTERS } from "@/lib/listings/filter-panel";
 
 /** A range filter's two bounds; an unset bound is unbounded. */
 export type RangeValue = [number | undefined, number | undefined];

@@ -49,14 +49,11 @@ describe("g1Codec", () => {
     if (!r.ok) expect(r.error).toBe(ParseError.UnknownView);
   });
 
-  it.each(["buildings", "floors", "listings"])(
-    "opens the parcel for its earlier %s view",
-    (view) => {
-      const r = g1Codec.deserialize(`parcel:9999900501107370000.${view}`);
-      expect(r.ok).toBe(true);
-      if (r.ok) expect(r.value.entries[0]).toMatchObject({ kind: "parcel", view: "summary" });
-    },
-  );
+  it("deserializes the parcel floors view", () => {
+    const r = g1Codec.deserialize("parcel:9999900501107370000.floors");
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.value.entries[0]).toMatchObject({ kind: "parcel", view: "floors" });
+  });
 
   it("rejects PNU pattern violation", () => {
     const r = g1Codec.deserialize("parcel:notapnu.summary");

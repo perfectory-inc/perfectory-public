@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "react-aria-components/Button";
 import { Group } from "react-aria-components/Group";
 import { Input } from "react-aria-components/Input";
@@ -8,7 +8,6 @@ import { Label } from "react-aria-components/Label";
 import { SearchField as Base } from "react-aria-components/SearchField";
 import { cls } from "../cls";
 import { Icon } from "./Icon";
-import { useWritten } from "./written";
 
 export type SearchFieldProps = {
   /** 칸 안에 흐리게 보이는 이름: 무엇으로 찾는지. */
@@ -27,8 +26,6 @@ export function SearchField({ label, value, onSearch }: SearchFieldProps) {
     setSeen(value);
     setDraft(value);
   }
-  const input = useRef<HTMLInputElement>(null);
-  useWritten(input, value, setDraft);
   const search = (text: string) => {
     if (text.trim() !== value) onSearch(text.trim());
   };
@@ -46,7 +43,7 @@ export function SearchField({ label, value, onSearch }: SearchFieldProps) {
             <Icon name="search" size={16} />
           </span>
           <Label className="field__label">{label}</Label>
-          <Input ref={input} className="search-field__input" />
+          <Input className="search-field__input" />
           {isEmpty ? null : (
             <Button
               aria-label="지우기"

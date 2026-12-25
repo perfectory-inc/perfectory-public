@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { folded, parcel, renderParcel } from "@/tests/parcel-panel";
+import { anchors, parcel, renderParcel } from "@/tests/parcel-panel";
 
 describe("a parcel's site register", () => {
   it("shows the parcel's 총괄표제부 in the register's words, without empty or zero figures", async () => {
@@ -24,13 +24,11 @@ describe("a parcel's site register", () => {
       },
     });
     expect(await screen.findByText("총괄표제부 2건")).toBeTruthy();
-    expect(folded()).toContain("건물");
+    expect(anchors()).toContain("총괄표제부");
     expect(screen.getByText("공장")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "건축면적 400.25㎡ · 연면적 800㎡ · 주건축물수 2 · 총주차수 10 · 허가일 2098.01.01 · 사용승인일 2099.01.01",
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText("건축면적 400.25㎡ · 연면적 800㎡")).toBeTruthy();
+    expect(screen.getByText("주건축물수 2 · 총주차수 10")).toBeTruthy();
+    expect(screen.getByText("허가일 2098.01.01 · 사용승인일 2099.01.01")).toBeTruthy();
     expect(screen.getByText("최근 1건만 보임 · 전체 2건")).toBeTruthy();
     expect(screen.queryByText(/대지면적/)).toBeNull();
   });

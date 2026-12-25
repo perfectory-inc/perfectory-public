@@ -1,8 +1,8 @@
 import type { components } from "@/lib/api/foundation-data.generated";
+import { env } from "@/lib/env";
 import { LAKEHOUSE_COMPLEX_ID_PATTERN, PNU_PATTERN } from "@/lib/identity/patterns";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import platformHosts from "@/lib/platform-hosts.json";
-import { env } from "@/lib/public-env";
 
 // The platform's data API, area 1: text search and places, typed from its OpenAPI document
 // (pnpm api:generate), read through the API edge like the listings.
@@ -11,18 +11,11 @@ export type NameHit = components["schemas"]["NameHit"];
 export type LotHit = components["schemas"]["LotHit"];
 export type Place = components["schemas"]["Place"];
 export type BuildingSites = components["schemas"]["BuildingSites"];
-export type FactoryDeals = components["schemas"]["FactoryDealsResponse"];
 
 /** Whether the data API runs (the platform contract's task count): until it does, nothing asks it. */
 export const DATA_API_SERVING: boolean = platformHosts.serving.data_api;
 
 const base = () => env.NEXT_PUBLIC_PLATFORM_API_BASE_URL;
-
-/** How long typing must pause before the search is asked. */
-export const SEARCH_PAUSE_MS = 150;
-
-/** A letter still being typed after whole syllables ("가상ㄷ"). Initials alone ("ㄱㅅㄷ") are a search. */
-export const isUnfinished = (typed: string): boolean => /[가-힣].*[ㄱ-ㅎㅏ-ㅣ]$/.test(typed);
 
 /** The names and lot-number parcels `q` finds. */
 export async function fetchSearch(q: string, signal?: AbortSignal): Promise<SearchResponse> {
@@ -59,24 +52,9 @@ export async function fetchBuildingSites(
   return readPlace(`/${encodeURIComponent(place_id)}/building-sites`, signal);
 }
 
-/** How many complexes one question may name. */
-const COMPLEXES_ASKED = 100;
-
-/** What factories and warehouses sold for in the 법정동 the complexes stand in: not in the complexes alone. */
-export async function fetchFactoryDeals(
-  complexIds: readonly string[],
-  signal?: AbortSignal,
-): Promise<FactoryDeals> {
-  const url = new URL(`${base()}/v1/factory-deals`);
-  url.searchParams.set("complex_ids", complexIds.slice(0, COMPLEXES_ASKED).join(","));
-  const response = await fetch(url, { signal, headers: { accept: "application/json" } });
-  if (!response.ok) throw new Error(`factory deals failed: ${response.status}`);
-  return response.json();
-}
-
 /** What choosing a result does: open a panel, read its place first, or move the map. */
 export type HitTarget =
-  | { panel: PanelStackEntry; at?: { lat: number; lon: number } }
+  | { panel: PanelStackEntry }
   | { place: string }
   | { focus: { lat: number; lon: number } }
   | null;
@@ -87,15 +65,14 @@ export function lotTarget(hit: LotHit): HitTarget {
     : null;
 }
 
-/** A complex opens its panel, and the map goes to it; a name on a place opens that place's parcel; any other name moves the map to it. */
+/** A complex opens its panel; a name on a place opens that place's parcel; any other name moves the map to it. */
 export function nameTarget(hit: NameHit): HitTarget {
-  const at = hit.lat != null && hit.lon != null ? { lat: hit.lat, lon: hit.lon } : null;
   if (hit.complex_id && LAKEHOUSE_COMPLEX_ID_PATTERN.test(hit.complex_id)) {
-    const panel = { kind: "complex", id: hit.complex_id, view: "summary" } as const;
-    return { panel, ...(at && { at }) };
+    return { panel: { kind: "complex", id: hit.complex_id, view: "summary" } };
   }
   if (hit.place_id) return { place: hit.place_id };
-  return at ? { focus: at } : null;
+  if (hit.lat != null && hit.lon != null) return { focus: { lat: hit.lat, lon: hit.lon } };
+  return null;
 }
 
 /** The parcel panel of a place, or null when it has no current parcel code. */

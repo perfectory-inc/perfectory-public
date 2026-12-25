@@ -1,3 +1,4 @@
+import { env } from "@/lib/env";
 import {
   COMPLEX_CLICK_YIELDS_TO_LAYER_IDS,
   COMPLEX_CLICK_YIELDS_TO_UNITS,
@@ -27,7 +28,6 @@ import {
   fetchVectorTileRuntimeManifest,
   type VectorTileRuntimeManifest,
 } from "@/lib/map/vector-tile-manifest";
-import { env } from "@/lib/public-env";
 
 export type MapboxGLLike = {
   addSource?: (id: string, src: Record<string, unknown>) => void;
@@ -78,7 +78,7 @@ export async function setupMapboxRuntime(
   // The runtime manifest (v2) is the one answer to what the map draws.
   const runtimeManifest = await loadFoundationPlatformVectorTileRuntimeManifest();
   setupPolygonLayers(mb, onParcelClick, runtimeManifest, onComplexClick);
-  // The listing map draws the dots themselves (lib/map/use-listing-map.ts).
+  // The listing map draws the dots themselves (components/listings/listing-map.tsx).
   registerListingClick(mb, onListingClick);
   if (isCancelled()) return;
   for (const unit of MAP_EDIT_OVERLAY_UNITS) {

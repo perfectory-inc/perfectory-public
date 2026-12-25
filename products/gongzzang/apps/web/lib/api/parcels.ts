@@ -7,7 +7,7 @@
 // a code translated here.
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
-import { env } from "@/lib/public-env";
+import { env } from "@/lib/env";
 import { type DataThrough, edgeAnswer, edgeDocument } from "./edge-document";
 import type { components } from "./foundation-data.generated";
 
@@ -71,14 +71,6 @@ const ParcelDocumentSchema = z.object({
 });
 
 export type ParcelDocument = z.infer<typeof ParcelDocumentSchema> & { through: DataThrough };
-/**
- * The zone the parcel is in: one it lies inside, not one that only crosses it, and 일반공업지역 before the 도시지역 that is
- * written beside it (the …001 codes are the whole of what the rest divide).
- */
-export const mainZoning = ({ zonings }: ParcelDocument) => {
-  const inside = zonings?.filter(({ inclusion_code }) => inclusion_code !== "2") ?? [];
-  return inside.find(({ zone_code }) => !zone_code.endsWith("001")) ?? inside[0] ?? zonings?.[0];
-};
 export type Regulation = NonNullable<ParcelDocument["regulations"]>[number];
 
 /** Parses the edge document; exported for tests that hold the panel to a document shape. */

@@ -46,14 +46,6 @@ export const test = base.extend<{ policy: undefined; secondTry: undefined }>({
   ],
 });
 
-/** Opens the site's own sign-in, which fetches its request and comes back asking, fills it, and gives its button. */
-export async function signInForm(page: Page, returnTo: string, login: string, password: string): Promise<Locator> {
-  await page.goto(`/login?returnTo=${returnTo}`);
-  await page.getByLabel("이메일 또는 아이디").fill(login);
-  await page.getByLabel("비밀번호", { exact: true }).fill(password);
-  return page.getByRole("button", { name: "로그인", exact: true });
-}
-
 /** Signs the member in through the site's own screen, which then opens `returnTo`. */
 export async function signIn(
   page: Page,
@@ -61,39 +53,17 @@ export async function signIn(
   login = setting("MEMBER_LOGIN"),
   password = setting("PASSWORD"),
 ): Promise<void> {
-  await (await signInForm(page, returnTo, login, password)).click();
+  await page.goto(`/login?returnTo=${returnTo}`);
+  await page.getByRole("button", { name: "로그인" }).click();
+  await page.locator("#login-name").fill(login);
+  await page.locator("#login-password").fill(password);
+  await page.locator("form", { has: page.locator("#login-password") }).getByRole("button").click();
   await page.waitForURL((url) => url.pathname === returnTo);
 }
 
-/** What sticks out of the side of the screen, unless it is in a row that scrolls sideways. */
-const outside = () => {
-  const width = document.documentElement.clientWidth;
-  const scrolls = (inner: Element) => {
-    for (let at = inner.parentElement; at; at = at.parentElement)
-      if (/auto|scroll/.test(getComputedStyle(at).overflowX) && at.getBoundingClientRect().right <= width + 1) return true;
-    return false;
-  };
-  return [...document.body.querySelectorAll("*")]
-    .filter((one) => {
-      const { left, right, width: wide } = one.getBoundingClientRect();
-      if (wide <= 1 || (left >= -1 && right <= width + 1)) return false;
-      return one.checkVisibility({ visibilityProperty: true }) && !one.closest("[inert], [aria-hidden=true]") && !scrolls(one);
-    })
-    .map((one) => `${one.tagName.toLowerCase()} ${one.textContent?.trim().slice(0, 40)}`);
-};
-
-/** A panel on its way in is half see-through and off to one side: what counts is where it stops. */
-const still = async () => {
-  const ending = document.getAnimations().filter((one) => one.effect?.getComputedTiming().endTime !== Infinity);
-  await Promise.allSettled(ending.map((one) => one.finished));
-};
-
-/** What every screen owes everyone: axe finds nothing, and nothing is cut off at the side. */
 export async function accessible(page: Page): Promise<void> {
-  await page.evaluate(still);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations).toEqual([]);
-  expect(await page.evaluate(outside), "what the side of the screen cuts off").toEqual([]);
 }
 
 /**

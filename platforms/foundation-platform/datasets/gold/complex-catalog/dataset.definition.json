@@ -82,7 +82,7 @@
         {
           "name": "web",
           "at": "products/gongzzang/apps/web/lib/api/complex-index.generated.ts",
-          "reason": "the 산업단지 list beside the map (what the map draws, picked and sorted in the browser over this one document) and the panel's lookup of a complex's profile",
+          "reason": "the 산업단지 list (search, 시도 and 조성 단계 filters, sort, pages run in the browser over this one document) and the panel's lookup of a complex's profile",
           "reads": [
             {
               "path": "schema_version",
@@ -121,6 +121,14 @@
               "required": true
             },
             {
+              "path": "complexes[].sido_code",
+              "required": false
+            },
+            {
+              "path": "complexes[].sido_name",
+              "required": false
+            },
+            {
               "path": "complexes[].address_text",
               "required": false
             },
@@ -129,11 +137,7 @@
               "required": false
             },
             {
-              "path": "complexes[].parent_official_complex_code",
-              "required": false
-            },
-            {
-              "path": "complexes[].part_complex_ids",
+              "path": "complexes[].hierarchy_level",
               "required": false
             }
           ]

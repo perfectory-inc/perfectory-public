@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchComplex, wholeSquareMetres } from "./complexes";
 
-vi.mock("@/lib/public-env", () => ({
+vi.mock("@/lib/env", () => ({
   env: { NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: "https://profiles.example.test" },
 }));
 

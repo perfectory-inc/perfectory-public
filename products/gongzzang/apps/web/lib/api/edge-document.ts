@@ -1,6 +1,6 @@
 import type { z } from "zod";
+import { env } from "@/lib/env";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
-import { env } from "@/lib/public-env";
 
 /**
  * The day (`2026-12-09`) every 시도 of a source dataset is reflected through, by the dataset's name
@@ -42,19 +42,19 @@ export async function edgeAnswer(
 
 /**
  * A parcel's by-PNU document of one lane on the parcel edge. A parcel the lane has no document for (not
- * published yet, or nothing to say of it) is null, not a failure. `through` is as `edgeAnswer` reads it.
+ * published yet, or nothing to say of it) is null, not a failure.
  */
 export async function parcelLaneDocument<Document extends { pnu: string }>(
   lane: string,
   schema: z.ZodType<Document>,
   pnu: string,
   signal?: AbortSignal,
-): Promise<(Document & { through: DataThrough }) | null> {
+): Promise<Document | null> {
   if (!PNU_PATTERN.test(pnu)) throw new Error(`${lane}: not a PNU`);
   const url = `${env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL}/v1/parcels/${lane}/by-pnu/${pnu}`;
-  const answer = await edgeAnswer(lane, url, signal);
-  if (answer === undefined) return null;
-  const document = schema.parse(answer.body);
+  const body = await edgeDocument(lane, url, signal);
+  if (body === undefined) return null;
+  const document = schema.parse(body);
   if (document.pnu !== pnu) throw new Error(`${lane} edge response PNU disagrees with request`);
-  return { ...document, through: answer.through };
+  return document;
 }

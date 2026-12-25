@@ -5,10 +5,10 @@ import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 
 import { Inquiry } from "@/components/members/inquiry";
+import { useRefusal } from "@/components/members/refused";
 import { refusalOf } from "@/lib/api/refusal";
-import { DOCUMENT_ACCEPT, uploadPaper } from "@/lib/data/business";
 import { usePhotoAccept } from "@/lib/media/heic";
-import { useRefusal } from "@/lib/members/use-refusal";
+import { DOCUMENT_ACCEPT, type DocumentKind, uploadDocument } from "@/lib/members/organizations";
 
 /** 서류 하나를 올리는 줄: 올리면 그 id 를 넘겨요. `listingId` 를 주면 그 매물에 붙여요. `stated` 가 있는 서류는 회원이 확인해야(true) 올릴 수 있고, 그 전에 누르면 `onUnstated` 예요. */
 export function PaperUpload({
@@ -21,7 +21,7 @@ export function PaperUpload({
   stated,
   onUnstated,
 }: {
-  readonly kind: Parameters<typeof uploadPaper>[0];
+  readonly kind: DocumentKind;
   readonly label: string;
   readonly hint?: string;
   readonly uploaded: boolean;
@@ -34,7 +34,7 @@ export function PaperUpload({
   const refusal = useRefusal();
   const accept = usePhotoAccept(DOCUMENT_ACCEPT);
   const upload = useMutation({
-    mutationFn: (file: File) => uploadPaper(kind, file, { listingId, stated }),
+    mutationFn: (file: File) => uploadDocument(kind, file, { listingId, stated }),
     onSuccess: (document) => onUploaded(document.document_id),
   });
   const words = (

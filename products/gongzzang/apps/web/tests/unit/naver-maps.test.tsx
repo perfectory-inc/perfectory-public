@@ -7,12 +7,13 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/lib/panel/use-panel-stack", () => ({
+  usePanelStack: () => ({ stack: { entries: [] }, push: vi.fn() }),
+}));
 
-import find from "@/lib/i18n/messages/find.ko.json";
+import { ListingMap } from "@/components/listings/listing-map";
+import koMessages from "@/lib/i18n/ko.json";
 import { loadNaverMaps } from "@/lib/naver-maps";
-import ListingMap from "@/screens/find/listing-map";
-import { useMapStore } from "@/stores/map";
 
 const CLIENT = "synthetic";
 let asked: HTMLScriptElement[];
@@ -34,8 +35,8 @@ describe("the map program", () => {
   it("that cannot be fetched is said on the map, and asked for again when the visitor asks", async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <NextIntlClientProvider locale="ko" messages={find}>
-          <ListingMap first mapKey={CLIENT} />
+        <NextIntlClientProvider locale="ko" messages={koMessages}>
+          <ListingMap naverMapsClientId={CLIENT} />
         </NextIntlClientProvider>
       </QueryClientProvider>,
     );
@@ -43,12 +44,9 @@ describe("the map program", () => {
     await fail();
     expect(screen.getByRole("alert").textContent).toContain("지도를 불러오지 못했어요");
 
-    // The list is everywhere's then, not a wait for a map that does not come.
-    expect(useMapStore.getState().box).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "다시 불러오기" }));
+    fireEvent.click(screen.getByRole("button", { name: koMessages.queryState.again }));
     expect(asked).toHaveLength(2);
-    expect(screen.queryByText("지도를 불러오지 못했어요")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
     await fail();
     expect(screen.getByRole("alert")).toBeDefined();
   });

@@ -468,10 +468,6 @@
               "required": false
             },
             {
-              "path": "court_auction.rounds[].property_seq",
-              "required": false
-            },
-            {
               "path": "court_auction.rounds[].user_case_no",
               "required": false
             },
@@ -545,10 +541,6 @@
             },
             {
               "path": "court_auction.sale_results[].case_no",
-              "required": false
-            },
-            {
-              "path": "court_auction.sale_results[].property_seq",
               "required": false
             },
             {

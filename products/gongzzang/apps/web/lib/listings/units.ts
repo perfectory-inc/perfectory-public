@@ -1,8 +1,8 @@
-import { formatArea } from "@perfectory/korean";
 import { useTranslations } from "next-intl";
 import type { BuildingUnit } from "@/lib/api/building-units";
 import type { Building, BuildingsResponse } from "@/lib/api/buildings";
 import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
+import { formatArea } from "@/lib/listings/format";
 import type { Space } from "@/lib/listings/platform";
 import type { FloorText, UnitGroup } from "@/lib/listings/where";
 

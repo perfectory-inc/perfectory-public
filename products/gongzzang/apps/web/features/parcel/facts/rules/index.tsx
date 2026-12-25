@@ -1,12 +1,10 @@
-/** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { List, ListRow, Stack, TextButton } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { ParcelDocument, Regulation } from "@/lib/api/parcels";
 import { regulationsInOrder } from "@/lib/parcels/regulations";
-import { Group, type ParcelFact, Quiet, useSource } from "../../fact";
+import { Group, type ParcelFact, useSource } from "../../fact";
 import text from "./ko.json";
 
 export const rules: ParcelFact<null> = {
@@ -18,21 +16,9 @@ export const rules: ParcelFact<null> = {
     queryFn: async () => null,
     staleTime: Number.POSITIVE_INFINITY,
   }),
-  fold: {
-    under: "rules",
-    say(_answer, { data }, t) {
-      const others = data.regulations;
-      if ((data.zonings?.length ?? 0) === 0 && others === undefined) return null;
-      return {
-        summary:
-          others === undefined
-            ? t("beingPrepared")
-            : others === null
-              ? t("notReceived")
-              : t("count", { count: others.length }),
-        content: <RulesSection data={data} />,
-      };
-    },
+  sections(_answer, { data }) {
+    if ((data.zonings?.length ?? 0) === 0 && data.regulations === undefined) return [];
+    return [{ id: "rules", label: text.name, content: <RulesSection data={data} /> }];
   },
 };
 
@@ -41,25 +27,25 @@ function RulesSection({ data }: { data: ParcelDocument }) {
   const source = useSource(data.through)(t("source"), "land_use_plan");
   const zonings = data.zonings ?? [];
   return (
-    <Stack gap="24">
+    <div>
       {zonings.length > 0 && (
         <Group title={t("zoning")} note={source}>
-          <List>
+          <ul className="flex flex-col gap-1.5 text-body-sm">
             {zonings.map((zone) => (
-              <ListRow
-                key={zone.zone_code}
-                title={zone.zone_name}
-                {...(zone.inclusion_code === "1" && { side: t("included") })}
-                {...(zone.inclusion_code === "2" && { side: t("conflicting") })}
-              />
+              <li key={zone.zone_code} className="flex items-center justify-between gap-2">
+                <span className="text-ink">{zone.zone_name}</span>
+                {(zone.inclusion_code === "1" || zone.inclusion_code === "2") && (
+                  <Mark>{zone.inclusion_code === "1" ? t("included") : t("conflicting")}</Mark>
+                )}
+              </li>
             ))}
-          </List>
+          </ul>
         </Group>
       )}
       <Group title={t("others")} note={zonings.length > 0 ? undefined : source}>
         <Regulations regulations={data.regulations} />
       </Group>
-    </Stack>
+    </div>
   );
 }
 
@@ -73,23 +59,45 @@ function Regulations({ regulations }: { regulations: Regulation[] | null | undef
   if (regulations.length === 0) return <Quiet>{t("onlyZoning")}</Quiet>;
   const { first, more } = regulationsInOrder(regulations);
   return (
-    <Stack gap="8">
-      <List>
+    <>
+      <ul className="flex flex-col gap-1.5 text-body-sm">
         {(open ? [...first, ...more] : first).map((one) => (
-          <ListRow
+          <li
             key={`${one.zone_code} ${one.inclusion_code} ${one.remark}`}
-            title={one.zone_name || t("unnamed", { code: one.zone_code })}
-            {...(one.remark && { note: one.remark })}
-            {...(one.inclusion_code === "2" && { side: t("conflicting") })}
-            {...(one.inclusion_code === "3" && { side: t("adjoining") })}
-          />
+            className="flex items-start justify-between gap-2"
+          >
+            <span className="flex flex-col">
+              <span className="text-ink">
+                {one.zone_name || t("unnamed", { code: one.zone_code })}
+              </span>
+              {one.remark && <span className="text-caption text-muted">{one.remark}</span>}
+            </span>
+            {one.inclusion_code === "2" && <Mark>{t("conflicting")}</Mark>}
+            {one.inclusion_code === "3" && <Mark>{t("adjoining")}</Mark>}
+          </li>
         ))}
-      </List>
+      </ul>
       {!open && more.length > 0 && (
-        <TextButton size="body-small" onPress={() => setOpen(true)}>
+        <button
+          type="button"
+          className="self-start text-body-sm text-primary-active"
+          onClick={() => setOpen(true)}
+        >
           {t("more", { count: more.length })}
-        </TextButton>
+        </button>
       )}
-    </Stack>
+    </>
   );
+}
+
+function Mark({ children }: { children: string }) {
+  return (
+    <span className="shrink-0 rounded border border-hairline px-1.5 text-caption text-muted">
+      {children}
+    </span>
+  );
+}
+
+function Quiet({ children }: { children: string }) {
+  return <p className="text-body-sm text-muted">{children}</p>;
 }

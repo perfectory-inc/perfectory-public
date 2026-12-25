@@ -1,7 +1,6 @@
 // apps/web/lib/api/complexes.ts
-import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
-import { env } from "@/lib/public-env";
+import { env } from "@/lib/env";
 import { IndustrialComplexIndexSchema } from "./complex-index.generated";
 import { IndustrialComplexGoldProfileSchema } from "./complex-profile.generated";
 
@@ -37,14 +36,6 @@ async function edgeJson(path: string, signal?: AbortSignal): Promise<unknown> {
 export async function fetchComplexIndex(signal?: AbortSignal): Promise<ComplexIndex> {
   return IndustrialComplexIndexSchema.parse(await edgeJson(COMPLEX_INDEX_PATH, signal));
 }
-
-/** The index under one key: the list, the names on the listings and the map all read this one answer. */
-export const complexIndexQuery = queryOptions({
-  queryKey: ["complex-index"],
-  queryFn: ({ signal }) => fetchComplexIndex(signal),
-  // A designation changes on the order of years.
-  staleTime: 5 * 60_000,
-});
 
 /** A decimal text area as whole square metres, or null when the source stated none. */
 export function wholeSquareMetres(value: string | null | undefined): number | null {
@@ -101,8 +92,6 @@ export const ComplexInfoSchema = z.object({
   development_purpose_raw: z.string().nullish(),
   invited_industries_raw: z.string().nullish(),
   document_facts: ComplexDocumentFactsSchema.nullish(),
-  /** The ids of its parts, for what is asked by where a complex stands: one drawn by its parts stands only there. */
-  part_complex_ids: z.array(z.string()).nullish(),
 });
 
 export type ComplexInfo = z.infer<typeof ComplexInfoSchema>;
@@ -129,15 +118,5 @@ export async function fetchComplex(
     lakehouse_complex_id: a.complex_id,
     area_m2: wholeSquareMetres(a.official_area_sqm),
     document_facts: profile.document_facts,
-    part_complex_ids: entry.part_complex_ids,
   });
 }
-
-/** One complex under its panel's key: one fetch for every screen that shows it. */
-export const complexQuery = (id: string) =>
-  queryOptions({
-    queryKey: ["panel", "complex", "summary", id],
-    queryFn: ({ signal }) => fetchComplex(id, signal),
-    // A designation changes on the order of years, and the panel is opened again and again while panning.
-    staleTime: 5 * 60_000,
-  });

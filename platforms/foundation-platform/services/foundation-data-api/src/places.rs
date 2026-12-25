@@ -5,6 +5,8 @@
 //! place of the task's 시도, made by the registry contract's current-rows rule, and every version the
 //! registry appended: the service reads both and decides nothing about which row is current.
 
+use std::sync::Arc;
+
 use anyhow::Context as _;
 use axum::{
     extract::{Path, Query, State},
@@ -179,7 +181,10 @@ pub(crate) async fn with<T: Send + 'static>(
             "the copy is unavailable".to_owned(),
         )
     };
-    let turn = copy.turn().await.map_err(|_| unavailable())?;
+    let turn = Arc::clone(&state.reads)
+        .acquire_owned()
+        .await
+        .map_err(|_| unavailable())?;
     let copy = copy.now().ok_or_else(unavailable)?;
     let state = state.clone();
     copy.read(turn, move |connection| read(&state, connection))

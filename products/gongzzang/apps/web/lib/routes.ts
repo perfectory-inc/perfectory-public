@@ -14,9 +14,6 @@
 
 const API_PROXY_BASE = "/api/proxy";
 
-/** 초대 링크들의 앞. `proxy.ts` 가 로그인 없이 열어요. */
-export const INVITE_PATH_PREFIX = "/invite";
-
 /** Internal page routes (사용자 navigate target). */
 export const ROUTES = {
   home: "/",
@@ -30,7 +27,7 @@ export const ROUTES = {
   busy: "/busy",
   /** 소셜로 들어온 사람의 가입: 로그인했지만 회원이 아니면 약관에 동의하고 가입해요 (`(onboarding)/sign-up/page.tsx`). */
   signUp: "/sign-up",
-  /** 가입의 필수 약관이 중대하게 바뀌었을 때 다시 묻는 화면 (`(onboarding)/consents/page.tsx`). */
+  /** 중대한 변경으로 다시 묻는 약관 (`(onboarding)/consents/page.tsx`). */
   consents: "/consents",
   /** 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)의 한 번뿐인 본인인증 (`(onboarding)/identity/page.tsx`). */
   identity: "/identity",
@@ -38,6 +35,9 @@ export const ROUTES = {
   comeBack: "/come-back",
   /** 본인인증 창이 끝나고 돌아오는 화면 (`(onboarding)/identity-return/page.tsx`): 거래 번호를 연 화면에 알리고 닫혀요. */
   identityReturn: "/identity-return",
+  /** `/profile` (top-level route — `(authenticated)/profile/page.tsx`). M3 cutover
+   * 후 `/me/profile` 로 이동 가능하나 현재는 legacy 위치. */
+  profile: "/profile",
   listings: {
     index: "/listings",
     new: "/listings/new",
@@ -46,30 +46,18 @@ export const ROUTES = {
     /** The same screen with its review request open. */
     submit: (id: string) => `/listings/${id}/edit?submit` as const,
   },
-  /** 산업단지 목록의 옛 주소. 지금은 지도의 목록이에요 (`next.config.ts` 가 보내요). */
+  /** 산업단지 목록·검색 (`(authenticated)/complexes/page.tsx`). 단지 상세는 경로가 아니라
+   * 패널 스택(`?p=complex:<lakehouse id>.summary`)이라 detail 자리가 없다. */
   complexes: {
     index: "/complexes",
   },
-  /** 사무소 초대 링크 (`(onboarding)/invite/[code]/page.tsx`): 로그인하지 않아도 열려요. */
-  invite: (code: string) => `${INVITE_PATH_PREFIX}/${encodeURIComponent(code)}` as const,
-  /** 로그인해야 보는 메뉴를 로그인하지 않고 연 자리 (`proxy.ts` 가 주소는 그대로 두고 이 화면을 보여요). */
+  /** 사무소 초대 링크 (`(authenticated)/invite/[code]/page.tsx`): 열면 그 사무소에 합류해요. */
+  invite: (code: string) => `/invite/${encodeURIComponent(code)}` as const,
   me: {
-    /** 내 정보. 둘째 판은 이 아래의 주소예요 (`(authenticated)/me/(mine)`). */
-    index: "/me",
-    terms: "/me/terms",
-    leave: "/me/leave",
     notifications: "/me/notifications",
     bookmarks: "/me/bookmarks",
-    /** 사업자 인증. 소속이 있으면 그 소속으로 가요 (`(authenticated)/me/business/page.tsx`). */
-    business: "/me/business",
-    /** 이미 사업자로 인증한 회원이 다른 사업자도 인증해요. */
-    anotherBusiness: "/me/business?more",
-    /** 내 소속 하나. */
-    organization: (id: string) => `/me/business/${id}` as const,
-    /** 대표가 그 사무소로 부르고, 사람의 직위를 정해요. */
-    organizationInvite: (id: string) => `/me/business/${id}/invite` as const,
-    organizationPerson: (id: string, member: string) =>
-      `/me/business/${id}/people/${member}` as const,
+    /** 중개사·사업자 인증, 내 신청과 소속 (`(authenticated)/me/brokerage/page.tsx`). */
+    brokerage: "/me/brokerage",
     /** 내 매물 (`(authenticated)/me/listings/page.tsx`): 상태별, 고치기·검토 요청·닫기. */
     listings: "/me/listings",
   },

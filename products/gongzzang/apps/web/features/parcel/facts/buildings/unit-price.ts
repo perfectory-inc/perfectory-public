@@ -5,7 +5,7 @@ import {
   PnuSchema,
 } from "@/lib/api/building-edge";
 import { edgeDocument } from "@/lib/api/edge-document";
-import { env } from "@/lib/public-env";
+import { env } from "@/lib/env";
 import { UnitPriceByPnuSchema as Generated } from "./unit-price.generated";
 
 // A unit's official price history is its own by-PNU document, apart from the building
