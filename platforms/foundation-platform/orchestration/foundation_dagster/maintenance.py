@@ -22,6 +22,11 @@ from foundation_dagster import collect_lane
 MAINTENANCE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-maintenance.contract.json"
 ENGINE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-engine.contract.json"
 SPARK_PROGRAM = "/opt/maintenance/spark_maintenance.py"
+# Java asks a host's IPv4 address first and R2 has both, so without the option every byte of a compaction passes the NAT
+# instance (infra/aws-base ipv6.tf). The option moves the JVM's loopback to ::1 too, where PySpark looks for it only with
+# the variable: either alone and the program cannot start.
+SPARK_IPV6_OPTION = "-Djava.net.preferIPv6Addresses=true"
+SPARK_IPV6_ENVIRONMENT = {"name": "SPARK_PREFER_IPV6", "value": "true"}
 KIND = "maintenance"
 
 
@@ -131,14 +136,15 @@ def spark_task(platform, maintenance, network):
     spark = maintenance["aws"]["spark"]
     size = maintenance["aws"]["run"]
     command = ["/opt/spark/bin/spark-submit", "--master", spark["master"], "--driver-memory", spark["driver_memory"],
-               SPARK_PROGRAM]
+               "--driver-java-options", SPARK_IPV6_OPTION, SPARK_PROGRAM]
     return {
         **network,
         "taskDefinition": platform["maintenance"]["spark_family"],
         "overrides": {
             "cpu": str(size["cpu"]),
             "memory": str(size["memory"]),
-            "containerOverrides": [{"name": platform["maintenance"]["spark_container"], "command": command}],
+            "containerOverrides": [{"name": platform["maintenance"]["spark_container"], "command": command,
+                                    "environment": [SPARK_IPV6_ENVIRONMENT]}],
         },
     }
 
