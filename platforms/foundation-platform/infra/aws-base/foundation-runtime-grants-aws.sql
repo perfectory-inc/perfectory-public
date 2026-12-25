@@ -43,7 +43,7 @@ GRANT SELECT, INSERT ON TABLE listing.listing_report, listing.listing_report_dec
 GRANT SELECT ON TABLE listing.posting_restriction TO foundation_listing;
 -- The contract under which the platform's brokerage sells an owner's listing, only added to, and what is read of it.
 GRANT SELECT, INSERT ON TABLE listing.entrustment TO foundation_listing;
-GRANT SELECT ON TABLE listing.entrusted, listing.contract_over, listing.entrusted_by TO foundation_listing;
+GRANT SELECT ON TABLE listing.entrusted, listing.entrusted_by TO foundation_listing;
 -- Who a caller is and whether they may act, whose place an office or a business is, and which of those are open: asked
 -- at each request, by id. No name, contact or registration number.
 GRANT USAGE ON SCHEMA member TO foundation_listing;
@@ -219,7 +219,6 @@ GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_eraser;
 GRANT USAGE ON SCHEMA member TO foundation_listing_eraser;
 GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing_eraser;
 GRANT SELECT (organization_id) ON TABLE member.organization_open TO foundation_listing_eraser;
-GRANT SELECT ON TABLE listing.contract_over TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer),
     listing.listing_reports_past_retention(integer), listing.photo_uploads_ended(uuid[]) TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
@@ -236,7 +235,7 @@ GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_holder;
 GRANT USAGE ON SCHEMA member TO foundation_listing_holder;
 GRANT SELECT ON TABLE member.organization_ending TO foundation_listing_holder;
 GRANT SELECT (organization_id, member_id, role, joined_at) ON TABLE member.membership_current TO foundation_listing_holder;
-GRANT SELECT ON TABLE listing.entrusted, listing.contract_over TO foundation_listing_holder;
+GRANT SELECT ON TABLE listing.entrusted TO foundation_listing_holder;
 GRANT SELECT, INSERT ON TABLE listing.validity_notice TO foundation_listing_holder;
 GRANT EXECUTE ON FUNCTION
     listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,

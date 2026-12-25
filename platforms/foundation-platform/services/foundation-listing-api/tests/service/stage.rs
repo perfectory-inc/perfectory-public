@@ -607,7 +607,8 @@ impl Stage {
     /// The last day of the contract `listing` is under was yesterday.
     pub async fn contract_ends(&self, listing: Uuid) -> TestResult {
         sqlx::query(
-            "UPDATE listing.entrustment SET ends_on = (now() AT TIME ZONE 'Asia/Seoul')::date - 1 WHERE listing_id = $1",
+            "WITH ended AS (UPDATE listing.entrustment SET ends_on = listing.today() - 1 WHERE listing_id = $1 RETURNING ends_on) \
+             UPDATE listing.listing SET contract_ends_on = ended.ends_on FROM ended WHERE listing_id = $1",
         )
         .bind(listing)
         .execute(&self.admin)

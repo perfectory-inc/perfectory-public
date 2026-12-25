@@ -90,4 +90,4 @@ SELECT l.listing_id,
  WHERE l.publication = 'published'
    AND (l.organization_id = b.organization_id
         OR ((l.organization_kind = 'business' OR l.co_brokerage) AND l.visibility IN ('public', 'verified_business')))
-   AND NOT EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = l.listing_id);
+   AND (l.contract_ends_on IS NULL OR l.contract_ends_on >= listing.today());

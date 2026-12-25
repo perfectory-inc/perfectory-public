@@ -231,8 +231,9 @@ pub(crate) async fn entrust(
     )
     .await?;
     sqlx::query(
-        "INSERT INTO listing.entrustment (listing_id, version, from_version, request_id, starts_on, ends_on) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "WITH signed AS (INSERT INTO listing.entrustment (listing_id, version, from_version, request_id, starts_on, ends_on) \
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING listing_id, ends_on) \
+         UPDATE listing.listing l SET contract_ends_on = signed.ends_on FROM signed WHERE l.listing_id = signed.listing_id",
     )
     .bind(listing_id)
     .bind(next.version)

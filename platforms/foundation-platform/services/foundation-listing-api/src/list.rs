@@ -203,9 +203,10 @@ fn of_member(
             .push(")");
         }
         Whose::Organization => {
-            sql.push(" OR l.organization_id IN (SELECT organization_id FROM member.membership_current WHERE member_id = ")
+            // An index answers this beside the `OR`, and not an `IN`.
+            sql.push(" OR l.organization_id = ANY (ARRAY(SELECT organization_id FROM member.membership_current WHERE member_id = ")
                 .push_bind(member)
-                .push("))");
+                .push(")))");
         }
     }
     if let Some((updated_at, listing_id)) = after {
