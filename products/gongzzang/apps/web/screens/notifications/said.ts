@@ -105,8 +105,9 @@ export function placeOf({ kind, detail, target_kind, target_id }: Notification):
   switch (target_kind) {
     case "business_claim":
       return ROUTES.me.business;
+    // 이미 소속이 있어서 `business` 로 가면 그 소속만 보여요.
     case "business":
-      return kind === "business_number_merged" ? ROUTES.me.business : null;
+      return kind === "business_number_merged" ? ROUTES.me.anotherBusiness : null;
     // 사무소의 매물 여럿을 한꺼번에 물어요.
     case "brokerage":
       return ROUTES.me.listings;
