@@ -23,6 +23,7 @@ import { ReviewItemPage } from "./pages/ReviewItemPage";
 import { ReviewListPage } from "./pages/ReviewListPage";
 import { StaffPage } from "./pages/StaffPage";
 import { TalkPage, TalksPage } from "./pages/TalkPages";
+import { TalkReportListPage, TalkReportPage } from "./pages/TalkReportPages";
 import { TermsPage } from "./pages/TermsPage";
 import { Failed } from "./parts/Failed";
 import { Frame } from "./parts/Frame";
@@ -129,6 +130,10 @@ export function App() {
           <ReportListPage client={client} />
         ) : page.page === "report-item" ? (
           <ReportItemPage key={page.reportId} client={client} listingId={page.listingId} reportId={page.reportId} />
+        ) : page.page === "talk-report-list" ? (
+          <TalkReportListPage client={client} />
+        ) : page.page === "talk-report" ? (
+          <TalkReportPage key={page.reportId} client={client} reportId={page.reportId} />
         ) : page.page === "terms" ? (
           <TermsPage client={client} me={current.sub} />
         ) : page.page === "deals" ? (
