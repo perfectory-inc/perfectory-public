@@ -7,7 +7,7 @@ mod shared;
 use std::sync::{Mutex, PoisonError};
 
 use async_trait::async_trait;
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::erasure::Step;
 use foundation_member_api::identity::{self, Recorded};
 use foundation_member_api::link::Logins;
@@ -18,8 +18,6 @@ use shared::{
 };
 use sqlx::PgPool;
 use uuid::Uuid;
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 // Placeholder HMACs: the store keeps a CI only as its 32-byte keyed hash.
 
@@ -77,15 +75,10 @@ impl Logins for Moved {
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_holder() -> TestResult
 {
-    run_in_disposable_database("member_record_identity", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_record_identity", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let (logins, ledger) = (Moved::default(), MemoryLedger::default());
-        let imported = member(&pool, "synthetic-imported", false).await?;
+        let imported = member(&admin, "synthetic-imported", false).await?;
         assert_eq!(acting(&pool, "synthetic-imported").await?, Some((imported, false)));
         let named = |member_id: Uuid, sub: &'static str, ci_hmac: &'static [u8], name: &'static str| {
             let (pool, beyond) = (&pool, (&logins as _, &ledger as _));
@@ -104,18 +97,18 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         let (contact_id, name, email): (Uuid, Vec<u8>, Vec<u8>) =
             sqlx::query_as("SELECT contact_id, name, email FROM member.contact_current WHERE member_id = $1")
                 .bind(imported)
-                .fetch_one(&pool)
+                .fetch_one(&admin)
                 .await?;
         assert_eq!(name, sealed(imported, "name", contact_id, "합성 새이름"));
         assert_eq!(email, b"sealed");
         // Everything each verification gave is kept beside the earlier ones.
         let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM member.identity_record WHERE member_id = $1")
             .bind(imported)
-            .fetch_one(&pool)
+            .fetch_one(&admin)
             .await?;
         assert_eq!(kept, 3);
         // A second imported account of the same person: its logins join the holder and it leaves, a duplicate.
-        let duplicate = member(&pool, "synthetic-duplicate", false).await?;
+        let duplicate = member(&admin, "synthetic-duplicate", false).await?;
         assert_eq!(record(duplicate, "synthetic-duplicate", &[1_u8; 32]).await?, Recorded::Linked);
         assert_eq!(
             *logins.0.lock().unwrap_or_else(PoisonError::into_inner),
@@ -124,20 +117,20 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         assert_eq!(ledger.steps(duplicate), [Step::Left]);
         assert!(acting(&pool, "synthetic-duplicate").await?.is_none());
         // The holder left today: the verification waits a day for the erasure run.
-        let leaving = member(&pool, "synthetic-leaving", true).await?;
+        let leaving = member(&admin, "synthetic-leaving", true).await?;
         sqlx::query(
             "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
         )
         .bind(leaving)
         .bind([3_u8; 32].to_vec())
-        .execute(&pool)
+        .execute(&admin)
         .await?;
-        let late = member(&pool, "synthetic-late", false).await?;
+        let late = member(&admin, "synthetic-late", false).await?;
         assert_eq!(record(late, "synthetic-late", &[3_u8; 32]).await?, Recorded::Leaving);
         let events: Vec<String> = sqlx::query_scalar(
             "SELECT action FROM member.audit_event WHERE source = 'member' AND action IN ('member.verify', 'member.link', 'member.withdraw') ORDER BY event_id",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         let verified = ["member.verify"; 3];
         assert_eq!(events, [&verified[..], &["member.withdraw", "member.link"]].concat());
