@@ -949,6 +949,24 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
         self.assertEqual(back.launch_entry(lane, {"job": "job"}, CONTRACT), None)
 
+    def test_one_prefix_of_a_tile_lane_is_baked_twice_in_a_day(self):
+        # Coordinator 2026-12-25: the second bake of the same rows must bake nothing, so the day's limit does not count it.
+        for lane, prefix in (("parcel_tile_bake", "36"), ("zoning_tile_bake", "UQ99"), ("admin_tile_bake", "all")):
+            job = f"{lane}_prefixes"
+            args = {"lane": lane, "job": "prefixes", "prefix": prefix, "reason": "same rows twice"}
+            spent = [{"runId": "r7", "jobName": job, "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0, "tags": []}]
+            code, _, sent = self.launch(args, today=spent, jobs=(job,))
+            self.assertEqual(code, 0, lane)
+            params = sent[-1]["variables"]["params"]
+            self.assertEqual((params["selector"]["jobName"], params["runConfigData"]), (job, {}))
+            tags = {tag["key"]: tag["value"] for tag in params["executionMetadata"]["tags"]}
+            self.assertEqual((tags[prod_check.PARTITION_TAG], tags["dagster/max_retries"]), (prefix, "0"))
+            self.assertEqual(tags["dagster/max_runtime"], str(prod_check.collect_lane.run_seconds(CONTRACT, lane, 0.1)))
+            for refused in ({"prefix": ""}, {"prefix": "36,11"}, {"prefix": 36}, {"sido": "36"}, {"approved": True},
+                            {"job": "address"}, {"lane": "lineage_stewardship"}):
+                code, _, sent = self.launch({**args, **refused}, jobs=(job, f"{lane}_address"))
+                self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
+
     def test_the_launch_check_launches_a_verifying_lane_for_its_one_sido_once_approved(self):
         # Coordinator 2026-12-19: after January's builds and bakes every verifying lane runs once for one 시도
         # (checks.acceptance), the lanes checks.launch.lanes does not name only once the owner approved it.
