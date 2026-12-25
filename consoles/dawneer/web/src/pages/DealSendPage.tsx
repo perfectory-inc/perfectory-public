@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import type { DawneerClient, Deal, DealCandidate, DealCard, SessionInfo } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { ANSWER, cardPrice, cardTitle, dealRefusal, HANDLED_BY, onHold, wanted } from "../lib/deals";
+import { ANSWER, cardHoists, cardPrice, cardTitle, dealRefusal, HANDLED_BY, onHold, wanted } from "../lib/deals";
 import { useRegionNames } from "../lib/regions";
 import { useDeal } from "../lib/useDeal";
 import { Failed } from "../parts/Failed";
@@ -159,6 +159,11 @@ function Candidates({
         { title: "매매가", align: "end", nowrap: true, cell: ({ card }) => cardPrice(card) },
         { title: "토지", align: "end", nowrap: true, cell: ({ card }) => area(card.land_area_m2) },
         { title: "건물", align: "end", nowrap: true, cell: ({ card }) => area(card.building_area_m2) },
+        { title: "호이스트", cell: ({ card }) => cardHoists(card) },
+        {
+          title: "알아 둘 것",
+          cell: ({ others_on_parcel: others }) => others > 0 && `이 필지에 매물이 ${others}개 더 있음`,
+        },
         {
           title: "할 일",
           untitled: true,
