@@ -276,7 +276,8 @@ describe("매물 하나", () => {
     });
     expect(screen.getByText(/가격이 .*다시 올리거나 고칠 수 없어요/)).toBeTruthy();
     // 직원이 문의함의 제목만 보고 그 매물을 찾아요.
-    const mail = screen.getByRole("link", { name: T.manage.removed.object }).getAttribute("href");
+    const object = `${T.manage.removed.object} (help@example.invalid)`;
+    const mail = screen.getByRole("link", { name: object }).getAttribute("href");
     expect(decodeURIComponent(mail ?? "")).toBe(
       "mailto:help@example.invalid?subject=내려간 매물 문의: 가람시 다다동 12-3 (one)",
     );

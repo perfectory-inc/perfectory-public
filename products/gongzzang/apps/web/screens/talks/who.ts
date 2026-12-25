@@ -1,11 +1,15 @@
 "use client";
 
 import { formatClock } from "@perfectory/korean";
-import type { Conversation } from "@perfectory/platform/member";
+import type { ComingVisit, Conversation } from "@perfectory/platform/member";
 import { useTranslations } from "next-intl";
+import { useEffect, useReducer } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { lotOf } from "../find/listing-card";
 import { dayOf, useDay } from "../notifications/when";
+
+/** 브라우저가 기다릴 수 있는 가장 긴 때, 24일쯤. */
+const LONGEST_WAIT_MS = 2 ** 31 - 1;
 
 /** 「솔안리 315 공장」. 주소를 아직 모르면 분류만. */
 export function useShortName(): (of: {
@@ -32,6 +36,20 @@ export function useOther(): (of: Conversation) => { readonly name: string; reado
 export function useVisitWhen(): (at: string, now: number) => string {
   const dayText = useDay(true);
   return (at, now) => `${dayText(at, now)} ${formatClock(at)}`;
+}
+
+/** 아직 오지 않은 약속만. 회원 서비스는 그날이 끝날 때까지 주지만, 만날 때가 지나면 보고 있는 화면에서도 사라져요. */
+export function useAhead(visit: ComingVisit | null): ComingVisit | undefined {
+  const at = visit ? Date.parse(visit.starts_at) : 0;
+  const [woken, wake] = useReducer((times: number) => times + 1, 0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 깨어날 때마다 남은 때를 다시 재요.
+  useEffect(() => {
+    const left = at - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(wake, Math.min(left + 50, LONGEST_WAIT_MS));
+    return () => clearTimeout(timer);
+  }, [at, woken]);
+  return visit && at > Date.now() ? visit : undefined;
 }
 
 /** 약속에 한 일이 거절된 까닭. */

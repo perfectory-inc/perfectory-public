@@ -5,7 +5,7 @@ import { TextButton } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { useInquiryAddress } from "@/lib/inquiry";
 
-/** 고객센터에 메일을 쓰는 글. 메일을 받을 준비가 되기 전에는 보이지 않아요. */
+/** 고객센터에 메일을 쓰는 글. 메일 프로그램이 없는 분도 쓰도록 주소도 보여요. 메일을 받을 준비가 되기 전에는 보이지 않아요. */
 export function Inquiry({
   children,
   subject,
@@ -20,7 +20,7 @@ export function Inquiry({
   const query = subject ? `?subject=${encodeURIComponent(subject)}` : "";
   return (
     <TextButton size="body-small" href={`mailto:${address}${query}`}>
-      {children ?? t("inquiry")}
+      {`${children ?? t("inquiry")} (${address})`}
     </TextButton>
   );
 }

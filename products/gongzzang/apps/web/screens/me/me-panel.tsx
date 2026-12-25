@@ -26,6 +26,7 @@ import { useState } from "react";
 import { signOutEverywhere } from "@/lib/auth/account";
 import { usePostPage } from "@/lib/http/post-page";
 import { useInquiryAddress } from "@/lib/inquiry";
+import { phoneText } from "@/lib/members/phone-text";
 import { API, ROUTES } from "@/lib/routes";
 import { HeldNote } from "../frame/held";
 import { useMembership } from "../frame/member";
@@ -125,13 +126,11 @@ function Contact(): React.ReactElement {
           <Text as="h3" typography="title">
             {contact?.name ?? t("noName")}
           </Text>
-          {[contact?.email, contact?.phone?.replace(/^(\d{3})(\d{3,4})(\d{4})$/, "$1-$2-$3")]
-            .filter(Boolean)
-            .map((line) => (
-              <Text key={line} as="p" typography="body-small" color="tertiary">
-                {line}
-              </Text>
-            ))}
+          {[contact?.email, phoneText(contact?.phone)].filter(Boolean).map((line) => (
+            <Text key={line} as="p" typography="body-small" color="tertiary">
+              {line}
+            </Text>
+          ))}
         </Stack>
       )}
     </PanelSection>
