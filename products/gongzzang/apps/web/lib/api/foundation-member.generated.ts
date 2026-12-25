@@ -74,6 +74,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/alias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 대화에서 상대에게 보이는 나의 별명. 인증한 사업자면 사업자의 별명이다. */
+        get: operations["myAlias"];
+        /** 별명을 바꾼다. 이미 나눈 대화에도 새 별명으로 보인다. */
+        put: operations["changeAlias"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/claims": {
         parameters: {
             query?: never;
@@ -138,6 +156,144 @@ export interface paths {
         get: operations["myActionConsentTerms"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 나의 대화들, 마지막 글이 새것부터. 사무소나 사업자에 소속되었으면 그곳의 대화도 나온다. */
+        get: operations["myConversations"];
+        put?: never;
+        /** 매물에 관해 글을 보낸다. 매물을 맡은 중개사무소나 직접 올린 사람에게 간다. 이미 나누던 대화가 있으면 거기에 쓴다. */
+        post: operations["startConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 대화 하나. */
+        get: operations["myConversation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 상대를 차단한다. 풀 때까지 서로 글을 쓸 수 없다. */
+        post: operations["blockConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 대화를 닫는다. 읽을 수는 있고, 다시 열 때까지 서로 글을 쓸 수 없다. */
+        post: operations["closeConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. */
+        get: operations["myConversationMessages"];
+        put?: never;
+        /** 글을 쓴다. */
+        post: operations["sendMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 여기까지 읽었다. 이 대화의 알림도 읽은 것이 된다. */
+        post: operations["readConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 내가 닫았거나 오래 조용해서 닫힌 대화를 다시 연다. */
+        post: operations["reopenConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/unblock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 내가 한 차단을 푼다. */
+        post: operations["unblockConversation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -426,7 +582,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 안 읽은 알림 수 (배지). */
+        /** 안 읽은 알림 수와, 연락에서 기다리는 것의 수 (배지 둘). */
         get: operations["unreadNotifications"];
         put?: never;
         post?: never;
@@ -756,6 +912,58 @@ export interface paths {
         put?: never;
         /** 앞 대표들이 여전히 대표인지 국세청에 다시 묻는다. */
         post: operations["staffAskRepresentatives"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 중개법인의 대화들, 마지막 글이 새것부터. 아직 아무도 쓰지 않은 것은 없다. 볼 때마다 감사 기록이 남는다. */
+        get: operations["staffConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversations/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 글이 실린 답마다 감사 기록이 남는다. */
+        get: operations["staffConversationMessages"];
+        put?: never;
+        /** 담당자가 답한다. */
+        post: operations["staffSendMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversations/{conversation_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 여기까지 읽었다. */
+        post: operations["staffReadConversation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1233,6 +1441,13 @@ export interface components {
             /** @description 창이 끝나고 돌아갈 우리 앱의 화면. */
             return_url: string;
         };
+        /** @description 별명. */
+        Alias: {
+            /** @description 별명. 아직 없으면 null: 첫 대화를 시작할 때 저절로 생긴다. */
+            name: string | null;
+            /** @description 사업자의 별명이다. 그 사업자의 모두가 이 별명으로 보인다. */
+            of_business: boolean;
+        };
         /** @description 신청을 받는다. */
         Approval: {
             /** @description 참이면 앞 대표들을 끝내고 받는다. 거짓이면 모두 대표로 둔다. */
@@ -1483,6 +1698,119 @@ export interface components {
             /** @description 휴대폰 번호. 회원이면 본인인증한 번호다. */
             phone: string | null;
         };
+        /** @description 대화 하나. */
+        Conversation: {
+            /**
+             * Format: uuid
+             * @description 대화.
+             */
+            conversation_id: string;
+            last_message: null | components["schemas"]["LastMessage"];
+            listing: null | components["schemas"]["ConversationListing"];
+            /** @description 닫히거나 차단된 대화를 내가 다시 열 수 있다. 상대가 닫거나 차단했으면 false. */
+            mine_to_open: boolean;
+            /** @description 상대. */
+            other: components["schemas"]["ConversationOther"];
+            request: null | components["schemas"]["ConversationRequest"];
+            /** @description 상태. */
+            state: components["schemas"]["ConversationState"];
+            /**
+             * Format: int64
+             * @description 상대가 쓴 글 가운데 읽지 않은 수.
+             */
+            unread: number;
+        };
+        /** @description 중개사무소에서 글을 쓴 사람. */
+        ConversationAuthor: {
+            /** @description 중개사 명부의 구분(공인중개사, 중개보조원 …). */
+            division: string | null;
+            /** @description 이름. */
+            name: string;
+        };
+        /** @description 대화하는 매물. */
+        ConversationListing: {
+            /** @description 맨 앞 필지의 주소. */
+            address: string | null;
+            /** @description 분류(매물 계약의 `category`). */
+            category: string | null;
+            /**
+             * Format: uuid
+             * @description 매물.
+             */
+            listing_id: string;
+            /** @description 첫 사진의 객체 키. 전체 공개된 매물에만 있다. */
+            photo: string | null;
+            /** @description 지금 나와 있는 매물이다. */
+            published: boolean;
+        };
+        /** @description 글 하나. */
+        ConversationMessage: {
+            author: null | components["schemas"]["ConversationAuthor"];
+            /** @description 우리 쪽이 썼다. */
+            mine: boolean;
+            /**
+             * Format: int32
+             * @description 대화 안의 순번. 1부터이고, 지운 회원의 글이 있던 번호는 빈다.
+             */
+            number: number;
+            /**
+             * Format: date-time
+             * @description 쓴 때.
+             */
+            sent_at: string;
+            /** @description 글. */
+            text: string;
+        };
+        /** @description 한 대화의 글들, 순번 차례로. */
+        ConversationMessages: {
+            /** @description 글들. 앞의 것부터. */
+            messages: components["schemas"]["ConversationMessage"][];
+            /** @description `Conversation` 의 `mine_to_open` 과 같다. */
+            mine_to_open: boolean;
+            /** @description 묻는 쪽(`after` 면 뒤, 아니면 앞)에 글이 더 있다. */
+            more: boolean;
+            /**
+             * Format: int32
+             * @description 상대가 이 순번까지 읽었다.
+             */
+            other_read: number;
+            /** @description 상태. */
+            state: components["schemas"]["ConversationState"];
+        };
+        /** @description 대화의 상대. */
+        ConversationOther: {
+            /** @description 누구인가. */
+            kind: components["schemas"]["ConversationWith"];
+            /** @description 중개사무소면 상호, 아니면 별명. 지워진 회원이면 null. */
+            name: string | null;
+        };
+        /** @description 대화하는 의뢰. */
+        ConversationRequest: {
+            /** @description 조건. */
+            conditions: components["schemas"]["DealConditions"];
+            /**
+             * Format: int64
+             * @description 사람이 부르는 의뢰 번호.
+             */
+            number: number;
+            /** @description 무엇에 쓸 곳인가. */
+            purpose: components["schemas"]["DealPurpose"];
+            /**
+             * Format: uuid
+             * @description 의뢰.
+             */
+            request_id: string;
+        };
+        /**
+         * @description 대화의 상태.
+         * @enum {string}
+         */
+        ConversationState: "open" | "closed" | "blocked" | "paused";
+        /**
+         * @description 상대가 누구인가.
+         * @enum {string}
+         */
+        ConversationWith: "brokerage" | "business" | "member";
         /**
          * @description 회원이 다시 동의해야 하는 까닭.
          * @enum {string}
@@ -1686,6 +2014,11 @@ export interface components {
         DealRequest: {
             /** @description 조건. */
             conditions: components["schemas"]["DealConditions"];
+            /**
+             * Format: uuid
+             * @description 담당자와의 대화(`GET /v1/me/conversations/{conversation_id}`). 의뢰와 함께 열린다.
+             */
+            conversation_id: string;
             /**
              * Format: date-time
              * @description 의뢰한 때.
@@ -1988,6 +2321,18 @@ export interface components {
              */
             read: number;
         };
+        /** @description 마지막 글. */
+        LastMessage: {
+            /** @description 우리 쪽이 썼다. */
+            mine: boolean;
+            /**
+             * Format: date-time
+             * @description 쓴 때.
+             */
+            sent_at: string;
+            /** @description 글. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null. */
+            text: string | null;
+        };
         /** @description 매물 서비스가 묻는 소속 하나: 이 회원이 이 조직으로 지금 매물을 올릴 수 있는지. */
         ListingMembership: {
             /** @description 갈래. */
@@ -2113,6 +2458,11 @@ export interface components {
             state: components["schemas"]["SignInState"];
             suspension: null | components["schemas"]["Suspension"];
         };
+        /** @description 새 별명. */
+        NewAlias: {
+            /** @description 별명. 상대에게 그대로 보인다. */
+            name: string;
+        };
         /** @description 중개사무소의 대표가 내는 신청. */
         NewBrokerageClaim: {
             /** @description 중개사무소 등록번호. */
@@ -2163,6 +2513,16 @@ export interface components {
             /** @description 판 id. */
             terms_id: string;
         };
+        /** @description 새 대화. */
+        NewConversation: {
+            /**
+             * Format: uuid
+             * @description 어느 매물에 관해.
+             */
+            listing_id: string;
+            /** @description 첫 글. */
+            text: string;
+        };
         /** @description 받은 매물에 답하기. */
         NewDealAnswer: {
             /** @description 답. 바꿀 수 있고 새 답이 맞다. */
@@ -2205,6 +2565,11 @@ export interface components {
              * @enum {unknown}
              */
             kind: "person" | "company";
+        };
+        /** @description 새 글. */
+        NewMessage: {
+            /** @description 글. */
+            text: string;
         };
         /** @description 로그인할 이메일과 비밀번호. */
         NewSignIn: {
@@ -2264,10 +2629,10 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함.
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "conversation_message";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
@@ -2281,10 +2646,10 @@ export interface components {
             /** @description 알림이 가리키는 대상의 id. */
             target_id: string;
             /**
-             * @description 알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id, 사업자 인증 신청 business_claim: 대상 id 는 claim_id, 의뢰 deal_request: 대상 id 는 request_id).
+             * @description 알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id, 사업자 인증 신청 business_claim: 대상 id 는 claim_id, 의뢰 deal_request: 대상 id 는 request_id, 대화 conversation: 대상 id 는 conversation_id).
              * @enum {unknown}
              */
-            target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex" | "business" | "business_claim" | "deal_request";
+            target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex" | "business" | "business_claim" | "deal_request" | "conversation";
         };
         /** @description 한꺼번에 읽음으로 표시한 알림 수. */
         NotificationsMarked: {
@@ -2393,6 +2758,33 @@ export interface components {
             width: number;
         };
         /** @description One page of a list. */
+        Page_Conversation: {
+            /** @description 이 쪽의 줄. */
+            items: {
+                /**
+                 * Format: uuid
+                 * @description 대화.
+                 */
+                conversation_id: string;
+                last_message: null | components["schemas"]["LastMessage"];
+                listing: null | components["schemas"]["ConversationListing"];
+                /** @description 닫히거나 차단된 대화를 내가 다시 열 수 있다. 상대가 닫거나 차단했으면 false. */
+                mine_to_open: boolean;
+                /** @description 상대. */
+                other: components["schemas"]["ConversationOther"];
+                request: null | components["schemas"]["ConversationRequest"];
+                /** @description 상태. */
+                state: components["schemas"]["ConversationState"];
+                /**
+                 * Format: int64
+                 * @description 상대가 쓴 글 가운데 읽지 않은 수.
+                 */
+                unread: number;
+            }[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
+        /** @description One page of a list. */
         Page_DealCandidate: {
             /** @description 이 쪽의 줄. */
             items: {
@@ -2421,6 +2813,11 @@ export interface components {
             items: {
                 /** @description 조건. */
                 conditions: components["schemas"]["DealConditions"];
+                /**
+                 * Format: uuid
+                 * @description 담당자와의 대화(`GET /v1/me/conversations/{conversation_id}`). 의뢰와 함께 열린다.
+                 */
+                conversation_id: string;
                 /**
                  * Format: date-time
                  * @description 의뢰한 때.
@@ -2547,6 +2944,11 @@ export interface components {
                 /** @description 정지된 회원의 의뢰다. 매물을 새로 보낼 수 없다. */
                 suspended: boolean;
                 /**
+                 * Format: int64
+                 * @description 회원이 쓴 글 가운데 담당자가 읽지 않은 수.
+                 */
+                unread_messages: number;
+                /**
                  * Format: date-time
                  * @description 이때부터 기다렸다: 의뢰한 때와 담당자가 마지막으로 한 일 가운데 늦은 때.
                  */
@@ -2607,6 +3009,14 @@ export interface components {
             status: number;
             /** @description The fields that are not right. */
             violations?: components["schemas"]["Violation"][];
+        };
+        /** @description 여기까지 읽었다. */
+        ReadUpTo: {
+            /**
+             * Format: int32
+             * @description 읽은 마지막 글의 순번.
+             */
+            number: number;
         };
         /** @description 읽은 한 번. */
         ReadingRow: {
@@ -2831,6 +3241,11 @@ export interface components {
             /** @description 조건. */
             conditions: components["schemas"]["DealConditions"];
             /**
+             * Format: uuid
+             * @description 회원과의 대화(`GET /v1/staff/conversations/{conversation_id}/messages`).
+             */
+            conversation_id: string;
+            /**
              * Format: date-time
              * @description 의뢰한 때.
              */
@@ -2933,6 +3348,11 @@ export interface components {
             status: components["schemas"]["DealStatus"];
             /** @description 정지된 회원의 의뢰다. 매물을 새로 보낼 수 없다. */
             suspended: boolean;
+            /**
+             * Format: int64
+             * @description 회원이 쓴 글 가운데 담당자가 읽지 않은 수.
+             */
+            unread_messages: number;
             /**
              * Format: date-time
              * @description 이때부터 기다렸다: 의뢰한 때와 담당자가 마지막으로 한 일 가운데 늦은 때.
@@ -3137,6 +3557,16 @@ export interface components {
              */
             event: "sign_in" | "sign_out";
         };
+        /** @description 시작한 대화와 쓴 글. */
+        StartedConversation: {
+            /**
+             * Format: uuid
+             * @description 대화.
+             */
+            conversation_id: string;
+            /** @description 쓴 글. */
+            message: components["schemas"]["ConversationMessage"];
+        };
         /**
          * @description 앞 대표가 여전히 대표인지 국세청에 다시 물은 답.
          * @enum {string}
@@ -3206,8 +3636,10 @@ export interface components {
          * @enum {string}
          */
         UnknownWhy: "being_placed" | "not_placed" | "listing_not_placed" | "not_verified" | "not_confirmed" | "no_power_of_attorney";
-        /** @description 안 읽은 알림 수 (배지). */
+        /** @description 안 읽은 알림 수와, 연락에서 기다리는 것의 수 (배지 둘). */
         UnreadNotifications: {
+            /** @description 나누는 대화의 안 읽은 글과, 담당자가 보낸 뒤 아직 보지 않은 매물의 수를 더한 것. */
+            contacts: number;
             /** @description 안 읽은 알림 수. 1000 에서 멈춘다 (그 값은 그 이상). */
             count: number;
         };
@@ -3500,6 +3932,75 @@ export interface operations {
             };
         };
     };
+    myAlias: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 별명. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alias"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeAlias: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAlias"];
+            };
+        };
+        responses: {
+            /** @description 새 별명. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alias"];
+                };
+            };
+            /** @description 1자에서 20자가 아니다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     myClaims: {
         parameters: {
             query?: never;
@@ -3743,6 +4244,474 @@ export interface operations {
                 };
             };
             /** @description 그런 행동이 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    myConversations: {
+        parameters: {
+            query?: {
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Conversation"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startConversation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 화면이 글마다 만든 UUID. 같은 값으로 다시 보내면 처음 쓴 글이 온다. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConversation"];
+            };
+        };
+        responses: {
+            /** @description 보냈다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedConversation"];
+                };
+            };
+            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개사무소에 소속된 회원은 대화를 시작하지 않는다(`broker_begins_none`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지금 볼 수 있는 매물이 아니다(`no_such_listing`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 나의 매물이거나(`own_listing`), 나누던 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 글이 비었거나 5000자가 넘는다(`message_invalid`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 오늘 새로 시작할 수 있는 대화 200건을 다 썼다(`too_many_conversations`). 화면은 문의하기로 가는 길을 함께 보인다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    myConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 대화. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    blockConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 차단한 대화. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    closeConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 닫힌 대화. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    myConversationMessages: {
+        parameters: {
+            query?: {
+                /** @description 이 순번보다 뒤의 글, 바로 뒤부터. */
+                after?: number;
+                /** @description 이 순번보다 앞의 글, 바로 앞부터. `after` 와 함께 쓰지 않는다. */
+                before?: number;
+                /** @description 많아야 몇 개. 없으면 50, 50 까지. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 글들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMessages"];
+                };
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sendMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 화면이 글마다 만든 UUID. 같은 값으로 다시 보내면 처음 쓴 글이 온다. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMessage"];
+            };
+        };
+        responses: {
+            /** @description 보낸 글. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMessage"];
+                };
+            };
+            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 글이 비었거나 5000자가 넘는다(`message_invalid`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    readConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadUpTo"];
+            };
+        };
+        responses: {
+            /** @description 읽었다고 적었다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reopenConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 다시 열린 대화. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 상대가 닫았거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unblockConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 차단을 푼 대화. 상대도 차단했으면 차단된 채다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4630,7 +5599,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 안 읽은 알림 수. */
+            /** @description 두 수. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5627,6 +6596,212 @@ export interface operations {
             };
             /** @description 기다리는 신청이 아니다. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffConversations: {
+        parameters: {
+            query?: {
+                /** @description 읽지 않은 글이 있는 것만. */
+                unread?: boolean;
+                /** @description 내가 맡은 의뢰의 것과, 매물의 대화면 내가 마지막으로 답한 것만. */
+                mine?: boolean;
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Conversation"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffConversationMessages: {
+        parameters: {
+            query?: {
+                /** @description 이 순번보다 뒤의 글, 바로 뒤부터. */
+                after?: number;
+                /** @description 이 순번보다 앞의 글, 바로 앞부터. `after` 와 함께 쓰지 않는다. */
+                before?: number;
+                /** @description 많아야 몇 개. 없으면 50, 50 까지. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 글들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMessages"];
+                };
+            };
+            /** @description 회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개법인의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffSendMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 화면이 글마다 만든 UUID. 같은 값으로 다시 보내면 처음 쓴 글이 온다. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMessage"];
+            };
+        };
+        responses: {
+            /** @description 보낸 글. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMessage"];
+                };
+            };
+            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개법인의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 글이 비었거나 5000자가 넘는다(`message_invalid`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffReadConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadUpTo"];
+            };
+        };
+        responses: {
+            /** @description 읽었다고 적었다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개법인의 대화가 아니다(`no_such_conversation`). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

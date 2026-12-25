@@ -95,6 +95,22 @@ impl Members for StoredMembers {
     }
 }
 
+/// `api` with the routes of a member's conversations; apart, for one function's stack holds only so many.
+fn with_conversations(api: Api<AppState>) -> Api<AppState> {
+    api.route(MemberEvenSuspended, routes!(conversation::http::mine))
+        .route(MemberEvenSuspended, routes!(conversation::http::my_one))
+        .route(MemberEvenSuspended, routes!(conversation::http::messages))
+        .route(MemberEvenSuspended, routes!(conversation::http::read_up_to))
+        .route(Member, routes!(conversation::http::start))
+        .route(Member, routes!(conversation::http::say))
+        .route(Member, routes!(conversation::http::close))
+        .route(Member, routes!(conversation::http::reopen))
+        .route(Member, routes!(conversation::http::block))
+        .route(Member, routes!(conversation::http::unblock))
+        .route(MemberEvenSuspended, routes!(conversation::alias::mine))
+        .route(Member, routes!(conversation::alias::change))
+}
+
 /// Every route of the service.
 // One table: splitting it would only scatter the routes.
 #[allow(clippy::too_many_lines)]
@@ -102,7 +118,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
     let staff_doors = StaffDoors::from_contract(contract)?;
     let public = |because| Public { because };
     let photo = || DefaultBodyLimit::max(document::upload::MAX_BYTES);
-    Ok(Api::new()
+    Ok(with_conversations(Api::new())
         // A person who signed in, a member or not yet one.
         .route(SignedIn, routes!(me::standing))
         .route_within(ASKS_OTHERS, SignedIn, routes!(me::come_back))
@@ -157,18 +173,6 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(Member, routes!(deal::http::agree))
         .route(Member, routes!(deal::http::see))
         .route(Member, routes!(deal::http::answer))
-        .route(MemberEvenSuspended, routes!(conversation::http::mine))
-        .route(MemberEvenSuspended, routes!(conversation::http::my_one))
-        .route(MemberEvenSuspended, routes!(conversation::http::messages))
-        .route(MemberEvenSuspended, routes!(conversation::http::read_up_to))
-        .route(Member, routes!(conversation::http::start))
-        .route(Member, routes!(conversation::http::say))
-        .route(Member, routes!(conversation::http::close))
-        .route(Member, routes!(conversation::http::reopen))
-        .route(Member, routes!(conversation::http::block))
-        .route(Member, routes!(conversation::http::unblock))
-        .route(MemberEvenSuspended, routes!(conversation::alias::mine))
-        .route(Member, routes!(conversation::alias::change))
         // Anyone.
         .route(
             public("의뢰하기 전에, 로그인하기 전에도 요율과 중개법인을 본다"),
