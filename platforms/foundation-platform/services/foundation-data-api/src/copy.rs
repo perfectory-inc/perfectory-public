@@ -4,8 +4,12 @@
 //! work store for the record now and then ([`follow`]) and, when it names another copy, takes it beside the first,
 //! opens it on the same engine, and puts it in the old one's place. A request holds the copy it began with, so a
 //! query running at that moment ends on the copy it started on, and the old copy closes with its last request.
+//!
+//! A kind kept in parts (`ServingParts`: the deals, a file for each kind and year) is one copy too: views over the open
+//! files of its parts. A newer one opens the parts that moved and shares the others with the copy before it.
 
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -16,7 +20,8 @@ use std::{
 
 use anyhow::Context as _;
 use foundation_outbox::object_storage::{
-    write_record, ServingFile, ServingFileKind, ServingFileStore, WorkStoreSettings,
+    part_path, settle_parts, settled_parts, write_record, ServingFile, ServingFileKind,
+    ServingFileStore, ServingParts, WorkStoreSettings,
 };
 use foundation_publisher_silver::duckdb_parquet_stage::open_engine;
 use tokio::{
@@ -55,8 +60,10 @@ pub struct Copy {
 pub struct Opened {
     connection: Mutex<duckdb::Connection>,
     name: String,
-    /// The sha256 of its bytes, by the record it came with.
+    /// The sha256 of its bytes, by the record it came with; of its parts', one after another.
     sha256: Option<String>,
+    /// The files its views read, when it is kept in parts: each closes with the last copy that reads it.
+    parts: Vec<Arc<Self>>,
 }
 
 impl Drop for Opened {
@@ -208,33 +215,91 @@ impl Copy {
 
     /// [`Self::serve`], the copy's bytes known by `sha256`.
     fn serve_as(&self, path: &Path, tables: &[&str], sha256: Option<String>) -> anyhow::Result<()> {
-        // A name of its own for each copy, not ATTACH OR REPLACE: DuckDB does not document what that does to a query
-        // running on the copy replaced. A plain clone: `clone_engine`'s would log four lines a request.
+        self.put_in_service(self.attach(path, sha256)?, tables)
+            .with_context(|| format!("{} is not served", path.display()))
+    }
+
+    /// Serves the `record`'s parts, which `dir` holds, from the next request on: a view for each of `tables`, over the
+    /// parts named `<table>-…`. The copy in service stays when a part does not open or a table has none.
+    pub fn serve_parts<T>(
+        &self,
+        dir: &Path,
+        record: &ServingParts<T>,
+        tables: &[&str],
+    ) -> anyhow::Result<()> {
+        let now = self.now();
+        let mut parts = Vec::new();
+        let mut views = BTreeMap::<&str, Vec<String>>::new();
+        for (name, file) in &record.parts {
+            let mut held = now.iter().flat_map(|now| &now.parts);
+            let part = match held.find(|part| part.sha256.as_ref() == Some(&file.sha256)) {
+                Some(open) => Arc::clone(open),
+                None => Arc::new(self.attach(&part_path(dir, file), Some(file.sha256.clone()))?),
+            };
+            let table = name
+                .split_once('-')
+                .map_or(name.as_str(), |(table, _)| table);
+            views
+                .entry(table)
+                .or_default()
+                .push(format!("SELECT * FROM {}.{table}", part.name));
+            parts.push(part);
+        }
+        let copy = self.attach_as("':memory:'", "", Some(record.edition()), parts)?;
+        let connection = copy.connect()?;
+        for (table, parts) in views {
+            connection.execute_batch(&format!(
+                "CREATE VIEW {table} AS {};",
+                parts.join(" UNION ALL ")
+            ))?;
+        }
+        drop(connection);
+        self.put_in_service(copy, tables)
+            .with_context(|| format!("the parts of {} are not served", dir.display()))
+    }
+
+    /// The file at `path`, open on the engine.
+    fn attach(&self, path: &Path, sha256: Option<String>) -> anyhow::Result<Opened> {
+        let file = format!("'{}'", path.display().to_string().replace('\'', "''"));
+        self.attach_as(&file, "(READ_ONLY)", sha256, Vec::new())
+            .with_context(|| format!("failed to open the copy {}", path.display()))
+    }
+
+    /// `database` attached under a name of its own, not ATTACH OR REPLACE: `DuckDB` does not document what that does to a
+    /// query running on the copy replaced.
+    fn attach_as(
+        &self,
+        database: &str,
+        options: &str,
+        sha256: Option<String>,
+        parts: Vec<Arc<Opened>>,
+    ) -> anyhow::Result<Opened> {
         let name = format!("copy_{}", self.opened.fetch_add(1, Ordering::Relaxed));
+        // A plain clone: `clone_engine`'s would log four lines a request.
         let connection = self
             .engine
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .try_clone()?;
-        connection
-            .execute_batch(&format!(
-                "ATTACH '{}' AS {name} (READ_ONLY);",
-                path.display().to_string().replace('\'', "''")
-            ))
-            .with_context(|| format!("failed to open the parcel copy {}", path.display()))?;
-        let opened = Opened {
+        connection.execute_batch(&format!("ATTACH {database} AS {name} {options};"))?;
+        Ok(Opened {
             connection: Mutex::new(connection),
             name,
             sha256,
-        };
-        let connection = opened.connect()?;
+            parts,
+        })
+    }
+
+    /// Puts `copy` in the place of the one in service when it has every one of `tables`.
+    fn put_in_service(&self, copy: Opened, tables: &[&str]) -> anyhow::Result<()> {
+        let connection = copy.connect()?;
         for table in tables {
             connection
                 .execute_batch(&format!("SELECT * FROM {table} LIMIT 1;"))
-                .with_context(|| format!("the parcel copy {} has no {table}", path.display()))?;
+                .with_context(|| format!("it has no {table}"))?;
         }
         drop(connection);
-        *self.serving.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(opened));
+        *self.serving.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(copy));
         Ok(())
     }
 }
@@ -246,45 +311,104 @@ pub struct Source {
     pub prefix: String,
     pub scope: Vec<String>,
     pub kind: ServingFileKind,
-    /// The copy the init left, if it had one to leave; its record is beside it.
+    /// The copy the init left, if it had one to leave; its record is beside it. A directory for a kind `in_parts`.
     pub first: PathBuf,
+    /// Whether the kind is kept in parts.
+    pub in_parts: bool,
+}
+
+/// A copy the store's record names, taken beside the first.
+enum Taken {
+    File(ServingFile<About>, PathBuf),
+    Parts(ServingParts<About>),
+}
+
+impl Taken {
+    /// Which one it is, as [`first_edition`] tells the first.
+    fn edition(&self) -> String {
+        match self {
+            Self::File(record, _) => record.key.clone(),
+            Self::Parts(record) => record.edition(),
+        }
+    }
+
+    fn serve(&self, copy: &Copy, first: &Path, tables: &[&str]) -> anyhow::Result<()> {
+        match self {
+            Self::File(record, path) => copy.serve_as(path, tables, Some(record.sha256.clone())),
+            Self::Parts(record) => copy.serve_parts(first, record, tables),
+        }
+    }
+
+    /// Puts it, in service now, where a container started again in its task reads it with no init before it; the volume
+    /// holds two copies at most while one is taken. A request still on the copy replaced keeps its open files.
+    fn keep(&self, first: &Path) -> anyhow::Result<()> {
+        match self {
+            Self::File(record, taken) => {
+                std::fs::rename(taken, first)
+                    .with_context(|| format!("failed to move a copy to {}", first.display()))?;
+                write_record(record, &first.with_extension("json"))?;
+            }
+            Self::Parts(record) => settle_parts(first, record)?,
+        }
+        Ok(())
+    }
+
+    /// Removes it, refused.
+    fn discard(&self, first: &Path) -> anyhow::Result<()> {
+        match self {
+            Self::File(_, path) => std::fs::remove_file(path)?,
+            Self::Parts(_) => {
+                if let Some(held) = settled_parts::<About>(first) {
+                    settle_parts(first, &held)?;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Takes each newer copy the store's record names, for as long as the service runs. A copy that cannot be taken or
 /// opened is told and asked again; the one in service answers meanwhile.
 pub async fn follow(copy: Copy, source: Source, tables: Vec<String>) {
-    let mut served = first_record(&source.first).map(|record| record.key);
+    let mut served = first_edition(&source);
     let mut asked = tokio::time::interval(ASK_EVERY);
     asked.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         asked.tick().await;
         match newer(&source, served.as_deref()).await {
             Ok(None) => {}
-            Ok(Some((record, path))) => {
-                let (serving, tables, opened) = (copy.clone(), tables.clone(), path.clone());
-                let sha256 = record.sha256.clone();
-                let swapped = tokio::task::spawn_blocking(move || {
-                    let tables: Vec<&str> = tables.iter().map(String::as_str).collect();
-                    serving.serve_as(&opened, &tables, Some(sha256))
-                })
-                .await
-                .map_err(anyhow::Error::from)
-                .and_then(std::convert::identity);
+            Ok(Some(taken)) => {
+                let taken = Arc::new(taken);
+                let edition = taken.edition();
+                let swapped = {
+                    let (taken, copy) = (Arc::clone(&taken), copy.clone());
+                    let (first, tables) = (source.first.clone(), tables.clone());
+                    tokio::task::spawn_blocking(move || {
+                        let tables: Vec<&str> = tables.iter().map(String::as_str).collect();
+                        taken.serve(&copy, &first, &tables)
+                    })
+                    .await
+                    .map_err(anyhow::Error::from)
+                    .and_then(std::convert::identity)
+                };
                 match swapped {
                     Ok(()) => {
-                        tracing::info!(copy = %record.key, about = ?record.about, "a newer copy is in service");
-                        if let Err(error) = keep(&record, &path, &source.first) {
+                        tracing::info!(kind = %source.kind.name, copy = %edition, "a newer copy is in service");
+                        if let Err(error) = taken.keep(&source.first) {
                             tracing::warn!(
                                 error = format!("{error:#}"),
                                 "the copy in service is not where a restart reads it"
                             );
                         }
-                        served = Some(record.key);
+                        served = Some(edition);
                     }
                     Err(error) => {
-                        tracing::error!(copy = %record.key, error = format!("{error:#}"), "the newer copy was refused; the one in service stays");
-                        if let Err(error) = std::fs::remove_file(&path) {
-                            tracing::warn!(path = %path.display(), %error, "a refused copy was not removed");
+                        tracing::error!(kind = %source.kind.name, copy = %edition, error = format!("{error:#}"), "the newer copy was refused; the one in service stays");
+                        if let Err(error) = taken.discard(&source.first) {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "a refused copy was not removed"
+                            );
                         }
                     }
                 }
@@ -299,27 +423,23 @@ pub async fn follow(copy: Copy, source: Source, tables: Vec<String>) {
     }
 }
 
-/// Puts the copy now in service in the first one's place with its record: a container started again in its task reads
-/// it there, with no init before it, and the volume holds two copies at most while one is taken. A request still on the
-/// copy replaced keeps its open file.
-fn keep(record: &ServingFile<About>, taken: &Path, first: &Path) -> anyhow::Result<()> {
-    std::fs::rename(taken, first)
-        .with_context(|| format!("failed to move a copy to {}", first.display()))?;
-    write_record(record, &first.with_extension("json"))?;
-    Ok(())
-}
-
 /// The record of the copy the init left, beside it.
 fn first_record(first: &Path) -> Option<ServingFile<About>> {
     let record = std::fs::read(first.with_extension("json")).ok()?;
     serde_json::from_slice(&record).ok()
 }
 
+/// Which copy the init left, by its record.
+fn first_edition(source: &Source) -> Option<String> {
+    if source.in_parts {
+        settled_parts::<About>(&source.first).map(|record| record.edition())
+    } else {
+        first_record(&source.first).map(|record| record.key)
+    }
+}
+
 /// The copy the store's record names, taken beside the first, when it is not the `served` one.
-async fn newer(
-    source: &Source,
-    served: Option<&str>,
-) -> anyhow::Result<Option<(ServingFile<About>, PathBuf)>> {
+async fn newer(source: &Source, served: Option<&str>) -> anyhow::Result<Option<Taken>> {
     let store: ServingFileStore<About> = ServingFileStore::open(
         &source.store,
         &source.prefix,
@@ -327,6 +447,16 @@ async fn newer(
         source.kind.clone(),
     )
     .await?;
+    if source.in_parts {
+        let Some(record) = store.parts().await? else {
+            return Ok(None);
+        };
+        if served == Some(record.edition().as_str()) {
+            return Ok(None);
+        }
+        store.take_parts(&record, &source.first).await?;
+        return Ok(Some(Taken::Parts(record)));
+    }
     let Some(record) = store.record_to_serve().await? else {
         return Ok(None);
     };
@@ -337,7 +467,7 @@ async fn newer(
         .first
         .with_file_name(format!("taken-{}.duckdb", record.sha256));
     store.take(&record, &path).await?;
-    Ok(Some((record, path)))
+    Ok(Some(Taken::File(record, path)))
 }
 
 #[cfg(test)]
@@ -414,6 +544,76 @@ mod tests {
             opened.read(turn, number("SELECT count(*) FROM t")).await?,
             1
         );
+        Ok(())
+    }
+
+    /// The files of `parts` (name, value) in `dir`, each a table of its kind's name, and their record.
+    fn record_of(dir: &Path, parts: &[(&str, i64)]) -> anyhow::Result<ServingParts<()>> {
+        let mut record = ServingParts {
+            parts: BTreeMap::new(),
+        };
+        for (part, value) in parts {
+            let sha256 = format!("{part}-{value}");
+            let file = ServingFile {
+                key: sha256.clone(),
+                sha256,
+                bytes: 1,
+                previous: None,
+                about: (),
+            };
+            let path = part_path(dir, &file);
+            if !path.exists() {
+                let table = part.split_once('-').context("no kind")?.0;
+                duckdb::Connection::open(&path)?
+                    .execute_batch(&format!("CREATE TABLE {table} AS SELECT {value} AS v;"))?;
+            }
+            record.parts.insert((*part).to_owned(), file);
+        }
+        Ok(record)
+    }
+
+    /// The parts of a kind answer as one table; a newer record opens the part that moved and no other, while a request
+    /// on the copy before it reads what it began with.
+    #[test]
+    fn a_part_that_moved_is_opened_alone() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let copy = Copy::open()?;
+        let kinds = ["land", "factory"];
+        let sum = |held: &Opened, kind: &str| -> anyhow::Result<i64> {
+            Ok(held.connect()?.query_row(
+                &format!("SELECT CAST(sum(v) AS BIGINT) FROM {kind}"),
+                [],
+                |row| row.get(0),
+            )?)
+        };
+        let first = [("factory-2099", 100), ("land-2098", 1), ("land-2099", 10)];
+        copy.serve_parts(dir.path(), &record_of(dir.path(), &first)?, &kinds)?;
+        let asked = copy.now().context("no copy")?;
+        assert_eq!((sum(&asked, "land")?, sum(&asked, "factory")?), (11, 100));
+
+        let second = [("factory-2099", 100), ("land-2098", 1), ("land-2099", 20)];
+        copy.serve_parts(dir.path(), &record_of(dir.path(), &second)?, &kinds)?;
+        let now = copy.now().context("no copy")?;
+        assert_eq!((sum(&now, "land")?, sum(&asked, "land")?), (21, 11));
+        let shared: Vec<bool> = asked
+            .parts
+            .iter()
+            .zip(&now.parts)
+            .map(|(before, after)| Arc::ptr_eq(before, after))
+            .collect();
+        assert_eq!(shared, [true, true, false]);
+        assert_ne!(asked.sha256, now.sha256);
+
+        // The part replaced closes with the last request on it.
+        let replaced = Arc::downgrade(&asked.parts[2]);
+        drop(asked);
+        assert!(replaced.upgrade().is_none());
+        let none_of_a_kind = record_of(dir.path(), &second[1..])?;
+        assert!(copy
+            .serve_parts(dir.path(), &none_of_a_kind, &kinds)
+            .is_err());
+        let still = copy.now().context("no copy")?;
+        assert_eq!(sum(&still, "land")?, 21);
         Ok(())
     }
 

@@ -306,6 +306,119 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
     Ok(())
 }
 
+/// Leaves the deals of `parts` (a name, the rows of its table) in the service's directory `dir`, as the init does.
+fn write_deals(dir: &std::path::Path, parts: &[(&str, &str)]) -> Outcome {
+    let dir = dir.join("deals-by-year");
+    std::fs::create_dir_all(&dir)?;
+    let mut record = serde_json::Map::new();
+    for (part, rows) in parts {
+        let table = part.split_once('-').ok_or("no kind")?.0;
+        duckdb::Connection::open(dir.join(format!("{part}.part")))?.execute_batch(&format!(
+            "CREATE TABLE {table} AS SELECT code AS legal_dong_code, CAST(sold AS DATE) AS deal_date, \
+                price::BIGINT AS deal_amount_10k_krw, area::DOUBLE AS land_area_m2, floor_area::DOUBLE AS building_area_m2, \
+                NULL::VARCHAR AS building_type, NULL::VARCHAR AS building_use, '계획관리지역' AS land_use, \
+                NULL::VARCHAR AS jimok, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, jibun::VARCHAR AS jibun_raw, \
+                NULL::VARCHAR AS share_dealing_type \
+             FROM (VALUES {rows}) AS t(code, sold, price, area, floor_area, jibun);"
+        ))?;
+        let file = serde_json::json!({"key": part, "sha256": part, "bytes": 1, "previous": null});
+        record.insert((*part).to_owned(), file);
+    }
+    std::fs::write(
+        dir.join("parts.json"),
+        serde_json::json!({ "parts": record }).to_string(),
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
+    let (_, dir) = state_with(
+        "CREATE TABLE complex_regions AS SELECT * FROM (VALUES ('c1', '9999910001', false, true)) \
+           AS t(complex_id, code, partial, drawn);",
+    )?;
+    let before = router(AppState::open(&settings_of(&dir, None))?);
+    let (status, _, none_yet) = get(&before, "/v1/deals?kind=land&complex_ids=c1").await?;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "before the deals' lane has run once"
+    );
+    assert_eq!(none_yet["regions"].as_array().map(Vec::len), Some(1));
+    assert_eq!(none_yet["years"], serde_json::json!([]));
+
+    write_deals(
+        dir.path(),
+        &[
+            ("commercial-2099", "('9999910001', '2099-01-01', 7, NULL, 1, '9*')"),
+            ("factory-2099", "('9999910001', '2099-01-01', 8, 1, 1, '9*')"),
+            (
+                "land-2098",
+                "('9999910000', '2098-01-01', 1, 1, NULL, '1'), ('9999950000', '2098-01-01', 9, 1, NULL, '1')",
+            ),
+            (
+                "land-2099",
+                "('9999910001', '2099-01-01', 2, 1, NULL, '9*'), ('9999910001', '2099-01-02', 3, 1, NULL, NULL), \
+                 ('9999920000', '2099-01-03', 4, 1, NULL, '1')",
+            ),
+        ],
+    )?;
+    let app = router(AppState::open(&settings_of(&dir, None))?);
+    let prices = |answer: &serde_json::Value| -> Vec<i64> {
+        let deals = answer["deals"].as_array();
+        deals
+            .into_iter()
+            .flatten()
+            .filter_map(|deal| deal["deal_amount_10k_krw"].as_i64())
+            .collect()
+    };
+    let counts = |answer: &serde_json::Value| -> Vec<(i64, i64)> {
+        let years = answer["years"].as_array();
+        years
+            .into_iter()
+            .flatten()
+            .filter_map(|year| Some((year["year"].as_i64()?, year["deal_count"].as_i64()?)))
+            .collect()
+    };
+    let (_, _, town) = get(&app, "/v1/deals?kind=land&legal_dong_code=9999910000").await?;
+    assert_eq!(town["kind"], "land");
+    assert_eq!(town["regions"][0]["chosen_by"], "request");
+    assert_eq!(
+        counts(&town),
+        [(2098, 1), (2099, 3)],
+        "a 읍 is all its 리, the masked and the unknown lot count, and so does a code that became it"
+    );
+    assert_eq!(prices(&town), [4, 3, 2, 1]);
+    assert_eq!(town["deals"][0]["legal_dong_code"], "9999910000");
+    let (_, _, year) = get(
+        &app,
+        "/v1/deals?kind=land&legal_dong_code=9999910000&year=2098",
+    )
+    .await?;
+    assert_eq!((prices(&year), counts(&year)), (vec![1], counts(&town)));
+    for (kind, of_complex) in [
+        ("land", vec![3, 2]),
+        ("commercial", vec![7]),
+        ("factory", vec![8]),
+    ] {
+        let uri = format!("/v1/deals?kind={kind}&complex_ids=c1");
+        let (_, _, answer) = get(&app, &uri).await?;
+        assert_eq!(prices(&answer), of_complex, "{kind}");
+        assert_eq!(answer["regions"][0]["chosen_by"], "boundary");
+    }
+    for wrong in [
+        "legal_dong_code=9999910000",
+        "kind=apartment&legal_dong_code=9999910000",
+        "kind=land",
+        "kind=land&legal_dong_code=99999",
+        "kind=land&legal_dong_code=9999910000&year=x",
+    ] {
+        let uri = format!("/v1/deals?{wrong}");
+        assert_eq!(get(&app, &uri).await?.0, StatusCode::BAD_REQUEST, "{uri}");
+    }
+    Ok(())
+}
+
 /// The point `metres` from where `p2` stands, (36.1235, 127.1235), at `bearing` degrees from north: latitude, longitude.
 fn from_p2(bearing: f64, metres: f64) -> (f64, f64) {
     use geo::Destination as _;

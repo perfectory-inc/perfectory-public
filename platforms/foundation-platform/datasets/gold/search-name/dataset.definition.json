@@ -44,6 +44,19 @@
       }
     },
     {
+      "id": "deals_sync",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The deals the data API answers (GET /v1/deals): the publisher's sync-deals writes every standing land, commercial and factory deal into a DuckDB file for each kind and contract year in the work store, the years whose rows moved alone, when silver.real_transaction moved; the data API's running tasks take them by themselves.",
+      "pipeline_graph_edges": [
+        "silver-real-transaction-to-deal-year-files"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its input moved. That it is not behind it is the asset reconciler's lag."
+      }
+    },
+    {
       "id": "factory_deals_sync",
       "dagster_group": "gold",
       "started_by": "inputs",
@@ -83,6 +96,19 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs",
         "platforms/foundation-platform/services/foundation-data-api/src/search.rs",
         "platforms/foundation-platform/infra/aws/data-api.tf"
+      ],
+      "surface_kind": "api"
+    },
+    {
+      "id": "deal-year-files",
+      "type": "serving_surface",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "title": "토지·상가·공장 실거래 파일(데이터 API)",
+      "description": "해제되지 않은 토지, 상업·업무, 공장·창고 실거래를 종류와 계약 해마다 DuckDB 파일 하나로 둔다. 필지를 찾지 못한 거래도 한 번씩 담는다. 신고나 해제가 바뀐 해만 다시 짓고, GET /v1/deals 가 읽는다.",
+      "evidence_refs": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync.rs",
+        "platforms/foundation-platform/services/foundation-data-api/src/deals.rs"
       ],
       "surface_kind": "api"
     },
@@ -242,6 +268,14 @@
       "status": "implemented",
       "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync/complexes.rs"],
       "description": "소재지에 법정동이 없는 단지는 그 단지에 등록된 공장의 법정동을 쓴다."
+    },
+    {
+      "from": "silver-real-transaction",
+      "to": "deal-year-files",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync.rs"],
+      "description": "해제되지 않은 토지, 상업·업무, 공장·창고 실거래를 신고된 법정동 코드로 싣는다 — 바뀐 코드는 GET /v1/deals 가 물을 때 지금 코드로 읽는다."
     },
     {
       "from": "silver-real-transaction",

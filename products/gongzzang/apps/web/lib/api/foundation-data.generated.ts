@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/v1/deals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What land, shops and offices, or factories sold for in one 법정동 or in those industrial complexes stand in.
+         * @description # Errors
+         *     No kind, neither or both places asked for, no id, too many, or not a code (400), or the copy did not answer (503).
+         */
+        get: operations["deals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/factory-deals": {
         parameters: {
             query?: never;
@@ -195,6 +216,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description What a square metre sold for. */
+        AreaPrice: {
+            /**
+             * Format: int64
+             * @description How many deals it is worked out from: those that give the area and are not of a share.
+             */
+            deal_count: number;
+            /**
+             * Format: double
+             * @description Their median in 10,000 KRW; none under five deals.
+             */
+            median_10k_krw_per_m2?: number | null;
+        };
         /** @description The land of one building register. */
         BuildingSite: {
             /**
@@ -232,6 +266,52 @@ export interface components {
             /** @description One a building register that stands on this parcel and others; empty when none does. */
             sites: components["schemas"]["BuildingSite"][];
         };
+        /** @description A deal as its source gives it. */
+        Deal: {
+            /**
+             * Format: int32
+             * @description The year it was built.
+             */
+            build_year?: number | null;
+            /**
+             * Format: double
+             * @description The building's area; none for land.
+             */
+            building_area_m2?: number | null;
+            /** @description `일반` or `집합`. */
+            building_type?: string | null;
+            /** @description The building's use. */
+            building_use?: string | null;
+            /**
+             * Format: int64
+             * @description The price in 10,000 KRW.
+             */
+            deal_amount_10k_krw: number;
+            /** @description The contract's date. */
+            deal_date: string;
+            /** @description The floor. */
+            floor?: string | null;
+            /** @description The lot number, masked by the source. */
+            jibun_raw?: string | null;
+            /** @description The land's category (지목). */
+            jimok?: string | null;
+            /**
+             * Format: double
+             * @description The land's area; none for a unit of a building.
+             */
+            land_area_m2?: number | null;
+            /** @description The land's zoning. */
+            land_use?: string | null;
+            /** @description The 법정동 it is in, by the code in force. */
+            legal_dong_code: string;
+            /** @description `지분` when a share was sold. */
+            share_dealing_type?: string | null;
+        };
+        /**
+         * @description What was sold.
+         * @enum {string}
+         */
+        DealKind: "land" | "commercial" | "factory";
         /** @description A 법정동 the complexes are in: a 읍 or 면 whole where the address says no 리 of it. */
         DealRegion: {
             /** @description What chose it. */
@@ -270,6 +350,33 @@ export interface components {
              * @description The year of the contracts.
              */
             year: number;
+        };
+        /**
+         * @description The deals of the 법정동, the cancelled ones left out. They are the 법정동's and not a complex's or a parcel's: the
+         *     source masks a deal's lot number.
+         *
+         *     No `regions`: neither a boundary nor an official source we hold says which 법정동 the complexes are in, or the code
+         *     asked for is not one in force. `regions` and no `years`: no deal was reported there.
+         */
+        DealsResponse: {
+            /** @description The deals of the year asked for, at most 1,000, or the newest 20: the newest first. */
+            deals: components["schemas"]["Deal"][];
+            /** @description The kind asked for. */
+            kind: components["schemas"]["DealKind"];
+            /**
+             * @description The 법정동 the figures are of: with a boundary, the one with the most of its parcels first, else in the order the
+             *     complexes' official address says them.
+             */
+            regions: components["schemas"]["DealRegion"][];
+            /**
+             * @description The complexes are in more than `regions`: the official words name another town, or a part of theirs, and no 법정동
+             *     of it. False with no `regions`.
+             */
+            regions_partial: boolean;
+            /** @description By year, the oldest first; a year without a deal is left out, and the last is still going on. */
+            years: components["schemas"]["YearDeals"][];
+            /** @description The last three years by the land's zoning. */
+            zones: components["schemas"]["ZoneDeals"];
         };
         /** @description A deal as its source gives it. */
         FactoryDeal: {
@@ -582,6 +689,49 @@ export interface components {
              */
             reach_m: number;
         };
+        /** @description The deals of one year. */
+        YearDeals: {
+            /** @description Price over building area; of no deal of land. */
+            building_price: components["schemas"]["AreaPrice"];
+            /**
+             * Format: int64
+             * @description How many deals.
+             */
+            deal_count: number;
+            /** @description Price over land area. */
+            land_price: components["schemas"]["AreaPrice"];
+            /**
+             * Format: int32
+             * @description The year of the contracts.
+             */
+            year: number;
+        };
+        /** @description Deals by the zoning their report gives the land. */
+        ZoneDeals: {
+            /** @description The first day of the contracts counted. */
+            from: string;
+            /** @description Each zoning with a deal, in the order of `ZoneGroup`. */
+            groups: components["schemas"]["ZoneGroupDeals"][];
+            /** @description The last. */
+            to: string;
+        };
+        /**
+         * @description The zonings that are priced alike, as one.
+         * @enum {string}
+         */
+        ZoneGroup: "industrial" | "planned_management" | "other_management" | "agriculture_forestry_nature" | "green" | "residential" | "commercial" | "other";
+        /** @description The deals of one group of zoning. */
+        ZoneGroupDeals: {
+            /**
+             * Format: int64
+             * @description How many deals.
+             */
+            deal_count: number;
+            /** @description Price over land area. */
+            land_price: components["schemas"]["AreaPrice"];
+            /** @description The group. */
+            zone: components["schemas"]["ZoneGroup"];
+        };
     };
     responses: never;
     parameters: never;
@@ -591,6 +741,52 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    deals: {
+        parameters: {
+            query: {
+                /** @description What was sold. */
+                kind: components["schemas"]["DealKind"];
+                /**
+                 * @description Industrial complex ids separated by commas, at most 100: a complex's own and, for one drawn by its parts, its
+                 *     `part_complex_ids`.
+                 */
+                complex_ids?: string;
+                /** @description A 10-digit legal-dong code in force: the first ten digits of a parcel's current PNU. */
+                legal_dong_code?: string;
+                /** @description The year whose contracts `deals` lists; without it, the newest ones. */
+                year?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deals of the 법정동; no `regions` when it is not known, no `years` when no deal was reported */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealsResponse"];
+                };
+            };
+            /** @description Not a kind with one of 1 to 100 complex ids separated by commas and a 10-digit legal-dong code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The registry copy is missing or did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     factory_deals: {
         parameters: {
             query?: {

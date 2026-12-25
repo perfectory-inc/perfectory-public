@@ -2,8 +2,8 @@
 //! `DuckDB` copy, the names' snapshot the task's engine starts from, the search-only key that is in it and the words said
 //! for the regions, which the lane read from that same engine.
 //!
-//! The deals' and the facilities' files are their own lanes' (`factory_deals_sync`, `nearby_facilities_sync`); a task
-//! starts without one until its lane's first run.
+//! The deals' and the facilities' files are their own lanes' (`factory_deals_sync`, `deals_sync`,
+//! `nearby_facilities_sync`); a task starts without one until its lane's first run.
 //!
 //! It takes the lane's files and writes none, and reads nothing of the lakehouse. A scope with no file yet (a new one)
 //! is answered from the one written last under another, until the lane's first run writes its own, and an engine
@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
 use foundation_outbox::object_storage::{
-    names_snapshot, write_record, ServingFileKind, DEAL_COPY, NEARBY_COPY, PARCEL_COPY,
+    names_snapshot, settle_parts, write_record, ServingFileKind, DEAL_COPY, DEAL_YEARS,
+    NEARBY_COPY, PARCEL_COPY,
 };
 use foundation_shared_kernel::settings;
 use hmac::{Hmac, Mac as _};
@@ -23,6 +24,7 @@ use serde_json::json;
 use sha2::Sha256;
 
 use crate::{
+    deals_sync::YearAbout,
     factory_deals_sync::DealsAbout,
     nearby_facilities_sync::NearbyAbout,
     search_name_index_sync::{
@@ -58,6 +60,20 @@ async fn take_file<T: DeserializeOwned + Serialize + Send + Sync>(
     Ok(Some(record.about))
 }
 
+/// Leaves the nation's deals of each kind and year in `dir` with their record, and says how many they are; none when
+/// their lane has written none yet.
+async fn take_deals(dir: &Path) -> anyhow::Result<Option<usize>> {
+    let store = serving_store::<YearAbout>(&[], DEAL_YEARS).await?;
+    let Some(record) = store.parts().await? else {
+        return Ok(None);
+    };
+    store.take_parts(&record, dir).await?;
+    settle_parts(dir, &record)?;
+    Ok(Some(
+        record.parts.values().map(|part| part.about.deals).sum(),
+    ))
+}
+
 /// Fills one task's volume.
 ///
 /// # Errors
@@ -78,6 +94,7 @@ pub async fn run() -> anyhow::Result<()> {
 
     let files = &contract.serving_files;
     let deals = take_file::<DealsAbout>(DEAL_COPY, &dir.join(&files.deals)).await?;
+    let deals_by_year = take_deals(&dir.join(&files.deals_by_year)).await?;
     let nearby = take_file::<NearbyAbout>(NEARBY_COPY, &dir.join(&files.nearby)).await?;
 
     let kind = names_snapshot(&settings::required(ENGINE_IMAGE_ENV)?)?;
@@ -103,7 +120,7 @@ pub async fn run() -> anyhow::Result<()> {
     println!(
         "search-serving {}",
         json!({"copy": copy.key, "parcels": copy.about.parcels, "snapshot": names.key, "names": names.about.names, "scope": scope,
-               "deals": deals.map(|deals| deals.deals), "nearby": nearby.map(|nearby| nearby.rows)})
+               "deals": deals.map(|deals| deals.deals), "deals_by_year": deals_by_year, "nearby": nearby.map(|nearby| nearby.rows)})
     );
     Ok(())
 }

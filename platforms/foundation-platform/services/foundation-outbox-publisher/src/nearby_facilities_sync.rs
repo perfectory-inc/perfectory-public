@@ -114,7 +114,7 @@ pub async fn run() -> anyhow::Result<()> {
         rows: rows.clone(),
         heads: heads.clone(),
     };
-    let key = store.publish(&path, about, last).await?;
+    let key = store.publish(&path, about, last.as_ref()).await?;
     let summary = json!({"heads": heads, "rows": rows, "beside_the_last": beside, "copy": key});
     println!("nearby-facilities {summary}");
     foundation_publisher_core::pipes::outcome("changed", Some(&summary));

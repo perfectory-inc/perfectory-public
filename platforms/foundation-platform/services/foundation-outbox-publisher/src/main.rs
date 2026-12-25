@@ -41,6 +41,7 @@ mod computed_current_lane;
 mod data_go_kr_file_data_silver_load;
 mod dataset_object_load;
 mod dbase_table;
+mod deals_sync;
 mod describe_checks;
 mod industrial_complex_address_resolution_build;
 mod industrial_complex_boundary_load;
@@ -296,6 +297,8 @@ enum Command {
     SyncSearchNames,
     #[command(name = "sync-factory-deals")]
     SyncFactoryDeals,
+    #[command(name = "sync-deals")]
+    SyncDeals,
     #[command(name = "sync-nearby-facilities")]
     SyncNearbyFacilities,
     #[command(name = "init-search-serving")]
@@ -677,6 +680,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildPlaceIdVersions => Box::pin(place_id_versions_build::run()),
         Command::SyncSearchNames => Box::pin(search_name_index_sync::run()),
         Command::SyncFactoryDeals => Box::pin(factory_deals_sync::run()),
+        Command::SyncDeals => Box::pin(deals_sync::run()),
         Command::SyncNearbyFacilities => Box::pin(nearby_facilities_sync::run()),
         Command::InitSearchServing => Box::pin(search_serving_init::run()),
         Command::BuildUnitOfficialPriceVersions => {
