@@ -74,17 +74,20 @@ def is_named(sha, subject, named):
 
 def applies(sections, index, reverse):
     """The positions in `sections` (one file's patch each) that git apply takes on the tree in `index`. One
-    process: `--check -v` names every file in order, `Checking patch`, and an `error:` after it fails it."""
-    out = subprocess.run(["git", "apply", "--cached", "--check", "-v", *(["-R"] if reverse else []), "-"],
+    process: `--check -v` names every file, `Checking patch <path>...`, and an `error:` after it fails it. By name, not
+    by order: with `-R` git takes the files last to first (2026-12-25: a wide change was told it undid 60 commits)."""
+    out = subprocess.run(["git", "-c", "core.quotePath=false", "apply", "--cached", "--check", "-v",
+                          *(["-R"] if reverse else []), "-"],
                          input="".join(sections).encode("utf-8", "surrogateescape"), capture_output=True,
                          env={**os.environ, "GIT_INDEX_FILE": index}, check=False).stderr.decode("utf-8", "replace")
-    at, failed = -1, set()
+    path, seen, failed = None, set(), set()
     for line in out.splitlines():
         if line.startswith("Checking patch "):
-            at += 1
-        elif line.startswith("error: ") and at >= 0:
-            failed.add(at)
-    return [i for i in range(at + 1) if i not in failed]
+            path = line.removeprefix("Checking patch ").removesuffix("...")
+            seen.add(path)
+        elif line.startswith("error: ") and path is not None:
+            failed.add(path)
+    return [i for i, section in enumerate(sections) if next(iter(lines(section))) in seen - failed]
 
 
 def main() -> int:
