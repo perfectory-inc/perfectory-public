@@ -103,6 +103,7 @@
   ],
   "not_personal": {
     "member.organization": "A broker office or a business by its registration number alone, which the public registries confirm to anyone who asks; who is in it is in its membership versions.",
+    "member.brokerage_refusal": "Which businesses want no more from the brokerage that writes to them for its buyers: two organizations, whether, and when, and not who of them said it.",
     "member.deal_notice": "Which brokerage takes the requests for help buying, and its fee: a version each time one changes.",
     "member.nts_standing": "What the National Tax Service said of a business's standing (open, paused, closed) on the day it changed: the business's, never a person's.",
     "member.roster_gap": "Which roster load left out much of a district at once, and how many offices: counts alone.",

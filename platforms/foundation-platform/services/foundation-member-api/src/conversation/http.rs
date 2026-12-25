@@ -11,7 +11,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
-    all_shown, as_written, read, sealed, send, shut,
+    all_shown, as_written, brokerage, read, sealed, send, shut,
     store::{self, Move},
     theirs, words, write, Conversation, ConversationMessage, ConversationMessages, MessagesQuery,
     NewMessage, ReadUpTo, Reader, Side, State as Standing, BEGUN_A_DAY,
@@ -299,8 +299,18 @@ async fn alter(
     what: Move,
 ) -> Answer<Json<Conversation>> {
     let mut tx = state.pool.begin().await?;
+    let reader = Reader::Member(member_id);
+    // One for a buyer is blocked with every other from that brokerage, which is not on its row.
+    if matches!(what, Move::Block | Move::Unblock)
+        && theirs(&mut tx, reader, conversation_id).await?.for_a_buyer
+    {
+        let refused = matches!(what, Move::Block);
+        brokerage::refuse_of(&mut tx, conversation_id, refused).await?;
+        tx.commit().await?;
+        return one(state, member_id, conversation_id).await;
+    }
     store::hold(&mut tx, conversation_id).await?;
-    let row = theirs(&mut tx, Reader::Member(member_id), conversation_id).await?;
+    let row = theirs(&mut tx, reader, conversation_id).await?;
     if matches!(what, Move::Reopen) && row.state != Standing::Open && !row.mine_to_open {
         if let Some(shut) = shut(row.state) {
             return Err(shut.into());
@@ -350,7 +360,7 @@ pub(crate) async fn reopen(
     alter(&state, caller.member_id, conversation_id, Move::Reopen).await
 }
 
-/// 상대를 차단한다. 풀 때까지 서로 글을 쓸 수 없다.
+/// 상대를 차단한다. 풀 때까지 서로 글을 쓸 수 없다. 매수자를 대신한 중개법인의 대화(`for_a_buyer`)면 그 중개법인의 연락을 그만 받는다: 다른 매수자를 대신한 대화도 모두 막히고, 번호도 나가지 않고, 나의 사업자의 매물에 중개를 맡길 수 없다. 매수자가 직접 보내는 글은 그대로 온다.
 #[utoipa::path(
     post,
     path = "/v1/me/conversations/{conversation_id}/block",
@@ -369,7 +379,7 @@ pub(crate) async fn block(
     alter(&state, caller.member_id, conversation_id, Move::Block).await
 }
 
-/// 내가 한 차단을 푼다.
+/// 내가 한 차단을 푼다. 매수자를 대신한 중개법인의 대화면 그 중개법인의 연락을 모두 다시 받는다.
 #[utoipa::path(
     post,
     path = "/v1/me/conversations/{conversation_id}/unblock",

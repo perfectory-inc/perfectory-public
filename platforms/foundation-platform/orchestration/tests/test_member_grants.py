@@ -91,11 +91,13 @@ RESTORE_CHECK_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO platform_admin",
     "GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin",
 }
-# What the member role holds outside the schema member: seven views the listing schema makes for it, whose a listing is,
+# What the member role holds outside the schema member: eight views the listing schema makes for it, whose a listing is,
 # what a review said of it, what a report's decision did, what may be sent to a member, whom one may write to about it,
-# what a conversation says of it and whose number an agent may be given for it, and no listing itself.
+# what a conversation says of it, whose number an agent may be given for it and whether its owner takes no brokerage for
+# it, and no listing itself.
 OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer, "
-           "listing.contactable, listing.spoken_of, listing.seller_to_call"}
+           "listing.contactable, listing.spoken_of, listing.seller_to_call, "
+           "listing.direct_only"}
 RUNTIME_ROLE = "foundation_api"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.

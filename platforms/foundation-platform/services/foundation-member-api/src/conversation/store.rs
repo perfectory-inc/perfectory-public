@@ -87,7 +87,7 @@ fn row(reader: Reader<'_>) -> String {
             (SELECT count(*) FROM member.conversation_message m WHERE m.conversation_id = c.conversation_id AND m.side <> s.side \
                 AND m.number > CASE s.side WHEN 'seeker' THEN c.seeker_read ELSE c.holder_read END) AS unread, \
             t.state, \
-            CASE t.state WHEN 'blocked' THEN CASE s.side WHEN 'seeker' THEN c.blocked_by_seeker ELSE c.blocked_by_holder END \
+            CASE t.state WHEN 'blocked' THEN CASE s.side WHEN 'seeker' THEN c.blocked_by_seeker ELSE c.blocked_by_holder OR c.for_request_id IS NOT NULL END \
                          WHEN 'closed' THEN coalesce(c.closed_by = s.side, true) \
                          ELSE false END AS mine_to_open, \
             n.message_id AS last_id, coalesce(n.member_id, c.seeker_member_id) AS last_key, n.side AS last_side, \
@@ -613,8 +613,8 @@ pub async fn begin_for_buyer(
     let owners: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO member.conversation (conversation_id, listing_id, for_request_id, seeker_member_id, \
              seeker_organization_id, holder_organization_id) \
-         SELECT $1, l.listing_id, r.request_id, r.member_id, b.organization_id, l.holder_organization_id \
-         FROM member.deal_request r CROSS JOIN member.deal_brokerage b JOIN listing.contactable l USING (member_id) \
+         SELECT $1, l.listing_id, r.request_id, r.member_id, b.organization_id, l.organization_id \
+         FROM member.deal_request r CROSS JOIN member.deal_brokerage b CROSS JOIN listing.listing_of l \
          WHERE r.request_id = $2 AND l.listing_id = $3 ON CONFLICT DO NOTHING RETURNING holder_organization_id",
     )
     .bind(Uuid::now_v7())

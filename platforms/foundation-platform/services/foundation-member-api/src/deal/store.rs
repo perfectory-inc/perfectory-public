@@ -36,18 +36,23 @@ pub struct DealNotice {
     pub fee_percent: f64,
     /// 의뢰를 받는 중개법인.
     pub brokerage: BrokerageNotice,
+    /// 물어본 매물의 파는 분이 이 중개법인의 연락을 받지 않는다. 화면은 중개 맡기기를 고를 수 없게 하고 직접 연락하기만 보인다.
+    pub direct_only: bool,
     /// The third-party terms in force, which list that brokerage.
     #[serde(skip)]
     #[schema(ignore)]
     pub terms_id: String,
 }
 
-/// The notice in force, while its brokerage is open and the third-party terms in force list it: with none no request is
+/// The notice in force, for `listing_id` when one is asked of, while its brokerage is open and the third-party terms in force list it: with none no request is
 /// taken.
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn notice(reads: &mut PgConnection) -> sqlx::Result<Option<DealNotice>> {
+pub async fn notice(
+    reads: &mut PgConnection,
+    listing_id: Option<Uuid>,
+) -> sqlx::Result<Option<DealNotice>> {
     let newest: Option<(i32, f64, Uuid, String)> = sqlx::query_as(
         "SELECT version, n.fee_percent::float8, organization_id, b.terms_id \
          FROM member.deal_recipient b JOIN member.deal_notice n USING (version, organization_id) \
@@ -58,13 +63,29 @@ pub async fn notice(reads: &mut PgConnection) -> sqlx::Result<Option<DealNotice>
     let Some((version, fee_percent, organization_id, terms_id)) = newest else {
         return Ok(None);
     };
+    let direct_only = match listing_id {
+        Some(listing_id) => direct_only(reads, listing_id).await?,
+        None => false,
+    };
     let brokerage = organization::notice::notice(reads, organization_id).await?;
     Ok(brokerage.map(|brokerage| DealNotice {
         version,
         fee_percent,
         brokerage,
+        direct_only,
         terms_id,
     }))
+}
+
+/// Whether who lists `listing_id` takes nothing from the brokerage that takes requests, only from buyers themselves.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn direct_only(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT FROM listing.direct_only WHERE listing_id = $1)")
+        .bind(listing_id)
+        .fetch_one(reads)
+        .await
 }
 
 /// Whether an agent could call `member_id`: verified with a phone, or a synthetic member, whom no one calls.
@@ -548,6 +569,7 @@ pub async fn days_called_in_vain(reads: &mut PgConnection, request_id: Uuid) -> 
 
 /// A listing sent for a request.
 #[derive(Debug, FromRow)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Sent {
     /// Which.
     pub listing_id: Uuid,
@@ -563,6 +585,8 @@ pub struct Sent {
     pub answer: Option<Said>,
     /// When.
     pub answered_at: Option<DateTime<Utc>>,
+    /// Whether who lists it takes nothing from the brokerage.
+    pub direct_only: bool,
     /// Its card, while the member may open it.
     pub card: Option<Json<Card>>,
 }
@@ -579,6 +603,7 @@ pub async fn sent(
 ) -> sqlx::Result<Vec<Sent>> {
     sqlx::query_as(&format!(
         "SELECT o.listing_id, o.sent, o.sent_at, o.by_member, o.seen_at IS NOT NULL AS seen, o.answer, o.answered_at, \
+                EXISTS (SELECT FROM listing.direct_only d WHERE d.listing_id = o.listing_id) AS direct_only, \
                 (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = o.listing_id \
                     AND o.sent AND (f.visibility = 'public' OR (r.status <> 'ended' AND (NOT $2 OR NOT o.by_member \
                         OR EXISTS (SELECT FROM listing.contactable c \
@@ -728,6 +753,37 @@ pub async fn wrote_to_owner(
             record(tx, request_id, &step).await?;
             tell_brokerage(tx, "deal_answered", request_id).await?;
         }
+    }
+    Ok(())
+}
+
+/// Puts on every open request that left a listing of `organization_id` to `brokerage_id` that its agent may no longer reach
+/// its owner, and tells both its member and that brokerage.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn stopped(
+    tx: &mut PgConnection,
+    organization_id: Uuid,
+    brokerage_id: Uuid,
+) -> sqlx::Result<()> {
+    let left: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT e.request_id, e.listing_id FROM member.deal_entrusted e JOIN listing.listing_of l USING (listing_id) \
+         JOIN member.deal_brokerage b ON b.organization_id = $2 WHERE l.organization_id = $1 \
+         ORDER BY e.request_id, e.listing_id",
+    )
+    .bind(organization_id)
+    .bind(brokerage_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (request_id, listing_id) in left {
+        let step = Step {
+            listing_id: Some(listing_id),
+            ..Step::of("seller_refused", Actor::System)
+        };
+        record(tx, request_id, &step).await?;
+        tell_member(tx, "deal_seller_refused", request_id).await?;
+        tell_brokerage(tx, "deal_seller_refused", request_id).await?;
     }
     Ok(())
 }
