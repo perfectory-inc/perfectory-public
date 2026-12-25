@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::{
     access, account, claim, consent, contract, conversation, deal, document, enumerated, erasure,
-    identity, inbox, inquiry, me, membership, organization, schema, sign_in, staff, suspension,
-    AppState,
+    identity, inbox, inquiry, live, me, membership, organization, schema, sign_in, staff,
+    suspension, AppState,
 };
 
 /// The product's API, which signs members in on its own screens.
@@ -138,6 +138,7 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(Member, routes!(conversation::alias::change))
         .route(MemberEvenSuspended, routes!(conversation::saved::mine))
         .route(Member, routes!(conversation::saved::change))
+        .route(MemberEvenSuspended, routes!(live::mine))
 }
 
 /// `api` with the routes of a member's organizations; apart for the same reason.
@@ -172,6 +173,7 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
         .route(doors.deals.clone(), routes!(conversation::staff::messages))
         .route(doors.deals.clone(), routes!(conversation::staff::search))
         .route(doors.deals.clone(), routes!(conversation::photo::staffs))
+        .route(doors.deals.clone(), routes!(live::staff))
         .route(doors.agents.clone(), routes!(conversation::staff::say))
         .route(doors.agents.clone(), routes!(conversation::staff::unsay))
         .route(doors.agents.clone(), routes!(conversation::saved::staffs))

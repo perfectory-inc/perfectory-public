@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use async_trait::async_trait;
 use axum::{
-    body::{to_bytes, Body},
+    body::{to_bytes, Body, BodyDataStream},
     http::{header, Method, Request},
     Router,
 };
@@ -27,6 +27,7 @@ use foundation_member_api::{
     erasure::{ErasureLedger, Record, Step},
     identity::VerifiedPerson,
     link::{Logins, ZitadelLogins},
+    live::Bell,
     nts::{Asked, BusinessRegistry, BusinessStatus, Registered},
     roster::PgRealEstateBrokerRoster,
     router, schema,
@@ -35,9 +36,11 @@ use foundation_member_api::{
     zitadel::Api,
     AppState, Queries, StoredMembers, GONGZZANG, LISTING,
 };
+use futures_util::StreamExt as _;
 use serde_json::Value;
 use service_shell::Identities;
 use sqlx::PgPool;
+use tokio::time::timeout;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 use wiremock::MockServer;
@@ -175,6 +178,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
             Vec::new(),
         ))),
         mailbox: None,
+        live: Bell::default(),
     };
     Ok((state, identities))
 }
@@ -372,6 +376,38 @@ impl Rig {
     /// Decides every claim whose address is placed or whose office is on the roster now: how many.
     pub async fn decide(&self) -> TestResult<usize> {
         Ok(Decider::of(&self.state).pass().await?)
+    }
+}
+
+/// A screen that is open: what rings it.
+pub struct Screen(BodyDataStream);
+
+impl Screen {
+    /// `token`'s holder opens the stream at `path`.
+    pub async fn open(app: &Router, token: &str, path: &str) -> TestResult<Self> {
+        let request = Request::get(path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())?;
+        let answer = app.clone().oneshot(request).await?;
+        assert_eq!(answer.status().as_u16(), 200);
+        assert_eq!(answer.headers()[header::CONTENT_TYPE], "text/event-stream");
+        Ok(Self(answer.into_body().into_data_stream()))
+    }
+
+    /// What rings it next, or none when nothing does within `wait`.
+    pub async fn rung(&mut self, wait: Duration) -> TestResult<Option<String>> {
+        match timeout(wait, self.0.next()).await {
+            Err(_) => Ok(None),
+            Ok(None) => Err("the stream ended".into()),
+            Ok(Some(event)) => Ok(Some(String::from_utf8(event?.to_vec())?)),
+        }
+    }
+
+    /// Whether `event` with `data` rings it next.
+    pub async fn hears(&mut self, event: &str, data: &Value) -> TestResult {
+        let rung = self.rung(Duration::from_secs(10)).await?;
+        assert_eq!(rung, Some(format!("event: {event}\ndata: {data}\n\n")));
+        Ok(())
     }
 }
 

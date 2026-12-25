@@ -3,16 +3,19 @@
 
 mod shared;
 
+use std::time::Duration;
+
 use axum::http::Method;
 use chrono::{DateTime, SubsecRound as _, TimeDelta, Utc};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{
-    conversation::visit, erasure, membership::Role, organization::Kind, papers::Area,
+    conversation::visit, erasure, live::follow_the_store, membership::Role, organization::Kind,
+    papers::Area,
 };
 use serde_json::{json, Value};
 use shared::{
     photo, rows,
-    service::{ask, code, left, member, send, written, Rig},
+    service::{ask, code, left, member, send, written, Rig, Screen},
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -1225,6 +1228,72 @@ async fn what_a_member_and_an_agent_often_write_is_each_ones_own() -> TestResult
             .await?;
         assert!(!sealed.windows(9).any(|at| at == b"synthetic"));
         assert_ne!(rig.get(&talk.broker, staffs).await?.0, 200);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_change_rings_the_screens_of_both_sides_and_a_lost_store_has_them_read_again(
+) -> TestResult {
+    run_in_production_database("talk_rings", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let rig = &talk.rig;
+        member(&rig.admin, "sub-stranger", "합성 남").await?;
+        let stranger = rig.member("sub-stranger")?;
+        let mut screens = Vec::new();
+        for who in [&talk.buyer, &talk.colleague, &stranger] {
+            screens.push(Screen::open(&rig.app, who, "/v1/me/stream").await?);
+        }
+        let store = tokio::spawn(follow_the_store(
+            rig.state.pool.clone(),
+            rig.state.live.clone(),
+        ));
+        // Opened, and then the store is heard: each time they read everything.
+        for screen in &mut screens {
+            screen.hears("again", &json!({})).await?;
+            screen.hears("again", &json!({})).await?;
+        }
+        let conversation = talk.begun("합성 물음").await?;
+        let changed = json!({ "conversation_id": conversation });
+        let read = format!("{PATH}/{conversation}/read");
+        let first = format!("{PATH}/{conversation}/messages/1");
+        for step in ["written", "read", "taken back"] {
+            if step == "read" {
+                let body = json!({ "number": 1 });
+                assert_eq!(rig.post(&talk.broker, &read, body).await?.0, 204);
+            }
+            if step == "taken back" {
+                let (status, _) = ask(&rig.app, Method::DELETE, &first, &talk.buyer, None).await?;
+                assert_eq!(status, 204);
+            }
+            for screen in &mut screens[..2] {
+                screen.hears("conversation", &changed).await?;
+            }
+        }
+        for screen in &mut screens {
+            assert_eq!(
+                screen.rung(Duration::from_secs(1)).await?,
+                None,
+                "each change once, and the stranger none"
+            );
+        }
+
+        let lost: i64 = sqlx::query_scalar(
+            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity \
+             WHERE datname = current_database() AND query LIKE 'LISTEN %'",
+        )
+        .fetch_one(&rig.admin)
+        .await?;
+        assert_eq!(lost, 1);
+        screens[0].hears("again", &json!({})).await?;
+        assert_eq!(
+            talk.say(&talk.broker, &conversation, "합성 답").await?.0,
+            200
+        );
+        screens[0].hears("conversation", &changed).await?;
+        store.abort();
         Ok(())
     })
     .await
