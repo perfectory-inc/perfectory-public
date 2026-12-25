@@ -1,4 +1,5 @@
-//! Whether an organization still does business, and the places its closing ends (`check-standing`, every day).
+//! Whether an organization still does business, and the places its closing ends (`check-standing`, every day). The same run
+//! asks buyers whether they still look ([`validity`]).
 //!
 //! - A broker office stands as the roster holds it, a business as the tax office last said (`member.organization_standing`).
 //!   One that is closed, for good, ends every place in it; one that is paused keeps its people, and only its listings
@@ -21,6 +22,7 @@ use sqlx::{
 use uuid::Uuid;
 
 use crate::{
+    deal::validity::{self, Validity},
     membership::{
         store::{self as places, By, Change},
         EndedReason,
@@ -60,6 +62,8 @@ pub struct StandingReport {
     pub business_ended: u64,
     /// Places in a business that ended because it is a broker office by its trade name and the roster today.
     pub business_ended_broker_office: u64,
+    /// Buying requests whose members were asked whether they still look.
+    pub deal_requests_asked: u64,
 }
 
 /// Runs the standing checks on the store `settings` names.
@@ -80,7 +84,13 @@ pub async fn run(settings: &StandingSettings) -> anyhow::Result<StandingReport> 
         .context("the member store does not connect")?;
     let registry = NtsRegistry::new(NTS_STATUS_URL, settings.data_go_kr_service_key.clone())?;
     let queries = Queries::from_contract(&crate::schema()?)?;
-    check(&pool, &registry, &queries).await
+    // First: a tax office that does not answer holds back no question.
+    let deal_requests_asked = validity::ask(&pool, &Validity::from_contract()?).await?;
+    let report = check(&pool, &registry, &queries).await?;
+    Ok(StandingReport {
+        deal_requests_asked,
+        ..report
+    })
 }
 
 /// The offices by the roster, then the businesses by the tax office and by their trade names.

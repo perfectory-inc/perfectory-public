@@ -31,7 +31,7 @@ pub(crate) async fn entrusted(
     let row = store::one_to_write(tx, request_id)
         .await?
         .ok_or(Reason::NoSuchDeal)?;
-    if !row.open() {
+    if !row.at_work() {
         return Err(Reason::DealEnded.into());
     }
     if row.must_agree_again().is_some() {
@@ -66,7 +66,7 @@ pub(crate) async fn entrusted(
         (status = 200, description = "연락처.", body = DealContact),
         (status = 403, description = "회원이 아직 다시 동의하지 않았다(`consent_required`)."),
         (status = 404, description = "그런 의뢰가 없다."),
-        (status = 409, description = "끝난 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 올린 사람이 중개법인의 연락을 받지 않거나(`direct_only`), 올린 사람이 번호를 넘기는 데 동의하지 않았다(`seller_not_consented`: 화면은 대화로 연락하기를 보인다)."),
+        (status = 409, description = "끝났거나 쉬는 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 올린 사람이 중개법인의 연락을 받지 않거나(`direct_only`), 올린 사람이 번호를 넘기는 데 동의하지 않았다(`seller_not_consented`: 화면은 대화로 연락하기를 보인다)."),
         (status = 429, description = "오늘 볼 수 있는 300명의 연락처를 다 보았다(`too_many_sellers`). 막힌 것도 감사 기록에 남는다."),
     )
 )]

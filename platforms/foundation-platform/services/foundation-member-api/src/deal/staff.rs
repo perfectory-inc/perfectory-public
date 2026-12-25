@@ -91,6 +91,8 @@ pub struct StaffDealRequest {
     pub member_id: Uuid,
     /// 정지된 회원이다. 매물을 새로 보낼 수 없다.
     pub suspended: bool,
+    /// 쉬는 의뢰다: 아직 찾는지 물었는데 오래 답이 없다. 회원이 답할 때까지 목록에 없고, 담당자가 하는 일을 받지 않는다.
+    pub resting: bool,
     /// 회원이 다시 동의해야 이어지는 의뢰면 그 까닭. 그동안 회원이 한 말과 메모와 연락처는 닫히고, 매물을 보낼 수 없다.
     #[schema(required = true)]
     pub must_agree_again: Option<Again>,
@@ -431,6 +433,7 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
         conversation_id: row.conversation_id,
         member_id: row.member_id,
         suspended: row.suspended,
+        resting: row.resting,
         must_agree_again: row.must_agree_again(),
         side: row.purpose.side(),
         purpose: row.purpose,
@@ -519,7 +522,7 @@ pub(super) async fn told(
         (status = 200, description = "연락처.", body = DealContact),
         (status = 403, description = "회원이 아직 다시 동의하지 않았다(`consent_required`: 까닭은 의뢰의 `must_agree_again`)."),
         (status = 404, description = "그런 의뢰가 없다."),
-        (status = 409, description = "끝난 의뢰다(`request_ended`)."),
+        (status = 409, description = "끝났거나 쉬는 의뢰다(`request_ended`)."),
     )
 )]
 pub(crate) async fn contact(
@@ -531,7 +534,7 @@ pub(crate) async fn contact(
     let row = store::one(&mut reads, request_id)
         .await?
         .ok_or(Reason::NoSuchDeal)?;
-    if !row.open() {
+    if !row.at_work() {
         return Err(Reason::DealEnded.into());
     }
     if !row.disclosed() {
@@ -613,7 +616,7 @@ pub(crate) async fn candidates(
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "회원이 아직 다시 동의하지 않았다(`consent_required`: 까닭은 의뢰의 `must_agree_again`)."),
         (status = 404, description = "그런 의뢰가 없다."),
-        (status = 409, description = "끝난 의뢰거나(`request_ended`), 지금 보낼 수 없는 매물이거나(`not_offered`), 정지된 회원이다(`member_suspended`)."),
+        (status = 409, description = "끝났거나 쉬는 의뢰거나(`request_ended`), 지금 보낼 수 없는 매물이거나(`not_offered`), 정지된 회원이다(`member_suspended`)."),
         (status = 422, description = "파는 의뢰다."),
     )
 )]
@@ -630,7 +633,7 @@ pub(crate) async fn send(
         .await?
         .ok_or(Reason::NoSuchDeal)?;
     if !store::taken(&mut tx, request_id, idempotency_key).await? {
-        if !row.open() {
+        if !row.at_work() {
             return Err(Reason::DealEnded.into());
         }
         buyers(&row)?;
@@ -674,7 +677,7 @@ pub(crate) async fn send(
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "회원이 아직 다시 동의하지 않아 지역 중개사에게 알릴 수 없다(`consent_required`)."),
         (status = 404, description = "그런 의뢰가 없다."),
-        (status = 409, description = "끝난 의뢰거나(`request_ended`), 보낸 매물이나 이 의뢰의 매물이나 중개법인의 매물이 아니거나(`not_offered`), 다른 의뢰가 파는 매물이거나(`already_entrusted`), 맡지 않은 의뢰의 매매 계약이거나 하지 않은 계약이 깨졌다고 했거나 계약한 의뢰를 알리려 하거나(`wrong_stage`), 정지된 회원의 의뢰를 알리려 하거나(`member_suspended`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`)."),
+        (status = 409, description = "끝났거나 쉬는 의뢰거나(`request_ended`), 보낸 매물이나 이 의뢰의 매물이나 중개법인의 매물이 아니거나(`not_offered`), 다른 의뢰가 파는 매물이거나(`already_entrusted`), 맡지 않은 의뢰의 매매 계약이거나 하지 않은 계약이 깨졌다고 했거나 계약한 의뢰를 알리려 하거나(`wrong_stage`), 정지된 회원의 의뢰를 알리려 하거나(`member_suspended`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`)."),
         (status = 412, description = "그 사이 의뢰가 바뀌었다(`version_changed`)."),
         (status = 422, description = "메모나 날이 맞지 않거나, 사는 의뢰와 파는 의뢰를 바꾸어 적었다."),
         (status = 428, description = "`If-Match` 가 없다."),
@@ -710,7 +713,7 @@ pub(crate) async fn step(
         .await?
         .ok_or(Reason::NoSuchDeal)?;
     if !store::taken(&mut tx, request_id, idempotency_key).await? {
-        if !row.open() {
+        if !row.at_work() {
             return Err(Reason::DealEnded.into());
         }
         if row.version != version {

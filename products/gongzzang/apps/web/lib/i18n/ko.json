@@ -451,6 +451,10 @@
       "plain": "그대로면 매물을 열어 알려 주세요. 오래 답이 없으면 안 보일 수 있어요.",
       "many": "매물 {count}개를 아직 내놓고 있는지 알려 주세요. 오래 답이 없으면 안 보일 수 있어요."
     },
+    "dealStillLooking": {
+      "title": "아직 찾으시나요?",
+      "plain": "의뢰를 열어 아직 찾는다고 알려 주시면 담당자가 이어서 찾아요."
+    },
     "listingLapsed": {
       "title": "답이 없어 매물이 안 보여요",
       "plain": "아직 내놓고 있다고 알려 주시면 바로 다시 보여요.",
@@ -496,6 +500,7 @@
         "deal_proposal_sent": "보낸 제안",
         "listing_asked": "확인할 매물",
         "listing_lapsed": "안 보이는 매물",
+        "deal_still_looking": "찾는 중인 의뢰",
         "conversation_message": "새 글",
         "other": "기타"
       }

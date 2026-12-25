@@ -362,7 +362,8 @@ pub(crate) async fn leads(
          WHERE d.organization_id = $1 AND ($3::uuid IS NULL OR d.lead_id < $3) \
            AND (r.status IN ('received', 'working') OR EXISTS (SELECT FROM listing.proposed p WHERE p.lead_id = d.lead_id)) \
            AND NOT EXISTS (SELECT FROM member.deal_taken_back b WHERE b.request_id = d.request_id) \
-           AND (r.status = 'ended' OR NOT EXISTS (SELECT FROM member.deal_again g WHERE g.request_id = d.request_id)) \
+           AND (r.status = 'ended' OR ((r.lapses_on IS NULL OR r.lapses_on >= listing.today()) \
+               AND NOT EXISTS (SELECT FROM member.deal_again g WHERE g.request_id = d.request_id))) \
          ORDER BY d.lead_id DESC LIMIT $4",
     )
     .bind(organization_id)
