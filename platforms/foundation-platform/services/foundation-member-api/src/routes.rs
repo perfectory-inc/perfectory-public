@@ -40,6 +40,8 @@ struct StaffDoors {
     deals: Staff,
     /// Works on them: the agents of the brokerage.
     agents: Staff,
+    /// Takes them back from an agent who leaves.
+    managers: Staff,
     /// Who finds a member by their contact and opens them: the office's work and a suspension both start there.
     lookup: Staff,
     /// Any of them.
@@ -49,13 +51,14 @@ struct StaffDoors {
 impl StaffDoors {
     fn from_contract(contract: &Value) -> anyhow::Result<Self> {
         let roles = |name: &str| enumerated(contract, &format!("/x-member/{name}"));
-        let (terms, office, inquiry, suspension, deals, agents) = (
+        let (terms, office, inquiry, suspension, deals, agents, managers) = (
             roles("terms_staff")?,
             roles("office_staff")?,
             roles("inquiry_staff")?,
             roles("suspension_staff")?,
             roles("deal_staff")?,
             roles("deal_agents")?,
+            roles("deal_managers")?,
         );
         let mut any = [
             terms.clone(),
@@ -64,6 +67,7 @@ impl StaffDoors {
             suspension.clone(),
             deals.clone(),
             agents.clone(),
+            managers.clone(),
         ]
         .concat();
         any.sort_unstable();
@@ -76,6 +80,7 @@ impl StaffDoors {
             suspension: Staff::any_of(suspension),
             deals: Staff::any_of(deals),
             agents: Staff::any_of(agents),
+            managers: Staff::any_of(managers),
             any: Staff::any_of(any),
         })
     }
@@ -269,6 +274,8 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             staff_doors.office,
             routes!(document::http::staff_of_member),
         )
+        .route(staff_doors.managers.clone(), routes!(deal::assignee::list))
+        .route(staff_doors.managers, routes!(deal::assignee::release))
         .route(staff_doors.deals.clone(), routes!(deal::staff::list))
         .route_within(
             ASKS_OTHERS,
