@@ -9,6 +9,8 @@
 
 use foundation_publisher_silver::{
     duckdb::Connection,
+    duckdb_parquet_stage::with_contract_columns,
+    place_id_join::BRIDGE_SOURCE,
     row_fold::{content_columns, rows_on_one_side_sql},
 };
 
@@ -23,17 +25,37 @@ pub(super) struct Comparison {
     held: &'static str,
     /// Of a lane whose two sides place its rows by rules of their own. Every 시도 of it is compared.
     placed: Option<Placed>,
+    /// What a document lists, of a lane whose folder files rows under other parcels than its stage does: what only
+    /// the stage lists is counted.
+    listed: Option<Listed>,
     /// Of a lane whose rows need not all stand on a parcel: the spool of them and the column of their key. Each side
     /// counts the nation's keys it gives a parcel and, where its spool keeps them, those it gives none.
     keyed: Option<(&'static str, &'static str)>,
 }
 
+/// The entries of a document, as SQL.
+struct Listed {
+    /// The list of them, each JSON.
+    entries: &'static str,
+    /// What names one of them, over `entry`.
+    key: &'static str,
+}
+
+impl Listed {
+    /// The document's entries, a list of `{key, via}`.
+    fn keyed(&self) -> String {
+        format!(
+            "list_transform({}, lambda entry: {{'key': {}, 'via': entry->>'attached_via'}})",
+            self.entries, self.key
+        )
+    }
+}
+
 /// What tells two placements apart.
 struct Placed {
-    /// A document's entries, as SQL, a list of `{key, via}`: what one side places elsewhere is counted by how each
-    /// placed it.
-    entries: &'static str,
-    /// The folder's step whose rows are the documents' `rounds`: a parcel with more of them than its document holds
+    /// The folder's steps whose rows are entries (`entry_json`), each under the number it was filed by.
+    steps: &'static [&'static str],
+    /// The one of them whose rows are the documents' `rounds`: a parcel with more of them than its document holds
     /// is one the document's ceiling cuts.
     rounds: &'static str,
 }
@@ -44,6 +66,7 @@ static COMPARISONS: [Comparison; 6] = [
         folder: "by-pnu/sub-parcels",
         held: "CAST(sub_parcels_json->>'on_other_total' AS BIGINT)",
         placed: None,
+        listed: None,
         keyed: None,
     },
     Comparison {
@@ -51,6 +74,7 @@ static COMPARISONS: [Comparison; 6] = [
         folder: "by-pnu/building-permits",
         held: "building_permit_total",
         placed: None,
+        listed: None,
         keyed: None,
     },
     // The folder files a register row under the number its parcel stands under now, the stage under the one it names.
@@ -59,6 +83,11 @@ static COMPARISONS: [Comparison; 6] = [
         folder: "by-pnu/building-profile",
         held: "json_array_length(buildings_json) + json_array_length(unlinked_units_json)",
         placed: None,
+        listed: Some(Listed {
+            entries: "list_concat(json_extract(buildings_json, '$[*]'), json_extract(buildings_json, '$[*].units[*]'), \
+               json_extract(unlinked_units_json, '$[*]'))",
+            key: "entry->>'register_pk'",
+        }),
         keyed: None,
     },
     Comparison {
@@ -66,6 +95,10 @@ static COMPARISONS: [Comparison; 6] = [
         folder: "by-pnu/unit-price",
         held: "json_array_length(units_json)",
         placed: None,
+        listed: Some(Listed {
+            entries: "json_extract(units_json, '$[*]')",
+            key: "entry->>'id'",
+        }),
         keyed: Some(("prices", "mgm_bldrgst_pk")),
     },
     Comparison {
@@ -73,9 +106,12 @@ static COMPARISONS: [Comparison; 6] = [
         folder: "by-pnu/public-auction",
         held: "json_array_length(public_auction_json, '$.rounds')",
         placed: Some(Placed {
-            entries: "list_transform(json_extract(public_auction_json, '$.rounds[*]'), lambda entry: \
-               {'key': [entry->>'cltr_mng_no', entry->>'pbct_cdtn_no'], 'via': entry->>'attached_via'})",
+            steps: &["entries"],
             rounds: "entries",
+        }),
+        listed: Some(Listed {
+            entries: "json_extract(public_auction_json, '$.rounds[*]')",
+            key: "[entry->>'cltr_mng_no', entry->>'pbct_cdtn_no']",
         }),
         keyed: None,
     },
@@ -84,14 +120,16 @@ static COMPARISONS: [Comparison; 6] = [
         folder: "by-pnu/court-auction",
         held: "json_array_length(court_auction_json, '$.rounds') \
                + json_array_length(court_auction_json, '$.sale_results')",
-        // An item in progress has photos, if none; a sale result has no such field.
         placed: Some(Placed {
-            entries: "list_transform(list_concat(json_extract(court_auction_json, '$.rounds[*]'), \
-                 json_extract(court_auction_json, '$.sale_results[*]')), \
-               lambda entry: {'key': [CAST(json_exists(entry, '$.photos') AS VARCHAR), \
-                 entry->>'court_office_code', entry->>'case_no', entry->>'property_seq', entry->>'item_seq'], \
-                 'via': entry->>'attached_via'})",
+            steps: &["rounds", "sale_results"],
             rounds: "rounds",
+        }),
+        // An item in progress has photos, if none; a sale result has no such field.
+        listed: Some(Listed {
+            entries: "list_concat(json_extract(court_auction_json, '$.rounds[*]'), \
+               json_extract(court_auction_json, '$.sale_results[*]'))",
+            key: "[CAST(json_exists(entry, '$.photos') AS VARCHAR), entry->>'court_office_code', entry->>'case_no', \
+               entry->>'property_seq', entry->>'item_seq']",
         }),
         keyed: None,
     },
@@ -161,7 +199,7 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
                 &input,
                 "folder_rows",
                 folder,
-                comparison.placed.as_ref().map(|placed| placed.rounds),
+                comparison.placed.as_ref().zip(comparison.listed.as_ref()),
             )?,
         ),
     ]);
@@ -179,10 +217,18 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
         .key;
     let mut columns = content_columns(contract(table)?);
     let content = differ(connection, &columns.join(", "))?;
+    let unlabelled = differ(connection, &unlabelled(stage.section_column()))?;
+    let listed = comparison.listed.as_ref().map(Listed::keyed);
     columns.push("row_digest");
     let compared = json!({
         "sides": sides, "parcels": differ(connection, "pnu")?, "content": content,
-        "placed": comparison.placed.as_ref().map(|placed| placed_apart(connection, placed.entries)).transpose()?,
+        "unlabelled": unlabelled,
+        "placed": comparison.placed.as_ref().zip(listed.as_ref())
+            .map(|(_, listed)| placed_apart(connection, listed)).transpose()?,
+        "lost": listed.as_ref().map(|listed| {
+            let stranded = comparison.placed.as_ref().map(|_| built_file(work, STRANDED, "*")).transpose()?;
+            lost(connection, listed, stranded.as_deref())
+        }).transpose()?,
         "digest": differ(connection, "pnu, row_digest")?,
         "first_differences": first_differences(connection, key, &columns)?,
     });
@@ -254,13 +300,13 @@ fn name_inputs(connection: &Connection, input: &SideInput<'_>) -> anyhow::Result
     Ok(())
 }
 
-/// Builds the 시도 with `stage`, each into its file of `rows`, and what that took; with `rounds` ([`Placed::rounds`])
-/// also how many parcels the document's ceiling cuts.
+/// Builds the 시도 with `stage`, each into its file of `rows`, and what that took; with `placed` (the folder's side) also
+/// how many parcels the document's ceiling cuts, and the entries it finds no parcel for ([`STRANDED`]).
 fn build_side(
     input: &SideInput<'_>,
     rows: &str,
     stage: &dyn KindVersionsStage,
-    rounds: Option<&str>,
+    placed: Option<(&Placed, &Listed)>,
 ) -> anyhow::Result<Value> {
     let at = Instant::now();
     // A session of its own: what one side read stays in no cache the other reads from.
@@ -285,6 +331,15 @@ fn build_side(
         .keyed
         .map(|(rows, key)| keys_placed(connection, dir.path(), rows, key))
         .transpose()?;
+    if let Some((placed, listed)) = placed {
+        leave_stranded(
+            connection,
+            dir.path(),
+            placed.steps,
+            listed.key,
+            &built_file(input.work, STRANDED, "all")?,
+        )?;
+    }
     let sidos = if input.every_sido {
         spooled.sidos.clone()
     } else {
@@ -298,8 +353,8 @@ fn build_side(
             "COPY built TO {} (FORMAT parquet)",
             built_file(input.work, rows, sido)?
         ))?;
-        if let Some(rounds) = rounds {
-            cut += parcels_cut(connection, rounds, stage.section_column())?;
+        if let Some((placed, _)) = placed {
+            cut += parcels_cut(connection, placed.rounds, stage.section_column())?;
         }
     }
     let peaks = measured(connection)?;
@@ -319,7 +374,7 @@ fn build_side(
     );
     Ok(
         json!({"sidos": sidos, "documents": documents, "records_held": records,
-               "parcels_cut": rounds.map(|_| cut), "keys": keys,
+               "parcels_cut": placed.map(|_| cut), "keys": keys,
                "input_rows": loaded, "served_parcels": spooled.served_parcels,
                "seconds": seconds, "read_seconds": read_seconds,
                "read_millis": spooled.read_millis, "lakehouse_bytes_read": lakehouse_bytes,
@@ -360,6 +415,106 @@ fn parcels_cut(connection: &Connection, rounds: &str, document: &str) -> anyhow:
         [],
         |row| row.get(0),
     )?)
+}
+
+/// The file of the entries the folder's side files under a number no parcel stands under.
+const STRANDED: &str = "stranded";
+
+/// Writes `(key, why)` of each entry of the folder's `steps` under `dir` whose number no parcel stands under to `file`:
+/// `no_line` when no place of the bridge has held the number, else how many numbers the place that held it last holds
+/// open (`place_id_join::OFFICIAL_PNUS_SQL` carries a number to the one its place holds alone).
+fn leave_stranded(
+    connection: &Connection,
+    dir: &Path,
+    steps: &[&str],
+    key: &str,
+    file: &str,
+) -> anyhow::Result<()> {
+    let spooled = |name: &str| -> anyhow::Result<String> {
+        Ok(format!(
+            "read_parquet('{}', hive_partitioning = false)",
+            foundation_publisher_silver::duckdb_parquet_stage::sql_path(
+                &dir.join(name).join("*").join("*.parquet")
+            )?
+        ))
+    };
+    let entries = steps
+        .iter()
+        .map(|step| {
+            Ok(format!(
+                "SELECT pnu, CAST(entry_json AS JSON) AS entry FROM {}",
+                spooled(step)?
+            ))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?
+        .join(" UNION ALL ");
+    let ledger = contract(BRIDGE_SOURCE.as_str())?;
+    let bridge = with_contract_columns(
+        connection,
+        ledger,
+        &Source::Local.current(BRIDGE_SOURCE.as_str())?,
+    )?;
+    let lines = ledger
+        .current_row_latest()
+        .with_context(|| format!("{BRIDGE_SOURCE} has no row key"))?
+        .current_rows_sql(
+            &bridge,
+            &["code", "place_id", "valid_to"],
+            &format!(
+                "unit = 'parcel' AND place_id IN (SELECT place_id FROM {bridge} \
+                 WHERE unit = 'parcel' AND code IN (SELECT pnu FROM stranded))"
+            ),
+        );
+    connection
+        .execute_batch(&format!(
+            "COPY (WITH stranded AS (SELECT * FROM ({entries}) ANTI JOIN {served} USING (pnu)), \
+               lines AS ({lines}), \
+               held AS (SELECT code AS pnu, place_id FROM lines QUALIFY row_number() OVER ( \
+                 PARTITION BY code ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) = 1), \
+               open AS (SELECT place_id, count(DISTINCT code) AS numbers FROM lines \
+                 WHERE valid_to IS NULL GROUP BY place_id) \
+             SELECT {key} AS key, CASE WHEN held.pnu IS NULL THEN 'no_line' \
+               WHEN numbers IS NULL THEN 'no_open_number' WHEN numbers = 1 THEN 'one_open_number' \
+               ELSE 'several_open_numbers' END AS why \
+             FROM stranded LEFT JOIN held USING (pnu) LEFT JOIN open USING (place_id)) \
+             TO {file} (FORMAT parquet)",
+            served = spooled("served")?,
+        ))
+        .context("the entries no parcel stands for")
+}
+
+/// How many entries (`listed` of a document) the stage lists and the folder lists on no parcel, by why
+/// ([`leave_stranded`]) when its file `stranded` is given.
+fn lost(
+    connection: &Connection,
+    listed: &str,
+    stranded: Option<&str>,
+) -> anyhow::Result<Vec<Value>> {
+    let keys = |rows: &str| {
+        format!("(SELECT DISTINCT key FROM (SELECT unnest({listed}, max_depth := 2) FROM {rows}))")
+    };
+    let why = stranded.map_or_else(
+        || "(SELECT NULL AS key, NULL AS why WHERE false)".to_owned(),
+        |file| format!("(SELECT DISTINCT key, why FROM read_parquet({file}))"),
+    );
+    let mut statement = connection.prepare(&format!(
+        "SELECT coalesce(why, 'unknown') AS because, count(*) \
+         FROM (FROM {} ANTI JOIN {} USING (key)) LEFT JOIN {why} USING (key) \
+         GROUP BY because ORDER BY because",
+        keys("stage_rows"),
+        keys("folder_rows"),
+    ))?;
+    let rows = statement.query_map([], |row| {
+        Ok(json!({"why": row.get::<_, String>(0)?, "entries": row.get::<_, i64>(1)?}))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// `pnu` and the `document` without how its entries were placed: what the two sides must hold alike.
+fn unlabelled(document: &str) -> String {
+    format!(
+        "pnu, regexp_replace({document}, '\"attached_via\":\"[^\"]*\"', '\"attached_via\":null', 'g') AS document"
+    )
 }
 
 /// Keeps every statement's peaks and bytes read where [`measured`] sums them.
@@ -540,12 +695,11 @@ mod tests {
                 "sale_results",
             ),
         ] {
-            let entries = COMPARISONS
+            let listed = COMPARISONS
                 .iter()
                 .find(|waits| waits.job == job)
-                .and_then(|waits| waits.placed.as_ref())
-                .with_context(|| format!("{job} compares no placement"))?
-                .entries;
+                .and_then(|waits| waits.listed.as_ref())
+                .with_context(|| format!("{job} compares no placement"))?;
             let entry = |item: u8, via: Option<&str>| {
                 json!({"cltr_mng_no": item.to_string(), "pbct_cdtn_no": 1, "court_office_code": "B999999",
                        "case_no": item.to_string(), "property_seq": 1, "item_seq": 1, "attached_via": via})
@@ -576,7 +730,7 @@ mod tests {
                 ))?;
             }
             assert_eq!(
-                placed_apart(&connection, entries)?,
+                placed_apart(&connection, &listed.keyed())?,
                 [
                     json!({"stage": "code", "folder": "later", "entries": 1}),
                     json!({"stage": "earlier", "folder": "not_there", "entries": 1}),
@@ -585,6 +739,77 @@ mod tests {
                 "{job}"
             );
         }
+        Ok(())
+    }
+
+    /// An entry only the stage lists is counted by what the ledger holds of its number, read as the ledger's rows stand
+    /// now: the closed line of the third is a newer version of its open one.
+    #[test]
+    fn a_lost_entry_is_counted_by_the_state_of_its_number() -> anyhow::Result<()> {
+        let listed = Listed {
+            entries: "json_extract(j, '$[*]')",
+            key: "entry->>'n'",
+        };
+        let connection = Connection::open_in_memory()?;
+        let dir = tempfile::tempdir()?;
+        let root = foundation_publisher_silver::duckdb_parquet_stage::sql_path(dir.path())?;
+        connection.execute_batch(
+            r#"CREATE TABLE stage_rows AS SELECT '9999900001' AS pnu,
+                 '[{"n":1},{"n":2},{"n":3},{"n":4}]' AS j;
+               CREATE TABLE folder_rows AS SELECT '9999900001' AS pnu, '[{"n":1}]' AS j;
+               CREATE TABLE gold_place_id_bridge AS FROM (VALUES
+                 ('parcel', '99', 'p3', '9999900003', '2020', 1, NULL),
+                 ('parcel', '99', 'p3', '9999900003', '2020', 2, '2021'),
+                 ('parcel', '99', 'p4', '9999900004', '2020', 1, '2021'),
+                 ('parcel', '99', 'p4', '9999900014', '2021', 1, NULL),
+                 ('parcel', '99', 'p4', '9999900024', '2021', 1, NULL))
+                 t(unit, scope, place_id, code, valid_from, version_seq, valid_to);"#,
+        )?;
+        for (name, rows) in [
+            ("served", "SELECT '9999900001' AS pnu"),
+            (
+                "step",
+                r#"SELECT '999990000' || n AS pnu, '{"n":' || n || '}' AS entry_json FROM range(1, 6) t(n)"#,
+            ),
+        ] {
+            foundation_publisher_silver::kind_versions_stage::spool_by_sido(
+                &connection,
+                rows,
+                &root,
+                name,
+            )?;
+        }
+        let file = format!("'{root}/stranded.parquet'");
+        leave_stranded(&connection, dir.path(), &["step"], listed.key, &file)?;
+        assert_eq!(
+            lost(&connection, &listed.keyed(), Some(&file))?,
+            [
+                json!({"why": "no_line", "entries": 1}),
+                json!({"why": "no_open_number", "entries": 1}),
+                json!({"why": "several_open_numbers", "entries": 1}),
+            ]
+        );
+        assert_eq!(
+            lost(&connection, &listed.keyed(), None)?,
+            [json!({"why": "unknown", "entries": 3})]
+        );
+        Ok(())
+    }
+
+    /// A document that differs in how its entries were placed alone is the same document.
+    #[test]
+    fn a_label_alone_makes_no_difference() -> anyhow::Result<()> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            r#"CREATE TABLE stage_rows AS FROM (VALUES ('1', '[{"attached_via":null,"n":1}]'),
+                 ('2', '[{"attached_via":null,"n":1}]')) t(pnu, j);
+               CREATE TABLE folder_rows AS FROM (VALUES ('1', '[{"attached_via":"lineage:official","n":1}]'),
+                 ('2', '[{"attached_via":"lineage:official","n":2}]')) t(pnu, j);"#,
+        )?;
+        assert_eq!(
+            differ(&connection, &unlabelled("j"))?,
+            json!({"stage_only": 1, "folder_only": 1})
+        );
         Ok(())
     }
 
