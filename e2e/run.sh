@@ -279,7 +279,7 @@ SELECT draft_id, revision, 'approved', 'e2e' FROM member.consent_terms_draft WHE
 INSERT INTO member.consent_terms (terms_id, kind, effective_from, body)
 SELECT terms_id, kind, effective_from, body FROM member.consent_terms_draft WHERE written_by = 'e2e';
 SQL
-# Another load member than the browsers': the member service makes one at its first sign-in.
+# Another load member than the browsers': the member service makes one at its first look.
 GONGZZANG_LOAD="$(jq -cn --arg site "https://$WEB_HOST" --arg member "${MEMBER_LOGIN%1}2" \
   '{site: $site, members: [$member], password: env.PASSWORD, access: {client_id: "e2e", client_secret: "e2e"}}')"; export GONGZZANG_LOAD
 once member-steps | jq -e '.metrics.step_ok.values.rate == 1'

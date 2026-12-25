@@ -49,6 +49,7 @@ if (siteToken) siteHeaders[connections.visitor_rate_limit.load_token_header] = s
 
 // One grey pixel, the same file each run: the photo store keeps one under its bytes' key.
 const PHOTO = encoding.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==");
+const STANDING = "/api/platform/v1/me/standing";
 // A business nobody represents.
 const NO_BUSINESS = "00000000-0000-7000-8000-000000000000";
 
@@ -210,6 +211,8 @@ function signInMember(member, answers) {
   signInStep("GET", callback, null, siteHeaders, jar, "setup callback");
   const cookies = Object.entries(jar.cookiesForURL(gongzzang.site)).map(([name, values]) => name + "=" + values[0]).join("; ");
   const answered = Object.assign({ "Content-Type": "application/json", Origin: gongzzang.site }, siteHeaders);
+  // The site asks this first of whoever signs in, and at that first look a load member becomes a member.
+  signInStep("GET", gongzzang.site + STANDING, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup standing");
   for (const answer of answers) signInStep("POST", gongzzang.site + "/api/platform/v1/me/consents", JSON.stringify(answer), answered, jar, "setup consent");
   const list = signInStep("GET", gongzzang.site + flow.member_list, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup member list");
   if (!(JSON.parse(list.body).items.length > 0)) throw new Error("a signed-in member's list holds no listing");
@@ -223,7 +226,7 @@ function signOutMember(cookies) {
   const jar = new http.CookieJar();
   const held = Object.assign({ Accept: "application/json", Cookie: cookies }, siteHeaders);
   // The site's own relay says 401 to a session that is over; a page's address would send it to sign in.
-  const mine = gongzzang.site + "/api/platform/v1/me/standing";
+  const mine = gongzzang.site + STANDING;
   signInStep("GET", mine, null, held, jar, "setup read before sign-out");
   const end = signInStep("POST", gongzzang.site + "/api/auth/logout", null, held, jar, "setup sign-out").headers.Location || "";
   if (!/[?&]id_token_hint=./.test(end)) throw new Error("the sign-out names no session to the issuer");
