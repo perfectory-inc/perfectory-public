@@ -60,23 +60,7 @@ struct Placed {
     rounds: &'static str,
 }
 
-static COMPARISONS: [Comparison; 6] = [
-    Comparison {
-        job: "build-parcel-sub-parcels-versions",
-        folder: "by-pnu/sub-parcels",
-        held: "CAST(sub_parcels_json->>'on_other_total' AS BIGINT)",
-        placed: None,
-        listed: None,
-        keyed: None,
-    },
-    Comparison {
-        job: "build-parcel-building-permits-versions",
-        folder: "by-pnu/building-permits",
-        held: "building_permit_total",
-        placed: None,
-        listed: None,
-        keyed: None,
-    },
+static COMPARISONS: [Comparison; 4] = [
     // The folder files a register row under the number its parcel stands under now, the stage under the one it names.
     Comparison {
         job: "build-building-profile-versions",

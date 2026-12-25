@@ -60,7 +60,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_sub_parcel_stage.rs",
+        "platforms/foundation-platform/datasets/by-pnu/sub-parcels/document.sql",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
@@ -86,7 +86,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_sub_parcel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/sub-parcels/document.sql"
       ],
       "description": "현재 부속지번 행을 양 끝(대장 대지·부속 필지)에서 읽어 두 PNU 를 서빙 법정동 코드로 다시 매기고 지금 서 있는 필지의 PNU 에 문서로 접는다(DuckDB). 두 읽기 사이에 달라진 연결의 양 끝 PNU 만 다시 짓는다."
     },
@@ -106,7 +106,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_sub_parcel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/sub-parcels/document.sql"
       ],
       "description": "재편으로 바뀐 코드의 행을 양 끝 모두 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
@@ -157,7 +157,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_sub_parcel",
       "gold_table": "gold.parcel_sub_parcel",
-      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/building_sub_parcel_stage/tests.rs"
+      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/dataset_stage/tests/sub_parcels.rs"
     }
   },
   "published_schemas": [
@@ -168,7 +168,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-sub-parcels",
-        "producer": "crates/publisher/foundation-publisher-silver/src/building_sub_parcel_stage.rs"
+        "producer": "datasets/by-pnu/sub-parcels/document.sql"
       },
       "revision": {
         "major": 1,
