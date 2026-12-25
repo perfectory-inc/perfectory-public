@@ -16,6 +16,8 @@ export type PressCardProps = {
   side?: ReactNode;
   /** 카드 맨 아래에 따로 눌리는 단추: 「고칠 곳 보기」. */
   foot?: ReactNode;
+  /** 마우스가 올라왔는지: 지도에서 같은 것을 도드라지게 한다. */
+  onHoverChange?: (over: boolean) => void;
   children: ReactNode;
 } & ({ href: string } | { onPress: () => void });
 
@@ -26,12 +28,14 @@ export function PressCard({
   flat,
   side,
   foot,
+  onHoverChange,
   children,
   ...act
 }: PressCardProps) {
   const hit = {
     "aria-label": label,
     ...(current ? { "aria-current": true as const } : {}),
+    ...(onHoverChange ? { onHoverChange } : {}),
     className: (state: object) => `${cls("pressable")} ${cls("press-card__hit", {}, state)}`,
   };
   return (

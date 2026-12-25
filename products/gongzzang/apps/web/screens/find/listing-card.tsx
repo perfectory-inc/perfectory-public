@@ -4,12 +4,13 @@
 import { Badge, type PanelCard, Stack, Text } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { complexIndexQuery } from "@/lib/api/complexes";
 import { formatAreaRound, formatPricePerPyeong } from "@/lib/listings/format";
 import { descriptionText, kindOf, type Listing, type ListingView } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
 import { isUnit } from "@/lib/listings/schema";
+import { dotsOf } from "@/lib/map/dots-of";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { storedPhoto } from "@/lib/media/photo-src";
 import { HeartRoom, Split } from "@/parts/card";
@@ -65,6 +66,7 @@ export function useListingCard({ inComplex = false } = {}): (
   const t = useTranslations("find.card");
   const words = useTranslations("listings.values");
   const priceOf = useListingPrice();
+  useEffect(() => () => useMapStore.setState({ pointed: null }), []);
   return (view, { current = false, onPress, own }) => {
     const { listing, address } = view;
     const kind = [
@@ -79,6 +81,8 @@ export function useListingCard({ inComplex = false } = {}): (
       label: [`${kind} ${price}`, address].filter(Boolean).join(", "),
       current,
       onPress,
+      onHoverChange: (over) =>
+        useMapStore.setState({ pointed: (over && dotsOf([view])[0]) || null }),
       side: <Heart of="listing" id={listing.listing_id} />,
       children: <Body view={view} kind={kind} price={price} inComplex={inComplex} own={own} />,
     };

@@ -207,7 +207,9 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
   }).data;
   const dot =
     kept?.listings.find(({ id }) => id === kept.on) ?? (read ? dotsOf([read])[0] : undefined);
-  const said = JSON.stringify(dot ? [dot] : []);
+  const pointed = useMapStore((state) => state.pointed);
+  const strong = [dot, pointed?.id !== dot?.id && pointed].filter(Boolean);
+  const said = JSON.stringify(strong);
   useEffect(() => {
     if (mapbox) fillPoints(mapbox, LISTING_OPENED_SOURCE_ID, JSON.parse(said));
   }, [mapbox, said]);

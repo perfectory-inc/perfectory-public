@@ -27,6 +27,8 @@ interface MapState {
   readonly complexes: readonly string[] | null;
   /** 휴대폰의 지도에서 고른 매물. 한 번 더 누르면 자세히 봐요. */
   readonly picked: string | null;
+  /** 목록에서 마우스를 올린 매물: 지도의 이름표가 도드라져요. */
+  readonly pointed: ListingDot | null;
   /** 이것만 보여요. `null` 이면 모두 보여요. */
   readonly kept: OnlyOnMap | null;
   /** 매물을 올리며 주소를 고르는 중: 고른 땅을 모두 보이고, 누른 땅은 판을 열지 않고 더 골라요. */
@@ -45,6 +47,7 @@ export const useMapStore = create<MapState>(() => ({
   box: undefined,
   complexes: null,
   picked: null,
+  pointed: null,
   kept: null,
   picking: null,
   pyeong: false,

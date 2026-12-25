@@ -3,9 +3,12 @@ import {
   HAS_TAG,
   LISTING_DOT_IMAGE,
   LISTING_DOT_ON_IMAGE,
+  LISTING_TAIL_IMAGE,
+  LISTING_TAIL_ON_IMAGE,
   listingImage,
   MANY,
   SHADOW,
+  TAIL,
   type TagFacts,
   type TagWords,
   tagImage,
@@ -29,7 +32,12 @@ const TOUCH_LAYER = {
   type: "circle",
   paint: { "circle-radius": ["step", ["get", "count"], 22, MANY, 24], "circle-opacity": 0 },
 };
-/** A dot for one listing, a circle with their number for several. None of them ever gives way. */
+/** What a point's tag being on the map turns on: {@link followTags} says it. */
+const TAGGED = ["boolean", ["feature-state", "tagged"], false];
+/**
+ * A dot for one listing, a circle with their number for several. None of them ever gives way, and one whose tag is
+ * drawn is not seen but keeps its place: another's tag never comes to stand on it.
+ */
 const DOT_LAYER = {
   type: "symbol",
   layout: {
@@ -42,32 +50,48 @@ const DOT_LAYER = {
     "icon-allow-overlap": true,
     "icon-padding": 0,
   },
+  paint: { "icon-opacity": ["case", TAGGED, 0, 1] },
 };
-/** Its square corner over the dot, clear of it: a tag that would cover any dot or another tag is not drawn. */
-const tagAbove = (dot: number) => ({
-  "icon-anchor": "bottom-left",
-  "icon-offset": [-dot - SHADOW, -dot - 1],
-  "icon-padding": 0,
-});
 /** What one listing is and asks, over its dot. Under the dots in the drawing, so every dot has its place first. */
 const TAG_LAYER = {
   type: "symbol",
   filter: HAS_TAG,
-  layout: { ...tagAbove(8), "icon-image": tagImage(false, false) },
+  layout: {
+    // Clear of its own dot too, which has its place first; the tail reaches down to it.
+    "icon-anchor": "bottom-left",
+    "icon-offset": [-SHADOW - 16, SHADOW + 1 - TAIL.height],
+    "icon-padding": 0,
+    "icon-image": tagImage(false, false),
+  },
+};
+/** The tail of a tag that is drawn, its tip where the listing is. It asks no room of its own. */
+const TAIL_LAYER = {
+  type: "symbol",
+  filter: HAS_TAG,
+  layout: {
+    "icon-image": LISTING_TAIL_IMAGE,
+    "icon-anchor": "bottom",
+    "icon-allow-overlap": true,
+    "icon-ignore-placement": true,
+  },
+  paint: { "icon-opacity": ["case", TAGGED, 1, 0] },
 };
 
-/** One source's listings: the rings, then the tags, then the dots. */
+/** One source's listings: the rings, then the tags, then the dots, then the tails. */
 const layersOf = (source: string, ofTheTiles = {}) => [
   { ...TOUCH_LAYER, ...ofTheTiles, source, id: `${source}-touch` },
   { ...TAG_LAYER, ...ofTheTiles, source, id: `${source}-tag` },
   { ...DOT_LAYER, ...ofTheTiles, source, id: `${source}-dot` },
+  { ...TAIL_LAYER, ...ofTheTiles, source, id: `${source}-tail` },
 ];
-const TILE_LAYERS = layersOf(LISTING_POINT_SOURCE_ID, { "source-layer": "listings" });
+const TILE_LAYER = "listings";
+const TILE_LAYERS = layersOf(LISTING_POINT_SOURCE_ID, { "source-layer": TILE_LAYER });
 
-/** The listing whose panel is open: a bigger dot and a filled tag, drawn even when the filters leave the listing out. */
+/** The listing whose panel is open and the one pointed at in the list: a filled tag, or a bigger dot while its price is unknown. Drawn even when the filters leave it out. */
 export const LISTING_OPENED_SOURCE_ID = "listing-opened";
 const LISTING_OPENED_SOURCE = {
   type: "geojson",
+  promoteId: "listing_id",
   data: { type: "FeatureCollection", features: [] },
 };
 const [OPENED_DOT_LAYER_ID, OPENED_TAG_LAYER_ID] = ["listing-opened-dot", "listing-opened-tag"];
@@ -76,6 +100,7 @@ const OPENED_LAYERS = [
     ...DOT_LAYER,
     id: OPENED_DOT_LAYER_ID,
     source: LISTING_OPENED_SOURCE_ID,
+    filter: ["!", HAS_TAG],
     layout: { ...DOT_LAYER.layout, "icon-image": LISTING_DOT_ON_IMAGE },
   },
   {
@@ -83,10 +108,17 @@ const OPENED_LAYERS = [
     id: OPENED_TAG_LAYER_ID,
     source: LISTING_OPENED_SOURCE_ID,
     layout: {
-      ...tagAbove(11),
+      ...TAG_LAYER.layout,
       "icon-image": tagImage(true, false),
       "icon-allow-overlap": true,
     },
+  },
+  {
+    ...TAIL_LAYER,
+    id: "listing-opened-tail",
+    source: LISTING_OPENED_SOURCE_ID,
+    layout: { ...TAIL_LAYER.layout, "icon-image": LISTING_TAIL_ON_IMAGE },
+    paint: {},
   },
 ];
 
@@ -133,10 +165,42 @@ export function drawListings(mb: MapboxGLLike, tilesUrl: string, words: TagWords
     tiles: [tilesUrl],
     minzoom: 0,
     maxzoom: DEEPEST_TILE_ZOOM,
+    promoteId: "listing_id",
   });
   for (const layer of TILE_LAYERS) mb.addLayer?.(layer);
   mb.addSource?.(LISTING_OPENED_SOURCE_ID, LISTING_OPENED_SOURCE);
   for (const layer of OPENED_LAYERS) mb.addLayer?.(layer);
+  followTags(mb);
+}
+
+/** What {@link followTags} asks of the map. */
+type StateBridge = {
+  on?: (event: string, handler: () => void) => void;
+  setFeatureState?: (of: Record<string, unknown>, state: { readonly tagged: boolean }) => void;
+};
+
+/**
+ * Shows each listing by its tag or by its dot, never both. Which tags there is room for only the map knows: asked
+ * when it comes to rest, it leaves out those it did not draw.
+ */
+function followTags(mb: MapboxGLLike): void {
+  const map = mb as unknown as StateBridge;
+  let tagged = new Set<unknown>();
+  const say = (id: unknown, now: boolean) => {
+    for (const source of [LISTING_POINT_SOURCE_ID, LISTING_KEPT_SOURCE_ID]) {
+      if (!mb.getSource?.(source)) continue;
+      const layer = source === LISTING_POINT_SOURCE_ID && { sourceLayer: TILE_LAYER };
+      map.setFeatureState?.({ source, id, ...layer }, { tagged: now });
+    }
+  };
+  map.on?.("idle", () => {
+    const layers = TAG_LAYER_IDS.filter((id) => mb.getLayer?.(id));
+    const drawn = (mb.queryRenderedFeatures?.(undefined, { layers }) ?? []) as readonly Hit[];
+    const now = new Set(drawn.map(({ properties }) => properties?.listing_id));
+    for (const id of tagged) if (!now.has(id)) say(id, false);
+    for (const id of now) if (!tagged.has(id)) say(id, true);
+    tagged = now;
+  });
 }
 
 /** Writes the areas of the tags in 평, or in ㎡. */
