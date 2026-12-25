@@ -1136,11 +1136,11 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
                 self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs"}, lane)
                 # Other jobs of the lane: a tile lane's address and the one manifest (tile_lane.py, tile_manifest.py), a
-                # versions build's rehearsal (rehearsal_lane.py).
+                # versions build's rehearsal (rehearsal_lane.py), alone or beside its own job.
                 if "jobs" in entry:
                     held = CONTRACT["collect"]["lanes"][lane]
                     self.assertTrue(entry["jobs"], lane)
-                    self.assertLessEqual(set(entry["jobs"]), {"address", "manifest"} if "tiles" in held else {"rehearsal"}, lane)
+                    self.assertLessEqual(set(entry["jobs"]), {"address", "manifest"} if "tiles" in held else {"job", "rehearsal"}, lane)
                     self.assertTrue("tiles" in held or held["command"] == "run-gold-versions", lane)
                 self.assertGreater(entry["max_cost_usd"], 0, lane)
                 self.assertTrue(entry["approved"].strip(), lane)
