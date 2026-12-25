@@ -63,7 +63,8 @@ const DOT_LAYER = {
       LISTING_DOT_IMAGE,
     ],
     "icon-allow-overlap": true,
-    "icon-padding": 0,
+    // Room around a dot, so that a tag beside it is not read as its own. The tail reaches over it.
+    "icon-padding": 5,
     "symbol-sort-key": ["get", "count"],
   },
   paint: { "icon-opacity": ["case", ["==", TAGGED, ""], 1, 0] },

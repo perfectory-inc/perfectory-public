@@ -163,7 +163,7 @@ const PRICE_FONT = `700 14px ${LISTING_FONT}`;
 const [SIDE, TOP, WHAT_LINE, PRICE_LINE, BOTTOM, CORNER] = [9, 5, 14, 17, 6, 8] as const;
 
 /** From the bottom of a tag down to its listing, and how far across. */
-export const TAIL = { width: 14, height: 13 } as const;
+export const TAIL = { width: 14, height: 18 } as const;
 /** The point of a tag: it covers the line it hangs from. */
 function tail(on: boolean) {
   const { width, height } = TAIL;
