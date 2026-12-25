@@ -91,14 +91,19 @@ export function Failure({
   );
 }
 
-/** 이 로그인이 이미 있던 회원에 이어졌어요. 다시 로그인하면 그 회원으로 들어가요. */
-export function Linked(): React.ReactElement {
+/** 이 로그인이 이미 있던 회원에 이어졌어요. 다시 로그인하면 그 회원으로 들어가 `next` 로 가요. */
+export function Linked({ next }: { readonly next: string }): React.ReactElement {
   const t = useTranslations("gate.linked");
   const { sending, post } = usePostPage();
   return (
     <>
       <Head title={t("title")} description={t("what")} asset={{ icon: "person", color: "grey" }} />
-      <Button block size="l" loading={sending} onPress={() => post(API.auth.logout)}>
+      <Button
+        block
+        size="l"
+        loading={sending}
+        onPress={() => post(API.auth.logout, { returnTo: next })}
+      >
         {t("again")}
       </Button>
     </>

@@ -27,9 +27,12 @@ const { SID_COOKIE_NAME } = await import("@/lib/session/cookie");
 
 const ISSUER = "https://auth.example.test";
 
-function signedInRequest() {
+function signedInRequest(returnTo?: string) {
+  const body = new FormData();
+  if (returnTo) body.set("returnTo", returnTo);
   return new NextRequest("http://localhost:3000/api/auth/logout", {
     method: "POST",
+    body,
     headers: { cookie: `${SID_COOKIE_NAME}=sid_1` },
   });
 }
@@ -68,6 +71,15 @@ describe("logout route", () => {
     const location = new URL(String(response.headers.get("location")));
     expect(location.origin + location.pathname).toBe(`${ISSUER}/discovered/end-session`);
     expect(location.searchParams.get("id_token_hint")).toBe("id-token-1");
+  });
+
+  it("sends one who logs in again as another account back to where they were, on this site only", async () => {
+    const response = await POST(signedInRequest("/listings?p=listing.l1"));
+    expect(denyTokenMock).toHaveBeenCalledWith("jti_1", expect.any(Number));
+    expect(response.headers.get("location")).toBe("/login?returnTo=%2Flistings%3Fp%3Dlisting.l1");
+    expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
+    const away = await POST(signedInRequest("//evil.example"));
+    expect(away.headers.get("location")).toBe("/login?returnTo=%2Fme");
   });
 
   it("tells the member service who signed out, and signs out though it does not answer", async () => {

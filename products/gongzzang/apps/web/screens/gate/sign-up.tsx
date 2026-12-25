@@ -41,7 +41,7 @@ export function SignUp({
     },
   });
 
-  if (join.data === "linked") return <Linked />;
+  if (join.data === "linked") return <Linked next={next} />;
   if (!terms.identity_ready || !terms.published) {
     return (
       <>

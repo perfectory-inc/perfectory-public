@@ -36,7 +36,7 @@ describe("__Host- sid cookie helpers (production)", () => {
     expect(setCookie).toContain("__Host-sid=abc123");
     expect(setCookie).toContain("Secure");
     expect(setCookie).toContain("HttpOnly");
-    expect(setCookie).toContain("SameSite=Strict");
+    expect(setCookie).toContain("SameSite=Lax");
     expect(setCookie).toContain("Path=/");
     expect(setCookie).toContain("Max-Age=86400");
     expect(setCookie).toContain("Partitioned");
@@ -77,7 +77,7 @@ describe("dev cookie helpers (no prefix, localhost HTTP 호환)", () => {
     expect(setCookie).not.toContain("Secure");
     expect(setCookie).not.toContain("Partitioned");
     expect(setCookie).toContain("HttpOnly");
-    expect(setCookie).toContain("SameSite=Strict");
+    expect(setCookie).toContain("SameSite=Lax");
     expect(setCookie).toContain("Path=/");
   });
 });

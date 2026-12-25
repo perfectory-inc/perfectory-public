@@ -13,7 +13,9 @@ export const ACCOUNT_BROWSER_COOKIE_NAME = isProd ? "__Secure-account-browser" :
 function buildSidCookie(value: string, maxAgeSec: number): string {
   const parts = [`${SID_COOKIE_NAME}=${value}`];
   if (isProd) parts.push("Secure", "Partitioned");
-  parts.push("HttpOnly", "SameSite=Strict", "Path=/", `Max-Age=${maxAgeSec}`);
+  // Strict 이면 다른 사이트에서 넘어온 첫 화면(소셜 로그인의 끝, 보낸 링크)에 실리지 않아 로그인하지 않은 것으로 보인다.
+  // 쓰기는 이 쿠키만 믿지 않는다: 중계가 `Origin` 을 보고, 다른 사이트의 POST 에는 Lax 도 실리지 않는다.
+  parts.push("HttpOnly", "SameSite=Lax", "Path=/", `Max-Age=${maxAgeSec}`);
   return parts.join("; ");
 }
 
@@ -70,7 +72,8 @@ export async function unsealAuthState(seal: string): Promise<AuthStateCookiePayl
 function buildAuthStateCookie(value: string, maxAgeSec: number): string {
   const parts = [`${AUTH_STATE_COOKIE_NAME}=${value}`];
   if (isProd) parts.push("Secure");
-  parts.push("HttpOnly", "SameSite=Lax", "Path=/api/auth/", `Max-Age=${maxAgeSec}`);
+  // 로그인 화면(`/login`)도 `return_to` 를 읽는다.
+  parts.push("HttpOnly", "SameSite=Lax", "Path=/", `Max-Age=${maxAgeSec}`);
   return parts.join("; ");
 }
 

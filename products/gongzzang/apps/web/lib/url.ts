@@ -1,5 +1,8 @@
 import { ROUTES } from "@/lib/routes";
 
+/** 지금 여는 주소(경로와 물음표 뒤)를 서버 화면에 알리는 요청의 머리. `proxy.ts` 가 늘 새로 적어요: 레이아웃은 주소를 받지 못해요. */
+export const HERE_HEADER = "x-here";
+
 /** returnTo 를 풀 때만 쓰는 가짜 origin. 풀린 결과의 origin 이 이것이 아니면 다른 곳으로 가는 주소다. */
 const RETURN_TO_BASE = "https://return-to.invalid";
 
