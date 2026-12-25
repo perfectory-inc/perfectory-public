@@ -335,10 +335,17 @@ fn a_list_that_was_cut_short_ends_no_round() -> anyhow::Result<()> {
     };
     let at = DateTime::<Utc>::UNIX_EPOCH;
     seen.count(&object(listed(&two, 2))?, told_rounds, at)?;
-    // One of the two the provider counts, or a combination never reached.
+    // One of the two the provider counts, also when it then says there is none, or a combination never reached.
     assert!(seen
         .count(&object(listed(&two[..1], 2))?, told_rounds, at)?
         .is_empty());
+    let mut broken = listed(&two[..1], 2);
+    broken.push(Ok(json!({
+        "request": {"prptDivCd": "0007", "pvctTrgtYn": "N"},
+        "http_status": 200,
+        "body": json!({"result": {"resultCode": "03"}}).to_string(),
+    })));
+    assert!(seen.count(&object(broken)?, told_rounds, at)?.is_empty());
     let mut short = listed(&two[..1], 1);
     short.pop();
     assert!(seen.count(&object(short)?, told_rounds, at)?.is_empty());
