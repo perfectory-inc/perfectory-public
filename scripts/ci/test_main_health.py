@@ -118,7 +118,9 @@ class ObserveTest(unittest.TestCase):
         def run(id_: int, hour: int, branch: str = "main") -> dict:
             return {"id": id_, "name": "ci", "event": "push", "head_branch": branch, "workflow_id": 9,
                     "path": ".github/workflows/ci.yml", "html_url": f"https://x/{id_}", "head_sha": f"{id_}" * 40,
-                    "updated_at": f"2026-12-21T{hour:02d}:00:00Z"}
+                    "created_at": f"2026-12-21T{hour:02d}:00:00Z", "run_attempt": 1,
+                    # The older run was tried again and ended last: it still speaks for its older commit.
+                    "updated_at": f"2026-12-21T{11 - hour:02d}:00:00Z"}
         jobs = {1: [{"name": "smoke", "conclusion": "failure", "steps": [{"conclusion": "failure"}]}],
                 2: [{"name": "smoke", "conclusion": "success"}, {"name": "rust", "conclusion": "failure", "steps": [{"conclusion": "failure"}]}]}
         asked = []
@@ -145,7 +147,8 @@ class ObserveTest(unittest.TestCase):
         def run(file: str, day: int) -> dict:
             return {"id": day, "name": file, "event": "schedule", "head_branch": "main", "workflow_id": 9,
                     "path": f".github/workflows/{file}", "html_url": f"https://x/{day}", "head_sha": "a" * 40,
-                    "updated_at": f"2026-12-{day:02d}T00:00:00Z"}
+                    "created_at": f"2026-12-{day:02d}T00:00:00Z", "updated_at": f"2026-12-{day:02d}T00:00:00Z",
+                    "run_attempt": 1}
 
         def api(path: str) -> dict:
             if "/jobs?" in path:
@@ -289,11 +292,21 @@ class RevertTargetTest(unittest.TestCase):
         found = {self.A: [dict(seen(1, "fail", "main"), file="ci.yml")], self.B: [seen(2, "stuck", "main")]}
         got = mh.revert_outputs([suspect("b", True)], found)
         self.assertEqual(got, {"revert": "b" * 40, "revert_subject": "feat: b", "revert_branch": "w/t4-ssot5",
-                               "red_jobs": '{"ci.yml": ["Python suites"]}'})
+                               "red_jobs": '{"ci.yml": ["Python suites"]}', "retry": ""})
         got = mh.revert_outputs([suspect("a", False, branch=None), suspect("b", True, subject="feat: c")], found)
         self.assertEqual((got["revert"], got["revert_subject"], got["revert_branch"]),
                          (f"{'a' * 40} {'b' * 40}", "feat: c 외 1개", "w/t4-ssot5"))
         self.assertEqual(mh.revert_outputs(None, found)["revert"], "")
+
+    def test_the_red_runs_are_tried_once_more_unless_one_failed_twice(self) -> None:
+        def retry(attempt: int, target: list[dict] | None) -> str:
+            older = dict(seen(1, "fail", "main"), file="ci.yml", run=5, attempt=2)
+            return mh.revert_outputs(target, {
+                self.A: [older, dict(seen(2, "fail", "main"), file="ci.yml", run=7, attempt=attempt)],
+                self.B: [dict(seen(2, "fail", "main"), file="ci.yml", run=6, attempt=1)]})["retry"]
+        self.assertEqual(retry(1, [suspect("b", True)]), "6 7")
+        self.assertEqual(retry(2, [suspect("b", True)]), "")
+        self.assertEqual(retry(1, None), "")
 
 
 class TriggerTest(unittest.TestCase):
@@ -365,7 +378,7 @@ class MainTest(unittest.TestCase):
         with unittest.mock.patch.dict(mh.os.environ, {"GITHUB_OUTPUT": str(output)}):
             self.run_main(observed)
         self.assertEqual(output.read_text(encoding="utf-8"),
-                         'revert=\nrevert_subject=\nrevert_branch=\nred_jobs={"ci.yml": ["Python suites"]}\n')
+                         'revert=\nrevert_subject=\nrevert_branch=\nred_jobs={"ci.yml": ["Python suites"]}\nretry=\n')
 
     def test_a_culprit_already_reverted_on_main_or_unreadable_history_is_not_reverted_again(self) -> None:
         sha = "c" * 40

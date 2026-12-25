@@ -6,7 +6,8 @@ name: main-health
 # When the verdict changes, the `alert` job tells Slack #alerts through the platform's alarm topic
 # (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). It gates no pull request.
 # When the red jobs' culprit is one push, certain, the `revert` job reverts its commits on main and runs the red
-# workflows on the revert; the alert then says so.
+# workflows on the revert; the alert then says so. A first failure is tried once more on the same commit before that:
+# passed, nothing is reverted and the alert names the flaky tests.
 on:
   # GitHub runs this repository's schedules about once a day, not on their cron (2026-12-03..04: 15 schedule runs in
   # 24 h, one per workflow; its docs: "The schedule event can be delayed ... some queued jobs may be dropped"). So this
@@ -41,6 +42,7 @@ jobs:
       revert: ${{ steps.health.outputs.revert }}
       revert_branch: ${{ steps.health.outputs.revert_branch }}
       red_jobs: ${{ steps.health.outputs.red_jobs }}
+      retry: ${{ steps.health.outputs.retry }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -67,13 +69,15 @@ jobs:
     needs: [watch]
     if: ${{ always() && github.ref == 'refs/heads/main' && needs.watch.outputs.revert != '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The red jobs' second try is waited for: the longest of them has 60 minutes.
+    timeout-minutes: 75
     permissions:
       contents: write # pushes the revert to main
-      actions: write # runs the red workflows on it
+      actions: write # runs the failed jobs once more, and the red workflows on the revert
     outputs:
       reverted: ${{ steps.revert.outputs.reverted }}
       note: ${{ steps.revert.outputs.note }}
+      flaky: ${{ steps.revert.outputs.flaky }}
     steps:
       # Every commit, blobs on demand: the culprit is within a day of main, and the once-only check reads main's log
       # since it.
@@ -82,18 +86,19 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Revert and push
+      - name: Run the failed jobs once more, then revert and push
         id: revert
         env:
           GH_TOKEN: ${{ github.token }}
           REVERT: ${{ needs.watch.outputs.revert }}
           REVERT_BRANCH: ${{ needs.watch.outputs.revert_branch }}
           RED_JOBS: ${{ needs.watch.outputs.red_jobs }}
+          RETRY: ${{ needs.watch.outputs.retry }}
         run: |
           gh auth setup-git
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python3 scripts/ci/revert_culprit.py --sha "$REVERT" --jobs "$RED_JOBS" --branch "$REVERT_BRANCH"
+          python3 scripts/ci/revert_culprit.py --sha "$REVERT" --jobs "$RED_JOBS" --branch "$REVERT_BRANCH" --retry "$RETRY"
 
   # Once per change, not once per run: the same red findings ten minutes later are not news (W123).
   decide:
@@ -127,7 +132,7 @@ jobs:
     needs: [decide, revert]
     # A status function, or GitHub adds success(), false once any earlier job failed: the red verdict the alarm
     # is for, and run 47215116513's green-after-red (W123n), were skipped. A revert is told even when the verdict is not new.
-    if: ${{ !cancelled() && (needs.decide.outputs.changed == 'true' || needs.revert.outputs.reverted != '') }}
+    if: ${{ !cancelled() && (needs.decide.outputs.changed == 'true' || needs.revert.outputs.note != '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: ci-alarm
@@ -155,7 +160,7 @@ jobs:
           role-session-name: main-health-${{ github.run_id }}
       - name: Publish
         env:
-          TITLE: "${{ needs.decide.outputs.title || ':rewind: CI `main-health.yml`: 자동 되돌림' }}"
+          TITLE: "${{ needs.revert.outputs.flaky && ':repeat: CI `main-health.yml`: 흔들린 시험' || needs.decide.outputs.title || ':rewind: CI `main-health.yml`: 자동 되돌림' }}"
           DESCRIPTION: ${{ needs.decide.outputs.description }}
           REVERTED: ${{ needs.revert.outputs.note }}
         run: python3 scripts/ci/ci_alert.py publish --title "$TITLE" --description "$(printf '%s\n%s' "$DESCRIPTION" "$REVERTED")"

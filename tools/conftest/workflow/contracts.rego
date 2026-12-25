@@ -295,7 +295,7 @@ deny contains msg if {
 # main_health.py is certain turned main red, then dispatches the red workflows on it. It is the repository's only job
 # whose token may write contents, so the security posture changes here: a GITHUB_TOKEN that can push to main (whose
 # ruleset requires no check) runs in this one job, on main's own triggers (after the release build or a
-# gating run on main, the cron, by hand; never a pull request), from main's code, and takes only actions: write besides (gh workflow run). What it
+# gating run on main, the cron, by hand; never a pull request), from main's code, and takes only actions: write besides (the failed jobs' second try and gh workflow run). What it
 # pushes is `git revert` of a commit already on main, which may not be a revert itself and is reverted once only
 # (scripts/ci/revert_culprit.py); the token cannot change workflow files (no `workflows` permission exists for it).
 main_revert_job(path, document, "revert", permissions) if {

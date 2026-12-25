@@ -59,12 +59,12 @@ class Fake:
 RED = '{"ci.yml": ["foundation-db", "repo", "required"], "foundation-release-build.yml": ["Build the AWS images"]}'
 
 
-def main(fake: Fake, jobs: str = RED, shas: str = SHA) -> tuple[str, str]:
+def main(fake: Fake, jobs: str = RED, shas: str = SHA, retry: str = "") -> tuple[str, str]:
     output = Path(tempfile.mkdtemp()) / "output"
     out = io.StringIO()
     with mock.patch.object(revert_culprit.subprocess, "run", fake), \
-            mock.patch.dict(revert_culprit.os.environ, {"GITHUB_OUTPUT": str(output)}), contextlib.redirect_stdout(out):
-        code = revert_culprit.main(["--sha", shas, "--jobs", jobs, "--branch", "w/t4-ssot5"])
+            mock.patch.dict(revert_culprit.os.environ, {"GITHUB_OUTPUT": str(output), "GITHUB_REPOSITORY": "o/r"}), contextlib.redirect_stdout(out):
+        code = revert_culprit.main(["--sha", shas, "--jobs", jobs, "--branch", "w/t4-ssot5", "--retry", retry])
     assert code == 0
     return output.read_text(encoding="utf-8"), out.getvalue()
 
@@ -153,6 +153,59 @@ class RevertTest(unittest.TestCase):
         output, out = main(Fake(dispatch_error="Workflow does not have 'workflow_dispatch' trigger"))
         self.assertTrue(output.startswith(f"reverted={REVERT}\n"))
         self.assertIn("was not run on the revert", out)
+
+
+# As the logs print them: Vitest in colour, cargo-nextest, pytest, and a probe's own line that names no test.
+LOG = """2026-12-25T13:36:00.1Z      \x1b[31m×\x1b[39m a visitor past the allowance is answered 429 20435ms
+2026-12-25T13:36:00.2Z         FAIL [   0.010s] (3/9) a-crate::it a_test
+2026-12-25T13:36:00.3Z FAILED tests/test_x.py::test_y - AssertionError
+2026-12-25T13:36:00.4Z a-probe https://x: FAILED GET /v1
+2026-12-25T13:36:00.5Z ##[error]Process completed with exit code 1.
+"""
+
+
+class SecondTryTest(unittest.TestCase):
+    """2026-12-25: one test's timeout on a busy runner took thirteen sound commits off main."""
+
+    def tried(self, conclusion: str, main_moves: bool = False) -> tuple[str, str, Fake, list[int]]:
+        fake, waits, ends = Fake(), [], iter(["in_progress", "completed"])
+        heads = iter(["1\n", "2\n" if main_moves else "1\n"])
+
+        def ran(args, **kwargs):
+            if args == ["git", "rev-parse", "origin/main"]:
+                return answer(next(heads))
+            return fake(args, **kwargs)
+
+        def api(path: str) -> dict:
+            if "/jobs?" in path:
+                return {"jobs": [{"id": 1, "name": name, "conclusion": "failure", "html_url": "https://x/1",
+                                  "steps": [{"conclusion": "failure"}]} for name in ("suites", "required")]}
+            return {"status": next(ends), "conclusion": conclusion}
+
+        with mock.patch.object(revert_culprit, "api", api), mock.patch.object(revert_culprit, "job_log", lambda *_: LOG), \
+                mock.patch.object(revert_culprit.passed_on_a_second_try, "__defaults__", (waits.append,)):
+            output, out = main(ran, retry="7")
+        self.assertIn(["gh", "api", "-X", "POST", "repos/o/r/actions/runs/7/rerun-failed-jobs"], fake.full)
+        self.assertEqual(waits, [revert_culprit.POLL_SECONDS])
+        return output, out, fake, waits
+
+    def test_a_job_that_passes_on_the_second_try_reverts_nothing_and_names_the_tests(self) -> None:
+        output, _, fake, _ = self.tried("success")
+        self.assertEqual(output, "reverted=\nnote=다시 돌리니 초록, 되돌리지 않음. 흔들린 시험(오늘 고칠 것): suites: "
+                                 "a visitor past the allowance is answered 429 20435ms, (3/9) a-crate::it a_test, "
+                                 "tests/test_x.py::test_y - AssertionError\nflaky=true\n")
+        self.assertNotIn("git push origin HEAD:main", fake.ran)
+
+    def test_a_job_that_fails_again_is_reverted(self) -> None:
+        output, _, fake, _ = self.tried("failure")
+        self.assertTrue(output.startswith(f"reverted={REVERT}\nnote=자동 되돌림"))
+        self.assertIn("git push origin HEAD:main", fake.ran)
+
+    def test_main_moving_during_the_second_try_leaves_it_to_the_next_look(self) -> None:
+        output, out, fake, _ = self.tried("failure", main_moves=True)
+        self.assertEqual(output, "reverted=\nnote=\n")
+        self.assertIn("main moved", out)
+        self.assertNotIn("git push origin HEAD:main", fake.ran)
 
 
 if __name__ == "__main__":

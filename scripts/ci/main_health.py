@@ -183,6 +183,7 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str],
             scheduled: frozenset[str] = frozenset()) -> dict[tuple[str, str], list[dict]]:
     """Per (workflow, job): its failures on main of the last MAIN_HOURS (a `scheduled` file's scheduled runs: of the
     last SCHEDULE_DAYS, a week between two runs being usual) and its successes since the oldest of them.
+    Runs are ordered by when they were made: a run re-run later still speaks for its own, older commit.
     `bounded` leaves out what finished after `now`: the answer a past moment would have had."""
     until = now.strftime(STAMP)
     as_of = until if bounded else "9"  # "9" sorts after every ISO time: nothing is left out
@@ -215,7 +216,8 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str],
         for job in failed_jobs(jobs(run)):
             workflow_ids[run["name"]] = run["workflow_id"]
             failures.setdefault((run["name"], job), []).append(
-                {"at": run["updated_at"], "outcome": "fail", "source": source(run), "url": run["html_url"],
+                {"at": run["created_at"], "outcome": "fail", "source": source(run), "url": run["html_url"],
+                 "run": run["id"], "attempt": run["run_attempt"],
                  "file": PurePosixPath(run["path"]).name, "sha": run.get("head_sha"), "workflow_id": run["workflow_id"]}
             )
     for (workflow, job), observations in failures.items():
@@ -226,9 +228,9 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str],
                 continue
             if any(j["name"] == job and j.get("conclusion") == "success" for j in jobs(run)):
                 observations.append(
-                    {"at": run["updated_at"], "outcome": "pass", "source": source(run), "url": run["html_url"]}
+                    {"at": run["created_at"], "outcome": "pass", "source": source(run), "url": run["html_url"]}
                 )
-                if run["updated_at"] > latest:
+                if run["created_at"] > latest:
                     break  # a success after every failure: nothing older changes the answer
     return failures
 
@@ -387,16 +389,19 @@ def reverted_already(repo: str, shas: list[str]) -> bool:
 
 
 def revert_outputs(target: list[dict] | None, found: dict[tuple[str, str], list[dict]]) -> dict[str, str]:
-    """What the `revert` job reads: the full SHAs, oldest first, space separated (empty: no revert) and the red
-    jobs it runs again on main, by workflow file."""
+    """What the `revert` job reads: the full SHAs, oldest first, space separated (empty: no revert), the red
+    jobs it runs again on main, by workflow file, and the red runs whose failed jobs it runs once more before it
+    reverts anything (empty: one of them has failed twice already)."""
     files: dict[str, list[str]] = {}
     for (_, job), streak in sorted(found.items()):
         for file in {o["file"] for o in streak if o.get("file")}:
             files.setdefault(file, []).append(job)
+    newest = [max(streak, key=lambda o: o["at"]) for streak in found.values()] if target else []
+    retry = [] if any(o.get("attempt", 1) > 1 for o in newest) else sorted({str(o["run"]) for o in newest if o.get("run")})
     target = target or []
     subject = target[-1]["subject"] + (f" 외 {len(target) - 1}개" if len(target) > 1 else "") if target else ""
     return {"revert": " ".join(s["full_sha"] for s in target), "revert_subject": subject,
-            "revert_branch": next((s["branch"] for s in target if s.get("branch")), ""), "red_jobs": json.dumps(files)}
+            "revert_branch": next((s["branch"] for s in target if s.get("branch")), ""), "red_jobs": json.dumps(files), "retry": " ".join(retry)}
 
 
 def job_limit_minutes(path: str, root: Path = ROOT) -> int:
