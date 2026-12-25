@@ -47,6 +47,8 @@ GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing;
 GRANT SELECT (organization_id, member_id, kind, role, joined_at) ON TABLE member.membership_current TO foundation_listing;
 GRANT SELECT (organization_id) ON TABLE member.organization_open TO foundation_listing;
 GRANT SELECT (organization_id, standing) ON TABLE member.organization_standing TO foundation_listing;
+-- Whom a listing was sent to for their request, or whose brokerage may send it.
+GRANT SELECT (member_id, listing_id) ON TABLE member.shown_listing TO foundation_listing;
 -- The photo uploads a member asked for, counted over a day (x-listing.photo_upload).
 GRANT SELECT, INSERT ON TABLE listing.photo_upload TO foundation_listing;
 -- Its events were the catalog's outbox's until the listing service had its own: what it held there goes.
@@ -94,13 +96,18 @@ GRANT INSERT ON TABLE member.identity_verification, member.identity_record TO fo
 GRANT INSERT ON TABLE member.access_record TO foundation_member;
 -- When a member read a notification.
 GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
+-- A member's request for help buying as it stands now, each of its steps, and the listings sent for it.
+GRANT INSERT ON TABLE member.deal_request, member.deal_request_step, member.deal_offer TO foundation_member;
+GRANT UPDATE (version, purpose, conditions, status, end_reason, assigned_to, next_contact_on, worked_at, ended_at)
+    ON TABLE member.deal_request TO foundation_member;
+GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at) ON TABLE member.deal_offer TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
 GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
--- Whose a listing is, what a review said of it and what a decision on a report did: three views the listing schema makes
--- for it, and no listing itself.
+-- Whose a listing is, what a review said of it, what a decision on a report did, and what may be sent to a member who asked
+-- for help buying: four views the listing schema makes for it, and no listing itself.
 GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase;
-GRANT SELECT ON TABLE listing.listing_of, listing.review_news, listing.report_news TO foundation_member;
+GRANT SELECT ON TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer TO foundation_member;
 GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member;
 GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
 -- Its read audit: one event per answer that returns a person's values, written to its own
@@ -116,15 +123,17 @@ GRANT EXECUTE ON FUNCTION
 -- places in organizations, claims, papers and refused attempts (the member API's `erase`). It reads those
 -- tables because a DELETE's WHERE does. A place now, a claim's moves and a paper's readings go with what they are of.
 -- The erasure ledger, not the database, says who left: a member a restore took back gets its leaving version again,
--- with one audit event of source erasure (member.leave) in the same transaction.
+-- with one audit event of source erasure (member.leave) in the same transaction, and their requests for help buying end.
 GRANT USAGE ON SCHEMA member TO foundation_member_erase;
 GRANT SELECT ON TABLE member.member TO foundation_member_erase;
 GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase;
 GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification,
     member.membership_version, member.identity_verification, member.refused_attempt,
     member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document,
-    member.member_suspension, member.gongzzang_import,
+    member.member_suspension, member.gongzzang_import, member.deal_request,
     member.paper_statement, member.access_record TO foundation_member_erase;
+GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase;
+GRANT INSERT ON TABLE member.deal_request_step TO foundation_member_erase;
 -- It finds the papers nobody needs any more: when staff decided their claim, and which staff were to paint.
 GRANT SELECT ON TABLE member.claim_decision, member.document_reading TO foundation_member_erase;
 -- Before it deletes a verification it keeps the HMAC apart for the rejoin check (rejoin_check).
@@ -138,12 +147,14 @@ GRANT EXECUTE ON FUNCTION
 
 -- The old Gongzzang members' import (config/gongzzang-member-import.contract.json, one-off): it makes a member, its
 -- version, contact, CI HMAC and sealed verification for each old member it maps, records which member it made, and on a
--- later run appends what changed or a leaving. It only adds rows, and a trigger holds it to the members it made
--- (member.import_writes_only_its_members); one audit event of source member_import a member it made or changed.
+-- later run appends what changed or a leaving. It only adds rows, but that a leaving ends the member's requests for help
+-- buying, and a trigger holds it to the members it made (member.import_writes_only_its_members); one audit event of source member_import a member it made or changed.
 GRANT USAGE ON SCHEMA member TO foundation_member_import;
 GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import;
 GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version,
     member.identity_verification, member.identity_record, member.gongzzang_import TO foundation_member_import;
+GRANT SELECT, UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_import;
+GRANT INSERT ON TABLE member.deal_request_step TO foundation_member_import;
 -- With them, their offices (owner 2026-12-21: no verifying again): it reads the roster to find a broker at the old
 -- office's registration number, and adds the office and an active membership version of a member it made
 -- (verified_through import); the same trigger holds it to those members.

@@ -140,6 +140,24 @@ pub enum Reason {
     ClaimChanged,
     /// An earlier representative the tax office has not denied is ended without a reason.
     EndReasonMissing,
+    /// No request for help buying is taken yet: its fee, its brokerage or its terms are not set.
+    DealsUnready,
+    /// The fee or the words the member read are not the ones in force.
+    NoticeChanged,
+    /// No such request, or another member's.
+    NoSuchDeal,
+    /// The request ended.
+    DealEnded,
+    /// Not a listing sent for the request, or one that may not be sent now.
+    NotOffered,
+    /// The agent has not called on three days.
+    CalledTooFew,
+    /// The write names no version of what it changes.
+    VersionUnnamed,
+    /// The version it names is no longer the newest.
+    VersionChanged,
+    /// The write carries no id of its own.
+    BadIdempotencyKey,
 }
 
 impl Reason {
@@ -380,6 +398,39 @@ impl Reason {
                 INVALID,
                 "end_reason_missing",
                 "앞 대표를 끝내는 까닭을 골라 주세요.",
+            ),
+            Self::DealsUnready => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "deals_unready",
+                "아직 준비하고 있습니다. 준비되면 여기에서 신청할 수 있습니다.",
+            ),
+            Self::NoticeChanged => (
+                CONFLICT,
+                "notice_changed",
+                "수수료 안내가 바뀌었습니다. 새 안내를 확인하고 다시 보내 주세요.",
+            ),
+            Self::NoSuchDeal => (MISSING, "no_such_request", "그런 요청이 없습니다."),
+            Self::DealEnded => (CONFLICT, "request_ended", "이미 끝난 요청입니다."),
+            Self::NotOffered => (CONFLICT, "not_offered", "지금은 볼 수 없는 매물입니다."),
+            Self::CalledTooFew => (
+                CONFLICT,
+                "called_too_few",
+                "서로 다른 날 세 번 전화한 뒤에 끝낼 수 있습니다.",
+            ),
+            Self::BadIdempotencyKey => (
+                StatusCode::BAD_REQUEST,
+                "bad_idempotency_key",
+                "Idempotency-Key 에 UUID 를 보내 주세요.",
+            ),
+            Self::VersionUnnamed => (
+                StatusCode::PRECONDITION_REQUIRED,
+                "version_unnamed",
+                "어느 판을 고치는지 적지 않았습니다.",
+            ),
+            Self::VersionChanged => (
+                StatusCode::PRECONDITION_FAILED,
+                "version_changed",
+                "그 사이 바뀌었습니다. 다시 열어 확인해 주세요.",
             ),
         }
     }

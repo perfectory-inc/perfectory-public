@@ -88,6 +88,11 @@ const CARDS: Record<string, { words: string; Icon: LucideIcon }> = {
   business_taken_over: { words: "businessTakenOver", Icon: Building2 },
   business_claim_approved: { words: "businessClaimApproved", Icon: Building2 },
   business_claim_refused: { words: "businessClaimRefused", Icon: XCircle },
+  // A request for help buying: its member hears it was taken and a listing sent, the brokerage the rest.
+  deal_request_received: { words: "dealRequestReceived", Icon: ListChecks },
+  deal_request_new: { words: "dealRequestNew", Icon: ListChecks },
+  deal_listing_sent: { words: "dealListingSent", Icon: Building2 },
+  deal_answered: { words: "dealAnswered", Icon: ListChecks },
 };
 
 function describeDecision(
@@ -117,6 +122,10 @@ function describeDecision(
     case "business_taken_over":
     case "business_claim_approved":
     case "business_claim_refused":
+    case "deal_request_received":
+    case "deal_request_new":
+    case "deal_listing_sent":
+    case "deal_answered":
       return t(`${CARDS[kind]?.words}.${detail.verified_by ?? "plain"}`);
     default:
       return undefined;

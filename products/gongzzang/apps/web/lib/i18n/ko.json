@@ -442,6 +442,22 @@
       "plain": "직원이 서류를 확인했지만 인증할 수 없었어요. 신청 화면에서 다음에 할 일을 확인해 주세요.",
       "roster": "중개사무소를 명부에서 확인하지 못했어요. 신청 화면에서 다음에 할 일을 확인해 주세요."
     },
+    "dealRequestReceived": {
+      "title": "찾아 달라는 요청을 받았어요",
+      "plain": "담당자가 조건을 보고 전화해요."
+    },
+    "dealRequestNew": {
+      "title": "새 의뢰가 들어왔어요",
+      "plain": "직원 화면의 의뢰 목록에서 확인해 주세요."
+    },
+    "dealListingSent": {
+      "title": "담당자가 매물을 보냈어요",
+      "plain": "보고 마음에 드는지 답해 주세요."
+    },
+    "dealAnswered": {
+      "title": "보낸 매물에 답이 왔어요",
+      "plain": "직원 화면의 의뢰 목록에서 확인해 주세요."
+    },
     "bell": {
       "ariaWithUnread": "미읽음 알림 {count}건",
       "ariaIdle": "알림",
@@ -464,6 +480,10 @@
         "business_taken_over": "사업자 이어받음",
         "business_claim_approved": "인증 완료",
         "business_claim_refused": "인증 거절",
+        "deal_request_received": "요청 접수",
+        "deal_request_new": "새 의뢰",
+        "deal_listing_sent": "받은 매물",
+        "deal_answered": "매물의 답",
         "other": "기타"
       }
     }

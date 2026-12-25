@@ -31,11 +31,15 @@ use uuid::Uuid;
 use wiremock::MockServer;
 
 /// What answers a caller who names no one, and why. Every other route of the router refuses them.
-const PUBLIC: [(&str, &str); 5] = [
+const PUBLIC: [(&str, &str); 6] = [
     ("/healthz", "the load balancer's and the deployment's check"),
     (
         "/v1/terms/actions/{action}",
         "the terms a sign-up shows before there is a member",
+    ),
+    (
+        "/v1/deal-notice",
+        "the fee and the brokerage, read before anyone asks for help buying",
     ),
     ("/v1/terms", "the terms in force, published by law"),
     (

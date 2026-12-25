@@ -13,10 +13,10 @@ use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{Caller, Json, MemberEvenSuspended, Path, Problem, Staff, Violation};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
-use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
+use crate::{audit, contract, deal, erasure, refusal::Reason, Answer, AppState, Queries};
 
 /// A terms version, in the shape of the member contract's `ConsentTerms`.
 #[derive(Deserialize)]
@@ -276,7 +276,7 @@ impl Queries {
     /// The store cannot be read.
     pub async fn action_terms(
         &self,
-        pool: &PgPool,
+        reads: impl PgExecutor<'_>,
         action: &str,
         member_id: Option<Uuid>,
     ) -> sqlx::Result<Option<Value>> {
@@ -304,7 +304,7 @@ impl Queries {
         .bind(&kinds.required)
         .bind(&kinds.offered)
         .bind(member_id)
-        .fetch_one(pool)
+        .fetch_one(reads)
         .await
         .map(Some)
     }
@@ -337,6 +337,8 @@ impl Queries {
         new: &NewConsent,
     ) -> sqlx::Result<Consented> {
         let mut tx = pool.begin().await?;
+        // A request made meanwhile sees what is answered here, or is ended by it.
+        erasure::lock(&mut tx, member_id).await?;
         let known: Option<(bool, String)> = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM member.consent_terms_current c WHERE c.terms_id = t.terms_id), t.kind \
              FROM member.consent_terms t WHERE t.terms_id = $1",
@@ -348,14 +350,25 @@ impl Queries {
             .consent_actions
             .get(MEMBERSHIP)
             .map_or(&[][..], |membership| &membership.required[..]);
-        match known {
-            Some((_, kind)) if !new.given && left_only_by_leaving.contains(&kind) => {
+        match &known {
+            Some((_, kind)) if !new.given && left_only_by_leaving.contains(kind) => {
                 return Ok(Consented::Required)
             }
-            Some((current, _)) if current || !new.given => {}
+            Some((current, _)) if *current || !new.given => {}
             _ => return Ok(Consented::NotCurrent),
         }
         record(&mut tx, member_id, &new.terms_id, new.given).await?;
+        // Their name and phone go to the brokerage no more: what it was given them for ends with the consent.
+        if !new.given
+            && known.is_some_and(|(_, kind)| {
+                self.consent_actions
+                    .get(deal::ACTION)
+                    .is_some_and(|action| action.required.contains(&kind))
+            })
+        {
+            let reason = deal::EndReason::ConsentWithdrawn;
+            deal::store::end(&mut tx, member_id, None, deal::Actor::Member, reason).await?;
+        }
         let consent = sqlx::query_scalar(&format!(
             "SELECT {CONSENT} FROM member.consent_answer g JOIN member.consent_terms t ON t.terms_id = g.terms_id \
              WHERE g.member_id = $1 AND g.terms_id = $2"

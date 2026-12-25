@@ -662,6 +662,17 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .bind(received)
             .execute(&pool)
             .await?;
+        // A request for help buying, its first step and a listing sent for it.
+        sqlx::raw_sql(&format!(
+            "INSERT INTO member.deal_notice (version, organization_id, fee_percent) VALUES (1, '{business}', 0.5);
+             INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, idempotency_key)
+             VALUES ('{0}', '{leaving}', 1, 'own_use', '{{}}', 'received', 1, '{0}');
+             INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor) VALUES ('{0}', 1, '{0}', 'asked', 'member');
+             INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) VALUES ('{0}', '{0}', true, now());",
+            Uuid::now_v7()
+        ))
+        .execute(&pool)
+        .await?;
         // Each member's CI as its HMAC: two different 32-byte values.
         sqlx::query(
             "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at)
@@ -695,6 +706,10 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .fetch_all(&pool)
         .await?;
         assert_eq!(versions, [(1, false), (2, true)], "a second leaving appends nothing");
+        let ended: Vec<(String, i32)> = sqlx::query_as("SELECT end_reason, version FROM member.deal_request")
+            .fetch_all(&pool)
+            .await?;
+        assert_eq!(ended, [("member_left".to_owned(), 2)], "their request ends the moment they leave, once");
 
         let (unknown, the_canary) = (Uuid::now_v7(), canary::id(&pool).await?);
         ledger.append(unknown, 1, Step::Left).await?;
@@ -711,7 +726,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "restored": false, "deleted": {
                     "notification": 2, "interest_version": 1, "listing_event": 0,
                     "listing_report_event": 0, "membership_version": 1, "refused_attempt": 1, "claim": 1,
-                    "listing_document": 1, "document": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
+                    "listing_document": 1, "document": 1, "deal_request": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
                     "gongzzang_import": 2, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
@@ -734,12 +749,13 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         let went_with: i64 = sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM member.membership) + (SELECT count(*) FROM member.claim_decision)
                   + (SELECT count(*) FROM member.document_reading)
+                  + (SELECT count(*) FROM member.deal_request_step) + (SELECT count(*) FROM member.deal_offer)
                   + (SELECT count(*) FROM member.interest WHERE member_id = $1)",
         )
         .bind(leaving)
         .fetch_one(&pool)
         .await?;
-        assert_eq!(went_with, 0, "the interest and the place now, a claim's decisions and a paper's readings go with what they are of");
+        assert_eq!(went_with, 0, "the interest and the place now, a claim's decisions, a paper's readings and a request's steps go with what they are of");
         let kept: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT member_id, encode(ci_hmac, 'hex') FROM member.left_identity",
         )

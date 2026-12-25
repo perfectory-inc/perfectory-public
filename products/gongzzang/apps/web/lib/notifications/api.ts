@@ -18,6 +18,10 @@ export const NOTIFICATION_KINDS = [
   "business_taken_over",
   "business_claim_approved",
   "business_claim_refused",
+  "deal_request_received",
+  "deal_request_new",
+  "deal_listing_sent",
+  "deal_answered",
   "other",
 ] as const;
 

@@ -1077,3 +1077,64 @@ async fn an_old_listing_is_read_with_its_offices_number() -> TestResult {
     })
     .await
 }
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_import_ends_the_requests_of_its_own_leaving_member_and_no_others() -> TestResult {
+    run_in_production_database("member_import_deals", |admin| async move {
+        let importer = login(&admin, "foundation_member_import").await?;
+        let (vault, directory, ledger) = (TestVault, TestDirectory::default(), MemoryLedger::default());
+        let mut members = [person(1, true, Some("one@example.com"), 1, 9)];
+        import::import(&importer, &vault, &directory, &ledger, &members).await?;
+        let theirs: Uuid =
+            sqlx::query_scalar("SELECT member_id FROM member.gongzzang_import").fetch_one(&admin).await?;
+        let other = Uuid::now_v7();
+        sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, 'sub-other')")
+            .bind(other)
+            .execute(&admin)
+            .await?;
+        let brokerage = organization(&admin, Kind::Brokerage, "99999-0000-00001").await?;
+        sqlx::query("INSERT INTO member.deal_notice (version, organization_id, fee_percent) VALUES (1, $1, 0.5)")
+            .bind(brokerage)
+            .execute(&admin)
+            .await?;
+        for member_id in [theirs, other] {
+            // The request has its member's id.
+            sqlx::query(
+                "INSERT INTO member.deal_request \
+                     (request_id, member_id, version, purpose, conditions, status, notice_version, idempotency_key) \
+                 VALUES ($1, $1, 1, 'own_use', '{}', 'received', 1, $1)",
+            )
+            .bind(member_id)
+            .execute(&admin)
+            .await?;
+        }
+        let refused = sqlx::query(
+            "UPDATE member.deal_request SET version = 2, status = 'ended', end_reason = 'member_left', ended_at = now() \
+             WHERE request_id = $1",
+        )
+        .bind(other)
+        .execute(&importer)
+        .await;
+        assert!(refused.is_err(), "not a member of the import");
+        for (request_id, kind) in [(other, "ended"), (theirs, "memo")] {
+            let refused = sqlx::query(
+                "INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor) \
+                 VALUES ($1, 2, $2, $3, 'member')",
+            )
+            .bind(request_id)
+            .bind(Uuid::now_v7())
+            .bind(kind)
+            .execute(&importer)
+            .await;
+            assert!(refused.is_err(), "{kind}");
+        }
+        members[0].active = false;
+        assert_eq!(import::import(&importer, &vault, &directory, &ledger, &members).await?.left, 1);
+        let open: Vec<Uuid> =
+            sqlx::query_scalar("SELECT request_id FROM member.deal_request WHERE status <> 'ended'").fetch_all(&admin).await?;
+        assert_eq!(open, [other]);
+        Ok(())
+    })
+    .await
+}
