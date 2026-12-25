@@ -28,11 +28,11 @@ import { OwnThumb } from "@/parts/photos";
 import { shortTownOf } from "../find/listing-card";
 import { MapBoard } from "../frame/map-board";
 import { useOnMap } from "../frame/use-on-map";
-import { useBusiness } from "../me/use-business";
+import { useBusiness, useOffice } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
 import { AskingBoard } from "./asking-board";
 import { usePeople, useRepresented } from "./in-charge";
-import { nextOf, STANDING_COLORS, STANDINGS, type Standing, standingOf } from "./standing";
+import { isAsked, nextOf, STANDING_COLORS, STANDINGS, type Standing, standingOf } from "./standing";
 import { photosOf } from "./use-act";
 import { useMyListings } from "./use-my-listings";
 
@@ -96,6 +96,7 @@ function ListPanel({ on }: { readonly on: string | undefined }) {
     onListing,
   );
   const paused = usePaused(rows.map(({ held }) => held));
+  const asked = useAsked(rows.map(({ held }) => held));
   const add = <Button onPress={() => router.push(ROUTES.listings.new as Route)}>{t("new")}</Button>;
   // 다음 쪽이 남아 있으면 모두 몇 개인지 아직 몰라요.
   const num = (count: number) => (mine.hasNextPage ? "" : ` ${count}`);
@@ -117,6 +118,7 @@ function ListPanel({ on }: { readonly on: string | undefined }) {
         ]
       : [
           ...paused,
+          ...asked,
           ...rows.filter(({ at }) => shown === ALL || at === shown).map(({ held }) => cardOf(held)),
           ...(mine.hasNextPage ? [{ id: "more", children: <More read={mine} /> }] : []),
         ];
@@ -181,6 +183,30 @@ function usePaused(held: readonly MyListing[]): readonly PanelCard[] {
         <Alert color="yellow" icon="lock" title={t("paused", { count })}>
           {t("pausedWhat")}
         </Alert>
+      ),
+    },
+  ];
+}
+
+/** 사무소의 매물 여럿이 답을 기다리면 한 번에 답하러 가는 한 장. 하나면 그 매물에서 답해요. */
+function useAsked(held: readonly MyListing[]): readonly PanelCard[] {
+  const t = useTranslations("sell.answerAll");
+  const router = useRouter();
+  const office = useOffice()?.organization_id;
+  const waits = held.filter((each) => isAsked(each) && each.state.organization_id === office);
+  if (!office || waits.length < 2) return [];
+  return [
+    {
+      id: "asked",
+      children: (
+        <Stack gap="12" align="start">
+          <Alert color="yellow" icon="bell" title={t("ask")}>
+            {t("askWhat")}
+          </Alert>
+          <Button onPress={() => router.push(ROUTES.me.listingsAnswer as Route)}>
+            {t("title")}
+          </Button>
+        </Stack>
       ),
     },
   ];

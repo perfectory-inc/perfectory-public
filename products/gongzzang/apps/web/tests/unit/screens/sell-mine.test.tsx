@@ -4,6 +4,7 @@ import { Toasts } from "@perfectory/ui";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListingState, MyListing } from "@/lib/listings/mutations";
+import { AnswerAll } from "@/screens/sell/answer-all";
 import { HandOver } from "@/screens/sell/hand-over";
 import { HeldListing } from "@/screens/sell/held-listing";
 import { MyListings } from "@/screens/sell/my-listings";
@@ -407,6 +408,79 @@ describe("매물 하나", () => {
   });
 });
 
+describe("한 번에 답하기", () => {
+  const A = T.answerAll;
+  const answer = "POST /organizations/brokerage/still-offered";
+  const asked = { asked_at: "2026-12-20T00:00:00Z" };
+  const theirs = (listing_id: string, state: object) =>
+    held(
+      { listing_id, transaction_method: "brokerage", sale_price_krw: 100_000_000 },
+      { organization_id: "brokerage", publication: "published", revision: "none", ...state },
+      { address: `가상도 가상시 가상동 ${listing_id}` },
+    );
+  beforeEach(() => {
+    memberships = [membership("brokerage")];
+    people = [{ member_id: "m", name: "합성인", role: "representative", roster: null }];
+    const items = [
+      theirs("11", asked),
+      theirs("12", { hidden: "unanswered" }),
+      theirs("13", asked),
+      theirs("14", {}),
+    ];
+    pages["view=mine"] = page(items);
+    pages["view=organization"] = page(items);
+    handed = () => Response.json({ answered: 2, ask_next_on: "2027-01-25", unfinished: [] });
+  });
+
+  it("답할 매물이 여럿이면 목록에서 한 번에 답하러 가고, 하나면 그 매물에서 답해요", async () => {
+    show(<MyListings>{null}</MyListings>);
+    fireEvent.click(await screen.findByRole("button", { name: A.title }));
+    expect(router.push).toHaveBeenLastCalledWith("/me/listings/answer");
+    cleanup();
+    pages["view=mine"] = page([theirs("11", asked)]);
+    show(<MyListings>{null}</MyListings>);
+    await screen.findByRole("button", { name: /1억/ });
+    expect(screen.queryByRole("button", { name: A.title })).toBeNull();
+  });
+
+  it("답할 때가 된 것만 모두 골라진 채로 열리고, 뺀 것은 답하지 않아요", async () => {
+    show(
+      <>
+        <AnswerAll />
+        <Toasts />
+      </>,
+    );
+    const boxes = await screen.findAllByRole("checkbox");
+    expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([true, true, true]);
+    fireEvent.click(screen.getByRole("checkbox", { name: /13/ }));
+    press(A.yes);
+    await waitFor(() => expect(sent(answer)).toEqual([{ listing_ids: ["11", "12"] }]));
+    await waitFor(() => expect(router.push).toHaveBeenLastCalledWith("/me/listings"));
+  });
+
+  it("빠진 것이 있어 답을 못 받은 매물은 남아서 열어 볼 수 있어요", async () => {
+    const violations = [{ field: "description", detail: "합성" }];
+    handed = () =>
+      Response.json({
+        answered: 2,
+        ask_next_on: "2027-01-25",
+        unfinished: [{ listing_id: "12", violations }],
+      });
+    show(<AnswerAll />);
+    await screen.findAllByRole("checkbox");
+    press(A.yes);
+    const row = await screen.findByRole("link", { name: /가상동 12/ });
+    expect(row.getAttribute("href")).toBe("/me/listings/12");
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("중개사무소가 아니면 쓸 수 없어요", async () => {
+    memberships = [membership("business")];
+    show(<AnswerAll />);
+    expect(await screen.findByText(A.notOffice)).toBeTruthy();
+  });
+});
+
 describe("담당자 바꾸기", () => {
   const H = T.handOver;
   const person = (member_id: string, name: string, role: string) => ({
@@ -467,7 +541,8 @@ describe("담당자 바꾸기", () => {
     // 아무것도 고르지 않았으면 묻는 말 바로 밑에 한 번만 말해요.
     press(H.title);
     expect(await screen.findAllByText(H.whichLack)).toHaveLength(1);
-    for (const every of screen.getAllByRole("button", { name: H.every })) fireEvent.click(every);
+    for (const every of screen.getAllByRole("button", { name: T.pick.every }))
+      fireEvent.click(every);
     press("매물 3개의 담당자 바꾸기");
     expect(await screen.findByText(H.whoLack)).toBeTruthy();
     expect(sent(give)).toEqual([]);

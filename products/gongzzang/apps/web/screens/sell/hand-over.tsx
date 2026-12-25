@@ -9,38 +9,32 @@ import type { Organization } from "@perfectory/platform/member";
 import {
   Alert,
   Button,
-  Checkbox,
   Form,
   Panel,
   PanelSection,
   RadioCards,
   Result,
-  Skeleton,
   Stack,
   Text,
-  TextButton,
   toast,
 } from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { colleaguesQuery, organizationName } from "@/lib/data/business";
 import { MY_LISTINGS_KEY, type MyListing, newestListingKey } from "@/lib/listings/mutations";
-import { kindOf } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
 import { ROUTES } from "@/lib/routes";
 import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
-import { lotOf } from "../find/listing-card";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useBusiness } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
 import { type InCharge, usePeople, useRepresented } from "./in-charge";
+import { isOf, Pick, useEveryListing, useLine } from "./pick";
 import { photosOf } from "./use-act";
-import { useMyListings } from "./use-my-listings";
 
 /**
  * 담당자 바꾸기. 대표가 매물 하나(`held`)나 여럿을 같은 사무소나 사업자의 다른 사람에게 맡겨요. 새 소식은 그때부터 그
@@ -81,26 +75,6 @@ const useWay = (held?: MyListing) =>
 const isOpen = ({ state }: MyListing) =>
   !(state.publication === "closed" && state.revision === "none");
 
-const isOf = (member: string) => (each: MyListing) => each.state.owner_member_id === member;
-
-/** `of` 의 끝나지 않은 매물 모두. 누가 무엇을 맡았는지 다 보고 고르게 끝까지 읽어요. */
-function useOpenListings(of: string, enabled: boolean) {
-  const read = useMyListings("office", enabled);
-  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = read;
-  const more = enabled && hasNextPage && !isFetching && !isFetchNextPageError;
-  useEffect(() => {
-    if (more) void fetchNextPage();
-  }, [more, fetchNextPage]);
-  return {
-    listings: (read.data?.pages ?? [])
-      .flatMap(({ items }) => items)
-      .filter((held) => held.state.organization_id === of && isOpen(held)),
-    reading: read.isPending || hasNextPage,
-    failed: read.isLoadingError || isFetchNextPageError,
-    again: () => void (isFetchNextPageError ? fetchNextPage() : read.refetch()),
-  };
-}
-
 function Handing({
   of,
   held,
@@ -121,7 +95,7 @@ function Handing({
   const path = { organization_id };
   const people = [...usePeople([of]).values()].filter(({ role }) => role !== "assistant");
   const noteOf = useNote(organization_id);
-  const open = useOpenListings(organization_id, !held);
+  const open = useEveryListing(organization_id, "office", isOpen, !held);
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
   const [to, setTo] = useState<string>();
   const [pressed, setPressed] = useState(false);
@@ -199,12 +173,14 @@ function Handing({
             <One held={held} by={people.find(({ member_id }) => isOf(member_id)(held))?.called} />
           </PanelSection>
         ) : (
-          <Which
+          <Pick
+            title={t("which")}
+            lack={pressed && picked.length === 0 && t("whichLack")}
+            none={t("noListings")}
             people={people}
             read={open}
             ids={ids}
             onIds={setIds}
-            lacking={pressed && picked.length === 0}
           />
         )}
         <PanelSection look="question" title={t("who")} description={t("whoWhat")}>
@@ -272,72 +248,6 @@ function Alone({
   );
 }
 
-/** 넘길 매물을 지금 맡은 사람마다 묶어 골라요. */
-function Which({
-  people,
-  read: { listings, reading, failed, again },
-  ids,
-  onIds,
-  lacking,
-}: {
-  readonly people: readonly InCharge[];
-  readonly read: ReturnType<typeof useOpenListings>;
-  readonly ids: ReadonlySet<string>;
-  readonly onIds: (ids: ReadonlySet<string>) => void;
-  /** 고르지 않고 눌렀어요. */
-  readonly lacking: boolean;
-}) {
-  const t = useTranslations("sell.handOver");
-  return (
-    <PanelSection look="question" title={t("which")}>
-      {lacking && (
-        <Text as="p" typography="body-small" color="danger" role="alert">
-          {t("whichLack")}
-        </Text>
-      )}
-      {people.map((person) => (
-        <Theirs
-          key={person.member_id}
-          person={person}
-          listings={listings.filter(isOf(person.member_id))}
-          ids={ids}
-          onIds={onIds}
-        />
-      ))}
-      {failed ? (
-        <Result
-          failed
-          title={t("listingsFailed")}
-          action={
-            <Button color="neutral" variant="weak" onPress={again}>
-              {t("again")}
-            </Button>
-          }
-        />
-      ) : (
-        reading && <Skeleton size="block" />
-      )}
-      {!reading && listings.length === 0 && (
-        <Text as="p" typography="body-small" color="tertiary">
-          {t("noListings")}
-        </Text>
-      )}
-    </PanelSection>
-  );
-}
-
-/** 매물 하나를 한 줄로: 무엇·어디와 값. */
-function useLine() {
-  const words = useTranslations("listings.values");
-  const wait = useTranslations("find.card");
-  const priceOf = useListingPrice();
-  return ({ listing, address }: MyListing) => ({
-    what: words(kindOf(listing)),
-    where: address ? lotOf(address) : wait("addressWait"),
-    price: `${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`,
-  });
-}
-
 /** 넘기려는 매물 하나와, 지금 맡은 사람. */
 function One({ held, by }: { readonly held: MyListing; readonly by: string | undefined }) {
   const t = useTranslations("sell.handOver");
@@ -359,55 +269,6 @@ function One({ held, by }: { readonly held: MyListing; readonly by: string | und
         </Text>
       </Stack>
       {photo && <OwnThumb src={photo.src} />}
-    </Stack>
-  );
-}
-
-/** 한 사람이 맡은 매물들을 골라요. */
-function Theirs({
-  person,
-  listings,
-  ids,
-  onIds,
-}: {
-  readonly person: InCharge;
-  readonly listings: readonly MyListing[];
-  readonly ids: ReadonlySet<string>;
-  readonly onIds: (ids: ReadonlySet<string>) => void;
-}) {
-  const t = useTranslations("sell.handOver");
-  const lineOf = useLine();
-  if (listings.length === 0) return null;
-  const every = listings.every(({ listing }) => ids.has(listing.listing_id));
-  const turn = (on: boolean, each: readonly MyListing[]) => {
-    const next = new Set(ids);
-    for (const { listing } of each) {
-      if (on) next.add(listing.listing_id);
-      else next.delete(listing.listing_id);
-    }
-    onIds(next);
-  };
-  return (
-    <Stack gap="12">
-      <Stack row between align="center">
-        <Text typography="body-small" strong>
-          {t("theirs", { name: person.called, count: listings.length })}
-        </Text>
-        <TextButton size="body-small" onPress={() => turn(!every, listings)}>
-          {t(every ? "none" : "every")}
-        </TextButton>
-      </Stack>
-      {listings.map((held) => {
-        const { what, where, price } = lineOf(held);
-        return (
-          <Checkbox
-            key={held.listing.listing_id}
-            label={`${what} ${where} · ${price}`}
-            checked={ids.has(held.listing.listing_id)}
-            onChange={(on) => turn(on, [held])}
-          />
-        );
-      })}
     </Stack>
   );
 }

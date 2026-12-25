@@ -110,7 +110,7 @@ export function placeOf({ kind, detail, target_kind, target_id }: Notification):
       return kind === "business_number_merged" ? ROUTES.me.anotherBusiness : null;
     // 사무소의 매물 여럿을 한꺼번에 물어요.
     case "brokerage":
-      return ROUTES.me.listings;
+      return ROUTES.me.listingsAnswer;
     case "conversation":
       return ROUTES.me.talk(target_id);
     case "deal_request":

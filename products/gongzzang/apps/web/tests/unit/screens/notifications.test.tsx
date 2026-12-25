@@ -108,7 +108,7 @@ describe("a notification", () => {
     expect(said("listing_asked", { count: 3 })).toContain("매물 3개를 아직");
     expect(said("listing_lapsed", { count: 2 })).toContain("매물 2개가 안 보여요");
     const office = one("listing_asked", { count: 3 }, { target_kind: "brokerage" });
-    expect(placeOf(office)).toBe("/me/listings");
+    expect(placeOf(office)).toBe("/me/listings/answer");
   });
 
   it("of a listing a report took down says to ask only where someone answers", () => {

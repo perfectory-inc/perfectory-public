@@ -78,6 +78,8 @@ export const ROUTES = {
     /** 대표가 매물을 맡을 사람을 바꿔요: 하나와 여럿. */
     listingHandOver: (id: string) => `/me/listings/${id}?hand-over` as const,
     listingsHandOver: "/me/listings/hand-over",
+    /** 사무소의 매물 여럿에 「아직 내놓고 계신가요?」를 한 번에 답해요. */
+    listingsAnswer: "/me/listings/answer",
     /** 연락: 대화와 내 의뢰. 하나는 그 옆의 판이에요 (`(authenticated)/me/contact`). */
     contact: "/me/contact",
     deals: "/me/contact?see=deal",
