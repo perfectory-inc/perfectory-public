@@ -85,6 +85,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "source_row_count"
+        physicalType: "int"
+        logicalType: "integer"
+        required: false
     quality:
       - type: "text"
         description: "sigungu_code_not_null"
@@ -110,6 +114,7 @@ schema:
             - "source_snapshot_id"
             - "ingested_at_utc"
             - "row_state"
+            - "source_row_count"
         mustBe: 0
         description: "no two current rows are the same row"
       - type: "custom"

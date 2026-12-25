@@ -90,7 +90,9 @@ async fn ownership_rows_keep_owner_facts_and_drop_the_facts_other_lanes_own() ->
             .columns
             .iter()
             .map(|c| c.name)
-            .filter(|name| *name != "row_state")
+            .filter(
+                |name| !["row_state", crate::release_compare_stage::TIMES_COLUMN].contains(name)
+            )
             .collect()
     );
     for dropped in ["land_category", "area_m2", "price_per_m2"] {
