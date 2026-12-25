@@ -53,7 +53,9 @@ export function Select<Value extends string>({
             <span className="field__label" aria-hidden="true">
               {label}
             </span>
-            <SelectValue>{({ selectedText }) => selectedText}</SelectValue>
+            <SelectValue className="select__value">
+              {({ selectedText }) => selectedText}
+            </SelectValue>
             <span className="field__mark">
               <Icon name="down" size={16} />
             </span>
