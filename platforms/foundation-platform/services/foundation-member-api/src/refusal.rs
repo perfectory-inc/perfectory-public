@@ -150,6 +150,12 @@ pub enum Reason {
     DealEnded,
     /// Not a listing sent for the request, or one that may not be sent now.
     NotOffered,
+    /// The member did not leave the listing to the brokerage.
+    NotAsked,
+    /// Who lists it did not agree that their number be given.
+    SellerNotConsented,
+    /// The agent was given as many owners' numbers as they may be in a day.
+    TooManySellers,
     /// The agent has not called on three days.
     CalledTooFew,
     /// No such conversation, or one they are on no side of.
@@ -432,6 +438,21 @@ impl Reason {
             Self::NoSuchDeal => (MISSING, "no_such_request", "그런 요청이 없습니다."),
             Self::DealEnded => (CONFLICT, "request_ended", "이미 끝난 요청입니다."),
             Self::NotOffered => (CONFLICT, "not_offered", "지금은 볼 수 없는 매물입니다."),
+            Self::NotAsked => (
+                CONFLICT,
+                "not_asked",
+                "회원이 중개를 맡긴 매물이 아닙니다.",
+            ),
+            Self::SellerNotConsented => (
+                CONFLICT,
+                "seller_not_consented",
+                "매물을 올린 분이 번호를 넘기는 데 동의하지 않았습니다. 대화로 연락해 주세요.",
+            ),
+            Self::TooManySellers => (
+                TOO_MANY,
+                "too_many_sellers",
+                "오늘 볼 수 있는 연락처를 모두 보았습니다. 내일 다시 볼 수 있고, 지금은 대화로 연락할 수 있습니다.",
+            ),
             Self::CalledTooFew => (
                 CONFLICT,
                 "called_too_few",

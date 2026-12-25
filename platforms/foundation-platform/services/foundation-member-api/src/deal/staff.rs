@@ -21,6 +21,7 @@ use super::{
 use crate::{
     refusal::Reason,
     staff::{evidence, looked},
+    vault::Vault,
     Answer, AppState,
 };
 
@@ -107,7 +108,7 @@ pub struct StaffDealRequest {
     pub next_contact_on: Option<NaiveDate>,
     /// 같은 회원의 다른 열린 의뢰들. 같은 담당자가 맡는다.
     pub other_requests: Vec<OtherDealRequest>,
-    /// 보낸 매물들, 새로 보낸 것부터.
+    /// 보낸 매물과 회원이 중개를 맡긴 매물들, 새것부터.
     pub listings: Vec<StaffDealListing>,
     /// 있었던 일, 새것부터 200개까지.
     pub steps: Vec<DealStep>,
@@ -128,7 +129,9 @@ pub struct StaffDealListing {
     pub card: Option<Card>,
     /// 거두지 않았다.
     pub sent: bool,
-    /// 보낸 때.
+    /// 회원이 스스로 찾아 중개를 맡겼다. 담당자가 보낸 것이 아니라 거둘 수 없다.
+    pub by_member: bool,
+    /// 보냈거나 맡긴 때.
     pub sent_at: DateTime<Utc>,
     /// 회원이 봤다.
     pub seen: bool,
@@ -144,7 +147,7 @@ pub struct StaffDealListing {
 // No `Debug`: a memo may name a person.
 #[derive(Serialize, ToSchema)]
 pub struct DealStep {
-    /// 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`), `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`).
+    /// 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`).
     #[schema(
         pattern = "^(asked|changed|assigned|called|sent|unsent|answered|next_contact|memo|agreed|ended)$"
     )]
@@ -163,7 +166,7 @@ pub struct DealStep {
     pub recorded_at: DateTime<Utc>,
 }
 
-/// 의뢰한 회원의 연락처.
+/// 한 사람의 연락처.
 // No `Debug`: a person's name and phone.
 #[derive(Serialize, ToSchema)]
 pub struct DealContact {
@@ -357,6 +360,7 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
                 listing_id: sent.listing_id,
                 card: sent.card.map(|card| card.0),
                 sent: sent.sent,
+                by_member: sent.by_member,
                 sent_at: sent.sent_at,
                 seen: sent.seen,
                 answer: sent.answer,
@@ -386,6 +390,27 @@ pub(crate) async fn one(
     Path(request_id): Path<Uuid>,
 ) -> Answer<Json<StaffDealRequest>> {
     Ok(Json(whole(&state, &caller.staff_id, request_id).await?))
+}
+
+/// What the sealed `contact` of `member_id` says.
+pub(super) async fn told(
+    vault: &dyn Vault,
+    member_id: Uuid,
+    contact: store::Contact,
+) -> anyhow::Result<DealContact> {
+    let open = |column: &'static str, value: Option<Vec<u8>>| async move {
+        match value {
+            Some(value) => vault
+                .open(member_id, column, contact.contact_id, &value)
+                .await
+                .map(Some),
+            None => Ok(None),
+        }
+    };
+    Ok(DealContact {
+        name: open("name", contact.name).await?,
+        phone: open("phone", contact.phone).await?,
+    })
 }
 
 /// 의뢰한 회원의 이름과 휴대폰 번호. 열린 의뢰만 되고, 볼 때마다 감사 기록이 남는다.
@@ -420,20 +445,7 @@ pub(crate) async fn contact(
         .await?
         .ok_or(Reason::NoSuchMember)?;
     drop(reads);
-    let vault = state.vault.as_ref();
-    let open = |column: &'static str, value: Option<Vec<u8>>| async move {
-        match value {
-            Some(value) => vault
-                .open(row.member_id, column, sealed.contact_id, &value)
-                .await
-                .map(Some),
-            None => Ok(None),
-        }
-    };
-    let contact = DealContact {
-        name: open("name", sealed.name).await?,
-        phone: open("phone", sealed.phone).await?,
-    };
+    let contact = told(state.vault.as_ref(), row.member_id, sealed).await?;
     looked(
         &state.pool,
         &caller.staff_id,
@@ -642,10 +654,9 @@ async fn take(
             store::record(tx, request_id, &called).await?;
         }
         DealWork::Unsent { listing_id } => {
-            if !store::is_sent(tx, request_id, listing_id).await? {
+            if !store::unsend(tx, request_id, listing_id).await? {
                 return Err(Reason::NotOffered.into());
             }
-            store::unsend(tx, request_id, listing_id).await?;
             let unsent = Step {
                 listing_id: Some(listing_id),
                 ..step("unsent")
