@@ -135,7 +135,6 @@ async fn a_business_is_claimed_by_its_verified_representative_while_the_tax_offi
             (business("9999900001", OTHER), "verify_again"),
             (with(first.clone(), &[("opened_on", json!("2020-01-02"))]), "check_values"),
             (business("9999900003", ONE), "wait_until_open"),
-            (business("9999900008", ONE), "claim_head_office"),
         ] {
             assert_eq!(told(&rig.post(&owner, CLAIMS, claim).await?), (200, "refused", next));
         }
@@ -193,8 +192,8 @@ async fn a_business_is_claimed_by_its_verified_representative_while_the_tax_offi
         assert_eq!(ended, "replaced");
 
         // Three refusals so far; two more, and the next claim is not looked at.
-        for number in ["9999900002", "9999900009"] {
-            assert_eq!(told(&rig.post(&owner, CLAIMS, business(number, ONE)).await?).1, "refused");
+        for (number, next) in [("9999900002", "wait_until_open"), ("9999900008", "claim_head_office")] {
+            assert_eq!(told(&rig.post(&owner, CLAIMS, business(number, ONE)).await?), (200, "refused", next));
         }
         let stopped = rig.post(&owner, CLAIMS, first).await?;
         assert_eq!((stopped.0, &stopped.1["code"]), (429, &json!("too_many_failures")));
