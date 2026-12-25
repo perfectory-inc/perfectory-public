@@ -19,7 +19,7 @@ export const listingName = ({ address, category }: NonNullable<Conversation["lis
   `${address ?? "주소 모름"} ${CATEGORY_LABEL[category as keyof typeof CATEGORY_LABEL] ?? "매물"}`;
 
 /** Who the other side is, what they are in it, what it is about and where it opens: a request's is on the request's own screen. */
-export function talkOf({ conversation_id, listing, request, other }: Conversation): {
+export function talkOf({ conversation_id, for_a_buyer, listing, request, other }: Conversation): {
   who: string;
   role: string;
   about: string;
@@ -30,8 +30,7 @@ export function talkOf({ conversation_id, listing, request, other }: Conversatio
   }
   return {
     who: other.name ?? "탈퇴한 회원",
-    // Of a listing and a request, it is the one a buyer left to us, and we wrote to its owner.
-    role: request ? "매물을 올린 분" : "매물을 물어본 분",
+    role: for_a_buyer ? "매물을 올린 분" : "매물을 물어본 분",
     about: listing ? listingName(listing) : "",
     href: `#/talks/${conversation_id}`,
   };

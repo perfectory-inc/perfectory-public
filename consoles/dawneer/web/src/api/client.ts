@@ -767,6 +767,27 @@ export class DawneerClient {
 		);
 	}
 
+	/** The name and phone number of who offers a listing the member left to us, when they agreed to it. Each look is written down. */
+	sellerContact(id: string, listingId: string): Promise<DealContact> {
+		return this.call(
+			`staff/deal-requests/${encodeURIComponent(id)}/seller-contact`,
+			{ method: "POST", body: JSON.stringify({ listing_id: listingId }) },
+			"member",
+		);
+	}
+
+	/** Writes to who offers such a listing, in the conversation they already have or a new one. */
+	writeToSeller(
+		id: string,
+		listingId: string,
+		text: string,
+	): Promise<MemberComponents["schemas"]["StartedConversation"]> {
+		return this.once(
+			`staff/deal-requests/${encodeURIComponent(id)}/seller-conversation`,
+			{ listing_id: listingId, text },
+		);
+	}
+
 	sendDealListing(id: string, listingId: string): Promise<Deal> {
 		return this.once(`staff/deal-requests/${encodeURIComponent(id)}/sends`, {
 			listing_id: listingId,
@@ -799,6 +820,15 @@ export class DawneerClient {
 				mine: filter.mine ? "true" : undefined,
 				page_token: filter.after,
 			}),
+			{},
+			"member",
+		);
+	}
+
+	/** One conversation, as the list has it. */
+	conversation(id: string): Promise<Conversation> {
+		return this.call(
+			`staff/conversations/${encodeURIComponent(id)}`,
 			{},
 			"member",
 		);

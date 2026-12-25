@@ -22,7 +22,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
-import type { DawneerClient, Deal, DealClosing, DealWork, SessionInfo } from "../api/client";
+import { ApiError, type DawneerClient, type Deal, type DealClosing, type DealWork, type SessionInfo } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import {
   ANSWER,
@@ -30,6 +30,7 @@ import {
   cardTitle,
   CLOSING,
   DEAL_STATUS,
+  DIRECT_ONLY,
   dealRefusal,
   END_REASON,
   HANDLED_BY,
@@ -115,7 +116,7 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
       <Grid min="480">
         <Stack gap="16">
           <Conditions client={client} deal={deal} />
-          <Sent {...part} />
+          <Sent client={client} {...part} />
           <Steps deal={deal} staffName={staffName} />
         </Stack>
         <Stack gap="16">
@@ -169,8 +170,8 @@ function Conditions({ client, deal: { conditions, purpose, note } }: { client: D
   );
 }
 
-function Sent({ deal, acts, record, me }: Part) {
-  const sent = deal.listings.filter((listing) => listing.sent).length;
+function Sent({ client, deal, acts, record, me }: Part & { client: DawneerClient }) {
+  const sent = deal.listings.filter((listing) => listing.sent && !listing.by_member).length;
   return (
     <Section title={sent > 0 ? `보낸 매물 ${sent}개` : "보낸 매물"}>
       {deal.listings.length === 0 ? (
@@ -182,6 +183,18 @@ function Sent({ deal, acts, record, me }: Part) {
           label="보낸 매물"
           rows={deal.listings}
           rowKey={({ listing_id }) => listing_id}
+          opened={({ answer, direct_only, listing_id }) =>
+            answer === "broker" &&
+            deal.status !== "ended" &&
+            onHold(deal).length === 0 &&
+            (direct_only ? (
+              <Text typography="body-small" color="tertiary">
+                {DIRECT_ONLY}
+              </Text>
+            ) : (
+              <Seller client={client} requestId={deal.request_id} listingId={listing_id} acts={acts} />
+            ))
+          }
           columns={[
             {
               title: "매물",
@@ -207,7 +220,7 @@ function Sent({ deal, acts, record, me }: Part) {
               cell: ({ card }) =>
                 card && <Badge color={HANDLED_BY[card.handled_by][1]}>{HANDLED_BY[card.handled_by][0]}</Badge>,
             },
-            { title: "보낸 날", nowrap: true, cell: ({ sent_at }) => formatDay(sent_at) },
+            { title: "보낸 날", nowrap: true, cell: ({ by_member, sent_at }) => `${formatDay(sent_at)}${by_member ? " 맡김" : ""}` },
             {
               title: "매수자의 대답",
               cell: ({ answer, seen, sent: still }) =>
@@ -219,8 +232,9 @@ function Sent({ deal, acts, record, me }: Part) {
               align: "end",
               nowrap: true,
               drops: true,
-              cell: ({ card, listing_id, sent: still, answer }) =>
+              cell: ({ by_member, card, listing_id, sent: still, answer }) =>
                 acts &&
+                !by_member &&
                 still &&
                 !answer && (
                   <ConfirmAction
@@ -250,6 +264,81 @@ function Sent({ deal, acts, record, me }: Part) {
         </Stack>
       )}
     </Section>
+  );
+}
+
+/** How to reach who offers a listing the member left to us: their number when they agreed to it, or a message. */
+function Seller({
+  client,
+  requestId,
+  listingId,
+  acts,
+}: {
+  client: DawneerClient;
+  requestId: string;
+  listingId: string;
+  acts: boolean;
+}) {
+  // Kept by this screen alone: gone when it closes.
+  const contact = useMutation({ mutationFn: () => client.sellerContact(requestId, listingId), gcTime: 0 });
+  const refused = contact.error instanceof ApiError ? contact.error.reason : undefined;
+  if (contact.data)
+    return (
+      <InfoList
+        rows={[
+          ["매도자", contact.data.name],
+          ["휴대폰", contact.data.phone],
+        ]}
+      />
+    );
+  if (refused === "seller_not_consented" || refused === "too_many_sellers")
+    return (
+      <Stack gap="8" align="start">
+        {refused === "seller_not_consented" ? (
+          <Alert color="yellow" icon="lock" title="매도자가 번호를 알려 주는 데 동의하지 않았습니다">
+            공짱의 채팅으로 연락하세요.
+          </Alert>
+        ) : (
+          <Alert color="yellow">{contact.error && dealRefusal(contact.error)}</Alert>
+        )}
+        {acts && (
+          <ConfirmAction
+            size="s"
+            label="매도자에게 채팅하기"
+            confirm="보내기"
+            title="매도자에게 글을 보냅니까?"
+            effects={[
+              "매도자에게 중개법인의 이름으로 글이 갑니다.",
+              "이미 나누던 대화가 있으면 거기에 이어집니다.",
+              "매수자는 이 대화를 볼 수 없습니다.",
+            ]}
+            memo="보낼 글"
+            memoMax={5000}
+            onConfirm={async (text) => {
+              const { conversation_id } = await client.writeToSeller(requestId, listingId, text);
+              window.location.hash = `/talks/${conversation_id}`;
+            }}
+            refusal={dealRefusal}
+          />
+        )}
+      </Stack>
+    );
+  return (
+    <Stack gap="8" align="start">
+      <Stack row gap="12" align="center" wrap>
+        <Button size="s" color="neutral" variant="weak" loading={contact.isPending} onPress={() => contact.mutate()}>
+          매도자 연락처 보기
+        </Button>
+        <Text typography="caption" color="tertiary">
+          매수자가 중개를 맡긴 매물입니다. 볼 때마다 누가 보았는지 기록이 남습니다.
+        </Text>
+      </Stack>
+      {contact.error && (
+        <Text role="alert" typography="body-small" color="danger">
+          {dealRefusal(contact.error)}
+        </Text>
+      )}
+    </Stack>
   );
 }
 

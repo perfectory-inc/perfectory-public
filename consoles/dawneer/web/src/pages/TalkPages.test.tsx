@@ -46,10 +46,11 @@ const page = (messages: ConversationMessage[], more: Partial<ConversationMessage
 });
 const talked = (more: Partial<Conversation>): Conversation => ({
   conversation_id: id(70),
+  for_a_buyer: false,
   last_message: { text: "네, 볼 수 있어요", mine: false, sent_at: "2026-12-24T01:02:00Z" },
   listing: { listing_id: id(2), address: "가람시 솔안리 300", category: "factory", photo: null, published: true },
   mine_to_open: false,
-  other: { kind: "member", name: "느린고래" },
+  other: { kind: "member", name: "느린고래", changed_at: null },
   request: null,
   state: "open",
   unread: 0,
@@ -133,7 +134,7 @@ it("lists the conversations by who and what, and asks for the unread ones", asyn
   const conversations = vi.fn(async () => ({
     items: [
       talked({ unread: 2 }),
-      talked({ conversation_id: id(71), listing: null, request, other: { kind: "member", name: null }, last_message: { text: null, mine: false, sent_at: "2026-12-24T01:02:00Z" } }),
+      talked({ conversation_id: id(71), listing: null, request, other: { kind: "member", name: null, changed_at: null }, last_message: { text: null, mine: false, sent_at: "2026-12-24T01:02:00Z" } }),
     ],
     next_page_token: null,
   }));
@@ -151,9 +152,17 @@ it("lists the conversations by who and what, and asks for the unread ones", asyn
 
 it("opens a conversation beside the listing it is about", async () => {
   show((client) => <TalkPage client={client} conversationId={id(70)} me={ME} />, {
-    conversations: async () => ({ items: [talked({})], next_page_token: null }),
+    conversation: async () =>
+      talked({
+        for_a_buyer: true,
+        request: { request_id: id(41), number: 1041, purpose: "own_use" } as unknown as Conversation["request"],
+        other: { kind: "member", name: "느린고래", changed_at: "2026-12-24T01:02:00Z" },
+      }),
     conversationMessages: async () => page([message(1, "안녕하세요")]),
   });
   expect(await screen.findByRole("heading", { name: "느린고래" })).toBeTruthy();
   expect(screen.getByRole("link", { name: /가람시 솔안리 300 공장/ }).getAttribute("href")).toBe(`https://site.example.test/listings/${id(2)}`);
+  expect(screen.getByRole("link", { name: "매수 의뢰 1041" }).getAttribute("href")).toBe(`#/deals/${id(41)}`);
+  expect(screen.getByText(/^매물을 올린 분/)).toBeTruthy();
+  expect(screen.getByText(/12월 24일에 상대 쪽의 담당하는 분이 바뀌었습니다/)).toBeTruthy();
 });
