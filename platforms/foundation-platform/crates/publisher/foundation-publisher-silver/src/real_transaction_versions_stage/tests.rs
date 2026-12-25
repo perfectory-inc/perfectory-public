@@ -34,6 +34,15 @@ fn documents(connection: &Connection, table: &str) -> anyhow::Result<Documents> 
     Ok(rows)
 }
 
+/// The registers [`inputs`] may leave empty.
+const REGISTERS: [&str; 5] = [
+    "titles",
+    "ownership",
+    "land_history",
+    "sub_parcels",
+    "permits",
+];
+
 /// The tables beside [`inputs`]' that the shared build and the spool leave.
 fn shared(connection: &Connection) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
@@ -44,6 +53,15 @@ fn shared(connection: &Connection) -> anyhow::Result<()> {
          CREATE TABLE place_ids AS SELECT pnu, 'P-' || pnu AS place_id, \
          CAST(NULL AS VARCHAR) AS place_unit, CAST(NULL AS VARCHAR) AS place_code_until FROM parcels;"
     ))?;
+    // A build drops the registers it read, and an empty spool leaves no file for the comparison: a
+    // copy of each stays, with the row of a lot that has no parcel and no deal.
+    for register in REGISTERS {
+        connection.execute_batch(&format!(
+            "CREATE TABLE {register}_read AS SELECT * FROM {register} \
+             UNION ALL BY NAME SELECT '{}' AS pnu;",
+            pnu(OTHER, 9999, 0)
+        ))?;
+    }
     Ok(())
 }
 
@@ -63,19 +81,21 @@ fn spool_side(
     RealTransactionKind::reference(connection)?;
     TEST.links(connection)?;
     RealTransactionKind::lot_sources(connection, suffix)?;
+    let mut spools = vec![
+        (TEST.lineage_query(), "rt_lineage".to_owned()),
+        (TEST.deals_query(), DEALS.to_owned()),
+        (TEST.pnu_query("served"), "rt_parcels".to_owned()),
+        (TEST.pnu_query(land), "rt_land".to_owned()),
+    ];
+    spools.extend(REGISTERS.map(|register| {
+        (
+            TEST.pnu_query(&format!("{register}_read")),
+            format!("rt_{register}"),
+        )
+    }));
     let mut unkeyed = 0;
-    for (query, name) in [
-        (TEST.lineage_query(), "rt_lineage"),
-        (TEST.deals_query(), DEALS),
-        (TEST.pnu_query("served"), "rt_parcels"),
-        (TEST.pnu_query(land), "rt_land"),
-        (TEST.pnu_query("titles"), "rt_titles"),
-        (TEST.pnu_query("ownership"), "rt_ownership"),
-        (TEST.pnu_query("land_history"), "rt_land_history"),
-        (TEST.pnu_query("sub_parcels"), "rt_sub_parcels"),
-        (TEST.pnu_query("permits"), "rt_permits"),
-    ] {
-        let without = spool_by_part(connection, &query, name, suffix, dir_text)?;
+    for (query, name) in &spools {
+        let without = spool_by_part(connection, query, name, suffix, dir_text)?;
         assert!(name == DEALS || without == 0, "{name}");
         unkeyed += without;
     }
