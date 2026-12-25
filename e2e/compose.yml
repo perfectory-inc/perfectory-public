@@ -208,6 +208,7 @@ services:
       DAWNEER_IDENTITY_API_BASE_URL: http://127.0.0.1:18082
       DAWNEER_LISTING_API_BASE_URL: https://${API_HOST}
       DAWNEER_DOCUMENT_PHOTO_ORIGIN: https://${MEMBER_PAPERS_BUCKET}.s3.${REGION}.amazonaws.com
+      DAWNEER_GONGZZANG_BASE_URL: https://${WEB_HOST}
       DAWNEER_DATABASE_URL: postgres://dawneer_session@db:5432/foundation?sslmode=require
       PGPASSWORD: ${SECRET:?run.sh sets it}
       DAWNEER_ZITADEL_PROJECT_ID: ${PROJECT_ID:-}

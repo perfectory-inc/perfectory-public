@@ -30,6 +30,9 @@ export type Route =
   | { page: "document-list"; query: string }
   | { page: "document"; documentId: string }
   | { page: "inquiries"; inquiryId: string | null }
+  | { page: "deals" }
+  | { page: "deal"; requestId: string }
+  | { page: "deal-send"; requestId: string }
   | { page: "staff" }
   | { page: "audit"; actor: string | null; objectType: string | null; objectId: string | null };
 
@@ -73,6 +76,9 @@ export function resolveRoute(path: string): Route {
   if (target === "/inquiries") return { page: "inquiries", inquiryId: null };
   const inquiryId = target.match(/^\/inquiries\/([0-9A-Za-z-]+)$/)?.[1];
   if (inquiryId) return { page: "inquiries", inquiryId };
+  if (target === "/deals") return { page: "deals" };
+  const deal = target.match(/^\/deals\/([0-9a-f-]{36})(\/send)?$/);
+  if (deal?.[1]) return { page: deal[2] ? "deal-send" : "deal", requestId: deal[1] };
   if (target === "/staff") return { page: "staff" };
   if (target === "/audit") return { page: "audit", actor: null, objectType: null, objectId: null };
   const actor = target.match(/^\/audit\/actor\/([0-9a-f-]{36}|me)$/)?.[1];
@@ -116,6 +122,7 @@ interface MenuItem {
 
 /** The console's menus; each is a platform's own screen composed here. One that names nothing is every staff member's. */
 export const MENU: readonly MenuItem[] = [
+  { href: "#/deals", label: "의뢰", page: ["deals", "deal", "deal-send"], roles: ["Admin", "DealAgent"] },
   { href: "#/", label: "필지 계보 검토", page: ["review-list", "review-item"], right: "foundation.lineage/review" },
   { href: "#/flow", label: "데이터 흐름", page: ["flow"], right: "foundation.metadata/read" },
   { href: "#/complexes", label: "산업단지", page: ["complexes"] },

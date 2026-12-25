@@ -1,0 +1,435 @@
+/** @jsxImportSource @perfectory/ui */
+import { formatDay, formatTime, koreaToday } from "@perfectory/korean";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  DatePicker,
+  Grid,
+  InfoList,
+  List,
+  ListRow,
+  MultilineTextField,
+  RadioCards,
+  Result,
+  Stack,
+  Table,
+  Text,
+  TextButton,
+  toast,
+} from "@perfectory/ui";
+import { useMutation } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
+
+import { ApiError, type DawneerClient, type Deal, type DealClosing, type DealWork, type SessionInfo } from "../api/client";
+import { ConfirmAction } from "../components/ConfirmAction";
+import {
+  ANSWER,
+  cardSize,
+  cardTitle,
+  CLOSING,
+  CONSENT_PENDING,
+  DEAL_STATUS,
+  dealRefusal,
+  END_REASON,
+  HANDLED_BY,
+  PURPOSE,
+  staffName,
+  stepText,
+  wanted,
+} from "../lib/deals";
+import { useRegionNames } from "../lib/regions";
+import { useDeal } from "../lib/useDeal";
+import { Failed } from "../parts/Failed";
+
+type Record = (seen: Deal, what: DealWork, said: string, memo?: string) => Promise<void>;
+/** What each part of the screen is given: the request, whether this person acts on it, and how. */
+type Part = { deal: Deal; acts: boolean; record: Record; me: SessionInfo };
+
+/** One request: what is known on the left, what to do on the right. */
+export function DealPage({ client, requestId, me }: { client: DawneerClient; requestId: string; me: SessionInfo }) {
+  const { deal: read, acts, record } = useDeal(client, requestId, me);
+  if (read.data === undefined)
+    return read.isError ? (
+      <Failed title="의뢰를 불러오지 못했습니다" why={dealRefusal(read.error)} query={read} />
+    ) : (
+      <Result title="불러오는 중입니다" />
+    );
+  const deal = read.data;
+  const part = { deal, acts, record, me };
+  const [status, color] = DEAL_STATUS[deal.status];
+  return (
+    <Stack as="section" gap="16">
+      <Text typography="body-small">
+        <TextButton href="#/deals" back color="neutral">
+          의뢰
+        </TextButton>
+      </Text>
+      <Stack row between align="end" gap="16" wrap>
+        <Stack gap="4">
+          <Stack row gap="8" align="center" wrap>
+            <Text as="h1" typography="title">
+              {`매수 의뢰 ${deal.number}`}
+            </Text>
+            <Badge color={color}>{status}</Badge>
+            {deal.suspended && <Badge color="red">정지된 회원</Badge>}
+          </Stack>
+          <Text as="p" typography="body-small" color="tertiary">
+            {[
+              PURPOSE[deal.purpose],
+              `${formatDay(deal.created_at)} 의뢰`,
+              deal.ended_at && `${formatDay(deal.ended_at)} 끝남`,
+              deal.end_reason && END_REASON[deal.end_reason],
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+        </Stack>
+        {deal.other_requests.length > 0 && (
+          <Stack row gap="8" wrap>
+            <Text typography="body-small" color="tertiary">
+              같은 회원의 다른 의뢰
+            </Text>
+            {deal.other_requests.map((other, at) => (
+              <Text key={other} typography="body-small">
+                <TextButton href={`#/deals/${other}`}>
+                  {deal.other_requests.length > 1 ? `${at + 1}번째 보기` : "보기"}
+                </TextButton>
+              </Text>
+            ))}
+          </Stack>
+        )}
+      </Stack>
+      {deal.status !== "ended" && !acts && (
+        <Alert color="blue">맡기, 매물 보내기, 끝내기는 의뢰 담당만 할 수 있습니다. 관리자는 의뢰와 연락처를 볼 수 있습니다.</Alert>
+      )}
+      {deal.status !== "ended" && deal.suspended && (
+        <Alert color="yellow" icon="warning">
+          정지된 회원입니다. 정지가 풀릴 때까지 매물을 새로 보낼 수 없습니다.
+        </Alert>
+      )}
+      <Grid min="480">
+        <Stack gap="16">
+          <Conditions client={client} deal={deal} />
+          <Sent {...part} />
+          <Steps deal={deal} me={me} />
+        </Stack>
+        <Stack gap="16">
+          <Contact client={client} {...part} />
+          {acts && <Close {...part} />}
+        </Stack>
+      </Grid>
+    </Stack>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Card gap="12">
+      <Text as="h2" typography="body" strong>
+        {title}
+      </Text>
+      {children}
+    </Card>
+  );
+}
+
+function Conditions({ client, deal: { conditions, purpose, note } }: { client: DawneerClient; deal: Deal }) {
+  const { regions } = conditions;
+  const nameOf = useRegionNames(client, regions);
+  const { categories, price, land, building } = wanted(conditions);
+  const names = regions.map(nameOf);
+  return (
+    <Section title="조건">
+      <InfoList
+        rows={[
+          ["쓸 일", PURPOSE[purpose]],
+          [
+            "지역",
+            regions.length === 0 ? "어디든" : names.includes(undefined) ? "이름을 불러오는 중입니다" : names.join(", "),
+          ],
+          ["종류", categories],
+          ["매매가", price ?? "정하지 않음"],
+          land !== undefined && ["토지 면적", land],
+          building !== undefined && ["건물 면적", building],
+          note !== null && [
+            "담당자에게 한 말",
+            <Text key="note" lines>
+              {note}
+            </Text>,
+          ],
+        ]}
+      />
+    </Section>
+  );
+}
+
+function Sent({ deal, acts, record, me }: Part) {
+  const sent = deal.listings.filter((listing) => listing.sent).length;
+  return (
+    <Section title={sent > 0 ? `보낸 매물 ${sent}개` : "보낸 매물"}>
+      {deal.listings.length === 0 ? (
+        <Text typography="body-small" color="tertiary">
+          아직 보낸 매물이 없습니다.
+        </Text>
+      ) : (
+        <Table
+          label="보낸 매물"
+          rows={deal.listings}
+          rowKey={({ listing_id }) => listing_id}
+          columns={[
+            {
+              title: "매물",
+              rowHeader: true,
+              wide: true,
+              cell: ({ card, listing_id }) =>
+                card ? (
+                  <Stack gap="4" align="start">
+                    <TextButton href={`${me.gongzzang}/listings/${listing_id}`} newWindow>
+                      {cardTitle(card)}
+                    </TextButton>
+                    <Text typography="caption" color="tertiary">
+                      {cardSize(card)}
+                    </Text>
+                  </Stack>
+                ) : (
+                  <Text color="tertiary">지금은 볼 수 없는 매물</Text>
+                ),
+            },
+            {
+              title: "구분",
+              nowrap: true,
+              cell: ({ card }) =>
+                card && <Badge color={HANDLED_BY[card.handled_by][1]}>{HANDLED_BY[card.handled_by][0]}</Badge>,
+            },
+            { title: "보낸 날", nowrap: true, cell: ({ sent_at }) => formatDay(sent_at) },
+            {
+              title: "매수자의 대답",
+              cell: ({ answer, seen, sent: still }) =>
+                answer ? ANSWER[answer] : <Text color="tertiary">{still ? (seen ? "봤고, 아직 답이 없음" : "아직 안 봄") : "거둠"}</Text>,
+            },
+            {
+              title: "할 일",
+              untitled: true,
+              align: "end",
+              nowrap: true,
+              drops: true,
+              cell: ({ card, listing_id, sent: still, answer }) =>
+                acts &&
+                still &&
+                !answer && (
+                  <ConfirmAction
+                    size="s"
+                    label="거두기"
+                    title="보낸 매물을 거둡니까?"
+                    now={[["매물", card ? cardTitle(card) : "지금은 볼 수 없는 매물"]]}
+                    effects={["매수자는 이 매물을 더 볼 수 없습니다.", "다시 보낼 수 있습니다."]}
+                    seen={deal.version}
+                    onConfirm={() => record(deal, { kind: "unsent", listing_id }, "보낸 매물을 거뒀습니다")}
+                    refusal={dealRefusal}
+                  />
+                ),
+            },
+          ]}
+        />
+      )}
+      {acts && !deal.suspended && (
+        <Stack align="start">
+          <Button
+            onPress={() => {
+              window.location.hash = `/deals/${deal.request_id}/send`;
+            }}
+          >
+            매물 골라 보내기
+          </Button>
+        </Stack>
+      )}
+    </Section>
+  );
+}
+
+function Steps({ deal, me }: { deal: Deal; me: SessionInfo }) {
+  const cards = new Map(deal.listings.map(({ listing_id, card }) => [listing_id, card]));
+  const listing = (id: string) => {
+    const card = cards.get(id);
+    return card ? cardTitle(card) : "지금은 볼 수 없는 매물";
+  };
+  return (
+    <Section title="한 일">
+      <List>
+        {deal.steps.map((step, at) => (
+          <ListRow
+            key={deal.steps.length - at}
+            name={formatTime(step.recorded_at)}
+            title={stepText(step, me, listing)}
+            {...(step.words ? { note: step.words } : {})}
+          />
+        ))}
+      </List>
+    </Section>
+  );
+}
+
+function Contact({ client, deal, acts, record, me }: Part & { client: DawneerClient }) {
+  const open = deal.status !== "ended";
+  // Kept by this screen alone: gone when it closes.
+  const contact = useMutation({ mutationFn: () => client.dealContact(deal.request_id), gcTime: 0 });
+  const unconsented = contact.error instanceof ApiError && contact.error.reason === "consent_required";
+  const quick = useMutation({
+    mutationFn: ({ what, said, words }: { what: DealWork; said: string; words?: string }) => record(deal, what, said, words),
+  });
+  const doing = (kind: DealWork["kind"], reached?: boolean) =>
+    quick.isPending &&
+    quick.variables.what.kind === kind &&
+    (quick.variables.what.kind !== "called" || quick.variables.what.reached === reached);
+  const [day, setDay] = useState<string | undefined>(deal.next_contact_on ?? undefined);
+  const [memo, setMemo] = useState("");
+  const planned = deal.next_contact_on ?? undefined;
+  const mine = deal.assigned_to === me.sub;
+  const who = deal.assigned_to ? staffName(deal.assigned_to, me) : "없음";
+
+  const plan = () => {
+    if (day && day <= koreaToday()) return toast("내일부터의 날을 골라 주세요");
+    quick.mutate({
+      what: { kind: "next_contact", on: day ?? null },
+      said: day ? "다음에 연락할 날을 정했습니다" : "다음에 연락할 날을 지웠습니다",
+    });
+  };
+  const note = () => {
+    const words = memo.trim();
+    if (!words) return toast("메모를 적어 주세요");
+    quick.mutate({ what: { kind: "memo" }, said: "메모를 남겼습니다", words }, { onSuccess: () => setMemo("") });
+  };
+
+  return (
+    <Section title="맡은 사람과 연락">
+      <InfoList
+        rows={[
+          ["맡은 사람", who],
+          open && contact.data && ["의뢰한 회원", contact.data.name],
+          open && contact.data && ["휴대폰", contact.data.phone],
+          open && !acts && ["다음에 연락할 날", planned ? formatDay(planned) : "정하지 않음"],
+        ]}
+      />
+      {open && (
+        <Stack row gap="8" wrap>
+          {acts && !mine && (
+            <ConfirmAction
+              main={!deal.assigned_to}
+              label={deal.assigned_to ? "넘겨받기" : "내가 맡기"}
+              title={deal.assigned_to ? "이 의뢰를 넘겨받습니까?" : "이 의뢰를 맡습니까?"}
+              now={[
+                ["의뢰", `매수 ${deal.number}`],
+                ["지금 맡은 사람", who],
+              ]}
+              effects={["맡은 사람이 나로 바뀝니다.", "같은 회원의 열린 의뢰도 함께 옮겨집니다."]}
+              seen={deal.version}
+              onConfirm={() => record(deal, { kind: "assigned" }, "의뢰를 맡았습니다")}
+              refusal={dealRefusal}
+            />
+          )}
+          {!contact.data && (
+            <Button color="neutral" variant="weak" loading={contact.isPending} onPress={() => contact.mutate()}>
+              연락처 보기
+            </Button>
+          )}
+          {acts && (
+            <>
+              <Button
+                color="neutral"
+                variant="weak"
+                loading={doing("called", true)}
+                onPress={() => quick.mutate({ what: { kind: "called", reached: true }, said: "통화한 것을 적었습니다" })}
+              >
+                통화함
+              </Button>
+              <Button
+                color="neutral"
+                variant="weak"
+                loading={doing("called", false)}
+                onPress={() => quick.mutate({ what: { kind: "called", reached: false }, said: "받지 않은 것을 적었습니다" })}
+              >
+                안 받음
+              </Button>
+            </>
+          )}
+        </Stack>
+      )}
+      {unconsented ? (
+        <Alert color="yellow" icon="lock">
+          {CONSENT_PENDING}
+        </Alert>
+      ) : (
+        contact.error && (
+          <Text role="alert" typography="body-small" color="danger">
+            {dealRefusal(contact.error)}
+          </Text>
+        )
+      )}
+      {open && (
+        <Text typography="caption" color="tertiary">
+          연락처는 볼 때마다 누가 보았는지 기록이 남습니다.
+        </Text>
+      )}
+      {acts && (
+        <>
+          <Stack row gap="8" wrap align="center">
+            <DatePicker label="다음에 연락할 날" value={day} onChange={setDay} />
+            {day !== planned && (
+              <Button size="s" color="neutral" variant="weak" loading={doing("next_contact")} onPress={plan}>
+                {day ? "이 날로 정하기" : "날 지우기"}
+              </Button>
+            )}
+          </Stack>
+          <MultilineTextField label="메모" help="의뢰 담당과 관리자만 봅니다" value={memo} onChange={setMemo} />
+          <Stack align="start">
+            <Button color="neutral" variant="weak" loading={doing("memo")} onPress={note}>
+              메모 남기기
+            </Button>
+          </Stack>
+        </>
+      )}
+      {quick.error && (
+        <Text role="alert" typography="body-small" color="danger">
+          {dealRefusal(quick.error)}
+        </Text>
+      )}
+    </Section>
+  );
+}
+
+function Close({ deal, record }: Part) {
+  const [why, setWhy] = useState<DealClosing>();
+  return (
+    <Section title="끝내기">
+      <Stack align="start">
+        <ConfirmAction
+          danger
+          label="의뢰 끝내기"
+          title="이 의뢰를 끝냅니까?"
+          effects={[
+            "끝난 의뢰는 다시 열 수 없습니다. 회원이 새로 의뢰해야 합니다.",
+            "보낸 매물과 연락처 보기가 바로 닫힙니다.",
+          ]}
+          seen={deal.version}
+          memo="메모"
+          memoHelp="의뢰 담당과 관리자만 봅니다"
+          memoOptional
+          onConfirm={async (memo) => {
+            if (why) await record(deal, { kind: "ended", reason: why }, "의뢰를 끝냈습니다", memo);
+          }}
+          refusal={dealRefusal}
+        >
+          <RadioCards
+            label="끝내는 이유"
+            value={why}
+            onChange={setWhy}
+            check={why ? undefined : "이유를 골라 주세요"}
+            items={CLOSING}
+          />
+        </ConfirmAction>
+      </Stack>
+    </Section>
+  );
+}

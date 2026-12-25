@@ -422,6 +422,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
         identity_base: Url::parse(&identity_base)?,
         listing_base: Url::parse(&listing_base)?,
         document_origin: Url::parse("https://documents.example.test")?,
+        gongzzang: Url::parse("https://site.example.test/")?.origin(),
         web_dir,
         database_url: None,
     };
@@ -592,6 +593,7 @@ async fn sign_in(
     let body = body_json(session).await?;
     assert_eq!(body["name"], "Synthetic Steward");
     assert_eq!(body["roles"], json!(["Admin"]), "the menus go by these");
+    assert_eq!(body["gongzzang"], "https://site.example.test");
     assert!(
         body.get("access_token").is_none(),
         "the browser never sees a token"

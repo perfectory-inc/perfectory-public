@@ -9,6 +9,7 @@ const SESSION: SessionInfo = {
 	email: "s@example.test",
 	roles: [],
 	csrf: "csrf-value",
+	gongzzang: "https://site.example.test",
 	ends_in_seconds: 1800,
 };
 const ID = "00000000-0000-5000-8000-000000000001";
@@ -66,6 +67,13 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	staffInquiries: (c) => c.staffInquiries(),
 	parcelOfPlace: (c) => c.parcelOfPlace(ID),
 	staffInquiry: (c) => c.staffInquiry(ID),
+	deals: (c) => c.deals({}),
+	deal: (c) => c.deal(ID),
+	dealCandidates: (c) => c.dealCandidates(ID, { match: "all" }),
+	dealContact: (c) => c.dealContact(ID),
+	sendDealListing: (c) => c.sendDealListing(ID, ID),
+	recordDealStep: (c) => c.recordDealStep(ID, 1, { kind: "memo" }, "x"),
+	regions: (c) => c.regions(["9999900000"]),
 	mayDo: (c) => c.mayDo("foundation.lineage", "review"),
 	staffAccounts: (c) => c.staffAccounts(),
 	inviteStaff: (c) => c.inviteStaff({} as never),
@@ -92,7 +100,7 @@ describe("relayed routes", () => {
 		const client = new DawneerClient(SESSION, fetchImpl);
 
 		const methods = Object.getOwnPropertyNames(DawneerClient.prototype).filter(
-			(name) => name !== "constructor" && name !== "call",
+			(name) => !["constructor", "call", "once"].includes(name),
 		);
 		expect(
 			Object.keys(CALLS).sort(),
