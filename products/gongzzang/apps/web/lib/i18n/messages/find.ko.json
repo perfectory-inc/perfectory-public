@@ -85,6 +85,7 @@
     },
     "sale": {
       "name": "경매 · 공매",
+      "more": "{count, number}개 더 보기",
       "count": "경매 · 공매 {count}건",
       "way": {
         "court": "경매",

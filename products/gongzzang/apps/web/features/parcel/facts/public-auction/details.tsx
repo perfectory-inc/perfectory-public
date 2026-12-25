@@ -374,14 +374,17 @@ function Days({ t, sale: { rounds, at: round } }: { t: Translate; sale: OnbidSal
       <SourceTable
         label={t("tables.rounds")}
         heads={[t("heads.round"), t("lowestBid"), t("bidPeriod"), t("heads.wait")]}
-        rows={rounds.map((one) => [
-          one.pbct_nsq == null ? UNSAID : t("round", { sequence: Number(one.pbct_nsq) }),
-          one.lowest_bid_price_krw != null && formatPrice(one.lowest_bid_price_krw),
-          [one.bid_begins_at, one.bid_ends_at]
-            .flatMap((day) => (day ? [kst(day)] : []))
-            .join(" ~ "),
-          waits(waitOf(one).wait),
-        ])}
+        // 새 회차가 먼저예요. 스무 줄만 보일 때 지금 회차가 뒤에 숨지 않아요.
+        rows={rounds
+          .toReversed()
+          .map((one) => [
+            one.pbct_nsq == null ? UNSAID : t("round", { sequence: Number(one.pbct_nsq) }),
+            one.lowest_bid_price_krw != null && formatPrice(one.lowest_bid_price_krw),
+            [one.bid_begins_at, one.bid_ends_at]
+              .flatMap((day) => (day ? [kst(day)] : []))
+              .join(" ~ "),
+            waits(waitOf(one).wait),
+          ])}
       />
       <Written
         rows={[
