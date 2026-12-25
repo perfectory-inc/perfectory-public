@@ -177,7 +177,7 @@ impl From<ReportRow> for Report {
 
 /// The columns of a [`ReportRow`].
 const REPORT: &str = "SELECT r.report_id, r.listing_id, r.listing_version, r.reporter_member_id, r.owner_member_id, \
-     coalesce(r.organization_id, r.brokerage_id, r.business_id) AS organization_id, r.reason, r.memo, r.reported_at, \
+     r.organization_id, r.reason, r.memo, r.reported_at, \
      (SELECT count(*) FROM listing.listing_report o WHERE o.listing_id = r.listing_id) AS reports_of_listing, \
      d.decision, d.note, d.restrict_until, d.decided_by, d.decided_at \
      FROM listing.listing_report r LEFT JOIN listing.listing_report_decision d USING (report_id) ";
