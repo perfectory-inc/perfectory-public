@@ -571,6 +571,7 @@ async fn a_member_of_two_businesses_answers_about_what_each_has() -> TestResult 
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
 async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> TestResult {
     run_in_production_database("talk_photos", |admin| async move {
         let talk = Talk::new(admin).await?;
@@ -597,12 +598,12 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
             "{wide}"
         );
         // One a phone took held upright stands upright.
-        let (_, tall) = upload(buyer, held_upright(&photo(600, 300)?)).await?;
+        let (_, turned) = upload(buyer, held_upright(&photo(600, 300)?)).await?;
         assert_eq!(
-            (&tall["width"], &tall["height"]),
+            (&turned["width"], &turned["height"]),
             (&json!(300), &json!(600))
         );
-        let [wide_id, tall_id] = [&wide, &tall].map(|photo| photo["photo_id"].clone());
+        let [wide_id, tall_id] = [&wide, &turned].map(|photo| photo["photo_id"].clone());
         let one = format!("{photos}/{}", wide_id.as_str().ok_or("no id")?);
         assert_eq!(code(&rig.get(buyer, &one).await?), (404, "no_such_photo"));
         let files = rig.papers.names(Area::Said);
@@ -621,7 +622,7 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
         let (status, sent) = say(buyer, key, "", &both).await?;
         assert_eq!(
             (status, &sent["photos"]),
-            (200, &json!([tall, wide])),
+            (200, &json!([turned, wide])),
             "{sent}"
         );
         assert_eq!(say(buyer, key, "", &both).await?.1, sent);
@@ -642,7 +643,11 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
             (422, "too_many_photos")
         );
         let (_, page) = rig.get(broker, &messages).await?;
-        assert_eq!(page["messages"][1]["photos"], json!([tall, wide]), "{page}");
+        assert_eq!(
+            page["messages"][1]["photos"],
+            json!([turned, wide]),
+            "{page}"
+        );
         assert_eq!(page["messages"].as_array().map(Vec::len), Some(2));
         let (_, listed) = rig.get(broker, PATH).await?;
         let last = &listed["items"][0]["last_message"];
