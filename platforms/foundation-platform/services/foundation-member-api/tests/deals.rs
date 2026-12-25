@@ -96,6 +96,22 @@ impl Deals {
         rows::publish(&self.rig.admin, &json!([terms])).await
     }
 
+    /// How many requests a draft with `change` made to the brokerage's line says it would stop.
+    async fn would_stop(&self, at: usize, change: &Value) -> TestResult<i64> {
+        let mut terms = rows::third_party(&format!("third-party-draft-{at}"), "2999-01-01");
+        for (field, value) in change.as_object().ok_or("no change")? {
+            terms["recipients"][0][field] = value.clone();
+        }
+        let (status, draft) = self.rig.post(&self.admin, "/v1/staff/terms", terms).await?;
+        assert_eq!(status, 201, "{draft}");
+        let (_, drafts) = self.rig.get(&self.admin, "/v1/staff/terms").await?;
+        let listed = drafts
+            .as_array()
+            .and_then(|drafts| drafts.iter().find(|d| d["draft_id"] == draft["draft_id"]))
+            .ok_or("the draft is not listed")?;
+        Ok(listed["deal_requests"].as_i64().ok_or("no number")?)
+    }
+
     async fn agrees_to(&self, terms_id: &str) -> TestResult {
         let said = json!({ "terms_id": terms_id, "given": true });
         let (status, body) = self.rig.post(&self.theirs, "/v1/me/consents", said).await?;
@@ -787,12 +803,19 @@ async fn terms_that_give_the_brokerage_no_more_than_was_agreed_stop_nothing() ->
             (json!({ "items": ["이름"] }), true),
             (json!({ "items": ["이름", "연락처", "이메일"] }), false),
             (json!({ "items": ["연락처", "이름"] }), true),
+            (json!({ "name": "합성 다른 이름" }), false),
             (json!({ "purpose": "합성 다른 목적" }), false),
             (json!({ "retention": "합성 다른 기간" }), false),
-            (json!({ "name": "합성 다른 이름" }), false),
         ];
         for (at, (change, goes_on)) in changes.iter().enumerate() {
             let from = format!("2001-01-{:02}", at + 2);
+            if deals.mine(request_id).await?["request"]["must_agree_again"].is_null() {
+                assert_eq!(
+                    deals.would_stop(at, change).await?,
+                    i64::from(!goes_on),
+                    "{change}"
+                );
+            }
             deals
                 .publish(&format!("third-party-{at}"), &from, change)
                 .await?;
