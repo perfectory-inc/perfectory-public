@@ -33,7 +33,6 @@ use foundation_outbox::object_storage::{WorkStoreSettings, DEAL_COPY, PARCEL_COP
 use foundation_shared_kernel::settings::non_blank;
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
-use tokio::sync::Semaphore;
 use tower_http::timeout::TimeoutLayer;
 use utoipa::OpenApi;
 
@@ -48,8 +47,6 @@ const INDEX_CONTRACT: &str = include_str!("../../../config/search-index.contract
 /// The edge contract: where a parcel's baked document is served.
 const CONNECTIONS_CONTRACT: &str = include_str!("../../../config/r2-connections.contract.json");
 
-/// Reads of the copy at once; the next waits its turn. The edge's allowance is each visitor's, not the sum's.
-const COPY_READS: usize = 16;
 /// The longest a request takes, its wait for a turn included; the read it waits on is stopped (`copy::Opened::read`).
 const REQUEST_LIMIT: Duration = Duration::from_secs(3);
 
@@ -195,8 +192,6 @@ pub struct AppState {
     copy: copy::Copy,
     /// The factory deals' copy; none until their lane's first run.
     deals: copy::Copy,
-    /// The turns to read the copy (`COPY_READS`).
-    reads: Arc<Semaphore>,
     copy_tables: Arc<[String]>,
     first_copy: Arc<Path>,
     first_deals: Arc<Path>,
@@ -271,7 +266,6 @@ impl AppState {
             kinds: contract.kinds.into(),
             copy,
             deals,
-            reads: Arc::new(Semaphore::new(COPY_READS)),
             copy_tables,
             first_copy: parcels_path.into(),
             first_deals: deals_path.into(),
