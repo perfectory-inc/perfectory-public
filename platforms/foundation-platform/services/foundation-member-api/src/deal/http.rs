@@ -16,7 +16,7 @@ use super::{
     store::{self, DealNotice, Step},
     Actor, Again, Card, Conditions, EndReason, Purpose, Said, Status, Words, ACTION, WORDS,
 };
-use crate::{refusal::Reason, staff::is_member, vault::Vault, Answer, AppState};
+use crate::{conversation, refusal::Reason, staff::is_member, vault::Vault, Answer, AppState};
 
 /// 새 의뢰.
 // No `Debug`: the note is the member's own words.
@@ -32,6 +32,8 @@ pub struct NewDealRequest {
     pub note: Option<String>,
     /// 회원이 본 요율과 문구의 판(`GET /v1/deal-notice` 의 `version`).
     pub notice_version: i32,
+    /// 중개를 맡기는 직거래 매물. 열린 의뢰가 있으면 새로 만들지 않고 가장 새 의뢰에 더하며, 그때 나머지 칸은 쓰지 않는다.
+    pub listing_id: Option<Uuid>,
 }
 
 /// 의뢰 고치기. 보낸 것이 전부이고, 뺀 조건은 없어진다.
@@ -56,6 +58,8 @@ pub struct NewDealAnswer {
     pub listing_id: Uuid,
     /// 답. 바꿀 수 있고 새 답이 맞다.
     pub answer: Said,
+    /// 중개를 맡길 때(`broker`)만, 회원이 본 요율과 문구의 판(`GET /v1/deal-notice` 의 `version`).
+    pub notice_version: Option<i32>,
 }
 
 /// 다시 동의하기.
@@ -107,7 +111,7 @@ pub struct DealRequestDetail {
     /// 담당자에게 한 말.
     #[schema(required = true)]
     pub note: Option<String>,
-    /// 받은 매물들, 새로 받은 것부터.
+    /// 받은 매물과 중개를 맡긴 매물들, 새것부터.
     pub listings: Vec<DealListing>,
 }
 
@@ -119,9 +123,11 @@ pub struct DealListing {
     /// 카드. 거래되었거나 내렸거나 담당자가 거두어 지금은 볼 수 없으면 null.
     #[schema(required = true)]
     pub card: Option<Card>,
+    /// 회원이 스스로 찾아 중개를 맡겼다. 담당자가 보낸 것이 아니다.
+    pub by_member: bool,
     /// 아직 보지 않았다.
     pub new: bool,
-    /// 받은 때.
+    /// 받거나 맡긴 때.
     pub sent_at: DateTime<Utc>,
     /// 나의 답.
     #[schema(required = true)]
@@ -155,6 +161,7 @@ impl From<store::Sent> for DealListing {
         Self {
             listing_id: sent.listing_id,
             card: sent.card.map(|card| card.0),
+            by_member: sent.by_member,
             new: !sent.seen,
             sent_at: sent.sent_at,
             answer: sent.answer,
@@ -271,13 +278,13 @@ async fn unconsented(
         .is_none_or(|required| !required.is_empty()))
 }
 
-/// The terms `member_id` agreed to with the notice in force, whose version they name: refused while anything is left.
+/// The notice in force, whose version `member_id` names and whose terms they agreed to: refused while anything is left.
 async fn agreed(
     state: &AppState,
     tx: &mut sqlx::PgConnection,
     member_id: Uuid,
     notice_version: i32,
-) -> Answer<String> {
+) -> Answer<DealNotice> {
     let notice = store::notice(tx).await?.ok_or(Reason::DealsUnready)?;
     let left = unconsented(state, tx, Some(member_id)).await?;
     if !store::callable(tx, member_id).await? {
@@ -289,10 +296,89 @@ async fn agreed(
     if notice.version != notice_version {
         return Err(Reason::NoticeChanged.into());
     }
-    Ok(notice.terms_id)
+    Ok(notice)
 }
 
-/// 공장 찾기 도움받기를 의뢰한다. 개수에 한도가 없고, 열린 의뢰가 있으면 같은 담당자가 맡는다.
+/// Leaves `listing_id`, among those of the open request `row`, to the brokerage at the fee of `notice`, which its member
+/// agreed to: a request that waited for that goes on. Whether they answered otherwise before.
+async fn leave(
+    tx: &mut sqlx::PgConnection,
+    row: &store::Row,
+    listing_id: Uuid,
+    notice: &DealNotice,
+    idempotency_key: Option<Uuid>,
+) -> Answer<bool> {
+    if row.must_agree_again().is_some() {
+        store::agree(tx, row.request_id, (notice.version, &notice.terms_id)).await?;
+    }
+    let changed = store::answer(tx, row.request_id, listing_id, Said::Broker).await?;
+    if changed {
+        let detail = serde_json::json!({
+            "answer": Said::Broker, "notice_version": notice.version, "fee_percent": notice.fee_percent,
+        });
+        let step = Step {
+            listing_id: Some(listing_id),
+            detail,
+            idempotency_key,
+            ..Step::of("answered", Actor::Member)
+        };
+        store::record(tx, row.request_id, &step).await?;
+    }
+    Ok(changed)
+}
+
+/// Whether `member_id` may leave `listing_id` to the brokerage: they see it now, another lists it themselves, and it is for
+/// sale.
+async fn may_leave(tx: &mut sqlx::PgConnection, member_id: Uuid, listing_id: Uuid) -> Answer<()> {
+    let contact = conversation::store::contact(tx, member_id, listing_id)
+        .await?
+        .ok_or(Reason::NoSuchListing)?;
+    if contact.own {
+        return Err(Reason::OwnListing.into());
+    }
+    let card = store::offered(tx, listing_id)
+        .await?
+        .ok_or(Reason::NotOffered)?;
+    if !rules::takes(card.handled_by, Said::Broker) {
+        return Err(Reason::ValuesInvalid.into());
+    }
+    Ok(())
+}
+
+/// Keeps `asked` as `member_id`'s new request, agreed to with `notice`; or, when it is to leave a listing to the
+/// brokerage and they have one open, puts that listing there: one deal is one request.
+async fn begun(
+    tx: &mut sqlx::PgConnection,
+    member_id: Uuid,
+    asked: &store::Asked<'_>,
+    (notice, listing_id): (&DealNotice, Option<Uuid>),
+    idempotency_key: Uuid,
+) -> Answer<(StatusCode, Uuid)> {
+    let open = if listing_id.is_some() {
+        store::newest_open(tx, member_id).await?
+    } else {
+        None
+    };
+    let (status, news, row) = if let Some(row) = open {
+        (StatusCode::OK, "deal_answered", row)
+    } else {
+        let agreed = (notice.version, notice.terms_id.as_str());
+        let request_id = store::ask(tx, member_id, asked, agreed, idempotency_key).await?;
+        store::tell_member(tx, "deal_request_received", request_id).await?;
+        let row = store::one(tx, request_id)
+            .await?
+            .context("a request just made is gone")?;
+        (StatusCode::CREATED, "deal_request_new", row)
+    };
+    if let Some(listing_id) = listing_id {
+        store::find(tx, row.request_id, listing_id).await?;
+        leave(tx, &row, listing_id, notice, Some(idempotency_key)).await?;
+    }
+    store::tell_brokerage(tx, news, row.request_id).await?;
+    Ok((status, row.request_id))
+}
+
+/// 공장 찾기 도움받기를 의뢰한다. 개수에 한도가 없고, 열린 의뢰가 있으면 같은 담당자가 맡는다. `listing_id` 를 적으면 그 직거래 매물의 중개를 맡긴다.
 #[utoipa::path(
     post,
     path = "/v1/me/deal-requests",
@@ -301,11 +387,12 @@ async fn agreed(
     request_body = NewDealRequest,
     responses(
         (status = 201, description = "의뢰가 접수됐다.", body = DealRequestDetail),
-        (status = 200, description = "같은 열쇠로 이미 만든 의뢰.", body = DealRequestDetail),
+        (status = 200, description = "같은 열쇠로 이미 만든 의뢰, 또는 매물을 더한 열린 의뢰.", body = DealRequestDetail),
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "본인인증을 하지 않았거나 휴대폰 번호가 없다(`not_verified`), 정보를 넘기는 데 동의하지 않았다(`consent_required`: 남은 약관은 `GET /v1/me/consents/actions/deal_request`)."),
-        (status = 409, description = "요율이나 문구가 바뀌었다(`notice_changed`). `GET /v1/deal-notice` 를 다시 읽어 보인다."),
-        (status = 422, description = "조건이 맞지 않다."),
+        (status = 404, description = "맡기려는 매물이 지금 볼 수 있는 매물이 아니다(`no_such_listing`)."),
+        (status = 409, description = "요율이나 문구가 바뀌었거나(`notice_changed`: `GET /v1/deal-notice` 를 다시 읽어 보인다), 나의 매물이거나(`own_listing`), 파는 매물이 아니다(`not_offered`)."),
+        (status = 422, description = "조건이 맞지 않거나, 직거래가 아닌 매물의 중개를 맡겼다."),
         (status = 503, description = "아직 의뢰를 받지 않는다(`deals_unready`)."),
     )
 )]
@@ -333,17 +420,23 @@ pub(crate) async fn ask(
     let (status, request_id) = if let Some(request_id) = before {
         (StatusCode::OK, request_id)
     } else {
-        let terms = agreed(&state, &mut tx, member_id, new.notice_version).await?;
+        if let Some(listing_id) = new.listing_id {
+            may_leave(&mut tx, member_id, listing_id).await?;
+        }
+        let notice = agreed(&state, &mut tx, member_id, new.notice_version).await?;
         let asked = store::Asked {
             purpose: new.purpose,
             conditions: &new.conditions,
             words: &words,
         };
-        let agreed = (new.notice_version, terms.as_str());
-        let request_id = store::ask(&mut tx, member_id, &asked, agreed, idempotency_key).await?;
-        store::tell_member(&mut tx, "deal_request_received", request_id).await?;
-        store::tell_brokerage(&mut tx, "deal_request_new", request_id).await?;
-        (StatusCode::CREATED, request_id)
+        begun(
+            &mut tx,
+            member_id,
+            &asked,
+            (&notice, new.listing_id),
+            idempotency_key,
+        )
+        .await?
     };
     tx.commit().await?;
     Ok((status, Json(theirs(&state, member_id, request_id).await?)))
@@ -480,8 +573,8 @@ pub(crate) async fn agree(
         .must_agree_again()
         .is_some()
     {
-        let terms = agreed(&state, &mut tx, member_id, notice_version).await?;
-        store::agree(&mut tx, request_id, (notice_version, &terms)).await?;
+        let notice = agreed(&state, &mut tx, member_id, notice_version).await?;
+        store::agree(&mut tx, request_id, (notice.version, &notice.terms_id)).await?;
         store::tell_brokerage(&mut tx, "deal_request_new", request_id).await?;
     }
     tx.commit().await?;
@@ -506,7 +599,7 @@ pub(crate) async fn see(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// 받은 매물에 답한다.
+/// 받은 매물에 답한다. 직거래 매물의 중개를 맡겼다가(`broker`) 다른 답을 하면 담당자가 올린 사람에게 하던 연락이 멈춘다.
 #[utoipa::path(
     post,
     path = "/v1/me/deal-requests/{request_id}/answers",
@@ -515,9 +608,11 @@ pub(crate) async fn see(
     request_body = NewDealAnswer,
     responses(
         (status = 200, description = "답한 뒤의 의뢰.", body = DealRequestDetail),
+        (status = 403, description = "중개를 맡기는데 정보를 넘기는 지금 약관에 동의하지 않았거나(`consent_required`) 휴대폰 번호가 없다(`not_verified`)."),
         (status = 404, description = "나의 의뢰가 아니다."),
-        (status = 409, description = "끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이다(`not_offered`)."),
-        (status = 422, description = "직거래 매물에는 보러 가겠다고 답할 수 없다."),
+        (status = 409, description = "끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이거나(`not_offered`), 중개를 맡기는데 요율이나 문구가 바뀌었다(`notice_changed`)."),
+        (status = 422, description = "직거래 매물에는 보러 가겠다고 답할 수 없고, 직거래 매물의 중개만 맡길 수 있다. 중개를 맡기면서 `notice_version` 이 없다. `direct` 를 보냈다."),
+        (status = 503, description = "중개를 맡기는데 아직 의뢰를 받지 않는다(`deals_unready`)."),
     )
 )]
 pub(crate) async fn answer(
@@ -528,7 +623,7 @@ pub(crate) async fn answer(
 ) -> Answer<Json<DealRequestDetail>> {
     let (member_id, listing_id) = (caller.member_id, new.listing_id);
     let mut tx = state.pool.begin().await?;
-    open_to(&mut tx, member_id, request_id).await?;
+    let row = open_to(&mut tx, member_id, request_id).await?;
     if !store::is_sent(&mut tx, request_id, listing_id).await? {
         return Err(Reason::NotOffered.into());
     }
@@ -538,7 +633,13 @@ pub(crate) async fn answer(
     if !rules::takes(card.handled_by, new.answer) {
         return Err(Reason::ValuesInvalid.into());
     }
-    if store::answer(&mut tx, request_id, listing_id, new.answer).await? {
+    if new.answer == Said::Broker {
+        let named = new.notice_version.ok_or(Reason::ValuesInvalid)?;
+        let notice = agreed(&state, &mut tx, member_id, named).await?;
+        if leave(&mut tx, &row, listing_id, &notice, None).await? {
+            store::tell_brokerage(&mut tx, "deal_answered", request_id).await?;
+        }
+    } else if store::answer(&mut tx, request_id, listing_id, new.answer).await? {
         let step = Step {
             listing_id: Some(listing_id),
             detail: serde_json::json!({ "answer": new.answer }),

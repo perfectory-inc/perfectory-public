@@ -5,6 +5,7 @@
 
 pub mod http;
 pub mod rules;
+pub mod seller;
 pub mod staff;
 pub mod store;
 
@@ -129,6 +130,10 @@ pub enum Again {
 pub enum Said {
     /// 보러 갈게요. 직거래 매물에는 쓰지 않는다.
     Visit,
+    /// 중개를 맡겼다. 직거래 매물에만 쓴다.
+    Broker,
+    /// 올린 사람에게 직접 연락했다. 화면이 보내지 않는다: 직거래 매물에 첫 글을 보내면(`POST /v1/me/conversations`) 적힌다.
+    Direct,
     /// 이미 보고 있는 곳이에요.
     Known,
     /// 안 맞아요.

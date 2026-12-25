@@ -17,6 +17,9 @@ use crate::{
     organization::{self, notice::BrokerageNotice},
 };
 
+/// How many owners' numbers an agent may be given in a day: past what a person calls.
+pub const SELLERS_A_DAY: i64 = 300;
+
 /// Today where the agents and the members are.
 const TODAY: &str = "(now() AT TIME ZONE 'Asia/Seoul')::date";
 
@@ -217,7 +220,7 @@ pub async fn of_member(
     .await
 }
 
-/// The request `member_id` made with `idempotency_key`.
+/// The request `member_id` made, or left another listing to, with `idempotency_key`.
 ///
 /// # Errors
 /// The store cannot be read.
@@ -227,10 +230,24 @@ pub async fn asked(
     idempotency_key: Uuid,
 ) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar(
-        "SELECT request_id FROM member.deal_request WHERE member_id = $1 AND idempotency_key = $2",
+        "SELECT r.request_id FROM member.deal_request r WHERE r.member_id = $1 AND (r.idempotency_key = $2 OR EXISTS ( \
+             SELECT FROM member.deal_request_step s WHERE s.request_id = r.request_id AND s.idempotency_key = $2))",
     )
     .bind(member_id)
     .bind(idempotency_key)
+    .fetch_optional(reads)
+    .await
+}
+
+/// The newest open request of `member_id`.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn newest_open(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Option<Row>> {
+    sqlx::query_as(&format!(
+        "{ROW} WHERE r.member_id = $1 AND r.status <> 'ended' ORDER BY r.request_id DESC LIMIT 1"
+    ))
+    .bind(member_id)
     .fetch_optional(reads)
     .await
 }
@@ -538,6 +555,8 @@ pub struct Sent {
     pub sent: bool,
     /// When.
     pub sent_at: DateTime<Utc>,
+    /// Whether the member found it themselves.
+    pub by_member: bool,
     /// Whether the member saw it.
     pub seen: bool,
     /// What they answered.
@@ -555,7 +574,7 @@ pub struct Sent {
 /// The store cannot be read.
 pub async fn sent(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Vec<Sent>> {
     sqlx::query_as(&format!(
-        "SELECT o.listing_id, o.sent, o.sent_at, o.seen_at IS NOT NULL AS seen, o.answer, o.answered_at, \
+        "SELECT o.listing_id, o.sent, o.sent_at, o.by_member, o.seen_at IS NOT NULL AS seen, o.answer, o.answered_at, \
                 (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = o.listing_id \
                     AND o.sent AND (r.status <> 'ended' OR f.visibility = 'public')) card) AS card \
          FROM member.deal_offer o JOIN member.deal_request r USING (request_id) \
@@ -566,13 +585,13 @@ pub async fn sent(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Ve
     .await
 }
 
-/// The card of `listing_id`, when it is one the brokerage may send now.
+/// The card of `listing_id`, when it is for sale and one the brokerage may send now.
 ///
 /// # Errors
 /// The store cannot be read.
 pub async fn offered(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<Option<Card>> {
     sqlx::query_as(&format!(
-        "SELECT {CARD} FROM listing.offer f WHERE f.listing_id = $1"
+        "SELECT {CARD} FROM listing.offer f WHERE f.listing_id = $1 AND f.deal_type = 'sale'"
     ))
     .bind(listing_id)
     .fetch_optional(reads)
@@ -605,7 +624,7 @@ pub async fn send(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> 
     sqlx::query(
         "INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) VALUES ($1, $2, true, now()) \
          ON CONFLICT (request_id, listing_id) DO UPDATE \
-             SET sent = true, sent_at = now(), seen_at = NULL, answer = NULL, answered_at = NULL",
+             SET sent = true, sent_at = now(), seen_at = NULL, answer = NULL, answered_at = NULL, by_member = false",
     )
     .bind(request_id)
     .bind(listing_id)
@@ -614,18 +633,92 @@ pub async fn send(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> 
     Ok(())
 }
 
-/// Takes `listing_id` back.
+/// Puts `listing_id`, which its member found themselves, among those of `request_id`, unless it is there.
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn unsend(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> sqlx::Result<()> {
+pub async fn find(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE member.deal_offer SET sent = false WHERE request_id = $1 AND listing_id = $2",
+        "INSERT INTO member.deal_offer AS o (request_id, listing_id, sent, sent_at, seen_at, by_member) \
+         VALUES ($1, $2, true, now(), now(), true) ON CONFLICT (request_id, listing_id) DO UPDATE \
+             SET sent = true, sent_at = now(), seen_at = now(), answer = NULL, answered_at = NULL, by_member = true WHERE NOT o.sent",
     )
     .bind(request_id)
     .bind(listing_id)
     .execute(tx)
     .await?;
+    Ok(())
+}
+
+/// Takes `listing_id` back; whether an agent sent it and it was not yet.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn unsend(
+    tx: &mut PgConnection,
+    request_id: Uuid,
+    listing_id: Uuid,
+) -> sqlx::Result<bool> {
+    let taken_back = sqlx::query(
+        "UPDATE member.deal_offer SET sent = false \
+         WHERE request_id = $1 AND listing_id = $2 AND sent AND NOT by_member",
+    )
+    .bind(request_id)
+    .bind(listing_id)
+    .execute(tx)
+    .await?;
+    Ok(taken_back.rows_affected() > 0)
+}
+
+/// What the member answered of `listing_id`, while it is among those of `request_id`.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn answered(
+    reads: &mut PgConnection,
+    request_id: Uuid,
+    listing_id: Uuid,
+) -> sqlx::Result<Option<Said>> {
+    let answer: Option<Option<Said>> = sqlx::query_scalar(
+        "SELECT answer FROM member.deal_offer WHERE request_id = $1 AND listing_id = $2 AND sent",
+    )
+    .bind(request_id)
+    .bind(listing_id)
+    .fetch_optional(reads)
+    .await?;
+    Ok(answer.flatten())
+}
+
+/// Writes down in the open requests of `member_id` that they wrote to who lists `listing_id` themselves, where it is among
+/// what was sent for them: the last they chose stands, so one left to the brokerage no longer is.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn wrote_to_owner(
+    tx: &mut PgConnection,
+    member_id: Uuid,
+    listing_id: Uuid,
+) -> sqlx::Result<()> {
+    let requests: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT o.request_id FROM member.deal_offer o JOIN member.deal_request r USING (request_id) \
+         JOIN listing.offer f USING (listing_id) \
+         WHERE r.member_id = $1 AND r.status <> 'ended' AND o.listing_id = $2 AND o.sent AND f.handled_by = 'direct'",
+    )
+    .bind(member_id)
+    .bind(listing_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for request_id in requests {
+        if answer(tx, request_id, listing_id, Said::Direct).await? {
+            let step = Step {
+                listing_id: Some(listing_id),
+                detail: json!({ "answer": Said::Direct }),
+                ..Step::of("answered", Actor::Member)
+            };
+            record(tx, request_id, &step).await?;
+            tell_brokerage(tx, "deal_answered", request_id).await?;
+        }
+    }
     Ok(())
 }
 
@@ -809,9 +902,10 @@ pub async fn list(
     sqlx::query_as(&format!(
         "SELECT * FROM (SELECT r.request_id, r.number, r.purpose, r.conditions, r.status, r.end_reason, r.assigned_to, \
                 r.worked_at AS waiting_since, r.next_contact_on, d.due, \
-                (SELECT count(*) FROM member.deal_offer o WHERE o.request_id = r.request_id AND o.sent) AS sent_count, \
                 (SELECT count(*) FROM member.deal_offer o \
-                  WHERE o.request_id = r.request_id AND o.sent AND o.answer IS NOT NULL) AS answered_count, \
+                  WHERE o.request_id = r.request_id AND o.sent AND NOT o.by_member) AS sent_count, \
+                (SELECT count(*) FROM member.deal_offer o \
+                  WHERE o.request_id = r.request_id AND o.sent AND NOT o.by_member AND o.answer IS NOT NULL) AS answered_count, \
                 (SELECT count(*) FROM member.conversation c JOIN member.conversation_message w USING (conversation_id) \
                   WHERE c.request_id = r.request_id AND w.side = 'seeker' AND w.number > c.holder_read) AS unread_messages, \
                 coalesce(m.suspended_until > now(), false) AS suspended, \
@@ -1005,4 +1099,49 @@ pub async fn contact(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<
     .bind(member_id)
     .fetch_optional(reads)
     .await
+}
+
+/// Whose number an agent may be given for `listing_id`: who lists it themselves, while they agreed to that.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn seller(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar("SELECT member_id FROM listing.seller_to_call WHERE listing_id = $1")
+        .bind(listing_id)
+        .fetch_optional(reads)
+        .await
+}
+
+/// Counts that `staff_id` is given the number of `seller_id`, who lists `listing_id`, for `request_id`: false, and not
+/// counted, once they were given [`SELLERS_A_DAY`] others' today.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn look(
+    tx: &mut PgConnection,
+    staff_id: &str,
+    (request_id, listing_id): (Uuid, Uuid),
+    seller_id: Uuid,
+) -> sqlx::Result<bool> {
+    let others: i64 = sqlx::query_scalar(&format!(
+        "SELECT count(DISTINCT o.owner_member_id) FROM member.seller_look k JOIN listing.listing_of o USING (listing_id) \
+         WHERE k.staff_id = $1 AND k.looked_on = {TODAY} AND o.owner_member_id <> $2"
+    ))
+    .bind(staff_id)
+    .bind(seller_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if others >= SELLERS_A_DAY {
+        return Ok(false);
+    }
+    sqlx::query(&format!(
+        "INSERT INTO member.seller_look (staff_id, looked_on, request_id, listing_id) \
+         VALUES ($1, {TODAY}, $2, $3) ON CONFLICT DO NOTHING"
+    ))
+    .bind(staff_id)
+    .bind(request_id)
+    .bind(listing_id)
+    .execute(tx)
+    .await?;
+    Ok(true)
 }

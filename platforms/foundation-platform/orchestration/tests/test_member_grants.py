@@ -56,8 +56,8 @@ MEMBER_REWRITES = {
     "ON TABLE member.document_reading TO foundation_member",
     "GRANT UPDATE (version, purpose, conditions, status, end_reason, assigned_to, next_contact_on, worked_at, ended_at, "
     "notice_version, terms_id) ON TABLE member.deal_request TO foundation_member",
-    "GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at) ON TABLE member.deal_offer TO foundation_member",
-    "GRANT UPDATE (holder_organization_id, last_number, seeker_read, holder_read, closed_by, blocked_by_seeker, "
+    "GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at, by_member) ON TABLE member.deal_offer TO foundation_member",
+    "GRANT UPDATE (holder_organization_id, seeker_organization_id, last_number, seeker_read, holder_read, closed_by, blocked_by_seeker, "
     "blocked_by_holder, stirred_at) ON TABLE member.conversation TO foundation_member",
     "GRANT UPDATE (name) ON TABLE member.alias TO foundation_member",
 }
@@ -91,11 +91,11 @@ RESTORE_CHECK_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO platform_admin",
     "GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin",
 }
-# What the member role holds outside the schema member: six views the listing schema makes for it, whose a listing is,
-# what a review said of it, what a report's decision did, what may be sent to a member, whom one may write to about it and
-# what a conversation says of it, and no listing itself.
+# What the member role holds outside the schema member: seven views the listing schema makes for it, whose a listing is,
+# what a review said of it, what a report's decision did, what may be sent to a member, whom one may write to about it,
+# what a conversation says of it and whose number an agent may be given for it, and no listing itself.
 OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer, "
-           "listing.contactable, listing.spoken_of"}
+           "listing.contactable, listing.spoken_of, listing.seller_to_call"}
 RUNTIME_ROLE = "foundation_api"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.

@@ -1,0 +1,621 @@
+//! A listing its owner lists themselves, on the migrated store as production's own logins: a buyer leaves it to the
+//! brokerage or writes to the owner, and what the brokerage's agent may then do with the owner.
+
+mod shared;
+
+use std::sync::Arc;
+
+use axum::http::Method;
+use foundation_disposable_database::{run_in_production_database, TestResult};
+use foundation_member_api::{deal::store::SELLERS_A_DAY, membership::Role, organization::Kind};
+use serde_json::{json, Value};
+use shared::{
+    rows,
+    service::{code, member, verified, written, Rig},
+    MemoryLedger,
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+const MINE: &str = "/v1/me/deal-requests";
+const STAFF: &str = "/v1/staff/deal-requests";
+const TALKS: &str = "/v1/me/conversations";
+const SELLER: &str = "합성 주인";
+/// The number of the brokerage's office.
+const OFFICE: &str = "99999-2099-00001";
+
+/// The service with its brokerage open and its terms published, a buyer who agreed to them, and who lists a listing.
+struct Direct {
+    rig: Rig,
+    firm: Uuid,
+    buyer_id: Uuid,
+    seller_id: Uuid,
+    listing_id: Uuid,
+    buyer: String,
+    seller: String,
+    agent: String,
+    admin: String,
+}
+
+impl Direct {
+    async fn new(store: PgPool) -> TestResult<Self> {
+        let rig = Rig::new(store, |state| {
+            state.ledger = Arc::new(MemoryLedger::default());
+        })
+        .await?;
+        let store = &rig.admin;
+        let load = rows::load(store).await?;
+        rows::roster_office(store, load, OFFICE, "영업중").await?;
+        let brokerage = rows::organization(store, Kind::Brokerage, OFFICE).await?;
+        let broker = member(store, "sub-broker", "합성 중개사").await?;
+        rows::place(store, brokerage, broker, Role::Representative, "roster").await?;
+        rows::fee(store, 1, (brokerage, "recipient-a")).await?;
+        let terms = json!([rows::third_party("third-party-now", "2001-01-01")]);
+        rows::publish(store, &terms).await?;
+        let firm = rows::business(store, "9999900001", "sub-owner").await?;
+        let seller_id = sqlx::query_scalar(
+            "SELECT member_id FROM member.member WHERE zitadel_sub = 'sub-owner'",
+        )
+        .fetch_one(store)
+        .await?;
+        let buyer_id = member(store, "sub-buyer", "합성 손님").await?;
+        for person in [buyer_id, seller_id] {
+            verified(store, person, None).await?;
+        }
+        let direct = Self {
+            listing_id: listed(store, firm, seller_id).await?,
+            firm,
+            buyer_id,
+            seller_id,
+            buyer: rig.member("sub-buyer")?,
+            seller: rig.member("sub-owner")?,
+            agent: rig.staff_as("agent-1", "DealAgent")?,
+            admin: rig.staff_as("admin-1", "Admin")?,
+            rig,
+        };
+        direct
+            .consent(&direct.buyer, "third-party-now", true)
+            .await?;
+        Ok(direct)
+    }
+
+    async fn consent(&self, who: &str, terms_id: &str, given: bool) -> TestResult {
+        let said = json!({ "terms_id": terms_id, "given": given });
+        let (status, body) = self.rig.post(who, "/v1/me/consents", said).await?;
+        assert_eq!(status, 201, "{body}");
+        Ok(())
+    }
+
+    /// The buyer leaves `listing_id` to the brokerage from the map, with `key`.
+    async fn leave(&self, listing_id: Uuid, key: Uuid) -> TestResult<(u16, Value)> {
+        let new = json!({ "purpose": "undecided", "conditions": {}, "note": null, "notice_version": 1, "listing_id": listing_id });
+        written(
+            &self.rig,
+            &self.buyer,
+            (Method::POST, MINE, None, Some(key)),
+            &new,
+        )
+        .await
+    }
+
+    /// The request the listing was left to.
+    async fn left(&self) -> TestResult<Uuid> {
+        let (status, made) = self.leave(self.listing_id, Uuid::now_v7()).await?;
+        assert!(matches!(status, 200 | 201), "{made}");
+        Ok(serde_json::from_value(
+            made["request"]["request_id"].clone(),
+        )?)
+    }
+
+    async fn answer(
+        &self,
+        request_id: Uuid,
+        answer: &str,
+        version: Option<i32>,
+    ) -> TestResult<(u16, Value)> {
+        let said =
+            json!({ "listing_id": self.listing_id, "answer": answer, "notice_version": version });
+        self.rig
+            .post(&self.buyer, &format!("{MINE}/{request_id}/answers"), said)
+            .await
+    }
+
+    /// `who` looks at the number of who lists `listing_id`.
+    async fn number(
+        &self,
+        who: &str,
+        request_id: Uuid,
+        listing_id: Uuid,
+    ) -> TestResult<(u16, Value)> {
+        let path = format!("{STAFF}/{request_id}/seller-contact");
+        self.rig
+            .post(who, &path, json!({ "listing_id": listing_id }))
+            .await
+    }
+
+    /// `who` writes to who lists the listing, for the buyer.
+    async fn reach(&self, who: &str, request_id: Uuid, text: &str) -> TestResult<(u16, Value)> {
+        let path = format!("{STAFF}/{request_id}/seller-conversation");
+        let new = json!({ "listing_id": self.listing_id, "text": text });
+        written(
+            &self.rig,
+            who,
+            (Method::POST, &path, None, Some(Uuid::now_v7())),
+            &new,
+        )
+        .await
+    }
+
+    /// `who` writes `text` at `path`.
+    async fn say(&self, who: &str, path: &str, text: &str) -> TestResult<(u16, Value)> {
+        let write = (Method::POST, path, None, Some(Uuid::now_v7()));
+        written(&self.rig, who, write, &json!({ "text": text })).await
+    }
+
+    async fn staff(&self, request_id: Uuid) -> TestResult<Value> {
+        let (status, body) = self
+            .rig
+            .get(&self.agent, &format!("{STAFF}/{request_id}"))
+            .await?;
+        assert_eq!(status, 200, "{body}");
+        Ok(body)
+    }
+
+    /// What was put on record as `action`, a row as text.
+    async fn recorded(&self, action: &str) -> TestResult<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT row_to_json(e)::text FROM member.audit_event e WHERE action = $1",
+        )
+        .bind(action)
+        .fetch_all(&self.rig.admin)
+        .await?)
+    }
+}
+
+/// A listing for sale that `owner` lists for `firm`, for anyone.
+async fn listed(store: &PgPool, firm: Uuid, owner: Uuid) -> TestResult<Uuid> {
+    let listing_id = rows::out(
+        store,
+        (firm, "business"),
+        "public",
+        ("factory", 800_000_000),
+    )
+    .await?;
+    sqlx::query("UPDATE listing.listing SET owner_member_id = $2 WHERE listing_id = $1")
+        .bind(listing_id)
+        .bind(owner)
+        .execute(store)
+        .await?;
+    sqlx::query(
+        "INSERT INTO listing.listing_version (listing_id, version, publication, revision, organization_id, organization_kind, \
+             owner_member_id, contract, body, updated_at, recorded_at) \
+         SELECT listing_id, version, publication, revision, organization_id, organization_kind, owner_member_id, 'synthetic', \
+             body, updated_at, updated_at FROM listing.listing WHERE listing_id = $1",
+    )
+    .bind(listing_id)
+    .execute(store)
+    .await?;
+    Ok(listing_id)
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_left_to_the_brokerage_goes_to_the_one_open_request() -> TestResult {
+    run_in_production_database("direct_left", |admin| async move {
+        let direct = Direct::new(admin).await?;
+        let store = &direct.rig.admin;
+        let key = Uuid::now_v7();
+        let (status, made) = direct.leave(direct.listing_id, key).await?;
+        assert_eq!(status, 201, "{made}");
+        let one = &made["listings"][0];
+        assert_eq!(
+            (&one["answer"], &one["by_member"], &one["new"]),
+            (&json!("broker"), &json!(true), &json!(false))
+        );
+        assert_eq!(
+            direct.leave(direct.listing_id, key).await?.0,
+            200,
+            "pressed twice it is one"
+        );
+
+        // Another goes to the same request, two pressed at once too.
+        let more = [
+            listed(store, direct.firm, direct.seller_id).await?,
+            listed(store, direct.firm, direct.seller_id).await?,
+        ];
+        let (first, second) = tokio::join!(
+            direct.leave(more[0], Uuid::now_v7()),
+            direct.leave(more[1], Uuid::now_v7())
+        );
+        assert_eq!((first?.0, second?.0), (200, 200));
+        let (_, mine) = direct.rig.get(&direct.buyer, MINE).await?;
+        assert_eq!(mine["items"].as_array().map(Vec::len), Some(1), "{mine}");
+        let request_id: Uuid = serde_json::from_value(mine["items"][0]["request_id"].clone())?;
+        let seen = direct.staff(request_id).await?;
+        assert_eq!(seen["listings"].as_array().map(Vec::len), Some(3));
+        assert_eq!(seen["steps"][0]["detail"]["fee_percent"], json!(0.5));
+        assert_eq!(
+            seen["steps"].as_array().map(Vec::len),
+            Some(4),
+            "asked, and three left, each once"
+        );
+        let (_, list) = direct.rig.get(&direct.agent, STAFF).await?;
+        assert_eq!(
+            (
+                &list["items"][0]["sent_count"],
+                &list["items"][0]["answered_count"]
+            ),
+            (&json!(0), &json!(0)),
+            "what the member found is not what the agent sent"
+        );
+
+        // It is the member's to take out, not the agent's; and only one its owner lists themselves is left so.
+        let version = seen["version"].to_string();
+        let unsent =
+            json!({ "what": { "kind": "unsent", "listing_id": direct.listing_id }, "memo": null });
+        let path = format!("{STAFF}/{request_id}/steps");
+        let write = (
+            Method::POST,
+            path.as_str(),
+            Some(version.as_str()),
+            Some(Uuid::now_v7()),
+        );
+        let answer = written(&direct.rig, &direct.agent, write, &unsent).await?;
+        assert_eq!(code(&answer), (409, "not_offered"));
+        let theirs: Uuid = sqlx::query_scalar("SELECT organization_id FROM member.deal_brokerage")
+            .fetch_one(store)
+            .await?;
+        let brokered = rows::out(store, (theirs, "brokerage"), "public", ("factory", 1)).await?;
+        assert_eq!(direct.leave(brokered, Uuid::now_v7()).await?.0, 422);
+        let nowhere = direct.leave(Uuid::now_v7(), Uuid::now_v7()).await?;
+        assert_eq!(code(&nowhere), (404, "no_such_listing"));
+
+        // The fee they read must be the one in force.
+        assert_eq!(direct.answer(request_id, "no", None).await?.0, 200);
+        assert_eq!(direct.answer(request_id, "broker", None).await?.0, 422);
+        assert_eq!(
+            code(&direct.answer(request_id, "broker", Some(9)).await?),
+            (409, "notice_changed")
+        );
+        assert_eq!(
+            direct.answer(request_id, "direct", None).await?.0,
+            422,
+            "the service writes that"
+        );
+        assert_eq!(direct.answer(request_id, "broker", Some(1)).await?.0, 200);
+        assert!(rows::told_in_other_words(store).await?.is_empty());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_number_of_who_lists_it_is_given_while_they_agree_and_the_buyer_leaves_it() -> TestResult
+{
+    run_in_production_database("direct_number", |admin| async move {
+        let direct = Direct::new(admin).await?;
+        let store = &direct.rig.admin;
+        let request_id = direct.left().await?;
+        let listing_id = direct.listing_id;
+        let agent = direct.agent.as_str();
+
+        // The screen that lists offers the consent, and asks none.
+        let (_, asked) = direct
+            .rig
+            .get(&direct.seller, "/v1/me/consents/actions/direct_listing")
+            .await?;
+        assert_eq!(asked["required"], json!([]), "{asked}");
+        assert_eq!(asked["offered"][0]["terms_id"], "third-party-now");
+        let kept = direct.number(agent, request_id, listing_id).await?;
+        assert_eq!(code(&kept), (409, "seller_not_consented"));
+
+        direct
+            .consent(&direct.seller, "third-party-now", true)
+            .await?;
+        for who in [agent, &direct.admin] {
+            let (status, given) = direct.number(who, request_id, listing_id).await?;
+            assert_eq!(
+                (status, &given["name"], &given["phone"]),
+                (200, &json!(SELLER), &json!("010-0000-0000"))
+            );
+        }
+        let looks = direct.recorded("staff.seller_contact").await?;
+        assert_eq!(looks.len(), 2);
+        assert!(looks
+            .iter()
+            .all(|look| look.contains(&listing_id.to_string())
+                && look.contains(&request_id.to_string())
+                && !look.contains(SELLER)
+                && !look.contains("010-")));
+        for who in [&direct.buyer, &direct.seller, ""] {
+            assert!(matches!(
+                direct.number(who, request_id, listing_id).await?.0,
+                401 | 403
+            ));
+        }
+        let mine = direct
+            .rig
+            .get(&direct.buyer, &format!("{MINE}/{request_id}"))
+            .await?
+            .1;
+        assert!(!mine.to_string().contains(SELLER) && !mine.to_string().contains("010-"));
+
+        // Not of one the buyer did not leave, nor once they chose otherwise.
+        let other = listed(store, direct.firm, direct.seller_id).await?;
+        assert_eq!(
+            code(&direct.number(agent, request_id, other).await?),
+            (409, "not_asked")
+        );
+        assert_eq!(direct.answer(request_id, "no", None).await?.0, 200);
+        assert_eq!(
+            code(&direct.number(agent, request_id, listing_id).await?),
+            (409, "not_asked")
+        );
+        assert_eq!(direct.answer(request_id, "broker", Some(1)).await?.0, 200);
+        assert_eq!(direct.number(agent, request_id, listing_id).await?.0, 200);
+
+        // Nor once they took it back, though they agreed to older terms before; nor of who left the business.
+        rows::publish(
+            store,
+            &json!([rows::third_party("third-party-new", "2002-01-01")]),
+        )
+        .await?;
+        direct
+            .consent(&direct.buyer, "third-party-new", true)
+            .await?;
+        direct
+            .consent(&direct.seller, "third-party-new", true)
+            .await?;
+        assert_eq!(direct.number(agent, request_id, listing_id).await?.0, 200);
+        direct
+            .consent(&direct.seller, "third-party-new", false)
+            .await?;
+        let kept = direct.number(agent, request_id, listing_id).await?;
+        assert_eq!(code(&kept), (409, "seller_not_consented"));
+        direct
+            .consent(&direct.seller, "third-party-new", true)
+            .await?;
+        let second = member(store, "sub-second", "합성 둘째").await?;
+        rows::place(store, direct.firm, second, Role::Representative, "nts").await?;
+        rows::end(store, direct.firm, direct.seller_id).await?;
+        let kept = direct.number(agent, request_id, listing_id).await?;
+        assert_eq!(code(&kept), (409, "seller_not_consented"));
+
+        // Nor once it is off the market, nor for a request that ended.
+        sqlx::query("UPDATE listing.listing SET visibility = 'private' WHERE listing_id = $1")
+            .bind(listing_id)
+            .execute(store)
+            .await?;
+        assert_eq!(
+            code(&direct.number(agent, request_id, listing_id).await?),
+            (409, "not_offered")
+        );
+        assert_eq!(
+            direct
+                .rig
+                .post(
+                    &direct.buyer,
+                    &format!("{MINE}/{request_id}/end"),
+                    json!({})
+                )
+                .await?
+                .0,
+            200
+        );
+        assert_eq!(
+            code(&direct.number(agent, request_id, listing_id).await?),
+            (409, "request_ended")
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_agent_is_given_no_more_numbers_in_a_day_than_a_person_calls() -> TestResult {
+    run_in_production_database("direct_many", |admin| async move {
+        let direct = Direct::new(admin).await?;
+        let store = &direct.rig.admin;
+        let request_id = direct.left().await?;
+        direct.consent(&direct.seller, "third-party-now", true).await?;
+        assert_eq!(direct.number(&direct.agent, request_id, direct.listing_id).await?.0, 200);
+
+        // As many others' listings, each of its own owner.
+        sqlx::query(
+            "WITH others AS (SELECT gen_random_uuid() AS listing_id, gen_random_uuid() AS owner FROM generate_series(1, $3)), \
+             kept AS (INSERT INTO listing.listing_version (listing_id, version, publication, revision, organization_id, \
+                     organization_kind, owner_member_id, contract, body, updated_at, recorded_at) \
+                 SELECT listing_id, 1, 'published', 'none', $1, 'business', owner, 'synthetic', '{}', now(), now() FROM others), \
+             out AS (INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, organization_id, \
+                     organization_kind, owner_member_id, filterable, body, updated_at) \
+                 SELECT listing_id, 1, 'published', 'none', 1, $1, 'business', owner, '{}', '{}', now() FROM others) \
+             INSERT INTO member.seller_look (staff_id, looked_on, request_id, listing_id) \
+             SELECT 'agent-1', (now() AT TIME ZONE 'Asia/Seoul')::date, $2, listing_id FROM others",
+        )
+        .bind(direct.firm)
+        .bind(request_id)
+        .bind(i32::try_from(SELLERS_A_DAY)? - 1)
+        .execute(store)
+        .await?;
+        let again = direct.number(&direct.agent, request_id, direct.listing_id).await?;
+        assert_eq!(again.0, 200, "one already given is not another");
+
+        let second = member(store, "sub-second", "합성 둘째").await?;
+        rows::place(store, direct.firm, second, Role::Representative, "nts").await?;
+        verified(store, second, None).await?;
+        direct.consent(&direct.rig.member("sub-second")?, "third-party-now", true).await?;
+        let theirs = listed(store, direct.firm, second).await?;
+        assert_eq!(direct.leave(theirs, Uuid::now_v7()).await?.0, 200);
+        let past = direct.number(&direct.agent, request_id, theirs).await?;
+        assert_eq!(code(&past), (429, "too_many_sellers"));
+        assert!(past.1.get("phone").is_none());
+        assert_eq!(direct.recorded("staff.seller_contact_refused").await?.len(), 1);
+        assert_eq!(direct.number(&direct.admin, request_id, theirs).await?.0, 200, "each has their own");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
+async fn an_agent_writes_to_who_lists_it_for_the_buyer_who_reads_none_of_it() -> TestResult {
+    run_in_production_database("direct_reached", |admin| async move {
+        let direct = Direct::new(admin).await?;
+        let store = &direct.rig.admin;
+        let request_id = direct.left().await?;
+        let (buyer, seller, agent) = (&direct.buyer, &direct.seller, &direct.agent);
+
+        // No consent to the number is asked for this.
+        assert_eq!(
+            direct.reach(&direct.admin, request_id, "합성").await?.0,
+            403
+        );
+        let (status, begun) = direct.reach(agent, request_id, "합성 안내").await?;
+        assert_eq!(
+            (status, &begun["message"]["mine"]),
+            (200, &json!(true)),
+            "{begun}"
+        );
+        let id = begun["conversation_id"].as_str().ok_or("no id")?.to_owned();
+        let same = direct.reach(agent, request_id, "합성 둘째 안내").await?;
+        assert_eq!(same.1["conversation_id"], json!(id));
+
+        // The owner sees the brokerage, why it writes, and nothing of the buyer.
+        let (_, listed) = direct.rig.get(seller, TALKS).await?;
+        let one = &listed["items"][0];
+        assert_eq!(
+            one["other"],
+            json!({ "kind": "brokerage", "name": "합성 중개사무소" })
+        );
+        assert_eq!(
+            (&one["for_a_buyer"], &one["request"], &one["unread"]),
+            (&json!(true), &Value::Null, &json!(2))
+        );
+        assert!(!listed.to_string().contains(&request_id.to_string()));
+        assert!(!listed.to_string().contains(&direct.buyer_id.to_string()));
+        let theirs = format!("{TALKS}/{id}/messages");
+        assert_eq!(
+            direct.rig.get(seller, &theirs).await?.1["messages"][0]["text"],
+            "합성 안내"
+        );
+        assert_eq!(direct.say(seller, &theirs, "합성 답").await?.0, 200);
+
+        // Neither the buyer nor the office reads it as a member; the agents do as staff, by its request.
+        for who in [buyer, &direct.rig.member("sub-broker")?] {
+            assert_eq!(
+                code(&direct.rig.get(who, &theirs).await?),
+                (404, "no_such_conversation")
+            );
+            assert!(!direct
+                .rig
+                .get(who, TALKS)
+                .await?
+                .1
+                .to_string()
+                .contains(&id));
+        }
+        let (_, page) = direct
+            .rig
+            .get(agent, "/v1/staff/conversations?unread=true")
+            .await?;
+        let one = &page["items"][0];
+        assert_eq!(
+            (
+                &one["conversation_id"],
+                &one["request"]["request_id"],
+                &one["last_message"]["text"]
+            ),
+            (&json!(id), &json!(request_id), &json!("합성 답"))
+        );
+        let told: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM member.notification n JOIN member.member m USING (member_id) \
+             WHERE m.zitadel_sub = 'sub-broker' AND n.kind = 'conversation_message'",
+        )
+        .fetch_one(store)
+        .await?;
+        assert_eq!(told, 1);
+        let said = format!("/v1/staff/conversations/{id}/messages");
+        assert_eq!(direct.say(agent, &said, "합성 셋째").await?.0, 200);
+
+        // The buyer writes to the owner after all: that is on the request, and the agent writes no more.
+        let (_, none) = direct
+            .rig
+            .get(buyer, &format!("{TALKS}?listing_id={}", direct.listing_id))
+            .await?;
+        assert_eq!(none["items"], json!([]));
+        let own = json!({ "listing_id": direct.listing_id, "text": "합성 직접" });
+        let key = Uuid::now_v7();
+        for _ in 0..2 {
+            let (status, begun) = written(
+                &direct.rig,
+                buyer,
+                (Method::POST, TALKS, None, Some(key)),
+                &own,
+            )
+            .await?;
+            assert_eq!(status, 200, "{begun}");
+            assert_ne!(begun["conversation_id"], json!(id));
+        }
+        let (_, one) = direct
+            .rig
+            .get(buyer, &format!("{TALKS}?listing_id={}", direct.listing_id))
+            .await?;
+        assert_eq!(one["items"].as_array().map(Vec::len), Some(1));
+        let seen = direct.staff(request_id).await?;
+        assert_eq!(seen["listings"][0]["answer"], "direct");
+        let chosen: Vec<&Value> = seen["steps"]
+            .as_array()
+            .ok_or("no steps")?
+            .iter()
+            .filter(|step| step["kind"] == "answered")
+            .map(|step| &step["detail"]["answer"])
+            .collect();
+        assert_eq!(
+            chosen,
+            [&json!("direct"), &json!("broker")],
+            "what was before stays"
+        );
+        assert_eq!(
+            code(&direct.reach(agent, request_id, "합성").await?),
+            (409, "not_asked")
+        );
+        assert_eq!(
+            code(&direct.say(agent, &said, "합성").await?),
+            (409, "conversation_paused")
+        );
+        assert_eq!(
+            code(&direct.say(seller, &theirs, "합성").await?),
+            (409, "conversation_paused")
+        );
+
+        // Left again, it goes on; the owner may stop it, and it goes with the buyer's request.
+        assert_eq!(direct.answer(request_id, "broker", Some(1)).await?.0, 200);
+        assert_eq!(direct.say(agent, &said, "합성 다시").await?.0, 200);
+        assert_eq!(
+            direct
+                .rig
+                .post(seller, &format!("{TALKS}/{id}/block"), json!({}))
+                .await?
+                .0,
+            200
+        );
+        assert_eq!(
+            code(&direct.reach(agent, request_id, "합성").await?),
+            (409, "conversation_blocked")
+        );
+        sqlx::query("DELETE FROM member.deal_request WHERE request_id = $1")
+            .bind(request_id)
+            .execute(store)
+            .await?;
+        let (_, listed) = direct.rig.get(seller, TALKS).await?;
+        assert!(
+            !listed.to_string().contains(&id)
+                && listed["items"].as_array().map(Vec::len) == Some(1)
+        );
+        Ok(())
+    })
+    .await
+}

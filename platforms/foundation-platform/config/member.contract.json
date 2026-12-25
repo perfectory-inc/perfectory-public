@@ -49,6 +49,11 @@
         "offered": [],
         "reason": "매수·매도 의뢰는 중개법인이나 새날로 넘긴다(받는 자는 판의 recipients). 의뢰 API 는 처리 첫 줄에 GET /v1/me/consents/actions/deal_request 로 남은 판을 묻고, 남았으면 그 답 그대로 403 consent_required 로 거절한다."
       },
+      "direct_listing": {
+        "required": [],
+        "offered": ["third_party"],
+        "reason": "직거래 매물을 올릴 때 입력 화면 맨 아래에 고르는 칸(기본 해제) 하나로만 내놓는다. 동의하면 매수자가 중개를 맡긴 매물에서 담당자가 올린 사람의 이름과 번호를 보고, 동의하지 않아도 매물은 올라가고 담당자는 대화로만 연락한다. 회원마다 한 번이고 언제든 거둔다."
+      },
       "reason": "행동마다 동의해야 하는 약관 종류(required)와 같이 내놓는 선택 종류(offered): 한 곳. 회원 서비스가 이 지도로 막고, 화면은 회원 서비스에 행동의 판을 묻는다. 어느 행동에도 없는 종류는 동의 관리에서만 받는다."
     },
     "terms_staff": ["Admin", "Operator"],

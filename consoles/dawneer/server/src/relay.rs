@@ -223,7 +223,7 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
         &[Literal("staff"), Literal("inquiries"), MailId],
     ),
     // Members' requests for help buying: the list, one opened with the listings that may be sent, its member's contact,
-    // a listing sent, and what an agent does.
+    // a listing sent, what an agent does, and who lists a listing the member left to them.
     (Method::GET, &[Literal("staff"), Literal("deal-requests")]),
     (
         Method::GET,
@@ -244,7 +244,13 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("staff"),
             Literal("deal-requests"),
             Uuid,
-            OneOf(&["contact", "sends", "steps"]),
+            OneOf(&[
+                "contact",
+                "sends",
+                "steps",
+                "seller-contact",
+                "seller-conversation",
+            ]),
         ],
     ),
     // What members write to the brokerage: the list, the messages of one, an answer, and that they were read.
@@ -525,6 +531,8 @@ mod tests {
             (Method::POST, "/contact"),
             (Method::POST, "/sends"),
             (Method::POST, "/steps"),
+            (Method::POST, "/seller-contact"),
+            (Method::POST, "/seller-conversation"),
         ] {
             assert!(member_allowed(&method, &format!("{deal}{rest}")), "{rest}");
         }
