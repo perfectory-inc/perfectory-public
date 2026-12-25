@@ -217,7 +217,8 @@ class SelectorAnswerTest(unittest.TestCase):
         self.assertIs(mh.selector_answer("ci.yml", "dawneer", changed), True)
         self.assertIs(mh.selector_answer("ci.yml", "identity", changed), False)
         self.assertIs(mh.selector_answer("ci.yml", "repo", changed), True)  # every change runs it
-        self.assertIs(mh.selector_answer("foundation-release-build.yml", "Build the AWS images", changed), False)
+        self.assertIs(mh.selector_answer("foundation-release-build.yml", "Build the AWS images", changed), True)
+        self.assertIs(mh.selector_answer("foundation-release-build.yml", "Build the AWS images", {"docs/x.md"}), False)
 
     def test_a_job_that_only_reads_the_others_says_nothing(self) -> None:
         for job in ("plan", "required", "gone"):
