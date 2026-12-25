@@ -2,7 +2,10 @@ use std::sync::Arc;
 
 use foundation_outbox::{FileObjectStorage, ObjectStorageService as _};
 use serde_json::{json, Value};
-use wiremock::{matchers::method, Mock, MockServer, Request, ResponseTemplate};
+use wiremock::{
+    matchers::{method, path},
+    Mock, MockServer, Request, ResponseTemplate,
+};
 
 use super::*;
 use crate::{media_store::MediaStore, recording_ledger::RecordingLedger, run::collect, sources};
@@ -272,6 +275,32 @@ async fn the_answers_name_their_files_by_hash_and_never_the_key() -> anyhow::Res
         );
         let bytes = storage.read_object_bytes(&key).await?;
         assert_eq!(file["size_bytes"], bytes.len());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_file_that_moved_off_the_provider_s_host_is_not_followed() -> anyhow::Result<()> {
+    let site = MockServer::start().await;
+    let port = site.address().port();
+    for (from, host) in [("/stays", "127.0.0.1"), ("/leaves", "localhost")] {
+        let to = format!("http://{host}:{port}/file");
+        Mock::given(path(from))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", to))
+            .mount(&site)
+            .await;
+    }
+    Mock::given(path("/file"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&site)
+        .await;
+    let mut rules = Rig::new()?.spec.media.context("media")?;
+    "127.0.0.1".clone_into(&mut rules.host);
+    let client = media::client("test", &rules)?;
+    for (from, status) in [("stays", 200), ("leaves", 302)] {
+        let answer = client.get(format!("{}/{from}", site.uri())).send().await?;
+        assert_eq!(answer.status(), status);
     }
     Ok(())
 }
