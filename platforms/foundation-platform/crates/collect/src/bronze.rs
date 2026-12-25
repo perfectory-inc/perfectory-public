@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, io::BufRead as _, sync::Arc};
 
-use anyhow::{bail, Context as _};
+use anyhow::{bail, ensure, Context as _};
 use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::{
     plan_public_data_bulk_file, plan_public_data_bulk_file_storage_location,
@@ -615,16 +615,32 @@ impl<'a> Bronze<'a> {
             })
             .with_context(|| format!("failed to plan the Bronze object of {}", file.id))?;
         let payload = if file.once {
-            StreamPayload {
-                object_key: location.object_key.clone(),
-                content_type: body.content_type.clone(),
-                size_bytes: body.bytes,
-                checksum_sha256: None,
-                writer: BronzeStreamingObjectStorageWriter::new(
+            let key = location.object_key.as_str();
+            // Asked before the body is read: Bronze refuses a second object at a key only after it was sent whole.
+            let writer = match spool.storage.object_size(key).await? {
+                Some(held) => {
+                    ensure!(
+                        held == body.bytes,
+                        "{key} holds {held} bytes, the provider announces {}",
+                        body.bytes
+                    );
+                    BronzeStreamingObjectStorageWriter::already_present(
+                        spool.storage,
+                        body.content_type.clone(),
+                    )
+                }
+                None => BronzeStreamingObjectStorageWriter::new(
                     spool.storage,
-                    body.content_type,
+                    body.content_type.clone(),
                     body.stream,
                 ),
+            };
+            StreamPayload {
+                object_key: location.object_key.clone(),
+                content_type: body.content_type,
+                size_bytes: body.bytes,
+                checksum_sha256: None,
+                writer,
             }
         } else {
             let spooled = spool_payload(

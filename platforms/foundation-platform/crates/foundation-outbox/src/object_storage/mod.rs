@@ -158,6 +158,19 @@ pub trait ObjectStorageStreamingService: Send + Sync {
         &self,
         key: &str,
     ) -> Result<Option<StreamingObjectRehash>, PublishError>;
+
+    /// The size of the object at `key`, or `None` when there is none. R2 answers it with a HEAD, so a caller knows an
+    /// object of gigabytes is there without reading it.
+    ///
+    /// # Errors
+    ///
+    /// Returns `PublishError` when the provider rejects the question; a failure is never an absence.
+    async fn object_size(&self, key: &str) -> Result<Option<u64>, PublishError> {
+        Ok(self
+            .read_object_sha256_and_size_by_rehash(key)
+            .await?
+            .map(|held| held.size_bytes))
+    }
 }
 
 #[cfg(test)]

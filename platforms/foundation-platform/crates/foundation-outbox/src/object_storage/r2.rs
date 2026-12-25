@@ -651,6 +651,11 @@ impl R2ObjectStorage {
     /// object's metadata or a plain absence. A network failure is not an absence, and returning
     /// `false` for one would silently redo work that is already done.
     pub async fn object_exists(&self, key: &str) -> Result<bool, PublishError> {
+        Ok(self.head_size(key).await?.is_some())
+    }
+
+    /// The size of the object at `key`, asked with a HEAD; `None` when there is none.
+    async fn head_size(&self, key: &str) -> Result<Option<u64>, PublishError> {
         validate_relative_r2_object_key(key, "key")?;
         match self
             .client
@@ -660,7 +665,16 @@ impl R2ObjectStorage {
             .send()
             .await
         {
-            Ok(_) => Ok(true),
+            Ok(head) => {
+                let size = head
+                    .content_length()
+                    .and_then(|bytes| u64::try_from(bytes).ok());
+                Ok(Some(size.ok_or_else(|| {
+                    PublishError::Broadcaster(format!(
+                        "R2 object {key} did not report content length"
+                    ))
+                })?))
+            }
             Err(error) => {
                 // A HEAD answer has no body, so the status is the absence (`is_r2_not_found`).
                 if is_r2_not_found(&error)
@@ -668,7 +682,7 @@ impl R2ObjectStorage {
                         aws_sdk_s3::operation::head_object::HeadObjectError::is_not_found,
                     )
                 {
-                    return Ok(false);
+                    return Ok(None);
                 }
                 // `SdkError` displays as "service error" alone: the parcel-ownership cut-over gate
                 // failed on that line (2026-11-05) with no status to say whether it was a refused
@@ -1023,6 +1037,10 @@ impl ObjectStorageStreamingService for R2ObjectStorage {
         rehash.observed_e_tag = before.e_tag;
         rehash.observed_last_modified = before.last_modified;
         Ok(Some(rehash))
+    }
+
+    async fn object_size(&self, key: &str) -> Result<Option<u64>, PublishError> {
+        self.head_size(key).await
     }
 }
 

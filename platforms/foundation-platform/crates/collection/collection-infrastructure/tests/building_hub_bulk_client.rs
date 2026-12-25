@@ -73,6 +73,7 @@ async fn hub_bulk_client_fetches_all_inventory_pages() -> TestResult {
 
     Mock::given(method("GET"))
         .and(path("/portal/opn/lps/idx-lgcpt-pvsn-srvc-list.do"))
+        .and(query_param("startDay", "2000-01-01"))
         .and(query_param("pageIndex", "1"))
         .respond_with(ResponseTemplate::new(200).set_body_string(
             r#"

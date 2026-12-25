@@ -16,6 +16,8 @@ const PROVIDER: &str = "hub.go.kr bulk file";
 
 const FILE_DOWNLOAD_PATH: &str = "cmm/fms/fileOpnDown.do";
 const INVENTORY_PATH: &str = "portal/opn/lps/idx-lgcpt-pvsn-srvc-list.do";
+/// A day before the provider's first file.
+const INVENTORY_FROM: &str = "2000-01-01";
 const MAX_INVENTORY_PAGE_COUNT: usize = 1_000;
 
 /// Configuration for a `hub.go.kr` bulk-file client.
@@ -315,7 +317,11 @@ impl BuildingHubBulkClient {
                 "invalid hub.go.kr bulk inventory URL: {error}"
             ))
         })?;
+        // Without the days the list is of the last three months only, though older editions are still given.
         url.query_pairs_mut()
+            .append_pair("startDay", INVENTORY_FROM)
+            .append_pair("endDay", &chrono::Utc::now().date_naive().to_string())
+            .append_pair("pageCountPerPage", "40")
             .append_pair("pageIndex", &page_index.to_string());
         let ctx = ResilienceCtx {
             breaker: None,
