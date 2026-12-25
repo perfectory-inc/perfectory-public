@@ -23,7 +23,11 @@ const lot = (pnu: string, area_m2: number | null, state = "live") => ({
 const whole = { lots: [lot(PNU, 330.5), lot(LOT, 1000)], land_area_m2: 1330.5 };
 
 /** The detail's land, by its name, of a listing of the building on both parcels with `changes`. */
-async function landOfListing(changes: object, site: object = whole) {
+async function landOfListing(
+  changes: object,
+  site: object = whole,
+  address: string | null = "가상시 가동 12-3",
+) {
   const asked: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -60,7 +64,7 @@ async function landOfListing(changes: object, site: object = whole) {
       <NextIntlClientProvider locale="ko" messages={{ ...koMessages, ...listingsMessages }}>
         <ListingSummaryCard
           entry={{ kind: "listing" } as never}
-          data={{ listing } as unknown as ListingView}
+          data={{ listing, address } as unknown as ListingView}
         />
       </NextIntlClientProvider>
     </QueryClientProvider>,
@@ -69,8 +73,9 @@ async function landOfListing(changes: object, site: object = whole) {
   const said = [name.textContent, name.nextElementSibling?.textContent];
   const offered = screen.queryByText("내놓는 것")?.nextElementSibling?.textContent;
   const out = screen.queryByText("빠지는 땅")?.nextElementSibling?.textContent;
+  const where = screen.queryByText(/^가상시|주소를 확인/)?.textContent;
   cleanup();
-  return { said, offered, out, asked: asked.some((url) => url.includes("/building-sites")) };
+  return { where, said, offered, out, asked: asked.some((url) => url.includes("/building-sites")) };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -105,8 +110,13 @@ it("says the named parcel alone when another is not known, and asks nothing more
   expect((await landOfListing({}, unknown)).said[1]).toBe(
     "적힌 주소만 330.5㎡ · 100.0평 · 외 1필지",
   );
-  expect(await landOfListing({ category: "land", spaces: [] })).toEqual({
+  expect(await landOfListing({ category: "land", spaces: [] })).toMatchObject({
     said: ["토지 면적", "330.5㎡ · 100.0평"],
     asked: false,
   });
+});
+
+it("says where it is in the platform's words, and that it is being found out when they are not there", async () => {
+  expect((await landOfListing({})).where).toBe("가상시 가동 12-3");
+  expect((await landOfListing({}, whole, null)).where).toBe("주소를 확인하고 있어요");
 });
