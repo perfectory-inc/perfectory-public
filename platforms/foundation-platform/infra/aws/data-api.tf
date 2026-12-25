@@ -226,6 +226,32 @@ data "aws_iam_policy_document" "data_api_copy_writer" {
   }
 }
 
+# The factory deals' file (contract data_api.deals_lane): its lane writes that one kind of file of the scope all, and no
+# other copy.
+resource "aws_iam_role_policy" "data_api_deals_writer" {
+  name   = "data-api-deals"
+  role   = aws_iam_role.lane[local.data_api.deals_lane].id
+  policy = data.aws_iam_policy_document.data_api_deals_writer.json
+}
+
+data "aws_iam_policy_document" "data_api_deals_writer" {
+  statement {
+    sid       = "ListTheDeals"
+    actions   = ["s3:ListBucket"]
+    resources = [local.work_bucket]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${local.data_api.copy_prefix}all/deals*"]
+    }
+  }
+  statement {
+    sid       = "WriteTheDeals"
+    actions   = ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
+    resources = ["${local.work_bucket}/${local.data_api.copy_prefix}all/deals*"]
+  }
+}
+
 # The task's own role: the init and the service read the copies (contract data_api.copy_prefix) in the work store,
 # nothing else.
 resource "aws_iam_role" "data_api" {

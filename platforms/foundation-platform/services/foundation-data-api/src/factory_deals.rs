@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    places::{holds, with_copy},
+    places::{holds, with, with_copy},
     search::Refusal,
     AppState,
 };
@@ -125,33 +125,46 @@ pub async fn factory_deals(
             format!("complex_ids must be 1 to {COMPLEXES} complex ids separated by commas"),
         ));
     }
-    with_copy(&state, move |state, connection| {
-        deals_of(connection, state, &ids)
+    let regions = with_copy(&state, move |state, connection| {
+        regions_of(connection, state, &ids)
     })
-    .await
-    .map(Json)
+    .await?;
+    // No deals' copy until their lane's first run.
+    let (years, recent) = if regions.is_empty() || state.deals.now().is_none() {
+        (Vec::new(), Vec::new())
+    } else {
+        let codes = regions
+            .iter()
+            .map(|region| region.legal_dong_code.as_str())
+            .collect::<Vec<_>>()
+            .join(",");
+        with(&state, &state.deals, move |state, connection| {
+            deals_of(connection, &state.deal_table, &codes)
+        })
+        .await?
+    };
+    Ok(Json(FactoryDealsResponse {
+        regions,
+        years,
+        recent,
+    }))
 }
 
-/// The deals of the 법정동 the complexes `ids` stand in.
+/// The 법정동 the complexes `ids` stand in, the one with most of their parcels first.
 ///
 /// # Errors
-/// The copy cannot be read.
-fn deals_of(
+/// The registry copy cannot be read.
+fn regions_of(
     connection: &duckdb::Connection,
     state: &AppState,
     ids: &[String],
-) -> anyhow::Result<FactoryDealsResponse> {
-    let mut answer = FactoryDealsResponse {
-        regions: Vec::new(),
-        years: Vec::new(),
-        recent: Vec::new(),
-    };
-    if !holds(connection, &state.deal_table)? || !holds(connection, &state.complex_region_table)? {
-        return Ok(answer);
+) -> anyhow::Result<Vec<DealRegion>> {
+    if !holds(connection, &state.complex_region_table)? {
+        return Ok(Vec::new());
     }
     // One parameter: the ids hold no comma, as they came separated by them.
     let ids = ids.join(",");
-    answer.regions = connection
+    let regions = connection
         .prepare(&format!(
             "SELECT c.code, any_value(r.name), any_value(r.full_name), CAST(sum(c.parcels) AS BIGINT) AS parcels \
              FROM {} c LEFT JOIN {} r ON r.code = c.code \
@@ -168,17 +181,20 @@ fn deals_of(
             })
         })?
         .collect::<Result<_, _>>()?;
-    let codes = answer
-        .regions
-        .iter()
-        .map(|region| region.legal_dong_code.as_str())
-        .collect::<Vec<_>>()
-        .join(",");
-    let deals = format!(
-        "{} WHERE code IN (SELECT unnest(string_split(?, ',')))",
-        state.deal_table
-    );
-    answer.years = connection
+    Ok(regions)
+}
+
+/// The years and the newest deals of the 법정동 `codes` (separated by commas) in `table`.
+///
+/// # Errors
+/// The deals' copy cannot be read.
+fn deals_of(
+    connection: &duckdb::Connection,
+    table: &str,
+    codes: &str,
+) -> anyhow::Result<(Vec<DealYear>, Vec<FactoryDeal>)> {
+    let deals = format!("{table} WHERE code IN (SELECT unnest(string_split(?, ',')))");
+    let years = connection
         .prepare(&format!(
             "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), count(*) FILTER (WHERE land_area_m2 > 0), \
                     round(quantile_cont(deal_amount_10k_krw / land_area_m2, 0.5) FILTER (WHERE land_area_m2 > 0), 1), \
@@ -186,7 +202,7 @@ fn deals_of(
                       FILTER (WHERE building_area_m2 > 0), 1) \
              FROM {deals} GROUP BY y ORDER BY y"
         ))?
-        .query_map([&codes], |row| {
+        .query_map([codes], |row| {
             Ok(DealYear {
                 year: row.get(0)?,
                 deal_count: row.get(1)?,
@@ -196,7 +212,7 @@ fn deals_of(
             })
         })?
         .collect::<Result<_, _>>()?;
-    answer.recent = connection
+    let recent = connection
         .prepare(&format!(
             "SELECT strftime(deal_date, '%Y-%m-%d'), code, jibun_raw, deal_amount_10k_krw, land_area_m2, \
                     building_area_m2, building_type, building_use, land_use, build_year, floor, share_dealing_type \
@@ -219,5 +235,5 @@ fn deals_of(
             })
         })?
         .collect::<Result<_, _>>()?;
-    Ok(answer)
+    Ok((years, recent))
 }

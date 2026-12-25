@@ -24,6 +24,12 @@ pub const PARCEL_COPY: ServingFileKind = ServingFileKind {
     extension: "duckdb",
 };
 
+/// The data API's factory deals (`serving_files.deals`), of every 시도 at once.
+pub const DEAL_COPY: ServingFileKind = ServingFileKind {
+    name: Cow::Borrowed("deals"),
+    extension: "duckdb",
+};
+
 /// What the record of a names snapshot starts with, before its engine's release.
 const NAMES: &str = "names-";
 
