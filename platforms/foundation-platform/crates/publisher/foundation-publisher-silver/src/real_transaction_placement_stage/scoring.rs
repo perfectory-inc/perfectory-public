@@ -54,6 +54,9 @@ const RIGHT_COLUMNS: [&str; 8] = [
     "floor_sum",
 ];
 
+/// The share of its own area by which a listed candidate may differ from the deal's reported area.
+const AREA_APART: &str = "0.05";
+
 /// One level of a comparison: its SQL and its weight, log2(m/u) (0 for a null level).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Level {
@@ -399,6 +402,9 @@ pub fn candidates_sql(scoring: &Scoring) -> String {
   SELECT pnu, list(DISTINCT TRY_CAST(ownership_changed_on AS DATE)) AS sold_on FROM ownership
   WHERE ownership_change_reason IN ({causes}) AND TRY_CAST(ownership_changed_on AS DATE) IS NOT NULL
   GROUP BY pnu;
+-- The newest day its owner changed, for any reason: the register keeps no older sale under a later change.
+CREATE OR REPLACE TABLE score_owner_changed AS
+  SELECT pnu, max(TRY_CAST(ownership_changed_on AS DATE)) AS last_change FROM ownership GROUP BY pnu;
 -- As the models were trained: every main title's year and floor area, nulls kept.
 CREATE OR REPLACE TABLE score_titles AS
   SELECT pnu, list(DISTINCT TRY_CAST(approval_year AS INTEGER)) AS years, list(floor_area_m2) AS floors,
@@ -528,6 +534,11 @@ pub fn pairs_sql() -> String {
 /// `place_identity_grade`, `place_tier`, `place_accuracy`, `place_accuracy_state`, `place_area_as_of`,
 /// `place_zone_as_of`, `place_probability` (its share of the deal, which no measurement backs:
 /// evidence for a count, never an accuracy).
+///
+/// A candidate that is not linked is listed only where nothing on record contradicts it: its area
+/// is the deal's within [`AREA_APART`], and an owner of it changed since the deal. The probability
+/// alone lists a parcel of another area whose building year or sale day happens to agree, and where
+/// the two disagree on the parcel the deal is on neither.
 #[must_use]
 pub fn scored_sql(scoring: &Scoring, model: &Model) -> String {
     let weight = model
@@ -541,6 +552,9 @@ pub fn scored_sql(scoring: &Scoring, model: &Model) -> String {
         "{pairs}
 weighed AS (
   SELECT row_id, candidate, lots, area_as_of, zone_as_of,
+       coalesce(abs(area_l - area_r) <= {AREA_APART} * area_r, true) AS _area_fits,
+       -- The day an owner has changed since, if the register covers the days a sale is registered in.
+       CASE WHEN deal_date_l + 120 <= owner_file_end_r THEN deal_date_l - 60 END AS _changed_since,
        {weight} AS _w
   FROM pairs
 ),
@@ -562,9 +576,13 @@ best AS (
 kept AS (
   SELECT s.*, b._linked FROM scored s JOIN best b USING (row_id)
   WHERE (b._linked AND s._rank = 1)
-     OR (NOT b._linked AND s._p >= {listed:?} AND s._rank <= {most})
+     OR (NOT b._linked AND s._p >= {listed:?} AND s._rank <= {most} AND s._area_fits)
 ),
-unnested AS (SELECT *, unnest(lots) AS pnu FROM kept)
+unnested AS (
+  SELECT k.*, o.last_change FROM (SELECT *, unnest(lots) AS pnu FROM kept) k
+  LEFT JOIN score_owner_changed o USING (pnu)
+  QUALIFY _linked OR coalesce(max(o.last_change) OVER (PARTITION BY row_id, candidate) >= _changed_since, true)
+)
 SELECT row_id, pnu, CASE WHEN len(lots) > 1 THEN lots END AS place_lots,
        '{SCORED_GRADE}' AS place_identity_grade,
        CASE WHEN _linked THEN '{LINKED}' ELSE '{CANDIDATE}' END AS place_tier,
