@@ -723,9 +723,13 @@ async fn an_agent_is_given_no_more_numbers_in_a_day_than_a_person_calls() -> Tes
         direct.consent(&direct.seller, "third-party-now", true).await?;
         assert_eq!(direct.number(&direct.agent, request_id, direct.listing_id).await?.0, 200);
 
-        // As many others' listings, each of its own owner.
+        // As many others' listings, each of another who represents the business.
         sqlx::query(
             "WITH others AS (SELECT gen_random_uuid() AS listing_id, gen_random_uuid() AS owner FROM generate_series(1, $3)), \
+             people AS (INSERT INTO member.member (member_id, zitadel_sub) SELECT owner, owner::text FROM others), \
+             known AS (INSERT INTO member.member_version (member_id, version, kind) SELECT owner, 1, 'person' FROM others), \
+             held AS (INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through) \
+                 SELECT $1, owner, 1, 'representative', true, 'nts' FROM others), \
              kept AS (INSERT INTO listing.listing_version (listing_id, version, publication, revision, organization_id, \
                      organization_kind, owner_member_id, contract, body, updated_at, recorded_at) \
                  SELECT listing_id, 1, 'published', 'none', $1, 'business', owner, 'synthetic', '{}', now(), now() FROM others), \
