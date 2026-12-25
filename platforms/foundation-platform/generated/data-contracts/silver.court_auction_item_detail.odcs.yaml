@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "물건상세를 읽을 때마다(실패 포함) 한 행을 쌓는다. 수집기가 다음 실행의 상세 목록을 이 표에서 계산한다."
+  purpose: "물건상세를 읽을 때마다(실패 포함) 한 행을 쌓는다."
 team:
   name: "foundation-platform"
 servers:

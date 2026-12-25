@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물어볼 감정평가서를 이 표와 감정평가서 표로 계산한다. 캡차는 기록만 하고 풀지 않는다."
+  purpose: "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패). 2026-12-02 뒤로는 묻지 않는다. 캡차는 기록만 하고 풀지 않는다."
 team:
   name: "foundation-platform"
 servers:
