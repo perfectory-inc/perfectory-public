@@ -153,7 +153,10 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     ftruncateSync(file, most + 1);
     closeSync(file);
     await refusedPhoto(member, tooLarge, 422, `${most / 1024 / 1024}MB까지`);
+    // The photo shows before it is kept, and its answer would be read as the next one's.
+    const kept = member.waitForResponse((response) => /\/listings\/photos\/[^/]+$/.test(response.url()));
     await member.locator('input[type="file"]').setInputFiles(await picture(member));
+    expect((await kept).status()).toBe(200);
     await expect(member.getByRole("button", { name: /^대표 사진/ })).toBeVisible();
     // The seed left the member one upload for the day, and that was it.
     await refusedPhoto(member, await picture(member), 429, `${setting("PHOTOS_A_DAY")}장까지`);
