@@ -358,8 +358,8 @@ resource "terraform_data" "gongzzang_migrate" {
 }
 
 # A signed-in member's listing list, read once every service it goes through runs its new definition: a load member signs
-# in at the public site and its list must answer with listings (the load task's gongzzang_smoke, orchestration/load
-# services.js signInMember). On 2026-12-22 the issuer's name moved and every member's list was refused while each service
+# in at the public site and its list must answer with listings, and one member's sign-out must leave nothing its old
+# cookie opens (the load task's gongzzang_smoke, orchestration/load services.js signInMember, signOutMember). On 2026-12-22 the issuer's name moved and every member's list was refused while each service
 # was healthy and the visitor's list answered; nothing before this read it as a member does. A failed read fails the
 # apply and moves nothing back: which of the services is at fault is not known here.
 resource "terraform_data" "gongzzang_sign_in_proof" {

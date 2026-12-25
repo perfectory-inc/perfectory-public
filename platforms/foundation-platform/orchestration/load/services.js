@@ -175,6 +175,9 @@ export function setup() {
     if (!(gongzzang && gongzzang.members.length > 0)) throw new Error("GONGZZANG_LOAD names no load member");
     const terms = read(api + "/v1/terms", apiHeaders, "setup terms");
     const answers = terms.map((each) => ({ terms_id: each.terms_id, given: flow.required_terms.indexOf(each.kind) >= 0 }));
+    // One member signs in and out first, so the sign-ins the looks use hold that member's second.
+    const [first] = gongzzang.members;
+    signOutMember(signInMember(first, answers));
     data.sessions = gongzzang.members.map((member) => signInMember(member, answers));
     listAsMember(data.sessions[0]);
   }
@@ -211,6 +214,25 @@ function signInMember(member, answers) {
   const list = signInStep("GET", gongzzang.site + flow.member_list, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup member list");
   if (!(JSON.parse(list.body).items.length > 0)) throw new Error("a signed-in member's list holds no listing");
   return cookies;
+}
+
+// Signs a member out as the site's button does. The cookie as it was before must open nothing after: a sign-out that only
+// takes the cookie from the browser leaves a session anyone with a copy still has. The issuer ends its own session before
+// it sends the browser back to the site; one it cannot end goes elsewhere.
+function signOutMember(cookies) {
+  const jar = new http.CookieJar();
+  const held = Object.assign({ Accept: "application/json", Cookie: cookies }, siteHeaders);
+  // The site's own relay says 401 to a session that is over; a page's address would send it to sign in.
+  const mine = gongzzang.site + "/api/platform/v1/me/standing";
+  signInStep("GET", mine, null, held, jar, "setup read before sign-out");
+  const end = signInStep("POST", gongzzang.site + "/api/auth/logout", null, held, jar, "setup sign-out").headers.Location || "";
+  if (!/[?&]id_token_hint=./.test(end)) throw new Error("the sign-out names no session to the issuer");
+  const back = signInStep("GET", end, null, { Accept: "text/html" }, jar, "setup issuer sign-out").headers.Location;
+  if (back !== gongzzang.site + "/") throw new Error("the issuer did not end its session");
+  const after = http.get(mine, {
+    headers: held, jar: new http.CookieJar(), redirects: 0, tags: { kind: "setup", name: "setup read after sign-out" }, responseCallback: http.expectedStatuses(401),
+  });
+  if (after.status !== 401) throw new Error("a signed-out session's cookie answered " + after.status + ", not 401");
 }
 
 export function listing_read() {
