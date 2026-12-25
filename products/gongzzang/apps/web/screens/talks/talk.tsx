@@ -2,7 +2,7 @@
 "use client";
 
 import { formatClock } from "@perfectory/korean";
-import type { Conversation, ConversationMessage } from "@perfectory/platform/member";
+import type { Conversation, ConversationAuthor } from "@perfectory/platform/member";
 import {
   Alert,
   Button,
@@ -216,20 +216,33 @@ function useTurning(talk: Conversation, state: Conversation["state"], mine: bool
   };
 }
 
+/** 담당하는 분이 바뀌었다는 말. 중개사무소면 누구로 바뀌었는지도 말해요. */
+function useChanged() {
+  const t = useTranslations("talks.talk");
+  return (to: ConversationAuthor | null) => {
+    if (!to) return t("changed");
+    const who = to.division ? `${to.name} ${to.division}` : t("sir", { name: to.name });
+    // 마지막 글자의 받침. 없거나 ㄹ(8)이 아니면 뒤의 조사가 길어요.
+    const last = (who.charCodeAt(who.length - 1) - 0xac00) % 28;
+    return t("changedTo", { who, ends: last > 0 && last !== 8 ? "closed" : "open" });
+  };
+}
+
 /**
  * 글들을 말풍선으로. 날이 바뀌는 글과, 담당하는 사람이 바뀐 뒤의 첫 글 위에는 그렇다고 적어요. 바뀐 뒤로 글이 아직
  * 없으면 `unsaid` 예요.
  */
 function useBubbles(
-  { other: { changed_at } }: Conversation,
+  { other: { changed_at, changed_to } }: Conversation,
   lines: readonly Line[],
   page: { readonly more: boolean; readonly other_read: number } | undefined,
 ): { readonly bubbles: ChatBubble[]; readonly unsaid: boolean } {
   const t = useTranslations("talks");
   /** 여럿이 함께 답하는 중개사무소의 글에는 누가 썼는지가 있어요. */
-  const byOf = ({ author }: ConversationMessage) =>
+  const byOf = (author: ConversationAuthor | null) =>
     author ? `${author.name} ${author.division ?? `· ${t("talk.unlisted")}`}` : undefined;
   const dayText = useDay();
+  const changedText = useChanged();
   const now = Date.now();
   const changed = changed_at ? Date.parse(changed_at) : Number.POSITIVE_INFINITY;
   const dayName = (at: number) =>
@@ -242,7 +255,7 @@ function useBubbles(
     const at = said ? Date.parse(said.sent_at) : now;
     const marks = [
       dayOf(at) !== day && dayName(at),
-      before <= changed && at > changed && t("talk.changed"),
+      before <= changed && at > changed && changedText(changed_to),
     ].filter(Boolean);
     day = dayOf(at);
     before = at;
@@ -252,7 +265,7 @@ function useBubbles(
         id,
         text: said.text,
         when: formatClock(said.sent_at),
-        by: byOf(said),
+        by: byOf(said.author),
         mine: said.mine,
         read: said.mine && said.number <= (page?.other_read ?? 0),
         ...mark,

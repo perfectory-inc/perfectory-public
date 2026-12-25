@@ -37,7 +37,7 @@ const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
     published: true,
   },
   mine_to_open: false,
-  other: { kind: "brokerage", name: "합성 중개", changed_at: null },
+  other: { kind: "brokerage", name: "합성 중개", changed_at: null, changed_to: null },
   read_only: false,
   request: null,
   state: "open",
@@ -207,12 +207,25 @@ describe("대화", () => {
     await waitFor(() => expect(sent("POST /me/conversations/c1/block")).toHaveLength(1));
   });
 
-  it("담당이 바뀐 자리를 그 뒤의 첫 글 위에 적어요", async () => {
+  it.each([
+    [null, "담당하는 분이 바뀌었어요"],
+    [
+      { name: "합성이", division: "소속공인중개사" },
+      "담당하는 분이 합성이 소속공인중개사로 바뀌었어요",
+    ],
+    [{ name: "합성이", division: "중개보조원" }, "담당하는 분이 합성이 중개보조원으로 바뀌었어요"],
+    [{ name: "합성이", division: null }, "담당하는 분이 합성이 님으로 바뀌었어요"],
+  ])("담당이 바뀐 자리를 그 뒤의 첫 글 위에 적어요: %o", async (changed_to, words) => {
     talk = talkOf({
-      other: { kind: "brokerage", name: "합성 중개", changed_at: "2026-12-24T01:30:00Z" },
+      other: {
+        kind: "brokerage",
+        name: "합성 중개",
+        changed_at: "2026-12-24T01:30:00Z",
+        changed_to,
+      },
     });
     open();
-    expect(await screen.findByText(new RegExp(T.talk.changed))).toBeTruthy();
+    expect(await screen.findByText(new RegExp(words))).toBeTruthy();
     expect(screen.queryByText(T.talk.changedNote)).toBeNull();
   });
 });

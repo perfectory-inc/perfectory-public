@@ -40,6 +40,8 @@
       "helloHint": "첫 인사를 적어 두었어요. 고쳐서 보내도 돼요.",
       "ask": "담당자에게 물어보고 싶은 것을 적어 주세요.",
       "changed": "담당하는 분이 바뀌었어요",
+      "changedTo": "담당하는 분이 {who}{ends, select, closed {으로} other {로}} 바뀌었어요",
+      "sir": "{name} 님",
       "changedNote": "담당하는 분이 바뀌었어요. 앞의 이야기를 새로 맡은 분도 볼 수 있어요.",
       "unlisted": "중개사 명부 확인 전",
       "seeListing": "{what} 매물 보기",

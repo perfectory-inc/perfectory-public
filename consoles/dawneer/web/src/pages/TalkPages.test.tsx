@@ -52,7 +52,7 @@ const talked = (more: Partial<Conversation>): Conversation => ({
   listing: { listing_id: id(2), address: "가람시 솔안리 300", category: "factory", photo: null, published: true },
   mine_to_open: false,
   read_only: false,
-  other: { kind: "member", name: "느린고래", changed_at: null },
+  other: { kind: "member", name: "느린고래", changed_at: null, changed_to: null },
   request: null,
   state: "open",
   unread: 0,
@@ -136,7 +136,7 @@ it("lists the conversations by who and what, and asks for the unread ones", asyn
   const conversations = vi.fn(async () => ({
     items: [
       talked({ unread: 2 }),
-      talked({ conversation_id: id(71), listing: null, request, other: { kind: "member", name: null, changed_at: null }, last_message: { text: null, mine: false, sent_at: "2026-12-24T01:02:00Z" } }),
+      talked({ conversation_id: id(71), listing: null, request, other: { kind: "member", name: null, changed_at: null, changed_to: null }, last_message: { text: null, mine: false, sent_at: "2026-12-24T01:02:00Z" } }),
     ],
     next_page_token: null,
   }));
@@ -158,7 +158,7 @@ it("opens a conversation beside the listing it is about", async () => {
       talked({
         for_a_buyer: true,
         request: { request_id: id(41), number: 1041, purpose: "own_use" } as unknown as Conversation["request"],
-        other: { kind: "member", name: "느린고래", changed_at: "2026-12-24T01:02:00Z" },
+        other: { kind: "member", name: "느린고래", changed_at: "2026-12-24T01:02:00Z", changed_to: null },
       }),
     conversationMessages: async () => page([message(1, "안녕하세요")]),
   });
