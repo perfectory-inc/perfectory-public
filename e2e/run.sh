@@ -72,6 +72,7 @@ chmod 644 "$RUN"/*.pem "$RUN/edge.key"; chmod 755 "$RUN"
 # What the tax office says of the one business: its status code, none for a number it does not know.
 tax_office_says() { printf %s "$1" >"$RUN/tax/code"; }
 tax_office_says 01
+printf '\240' >"$RUN/tax/no-words" # an empty CBOR map: what Textract reads (Caddyfile)
 
 # Which stored passwords the login server opens, and what it makes of one, as it runs on AWS.
 sed -n 's/^ *{ name = "\(ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_[A-Z_]*\)", value = "\([^"]*\)" },$/\1=\2/p' "$aws/identity.tf" >"$RUN/hasher.env"

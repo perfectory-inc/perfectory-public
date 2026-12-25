@@ -83,9 +83,17 @@ https://lambda.{$REGION}.amazonaws.com {
 	respond `{"account_id":"e2e","bucket":"{$R2_BUCKET}","writer":{"access_key_id":"e2e","secret_access_key":"e2e","session_token":"e2e","expiration":"2099-01-01T00:00:00Z"}}`
 }
 
-https://kms.{$REGION}.amazonaws.com, https://secretsmanager.{$REGION}.amazonaws.com, https://sqs.{$REGION}.amazonaws.com, https://textract.{$REGION}.amazonaws.com, https://s3.{$REGION}.amazonaws.com, https://{$MEMBER_KEYS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$LEDGER_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$MEMBER_PAPERS_BUCKET}.s3.{$REGION}.amazonaws.com {
+https://kms.{$REGION}.amazonaws.com, https://secretsmanager.{$REGION}.amazonaws.com, https://sqs.{$REGION}.amazonaws.com, https://s3.{$REGION}.amazonaws.com, https://{$MEMBER_KEYS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$LEDGER_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$MEMBER_PAPERS_BUCKET}.s3.{$REGION}.amazonaws.com {
 	import tls
 	reverse_proxy aws:5000
+}
+
+# Textract, which finds no words on any page: an empty map in CBOR, the format its client speaks and moto does not.
+https://textract.{$REGION}.amazonaws.com {
+	import tls
+	header Content-Type application/cbor
+	header Smithy-Protocol rpc-v2-cbor
+	respond {file./e2e/tax/no-words}
 }
 
 # The tax office's 상태조회 of the one business here, by the code run.sh last put in its place (01 open, 02 suspended,
