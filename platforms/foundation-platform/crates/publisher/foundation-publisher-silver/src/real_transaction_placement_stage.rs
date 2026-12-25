@@ -294,6 +294,9 @@ CREATE OR REPLACE TEMP TABLE carry_sources AS
 /// `registers.sql` for one register (`@table@`): its rows on the served parcels.
 pub const REGISTERS_SQL: &str = include_str!("real_transaction_placement_stage/registers.sql");
 
+/// 공장·창고, whose deals an area a little off leaves without a parcel are counted.
+const INDUSTRIAL: &str = "real_transaction_industrial_trade";
+
 /// The registers [`REGISTERS_SQL`] reads on the served parcels.
 const REGISTERS: [&str; 4] = ["land", "titles", "ownership", "land_history"];
 
@@ -369,10 +372,23 @@ pub fn place_from(
             "CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug = {};
              INSERT INTO inferred {};",
             scoring::quoted(dataset),
-            scoring::scored_sql(&scoring, model)
+            scoring::scored_sql(&scoring, model, scoring::AREA_APART)
         ))?;
+        if dataset == INDUSTRIAL {
+            let near_area_only = count(
+                connection,
+                &format!(
+                    "SELECT count(DISTINCT row_id) FROM ({}) WHERE row_id NOT IN (SELECT row_id FROM inferred)",
+                    scoring::scored_sql(&scoring, model, scoring::AREA_NEAR)
+                ),
+            )?;
+            tracing::info!(
+                near_area_only,
+                "industrial deals no parcel of their exact area takes"
+            );
+        }
     }
-    log_tiers(connection)?;
+    log_tiers(connection, scoring.max_candidates)?;
     if has_table(connection, "lineage")? {
         connection.execute_batch(CARRY_SOURCES_SQL)?;
     }
@@ -393,27 +409,43 @@ pub fn place_from(
     })
 }
 
-/// Logs how many masked deals of each dataset have one parcel, several candidates or none.
-fn log_tiers(connection: &duckdb::Connection) -> anyhow::Result<()> {
+/// Logs, of each dataset's deals with a masked lot, how many have one parcel, several candidates (and
+/// more than are listed) or none; the shares, which are not scored, and the units of a building
+/// (집합) with none are told apart: neither reports a parcel's area.
+fn log_tiers(connection: &duckdb::Connection, most: u32) -> anyhow::Result<()> {
     let mut statement = connection.prepare(&format!(
-        "SELECT dataset_slug, count(*), count(*) FILTER (WHERE tier = '{LINKED}'),
-                count(*) FILTER (WHERE tier = '{SOLE}'), count(*) FILTER (WHERE tier = '{CANDIDATE}')
-         FROM masked_all LEFT JOIN (SELECT row_id, any_value(place_tier) AS tier FROM inferred GROUP BY row_id)
-           USING (row_id)
-         GROUP BY ALL ORDER BY ALL"
+        "WITH masked AS (
+           SELECT dataset_slug, tier, candidates, building_type,
+                  coalesce(share_dealing_type, '') = '지분' AS share
+           FROM deals LEFT JOIN (SELECT row_id, any_value(place_tier) AS tier,
+                                        max(place_candidate_count) AS candidates FROM inferred GROUP BY row_id)
+             USING (row_id)
+           WHERE contains(rt_lot_number(jibun_raw, bonbun), '*')
+         )
+         SELECT dataset_slug, count(*), count(*) FILTER (WHERE tier = '{LINKED}'),
+                count(*) FILTER (WHERE tier = '{SOLE}'), count(*) FILTER (WHERE tier = '{CANDIDATE}'),
+                count(*) FILTER (WHERE candidates > {most}), count(*) FILTER (WHERE share),
+                count(*) FILTER (WHERE tier IS NULL AND NOT share AND building_type = '집합'),
+                count(*) FILTER (WHERE tier IS NULL AND NOT share AND building_type IS DISTINCT FROM '집합')
+         FROM masked GROUP BY ALL ORDER BY ALL"
     ))?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
         let dataset: String = row.get(0)?;
-        let [masked, linked, sole, several]: [i64; 4] =
-            [row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?];
-        let none = masked - linked - sole - several;
+        let mut counts = [0_i64; 8];
+        for (at, count) in counts.iter_mut().enumerate() {
+            *count = row.get(at + 1)?;
+        }
+        let [masked, linked, sole, several, over_listed, shares, units_none, none] = counts;
         tracing::info!(
             dataset,
             masked,
             linked,
             sole,
             several,
+            over_listed,
+            shares,
+            units_none,
             none,
             "masked deals placed"
         );
