@@ -4,8 +4,11 @@
 mod shared;
 
 use axum::http::Method;
+use chrono::{DateTime, SubsecRound as _, TimeDelta, Utc};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
-use foundation_member_api::{erasure, membership::Role, organization::Kind, papers::Area};
+use foundation_member_api::{
+    conversation::visit, erasure, membership::Role, organization::Kind, papers::Area,
+};
 use serde_json::{json, Value};
 use shared::{
     photo, rows,
@@ -121,6 +124,32 @@ impl Talk {
         assert_eq!(status, 200, "{one}");
         let state = one["state"].as_str().ok_or("no state")?.to_owned();
         Ok((state, one["mine_to_open"] == true))
+    }
+
+    /// `who` proposes to meet at `starts_at` at `place`.
+    async fn proposes(
+        &self,
+        who: &str,
+        conversation: &str,
+        (starts_at, place): (DateTime<Utc>, &str),
+        key: Uuid,
+    ) -> TestResult<(u16, Value)> {
+        let path = format!("{PATH}/{conversation}/visits");
+        let new = json!({ "starts_at": starts_at, "place": place });
+        let write = (Method::POST, path.as_str(), None, Some(key));
+        written(&self.rig, who, write, &new).await
+    }
+
+    /// The visits of the conversation as `who` reads them, by number and state, and the one to come.
+    async fn visits(&self, who: &str, conversation: &str) -> TestResult<(Vec<Value>, Value)> {
+        let path = format!("{PATH}/{conversation}");
+        let (_, page) = self.rig.get(who, &format!("{path}/messages")).await?;
+        let visits = page["visits"].as_array().ok_or("no visits")?;
+        let visits = visits
+            .iter()
+            .map(|one| json!([one["number"], one["state"]]));
+        let (_, one) = self.rig.get(who, &path).await?;
+        Ok((visits.collect(), one["visit"].clone()))
     }
 
     /// How many unread notifications of a message `sub` has.
@@ -860,6 +889,129 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
             .await?;
         kept().await?;
         assert_eq!(code(&rig.get(&staff, &one).await?), (404, "no_such_report"));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
+async fn two_sides_agree_to_meet_and_are_reminded_and_either_calls_it_off() -> TestResult {
+    run_in_production_database("talk_visits", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let rig = &talk.rig;
+        let (buyer, broker) = (talk.buyer.as_str(), talk.broker.as_str());
+        let id = talk.begun("합성 물음").await?;
+        let day = |days: i64| (Utc::now() + TimeDelta::days(days)).trunc_subsecs(0);
+        let (key, first) = (Uuid::now_v7(), day(3));
+
+        // A time that is past or too far, and no place, is none to meet at.
+        for (when, place) in [(day(-1), "합성 공장"), (day(400), "합성 공장"), (first, " ")] {
+            let refused = talk.proposes(buyer, &id, (when, place), key).await?;
+            assert_eq!(code(&refused), (422, "visit_invalid"));
+        }
+
+        // The proposal is a message whose words are the place, written once.
+        let (status, proposed) = talk.proposes(buyer, &id, (first, " 합성 공장 "), key).await?;
+        assert_eq!(status, 200, "{proposed}");
+        assert_eq!((&proposed["number"], &proposed["text"]), (&json!(2), &json!("합성 공장")));
+        assert_eq!(
+            (&proposed["visit"]["number"], &proposed["visit"]["step"]),
+            (&json!(2), &json!("proposed"))
+        );
+        let again = talk.proposes(buyer, &id, (first, "합성 공장"), key).await?;
+        assert_eq!(again.1, proposed);
+        let moved = talk.proposes(buyer, &id, (day(4), "합성 공장"), key).await?;
+        assert_eq!(code(&moved), (409, "message_differs"));
+        assert_eq!(talk.visits(broker, &id).await?, (vec![json!([2, "proposed"])], Value::Null));
+
+        // The other side agrees, once.
+        let agree = |number: i32| format!("visits/{number}/agree");
+        let cancel = |number: i32| format!("visits/{number}/cancel");
+        assert_eq!(code(&talk.does(buyer, &id, &agree(2)).await?), (422, "own_visit"));
+        assert_eq!(code(&talk.does(broker, &id, &agree(1)).await?), (404, "no_such_visit"));
+        for _ in 0..2 {
+            let (status, one) = talk.does(broker, &id, &agree(2)).await?;
+            assert_eq!(status, 200, "{one}");
+            assert_eq!(
+                (&one["visit"]["number"], &one["visit"]["place"]),
+                (&json!(2), &json!("합성 공장"))
+            );
+        }
+        let (_, one) = rig.get(buyer, &format!("{PATH}/{id}")).await?;
+        let last = &one["last_message"];
+        assert_eq!(
+            (&last["text"], &last["visit"]["number"], &last["visit"]["step"], &one["unread"]),
+            (&json!(""), &json!(2), &json!("agreed"), &json!(1))
+        );
+        // What says a visit was agreed to is no words of anyone's to take back or report.
+        let agreed = format!("{PATH}/{id}/messages/3");
+        let unsaid = ask(&rig.app, Method::DELETE, &agreed, broker, None).await?;
+        assert_eq!(code(&unsaid), (404, "no_such_message"));
+        let fraud = json!({ "reason": "fraud" });
+        let reported = rig.post(buyer, &format!("{agreed}/report"), fraud).await?;
+        assert_eq!(code(&reported), (404, "no_such_message"));
+
+        // Another time stands beside it until agreed to, and then instead of it.
+        let (_, other) = talk.proposes(broker, &id, (day(5), "합성 정문"), Uuid::now_v7()).await?;
+        assert_eq!(other["number"], 4);
+        let stands = talk.visits(buyer, &id).await?;
+        assert_eq!(stands.0, [json!([2, "agreed"]), json!([4, "proposed"])]);
+        assert_eq!(stands.1["number"], 2);
+        assert_eq!(talk.does(buyer, &id, &agree(4)).await?.0, 200);
+        let stands = talk.visits(buyer, &id).await?;
+        assert_eq!(stands.0, [json!([2, "changed"]), json!([4, "agreed"])]);
+        assert_eq!(stands.1["place"], "합성 정문");
+        assert_eq!(code(&talk.does(buyer, &id, &cancel(2)).await?), (409, "visit_over"));
+
+        // Both are reminded a day and an hour before, once each.
+        let starts_in = |hours: i32| {
+            sqlx::query(
+                "UPDATE member.conversation_visit SET starts_at = now() + make_interval(hours => $1, mins => -5), \
+                     agreed_at = now() - interval '2 days' WHERE state = 'agreed'",
+            )
+            .bind(hours)
+            .execute(&rig.admin)
+        };
+        assert_eq!(visit::remind(&rig.state.pool).await?, 0);
+        for (hours, kind) in [(24, "visit_in_a_day"), (1, "visit_in_an_hour")] {
+            starts_in(hours).await?;
+            assert_eq!(visit::remind(&rig.state.pool).await?, 2, "{kind}");
+            assert_eq!(visit::remind(&rig.state.pool).await?, 0);
+            for who in [buyer, broker] {
+                let (_, told) = rig.get(who, "/v1/me/notifications").await?;
+                assert_eq!(told.to_string().matches(kind).count(), 1, "{told}");
+            }
+        }
+
+        // Either calls it off; so do taking the proposal back and closing the conversation.
+        for _ in 0..2 {
+            let (status, one) = talk.does(broker, &id, &cancel(4)).await?;
+            assert_eq!((status, &one["visit"]), (200, &Value::Null), "{one}");
+        }
+        assert_eq!(code(&talk.does(buyer, &id, &agree(4)).await?), (409, "visit_over"));
+        let (_, third) = talk.proposes(buyer, &id, (day(6), "합성 후문"), Uuid::now_v7()).await?;
+        assert_eq!(third["number"], 7);
+        let third = format!("{PATH}/{id}/messages/7");
+        assert_eq!(ask(&rig.app, Method::DELETE, &third, buyer, None).await?.0, 204);
+        let (_, fourth) = talk.proposes(buyer, &id, (day(7), "합성 옆문"), Uuid::now_v7()).await?;
+        assert_eq!(fourth["number"], 9);
+        assert_eq!(talk.does(broker, &id, &agree(9)).await?.0, 200);
+        assert_eq!(talk.does(broker, &id, "close").await?.0, 200);
+        let stands = talk.visits(buyer, &id).await?;
+        assert_eq!(
+            stands.0,
+            [
+                json!([2, "changed"]),
+                json!([4, "cancelled"]),
+                json!([7, "cancelled"]),
+                json!([9, "cancelled"]),
+            ]
+        );
+        assert_eq!(stands.1, Value::Null);
+        let shut = talk.proposes(buyer, &id, (day(8), "합성"), Uuid::now_v7()).await?;
+        assert_eq!(code(&shut), (409, "conversation_closed"));
         Ok(())
     })
     .await

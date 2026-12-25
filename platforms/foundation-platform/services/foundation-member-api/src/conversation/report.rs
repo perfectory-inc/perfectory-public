@@ -187,7 +187,8 @@ pub(crate) async fn file(
     let mut tx = state.pool.begin().await?;
     let row = theirs(&mut tx, Reader::Member(member_id), conversation_id).await?;
     let (message_id, side): (Uuid, Side) = sqlx::query_as(
-        "SELECT message_id, side FROM member.conversation_message WHERE conversation_id = $1 AND number = $2",
+        "SELECT message_id, side FROM member.conversation_message \
+         WHERE conversation_id = $1 AND number = $2 AND visit_step IS NULL",
     )
     .bind(conversation_id)
     .bind(number)

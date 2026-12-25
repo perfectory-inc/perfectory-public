@@ -28,7 +28,8 @@ const targetOf = (kind: string): Notification["target_kind"] => {
   if (kind.startsWith("business_claim_")) return "business_claim";
   if (kind === "deal_lead_new" || kind === "deal_proposal_sent") return "deal_lead";
   if (kind.startsWith("deal_")) return "deal_request";
-  return kind === "conversation_message" ? "conversation" : "business";
+  if (kind === "conversation_message" || kind.startsWith("visit_")) return "conversation";
+  return "business";
 };
 
 const one = (kind: string, detail: unknown = null, more: Partial<Notification> = {}) =>
@@ -99,6 +100,8 @@ describe("a notification", () => {
     ["listing_restored", { still_shown: false }, "마저 저장하면", EDIT],
     ["posting_restriction_lifted", null, "매물 올리기를 풀었어요", null],
     ["conversation_message", null, "새 글이 왔어요", "/me/contact/l-1"],
+    ["visit_in_a_day", null, "방문 약속이 하루 남았어요", "/me/contact/l-1"],
+    ["visit_in_an_hour", null, "방문 약속이 한 시간 남았어요", "/me/contact/l-1"],
   ])("%s %j", (kind, detail, words, place) => {
     expect(said(kind, detail)).toContain(words);
     expect(placeOf(one(kind, detail, { target_kind: targetOf(kind) }))).toBe(place);

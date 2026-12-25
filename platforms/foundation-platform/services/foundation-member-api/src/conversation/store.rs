@@ -7,8 +7,10 @@ use sqlx::{types::Json, FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{
-    photo::ConversationPhoto, ConversationAuthor, ConversationListing, ConversationRequest,
-    ConversationWith, Reader, Side, State,
+    photo::ConversationPhoto,
+    visit::{self, MessageVisit, VisitStep},
+    ConversationAuthor, ConversationListing, ConversationRequest, ConversationWith, Reader, Side,
+    State,
 };
 
 /// A conversation as one of its sides has it.
@@ -59,8 +61,20 @@ pub struct Row {
     pub last_photos: i64,
     /// Whether it was taken back, and says nothing.
     pub last_unsent: bool,
+    /// What it did about a visit.
+    pub last_visit: Option<Json<MessageVisit>>,
     /// When.
     pub last_at: Option<DateTime<Utc>>,
+    /// The visit agreed to that comes next, or was today: the number of the message that proposed it.
+    pub visit_number: Option<i32>,
+    /// When it is.
+    pub visit_at: Option<DateTime<Utc>>,
+    /// The message, to which the place is sealed.
+    pub visit_id: Option<Uuid>,
+    /// By whose key.
+    pub visit_key: Option<Uuid>,
+    /// The place, sealed.
+    pub visit_words: Option<Vec<u8>>,
     /// Where it is in the list: the microsecond it was last stirred.
     pub place: i64,
 }
@@ -130,6 +144,7 @@ fn row(reader: Reader<'_>) -> String {
             CASE WHEN n.unsent_at IS NULL THEN n.words END AS last_words, n.recorded_at AS last_at, \
             n.unsent_at IS NOT NULL AS last_unsent, \
             (SELECT count(*) FROM member.conversation_photo p WHERE p.message_id = n.message_id AND n.unsent_at IS NULL) AS last_photos, \
+            {last_visit} AS last_visit, w.number AS visit_number, w.starts_at AS visit_at, w.visit_id, w.key AS visit_key, w.words AS visit_words, \
             (extract(epoch FROM c.stirred_at) * 1000000)::bigint AS place \
          FROM {sides} s JOIN member.conversation c USING (conversation_id) \
          JOIN member.conversation_state t USING (conversation_id) \
@@ -150,8 +165,13 @@ fn row(reader: Reader<'_>) -> String {
                 CASE s.side WHEN 'seeker' THEN (SELECT a.given_at FROM listing.put_in_charge a \
                     WHERE a.listing_id = c.listing_id AND a.organization_id = o.organization_id AND a.given_at > c.created_at) END) AS changed_at) h \
          LEFT JOIN LATERAL (SELECT * FROM member.conversation_message m WHERE m.conversation_id = c.conversation_id \
-             ORDER BY m.number DESC LIMIT 1) n ON true",
+             ORDER BY m.number DESC LIMIT 1) n ON true \
+         LEFT JOIN LATERAL (SELECT m.number, v.starts_at, v.visit_id, coalesce(m.member_id, c.seeker_member_id) AS key, m.words \
+             FROM member.conversation_visit v JOIN member.conversation_message m ON m.message_id = v.visit_id \
+             WHERE v.conversation_id = c.conversation_id AND v.state = 'agreed' AND v.starts_at >= date_trunc('day', now(), 'Asia/Seoul') \
+             ORDER BY v.starts_at < now(), v.starts_at LIMIT 1) w ON true",
         sides = sides(reader),
+        last_visit = visit::of_message("n"),
         changed_to = on_the_roster("o.organization_id", &format!("({ANSWERERS} LIMIT 1)"))
     )
 }
@@ -267,12 +287,14 @@ pub struct MessageRow {
     pub writer: String,
     /// Whose key its words are sealed with.
     pub key_member_id: Uuid,
-    /// Its words, sealed; none when it was taken back and is shut to who reads.
+    /// Its words, sealed; none when it was taken back and is shut to who reads, or says what was done to a visit.
     pub words: Option<Vec<u8>>,
     /// The photos sent with it, in order.
     pub photos: Json<Vec<ConversationPhoto>>,
     /// Whether it was taken back.
     pub unsent: bool,
+    /// What it did about a visit.
+    pub visit: Option<Json<MessageVisit>>,
     /// Who in the office wrote it.
     pub author: Option<Json<ConversationAuthor>>,
     /// When.
@@ -289,10 +311,11 @@ fn message_row(open: &str) -> String {
         "SELECT m.number, m.message_id, m.side, coalesce(m.member_id::text, m.staff_id) AS writer, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, \
              CASE WHEN {open} THEN m.words END AS words, m.unsent_at IS NOT NULL AS unsent, \
              (SELECT coalesce(jsonb_agg(jsonb_build_object('photo_id', p.photo_id, 'width', p.width, 'height', p.height) \
-                 ORDER BY p.place), '[]') FROM member.conversation_photo p WHERE p.message_id = m.message_id AND ({open})) AS photos, \
+                 ORDER BY p.place), '[]') FROM member.conversation_photo p WHERE p.message_id = m.message_id AND ({open})) AS photos, {visit} AS visit, \
              CASE WHEN m.staff_name IS NOT NULL THEN jsonb_build_object('name', m.staff_name, 'division', m.staff_division) \
                   WHEN m.side = 'holder' THEN {author} END AS author, m.recorded_at \
          FROM member.conversation_message m JOIN member.conversation c USING (conversation_id) WHERE m.conversation_id = $1",
+        visit = visit::of_message("m"),
         author = on_the_roster("c.holder_organization_id", "m.member_id")
     )
 }
@@ -413,7 +436,7 @@ pub async fn unsend(
         "UPDATE member.conversation_message SET unsent_at = CASE WHEN recorded_at > now() - interval '24 hours' \
              THEN coalesce(unsent_at, now()) ELSE unsent_at END \
          WHERE conversation_id = $1 AND number = $2 AND member_id IS NOT DISTINCT FROM $3 AND staff_id IS NOT DISTINCT FROM $4 \
-         RETURNING unsent_at IS NOT NULL",
+           AND visit_step IS NULL RETURNING unsent_at IS NOT NULL",
     )
     .bind(conversation_id)
     .bind(number)
@@ -441,6 +464,19 @@ pub struct Sealed {
     pub message_id: Uuid,
     /// Sealed.
     pub words: Vec<u8>,
+}
+
+/// A message to be added.
+#[derive(Clone, Copy)]
+pub struct Said<'a> {
+    /// Its id.
+    pub message_id: Uuid,
+    /// Its words, sealed.
+    pub words: Option<&'a [u8]>,
+    /// Or what it does to a visit.
+    pub step: Option<(Uuid, VisitStep)>,
+    /// The key it is written once with.
+    pub idempotency_key: Uuid,
 }
 
 /// The number of the message `writer` wrote with `idempotency_key`, if they did.
@@ -474,7 +510,7 @@ pub(super) const fn apart(writer: Reader<'_>) -> (Option<Uuid>, Option<&str>) {
     }
 }
 
-/// Adds a message to the conversation `row`, held: its number.
+/// Adds `said` to the conversation `row`, held: its number.
 ///
 /// An agent's keeps their name, and the 구분 the roster has now of the people so named at the brokerage: none when it holds
 /// no one or they differ, for a name alone does not say which of them wrote.
@@ -485,10 +521,10 @@ pub async fn add(
     tx: &mut PgConnection,
     row: &Row,
     writer: Reader<'_>,
-    sealed: &Sealed,
-    idempotency_key: Uuid,
+    said: &Said<'_>,
 ) -> sqlx::Result<i32> {
     let (member_id, staff_id) = apart(writer);
+    let (visit_id, step) = said.step.unzip();
     let staff_name = match writer {
         Reader::Member(_) => None,
         Reader::Staff(staff) => staff.staff_name.as_deref().map(str::trim),
@@ -499,8 +535,8 @@ pub async fn add(
              WHERE conversation_id = $1 \
              RETURNING last_number, CASE $3 WHEN 'seeker' THEN seeker_organization_id ELSE holder_organization_id END AS office) \
          INSERT INTO member.conversation_message \
-             (conversation_id, number, message_id, side, member_id, staff_id, words, idempotency_key, staff_name, staff_division) \
-         SELECT $1, last_number, $2, $3, $4, $5, $6, $7, $8, \
+             (conversation_id, number, message_id, side, member_id, staff_id, words, idempotency_key, staff_name, visit_id, visit_step, staff_division) \
+         SELECT $1, last_number, $2, $3, $4, $5, $6, $7, $8, $10, $11, \
              (SELECT CASE WHEN count(DISTINCT coalesce(p.member_kind_name, '')) = 1 THEN min(p.member_kind_name) END \
                 FROM member.organization o JOIN member.real_estate_broker_member p \
                   ON p.sigungu_code = o.sigungu_code AND p.registration_no = o.registration_number \
@@ -508,24 +544,43 @@ pub async fn add(
          FROM stirred RETURNING number",
     )
     .bind(row.conversation_id)
-    .bind(sealed.message_id)
+    .bind(said.message_id)
     .bind(row.side)
     .bind(member_id)
     .bind(staff_id)
-    .bind(&sealed.words)
-    .bind(idempotency_key)
+    .bind(said.words)
+    .bind(said.idempotency_key)
     .bind(staff_name)
     .bind(staff_name.and_then(name_key))
+    .bind(visit_id)
+    .bind(step)
     .fetch_one(tx)
     .await
 }
 
-/// Tells the side across from who `row` is read by that something was written, once while they have not read it.
+/// Whom the side across from `side` (SQL) of the conversation `c` hears by, as `whom.member_id`.
 ///
 /// That is a person, or of an office or a business the one who answers for it: who listed the listing, or began the
 /// conversation, while they are of it, and else its representative who is of it longest. For an office that is never an
 /// assistant. Of a request, and of what they wrote for a buyer, the whole brokerage hears, as of the rest that happens to
 /// one.
+pub(super) fn across(side: &str) -> String {
+    format!(
+        "CROSS JOIN LATERAL ( \
+             SELECT CASE {side} WHEN 'seeker' THEN c.holder_organization_id ELSE c.seeker_organization_id END AS organization_id, \
+                    CASE {side} WHEN 'seeker' THEN c.holder_member_id ELSE c.seeker_member_id END AS member_id, \
+                    CASE {side} WHEN 'seeker' THEN (SELECT a.member_id FROM listing.put_in_charge a \
+                                WHERE a.listing_id = c.listing_id AND a.organization_id = c.holder_organization_id) \
+                            ELSE c.seeker_member_id END AS answers) o \
+         CROSS JOIN LATERAL ( \
+             SELECT o.member_id WHERE o.organization_id IS NULL \
+             UNION ALL ({ANSWERERS} \
+                 LIMIT CASE WHEN c.request_id IS NULL AND (c.for_request_id IS NULL OR {side} = 'seeker') THEN 1 END)) whom"
+    )
+}
+
+/// Tells the side across from who `row` is read by ([`across`]) that something was written, once while they have not read
+/// it.
 ///
 /// # Errors
 /// The store cannot be written.
@@ -533,18 +588,10 @@ pub async fn tell_other_side(tx: &mut PgConnection, row: &Row) -> sqlx::Result<(
     sqlx::query(&format!(
         "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
          SELECT gen_random_uuid(), whom.member_id, 'conversation_message', 'conversation', $1::text \
-         FROM member.conversation c CROSS JOIN LATERAL ( \
-             SELECT CASE $2 WHEN 'seeker' THEN c.holder_organization_id ELSE c.seeker_organization_id END AS organization_id, \
-                    CASE $2 WHEN 'seeker' THEN c.holder_member_id ELSE c.seeker_member_id END AS member_id, \
-                    CASE $2 WHEN 'seeker' THEN (SELECT a.member_id FROM listing.put_in_charge a \
-                                WHERE a.listing_id = c.listing_id AND a.organization_id = c.holder_organization_id) \
-                            ELSE c.seeker_member_id END AS answers) o \
-         CROSS JOIN LATERAL ( \
-             SELECT o.member_id WHERE o.organization_id IS NULL \
-             UNION ALL ({ANSWERERS} \
-                 LIMIT CASE WHEN c.request_id IS NULL AND (c.for_request_id IS NULL OR $2 = 'seeker') THEN 1 END)) whom \
+         FROM member.conversation c {across} \
          WHERE c.conversation_id = $1 AND NOT EXISTS (SELECT FROM member.notification n WHERE n.member_id = whom.member_id \
              AND n.kind = 'conversation_message' AND n.target_id = $1::text AND n.read_at IS NULL)",
+        across = across("$2")
     ))
     .bind(row.conversation_id)
     .bind(row.side)
@@ -553,7 +600,7 @@ pub async fn tell_other_side(tx: &mut PgConnection, row: &Row) -> sqlx::Result<(
     Ok(())
 }
 
-/// Marks the conversation of `row` read up to `number` by its reader's side, and for a member its notification too. One
+/// Marks the conversation of `row` read up to `number` by its reader's side, and for a member its notifications too. One
 /// who only reads leaves the side's mark: who may answer still finds the message unread.
 ///
 /// # Errors
@@ -579,7 +626,7 @@ pub async fn read_up_to(
     }
     if let Reader::Member(member_id) = reader {
         sqlx::query(
-            "UPDATE member.notification SET read_at = now() WHERE member_id = $1 AND kind = 'conversation_message' \
+            "UPDATE member.notification SET read_at = now() WHERE member_id = $1 AND target_kind = 'conversation' \
              AND target_id = $2::text AND read_at IS NULL",
         )
         .bind(member_id)

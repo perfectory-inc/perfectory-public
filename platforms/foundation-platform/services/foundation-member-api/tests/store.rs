@@ -668,6 +668,11 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
              INSERT INTO member.conversation_photo (photo_id, conversation_id, member_id, staff_id, width, height) VALUES
                  (gen_random_uuid(), '{leaving}', '{leaving}', NULL, 8, 4), (gen_random_uuid(), '{0}', NULL, 'agent-1', 8, 4),
                  ('{staying}', '{leaving}', '{staying}', NULL, 8, 4);
+             -- What the other side said of a visit they proposed goes with the visit.
+             INSERT INTO member.conversation_visit (visit_id, conversation_id, starts_at, state, agreed_at)
+             SELECT message_id, conversation_id, now(), 'agreed', now() FROM member.conversation_message WHERE member_id = '{leaving}' AND conversation_id = '{leaving}';
+             INSERT INTO member.conversation_message (conversation_id, number, message_id, side, member_id, idempotency_key, visit_id, visit_step)
+             SELECT '{leaving}', 3, gen_random_uuid(), 'holder', '{staying}', gen_random_uuid(), visit_id, 'agreed' FROM member.conversation_visit;
              -- What they took back is erased with the rest, however lately.
              UPDATE member.conversation_message SET unsent_at = now() WHERE member_id = '{leaving}' AND conversation_id = '{leaving}';",
             Uuid::now_v7()

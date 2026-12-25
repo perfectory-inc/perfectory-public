@@ -137,6 +137,9 @@ GRANT UPDATE (message_id, place) ON TABLE member.conversation_photo TO foundatio
 -- When who wrote a message took it back, a member's report of one they received, and staff's decision on it.
 GRANT UPDATE (unsent_at) ON TABLE member.conversation_message TO foundation_member;
 GRANT INSERT ON TABLE member.conversation_report, member.conversation_report_memo, member.conversation_report_decision TO foundation_member;
+-- When the two sides of a conversation are to meet, and how that stands.
+GRANT INSERT ON TABLE member.conversation_visit TO foundation_member;
+GRANT UPDATE (state, agreed_at, told_day_at, told_hour_at) ON TABLE member.conversation_visit TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
 GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;

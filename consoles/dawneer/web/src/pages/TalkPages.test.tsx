@@ -37,6 +37,7 @@ const message = (number: number, text: string, mine = false): ConversationMessag
   author: null,
   photos: [],
   unsent: false,
+  visit: null,
   sent_at: "2026-12-24T01:02:00Z",
 });
 const page = (messages: ConversationMessage[], more: Partial<ConversationMessages> = {}): ConversationMessages => ({
@@ -44,6 +45,7 @@ const page = (messages: ConversationMessage[], more: Partial<ConversationMessage
   more: false,
   other_read: 0,
   unsent: [],
+  visits: [],
   state: "open",
   mine_to_open: false,
   read_only: false,
@@ -52,13 +54,14 @@ const page = (messages: ConversationMessage[], more: Partial<ConversationMessage
 const talked = (more: Partial<Conversation>): Conversation => ({
   conversation_id: id(70),
   for_a_buyer: false,
-  last_message: { text: "네, 볼 수 있어요", photos: 0, unsent: false, mine: false, sent_at: "2026-12-24T01:02:00Z" },
+  last_message: { text: "네, 볼 수 있어요", photos: 0, unsent: false, visit: null, mine: false, sent_at: "2026-12-24T01:02:00Z" },
   listing: { listing_id: id(2), address: "가람시 솔안리 300", category: "factory", photo: null, published: true },
   mine_to_open: false,
   read_only: false,
   other: { kind: "member", name: "느린고래", changed_at: null, changed_to: null },
   request: null,
   state: "open",
+  visit: null,
   unread: 0,
   ...more,
 });
@@ -140,7 +143,7 @@ it("lists the conversations by who and what, and asks for the unread ones", asyn
   const conversations = vi.fn(async () => ({
     items: [
       talked({ unread: 2 }),
-      talked({ conversation_id: id(71), listing: null, request, other: { kind: "member", name: null, changed_at: null, changed_to: null }, last_message: { text: null, photos: 0, unsent: false, mine: false, sent_at: "2026-12-24T01:02:00Z" } }),
+      talked({ conversation_id: id(71), listing: null, request, other: { kind: "member", name: null, changed_at: null, changed_to: null }, last_message: { text: null, photos: 0, unsent: false, visit: null, mine: false, sent_at: "2026-12-24T01:02:00Z" } }),
     ],
     next_page_token: null,
   }));
