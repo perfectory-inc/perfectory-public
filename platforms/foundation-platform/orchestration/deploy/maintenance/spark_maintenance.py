@@ -148,6 +148,35 @@ def input_pins(spark, table, plan, now):
     return done
 
 
+# The newest snapshot a reader's pin stands at (lakehouse_infrastructure IcebergSnapshotSummary::moves_pin, ROWS_TAG).
+ROWS_TAG = "foundation-rows"
+
+
+def moves_pin(operation, summary):
+    """Not a compaction, nor an append that added and removed nothing and records no edition. A summary that counts
+    nothing is taken to have changed rows."""
+    counted = all(total in summary for total in ("total-records", "total-data-files", "total-delete-files"))
+    changed = any(key.startswith(("added-", "deleted-", "removed-")) and value != "0" for key, value in summary.items())
+    adds_nothing = operation == "append" and counted and not changed and "foundation.edition" not in summary
+    return operation != "replace" and not adds_nothing
+
+
+def rows_tag(spark, table, plan, now):
+    """The snapshot that last changed what this table's readers read, tagged before the expiry: once only commits that
+    change nothing are left in the window, a reader finds it by the tag instead of taking the oldest one left, which moves
+    every day. A tag stays where it is when the window holds no such commit any more."""
+    history = rows(spark, f"SELECT h.snapshot_id, s.operation, s.summary FROM {quoted(table)}.history h "
+                          f"JOIN {quoted(table)}.snapshots s ON h.snapshot_id = s.snapshot_id "
+                          "WHERE h.is_current_ancestor ORDER BY h.made_current_at DESC")
+    newest = next((int(row["snapshot_id"]) for row in history if moves_pin(row["operation"], row["summary"] or {})), None)
+    if newest is None:
+        return []
+    held = rows(spark, f"SELECT snapshot_id FROM {quoted(table)}.refs WHERE type = 'TAG' AND name = '{ROWS_TAG}'")
+    if not held or int(held[0]["snapshot_id"]) != newest:
+        spark.sql(f"ALTER TABLE {quoted(table)} CREATE OR REPLACE TAG `{ROWS_TAG}` AS OF VERSION {newest}")
+    return [{"tag": ROWS_TAG, "snapshot_id": newest}]
+
+
 def snapshot_expiry(spark, table, plan, now):
     """Iceberg's expiry with the table's own retention: refused when the table does not hold the declared one, since
     the procedure would otherwise fall back to Iceberg's five-day default."""
@@ -169,6 +198,7 @@ STEPS = {
     "manifests": manifests,
     "month_end_tag": month_end_tag,
     "input_pins": input_pins,
+    "rows_tag": rows_tag,
     "snapshot_expiry": snapshot_expiry,
     "orphan_cleanup": orphan_cleanup,
 }
