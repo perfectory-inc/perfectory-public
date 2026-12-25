@@ -123,6 +123,9 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
         self.assertEqual(container["name"], PLATFORM_CONTRACT["maintenance"]["spark_container"])
         self.assertEqual(container["command"][-1], maintenance.SPARK_PROGRAM)
         self.assertIn(CONTRACT["aws"]["spark"]["driver_memory"], container["command"])
+        # Together or not at all: with one alone PySpark does not find its JVM.
+        self.assertIn("-Djava.net.preferIPv6Addresses=true", container["command"])
+        self.assertIn({"name": "SPARK_PREFER_IPV6", "value": "true"}, container["environment"])
 
     def test_the_runs_carry_the_maintenance_role_under_the_run_path_and_their_kind(self):
         tags = maintenance.run_tags(PLATFORM_CONTRACT)
