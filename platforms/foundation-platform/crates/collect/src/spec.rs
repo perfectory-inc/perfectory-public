@@ -92,6 +92,7 @@ pub enum Mode {
     Months(Months),
     Pages(Pages),
     Releases(Releases),
+    Rows(Rows),
     Table(Table),
 }
 
@@ -160,6 +161,28 @@ pub struct Pages {
     pub pk: String,
     /// A table that needs more pages is refused before any row is asked.
     pub max_pages: u64,
+}
+
+/// Rows given whole: a list in one answer, or a record an answer.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rows {
+    pub path: String,
+    /// The provider's own name of what is asked.
+    pub operation: String,
+    /// Where the answer holds them, as a JSON pointer.
+    pub rows_at: String,
+    pub asked: Asked,
+}
+
+/// How rows are asked.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Asked {
+    /// One page of more rows than there are.
+    Once { page_rows: u32 },
+    /// One by one, those the dataset `lacked_by` lacks.
+    EachLacking { lacked_by: String, at_most: usize },
 }
 
 /// One table a form answers whole, or only its changes since a day.
@@ -261,13 +284,17 @@ impl Spec {
             dataset_name: dataset.slug.clone(),
             base_url: Some(self.base_url.clone()),
             auth_kind: match &dataset.mode {
-                Mode::Files(_) | Mode::Pages(_) | Mode::Table(_) => SourceAuthKind::NoAuth,
+                Mode::Files(_) | Mode::Pages(_) | Mode::Rows(_) | Mode::Table(_) => {
+                    SourceAuthKind::NoAuth
+                }
                 Mode::Answers(_) | Mode::Months(_) => SourceAuthKind::ServiceKey,
                 Mode::Releases(_) => SourceAuthKind::Manual,
             },
             payload_format: match &dataset.mode {
                 Mode::Files(files) => files.format.into(),
-                Mode::Answers(_) | Mode::Months(_) | Mode::Pages(_) => SourcePayloadFormat::Json,
+                Mode::Answers(_) | Mode::Months(_) | Mode::Pages(_) | Mode::Rows(_) => {
+                    SourcePayloadFormat::Json
+                }
                 Mode::Table(_) => SourcePayloadFormat::Html,
                 Mode::Releases(_) => self
                     .releases
@@ -323,6 +350,7 @@ impl Dataset {
             }
             Mode::Pages(pages) => format!("stdData{}", pages.pk),
             Mode::Releases(_) => self.slug.clone(),
+            Mode::Rows(rows) => rows.operation.clone(),
             Mode::Table(table) => table.operation.clone(),
         }
     }
@@ -335,6 +363,17 @@ impl Dataset {
         match &self.mode {
             Mode::Answers(answers) => Ok(answers),
             _ => bail!("{} is not received by its answers", self.slug),
+        }
+    }
+
+    /// How its rows are asked.
+    ///
+    /// # Errors
+    /// It is received in another shape.
+    pub fn rows(&self) -> anyhow::Result<&Rows> {
+        match &self.mode {
+            Mode::Rows(rows) => Ok(rows),
+            _ => bail!("{} is not received by its rows", self.slug),
         }
     }
 

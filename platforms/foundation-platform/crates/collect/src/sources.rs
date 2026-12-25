@@ -14,6 +14,7 @@ use crate::{
 pub mod building_hub;
 pub mod code_go_kr;
 pub mod data_go_kr_file_data;
+pub mod ilis;
 pub mod onbid;
 pub mod real_transaction;
 pub mod vworld_dataset;
@@ -36,6 +37,8 @@ pub enum Make {
     Sources(fn(&Dataset) -> anyhow::Result<Vec<Box<dyn Source>>>),
     /// The [`Source`]s of a dataset that is asked region by region.
     Regions(fn(&Spec, &Dataset, &Regions) -> anyhow::Result<Vec<Box<dyn Source>>>),
+    /// The [`Source`]s of a dataset, given the codes it is asked by when it is asked one by one.
+    Codes(fn(&Dataset, Vec<String>) -> anyhow::Result<Vec<Box<dyn Source>>>),
     /// The lists of the source's releases.
     Catalogue(fn(&Spec) -> anyhow::Result<Box<dyn Catalogue>>),
 }
@@ -48,7 +51,7 @@ impl Make {
     pub fn catalogue(self, spec: &Spec) -> anyhow::Result<Box<dyn Catalogue>> {
         match self {
             Self::Catalogue(make) => make(spec),
-            Self::Answers(..) | Self::Sources(_) | Self::Regions(_) => {
+            Self::Answers(..) | Self::Sources(_) | Self::Regions(_) | Self::Codes(_) => {
                 bail!("{} lists no releases", spec.provider)
             }
         }
@@ -71,6 +74,7 @@ pub fn named(name: &str) -> anyhow::Result<(Spec, Make)> {
             Make::Sources(data_go_kr_file_data::of_dataset),
         ),
         "data-go-kr-onbid" => (onbid::SOURCE, Make::Answers(onbid::of_dataset, onbid::told)),
+        "ilis" => (ilis::SOURCE, Make::Codes(ilis::of_dataset)),
         "real-transaction-open-api" => (
             real_transaction::SOURCE,
             Make::Regions(real_transaction::of_dataset),

@@ -40,7 +40,6 @@ use foundation_publisher_collection::bronze_file_landing;
 use foundation_publisher_collection::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
 use foundation_publisher_collection::bronze_object_storage;
-use foundation_publisher_collection::bronze_schema_profile;
 use foundation_publisher_silver::building_register_floor_silver_export;
 use foundation_publisher_silver::hub_provider_release;
 mod bronze_ledger_objects;
@@ -57,7 +56,6 @@ mod data_go_kr_file_data_silver_load;
 mod dbase_table;
 mod describe_checks;
 mod industrial_complex_address_resolution_build;
-mod industrial_complex_address_source_collect;
 mod industrial_complex_boundary_load;
 mod industrial_complex_boundary_silver_export;
 mod industrial_complex_bronze_raw_jsonl_export;
@@ -115,7 +113,6 @@ mod map_edit_handoff_export;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
 mod polygon_handoff_export;
-use foundation_publisher_collection::page_collector;
 mod parcel_number_gate;
 mod place_id_versions_build;
 use foundation_publisher_collection::provider_acquisition_import;
@@ -201,8 +198,6 @@ enum Command {
     /// Reads each complex's 용지별 면적 from its newest notices.
     #[command(name = "run-complex-document-facts")]
     RunComplexDocumentFacts,
-    #[command(name = "collect-industrial-complex-address-source")]
-    CollectIndustrialComplexAddressSource,
     #[command(name = "collect-industrial-complex-notice-attachments")]
     CollectIndustrialComplexNoticeAttachments,
     #[command(name = "collect-industrial-land-sale-notices")]
@@ -581,9 +576,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ReconcileMedia => Box::pin(media_reconcile::run()),
         Command::CopyCustomerPhotos => Box::pin(customer_photo_copy::run()),
         Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
-        Command::CollectIndustrialComplexAddressSource => {
-            Box::pin(industrial_complex_address_source_collect::run())
-        }
         Command::CollectIndustrialComplexNoticeAttachments => {
             Box::pin(industrial_complex_notice_collect::run())
         }

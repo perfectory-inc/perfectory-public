@@ -1074,7 +1074,6 @@
       "copy-customer-photos": "FOUNDATION_PLATFORM_CUSTOMER_PHOTO_COPY",
       "run-complex-document-facts": "FOUNDATION_PLATFORM_COMPLEX_DOCUMENT_FACTS",
       "collect-courtauction-go-kr": "FOUNDATION_PLATFORM_COURT_AUCTION",
-      "collect-industrial-complex-address-source": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_ADDRESS_SOURCE",
       "collect-industrial-complex-notice-attachments": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_NOTICE",
       "collect-industrial-land-sale-notices": "FOUNDATION_PLATFORM_INDUSTRIAL_LAND_SALE_NOTICE",
       "collect-juso-electronic-map": "FOUNDATION_PLATFORM_JUSO_ELECTRONIC_MAP",
@@ -3572,14 +3571,17 @@
       },
       "industrial_complex_address_source_collect": {
         "role": "collect-industrial-complex-address",
-        "command": "collect-industrial-complex-address-source",
+        "command": "collect",
         "beat": {"every": "day"},
         "site": "industryland.or.kr",
         "size": "medium",
         "handover": "none",
         "state": "ledger",
         "secrets": [],
-        "environment": {},
+        "environment": {
+          "SOURCE": "ilis",
+          "DATASETS": "industrial_complex_list,industrial_complex_notice,industrial_complex_detail"
+        },
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=industrylandorkr__industrial_complex_detail/",

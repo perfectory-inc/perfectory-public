@@ -233,40 +233,10 @@ fn resolve_collapsible_dataset_slug(operation: &str) -> Option<&'static str> {
         .or_else(|| vworld_ned_dataset_slug(operation))
 }
 
-/// Canonical (fixed) provider page size for a Bronze page lane, keyed by the provider `operation`.
-///
-/// Pinned because the immutable Bronze object key carries the page as a `page-NNNNNN` leaf: if the
-/// provider page size changed between runs, "page 1" would map to a different slice of provider rows
-/// and silently collide different bytes onto the same physical key. Enforced at plan time. Values are evidence-based (live API probe or official doc):
-/// - building-register `getBr*` -> 100 (provider hard cap; numOfRows=1500 echoes back 100)
-/// - real-transaction `getRTMSDataSvc*` -> 1000 (no provider cap; chosen fixed canonical)
-/// - 행정표준코드 `getStanReginCdList` -> 1000 (live probe: numOfRows=1000 returns full 1000-row pages)
-/// - V-World NED land ops -> 1000 (provider max; numOfRows=1500 rejected "유효한 범위 1~1000")
-/// - V-World cadastral `GetFeature` -> 1000 (V-World 2D Data API doc: size max 1000)
-///
-/// Returns `None` for operations with no pinned canonical (synthetic/future operations are not
-/// enforced). All six production page-lane operation families above are pinned.
-#[must_use]
-pub fn canonical_page_size(operation: &str) -> Option<u32> {
-    if building_register_dataset_slug(operation).is_some() {
-        return Some(100);
-    }
-    if real_transaction_dataset_slug(operation).is_some()
-        || standard_code_dataset_slug(operation).is_some()
-        || vworld_ned_dataset_slug(operation).is_some()
-    {
-        return Some(1000);
-    }
-    match operation {
-        "GetFeature" => Some(1000),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        building_register_dataset_slug, canonical_page_size, operation_collapses_into_slug,
+        building_register_dataset_slug, operation_collapses_into_slug,
         real_transaction_dataset_slug, standard_code_dataset_slug, vworld_ned_dataset_slug,
     };
     use crate::source_slug;
@@ -447,26 +417,6 @@ mod tests {
         ));
     }
 
-    // ---- canonical_page_size: the pinned per-source page-size SSOT ----
-
-    /// building-register `getBr*` operations pin to 100 (provider hard cap).
-    #[test]
-    fn canonical_page_size_pins_building_register_to_100() {
-        assert_eq!(canonical_page_size("getBrTitleInfo"), Some(100));
-    }
-
-    /// real-transaction `getRTMSDataSvc*` operations pin to 1000 (chosen fixed canonical).
-    #[test]
-    fn canonical_page_size_pins_real_transaction_to_1000() {
-        assert_eq!(canonical_page_size("getRTMSDataSvcInduTrade"), Some(1000));
-    }
-
-    /// 행정표준코드 `getStanReginCdList` pins to 1000 (live probe: full 1000-row pages).
-    #[test]
-    fn canonical_page_size_pins_standard_code_to_1000() {
-        assert_eq!(canonical_page_size("getStanReginCdList"), Some(1000));
-    }
-
     /// The 행정표준코드 map feeds the same `source_slug` generator as its sibling lanes.
     #[test]
     fn standard_code_map_feeds_the_generator() -> Result<(), Box<dyn std::error::Error>> {
@@ -477,19 +427,6 @@ mod tests {
             "datagokr__legal_dong_code"
         );
         Ok(())
-    }
-
-    /// V-World NED land operations pin to 1000 (provider max).
-    #[test]
-    fn canonical_page_size_pins_vworld_ned_to_1000() {
-        assert_eq!(canonical_page_size("ladfrlList"), Some(1000));
-        assert_eq!(canonical_page_size("getLandCharacteristic"), Some(1000));
-    }
-
-    /// V-World cadastral `GetFeature` pins to 1000 (V-World 2D Data API doc: size max 1000).
-    #[test]
-    fn canonical_page_size_pins_cadastral_get_feature_to_1000() {
-        assert_eq!(canonical_page_size("GetFeature"), Some(1000));
     }
 
     /// Synthetic/unknown operations have no pinned canonical and are not enforced.
@@ -519,10 +456,5 @@ mod tests {
             "fileData15083033",
             "datagokr__commercial_district"
         ));
-    }
-
-    #[test]
-    fn canonical_page_size_is_none_for_unknown_operation() {
-        assert_eq!(canonical_page_size("getTradeInfo"), None);
     }
 }
