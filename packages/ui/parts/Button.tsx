@@ -4,10 +4,12 @@ import type { ReactNode } from "react";
 import { Button as Base, type ButtonProps as BaseProps } from "react-aria-components/Button";
 import { cls } from "../cls";
 
-export type ButtonProps = Pick<
-  BaseProps,
-  "onPress" | "type" | "form" | "autoFocus" | "aria-label" | "slot"
-> & {
+/** 누르면 하는 일. 없으면 타입이 막는다: 눌러도 아무 일이 없는 단추가 화면에 오르지 않는다. */
+export type Act =
+  /** `Popover`, `Menu` 의 `trigger` 에 놓는 단추. 여는 일은 그쪽이 한다. */
+  { opens: true; onPress?: never } | { onPress: NonNullable<BaseProps["onPress"]>; opens?: never };
+
+export type ButtonProps = Pick<BaseProps, "form" | "autoFocus" | "aria-label" | "slot"> & {
   color?: "brand" | "danger" | "neutral";
   variant?: "fill" | "weak";
   /** 폭을 다 쓴다. */
@@ -17,11 +19,11 @@ export type ButtonProps = Pick<
   /** 글 왼쪽의 아이콘. */
   icon?: ReactNode;
   children: ReactNode;
-} & (
-    | { size?: "s" | "m"; disabled?: boolean }
-    /** 화면의 큰 단추는 회색으로 죽여 두지 않는다. `Form` 안에서 `type="submit"` 으로 두면 빠진 것을 말해 준다. */
+} /** 화면의 큰 단추는 회색으로 죽여 두지 않는다. `Form` 안에서 `type="submit"` 으로 두면 빠진 것을 말해 준다. */ & (
     | { size: "l" | "xl"; disabled?: never }
-  );
+    | { size?: "s" | "m"; disabled?: boolean }
+  ) &
+  ({ type: "submit"; onPress?: never; opens?: never } | (Act & { type?: "button" }));
 
 /** 할 일을 하는 버튼. 한 화면에 채운 것은 하나다. */
 export function Button({
@@ -32,6 +34,7 @@ export function Button({
   loading = false,
   disabled = false,
   icon,
+  opens: _,
   children,
   ...rest
 }: ButtonProps) {
