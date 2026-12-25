@@ -234,6 +234,8 @@ export interface components {
         };
         /** @description A 법정동 the complexes are in: a 읍 or 면 whole where the address says no 리 of it. */
         DealRegion: {
+            /** @description What chose it. */
+            chosen_by: components["schemas"]["RegionChoice"];
             /** @description Its name with the regions above it. */
             full_name?: string | null;
             /** @description The 10-digit legal-dong code. */
@@ -311,13 +313,17 @@ export interface components {
         /**
          * @description The deals of the 법정동 the complexes are in, not of the complexes: the source masks a deal's lot number.
          *
-         *     No `regions`: no official source we hold says which 법정동 they are in, or the code asked for is not one in force.
+         *     No `regions`: neither a boundary nor an official source we hold says which 법정동 they are in, or the code asked for
+         *     is not one in force.
          *     `regions` and no `years`: no deal was reported there.
          */
         FactoryDealsResponse: {
             /** @description The newest 20 deals, the newest first. */
             recent: components["schemas"]["FactoryDeal"][];
-            /** @description The 법정동 the figures are of, in the order the complexes' official address says them. */
+            /**
+             * @description The 법정동 the figures are of: with a boundary, the one with the most of its parcels first, else in the order the
+             *     complexes' official address says them.
+             */
             regions: components["schemas"]["DealRegion"][];
             /**
              * @description The complexes are in more than `regions`: the official words name another town, or a part of theirs, and no 법정동
@@ -459,6 +465,11 @@ export interface components {
             /** @description The name. */
             name: string;
         };
+        /**
+         * @description What chose a 법정동.
+         * @enum {string}
+         */
+        RegionChoice: "boundary" | "official_source" | "request";
         /** @description The regions asked for by code. */
         RegionLookupResponse: {
             /** @description One for each code asked for, in the order first asked. */

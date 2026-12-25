@@ -257,9 +257,10 @@ fn a_boundary_is_copied_as_its_rising_edges_from_south_to_north() -> anyhow::Res
     Ok(())
 }
 
-/// The 법정동 of each complex by its address, or by its factories, as `complex code code ...`.
+/// The 법정동 of each complex by its boundary (`*`), its address, or its factories, as `complex code code ...`.
 #[test]
-fn a_complex_is_in_the_dongs_its_address_or_its_factories_say() -> anyhow::Result<()> {
+fn a_complex_is_in_the_dongs_its_boundary_or_its_address_or_its_factories_say() -> anyhow::Result<()>
+{
     let connection = Connection::open_in_memory()?;
     connection.execute_batch(
         "CREATE TABLE complexes AS SELECT * FROM (VALUES \
@@ -279,7 +280,10 @@ fn a_complex_is_in_the_dongs_its_address_or_its_factories_say() -> anyhow::Resul
            ('n_whole', '하단지', '가상도 가상시 일원'), ('n_whole_1', '하(1지구)', '가상도 가상시 세동 일원'), \
            ('n_whole_2', '하(2지구)', '가상도 가상시 일부지역'), \
            ('o_two_towns', '거단지', '가상도 가상시 및 가상군 갑읍 일원'), \
-           ('p_exact', '너단지', '가상도 가상군 갑읍 별리 일원'), ('p_exact_1', '너(1지구)', '가상도 가상군 갑읍, 을면 일원')) \
+           ('p_exact', '너단지', '가상도 가상군 갑읍 별리 일원'), ('p_exact_1', '너(1지구)', '가상도 가상군 갑읍, 을면 일원'), \
+           ('q_drawn', '더단지', '가상도 가상시 하나동, 가상군 일원'), \
+           ('r_by_parts', '러단지', '가상도 가상시 하나동 일원'), ('r_by_parts_1', '러(1지구)', '가상도 가상시 하나동 일원'), \
+           ('r_by_parts_2', '러(2지구)', '가상도 가상군 갑읍 별리 일원')) \
            t(complex_id, name, address_text); \
          ALTER TABLE complexes ADD COLUMN sigungu_code VARCHAR; \
          ALTER TABLE complexes ADD COLUMN official_complex_code VARCHAR; \
@@ -310,6 +314,9 @@ fn a_complex_is_in_the_dongs_its_address_or_its_factories_say() -> anyhow::Resul
          CREATE TABLE roads AS SELECT * FROM (VALUES ('가상대학로', 7, '9911010200'), ('가상대학로', 8, '9911010300'), \
            ('두동로', 1, '9911010100'), ('두동로', 2, '9911010200'), ('가상대학로', 7, '9811010100')) \
            t(road_name, main_no, code); \
+         CREATE TABLE inside AS SELECT * FROM (VALUES ('q_drawn', '9911010200', 97, 100), ('q_drawn', '9911010300', 1, 100), \
+           ('q_drawn', '9911010400', 1, 4), ('q_drawn', '9911010500', 3, 100), ('r_by_parts_1', '9911010300', 5, 100)) \
+           t(complex_id, code, parcels, dong_parcels); \
          CREATE TABLE codes AS SELECT '9912032021' AS code, '9912025621' AS current_code; \
          CREATE TABLE factories AS \
            SELECT '가상 사단지' AS complex_name, '9911010300' AS legal_dong_code FROM range(11) \
@@ -317,16 +324,23 @@ fn a_complex_is_in_the_dongs_its_address_or_its_factories_say() -> anyhow::Resul
            UNION ALL SELECT '가단지', '9912025021';",
     )?;
     let of = |name: &str| format!("SELECT * FROM {name}");
-    let [complexes, dongs, codes, factories, roads] =
-        ["complexes", "dongs", "codes", "factories", "roads"].map(of);
+    let [inside, complexes, dongs, codes, factories, roads] = [
+        "inside",
+        "complexes",
+        "dongs",
+        "codes",
+        "factories",
+        "roads",
+    ]
+    .map(of);
     complexes::write_regions(
         &connection,
         "regions",
-        [&complexes, &dongs, &codes, &factories, &roads],
+        [&inside, &complexes, &dongs, &codes, &factories, &roads],
     )?;
     let regions = connection
         .prepare(
-            "SELECT complex_id || ' ' || string_agg(code, ' ' ORDER BY rowid) || if(bool_or(partial), ' ...', '') FROM regions \
+            "SELECT complex_id || ' ' || string_agg(code || if(drawn, '*', ''), ' ' ORDER BY rowid) || if(bool_or(partial), ' ...', '') FROM regions \
              GROUP BY complex_id ORDER BY complex_id",
         )?
         .query_map([], |row| row.get::<_, String>(0))?
@@ -354,6 +368,12 @@ fn a_complex_is_in_the_dongs_its_address_or_its_factories_say() -> anyhow::Resul
             // Its own words say which 리 of 갑읍; its part adds the 을면 it leaves out.
             "p_exact 9912025021 9912031000",
             "p_exact_1 9912025000 9912031000",
+            // Its boundary only brushes 세동, takes a quarter of 네동1가, and its address is not read.
+            "q_drawn 9911010200* 9911010500* 9911010400*",
+            // Of its parts one has a boundary: the other's words are read, not its own.
+            "r_by_parts 9911010300* 9912025021",
+            "r_by_parts_1 9911010300*",
+            "r_by_parts_2 9912025021",
         ]
     );
     Ok(())
@@ -373,6 +393,8 @@ fn a_copy_from_before_the_points_is_written_again() -> anyhow::Result<()> {
     assert!(now.moved_from(held.heads));
     // The 법정동 names are taken whole again every day.
     assert!(!CopyHeads { dongs: 7, ..now }.moved_from(now));
+    // The same snapshots by another rule are another copy.
+    assert!(CopyHeads { rule: 1, ..now }.moved_from(now));
     Ok(())
 }
 
@@ -573,7 +595,7 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             "parcels",
             "parcels",
             "complex_edges: complex_id VARCHAR, x1 DOUBLE, y1 DOUBLE, x2 DOUBLE, y2 DOUBLE\n\
-             complex_regions: complex_id VARCHAR, code VARCHAR, partial BOOLEAN\n\
+             complex_regions: complex_id VARCHAR, code VARCHAR, partial BOOLEAN, drawn BOOLEAN\n\
              parcel_codes: pnu VARCHAR, place_id VARCHAR, lat DOUBLE, lon DOUBLE\n\
              place_current: unit VARCHAR, scope VARCHAR, place_id VARCHAR, status VARCHAR, current_code VARCHAR, \
              redirect_to VARCHAR, version_seq BIGINT\n\
@@ -606,7 +628,8 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             (kind.name.as_ref(), shape(&at(file))?.as_str()),
             (name, tables),
             "the tables of a serving file changed: a data API that reads the new ones does not start on the file that \
-             stands, so give the kind a new name (foundation_outbox `serving_file.rs`) and write both here"
+             stands, so give the kind a new name (foundation_outbox `serving_file.rs`) and write both here, or let the \
+             data API read a file without them (`places::holds_column`) and write the tables here"
         );
     }
     Ok(())

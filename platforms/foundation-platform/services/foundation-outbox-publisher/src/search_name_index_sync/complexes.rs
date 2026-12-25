@@ -10,18 +10,20 @@ use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_S
 
 use super::{table_contract, ComplexCopy};
 
-/// The 법정동 of each complex, from its address, the road addresses, its parts and the registered factories.
+/// The 법정동 of each complex, from its boundary, else its address, the road addresses, its parts and the registered
+/// factories.
 const REGIONS_SQL: &str = include_str!("complex_regions.sql");
 
-/// The copy's two tables of complexes in the database `into`, each table read through the reference `source` gives: the edges of every current boundary, and the
-/// 법정동 each complex is in (`codes`: the code-current table's rows; `roads`: the copy's road addresses). A complex drawn by its parts (반월특수지역, 구미)
-/// has no boundary of its own, only theirs, so a part's counts as a complex's does.
+/// The copy's two tables of complexes in the database `into`, each table read through the reference `source` gives: the
+/// edges of every current boundary, and the 법정동 each complex is in (`codes`: the code-current table's rows; `parcels`
+/// and `roads`: the copy's parcels and road addresses). A complex drawn by its parts (반월특수지역, 구미) has no boundary
+/// of its own, only theirs, so a part's counts as a complex's does.
 pub(super) fn write(
     connection: &Connection,
     copy: &ComplexCopy,
     source: &dyn Fn(&str) -> anyhow::Result<String>,
     codes: &str,
-    roads: &str,
+    [parcels, roads]: [&str; 2],
     into: &str,
 ) -> anyhow::Result<()> {
     let shapes_now = newest_rows(
@@ -40,6 +42,15 @@ pub(super) fn write(
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<Vec<(String, Vec<u8>)>, _>>()?;
     write_edges(connection, &format!("{into}.{}", copy.table), &shapes)?;
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE complex_inside AS \
+           WITH inside AS ( \
+             SELECT s.complex_id, left(p.pnu, 10) AS code, count(*) AS parcels \
+             FROM (SELECT complex_id, ST_GeomFromWKB(wkb) AS shape FROM complex_shapes) s \
+             JOIN {parcels} p ON ST_Contains(s.shape, ST_Point(p.lon, p.lat)) GROUP BY ALL), \
+           dongs AS (SELECT left(pnu, 10) AS code, count(*) AS dong_parcels FROM {parcels} GROUP BY ALL) \
+           SELECT * FROM inside JOIN dongs USING (code);"
+    ))?;
     let complexes = newest_rows(
         &copy.profiles,
         &source(&copy.profiles)?,
@@ -71,9 +82,16 @@ pub(super) fn write(
     write_regions(
         connection,
         &format!("{into}.{}", copy.regions_table),
-        [&complexes, &dongs, codes, &factories, roads],
+        [
+            "SELECT * FROM complex_inside",
+            &complexes,
+            &dongs,
+            codes,
+            &factories,
+            roads,
+        ],
     )?;
-    connection.execute_batch("DROP TABLE complex_shapes;")?;
+    connection.execute_batch("DROP TABLE complex_shapes; DROP TABLE complex_inside;")?;
     Ok(())
 }
 
@@ -94,15 +112,16 @@ fn newest_rows(table: &str, source: &str, columns: &[&str]) -> anyhow::Result<St
         .with_context(|| format!("{table} keeps neither versions per key nor editions"))
 }
 
-/// `target`: the 법정동 of each complex (`complex_regions.sql`), from the queries of the complexes, the 법정동 names, the
-/// codes in force, the registered factories and the road addresses.
+/// `target`: the 법정동 of each complex (`complex_regions.sql`), from the queries of the parcels inside, the complexes,
+/// the 법정동 names, the codes in force, the registered factories and the road addresses.
 pub(super) fn write_regions(
     connection: &Connection,
     target: &str,
-    [complexes, dongs, codes, factories, roads]: [&str; 5],
+    [inside, complexes, dongs, codes, factories, roads]: [&str; 6],
 ) -> anyhow::Result<()> {
     let sql = [
         ("@target@", target),
+        ("@inside@", inside),
         ("@complexes@", complexes),
         ("@dongs@", dongs),
         ("@codes@", codes),

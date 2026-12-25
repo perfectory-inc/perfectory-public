@@ -34,11 +34,13 @@ pub struct FactoryDealsParams {
 
 /// The deals of the 법정동 the complexes are in, not of the complexes: the source masks a deal's lot number.
 ///
-/// No `regions`: no official source we hold says which 법정동 they are in, or the code asked for is not one in force.
+/// No `regions`: neither a boundary nor an official source we hold says which 법정동 they are in, or the code asked for
+/// is not one in force.
 /// `regions` and no `years`: no deal was reported there.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FactoryDealsResponse {
-    /// The 법정동 the figures are of, in the order the complexes' official address says them.
+    /// The 법정동 the figures are of: with a boundary, the one with the most of its parcels first, else in the order the
+    /// complexes' official address says them.
     pub regions: Vec<DealRegion>,
     /// The complexes are in more than `regions`: the official words name another town, or a part of theirs, and no 법정동
     /// of it. False with no `regions`.
@@ -58,6 +60,20 @@ pub struct DealRegion {
     pub name: Option<String>,
     /// Its name with the regions above it.
     pub full_name: Option<String>,
+    /// What chose it.
+    pub chosen_by: RegionChoice,
+}
+
+/// What chose a 법정동.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionChoice {
+    /// A complex's boundary, or one of its parts', takes in its parcels.
+    Boundary,
+    /// The complex has no boundary: its official address, or the registered factories, name it.
+    OfficialSource,
+    /// The request asked for it by its code.
+    Request,
 }
 
 /// The deals of one year, the cancelled ones left out. Prices are medians in 10,000 KRW a square metre.
@@ -197,17 +213,18 @@ fn region_of(
         .prepare(&format!(
             "SELECT code, name, full_name FROM {table} WHERE code = ?"
         ))?
-        .query_map([code], region)?
+        .query_map([code], |row| region(row, RegionChoice::Request))?
         .collect::<Result<_, _>>()?;
     Ok(region)
 }
 
-/// A row of a code, a name and a full name.
-fn region(row: &duckdb::Row<'_>) -> duckdb::Result<DealRegion> {
+/// A row of a code, a name and a full name, chosen by `chosen_by`.
+fn region(row: &duckdb::Row<'_>, chosen_by: RegionChoice) -> duckdb::Result<DealRegion> {
     Ok(DealRegion {
         legal_dong_code: row.get(0)?,
         name: row.get(1)?,
         full_name: row.get(2)?,
+        chosen_by,
     })
 }
 
@@ -226,11 +243,14 @@ fn regions_of(
         return Ok((Vec::new(), false));
     }
     // The service is deployed before the lane writes a copy that says it.
-    let said = if holds_column(connection, table, "partial")? {
-        "partial"
-    } else {
-        "false"
+    let said_by = |column: &'static str| -> anyhow::Result<&str> {
+        Ok(if holds_column(connection, table, column)? {
+            column
+        } else {
+            "false"
+        })
     };
+    let (said, drawn) = (said_by("partial")?, said_by("drawn")?);
     let partial = connection.query_row(
         &format!(
             "SELECT bool_or({said}) OR count(DISTINCT complex_id) < len(list_distinct(string_split($1, ','))) \
@@ -241,13 +261,20 @@ fn regions_of(
     )?;
     let regions = connection
         .prepare(&format!(
-            "SELECT c.code, any_value(r.name), any_value(r.full_name) \
+            "SELECT c.code, any_value(r.name), any_value(r.full_name), bool_or({drawn}) \
              FROM {table} c LEFT JOIN {} r ON r.code = c.code \
              WHERE list_contains(string_split(?, ','), c.complex_id) \
              GROUP BY c.code ORDER BY min(c.rowid)",
             state.regions.table
         ))?
-        .query_map([ids], region)?
+        .query_map([ids], |row| {
+            let chosen_by = if row.get(3)? {
+                RegionChoice::Boundary
+            } else {
+                RegionChoice::OfficialSource
+            };
+            region(row, chosen_by)
+        })?
         .collect::<Result<Vec<_>, _>>()?;
     let partial = !regions.is_empty() && partial.unwrap_or_default();
     Ok((regions, partial))

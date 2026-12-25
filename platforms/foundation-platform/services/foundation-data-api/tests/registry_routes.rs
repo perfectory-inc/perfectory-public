@@ -202,8 +202,8 @@ async fn a_place_names_the_one_complex_its_point_lies_in() -> Outcome {
 #[tokio::test]
 async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome {
     let copied = "CREATE TABLE complex_regions AS SELECT * FROM (VALUES \
-           ('c1', '9999910001', false), ('c2', '9999910000', false), ('c3', '9999940000', true)) \
-           AS t(complex_id, code, partial);";
+           ('c1', '9999910001', false, true), ('c2', '9999910000', false, false), ('c3', '9999940000', true, false)) \
+           AS t(complex_id, code, partial, drawn);";
     let deals = "CREATE TABLE factory_deals AS SELECT code, CAST(deal_date AS DATE) AS deal_date, deal_amount_10k_krw, \
              land_area_m2, building_area_m2, building_type, '공장' AS building_use, '일반공업' AS land_use, \
              2001 AS build_year, NULL::VARCHAR AS floor, '9*' AS jibun_raw, NULL::VARCHAR AS share_dealing_type \
@@ -222,8 +222,10 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
     assert_eq!(
         both["regions"],
         serde_json::json!([
-            {"legal_dong_code": "9999910001", "name": "가리", "full_name": "가상도 가상시 가동 가리"},
-            {"legal_dong_code": "9999910000", "name": "가동", "full_name": "가상도 가상시 가동"}
+            {"legal_dong_code": "9999910001", "name": "가리", "full_name": "가상도 가상시 가동 가리",
+             "chosen_by": "boundary"},
+            {"legal_dong_code": "9999910000", "name": "가동", "full_name": "가상도 가상시 가동",
+             "chosen_by": "official_source"}
         ])
     );
     assert_eq!(
@@ -252,7 +254,11 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
     // The same figures asked for by the 법정동 itself.
     for (code, of_complex) in [("9999910001", &one), ("9999910000", &whole)] {
         let uri = format!("/v1/factory-deals?legal_dong_code={code}");
-        assert_eq!(&get(&app, &uri).await?.2, of_complex);
+        let (_, _, by_code) = get(&app, &uri).await?;
+        assert_eq!(by_code["regions"][0]["chosen_by"], "request");
+        for part in ["years", "recent"] {
+            assert_eq!(by_code[part], of_complex[part]);
+        }
     }
     // Its 법정동 is known and no deal was reported there, which is not a 법정동 nobody knows.
     let (_, _, no_deal) = get(&app, "/v1/factory-deals?complex_ids=c3").await?;
