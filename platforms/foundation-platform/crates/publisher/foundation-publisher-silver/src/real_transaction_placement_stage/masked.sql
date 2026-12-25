@@ -4,15 +4,16 @@
 -- allows (`3**` 300–399); `zone` is the provider's 용도지역 in the land register's words.
 CREATE OR REPLACE TABLE masked_all AS
 WITH lots AS (
-  SELECT *, trim(coalesce(jibun_raw, '')) AS _raw, trim(coalesce(land_use, '')) AS _zone
+  SELECT *, trim(coalesce(jibun_raw, '')) AS _raw, trim(coalesce(land_use, '')) AS _zone,
+         rt_lot_number(jibun_raw, bonbun) AS _lot
   FROM deals
 ),
 masks AS (
   SELECT *,
-         length(regexp_extract(_raw, '^(산\s*)?(\d+)(\*+)$', 3)) AS _stars,
-         TRY_CAST(regexp_extract(_raw, '^(산\s*)?(\d+)(\*+)$', 2) AS INTEGER) AS _digits
+         length(_lot) - length(rtrim(_lot, '*')) AS _stars,
+         TRY_CAST(rtrim(_lot, '*') AS INTEGER) AS _digits
   FROM lots
-  WHERE regexp_matches(_raw, '^(산\s*)?(\d+)(\*+)$') AND legal_dong IS NOT NULL
+  WHERE contains(_lot, '*') AND legal_dong IS NOT NULL
     AND coalesce(share_dealing_type, '') IS DISTINCT FROM '지분'
 )
 SELECT row_id, dataset_slug, legal_dong AS legal_dong_code,
