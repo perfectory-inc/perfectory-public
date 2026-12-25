@@ -36,7 +36,6 @@ UNCHECKED = "매일 하는 새 자료 확인이 빠졌습니다."
 BEHIND = "앞 단계의 새 자료를 하루 넘게 정리하지 못했습니다."
 OWN_NAME = "자료 상태 적기"
 UNOWNED, NO_LANE = "맡은 작업이 없는 자료", "늦었는지 보는 규칙은 있는데 받거나 만드는 작업을 찾지 못했습니다."
-QUEUE, QUEUE_STUCK = "바뀐 자료를 다른 서비스에 알리기", "알리지 못한 소식이 쌓였습니다."
 NOT_YET = "아직 확인하지 않았습니다."
 RELEASES = {"continuous": "수시", "daily": "매일", "monthly": "매달", "bimonthly": "두 달마다", "quarterly": "석 달마다",
             "yearly": "해마다", "irregular": "정해지지 않음"}
@@ -184,7 +183,7 @@ def refused(facts, name):
 def judge(facts, platform, catalog=None):
     """{"paused": the pause's sentence or None, "sources": {slug: name, cadence, screens, state, why, lane}, "steps": the lanes past the sources'
     own that failed, are late or that a rollback holds, and what a rule holds and no lane makes, "datasets": {pipeline graph node: state}} from one tick's `facts` (lane_states, `named`
-    {check: (run id, names)}, `unowned` the assets of a rule and no lane, `silent`, the sources past their release, and `queue_stuck`, the outbox's check failing)."""
+    {check: (run id, names)}, `unowned` the assets of a rule and no lane, and `silent`, the sources past their release)."""
     lanes, paused = platform["collect"]["lanes"], pause(platform)
     states = lane_states(facts, lanes, paused)
     writers, readers = {}, {}
@@ -219,8 +218,6 @@ def judge(facts, platform, catalog=None):
     steps = [{"name": title(name), "state": state, "why": why, "lane": name}
              for name, (state, why) in sorted(states.items()) if name not in shown and (state in (FAILED, LATE) or name in facts["held"])]
     steps += [{"name": UNOWNED, "state": UNJUDGED, "why": NO_LANE, "lane": asset} for asset in sorted(facts["unowned"])]
-    if facts["queue_stuck"]:
-        steps.append({"name": QUEUE, "state": FAILED, "why": QUEUE_STUCK, "lane": "outbox"})
     datasets = {}
     for name, nodes in made_by()[1].items():
         for node in nodes if name in states else []:

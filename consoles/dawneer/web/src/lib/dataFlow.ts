@@ -39,7 +39,6 @@ const SURFACES: Record<string, { stage: Stage; kind: string }> = {
   scheduler: { stage: "자료 받기", kind: "때맞춰 확인" },
   gateway: { stage: "서비스", kind: "들어오는 입구" },
   api: { stage: "서비스", kind: "들어오는 입구" },
-  consumer_receiver: { stage: "서비스", kind: "받는 곳" },
   quality_gate: { stage: "서비스", kind: "품질 검사" },
 };
 

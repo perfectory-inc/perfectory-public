@@ -20,8 +20,7 @@ use std::time::Duration;
 
 use anyhow::{bail, ensure, Context as _};
 use catalog_application::ports::{
-    PromoteTileLayerStaticCommand, RecordVectorTileBuildResultCommand,
-    RuntimeManifestPublicationCapability, StartLakehouseBakeCommand,
+    PromoteTileLayerStaticCommand, RecordVectorTileBuildResultCommand, StartLakehouseBakeCommand,
 };
 use catalog_application::{PromoteTileLayerStatic, VectorTileBuildLifecycle};
 use catalog_domain::{

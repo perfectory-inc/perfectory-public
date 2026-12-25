@@ -10,52 +10,23 @@ type TestResult = Result<(), Box<dyn Error>>;
 const CI_WORKFLOW: &str = "../../.github/workflows/ci.yml";
 
 #[test]
-fn runtime_images_are_locked_non_root_and_health_checked() -> TestResult {
-    for dockerfile in [
-        "services/identity-api/Dockerfile",
-        "services/identity-policy-worker/Dockerfile",
-    ] {
-        let contents = read_area_file(dockerfile)?;
-        assert!(contents.contains("cargo build --locked --release"));
-        assert!(contents.contains("USER 10001:10001"));
-        assert!(contents.contains("HEALTHCHECK"));
-        assert!(
-            contents
-                .lines()
-                .filter(|line| line.starts_with("FROM "))
-                .all(|line| line.contains("@sha256:")),
-            "{dockerfile} has a mutable FROM"
-        );
-        assert!(!contents.contains("apt-get install"));
-        assert!(!contents.contains("latest"));
-        assert!(!contents.contains("FROM busybox:"));
-        assert!(!contents.contains("/usr/local/bin/busybox"));
-    }
-    assert!(read_area_file("services/identity-api/Dockerfile")?
-        .contains("CMD [\"/usr/local/bin/identity-api\", \"--healthcheck\"]"));
+fn runtime_image_is_locked_non_root_and_health_checked() -> TestResult {
+    let contents = read_area_file("services/identity-api/Dockerfile")?;
+    assert!(contents.contains("cargo build --locked --release"));
+    assert!(contents.contains("USER 10001:10001"));
+    assert!(contents.contains("HEALTHCHECK"));
     assert!(
-        read_area_file("services/identity-policy-worker/Dockerfile")?
-            .contains("CMD [\"/usr/local/bin/identity-policy-worker\", \"--healthcheck\"]")
+        contents
+            .lines()
+            .filter(|line| line.starts_with("FROM "))
+            .all(|line| line.contains("@sha256:")),
+        "the Dockerfile has a mutable FROM"
     );
-    Ok(())
-}
-
-#[test]
-fn worker_healthcheck_validates_config_and_read_only_database_readiness() -> TestResult {
-    let main = read_area_file("services/identity-policy-worker/src/main.rs")?;
-    for required in [
-        "WorkerConfig::from_env()?",
-        "check_worker_readiness(&config).await",
-        "SELECT 1 FROM identity.outbox_event LIMIT 0",
-        ".connect(&config.database_url)",
-    ] {
-        assert!(
-            main.contains(required),
-            "worker healthcheck is missing {required}"
-        );
-    }
-    assert!(!main.contains("if Cli::parse().healthcheck {\n        return Ok(());"));
-
+    assert!(!contents.contains("apt-get install"));
+    assert!(!contents.contains("latest"));
+    assert!(!contents.contains("FROM busybox:"));
+    assert!(!contents.contains("/usr/local/bin/busybox"));
+    assert!(contents.contains("CMD [\"/usr/local/bin/identity-api\", \"--healthcheck\"]"));
     Ok(())
 }
 

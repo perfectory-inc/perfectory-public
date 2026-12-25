@@ -55,7 +55,7 @@
 | `consoles/dawneer` | 직원 콘솔 |
 | `scripts/` · `tools/` · `.github/` | 검증·가드·CI·버전 핀 |
 
-영역끼리는 공개 HTTP 계약(OpenAPI)과 이벤트로만 잇는다. 다른 영역의 DB 를 읽거나 Cargo path 로 의존하지 않는다.
+영역끼리는 공개 HTTP 계약(OpenAPI)으로만 잇는다. 다른 영역의 DB 를 읽거나 Cargo path 로 의존하지 않는다.
 
 ## 문서
 

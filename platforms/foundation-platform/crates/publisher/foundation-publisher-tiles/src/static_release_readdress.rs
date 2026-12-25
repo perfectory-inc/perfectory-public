@@ -5,7 +5,7 @@ use anyhow::{ensure, Context as _};
 use catalog_application::{
     ports::{
         PromoteTileLayerStaticCommand, RecordVectorTileBuildResultCommand,
-        RuntimeManifestPublicationCapability, StartStaticReleaseReaddressCommand,
+        StartStaticReleaseReaddressCommand,
     },
     PromoteTileLayerStatic, VectorTileBuildLifecycle,
 };
@@ -212,10 +212,7 @@ async fn readdress(config: Config) -> anyhow::Result<()> {
         Ok(PgPool::connect(&database_url).await?)
     })
     .await?;
-    let uow = Arc::new(
-        PgCatalogUnitOfWork::new(pool.clone())
-            .with_runtime_manifest_publication(RuntimeManifestPublicationCapability::enabled()),
-    );
+    let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
     let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
     // Start resolves its idempotency key before observing the active pointer. After a successful
     // promotion, replay must still find this original S1 and its original CAS generation.

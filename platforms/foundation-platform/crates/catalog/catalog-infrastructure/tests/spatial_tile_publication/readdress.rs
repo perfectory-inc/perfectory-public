@@ -275,7 +275,7 @@ async fn a_readdress_build_cannot_promote_after_the_active_revision_changes() ->
         let source_record_id = input.lineage.source_record_id.as_uuid();
         let next_revision =
             seed_data_revision(&admin, "complex", NEXT_SNAPSHOT, source_record_id).await?;
-        let current = use_case(&pool, RuntimeManifestPublicationCapability::disabled())
+        let current = use_case(&pool)
             .execute(activation_command(
                 "complex",
                 next_revision,
@@ -567,7 +567,7 @@ pub async fn seed_static_release(
     let source_record_id = seed_source_record(pool).await?;
     seed_publication_unit(pool, "complex").await?;
     let revision = seed_data_revision(admin, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
-    let dynamic = use_case(pool, RuntimeManifestPublicationCapability::disabled())
+    let dynamic = use_case(pool)
         .execute(activation_command(
             "complex",
             revision,
@@ -675,14 +675,13 @@ pub async fn release_json(pool: &PgPool, id: VectorTileReleaseId) -> TestResult<
     .await?)
 }
 
-pub async fn ledger_counts(pool: &PgPool) -> TestResult<(i64, i64, i64, i64, i64, i64)> {
+pub async fn ledger_counts(pool: &PgPool) -> TestResult<(i64, i64, i64, i64, i64)> {
     Ok(sqlx::query_as(
         "SELECT (SELECT count(*) FROM catalog.vector_tile_release),
                 (SELECT count(*) FROM catalog.vector_tile_build_job),
                 (SELECT count(*) FROM catalog.vector_tile_runtime_manifest),
                 (SELECT count(*) FROM catalog.catalog_mutation_idempotency),
-                (SELECT count(*) FROM catalog.file_asset),
-                (SELECT count(*) FROM catalog.outbox_event)",
+                (SELECT count(*) FROM catalog.file_asset)",
     )
     .fetch_one(pool)
     .await?)

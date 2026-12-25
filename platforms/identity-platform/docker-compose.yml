@@ -1,6 +1,6 @@
 # The builds of the identity images. identity-api's (with its migrator and its provisioner) is the one the AWS image build
 # (scripts/deploy/aws-images-build.py) reads; nothing starts one from here: e2e/compose.yml runs the image a release
-# ships, and platforms/foundation-platform/infra/aws/identity.tf is where it runs. No deployment has the policy worker.
+# ships, and platforms/foundation-platform/infra/aws/identity.tf is where it runs.
 x-log-cap: &log-cap
   driver: json-file
   options:
@@ -15,11 +15,3 @@ services:
     build:
       context: .
       dockerfile: services/identity-api/Dockerfile
-
-  identity-policy-worker:
-    logging: *log-cap
-    image: identity-platform-policy-worker:local
-    mem_limit: 256m
-    build:
-      context: .
-      dockerfile: services/identity-policy-worker/Dockerfile

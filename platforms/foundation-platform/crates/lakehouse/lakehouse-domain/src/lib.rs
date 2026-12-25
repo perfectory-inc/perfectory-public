@@ -103,9 +103,7 @@ pub use hub_lane_family::{
     hub_family_lane_by_export, hub_family_lane_by_id, hub_family_lane_error, hub_family_lanes,
     HubFamilyLane,
 };
-pub use industrial_complex_gold_pointer::{
-    IndustrialComplexGoldPointer, IndustrialComplexGoldPointerPublished,
-};
+pub use industrial_complex_gold_pointer::IndustrialComplexGoldPointer;
 pub use industrial_complex_jsonl_transport::{
     bronze_industrial_complexes_raw_jsonl_columns, BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL,
     INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES, INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES,

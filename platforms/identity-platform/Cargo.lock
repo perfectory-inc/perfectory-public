@@ -154,10 +154,8 @@ dependencies = [
  "authorization-application",
  "authorization-domain",
  "chrono",
- "identity-contracts",
  "identity-shared-kernel",
  "identity-workspace-hack",
- "serde_json",
  "sqlx",
  "staff-identity-application",
  "staff-identity-domain",
@@ -1155,32 +1153,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "identity-policy-worker"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "clap",
- "identity-contracts",
- "identity-workspace-hack",
- "reqwest",
- "serde_json",
- "sqlx",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "uuid",
- "wiremock",
-]
-
-[[package]]
 name = "identity-service-provisioner"
 version = "0.1.0"
 dependencies = [
  "authorization-domain",
- "chrono",
  "clap",
  "identity-contracts",
  "identity-workspace-hack",
@@ -2496,7 +2472,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "chrono",
- "identity-contracts",
  "identity-oidc-keys",
  "identity-shared-kernel",
  "identity-workspace-hack",

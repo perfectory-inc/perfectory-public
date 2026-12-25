@@ -38,7 +38,7 @@ describe("runtime manifest route", () => {
 
   it("names the pointer object the publisher writes", () => {
     const kernel = readFileSync(fileURLToPath(new URL(
-      "../../../crates/foundation-shared-kernel/src/events/catalog_v1.rs", import.meta.url)), "utf-8");
+      "../../../crates/foundation-shared-kernel/src/vector_tile_manifest.rs", import.meta.url)), "utf-8");
     expect(kernel).toMatch(new RegExp(`VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY: &str =\\s*"${manifest.object_key}";`));
     // Its immutable copies, which every tile lane's credentials reach beside the pointer (infra/aws collect.tf).
     expect(kernel).toContain(`format!("${manifest.copies_prefix}{manifest_id}.json")`);

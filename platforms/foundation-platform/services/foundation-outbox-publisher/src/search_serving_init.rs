@@ -13,15 +13,14 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
-use foundation_outbox::{
-    object_storage::{
-        names_snapshot, write_record, ServingFileKind, DEAL_COPY, NEARBY_COPY, PARCEL_COPY,
-    },
-    webhook::hmac_sha256,
+use foundation_outbox::object_storage::{
+    names_snapshot, write_record, ServingFileKind, DEAL_COPY, NEARBY_COPY, PARCEL_COPY,
 };
 use foundation_shared_kernel::settings;
+use hmac::{Hmac, Mac as _};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::json;
+use sha2::Sha256;
 
 use crate::{
     factory_deals_sync::DealsAbout,
@@ -39,10 +38,9 @@ const SNAPSHOT_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_IMPORT_SNAPSHOT";
 /// The engine's key of `uid` under `master_key`, which a snapshot carries by its `uid` alone: the hexadecimal
 /// HMAC-SHA256 of the uid (Meilisearch docs, Keys API). The image check asks the engine with it.
 pub fn search_only_key(master_key: &str, uid: &str) -> anyhow::Result<String> {
-    Ok(format!(
-        "{:x}",
-        hmac_sha256(master_key.as_bytes(), &[uid.as_bytes()])?
-    ))
+    let mut mac = Hmac::<Sha256>::new_from_slice(master_key.as_bytes())?;
+    mac.update(uid.as_bytes());
+    Ok(format!("{:x}", mac.finalize().into_bytes()))
 }
 
 /// Leaves the nation's file of `kind` at `path` with its record beside it, and says what the record says about it; none

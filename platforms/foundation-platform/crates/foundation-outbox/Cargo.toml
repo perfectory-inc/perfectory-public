@@ -20,8 +20,6 @@ chrono = { workspace = true }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-reqwest = { workspace = true }
-hmac = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { workspace = true, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "macros"] }
 thiserror = { workspace = true }
@@ -34,6 +32,3 @@ foundation-contracts = { workspace = true }
 catalog-application = { workspace = true }
 catalog-infrastructure = { workspace = true }
 foundation-workspace-hack.workspace = true
-
-[dev-dependencies]
-foundation-disposable-database = { workspace = true }

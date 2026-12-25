@@ -24,7 +24,7 @@ CATALOG = [{"bronze": {"source_slug": slug}, "display_name_ko": slug, "expected_
 
 def facts(**changed):
     return {"failed": {}, "check_failed": {}, "named": {}, "stale": {}, "behind": {}, "unread": set(), "silent": set(), "held": {},
-            "unowned": set(), "queue_stuck": False, **changed}
+            "unowned": set(), **changed}
 
 
 class WhatEachSourceSays(unittest.TestCase):
@@ -72,8 +72,6 @@ class WhatEachSourceSays(unittest.TestCase):
         self.assertEqual(self.judged()[1]["steps"], [])
         [step] = self.judged(failed={"z_bake": "r1"})[1]["steps"]
         self.assertEqual((step["lane"], step["state"]), ("z_bake", "failed"))
-        [queue] = self.judged(queue_stuck=True)[1]["steps"]
-        self.assertEqual((queue["name"], queue["state"]), (data_status.QUEUE, "failed"))
 
     def test_what_a_rule_holds_and_no_lane_makes_is_said_and_stops_nothing(self):
         states, answer = self.judged(unowned={"source_read/w_collect"}, stale={"w_collect": AFTER, "y_collect": AFTER})

@@ -3,11 +3,9 @@
 use foundation_shared_kernel::ids::ComplexId;
 use lakehouse_application::PublishIndustrialComplexGoldPointerCommand;
 use lakehouse_domain::{IndustrialComplexGoldPointer, LakehouseError};
-use serde_json::Value as JsonValue;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::gold_pointer_published_envelope;
 use super::row_mapping::{row_to_gold_pointer, u64_to_i64, GOLD_POINTER_COLUMNS};
 use crate::postgres_error::map_sqlx;
 
@@ -75,7 +73,6 @@ pub(super) async fn publish_industrial_complex_gold_pointer(
     )
     .await?;
     let pointer = load_gold_pointer(&mut tx, command.complex_id).await?;
-    insert_outbox_event(&mut tx, pointer.published_event()).await?;
     tx.commit().await.map_err(map_sqlx)?;
     Ok(pointer)
 }
@@ -246,27 +243,4 @@ async fn load_gold_pointer(
         .await
         .map_err(map_sqlx)?;
     row_to_gold_pointer(&row)
-}
-
-async fn insert_outbox_event(
-    tx: &mut Transaction<'_, Postgres>,
-    event: lakehouse_domain::IndustrialComplexGoldPointerPublished,
-) -> Result<(), LakehouseError> {
-    let envelope = serde_json::to_value(gold_pointer_published_envelope(event))
-        .map_err(|error| LakehouseError::Persistence(format!("serde encode: {error}")))?;
-    let type_tag = envelope
-        .get("type")
-        .and_then(JsonValue::as_str)
-        .ok_or_else(|| LakehouseError::Persistence("Gold event is missing type tag".to_owned()))?;
-    sqlx::query(
-        "INSERT INTO catalog.outbox_event (event_id, type, payload, occurred_at)
-         VALUES ($1, $2, $3, now())",
-    )
-    .bind(Uuid::now_v7())
-    .bind(type_tag)
-    .bind(&envelope)
-    .execute(&mut **tx)
-    .await
-    .map_err(map_sqlx)?;
-    Ok(())
 }

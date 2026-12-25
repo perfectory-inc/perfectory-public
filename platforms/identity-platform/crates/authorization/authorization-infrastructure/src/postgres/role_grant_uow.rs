@@ -4,13 +4,14 @@ use async_trait::async_trait;
 use authorization_application::ports::{RoleGrantPersistenceError, RoleGrantUnitOfWork};
 use authorization_domain::{RoleCode, RoleGrant};
 use chrono::{DateTime, Utc};
-use identity_contracts::{IdentityEventV1, PrincipalId, StaffRoleAssignedV1};
 use identity_shared_kernel::StaffId;
 use sqlx::postgres::PgRow;
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use super::{is_foreign_key_constraint_violation, is_unique_constraint_violation};
+use super::{
+    is_foreign_key_constraint_violation, is_unique_constraint_violation, record_role_given,
+};
 
 const ROLE_GRANT_CONSTRAINT: &str = "identity_staff_role_pkey";
 const TARGET_STAFF_CONSTRAINT: &str = "identity_staff_role_staff_id_fkey";
@@ -18,11 +19,8 @@ const INSERT_ROLE_GRANT_SQL: &str =
     "INSERT INTO identity.staff_role (staff_id, role_code, granted_at, granted_by)
      VALUES ($1, $2, now(), $3)
      RETURNING staff_id, role_code, granted_at, granted_by";
-const INSERT_OUTBOX_SQL: &str =
-    "INSERT INTO identity.outbox_event (event_id, type, payload, occurred_at)
-     VALUES ($1, $2, $3, $4)";
 
-/// `PostgreSQL` unit of work for role grants and their outbox events.
+/// `PostgreSQL` unit of work for role grants and their audit events.
 pub struct PgRoleGrantUnitOfWork {
     pool: PgPool,
 }
@@ -59,15 +57,9 @@ impl RoleGrantUnitOfWork for PgRoleGrantUnitOfWork {
             .await
             .map_err(|error| map_role_grant_insert_error(error, staff_id))?;
         let grant = row_to_role_grant(&row)?;
-        let principal_id = PrincipalId::new(grant.staff_id.as_uuid());
-        let event = IdentityEventV1::StaffRoleAssigned(StaffRoleAssignedV1 {
-            schema_version: 1,
-            staff_id: principal_id,
-            role_code: grant.role_code.as_str().to_owned(),
-            assigned_at: grant.granted_at,
-            assigned_by: PrincipalId::new(grant.granted_by.as_uuid()),
-        });
-        insert_outbox_event(&mut transaction, &event, grant.granted_at).await?;
+        record_role_given(&mut transaction, &grant)
+            .await
+            .map_err(map_sqlx)?;
         transaction.commit().await.map_err(map_sqlx)?;
         Ok(grant)
     }
@@ -91,31 +83,6 @@ fn map_role_grant_row(row: RoleGrantRow) -> Result<RoleGrant, RoleGrantPersisten
         granted_at: row.granted_at,
         granted_by: StaffId::new(row.granted_by),
     })
-}
-
-async fn insert_outbox_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    event: &IdentityEventV1,
-    occurred_at: DateTime<Utc>,
-) -> Result<(), RoleGrantPersistenceError> {
-    let payload = serde_json::to_value(event)
-        .map_err(|error| RoleGrantPersistenceError::Infrastructure(error.to_string()))?;
-    let event_type = payload
-        .get("type")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| {
-            RoleGrantPersistenceError::Infrastructure("event type is missing".to_owned())
-        })?
-        .to_owned();
-    sqlx::query(INSERT_OUTBOX_SQL)
-        .bind(Uuid::now_v7())
-        .bind(event_type)
-        .bind(payload)
-        .bind(occurred_at)
-        .execute(&mut **transaction)
-        .await
-        .map_err(map_sqlx)?;
-    Ok(())
 }
 
 #[allow(clippy::needless_pass_by_value)]

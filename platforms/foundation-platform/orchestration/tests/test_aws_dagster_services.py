@@ -102,23 +102,18 @@ class AFailingSensorIsNamed(unittest.TestCase):
 
 
 class AServicesErrorLineIsTold(unittest.TestCase):
-    # 2026-12-23: the listing outbox set events aside for days, one ERROR line each, and nothing said so.
+    # 2026-12-23: a relay set events aside for days, one ERROR line each, and nothing said so.
     def test_every_services_log_group_is_counted_and_one_line_alarms_under_the_services_name(self):
         counted = body("local.logged_errors")
         read = json.loads((aws_stack.PLATFORM / "config" / "reader-log-groups.v1.json").read_text(encoding="utf-8"))
         project = aws_stack.contract()["tags"]["project"]
         services = {name.removeprefix(f"/{project}/") for name in read["log_groups"] if name.startswith(f"/{project}/")}
-        # Dagster's lanes tell their own errors, so its group is counted for the outbox's line alone; the base's tasks fail
-        # the apply that runs them.
+        # Dagster's lanes tell their own errors; the base's tasks fail the apply that runs them.
         services -= {"dagster", "base"}
-        self.assertEqual(set(counted) - {"outbox"}, services, "a service whose errors nobody is told")
+        self.assertEqual(set(counted), services, "a service whose errors nobody is told")
         for name in services:
             self.assertEqual(counted[name], {"group": "${aws_cloudwatch_log_group.%s.name}" % name.replace("-", "_"),
                                              "pattern": "%ERROR|Error:%" if name == "gongzzang" else '"ERROR"'})
-        # The very line the worker writes, in the group its run on Dagster writes to.
-        worker = (aws_stack.PLATFORM / "crates" / "foundation-outbox" / "src" / "worker.rs").read_text(encoding="utf-8")
-        self.assertEqual(counted["outbox"]["group"], "${aws_cloudwatch_log_group.dagster.name}")
-        self.assertIn(counted["outbox"]["pattern"], worker)
         filtered = body("aws_cloudwatch_log_metric_filter.logged_errors")
         self.assertEqual((filtered["for_each"], filtered["log_group_name"], filtered["pattern"]),
                          ("${local.logged_errors}", "${each.value.group}", "${each.value.pattern}"))

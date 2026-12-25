@@ -6,8 +6,8 @@
     {
       "id": "serving-outbox",
       "type": "serving_group",
-      "title": "이벤트 발행·격리",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "title": "옛 이벤트 상자",
+      "description": "쓰는 곳도 읽는 곳도 없다. 표를 지우는 마이그레이션과 함께 없어진다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

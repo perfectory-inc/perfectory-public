@@ -17,11 +17,6 @@
       "purpose": "public and reference map layer discovery"
     },
     {
-      "kind": "outbox_webhook_event",
-      "direction": "foundation_platform_to_gongzzang",
-      "purpose": "consumer cache invalidation and read-model refresh"
-    },
-    {
       "kind": "lakehouse_registry_registration",
       "direction": "gongzzang_to_foundation_platform",
       "purpose": "Gongzzang-owned governed lakehouse artifact registration after verified writes"
@@ -30,7 +25,7 @@
   "forbidden_integration_contracts": [
     {
       "kind": "direct_foundation_platform_database",
-      "reason": "Foundation Platform database is not a Gongzzang runtime contract; Gongzzang must use published HTTP, event, or immutable artifact contracts only"
+      "reason": "Foundation Platform database is not a Gongzzang runtime contract; Gongzzang must use published HTTP or immutable artifact contracts only"
     },
     {
       "kind": "foundation_platform_listing_semantics",

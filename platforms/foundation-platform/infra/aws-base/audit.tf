@@ -1,5 +1,5 @@
 # The audit chain on AWS: the bucket the GitHub events wait in, the witness key, and the two run roles,
-# under the run path Dagster may pass (dagster.tf), as the outbox relay's (outbox.tf). Made dark: no asset runs until
+# under the run path Dagster may pass (dagster.tf), as the source delivery read's (source-delivery.tf). Made dark: no asset runs until
 # the contract's audit.enabled (the audit tables come to RDS in W130's staff-plane window).
 
 # The GitHub events (merged pull requests and aws-apply runs) the workflow audit-events writes as the apply role and

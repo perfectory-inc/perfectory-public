@@ -207,8 +207,7 @@
           "kind": {
             "type": "string",
             "enum": [
-              "ingestion_source",
-              "outbox_scope"
+              "ingestion_source"
             ]
           },
           "value": {

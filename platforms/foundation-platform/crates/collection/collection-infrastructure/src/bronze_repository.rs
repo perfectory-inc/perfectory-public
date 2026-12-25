@@ -10,7 +10,6 @@ use collection_domain::{
 };
 use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
 use sqlx::{PgConnection, PgPool, Row};
-use uuid::Uuid;
 
 use crate::row_map::{row_to_bronze_object, row_to_ingestion_run, row_to_source_catalog_entry};
 
@@ -385,7 +384,6 @@ async fn record_bronze_object_on(
         .bind(object.provider_updated_at)
         .bind(object.effective_date)
         .bind(object.created_at)
-        .bind(Uuid::now_v7())
         .fetch_optional(&mut *connection)
         .await
         .map_err(|error| map_sqlx(&error))?
@@ -402,7 +400,7 @@ async fn record_bronze_object_on(
 fn record_bronze_object_query() -> String {
     format!(
         "WITH existing AS (
-                 SELECT id, object_key
+                 SELECT id
                  FROM catalog.bronze_object
                  WHERE source_catalog_id = $2 AND (dedupe_key = $7 OR object_key = $9)
                  ORDER BY
@@ -464,8 +462,8 @@ fn record_bronze_object_query() -> String {
                      -- Adopt the latest re-ingested upload's location and run so the row
                      -- always points at the object this run actually wrote; otherwise a
                      -- re-ingest (the bulk path uploads before this upsert) leaves its new
-                     -- object orphaned while the row references a stale object_key. The
-                     -- displaced object key is recorded below for delayed orphan audit.
+                     -- object orphaned while the row references a stale object_key. Every
+                     -- object the row ever named stays in catalog.bronze_object_version.
                      object_key = EXCLUDED.object_key,
                      ingestion_run_id = EXCLUDED.ingestion_run_id
                  RETURNING {BRONZE_OBJECT_COLUMNS}
@@ -474,26 +472,6 @@ fn record_bronze_object_query() -> String {
                  SELECT {BRONZE_OBJECT_COLUMNS} FROM updated
                  UNION ALL
                  SELECT {BRONZE_OBJECT_COLUMNS} FROM inserted
-             ),
-             orphan_candidate AS (
-                 INSERT INTO catalog.outbox_event (event_id, type, payload, occurred_at)
-                 SELECT $24,
-                        'catalog.bronze_object.orphan_candidate.displaced.v1',
-                        jsonb_build_object(
-                            'type', 'catalog.bronze_object.orphan_candidate.displaced.v1',
-                            'schema_version', 1,
-                            'source_catalog_id', $2::uuid::text,
-                            'dedupe_key', $7::text,
-                            'displaced_object_key', existing.object_key,
-                            'replacement_object_key', inserted.object_key,
-                            'replacement_ingestion_run_id', inserted.ingestion_run_id::text,
-                            'displaced_at', now()
-                        ),
-                        now()
-                 FROM existing
-                 CROSS JOIN committed AS inserted
-                 WHERE existing.object_key IS DISTINCT FROM inserted.object_key
-                 RETURNING 1
              )
              SELECT {BRONZE_OBJECT_COLUMNS} FROM committed
              LIMIT 1"
@@ -520,19 +498,4 @@ fn u64_to_i64(field_name: &str, value: u64) -> Result<i64, CollectionError> {
             "{field_name} {value} overflows i64 (Postgres BIGINT)"
         ))
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::record_bronze_object_query;
-
-    #[test]
-    fn record_bronze_object_query_records_displaced_key_as_orphan_candidate() {
-        let query = record_bronze_object_query();
-
-        assert!(query.contains("catalog.outbox_event"));
-        assert!(query.contains("catalog.bronze_object.orphan_candidate.displaced.v1"));
-        assert!(query.contains("existing.object_key IS DISTINCT FROM inserted.object_key"));
-        assert!(!query.to_ascii_uppercase().contains("DELETE FROM"));
-    }
 }

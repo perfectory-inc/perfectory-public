@@ -189,10 +189,7 @@ where
         Output = anyhow::Result<(BuildEvidenceDigest, ValidatedPmtilesArtifact)>,
     >,
 {
-    let uow = Arc::new(
-        PgCatalogUnitOfWork::new(pool.clone())
-            .with_runtime_manifest_publication(RuntimeManifestPublicationCapability::enabled()),
-    );
+    let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
     let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
     let build_job_id = lifecycle
         .start_lakehouse_bake(StartLakehouseBakeCommand {

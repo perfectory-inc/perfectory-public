@@ -12,8 +12,7 @@ Staff 로그인/세션, workload(service) identity 발급·검증, 그리고 다
 소비하는 인가 정책 결정(policy decision)을 이 영역이 소유한다. B2C 회원은
 여기 것이 아니다 — 플랫폼의 회원 API(`foundation-member-api`)가 가진다.
 
-구성: `services/identity-api` (세션·정책 결정 API), `services/identity-policy-worker`
-(Identity outbox 이벤트 발행 워커), `crates/{staff-identity, service-identity, authorization, ...}`,
+구성: `services/identity-api` (세션·정책 결정 API), `crates/{staff-identity, service-identity, authorization, ...}`,
 `tools/{identity-database-migrator, identity-service-provisioner}`. Cargo workspace 멤버의 정본은
 [`Cargo.toml`](./Cargo.toml)이다.
 
@@ -25,7 +24,6 @@ identity-platform/
 ├── crates/service-identity/     workload 자격 검증·서비스 호출 인가
 ├── crates/authorization/        role·정책 결정
 ├── services/identity-api        HTTP API
-├── services/identity-policy-worker  outbox 이벤트 발행 워커
 └── tools/                       DB 마이그레이터·workload 주체 프로비저너
 ```
 

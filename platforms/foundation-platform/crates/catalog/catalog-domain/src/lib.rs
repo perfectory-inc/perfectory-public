@@ -42,7 +42,7 @@ pub mod serving_publication;
 pub use building::{building_id_for_register_pk, building_unit_id_for_register_pk, Building};
 pub use errors::CatalogError;
 pub use industrial_complex::{
-    ComplexMutation, IndustrialComplex, IndustrialComplexDevelopmentStage, IndustrialComplexKind,
+    IndustrialComplex, IndustrialComplexDevelopmentStage, IndustrialComplexKind,
     IndustrialComplexLotSalesStatus, IndustrialComplexStatus,
     ParseIndustrialComplexDevelopmentStageError, ParseIndustrialComplexKindError,
     ParseIndustrialComplexLotSalesStatusError, ParseIndustrialComplexStatusError,

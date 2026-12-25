@@ -29,16 +29,12 @@ async fn an_identical_retry_is_answered_from_the_ledger_and_writes_nothing() -> 
             )
         };
 
-        let first = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
-            .execute(command()?)
-            .await?;
+        let first = use_case(&pool).execute(command()?).await?;
         let manifests_before = manifest_count(&pool).await?;
         let releases_before = release_count(&pool).await?;
         let assets_before = file_asset_count(&pool).await?;
 
-        let retried = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
-            .attempt(command()?)
-            .await?;
+        let retried = use_case(&pool).attempt(command()?).await?;
 
         assert!(
             retried.was_replayed(),
@@ -63,11 +59,6 @@ async fn an_identical_retry_is_answered_from_the_ledger_and_writes_nothing() -> 
         assert_eq!(manifest_count(&pool).await?, manifests_before);
         assert_eq!(release_count(&pool).await?, releases_before);
         assert_eq!(file_asset_count(&pool).await?, assets_before);
-        assert_eq!(
-            outbox_types(&pool).await?,
-            vec![RUNTIME_MANIFEST_PUBLISHED_V2],
-            "a replay must not announce a second time"
-        );
         assert_eq!(ledger_row_count(&pool).await?, 1);
         Ok(())
     })
@@ -91,7 +82,7 @@ async fn an_idempotency_key_reused_for_a_different_request_is_refused() -> TestR
         let next_revision =
             seed_data_revision(&admin, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
 
-        let published = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let published = use_case(&pool)
             .execute(activation_command_with_key(
                 "reused-key",
                 "parcels",
@@ -103,7 +94,7 @@ async fn an_idempotency_key_reused_for_a_different_request_is_refused() -> TestR
             .await?;
         let manifests_before = manifest_count(&pool).await?;
 
-        let error = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let error = use_case(&pool)
             .attempt(activation_command_with_key(
                 "reused-key",
                 "parcels",
@@ -167,7 +158,7 @@ async fn a_key_recorded_under_another_fingerprint_version_is_named_as_such() -> 
         .execute(&pool)
         .await?;
 
-        let error = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let error = use_case(&pool)
             .attempt(activation_command_with_key(
                 "older-encoding",
                 "parcels",
@@ -224,7 +215,7 @@ async fn a_key_held_by_an_uncommitted_transaction_answers_contended() -> TestRes
         .execute(&mut *holder)
         .await?;
 
-        let error = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let error = use_case(&pool)
             .attempt(activation_command_with_key(
                 "contended-key",
                 "parcels",

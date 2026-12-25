@@ -195,11 +195,13 @@ async fn assert_assignment_contract(
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM identity.outbox_event \
-             WHERE type = 'identity.staff.role_assigned.v1' \
-               AND payload ->> 'staff_id' = $1",
+            "SELECT count(*) FROM identity.audit_event \
+             WHERE action = 'staff.data_role_given' AND object_id = $1 \
+               AND actor_staff_id = $2 AND after ->> 'role' = $3",
         )
         .bind(target.as_uuid().to_string())
+        .bind(grantor.as_uuid())
+        .bind(role.as_str())
         .fetch_one(admin_pool)
         .await?,
         1
@@ -266,8 +268,7 @@ async fn apply_runtime_grants(
     Ok(())
 }
 
-/// One account belongs to at most one staff member at any instant, records are only appended,
-/// and each record has its outbox event.
+/// One account belongs to at most one staff member at any instant, and records are only appended.
 async fn assert_external_account_contract(
     admin_pool: &PgPool,
     api_pool: &PgPool,
@@ -311,15 +312,6 @@ async fn assert_external_account_contract(
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM identity.staff_external_account WHERE external_id = '583231'",
-        )
-        .fetch_one(admin_pool)
-        .await?,
-        3
-    );
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM identity.outbox_event \
-             WHERE type LIKE 'identity.staff.external_account_%'",
         )
         .fetch_one(admin_pool)
         .await?,

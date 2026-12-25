@@ -11,10 +11,10 @@ use foundation_outbox::{
     vector_tile_manifest::write_runtime_manifest,
     PublishError,
 };
-use foundation_shared_kernel::events::catalog_v1::{
+use foundation_shared_kernel::ids::VectorTileRuntimeManifestId;
+use foundation_shared_kernel::vector_tile_manifest::{
     vector_tile_runtime_manifest_object_key, VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY,
 };
-use foundation_shared_kernel::ids::VectorTileRuntimeManifestId;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 

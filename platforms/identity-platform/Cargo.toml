@@ -15,7 +15,6 @@ members = [
     "crates/service-identity/service-identity-application",
     "crates/service-identity/service-identity-infrastructure",
     "services/identity-api",
-    "services/identity-policy-worker",
     "tools/identity-database-migrator",
     "tools/identity-service-provisioner",
 ]

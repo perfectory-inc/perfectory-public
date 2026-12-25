@@ -10,7 +10,7 @@ last_reviewed: 2026-12-17
 산업단지·필지·건물·제조사 정본 데이터의 단일 출처 플랫폼. 공공데이터 수집,
 Bronze/Silver/Gold 레이크하우스, 정규화, 카탈로그 API 와 공간·서빙 자산(PBF 타일,
 PNU별 문서)을 소유한다. perfectory 모노레포의 `platforms/foundation-platform` 영역이며,
-제품(공짱)은 공개된 HTTP 계약·이벤트로만 소비한다. 직원·서비스 인증·인가는
+제품(공짱)은 공개된 HTTP 계약으로만 소비한다. 직원·서비스 인증·인가는
 `platforms/identity-platform` 소유 — 아이덴티티 DB 를 직접 읽지 않고 공개된 계약만 쓴다.
 
 ## 책임 트리
@@ -24,7 +24,7 @@ foundation-platform/
 ├── crates/stewardship/      자동 도출이 못 정한 검토 항목의 steward 결정
 ├── crates/publisher/        outbox-publisher 레인 라이브러리
 ├── services/foundation-api  published HTTP API
-├── services/foundation-outbox-publisher  수집·outbox 운영 CLI
+├── services/foundation-outbox-publisher  수집·적재·굽기 명령
 ├── services/foundation-*-gateway         Cloudflare Worker 서빙 관문 (by-pnu·map-edit·profile·tile)
 ├── orchestration/           Dagster 정의·작업 목록
 └── infra/                   DB·lakehouse·AWS·엣지 구성

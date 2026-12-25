@@ -7,7 +7,6 @@ last_reviewed: 2026-11-05
 
 # Foundation outbox
 
-durable outbox, R2 object writer와 이벤트 전달 경계를 소유합니다. 메시지 발행은
-원장 변경과 분리하지 않고 outbox 계약을 통해 재시도·멱등성을 보장합니다.
+R2 등 객체 저장소에 쓰고 읽는 부품과, 타일 배포가 쓰는 지도 목록(runtime manifest) 쓰기를 가집니다.
 
 - 검증: `cargo test -p foundation-outbox`

@@ -142,66 +142,6 @@ mod tests {
     }
 
     #[test]
-    fn v1_outbox_fanout_ids_use_final_contract_names() {
-        let registry = &pipeline_graph_artifacts()
-            .expect("pipeline graph artifacts")
-            .registry;
-        let example: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../docs/catalog/pipeline-graph.v1.example.json"
-        ))
-        .expect("pipeline graph example");
-
-        for graph in [registry, &example] {
-            let nodes = graph["nodes"].as_array().expect("nodes array");
-            let stable_nodes = nodes
-                .iter()
-                .filter(|node| node["id"] == "outbox-catalog-event-fanout")
-                .collect::<Vec<_>>();
-            assert_eq!(stable_nodes.len(), 1);
-            assert_eq!(stable_nodes[0]["type"], "serving_surface");
-            assert_eq!(stable_nodes[0]["surface_kind"], "outbox_event");
-            assert_eq!(
-                stable_nodes[0]["runtime_bindings"],
-                json!([{"kind": "outbox_scope", "value": "catalog"}])
-            );
-            assert!(!nodes
-                .iter()
-                .any(|node| node["id"] == "outbox-catalog-fanout"));
-
-            let edges = graph["edges"].as_array().expect("edges array");
-            for (stable_id, from, to) in [
-                (
-                    "industrial-complex-gold-pointer-publish-to-outbox-catalog-event-fanout",
-                    "industrial-complex-gold-pointer-publish",
-                    "outbox-catalog-event-fanout",
-                ),
-                (
-                    "outbox-catalog-event-fanout-to-event-fabric-registry",
-                    "outbox-catalog-event-fanout",
-                    "event-fabric-registry",
-                ),
-                (
-                    "outbox-catalog-event-fanout-to-gongzzang-catalog-consumer-receiver",
-                    "outbox-catalog-event-fanout",
-                    "gongzzang-catalog-consumer-receiver",
-                ),
-                (
-                    "outbox-catalog-event-fanout-to-dawneer-catalog-consumer-receiver",
-                    "outbox-catalog-event-fanout",
-                    "dawneer-catalog-consumer-receiver",
-                ),
-            ] {
-                let edge = edges
-                    .iter()
-                    .find(|edge| edge["id"] == stable_id)
-                    .expect("stable v1 edge id");
-                assert_eq!(edge["from"], from);
-                assert_eq!(edge["to"], to);
-            }
-        }
-    }
-
-    #[test]
     fn artifact_path_uses_env_override_or_repo_default() {
         assert_eq!(
             artifact_path_from(

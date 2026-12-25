@@ -1,20 +1,10 @@
-//! `PgCatalogUnitOfWork` — Catalog mutation + Outbox 이벤트를 한 sqlx 트랜잭션에 묶는다.
-//!
-//! At-least-once invariant 의 인프라 측 책임자.
-//! 각 메서드:
-//! 1. `pool.begin()` → `Transaction<'_, Postgres>` 획득
-//! 2. 비즈니스 row INSERT/UPDATE — 같은 `&mut *tx` 사용
-//! 3. `outbox_event` row INSERT — 같은 tx
-//! 4. `tx.commit()` — 어느 단계든 `?` 로 early return 시 Drop 으로 자동 rollback
-//!
-//! 이로써 partial failure 가 불가능: complex 만 INSERT 되고 outbox 가 비거나, 반대 경우 없음.
+//! `PgCatalogUnitOfWork` — each Catalog mutation is one sqlx transaction: an early return drops it, which rolls back.
 
 use async_trait::async_trait;
 use catalog_application::ports::{
     CatalogUnitOfWork, MarkTileLayerDynamicCommand, PromoteTileLayerStaticCommand,
     PublishedRuntimeManifest, RecordVectorTileBuildResultCommand, RegisterLakehouseTileUnitCommand,
-    RuntimeManifestPublicationCapability, StartLakehouseBakeCommand,
-    StartStaticReleaseReaddressCommand, StartVectorTileBuildCommand,
+    StartLakehouseBakeCommand, StartStaticReleaseReaddressCommand, StartVectorTileBuildCommand,
     UpsertIndustrialComplexCommand, UpsertIndustrialComplexEffect, UpsertIndustrialComplexOutcome,
 };
 use catalog_domain::{
@@ -28,15 +18,11 @@ use catalog_domain::{
     CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
 };
 use chrono::Utc;
-use foundation_shared_kernel::events::catalog_v1::{
-    vector_tile_runtime_manifest_object_key, CatalogEvent, VectorTileRuntimeManifestPublishedV2,
-    VectorTileRuntimeUnitSelectionV2,
-};
 use foundation_shared_kernel::ids::{
     ComplexId, FileAssetId, StaffId, VectorTileBuildJobId, VectorTileReleaseId,
     VectorTileRuntimeManifestId,
 };
-use serde_json::Value as JsonValue;
+use foundation_shared_kernel::vector_tile_manifest::vector_tile_runtime_manifest_object_key;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -60,14 +46,13 @@ use dynamic_release::{
     find_publication_unit, insert_dynamic_release_tx, insert_manifest_units_tx,
     insert_release_layers_tx, insert_runtime_manifest_tx, lock_publication_units_tx,
     lock_release_rows_tx, lock_runtime_manifest_pointer_tx, map_runtime_manifest_gate_error,
-    observed_serving_generation, plan_dynamic_activation, runtime_manifest_published_event,
-    serving_state_conflict, CarriedSelection, LockedPublicationUnit, ManifestUnitSelection,
+    observed_serving_generation, plan_dynamic_activation, serving_state_conflict, CarriedSelection,
+    LockedPublicationUnit, ManifestUnitSelection,
 };
 use industrial_complex_upsert::upsert_industrial_complexes_by_official_code;
 use mutation_claim::{
     claim_build_key_tx, claim_build_start_key_tx, claim_manifest_mutation_key_tx,
-    claim_mutation_key_tx, ensure_recorded_artifact_matches, record_mutation_outbox_event_tx,
-    validate_build_artifact_identity,
+    claim_mutation_key_tx, ensure_recorded_artifact_matches, validate_build_artifact_identity,
 };
 use static_release::{
     invalid_runtime, lock_validated_build_tx, mark_superseded_build_tx, publish_static_release_tx,
@@ -77,36 +62,13 @@ use static_release::{
 /// `PostgreSQL` implementation of Catalog mutation unit-of-work ports.
 pub struct PgCatalogUnitOfWork {
     pool: PgPool,
-    runtime_manifest_publication: RuntimeManifestPublicationCapability,
 }
 
 impl PgCatalogUnitOfWork {
     /// Creates a unit-of-work backed by the given `PostgreSQL` pool.
-    ///
-    /// Publication of the public v2 runtime-manifest event is off. Three of the four production
-    /// call sites have nothing to do with v2, so widening the constructor would make them all
-    /// answer a question only one of them is asked; a capability that defaulted to on would also
-    /// publish from any environment that forgot to say no.
     #[must_use]
     pub const fn new(pool: PgPool) -> Self {
-        Self {
-            pool,
-            runtime_manifest_publication: RuntimeManifestPublicationCapability::disabled(),
-        }
-    }
-
-    /// Records whether this deployment may emit the public v2 runtime-manifest event.
-    ///
-    /// The capability gates the event, not the activation: a deployment with publication off still
-    /// records the switch in the internal ledger, which is what keeps v1 behaviour byte-identical
-    /// while v2 rolls out.
-    #[must_use]
-    pub const fn with_runtime_manifest_publication(
-        mut self,
-        capability: RuntimeManifestPublicationCapability,
-    ) -> Self {
-        self.runtime_manifest_publication = capability;
-        self
+        Self { pool }
     }
 
     /// Registers a unit whose first release is a lakehouse bake, with that release and a complete
@@ -120,7 +82,7 @@ impl PgCatalogUnitOfWork {
         &self,
         command: RegisterLakehouseTileUnitCommand,
     ) -> Result<VectorTileRuntimeManifest, CatalogError> {
-        lakehouse_unit_birth::register(&self.pool, self.runtime_manifest_publication, command).await
+        lakehouse_unit_birth::register(&self.pool, command).await
     }
 }
 
@@ -234,12 +196,6 @@ impl CatalogUnitOfWork for PgCatalogUnitOfWork {
                 "the promotion gate left no runtime manifest under the promoted id".to_owned(),
             )
         })?;
-
-        if self.runtime_manifest_publication.is_enabled() {
-            let event_id =
-                insert_outbox_event(&mut tx, &runtime_manifest_published_event(&manifest)).await?;
-            record_mutation_outbox_event_tx(&mut tx, &command.idempotency_key, event_id).await?;
-        }
 
         tx.commit().await.map_err(map_sqlx)?;
         Ok(PublishedRuntimeManifest::Published(manifest))
@@ -533,78 +489,15 @@ impl CatalogUnitOfWork for PgCatalogUnitOfWork {
             },
         )
         .await?;
-        if self.runtime_manifest_publication.is_enabled() {
-            let event_id =
-                insert_outbox_event(&mut tx, &runtime_manifest_published_event(&manifest)).await?;
-            record_mutation_outbox_event_tx(&mut tx, &command.idempotency_key, event_id).await?;
-        }
         tx.commit().await.map_err(map_sqlx)?;
         Ok(manifest)
     }
 }
 
-/// 같은 sqlx tx 에 outbox row INSERT.
-pub(crate) async fn insert_outbox_event(
-    tx: &mut Transaction<'_, Postgres>,
-    event: &CatalogEvent,
-) -> Result<Uuid, CatalogError> {
-    let event_id = Uuid::now_v7();
-    let envelope = serde_json::to_value(event)
-        .map_err(|e| CatalogError::Infrastructure(format!("serde encode: {e}")))?;
-    let type_tag = extract_type_tag(&envelope)?;
-
-    sqlx::query(
-        "INSERT INTO catalog.outbox_event (event_id, type, payload, occurred_at)
-         VALUES ($1, $2, $3, now())",
-    )
-    .bind(event_id)
-    .bind(type_tag)
-    .bind(&envelope)
-    .execute(&mut **tx)
-    .await
-    .map_err(map_sqlx)?;
-
-    Ok(event_id)
-}
-
-fn extract_type_tag(envelope: &JsonValue) -> Result<String, CatalogError> {
-    envelope
-        .get("type")
-        .and_then(JsonValue::as_str)
-        .map(ToOwned::to_owned)
-        .ok_or_else(|| {
-            CatalogError::Infrastructure(
-                "CatalogEvent serialization missing 'type' tag — serde derive misconfigured".into(),
-            )
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::industrial_complex_upsert::map_industrial_complex_unique_violation;
-    use super::{extract_type_tag, CatalogError};
-    use chrono::Utc;
-    use foundation_shared_kernel::events::catalog_v1::{CatalogEvent, IndustrialComplexCreatedV1};
-    use foundation_shared_kernel::ids::ComplexId;
-    use std::error::Error;
-    use uuid::Uuid;
-
-    #[test]
-    fn type_tag_matches_wire_format() -> Result<(), Box<dyn Error>> {
-        let event = CatalogEvent::IndustrialComplexCreated(IndustrialComplexCreatedV1 {
-            schema_version: 1,
-            complex_id: ComplexId::new(Uuid::nil()),
-            name: "테스트".into(),
-            primary_bjdong_code: "1111111111".into(),
-            created_at: Utc::now(),
-        });
-        let json = serde_json::to_value(&event)?;
-        assert_eq!(
-            extract_type_tag(&json)?,
-            "catalog.industrial_complex.created.v1"
-        );
-        Ok(())
-    }
+    use super::CatalogError;
 
     /// Re-registering an archived complex's code derives its id again and hits the key.
     #[test]

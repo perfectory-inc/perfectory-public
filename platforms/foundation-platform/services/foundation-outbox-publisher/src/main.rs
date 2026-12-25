@@ -17,22 +17,13 @@
     )
 )]
 
-//! foundation-platform outbox publisher service entrypoint.
-//!
-//! The service publishes pending Catalog outbox rows and can run an explicit R2
-//! smoke test for the vector tile manifest storage path.
+//! foundation-platform's one command line: collection, loads, builds, bakes and their checks, one command a run.
 
-use std::{env, future::Future, pin::Pin, sync::Arc};
+use std::{env, future::Future, pin::Pin};
 
-use anyhow::{bail, Context};
+use anyhow::Context;
 use clap::{Parser as _, Subcommand};
 use command_line::{Cli, HubFamilyExport, Invocation, KindVersions, Table};
-use foundation_outbox::{
-    EventBroadcaster, LoggingBroadcaster, OutboxScope, OutboxWorker, PublisherConfig,
-    WebhookBroadcaster,
-};
-use sqlx::PgPool;
-use tokio::sync::watch;
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 mod administrative_boundary_load;
@@ -109,12 +100,9 @@ mod place_id_versions_build;
 mod polygon_handoff_export;
 use foundation_publisher_collection::provider_acquisition_import;
 use foundation_publisher_core::public_data_control_support;
-mod publisher_runtime;
+mod source_delivery;
 use foundation_publisher_core::r2_layout;
 use foundation_publisher_silver::remote_lakehouse_job;
-#[cfg(test)]
-use publisher_runtime::parse_webhook_endpoint_specs;
-use publisher_runtime::{run_publisher, run_publisher_once};
 mod audit_digest;
 mod audit_import;
 mod audit_import_file;
@@ -332,10 +320,8 @@ enum Command {
     ShowParcelByPnuServingState,
     #[command(name = "show-building-by-pnu-serving-state")]
     ShowBuildingByPnuServingState,
-    #[command(name = "publish-outbox-once")]
-    PublishOutboxOnce,
-    #[command(name = "run")]
-    RunPublisher,
+    #[command(name = "read-source-delivery")]
+    ReadSourceDelivery,
     #[command(name = "lakehouse-query")]
     LakehouseQuery(answers_file::AnswersFile),
     #[command(name = "lakehouse-rebuild-publish")]
@@ -386,9 +372,8 @@ enum Command {
 
 fn main() -> anyhow::Result<()> {
     let command = match Cli::parse().invocation {
-        None => Command::RunPublisher,
-        Some(Invocation::Run(command)) => command,
-        Some(Invocation::DescribeChecks { commands }) => {
+        Invocation::Run(command) => command,
+        Invocation::DescribeChecks { commands } => {
             println!(
                 "{}",
                 describe_checks::answer(&commands, Command::has_subcommand)?
@@ -706,8 +691,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PublishIndustrialComplexGoldPointer => {
             Box::pin(industrial_complex_gold_pointer_publish::run())
         }
-        Command::PublishOutboxOnce => Box::pin(run_publisher_once()),
-        Command::RunPublisher => Box::pin(run_publisher()),
+        Command::ReadSourceDelivery => Box::pin(source_delivery::run()),
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
         Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
@@ -737,19 +721,14 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
     future.await
 }
 
-/// The command a command line runs, as `main` reads it; no command is `run`.
+/// The command a command line runs, as `main` reads it.
 #[cfg(test)]
 fn parse_command<const N: usize>(args: [&str; N]) -> anyhow::Result<Command> {
     match Cli::try_parse_from(args)?.invocation {
-        None => Ok(Command::RunPublisher),
-        Some(Invocation::Run(command)) => Ok(command),
-        Some(other) => bail!("{other:?} runs no command"),
+        Invocation::Run(command) => Ok(command),
+        other => anyhow::bail!("{other:?} runs no command"),
     }
 }
 
 #[cfg(test)]
 mod main_command_tests;
-
-#[cfg(test)]
-#[path = "main_runtime_tests.rs"]
-mod tests;

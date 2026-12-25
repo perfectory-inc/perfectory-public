@@ -53,6 +53,7 @@ import hashlib
 import importlib
 import io
 import json
+import operator
 import os
 import pathlib
 import re
@@ -489,22 +490,6 @@ def load_cycle(platform=None, job_list=None, declaration=None):
     return None
 
 
-# The catalog outbox's node in the pipeline graph: a node with an `emits` edge to it writes catalog.outbox_event rows.
-OUTBOX_NODE = "outbox-catalog-event-fanout"
-
-
-def emits_events(job_id, job_list=None):
-    """Whether lane `job_id`'s job writes a node the pipeline graph says emits catalog outbox events (an `emits` edge
-    from it to OUTBOX_NODE): the outbox relay starts after it as after a collector (W130, the
-    industrial-complex canonical load writes its row changes' events with the rows)."""
-    graph = json.loads(GRAPH.read_text(encoding="utf-8"))
-    edges = {edge["id"]: edge for edge in graph["edges"]}
-    by_id = {entry["id"]: entry for entry in all_jobs(job_list or jobs())}
-    written = {edges[e]["to"] for e in by_id.get(job_id, {}).get("pipeline_graph_edges", []) if e in edges}
-    return any(edge["from"] in written and edge["to"] == OUTBOX_NODE and edge.get("relation") == "emits"
-               for edge in graph["edges"])
-
-
 def contract_value(reference):
     """The value `<file>#<JSON pointer>` names; `@<path>` is under the platform root, else contracts/lakehouse."""
     name, _, pointer = reference.partition("#")
@@ -674,8 +659,8 @@ def hourly_usd(platform, job_id):
     """The on-demand price of an hour of a lane's run (contract checks.code_changed): of every task it holds, its own
     (run_tags) and the one it starts and waits for (task_of), and of the databases it restores (restored_database.py). A
     job that is no lane (checks.launch.jobs) names its block there."""
-    block, _, name = platform["checks"]["launch"]["jobs"].get(job_id, {}).get("block", "").partition(".")
-    lane = platform["collect"]["lanes"].get(job_id) or platform[block][name]
+    block = platform["checks"]["launch"]["jobs"].get(job_id, {}).get("block", "").split(".")
+    lane = platform["collect"]["lanes"].get(job_id) or functools.reduce(operator.getitem, block, platform)
     tasks = [platform["collect"]["size_classes"][lane["size"]], *filter(None, [task_of(lane)])]
     return (sum(run_usage.hourly_usd(task, platform["checks"]["code_changed"]) for task in tasks)
             + sum(each["hourly_usd"] for each in lane.get("restored_databases", {}).values()))

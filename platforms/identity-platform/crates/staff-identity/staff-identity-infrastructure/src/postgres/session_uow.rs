@@ -2,7 +2,6 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use identity_contracts::{IdentityEventV1, PrincipalId, StaffSessionRevokedV1};
 use sqlx::PgPool;
 use staff_identity_application::ports::StaffSessionUnitOfWork;
 use staff_identity_domain::{StaffIdentityError, StaffSession};
@@ -56,7 +55,7 @@ impl StaffSessionUnitOfWork for PgStaffSessionUnitOfWork {
         revoked_at: DateTime<Utc>,
     ) -> Result<(), StaffIdentityError> {
         let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
-        let staff_id: Option<uuid::Uuid> = sqlx::query_scalar(
+        let known: Option<uuid::Uuid> = sqlx::query_scalar(
             "SELECT staff_id
              FROM identity.staff_session
              WHERE jti = $1
@@ -66,39 +65,19 @@ impl StaffSessionUnitOfWork for PgStaffSessionUnitOfWork {
         .fetch_optional(&mut *tx)
         .await
         .map_err(map_sqlx)?;
-        let Some(staff_id) = staff_id else {
+        if known.is_none() {
             return Err(StaffIdentityError::SessionNotFound);
-        };
+        }
 
+        // The row is the only record of a session's end: a second sign-out leaves the first one standing.
         sqlx::query(
             "INSERT INTO identity.revoked_jti (jti, revoked_at, reason)
              VALUES ($1, $2, $3)
-             ON CONFLICT (jti) DO UPDATE
-             SET revoked_at = EXCLUDED.revoked_at, reason = EXCLUDED.reason",
+             ON CONFLICT (jti) DO NOTHING",
         )
         .bind(jti)
         .bind(revoked_at)
         .bind(reason)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
-
-        let event = IdentityEventV1::StaffSessionRevoked(StaffSessionRevokedV1 {
-            schema_version: 1,
-            staff_id: PrincipalId::new(staff_id),
-            jti: jti.to_owned(),
-            revoked_at,
-            reason: reason.to_owned(),
-        });
-        let payload = serde_json::to_value(&event)
-            .map_err(|error| StaffIdentityError::Infrastructure(error.to_string()))?;
-        sqlx::query(
-            "INSERT INTO identity.outbox_event (event_id, type, payload, occurred_at)
-             VALUES ($1, 'identity.staff.session_revoked.v1', $2, $3)",
-        )
-        .bind(uuid::Uuid::now_v7())
-        .bind(payload)
-        .bind(revoked_at)
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
@@ -119,9 +98,8 @@ mod tests {
     }
 
     #[test]
-    fn revoke_contract_writes_the_durable_denylist_and_event() {
+    fn revoke_contract_writes_the_durable_denylist() {
         let source = include_str!("session_uow.rs");
         assert!(source.contains("INSERT INTO identity.revoked_jti"));
-        assert!(source.contains("identity.staff.session_revoked.v1"));
     }
 }

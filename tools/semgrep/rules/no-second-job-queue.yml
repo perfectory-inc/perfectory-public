@@ -1,7 +1,6 @@
 # A row claimed with `FOR UPDATE SKIP LOCKED` is a work queue: a lease, an attempt count, a retry. Our
 # work queue is Dagster: a provider file is a partition, a failed one is a run retry, the run history is
-# its record. The only claim loops left are the outbox
-# relays, each draining its own transactional outbox; the list below names them and only shrinks.
+# its record.
 #
 # Prevents: the Postgres JobBus (`catalog.collection_job`, `postgres_jobbus.rs`), a lease/claim queue
 # with its own attempts and dead letters that duplicated Dagster's partitions and retries for the HUB
@@ -14,16 +13,10 @@ rules:
     severity: ERROR
     message: >-
       `FOR UPDATE SKIP LOCKED` claims rows as a work queue. Work is queued by Dagster: make each unit
-      a partition of the lane's asset and use its run retry policy. Only the
-      transactional outbox relays listed in this rule claim rows.
+      a partition of the lane's asset and use its run retry policy.
     paths:
       include:
         - /**/*.rs
         - /**/*.py
         - /**/*.sql
-      exclude:
-        # The transactional outbox relays, by crate.
-        - /**/crates/foundation-outbox/src/worker.rs
-        - /**/services/identity-policy-worker/src/postgres_outbox.rs
-        - /**/services/identity-policy-worker/tests/outbox_delivery.rs
     pattern-regex: (?i)\bfor\s+update\s+skip\s+locked\b

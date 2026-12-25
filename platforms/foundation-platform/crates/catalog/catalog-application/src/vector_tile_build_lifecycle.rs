@@ -8,12 +8,6 @@
 //!
 //! Promotion is deliberately not here. It moves the serving pointer and belongs with the other
 //! pointer-moving commands.
-//!
-//! The build ledger is internal, so
-//! [`RuntimeManifestPublicationCapability`](crate::ports::RuntimeManifestPublicationCapability) does
-//! not gate it. That capability decides whether the transaction writes the v2 *outbox event*;
-//! recording builds while it is off is how a deployment accumulates evidence before anyone consumes
-//! it.
 
 use std::sync::Arc;
 

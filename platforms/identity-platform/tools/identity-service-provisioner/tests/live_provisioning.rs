@@ -31,11 +31,11 @@ async fn provisioning_is_idempotent_exact_and_transactional(
     )?;
     provision(&pool, &initial).await?;
     let first_state = grant_state(&pool, principal_id).await?;
-    assert_eq!(ledger(&pool, principal_id).await?, (2, 0, 2, 0));
+    assert_eq!(ledger(&pool, principal_id).await?, (2, 0));
     provision(&pool, &initial).await?;
     assert_eq!(grant_state(&pool, principal_id).await?, first_state);
     // An unchanged policy appends nothing: no record, no event.
-    assert_eq!(ledger(&pool, principal_id).await?, (2, 0, 2, 0));
+    assert_eq!(ledger(&pool, principal_id).await?, (2, 0));
 
     let reduced = principal_manifest(principal_id, &subject, &["foundation.catalog:read"])?;
     provision(&pool, &reduced).await?;
@@ -43,14 +43,14 @@ async fn provisioning_is_idempotent_exact_and_transactional(
     assert_eq!(reduced_state.len(), 1);
     assert_eq!(reduced_state[0].0, "foundation.catalog:read");
     // The dropped capability is a revoke record and a revoke event; nothing was deleted.
-    assert_eq!(ledger(&pool, principal_id).await?, (2, 1, 2, 1));
+    assert_eq!(ledger(&pool, principal_id).await?, (2, 1));
 
     let revoked = principal_manifest(principal_id, &subject, &[])?;
     provision(&pool, &revoked).await?;
     assert!(grant_state(&pool, principal_id).await?.is_empty());
     provision(&pool, &revoked).await?;
     assert!(grant_state(&pool, principal_id).await?.is_empty());
-    assert_eq!(ledger(&pool, principal_id).await?, (2, 2, 2, 2));
+    assert_eq!(ledger(&pool, principal_id).await?, (2, 2));
 
     assert_ledger_refuses_rewrites(&pool, principal_id).await;
 
@@ -195,23 +195,14 @@ async fn assert_ledger_refuses_rewrites(pool: &sqlx::PgPool, principal_id: Uuid)
     }
 }
 
-/// (granted records, revoked records, granted events, revoked events) for one principal.
-async fn ledger(
-    pool: &sqlx::PgPool,
-    principal_id: Uuid,
-) -> Result<(i64, i64, i64, i64), sqlx::Error> {
+/// (granted records, revoked records) for one principal.
+async fn ledger(pool: &sqlx::PgPool, principal_id: Uuid) -> Result<(i64, i64), sqlx::Error> {
     sqlx::query_as(
         "SELECT \
            (SELECT count(*) FROM identity.service_capability_grant_record \
             WHERE service_principal_id = $1 AND change = 'granted'), \
            (SELECT count(*) FROM identity.service_capability_grant_record \
-            WHERE service_principal_id = $1 AND change = 'revoked'), \
-           (SELECT count(*) FROM identity.outbox_event \
-            WHERE type = 'identity.service_principal.capability_granted.v1' \
-              AND payload->>'service_principal_id' = $1::text), \
-           (SELECT count(*) FROM identity.outbox_event \
-            WHERE type = 'identity.service_principal.capability_revoked.v1' \
-              AND payload->>'service_principal_id' = $1::text)",
+            WHERE service_principal_id = $1 AND change = 'revoked')",
     )
     .bind(principal_id)
     .fetch_one(pool)

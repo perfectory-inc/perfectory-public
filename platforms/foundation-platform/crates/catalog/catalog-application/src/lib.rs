@@ -15,9 +15,6 @@ pub mod complex_search;
 /// Shared industrial-complex input validation helpers.
 mod industrial_complex_input;
 
-/// Catalog-owned parsing for canonical industrial-complex patch commands.
-pub mod industrial_complex_patch;
-
 /// Use case for writing source-side industrial-complex rows into Catalog.
 pub mod upsert_industrial_complex_catalog_rows;
 

@@ -14,7 +14,7 @@ consoles/dawneer/                 직원 콘솔: 파이프라인·데이터·승
 scripts/ · tools/ · .github/      검증·가드·생성기·CI·버전 핀
 ```
 
-영역 사이에는 공개 HTTP 계약(각 영역 `generated/openapi/*.json`, 서비스가 utoipa 로 낸다)과 이벤트(outbox)만 있다.
+영역 사이에는 공개 HTTP 계약(각 영역 `generated/openapi/*.json`, 서비스가 utoipa 로 낸다)만 있다.
 다른 영역의 DB 를 읽거나 Cargo path 로 의존하는 길은 없다.
 
 ## 데이터의 길 (Foundation)

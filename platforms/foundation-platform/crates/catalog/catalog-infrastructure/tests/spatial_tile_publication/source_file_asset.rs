@@ -25,7 +25,7 @@ async fn a_release_cannot_name_a_file_asset_that_does_not_exist() -> TestResult 
             .source_file_asset_ids
             .push(FileAssetId::new(Uuid::new_v4()));
 
-        let error = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        let error = use_case(&pool)
             .execute(command)
             .await
             .expect_err("a release naming a missing file asset must be refused");
@@ -50,7 +50,7 @@ async fn a_file_asset_a_release_names_cannot_be_deleted() -> TestResult {
         seed_publication_unit(&pool, "parcels").await?;
         let revision =
             seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
-        use_case(&pool, RuntimeManifestPublicationCapability::enabled())
+        use_case(&pool)
             .execute(activation_command(
                 "parcels",
                 revision,

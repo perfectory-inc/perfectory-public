@@ -1,6 +1,6 @@
 //! Catalog vertical slice 의 end-to-end 검증.
 //!
-//! 공식 코드로 넣고 고치는 한 길(`upsert_complexes_by_official_code`)이 표와 outbox 를 함께 쓰는지 본다.
+//! 공식 코드로 넣고 고치는 한 길(`upsert_complexes_by_official_code`)이 표에 쓰는지 본다.
 //!
 //! 로컬 Docker 스택이 떠 있을 때만 실행 — `DATABASE_URL` 미설정 시 자동 skip.
 //! 수동 실행:
@@ -87,30 +87,6 @@ async fn upsert_by_official_code_creates_then_updates_existing_complex() {
     );
     assert_eq!(updated.area_m2, 2_000);
     assert_eq!(updated.version, 2);
-
-    let update_payload: serde_json::Value = sqlx::query_scalar(
-        "SELECT payload FROM catalog.outbox_event
-         WHERE payload->>'type' = 'catalog.industrial_complex.updated.v1'
-           AND payload->>'complex_id' = $1
-         ORDER BY occurred_at DESC
-         LIMIT 1",
-    )
-    .bind(updated.id.to_string())
-    .fetch_one(&pool)
-    .await
-    .expect("updated outbox row");
-    let changed_fields: Vec<String> =
-        serde_json::from_value(update_payload["changed_fields"].clone())
-            .expect("changed_fields json array");
-    assert_eq!(
-        changed_fields,
-        vec![
-            "name".to_owned(),
-            "kind".to_owned(),
-            "primary_bjdong_code".to_owned(),
-            "area_m2".to_owned(),
-        ]
-    );
 
     cleanup_by_complex_id(&pool, updated.id).await;
 }
@@ -241,19 +217,6 @@ async fn upsert_by_official_code_stores_a_complex_without_a_legal_dong_code() {
     .await
     .expect("stored complex");
     assert_eq!(stored, None);
-
-    let payload: serde_json::Value = sqlx::query_scalar(
-        "SELECT payload FROM catalog.outbox_event
-         WHERE payload->>'type' = 'catalog.industrial_complex.created.v3'
-           AND payload->>'complex_id' = $1
-         ORDER BY occurred_at DESC
-         LIMIT 1",
-    )
-    .bind(created.id.to_string())
-    .fetch_one(&pool)
-    .await
-    .expect("created outbox row");
-    assert!(payload["primary_bjdong_code"].is_null());
 
     // A second identical command must change nothing rather than bump the version.
     let repeated = uow
@@ -491,7 +454,7 @@ fn fully_sourced_command(official_complex_code: String) -> UpsertIndustrialCompl
 
 /// An upsert command that establishes identity and states nothing else.
 ///
-/// Most of these tests are about the natural key, the version, and the outbox — not about the
+/// Most of these tests are about the natural key and the version — not about the
 /// nineteen sourced columns a Gold snapshot fills. Spelling `None` nineteen times in each of them
 /// buries the field that the test is actually about.
 const fn identity_only_command() -> UpsertIndustrialComplexCommand {
@@ -534,15 +497,6 @@ async fn cleanup_by_complex_id(pool: &PgPool, complex_id: ComplexId) {
         .execute(pool)
         .await
         .expect("cleanup complex");
-    sqlx::query(
-        "DELETE FROM catalog.outbox_event
-         WHERE payload->>'type' LIKE 'catalog.industrial_complex.%'
-           AND payload->>'complex_id' = $1",
-    )
-    .bind(complex_id.to_string())
-    .execute(pool)
-    .await
-    .expect("cleanup outbox");
 }
 
 fn random_primary_bjdong_code() -> String {

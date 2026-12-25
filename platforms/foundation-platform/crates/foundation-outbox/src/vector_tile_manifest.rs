@@ -8,10 +8,10 @@
 use catalog_application::ports::CatalogRepository;
 use catalog_infrastructure::PgCatalogRepository;
 use foundation_contracts::catalog::VectorTileRuntimeManifestResponse;
-use foundation_shared_kernel::events::catalog_v1::{
+use foundation_shared_kernel::ids::VectorTileRuntimeManifestId;
+use foundation_shared_kernel::vector_tile_manifest::{
     vector_tile_runtime_manifest_object_key, VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY,
 };
-use foundation_shared_kernel::ids::VectorTileRuntimeManifestId;
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;

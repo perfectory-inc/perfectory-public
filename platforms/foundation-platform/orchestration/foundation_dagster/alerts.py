@@ -72,7 +72,7 @@ from foundation_dagster import data_status
 from foundation_dagster import findings
 from foundation_dagster import instigators
 from foundation_dagster import operator_requests
-from foundation_dagster import outbox
+from foundation_dagster import source_delivery
 from foundation_dagster import sido_partitions
 
 TOPIC_ENVIRONMENT = "DAGSTER_ALARM_TOPIC_ARN"
@@ -469,9 +469,8 @@ def data_facts(instance, asset_graph, freshness, state, now):
     if "behind_read" not in state:
         unread = {name for name, each in collect_lane.contract()["collect"]["lanes"].items()
                   if collect_lane.started_by_inputs(each)}
-    checks = {name: AssetCheckKey(AssetKey(["outbox", "catalog"]), name) for name in (outbox.DELIVERED, outbox.CHECK)}
-    newest_of = newest_evaluations(instance, [key for key in checks.values() if key in asset_graph.asset_check_keys])
-    newest, queue = newest_of.get(checks[outbox.DELIVERED]), newest_of.get(checks[outbox.CHECK])
+    check = AssetCheckKey(AssetKey(source_delivery.ASSET), source_delivery.CHECK)
+    newest = newest_evaluations(instance, [key for key in [check] if key in asset_graph.asset_check_keys]).get(check)
     bakes = {AssetKey(["collect", name]): name for name, each in collect_lane.contract()["collect"]["lanes"].items()
              if each["command"] == collect_lane.BAKE_COMMAND}
     held = {}
@@ -485,7 +484,7 @@ def data_facts(instance, asset_graph, freshness, state, now):
                         if lane(asset) not in lanes},
             "stale": {lane(key.to_user_string()): record.updated_at.timestamp() for key, record in freshness.items()
                       if record.freshness_state.value == "FAIL"},
-            "behind": behind, "unread": unread, "queue_stuck": queue is not None and not queue[1],
+            "behind": behind, "unread": unread,
             "silent": set(new_names(newest[2], [])[0]) if newest is not None and not newest[1] else set()}
 
 

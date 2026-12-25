@@ -2,12 +2,10 @@
 
 use crate::{compiled_policy, parse_bindings, resolve_manifest, ManifestError, ValidatedManifest};
 use authorization_domain::Permission;
-use chrono::{DateTime, Utc};
 use clap::Parser as _;
-use identity_contracts::{IdentityEventV1, ServiceCapabilityChangedV1};
 use serde::Serialize;
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::PgPool;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::fs;
@@ -97,8 +95,6 @@ pub enum ProvisionErrorCategory {
     ManifestValidation,
     /// A database operation failed.
     Database,
-    /// A grant-change event could not be encoded.
-    EventEncoding,
 }
 
 /// One-shot provisioning failure.
@@ -116,9 +112,6 @@ pub enum ProvisionError {
     /// A database operation failed.
     #[error("service-principal database operation failed")]
     Database(#[from] sqlx::Error),
-    /// A grant-change event could not be encoded for the outbox.
-    #[error("service capability event could not be encoded")]
-    EventEncoding,
 }
 
 impl ProvisionError {
@@ -130,7 +123,6 @@ impl ProvisionError {
             Self::BindingsRead => ProvisionErrorCategory::BindingsRead,
             Self::ManifestValidation(_) => ProvisionErrorCategory::ManifestValidation,
             Self::Database(_) => ProvisionErrorCategory::Database,
-            Self::EventEncoding => ProvisionErrorCategory::EventEncoding,
         }
     }
 }
@@ -155,8 +147,7 @@ pub async fn provision_with_config(
 /// Transactionally upserts principals and appends one grant record per capability change.
 ///
 /// Grants are an append-only ledger: a capability the policy adds is appended as
-/// `granted`, one it drops as `revoked`, and each change writes its outbox event in the same
-/// transaction. Nothing is deleted or updated, so an unchanged policy appends nothing. Principals
+/// `granted`, one it drops as `revoked`. Nothing is deleted or updated, so an unchanged policy appends nothing. Principals
 /// absent from policy are intentionally left alone; removing a principal is an explicit
 /// operational action.
 ///
@@ -205,31 +196,17 @@ pub async fn provision(
             .map(Permission::as_str)
             .collect();
         for (change, capability) in plan_capability_changes(&current, &desired) {
-            let changed_at: DateTime<Utc> = sqlx::query_scalar(APPEND_GRANT_RECORD_SQL)
+            sqlx::query(APPEND_GRANT_RECORD_SQL)
                 .bind(principal.principal_id.as_uuid())
                 .bind(capability)
                 .bind(change.as_str())
                 .bind(&manifest.policy_sha256)
-                .fetch_one(&mut *transaction)
+                .execute(&mut *transaction)
                 .await?;
-            let payload = ServiceCapabilityChangedV1 {
-                schema_version: 1,
-                service_principal_id: principal.principal_id,
-                capability: capability.to_owned(),
-                changed_at,
-                policy_sha256: manifest.policy_sha256.clone(),
-            };
-            let event = match change {
-                CapabilityChange::Granted => {
-                    granted_count += 1;
-                    IdentityEventV1::ServiceCapabilityGranted(payload)
-                }
-                CapabilityChange::Revoked => {
-                    revoked_count += 1;
-                    IdentityEventV1::ServiceCapabilityRevoked(payload)
-                }
-            };
-            insert_outbox_event(&mut transaction, &event, changed_at).await?;
+            match change {
+                CapabilityChange::Granted => granted_count += 1,
+                CapabilityChange::Revoked => revoked_count += 1,
+            }
         }
         capability_count += principal.capabilities.len();
     }
@@ -262,12 +239,7 @@ const CURRENT_GRANTS_SQL: &str = "SELECT capability FROM identity.service_capabi
      WHERE service_principal_id = $1 ORDER BY capability";
 const APPEND_GRANT_RECORD_SQL: &str = "INSERT INTO identity.service_capability_grant_record \
          (service_principal_id, capability, change, source, policy_sha256) \
-     VALUES ($1, $2, $3, 'workload_policy', $4) \
-     RETURNING recorded_at";
-const INSERT_OUTBOX_SQL: &str = "INSERT INTO identity.outbox_event \
-         (event_id, type, payload, occurred_at) \
-     VALUES ($1, $2, $3, $4)";
-
+     VALUES ($1, $2, $3, 'workload_policy', $4)";
 /// One appended change to a principal's capability set.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CapabilityChange {
@@ -300,27 +272,6 @@ fn plan_capability_changes<'a>(
                 .map(|capability| (CapabilityChange::Granted, *capability)),
         )
         .collect()
-}
-
-async fn insert_outbox_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    event: &IdentityEventV1,
-    occurred_at: DateTime<Utc>,
-) -> Result<(), ProvisionError> {
-    let payload = serde_json::to_value(event).map_err(|_| ProvisionError::EventEncoding)?;
-    let event_type = payload
-        .get("type")
-        .and_then(serde_json::Value::as_str)
-        .ok_or(ProvisionError::EventEncoding)?
-        .to_owned();
-    sqlx::query(INSERT_OUTBOX_SQL)
-        .bind(Uuid::now_v7())
-        .bind(event_type)
-        .bind(payload)
-        .bind(occurred_at)
-        .execute(&mut **transaction)
-        .await?;
-    Ok(())
 }
 
 #[cfg(test)]

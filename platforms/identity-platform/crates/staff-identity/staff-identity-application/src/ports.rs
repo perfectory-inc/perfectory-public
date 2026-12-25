@@ -50,11 +50,11 @@ pub trait StaffSessionUnitOfWork: Send + Sync {
         session: &StaffSession,
     ) -> Result<(), StaffIdentityError>;
 
-    /// Revokes a persisted session and records the corresponding Identity event atomically.
+    /// Revokes a persisted session. The first revocation stays: its row is the record of the session's end.
     ///
     /// # Errors
     /// Returns [`StaffIdentityError::SessionNotFound`] when the JTI is unknown, or an
-    /// infrastructure error when the revoke and outbox transaction cannot be committed.
+    /// infrastructure error when the revocation cannot be committed.
     async fn revoke_jti(
         &self,
         jti: &str,
