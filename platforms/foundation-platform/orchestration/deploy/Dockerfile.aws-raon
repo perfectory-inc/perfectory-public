@@ -4,7 +4,7 @@
 # (foundation_dagster/task_lane.py). Built natively on GitHub's x86 runner (scripts/deploy/aws-images-build.py --raon), never
 # emulated, on two named build contexts of the same run:
 #   foundation-raon-batch:local        the worker's image (services/foundation-provider-acquisition-worker/
-#                                      Dockerfile.raon-batch: the agent, Xvfb, the browser and the worker, all pinned)
+#                                      Dockerfile.raon-batch: the agent, Xvfb, the browser and the worker)
 #   foundation-outbox-publisher:local  the release's own linux/amd64 publisher (bookworm, as the worker's image is)
 # It adds the publisher where the worker's batch calls it, the lane runner's own Python (requirements-task-lane.txt,
 # a venv beside the worker's), and the part of the platform tree the lane runner reads, at the code location's paths.

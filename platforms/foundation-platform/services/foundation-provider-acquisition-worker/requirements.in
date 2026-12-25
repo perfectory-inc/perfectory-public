@@ -1,0 +1,8 @@
+# The RAON worker's direct dependencies (Dockerfile.raon-batch). requirements.txt is the lock with hashes, compiled
+# from this file only:
+#   uv pip compile requirements.in --universal --generate-hashes --python-version=3.11 --exclude-newer=P3D --output-file=requirements.txt
+requests==2.34.2
+# scrapling 0.4 pins the patchright whose browser Dockerfile.raon-batch checks by its sha256.
+scrapling[fetchers]==0.4.11
+# With browserforge 2, scrapling 0.4 sends a random system's User-Agent (Windows, Firefox) instead of its own browser's.
+browserforge==1.2.4
