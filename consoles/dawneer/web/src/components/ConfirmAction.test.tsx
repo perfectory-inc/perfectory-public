@@ -35,7 +35,7 @@ it("keeps the dialog and the memo when the act fails, and closes when it is done
   await user.type(screen.getByRole("textbox", { name: "메모" }), " 다름 ");
   await user.click(confirm);
   expect((await screen.findByRole("alert")).textContent).toBe("이미 끝난 인증입니다.");
-  expect(act).toHaveBeenCalledExactlyOnceWith("다름");
+  expect(act).toHaveBeenCalledExactlyOnceWith("다름", "");
 
   await user.click(confirm);
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
