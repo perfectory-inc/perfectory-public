@@ -167,7 +167,7 @@ async fn a_rolled_back_lane_publishes_nothing_until_it_is_released() -> anyhow::
     let rebaked = lane
         .bake_sections(&changed, SNAPSHOT, None, &documents, 2)
         .await?;
-    lane.publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None, None)
+    lane.publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None)
         .await?;
     let config = |target: &str| RollbackConfig {
         output: lane.output(),
@@ -197,7 +197,7 @@ async fn a_rolled_back_lane_publishes_nothing_until_it_is_released() -> anyhow::
     let summaries = lane.summaries("newer", &[&newer])?;
     let (before, _) = lane.store.read_manifest().await?;
     let refused = lane
-        .publish(summaries.clone(), NEXT_SNAPSHOT, None, None)
+        .publish(summaries.clone(), NEXT_SNAPSHOT, None)
         .await
         .err()
         .context("a held lane was published")?;
@@ -208,7 +208,7 @@ async fn a_rolled_back_lane_publishes_nothing_until_it_is_released() -> anyhow::
     let released = lane.live().await?;
     assert_eq!(released.hold, None);
     assert_eq!(generations(released.section_packs.as_ref()), vec![1]);
-    lane.publish(summaries, NEXT_SNAPSHOT, None, None).await?;
+    lane.publish(summaries, NEXT_SNAPSHOT, None).await?;
     let published = lane.live().await?;
     assert_eq!(generations(published.section_packs.as_ref()), vec![3]);
     assert_eq!(published.hold, None);
@@ -226,7 +226,7 @@ async fn a_publish_that_read_the_manifest_before_a_rollback_loses_to_it() -> any
     let rebaked = lane
         .bake_sections(&rows, SNAPSHOT, None, &documents, 2)
         .await?;
-    lane.publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None, None)
+    lane.publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None)
         .await?;
     let newer = lane
         .bake_sections(&rows, NEXT_SNAPSHOT, None, &documents, 3)
@@ -257,9 +257,8 @@ async fn a_publish_that_read_the_manifest_before_a_rollback_loses_to_it() -> any
             expected_gold_snapshot: NEXT_SNAPSHOT.to_owned(),
             gold_record_count: Some(2),
             installed_release: lane.release.clone(),
-            equality_evidence: None,
-            latency_evidence: None,
             change_set: None,
+            numbers: None,
         },
         &store,
         &lane.gateway.uri(),
@@ -289,7 +288,7 @@ async fn the_previous_state_past_a_format_change_is_one_the_gateway_reads() -> a
     let rebaked = lane
         .bake_sections(&rows, SNAPSHOT, None, &documents, 2)
         .await?;
-    lane.publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None, None)
+    lane.publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None)
         .await?;
     let contract = crate::by_pnu_gateway_contract::section_pack_policy()?.format_version;
     for key in lane
@@ -320,7 +319,6 @@ async fn the_previous_state_past_a_format_change_is_one_the_gateway_reads() -> a
         Some(lane.summaries("patch", &[&patch])?),
         NEXT_SNAPSHOT,
         2,
-        None,
         Some(change_set),
     )
     .await?;
