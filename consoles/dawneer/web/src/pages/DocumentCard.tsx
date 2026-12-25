@@ -17,6 +17,7 @@ import {
   WHY_LABEL,
   WITH_LABEL,
 } from "../lib/documents";
+import { useStaffNames } from "../lib/staffNames";
 import { FieldNumber } from "../parts/Paper";
 import { PaperPages } from "./PaperPages";
 
@@ -168,6 +169,10 @@ function Readings({
     mutationFn: () => client.staffReadDocumentAgain(document.document_id),
     onSuccess: onAgain,
   });
+  const staffName = useStaffNames(
+    client,
+    document.history.map((reading) => reading.made_by_staff_id),
+  );
   const left = document.reads_left_today;
   const busy = document.state === "waiting" || document.state === "reading";
   return (
@@ -197,7 +202,7 @@ function Readings({
               title: "한 일",
               cell: (reading) =>
                 `${reading.masked ? "직원이 번호를 가림" : reading.made_by_staff_id ? "직원이 다시 읽음" : "올릴 때 읽음"}${
-                  reading.made_by_staff_id ? ` (직원 ${shortId(reading.made_by_staff_id)})` : ""
+                  reading.made_by_staff_id ? ` (${staffName(reading.made_by_staff_id)})` : ""
                 }`,
             },
           ]}

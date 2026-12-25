@@ -18,6 +18,7 @@ import {
   RESTRICT_DAYS,
 } from "../lib/listingReport";
 import { descriptionText, listingRefusal, listingStatus, listingTitle, whereText } from "../lib/listingReview";
+import { useStaffNames } from "../lib/staffNames";
 import { Failed } from "../parts/Failed";
 
 const DECISIONS = Object.keys(DECISION_LABEL) as ReportDecision[];
@@ -205,7 +206,7 @@ export function ReportItemPage({ client, listingId, reportId }: {
             </Text>
           )}
           {report.decision ? (
-            <Decided decision={report.decision} />
+            <Decided client={client} decision={report.decision} />
           ) : (
             <>
               <Text as="p" typography="body-small" color="tertiary">
@@ -257,14 +258,15 @@ export function ReportItemPage({ client, listingId, reportId }: {
 }
 
 /** What was decided, when, by whom and why. */
-function Decided({ decision }: { decision: NonNullable<ListingReport["decision"]> }) {
+function Decided({ client, decision }: { client: DawneerClient; decision: NonNullable<ListingReport["decision"]> }) {
+  const staffName = useStaffNames(client, [decision.decided_by]);
   return (
     <InfoList
       rows={[
         ["결정", decisionText(decision.decision)],
         decision.restrict_until && ["제한이 끝나는 때", formatTime(decision.restrict_until)],
         ["결정한 때", formatTime(decision.decided_at)],
-        ["결정한 직원", <Text key="staff" title={decision.decided_by}>{shortId(decision.decided_by)}</Text>],
+        ["결정한 직원", <Text key="staff" title={decision.decided_by}>{staffName(decision.decided_by)}</Text>],
         ["처리한 이유", decision.note],
       ]}
     />
