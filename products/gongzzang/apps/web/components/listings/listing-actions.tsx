@@ -23,7 +23,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { toast } from "sonner";
-
 import { type AgentPaper, AgentPapers } from "@/components/organizations/agent-papers";
 import { PaperUpload } from "@/components/organizations/paper-upload";
 import { refusalDetail } from "@/lib/api/refusal";

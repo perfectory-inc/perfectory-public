@@ -6,6 +6,7 @@ import ErrorPage from "@/app/error";
 import { ListingCardList } from "@/components/listings/listing-card-list";
 import { MyListings } from "@/components/listings/my-listings";
 import koMessages from "@/lib/i18n/ko.json";
+import gateMessages from "@/lib/i18n/messages/gate.ko.json";
 import listingMessages from "@/lib/i18n/messages/listings.ko.json";
 import { fetchMyListings } from "@/lib/listings/mutations";
 import { fetchListingPage } from "@/lib/listings/platform";
@@ -42,7 +43,10 @@ class InView {
 
 const renderScreen = (ui: React.ReactNode) =>
   render(
-    <NextIntlClientProvider locale="ko" messages={{ ...koMessages, ...listingMessages }}>
+    <NextIntlClientProvider
+      locale="ko"
+      messages={{ ...koMessages, ...gateMessages, ...listingMessages }}
+    >
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
@@ -103,6 +107,6 @@ it("the error page asks the server again", () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const retry = vi.fn();
   renderScreen(<ErrorPage error={new Error("503")} retry={retry} />);
-  fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+  fireEvent.click(screen.getByRole("button", { name: gateMessages.gate.broken.again }));
   expect(retry).toHaveBeenCalled();
 });

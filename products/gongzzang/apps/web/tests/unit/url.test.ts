@@ -3,24 +3,24 @@ import { sanitizeReturnTo } from "@/lib/url";
 
 describe("sanitizeReturnTo", () => {
   it("allows relative path", () => {
-    expect(sanitizeReturnTo("/profile")).toBe("/profile");
+    expect(sanitizeReturnTo("/me")).toBe("/me");
     expect(sanitizeReturnTo("/listings?page=2")).toBe("/listings?page=2");
   });
   it("blocks absolute http(s)", () => {
-    expect(sanitizeReturnTo("https://evil.com")).toBe("/profile");
-    expect(sanitizeReturnTo("http://evil.com/x")).toBe("/profile");
+    expect(sanitizeReturnTo("https://evil.com")).toBe("/me");
+    expect(sanitizeReturnTo("http://evil.com/x")).toBe("/me");
   });
   it("blocks protocol-relative", () => {
-    expect(sanitizeReturnTo("//evil.com")).toBe("/profile");
+    expect(sanitizeReturnTo("//evil.com")).toBe("/me");
   });
   it("blocks backslash trick", () => {
-    expect(sanitizeReturnTo("/\\evil.com")).toBe("/profile");
+    expect(sanitizeReturnTo("/\\evil.com")).toBe("/me");
   });
   // 보안 감사 run-1 NV-20 (W125): URL 파서는 탭·개행을 지워 "/<TAB>/host" 를 "//host" 로 푼다.
   it("blocks a tab or newline that a URL parser removes into protocol-relative", () => {
     for (const control of ["\t", "\n", "\r", "\r\n", "\t\t"]) {
-      expect(sanitizeReturnTo(`/${control}/evil.com`)).toBe("/profile");
-      expect(sanitizeReturnTo(`/${control}/evil.com/path?x=1`)).toBe("/profile");
+      expect(sanitizeReturnTo(`/${control}/evil.com`)).toBe("/me");
+      expect(sanitizeReturnTo(`/${control}/evil.com/path?x=1`)).toBe("/me");
     }
   });
   it("blocks dot segments that resolve into protocol-relative", () => {
@@ -30,16 +30,16 @@ describe("sanitizeReturnTo", () => {
       "/%2e//evil.com",
       "/%2E%2e//evil.com/path?x=1",
     ])
-      expect(sanitizeReturnTo(value)).toBe("/profile");
+      expect(sanitizeReturnTo(value)).toBe("/me");
     expect(sanitizeReturnTo("/listings//1")).toBe("/listings//1");
   });
   it("returns the parsed same-origin path, without the characters a parser drops", () => {
     expect(sanitizeReturnTo("/listings\t/1?page=2#top")).toBe("/listings/1?page=2#top");
-    expect(sanitizeReturnTo("/a/../profile")).toBe("/profile");
+    expect(sanitizeReturnTo("/a/../me")).toBe("/me");
   });
   it("falls back on null/empty", () => {
-    expect(sanitizeReturnTo(null)).toBe("/profile");
-    expect(sanitizeReturnTo("")).toBe("/profile");
-    expect(sanitizeReturnTo(undefined)).toBe("/profile");
+    expect(sanitizeReturnTo(null)).toBe("/me");
+    expect(sanitizeReturnTo("")).toBe("/me");
+    expect(sanitizeReturnTo(undefined)).toBe("/me");
   });
 });

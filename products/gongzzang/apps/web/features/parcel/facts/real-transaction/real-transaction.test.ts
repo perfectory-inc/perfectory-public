@@ -8,7 +8,7 @@ import {
   lotOfPnu,
 } from "./real-transaction";
 
-vi.mock("@/lib/env", () => ({
+vi.mock("@/lib/public-env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },
 }));
 

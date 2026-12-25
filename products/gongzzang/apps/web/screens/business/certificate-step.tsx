@@ -1,0 +1,168 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import type { CertificateReading } from "@perfectory/platform/member";
+import { Alert, Button, FileUpload, List, ListRow } from "@perfectory/ui";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+import { refusalOf } from "@/lib/api/refusal";
+import { DOCUMENT_ACCEPT, isBeingRead, paperOptions, uploadPaper } from "@/lib/data/business";
+import { usePhotoAccept } from "@/lib/media/heic";
+import { useRefusal } from "@/lib/members/use-refusal";
+import { Inquiry } from "../inquiry";
+import { CertificatePaper } from "./certificate-paper";
+import { StepPanel } from "./step-panel";
+
+/** 이보다 오래 걸리면 직접 적으라고 권해요. */
+const SLOW_AFTER_MS = 20_000;
+/** 이 화면을 나갔다 와도 올린 등록증을 이어 봐요. 이 탭을 닫으면 잊어요. */
+const UPLOADED_KEY = "gongzzang:business-certificate";
+
+export type Certificate = ReturnType<typeof useCertificate>;
+
+/** 올린 사업자등록증 한 장과 거기서 읽은 값. */
+export function useCertificate() {
+  const [id, setId] = useState(() => sessionStorage.getItem(UPLOADED_KEY));
+  const upload = useMutation({
+    mutationFn: (file: File) => uploadPaper("business_certificate", file),
+    onSuccess: ({ document_id }) => {
+      sessionStorage.setItem(UPLOADED_KEY, document_id);
+      setId(document_id);
+    },
+  });
+  const document = useQuery({ ...paperOptions(id ?? ""), enabled: id !== null });
+  // 찾지 못한 등록증(지워졌거나 다른 회원의 것)은 올리지 않은 것과 같아요.
+  const paper = document.isError ? undefined : document.data;
+  return {
+    /** 인증과 함께 낼 등록증의 번호. */
+    id: paper ? paper.document_id : null,
+    upload: upload.mutate,
+    uploadError: upload.error,
+    /** 올리거나 읽는 중. */
+    busy:
+      upload.isPending || (id !== null && document.isPending) || (!!paper && isBeingRead(paper)),
+    reading: paper?.certificate ?? null,
+    /** 다 읽었지만 값을 얻지 못했어요. */
+    unread:
+      paper && !isBeingRead(paper) && !paper.certificate ? (paper.reason ?? "no_answer") : null,
+    /** 냈으니 다음 인증에서는 새로 올려요. */
+    forget: () => sessionStorage.removeItem(UPLOADED_KEY),
+  };
+}
+
+/** 등록증을 올리면 칸을 저희가 채워요. 사진이 없거나 읽지 못하면 직접 적어요. */
+export function CertificateStep({
+  certificate: { id, upload, uploadError, busy, reading, unread },
+  taken,
+  onRead,
+  onByHand,
+  onBack,
+}: {
+  readonly certificate: Certificate;
+  /** 이미 칸을 채운 등록증: 「이전」으로 돌아온 사람을 다시 앞으로 보내지 않아요. */
+  readonly taken: string | null;
+  /** 새로 읽은 등록증. */
+  readonly onRead: (reading: CertificateReading) => void;
+  readonly onByHand: () => void;
+  readonly onBack?: () => void;
+}): React.ReactElement {
+  const t = useTranslations("business.certificate");
+  const refusal = useRefusal();
+  const accept = usePhotoAccept(DOCUMENT_ACCEPT);
+  useEffect(() => {
+    if (reading && id !== taken) onRead(reading);
+  }, [reading, id, taken, onRead]);
+
+  const pick = (label: string) => (
+    <FileUpload
+      icon="camera"
+      label={label}
+      help={t("help")}
+      accept={accept.split(",")}
+      {...(taken && { done: t("uploaded") })}
+      onPick={(file) => upload(file)}
+    />
+  );
+  const byHand = (label: string) => (
+    <Button block size="l" color="neutral" variant="weak" onPress={onByHand}>
+      {label}
+    </Button>
+  );
+  if (busy) return <BeingRead footer={byHand(t("byHandNow"))} />;
+  const paper = <CertificatePaper values={null} />;
+  if (unread) {
+    return (
+      <StepPanel
+        at={2}
+        question={t(`unread.${unread}.title`)}
+        description={t(`unread.${unread}.what`)}
+        asset={{ icon: "warning", color: "red" }}
+        aside={{ title: t("like"), children: paper, narrow: "none" }}
+        footer={byHand(t("write"))}
+      >
+        {pick(t("another"))}
+      </StepPanel>
+    );
+  }
+  return (
+    <StepPanel
+      at={2}
+      question={t("title")}
+      description={t("what")}
+      aside={{ title: t("like"), children: paper, narrow: "none" }}
+      footer={
+        <>
+          {onBack && (
+            <Button size="l" color="neutral" variant="weak" onPress={onBack}>
+              {t("back")}
+            </Button>
+          )}
+          {byHand(t(taken ? "continue" : "byHand"))}
+        </>
+      }
+    >
+      {pick(t("name"))}
+      {uploadError && (
+        <div role="alert">
+          <Alert color="red" icon="warning">
+            {refusal(uploadError, t("uploadFailed"))}
+          </Alert>
+        </div>
+      )}
+      {refusalOf(uploadError).code === "too_many_uploads" && <Inquiry />}
+      <List look="plain">
+        <ListRow icon="check" title={t("tip.full")} />
+        <ListRow icon="check" title={t("tip.clear")} />
+        <ListRow icon="check" title={t("tip.pdf")} note={t("tip.pdfNote")} />
+      </List>
+    </StepPanel>
+  );
+}
+
+/** 읽는 동안. 오래 걸리면 직접 적으면 된다고 말해요. */
+function BeingRead({ footer }: { readonly footer: React.ReactNode }): React.ReactElement {
+  const t = useTranslations("business.certificate.reading");
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <StepPanel
+      at={2}
+      question={t("title")}
+      description={t(slow ? "slow" : "soon")}
+      aside={{
+        title: t("paper"),
+        children: <CertificatePaper values={null} reading />,
+        narrow: "below",
+      }}
+      footer={footer}
+    >
+      <List look="plain">
+        <ListRow icon="check" title={t("next")} />
+      </List>
+    </StepPanel>
+  );
+}

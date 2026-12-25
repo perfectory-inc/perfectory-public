@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import "@/components/panels/panel-renderer";
+import "@/components/panels/panels";
 import { getView } from "@/lib/panel/registry";
 
 describe("PanelRenderer registry bootstrap", () => {

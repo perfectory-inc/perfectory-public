@@ -1,8 +1,8 @@
 import type { components } from "@/lib/api/foundation-data.generated";
-import { env } from "@/lib/env";
 import { LAKEHOUSE_COMPLEX_ID_PATTERN, PNU_PATTERN } from "@/lib/identity/patterns";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import platformHosts from "@/lib/platform-hosts.json";
+import { env } from "@/lib/public-env";
 
 // The platform's data API, area 1: text search and places, typed from its OpenAPI document
 // (pnpm api:generate), read through the API edge like the listings.
@@ -16,6 +16,12 @@ export type BuildingSites = components["schemas"]["BuildingSites"];
 export const DATA_API_SERVING: boolean = platformHosts.serving.data_api;
 
 const base = () => env.NEXT_PUBLIC_PLATFORM_API_BASE_URL;
+
+/** How long typing must pause before the search is asked. */
+export const SEARCH_PAUSE_MS = 150;
+
+/** A letter still being typed after whole syllables ("가상ㄷ"). Initials alone ("ㄱㅅㄷ") are a search. */
+export const isUnfinished = (typed: string): boolean => /[가-힣].*[ㄱ-ㅎㅏ-ㅣ]$/.test(typed);
 
 /** The names and lot-number parcels `q` finds. */
 export async function fetchSearch(q: string, signal?: AbortSignal): Promise<SearchResponse> {

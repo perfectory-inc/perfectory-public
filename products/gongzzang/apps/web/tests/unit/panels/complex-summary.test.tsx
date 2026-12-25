@@ -7,7 +7,7 @@ import { type ComplexInfo, ComplexInfoSchema } from "@/lib/api/complexes";
 import koMessages from "@/lib/i18n/ko.json";
 import type { PanelStackEntry } from "@/lib/panel/types";
 
-vi.mock("@/lib/env", () => ({
+vi.mock("@/lib/public-env", () => ({
   env: {
     NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test",
     NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: "https://profiles.example.test",

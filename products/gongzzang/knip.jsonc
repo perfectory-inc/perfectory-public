@@ -2,11 +2,15 @@
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
   "ignoreExportsUsedInFile": true,
   // The workspace file is the repository's, two levels up, where knip does not look.
-  "workspaces": { ".": {}, "apps/*": {}, "packages/*": {} },
+  "workspaces": {
+    ".": {},
+    "apps/*": {},
+    "apps/web": { "stylelint": { "config": ["parts/stylelint.config.mjs"] } },
+    "packages/*": {}
+  },
   "ignoreFiles": [
     "**/*.d.mts", // the types of the .mjs beside it
-    "apps/web/public/**", // served by path
-    "apps/web/components/members/consent-gate.tsx" // the deal request screen draws it; drop this line with that screen
+    "apps/web/public/**" // served by path
   ],
   "ignoreDependencies": [
     "@types/navermaps", // the global `naver`

@@ -14,6 +14,9 @@ import { useListingsStore } from "@/stores/listings";
 import { useOpenedParcel } from "./use-opened-parcel";
 import { ZoningLayerToggle } from "./zoning-layer-toggle";
 
+/** How near the map comes to a searched place that has no panel of its own. */
+const FOCUS_ZOOM = 15;
+
 /** The map; one that could not be built is built anew, in a box of its own, when the visitor asks. */
 export function ListingMap({ naverMapsClientId }: { naverMapsClientId: string }) {
   const [attempt, setAttempt] = useState(0);
@@ -97,7 +100,7 @@ function OneListingMap({
   // A search result with no panel of its own (a region) moves the map to it.
   useEffect(() => {
     if (!mapFocus || !mapRef.current) return;
-    mapRef.current.morph(new naver.maps.LatLng(mapFocus.lat, mapFocus.lon), 15);
+    mapRef.current.morph(new naver.maps.LatLng(mapFocus.lat, mapFocus.lon), FOCUS_ZOOM);
   }, [mapFocus]);
 
   useEffect(() => {
@@ -116,9 +119,13 @@ function OneListingMap({
     const build = async () => {
       const naverNs = await loadNaverMaps(naverMapsClientId);
       if (cancelled || !containerRef.current) return;
+      // A search made on another screen comes here to be seen.
+      const asked = useListingsStore.getState().mapFocus;
       const map = new naverNs.maps.Map(containerRef.current, {
-        center: new naverNs.maps.LatLng(37.5665, 126.978), // public-repository-safety: reviewed-runtime-coordinate
-        zoom: 8,
+        center: asked
+          ? new naverNs.maps.LatLng(asked.lat, asked.lon)
+          : new naverNs.maps.LatLng(37.5665, 126.978), // public-repository-safety: reviewed-runtime-coordinate
+        zoom: asked ? FOCUS_ZOOM : 8,
         minZoom: 7,
         maxZoom: 21,
         gl: true,

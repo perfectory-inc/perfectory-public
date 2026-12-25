@@ -13,6 +13,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { NotificationCard } from "@/components/notifications/notification-card";
+import { notificationsRead } from "@/lib/data/notifications";
 import {
   fetchNotifications,
   markAllNotificationsRead,
@@ -59,6 +60,8 @@ export function NotificationList(): React.ReactElement {
     onSuccess(count, kind) {
       toast.success(t("markReadSuccess", { count, label: labelForKind(kind) }));
       void qc.invalidateQueries({ queryKey: ["notifications"] });
+      // 옆 메뉴의 숫자.
+      void notificationsRead(qc);
     },
     onError() {
       toast.error(t("markReadError"));

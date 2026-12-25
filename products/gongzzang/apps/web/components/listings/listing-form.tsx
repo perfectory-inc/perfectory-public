@@ -19,6 +19,8 @@ import {
   Textarea,
 } from "@gongzzang/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { Membership } from "@perfectory/platform/member";
+import { myMembershipsOptions } from "@perfectory/platform/member/query";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
@@ -32,6 +34,7 @@ import { OfferedField } from "@/components/listings/offered-field";
 import { type ListingPhoto, PhotoManager } from "@/components/listings/photo-manager";
 import { PlacesField } from "@/components/listings/places-field";
 import { refusalDetail } from "@/lib/api/refusal";
+import { organizationName } from "@/lib/data/business";
 import { formatPriceKrw } from "@/lib/listings/format";
 import {
   createListing,
@@ -51,12 +54,6 @@ import {
   placesFor,
   VISIBILITIES,
 } from "@/lib/listings/schema";
-import {
-  fetchMyMemberships,
-  MEMBERSHIPS_QUERY_KEY,
-  type Membership,
-  organizationName,
-} from "@/lib/members/organizations";
 import { ROUTES } from "@/lib/routes";
 
 /** The first control of a field that says why it was refused. */
@@ -137,8 +134,7 @@ function ListerField({
 function useListers(enabled: boolean) {
   const t = useTranslations("listingForm");
   const memberships = useQuery({
-    queryKey: MEMBERSHIPS_QUERY_KEY,
-    queryFn: fetchMyMemberships,
+    ...myMembershipsOptions(),
     enabled,
   });
   const listers: { lister: Lister; label: string }[] = (memberships.data ?? []).map(

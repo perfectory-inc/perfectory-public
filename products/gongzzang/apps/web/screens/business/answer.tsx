@@ -1,0 +1,232 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import type { Claim } from "@perfectory/platform/member";
+import { Button, List, ListRow, Panel, PanelSection, type PanelSectionProps } from "@perfectory/ui";
+import type { Route } from "next";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { Children, type ReactNode } from "react";
+import type { BusinessValues } from "@/lib/data/business";
+import { useInquiryAddress } from "@/lib/inquiry";
+import { ROUTES } from "@/lib/routes";
+import { Failure } from "../gate/pieces";
+import { useIdentityAgain } from "../me/identity-again";
+import { useWayOut } from "../me/way-out";
+import type { Certificate } from "./certificate-step";
+import { Differs } from "./differs";
+import { type AgentFiles, businessClaim, type ClaimCall } from "./person-step";
+import { ReplacePaper } from "./replace-paper";
+
+type Asset = Extract<PanelSectionProps, { look: "question" }>["asset"];
+type Refused = Exclude<
+  NonNullable<Claim["next_step"]>,
+  "replace_power_of_attorney" | "replace_seal_certificate"
+>;
+
+/** 받지 않은 인증마다 다음에 할 일 하나. 여기 없는 둘은 그 자리에서 서류를 다시 올려요. */
+const NEXT: Record<Refused, { icon: NonNullable<Asset>["icon"]; grey?: true; to: keyof Ways }> = {
+  retake_certificate: { icon: "document", to: "certificate" },
+  use_its_certificate: { icon: "warning", to: "certificate" },
+  show_all_representatives: { icon: "person", to: "certificate" },
+  check_values: { icon: "warning", to: "certificate" },
+  claim_brokerage: { icon: "document", to: "office" },
+  ask_for_invite: { icon: "person", grey: true, to: "close" },
+  wait_until_open: { icon: "warning", to: "inquiry" },
+  verify_again: { icon: "person", to: "identity" },
+  leave_first: { icon: "warning", to: "organization" },
+  contact_us: { icon: "chat", to: "inquiry" },
+};
+interface Ways {
+  readonly certificate: () => void;
+  readonly office: () => void;
+  readonly close: () => void;
+  readonly inquiry: () => void;
+  readonly identity: () => void;
+  readonly organization: () => void;
+}
+
+interface AnswerProps {
+  readonly values: BusinessValues;
+  readonly setValues: (values: BusinessValues) => void;
+  readonly certificate: Certificate;
+  readonly claim: Claim;
+  readonly fresh: boolean;
+  readonly again: ClaimCall;
+  readonly delegated: boolean;
+  readonly files: AgentFiles;
+  /** 지금 속한 곳. */
+  readonly office: string | undefined;
+  readonly onGo: (step: "certificate" | "values" | "person" | "office") => void;
+}
+
+/** 낸 인증의 답: 기다리는 중이면 무엇을 기다리는지, 받지 않았으면 다음에 할 일 하나. */
+export function Answer(props: AnswerProps): React.ReactElement {
+  const { claim, values, certificate, delegated, files, again, onGo } = props;
+  if (claim.state !== "refused") return <Waits claim={claim} onGo={onGo} />;
+  const step = claim.next_step ?? "contact_us";
+  if (step === "replace_power_of_attorney" || step === "replace_seal_certificate") {
+    return (
+      <ReplacePaper
+        key={claim.claim_id}
+        claimId={claim.claim_id}
+        kind={step === "replace_power_of_attorney" ? "power_of_attorney" : "seal_certificate"}
+      />
+    );
+  }
+  const send = () => again.mutate(() => businessClaim(values, certificate.id, delegated, files));
+  if (step === "check_values" && props.fresh && claim.kind === "business") {
+    return (
+      <Differs
+        key={claim.claim_id}
+        values={values}
+        setValues={props.setValues}
+        reading={certificate.reading}
+        claim={claim}
+        again={again}
+        onSend={send}
+        onCertificate={() => onGo("certificate")}
+      />
+    );
+  }
+  return <Next {...props} step={step} onSend={send} />;
+}
+
+/** 확인이 끝나기를 기다리는 동안. */
+function Waits({ claim, onGo }: Pick<AnswerProps, "claim" | "onGo">): React.ReactElement {
+  const t = useTranslations("business.answer");
+  const router = useRouter();
+  const by =
+    claim.state === "waiting" ? "waiting" : claim.kind === "brokerage" ? "unlisted" : "checking";
+  return (
+    <Told
+      title={t(`${by}.title`)}
+      what={t(`${by}.what`)}
+      asset={{ icon: by === "waiting" ? "document" : "check" }}
+      footer={
+        <Button block size="l" onPress={() => router.push(ROUTES.me.index as Route)}>
+          {t("close")}
+        </Button>
+      }
+    >
+      {by === "unlisted" && (
+        <ListRow icon="document" title={t("fixNumber")} onPress={() => onGo("office")} />
+      )}
+      {claim.next_step === "retake_certificate" && (
+        <ListRow
+          icon="camera"
+          title={t("clearer")}
+          note={t("clearerNote")}
+          onPress={() => onGo("certificate")}
+        />
+      )}
+    </Told>
+  );
+}
+
+/** 받지 않은 인증: 다음에 할 일 하나를 큰 단추로, 잘못 적었을 때의 길을 그 아래에. */
+function Next({
+  claim,
+  step,
+  fresh,
+  again,
+  office,
+  onGo,
+  onSend,
+}: AnswerProps & {
+  readonly step: Refused;
+  readonly onSend: () => void;
+}): React.ReactElement {
+  const t = useTranslations("business.answer");
+  const router = useRouter();
+  const inquiry = useInquiryAddress();
+  const brokerage = claim.kind === "brokerage";
+  // 이름을 새로 확인했으니, 방금 적은 값이 있으면 그대로 다시 내요.
+  const identity = useIdentityAgain(() =>
+    fresh && !brokerage ? onSend() : onGo(brokerage ? "office" : "certificate"),
+  );
+  const ways: Ways = {
+    certificate: () => onGo("certificate"),
+    office: () => onGo("office"),
+    close: () => router.push(ROUTES.me.index as Route),
+    inquiry: () => window.location.assign(`mailto:${inquiry}`),
+    identity: identity.verify,
+    organization: () =>
+      router.push((office ? ROUTES.me.organization(office) : ROUTES.me.index) as Route),
+  };
+  const failed = identity.error ?? again.error;
+  const { icon, grey, to } = NEXT[step];
+  const way = wayOf(to, brokerage, Boolean(inquiry));
+  return (
+    <Told
+      title={t(`${step}.title`)}
+      what={t(`${step}.what`)}
+      asset={{ icon, color: grey ? "grey" : "red" }}
+      ask={identity.ask}
+      note={failed ? <Failure of={failed} fallback={t("failed")} /> : undefined}
+      footer={
+        <Button block size="l" loading={identity.busy || again.isPending} onPress={ways[way]}>
+          {t(`to.${way === "office" && brokerage ? "number" : way}`)}
+        </Button>
+      }
+    >
+      {step === "ask_for_invite" && (
+        <ListRow icon="document" title={t("fixNumber")} onPress={() => onGo("office")} />
+      )}
+      {step === "use_its_certificate" && (
+        <ListRow
+          icon="document"
+          title={t("fixNumber")}
+          onPress={() => onGo(fresh ? "values" : "certificate")}
+        />
+      )}
+      {step === "verify_again" && !brokerage && (
+        <ListRow
+          icon="person"
+          title={t("asAgent")}
+          note={t("asAgentNote")}
+          onPress={() => onGo(fresh ? "person" : "certificate")}
+        />
+      )}
+      {way !== "inquiry" && inquiry && (
+        <ListRow icon="chat" title={t("inquiry")} note={inquiry} href={`mailto:${inquiry}`} />
+      )}
+    </Told>
+  );
+}
+
+/** 사무소에는 등록증이 없으니 번호부터 다시, 문의할 주소가 아직 없으면 닫기. */
+function wayOf(to: keyof Ways, brokerage: boolean, canAsk: boolean): keyof Ways {
+  if (to === "certificate" && brokerage) return "office";
+  if (to === "inquiry" && !canAsk) return "close";
+  return to;
+}
+
+/** 답 한 장: 무슨 일인지와 할 일 하나, 그 아래에 둘째 길. */
+function Told({
+  title,
+  what,
+  asset,
+  ask,
+  note,
+  footer,
+  children,
+}: {
+  readonly title: string;
+  readonly what: string;
+  readonly asset: NonNullable<Asset>;
+  readonly ask?: React.ComponentProps<typeof Panel>["ask"];
+  readonly note?: ReactNode;
+  readonly footer: ReactNode;
+  readonly children?: ReactNode;
+}): React.ReactElement {
+  const t = useTranslations("business");
+  const wayOut = useWayOut();
+  return (
+    <Panel title={t("title")} {...wayOut} ask={ask} note={note} footer={footer}>
+      <PanelSection look="question" title={title} description={what} asset={asset}>
+        {Children.toArray(children).length > 0 && <List>{children}</List>}
+      </PanelSection>
+    </Panel>
+  );
+}

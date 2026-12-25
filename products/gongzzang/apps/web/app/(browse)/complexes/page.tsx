@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { ComplexList } from "@/components/complexes/complex-list";
+import { ComplexList } from "@/components/earlier-screens";
 import { PanelRenderer } from "@/components/panels/panel-renderer";
 
 /**

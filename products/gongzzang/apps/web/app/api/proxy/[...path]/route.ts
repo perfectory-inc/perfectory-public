@@ -1,11 +1,11 @@
 import type { Options as KyOptions } from "ky";
 import { type NextRequest, NextResponse } from "next/server";
 import { getTranslations } from "next-intl/server";
-import { createServerApi } from "@/lib/api";
 import { clientAddress } from "@/lib/http/client-address";
 import { problem } from "@/lib/http/problem";
 import { GENERATED_API_PROXY_ROUTE_POLICIES } from "@/lib/policies/traffic-auth-policy.generated";
 import { checkRate, LOAD_TOKEN_HEADER } from "@/lib/ratelimit";
+import { createServerApi } from "@/lib/server-api";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { createMemberApi } from "@/lib/session/member-api";
 import { freshSession, RefreshUnavailableError } from "@/lib/session/refresh";

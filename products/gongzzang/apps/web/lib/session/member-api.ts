@@ -1,6 +1,6 @@
 import ky, { type KyInstance } from "ky";
 import { cookies } from "next/headers";
-import { createServerApi } from "@/lib/api";
+import { createServerApi } from "@/lib/server-api";
 import { SID_COOKIE_NAME } from "./cookie";
 import { refreshSessionTokens } from "./refresh";
 import { deleteSession, type SessionData } from "./store";

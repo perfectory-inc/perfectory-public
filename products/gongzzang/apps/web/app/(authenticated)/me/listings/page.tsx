@@ -3,7 +3,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
-import { MyListings } from "@/components/listings/my-listings";
+import { MyListings } from "@/components/earlier-screens";
 import { ROUTES } from "@/lib/routes";
 
 /** `/me/listings` — 내 매물: 내가 올린 매물의 가장 새 판을 상태별로, 고치기·검토 요청·닫기. */

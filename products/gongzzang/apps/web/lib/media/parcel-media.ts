@@ -1,4 +1,4 @@
-import { env } from "@/lib/env";
+import { env } from "@/lib/public-env";
 import { type MediaStore, mediaFileSrc, type StoredFile } from "./photo-src";
 
 /**

@@ -1,4 +1,3 @@
-import { env } from "@/lib/env";
 import {
   COMPLEX_CLICK_YIELDS_TO_LAYER_IDS,
   COMPLEX_CLICK_YIELDS_TO_UNITS,
@@ -28,6 +27,7 @@ import {
   fetchVectorTileRuntimeManifest,
   type VectorTileRuntimeManifest,
 } from "@/lib/map/vector-tile-manifest";
+import { env } from "@/lib/public-env";
 
 export type MapboxGLLike = {
   addSource?: (id: string, src: Record<string, unknown>) => void;

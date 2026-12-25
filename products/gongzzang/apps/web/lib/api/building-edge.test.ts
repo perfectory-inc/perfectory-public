@@ -10,7 +10,7 @@ import { toBuildingUnitsResponse } from "./building-units";
 import { toBuildingsResponse } from "./buildings";
 import { toFloorsResponse } from "./floors";
 
-vi.mock("@/lib/env", () => ({
+vi.mock("@/lib/public-env", () => ({
   env: { NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: "https://buildings.example.test" },
 }));
 

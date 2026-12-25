@@ -46,6 +46,14 @@ export const test = base.extend<{ policy: undefined; secondTry: undefined }>({
   ],
 });
 
+/** Opens the site's own sign-in, which fetches its request and comes back asking, fills it, and gives its button. */
+export async function signInForm(page: Page, returnTo: string, login: string, password: string): Promise<Locator> {
+  await page.goto(`/login?returnTo=${returnTo}`);
+  await page.getByLabel("이메일 또는 아이디").fill(login);
+  await page.getByLabel("비밀번호", { exact: true }).fill(password);
+  return page.getByRole("button", { name: "로그인", exact: true });
+}
+
 /** Signs the member in through the site's own screen, which then opens `returnTo`. */
 export async function signIn(
   page: Page,
@@ -53,11 +61,7 @@ export async function signIn(
   login = setting("MEMBER_LOGIN"),
   password = setting("PASSWORD"),
 ): Promise<void> {
-  await page.goto(`/login?returnTo=${returnTo}`);
-  await page.getByRole("button", { name: "로그인" }).click();
-  await page.locator("#login-name").fill(login);
-  await page.locator("#login-password").fill(password);
-  await page.locator("form", { has: page.locator("#login-password") }).getByRole("button").click();
+  await (await signInForm(page, returnTo, login, password)).click();
   await page.waitForURL((url) => url.pathname === returnTo);
 }
 
