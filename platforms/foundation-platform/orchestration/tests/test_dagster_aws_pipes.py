@@ -215,10 +215,14 @@ class UnderPipes(unittest.TestCase):
         self.assertEqual(set(self.versions(result).values()), {collect_lane.WAITING})
 
     def rehearse(self, outcome, job_id="gold_building_profile_versions_build"):
-        """A versions build's rehearsal job (the building profile's by default), its command a fake that writes the build's summary."""
+        """A versions build's rehearsal job, whether or not the contract lets a person start that lane's, its command a fake
+        that writes the build's summary."""
         import test_aws_collect_lane as plain
 
         module, collect_lane = collectors().load()
+        platform = collect_lane.contract()
+        rehearsal = module.rehearsal_lane.rehearsal_job(job_id, platform["collect"]["lanes"][job_id], platform,
+                                                        collect_lane.jobs(), module.pipes_launcher)
         name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
         client = {**{f"/{name}/principal/{job_id}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
                   **{f"/{name}/catalog/{field}": plain.CLIENT[field]
@@ -235,7 +239,7 @@ class UnderPipes(unittest.TestCase):
             with mock.patch.object(collect_lane, "collect", collect), fake_boto3(), \
                     mock.patch.object(collect_lane.run_usage, "command_usage", return_value={"peak_rss_kib": 2048, "cpu_seconds": 9.5}), \
                     mock.patch.dict(os.environ, {"FAKE_OUTCOME": outcome}):
-                return module.defs.resolve_job_def(f"{job_id}_rehearsal").execute_in_process(raise_on_error=False)
+                return rehearsal.execute_in_process(raise_on_error=False)
 
     def test_a_rehearsal_records_its_diff_and_materializes_nothing(self):
         result = self.rehearse("rehearsed")

@@ -188,8 +188,6 @@ pub mod unit_official_price_stage;
 /// The unit price Gold in `DuckDB`.
 pub mod unit_price_stage;
 
-/// The building profile Gold in `DuckDB`.
-pub mod building_profile_stage;
 /// What a whole-table lane gives the shared versions build (revision 2026-11-26).
 pub mod whole_table_stage;
 

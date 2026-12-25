@@ -64,7 +64,7 @@ def refresh_units():
 def sido_commits():
     """Each kind build's job and whether it commits a 시도 at a time (a dataset folder split by 시도, or `per_sido_commits: true`:
     the head records each 시도's state and the next run builds the rest); a whole-table kind or a
-    `false` is the one commit of the whole table."""
+    `false` or `FolderAtOnce` is the one commit of the whole table."""
     kinds = {}
     for block in KIND.findall(KINDS.read_text(encoding="utf-8")):
         folder = re.search(r'\bPartitioning::Folder\(\s*"([^"]+)"', block)

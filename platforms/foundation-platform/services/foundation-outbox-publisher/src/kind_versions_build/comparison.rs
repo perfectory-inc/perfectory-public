@@ -69,20 +69,7 @@ struct Placed {
     ceiling: u32,
 }
 
-static COMPARISONS: [Comparison; 4] = [
-    // The folder files a register row under the number its parcel stands under now, the stage under the one it names.
-    Comparison {
-        job: "build-building-profile-versions",
-        folder: "by-pnu/building-profile",
-        held: "json_array_length(buildings_json) + json_array_length(unlinked_units_json)",
-        placed: None,
-        listed: Some(Listed {
-            entries: "list_concat(json_extract(buildings_json, '$[*]'), json_extract(buildings_json, '$[*].units[*]'), \
-               json_extract(unlinked_units_json, '$[*]'))",
-            key: "entry->>'register_pk'",
-        }),
-        keyed: None,
-    },
+static COMPARISONS: [Comparison; 3] = [
     Comparison {
         job: "build-unit-price-versions",
         folder: "by-pnu/unit-price",

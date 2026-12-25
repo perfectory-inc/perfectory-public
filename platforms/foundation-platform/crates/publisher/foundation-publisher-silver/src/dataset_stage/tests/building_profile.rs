@@ -1,14 +1,14 @@
-//! The building folder on synthetic registers (PNUs under `99999`): every document is the one the lane's stage builds of
-//! the same inputs, a partial run builds what a whole one would, and a parcel's buildings follow it to its new number.
+//! The building folder on synthetic registers (PNUs under `99999`): what a document says of its titles, floors and units, a
+//! partial run builds what a whole one would, and a parcel's buildings follow it to its new number.
 //!
-//! The rows are picks of [`ROWS`]'s lists, so links with evidence, without it, refused and naming an application all occur.
+//! But for the documents spelled out, the rows are picks of [`ROWS`]'s lists, so links with evidence, without it, refused and naming an application all occur.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use duckdb::Connection;
+use serde_json::{json, Value};
 
 use crate::{
-    building_profile_stage::BUILDING_PROFILE,
     dataset_stage::{contract, DatasetStage},
     duckdb_parquet_stage::{duckdb_type, open_engine},
     kind_versions_stage::{partial_for_test, read_for_test, KindVersionsStage},
@@ -173,12 +173,10 @@ fn documents(
 }
 
 #[test]
-fn a_folder_s_documents_are_the_stage_s() -> anyhow::Result<()> {
-    let of_folder = documents(folder()?, &[], "")?;
-    assert_eq!(of_folder.len(), 8);
-    assert_eq!(of_folder, documents(&BUILDING_PROFILE, &[], "")?);
-    // Every way a unit is placed occurs: under a building by its source row, and under none, whatever it names instead.
-    let all = |of: fn(&Row) -> &String| of_folder.values().map(of).cloned().collect::<String>();
+fn a_unit_is_under_a_building_by_its_source_row_alone() -> anyhow::Result<()> {
+    let built = documents(folder()?, &[], "")?;
+    assert_eq!(built.len(), 8);
+    let all = |of: fn(&Row) -> &String| built.values().map(of).cloned().collect::<String>();
     let (linked, unlinked) = (all(|row| &row.0), all(|row| &row.1));
     assert!(linked.contains(r#""normalization_application_id":null"#));
     for reason in ["refused", "unverified_building_link_evidence", APPLICATION] {
@@ -187,6 +185,106 @@ fn a_folder_s_documents_are_the_stage_s() -> anyhow::Result<()> {
             "{reason}"
         );
     }
+    Ok(())
+}
+
+/// Two titles of the first parcel, two units of the second linked to the first of them, and a unit of the third whose link
+/// has no evidence.
+const SPELLED: &str = "\
+DELETE FROM silver_building_register_title; DELETE FROM silver_building_register_floor; \
+DELETE FROM silver_building_register_unit; DELETE FROM silver_building_register_unit_area; \
+DELETE FROM silver_unit_official_price; \
+INSERT INTO silver_building_register_title BY NAME SELECT * FROM (VALUES \
+  ('t2', '9999910100100010000', ' 02000 ', '공동주택', '11', '철근콘크리트구조', 0.0, 5, NULL, 2001), \
+  ('t1', '9999910100100010000', '', NULL, NULL, NULL, 120.5, 2, 1, 1999)) \
+  v(mgm_bldrgst_pk, pnu, purpose_code_raw, purpose_name_raw, structure_code_raw, structure_name_raw, floor_area_m2, \
+    ground_floor_count, basement_floor_count, approval_year); \
+INSERT INTO silver_building_register_unit BY NAME SELECT *, 'parent_key' AS building_link_method, \
+  'record' AS building_link_source_record_id FROM (VALUES \
+  ('u2', '9999910100100020000', 't1', '가동', '가동', '102호', NULL, 1, 'ground', 'r2', repeat('a', 64)), \
+  ('u1', '9999910100100020000', 't1', '가동', '가동', NULL, '101', 2, 'basement', 'r1', repeat('a', 64)), \
+  ('u3', '9999910100100030000', 't1', NULL, NULL, NULL, NULL, NULL, NULL, 'r3', 'short')) \
+  v(mgm_bldrgst_pk, pnu, building_mgm_bldrgst_pk, dong_join_name, dong_name_raw, unit_label_ko, unit_name_raw, \
+    floor_number, floor_kind, unit_row_id, building_link_input_sha256); \
+INSERT INTO silver_building_register_floor BY NAME SELECT * FROM (VALUES \
+  ('t1', 'f2', 'rooftop', 1, 3, '옥탑1층'), ('t1', 'f1', 'ground', 1, 1, '1층'), ('gone', 'f9', 'ground', 1, 1, '1층')) \
+  v(mgm_bldrgst_pk, floor_row_id, floor_kind, floor_number, floor_index, floor_display_ko); \
+INSERT INTO silver_building_register_unit_area BY NAME SELECT * FROM (VALUES \
+  ('u1', 'a1', 'exclusive', 30.25, '주거', '철근', 'ground'), ('u1', 'a2', 'exclusive', 10.5, '창고', '철골', 'ground'), \
+  ('u1', 'a3', 'common', 4.0, '계단실', NULL, 'rooftop'), ('t1', 'a4', 'common', 2.0, '물탱크', NULL, 'rooftop'), \
+  ('u3', 'a5', 'common', 7.0, '기계실', NULL, 'rooftop')) \
+  v(mgm_bldrgst_pk, area_row_id, area_kind, area_m2, usage_name_raw, structure_name_raw, floor_kind); \
+INSERT INTO silver_unit_official_price BY NAME SELECT * FROM (VALUES ('u1', '20240101', 100), ('u1', '20250101', 120)) \
+  v(mgm_bldrgst_pk, base_date, price_won);";
+
+/// The members of `value` that `expected` names, so a failure shows each beside what it should be.
+fn named(value: &Value, expected: &Value) -> Value {
+    let names = expected
+        .as_object()
+        .into_iter()
+        .flat_map(|object| object.keys());
+    names
+        .map(|name| (name.clone(), value[name].clone()))
+        .collect()
+}
+
+#[test]
+fn a_document_says_what_the_registers_say() -> anyhow::Result<()> {
+    let built = documents(folder()?, &[], SPELLED)?;
+    // The second parcel holds only units of the first one's building: a document with neither a building nor a unit.
+    assert_eq!(
+        built.keys().cloned().collect::<Vec<_>>(),
+        [parcel(1), parcel(2), parcel(3)]
+    );
+    let second = &built[&parcel(2)];
+    assert_eq!((second.0.as_str(), second.1.as_str()), ("[]", "[]"));
+    let first = &built[&parcel(1)];
+    assert_eq!(first.1, "[]");
+    let buildings: Value = serde_json::from_str(&first.0)?;
+    assert_eq!(buildings.as_array().map(Vec::len), Some(2));
+
+    // An empty code is null and a filled one trimmed, a floor area of 0 is null, an absent basement count 0; the rooftop
+    // area is the title's own and its linked unit's, not the unlinked unit's; a floor of no title is in no document.
+    let (t1, t2) = (&buildings[0], &buildings[1]);
+    let expected = json!({"register_pk": "t1", "purpose_code": null, "floor_area_m2": 120.5, "stories": 2,
+        "below_ground_floors": 1, "built_year": 1999, "has_rooftop": true, "rooftop_area_m2": 6.0,
+        "rooftop_usage": "계단실 · 물탱크", "parcel_id": t2["parcel_id"], "floors": [
+            {"floor_row_id": "f1", "floor_kind": "ground", "floor_number": 1, "floor_index": 1, "floor_display_ko": "1층"},
+            {"floor_row_id": "f2", "floor_kind": "rooftop", "floor_number": 1, "floor_index": 3,
+             "floor_display_ko": "옥탑1층"}]});
+    assert_eq!(named(t1, &expected), expected);
+    let expected = json!({"register_pk": "t2", "purpose_code": "02000", "purpose_name": "공동주택", "structure_code": "11",
+        "structure_name": "철근콘크리트구조", "floor_area_m2": null, "stories": 5, "below_ground_floors": 0,
+        "has_rooftop": false, "rooftop_area_m2": null, "rooftop_usage": "", "floors": [], "units": []});
+    assert_eq!(named(t2, &expected), expected);
+
+    // The units by 동 and 호: the exclusive areas summed, the largest one's use and structure, the prices newest first.
+    assert_eq!(t1["units"].as_array().map(Vec::len), Some(2));
+    let expected = json!({"register_pk": "u1", "ho_name": "101", "dong_name": "가동", "building_name": "가동",
+        "floor_label": "지하 2층", "exclusive_area_m2": 40.75, "usage_name": "주거", "structure_name": "철근",
+        "official_price_history": [{"base_date": "20250101", "price_won": 120}, {"base_date": "20240101", "price_won": 100}],
+        "unit_pnu": parcel(2), "building_register_pk": "t1", "building_id": t1["id"]});
+    let u1 = &t1["units"][0];
+    assert_eq!(named(u1, &expected), expected);
+    assert_eq!(
+        u1["building_link_evidence"]["building_link_reason"],
+        Value::Null
+    );
+    let expected = json!({"register_pk": "u2", "ho_name": "102호", "floor_label": "1층", "exclusive_area_m2": null,
+        "official_price_history": []});
+    assert_eq!(named(&t1["units"][1], &expected), expected);
+
+    let third = &built[&parcel(3)];
+    assert_eq!(third.0, "[]");
+    let unlinked: Value = serde_json::from_str(&third.1)?;
+    assert_eq!(unlinked.as_array().map(Vec::len), Some(1));
+    let expected = json!({"register_pk": "u3", "ho_name": "", "floor_label": "", "building_id": null,
+        "building_register_pk": null, "unit_pnu": parcel(3)});
+    assert_eq!(named(&unlinked[0], &expected), expected);
+    assert_eq!(
+        unlinked[0]["building_link_evidence"]["building_link_reason"],
+        "unverified_building_link_evidence"
+    );
     Ok(())
 }
 
@@ -247,7 +345,7 @@ fn a_parcel_s_buildings_follow_it_to_its_new_number() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A register row that cannot be right stops the build, in the folder as in the stage, and the message names what is wrong.
+/// A register row that cannot be right stops the build, and the message names what is wrong.
 #[test]
 fn a_wrong_register_row_stops_the_build() -> anyhow::Result<()> {
     for (change, said) in [
@@ -272,7 +370,6 @@ fn a_wrong_register_row_stops_the_build() -> anyhow::Result<()> {
     ] {
         let refused = documents(folder()?, &[], change).err().map(|error| format!("{error:?}"));
         assert!(refused.as_ref().is_some_and(|text| text.contains(said)), "{change}: {refused:?}");
-        assert!(documents(&BUILDING_PROFILE, &[], change).is_err(), "{change}");
     }
     Ok(())
 }

@@ -342,7 +342,7 @@ def _defining_module(platform: pathlib.Path, name: str) -> tuple | None:
 @functools.cache
 def _kind_folders(platform: pathlib.Path) -> dict[str, str]:
     """{build command: the path under datasets/ of the folder it is built from} from the same registry."""
-    return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bPartitioning::Folder\(\s*"([^"]+)"\s*\)',
+    return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bPartitioning::Folder(?:AtOnce)?\(\s*"([^"]+)"\s*\)',
                            _code(platform, KIND_REGISTRY), flags=re.S))
 
 
