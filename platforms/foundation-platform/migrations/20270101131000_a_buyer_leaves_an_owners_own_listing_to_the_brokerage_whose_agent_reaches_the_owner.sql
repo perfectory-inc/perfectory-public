@@ -1,11 +1,13 @@
 -- A buyer who finds a listing its owner lists themselves writes to them, or leaves it to the brokerage, whose agent then
 -- reaches the owner for them: by the number of the owner who agreed to that, on record, or by a conversation of its own.
 
+-- A widening, not a contract step: every row the old check accepted, this accepts.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE member.deal_offer
     -- The member found it and left it to the brokerage; the agent did not send it.
     ADD COLUMN by_member boolean NOT NULL DEFAULT false,
     DROP CONSTRAINT deal_offer_answer_check,
-    ADD CONSTRAINT deal_offer_answer_check CHECK (answer IN ('visit', 'broker', 'direct', 'known', 'no'));
+    ADD CONSTRAINT deal_offer_answer_check CHECK (answer IN ('visit', 'broker', 'direct', 'known', 'no')) NOT VALID;
 
 -- What a member found is not shown to them for it: they see it while who lists it lets them.
 CREATE OR REPLACE VIEW member.shown_listing AS
@@ -43,14 +45,15 @@ SELECT l.listing_id
   JOIN member.refused_brokerage r USING (organization_id)
   JOIN member.deal_brokerage b ON b.organization_id = r.brokerage_id;
 
--- It is on the request that who lists a listing left to the brokerage stopped its agent.
+-- It is on the request that who lists a listing left to the brokerage stopped its agent: a widening too.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE member.deal_request_step
     DROP CONSTRAINT deal_request_step_kind_check,
     ADD CONSTRAINT deal_request_step_kind_check CHECK (kind IN ('asked', 'changed', 'assigned', 'called', 'sent', 'unsent',
-        'answered', 'seller_refused', 'next_contact', 'memo', 'agreed', 'ended')),
+        'answered', 'seller_refused', 'next_contact', 'memo', 'agreed', 'ended')) NOT VALID,
     DROP CONSTRAINT a_listing_is_sent_and_answered,
     ADD CONSTRAINT a_listing_is_sent_and_answered
-        CHECK ((kind IN ('sent', 'unsent', 'answered', 'seller_refused')) = (listing_id IS NOT NULL));
+        CHECK ((kind IN ('sent', 'unsent', 'answered', 'seller_refused')) = (listing_id IS NOT NULL)) NOT VALID;
 
 -- The listings left to the brokerage that takes requests, while its agent may act on them.
 CREATE VIEW member.deal_entrusted AS
@@ -93,7 +96,7 @@ CREATE INDEX seller_look_request ON member.seller_look (request_id);
 ALTER TABLE member.conversation
     ADD COLUMN for_request_id uuid REFERENCES member.deal_request (request_id) ON DELETE CASCADE,
     ADD CONSTRAINT one_for_a_buyer_is_the_brokerages_about_a_listing
-        CHECK (for_request_id IS NULL OR (listing_id IS NOT NULL AND seeker_organization_id IS NOT NULL));
+        CHECK (for_request_id IS NULL OR (listing_id IS NOT NULL AND seeker_organization_id IS NOT NULL)) NOT VALID;
 DROP INDEX member.one_conversation_a_listing;
 CREATE UNIQUE INDEX one_conversation_a_listing
     ON member.conversation (listing_id, coalesce(seeker_organization_id, seeker_member_id))

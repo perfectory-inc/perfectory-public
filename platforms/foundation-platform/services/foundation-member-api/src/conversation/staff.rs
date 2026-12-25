@@ -1,5 +1,7 @@
-//! The routes of the agents' conversations: every one the brokerage that takes requests holds, about a member's request
-//! or about a listing of its own, and those it began for a buyer with who lists a listing themselves.
+//! The routes of the agents' conversations.
+//!
+//! They are every one the brokerage that takes requests holds, about a member's request or about a listing of its own,
+//! and those it began for a buyer with who lists a listing themselves.
 //!
 //! A `deal_staff` role reads and only a `deal_agents` role writes, as of the requests. Every answer that shows a person's
 //! words is on record.
@@ -16,7 +18,7 @@ use uuid::Uuid;
 
 use super::{
     all_shown, as_written,
-    http::{at, mark, place, NewConversation, StartedConversation},
+    http::{at, mark, one, place, NewConversation, StartedConversation},
     read, sealed, send,
     store::{self, Listed},
     words, write, Conversation, ConversationMessage, ConversationMessages, MessagesQuery,
@@ -85,6 +87,34 @@ pub(crate) async fn list(
         items,
         next_page_token: rows.next_page_token,
     }))
+}
+
+/// 중개법인의 대화 하나, 목록에서 보이는 그대로. 볼 때마다 감사 기록이 남는다.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/conversations/{conversation_id}",
+    operation_id = "staffConversation",
+    params(("conversation_id" = Uuid, Path, description = "대화.")),
+    responses(
+        (status = 200, description = "대화.", body = Conversation),
+        (status = 404, description = "중개법인의 대화가 아니다(`no_such_conversation`)."),
+    )
+)]
+pub(crate) async fn shown(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Path(conversation_id): Path<Uuid>,
+) -> Answer<Json<Conversation>> {
+    let conversation = one(&state, Reader::Staff(&caller.staff_id), conversation_id).await?;
+    looked(
+        &state.pool,
+        &caller.staff_id,
+        "staff.conversation_list",
+        "conversations",
+        &json!({ "conversation_ids": [conversation_id] }),
+    )
+    .await?;
+    Ok(conversation)
 }
 
 /// 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 글이 실린 답마다 감사 기록이 남는다.

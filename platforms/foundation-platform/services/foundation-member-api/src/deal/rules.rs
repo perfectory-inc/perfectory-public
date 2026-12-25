@@ -45,8 +45,10 @@ pub fn note(said: Option<&str>) -> Result<Option<&str>, Reason> {
     }
 }
 
-/// Whether a member may answer `said` of a listing of `handled_by`: no agent shows one its owner lists themselves, that one
-/// alone is left to the brokerage, and that they wrote to its owner is not theirs to say.
+/// Whether a member may answer `said` of a listing of `handled_by`.
+///
+/// No agent shows one its owner lists themselves, that one alone is left to the brokerage, and that they wrote to its
+/// owner is not theirs to say.
 #[must_use]
 pub const fn takes(handled_by: HandledBy, said: Said) -> bool {
     match said {
