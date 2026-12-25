@@ -359,7 +359,10 @@ export interface components {
          *     asked for is none, now or before. `regions` and no `years`: no deal was reported there.
          */
         DealsResponse: {
-            /** @description The deals of the year asked for, at most 1,000, or the newest 20: the newest first. */
+            /**
+             * @description The deals of the year asked for, at most 1,000, or the newest 20: the newest first. Of `zone` alone when asked
+             *     for.
+             */
             deals: components["schemas"]["Deal"][];
             /** @description The kind asked for. */
             kind: components["schemas"]["DealKind"];
@@ -373,9 +376,12 @@ export interface components {
              *     of it. False with no `regions`.
              */
             regions_partial: boolean;
-            /** @description By year, the oldest first; a year without a deal is left out, and the last is still going on. */
+            /**
+             * @description By year, the oldest first; a year without a deal is left out, and the last is still going on. Of `zone` alone when
+             *     asked for.
+             */
             years: components["schemas"]["YearDeals"][];
-            /** @description The last three years by the land's zoning. */
+            /** @description The last three years by the land's zoning, whichever `zone` is asked for. */
             zones: components["schemas"]["ZoneDeals"];
         };
         /** @description A deal as its source gives it. */
@@ -768,6 +774,8 @@ export interface operations {
                 legal_dong_code?: string;
                 /** @description The year whose contracts `deals` lists; without it, the newest ones. */
                 year?: number;
+                /** @description The zoning `years` and `deals` are of; without it, every one. `zones` is of every one either way. */
+                zone?: components["schemas"]["ZoneGroup"];
             };
             header?: never;
             path?: never;
