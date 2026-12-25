@@ -47,8 +47,8 @@ function Said({ of }: { of: Notification }) {
   const { title, note } = useSaid()(of);
   return `${title}|${note ?? ""}`;
 }
-const said = (kind: string, detail?: unknown) => {
-  const { container, unmount } = show(<Said of={one(kind, detail)} />);
+const said = (kind: string, detail?: unknown, given: { inquiry?: string } = {}) => {
+  const { container, unmount } = show(<Said of={one(kind, detail)} />, given);
   const text = container.textContent ?? "";
   unmount();
   return text;
@@ -109,6 +109,12 @@ describe("a notification", () => {
     expect(said("listing_lapsed", { count: 2 })).toContain("매물 2개가 안 보여요");
     const office = one("listing_asked", { count: 3 }, { target_kind: "brokerage" });
     expect(placeOf(office)).toBe("/me/listings");
+  });
+
+  it("of a listing a report took down says to ask only where someone answers", () => {
+    const { object } = T.said.listing_taken_down;
+    expect(said("listing_taken_down", null, { inquiry: "help@example.invalid" })).toContain(object);
+    expect(said("listing_taken_down")).not.toContain("문의");
   });
 
   it("from before it said what was decided claims nothing it does not know", () => {

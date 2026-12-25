@@ -4,6 +4,7 @@ import type { Notification } from "@perfectory/platform/member";
 import type { IconName } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { formatDay } from "@/lib/data/business";
+import { useInquiryAddress } from "@/lib/inquiry";
 import { reportReasonOf } from "@/lib/listings/report";
 import { ROUTES } from "@/lib/routes";
 
@@ -77,6 +78,7 @@ export function useSaid(): (one: Notification) => {
 } {
   const t = useTranslations("notifications.said");
   const words = useTranslations("listings.values.Category");
+  const inquiry = useInquiryAddress();
   /** 어느 매물인지: 「가상동 603 공장」. */
   const whichOf = ({ address, category = "" }: Detail) =>
     address && [address, words.has(category) && words(category)].filter(Boolean).join(" ");
@@ -88,7 +90,9 @@ export function useSaid(): (one: Notification) => {
       told: detail.told ?? "",
       count: detail.count ?? 0,
     });
-    return [whichOf(detail), note].filter(Boolean).join(" · ");
+    // 문의를 받지 않을 때 문의하라고 하면 갈 곳이 없어요.
+    const object = kind === "listing_taken_down" && inquiry && t(`${kind}.object`);
+    return [whichOf(detail), [note, object].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
   };
   return ({ kind, detail }) =>
     kind in ICONS
