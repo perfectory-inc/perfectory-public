@@ -7,7 +7,13 @@ import { env } from "@/lib/public-env";
 // The platform's data API, area 1: text search and places, typed from its OpenAPI document
 // (pnpm api:generate), read through the API edge like the listings.
 export type SearchResponse = components["schemas"]["SearchResponse"];
-export type NameHit = components["schemas"]["NameHit"];
+/** What the factory register says of a factory whose place is not found. shortcut: written by hand, drop it once the API's document has `register`. */
+type FactoryRegister = {
+  address?: string | null;
+  complex_name?: string | null;
+  products?: string | null;
+};
+export type NameHit = components["schemas"]["NameHit"] & { register?: FactoryRegister | null };
 export type LotHit = components["schemas"]["LotHit"];
 export type Place = components["schemas"]["Place"];
 export type BuildingSites = components["schemas"]["BuildingSites"];
@@ -78,11 +84,15 @@ export async function fetchFactoryDeals(
   return response.json();
 }
 
-/** What choosing a result does: open a panel, read its place first, or move the map. */
+/** A factory the map cannot show, as its register writes it. */
+export type Unplaced = FactoryRegister & { readonly name: string };
+
+/** What choosing a result does: open a panel, read its place first, move the map, or say what the register does. */
 export type HitTarget =
   | { panel: PanelStackEntry; at?: { lat: number; lon: number } }
   | { place: string }
   | { focus: { lat: number; lon: number } }
+  | { unplaced: Unplaced }
   | null;
 
 export function lotTarget(hit: LotHit): HitTarget {
@@ -91,7 +101,7 @@ export function lotTarget(hit: LotHit): HitTarget {
     : null;
 }
 
-/** A complex opens its panel, and the map goes to it; a name on a place opens that place's parcel; any other name moves the map to it. */
+/** A complex opens its panel, and the map goes to it; a name on a place opens that place's parcel; any other name moves the map to it, or, a factory without a place, says what its register does. */
 export function nameTarget(hit: NameHit): HitTarget {
   const at = hit.lat != null && hit.lon != null ? { lat: hit.lat, lon: hit.lon } : null;
   if (hit.complex_id && LAKEHOUSE_COMPLEX_ID_PATTERN.test(hit.complex_id)) {
@@ -99,7 +109,8 @@ export function nameTarget(hit: NameHit): HitTarget {
     return { panel, ...(at && { at }) };
   }
   if (hit.place_id) return { place: hit.place_id };
-  return at ? { focus: at } : null;
+  if (at) return { focus: at };
+  return hit.register ? { unplaced: { ...hit.register, name: hit.name } } : null;
 }
 
 /** The parcel panel of a place, or null when it has no current parcel code. */

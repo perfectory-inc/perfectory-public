@@ -37,6 +37,12 @@
         "factory": "공장",
         "lot": "주소",
         "lotSimilar": "비슷한 주소"
+      },
+      "unplaced": {
+        "why": "지도 위치를 찾지 못했어요. 공장 등록부에 적힌 내용만 보여 드려요.",
+        "address": "주소",
+        "complex_name": "산업단지",
+        "products": "생산품"
       }
     },
     "need": {

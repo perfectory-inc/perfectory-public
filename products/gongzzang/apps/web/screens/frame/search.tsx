@@ -1,14 +1,21 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { type IconName, SearchSuggest, toast } from "@perfectory/ui";
+import { Dialog, type IconName, InfoList, SearchSuggest, Stack, Text, toast } from "@perfectory/ui";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 import { g1Codec } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
-import { type HitTarget, lotTarget, nameTarget, type SearchResponse } from "@/lib/search/data-api";
+import {
+  type HitTarget,
+  lotTarget,
+  nameTarget,
+  type SearchResponse,
+  type Unplaced,
+} from "@/lib/search/data-api";
 import { targetOf, useSearch } from "@/lib/search/use-search";
 import { focusMap } from "@/stores/map";
 
@@ -53,6 +60,7 @@ export function Search(): React.ReactElement {
   const onMap = usePathname() === ROUTES.listings.index;
   const { open } = usePanelStack();
   const { text, setText, found, loading, failed } = useSearch();
+  const [unplaced, setUnplaced] = useState<Unplaced>();
   const groups = found
     ? groupsOf(found, (kind) => (t.has(`group.${kind}`) ? t(`group.${kind}`) : kind))
     : [];
@@ -62,6 +70,7 @@ export function Search(): React.ReactElement {
     setText("");
     const target = await targetOf(picked ?? null);
     if (!target) return toast(t("unavailable"), { done: false });
+    if ("unplaced" in target) return setUnplaced(target.unplaced);
     if ("focus" in target) {
       focusMap(target.focus);
       if (!onMap) router.push(ROUTES.listings.index as Route);
@@ -74,14 +83,39 @@ export function Search(): React.ReactElement {
   };
 
   return (
-    <SearchSuggest
-      label={t("label")}
-      value={text}
-      onChange={setText}
-      groups={groups}
-      loading={loading}
-      none={t(failed ? "failed" : "empty")}
-      onPick={(id) => void pick(id)}
-    />
+    <>
+      <SearchSuggest
+        label={t("label")}
+        value={text}
+        onChange={setText}
+        groups={groups}
+        loading={loading}
+        none={t(failed ? "failed" : "empty")}
+        onPick={(id) => void pick(id)}
+      />
+      <Register of={unplaced} onClose={() => setUnplaced(undefined)} />
+    </>
+  );
+}
+
+/** 땅을 못 찾은 공장: 지도로 갈 곳이 없어서, 등록부에 적힌 것을 그 자리에서 보여요. */
+function Register({
+  of: factory,
+  onClose,
+}: {
+  readonly of: Unplaced | undefined;
+  readonly onClose: () => void;
+}) {
+  const t = useTranslations("frame.search.unplaced");
+  const known = (["address", "complex_name", "products"] as const).filter((key) => factory?.[key]);
+  return (
+    <Dialog open={factory !== undefined} onClose={onClose} title={factory?.name ?? ""}>
+      <Stack gap="16">
+        <Text as="p" typography="body-small" color="secondary">
+          {t("why")}
+        </Text>
+        {known.length > 0 && <InfoList rows={known.map((key) => [t(key), factory?.[key]])} />}
+      </Stack>
+    </Dialog>
   );
 }

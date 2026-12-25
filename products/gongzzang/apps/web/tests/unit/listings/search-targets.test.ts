@@ -37,6 +37,13 @@ describe("search result targets", () => {
     expect(nameTarget(hit({ complex_id: "not-an-id" }))).toBeNull();
   });
 
+  it("says what the register does of a factory whose place is not found", () => {
+    const register = { address: null, complex_name: "가상단지", products: null };
+    expect(nameTarget(hit({ place_id: null, lat: null, lon: null, register }))).toEqual({
+      unplaced: { ...register, name: "n" },
+    });
+  });
+
   it("opens a place's current parcel only", () => {
     const place = { place_id: "p1", unit: "parcel", scope: "99", status: "current", history: [] };
     expect(placeTarget({ ...place, current_code: PNU })).toEqual({
