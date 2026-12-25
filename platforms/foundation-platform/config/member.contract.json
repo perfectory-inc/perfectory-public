@@ -175,6 +175,8 @@
           "additionalProperties": false,
           "x-member": { "pii": "none" },
           "properties": {
+            "category": { "description": "매물의 알림: 그 매물의 분류(매물 계약의 category).", "type": "string" },
+            "address": { "description": "매물의 알림: 그 매물의 주소 끝, 동이나 리와 지번(\"가동리 603\"). 어느 매물인지 알아보게 한다. 주소를 아직 읽지 못했으면 없다.", "type": "string" },
             "visibility": { "description": "승인: 승인된 매물을 누가 보나.", "enum": ["private", "verified_business", "public"] },
             "still_shown": { "description": "반려: 앞서 승인된 판이 지금도 공개되어 있나. 반려의 까닭은 매물의 고치는 화면이 보인다.", "type": "boolean" },
             "outcome": { "description": "신고자가 듣는 결과: 매물을 내림, 이미 내려가 있었음, 문제를 찾지 못함, 올린 쪽에 조치함.", "enum": ["taken_down", "already_down", "no_problem", "acted"] },

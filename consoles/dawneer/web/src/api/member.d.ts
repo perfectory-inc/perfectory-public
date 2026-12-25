@@ -2710,6 +2710,10 @@ export interface components {
             created_at: string;
             /** @description 알림의 글에 넣는 결정의 내용. 종류마다 아래에서 자기 것만 싣는다. 이 칸이 생기기 전의 알림은 null. */
             detail: {
+                /** @description 매물의 알림: 그 매물의 주소 끝, 동이나 리와 지번("가동리 603"). 어느 매물인지 알아보게 한다. 주소를 아직 읽지 못했으면 없다. */
+                address?: string;
+                /** @description 매물의 알림: 그 매물의 분류(매물 계약의 category). */
+                category?: string;
                 /**
                  * @description 신고자가 듣는 결과: 매물을 내림, 이미 내려가 있었음, 문제를 찾지 못함, 올린 쪽에 조치함.
                  * @enum {unknown}

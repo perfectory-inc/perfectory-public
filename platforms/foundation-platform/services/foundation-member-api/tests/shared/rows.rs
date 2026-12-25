@@ -220,12 +220,12 @@ pub async fn listing(
         "WITH written AS (INSERT INTO listing.listing_version (listing_id, version, publication, revision, closed_reason, \
                  organization_id, organization_kind, owner_member_id, contract, body, updated_at, recorded_at) \
              VALUES ($1, $2, $3, $4, CASE $3 WHEN 'closed' THEN 'withdrawn' END, $6, CASE WHEN $6 IS NOT NULL THEN 'business' END, \
-                 $5, 'synthetic', '{\"visibility\": \"private\", \"parcels\": [{\"place_id\": \"place-1\"}]}', \
+                 $5, 'synthetic', '{\"visibility\": \"private\", \"category\": \"warehouse\", \"parcels\": [{\"place_id\": \"place-1\"}]}', \
                  now() - make_interval(days => $7), now() - make_interval(days => $7)) RETURNING *) \
          INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, closed_reason, \
-             organization_id, organization_kind, owner_member_id, filterable, body, updated_at) \
+             organization_id, organization_kind, owner_member_id, place_id, address, filterable, body, updated_at) \
          SELECT listing_id, version, publication, revision, CASE publication WHEN 'published' THEN version END, closed_reason, \
-             organization_id, organization_kind, owner_member_id, '{}', body, updated_at FROM written \
+             organization_id, organization_kind, owner_member_id, 'place-1', '가상도 가상읍 가동리 603', '{}', body, updated_at FROM written \
          ON CONFLICT (listing_id) DO UPDATE SET (version, publication, revision, published_version, closed_reason, updated_at) \
              = (excluded.version, excluded.publication, excluded.revision, excluded.published_version, excluded.closed_reason, \
                 excluded.updated_at)",

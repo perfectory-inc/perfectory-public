@@ -60,14 +60,15 @@ macro_rules! who_holds_it {
 }
 
 /// Tells who holds a listing ([`who_holds_it`]) that review just published or rejected its version. One who left or is
-/// synthetic (`identity.synthetic_members`) hears nothing. An approval says who may see the listing, a rejection whether an older
+/// synthetic (`identity.synthetic_members`) hears nothing. It says which listing by its category and the end of its address. An approval says who may see the listing, a rejection whether an older
 /// version is shown still; why it was rejected is the reviewer's own words, which stay with the listing.
 const TELL_REVIEWED: &str = concat!(
     "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
      SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, \
          CASE WHEN e.approved THEN 'listing_approved' ELSE 'listing_rejected' END, 'listing', e.listing_id::text, \
-         CASE WHEN e.approved THEN jsonb_strip_nulls(jsonb_build_object('visibility', e.visibility)) \
-             ELSE jsonb_build_object('still_shown', e.still_shown) END \
+         jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address, \
+             'visibility', CASE WHEN e.approved THEN e.visibility END, \
+             'still_shown', CASE WHEN NOT e.approved THEN e.still_shown END)) \
      FROM listing.review_news e ",
     who_holds_it!(),
     "JOIN member.member_current m ON m.member_id = holder.member_id AND m.left_at IS NULL \
@@ -82,7 +83,8 @@ const TELL_REVIEWED: &str = concat!(
 /// synthetic hears nothing. A restriction holds the whole organization, so everyone in it hears of it.
 const TELL_DECIDED_REPORTS: &str = concat!(
     "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
-     SELECT told.notification_id, told.member_id, told.kind, 'listing', e.listing_id::text, jsonb_strip_nulls(told.detail) \
+     SELECT told.notification_id, told.member_id, told.kind, 'listing', e.listing_id::text, \
+         jsonb_strip_nulls(told.detail || jsonb_build_object('category', e.category, 'address', e.address)) \
      FROM listing.report_news e ",
     who_holds_it!(),
     "CROSS JOIN LATERAL ( \

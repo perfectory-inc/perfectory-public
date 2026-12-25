@@ -125,6 +125,8 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
         // An owner who left, and a listing that named no owner, tell only the reporter.
         report_decided(&pool, ("take_down", "take_down", true), reporter, Some(left), None).await?;
         report_decided(&pool, ("warn", "warn", false), reporter, None, None).await?;
+        // The one report whose listing is still there.
+        listing(&pool, id("warn"), (1, "published", "none"), (owner, None), 0).await?;
 
         assert_eq!(told_now(&pool).await?, 9);
         assert_eq!(told_now(&pool).await?, 0, "a second look adds none");
@@ -168,16 +170,29 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
         assert_eq!(
             details(reporter).await?,
             json!({id("dismiss").to_string(): {"outcome": "no_problem"}, id("take_down").to_string(): {"outcome": "taken_down"},
-                   id("warn").to_string(): {"outcome": "acted"}, id("restrict").to_string(): {"outcome": "acted"}})
+                   id("warn").to_string(): {"outcome": "acted", "category": "warehouse", "address": "가동리 603"}, id("restrict").to_string(): {"outcome": "acted"}})
         );
         let heard = details(owner).await?;
         assert_eq!(heard[id("take_down").to_string()], json!({"reason": "wrong_price"}));
-        assert_eq!(heard[id("warn").to_string()], json!({"reason": "wrong_price"}));
+        assert_eq!(
+            heard[id("warn").to_string()],
+            json!({"reason": "wrong_price", "category": "warehouse", "address": "가동리 603"})
+        );
         assert!(heard[id("restrict").to_string()]["until"].as_str().is_some_and(|until| until.starts_with("2099-01-01")));
 
         // A take-down that found the listing closed already took nothing down: only its reporter hears of it.
+        // One reported at one land and moved to another since: neither land's address is told of it.
+        listing(&pool, id("already_down"), (1, "published", "none"), (owner, None), 0).await?;
+        sqlx::query("UPDATE listing.listing SET place_id = 'place-2' WHERE listing_id = $1")
+            .bind(id("already_down"))
+            .execute(&pool)
+            .await?;
         report_decided(&pool, ("already_down", "take_down", false), reporter, Some(owner), None).await?;
         assert_eq!(told_now(&pool).await?, 1);
+        assert_eq!(
+            details(reporter).await?[id("already_down").to_string()],
+            json!({"outcome": "already_down", "category": "warehouse"})
+        );
         assert_eq!(told(owner).await?.len(), 3);
         let already_down: i64 = sqlx::query_scalar("SELECT count(*) FROM member.notification WHERE detail->>'outcome' = 'already_down'")
             .fetch_one(&pool)
@@ -297,17 +312,17 @@ async fn a_listings_owner_hears_its_review_and_no_interest() -> TestResult {
                 (
                     "listing_approved".to_owned(),
                     approved.to_string(),
-                    json!({"visibility": "private"})
+                    json!({"visibility": "private", "category": "warehouse", "address": "가동리 603"})
                 ),
                 (
                     "listing_rejected".to_owned(),
                     approved.to_string(),
-                    json!({"still_shown": true})
+                    json!({"still_shown": true, "category": "warehouse", "address": "가동리 603"})
                 ),
                 (
                     "listing_rejected".to_owned(),
                     rejected.to_string(),
-                    json!({"still_shown": false})
+                    json!({"still_shown": false, "category": "warehouse", "address": "가동리 603"})
                 )
             ]
         );
