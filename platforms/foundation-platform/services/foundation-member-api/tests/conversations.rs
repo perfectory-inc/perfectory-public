@@ -1016,3 +1016,68 @@ async fn two_sides_agree_to_meet_and_are_reminded_and_either_calls_it_off() -> T
     })
     .await
 }
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_message_shows_a_listing_the_other_side_may_open_and_answers_another() -> TestResult {
+    run_in_production_database("talk_cards", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let rig = &talk.rig;
+        let (buyer, broker) = (talk.buyer.as_str(), talk.broker.as_str());
+        let id = talk.begun("합성 물음").await?;
+        let messages = format!("{PATH}/{id}/messages");
+        let says = |who: &str, new: Value| {
+            let (who, path) = (who.to_owned(), messages.clone());
+            let key = Some(Uuid::now_v7());
+            async move { written(rig, &who, (Method::POST, &path, None, key), &new).await }
+        };
+
+        // The office shows another of its listings, with a word or none; not one the buyer may not open, nor another's.
+        let theirs = (talk.office, "brokerage");
+        let open = rows::out(&rig.admin, theirs, "public", ("warehouse", 2)).await?;
+        let shut = rows::out(&rig.admin, theirs, "private", ("warehouse", 3)).await?;
+        let (status, shown) = says(broker, json!({ "text": "", "listing_id": open })).await?;
+        assert_eq!(status, 200, "{shown}");
+        assert_eq!(
+            (&shown["listing"]["listing_id"], &shown["listing"]["category"]),
+            (&json!(open), &json!("warehouse"))
+        );
+        for (who, listing_id) in [(broker, shut), (broker, Uuid::now_v7()), (buyer, open)] {
+            let refused = says(who, json!({ "text": "합성", "listing_id": listing_id })).await?;
+            assert_eq!(code(&refused), (422, "listing_not_shown"));
+        }
+        let (_, one) = rig.get(buyer, &format!("{PATH}/{id}")).await?;
+        let last = &one["last_message"];
+        assert_eq!((&last["text"], &last["listing"]), (&json!(""), &json!(true)));
+
+        // The buyer answers it, and the office reads what was answered.
+        let (_, answer) = says(buyer, json!({ "text": "합성 답", "reply_to": 2 })).await?;
+        assert_eq!(answer["reply_to"]["listing"], json!(true), "{answer}");
+        let long = "가".repeat(150);
+        assert_eq!(talk.say(buyer, &id, &long).await?.0, 200);
+        assert_eq!(says(broker, json!({ "text": "합성 둘째", "reply_to": 4 })).await?.0, 200);
+        let nothing = says(broker, json!({ "text": "합성", "reply_to": 9 })).await?;
+        assert_eq!(code(&nothing), (404, "no_such_message"));
+        let quoted = |page: &Value| page["messages"][4]["reply_to"].clone();
+        let (_, page) = rig.get(broker, &messages).await?;
+        assert_eq!(
+            quoted(&page),
+            json!({ "number": 4, "mine": false, "text": "가".repeat(100), "photos": 0, "listing": false, "unsent": false })
+        );
+        // Taken back it says nothing there either, and gone it is answered by none.
+        let fourth = format!("{messages}/4");
+        assert_eq!(ask(&rig.app, Method::DELETE, &fourth, buyer, None).await?.0, 204);
+        let (_, page) = rig.get(broker, &messages).await?;
+        assert_eq!((&quoted(&page)["text"], &quoted(&page)["unsent"]), (&json!(""), &json!(true)));
+        sqlx::query("DELETE FROM member.conversation_message WHERE number = 4")
+            .execute(&rig.admin)
+            .await?;
+        let (_, page) = rig.get(broker, &messages).await?;
+        assert_eq!(
+            (&page["messages"][3]["number"], &page["messages"][3]["reply_to"]),
+            (&json!(5), &Value::Null)
+        );
+        Ok(())
+    })
+    .await
+}
