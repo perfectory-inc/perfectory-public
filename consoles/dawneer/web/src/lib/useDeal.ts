@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError, type DawneerClient, type Deal, type DealWork, type SessionInfo } from "../api/client";
 
+export type RecordWork = (seen: Deal, what: DealWork, said: string, memo?: string) => Promise<void>;
+
 /** One request, and what the person who opened it may do with it. */
 export function useDeal(client: DawneerClient, requestId: string, me: SessionInfo) {
   const queries = useQueryClient();
@@ -27,8 +29,7 @@ export function useDeal(client: DawneerClient, requestId: string, me: SessionInf
     deal,
     /** Only an agent of the brokerage acts, and only while the request is open. */
     acts: me.roles.includes("DealAgent") && deal.data !== undefined && deal.data.status !== "ended",
-    record: (seen: Deal, what: DealWork, said: string, memo?: string) =>
-      act(client.recordDealStep(requestId, seen.version, what, memo), said),
+    record: ((seen, what, said, memo) => act(client.recordDealStep(requestId, seen.version, what, memo), said)) satisfies RecordWork,
     send: (listingId: string) => act(client.sendDealListing(requestId, listingId), "매물을 보냈습니다"),
   };
 }

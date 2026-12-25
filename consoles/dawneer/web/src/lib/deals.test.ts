@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import { ApiError } from "../api/client";
-import { dealRefusal, stepText, waited, wanted } from "./deals";
+import { dealRefusal, offers, stepText, waited, wanted } from "./deals";
 
 const ANYTHING = {
   regions: [],
@@ -12,6 +12,9 @@ const ANYTHING = {
   land_area_max_m2: null,
   building_area_min_m2: null,
   building_area_max_m2: null,
+  site: null,
+  leaseback: null,
+  complex: null,
 };
 
 it("says a range by the ends that are asked", () => {
@@ -25,6 +28,19 @@ it("says a range by the ends that are asked", () => {
   expect([price, land, building]).toEqual(["10억~30억원", "1,000㎡부터", "0㎡까지"]);
   expect(categories).toBe("공장, 창고, 토지 모두");
   expect(wanted(ANYTHING).price).toBeUndefined();
+});
+
+it("says what a seller asked for and nothing they left open", () => {
+  const site = { address: "가람시 솔안리 300", category: "factory" as const, place_ids: [], price_krw: 1_500_000_000 };
+  const leaseback = { deposit_krw: null, monthly_rent_krw: 12_000_000, leave_on: "2027-12-31" };
+  expect(offers({ conditions: { ...ANYTHING, site, leaseback, complex: { inside: "yes", completed_on: null } }, listing: null })).toEqual([
+    ["종류", "공장"],
+    ["바라는 가격", "15억원"],
+    ["바라는 월세", "1,200만원"],
+    ["나갈 날", "2027년 12월 31일"],
+    ["산업단지", "안에 있음"],
+  ]);
+  expect(offers({ conditions: ANYTHING, listing: null })).toEqual([]);
 });
 
 it("counts the days waited as Seoul does", () => {
@@ -41,6 +57,8 @@ it("says who did what", () => {
   expect(step("assigned", "system", { to: "1" })).toBe("자동으로 · 맡은 사람이 바뀌었습니다 · 한보기");
   expect(step("answered", "member", { answer: "visit" }, "7")).toBe("회원 · 「보러 가겠습니다」 · 매물 7");
   expect(step("next_contact", "1", { on: "2026-12-28" })).toBe("한보기 · 다음에 연락할 날을 정했습니다 · 2026년 12월 28일");
+  expect(step("sale_signed", "1", { signed_on: "2026-12-20", settle_on: "2027-01-15" }, "7")).toBe("한보기 · 매매 계약을 했습니다 · 매물 7 · 잔금 2027년 1월 15일");
+  expect(step("contracted", "1", { starts_on: "2026-12-01", ends_on: "2027-02-28" })).toContain("2026년 12월 1일부터 2027년 2월 28일까지");
   expect(step("ended", "member", { reason: "withdrawn" })).toBe("회원 · 의뢰를 끝냈습니다 · 회원이 그만둠");
 });
 

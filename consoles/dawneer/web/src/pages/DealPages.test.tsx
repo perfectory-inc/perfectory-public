@@ -41,7 +41,11 @@ const deal = (more: Partial<Deal> = {}): Deal => ({
   version: 3,
   member_id: id(9),
   suspended: false,
+  side: "buy",
   purpose: "own_use",
+  listing_id: null,
+  listing: null,
+  settle_on: null,
   conditions: {
     regions: ["99990"],
     categories: ["factory"],
@@ -51,6 +55,9 @@ const deal = (more: Partial<Deal> = {}): Deal => ({
     land_area_max_m2: null,
     building_area_min_m2: null,
     building_area_max_m2: null,
+    site: null,
+    leaseback: null,
+    complex: null,
   },
   note: "호이스트가 있어야 해요",
   status: "working",
@@ -144,7 +151,7 @@ it("holds a request whose member must agree again, and names the member's other 
   });
   expect(await screen.findByText(/중개법인이 바뀌어 회원이 다시 동의해야 합니다/)).toBeTruthy();
   expect(screen.getByText("회원 · 다시 동의했습니다")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "매수 1047" }).getAttribute("href")).toBe(`#/deals/${id(47)}`);
+  expect(screen.getByRole("link", { name: "1047" }).getAttribute("href")).toBe(`#/deals/${id(47)}`);
   for (const name of ["연락처 보기", "매물 골라 보내기"]) expect(screen.queryByRole("button", { name })).toBeNull();
   for (const name of ["통화함", "의뢰 끝내기"]) expect(press(name)).toBeTruthy();
 });
@@ -222,6 +229,62 @@ it("ends a request only for a reason", async () => {
   expect(recordDealStep).toHaveBeenCalledExactlyOnceWith(id(1), 3, { kind: "ended", reason: "traded_elsewhere" }, "");
   await waitFor(() => expect(screen.queryByRole("button", { name: "의뢰 끝내기" })).toBeNull());
   expect(screen.queryByRole("button", { name: "연락처 보기" })).toBeNull();
+});
+
+const site = { address: "가람시 솔안리 300", category: "factory" as const, place_ids: [id(8)], price_krw: null };
+const seller = (more: Partial<Deal> = {}) => deal({ side: "sell", purpose: "plain", note: null, listings: [], ...more });
+
+it("ties the listing made of a place left by its address, and says why another may not be", async () => {
+  const recordDealStep = vi
+    .fn()
+    .mockRejectedValueOnce(new ApiError(409, "x", "not_offered"))
+    .mockResolvedValueOnce(seller({ conditions: { ...deal().conditions, site }, listing_id: id(2), listing: card() }));
+  const user = one({ deal: async () => seller({ conditions: { ...deal().conditions, site } }), recordDealStep });
+  expect(await screen.findByRole("heading", { name: "매도 의뢰 1001" })).toBeTruthy();
+  expect(screen.getByText("맡음")).toBeTruthy();
+  for (const name of ["매물 골라 보내기", "중개 계약함", "매매 계약함"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  await user.click(press("올린 매물 적기"));
+  const address = dialog().getByRole("textbox", { name: /매물의 주소/ });
+  await user.type(address, "https://site.example.test/listings/");
+  await user.click(dialog().getByRole("button", { name: "적기" }));
+  expect(recordDealStep).not.toHaveBeenCalled();
+  await user.type(address, id(2));
+  await user.click(dialog().getByRole("button", { name: "적기" }));
+  expect(await dialog().findByText(/플랫폼중개법인의 매물이 아니거나/)).toBeTruthy();
+  await user.click(dialog().getByRole("button", { name: "적기" }));
+  expect(recordDealStep).toHaveBeenLastCalledWith(id(1), 3, { kind: "listed", listing_id: id(2) }, undefined);
+  expect((await screen.findByRole("link", { name: /솔안리 300 공장/ })).getAttribute("href")).toContain(id(2));
+  expect(press("매매 계약함")).toBeTruthy();
+});
+
+it("offers no sale of a listing its owner still holds", async () => {
+  one({ deal: async () => seller({ listing_id: id(2), listing: card({ handled_by: "direct" }) }) });
+  expect(await screen.findByRole("button", { name: "의뢰 끝내기" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "매매 계약함" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "올린 매물 적기" })).toBeNull();
+});
+
+it("ends a sale by its balance, or goes back to work when it breaks", async () => {
+  const settling = deal({
+    status: "settling",
+    settle_on: "2027-01-15",
+    listings: [offered({ answer: "visit" })],
+    steps: [{ kind: "sale_signed", actor: "1", listing_id: id(2), detail: { signed_on: "2026-12-20", settle_on: "2027-01-15" }, words: null, recorded_at: "2026-12-20T04:58:00Z" }],
+  });
+  const recordDealStep = vi.fn(async (_id: string, _version: number, what: { kind: string }) =>
+    what.kind === "sale_broken" ? deal({ version: 4, listings: settling.listings }) : settling,
+  );
+  const user = one({ deal: async () => settling, recordDealStep });
+  expect(await screen.findByText("2027년 1월 15일")).toBeTruthy();
+  for (const name of ["매물 골라 보내기", "의뢰 끝내기"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  await user.click(press("계약이 깨짐"));
+  await user.click(dialog().getByRole("button", { name: "계약이 깨짐" }));
+  expect(recordDealStep).toHaveBeenLastCalledWith(id(1), 3, { kind: "sale_broken" }, "");
+  // Back at work, a sale is written again only with the day its balance is due.
+  await user.click(await screen.findByRole("button", { name: "매매 계약함" }));
+  await user.click(dialog().getByRole("button", { name: "매매 계약함" }));
+  expect(recordDealStep).toHaveBeenCalledOnce();
+  expect(dialog().getByText("잔금 치를 날을 골라 주세요")).toBeTruthy();
 });
 
 it("lets an administrator read and nothing more", async () => {

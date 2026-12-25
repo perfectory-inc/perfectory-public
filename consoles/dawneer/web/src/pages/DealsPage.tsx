@@ -1,11 +1,12 @@
 /** @jsxImportSource @perfectory/ui */
-import { formatDay, koreaToday } from "@perfectory/korean";
+import { formatDay, formatPriceKrw, koreaToday } from "@perfectory/korean";
 import { Badge, Card, Result, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient, DealRow, SessionInfo } from "../api/client";
-import { DEAL_STATUS, dealRefusal, PURPOSE, waited, wanted } from "../lib/deals";
+import { DEAL_STATUS, dealRefusal, dealStatus, PURPOSE, SIDE, waited, wanted } from "../lib/deals";
+import { CATEGORY_LABEL } from "../lib/listingReview";
 import { type NameOf, useRegionNames } from "../lib/regions";
 import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
 import { Failed } from "../parts/Failed";
@@ -13,12 +14,13 @@ import { PageButtons } from "../parts/PageButtons";
 import { DealTabs } from "./TalkPages";
 
 type Shown = {
+  side?: DealRow["side"] | undefined;
   status?: DealRow["status"] | undefined;
   region?: string | undefined;
   assigned?: "me" | "nobody" | undefined;
 };
 
-/** The members' requests for help buying, page by page. It says nothing of who asked. */
+/** The members' requests for help buying and selling, page by page. It says nothing of who asked. */
 export function DealsPage({ client, me }: { client: DawneerClient; me: SessionInfo }) {
   const [shown, setShown] = useState<Shown>({});
   const [cursors, setCursors] = useState<string[]>([]);
@@ -52,6 +54,13 @@ export function DealsPage({ client, me }: { client: DawneerClient; me: SessionIn
       <Card gap="16">
         <Stack row wrap gap="8">
           <Select
+            label="종류"
+            none="모두"
+            value={shown.side}
+            options={(["buy", "sell"] as const).map((value) => ({ value, label: SIDE[value] }))}
+            onChange={(side) => show({ side })}
+          />
+          <Select
             label="상태"
             none="끝나지 않은 것"
             value={shown.status}
@@ -83,7 +92,7 @@ export function DealsPage({ client, me }: { client: DawneerClient; me: SessionIn
         ) : page.data?.items.length === 0 ? (
           <Result
             title={
-              shown.status || shown.region || shown.assigned || cursors.length > 0
+              shown.side || shown.status || shown.region || shown.assigned || cursors.length > 0
                 ? "조건에 맞는 의뢰가 없습니다"
                 : "기다리는 의뢰가 없습니다"
             }
@@ -122,11 +131,11 @@ function DealTable({
           title: "의뢰",
           rowHeader: true,
           nowrap: true,
-          cell: (row) => <TextButton href={`#/deals/${row.request_id}`}>{`매수 ${row.number}`}</TextButton>,
+          cell: (row) => <TextButton href={`#/deals/${row.request_id}`}>{`${SIDE[row.side]} ${row.number}`}</TextButton>,
         },
         { title: "목적", cell: (row) => PURPOSE[row.purpose] },
-        { title: "지역과 종류", wide: true, cell: (row) => `${where(row, nameOf)} · ${wanted(row.conditions).categories}` },
-        { title: "금액", nowrap: true, cell: (row) => wanted(row.conditions).price ?? "정하지 않음" },
+        { title: "지역과 종류", wide: true, cell: (row) => <What row={row} nameOf={nameOf} /> },
+        { title: "금액", nowrap: true, cell: price },
         { title: "상태", nowrap: true, cell: (row) => <Status row={row} /> },
         {
           title: "기다린 날",
@@ -145,6 +154,18 @@ function DealTable({
   );
 }
 
+/** Where a buyer looks and for what, or the place a seller leaves to us. */
+function What({ row, nameOf }: { row: DealRow; nameOf: NameOf }) {
+  const { site } = row.conditions;
+  if (row.side === "buy") return `${where(row, nameOf)} · ${wanted(row.conditions).categories}`;
+  return site ? `${site.address} · ${CATEGORY_LABEL[site.category]}` : "공짱에 올린 매물";
+}
+
+function price({ side, conditions }: DealRow): string | null {
+  if (side === "buy") return wanted(conditions).price ?? "정하지 않음";
+  return conditions.site?.price_krw != null ? formatPriceKrw(conditions.site.price_krw) : null;
+}
+
 /** "경기도 가람시 외 3곳". */
 function where({ conditions }: DealRow, nameOf: NameOf): string {
   const [first, ...others] = conditions.regions;
@@ -154,7 +175,7 @@ function where({ conditions }: DealRow, nameOf: NameOf): string {
 }
 
 function Status({ row }: { row: DealRow }) {
-  const [label, color] = DEAL_STATUS[row.status];
+  const [label, color] = dealStatus(row);
   return (
     <Stack gap="4" align="start">
       <Stack row gap="4" wrap>
@@ -168,14 +189,14 @@ function Status({ row }: { row: DealRow }) {
         </Text>
       )}
       <Text typography="caption" color="tertiary">
-        {row.sent_count > 0 ? `보낸 매물 ${row.sent_count}개, 대답 ${row.answered_count}개` : "보낸 매물 없음"}
+        {row.side === "sell" ? null : row.sent_count > 0 ? `보낸 매물 ${row.sent_count}개, 대답 ${row.answered_count}개` : "보낸 매물 없음"}
       </Text>
     </Stack>
   );
 }
 
-function NextContact({ row: { next_contact_on: on, due } }: { row: DealRow }) {
-  if (!on) return null;
+function NextContact({ row: { next_contact_on: on, due, settle_on: settles } }: { row: DealRow }) {
+  if (!on) return settles && `잔금 ${formatDay(settles)}`;
   return (
     <Stack row gap="8" align="center">
       {formatDay(on)}

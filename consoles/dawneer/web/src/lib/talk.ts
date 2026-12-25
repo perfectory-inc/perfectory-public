@@ -3,6 +3,7 @@ import { formatClock, formatDay, koreaToday } from "@perfectory/korean";
 import type { ChatBubble } from "@perfectory/ui";
 
 import { ApiError, type Conversation, type ConversationMessage } from "../api/client";
+import { SIDE, sideOf } from "./deals";
 import { CATEGORY_LABEL } from "./listingReview";
 
 /** A message of this screen that the server has not taken yet. `id` goes with every try, so it is written once. */
@@ -26,7 +27,7 @@ export function talkOf({ conversation_id, for_a_buyer, listing, request, other }
   href: string;
 } {
   if (request && !listing) {
-    return { who: "의뢰한 회원", role: "", about: `매수 의뢰 ${request.number}`, href: `#/deals/${request.request_id}` };
+    return { who: "의뢰한 회원", role: "", about: `${SIDE[sideOf(request.purpose)]} 의뢰 ${request.number}`, href: `#/deals/${request.request_id}` };
   }
   return {
     who: other.name ?? "탈퇴한 회원",
