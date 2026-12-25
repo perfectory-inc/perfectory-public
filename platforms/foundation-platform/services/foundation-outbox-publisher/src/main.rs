@@ -103,6 +103,7 @@ mod lineage_steward_fold;
 mod map_edit_fold_lane;
 mod map_edit_handoff_export;
 mod parcel_boundary_handoff_export;
+mod parcel_changes;
 mod parcel_lineage_derive;
 mod parcel_number_gate;
 mod place_id_versions_build;
