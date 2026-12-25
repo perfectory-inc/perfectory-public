@@ -144,9 +144,18 @@ function SendField({
   quote,
 }: SendFieldProps) {
   const box = useRef<HTMLTextAreaElement>(null);
+  const answering = quote && `${quote.who} ${quote.text}`;
+  // 답할 글을 골랐으면 바로 적는다.
+  useEffect(() => {
+    if (answering) box.current?.focus();
+  }, [answering]);
   const send = () => {
     if (value.trim() || photos?.picked.length) onSend();
     // 이어서 적는다. 휴대폰의 자판도 내려가지 않는다.
+    box.current?.focus();
+  };
+  const drop = () => {
+    quote?.onRemove();
     box.current?.focus();
   };
   const pick = useFilePick(undefined, (files) => {
@@ -194,7 +203,6 @@ function SendField({
       </Press>
     </Base>
   );
-  if (!photos && !quote) return line;
   return (
     <div className={cls("send-photos", { over: pick.over })} {...(photos ? pick.drop : {})}>
       {photos ? (
@@ -220,7 +228,7 @@ function SendField({
             </Text>
             <span className="send-quote__text">{quote.text}</span>
           </span>
-          <IconButton icon="close" size="s" label="답장 그만두기" onPress={quote.onRemove} />
+          <IconButton icon="close" size="s" label="답장 그만두기" onPress={drop} />
         </div>
       ) : null}
       {photos && photos.picked.length > 0 ? (

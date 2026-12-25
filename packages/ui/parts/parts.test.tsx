@@ -1198,6 +1198,7 @@ test("보내는 칸은 「더 보내기」에 보낼 것을 모으고, 답하는
   expect(visit).toHaveBeenCalledOnce();
   await userEvent.click(screen.getByRole("button", { name: "답장 그만두기" }));
   expect(drop).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(screen.getByRole("textbox"));
 });
 
 test("보내는 칸은 사진만으로도 보내고, 사진이 있으면 무엇을 올리면 안 되는지 말한다", async () => {
