@@ -8,11 +8,11 @@ import { firstToAnswer, readMembership } from "@/lib/data/membership";
 import { env } from "@/lib/env";
 import { memberClient } from "@/lib/platform/server";
 import { ROUTES } from "@/lib/routes";
-import { toAnswer } from "@/lib/session/answer-first";
 import { SignedInProvider } from "@/lib/session/signed-in";
 import type { SessionData } from "@/lib/session/store";
-import { HERE_HEADER } from "@/lib/url";
+import { HERE_HEADER, toAnswer } from "@/lib/url";
 import { AppShell } from "./app-shell";
+import { JoinFirst } from "./join-first";
 import { MapKeyProvider } from "./map-board";
 import { MemberProvider } from "./member";
 
@@ -46,7 +46,9 @@ export async function Frame({
     <SignedInProvider signedIn={session !== null}>
       <MemberProvider membership={membership}>
         <MapKeyProvider value={env.NAVER_MAPS_CLIENT_ID}>
-          <AppShell name={name}>{children}</AppShell>
+          <JoinFirst>
+            <AppShell name={name}>{children}</AppShell>
+          </JoinFirst>
         </MapKeyProvider>
       </MemberProvider>
     </SignedInProvider>

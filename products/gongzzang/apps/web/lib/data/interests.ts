@@ -36,6 +36,7 @@ export function useInterest({ target_kind, target_id }: Target) {
   });
   return {
     on: kept.data?.some((each) => each.target_id === target_id),
+    error: kept.error,
     readAgain: kept.isLoadingError ? kept.refetch : undefined,
     toggle,
   };

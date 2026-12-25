@@ -54,6 +54,7 @@ const both = (a: Read, b: Read): Read => ({
   isPending: !a.isError && !b.isError,
   isError: a.isError || b.isError,
   refetch: () => Promise.all([a.refetch(), b.refetch()]),
+  error: a.error ?? b.error,
 });
 
 function First({

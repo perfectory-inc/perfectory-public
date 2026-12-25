@@ -86,7 +86,7 @@ function KeptPanel() {
   });
   const bodyOf = ({ read, ids, now }: Kept, rows: readonly PanelCard[]) => {
     const items = read.isLoadingError
-      ? [{ id: "failed", children: <Failed again={() => void read.refetch()} /> }]
+      ? [{ id: "failed", children: <Failed of={read.error} again={() => void read.refetch()} /> }]
       : ids.length === 0
         ? [none(find(see === "complex" ? "complex" : undefined))]
         : [...rows];
