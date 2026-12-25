@@ -551,6 +551,17 @@ test("DatePicker 는 달력에서 고르면 바로 알리고, 지우면 undefine
   expect(change).toHaveBeenLastCalledWith(undefined);
 });
 
+test("DatePicker 는 고른 날의 요일을 말하고, 달력에서 앞의 날은 고르지 못한다", async () => {
+  const change = vi.fn();
+  show(<DatePicker weekday label="날짜" min="2026-12-26" value="2026-12-29" onChange={change} />);
+  expect(screen.getByText("화요일")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: /날짜/ }));
+  await userEvent.click(screen.getByRole("button", { name: /12월 25일/ }));
+  expect(change).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: /12월 26일/ }));
+  expect(change).toHaveBeenLastCalledWith("2026-12-26");
+});
+
 test("ConfirmDialog 는 빠진 것이 있으면 그 칸으로 가서 말하고, 적으면 부른다", async () => {
   const confirm = vi.fn();
   function Ask() {
@@ -628,6 +639,14 @@ test("SearchField 는 치는 동안에는 찾지 않고, Enter·칸 떠나기·�
   await userEvent.click(screen.getByRole("button", { name: "지우기" }));
   expect(search).toHaveBeenLastCalledWith("");
   expect(search).toHaveBeenCalledTimes(2);
+});
+
+test("SearchField 는 적기 시작하면 흐린 이름을 감춘다", async () => {
+  show(<SearchField label="이름" value="" onSearch={noop} />);
+  const label = screen.getByText("이름");
+  expect(label.className).toContain("is-empty");
+  await userEvent.type(screen.getByRole("searchbox", { name: "이름" }), "나");
+  expect(label.className).not.toContain("is-empty");
 });
 
 test("SearchField 는 칸을 떠나면 적은 말로 찾는다", async () => {
@@ -1143,6 +1162,42 @@ test("ChatBubbles 는 지운 글의 내용을 보이지 않고, 글마다 할 �
   await userEvent.click(screen.getByRole("button", { name: "이 글에서 할 일" }));
   await userEvent.click(screen.getByRole("menuitem", { name: "신고하기" }));
   expect(report).toHaveBeenCalledOnce();
+});
+
+test("ChatBubbles 의 때와 할 일은 글의 마지막 것 옆에 한 번만 오고, 답하는 글과 카드를 읽어 준다", () => {
+  const answered = { who: "나", text: "도면이 있으세요?" };
+  const act = { label: "신고하기", onPress: noop };
+  const { rerender } = render(
+    talk([{ id: "a", text: "여기요", when: "오전 10:02", photos: [photo("1")], acts: [act] }]),
+  );
+  const log = screen.getByRole("log", { name: "느티나무 대화" });
+  const lines = () => [...log.querySelectorAll(".chat__line")].map((line) => line.textContent);
+  expect(lines()).toEqual(["느티나무: ", "여기요오전 10:02"]);
+  expect(screen.getAllByRole("button", { name: "이 글에서 할 일" })).toHaveLength(1);
+  rerender(
+    talk([{ id: "a", text: "네.", when: "오전 10:02", quote: answered, card: <p>방문 약속</p> }]),
+  );
+  expect(lines()).toEqual(["느티나무: 나에게 답장도면이 있으세요?네.", "방문 약속오전 10:02"]);
+});
+
+test("보내는 칸은 「더 보내기」에 보낼 것을 모으고, 답하는 글을 그만둘 수 있다", async () => {
+  const [visit, drop] = [vi.fn(), vi.fn()];
+  render(
+    <MultilineTextField
+      label="보낼 글"
+      value=""
+      onChange={noop}
+      onSend={noop}
+      more={[{ label: "방문 약속", icon: "calendar", onPress: visit }]}
+      quote={{ who: "느티나무", text: "도면이 있으세요?", onRemove: drop }}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "더 보내기" }));
+  expect(screen.queryByRole("menuitem", { name: "사진" })).toBeNull();
+  await userEvent.click(screen.getByRole("menuitem", { name: "방문 약속" }));
+  expect(visit).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByRole("button", { name: "답장 그만두기" }));
+  expect(drop).toHaveBeenCalledOnce();
 });
 
 test("보내는 칸은 사진만으로도 보내고, 사진이 있으면 무엇을 올리면 안 되는지 말한다", async () => {

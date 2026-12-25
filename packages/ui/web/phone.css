@@ -161,6 +161,7 @@
 /* 손가락으로 누르는 기기. */
 @media (pointer: coarse) {
   /* 글자가 16 보다 작은 칸을 누르면 아이폰이 화면을 키운다. */
+  .search-field__label,
   .search-field__input,
   .search-suggest__input,
   .date-picker__segment {

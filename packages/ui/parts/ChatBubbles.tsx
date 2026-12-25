@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type ReactElement,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -33,6 +34,10 @@ export type ChatBubble = {
   text: string;
   /** 글보다 위에 보인다. */
   photos?: ChatPhoto[];
+  /** 이 글이 답하는 글. 말풍선 맨 위에 짧게 보인다. */
+  quote?: { who: string; text: string } | undefined;
+  /** 글 대신이거나 글 밑에 놓는 카드: 만날 약속, 매물. */
+  card?: ReactNode;
   /** 지운 글. 글과 사진은 사라지고 지웠다는 말만 남는다. */
   gone?: boolean;
   /** 이 글에 할 수 있는 일: 신고하기, 지우기. */
@@ -224,19 +229,28 @@ function Said({ who, onResend, onOpen, ...said }: SaidProps) {
     <div className="chat__item">
       {day ? <p className="chat__day">{day}</p> : null}
       {by ? <p className={cls("chat__by", { mine })}>{by}</p> : null}
-      <div className={cls("chat__line", { mine })}>
-        <What {...said} who={who} onOpen={onOpen} />
-        {state === "failed" ? null : <span className="chat__when">{whenOf(said)}</span>}
-        {acts.length > 0 ? (
-          <span className="chat__acts">
-            <Menu
-              label="이 글에서 할 일"
-              trigger={<IconButton opens icon="more" size="s" label="이 글에서 할 일" />}
-              items={acts}
-            />
-          </span>
-        ) : null}
-      </div>
+      {whatOf(said, onOpen).map((what, at, all) => (
+        <div key={what.key} className={cls("chat__line", { mine })}>
+          <div className="chat__what">
+            {at === 0 ? <span className="visually-hidden">{mine ? "나" : who}: </span> : null}
+            {what}
+          </div>
+          {at === all.length - 1 ? (
+            <>
+              {state === "failed" ? null : <span className="chat__when">{whenOf(said)}</span>}
+              {acts.length > 0 ? (
+                <span className="chat__acts">
+                  <Menu
+                    label="이 글에서 할 일"
+                    trigger={<IconButton opens icon="more" size="s" label="이 글에서 할 일" />}
+                    items={acts}
+                  />
+                </span>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ))}
       {state === "failed" ? (
         <div className="chat__failed">
           {why ?? "못 보냈어요"}
@@ -254,23 +268,37 @@ function Said({ who, onResend, onOpen, ...said }: SaidProps) {
 const whenOf = ({ state, read, gone, when }: ChatBubble) =>
   state ? "보내는 중" : read && !gone ? `읽음 ${when}` : when;
 
-function What({
-  who,
-  mine,
-  text,
-  photos = [],
-  gone,
-  onOpen,
-}: ChatBubble & Pick<SaidProps, "who" | "onOpen">) {
-  return (
-    <div className={cls("chat__what", { mine })}>
-      <span className="visually-hidden">{mine ? "나" : who}: </span>
-      {photos.length > 0 && !gone ? <Photos photos={photos} onOpen={onOpen} /> : null}
-      {text || gone ? (
-        <p className={cls("chat__bubble", { mine, gone })}>{gone ? "지운 글이에요" : text}</p>
-      ) : null}
-    </div>
-  );
+/** 글 하나가 보이는 것들, 위에서부터 한 줄에 하나씩: 사진, 말풍선, 카드. 때는 마지막 것 바로 옆에 온다. */
+function whatOf(
+  { mine, text, photos = [], quote, card, gone }: ChatBubble,
+  onOpen: SaidProps["onOpen"],
+): ReactElement[] {
+  if (gone) {
+    return [
+      <p key="text" className={cls("chat__bubble", { mine, gone })}>
+        지운 글이에요
+      </p>,
+    ];
+  }
+  return [
+    photos.length > 0 && <Photos key="photos" photos={photos} onOpen={onOpen} />,
+    text && (
+      <p key="text" className={cls("chat__bubble", { mine })}>
+        {quote ? (
+          <span className={cls("chat__quote", { mine })}>
+            <span className="chat__quote-who">{quote.who}에게 답장</span>
+            <span className="chat__quote-text">{quote.text}</span>
+          </span>
+        ) : null}
+        {text}
+      </p>
+    ),
+    card && (
+      <div key="card" className="chat__card">
+        {card}
+      </div>
+    ),
+  ].filter((what) => typeof what === "object" && what !== null);
 }
 
 /** 한 장은 제 모양대로, 여러 장은 네모 칸으로. */

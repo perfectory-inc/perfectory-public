@@ -26,6 +26,10 @@
   font-size: var(--text-body-size);
 }
 
+.field--wide {
+  width: 100%;
+}
+
 .field.is-hovered {
   background-color: var(--bg-hover);
 }

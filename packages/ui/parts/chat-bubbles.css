@@ -98,18 +98,16 @@
   flex-direction: row-reverse;
 }
 
+/* 한 글의 사진, 말풍선, 카드 */
+.chat__line + .chat__line {
+  margin-top: 4px;
+}
+
 .chat__what {
   position: relative;
   display: flex;
   min-width: 0;
   max-width: 72%;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-.chat__what--mine {
-  align-items: flex-end;
 }
 
 .chat__photos {
@@ -174,6 +172,37 @@
   border: 1px solid var(--line-hairline);
   background-color: transparent;
   color: var(--fg-tertiary);
+}
+
+/* 답하는 글: 옅은 선 하나를 왼쪽에 두고 두 줄까지. */
+.chat__quote {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-field);
+  color: var(--fg-secondary);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+
+.chat__quote--mine {
+  border-left-color: var(--fg-inverse);
+  color: var(--fg-inverse);
+}
+
+.chat__quote-who {
+  font-weight: 600;
+}
+
+.chat__card {
+  box-sizing: border-box;
+  width: 280px;
+  max-width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--line-hairline);
+  border-radius: var(--radius-panel);
+  background-color: var(--bg-surface);
 }
 
 .chat__when {
