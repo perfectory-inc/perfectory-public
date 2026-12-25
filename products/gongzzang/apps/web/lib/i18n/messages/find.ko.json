@@ -11,11 +11,7 @@
     "photos": {
       "open": "{name} {number} 크게 보기",
       "one": "{name} {number}",
-      "all": "사진 {count}장",
-      "place": "{number} / {count}",
-      "before": "앞 사진",
-      "next": "다음 사진",
-      "close": "닫기"
+      "all": "사진 {count}장"
     },
     "parcel": {
       "title": "필지",

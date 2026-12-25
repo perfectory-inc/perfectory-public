@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components/Button";
+import { FileTrigger } from "react-aria-components/FileTrigger";
 import { Group } from "react-aria-components/Group";
 import { Input } from "react-aria-components/Input";
 import { Label } from "react-aria-components/Label";
@@ -10,6 +11,9 @@ import { TextField as Base } from "react-aria-components/TextField";
 import { cls } from "../cls";
 import { Button as Press } from "./Button";
 import { checked, type FieldCheck, FieldNote } from "./FieldNote";
+import { IconButton } from "./IconButton";
+import { Text } from "./Text";
+import { useFilePick } from "./useFilePick";
 import { useWritten } from "./written";
 
 export type MultilineTextFieldProps = FieldCheck & {
@@ -112,17 +116,30 @@ type SendFieldProps = Pick<
 > & {
   /** 「보내기」. 빈 글은 보내지 않고 칸으로 돌아온다. 칸을 비우는 것은 화면의 일이다. */
   onSend: () => void;
+  /** 주면 사진도 붙인다. 사진이 있으면 글이 비어도 보낸다. */
+  photos?: {
+    picked: { id: string; src: string }[];
+    /** 고르거나 끌어다 놓은 것, 여러 장. 형식과 수는 받는 쪽이 본다. */
+    onPick: (files: File[]) => void;
+    onRemove: (id: string) => void;
+    /** 고른 사진 위의 안내: 올리면 안 되는 것. */
+    note: string;
+  };
 };
 
 /** 이름은 눈에 보이지 않고, 빈 칸에 무엇을 적을지가 보인다. */
-function SendField({ label, value, onChange, maxLength = 2000, onSend }: SendFieldProps) {
+function SendField({ label, value, onChange, maxLength = 2000, onSend, photos }: SendFieldProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const send = () => {
-    if (value.trim()) onSend();
+    if (value.trim() || photos?.picked.length) onSend();
     // 이어서 적는다. 휴대폰의 자판도 내려가지 않는다.
     box.current?.focus();
   };
-  return (
+  const pick = useFilePick(undefined, (files) => {
+    photos?.onPick(files);
+    box.current?.focus();
+  });
+  const line = (
     <Base
       aria-label={label}
       value={value}
@@ -139,6 +156,16 @@ function SendField({ label, value, onChange, maxLength = 2000, onSend }: SendFie
         send();
       }}
     >
+      {photos ? (
+        <FileTrigger
+          ref={pick.input}
+          allowsMultiple
+          acceptedFileTypes={["image/*"]}
+          onSelect={pick.take}
+        >
+          <IconButton opens icon="camera" size="l" label="사진 고르기" />
+        </FileTrigger>
+      ) : null}
       <TextArea
         ref={box}
         rows={1}
@@ -149,6 +176,38 @@ function SendField({ label, value, onChange, maxLength = 2000, onSend }: SendFie
         보내기
       </Press>
     </Base>
+  );
+  if (!photos) return line;
+  return (
+    <div className={cls("send-photos", { over: pick.over })} {...pick.drop}>
+      {photos.picked.length > 0 ? (
+        <>
+          <Text typography="caption" color="secondary">
+            {photos.note}
+          </Text>
+          <ul aria-label="고른 사진" className="send-photos__row">
+            {photos.picked.map(({ id, src }, at) => (
+              <li key={id} className="send-photos__one">
+                <img src={src} alt="" className="send-photos__image" />
+                <span className="send-photos__remove">
+                  <IconButton
+                    icon="close"
+                    size="s"
+                    variant="float"
+                    label={`사진 ${at + 1} 빼기`}
+                    onPress={() => {
+                      photos.onRemove(id);
+                      box.current?.focus();
+                    }}
+                  />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {line}
+    </div>
   );
 }
 

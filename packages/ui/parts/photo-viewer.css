@@ -1,0 +1,61 @@
+/* 넘기고 맞추는 것은 web/base.css 에 있다. */
+.viewer {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background-color: var(--bg-surface);
+  color: var(--fg-primary);
+}
+
+.viewer__head {
+  display: flex;
+  height: var(--height-top-bar);
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  font-size: var(--text-body-size);
+  font-weight: 600;
+}
+
+.viewer__title {
+  margin-left: 12px;
+  color: var(--fg-tertiary);
+  font-size: var(--text-body-small-size);
+  font-weight: 400;
+}
+
+.viewer__body {
+  position: relative;
+  height: calc(100% - var(--height-top-bar));
+  box-sizing: border-box;
+  padding-bottom: 20px;
+}
+
+.viewer__row {
+  display: flex;
+  height: 100%;
+}
+
+.viewer__one {
+  display: flex;
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  align-items: center;
+  justify-content: center;
+  padding: 0 88px;
+}
+
+.viewer__go {
+  position: absolute;
+  top: 50%;
+  left: 20px;
+}
+
+.viewer__go--next {
+  right: 20px;
+  left: auto;
+}

@@ -9,13 +9,34 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button as Press } from "react-aria-components/Button";
 import { cls } from "../cls";
 import { Button } from "./Button";
+import { IconButton } from "./IconButton";
+import { Menu, type MenuProps } from "./Menu";
+import { PhotoViewer } from "./PhotoViewer";
+
+export type ChatPhoto = {
+  id: string;
+  /** 말풍선에 보이는 작은 그림의 주소. */
+  src: string;
+  /** 큰 그림의 주소. 눌러서 그 차례가 왔을 때만 부른다. */
+  large: string;
+  width: number;
+  height: number;
+};
 
 export type ChatBubble = {
   /** 화면이 만든 번호. 보내는 중인 글과 서버가 받은 글이 같은 번호라야 자리가 튀지 않는다. */
   id: string;
+  /** 사진만 보낸 글이면 비어 있다. */
   text: string;
+  /** 글보다 위에 보인다. */
+  photos?: ChatPhoto[];
+  /** 지운 글. 글과 사진은 사라지고 지웠다는 말만 남는다. */
+  gone?: boolean;
+  /** 이 글에 할 수 있는 일: 신고하기, 지우기. */
+  acts?: MenuProps["items"];
   /** 「오전 10:02」 */
   when: string;
   /** 여럿이 함께 답하는 쪽에서 쓴 사람: 「이도윤 소속공인중개사」. 이어 쓴 글에는 맨 위에 한 번만 보인다. */
@@ -58,6 +79,8 @@ export function ChatBubbles({ who, items, onResend, earlier, about, none }: Chat
   /** 이 글 앞의 것을 이미 불렀다. */
   const asked = useRef<string>(undefined);
   const [fresh, setFresh] = useState(false);
+  const [opened, setOpened] = useState<{ id: string; at: number }>();
+  const shown = items.find(({ id }) => id === opened?.id)?.photos;
   const first = items[0]?.id ?? "";
   const last = items.at(-1);
   const failed = earlier?.failed ?? false;
@@ -154,9 +177,22 @@ export function ChatBubbles({ who, items, onResend, earlier, about, none }: Chat
             by={!said.day && items[at - 1]?.by === said.by ? undefined : said.by}
             who={who}
             onResend={onResend}
+            onOpen={(at) => setOpened({ id: said.id, at })}
           />
         ))}
       </div>
+      {opened && shown ? (
+        <PhotoViewer
+          label={`${who} 대화의 사진`}
+          at={opened.at}
+          onClose={() => setOpened(undefined)}
+          photos={shown.map(({ src, large, width, height }, at) => ({
+            show: (open) => (
+              <img src={open ? large : src} alt={`사진 ${at + 1}`} width={width} height={height} />
+            ),
+          }))}
+        />
+      ) : null}
       {fresh ? (
         <div className="chat__fresh">
           <div className="chat__fresh-button">
@@ -179,34 +215,29 @@ export function ChatBubbles({ who, items, onResend, earlier, about, none }: Chat
   );
 }
 
-function Said({
-  id,
-  text,
-  when,
-  by,
-  mine,
-  read,
-  state,
-  why,
-  day,
-  who,
-  onResend,
-}: ChatBubble & Pick<ChatBubblesProps, "who" | "onResend">) {
-  const failed = state === "failed";
+type SaidProps = ChatBubble &
+  Pick<ChatBubblesProps, "who" | "onResend"> & { onOpen: (at: number) => void };
+
+function Said({ who, onResend, onOpen, ...said }: SaidProps) {
+  const { id, mine, by, day, acts = [], state, why } = said;
   return (
     <div className="chat__item">
       {day ? <p className="chat__day">{day}</p> : null}
       {by ? <p className={cls("chat__by", { mine })}>{by}</p> : null}
       <div className={cls("chat__line", { mine })}>
-        <p className={cls("chat__bubble", { mine })}>
-          <span className="visually-hidden">{mine ? "나" : who}: </span>
-          {text}
-        </p>
-        {failed ? null : (
-          <span className="chat__when">{state ? "보내는 중" : read ? `읽음 ${when}` : when}</span>
-        )}
+        <What {...said} who={who} onOpen={onOpen} />
+        {state === "failed" ? null : <span className="chat__when">{whenOf(said)}</span>}
+        {acts.length > 0 ? (
+          <span className="chat__acts">
+            <Menu
+              label="이 글에서 할 일"
+              trigger={<IconButton opens icon="more" size="s" label="이 글에서 할 일" />}
+              items={acts}
+            />
+          </span>
+        ) : null}
       </div>
-      {failed ? (
+      {state === "failed" ? (
         <div className="chat__failed">
           {why ?? "못 보냈어요"}
           {why ? null : (
@@ -216,6 +247,52 @@ function Said({
           )}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+const whenOf = ({ state, read, gone, when }: ChatBubble) =>
+  state ? "보내는 중" : read && !gone ? `읽음 ${when}` : when;
+
+function What({
+  who,
+  mine,
+  text,
+  photos = [],
+  gone,
+  onOpen,
+}: ChatBubble & Pick<SaidProps, "who" | "onOpen">) {
+  return (
+    <div className={cls("chat__what", { mine })}>
+      <span className="visually-hidden">{mine ? "나" : who}: </span>
+      {photos.length > 0 && !gone ? <Photos photos={photos} onOpen={onOpen} /> : null}
+      {text || gone ? (
+        <p className={cls("chat__bubble", { mine, gone })}>{gone ? "지운 글이에요" : text}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/** 한 장은 제 모양대로, 여러 장은 네모 칸으로. */
+function Photos({ photos, onOpen }: { photos: ChatPhoto[]; onOpen: (at: number) => void }) {
+  const count = photos.length;
+  const look = count === 1 ? "one" : count === 2 || count === 4 ? "two" : "three";
+  return (
+    <div className={cls("chat__photos", { look })}>
+      {photos.map(({ id, src, width, height }, at) => (
+        <Press
+          key={id}
+          aria-label={count > 1 ? `사진 ${count}장 가운데 ${at + 1} 크게 보기` : "사진 크게 보기"}
+          onPress={() => onOpen(at)}
+          // 아주 길거나 넓은 한 장은 가운데만 보인다. 받기 전에도 자리가 있어서 글이 밀리지 않는다.
+          style={{ aspectRatio: count > 1 ? 1 : Math.min(1.8, Math.max(0.75, width / height)) }}
+          className={(state) =>
+            `${cls("pressable", { size: "wide" })} ${cls("chat__photo", {}, state)}`
+          }
+        >
+          <img src={src} alt="" loading="lazy" className="chat__image" />
+        </Press>
+      ))}
     </div>
   );
 }

@@ -25,7 +25,7 @@ export function StoredImage({
   alt: string;
   /** The `sizes` of the slot the photo fills. */
   sizes: string;
-  className: string;
+  className?: string;
 }) {
   const [resized, setResized] = useState(true);
   const webp = photoSrcSet(store, photo, "webp");
