@@ -86,7 +86,7 @@
         "major": 1,
         "revision": 4,
         "schema_version": "foundation-platform.industrial_complex_index.v1",
-        "reason": "lon and lat, optional: the middle of the complex's served boundary, the point search gives the same complex, so a list can put it on a map"
+        "reason": "lon and lat, optional: the middle of the complex's served boundary, the point search gives the same complex, so a list can put it on a map; lot_sales_status, optional: whether its lots are on sale"
       },
       "consumers": [
         {
@@ -140,6 +140,10 @@
             },
             {
               "path": "complexes[].lat",
+              "required": false
+            },
+            {
+              "path": "complexes[].lot_sales_status",
               "required": false
             },
             {
