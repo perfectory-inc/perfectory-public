@@ -1293,6 +1293,19 @@ async fn a_change_rings_the_screens_of_both_sides_and_a_lost_store_has_them_read
             200
         );
         screens[0].hears("conversation", &changed).await?;
+
+        // Written while a screen was cut off, it is read once the screen is open again: it is told to, first.
+        drop(screens.remove(0));
+        let missed = talk
+            .say(&talk.broker, &conversation, "합성 놓친 글")
+            .await?;
+        assert_eq!(missed.0, 200);
+        let mut opened = Screen::open(&rig.app, &talk.buyer, "/v1/me/stream").await?;
+        opened.hears("again", &json!({})).await?;
+        let unread = format!("{PATH}/{conversation}/messages?after=2");
+        let (_, read) = rig.get(&talk.buyer, &unread).await?;
+        assert_eq!(read["messages"].as_array().map(Vec::len), Some(1), "{read}");
+        assert_eq!(read["messages"][0]["text"], "합성 놓친 글");
         store.abort();
         Ok(())
     })
