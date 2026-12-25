@@ -1,44 +1,31 @@
-//! The document's rules on the Spark job's own cases (`test_real_transaction_gold.py`,
-//! `DocumentSparkTest` and `history_coverage`), synthetic codes and PNUs (prefix 99999) only. The
-//! national verdict against the served Gold is what moves the transform; these hold the rules one
-//! day's data may not exercise, and the exact text the document is.
+//! The document's rules and the exact text it is, on synthetic codes and PNUs (prefix 99999) only.
 
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
 use duckdb::Connection;
 use serde_json::{json, Value};
 
-use super::{gold_rows, history_coverage, row_digest_sql, Coverage, CONTENT_COLUMNS};
+use super::{gold_rows, row_digest_sql, CONTENT_COLUMNS, JSON_DOUBLE};
 use crate::real_transaction_placement_stage::place;
 use crate::real_transaction_placement_stage::tests::{
     inference, inputs, pnu, Deal, INDUSTRIAL, OTHER, OTHER_NAME,
 };
-
-fn day(text: &str) -> NaiveDate {
-    NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap_or_default()
-}
-
-fn coverage() -> Vec<Coverage> {
-    vec![Coverage {
-        dataset_slug: "real_transaction_apartment_trade".to_owned(),
-        from_month: Some("2095-05".to_owned()),
-    }]
-}
 
 /// `pnu → (document, transaction_total, place_id, row_digest)`.
 type Documents = BTreeMap<String, (Value, i64, Option<String>, String)>;
 /// One `gold_rows` row as read back.
 type GoldRow = (String, String, i64, Option<String>, String);
 
-/// Places `deals` and builds the Gold rows for 2098-05 with every parcel's place id `P-<pnu>`.
-fn documents(connection: &Connection, scored: bool, as_of: &str) -> anyhow::Result<Documents> {
+/// Places the deals and builds the Gold rows with every parcel's place id `P-<pnu>`.
+fn documents(connection: &Connection, scored: bool) -> anyhow::Result<Documents> {
     place(connection, &inference(scored))?;
     connection.execute_batch(
         "CREATE OR REPLACE TABLE place_ids AS SELECT pnu, 'P-' || pnu AS place_id, \
-         CAST(NULL AS VARCHAR) AS place_unit, CAST(NULL AS VARCHAR) AS place_code_until FROM parcels",
+         CAST(NULL AS VARCHAR) AS place_unit, CAST(NULL AS VARCHAR) AS place_code_until FROM parcels; \
+         CREATE OR REPLACE TABLE factory_lots AS \
+         SELECT pnu FROM land WHERE land_category = '공장용지'",
     )?;
-    gold_rows(connection, day(as_of), &coverage())?;
+    gold_rows(connection)?;
     let rows: Vec<GoldRow> = connection
         .prepare(
             "SELECT pnu, real_transaction_json, transaction_total, place_id, row_digest FROM gold_rows",
@@ -65,163 +52,47 @@ fn rows(deals: &[Deal]) -> Vec<String> {
 }
 
 #[test]
-fn a_dataset_not_whole_says_the_month_it_is_held_from() -> anyhow::Result<()> {
-    let first: BTreeMap<String, String> = [
-        ("real_transaction_industrial_trade", "2090-01"),
-        ("real_transaction_commercial_trade", "2090-01"),
-        ("real_transaction_apartment_trade", "2090-01"),
-        ("real_transaction_apartment_rent", "2091-01"),
-    ]
-    .into_iter()
-    .map(|(a, b)| (a.to_owned(), b.to_owned()))
-    .collect();
-    let mut months: Vec<(&str, String)> = Vec::new();
-    for year in 2090..2099 {
-        for month in 1..=12 {
-            if (year, month) <= (2098, 5) {
-                months.push((
-                    "real_transaction_industrial_trade",
-                    format!("{year}{month:02}"),
-                ));
-            }
-            if (2095..2099).contains(&year) && (year, month) <= (2098, 5) || year == 2094 {
-                months.push((
-                    "real_transaction_commercial_trade",
-                    format!("{year}{month:02}"),
-                ));
-            }
-        }
-    }
-    // An island, not the run, then the run.
-    months.push(("real_transaction_apartment_trade", "209103".to_owned()));
-    for month in 2..=5 {
-        months.push((
-            "real_transaction_apartment_trade",
-            format!("2098{month:02}"),
-        ));
-    }
-    let pairs = |extra: &[(&'static str, &'static str)]| -> Vec<(String, String)> {
-        months
-            .iter()
-            .map(|(d, m)| ((*d).to_owned(), m.clone()))
-            .chain(
-                extra
-                    .iter()
-                    .map(|(d, m)| ((*d).to_owned(), (*m).to_owned())),
-            )
-            .collect()
-    };
-    let all = pairs(&[]);
-    let found = history_coverage(
-        all.iter().map(|(d, m)| (d.as_str(), m.as_str())),
-        &first,
-        day("2098-05-20"),
-        36,
-    )?;
-    let claim = |dataset: &str, month: Option<&str>| Coverage {
-        dataset_slug: dataset.to_owned(),
-        from_month: month.map(str::to_owned),
-    };
-    assert_eq!(
-        found,
-        [
-            // No month at all: the screen says so, never "no deal".
-            claim("real_transaction_apartment_rent", None),
-            // Short of the recent history: its own run's start.
-            claim("real_transaction_apartment_trade", Some("2098-02")),
-            // Deeper than the recent history: the recent history's start.
-            claim("real_transaction_commercial_trade", Some("2095-05")),
-        ]
+fn a_document_is_its_parcels_own_deals_and_nothing_of_its_dong() -> anyhow::Result<()> {
+    let (factory, empty, house, bare) = (
+        pnu(OTHER, 5, 0),
+        pnu(OTHER, 6, 0),
+        pnu(OTHER, 7, 0),
+        pnu(OTHER, 8, 0),
     );
-    // The next month landing (2093-12) changes no claim.
-    let more = pairs(&[("real_transaction_commercial_trade", "209312")]);
-    let again = history_coverage(
-        more.iter().map(|(d, m)| (d.as_str(), m.as_str())),
-        &first,
-        day("2098-05-02"),
-        36,
-    )?;
-    assert_eq!(again[2].from_month.as_deref(), Some("2095-05"));
-    Ok(())
-}
-
-#[test]
-fn a_factory_parcel_carries_its_dongs_factory_deals_masked_ones_too() -> anyhow::Result<()> {
-    let (factory, house) = (pnu(OTHER, 5, 0), pnu(OTHER, 7, 0));
-    let mut own = Deal::new("o-1", OTHER_NAME, "5", "2098-02-01").land(800.0);
-    own.building = Some(400.0);
-    let mut cancelled = Deal::new("c-1", OTHER_NAME, "3**", "2098-04-20");
-    cancelled.cancelled = true;
     let mut home = Deal::new("h-1", OTHER_NAME, "7", "2098-03-01");
     home.dataset = "real_transaction_detached_house_trade".to_owned();
-    let mut field = Deal::new("l-1", OTHER_NAME, "9**", "2098-03-02").land(500.0);
-    field.dataset = "real_transaction_land_trade".to_owned();
     let deals = rows(&[
-        field,
         Deal::new("m-1", OTHER_NAME, "3**", "2098-04-02"),
-        own,
-        cancelled,
-        Deal::new("old", OTHER_NAME, "3**", "2094-01-05"),
+        Deal::new("o-1", OTHER_NAME, "5", "2098-02-01").land(800.0),
         home,
     ]);
     let land = [
         (factory.clone(), "공장용지", 800.0),
+        (empty.clone(), "공장용지", 700.0),
         (house.clone(), "대", 300.0),
+        (bare.clone(), "대", 300.0),
     ];
-    let connection = inputs(&deals, &[], &[factory.clone(), house.clone()], &land, &[])?;
-    let docs = documents(&connection, false, "2098-05-03")?;
-    let (document, total, ..) = &docs[&factory];
-    assert_eq!(*total, 1);
-    let comparables = document["comparables"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let parcels = [factory.clone(), empty.clone(), house.clone(), bare];
+    let docs = documents(&inputs(&deals, &[], &parcels, &land, &[])?, false)?;
+    // The masked deal is on no parcel's document. A factory lot without a deal says so, and any
+    // other parcel without one has no document.
     assert_eq!(
-        comparables
-            .iter()
-            .map(|c| c["jibun_raw"].clone())
+        docs.iter()
+            .map(|(pnu, (_, total, ..))| (pnu.clone(), *total))
             .collect::<Vec<_>>(),
-        [json!("3**"), json!("5")]
+        [(factory.clone(), 1), (empty.clone(), 0), (house, 1)]
     );
     assert_eq!(
-        comparables
-            .iter()
-            .map(|c| c["pnu"].clone())
-            .collect::<Vec<_>>(),
-        [Value::Null, json!(factory)]
+        docs[&empty].0,
+        json!({"transactions": [], "transactions_omitted": 0})
     );
-    let region = document["region"]["datasets"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    // The 공장창고 row alone: a land deal of the 법정동 changes no document but its own parcel's.
-    assert_eq!(region.len(), 1);
-    assert_eq!(region[0]["dataset_slug"], INDUSTRIAL);
-    assert_eq!(
-        (
-            region[0]["deal_count"].clone(),
-            region[0]["cancelled_count"].clone()
-        ),
-        (json!(3), json!(1))
-    );
-    assert_eq!(
-        region[0]["land_price_per_m2_10k_krw"]["median"],
-        json!(56.3)
-    );
-    // A house parcel shows its own deal, no factory comparables and no region row.
-    let (house_doc, house_total, ..) = &docs[&house];
-    assert_eq!(
-        (*house_total, house_doc["comparables"].clone()),
-        (1, json!([]))
-    );
-    assert_eq!(house_doc["region"]["datasets"], json!([]));
+    assert_eq!(docs[&factory].0["transactions"][0]["jibun_raw"], json!("5"));
     Ok(())
 }
 
 #[test]
 fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Result<()> {
-    // The deal is linked to 300 alone; 300-1, of the same 본번, shows nothing of it, and
-    // the dong's comparable names 300 with the link's tier and accuracy.
+    // The deal is linked to 300 alone; 300-1, of the same 본번, shows nothing of it.
     let (pick, neighbour, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 300, 1), pnu(OTHER, 301, 0));
     let deals = rows(&[Deal::new("m-1", OTHER_NAME, "3**", "2098-04-02").land(800.0)]);
     let land = [
@@ -237,7 +108,7 @@ fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Res
         &land,
         &ownership,
     )?;
-    let docs = documents(&connection, true, "2098-05-03")?;
+    let docs = documents(&connection, true)?;
     let (document, total, id, _) = &docs[&pick];
     let deals = document["transactions"]
         .as_array()
@@ -267,54 +138,26 @@ fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Res
         (neighbour_doc["transactions"].clone(), *neighbour_total),
         (json!([]), 0)
     );
-    let comparables = neighbour_doc["comparables"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    assert_eq!(comparables.len(), 1);
-    assert_eq!(
-        (
-            comparables[0]["pnu"].clone(),
-            comparables[0]["place_tier"].clone(),
-            comparables[0]["place_accuracy"].clone()
-        ),
-        (json!(pick), json!("linked"), json!(0.995))
-    );
     Ok(())
 }
 
 #[test]
-fn the_document_is_its_fields_in_order_and_the_digest_holds_content_only() -> anyhow::Result<()> {
+fn the_document_is_its_fields_in_order() -> anyhow::Result<()> {
     let factory = pnu(OTHER, 5, 0);
     let mut big = Deal::new("o-1", OTHER_NAME, "5", "2098-02-01").land(1000.0);
     // A double past 10⁷ is `DuckDB`'s plain text, not Java's exponent.
     big.building = Some(12_345_678.5);
     let deals = rows(&[big]);
     let land = [(factory.clone(), "공장용지", 1000.0)];
-    let first = documents(
-        &inputs(&deals, &[], std::slice::from_ref(&factory), &land, &[])?,
-        false,
-        "2098-05-03",
-    )?;
-    let again = documents(
-        &inputs(&deals, &[], std::slice::from_ref(&factory), &land, &[])?,
-        false,
-        "2098-05-28",
-    )?;
-    assert_eq!(first[&factory].3, again[&factory].3);
     let connection = inputs(&deals, &[], std::slice::from_ref(&factory), &land, &[])?;
-    documents(&connection, false, "2098-05-03")?;
+    documents(&connection, false)?;
     let (text, grade): (String, String) = connection.query_row(
         "SELECT g.real_transaction_json, p.place_identity_grade FROM gold_rows g JOIN placed p USING (pnu)",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let deal =
-        "\"deal_date\":\"2098-02-01\",\"deal_amount_10k_krw\":50000,\"land_area_m2\":1000.0,\
-         \"building_area_m2\":12345678.5,\"land_use\":\"계획관리\",\"building_use\":\"공장\",\
-         \"build_year\":2001,\"jibun_raw\":\"5\"";
     let expected = format!(
-        "{{\"as_of_month\":\"2098-05-01\",\"transactions\":[{{\"dataset_slug\":\"{INDUSTRIAL}\",\
+        "{{\"transactions\":[{{\"dataset_slug\":\"{INDUSTRIAL}\",\
          \"deal_date\":\"2098-02-01\",\"deal_amount_10k_krw\":50000,\"deposit_10k_krw\":null,\
          \"monthly_rent_10k_krw\":null,\"rent_kind\":null,\"building_type\":\"일반\",\"building_use\":\"공장\",\
          \"building_name\":null,\"building_area_m2\":12345678.5,\"building_area_kind\":\"total_floor\",\
@@ -323,15 +166,7 @@ fn the_document_is_its_fields_in_order_and_the_digest_holds_content_only() -> an
          \"dealing_gbn\":\"중개거래\",\"cancelled\":false,\"cancel_date\":null,\
          \"place_identity_grade\":\"{grade}\",\"attached_via\":null,\"place_tier\":null,\
          \"place_accuracy\":null,\"place_accuracy_state\":null,\"place_lots\":null,\"place_area_as_of\":null,\"place_zone_as_of\":null}}],\
-         \"transactions_omitted\":0,\
-         \"comparables\":[{{{deal},\"pnu\":\"{factory}\",\
-         \"place_identity_grade\":\"{grade}\",\"place_tier\":null,\"place_accuracy\":null,\
-         \"place_accuracy_state\":null,\"place_lots\":null}}],\
-         \"comparables_from\":\"2095-05-01\",\"region\":{{\"legal_dong_code\":\"{OTHER}\",\"from\":\"2097-05-01\",\
-         \"datasets\":[{{\"dataset_slug\":\"{INDUSTRIAL}\",\"deal_count\":1,\"cancelled_count\":0,\
-         \"land_price_per_m2_10k_krw\":{{\"p25\":50.0,\"median\":50.0,\"p75\":50.0}},\
-         \"building_price_per_m2_10k_krw\":{{\"p25\":0.0,\"median\":0.0,\"p75\":0.0}}}}]}},\
-         \"coverage\":[{{\"dataset_slug\":\"real_transaction_apartment_trade\",\"from_month\":\"2095-05\"}}]}}"
+         \"transactions_omitted\":0}}"
     );
     assert_eq!(text, expected);
     Ok(())
@@ -403,7 +238,7 @@ fn past_the_document_bound_the_oldest_deals_are_left_out() -> anyhow::Result<()>
         &land,
         &[],
     )?;
-    let docs = documents(&connection, false, "2098-05-03")?;
+    let docs = documents(&connection, false)?;
     let (document, total, ..) = &docs[&factory];
     let kept = document["transactions"]
         .as_array()
@@ -432,5 +267,28 @@ fn past_the_document_bound_the_oldest_deals_are_left_out() -> anyhow::Result<()>
         "{}",
         text.chars().count()
     );
+    Ok(())
+}
+
+#[test]
+fn a_double_is_duckdbs_own_text_and_json() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    connection.execute_batch(JSON_DOUBLE)?;
+    for (value, text) in [
+        (0.0, "0.0"),
+        (12.5, "12.5"),
+        (9_999_999.9, "9999999.9"),
+        (10_000_000.0, "10000000.0"),
+        (12_345_678.9, "12345678.9"),
+        (120_000_000.0, "120000000.0"),
+        (f64::NAN, "\"NaN\""),
+        (f64::INFINITY, "\"Infinity\""),
+    ] {
+        let found: String =
+            connection.query_row("SELECT json_double(CAST(? AS DOUBLE))", [value], |row| {
+                row.get(0)
+            })?;
+        assert_eq!(found, text, "{value}");
+    }
     Ok(())
 }
