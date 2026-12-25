@@ -37,12 +37,16 @@ const ASK_EVERY: Duration = Duration::from_secs(300);
 /// What a copy's record says beside its file: its lane's to know, told in the log as it is.
 type About = serde_json::Map<String, serde_json::Value>;
 
+type Serving = Arc<RwLock<Option<Arc<Opened>>>>;
+
 /// The copy in service, shared by every request, and the one engine every copy is opened on: two copies are open at
 /// once while one takes the other's place, under one memory limit (`open_engine`'s).
 #[derive(Clone)]
 pub struct Copy {
     engine: Arc<Mutex<duckdb::Connection>>,
-    serving: Arc<RwLock<Option<Arc<Opened>>>>,
+    serving: Serving,
+    /// Every kind's copy on the engine, this one's too, in the order they were made.
+    kinds: Arc<Mutex<Vec<Serving>>>,
     opened: Arc<AtomicU64>,
     turns: Arc<Semaphore>,
 }
@@ -51,6 +55,8 @@ pub struct Copy {
 pub struct Opened {
     connection: Mutex<duckdb::Connection>,
     name: String,
+    /// The sha256 of its bytes, by the record it came with.
+    sha256: Option<String>,
 }
 
 impl Drop for Opened {
@@ -134,9 +140,11 @@ impl Drop for StopWithAsker {
 impl Copy {
     /// The engine, with no copy yet.
     pub fn open() -> anyhow::Result<Self> {
+        let serving = Serving::default();
         Ok(Self {
             engine: Arc::new(Mutex::new(open_engine(None, None)?)),
-            serving: Arc::default(),
+            kinds: Arc::new(Mutex::new(vec![Arc::clone(&serving)])),
+            serving,
             opened: Arc::default(),
             turns: Arc::new(Semaphore::new(COPY_READS)),
         })
@@ -145,9 +153,15 @@ impl Copy {
     /// Another kind of copy on the same engine: one memory limit holds every kind, and each has turns of its own.
     #[must_use]
     pub fn beside(&self) -> Self {
+        let serving = Serving::default();
+        self.kinds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Arc::clone(&serving));
         Self {
             engine: Arc::clone(&self.engine),
-            serving: Arc::default(),
+            kinds: Arc::clone(&self.kinds),
+            serving,
             opened: Arc::clone(&self.opened),
             turns: Arc::new(Semaphore::new(BESIDE_READS)),
         }
@@ -166,9 +180,34 @@ impl Copy {
             .clone()
     }
 
-    /// Opens the copy at `path` and serves it from the next request on; the one in service stays when it does not
-    /// open or lacks one of `tables`.
+    /// What every kind's copies in service hold, as one text: it changes when any of them does. Of every kind, not of
+    /// the ones a route reads: a route that reads one more needs no word here. `None` when a copy came with no record.
+    pub fn edition(&self) -> Option<String> {
+        let kinds = self
+            .kinds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let held: Option<Vec<String>> = kinds
+            .iter()
+            .map(|serving| {
+                let opened = serving.read().unwrap_or_else(PoisonError::into_inner);
+                opened
+                    .as_ref()
+                    .map_or_else(|| Some("none".to_owned()), |opened| opened.sha256.clone())
+            })
+            .collect();
+        held.map(|held| held.join(" "))
+    }
+
+    /// Opens the copy at `path`, the record beside it, and serves it from the next request on; the one in service
+    /// stays when it does not open or lacks one of `tables`.
     pub fn serve(&self, path: &Path, tables: &[&str]) -> anyhow::Result<()> {
+        self.serve_as(path, tables, first_record(path).map(|record| record.sha256))
+    }
+
+    /// [`Self::serve`], the copy's bytes known by `sha256`.
+    fn serve_as(&self, path: &Path, tables: &[&str], sha256: Option<String>) -> anyhow::Result<()> {
         // A name of its own for each copy, not ATTACH OR REPLACE: DuckDB does not document what that does to a query
         // running on the copy replaced. A plain clone: `clone_engine`'s would log four lines a request.
         let name = format!("copy_{}", self.opened.fetch_add(1, Ordering::Relaxed));
@@ -186,6 +225,7 @@ impl Copy {
         let opened = Opened {
             connection: Mutex::new(connection),
             name,
+            sha256,
         };
         let connection = opened.connect()?;
         for table in tables {
@@ -213,7 +253,7 @@ pub struct Source {
 /// Takes each newer copy the store's record names, for as long as the service runs. A copy that cannot be taken or
 /// opened is told and asked again; the one in service answers meanwhile.
 pub async fn follow(copy: Copy, source: Source, tables: Vec<String>) {
-    let mut served = first_key(&source.first);
+    let mut served = first_record(&source.first).map(|record| record.key);
     let mut held = source.first.clone();
     let mut asked = tokio::time::interval(ASK_EVERY);
     asked.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -223,9 +263,10 @@ pub async fn follow(copy: Copy, source: Source, tables: Vec<String>) {
             Ok(None) => {}
             Ok(Some((record, path))) => {
                 let (serving, tables, opened) = (copy.clone(), tables.clone(), path.clone());
+                let sha256 = record.sha256.clone();
                 let swapped = tokio::task::spawn_blocking(move || {
                     let tables: Vec<&str> = tables.iter().map(String::as_str).collect();
-                    serving.serve(&opened, &tables)
+                    serving.serve_as(&opened, &tables, Some(sha256))
                 })
                 .await
                 .map_err(anyhow::Error::from)
@@ -259,12 +300,10 @@ pub async fn follow(copy: Copy, source: Source, tables: Vec<String>) {
     }
 }
 
-/// The key of the copy the init left, by the record beside it.
-fn first_key(first: &Path) -> Option<String> {
+/// The record of the copy the init left, beside it.
+fn first_record(first: &Path) -> Option<ServingFile<About>> {
     let record = std::fs::read(first.with_extension("json")).ok()?;
-    serde_json::from_slice::<ServingFile<About>>(&record)
-        .ok()
-        .map(|record| record.key)
+    serde_json::from_slice(&record).ok()
 }
 
 /// The copy the store's record names, taken beside the first, when it is not the `served` one.

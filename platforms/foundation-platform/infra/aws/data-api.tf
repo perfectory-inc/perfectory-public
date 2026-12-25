@@ -169,6 +169,7 @@ resource "aws_ecs_task_definition" "data_api" {
         { name = "FOUNDATION_PLATFORM_DATA_API_COPY_STORE", value = local.contract.collect.work_store.bucket },
         { name = "FOUNDATION_PLATFORM_DATA_API_COPY_REGION", value = local.contract.region },
         { name = "FOUNDATION_PLATFORM_DATA_API_COPY_PREFIX", value = local.data_api.copy_prefix },
+        { name = "FOUNDATION_PLATFORM_DATA_API_RELEASE", value = var.dagster_image },
       ] : variable if trimspace(variable.value) != ""]
       # It takes the index lane's newer copies beside the first while it runs (copy.rs).
       mountPoints = [{ sourceVolume = "serving", containerPath = local.data_api_serving }]
