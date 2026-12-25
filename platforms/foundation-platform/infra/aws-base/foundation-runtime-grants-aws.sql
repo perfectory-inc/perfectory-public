@@ -100,20 +100,23 @@ GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
 GRANT INSERT ON TABLE member.deal_request, member.deal_request_step, member.deal_offer TO foundation_member;
 GRANT UPDATE (version, purpose, conditions, status, end_reason, assigned_to, next_contact_on, worked_at, ended_at,
     notice_version, terms_id) ON TABLE member.deal_request TO foundation_member;
-GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at) ON TABLE member.deal_offer TO foundation_member;
+GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at, by_member) ON TABLE member.deal_offer TO foundation_member;
+-- For which listings an agent was given the owner's number.
+GRANT INSERT ON TABLE member.seller_look TO foundation_member;
 -- A conversation as it stands now, its messages, which are only added to, and what a member is called in one.
 GRANT INSERT ON TABLE member.conversation, member.conversation_message, member.alias TO foundation_member;
-GRANT UPDATE (holder_organization_id, last_number, seeker_read, holder_read, closed_by, blocked_by_seeker, blocked_by_holder,
-    stirred_at) ON TABLE member.conversation TO foundation_member;
+GRANT UPDATE (holder_organization_id, seeker_organization_id, last_number, seeker_read, holder_read, closed_by, blocked_by_seeker,
+    blocked_by_holder, stirred_at) ON TABLE member.conversation TO foundation_member;
 GRANT UPDATE (name) ON TABLE member.alias TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
 GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
 -- Whose a listing is, what a review said of it, what a decision on a report did, what may be sent to a member who asked for
--- help buying, whom a member may write to about one, and what a conversation says of one: six views the listing schema makes for it, and no listing itself.
+-- help buying, whom a member may write to about one, what a conversation says of one, and whose number an agent may be given for one: seven
+-- views the listing schema makes for it, and no listing itself.
 GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase;
 GRANT SELECT ON TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer,
-    listing.contactable, listing.spoken_of TO foundation_member;
+    listing.contactable, listing.spoken_of, listing.seller_to_call TO foundation_member;
 GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member;
 GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
 -- Its read audit: one event per answer that returns a person's values, written to its own

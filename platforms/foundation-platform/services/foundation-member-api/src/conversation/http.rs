@@ -7,7 +7,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use service_shell::{Caller, Json, Member, MemberEvenSuspended, Page, PageQuery, Path, Query};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
@@ -16,7 +16,12 @@ use super::{
     theirs, words, write, Conversation, ConversationMessage, ConversationMessages, MessagesQuery,
     NewMessage, ReadUpTo, Reader, Side, State as Standing, BEGUN_A_DAY,
 };
-use crate::{deal::http::key, refusal::Reason, staff::is_member, Answer, AppState};
+use crate::{
+    deal::{self, http::key},
+    refusal::Reason,
+    staff::is_member,
+    Answer, AppState,
+};
 
 /// 새 대화.
 // No `Debug`: a person's words.
@@ -30,6 +35,14 @@ pub struct NewConversation {
     pub text: String,
 }
 
+/// 어떤 대화들을 볼까.
+#[derive(Clone, Copy, Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ConversationsQuery {
+    /// 이 매물의 것만. 없으면 모두.
+    listing_id: Option<Uuid>,
+}
+
 /// 시작한 대화와 쓴 글.
 // No `Debug`: a person's words.
 #[derive(Serialize, ToSchema)]
@@ -40,7 +53,7 @@ pub struct StartedConversation {
     pub message: ConversationMessage,
 }
 
-/// 매물에 관해 글을 보낸다. 매물을 맡은 중개사무소나 직접 올린 사람에게 간다. 이미 나누던 대화가 있으면 거기에 쓴다.
+/// 매물에 관해 글을 보낸다. 매물을 맡은 중개사무소나 직접 올린 사람에게 간다. 이미 나누던 대화가 있으면 거기에 쓴다. 담당자가 보냈거나 중개를 맡긴 직거래 매물이면 직접 연락했다고(`direct`) 의뢰에 적힌다.
 #[utoipa::path(
     post,
     path = "/v1/me/conversations",
@@ -96,6 +109,13 @@ pub(crate) async fn start(
             .context("a conversation just begun is gone")?
     };
     let writer = Reader::Member(member_id);
+    // Sent again it says nothing new of what they chose, which may be another by now.
+    if store::written(&mut tx, conversation_id, writer, idempotency_key)
+        .await?
+        .is_none()
+    {
+        deal::store::wrote_to_owner(&mut tx, member_id, listing_id).await?;
+    }
     let number = write(&mut tx, writer, conversation_id, &sealed, idempotency_key).await?;
     tx.commit().await?;
     Ok(Json(StartedConversation {
@@ -109,17 +129,19 @@ pub(crate) async fn start(
     get,
     path = "/v1/me/conversations",
     operation_id = "myConversations",
-    params(PageQuery),
+    params(ConversationsQuery, PageQuery),
     responses((status = 200, description = "한 쪽.", body = Page<Conversation>))
 )]
 pub(crate) async fn mine(
     State(state): State<AppState>,
     caller: Caller<MemberEvenSuspended>,
+    Query(ConversationsQuery { listing_id }): Query<ConversationsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<Conversation>>> {
     let after = page.after_as(place)?;
     let mut reads = state.pool.acquire().await?;
-    let rows = store::of_member(&mut reads, caller.member_id, after, page.read()).await?;
+    let rows =
+        store::of_member(&mut reads, caller.member_id, listing_id, after, page.read()).await?;
     drop(reads);
     let rows = page.page(rows, at);
     let reader = Reader::Member(caller.member_id);

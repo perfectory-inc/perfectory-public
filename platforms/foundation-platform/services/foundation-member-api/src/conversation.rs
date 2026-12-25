@@ -2,7 +2,7 @@
 //!
 //! A conversation is about one listing or one request, and has a side who looks for a place and a side who has it. A
 //! business's and an office's is everyone's who is in it. The agents of the brokerage that takes requests read and write
-//! theirs as staff ([`staff`]).
+//! theirs as staff ([`staff`]), and may begin one with who lists a listing themselves, for a buyer who left it to them.
 
 pub mod alias;
 pub mod http;
@@ -43,7 +43,7 @@ pub enum State {
     Closed,
     /// 한쪽이 상대를 차단했다.
     Blocked,
-    /// 멈춤. 한쪽이 지금 답할 수 없다: 정지되었거나 탈퇴한 회원, 영업 중이 아닌 곳, 끝났거나 다시 동의를 기다리는 의뢰.
+    /// 멈춤. 한쪽이 지금 답할 수 없다: 정지되었거나 탈퇴한 회원, 영업 중이 아닌 곳, 끝났거나 다시 동의를 기다리는 의뢰, 매수자가 더는 중개를 맡기지 않은 매물.
     Paused,
 }
 
@@ -88,9 +88,11 @@ pub struct Conversation {
     /// 어느 매물에 관한 대화인가. 의뢰의 대화면 null.
     #[schema(required = true)]
     pub listing: Option<ConversationListing>,
-    /// 어느 의뢰에 관한 대화인가. 매물의 대화면 null.
+    /// 어느 의뢰에 관한 대화인가. 매물의 대화면 null이고, 매수자를 대신한 대화면 직원에게만 나온다.
     #[schema(required = true)]
     pub request: Option<ConversationRequest>,
+    /// 중개법인이 이 매물을 찾는 매수자를 대신해 올린 사람에게 연락한 대화다. 화면은 첫 글 위에 왜 온 연락인지 적는다.
+    pub for_a_buyer: bool,
     /// 상대.
     pub other: ConversationOther,
     /// 마지막 글. 아직 없으면 null.
@@ -300,6 +302,7 @@ async fn all_shown(
             conversation_id: row.conversation_id,
             listing: row.listing.map(|listing| listing.0),
             request: row.request.map(|request| request.0),
+            for_a_buyer: row.for_a_buyer,
             other: ConversationOther {
                 kind: row.other_kind,
                 name: row.other_name,
