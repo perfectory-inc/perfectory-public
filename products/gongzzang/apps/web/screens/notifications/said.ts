@@ -4,7 +4,7 @@ import type { Notification } from "@perfectory/platform/member";
 import type { IconName } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { formatDay } from "@/lib/data/business";
-import { REPORT_REASONS } from "@/lib/listings/report";
+import { reportReasonOf } from "@/lib/listings/report";
 import { ROUTES } from "@/lib/routes";
 
 type Kind = Notification["kind"];
@@ -42,7 +42,7 @@ const ICONS: Record<Kind, IconName> = {
   conversation_message: "chat",
 };
 
-const reasonOf = ({ reason }: Detail) => REPORT_REASONS.find(({ code }) => code === reason);
+const reasonOf = ({ reason }: Detail) => reportReasonOf(reason);
 
 /** 정해진 것에 따라 글이 갈리는 종류와, 어느 글인지. 없으면 `plain`. */
 const CASES: Partial<Record<Kind, (detail: Detail) => string | false | undefined>> = {
