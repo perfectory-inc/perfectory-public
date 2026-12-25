@@ -189,7 +189,8 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
     const fail = (error: unknown) => {
       if (cancelled) return;
       console.warn("[ListingMap] the map could not be built", error);
-      // Without a map the list is everywhere's.
+      // Without a map the list is everywhere's, and a refused one, still there, no longer narrows it.
+      for (const clean of cleanups.splice(0)) clean();
       useMapStore.setState({ box: null, complexes: null });
       setFailed(true);
     };
