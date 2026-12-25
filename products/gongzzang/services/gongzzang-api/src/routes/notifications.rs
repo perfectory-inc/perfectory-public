@@ -16,7 +16,7 @@ use super::members::{client, refused, Members};
 use crate::http::problem::{problem, ProblemResponse};
 
 /// 회원 서비스가 아는 알림 종류.
-const KINDS: [&str; 15] = [
+const KINDS: [&str; 16] = [
     "listing_approved",
     "listing_rejected",
     "listing_report_decided",

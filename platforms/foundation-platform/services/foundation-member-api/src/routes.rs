@@ -267,6 +267,10 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             staff_doors.deals.clone(),
             routes!(conversation::staff::list),
         )
+        .route(
+            staff_doors.deals.clone(),
+            routes!(conversation::staff::shown),
+        )
         .route(staff_doors.deals, routes!(conversation::staff::messages))
         .route(
             staff_doors.agents.clone(),
