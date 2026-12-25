@@ -37,8 +37,12 @@ fn both_tools_have_a_version_banner_the_bake_checks() -> anyhow::Result<()> {
         stderr: Vec::new(),
     };
     let gdal = contract.images.gdal.version_banner.as_deref();
-    ensure_banner("ogr2ogr", &said("GDAL 3.10.2, released 2025/02/11\n"), gdal)?;
-    assert!(ensure_banner("ogr2ogr", &said("GDAL 3.11.0, released 2025/05/09\n"), gdal).is_err());
+    let banner = format!(
+        "{} \"Name\", released 2026/12/07\n",
+        gdal.unwrap_or_default()
+    );
+    ensure_banner("ogr2ogr", &said(&banner), gdal)?;
+    assert!(ensure_banner("ogr2ogr", &said("GDAL 3.9.0, released 2024/05/07\n"), gdal).is_err());
     let tippecanoe = contract.images.tippecanoe.version_banner.as_deref();
     ensure_banner("tippecanoe", &said("tippecanoe v2.79.0\n"), tippecanoe)?;
     assert!(ensure_banner("tippecanoe", &said("tippecanoe v2.80.0\n"), None).is_err());

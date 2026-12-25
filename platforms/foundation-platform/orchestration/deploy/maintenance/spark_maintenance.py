@@ -5,7 +5,7 @@ task's program, started by the AWS code location's maintenance assets through Da
 The run's plan comes as the Pipes session's extras: the tables, the steps in the contract's order and each step's
 values. The catalog's client comes from the task's environment, which the task's execution role fills from the
 maintenance principal's slot; Spark reaches storage only with the credentials the catalog vends per table. Every step
-is an upstream procedure or DDL of Iceberg 1.12 for Spark 3.5: rewrite_data_files, rewrite_manifests,
+is an upstream procedure or DDL of Iceberg 1.12 for Spark 4.1: rewrite_data_files, rewrite_manifests,
 CREATE TAG ... RETAIN, the input pins' CREATE OR REPLACE TAG and DROP TAG, expire_snapshots (with no age argument: the table's history.expire.* properties, which the
 catalog's reconciler writes) and remove_orphan_files with prefix listing.
 

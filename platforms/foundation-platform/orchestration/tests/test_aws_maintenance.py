@@ -78,8 +78,8 @@ class TheContractIsTheOneSource(unittest.TestCase):
     def test_the_image_is_the_pinned_stock_spark_with_the_contracts_iceberg_and_pipes_only(self):
         dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.maintenance").read_text(encoding="utf-8")
         pins = json.loads((ROOT / "tools" / "technology-versions.contract.json").read_text(encoding="utf-8"))
-        image = "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu"
-        self.assertIn(f"FROM {image}@{pins['container_images'][image]}\n", dockerfile)
+        image = "apache/spark:4.1.4-scala2.13-java17-python3-ubuntu"
+        self.assertIn(f"FROM {image}@{pins['container_images'][image]} AS spark\n", dockerfile)
         version = CONTRACT["aws"]["iceberg_version"]
         self.assertEqual(re.findall(r"https://repo1\.maven\.org/maven2/org/apache/iceberg/[^/]+/([^/]+)/", dockerfile),
                          [version, version])
