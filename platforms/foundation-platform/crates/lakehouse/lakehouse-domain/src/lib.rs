@@ -47,7 +47,6 @@ mod onbid_public_auction;
 mod parcel_marker;
 mod parcel_number_change_history;
 mod parcel_panel;
-mod place_filter_attribute;
 mod real_estate_broker;
 mod real_transaction;
 mod real_transaction_region_stats;
@@ -163,7 +162,6 @@ pub use lakehouse::{
 };
 pub use land_past_official_price::SILVER_LAND_PAST_OFFICIAL_PRICE;
 pub use parcel_marker::GOLD_PARCEL_MARKER;
-pub use place_filter_attribute::GOLD_PLACE_FILTER_ATTRIBUTE;
 pub use real_estate_broker::{SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE};
 pub use search_name::GOLD_SEARCH_NAME;
 pub use unit_official_price::{SILVER_UNIT_OFFICIAL_PRICE, SILVER_UNIT_OFFICIAL_PRICE_VERSIONS};

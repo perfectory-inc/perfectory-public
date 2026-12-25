@@ -6,9 +6,7 @@ lake-migrate-history <namespace.table> (a migrated-state table with its history)
 lake-compare <basin namespace.table> <lakekeeper namespace.table> [시도 code] (T17 of a rebuild, W109e); lake-probe-drop;
 lake-takeover-accounting <basin namespace.table> <lakekeeper namespace.table> (each one-side key of the 실거래 takeover
 by its cause, W129);
-lake-release-sets [moved|namespace.table,...] [skip] (the releases each catalog holds of each table, T17's first check);
-lake-filter-attributes <시도[,시도|all...]> (the filter table per 시도, its queries' timings per scope and the first 시도's tiles'
-sizes).
+lake-release-sets [moved|namespace.table,...] [skip] (the releases each catalog holds of each table, T17's first check).
 The tables the steps make live in ACCEPTANCE_NAMESPACE only, never in a namespace the
 warehouse declares, and
 lake-probe-drop removes that namespace with every table and file in it right after, so the reconciler finds no drift.
@@ -1286,15 +1284,6 @@ def step_lake_diff_batch(tables="moved", skip="", limit="5"):
     check("T17 batch: every table PASS", 0, len(failing), failing=failing)
 
 
-def extension_load_sql(name):
-    """The LOAD statement of one pinned extension the image carries, for a step that needs one the session leaves out
-    (spatial: lake-filter-attributes)."""
-    with open(EXTENSIONS_CONTRACT, encoding="utf-8") as file:
-        distribution = json.load(file)["distributions"][name]
-    machine = f"{platform.system().lower()}-{platform.machine()}"
-    return f"LOAD '{RELEASE_EXTENSIONS}/{distribution['platforms'][machine]['file']['name']}'"
-
-
 def measured(steps, *args):
     """A read-only measurement of measure.py on a session of both catalogs (measure.lake_session)."""
     session = measure.lake_session(duckdb_connect, attach_both, TABLE_CONTRACTS)
@@ -1308,8 +1297,6 @@ STEPS = {
     "lake-place-inference-shape": lambda: measured(measure.step_lake_place_inference_shape),
     "lake-table-history": lambda table, group=None: measured(measure.step_lake_table_history, table, group),
     "lake-court-unit-area": lambda: measured(measure.step_lake_court_unit_area),
-    "lake-filter-attributes": lambda scope: measured(measure.step_lake_filter_attributes, scope,
-                                                    extension_load_sql("spatial")),
     "lake-mints": lambda count, workers="50", table="silver.w109_smoke": step_lake_mints(count, workers, table),
     "lake-migrate": lambda source: step_lake_migrate(source),
     "lake-migrate-history": lambda target: step_lake_migrate_history(target),
