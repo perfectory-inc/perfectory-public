@@ -74,26 +74,26 @@ pub(crate) async fn start(
     if !is_member(&mut tx, member_id).await? {
         return Err(Reason::NoSuchMember.into());
     }
-    let conversation_id = match store::begun(&mut tx, member_id, listing_id).await? {
-        Some(conversation_id) => conversation_id,
-        None => {
-            let contact = store::contact(&mut tx, member_id, listing_id)
-                .await?
-                .ok_or(Reason::NoSuchListing)?;
-            if contact.own {
-                return Err(Reason::OwnListing.into());
-            }
-            if contact.broker {
-                return Err(Reason::BrokerBeginsNone.into());
-            }
-            if store::begun_today(&mut tx, member_id).await? >= BEGUN_A_DAY {
-                return Err(Reason::TooManyConversations.into());
-            }
-            store::begin(&mut tx, member_id, listing_id, &contact).await?;
-            store::begun(&mut tx, member_id, listing_id)
-                .await?
-                .context("a conversation just begun is gone")?
+    let begun = store::begun(&mut tx, member_id, listing_id).await?;
+    let conversation_id = if let Some(conversation_id) = begun {
+        conversation_id
+    } else {
+        let contact = store::contact(&mut tx, member_id, listing_id)
+            .await?
+            .ok_or(Reason::NoSuchListing)?;
+        if contact.own {
+            return Err(Reason::OwnListing.into());
         }
+        if contact.broker {
+            return Err(Reason::BrokerBeginsNone.into());
+        }
+        if store::begun_today(&mut tx, member_id).await? >= BEGUN_A_DAY {
+            return Err(Reason::TooManyConversations.into());
+        }
+        store::begin(&mut tx, member_id, listing_id, &contact).await?;
+        store::begun(&mut tx, member_id, listing_id)
+            .await?
+            .context("a conversation just begun is gone")?
     };
     let writer = Reader::Member(member_id);
     let number = write(&mut tx, writer, conversation_id, &sealed, idempotency_key).await?;
