@@ -187,7 +187,7 @@
                 ]
               },
               "place_tier": {
-                "description": "For a scored deal (inferred_score): linked when the measured precision (Wilson lower bound) of the probability band its best candidate falls in reaches the contract's precision_bar (this parcel, or a bundle's, is the deal's); candidate otherwise, and this parcel is one of the deal's listed candidates; null otherwise.",
+                "description": "For a scored deal (inferred_score): linked when the measured precision (Wilson lower bound) of the probability band its best candidate falls in reaches the contract's precision_bar (this parcel, or a bundle's, is the deal's); sole when that band does not but the deal has one candidate, whose area is the deal's: an estimate, counted as this parcel's deal; candidate otherwise: the deal may be on this parcel, one of place_candidate_count, and is counted on none; null for a deal not scored.",
                 "type": [
                   "string",
                   "null"
@@ -208,7 +208,7 @@
                 ]
               },
               "place_lots": {
-                "description": "For a scored deal linked to a bundle (parcels sold together on one day): every parcel of the bundle, this one among them; null otherwise.",
+                "description": "For a scored deal whose candidate is a bundle (parcels sold together on one day): every parcel of the bundle, this one among them; null otherwise.",
                 "type": [
                   "array",
                   "null"
@@ -229,6 +229,13 @@
                 "description": "For a scored deal: the reference day of the land register the candidate's 용도지역 was compared from; with deal_date it says how far apart the two were.",
                 "type": [
                   "string",
+                  "null"
+                ]
+              },
+              "place_candidate_count": {
+                "description": "For a scored deal: how many candidates it has (a bundle is one), those over the contract's max_candidates counted too; 1 when linked or sole. Null for a deal that was not scored.",
+                "type": [
+                  "integer",
                   "null"
                 ]
               },
