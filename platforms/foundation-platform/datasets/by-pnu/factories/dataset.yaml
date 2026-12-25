@@ -5,5 +5,5 @@ split: sido
 reads:
   factories:
     table: silver.registered_factory
-    columns: [company_name, complex_name, products]
+    columns: [company_name, complex_name, products, pnu_basis]
 sql: document.sql

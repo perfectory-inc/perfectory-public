@@ -24,13 +24,14 @@ fn folder() -> anyhow::Result<&'static DatasetStage> {
 /// The factories a document lists.
 const RECORD_BOUND: u32 = 50;
 
-/// One factory row: edition, loaded at, then the PNU, 회사명, 단지명 and 생산품 as SQL literals.
-type Factory<'a> = [&'a str; 6];
+/// One factory row: edition, loaded at, then the PNU, 회사명, 단지명, 생산품 and why it stands on the parcel
+/// as SQL literals.
+type Factory<'a> = [&'a str; 7];
 
 fn factory(line: usize, row: Factory<'_>) -> String {
-    let [edition, ingested, pnu, company, complex, products] = row;
+    let [edition, ingested, pnu, company, complex, products, basis] = row;
     format!(
-        "({pnu}, {company}, {complex}, {products}, 'synthetic:bronze/{edition}.zip', {line}, \
+        "({pnu}, {company}, {complex}, {products}, {basis}, 'synthetic:bronze/{edition}.zip', {line}, \
          '{edition}', TIMESTAMP '{ingested}')"
     )
 }
@@ -51,7 +52,7 @@ fn load(connection: &Connection, factories: &[Factory<'_>]) -> anyhow::Result<()
          INSERT INTO silver_legal_dong_code_change VALUES \
            ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x'); \
          CREATE OR REPLACE TABLE silver_registered_factory (pnu VARCHAR, company_name VARCHAR, \
-           complex_name VARCHAR, products VARCHAR, source_record_id VARCHAR, source_line_number INTEGER, \
+           complex_name VARCHAR, products VARCHAR, pnu_basis VARCHAR, source_record_id VARCHAR, source_line_number INTEGER, \
            source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP); \
          INSERT INTO silver_registered_factory VALUES {rows};"
     ))?;
@@ -92,10 +93,27 @@ fn factories() -> Vec<Factory<'static>> {
             "'나공업'",
             "' 제1단지 '",
             "'부품'",
+            "'road_address_representative'",
         ],
-        [NEWEST, "2099-12-31", site, "'가정밀'", "''", "'금형'"],
-        // The same factory listed twice (its own 순번): one factory.
-        [NEWEST, "2099-12-31", site, "'가정밀'", "''", "' 금형'"],
+        [
+            NEWEST,
+            "2099-12-31",
+            site,
+            "'가정밀'",
+            "''",
+            "'금형'",
+            "'road_address_representative'",
+        ],
+        // The same factory listed twice (its own 순번): one factory, the lot its own by one of them.
+        [
+            NEWEST,
+            "2099-12-31",
+            site,
+            "'가정밀'",
+            "''",
+            "' 금형'",
+            "'road_address'",
+        ],
         // Under the code a reorganization renumbered into the served 10300.
         [
             NEWEST,
@@ -104,6 +122,7 @@ fn factories() -> Vec<Factory<'static>> {
             "' 다산업 '",
             "NULL",
             "'x'",
+            "'road_address'",
         ],
         // A PNU the served edition does not hold, and a row the address placed nowhere.
         [
@@ -113,10 +132,19 @@ fn factories() -> Vec<Factory<'static>> {
             "'라'",
             "NULL",
             "NULL",
+            "'road_address'",
         ],
-        [NEWEST, "2099-12-31", "NULL", "'마'", "NULL", "NULL"],
+        [NEWEST, "2099-12-31", "NULL", "'마'", "NULL", "NULL", "NULL"],
         // An older 기준일 loaded later is not the newest edition.
-        ["20990630", "2100-01-01", site, "'바'", "NULL", "NULL"],
+        [
+            "20990630",
+            "2100-01-01",
+            site,
+            "'바'",
+            "NULL",
+            "NULL",
+            "'road_address'",
+        ],
     ]
 }
 
@@ -155,14 +183,14 @@ fn a_document_is_spark_s_bytes_by_name_with_blanks_null_and_the_place_id() -> an
     let pnus: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
     assert_eq!(pnus, [SITE_PNU, MOVED_PNU]);
     let (_, document, total, place_id, digest) = &rows[0];
-    let expected = "{\"records\":[{\"company_name\":\"가정밀\",\"complex_name\":null,\"products\":\"금형\"},\
-                    {\"company_name\":\"나공업\",\"complex_name\":\"제1단지\",\"products\":\"부품\"}]}";
+    let expected = "{\"records\":[{\"company_name\":\"가정밀\",\"complex_name\":null,\"products\":\"금형\",\"representative_lot\":false},\
+                    {\"company_name\":\"나공업\",\"complex_name\":\"제1단지\",\"products\":\"부품\",\"representative_lot\":true}]}";
     assert_eq!(document, expected);
     assert_eq!(*total, 2);
     // The lane's `spark_held_test`: exactly the registered schema's fields, as
     // the deleted Spark job's test held it.
     let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../contracts/schema-registry/parcel_factories_by_pnu/1/1.schema.json"
+        "../../../../../../contracts/schema-registry/parcel_factories_by_pnu/1/2.schema.json"
     ))?;
     let (mut recorded, mut written) = (
         std::collections::BTreeSet::new(),
@@ -192,7 +220,7 @@ fn a_document_is_spark_s_bytes_by_name_with_blanks_null_and_the_place_id() -> an
     assert_eq!(
         (document.as_str(), *total, place_id),
         (
-            "{\"records\":[{\"company_name\":\"다산업\",\"complex_name\":null,\"products\":\"x\"}]}",
+            "{\"records\":[{\"company_name\":\"다산업\",\"complex_name\":null,\"products\":\"x\",\"representative_lot\":false}]}",
             1,
             &None
         )
@@ -243,6 +271,7 @@ fn a_parcel_keeps_the_first_factories_by_name_up_to_the_bound_and_counts_all() -
                 name.as_str(),
                 "NULL",
                 "NULL",
+                "'road_address'",
             ]
         })
         .collect();
@@ -290,8 +319,16 @@ fn a_partial_run_names_the_pnus_whose_factories_parcels_or_place_ids_changed() -
     let mut newer: Vec<_> = factories()
         .into_iter()
         .filter(|row| row[3] != "'나공업'")
-        .map(|[_, _, pnu, company, complex, products]| {
-            ["20991232", "2100-01-02", pnu, company, complex, products]
+        .map(|[_, _, pnu, company, complex, products, basis]| {
+            [
+                "20991232",
+                "2100-01-02",
+                pnu,
+                company,
+                complex,
+                products,
+                basis,
+            ]
         })
         .collect();
     newer.truncate(4);

@@ -22,7 +22,7 @@ pub const LANE_DOCUMENT_SCHEMAS: &[(&str, &str)] = &[
     ("parcel-court-auction", include_str!("../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/12.schema.json")),
     ("parcel-demolitions", include_str!("../../../../contracts/schema-registry/parcel_demolitions_by_pnu/1/1.schema.json")),
     ("parcel-energy", include_str!("../../../../contracts/schema-registry/parcel_energy_by_pnu/1/1.schema.json")),
-    ("parcel-factories", include_str!("../../../../contracts/schema-registry/parcel_factories_by_pnu/1/1.schema.json")),
+    ("parcel-factories", include_str!("../../../../contracts/schema-registry/parcel_factories_by_pnu/1/2.schema.json")),
     ("parcel-forest-ledger", include_str!("../../../../contracts/schema-registry/parcel_forest_ledger_by_pnu/1/2.schema.json")),
     ("parcel-land-rights", include_str!("../../../../contracts/schema-registry/parcel_land_rights_by_pnu/1/1.schema.json")),
     ("parcel-nearby", include_str!("../../../../contracts/schema-registry/parcel_nearby_by_pnu/1/1.schema.json")),

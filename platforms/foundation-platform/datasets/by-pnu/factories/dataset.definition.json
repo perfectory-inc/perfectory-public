@@ -172,9 +172,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 1,
+        "revision": 2,
         "schema_version": "foundation-platform.parcel_factories_by_pnu.v1",
-        "reason": "the first document: the registered factories whose 공장주소 resolves to the parcel (회사명, 단지명, 생산품), from the newest edition of silver.registered_factory"
+        "reason": "representative_lot: a factory whose road address spans several lots stands on the address's representative one, and the reader is told so"
       },
       "consumers": [
         {
@@ -239,6 +239,10 @@
             },
             {
               "path": "factories.records[].products",
+              "required": false
+            },
+            {
+              "path": "factories.records[].representative_lot",
               "required": false
             },
             {
