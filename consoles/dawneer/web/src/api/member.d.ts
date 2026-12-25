@@ -224,7 +224,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 상대를 차단한다. 풀 때까지 서로 글을 쓸 수 없다. 매수자를 대신한 중개법인의 대화(`for_a_buyer`)면 그 중개법인의 연락을 그만 받는다: 다른 매수자를 대신한 대화도 모두 막히고, 번호도 나가지 않고, 나의 사업자의 매물에 중개를 맡길 수 없다. 매수자가 직접 보내는 글은 그대로 온다. */
+        /** 상대를 차단한다. 풀 때까지 서로 글을 쓸 수 없다. 앞으로 만나기로 한 약속은 취소되고 상대가 안다. 매수자를 대신한 중개법인의 대화(`for_a_buyer`)면 그 중개법인의 연락을 그만 받는다: 다른 매수자를 대신한 대화도 모두 막히고, 번호도 나가지 않고, 나의 사업자의 매물에 중개를 맡길 수 없다. 매수자가 직접 보내는 글은 그대로 온다. */
         post: operations["blockConversation"];
         delete?: never;
         options?: never;
@@ -241,7 +241,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 대화를 닫는다. 읽을 수는 있고, 다시 열 때까지 서로 글을 쓸 수 없다. */
+        /** 대화를 닫는다. 읽을 수는 있고, 다시 열 때까지 서로 글을 쓸 수 없다. 앞으로 만나기로 한 약속은 취소되고 상대가 안다. */
         post: operations["closeConversation"];
         delete?: never;
         options?: never;
@@ -277,7 +277,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** 내가 쓴 글을 지운다. 보낸 지 24시간 안에만 되고, 사진까지 양쪽에서 바로 사라진다. 내용은 30일 동안 잠가 두고, 그 사이 상대가 신고하면 직원이 본다. 화면은 지우기 전에 이것을 한 줄로 알린다. 이미 지운 글이면 아무 일도 없다. */
+        /** 내가 쓴 글을 지운다. 만나자고 한 글이면 그 약속은 취소된다. 보낸 지 24시간 안에만 되고, 사진까지 양쪽에서 바로 사라진다. 내용은 30일 동안 잠가 두고, 그 사이 상대가 신고하면 직원이 본다. 화면은 지우기 전에 이것을 한 줄로 알린다. 이미 지운 글이면 아무 일도 없다. */
         delete: operations["unsendMessage"];
         options?: never;
         head?: never;
@@ -380,6 +380,57 @@ export interface paths {
         put?: never;
         /** 내가 한 차단을 푼다. 매수자를 대신한 중개법인의 대화면 그 중개법인의 연락을 모두 다시 받는다. */
         post: operations["unblockConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 만나자고 한다. 만날 때와 곳이 글로 남고, 상대가 좋다고 하면 정해진다. 앞의 제안에 아직 답이 없으면 이것이 대신하고, 이미 정해진 약속은 상대가 새 제안에 좋다고 할 때까지 그대로다. */
+        post: operations["proposeVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/visits/{number}/agree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 상대가 만나자고 한 것에 좋다고 한다. 앞서 정해진 약속이 있으면 이것이 대신한다. 이미 정해졌으면 아무 일도 없다. */
+        post: operations["agreeVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/visits/{number}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 약속이나 제안을 취소한다. 상대의 제안이면 거절이 된다. 이미 취소되었으면 아무 일도 없다. */
+        post: operations["cancelVisit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1264,6 +1315,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/conversations/{conversation_id}/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 담당자가 만나자고 한다. 회원의 것과 같다. */
+        post: operations["staffProposeVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversations/{conversation_id}/visits/{number}/agree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 담당자가 상대의 제안에 좋다고 한다. 회원의 것과 같다. */
+        post: operations["staffAgreeVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversations/{conversation_id}/visits/{number}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 담당자가 약속이나 제안을 취소한다. 회원의 것과 같다. */
+        post: operations["staffCancelVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/deal-assignees/{staff_id}/release": {
         parameters: {
             query?: never;
@@ -1973,6 +2075,21 @@ export interface components {
             /** @description 역할. */
             role: components["schemas"]["MembershipRole"];
         };
+        /** @description 정해진 약속. */
+        ComingVisit: {
+            /**
+             * Format: int32
+             * @description 제안한 글의 순번.
+             */
+            number: number;
+            /** @description 만날 곳. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null. */
+            place: string | null;
+            /**
+             * Format: date-time
+             * @description 만나는 때.
+             */
+            starts_at: string;
+        };
         /** @description 견준 것 하나. 저장하지 않고 볼 때 견준다. */
         Compared: {
             /**
@@ -2131,6 +2248,7 @@ export interface components {
              * @description 상대가 쓴 글 가운데 읽지 않은 수.
              */
             unread: number;
+            visit: null | components["schemas"]["ComingVisit"];
         };
         /** @description 중개사무소에서 글을 쓰거나 담당하는 사람. */
         ConversationAuthor: {
@@ -2178,6 +2296,7 @@ export interface components {
             text: string;
             /** @description 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다. `text` 와 `photos` 는 비어 있다. 지운 지 30일이 지나면 그 순번이 빈다. */
             unsent: boolean;
+            visit: null | components["schemas"]["MessageVisit"];
         };
         /** @description 한 대화의 글들, 순번 차례로. */
         ConversationMessages: {
@@ -2198,6 +2317,8 @@ export interface components {
             state: components["schemas"]["ConversationState"];
             /** @description 이 대화에서 지금까지 지운 글의 순번 모두, 이 답에 없는 글의 것도. 화면은 이미 받아 둔 글도 이것을 보고 지운다. */
             unsent: number[];
+            /** @description 이 대화의 약속 모두의 지금 상태, 제안한 차례대로. 화면은 이미 받아 둔 글의 것도 이것을 보고 고친다. */
+            visits: components["schemas"]["ConversationVisit"][];
         };
         /** @description 대화의 상대. */
         ConversationOther: {
@@ -2321,6 +2442,21 @@ export interface components {
          * @enum {string}
          */
         ConversationState: "open" | "closed" | "blocked" | "paused";
+        /** @description 약속 하나. */
+        ConversationVisit: {
+            /**
+             * Format: int32
+             * @description 제안한 글의 순번.
+             */
+            number: number;
+            /**
+             * Format: date-time
+             * @description 만나는 때.
+             */
+            starts_at: string;
+            /** @description 지금 상태. */
+            state: components["schemas"]["VisitState"];
+        };
         /**
          * @description 상대가 누구인가.
          * @enum {string}
@@ -3051,6 +3187,7 @@ export interface components {
             text: string | null;
             /** @description 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다. `text` 는 비고 `photos` 는 0이다. */
             unsent: boolean;
+            visit: null | components["schemas"]["MessageVisit"];
         };
         /** @description 사무소가 제안한 매물 하나. */
         LeadProposal: {
@@ -3205,6 +3342,21 @@ export interface components {
          * @enum {string}
          */
         MembershipRole: "representative" | "broker" | "assistant";
+        /** @description 글이 약속에 관해 한 일. */
+        MessageVisit: {
+            /**
+             * Format: int32
+             * @description 약속: 제안한 글의 순번. 제안한 글이면 자기 순번이다.
+             */
+            number: number;
+            /**
+             * Format: date-time
+             * @description 만나는 때.
+             */
+            starts_at: string;
+            /** @description 한 일. */
+            step: components["schemas"]["VisitStep"];
+        };
         /** @description 내가 올린 서류 하나. 읽기는 뒤에서 하므로 `state` 가 `waiting`·`reading` 인 동안 다시 묻는다. */
         MyDocument: {
             certificate: null | components["schemas"]["CertificateReading"];
@@ -3408,6 +3560,16 @@ export interface components {
              */
             until: string | null;
         };
+        /** @description 새 약속. */
+        NewVisit: {
+            /** @description 만날 곳. 화면은 매물의 주소를 먼저 적어 둔다. */
+            place: string;
+            /**
+             * Format: date-time
+             * @description 만나는 때. 지금보다 뒤이고 1년 안이다. 1초 아래는 버린다.
+             */
+            starts_at: string;
+        };
         /** @description 회원에게 온 알림 하나. 무엇에 관한 것인지 id 와 종류, 무엇이 정해졌는지만 싣고, 이름·연락처는 싣지 않는다. */
         Notification: {
             /**
@@ -3453,10 +3615,10 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 국세청 기록에서 내 사업자번호가 본점 번호로 합쳐져 본점 번호로 다시 인증해야 함(대상은 그 사업자, 한 번만. 소속과 매물은 그대로다), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 공개된 매물을 아직 내놓고 있는지 물음(직거래는 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나), 물었는데 오래 답이 없어 매물이 안 보이게 됨(같음), 직원이 내 매물을 내림, 직원이 내린 것을 거두어 매물이 돌아옴, 신고로 막힌 게시를 직원이 풀어 줌(막혔던 구성원 모두), 공장을 아직 찾는지 물음(의뢰한 회원에게, 답할 때까지 한 번), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 국세청 기록에서 내 사업자번호가 본점 번호로 합쳐져 본점 번호로 다시 인증해야 함(대상은 그 사업자, 한 번만. 소속과 매물은 그대로다), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 공개된 매물을 아직 내놓고 있는지 물음(직거래는 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나), 물었는데 오래 답이 없어 매물이 안 보이게 됨(같음), 직원이 내 매물을 내림, 직원이 내린 것을 거두어 매물이 돌아옴, 신고로 막힌 게시를 직원이 풀어 줌(막혔던 구성원 모두), 공장을 아직 찾는지 물음(의뢰한 회원에게, 답할 때까지 한 번), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번), 정해진 방문 약속이 하루 남음, 한 시간 남음(양쪽에 한 번씩).
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_number_merged" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "deal_lead_new" | "deal_proposed" | "deal_proposal_sent" | "listing_asked" | "listing_lapsed" | "listing_removed" | "listing_restored" | "posting_restriction_lifted" | "deal_still_looking" | "conversation_message";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_number_merged" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "deal_lead_new" | "deal_proposed" | "deal_proposal_sent" | "listing_asked" | "listing_lapsed" | "listing_removed" | "listing_restored" | "posting_restriction_lifted" | "deal_still_looking" | "conversation_message" | "visit_in_a_day" | "visit_in_an_hour";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
@@ -3609,6 +3771,7 @@ export interface components {
                  * @description 상대가 쓴 글 가운데 읽지 않은 수.
                  */
                 unread: number;
+                visit: null | components["schemas"]["ComingVisit"];
             }[];
             /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
             next_page_token: string | null;
@@ -4726,6 +4889,16 @@ export interface components {
             /** @description The field, `a.b[0]` for one inside another. */
             field: string;
         };
+        /**
+         * @description 약속의 지금 상태.
+         * @enum {string}
+         */
+        VisitState: "proposed" | "agreed" | "cancelled" | "changed";
+        /**
+         * @description 약속에 관한 글이 한 일.
+         * @enum {string}
+         */
+        VisitStep: "proposed" | "agreed" | "cancelled";
     };
     responses: never;
     parameters: never;
@@ -6120,6 +6293,197 @@ export interface operations {
             };
             /** @description 나의 대화가 아니다(`no_such_conversation`). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    proposeVisit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 화면이 제안마다 만든 UUID. 같은 값으로 다시 보내면 처음 쓴 글이 온다. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewVisit"];
+            };
+        };
+        responses: {
+            /** @description 제안한 글. `text` 는 만날 곳이다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMessage"];
+                };
+            };
+            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 사무소의 중개보조원은 읽기만 한다(`brokers_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지난 때거나 1년보다 뒤거나, 만날 곳이 비었거나 200자가 넘는다(`visit_invalid`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    agreeVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+                /** @description 제안한 글의 순번. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 약속이 정해진 대화. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description 사무소의 중개보조원은 읽기만 한다(`brokers_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 나의 대화가 아니거나(`no_such_conversation`), 그런 제안이 없다(`no_such_visit`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 취소되었거나 다른 제안으로 바뀌었거나 시간이 지났다(`visit_over`). 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 우리 쪽이 한 제안이다(`own_visit`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+                /** @description 제안한 글의 순번. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 약속을 취소한 대화. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description 사무소의 중개보조원은 읽기만 한다(`brokers_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 나의 대화가 아니거나(`no_such_conversation`), 그런 제안이 없다(`no_such_visit`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 다른 제안으로 바뀌었거나 시간이 지났다(`visit_over`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8847,6 +9211,197 @@ export interface operations {
             };
             /** @description 중개법인의 대화가 아니다(`no_such_conversation`). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffProposeVisit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 화면이 제안마다 만든 UUID. 같은 값으로 다시 보내면 처음 쓴 글이 온다. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewVisit"];
+            };
+        };
+        responses: {
+            /** @description 제안한 글. `text` 는 만날 곳이다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMessage"];
+                };
+            };
+            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개법인의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지난 때거나 1년보다 뒤거나, 만날 곳이 비었거나 200자가 넘는다(`visit_invalid`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffAgreeVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+                /** @description 제안한 글의 순번. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 약속이 정해진 대화. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description 회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개법인의 대화가 아니거나(`no_such_conversation`), 그런 제안이 없다(`no_such_visit`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 취소되었거나 다른 제안으로 바뀌었거나 시간이 지났다(`visit_over`). 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 우리 쪽이 한 제안이다(`own_visit`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffCancelVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+                /** @description 제안한 글의 순번. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 약속을 취소한 대화. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description 회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개법인의 대화가 아니거나(`no_such_conversation`), 그런 제안이 없다(`no_such_visit`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 다른 제안으로 바뀌었거나 시간이 지났다(`visit_over`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
