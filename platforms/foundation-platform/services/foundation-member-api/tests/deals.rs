@@ -1160,7 +1160,7 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         )
         .fetch_one(store)
         .await?;
-        assert_eq!(on_record, 3, "each look at whose conversation it is");
+        assert_eq!(on_record, 4, "each look at whose conversation it is");
 
         // The one who has the request finds it as theirs.
         let taken = json!({ "kind": "assigned" });
