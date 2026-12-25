@@ -26,6 +26,7 @@ import { Slot } from "@/parts/board";
 import { Seen, Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
 import { shortTownOf } from "../find/listing-card";
+import { isNotMember, JoinInstead } from "../frame/join-first";
 import { MapBoard } from "../frame/map-board";
 import { useOnMap } from "../frame/use-on-map";
 import { useBusiness, useOffice } from "../me/use-business";
@@ -104,7 +105,11 @@ function ListPanel({ on }: { readonly on: string | undefined }) {
     ? [
         {
           id: "failed",
-          children: <Failed title={t("failed")} onAgain={() => void mine.refetch()} />,
+          children: isNotMember(mine.error) ? (
+            <JoinInstead />
+          ) : (
+            <Failed title={t("failed")} onAgain={() => void mine.refetch()} />
+          ),
         },
       ]
     : rows.length === 0

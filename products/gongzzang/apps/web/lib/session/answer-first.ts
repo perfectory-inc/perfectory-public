@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { firstToAnswer, type Membership, readMembership } from "@/lib/data/membership";
 import { memberClient } from "@/lib/platform/server";
 import { ROUTES } from "@/lib/routes";
-import { sanitizeReturnTo } from "@/lib/url";
+import { sanitizeReturnTo, toAnswer } from "@/lib/url";
 
 /**
  * 먼저 답할 것을 묻는 화면(`here`)이 맞는지 봐요. 아니면 답할 화면으로, 답할 것이 없으면 하던 곳(`returnTo`, 없으면
@@ -21,7 +21,3 @@ export async function answerFirst(
   if (first !== here) redirect((first ? toAnswer(first, next) : next) as Route);
   return { membership, next };
 }
-
-/** 답하고 나면 `next` 로 돌아오는 주소. */
-export const toAnswer = (first: string, next: string): string =>
-  `${first}?${new URLSearchParams({ returnTo: next })}`;

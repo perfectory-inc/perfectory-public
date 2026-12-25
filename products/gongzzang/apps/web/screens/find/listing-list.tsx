@@ -23,6 +23,7 @@ import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
 import { Seen } from "@/parts/card";
 import { useToldCard } from "../deals/told-card";
+import { isNotMember, JoinInstead } from "../frame/join-first";
 import { useListingCard } from "./listing-card";
 
 type Cards = NonNullable<PanelProps<ListingSort>["cards"]>;
@@ -86,8 +87,10 @@ export function useListingCards(): { readonly cards: Cards; readonly failed: boo
 
 const asCard = (id: string, children: React.ReactNode): PanelCard => ({ id, children });
 
-export function Failed({ again }: { readonly again: () => void }) {
+/** `of` 는 회원만 읽는 목록의 오류: 가입 전이라 거절됐으면 다시 읽기 대신 가입하러 가요. */
+export function Failed({ again, of }: { readonly again: () => void; readonly of?: unknown }) {
   const t = useTranslations("find.list");
+  if (isNotMember(of)) return <JoinInstead />;
   return (
     <Result
       failed

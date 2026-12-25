@@ -15,6 +15,7 @@ import type { ListingView } from "@/lib/listings/platform";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
 import { useSignedIn } from "@/lib/session/signed-in";
+import { isNotMember, useAskToJoin } from "../frame/join-first";
 import { HowToContact } from "./how";
 
 /**
@@ -34,6 +35,7 @@ export function useContacting(
   const router = useRouter();
   const { push } = usePanelStack();
   const signedIn = useSignedIn();
+  const askToJoin = useAskToJoin();
   const [asking, setAsking] = useState(false);
   const { listing_id: id } = listing;
   const direct = listing.transaction_method === "direct";
@@ -51,7 +53,8 @@ export function useContacting(
     return { button: null, note: null, ask: undefined };
   }
   const go = () => router.push(ROUTES.me.newTalk(id) as Route);
-  const press = notice && !talk.data ? () => setAsking(true) : go;
+  const start = notice && !talk.data ? () => setAsking(true) : go;
+  const press = isNotMember(memberships.error) ? askToJoin : start;
   return {
     button: (
       <Button block size="l" onPress={press}>

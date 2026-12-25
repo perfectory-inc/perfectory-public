@@ -3,15 +3,27 @@
 
 import { Button, Panel, PanelSection, Result, Skeleton } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
+import { isNotMember, JoinInstead } from "./join-first";
 
-type Wait = { readonly loading: boolean; readonly failed: boolean; readonly again: () => void };
+type Wait = {
+  readonly loading: boolean;
+  readonly failed: boolean;
+  readonly again: () => void;
+  readonly error?: unknown;
+};
 
 /** 질의 하나를 기다리는 것으로. */
 export const waitOn = (read: {
   isPending: boolean;
   isError: boolean;
   refetch: () => unknown;
-}): Wait => ({ loading: read.isPending, failed: read.isError, again: () => void read.refetch() });
+  error?: unknown;
+}): Wait => ({
+  loading: read.isPending,
+  failed: read.isError,
+  again: () => void read.refetch(),
+  error: read.error,
+});
 
 /** 판이 읽는 동안과, 읽지 못했거나 볼 것이 없을 때의 판. */
 export function WaitingPanel({
@@ -32,6 +44,8 @@ export function WaitingPanel({
       <PanelSection>
         {read.loading ? (
           <Skeleton size="block" />
+        ) : isNotMember(read.error) ? (
+          <JoinInstead />
         ) : read.failed ? (
           <Result
             failed

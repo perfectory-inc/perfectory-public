@@ -7,6 +7,7 @@ import { useInterest } from "@/lib/data/interests";
 import { usePostPage } from "@/lib/http/post-page";
 import { API } from "@/lib/routes";
 import { useSignedIn } from "@/lib/session/signed-in";
+import { isNotMember, useAskToJoin } from "../frame/join-first";
 
 export const TARGETS = { listing: "listing", complex: "industrial_complex" } as const;
 
@@ -26,10 +27,15 @@ export function Heart({
   const t = useTranslations(`find.heart.${of}`);
   const signedIn = useSignedIn();
   const { post } = usePostPage();
-  const { on, readAgain, toggle } = useInterest({ target_kind: TARGETS[of], target_id: id });
+  const askToJoin = useAskToJoin();
+  const kept = useInterest({ target_kind: TARGETS[of], target_id: id });
+  const { on, toggle } = kept;
+  const notMember = isNotMember(kept.error);
+  const readAgain = notMember ? undefined : kept.readAgain;
   const press = () => {
     const { pathname, search } = window.location;
     if (!signedIn) return post(API.auth.login, { returnTo: `${pathname}${search}` });
+    if (notMember) return askToJoin();
     if (readAgain) return void readAgain();
     if (on === undefined) return;
     toggle.mutate(!on, {
