@@ -70,10 +70,7 @@ pub(crate) const BUILDING_PROFILE_BUILD: KindBuild = KindBuild {
     lane: Serves::Table("gold.building_profile"),
     replaced: "gold.building_panel",
     job: "build-building-profile-versions",
-    partitioning: Partitioning::Sido {
-        stage: &BUILDING_PROFILE,
-        per_sido_commits: false,
-    },
+    partitioning: Partitioning::FolderAtOnce("by-pnu/building-profile"),
 };
 
 /// Lane 6: the owners.

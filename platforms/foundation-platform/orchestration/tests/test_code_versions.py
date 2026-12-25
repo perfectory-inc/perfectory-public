@@ -171,9 +171,9 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                 self.assertTrue(found["entry"], f"{name} resolves to no Rust module")
                 build = lane.get("environment", {}).get(code_versions.SELECTOR)
                 if build in folders:
-                    # Its own folder and nothing of another's: an edit of one builds no other again.
+                    # Its own folder, the functions it names, and nothing of another's: an edit of one builds no other again.
                     self.assertEqual({str(pathlib.PurePosixPath(path).parent) for path in found["entry"]
-                                      if path.startswith("datasets/")}, {f"datasets/{folders[build]}"})
+                                      if path.startswith("datasets/")} - {"datasets/functions"}, {f"datasets/{folders[build]}"})
                     self.assertIn(f"datasets/{folders[build]}/document.sql", found["entry"])
                     # A contract file the folder names shapes its rows as its SQL does.
                     self.assertEqual("config/land-categories.contract.json" in found["entry"],

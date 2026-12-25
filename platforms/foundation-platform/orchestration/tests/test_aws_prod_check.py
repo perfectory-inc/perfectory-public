@@ -1064,11 +1064,14 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
 
     def test_a_rehearsal_which_commits_nothing_has_three_runs_a_day(self):
         job = "gold_building_profile_versions_build_rehearsal"
+        platform = json.loads(json.dumps(CONTRACT))
+        platform["checks"]["launch"]["lanes"]["gold_building_profile_versions_build"] = {
+            "scope": "whole", "jobs": ["rehearsal"], "max_cost_usd": 0.1, "approved": "synthetic"}
         for before, launched in ((2, True), (3, False)):
             today = [{"runId": f"r{n}", "jobName": job, "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0, "tags": []}
                      for n in range(before)]
             code, _, sent = self.launch({"lane": "gold_building_profile_versions_build", "job": "rehearsal", "approved": True,
-                                         "reason": "compare"}, today=today, jobs=[job])
+                                         "reason": "compare"}, today=today, jobs=[job], platform=platform)
             self.assertEqual(code == 0, launched, before)
             self.assertEqual(prod_check.LAUNCH_MUTATION in [payload["query"] for payload in sent], launched, before)
 
