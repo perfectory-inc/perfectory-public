@@ -1059,6 +1059,7 @@ async fn a_card_says_its_hoists_and_the_agent_what_else_is_on_the_parcel() -> Te
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
 async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_consent_stand(
 ) -> TestResult {
     run_in_production_database("deal_talk", |admin| async move {
