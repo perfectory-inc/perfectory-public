@@ -24,7 +24,7 @@ import { accountRefusal, undone } from "../lib/staffAccounts";
 import { Failed } from "../parts/Failed";
 
 const ACCOUNTS = ["staff-accounts"];
-const REASON = { memo: "이유", memoHelp: "기록에 남습니다" };
+const REASON = { memo: "이유", memoHelp: "기록에 남습니다. 다른 사람이 부탁했으면 그 이름도 적어 주세요" };
 
 /** A link shown once: an invitation's, or a new password's. An invitation without one is for a password already set. */
 type Shown = { for: "invite" | "password"; name: string; link: string | null; until: string | null };
