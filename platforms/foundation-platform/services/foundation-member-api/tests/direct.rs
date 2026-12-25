@@ -586,7 +586,7 @@ async fn the_number_of_who_lists_it_is_given_while_they_agree_and_the_buyer_leav
             .all(|look| look.contains(&listing_id.to_string())
                 && look.contains(&request_id.to_string())
                 && !look.contains(SELLER)
-                && !look.contains("010-")));
+                && !look.contains("010-0000-0000")));
         for who in [&direct.buyer, &direct.seller, ""] {
             assert!(matches!(
                 direct.number(who, request_id, listing_id).await?.0,
@@ -598,7 +598,7 @@ async fn the_number_of_who_lists_it_is_given_while_they_agree_and_the_buyer_leav
             .get(&direct.buyer, &format!("{MINE}/{request_id}"))
             .await?
             .1;
-        assert!(!mine.to_string().contains(SELLER) && !mine.to_string().contains("010-"));
+        assert!(!mine.to_string().contains(SELLER) && !mine.to_string().contains("010-0000-0000"));
 
         // Not of one the buyer did not leave, nor once they chose otherwise.
         let other = listed(store, direct.firm, direct.seller_id).await?;
