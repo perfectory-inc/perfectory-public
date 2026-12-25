@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::kind_versions_stage::{load_region, partial_for_test, spool};
+use crate::nearby_facilities::STORE_H3_RESOLUTION;
 
 const EDITION: &str = "synthetic__parcel-209906";
 const FIRST: &str = "9999910100100010000";

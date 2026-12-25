@@ -249,6 +249,11 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
     assert_eq!(one["recent"].as_array().map(Vec::len), Some(2));
     let (_, _, whole) = get(&app, "/v1/factory-deals?complex_ids=c2").await?;
     assert_eq!(whole["years"], both["years"], "a 읍 is all its 리");
+    // The same figures asked for by the 법정동 itself.
+    for (code, of_complex) in [("9999910001", &one), ("9999910000", &whole)] {
+        let uri = format!("/v1/factory-deals?legal_dong_code={code}");
+        assert_eq!(&get(&app, &uri).await?.2, of_complex);
+    }
     // Its 법정동 is known and no deal was reported there, which is not a 법정동 nobody knows.
     let (_, _, no_deal) = get(&app, "/v1/factory-deals?complex_ids=c3").await?;
     assert_eq!(no_deal["regions"].as_array().map(Vec::len), Some(1));
@@ -268,9 +273,20 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
         serde_json::json!({"regions": [], "regions_partial": false, "years": [], "recent": []});
     let (_, _, unknown) = get(&app, "/v1/factory-deals?complex_ids=none").await?;
     assert_eq!(unknown, nothing);
-    for wrong in ["", "c1,,c2", &vec!["c"; 101].join(",")] {
-        let uri = format!("/v1/factory-deals?complex_ids={wrong}");
-        assert_eq!(get(&app, &uri).await?.0, StatusCode::BAD_REQUEST);
+    let (_, _, no_such_dong) = get(&app, "/v1/factory-deals?legal_dong_code=9999960000").await?;
+    assert_eq!(no_such_dong, nothing);
+    let too_many = format!("complex_ids={}", vec!["c"; 101].join(","));
+    for wrong in [
+        "",
+        "complex_ids=",
+        "complex_ids=c1,,c2",
+        &too_many,
+        "legal_dong_code=99999",
+        "legal_dong_code=999991000x",
+        "complex_ids=c1&legal_dong_code=9999910001",
+    ] {
+        let uri = format!("/v1/factory-deals?{wrong}");
+        assert_eq!(get(&app, &uri).await?.0, StatusCode::BAD_REQUEST, "{uri}");
     }
     // Before the deals' lane has run once.
     let (before, _dir) = service_with(copied)?;
@@ -281,6 +297,83 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
         (&none_yet["years"], &none_yet["recent"]),
         (&nothing["years"], &nothing["recent"])
     );
+    Ok(())
+}
+
+/// The facilities' file: `p2` stands at (36.1235, 127.1235), under 시군구 99999.
+fn write_facilities(dir: &tempfile::TempDir) -> Outcome {
+    use foundation_publisher_silver::nearby_facilities::store_cells_around;
+    let around = store_cells_around(36.1235, 127.1235)?;
+    let far = store_cells_around(36.5, 127.1235)?;
+    duckdb::Connection::open(dir.path().join("nearby.duckdb"))?.execute_batch(&format!(
+        "CREATE TABLE nearby_facilities AS SELECT * FROM (VALUES \
+           ('airport', 'b', '나공항', NULL, 37.1235::DOUBLE, 127.1235::DOUBLE), \
+           ('airport', 'a', '가공항', NULL, 37.1235, 127.1235), \
+           ('school', 'east', '동쪽', '초등학교', 36.1235, 127.1239), \
+           ('school', 'north', '북쪽', '중학교', 36.12385, 127.1235), \
+           ('university', 'u', NULL, '대학교', 36.1235, 127.1235)) AS t(kind, row_key, name, detail, lat, lon); \
+         CREATE TABLE nearby_store_cells (cell UBIGINT, stores BIGINT); \
+         INSERT INTO nearby_store_cells VALUES ({}, 3), ({}, 4), ({}, 50); \
+         CREATE TABLE nearby_highway_access_points AS \
+           SELECT '99999' AS sigungu, '가상선' AS route_name, printf('%02d IC', n) AS facility_name FROM range(1, 24) AS t(n) \
+           UNION ALL SELECT '99998', '다른선', '다른 IC';",
+        around[0], around[18], far[0]
+    ))?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn what_is_near_a_parcel_is_measured_when_asked() -> Outcome {
+    // The parcel was under another 시군구's code before: its access points are those of the code in force.
+    let (_, dir) = state_with(
+        "UPDATE place_versions SET current_code = '99998' || substr(current_code, 6) \
+         WHERE place_id = 'p2' AND version_seq = 1;",
+    )?;
+    write_facilities(&dir)?;
+    let app = router(AppState::open(&settings_of(&dir, None))?);
+    let (status, _, near) = get(&app, "/v1/places/p2/nearby").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(near["located"], true);
+    // 0.0004 of a degree east is 36 m here and 0.00035 north 39: the nearer in metres, not in degrees. Two airports
+    // at one point: the smaller key.
+    assert_eq!(
+        near["nearest"],
+        serde_json::json!([
+            {"kind": "airport", "name": "가공항", "detail": null, "distance_m": 110_971},
+            {"kind": "school", "name": "동쪽", "detail": "초등학교", "distance_m": 36},
+            {"kind": "university", "name": null, "detail": "대학교", "distance_m": 0}
+        ])
+    );
+    assert_eq!(near["store_count"], 7);
+    let access = &near["highway_access_points"];
+    assert_eq!(access["total"], 23);
+    assert_eq!(access["records"].as_array().map(Vec::len), Some(20));
+    assert_eq!(
+        access["records"][0],
+        serde_json::json!({"route_name": "가상선", "facility_name": "01 IC"})
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_parcel_whose_point_is_not_known_does_not_say_nothing_is_near() -> Outcome {
+    let (_, dir) = state_with("")?;
+    write_facilities(&dir)?;
+    let app = router(AppState::open(&settings_of(&dir, None))?);
+    let (status, _, unknown) = get(&app, "/v1/places/p1/nearby").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(unknown["located"], false);
+    assert_eq!(unknown["nearest"], serde_json::json!([]));
+    assert!(unknown["store_count"].is_null());
+    assert_eq!(unknown["highway_access_points"]["total"], 23);
+    for absent in ["none", "p3"] {
+        let uri = format!("/v1/places/{absent}/nearby");
+        assert_eq!(get(&app, &uri).await?.0, StatusCode::NOT_FOUND);
+    }
+    // Before the lane has run once.
+    let (before, _dir) = service()?;
+    let asked = get(&before, "/v1/places/p2/nearby").await?;
+    assert_eq!(asked.0, StatusCode::SERVICE_UNAVAILABLE);
     Ok(())
 }
 
@@ -733,16 +826,18 @@ async fn ask_again(
     Ok((answer.status(), tag))
 }
 
-/// An answer is made of the registry's copy and the deals': a new one of either, or the deals' first, changes it.
+/// An answer is made of the registry's copy, the deals' and the facilities': a new one of any, or a first one, changes
+/// it.
 #[tokio::test]
-async fn an_answer_held_is_unchanged_until_either_copy_is_a_new_one() -> Outcome {
+async fn an_answer_held_is_unchanged_until_a_copy_is_a_new_one() -> Outcome {
     let uri = "/v1/factory-deals?complex_ids=c1";
     let (_, dir) = state_with(
         "CREATE TABLE complex_regions AS SELECT * FROM (VALUES ('c1', '9999910001')) AS t(complex_id, code);",
     )?;
-    let (parcels, deals) = (
+    let (parcels, deals, nearby) = (
         dir.path().join("parcels.duckdb"),
         dir.path().join("deals.duckdb"),
+        dir.path().join("nearby.duckdb"),
     );
     let app = || -> Result<Router, Box<dyn Error>> {
         Ok(router(AppState::open(&settings_of(&dir, None))?))
@@ -769,7 +864,16 @@ async fn an_answer_held_is_unchanged_until_either_copy_is_a_new_one() -> Outcome
         (&deals, "deals-1"),
         (&deals, "deals-2"),
         (&parcels, "parcels-2"),
+        (&nearby, "nearby-1"),
+        (&nearby, "nearby-2"),
     ] {
+        if sha256 == "nearby-1" {
+            duckdb::Connection::open(&nearby)?.execute_batch(
+                "CREATE TABLE nearby_facilities (kind VARCHAR); \
+                 CREATE TABLE nearby_store_cells (cell UBIGINT); \
+                 CREATE TABLE nearby_highway_access_points (sigungu VARCHAR);",
+            )?;
+        }
         write_record(copy, sha256)?;
         let (status, tag) = ask_again(&app()?, uri, &held).await?;
         assert_eq!(status, StatusCode::OK, "{sha256} is a new copy");

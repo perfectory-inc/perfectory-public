@@ -102,6 +102,7 @@ mod lineage_review_queue_versions_build;
 mod lineage_steward_fold;
 mod map_edit_fold_lane;
 mod map_edit_handoff_export;
+mod nearby_facilities_sync;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
 mod parcel_number_gate;
@@ -311,6 +312,8 @@ enum Command {
     SyncSearchNames,
     #[command(name = "sync-factory-deals")]
     SyncFactoryDeals,
+    #[command(name = "sync-nearby-facilities")]
+    SyncNearbyFacilities,
     #[command(name = "init-search-serving")]
     InitSearchServing,
     #[command(name = "build-unit-official-price-versions")]
@@ -692,6 +695,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildPlaceIdVersions => Box::pin(place_id_versions_build::run()),
         Command::SyncSearchNames => Box::pin(search_name_index_sync::run()),
         Command::SyncFactoryDeals => Box::pin(factory_deals_sync::run()),
+        Command::SyncNearbyFacilities => Box::pin(nearby_facilities_sync::run()),
         Command::InitSearchServing => Box::pin(search_serving_init::run()),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())

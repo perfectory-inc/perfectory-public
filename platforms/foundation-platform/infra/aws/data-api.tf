@@ -227,29 +227,36 @@ data "aws_iam_policy_document" "data_api_copy_writer" {
   }
 }
 
-# The factory deals' file (contract data_api.deals_lane): its lane writes that one kind of file of the scope all, and no
-# other copy.
-resource "aws_iam_role_policy" "data_api_deals_writer" {
-  name   = "data-api-deals"
-  role   = aws_iam_role.lane[local.data_api.deals_lane].id
-  policy = data.aws_iam_policy_document.data_api_deals_writer.json
+# The nation's files beside the copy (contract data_api.file_lanes): each lane writes its one kind of file of the scope
+# all, and no other copy.
+resource "aws_iam_role_policy" "data_api_file_writer" {
+  for_each = local.data_api.file_lanes
+  name     = "data-api-${each.key}"
+  role     = aws_iam_role.lane[each.value].id
+  policy   = data.aws_iam_policy_document.data_api_file_writer[each.key].json
 }
 
-data "aws_iam_policy_document" "data_api_deals_writer" {
+moved {
+  from = aws_iam_role_policy.data_api_deals_writer
+  to   = aws_iam_role_policy.data_api_file_writer["deals"]
+}
+
+data "aws_iam_policy_document" "data_api_file_writer" {
+  for_each = local.data_api.file_lanes
   statement {
-    sid       = "ListTheDeals"
+    sid       = "ListTheFile"
     actions   = ["s3:ListBucket"]
     resources = [local.work_bucket]
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["${local.data_api.copy_prefix}all/deals*"]
+      values   = ["${local.data_api.copy_prefix}all/${each.key}*"]
     }
   }
   statement {
-    sid       = "WriteTheDeals"
+    sid       = "WriteTheFile"
     actions   = ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
-    resources = ["${local.work_bucket}/${local.data_api.copy_prefix}all/deals*"]
+    resources = ["${local.work_bucket}/${local.data_api.copy_prefix}all/${each.key}*"]
   }
 }
 
