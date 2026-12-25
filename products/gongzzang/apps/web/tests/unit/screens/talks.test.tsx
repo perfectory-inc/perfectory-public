@@ -38,6 +38,7 @@ const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
   },
   mine_to_open: false,
   other: { kind: "brokerage", name: "합성 중개", changed_at: null },
+  read_only: false,
   request: null,
   state: "open",
   unread: 2,
@@ -64,6 +65,7 @@ beforeEach(() => {
     mine_to_open: false,
     more: false,
     other_read: 1,
+    read_only: false,
     state: "open",
   };
   write = (text) => Response.json(said(3, text, true));
@@ -125,6 +127,13 @@ describe("목록", () => {
     expect(router.push).toHaveBeenLastCalledWith("/me/contact/c1");
   });
 
+  it("읽기만 하는 분의 목록에는 안 읽은 수가 없어요", async () => {
+    talks = [talkOf({ read_only: true })];
+    show(<Contact>{null}</Contact>);
+    await screen.findByRole("button", { name: "합성 중개, 합성: 아직 있어요" });
+    expect(screen.queryByText("2")).toBeNull();
+  });
+
   it("중개사무소는 내 의뢰 대신 함께 읽는다는 말을 봐요", async () => {
     memberships = [membership("brokerage")];
     show(<Contact>{null}</Contact>);
@@ -163,6 +172,16 @@ describe("대화", () => {
     expect(await screen.findByText(T.talk.shut.closedByOther)).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: T.talk.act.reopen })).toBeNull();
+  });
+
+  it("중개보조원은 읽기만 하고, 쓰는 칸도 메뉴도 없이 누가 답하는지 봐요", async () => {
+    talk = talkOf({ read_only: true });
+    page = { ...page, read_only: true };
+    open();
+    expect(await screen.findByText("합성: 아직 있어요")).toBeTruthy();
+    expect(screen.getByText(T.talk.shut.readOnly)).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: T.talk.more })).toBeNull();
   });
 
   it("내가 닫은 대화는 다시 열어요", async () => {

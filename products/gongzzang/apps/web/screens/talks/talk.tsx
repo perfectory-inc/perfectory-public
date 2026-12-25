@@ -61,9 +61,10 @@ function Open({
   const t = useTranslations("talks.talk");
   const { name } = useOther()(talk);
   const { read, lines, earlier, say, again } = useSaid(talk.conversation_id);
-  const { state, mine_to_open: mine } = read.data ?? talk;
+  const now = read.data ?? talk;
+  const { state, mine_to_open: mine } = now;
   const { bubbles, unsaid } = useBubbles(talk, lines, read.data);
-  const suspended = useMembership()?.state === "suspended";
+  const { watching, why } = shutOf(now, useMembership()?.state === "suspended");
   const turning = useTurning(talk, state, mine);
   if (!read.data) return <WaitingPanel title={name} way={way} read={waitOn(read)} />;
   return (
@@ -71,19 +72,17 @@ function Open({
       label={t("of", { who: name })}
       title={name}
       {...way}
-      actions={!suspended && turning.menu}
+      actions={!watching && turning.menu}
       ask={turning.ask}
       note={
-        (suspended || state !== "open" || unsaid) && (
+        (why || unsaid) && (
           <Stack gap="8">
             {unsaid && <Alert icon="person">{t("changedNote")}</Alert>}
-            {(suspended || state !== "open") && (
-              <Alert icon="lock">{suspended ? t("held") : t(`shut.${shutBy(state, mine)}`)}</Alert>
-            )}
+            {why && <Alert icon="lock">{t(`shut.${why}`)}</Alert>}
           </Stack>
         )
       }
-      footer={!suspended && (state === "open" ? <Write onSay={say} /> : turning.back)}
+      footer={!watching && (state === "open" ? <Write onSay={say} /> : turning.back)}
     >
       <ChatBubbles
         who={name}
@@ -125,10 +124,22 @@ function Write({ onSay }: { readonly onSay: (text: string) => void }) {
   );
 }
 
-/** 상대가 차단한 것은 말하지 않아요. */
-function shutBy(state: Exclude<Conversation["state"], "open"> | "open", mine: boolean) {
-  if (state === "closed") return mine ? "closed" : "closedByOther";
-  return state === "blocked" && mine ? "blocked" : "paused";
+/** 쓸 수 없는 까닭(`why`)과, 읽기만 하는 사람인지(`watching`). 상대가 차단한 것은 말하지 않아요. */
+function shutOf(
+  {
+    state,
+    mine_to_open: mine,
+    read_only,
+  }: Pick<Conversation, "state" | "mine_to_open" | "read_only">,
+  suspended: boolean,
+) {
+  if (suspended) return { watching: true, why: "held" } as const;
+  if (read_only) return { watching: true, why: "readOnly" } as const;
+  if (state === "open") return { watching: false, why: undefined } as const;
+  if (state === "closed") {
+    return { watching: false, why: mine ? "closed" : "closedByOther" } as const;
+  }
+  return { watching: false, why: state === "blocked" && mine ? "blocked" : "paused" } as const;
 }
 
 /** 대화를 닫고 여는 것과 차단: 머리의 메뉴와, 닫힌 대화를 되돌리는 큰 단추. */
