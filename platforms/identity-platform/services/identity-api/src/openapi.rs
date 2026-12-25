@@ -8,8 +8,8 @@ use utoipa::{Modify, OpenApi as OpenApiDerive};
 use crate::error::ApiErrorResponse;
 use crate::routes::staff_accounts::{
     ChangeStaffRolesRequest, InviteStaffRequest, InviteStaffResponse, InviteSteps,
-    PasswordLinkResponse, StaffAccount, StaffAccounts, StaffChangeReason, StaffName, StaffNames,
-    StepResult,
+    PasswordLinkResponse, RenameStaffRequest, StaffAccount, StaffAccounts, StaffChangeReason,
+    StaffName, StaffNames, StepResult,
 };
 use crate::routes::{HealthResponse, ReadinessResponse};
 use crate::staff_accounts::{StaffRole, StaffState};
@@ -38,6 +38,7 @@ use identity_contracts::{
         crate::routes::staff_accounts::list,
         crate::routes::staff_accounts::invite,
         crate::routes::staff_accounts::change_roles,
+        crate::routes::staff_accounts::rename,
         crate::routes::staff_accounts::deactivate,
         crate::routes::staff_accounts::password_link,
         crate::routes::staff_accounts::names
@@ -56,6 +57,7 @@ use identity_contracts::{
         PolicyDecisionResponse,
         PrincipalId,
         ReadinessResponse,
+        RenameStaffRequest,
         ResourceAction,
         StaffAccount,
         StaffAccounts,

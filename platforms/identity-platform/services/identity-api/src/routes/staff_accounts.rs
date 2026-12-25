@@ -113,6 +113,14 @@ pub struct ChangeStaffRolesRequest {
     reason: String,
 }
 
+/// What a person is called, and why.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenameStaffRequest {
+    name: String,
+    reason: String,
+}
+
 /// Why it is done.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -246,6 +254,40 @@ pub async fn change_roles(
         user_id,
         roles: request.roles,
         revision: request.revision,
+    };
+    let done = state
+        .staff_accounts
+        .change(actor, change, request.reason)
+        .await?;
+    account(done).map(Json)
+}
+
+#[utoipa::path(
+    put,
+    path = "/identity/v1/staff-accounts/{user_id}/name",
+    params(("user_id" = String, Path, description = "Their number at the login server")),
+    request_body = RenameStaffRequest,
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "They are called this, in the tokens they are given from now on too", body = StaffAccount),
+        (status = 400, description = "A name or a reason that cannot be", body = ApiErrorResponse),
+        (status = 401, description = "Credential is invalid, expired, or revoked", body = ApiErrorResponse),
+        (status = 403, description = "Not a working administrator", body = ApiErrorResponse),
+        (status = 404, description = "Nobody of the staff", body = ApiErrorResponse),
+        (status = 503, description = "The login server or the record did not answer", body = ApiErrorResponse)
+    )
+)]
+pub async fn rename(
+    State(state): State<Arc<AppState>>,
+    Path(user_id): Path<String>,
+    headers: HeaderMap,
+    request: Result<Json<RenameStaffRequest>, JsonRejection>,
+) -> Result<Json<StaffAccount>, ApiError> {
+    let actor = actor(&state, &headers).await?;
+    let Json(request) = request.map_err(|_| ApiError::BadRequest)?;
+    let change = Change::Name {
+        user_id,
+        name: request.name,
     };
     let done = state
         .staff_accounts

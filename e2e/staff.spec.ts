@@ -48,7 +48,12 @@ async function login(request: APIRequestContext, service: string, body: unknown)
 }
 
 /** The access token the console would hold for this person, or null when the login server refuses them. */
-async function tokenOf(request: APIRequestContext, loginName: string, password: string): Promise<string | null> {
+async function tokenOf(
+  request: APIRequestContext,
+  loginName: string,
+  password: string,
+  more = "",
+): Promise<string | null> {
   const verifier = randomBytes(32).toString("base64url");
   const asked = await request.get(`${issuer}/oauth/v2/authorize`, {
     maxRedirects: 0,
@@ -56,7 +61,7 @@ async function tokenOf(request: APIRequestContext, loginName: string, password: 
       client_id: setting("CONSOLE_CLIENT_ID"),
       redirect_uri: callback,
       response_type: "code",
-      scope: `openid profile urn:zitadel:iam:org:project:id:${setting("PROJECT_ID")}:aud urn:zitadel:iam:org:id:${setting("STAFF_ORG_ID")}`,
+      scope: `openid profile urn:zitadel:iam:org:project:id:${setting("PROJECT_ID")}:aud urn:zitadel:iam:org:id:${setting("STAFF_ORG_ID")}${more}`,
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
     },
@@ -152,6 +157,26 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     const stale = await ask(admin, "PUT", `staff-accounts/${user}/roles`, { roles: [], revision, reason });
     expect([stale.status, stale.body.code]).toEqual([409, "changed"]);
     expect((await ask(theirs, "GET", "staff-accounts")).status).toBe(200);
+  });
+
+  await test.step("본인이 고친 이름은 토큰에 실리지 않고, 관리자가 고친 이름만 실린다", async () => {
+    const own = await tokenOf(request, colleague.email, first, " urn:zitadel:iam:org:project:id:zitadel:aud");
+    const change = (method: string, data: unknown) =>
+      request.post(`${issuer}/zitadel.user.v2.UserService/${method}`, {
+        headers: { authorization: `Bearer ${own}` },
+        data,
+      });
+    const profile = { givenName: "남의", familyName: "이름", displayName: "남의 이름" };
+    expect((await change("UpdateUser", { userId: user, human: { profile } })).status()).toBe(200);
+    const metadata = [{ key: "staff_name", value: Buffer.from("남의 이름").toString("base64") }];
+    expect((await change("SetUserMetadata", { userId: user, metadata })).ok()).toBe(false);
+    const nameNow = async () => claims((await tokenOf(request, colleague.email, first)) ?? "").staff_name;
+    expect(await nameNow()).toBe(colleague.name);
+    expect((await one(admin, user)).name).toBe(colleague.name);
+    const renamed = await ask(admin, "PUT", `staff-accounts/${user}/name`, { name: "고친 이름", reason });
+    expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
+    expect(renamed.body.name).toBe("고친 이름");
+    expect(await nameNow()).toBe("고친 이름");
   });
 
   await test.step("비밀번호를 잊으면 링크로 새로 정한다", async () => {

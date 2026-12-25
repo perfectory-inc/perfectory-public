@@ -93,6 +93,10 @@ pub(crate) enum Change {
         roles: Vec<String>,
         revision: String,
     },
+    Name {
+        user_id: String,
+        name: String,
+    },
     Deactivate {
         user_id: String,
     },
@@ -193,10 +197,9 @@ impl StaffAccounts {
         let last = [last_admin(accounts), last_master(accounts, &masters)];
         let mut everybody = Vec::with_capacity(accounts.len());
         for account in accounts {
-            let given = self.directory.called(&account.user_id).await?;
             everybody.push(Listed {
                 user_id: account.user_id.clone(),
-                name: given.unwrap_or_else(|| account.name.clone()),
+                name: self.name(account).await?,
                 email: account.email.clone(),
                 state: account.state(),
                 roles: account.rights().roles,
@@ -207,6 +210,12 @@ impl StaffAccounts {
         everybody
             .sort_by(|left, right| (&left.name, &left.user_id).cmp(&(&right.name, &right.user_id)));
         Ok(everybody)
+    }
+
+    /// The name an administrator gave the person, or their own while nobody gave one.
+    async fn name(&self, account: &Account) -> Result<String, Refusal> {
+        let given = self.directory.called(&account.user_id).await?;
+        Ok(given.unwrap_or_else(|| account.name.clone()))
     }
 
     /// The one person of `accounts` a change was about, as the console lists them.
@@ -267,6 +276,11 @@ impl StaffAccounts {
                     return Err(Refusal::LastAdmin);
                 }
                 self.set_roles(account, actor, reason, roles).await
+            }
+            Change::Name { user_id, name } => {
+                let account = found(&accounts, &user_id)?;
+                self.rename(account, actor, reason, one_line(&name, 100)?)
+                    .await
             }
             Change::Deactivate { user_id } => {
                 let account = found(&accounts, &user_id)?;
@@ -333,8 +347,13 @@ impl StaffAccounts {
             console: true,
             roles,
         };
+        let before = match there {
+            Some(there) => Some(named(&there.rights(), &self.name(there).await?)),
+            None => None,
+        };
         let entry = Entry {
-            before: there.map(|account| json!(account.rights())),
+            before,
+            after: Some(named(&asked, &name)),
             ..entry(actor, "staff.invite", "create", &account, &asked, reason)
         };
         self.ledger.append(&entry, Outcome::Requested).await?;
@@ -418,6 +437,32 @@ impl StaffAccounts {
                 .directory
                 .seen(&account.user_id, |account| account.rights() == asked)
                 .await?;
+            Ok(Done {
+                account: Some(self.one(&accounts, &account.user_id).await?),
+                steps: Steps::default(),
+                link: None,
+            })
+        })
+        .await
+    }
+
+    /// Gives the person another name: what their tokens and the console call them from then on.
+    async fn rename(
+        &self,
+        account: &Account,
+        actor: Actor,
+        reason: String,
+        name: String,
+    ) -> Result<Done, Refusal> {
+        let rights = account.rights();
+        let entry = Entry {
+            before: Some(named(&rights, &self.name(account).await?)),
+            after: Some(named(&rights, &name)),
+            ..entry(actor, "staff.name", "modify", account, &rights, reason)
+        };
+        self.recorded(&entry, async {
+            self.directory.call(&account.user_id, &name).await?;
+            let accounts = self.directory.accounts().await?;
             Ok(Done {
                 account: Some(self.one(&accounts, &account.user_id).await?),
                 steps: Steps::default(),
@@ -538,6 +583,13 @@ fn entry(
         after: Some(json!(asked)),
         reason,
     }
+}
+
+/// `rights` as the record keeps them, with the person's name beside.
+fn named(rights: &Rights, name: &str) -> serde_json::Value {
+    let mut told = json!(rights);
+    told["name"] = json!(name);
+    told
 }
 
 fn found<'a>(accounts: &'a [Account], user_id: &str) -> Result<&'a Account, Refusal> {

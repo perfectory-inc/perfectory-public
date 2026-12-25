@@ -76,6 +76,7 @@ async fn protected_routes_require_a_well_formed_bearer_header() -> Result<(), Bo
         (Method::GET, "/identity/v1/staff-accounts", None),
         (Method::POST, "/identity/v1/staff-accounts", None),
         (Method::PUT, "/identity/v1/staff-accounts/7/roles", None),
+        (Method::PUT, "/identity/v1/staff-accounts/7/name", None),
         (
             Method::POST,
             "/identity/v1/staff-accounts/7/deactivate",

@@ -260,11 +260,20 @@ impl Directory {
         self.users("CreateUser", &body).await.map(drop)
     }
 
-    /// Writes the name an administrator gives the person.
+    /// Writes the name an administrator gives the person, and waits until Zitadel answers it.
     pub async fn call(&self, user_id: &str, name: &str) -> Result<(), Failure> {
         let entry = json!({"key": NAME, "value": STANDARD.encode(name)});
         let body = json!({"userId": user_id, "metadata": [entry]});
-        self.users("SetUserMetadata", &body).await.map(drop)
+        self.users("SetUserMetadata", &body).await?;
+        for _ in 0..LOOKS.0 {
+            if self.called(user_id).await?.as_deref() == Some(name) {
+                return Ok(());
+            }
+            tokio::time::sleep(LOOKS.1).await;
+        }
+        Err(Failure::Unexpected(
+            "a name Zitadel took is not what it answers",
+        ))
     }
 
     /// The name an administrator gave the person, when one did.

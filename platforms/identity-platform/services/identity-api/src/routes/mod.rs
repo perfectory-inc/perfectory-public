@@ -41,6 +41,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             put(staff_accounts::change_roles),
         )
         .route(
+            "/identity/v1/staff-accounts/{user_id}/name",
+            put(staff_accounts::rename),
+        )
+        .route(
             "/identity/v1/staff-accounts/{user_id}/deactivate",
             post(staff_accounts::deactivate),
         )

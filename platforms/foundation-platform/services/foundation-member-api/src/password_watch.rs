@@ -117,7 +117,7 @@ impl PasswordWatch {
 
     /// The users whose password changed since `since`.
     async fn changed(&self, since: DateTime<Utc>) -> anyhow::Result<Vec<String>> {
-        let mut changed = Vec::new();
+        let (mut changed, mut read) = (Vec::new(), 0);
         for page in 0.. {
             let body = json!({
                 "query": { "offset": (page * PAGE).to_string(), "limit": PAGE, "asc": true },
@@ -138,7 +138,10 @@ impl PasswordWatch {
                     changed.push(text(&user["userId"])?);
                 }
             }
+            read += users.len();
             if users.len() < PAGE {
+                let all: usize = text(&answer["details"]["totalResult"])?.parse()?;
+                ensure!(read >= all, "{read} users read of {all}");
                 break;
             }
         }

@@ -29,7 +29,9 @@ async fn zitadel(users: &[(&str, DateTime<Utc>, &str)]) -> MockServer {
     }
     Mock::given(method("POST"))
         .and(path("/v2/users"))
-        .respond_with(answer(json!({ "result": listed })))
+        .respond_with(answer(
+            json!({ "details": { "totalResult": listed.len().to_string() }, "result": listed }),
+        ))
         .mount(&server)
         .await;
     server
