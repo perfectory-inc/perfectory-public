@@ -19,6 +19,16 @@ pub enum Reason {
     NotAMember,
     /// The caller is not of the organization they name.
     NotTheirOrganization,
+    /// The caller is of the organization and is not its representative.
+    NotItsRepresentative,
+    /// A hand-over that names neither whose listings nor which, or both, or too many.
+    BadHandOver,
+    /// The one to take the listings over is not of the organization.
+    TakerElsewhere,
+    /// The one to take the listings over is a 중개보조원.
+    TakerAnAssistant,
+    /// The one to take the listings over may not act.
+    TakerSuspended,
     /// The fields are not a listing's, and where.
     BadFields(Vec<Violation>),
     /// A maker's name for a new listing that is empty or too long.
@@ -97,6 +107,31 @@ impl Reason {
                 S::FORBIDDEN,
                 "not_their_organization",
                 "이 사무소나 사업자에 속해 있지 않습니다.",
+            ),
+            Self::NotItsRepresentative => (
+                S::FORBIDDEN,
+                "not_its_representative",
+                "대표만 할 수 있습니다. 대표에게 부탁해 주세요.",
+            ),
+            Self::BadHandOver => (
+                S::UNPROCESSABLE_ENTITY,
+                "bad_hand_over",
+                "누구의 매물을 모두 넘길지, 어느 매물을 넘길지 가운데 하나만 골라 주세요. 매물은 한 번에 500개까지 고를 수 있습니다.",
+            ),
+            Self::TakerElsewhere => (
+                S::CONFLICT,
+                "taker_elsewhere",
+                "받을 분이 지금 이 사무소나 사업자에 속해 있지 않습니다. 먼저 구성원으로 초대하거나 다른 분을 골라 주세요.",
+            ),
+            Self::TakerAnAssistant => (
+                S::CONFLICT,
+                "taker_an_assistant",
+                "중개보조원은 매물을 담당할 수 없습니다. 대표나 소속 공인중개사를 골라 주세요.",
+            ),
+            Self::TakerSuspended => (
+                S::CONFLICT,
+                "taker_suspended",
+                "받을 분의 이용이 정지되어 있습니다. 다른 분을 골라 주세요.",
             ),
             Self::BadFields(_) => (
                 S::UNPROCESSABLE_ENTITY,

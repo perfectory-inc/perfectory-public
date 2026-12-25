@@ -240,7 +240,8 @@ async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_
         let rep_left = office(&pool, "99999-2026-00004", &[(left, Representative), (stayed, Broker)]).await?;
 
         report_decided(&pool, ("warn", "warn", false), reporter, None, Some(with_representative)).await?;
-        report_decided(&pool, ("take_down", "take_down", true), reporter, Some(left), Some(brokers_only)).await?;
+        // One who left the office and is a member still hears no more of it than one who left the platform.
+        report_decided(&pool, ("take_down", "take_down", true), reporter, Some(stayed), Some(brokers_only)).await?;
         report_decided(&pool, ("assistants-only", "restrict", false), reporter, None, Some(assistants_only)).await?;
         report_decided(&pool, ("restrict", "restrict", false), reporter, None, Some(rep_left)).await?;
 

@@ -342,7 +342,7 @@ async fn one_who_may_not_post_puts_nothing_new_out() -> TestResult {
     .await
 }
 
-/// 중개보조원 answers for no listing: the representative does, or, when there is none, the office alone.
+/// 중개보조원 answers for no listing: the representative does, or, when there is none, the longest-standing broker.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_assistants_listing_is_the_representatives() -> TestResult {
@@ -364,7 +364,7 @@ async fn an_assistants_listing_is_the_representatives() -> TestResult {
             }
         };
         let theirs = stage.draft(assistant, office, &land()).await?;
-        assert_eq!(owner(theirs).await?, (None, Some(assistant), "assistant".to_owned()));
+        assert_eq!(owner(theirs).await?, (Some(broker), Some(assistant), "assistant".to_owned()));
         let representative = stage.member().await?;
         stage.joins(representative, office, "representative").await?;
         let theirs = stage.draft(assistant, office, &land()).await?;
@@ -374,7 +374,7 @@ async fn an_assistants_listing_is_the_representatives() -> TestResult {
         // Every version names its writer, to the representative alone; a page goes on after the one before.
         let uri = format!("/v1/organizations/{office}/listing-activity?page_size=2");
         for who in [assistant, broker] {
-            assert_eq!(stage.get(As::Member(who), &uri).await?.refused(), (403, "not_their_organization"));
+            assert_eq!(stage.get(As::Member(who), &uri).await?.refused(), (403, "not_its_representative"));
         }
         let first = stage.get(As::Member(representative), &uri).await?.ok()?;
         let did = |page: &Value| -> Vec<(String, String)> {
@@ -387,6 +387,112 @@ async fn an_assistants_listing_is_the_representatives() -> TestResult {
         let second = stage.get(As::Member(representative), &format!("{uri}&page_token={token}")).await?.ok()?;
         assert_eq!(did(&second), [("\"create\"".to_owned(), by)]);
         assert_eq!(second["next_page_token"], Value::Null);
+        Ok(())
+    })
+    .await
+}
+
+/// A representative hands listings over to one who may answer for them, all or none, and nothing else of them changes.
+// One story: who may, to whom, and what it leaves as it was.
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_representative_hands_listings_over_and_nothing_else_of_them_changes() -> TestResult {
+    run_in_production_database("listing_hand_over", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let mut people = Vec::new();
+        for _ in 0..5 {
+            people.push(stage.member().await?);
+        }
+        let [boss, leaving, staying, assistant, stranger]: [Uuid; 5] =
+            people.try_into().map_err(|_| "five people")?;
+        let office = stage
+            .office(&[
+                (boss, "representative"),
+                (leaving, "broker"),
+                (staying, "broker"),
+                (assistant, "assistant"),
+            ])
+            .await?;
+        let shown = stage.shown(leaving, office, &land()).await?;
+        let draft = stage.draft(leaving, office, &land()).await?;
+        let over = stage.shown(leaving, office, &land()).await?;
+        stage
+            .step(leaving, over, "close", Some(&json!({ "reason": "sold" })))
+            .await?
+            .ok()?;
+        let uri = format!("/v1/organizations/{office}/listing-hand-overs");
+        let hand = |who: Uuid, body: Value| {
+            let (stage, uri) = (&stage, &uri);
+            async move { stage.post(As::Member(who), uri, &body).await }
+        };
+        for (who, body, refused) in [
+            (leaving, json!({ "to": staying, "from": leaving }), (403, "not_its_representative")),
+            (stranger, json!({ "to": staying, "from": leaving }), (403, "not_their_organization")),
+            (boss, json!({ "to": assistant, "from": leaving }), (409, "taker_an_assistant")),
+            (boss, json!({ "to": stranger, "from": leaving }), (409, "taker_elsewhere")),
+            (boss, json!({ "to": staying }), (422, "bad_hand_over")),
+            (boss, json!({ "to": staying, "from": leaving, "listing_ids": [draft] }), (422, "bad_hand_over")),
+            (boss, json!({ "to": staying, "listing_ids": [draft, Uuid::now_v7()] }), (404, "no_such_listing")),
+        ] {
+            assert_eq!(hand(who, body.clone()).await?.refused(), refused, "{body}");
+        }
+        stage.suspend(staying, true).await?;
+        let to_staying = json!({ "to": staying, "from": leaving });
+        assert_eq!(
+            hand(boss, to_staying.clone()).await?.refused(),
+            (409, "taker_suspended")
+        );
+        stage.suspend(staying, false).await?;
+
+        let one = |listing: Uuid| {
+            let (stage, uri) = (&stage, format!("/v1/listings/{listing}?view=mine"));
+            async move { stage.get(As::Member(boss), &uri).await?.ok() }
+        };
+        let before = one(shown).await?;
+        assert_eq!(before["state"]["owner_member_id"], json!(leaving));
+        assert_eq!(
+            hand(boss, to_staying.clone()).await?.ok()?,
+            json!({ "count": 2 })
+        );
+        assert_eq!(hand(boss, to_staying).await?.ok()?, json!({ "count": 0 }));
+        let mut expected = before;
+        expected["state"]["owner_member_id"] = json!(staying);
+        expected["listing"]["version"] = json!(stage.version(shown).await?);
+        // The version that hands it over is the one that is out.
+        expected["state"]["published_version"] = expected["listing"]["version"].clone();
+        assert_eq!(one(shown).await?, expected, "it says and is what it was");
+        assert_eq!(one(draft).await?["state"]["owner_member_id"], json!(staying));
+        assert_eq!(one(over).await?["state"]["owner_member_id"], json!(leaving));
+
+        // One whose owner was erased is no one's in the store, and is handed over all the same.
+        sqlx::query("UPDATE listing.listing SET owner_member_id = NULL WHERE listing_id = $1")
+            .bind(draft)
+            .execute(&stage.admin)
+            .await?;
+        assert_eq!(one(draft).await?["state"]["owner_member_id"], json!(boss));
+        assert_eq!(
+            hand(boss, json!({ "to": staying, "listing_ids": [draft, shown] })).await?.ok()?,
+            json!({ "count": 1 })
+        );
+        let written: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT listing_id, owner_member_id, written_by FROM listing.listing_version WHERE action = 'reassign' \
+             ORDER BY written_tx, listing_id",
+        )
+        .fetch_all(&stage.admin)
+        .await?;
+        let mut first = [shown, draft];
+        first.sort_unstable();
+        assert_eq!(
+            written,
+            [first[0], first[1], draft].map(|listing| (listing, Some(staying), Some(boss)))
+        );
+        let told: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM listing.audit_event WHERE action = 'listing.reassign'",
+        )
+        .fetch_one(&stage.admin)
+        .await?;
+        assert_eq!(told, 3);
         Ok(())
     })
     .await

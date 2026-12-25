@@ -33,7 +33,7 @@ https://{$API_HOST} {
 	import tls
 	# The front door's CORS (infra/identity-edge api-edge.mjs) for the browser's reads of the public list.
 	header Access-Control-Allow-Origin https://{$WEB_HOST}
-	@listing path /v1/listings* /v1/organizations/*/listing-activity /v1/staff/listings /v1/staff/reports /v1/staff/cases/listing/*
+	@listing path /v1/listings* /v1/organizations/*/listing-* /v1/staff/listings /v1/staff/reports /v1/staff/cases/listing/*
 	handle @listing {
 		reverse_proxy listing-api:8080
 	}

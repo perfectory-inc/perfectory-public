@@ -95,7 +95,7 @@ pub(crate) struct Lister {
     organization_id: Uuid,
 }
 
-/// 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가 담당한다.
+/// 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가, 대표가 없으면 가장 오래된 소속 공인중개사가 담당한다.
 #[utoipa::path(
     post,
     path = "/v1/listings",
@@ -120,7 +120,7 @@ pub(crate) async fn create(
         .await?
         .ok_or(Reason::NotTheirOrganization)?;
     let owner = if seat.role == "assistant" {
-        members::representative(&mut reads, organization_id).await?
+        members::for_an_assistant(&mut reads, organization_id).await?
     } else {
         Some(member)
     };

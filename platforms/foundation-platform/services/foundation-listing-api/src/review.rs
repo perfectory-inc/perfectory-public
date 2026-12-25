@@ -334,7 +334,7 @@ async fn read(
         facts: members::facts(reads, organization, owner, None).await?,
         restrictions: sqlx::query_as(
             "SELECT report_id, until FROM listing.posting_restriction \
-             WHERE owner_member_id = $1 OR organization_id = $2 ORDER BY until, report_id",
+             WHERE owner_member_id = member.in_charge($2, $1) OR organization_id = $2 ORDER BY until, report_id",
         )
         .bind(owner)
         .bind(organization)

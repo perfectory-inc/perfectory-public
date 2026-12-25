@@ -92,22 +92,22 @@ impl Seat {
 /// What a version says of who wrote it when they sell what is theirs.
 pub const BUSINESS: &str = "business";
 
-/// Who answers for a listing an assistant (중개보조원, no one's 담당자 by law) writes: the representative of `office` who
-/// has been one the longest, or no one.
+/// Who answers for a listing an assistant (중개보조원, no one's 담당자 by law) writes at `office`, or no one.
 ///
 /// # Errors
 /// The store refuses the read.
-pub async fn representative(reads: &mut PgConnection, office: Uuid) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar(
-        "SELECT member_id FROM member.membership_current WHERE organization_id = $1 AND role = 'representative' \
-         ORDER BY joined_at, member_id LIMIT 1",
-    )
-    .bind(office)
-    .fetch_optional(reads)
-    .await
+pub async fn for_an_assistant(
+    reads: &mut PgConnection,
+    office: Uuid,
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar("SELECT member.in_charge($1, NULL)")
+        .bind(office)
+        .fetch_one(reads)
+        .await
 }
 
-/// What must be known of the lister of a listing of `organization` and `owner` before it goes out by `writer`.
+/// What must be known of the lister of a listing of `organization` and `owner` before it goes out by `writer`: of who
+/// answers for it now, when `owner` is there no more.
 ///
 /// # Errors
 /// The store refuses the read.
@@ -119,9 +119,9 @@ pub async fn facts(
 ) -> sqlx::Result<Facts> {
     let (organization_open, lister_suspended, restricted_until) = sqlx::query_as(
         "SELECT EXISTS (SELECT FROM member.organization_open WHERE organization_id = $1), \
-                coalesce((SELECT suspended_until > now() FROM member.member WHERE member_id = $2), false), \
+                coalesce((SELECT suspended_until > now() FROM member.member WHERE member_id = member.in_charge($1, $2)), false), \
                 (SELECT max(until) FROM listing.posting_restriction \
-                  WHERE until > now() AND (owner_member_id = ANY (ARRAY[$2, $3]) OR organization_id = $1))",
+                  WHERE until > now() AND (owner_member_id = ANY (ARRAY[member.in_charge($1, $2), $3]) OR organization_id = $1))",
     )
     .bind(organization)
     .bind(owner)

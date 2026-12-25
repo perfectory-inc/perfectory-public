@@ -10,9 +10,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
+    charge::represents,
     listing::state::{PublicationWord, Revision},
-    members::Seat,
-    refusal::Reason,
     Answer, AppState,
 };
 
@@ -23,7 +22,7 @@ pub struct ListingActivity {
     listing_id: Uuid,
     /// 판.
     version: i32,
-    /// 한 일(`create`, `edit`, `submit`, `close` …). 이 기록 전의 판은 null.
+    /// 한 일(`create`, `edit`, `submit`, `close`, 담당을 넘긴 `reassign` …). 이 기록 전의 판은 null.
     #[schema(required = true)]
     action: Option<String>,
     /// 쓴 회원. 직원과 시스템이 쓴 판과 이 기록 전의 판은 null.
@@ -62,10 +61,7 @@ pub async fn activity(
 ) -> Answer<Json<Page<ListingActivity>>> {
     let start = page.after_as(after)?;
     let mut reads = state.pool.acquire().await?;
-    let seat = Seat::of(&mut reads, caller.member_id, organization_id).await?;
-    if seat.is_none_or(|seat| seat.role != "representative") {
-        return Err(Reason::NotTheirOrganization.into());
-    }
+    represents(&mut reads, caller.member_id, organization_id).await?;
     let mut sql = QueryBuilder::new(
         "SELECT listing_id, version, action, written_by, written_as, publication, revision, recorded_at \
          FROM listing.listing_version WHERE organization_id = ",

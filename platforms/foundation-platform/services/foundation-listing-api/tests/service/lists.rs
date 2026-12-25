@@ -224,6 +224,8 @@ async fn a_listing_for_businesses_is_seen_by_them_and_by_its_own_alone() -> Test
 }
 
 /// A member's own listings and their organizations', whatever they wait for, the last changed first.
+// One story: the same office's listings before and after one of its people leaves.
+#[allow(clippy::too_many_lines)]
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_member_lists_what_they_answer_for_and_what_their_organizations_have() -> TestResult {
@@ -310,7 +312,33 @@ async fn a_member_lists_what_they_answer_for_and_what_their_organizations_have()
             [second]
         );
 
+        let counts = format!("/v1/organizations/{office}/listing-counts");
+        let counted = |who: Uuid| stage.get(As::Member(who), &counts);
+        assert_eq!(
+            counted(broker).await?.refused(),
+            (403, "not_its_representative")
+        );
+        let mut each = [(broker, 1), (colleague, 1)];
+        each.sort_unstable();
+        assert_eq!(
+            counted(colleague).await?.ok()?,
+            json!(each.map(|(member, count)| json!({ "member_id": member, "count": count }))),
+            "one that is over is no one's to answer for"
+        );
+
+        // What one who left answered for is the representative's from the next read on.
         stage.resigns(broker, office).await?;
+        assert_eq!(
+            counted(colleague).await?.ok()?,
+            json!([{ "member_id": colleague, "count": 2 }])
+        );
+        let handed = stage
+            .get(As::Member(colleague), "/v1/listings?view=mine")
+            .await?;
+        assert_eq!(handed.listed().len(), 3);
+        assert!(handed.body["items"].as_array().is_some_and(|items| items
+            .iter()
+            .all(|item| item["state"]["owner_member_id"] == json!(colleague))));
         assert_eq!(listed(broker, "view=mine").await?, Vec::<Uuid>::new());
         assert_eq!(
             listed(broker, "view=organization").await?,

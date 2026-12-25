@@ -198,7 +198,7 @@ pub struct ListingState {
     /// 그 갈래.
     #[schema(required = true)]
     pub organization_kind: Option<OrganizationKind>,
-    /// 담당하는 회원.
+    /// 담당하는 회원. 담당하던 사람이 사무소를 나갔으면 대표, 대표가 없으면 가장 오래된 소속 공인중개사.
     #[schema(required = true)]
     pub owner_member_id: Option<Uuid>,
 }
@@ -243,7 +243,7 @@ const HIDDEN: &str = "CASE WHEN l.publication = 'published' THEN coalesce( \
 const REJECTION: &str = "LEFT JOIN LATERAL ( \
      SELECT r.reason, r.to_mend FROM listing.rejection_reason r WHERE r.listing_id = l.listing_id::text \
        AND NOT EXISTS (SELECT FROM listing.listing_version later WHERE later.listing_id = l.listing_id \
-                       AND later.version > r.version AND later.revision <> 'draft') \
+                       AND later.version > r.version AND later.revision NOT IN ('draft', 'rejected')) \
        ORDER BY r.version DESC LIMIT 1) rejection ON l.revision IN ('draft', 'rejected') ";
 
 /// Adds the columns of a [`PublicRow`] of `l`: the version that is out.
@@ -312,7 +312,8 @@ impl PublicRow {
 pub fn select_own(sql: &mut QueryBuilder<'_, Postgres>) {
     sql.push(
         "SELECT l.listing_id, l.version, l.published_at, l.updated_at, v.body, l.publication, l.revision, \
-         l.closed_reason, l.published_version, l.organization_id, l.organization_kind, l.owner_member_id, \
+         l.closed_reason, l.published_version, l.organization_id, l.organization_kind, \
+         member.in_charge(l.organization_id, l.owner_member_id) AS owner_member_id, \
          v.body #> '{parcels,0,pnu}' IS DISTINCT FROM l.body #> '{parcels,0,pnu}' AS moves, ",
     )
     .push(PLACED)

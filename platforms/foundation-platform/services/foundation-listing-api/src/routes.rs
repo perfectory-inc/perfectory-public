@@ -17,12 +17,15 @@ use serde_json::Value;
 use service_shell::{routes, Api, Behind, GuestOrMember, Identities, Limits, Member, Staff};
 
 use crate::{
-    activity,
+    activity, charge,
     fields::{schema, Contract},
     list,
     listing::{view, write},
     openapi, photo, report, review, AppState,
 };
+
+/// For a hand-over of all the listings one member has.
+const MANY_WRITES: Duration = Duration::from_secs(30);
 
 /// For work that waits on others: the tax office, the member service, the photo store.
 const ASKS_OTHERS: Duration = Duration::from_secs(30);
@@ -55,6 +58,8 @@ fn api(contract: &Contract) -> Api<AppState> {
         .route(Member, routes!(photo::upload))
         .route_within(ASKS_OTHERS, Member, routes!(photo::confirm))
         .route(Member, routes!(activity::activity))
+        .route(Member, routes!(charge::in_charge))
+        .route_within(MANY_WRITES, Member, routes!(charge::hand_over))
         // Staff.
         .route(reviewer.clone(), routes!(review::waiting_listings))
         .route(reviewer.clone(), routes!(review::waiting_reports))

@@ -188,10 +188,16 @@ fn of_member(
 ) {
     match whose {
         Whose::Mine => {
-            sql.push("WHERE l.owner_member_id = ")
-                .push_bind(member)
-                .push(" AND ");
-            visible::held_by(member, sql);
+            // Who is in charge is asked of the few listings an index finds, never of all.
+            sql.push(
+                "WHERE (l.organization_id = ANY (ARRAY( \
+                     SELECT organization_id FROM member.membership_current WHERE member_id = ",
+            )
+            .push_bind(member)
+            .push(")) OR l.organization_id IS NULL AND l.owner_member_id = ")
+            .push_bind(member)
+            .push(") AND member.in_charge(l.organization_id, l.owner_member_id) = ")
+            .push_bind(member);
         }
         Whose::Organization => {
             sql.push("WHERE l.organization_id IN (SELECT organization_id FROM member.membership_current WHERE member_id = ")

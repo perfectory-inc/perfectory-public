@@ -14,7 +14,7 @@ export interface paths {
         /** 매물의 목록: 공개된 것은 `sort` 의 차례로, 내 것은 마지막에 고친 것부터. */
         get: operations["listings"];
         put?: never;
-        /** 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가 담당한다. */
+        /** 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가, 대표가 없으면 가장 오래된 소속 공인중개사가 담당한다. */
         post: operations["createListing"];
         delete?: never;
         options?: never;
@@ -246,6 +246,40 @@ export interface paths {
         get: operations["listingActivity"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/listing-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 사무소나 사업자의 끝나지 않은 매물을 누가 몇 개 담당하나. 담당하는 매물이 없는 회원은 없다. 그 대표만 본다. */
+        get: operations["listingsInCharge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/listing-hand-overs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 매물의 담당을 같은 사무소나 사업자의 다른 사람에게 넘긴다. 대표만 한다. 모두 넘기거나 하나도 넘기지 않는다. 매물의 내용, 공개, 심사는 그대로다. */
+        post: operations["handOverListings"];
         delete?: never;
         options?: never;
         head?: never;
@@ -531,6 +565,26 @@ export interface components {
              */
             report_id: string;
         };
+        /** @description 넘길 매물과 받을 사람. `from` 과 `listing_ids` 가운데 하나만 적는다. */
+        HandOver: {
+            /**
+             * Format: uuid
+             * @description 이 회원이 담당하는, 끝나지 않은 매물을 모두 넘긴다.
+             */
+            from?: string | null;
+            /** @description 넘길 매물. 500개까지. */
+            listing_ids?: string[];
+            /**
+             * Format: uuid
+             * @description 이제부터 담당할 회원. 사무소면 대표나 소속 공인중개사, 사업자면 구성원.
+             */
+            to: string;
+        };
+        /** @description 넘긴 것. */
+        HandedOver: {
+            /** @description 담당이 바뀐 매물의 수. 받는 사람이 이미 담당하던 매물은 세지 않는다. */
+            count: number;
+        };
         /**
          * @description 공개한 매물이 지금 보이지 않는 까닭.
          * @enum {string}
@@ -674,7 +728,7 @@ export interface components {
         } & (unknown & unknown & unknown & unknown & unknown);
         /** @description 매물의 한 판. */
         ListingActivity: {
-            /** @description 한 일(`create`, `edit`, `submit`, `close` …). 이 기록 전의 판은 null. */
+            /** @description 한 일(`create`, `edit`, `submit`, `close`, 담당을 넘긴 `reassign` …). 이 기록 전의 판은 null. */
             action: string | null;
             /**
              * Format: uuid
@@ -809,7 +863,7 @@ export interface components {
             organization_kind: null | components["schemas"]["OrganizationKind"];
             /**
              * Format: uuid
-             * @description 담당하는 회원.
+             * @description 담당하는 회원. 담당하던 사람이 사무소를 나갔으면 대표, 대표가 없으면 가장 오래된 소속 공인중개사.
              */
             owner_member_id: string | null;
             /** @description 밖에 나와 있나. */
@@ -853,6 +907,19 @@ export interface components {
             unit_price: null | components["schemas"]["UnitPrice"];
             /** @description 맨 앞 필지의 주된 용도지역 이름. 모르면 null. */
             zone_name: string | null;
+        };
+        /** @description 한 회원이 담당하는 매물의 수. */
+        ListingsInCharge: {
+            /**
+             * Format: int64
+             * @description 끝나지 않은 매물의 수. 초안과 심사 중인 것도 센다.
+             */
+            count: number;
+            /**
+             * Format: uuid
+             * @description 담당하는 회원.
+             */
+            member_id: string;
         };
         /** @description 매물에 내리는 결정 하나. */
         NewDecision: {
@@ -923,7 +990,7 @@ export interface components {
         Page_ListingActivity: {
             /** @description 이 쪽의 줄. */
             items: {
-                /** @description 한 일(`create`, `edit`, `submit`, `close` …). 이 기록 전의 판은 null. */
+                /** @description 한 일(`create`, `edit`, `submit`, `close`, 담당을 넘긴 `reassign` …). 이 기록 전의 판은 null. */
                 action: string | null;
                 /**
                  * Format: uuid
@@ -1843,6 +1910,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_ListingActivity"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listingsInCharge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 사무소나 사업자. */
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 담당하는 회원마다의 수. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingsInCharge"][];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    handOverListings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 사무소나 사업자. */
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandOver"];
+            };
+        };
+        responses: {
+            /** @description 넘긴 매물의 수. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandedOver"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */

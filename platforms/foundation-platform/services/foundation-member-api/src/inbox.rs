@@ -47,15 +47,10 @@ macro_rules! since_the_last_look {
     };
 }
 
-/// Who hears of the listing of `e`: its owner, or when none is still a member, its organization's 대표, or with none its
-/// longest-standing 소속 공인중개사, never an 중개보조원 (owner 2026-12-02).
+/// Who hears of the listing of `e`: who answers for it now, never a 중개보조원.
 macro_rules! who_holds_it {
     () => {
-        "CROSS JOIN LATERAL (SELECT coalesce( \
-             (SELECT o.member_id FROM member.member_current o WHERE o.member_id = e.owner_member_id AND o.left_at IS NULL), \
-             (SELECT s.member_id FROM member.membership_current s \
-              WHERE s.organization_id = e.organization_id AND s.role IN ('representative', 'broker') \
-              ORDER BY s.role <> 'representative', s.joined_at, s.member_id LIMIT 1)) AS member_id) AS holder "
+        "CROSS JOIN LATERAL (SELECT member.in_charge(e.organization_id, e.owner_member_id) AS member_id) AS holder "
     };
 }
 
