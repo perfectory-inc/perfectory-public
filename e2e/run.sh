@@ -265,6 +265,24 @@ wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
 EDGE_NAMES="$(compose config --format json | jq -er '.services.edge.networks.default.aliases | join(",")')"; export EDGE_NAMES
 sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 ${EDGE_NAMES//,/ }"
 (cd "$here" && pnpm test)
+echo "== a deploy's last look"
+# The two terms every member consents to, published as an approval in the console publishes them.
+sql "$DB_ADMIN" foundation <<'SQL'
+INSERT INTO member.consent_terms_draft (draft_id, revision, terms_id, kind, effective_from, body, written_by)
+SELECT gen_random_uuid(), 1, replace(kind, '_', '-') || '-e2e', kind, current_date,
+       jsonb_build_object('terms_id', replace(kind, '_', '-') || '-e2e', 'kind', kind, 'effective_from', to_char(current_date, 'YYYY-MM-DD'),
+                          'title', '합성 약관', 'major', true, 'body', '합성 전문', 'recipients', '[]'::jsonb,
+                          'refusal_right', '', 'refusal_consequence', ''), 'e2e'
+FROM unnest(ARRAY['terms_of_service', 'privacy_policy']) kind;
+INSERT INTO member.consent_terms_decision (draft_id, revision, decision, decided_by)
+SELECT draft_id, revision, 'approved', 'e2e' FROM member.consent_terms_draft WHERE written_by = 'e2e';
+INSERT INTO member.consent_terms (terms_id, kind, effective_from, body)
+SELECT terms_id, kind, effective_from, body FROM member.consent_terms_draft WHERE written_by = 'e2e';
+SQL
+# Another load member than the browsers': the member service makes one at its first sign-in.
+GONGZZANG_LOAD="$(jq -cn --arg site "https://$WEB_HOST" --arg member "${MEMBER_LOGIN%1}2" \
+  '{site: $site, members: [$member], password: env.PASSWORD, access: {client_id: "e2e", client_secret: "e2e"}}')"; export GONGZZANG_LOAD
+once member-steps | jq -e '.metrics.step_ok.values.rate == 1'
 echo "== staff rights"
 # Every change has its two rows and none failed, and no link's code is in a row or a log.
 staff_rows="$(old_members -d identity <<'SQL'
