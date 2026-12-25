@@ -286,6 +286,7 @@ pub async fn left(
     member_id: Uuid,
 ) -> anyhow::Result<()> {
     let mut tx = pool.begin().await?;
+    deal::store::tell_a_seller_withdraws(&mut tx, member_id, None).await?;
     if let Some(version) = leave_in(&mut tx, ledger, member_id).await? {
         audit(
             &mut tx,

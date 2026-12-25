@@ -87,6 +87,9 @@ pub struct DealRequest {
     /// 파는 매물(`GET /v1/listings/{listing_id}`). 사는 의뢰거나, 주소로 맡겨 담당자가 아직 올리지 않았으면 null.
     #[schema(required = true)]
     pub listing_id: Option<Uuid>,
+    /// 파는 매물의 중개 계약. 아직 쓰지 않았거나, 매물이 돌아갔으면 null. 의뢰가 끝나도 계약은 끝나는 날까지 간다.
+    #[schema(required = true)]
+    pub contract: Option<DealContract>,
     /// 지금 상태.
     pub status: Status,
     /// 끝난 까닭. 끝났을 때만.
@@ -154,6 +157,7 @@ impl From<&store::Row> for DealRequest {
             purpose: row.purpose,
             conditions: row.conditions.0.clone(),
             listing_id: row.listing_id,
+            contract: row.contract.as_ref().map(|contract| contract.0),
             status: row.status,
             end_reason: row.end_reason,
             fee_percent: row.fee_percent,
@@ -731,6 +735,7 @@ pub(crate) async fn end(
     let member_id = caller.member_id;
     let mut tx = state.pool.begin().await?;
     let only = Some((request_id, None));
+    store::tell_a_seller_withdraws(&mut tx, member_id, Some(request_id)).await?;
     store::end(
         &mut tx,
         member_id,
