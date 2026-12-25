@@ -389,6 +389,7 @@ pub fn place_from(
         }
     }
     log_tiers(connection, scoring.max_candidates)?;
+    log_taken(connection)?;
     if has_table(connection, "lineage")? {
         connection.execute_batch(CARRY_SOURCES_SQL)?;
     }
@@ -451,6 +452,57 @@ fn log_tiers(connection: &duckdb::Connection, most: u32) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+/// What the registers say of the deals given one parcel, before a document is baked from them: how many had their
+/// parcel's owner change how long after the deal, and a few deals of each dataset beside their parcel's area, floor
+/// area and newest owner change. No parcel number is logged.
+fn log_taken(connection: &duckdb::Connection) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE taken AS
+         WITH lots AS (
+           SELECT row_id, place_tier, unnest(lots) AS pnu
+           FROM (SELECT DISTINCT row_id, place_tier, coalesce(place_lots, [pnu]) AS lots
+                 FROM inferred WHERE place_tier IN ('{LINKED}', '{SOLE}'))
+         )
+         SELECT l.row_id, any_value(l.place_tier) AS tier, count(*) AS parcels, sum(v.area) AS area,
+                sum(t.floor_sum) AS floors, max(o.last_change) AS changed, min(o.known_until) AS known_until
+         FROM lots l JOIN deals d USING (row_id)
+         LEFT JOIN score_versions v ON v.pnu = l.pnu AND v.valid_from <= d.deal_date AND d.deal_date < v.valid_to
+         LEFT JOIN score_titles t ON t.pnu = l.pnu
+         LEFT JOIN score_owner_changed o ON o.pnu = l.pnu
+         GROUP BY l.row_id;"
+    ))?;
+    let log = |sql: &str, what: &str| -> anyhow::Result<()> {
+        let mut statement = connection.prepare(sql)?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let said: String = row.get(0)?;
+            tracing::info!(said, "{what}");
+        }
+        Ok(())
+    };
+    log(
+        "SELECT CAST({'dataset': dataset_slug, 'tier': tier, 'deals': count(*),
+                      'before': count(*) FILTER (WHERE days < -60), 'to_60': count(*) FILTER (WHERE days BETWEEN -60 AND 60),
+                      'to_120': count(*) FILTER (WHERE days BETWEEN 61 AND 120),
+                      'to_400': count(*) FILTER (WHERE days BETWEEN 121 AND 400),
+                      'to_800': count(*) FILTER (WHERE days BETWEEN 401 AND 800),
+                      'later': count(*) FILTER (WHERE days > 800)} AS VARCHAR)
+         FROM (SELECT dataset_slug, tier, changed - deal_date AS days FROM taken JOIN deals USING (row_id))
+         GROUP BY dataset_slug, tier ORDER BY dataset_slug, tier",
+        "days from a placed deal to its parcel's newest owner change",
+    )?;
+    log(
+        &format!(
+            "SELECT CAST({{'dataset': dataset_slug, 'deal': deal_date, 'parcels': parcels, 'land': land_area_m2, 'register_land': area,
+                           'floor': building_area_m2, 'register_floors': floors, 'owner_changed': changed,
+                           'known_until': known_until}} AS VARCHAR)
+             FROM taken JOIN deals USING (row_id) WHERE tier = '{SOLE}'
+             QUALIFY row_number() OVER (PARTITION BY dataset_slug ORDER BY hash(row_id)) <= 5"
+        ),
+        "a deal beside the one parcel it is given",
+    )
 }
 
 /// The Silver columns a deal is placed and served from (the job's `DEAL_COLUMNS`); never the Silver's
