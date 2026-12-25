@@ -13,6 +13,8 @@ const queue = new Queue<string>({ maxVisibleToasts: 1 });
 
 /** 방금 한 일을 한 줄로 알린다: 「관심에 담았어요」. 5초 뒤 사라지니 놓치면 안 되는 것은 화면에 둔다. */
 export function toast(message: string) {
+  // 큐는 앞의 것을 세워 두었다가 새것이 사라지면 다시 띄운다.
+  queue.clear();
   queue.add(message, { timeout: 5000 });
 }
 
