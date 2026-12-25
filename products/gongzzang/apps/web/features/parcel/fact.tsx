@@ -53,11 +53,11 @@ export interface ParcelFact<Answer = unknown> {
 }
 
 /** A source's name with the day its data is reflected through, or alone when no day is known. */
-export function useSource(through: DataThrough): (source: string, dataset: string) => string {
+export function useSource(through: DataThrough): (dataset: string, source?: string) => string {
   const t = useTranslations("panels.parcel");
-  return (source, dataset) => {
+  return (dataset, source) => {
     const day = through[dataset];
-    return day ? t("sourceThrough", { source, day: dayLabel(day) }) : source;
+    return [source, day && t("through", { day: dayLabel(day) })].filter(Boolean).join(" · ");
   };
 }
 

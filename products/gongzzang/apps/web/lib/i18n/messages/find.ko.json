@@ -31,9 +31,8 @@
       "listingsHere": "이 땅의 매물",
       "noListings": "지금은 나온 매물이 없어요.",
       "deals": "실거래",
-      "dealsHere": "이 땅의 거래",
-      "dealsNear": "같은 동의 공장·창고",
-      "allDeals": "실거래 {count}건 모두 보기",
+      "dealsHere": "이 땅의 거래 {count, number}건",
+      "allDeals": "이 땅과 같은 동의 실거래 모두 보기",
       "record": "땅과 건물",
       "recordSide": "공공 기록",
       "reading": "읽고 있어요",
@@ -152,10 +151,23 @@
     "trades": {
       "title": "실거래",
       "own": "이 땅의 거래 {count}건",
-      "near": "같은 동의 공장·창고",
       "none": "이 땅으로 이어진 실거래가 없어요",
       "noneWhat": "거래가 없었거나, 지번이 가려져 어느 땅인지 알 수 없는 거래일 수 있어요.",
-      "notice": "신고한 값이에요. 가려진 지번은 어느 땅인지 알 수 없어요."
+      "notice": "신고된 값이에요. 지번이 가려진 거래는 빠져 있을 수 있어요."
+    },
+    "factoryDeals": {
+      "title": "근처 공장 실거래",
+      "side": "땅 3.3㎡당, 해마다 가운데 값",
+      "where": "{places}의 공장과 창고 거래예요. {of, select, parcel {이 땅의 거래가 아니에요.} other {단지 안의 것만 모은 값이 아니에요.}}",
+      "andMore": "{one} 외 {count, number}곳",
+      "trend": "땅 3.3㎡당 값: {years}",
+      "year": "{year}년 {price}",
+      "going": "{year}년은 아직 끝나지 않아 바뀔 수 있어요.",
+      "more": "최근 거래 {count, number}건 모두 보기",
+      "unknown": "{of, select, parcel {이 땅이} other {이 단지가}} 있는 동을 아직 확인하지 못했어요",
+      "none": "신고된 공장 거래가 없어요",
+      "failed": "실거래를 불러오지 못했어요",
+      "again": "다시 불러오기"
     },
     "complex": {
       "title": "산업단지",
@@ -202,22 +214,6 @@
         "original": "원문 {label}"
       },
       "areaOf": "지정면적 {area}",
-      "deals": {
-        "title": "근처 공장 실거래",
-        "side": "땅 3.3㎡당, 해마다 가운데 값",
-        "where": "{places}의 공장과 창고 거래예요. 단지 안의 것만 모은 값이 아니에요.",
-        "andMore": "{one} 외 {count, number}곳",
-        "trend": "땅 3.3㎡당 값: {years}",
-        "year": "{year}년 {price}",
-        "going": "{year}년은 아직 끝나지 않아 바뀔 수 있어요.",
-        "land": "땅 {area}",
-        "building": "건물 {area}",
-        "more": "최근 거래 {count, number}건 모두 보기",
-        "unknown": "이 단지가 있는 동을 아직 확인하지 못했어요",
-        "none": "신고된 공장 거래가 없어요",
-        "failed": "실거래를 불러오지 못했어요",
-        "again": "다시 불러오기"
-      },
       "landPrice": "근처 공장 땅값",
       "landPriceOf": "{town} 공장 땅값",
       "perPyeong": "3.3㎡당 {price}",

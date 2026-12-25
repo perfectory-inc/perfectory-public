@@ -50,7 +50,7 @@
   },
   "panels": {
     "parcel": {
-      "sourceThrough": "{source} · {day} 자료까지 반영",
+      "through": "{day} 자료까지 반영",
       "errors": {
         "loadFailed": "필지 정보를 불러오지 못했어요"
       },

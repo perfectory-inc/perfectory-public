@@ -62,13 +62,17 @@ export async function fetchBuildingSites(
 /** How many complexes one question may name. */
 const COMPLEXES_ASKED = 100;
 
-/** What factories and warehouses sold for in the 법정동 the complexes stand in: not in the complexes alone. */
+/** Where deals are asked of: the 법정동 these complexes stand in, or the one this parcel is in. */
+export type DealsWhere = { readonly complexes: readonly string[] } | { readonly pnu: string };
+
+/** What factories and warehouses sold for in whole 법정동: not in the complexes, or on the parcel, alone. */
 export async function fetchFactoryDeals(
-  complexIds: readonly string[],
+  where: DealsWhere,
   signal?: AbortSignal,
 ): Promise<FactoryDeals> {
   const url = new URL(`${base()}/v1/factory-deals`);
-  url.searchParams.set("complex_ids", complexIds.slice(0, COMPLEXES_ASKED).join(","));
+  if ("pnu" in where) url.searchParams.set("legal_dong_code", where.pnu.slice(0, 10));
+  else url.searchParams.set("complex_ids", where.complexes.slice(0, COMPLEXES_ASKED).join(","));
   const response = await fetch(url, { signal, headers: { accept: "application/json" } });
   if (!response.ok) throw new Error(`factory deals failed: ${response.status}`);
   return response.json();
