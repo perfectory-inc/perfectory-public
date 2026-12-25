@@ -581,6 +581,20 @@ fn a_carried_period_names_the_method_of_the_link_that_carried_it() -> anyhow::Re
     Ok(())
 }
 
+/// The registry read at a snapshot written before its contract had `method` names no method.
+#[test]
+fn a_registry_written_before_its_method_column_is_read() -> anyhow::Result<()> {
+    let connection = connection(ROWS, &[])?;
+    let with_column = release_of(&connection)?;
+    connection.execute_batch("ALTER TABLE silver_parcel_registry DROP COLUMN method;")?;
+    assert_eq!(release_of(&connection)?, with_column);
+    assert_eq!(
+        methods(&connection)?[&("b".to_owned(), "9999910200100090000".to_owned())],
+        None
+    );
+    Ok(())
+}
+
 #[test]
 fn a_change_in_yyyymmdd_and_one_without_a_day_are_read_as_recorded() -> anyhow::Result<()> {
     let connection = connection(ROWS, &[])?;

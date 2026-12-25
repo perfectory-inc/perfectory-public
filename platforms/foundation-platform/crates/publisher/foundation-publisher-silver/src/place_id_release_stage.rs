@@ -270,7 +270,12 @@ pub fn load_parcel_rows(
         .map(|id| format!("'{id}'"))
         .collect::<Vec<_>>()
         .join(", ");
-    let registry = source.of(REGISTRY_SOURCE.as_str())?;
+    // A read pinned before the contract gained a column has the columns of that day.
+    let registry = with_contract_columns(
+        connection,
+        &lakehouse_domain::SILVER_PARCEL_REGISTRY,
+        &source.of(REGISTRY_SOURCE.as_str())?,
+    )?;
     let rules =
         crate::parcel_registry_stage::read_rules_version(connection, &registry, served_snapshots)?;
     connection.execute_batch(&fill(
