@@ -3,7 +3,7 @@
  * it for a reviewer's one decision. The reasons are the listing contract's (`x-listing.report`).
  */
 
-import { type NewReport, reportListing as report } from "@perfectory/platform/listing";
+import type { NewReport } from "@perfectory/platform/listing";
 import vocabulary from "./listing-report.json";
 
 export type ReportBody = NewReport;
@@ -18,5 +18,8 @@ export const REPORT_REASONS = vocabulary.reasons as readonly {
 /** The memo's limit, the contract's `memo_max_chars`. */
 export const REPORT_MEMO_MAX = vocabulary.memo_max_chars;
 
-export const reportListing = (listing_id: string, body: ReportBody): Promise<unknown> =>
-  report({ path: { listing_id }, body });
+/** The service's functions come with the first report: the map's page carries this form and calls no other of them. */
+export async function reportListing(listing_id: string, body: ReportBody): Promise<void> {
+  const { reportListing: report } = await import("@perfectory/platform/listing");
+  await report({ path: { listing_id }, body });
+}
