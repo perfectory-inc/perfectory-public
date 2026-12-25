@@ -105,6 +105,7 @@ resource "aws_secretsmanager_secret_version" "foundation_runtime" {
 # The publisher role: the runtime role's rights and, alone, the
 # publication revisions' INSERT (foundation-runtime-grants-aws.sql). The tile lanes connect as it.
 resource "aws_secretsmanager_secret" "foundation_publisher" {
+  provider    = aws.shared
   name        = local.foundation.publisher_secret
   description = "The foundation database's publisher role (the runtime role's rows and the publication revisions)."
 }

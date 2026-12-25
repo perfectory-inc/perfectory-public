@@ -181,7 +181,7 @@ class TheBasesMark(unittest.TestCase):
         own = {f"aws-base:{name}" for name, role in roles.items() if role.get("path") == "${local.contract.ci.deployers.roles.base.role_paths[0]}"}
         for secret, (made_by, address) in secrets_terraform.made().items():
             if made_by == "aws-base":
-                readers = {reader.partition("[")[0] for reader in contract()["secrets"]["declared"][secret]["readers"]}
+                readers = {reader.partition("[")[0] for reader in secrets_terraform.readers()[secret]}
                 self.assertEqual(address.rpartition(".")[2] in self.shared("aws_secretsmanager_secret"), not readers <= own, secret)
 
     def test_what_another_stack_changes_or_uses_is_not_marked(self) -> None:
