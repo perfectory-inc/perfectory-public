@@ -8,7 +8,6 @@ fn config(root: &Path) -> ExportConfig {
         source_selector: SourceSelector::Exact("floor-test".into()),
         exact_inputs: None,
         output_path: root.join("silver/rows.jsonl"),
-        proposal_input_path: Some(root.join("proposals/rows.jsonl")),
         summary_path: Some(root.join("audit/ready.json")),
         source_snapshot_id: "floor-layout-test".into(),
         valid_from_utc: chrono::Utc::now(),
@@ -22,7 +21,7 @@ fn config(root: &Path) -> ExportConfig {
 
 #[tokio::test]
 async fn colliding_paths_fail_before_touching_inputs_or_outputs() -> anyhow::Result<()> {
-    for case in 0..7 {
+    for case in 0..6 {
         let root = tempfile::tempdir()?;
         let input = root.path().join("bronze/source=floor-test/input.json");
         fs::create_dir_all(input.parent().context("input parent")?)?;
@@ -32,29 +31,20 @@ async fn colliding_paths_fail_before_touching_inputs_or_outputs() -> anyhow::Res
         fs::write(&sentinel, b"output sentinel")?;
         let mut config = config(root.path());
         match case {
-            0 => {
-                config.output_path = sentinel.clone();
-                config.proposal_input_path = Some(sentinel.clone());
-            }
+            0 => config.summary_path = Some(config.output_path.clone()),
             1 => config.output_path = input.clone(),
-            2 => config.proposal_input_path = Some(input.clone()),
+            2 => config.summary_path = Some(input.with_file_name("ready.json")),
             3 => {
                 config.output_path = root.path().to_path_buf();
                 config.chunk_rows = Some(1);
             }
             4 => {
                 config.output_path = root.path().join("silver");
-                config.proposal_input_path = Some(root.path().join("silver/proposals"));
-                config.chunk_rows = Some(1);
-            }
-            5 => {
-                config.output_path = root.path().join("silver");
                 config.summary_path = Some(root.path().join("silver/part-000001.jsonl"));
                 config.chunk_rows = Some(1);
             }
-            6 => {
-                config.output_path = root.path().join("silver/new/rows.jsonl");
-                config.proposal_input_path = Some(root.path().join("silver/new"));
+            5 => {
+                config.output_path = root.path().join("audit/ready.json/rows.jsonl");
                 config.chunk_rows = Some(1);
             }
             _ => unreachable!(),
@@ -90,7 +80,7 @@ async fn filesystem_aliases_cannot_hide_output_collisions() -> anyhow::Result<()
         } else {
             fs::create_dir(root.path().join("silver"))?;
             symlink(root.path().join("silver"), root.path().join("alias"))?;
-            config.proposal_input_path = Some(root.path().join("alias/rows.jsonl"));
+            config.summary_path = Some(root.path().join("alias/rows.jsonl"));
         }
         let error = export_handoff(&config)
             .await

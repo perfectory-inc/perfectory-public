@@ -113,7 +113,6 @@ mod tests {
                     input_object_count: 0,
                     row_count: 0,
                     proposal_required_count: 0,
-                    normalization_proposal_count: 0,
                 },
                 summary: Some((summary_path, b"must not be published".to_vec())),
                 _lock: Some(lock),

@@ -22,7 +22,7 @@ mod source_inputs;
 mod title_counts_loader;
 
 use crate::{
-    register_handoff::{bronze_object_key, HandoffWriter, JsonlWriter, OutputFormat},
+    register_handoff::{bronze_object_key, HandoffWriter, OutputFormat},
     silver_handoff_io::utc_setting,
 };
 use anyhow::{bail, ensure, Context};
@@ -30,7 +30,6 @@ use chrono::{DateTime, Utc};
 use floor_scratch::FloorScratch;
 use foundation_shared_kernel::settings::{self, setting, Given};
 use lakehouse_application::{
-    build_building_register_floor_normalization_proposal_input,
     build_building_register_floor_silver_handoff,
     normalize_building_register_floor_silver_rows_from_public_data_bronze_json,
     BuildingRegisterFloorSilverRow, PublicDataBuildingRegisterFloorBronzeJsonInput,
@@ -63,7 +62,6 @@ struct ExportConfig {
     source_selector: SourceSelector,
     exact_inputs: Option<source_inputs::ExactInputs>,
     output_path: PathBuf,
-    proposal_input_path: Option<PathBuf>,
     summary_path: Option<PathBuf>,
     source_snapshot_id: String,
     valid_from_utc: DateTime<Utc>,
@@ -88,7 +86,6 @@ struct ExportReport {
     input_object_count: usize,
     row_count: usize,
     proposal_required_count: u64,
-    normalization_proposal_count: u64,
 }
 
 impl ExportConfig {
@@ -97,7 +94,6 @@ impl ExportConfig {
             [
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_BRONZE_ROOT",
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_PATH",
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_NORMALIZATION_PROPOSAL_INPUT_PATH",
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SUMMARY_PATH",
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SOURCE_SNAPSHOT_ID",
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_VALID_FROM_UTC",
@@ -116,11 +112,6 @@ impl ExportConfig {
             output_path: PathBuf::from(given.required(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_PATH",
             )?),
-            proposal_input_path: given
-                .optional(
-                    "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_NORMALIZATION_PROPOSAL_INPUT_PATH",
-                )
-                .map(PathBuf::from),
             summary_path: given
                 .optional("FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SUMMARY_PATH")
                 .map(PathBuf::from),
@@ -201,14 +192,13 @@ async fn prepare_handoff(
     );
     let closed = scratch.take().map_or_else(|| Ok(()), FloorScratch::close);
     // Finish cleanup even when parsing, SQL, serialization, or output writing failed.
-    let (row_count, proposal_required_count, normalization_proposal_count, source_snapshot_ids) =
-        match (exported, closed) {
-            (Ok(result), Ok(())) => result,
-            (Err(error), Ok(())) | (Ok(_), Err(error)) => return Err(error),
-            (Err(error), Err(cleanup)) => {
-                return Err(error.context(format!("floor scratch cleanup also failed: {cleanup:#}")))
-            }
-        };
+    let (row_count, proposal_required_count, source_snapshot_ids) = match (exported, closed) {
+        (Ok(result), Ok(())) => result,
+        (Err(error), Ok(())) | (Ok(_), Err(error)) => return Err(error),
+        (Err(error), Err(cleanup)) => {
+            return Err(error.context(format!("floor scratch cleanup also failed: {cleanup:#}")))
+        }
+    };
     let input_evidence_after =
         input_evidence::capture_selected_cancellable(&object_paths, &title_paths, cancellation)
             .await?;
@@ -218,7 +208,6 @@ async fn prepare_handoff(
         input_object_count: object_paths.len(),
         row_count,
         proposal_required_count,
-        normalization_proposal_count,
     };
     let summary = ready_summary::prepare(
         config,
@@ -255,20 +244,14 @@ fn write_handoff_objects(
     title_paths: &[PathBuf],
     scratch: &mut Option<FloorScratch>,
     cancellation: &blocking::Cancellation,
-) -> anyhow::Result<(usize, u64, u64, Vec<String>)> {
+) -> anyhow::Result<(usize, u64, Vec<String>)> {
     if let Some(scratch) = scratch.as_mut() {
         scratch.load_titles(title_paths)?;
     }
     let mut output_writer =
         handoff_writer(&config.output_path, config.chunk_rows, config.output_format)?;
-    let mut proposal_writer = config
-        .proposal_input_path
-        .as_ref()
-        .map(|path| JsonlWriter::new(path, proposal_chunk_rows(path, config.chunk_rows)))
-        .transpose()?;
     let mut row_count = 0usize;
     let mut proposal_required_count = 0u64;
-    let mut normalization_proposal_count = 0u64;
     let mut source_snapshot_ids = Vec::<String>::new();
     let mut remaining_rows = config.max_rows;
     for object_path in object_paths {
@@ -282,7 +265,6 @@ fn write_handoff_objects(
             object_path,
             bronze_object_key.as_str(),
             &mut output_writer,
-            proposal_writer.as_mut(),
             remaining_rows,
             scratch.as_mut(),
         )?;
@@ -291,7 +273,6 @@ fn write_handoff_objects(
             *remaining = remaining.saturating_sub(object_report.row_count);
         }
         proposal_required_count += object_report.proposal_required_count;
-        normalization_proposal_count += object_report.normalization_proposal_count;
         for source_snapshot_id in object_report.source_snapshot_ids {
             if !source_snapshot_ids.contains(&source_snapshot_id) {
                 source_snapshot_ids.push(source_snapshot_id);
@@ -302,29 +283,7 @@ fn write_handoff_objects(
     output_writer
         .flush()
         .context("failed to flush building-register floor Silver handoff")?;
-    if let Some(writer) = proposal_writer.as_mut() {
-        writer
-            .flush()
-            .context("failed to flush building-register floor proposal input")?;
-    }
-    Ok::<_, anyhow::Error>((
-        row_count,
-        proposal_required_count,
-        normalization_proposal_count,
-        source_snapshot_ids,
-    ))
-}
-
-fn proposal_chunk_rows(path: &Path, handoff_chunk_rows: Option<usize>) -> Option<usize> {
-    if path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("jsonl"))
-    {
-        None
-    } else {
-        handoff_chunk_rows
-    }
+    Ok::<_, anyhow::Error>((row_count, proposal_required_count, source_snapshot_ids))
 }
 
 /// The floor handoff's files at `path`.
@@ -355,7 +314,6 @@ fn write_rows(
 struct ObjectExportReport {
     row_count: usize,
     proposal_required_count: u64,
-    normalization_proposal_count: u64,
     source_snapshot_ids: Vec<String>,
 }
 
@@ -364,7 +322,6 @@ fn export_object(
     object_path: &Path,
     bronze_object_key: &str,
     output_writer: &mut HandoffWriter,
-    proposal_writer: Option<&mut JsonlWriter>,
     remaining_rows: Option<usize>,
     scratch: Option<&mut FloorScratch>,
 ) -> anyhow::Result<ObjectExportReport> {
@@ -379,7 +336,6 @@ fn export_object(
             object_path,
             bronze_object_key,
             output_writer,
-            proposal_writer,
             remaining_rows,
         ),
         Some("zip") => scratch
@@ -389,7 +345,6 @@ fn export_object(
                 object_path,
                 bronze_object_key,
                 output_writer,
-                proposal_writer,
                 remaining_rows,
             ),
         extension => bail!(
@@ -405,7 +360,6 @@ fn export_public_data_json_object(
     object_path: &Path,
     bronze_object_key: &str,
     output_writer: &mut HandoffWriter,
-    proposal_writer: Option<&mut JsonlWriter>,
     remaining_rows: Option<usize>,
 ) -> anyhow::Result<ObjectExportReport> {
     let raw_payload = fs::read(object_path)
@@ -431,17 +385,6 @@ fn export_public_data_json_object(
             object_path.display()
         )
     })?;
-    let proposal_input = build_building_register_floor_normalization_proposal_input(&rows)?;
-    if let Some(writer) = proposal_writer {
-        writer
-            .write_jsonl(proposal_input.jsonl.as_str())
-            .with_context(|| {
-                format!(
-                    "failed to write proposal input for {}",
-                    object_path.display()
-                )
-            })?;
-    }
     let row_count = rows.len();
     let proposal_required_count = count_proposal_required(&rows);
     if let Some(limit) = remaining_rows {
@@ -455,7 +398,6 @@ fn export_public_data_json_object(
     Ok(ObjectExportReport {
         row_count,
         proposal_required_count,
-        normalization_proposal_count: proposal_input.proposal_count,
         source_snapshot_ids: vec![config.source_snapshot_id.clone()],
     })
 }
@@ -624,9 +566,6 @@ mod tests {
         let output_path = root
             .join("silver-handoff")
             .join("building_register_floors.jsonl");
-        let proposal_input_path = root
-            .join("ai-proposal-input")
-            .join("building_register_floor_proposals.jsonl");
         let summary_path = root
             .join("audit")
             .join("building_register_floors-summary.json");
@@ -639,7 +578,6 @@ mod tests {
                 "datagokr__building_register_floor_overview".to_owned(),
             ),
             output_path: output_path.clone(),
-            proposal_input_path: Some(proposal_input_path.clone()),
             summary_path: Some(summary_path.clone()),
             source_snapshot_id: "datagokr-building-register-floor-overview-11680-10300-000001"
                 .to_owned(),
@@ -659,19 +597,6 @@ mod tests {
         assert!(handoff.contains("\"floor_display_ko\":\"지하 1층\""));
         assert!(handoff.contains("\"normalization_status\":\"proposal_required\""));
         assert!(handoff.contains(&format!("\"bronze_object_key\":\"{object_key}\"")));
-        let proposal_input = fs::read_to_string(&proposal_input_path)?;
-        assert_eq!(proposal_input.lines().count(), 1);
-        assert!(proposal_input
-            .contains("\"schema_version\":\"foundation-platform.floor_entity_context_pack.v1\""));
-        assert!(proposal_input.contains("\"target_kind\":\"building_register_floor\""));
-        assert!(proposal_input.contains("\"raw_record_id\":\""));
-        assert!(proposal_input.contains("\"semantic_contract\""));
-        assert!(proposal_input
-            .contains("\"source_slug\":\"datagokr__building_register_floor_overview\""));
-        assert!(proposal_input.contains("\"field_path\":\"flrNo\""));
-        assert!(proposal_input.contains("\"concept_id\":\"floor_number\""));
-        assert!(proposal_input.contains("\"entity_impact\""));
-        assert!(proposal_input.contains("\"entity_type\":\"building\""));
 
         let summary = fs::read_to_string(&summary_path)?;
         assert!(summary.contains(
@@ -679,8 +604,6 @@ mod tests {
         ));
         assert!(summary.contains("\"row_count\": 2"));
         assert!(summary.contains("\"proposal_required_count\": 1"));
-        assert!(summary.contains("\"floor_entity_context_pack_input\""));
-        assert!(summary.contains("\"proposal_count\": 1"));
 
         fs::remove_dir_all(root)?;
         Ok(())
@@ -710,7 +633,6 @@ mod tests {
                 "datagokr__building_register_floor_overview".to_owned(),
             ),
             output_path: output_path.clone(),
-            proposal_input_path: None,
             summary_path: None,
             source_snapshot_id: "datagokr-building-register-floor-overview-prefix-smoke".to_owned(),
             valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
@@ -743,9 +665,6 @@ mod tests {
         let output_path = root
             .join("silver-handoff")
             .join("building_register_floors-hub.jsonl");
-        let proposal_input_path = root
-            .join("ai-proposal-input")
-            .join("building_register_floor_proposals-hub.jsonl");
 
         let report = export_handoff(&ExportConfig {
             exact_inputs: None,
@@ -755,7 +674,6 @@ mod tests {
                 "hubgokr__building_register_floor_overview".to_owned(),
             ),
             output_path: output_path.clone(),
-            proposal_input_path: Some(proposal_input_path.clone()),
             summary_path: None,
             source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
             valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
@@ -773,74 +691,6 @@ mod tests {
         assert_eq!(handoff.lines().count(), 2);
         assert!(handoff.contains("\"floor_display_ko\":\"지하 1층\""));
         assert!(handoff.contains("\"normalization_status\":\"proposal_required\""));
-        let proposal_input = fs::read_to_string(&proposal_input_path)?;
-        assert_eq!(proposal_input.lines().count(), 1);
-        assert!(proposal_input.contains("\"target_kind\":\"building_register_floor\""));
-        assert!(proposal_input.contains("\"raw_record_id\":\""));
-        assert!(proposal_input.contains("\"semantic_contract\""));
-        assert!(proposal_input
-            .contains("\"source_slug\":\"hubgokr__building_register_floor_overview\""));
-        assert!(proposal_input.contains("\"field_path\":\"floor_number_raw\""));
-        assert!(proposal_input.contains("\"concept_id\":\"floor_number\""));
-        assert!(proposal_input.contains("\"entity_impact\""));
-        assert!(proposal_input.contains("\"entity_type\":\"building\""));
-
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn hub_bulk_proposal_input_keeps_same_building_floor_context() -> anyhow::Result<()> {
-        let root = temp_root("foundation-platform-building-register-floor-hub-context-pack");
-        let object_key =
-            "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip";
-        write_zip_file(
-            &root.join(object_key),
-            "mart_djy_04.txt",
-            hub_bulk_payload_same_building().as_bytes(),
-        )?;
-        let output_path = root
-            .join("silver-handoff")
-            .join("building_register_floors-hub.jsonl");
-        let proposal_input_path = root
-            .join("ai-proposal-input")
-            .join("building_register_floor_proposals-hub.jsonl");
-
-        let report = export_handoff(&ExportConfig {
-            exact_inputs: None,
-            ingested_at_utc: Utc::now(),
-            bronze_local_object_root: root.clone(),
-            source_selector: SourceSelector::Exact(
-                "hubgokr__building_register_floor_overview".to_owned(),
-            ),
-            output_path,
-            proposal_input_path: Some(proposal_input_path.clone()),
-            summary_path: None,
-            source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
-            valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
-            max_rows: None,
-            chunk_rows: None,
-            output_format: OutputFormat::Jsonl,
-            title_source_slug: None,
-        })
-        .await?;
-
-        assert_eq!(report.row_count, 2);
-        assert_eq!(report.normalization_proposal_count, 1);
-        let proposal_input = fs::read_to_string(&proposal_input_path)?;
-        let context_pack: serde_json::Value = serde_json::from_str(
-            proposal_input
-                .lines()
-                .next()
-                .ok_or_else(|| anyhow::anyhow!("expected one context pack"))?,
-        )?;
-        let same_building_sequence = context_pack["same_building_floor_sequence"]
-            .as_array()
-            .ok_or_else(|| anyhow::anyhow!("same_building_floor_sequence must be array"))?;
-        assert_eq!(same_building_sequence.len(), 2);
-        assert!(same_building_sequence
-            .iter()
-            .all(|row| row["mgm_bldrgst_pk"] == "SYNTHETIC-FLOOR-0001"));
 
         fs::remove_dir_all(root)?;
         Ok(())
@@ -868,7 +718,6 @@ mod tests {
                 "hubgokr__building_register_floor_overview".to_owned(),
             ),
             output_path: output_path.clone(),
-            proposal_input_path: None,
             summary_path: None,
             source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
             valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
@@ -899,9 +748,6 @@ mod tests {
             hub_bulk_payload().as_bytes(),
         )?;
         let output_dir = root.join("silver-handoff").join("building_register_floors");
-        let proposal_dir = root
-            .join("ai-proposal-input")
-            .join("building_register_floor_proposals");
 
         let report = export_handoff(&ExportConfig {
             exact_inputs: None,
@@ -911,7 +757,6 @@ mod tests {
                 "hubgokr__building_register_floor_overview".to_owned(),
             ),
             output_path: output_dir.clone(),
-            proposal_input_path: Some(proposal_dir.clone()),
             summary_path: None,
             source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
             valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
@@ -937,7 +782,6 @@ mod tests {
             1
         );
         assert!(!output_dir.join("part-000003.jsonl").exists());
-        assert_eq!(fs::read_dir(&proposal_dir)?.count(), 1);
 
         fs::remove_dir_all(root)?;
         Ok(())
@@ -966,7 +810,6 @@ mod tests {
                 "hubgokr__building_register_floor_overview".to_owned(),
             ),
             output_path: output_dir.clone(),
-            proposal_input_path: None,
             summary_path: None,
             source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
             valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
@@ -997,51 +840,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn chunked_parquet_handoff_keeps_proposal_input_as_single_jsonl_file(
-    ) -> anyhow::Result<()> {
-        let root = temp_root("foundation-platform-building-register-floor-parquet-proposal-export");
-        let object_key = "bronze/source=datagokr__building_register_floor_overview/sigungu=11680/bjdong=10300/page-000001.json";
-        write_file(&root.join(object_key), sample_payload().as_bytes())?;
-        let output_dir = root
-            .join("silver-handoff")
-            .join("building_register_floors_parquet");
-        let proposal_input_path = root
-            .join("ai-proposal-input")
-            .join("building_register_floor_proposals.jsonl");
-
-        let report = export_handoff(&ExportConfig {
-            exact_inputs: None,
-            ingested_at_utc: Utc::now(),
-            bronze_local_object_root: root.clone(),
-            source_selector: SourceSelector::Exact(
-                "datagokr__building_register_floor_overview".to_owned(),
-            ),
-            output_path: output_dir.clone(),
-            proposal_input_path: Some(proposal_input_path.clone()),
-            summary_path: None,
-            source_snapshot_id: "datagokr-building-register-floor-overview-11680-10300-000001"
-                .to_owned(),
-            valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
-            max_rows: None,
-            chunk_rows: Some(1),
-            output_format: OutputFormat::Parquet,
-            title_source_slug: None,
-        })
-        .await?;
-
-        assert_eq!(report.row_count, 2);
-        assert!(output_dir.join("part-000001.parquet").is_file());
-        assert!(output_dir.join("part-000002.parquet").is_file());
-        assert!(proposal_input_path.is_file());
-        let proposal_input = fs::read_to_string(&proposal_input_path)?;
-        assert_eq!(proposal_input.lines().count(), 1);
-        assert!(!proposal_input_path.join("part-000001.jsonl").exists());
-
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn chunked_parquet_export_removes_stale_part_files() -> anyhow::Result<()> {
         let root =
             temp_root("foundation-platform-building-register-floor-hub-zip-parquet-stale-export");
@@ -1066,7 +864,6 @@ mod tests {
                 "hubgokr__building_register_floor_overview".to_owned(),
             ),
             output_path: output_dir.clone(),
-            proposal_input_path: None,
             summary_path: None,
             source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
             valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
@@ -1184,15 +981,6 @@ mod tests {
             "SYNTHETIC-FLOOR-0002|SYNTHETIC LOT ADDRESS 0002|SYNTHETIC ROAD ADDRESS 0002||00000|00000|0|0002|0000||||SYNTHETIC-ROAD-CODE-0002|00002|0|2|0||10|지하|1|1층|11|벽돌구조|합성구조|01001|단독주택|주택|2.00|0|주건축물||20991231",
         ]
         .join("\n")
-    }
-
-    fn hub_bulk_payload_same_building() -> String {
-        let mut lines = hub_bulk_payload()
-            .lines()
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
-        lines[1] = lines[1].replacen("SYNTHETIC-FLOOR-0002|", "SYNTHETIC-FLOOR-0001|", 1);
-        lines.join("\n")
     }
 
     fn sample_payload() -> String {

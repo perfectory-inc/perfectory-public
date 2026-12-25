@@ -14,7 +14,6 @@ pub(super) fn validate(
     titles: &[PathBuf],
 ) -> anyhow::Result<()> {
     let outputs = std::iter::once(&config.output_path)
-        .chain(config.proposal_input_path.iter())
         .chain(config.summary_path.iter())
         .cloned()
         .chain(

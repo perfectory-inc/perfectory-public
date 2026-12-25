@@ -7,7 +7,7 @@ use crate::{
     bounded_bytes::BoundedBytes,
     building_register_zip_lines::decode_zip_lines,
     duckdb_parquet_stage::{clone_engine, open_engine},
-    register_handoff::{HandoffWriter, JsonlWriter},
+    register_handoff::HandoffWriter,
     serving_scratch::CURSOR_BYTES,
 };
 use anyhow::{ensure, Context};
@@ -16,8 +16,7 @@ use foundation_normalization_domain::BuildingFloorCounts;
 use lakehouse_application::{
     normalize_building_register_floor_silver_rows_with_title_counts,
     parse_building_register_floor_source_row_from_hub_bulk_text_line,
-    parse_building_title_floor_counts_from_hub_bulk_text_line,
-    write_building_register_floor_entity_context_pack_line, BuildingRegisterFloorSilverRow,
+    parse_building_title_floor_counts_from_hub_bulk_text_line, BuildingRegisterFloorSilverRow,
     BuildingRegisterFloorSilverRowsInput, BuildingRegisterFloorSourceRow,
 };
 use std::{
@@ -98,7 +97,7 @@ impl FloorScratch {
             "CREATE TABLE title_observations (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), pk VARCHAR NOT NULL, above_ground BIGINT, below_ground BIGINT);
              CREATE TABLE title_counts (pk VARCHAR NOT NULL, above_ground BIGINT, below_ground BIGINT);
              CREATE TABLE source_rows (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), pk VARCHAR NOT NULL, code VARCHAR NOT NULL, kind VARCHAR NOT NULL, number VARCHAR NOT NULL, label VARCHAR, source_line_number BIGINT NOT NULL CHECK(source_line_number>0), input_bytes BIGINT NOT NULL CHECK(input_bytes>0));
-             CREATE TABLE resolved_rows (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), row_json BLOB NOT NULL, row_bytes BIGINT NOT NULL CHECK(row_bytes>0), proposal_json BLOB, proposal_bytes BIGINT, CHECK((proposal_json IS NULL) = (proposal_bytes IS NULL)));"
+             CREATE TABLE resolved_rows (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), row_json BLOB NOT NULL, row_bytes BIGINT NOT NULL CHECK(row_bytes>0));"
         );
         if let Err(error) = initialized {
             let cleanup = scratch.close();
@@ -167,7 +166,6 @@ impl FloorScratch {
         object_path: &Path,
         bronze_object_key: &str,
         output_writer: &mut HandoffWriter,
-        mut proposal_writer: Option<&mut JsonlWriter>,
         remaining_rows: Option<usize>,
     ) -> anyhow::Result<ObjectExportReport> {
         self.cancellation.check()?;
@@ -180,7 +178,8 @@ impl FloorScratch {
             .as_ref()
             .context("floor scratch closed")?
             .reader;
-        let mut statement = reader.prepare("SELECT ordinal, row_json, row_bytes, proposal_json, proposal_bytes FROM resolved_rows ORDER BY ordinal")?;
+        let mut statement = reader
+            .prepare("SELECT ordinal, row_json, row_bytes FROM resolved_rows ORDER BY ordinal")?;
         // Start streaming, then use the fallible fetch API: Arrow::next panics on errors.
         let _ = statement.stream_arrow([])?;
         let mut last_ordinal = 0_i64;
@@ -207,23 +206,11 @@ impl FloorScratch {
                     self.cursor_bytes,
                 )?;
                 let row: BuildingRegisterFloorSilverRow = serde_json::from_slice(&row_json)?;
-                let proposal_json = if row.normalization_status == "proposal_required" {
-                    Some(self.blobs.decode(
-                        &arrow_row::blob(&batch, 3, index)?,
-                        arrow_row::integer(&batch, 4, index)?,
-                        self.cursor_bytes - row_json.len(),
-                    )?)
-                } else {
-                    None
-                };
                 write_rows(output_writer, std::slice::from_ref(&row))?;
-                if let Some(proposal_json) = proposal_json {
+                if row.normalization_status == "proposal_required" {
                     proposal_required_count = proposal_required_count
                         .checked_add(1)
                         .context("floor proposal count overflow")?;
-                    if let Some(writer) = proposal_writer.as_deref_mut() {
-                        writer.write_jsonl(std::str::from_utf8(&proposal_json)?)?;
-                    }
                 }
             }
         }
@@ -234,7 +221,6 @@ impl FloorScratch {
         Ok(ObjectExportReport {
             row_count,
             proposal_required_count,
-            normalization_proposal_count: proposal_required_count,
             source_snapshot_ids: vec![config.source_snapshot_id.clone()],
         })
     }
@@ -419,42 +405,14 @@ fn resolve_group(
         rows.len() == group.ordinals.len(),
         "floor normalization changed group row count"
     );
-    let context_rows = rows.iter().collect::<Vec<_>>();
     for (ordinal, row) in group.ordinals.into_iter().zip(rows.iter()) {
         cancellation.check()?;
         let mut silver = BoundedBytes::new(cursor_bytes);
         serde_json::to_writer(&mut silver, row)?;
         let silver = silver.into_inner();
-        let proposal = if row.normalization_status == "proposal_required" {
-            let mut payload = BoundedBytes::new(cursor_bytes);
-            write_building_register_floor_entity_context_pack_line(
-                row,
-                &context_rows,
-                &mut payload,
-            )?;
-            Some(payload.into_inner())
-        } else {
-            None
-        };
-        let bytes = silver
-            .len()
-            .checked_add(proposal.as_ref().map_or(0, Vec::len))
-            .context("resolved floor scratch byte overflow")?;
-        ensure!(
-            bytes <= cursor_bytes,
-            "resolved floor scratch row exceeds byte bound"
-        );
-        let row_bytes = i64::try_from(silver.len())?;
-        let proposal_bytes = proposal
-            .as_ref()
-            .map(|value| i64::try_from(value.len()))
-            .transpose()?;
-        let silver = blobs.encode(silver)?;
-        let proposal = proposal.map(|value| blobs.encode(value)).transpose()?;
-        output.append(
-            params![ordinal, silver, row_bytes, proposal, proposal_bytes],
-            bytes,
-        )?;
+        let bytes = silver.len();
+        let row_bytes = i64::try_from(bytes)?;
+        output.append(params![ordinal, blobs.encode(silver)?, row_bytes], bytes)?;
     }
     Ok(())
 }

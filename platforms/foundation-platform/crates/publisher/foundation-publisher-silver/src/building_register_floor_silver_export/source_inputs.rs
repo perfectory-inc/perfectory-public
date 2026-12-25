@@ -166,7 +166,6 @@ mod tests {
             source_selector: SourceSelector::Exact(floor_slug.into()),
             exact_inputs: Some(exact.clone()),
             output_path: root.path().join("floor.jsonl"),
-            proposal_input_path: None,
             summary_path: None,
             source_snapshot_id: "exact-floor-fixture".into(),
             valid_from_utc: Utc::now(),
