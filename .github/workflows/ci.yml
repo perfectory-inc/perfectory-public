@@ -64,7 +64,8 @@ jobs:
     needs: [plan]
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'foundation-rust') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # A changed lock file compiles everything again: 27 minutes, and once over 30.
+    timeout-minutes: 45
     # The compiler cache's one writer besides the release build: the pair that writes the store is this environment's,
     # and GitHub lets only main enter it. Everywhere else the repository's pair reads the store and never writes it,
     # so a branch's compile never puts an object in what main's release build signs. A fork gets no pair and builds
