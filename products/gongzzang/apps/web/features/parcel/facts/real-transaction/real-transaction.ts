@@ -52,18 +52,6 @@ export function isInferred(grade: string | null | undefined): boolean {
   return grade?.startsWith("inferred_") ?? false;
 }
 
-/** 만원 as the provider writes it, in 억·만원: 52300 → "5억 2,300만원", 8000 → "8,000만원". */
-export function formatManwon(value: number): string {
-  const eok = Math.floor(value / 10_000);
-  const man = value % 10_000;
-  const parts = [
-    eok > 0 ? `${eok.toLocaleString("ko-KR")}억` : "",
-    man > 0 ? `${man.toLocaleString("ko-KR")}만원` : "",
-  ];
-  const text = parts.filter(Boolean).join(" ");
-  return text === "" ? "0원" : man > 0 ? text : `${text}원`;
-}
-
 /**
  * The datasets whose history the lane does not hold whole yet, grouped by the month each is held
  * from, oldest month first; `null` for those it holds no month of yet. A dataset the

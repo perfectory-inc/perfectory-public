@@ -1,10 +1,10 @@
+import { formatAreaM2, formatPrice } from "@perfectory/korean";
 import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import { gasConnection } from "@/features/parcel/facts/energy/energy";
 import { accuracyPercent } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { developmentStageLabel } from "@/lib/complexes/wire-values";
 import koMessages from "@/lib/i18n/ko.json";
-import { formatAreaM2, formatPriceKrw } from "@/lib/listings/format";
 
 const complexValues = createTranslator({
   locale: "ko",
@@ -30,16 +30,16 @@ const gas = (usage: number | null) =>
 describe.each([
   [
     "금액",
-    formatPriceKrw,
+    formatPrice,
     [
       [345_678_000, "3억 4,567만 8,000원"],
       [1_234_567_890_123, "1조 2,345억 6,789만 123원"],
-      [1_500_000_000_000, "1조 5,000억원"],
-      [8_500_000_000, "85억원"],
+      [1_500_000_000_000, "1조 5,000억"],
+      [8_500_000_000, "85억"],
       [100_000_001, "1억 1원"],
-      [50_000_000, "5,000만원"],
+      [50_000_000, "5,000만"],
       [1_234_500, "123만 4,500원"],
-      [800_000, "800,000원"],
+      [800_000, "80만"],
       [0, "0원"],
     ],
   ],

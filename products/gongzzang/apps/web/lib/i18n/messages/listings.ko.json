@@ -125,7 +125,7 @@
       }
     },
     "card": {
-      "leasePrice": "보증금 {deposit} · 월 {rent}",
+      "leasePrice": "{deposit} / 월 {rent}",
       "negotiable": "협의 가능",
       "noBuilding": "건물은 적지 않음",
       "viewOriginal": "원본 사진 보기"

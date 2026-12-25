@@ -162,14 +162,13 @@
       "noneWhat": "지정이 풀렸거나 이름이 바뀐 단지일 수 있어요.",
       "unsaid": "정보 없음",
       "tab": {
+        "listings": "매물",
         "about": "단지 정보",
         "trades": "실거래",
         "plan": "토지이용계획",
         "industries": "업종"
       },
       "area": "지정면적",
-      "stage": "조성",
-      "lotSales": "분양",
       "progress": "조성률",
       "percent": "{value}%",
       "designated": "지정일",
@@ -217,7 +216,30 @@
         "none": "신고된 공장 거래가 없어요",
         "failed": "실거래를 불러오지 못했어요",
         "again": "다시 불러오기"
-      }
+      },
+      "landPrice": "근처 공장 땅값",
+      "landPriceOf": "{town} 공장 땅값",
+      "perPyeong": "3.3㎡당 {price}",
+      "listings": {
+        "title": "단지 안 매물",
+        "count": "단지 안 매물 {count}개",
+        "some": "{count}개",
+        "deal": "거래",
+        "deals": {
+          "all": "전체",
+          "sale": "매매",
+          "lease": "임대"
+        },
+        "none": {
+          "all": "지금 나온 매물이 없어요",
+          "sale": "지금 나온 매매 매물이 없어요",
+          "lease": "지금 나온 임대 매물이 없어요"
+        },
+        "all": "매물 {count}개 모두 보기",
+        "more": "매물 더 보기"
+      },
+      "waiting": "읽고 있어요",
+      "lost": "불러오지 못함"
     },
     "listing": {
       "title": "매물",
@@ -339,7 +361,8 @@
         "part": "건물 일부",
         "buildingOnly": "건물만 · 땅 제외",
         "landUnsaid": "땅 포함 여부 확인 필요"
-      }
+      },
+      "built": "{year}년"
     },
     "list": {
       "title": "목록",

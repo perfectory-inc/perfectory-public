@@ -126,8 +126,8 @@ describe("what a court sells", () => {
 
   it("says when, for how much and where, and the day the list was received", () => {
     showCourt({ ...round, minimum_bid_price_krw: 64_000_000, appraisal_amount_krw: 100_000_000 });
-    expect(screen.getByRole("heading", { name: "최저 6,400만원" })).toBeVisible();
-    expect(screen.getByText("감정가 1억원 · 감정가의 64%")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "최저 6,400만" })).toBeVisible();
+    expect(screen.getByText("감정가 1억 · 감정가의 64%")).toBeVisible();
     // The item gives no address of its own: the parcel's.
     expect(screen.getByText("가가시 나나구 다다동 12-3")).toBeVisible();
     expect(screen.getByText("최저매각가격의 10%")).toBeVisible();
@@ -309,7 +309,7 @@ describe("what Onbid sells", () => {
     }
     expect(screen.getByText("전자보증서가능여부")).toBeVisible(); // Y: shown as a mark
     expect(screen.queryByText("공동입찰가능여부")).toBeNull(); // N: not
-    expect(screen.getByText("1,000만원")).toBeVisible(); // a deposit of won, as won
+    expect(screen.getByText("1,000만")).toBeVisible(); // a deposit of won, as won
     expect(screen.getAllByText("2099.01.01").length).toBeGreaterThan(0); // the provider's yyyyMMdd, as a date
     unfold("이전 회차 입찰결과");
     expect(screen.getByText("유찰")).toBeVisible();

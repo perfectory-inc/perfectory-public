@@ -1,11 +1,11 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatArea, formatAreaM2, formatPrice, UNITS } from "@perfectory/korean";
 import { Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { mainZoning, type ParcelDocument } from "@/lib/api/parcels";
-import { formatArea, formatAreaM2, formatPriceKrw, UNITS } from "@/lib/listings/format";
 import { Group, type ParcelFact, Quiet, Records, Rows, UNSAID, useSource } from "../../fact";
 import { dayLabel } from "../../provider-values";
 import text from "./ko.json";
@@ -135,7 +135,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
             rows={[
               [t("pricePerM2"), `${price.price_per_m2.toLocaleString("ko-KR")}${UNITS.krw}`],
               ...(area != null
-                ? ([[t("priceTotal"), formatPriceKrw(price.price_per_m2 * area)]] as [
+                ? ([[t("priceTotal"), formatPrice(price.price_per_m2 * area)]] as [
                     string,
                     ReactNode,
                   ][])

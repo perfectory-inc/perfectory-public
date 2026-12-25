@@ -199,7 +199,7 @@ describe("PlacesField", () => {
   it("finds a parcel by its address and takes it off again", async () => {
     const search = await choose(factory);
     expect(await screen.findByText("가상도 가상시 가상동 12-3")).toBeDefined();
-    expect(screen.getByText(line("330.5㎡ (100.0평) · 공장용지"))).toBeDefined();
+    expect(screen.getByText(line("330.5㎡ (100평) · 공장용지"))).toBeDefined();
     expect(search.value).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "가상도 가상시 가상동 12-3 빼기" }));
     await waitFor(() => expect(screen.queryByRole("list", { name: "고른 주소" })).toBeNull());
@@ -225,14 +225,14 @@ describe("PlacesField", () => {
     ];
     await choose(factory);
     expect(await screen.findByText("가상도 가상시 가상동 12-3 외 1필지")).toBeDefined();
-    fireEvent.click(screen.getAllByText(line("합계 1,330.5㎡ (402.5평)"))[0] as HTMLElement);
+    fireEvent.click(screen.getAllByText(line("합계 1,330.5㎡ (402평)"))[0] as HTMLElement);
     const lots = within(screen.getByRole("list", { name: "건물이 함께 서 있는 필지" }));
     expect(lots.getAllByRole("listitem")).toHaveLength(2);
     fireEvent.click(lots.getByRole("button", { name: /빼기$/ }));
     expect(kept).toEqual(["p_0013"]);
     expect(screen.queryByText(/외 1필지/)).toBeNull();
     expect(
-      screen.getByText(line("330.5㎡ (100.0평) · 공장용지 · 1필지 뺌"), { selector: "span" }),
+      screen.getByText(line("330.5㎡ (100평) · 공장용지 · 1필지 뺌"), { selector: "span" }),
     ).toBeDefined();
     fireEvent.click(lots.getByRole("button", { name: /다시 넣기$/ }));
     expect(kept).toEqual([]);
@@ -251,7 +251,7 @@ describe("PlacesField", () => {
     ];
     await choose(factory);
     expect(await screen.findByText("가상도 가상시 가상동 12-3 외 1필지")).toBeDefined();
-    expect(screen.getAllByText(line("이 주소만 330.5㎡ (100.0평)"))).not.toHaveLength(0);
+    expect(screen.getAllByText(line("이 주소만 330.5㎡ (100평)"))).not.toHaveLength(0);
   });
 });
 

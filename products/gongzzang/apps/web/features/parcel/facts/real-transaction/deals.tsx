@@ -1,10 +1,10 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatAreaM2, formatPrice } from "@perfectory/korean";
 import { Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
-import { formatAreaM2 } from "@/lib/listings/format";
 import { Dated, Quiet, UNSAID } from "../../fact";
 import { dayLabel } from "../../provider-values";
 import {
@@ -13,7 +13,6 @@ import {
   type Comparable,
   coverageGroups,
   type Deal,
-  formatManwon,
   industrialRegion,
   isInferred,
   LINKED_TIER,
@@ -70,7 +69,7 @@ export function useMedianWords(): (data: RealTransaction) => string | null {
     const region = industrialRegion(data);
     const median = region?.land_price_per_m2_10k_krw?.median;
     return region && median != null
-      ? t("median", { price: formatManwon(Math.round(median)), count: region.deal_count })
+      ? t("median", { price: formatPrice(Math.round(median) * 10_000), count: region.deal_count })
       : null;
   };
 }
@@ -117,12 +116,13 @@ const marksOf = (marks: (string | null | undefined | false)[]) =>
 function priceOf(t: T, deal: Deal): string {
   // The provider writes 전세 as a rent of 0.
   if (deal.monthly_rent_10k_krw === 0 && deal.deposit_10k_krw != null)
-    return t("jeonse", { price: formatManwon(deal.deposit_10k_krw) });
+    return t("jeonse", { price: formatPrice(deal.deposit_10k_krw * 10_000) });
   const price = [
-    deal.deal_amount_10k_krw != null && formatManwon(deal.deal_amount_10k_krw),
-    deal.deposit_10k_krw != null && t("deposit", { price: formatManwon(deal.deposit_10k_krw) }),
+    deal.deal_amount_10k_krw != null && formatPrice(deal.deal_amount_10k_krw * 10_000),
+    deal.deposit_10k_krw != null &&
+      t("deposit", { price: formatPrice(deal.deposit_10k_krw * 10_000) }),
     deal.monthly_rent_10k_krw != null &&
-      t("rent", { price: formatManwon(deal.monthly_rent_10k_krw) }),
+      t("rent", { price: formatPrice(deal.monthly_rent_10k_krw * 10_000) }),
   ];
   return price.filter(Boolean).join(" · ") || UNSAID;
 }
@@ -156,7 +156,8 @@ function dealRow(t: T, deal: Deal): Row {
 function comparableRow(t: T, deal: Comparable): Row {
   return {
     day: deal.deal_date ?? UNSAID,
-    value: deal.deal_amount_10k_krw == null ? UNSAID : formatManwon(deal.deal_amount_10k_krw),
+    value:
+      deal.deal_amount_10k_krw == null ? UNSAID : formatPrice(deal.deal_amount_10k_krw * 10_000),
     notes: [
       deal.jibun_raw && t("lot", { jibun: deal.jibun_raw }),
       deal.land_area_m2 != null && `${t("fields.plottage")} ${formatAreaM2(deal.land_area_m2)}`,

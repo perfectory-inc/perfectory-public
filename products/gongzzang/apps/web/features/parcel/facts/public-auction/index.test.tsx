@@ -27,6 +27,6 @@ it("lists what Onbid sells on the parcel, one row for all rounds of an item", ()
   // Before bidding begins the day it begins, after that the day it ends.
   expect(screen.getByText(/입찰 시작 2098\.12\.28/)).toBeVisible();
   expect(screen.getByText(/입찰 마감 2099\.01\.01/)).toBeVisible();
-  screen.getAllByRole("button", { name: /^공매, 최저 5,000만원/ })[0]?.click();
+  screen.getAllByRole("button", { name: /^공매, 최저 5,000만/ })[0]?.click();
   expect(opened).toEqual([{ kind: "sale", id: `${PNU}-onbid-X-0001`, view: "summary" }]);
 });

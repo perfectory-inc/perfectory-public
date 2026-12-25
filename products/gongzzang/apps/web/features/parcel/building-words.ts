@@ -1,6 +1,6 @@
+import { formatArea } from "@perfectory/korean";
 import { useTranslations } from "next-intl";
 import type { Building } from "@/lib/api/buildings";
-import { formatArea } from "@/lib/listings/format";
 
 /** A building in the register's words, to be told from its neighbours: its purpose, and its floors, area and year. */
 export function useBuildingWords(): (building: Building) => { name: string; facts: string[] } {

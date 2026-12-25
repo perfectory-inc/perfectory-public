@@ -1,11 +1,12 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatNumber } from "@perfectory/korean";
 import { type PanelCard, type PanelProps, Result, Skeleton, Stack, Text } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { type ComplexIndex, fetchComplexIndex, wholeSquareMetres } from "@/lib/api/complexes";
+import { type ComplexIndex, complexIndexQuery, wholeSquareMetres } from "@/lib/api/complexes";
 import {
   COMPLEX_VALUES_NAMESPACE,
   complexKindLabel,
@@ -13,6 +14,7 @@ import {
   stated,
 } from "@/lib/complexes/wire-values";
 import { formatAreaWide } from "@/lib/listings/format";
+import { fetchComplexCounts } from "@/lib/listings/platform";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Seen, Split } from "@/parts/card";
 import { useMapStore } from "@/stores/map";
@@ -28,12 +30,7 @@ const STEP = 30;
 export function useComplexesInSight() {
   const seen = useMapStore((state) => state.complexes);
   const mapless = useMapStore((state) => state.box === null);
-  const read = useQuery({
-    queryKey: ["complex-index"],
-    queryFn: ({ signal }) => fetchComplexIndex(signal),
-    // 지정은 해 단위로 바뀌어요.
-    staleTime: 5 * 60_000,
-  });
+  const read = useQuery(complexIndexQuery);
   const inSight = (complexes: readonly Complex[]) => {
     const ids = seen && new Set(seen);
     const shown = ids ? complexes.filter((one) => ids.has(one.complex_id)) : complexes;
@@ -47,6 +44,24 @@ export function useComplexesInSight() {
   return { read, complexes: known && read.data ? inSight(read.data.complexes) : undefined };
 }
 
+/** 단지에 나온 매물의 수. 구역으로 나눠 그린 단지는 구역의 것을 더해요. 아직 모르면 null. */
+export function useComplexCounts(): (
+  one: Pick<Complex, "complex_id" | "part_complex_ids">,
+) => number | null {
+  const counts = useQuery({
+    queryKey: ["listing-count", "complexes"],
+    queryFn: ({ signal }) => fetchComplexCounts(signal),
+    staleTime: 60_000,
+  }).data;
+  return ({ complex_id, part_complex_ids }) =>
+    counts
+      ? [complex_id, ...(part_complex_ids ?? [])].reduce(
+          (sum, id) => sum + (counts.get(id) ?? 0),
+          0,
+        )
+      : null;
+}
+
 /** 지도에 보이는 산업단지들: 판의 회색 몸통. */
 export function useComplexCards(): { readonly cards: Cards; readonly failed: boolean } {
   const t = useTranslations("find.list");
@@ -55,33 +70,50 @@ export function useComplexCards(): { readonly cards: Cards; readonly failed: boo
   const pyeong = useMapStore((state) => state.pyeong);
   const { stack, open } = usePanelStack();
   const { read, complexes } = useComplexesInSight();
+  const countOf = useComplexCounts();
   const [shown, setShown] = useState(STEP);
   const opened = stack.entries.findLast(({ kind }) => kind === "complex")?.id;
   const failed = read.isLoadingError;
 
-  const cardOf = (one: Complex & { area_m2: number | null }): PanelCard => ({
-    id: one.complex_id,
-    label: one.name,
-    current: one.complex_id === opened,
-    onPress: () => open({ kind: "complex", id: one.complex_id, view: "summary" }),
-    children: (
-      <Stack gap="4">
-        <Text typography="caption" color="secondary">
-          <Split items={[complexKindLabel(tValues, one.kind), stated(one.address_text)]} />
-        </Text>
-        <Text typography="title-small">{one.name}</Text>
-        <Text typography="body-small">
-          <Split
-            items={[
-              one.area_m2 !== null &&
-                tComplex("areaOf", { area: formatAreaWide(one.area_m2, pyeong) }),
-              developmentStageLabel(tValues, one.development_stage),
-            ]}
-          />
-        </Text>
-      </Stack>
-    ),
-  });
+  const cardOf = (one: Complex & { area_m2: number | null }): PanelCard => {
+    const count = countOf(one);
+    const listings = count !== null && count > 0 && t("count", { count: formatNumber(count) });
+    return {
+      id: one.complex_id,
+      label: [one.name, listings].filter(Boolean).join(", "),
+      current: one.complex_id === opened,
+      onPress: () => open({ kind: "complex", id: one.complex_id, view: "summary" }),
+      children: (
+        <Stack gap="4">
+          <Text typography="caption" color="secondary">
+            <Split items={[complexKindLabel(tValues, one.kind), stated(one.address_text)]} />
+          </Text>
+          <Stack row between gap="8">
+            <Text typography="title-small">{one.name}</Text>
+            {listings && (
+              <Text typography="body-small" color="brand" strong>
+                {listings}
+              </Text>
+            )}
+          </Stack>
+          <Text typography="body-small">
+            <Split
+              items={[
+                one.area_m2 !== null &&
+                  tComplex("areaOf", { area: formatAreaWide(one.area_m2, pyeong) }),
+                developmentStageLabel(tValues, one.development_stage),
+              ]}
+            />
+          </Text>
+          {count === 0 && (
+            <Text typography="caption" color="tertiary">
+              {tComplex("listings.none.all")}
+            </Text>
+          )}
+        </Stack>
+      ),
+    };
+  };
   const items = ((): PanelCard[] => {
     if (failed) return [{ id: "failed", children: <Failed again={() => void read.refetch()} /> }];
     if (!complexes) return [];

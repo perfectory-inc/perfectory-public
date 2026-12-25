@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   coverageGroups,
   fetchRealTransaction,
-  formatManwon,
   industrialRegion,
   isInferred,
   lotOfPnu,
@@ -139,11 +138,7 @@ describe("real transaction edge", () => {
     await expect(fetchRealTransaction(pnu)).rejects.toThrow(/disagrees/);
   });
 
-  it("writes the provider's 만원 as 억·만원 and tells an inferred link apart", () => {
-    expect(formatManwon(52300)).toBe("5억 2,300만원");
-    expect(formatManwon(50000)).toBe("5억원");
-    expect(formatManwon(8000)).toBe("8,000만원");
-    expect(formatManwon(0)).toBe("0원");
+  it("tells an inferred link apart", () => {
     expect(isInferred("inferred_ownership_change")).toBe(true);
     expect(isInferred("code_exact")).toBe(false);
     expect(isInferred(null)).toBe(false);

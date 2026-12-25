@@ -5,6 +5,7 @@ import {
   type ListingsData,
   type ListingView,
   listing as listingCall,
+  listingComplexCounts,
   listingCount,
   listings,
   type PageListingView,
@@ -54,6 +55,12 @@ export async function fetchListingCount(
   signal?: AbortSignal,
 ): Promise<ListingCount> {
   return (await listingCount({ ...by(), query: asked(wanted), ...(signal && { signal }) })).data;
+}
+
+/** How many listings this reader finds standing in each complex; one that has none is not in it. */
+export async function fetchComplexCounts(signal?: AbortSignal): Promise<Map<string, number>> {
+  const { data } = await listingComplexCounts({ ...by(), ...(signal && { signal }) });
+  return new Map(data.map(({ enclosing_complex_id, count }) => [enclosing_complex_id, count]));
 }
 
 /**

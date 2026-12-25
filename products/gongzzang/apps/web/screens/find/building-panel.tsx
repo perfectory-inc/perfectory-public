@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatArea, formatAreaM2, formatPrice } from "@perfectory/korean";
 import {
   Accordion,
   Alert,
@@ -22,7 +23,6 @@ import type { BuildingUnit } from "@/lib/api/building-units";
 import type { Building } from "@/lib/api/buildings";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
-import { formatArea, formatAreaM2, formatPriceKrw } from "@/lib/listings/format";
 import { useUnitWords } from "@/lib/listings/units";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
@@ -169,7 +169,7 @@ function Units({
       summary: [
         floorOf(unit) ?? tFloor("unknownFloor"),
         own,
-        latest && t("price", { price: formatPriceKrw(latest.price_won) }),
+        latest && t("price", { price: formatPrice(latest.price_won) }),
       ]
         .filter(Boolean)
         .join(" · "),
@@ -182,7 +182,7 @@ function Units({
             !latest && [t("prices"), t("unsaid")],
             ...history.map((row): [string, string] => [
               t("priceOn", { day: dayLabel(row.base_date) }),
-              formatPriceKrw(row.price_won),
+              formatPrice(row.price_won),
             ]),
           ]}
         />

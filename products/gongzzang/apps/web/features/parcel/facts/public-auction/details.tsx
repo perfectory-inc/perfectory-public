@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
+import { formatAreaM2, formatPrice } from "@perfectory/korean";
 import { Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import { formatAreaM2, formatPriceKrw } from "@/lib/listings/format";
 import { onbidMediaSrc } from "@/lib/media/parcel-media";
 import { Group, Quiet, UNSAID } from "../../fact";
 import { dayLabel } from "../../provider-values";
@@ -35,7 +35,7 @@ function shown(key: string, value: unknown): string | null {
     const day = dayLabel(text.slice(0, 8));
     return text.length >= 12 ? `${day} ${text.slice(8, 10)}:${text.slice(10, 12)}` : day;
   }
-  if (MONEY_KEY.test(key) && /^-?\d+(\.\d+)?$/.test(text)) return formatPriceKrw(Number(text));
+  if (MONEY_KEY.test(key) && /^-?\d+(\.\d+)?$/.test(text)) return formatPrice(Number(text));
   if (PERCENT_KEY.test(key) && /^-?\d+(\.\d+)?$/.test(text)) return `${text}%`;
   return text;
 }
@@ -376,7 +376,7 @@ function Days({ t, sale: { rounds, at: round } }: { t: Translate; sale: OnbidSal
         heads={[t("heads.round"), t("lowestBid"), t("bidPeriod"), t("heads.wait")]}
         rows={rounds.map((one) => [
           one.pbct_nsq == null ? UNSAID : t("round", { sequence: Number(one.pbct_nsq) }),
-          one.lowest_bid_price_krw != null && formatPriceKrw(one.lowest_bid_price_krw),
+          one.lowest_bid_price_krw != null && formatPrice(one.lowest_bid_price_krw),
           [one.bid_begins_at, one.bid_ends_at]
             .flatMap((day) => (day ? [kst(day)] : []))
             .join(" ~ "),

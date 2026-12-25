@@ -26,12 +26,12 @@ describe("a parcel's court auctions", () => {
       },
     });
     expect(screen.getByText("경매 · 공매 2건")).toBeVisible();
-    expect(screen.getAllByText("최저 7,000만원")).toHaveLength(2);
+    expect(screen.getAllByText("최저 7,000만")).toHaveLength(2);
     expect(screen.getAllByText("감정가의 70% · 유찰 1회 · 매각기일 2099.04.15")).toHaveLength(2);
     expect(
       screen.getByText("1월 5일에 받은 법원 자료예요. 입찰 전에 법원경매정보에서 꼭 확인하세요."),
     ).toBeVisible();
-    screen.getAllByRole("button", { name: /^경매, 최저 7,000만원/ })[1]?.click();
+    screen.getAllByRole("button", { name: /^경매, 최저 7,000만/ })[1]?.click();
     expect(opened).toEqual([
       { kind: "sale", id: expect.stringMatching(`^${PNU}-court-.+-2$`), view: "summary" },
     ]);
@@ -76,7 +76,7 @@ describe("a parcel's court auctions", () => {
       },
     });
     unfold("지난 경매 결과");
-    expect(screen.getByText("8,100만원에 팔림")).toBeVisible();
-    expect(screen.getByText("2099타경9 · 테스트 결과 물건 · 감정가 1억원")).toBeVisible();
+    expect(screen.getByText("8,100만에 팔림")).toBeVisible();
+    expect(screen.getByText("2099타경9 · 테스트 결과 물건 · 감정가 1억")).toBeVisible();
   });
 });

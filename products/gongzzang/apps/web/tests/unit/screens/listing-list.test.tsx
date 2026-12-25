@@ -19,6 +19,12 @@ vi.mock("@/lib/listings/platform", async (original) => ({
   fetchListingPage: vi.fn(),
   fetchListingCount: vi.fn(),
 }));
+vi.mock("@/lib/api/complexes", () => ({
+  complexIndexQuery: {
+    queryKey: ["complex-index"],
+    queryFn: async () => ({ complexes: [{ complex_id: "id-900010", name: "가상단지" }] }),
+  },
+}));
 vi.mock("@/screens/find/heart", () => ({ Heart: () => null }));
 
 /** Every sentinel a list watches is in view at once, as it is at the foot of a list that did not grow. */
@@ -48,6 +54,9 @@ const page = (ids: string[], next_page_token: string | null) =>
       },
       address: `가상도 가상시 ${listing_id} 737-1`,
       area: { land_m2: 1652.4, floor_m2: null, main: "land" },
+      building: { built_year: 2016, name: null, floor: null },
+      enclosing_complex_id: "id-900010",
+      zone_name: "일반공업지역",
       organization_id: null,
       point: null,
       unit_price: { by: "land", krw_per_m2: 1_000_000 },
@@ -86,8 +95,10 @@ it("says what each is, its price, its area and its price by 3.3㎡, and where wi
   const card = (await screen.findByRole("button", { name: /^공장 매매 12억/ })).parentElement;
   const said = within(card as HTMLElement);
   expect(said.getByText("가상도 가상시 가동")).toBeTruthy();
+  expect(await said.findByText("가상단지")).toBeTruthy();
   expect(said.getByText("토지 1,652㎡")).toBeTruthy();
-  expect(said.getByText("땅 3.3㎡당 331만원")).toBeTruthy();
+  expect(said.getByText("2016년")).toBeTruthy();
+  expect(said.getByText("땅 3.3㎡당 331만")).toBeTruthy();
   expect(said.getByText("직거래")).toBeTruthy();
   expect(await screen.findByText("매물 4개")).toBeTruthy();
 });
