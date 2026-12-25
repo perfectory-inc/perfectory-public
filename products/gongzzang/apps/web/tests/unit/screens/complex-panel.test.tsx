@@ -104,7 +104,7 @@ describe("what a complex's notices state", () => {
     check: "table_total",
   });
   const facts = (media_format = "pdf") => ({
-    table: "gold.complex_document_facts",
+    table: "gold.industrial_complex_document_fact",
     iceberg_snapshot_id: "999990000000000001",
     run_id: "20991231T000000Z",
     kinds: {

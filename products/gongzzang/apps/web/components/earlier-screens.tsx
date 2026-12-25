@@ -7,12 +7,6 @@
 
 import dynamic from "next/dynamic";
 
-export const ListingsBrowse = dynamic(() =>
-  import("./listings/listings-browse").then((loaded) => loaded.ListingsBrowse),
-);
-export const ComplexList = dynamic(() =>
-  import("./complexes/complex-list").then((loaded) => loaded.ComplexList),
-);
 export const MyListings = dynamic(() =>
   import("./listings/my-listings").then((loaded) => loaded.MyListings),
 );

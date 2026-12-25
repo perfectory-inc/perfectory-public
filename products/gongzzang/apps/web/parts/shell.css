@@ -88,9 +88,13 @@
     border: 0;
   }
 
+  /* 찾는 칸은 지도 위에 떠 있다. 칩과 단추의 자리(ground.css)가 이 칸의 아래에서 시작한다. */
   .shell__bar--search {
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--line-hairline);
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    left: 12px;
+    background: none;
   }
 
   .shell__search,

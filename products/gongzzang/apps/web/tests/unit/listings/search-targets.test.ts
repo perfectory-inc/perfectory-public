@@ -23,6 +23,11 @@ describe("search result targets", () => {
     expect(nameTarget(hit({ complex_id: COMPLEX_ID, place_id: "p1" }))).toEqual({
       panel: { kind: "complex", id: COMPLEX_ID, view: "summary" },
     });
+    const at = { lat: 36.1235, lon: 127.1235 };
+    expect(nameTarget(hit({ complex_id: COMPLEX_ID, ...at }))).toEqual({
+      panel: { kind: "complex", id: COMPLEX_ID, view: "summary" },
+      at,
+    });
     expect(nameTarget(hit({ place_id: "p1", lat: 36.1235, lon: 127.1235 }))).toEqual({
       place: "p1",
     });

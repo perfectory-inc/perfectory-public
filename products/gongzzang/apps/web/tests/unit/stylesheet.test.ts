@@ -35,12 +35,13 @@ describe("the stylesheet", () => {
     expect(unknown).toEqual([]);
   });
 
-  /** What the script sets on the element: React Aria's measures, and the room a phone's sheet leaves. */
+  /** What the script sets on the element: React Aria's measures, the room a phone's sheet leaves, and what the panels cover of the map. */
   const MEASURED = [
     "--trigger-width",
     "--disclosure-panel-height",
     "--sheet-scroll-padding-y",
     "--room",
+    "--covered",
   ];
 
   it("reads no variable nothing sets", () => {

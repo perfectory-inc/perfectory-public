@@ -1,0 +1,165 @@
+/* 지도와 그 위의 것들. 지도 회사의 그림과 상표는 이 안에서만 겹친다. */
+.ground {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  isolation: isolate;
+}
+
+.ground__map {
+  width: 100%;
+  height: 100%;
+}
+
+.ground__middle {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: 0;
+  left: var(--covered);
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--space-panel-inset);
+  translate: 0 -50%;
+}
+
+.ground__chips {
+  position: absolute;
+  z-index: 1;
+  top: var(--space-panel-inset);
+  right: 80px;
+  left: calc(var(--covered) + var(--space-panel-inset));
+  container-type: inline-size;
+}
+
+.ground__chip-row {
+  display: flex;
+  overflow: hidden;
+  gap: 6px;
+  margin: -4px;
+  padding: 4px;
+}
+
+@container (max-width: 480px) {
+  .ground__chip-row {
+    display: none;
+  }
+}
+
+.ground__tools {
+  position: absolute;
+  z-index: 1;
+  right: var(--space-panel-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ground__tools--top {
+  top: var(--space-panel-inset);
+}
+
+.ground__tools--bottom {
+  bottom: var(--space-panel-inset);
+}
+
+.count-pill {
+  position: absolute;
+  z-index: 1;
+  bottom: 24px;
+  left: calc(50% + var(--covered) / 2);
+  display: flex;
+  box-sizing: border-box;
+  height: var(--control-l);
+  align-items: center;
+  margin: 0;
+  padding: 0 20px;
+  border: 1px solid var(--line-hairline);
+  border-radius: var(--radius-full);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-popover);
+  color: var(--fg-primary);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--text-body-small-size);
+  font-weight: 600;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.count-pill:hover {
+  background-color: var(--bg-hover);
+}
+
+.count-pill:focus-visible {
+  outline: 2px solid var(--line-brand);
+  outline-offset: 2px;
+}
+
+.count-pill__label {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.count-pill__one + .count-pill__one {
+  margin-left: 14px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line-hairline);
+}
+
+.count-pill__count {
+  margin-left: 4px;
+  color: var(--fg-brand);
+  font-style: normal;
+  font-weight: 700;
+}
+
+.swatch {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: var(--radius-s);
+}
+
+@media (max-width: 1023px) {
+  /* 찾는 칸 바로 아래에서 화면 끝까지 옆으로 민다. */
+  .ground__chips {
+    top: 64px;
+    right: 0;
+    left: 0;
+    container-type: normal;
+  }
+
+  .ground__chip-row {
+    justify-content: safe center;
+    overflow-x: auto;
+    margin: 0;
+    padding: 4px 12px 8px;
+    scrollbar-width: none;
+  }
+
+  .ground__chip-row > * {
+    flex: none;
+  }
+
+  .ground__tools {
+    right: 12px;
+  }
+
+  .ground__tools--top {
+    top: 116px;
+  }
+
+  .ground__tools--bottom {
+    bottom: 248px;
+  }
+
+  .ground__wide {
+    display: none;
+  }
+}

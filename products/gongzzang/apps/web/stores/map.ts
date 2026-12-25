@@ -1,0 +1,34 @@
+"use client";
+import { create } from "zustand";
+import type { Spot } from "@/lib/listings/address";
+
+interface MapState {
+  /** 찾기가 지도를 보낸 자리. 바뀔 때마다 지도가 그리로 가요. */
+  readonly focus: { readonly lat: number; readonly lon: number } | null;
+  /** 지도가 마지막에 선 자리: 다른 화면에 다녀와도 여기서 이어 봐요. */
+  readonly spot: Spot | null;
+  /** 지금 보이는 네모(`서,남,동,북`). 지도를 기다리는 동안은 없고, 지도를 못 그리면 `null`: 전국이에요. */
+  readonly box: string | null | undefined;
+  /** 지금 보이는 산업단지의 번호. 지도가 아직 모르면 `null`. */
+  readonly complexes: readonly string[] | null;
+  /** 휴대폰의 지도에서 고른 매물. 한 번 더 누르면 자세히 봐요. */
+  readonly picked: string | null;
+  /** 면적을 평으로 볼까. */
+  readonly pyeong: boolean;
+}
+
+export const useMapStore = create<MapState>(() => ({
+  focus: null,
+  spot: null,
+  box: undefined,
+  complexes: null,
+  picked: null,
+  pyeong: false,
+}));
+
+/** 찾은 곳을 보일 때 지도가 다가가는 만큼. */
+export const FOCUS_ZOOM = 15;
+
+/** 지도를 그리로 보내요. 지도가 없는 화면에서는 다음에 열리는 지도가 거기서 시작해요. */
+export const focusMap = ({ lat, lon }: { lat: number; lon: number }): void =>
+  useMapStore.setState({ focus: { lat, lon }, spot: { lat, lon, zoom: FOCUS_ZOOM } });

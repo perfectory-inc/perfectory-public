@@ -72,6 +72,12 @@
   background-color: var(--bg-neutral);
 }
 
+.thumb--card {
+  width: 96px;
+  height: 96px;
+  border-radius: var(--radius-m);
+}
+
 .viewer {
   width: 100%;
   max-width: none;
@@ -168,5 +174,12 @@
 
   .viewer__go {
     display: none;
+  }
+}
+
+@media (max-width: 1023px) {
+  .thumb--card {
+    width: 80px;
+    height: 80px;
   }
 }

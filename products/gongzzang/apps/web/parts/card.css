@@ -1,0 +1,16 @@
+/* 목록의 카드 안. 줄이 바뀌면 줄 맨 앞의 선은 잘려 보이지 않는다. */
+.split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-left: -8px;
+  clip-path: inset(0 0 0 8px);
+}
+
+.split__one {
+  padding: 0 7px 0 8px;
+  background-image: linear-gradient(var(--line-field), var(--line-field));
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: 1px 12px;
+}

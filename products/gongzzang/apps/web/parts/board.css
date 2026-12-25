@@ -34,6 +34,23 @@
   visibility: hidden;
 }
 
+/* 지도의 단추 위, 화면을 덮는 판 아래. */
+.board__drawer {
+  position: relative;
+  z-index: 1;
+}
+
+.board__drawer--covered,
+.board--opened > .board__drawer {
+  visibility: hidden;
+}
+
+/* 판이 가장 낮을 때 지도를 가리는 만큼. 지도가 읽는다(`inSight`). */
+.board__low {
+  position: absolute;
+  visibility: hidden;
+}
+
 @media (max-width: 1023px) {
   .board__slot {
     top: 0;
