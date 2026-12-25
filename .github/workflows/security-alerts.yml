@@ -1,6 +1,7 @@
 name: security-alerts
 # Says which security alerts are open on main: every hour this counts the
-# open Dependabot alerts and code scanning alerts on main by severity (scripts/ci/security_alerts.py). The run fails while anything is open, naming each source in an
+# open Dependabot alerts and code scanning alerts on main by severity, and the advisories the projects behind the
+# deployed images published (scripts/ci/security_alerts.py). The run fails while anything is open, naming each source in an
 # annotation; when that changes, the `alert` job tells Slack #alerts through the platform's alarm topic
 # (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). Until 2026-12-04 the data host's
 # service checks read the same sources and relayed them. A count
@@ -45,6 +46,7 @@ jobs:
             platforms/foundation-platform/orchestration/redaction/redact.py
             scripts/ci/security_alerts.py
             scripts/ci/ci_alert.py
+            tools/technology-versions.contract.json
           sparse-checkout-cone-mode: false
       - name: Say which alerts are open
         env:

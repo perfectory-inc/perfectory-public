@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import pathlib
 import unittest
@@ -17,6 +18,16 @@ sa = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sa)
 
 REPO = "example-org/example-repo"
+# No security release of our own Node major, unless a test says otherwise.
+NO_NODE_FIX = [{"version": "v999.0.0", "security": True}]
+
+
+def project(name: str) -> str:
+    return f"repos/{name}/security-advisories?state=published&per_page=100"
+
+
+def published(severity: str, *ranges: str | None) -> dict:
+    return {"severity": severity, "vulnerabilities": [{"vulnerable_version_range": text} for text in ranges]}
 
 
 def dependabot_alert(severity: str) -> dict:
@@ -37,6 +48,7 @@ class FakeGitHub:
             f"repos/{REPO}/code-scanning/analyses?ref=refs/heads/main&tool_name=osv-scanner&per_page=1": [
                 {"created_at": f"{datetime.now(timezone.utc) - timedelta(days=scanned_days_ago):%Y-%m-%dT%H:%M:%SZ}"}],
         }
+        self.answers |= {project(name): [] for name in sa.IMAGE_PROJECTS.values()}
 
     def __call__(self, path: str, paginate: bool = False) -> object:
         if path not in self.answers:
@@ -47,7 +59,8 @@ class FakeGitHub:
 def verdict(github: FakeGitHub) -> tuple[int, list[str]]:
     out = io.StringIO()
     with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}), contextlib.redirect_stdout(out), \
-            contextlib.redirect_stderr(io.StringIO()):
+            contextlib.redirect_stderr(io.StringIO()), \
+            mock.patch.dict(sa.SOURCES, {"images": lambda repo, api: sa.images(repo, api, lambda: NO_NODE_FIX)}):
         code = sa.main(github)
     return code, [line for line in out.getvalue().splitlines() if line.startswith("::error")]
 
@@ -76,6 +89,53 @@ class SecurityAlertsTest(unittest.TestCase):
         github = FakeGitHub(dependabot=[dependabot_alert("high")])
         del github.answers[f"repos/{REPO}/code-scanning/alerts?state=open&ref=refs/heads/main&per_page=100"]
         self.assertEqual(verdict(github), (1, []))
+
+    def test_a_deployed_images_own_advisories_are_counted_against_the_pinned_version(self) -> None:
+        contract = {"manifest_exact_pins": {"node": "24.22.3"},
+                    "container_images": {f"{name}:v1.2.3": "" for name in sa.IMAGE_PROJECTS}
+                    | {"ghcr.io/zitadel/zitadel:v0.9.0": ""}}
+        github = FakeGitHub()
+        github.answers[project("zitadel/zitadel")] = [
+            published("critical", ">= 1.0.0, <= 1.2.3"), published("high", ">= 0.1.0, < 0.9.1", "< v1.2.3"),
+            published("medium", "< 1.0.0 || >= 1.2.0, < 1.3.0")]
+        releases = [{"version": "v24.24.0", "security": True}, {"version": "v24.25.0", "security": False},
+                    {"version": "v24.22.1", "security": True}, {"version": "v26.1.0", "security": True}]
+        with mock.patch.object(sa, "CONTRACT", mock.Mock(read_text=lambda encoding: json.dumps(contract))):
+            self.assertEqual(sa.images(REPO, github, lambda: releases),
+                             "zitadel critical 1, medium 1; node security release v24.24.0")
+            self.assertIsNone(sa.images(REPO, FakeGitHub(), lambda: []))
+
+    def test_a_range_is_read_in_every_way_the_projects_write_it(self) -> None:
+        for text, inside, outside in (
+                (">= 1.0.0, < 1.2.3", "v1.2.2", "v1.2.3"), (">=v1.8.0 <=v1.13.1", "1.13.1", "1.13.2"),
+                ("3.0.0 - 3.4.15", "3.4.15", "3.4.16"), ("2.53.0-2.53.8, 2.57.0, 2.58.0", "2.57.0", "2.54.0"),
+                ("<=2.71.19 , 3.0.0 - 3.4.10", "3.1.0", "2.72.0"), ("<2.71.6, <2.70.8", "2.71.5", "2.71.6"),
+                ("4.0.0-rc.1 - 4.6.2", "4.0.0", "4.6.3"), ("<= 4.0.0-rc.3", "3.9.0", "4.0.1"),
+                ("<= openfga-0.2.58", "0.2.58", "0.2.59"), ("<= 4.0", "4.0.0", "4.0.1"), ("> 1.2", "1.2.1", "1.2.0"),
+                ("< 1.0.0 || >= 1.2.0, < 1.3.0", "1.2.0", "1.1.0"), (">= 2.0.0, 1.5.0", "2.1.0", "1.6.0"),
+                ("< 2.41.6, <2.39.9, >=2.39.0", "2.41.5", "4.23.2"), ("<= 2.71.19, >= 3.0.0", "4.0.0", "2.72.0"),
+                (">= 4.0.0 || < 1.0.0", "4.1.0", "1.5.0")):
+            with self.subTest(text):
+                self.assertTrue(sa.affected(inside, text))
+                self.assertFalse(sa.affected(outside, text))
+
+    def test_what_cannot_be_read_counts(self) -> None:
+        for text in (None, "", "all versions", "< 1.0.0 and forks", "2.x", ">= 1.0.0, unknown"):
+            with self.subTest(text):
+                self.assertTrue(sa.affected("v3.0.0", text))
+        github = FakeGitHub()
+        github.answers[project("openfga/openfga")] = [published("high")]
+        self.assertEqual(sa.images(REPO, github, lambda: []), "openfga high 1")
+
+    def test_images_unreadable_is_a_finding_and_hides_no_other(self) -> None:
+        github = FakeGitHub(dependabot=[dependabot_alert("high")])
+        del github.answers[project("openfga/openfga")]
+        self.assertEqual(verdict(github), (1, [
+            "::error title=security-alert-count::2", "::error title=security-alert::dependabot: high 1",
+            "::error title=security-alert::images: unreadable"]))
+
+    def test_every_project_has_a_pinned_image(self) -> None:
+        self.assertIsNone(sa.images(REPO, FakeGitHub(), lambda: []))
 
     def test_an_item_is_one_annotation_line(self) -> None:
         self.assertEqual(sa.escape("a%b\nc"), "a%25b%0Ac")
