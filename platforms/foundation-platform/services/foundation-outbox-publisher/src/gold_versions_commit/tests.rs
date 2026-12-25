@@ -619,6 +619,7 @@ fn built_from(snapshot: i64, code: &str) -> BuiltFrom {
         pins: BTreeMap::from([("silver.a".to_owned(), snapshot)]),
         code_version: code.to_owned(),
         served_edition: "synthetic__parcel-209906".to_owned(),
+        editions: BTreeMap::new(),
     }
 }
 

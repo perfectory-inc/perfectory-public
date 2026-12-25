@@ -1159,7 +1159,7 @@ fn ingested_batch_objects<'a>(
 
 /// The summary key a versioned table's commit records its edition under, and the table-property
 /// prefix of its durable copy (`lakehouse_ingest.py`: `EDITION_KEY`, `EDITION_PROPERTY_PREFIX`).
-const EDITION_KEY: &str = "foundation.edition";
+pub const EDITION_KEY: &str = "foundation.edition";
 const EDITION_PROPERTY_PREFIX: &str = "foundation.edition.";
 
 /// The editions `head`'s lineage records that the table's properties do not hold yet, each as its

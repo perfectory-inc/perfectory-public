@@ -23,6 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context};
+use chrono::NaiveDate;
+use foundation_publisher_core::partition_states::PartitionStates;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -60,6 +62,9 @@ pub struct PublishConfig {
     pub change_set: Option<ChangeSetPaths>,
     /// What the lane's index section is held to; none for a lane of documents alone.
     pub numbers: Option<Numbers>,
+    /// The day the Gold snapshot reflects each source dataset through
+    /// (`PartitionStates::reflected_editions`).
+    pub editions: BTreeMap<String, Option<NaiveDate>>,
 }
 
 /// The numbers the published Gold pins (`super::numbers`).
@@ -120,7 +125,24 @@ impl PublishConfig {
             ),
             change_set,
             numbers: None,
+            editions: BTreeMap::new(),
         })
+    }
+
+    /// The day the published Gold reflects each source dataset through.
+    async fn read_editions(&self) -> anyhow::Result<BTreeMap<String, Option<NaiveDate>>> {
+        let gold = pins::parse_snapshot(&self.expected_gold_snapshot)?;
+        let history = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+            .await?
+            .load_main_snapshot_history(gold_table(self.lane))
+            .await?
+            .unwrap_or_default();
+        let held = history
+            .iter()
+            .skip_while(|commit| commit.snapshot_id != gold)
+            .cloned()
+            .collect::<Vec<_>>();
+        Ok(PartitionStates::of(&held)?.reflected_editions())
     }
 
     /// The numbers the published Gold pins, and their change set when the publish names one.
@@ -186,6 +208,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
         Some(sample::gold_record_count(lane, &config.expected_gold_snapshot).await?);
     let store = ByPnuServingStore::open(lane, &config.output)?;
     config.numbers = config.read_numbers(&store).await?;
+    config.editions = config.read_editions().await?;
     let gateway = format!("https://{}", lane.worker_hostname()?);
     let state = publish(&config, &store, &gateway).await?;
     let warmed = super::warm::after_publish(lane, &store, &state).await;
@@ -266,6 +289,15 @@ pub async fn publish(
             }
         }
     };
+    // A dataset that cannot be dated now was still reflected through the day the live state says.
+    state.reflected_editions = config
+        .editions
+        .iter()
+        .filter_map(|(dataset, day)| {
+            let day = day.or_else(|| state.reflected_editions.get(dataset).copied())?;
+            Some((dataset.clone(), day))
+        })
+        .collect();
     let published_at_utc = manifest_publish::now();
     let snapshot_pins = SnapshotPins::for_output(&config.output).await?;
     state.reflected_gold_snapshot_tag = Some(
@@ -618,6 +650,7 @@ async fn base(
                 gold_table: gold_table(config.lane).to_string(),
                 reflected_gold_iceberg_snapshot_id: snapshot.to_owned(),
                 reflected_gold_snapshot_tag: None,
+                reflected_editions: BTreeMap::new(),
                 document_count: expected,
                 sections: contract
                     .iter()

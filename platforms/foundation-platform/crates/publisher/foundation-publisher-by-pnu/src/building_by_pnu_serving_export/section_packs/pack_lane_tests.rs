@@ -188,6 +188,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
         installed_release: release.clone(),
         change_set: None,
         numbers: None,
+        editions: std::collections::BTreeMap::new(),
     };
     assert!(!store.exists(by_pnu::manifest_key(lane)?).await?);
     let state = publish::publish(&publish_config, &store, &gateway.uri()).await?;

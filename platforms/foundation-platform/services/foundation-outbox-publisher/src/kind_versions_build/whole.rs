@@ -195,6 +195,8 @@ pub(super) async fn run(
         pins: pins.clone(),
         code_version: code.clone(),
         served_edition: edition,
+        // Only a table that commits a 시도 at a time keeps them.
+        editions: std::collections::BTreeMap::new(),
     };
     let properties = super::commit_properties(
         &commit,

@@ -28,7 +28,7 @@ pub use iceberg_rest_catalog::{
     data_head, same_rows, AllowedTables, AllowedTablesSetting, IcebergRegisteredSnapshot,
     IcebergRestCatalog, IcebergSnapshotManifestList, IcebergSnapshotRef, IcebergSnapshotRefs,
     IcebergSnapshotRegistry, IcebergSnapshotSummary, IngestCommitLog, TableMetadataSource,
-    ALLOWED_TABLES_ENV, COMPACTION_OPERATION, NO_TABLES,
+    ALLOWED_TABLES_ENV, COMPACTION_OPERATION, EDITION_KEY, NO_TABLES,
 };
 pub use lakehouse_config::{
     CatalogClientSettings, CatalogLocation, CatalogReaderToken, CatalogWriterToken,

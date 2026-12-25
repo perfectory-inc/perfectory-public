@@ -62,6 +62,7 @@ async fn commit(
             pins: BTreeMap::new(),
             code_version: code.to_owned(),
             served_edition: "edition".to_owned(),
+            editions: BTreeMap::new(),
         };
         states.record(sido, code, &from, 1, None);
     }

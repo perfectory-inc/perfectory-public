@@ -27,6 +27,6 @@
   "unitOwners": "집합건물 호 소유",
   "unitOwnerCount": "{count}건",
   "moves": "토지 이동(변동) 사유",
-  "movesNote": "최근 순",
+  "movesSource": "토지이동이력",
   "noMoves": "이동 이력이 없어요"
 }

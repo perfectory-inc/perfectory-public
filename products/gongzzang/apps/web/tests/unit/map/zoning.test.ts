@@ -6,7 +6,6 @@ import {
   ZONING_FAMILIES,
   ZONING_PENDING_LAYER_CODES,
   zoningColorExpression,
-  zoningFamilyOf,
   zoningFamilyPending,
   zoningLayerFilter,
 } from "@/lib/map/zoning-families";
@@ -17,10 +16,6 @@ describe("zoning families", () => {
     expect(new Set(codes).size).toBe(codes.length);
     expect(codes).toHaveLength(17);
     for (const pending of ZONING_PENDING_LAYER_CODES) expect(codes).toContain(pending);
-    expect(zoningFamilyOf("D032")).toBe("greenbelt");
-    expect(zoningFamilyOf("D327")).toBe("factoryLocation");
-    expect(zoningFamilyOf("D125")).toBe("useDistrict");
-    expect(zoningFamilyOf("D999")).toBeUndefined();
   });
 
   it("says which toggles still wait for collection", () => {

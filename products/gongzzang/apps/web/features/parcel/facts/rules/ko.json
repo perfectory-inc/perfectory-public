@@ -1,12 +1,13 @@
 {
   "name": "규제",
   "zoning": "용도지역",
-  "zoningSource": "토지이용계획",
+  "others": "그 밖의 규제",
+  "source": "토지이용계획",
   "included": "포함",
   "conflicting": "저촉",
-  "mapZones": "지도 규제 구역",
-  "mapZonesAsOf": "기준일 {date}",
-  "mapZonesMore": "외 {count}개 구역",
-  "otherFamily": "기타",
-  "pendingNote": "아직 준비 중인 구역: {layers}"
+  "adjoining": "접함",
+  "unnamed": "이름 없는 구역 ({code})",
+  "notReceived": "아직 받은 자료가 없어요",
+  "onlyZoning": "용도지역 말고 다른 규제는 자료에 없어요",
+  "more": "{count}개 더 보기"
 }

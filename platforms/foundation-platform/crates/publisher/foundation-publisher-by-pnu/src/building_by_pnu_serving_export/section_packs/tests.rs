@@ -52,6 +52,8 @@ struct Lane {
     work: PathBuf,
     /// The installed release whose job list and AWS contract the first pack publish reads.
     release: PathBuf,
+    /// The day the Gold of the next publish reflects each source dataset through.
+    editions: std::collections::BTreeMap<String, Option<chrono::NaiveDate>>,
 }
 
 impl Drop for Lane {
@@ -235,6 +237,7 @@ impl Lane {
             gateway,
             work,
             release,
+            editions: std::collections::BTreeMap::new(),
         })
     }
 
@@ -293,6 +296,7 @@ impl Lane {
             installed_release: self.release.clone(),
             change_set,
             numbers: None,
+            editions: self.editions.clone(),
         };
         publish::publish(&config, &self.store, &self.gateway.uri()).await
     }
@@ -716,11 +720,28 @@ fn the_gate_sample_is_seeded() -> anyhow::Result<()> {
 #[tokio::test]
 async fn a_patch_must_hold_exactly_its_change_set() -> anyhow::Result<()> {
     let rows = vec![spark_row()?, empty_row(PNU_B)];
-    let lane = Lane::serving_objects("patch-gate", &rows).await?;
+    let mut lane = Lane::serving_objects("patch-gate", &rows).await?;
+    let november = chrono::NaiveDate::from_ymd_opt(2026, 11, 9);
+    lane.editions = [
+        ("land_use_plan".to_owned(), november),
+        // No load of it says which edition it is: it has no day.
+        ("land_use_zone_code".to_owned(), None),
+    ]
+    .into();
     let base = lane.bake(&rows, SNAPSHOT, None).await?;
     let summaries = lane.summaries("base", &[&base])?;
     lane.publish(summaries, SNAPSHOT, None).await?;
-    // The patch holds A, but the change set also deletes B: B's tombstone is missing.
+    let reflected = lane.live().await?.section_packs.context("the packs")?;
+    assert_eq!(
+        serde_json::to_value(&reflected.reflected_editions)?,
+        serde_json::json!({"land_use_plan": "2026-11-09"})
+    );
+    lane.editions.insert(
+        "land_use_plan".to_owned(),
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 9),
+    );
+    // The patch holds A, but the change set also deletes B: B's tombstone is missing. Nothing of the
+    // live manifest moves, its days included.
     let patch = lane
         .bake(&[changed_row()?], NEXT_SNAPSHOT, Some((1, &[PNU_A], &[])))
         .await?;
