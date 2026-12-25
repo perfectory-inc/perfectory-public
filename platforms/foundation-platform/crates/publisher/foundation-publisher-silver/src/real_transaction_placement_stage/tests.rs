@@ -334,18 +334,24 @@ fn a_band_its_truths_left_unmeasured_links_nothing_and_says_so() -> anyhow::Resu
     inference["accuracy"][INDUSTRIAL][0]["precision"] = Value::Null;
     inference["accuracy"][INDUSTRIAL][0]["precision_wilson_low"] = Value::Null;
     place(&connection, &inference)?;
-    let rows: Vec<(String, String, Option<f64>, String)> = connection
+    let rows: Vec<(String, String, Option<f64>, String, bool)> = connection
         .prepare(
-            "SELECT pnu, place_tier, place_accuracy, place_accuracy_state FROM placed \
+            "SELECT pnu, place_tier, place_accuracy, place_accuracy_state, place_probability > 0.99 FROM placed \
              WHERE place_tier IS NOT NULL ORDER BY pnu",
         )?
         .query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
         })?
         .collect::<Result<_, _>>()?;
     assert_eq!(
         rows,
-        [(pick, CANDIDATE.to_owned(), None, UNMEASURED.to_owned())]
+        [(
+            pick,
+            CANDIDATE.to_owned(),
+            None,
+            UNMEASURED.to_owned(),
+            true
+        )]
     );
     Ok(())
 }
