@@ -9,6 +9,8 @@ pub mod http;
 pub mod staff;
 pub mod store;
 
+use std::collections::BTreeMap;
+
 use anyhow::Context as _;
 use chrono::{DateTime, Utc};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
@@ -24,7 +26,7 @@ pub const BEGUN_A_DAY: i64 = 200;
 const MOST_WORDS: usize = 5000;
 /// The most messages of an answer.
 const MOST_MESSAGES: i64 = 50;
-/// How many messages are opened at once.
+/// How many members' messages are opened at once.
 const OPENED_AT_ONCE: usize = 10;
 /// The vault's column of a message's words.
 const WORDS: &str = "conversation_words";
@@ -252,74 +254,95 @@ const fn shut(state: State) -> Option<Reason> {
     }
 }
 
-/// `row` as its reader sees it.
-async fn shown(
+/// The words of messages by the message, given whose key each is sealed with, its id and its words: a member's key is asked
+/// once for all of theirs.
+async fn opened(
     vault: &dyn Vault,
-    reader: Reader<'_>,
-    row: store::Row,
-) -> anyhow::Result<Conversation> {
-    let last_message = match (row.last_id, row.last_key, row.last_words, row.last_at) {
-        (Some(message_id), Some(key), Some(sealed), Some(sent_at)) => {
-            let hidden = matches!(reader, Reader::Staff(_)) && row.undisclosed;
-            Some(LastMessage {
-                text: if hidden {
-                    None
-                } else {
-                    Some(vault.open(key, WORDS, message_id, &sealed).await?)
-                },
-                mine: row.last_side == Some(row.side),
-                sent_at,
-            })
-        }
-        _ => None,
-    };
-    Ok(Conversation {
-        conversation_id: row.conversation_id,
-        listing: row.listing.map(|listing| listing.0),
-        request: row.request.map(|request| request.0),
-        other: ConversationOther {
-            kind: row.other_kind,
-            name: row.other_name,
-        },
-        last_message,
-        unread: row.unread,
-        state: row.state,
-        mine_to_open: row.mine_to_open,
-    })
+    sealed: Vec<(Uuid, Uuid, Vec<u8>)>,
+) -> anyhow::Result<BTreeMap<Uuid, String>> {
+    let mut theirs: BTreeMap<Uuid, Vec<(Uuid, Vec<u8>)>> = BTreeMap::new();
+    for (key_member_id, message_id, words) in sealed {
+        theirs
+            .entry(key_member_id)
+            .or_default()
+            .push((message_id, words));
+    }
+    let opening: Vec<_> = theirs
+        .into_iter()
+        .map(|(key_member_id, sealed)| async move {
+            let words = vault.open_all(key_member_id, WORDS, &sealed).await?;
+            anyhow::Ok(sealed.into_iter().map(|(id, _)| id).zip(words))
+        })
+        .collect();
+    let opened: Vec<_> = stream::iter(opening)
+        .buffered(OPENED_AT_ONCE)
+        .try_collect()
+        .await?;
+    Ok(opened.into_iter().flatten().collect())
 }
 
 /// `rows` as their reader sees them.
-// shortcut: each row asks S3 and KMS for the key of who wrote last; keep the words opened a moment when a list is measured slow.
+// shortcut: a list asks S3 and KMS once for each member who wrote last; keep the words opened a moment when it is measured slow.
 async fn all_shown(
     vault: &dyn Vault,
     reader: Reader<'_>,
     rows: Vec<store::Row>,
 ) -> anyhow::Result<Vec<Conversation>> {
-    let opening: Vec<_> = rows
-        .into_iter()
-        .map(|row| shown(vault, reader, row))
+    let told = rows
+        .iter()
+        .filter(|row| !(matches!(reader, Reader::Staff(_)) && row.undisclosed))
+        .filter_map(|row| Some((row.last_key?, row.last_id?, row.last_words.clone()?)))
         .collect();
-    stream::iter(opening)
-        .buffered(OPENED_AT_ONCE)
-        .try_collect()
-        .await
+    let mut words = opened(vault, told).await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| Conversation {
+            conversation_id: row.conversation_id,
+            listing: row.listing.map(|listing| listing.0),
+            request: row.request.map(|request| request.0),
+            other: ConversationOther {
+                kind: row.other_kind,
+                name: row.other_name,
+            },
+            last_message: row
+                .last_id
+                .zip(row.last_at)
+                .map(|(message_id, sent_at)| LastMessage {
+                    text: words.remove(&message_id),
+                    mine: row.last_side == Some(row.side),
+                    sent_at,
+                }),
+            unread: row.unread,
+            state: row.state,
+            mine_to_open: row.mine_to_open,
+        })
+        .collect())
 }
 
-/// `row`'s message as its reader's side sees it.
-async fn told(
+/// `rows` as the side `side` sees them.
+async fn all_told(
     vault: &dyn Vault,
     side: Side,
-    row: store::MessageRow,
-) -> anyhow::Result<ConversationMessage> {
-    Ok(ConversationMessage {
-        number: row.number,
-        mine: row.side == side,
-        author: row.author.map(|author| author.0),
-        text: vault
-            .open(row.key_member_id, WORDS, row.message_id, &row.words)
-            .await?,
-        sent_at: row.recorded_at,
-    })
+    rows: Vec<store::MessageRow>,
+) -> anyhow::Result<Vec<ConversationMessage>> {
+    let sealed = rows
+        .iter()
+        .map(|row| (row.key_member_id, row.message_id, row.words.clone()))
+        .collect();
+    let mut words = opened(vault, sealed).await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(ConversationMessage {
+                number: row.number,
+                mine: row.side == side,
+                author: row.author.map(|author| author.0),
+                text: words
+                    .remove(&row.message_id)
+                    .context("a message did not open")?,
+                sent_at: row.recorded_at,
+            })
+        })
+        .collect()
 }
 
 /// The conversation `conversation_id` as `reader` has it; one they are on no side of is none.
@@ -359,17 +382,8 @@ async fn read(
     if query.after.is_none() {
         rows.reverse();
     }
-    let vault = state.vault.as_ref();
-    let opening: Vec<_> = rows
-        .into_iter()
-        .map(|message| told(vault, row.side, message))
-        .collect();
-    let messages = stream::iter(opening)
-        .buffered(OPENED_AT_ONCE)
-        .try_collect()
-        .await?;
     let answer = ConversationMessages {
-        messages,
+        messages: all_told(state.vault.as_ref(), row.side, rows).await?,
         more,
         other_read: row.other_read,
         state: row.state,
@@ -430,7 +444,10 @@ async fn as_written(
         .await?
         .context("a message just written is gone")?;
     drop(reads);
-    let message = told(state.vault.as_ref(), side, row).await?;
+    let message = all_told(state.vault.as_ref(), side, vec![row])
+        .await?
+        .pop()
+        .context("a message was not told")?;
     if message.text != text {
         return Err(Reason::MessageDiffers.into());
     }
