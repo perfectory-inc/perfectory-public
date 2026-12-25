@@ -6,6 +6,7 @@ import ErrorPage from "@/app/error";
 import { ListingCardList } from "@/components/listings/listing-card-list";
 import { MyListings } from "@/components/listings/my-listings";
 import koMessages from "@/lib/i18n/ko.json";
+import errorMessages from "@/lib/i18n/messages/error.ko.json";
 import listingMessages from "@/lib/i18n/messages/listings.ko.json";
 import { fetchMyListings } from "@/lib/listings/mutations";
 import { fetchListingPage } from "@/lib/listings/platform";
@@ -42,7 +43,10 @@ class InView {
 
 const renderScreen = (ui: React.ReactNode) =>
   render(
-    <NextIntlClientProvider locale="ko" messages={{ ...koMessages, ...listingMessages }}>
+    <NextIntlClientProvider
+      locale="ko"
+      messages={{ ...koMessages, ...errorMessages, ...listingMessages }}
+    >
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
