@@ -174,7 +174,7 @@ export function setup() {
   if (scenario.flow === "gongzzang_member") {
     if (!(gongzzang && gongzzang.members.length > 0)) throw new Error("GONGZZANG_LOAD names no load member");
     const terms = read(api + "/v1/terms", apiHeaders, "setup terms");
-    const answers = terms.map((each) => ({ terms_id: each.terms_id, given: flow.required_terms.indexOf(each.kind) >= 0 }));
+    const answers = terms.filter((each) => flow.required_terms.indexOf(each.kind) >= 0).map((each) => ({ terms_id: each.terms_id, given: true }));
     // One member signs in and out first, so the sign-ins the looks use hold that member's second.
     const [first] = gongzzang.members;
     signOutMember(signInMember(first, answers));
@@ -195,7 +195,7 @@ function signInStep(method, url, body, headers, jar, what) {
   return answer;
 }
 
-// A load member signed in as a member signs in, through the site's own login form, and their answers to the current
+// A load member signed in as a member signs in, through the site's own login form, and their consent to the required
 // terms: the site's Cookie header of the session it set.
 function signInMember(member, answers) {
   const jar = new http.CookieJar();
@@ -210,7 +210,7 @@ function signInMember(member, answers) {
   signInStep("GET", callback, null, siteHeaders, jar, "setup callback");
   const cookies = Object.entries(jar.cookiesForURL(gongzzang.site)).map(([name, values]) => name + "=" + values[0]).join("; ");
   const answered = Object.assign({ "Content-Type": "application/json", Origin: gongzzang.site }, siteHeaders);
-  signInStep("POST", gongzzang.site + "/api/platform/v1/me/consents", JSON.stringify({ answers }), answered, jar, "setup consents");
+  for (const answer of answers) signInStep("POST", gongzzang.site + "/api/platform/v1/me/consents", JSON.stringify(answer), answered, jar, "setup consent");
   const list = signInStep("GET", gongzzang.site + flow.member_list, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup member list");
   if (!(JSON.parse(list.body).items.length > 0)) throw new Error("a signed-in member's list holds no listing");
   return cookies;
