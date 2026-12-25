@@ -10,7 +10,6 @@ CREATE TEMP TABLE identity_database_connect_allowlist (
 INSERT INTO identity_database_connect_allowlist (role_name, migration_create) VALUES
     ('identity_migrator', true),
     ('identity_api', false),
-    ('identity_policy_worker', false),
     ('identity_provisioner', false),
     ('identity_recovery', false),
     ('identity_operations_admin', false);

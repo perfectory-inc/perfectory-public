@@ -30,7 +30,6 @@ async fn api_role_assigns_atomically_without_staff_update_privilege() -> TestRes
     let suffix = Uuid::new_v4().simple().to_string();
     let database = format!("identity_role_grant_{suffix}");
     let api_role = format!("identity_api_{suffix}");
-    let worker_role = format!("identity_worker_{suffix}");
     let provisioner_role = format!("identity_provisioner_{suffix}");
     let password = format!("role_grant_{suffix}");
     let base_options = PgConnectOptions::from_str(&base_url)?;
@@ -39,7 +38,7 @@ async fn api_role_assigns_atomically_without_staff_update_privilege() -> TestRes
         .connect_with(base_options.clone())
         .await?;
 
-    for role in [&api_role, &worker_role, &provisioner_role] {
+    for role in [&api_role, &provisioner_role] {
         admin_pool
             .execute(
                 format!(
@@ -58,7 +57,6 @@ async fn api_role_assigns_atomically_without_staff_update_privilege() -> TestRes
         &base_options,
         &database,
         &api_role,
-        &worker_role,
         &provisioner_role,
         &password,
     )
@@ -76,7 +74,7 @@ async fn api_role_assigns_atomically_without_staff_update_privilege() -> TestRes
     admin_pool
         .execute(format!("DROP DATABASE \"{database}\"").as_str())
         .await?;
-    for role in [&api_role, &worker_role, &provisioner_role] {
+    for role in [&api_role, &provisioner_role] {
         admin_pool
             .execute(format!("DROP ROLE \"{role}\"").as_str())
             .await?;
@@ -90,7 +88,6 @@ async fn run_contract(
     base_options: &PgConnectOptions,
     database: &str,
     api_role: &str,
-    worker_role: &str,
     provisioner_role: &str,
     password: &str,
 ) -> TestResult {
@@ -103,7 +100,7 @@ async fn run_contract(
     let legacy_grant = format!("GRANT UPDATE ON identity.staff TO \"{api_role}\"");
     sqlx::query(&legacy_grant).execute(&admin_pool).await?;
     assert!(has_staff_update_privilege(&admin_pool, api_role).await?);
-    apply_runtime_grants(&admin_pool, api_role, worker_role, provisioner_role).await?;
+    apply_runtime_grants(&admin_pool, api_role, provisioner_role).await?;
     assert!(!has_staff_update_privilege(&admin_pool, api_role).await?);
 
     let grantor = StaffId::new(Uuid::now_v7());
@@ -243,12 +240,7 @@ async fn assert_profile_updates_denied(api_pool: &PgPool, target: StaffId) -> Te
     Ok(())
 }
 
-async fn apply_runtime_grants(
-    pool: &PgPool,
-    api_role: &str,
-    worker_role: &str,
-    provisioner_role: &str,
-) -> TestResult {
+async fn apply_runtime_grants(pool: &PgPool, api_role: &str, provisioner_role: &str) -> TestResult {
     // The grants file uses psql `:"var"` identifier placeholders (one per runtime
     // role). sqlx::raw_sql does NOT interpolate psql variables, so EVERY placeholder
     // must be substituted here; a leftover `:"..."` reaches Postgres verbatim and
@@ -256,10 +248,6 @@ async fn apply_runtime_grants(
     // role set in grant-identity-runtime-access.sql.
     let grants = include_str!("../../../../infra/compose/grant-identity-runtime-access.sql")
         .replace(":\"identity_api_role\"", format!("\"{api_role}\"").as_str())
-        .replace(
-            ":\"identity_policy_worker_role\"",
-            format!("\"{worker_role}\"").as_str(),
-        )
         .replace(
             ":\"identity_provisioner_role\"",
             format!("\"{provisioner_role}\"").as_str(),
