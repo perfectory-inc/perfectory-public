@@ -3,7 +3,6 @@ import { connection } from "next/server";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import "./globals.css";
-import { Toaster } from "@gongzzang/ui";
 import { preconnectDataOrigins } from "@/lib/browser-data-origins";
 import { env } from "@/lib/env";
 import { InquiryAddress } from "@/lib/inquiry";
@@ -49,7 +48,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <InquiryAddress value={env.INQUIRY_ADDRESS}>
             <QueryProvider>
               <Providers>{children}</Providers>
-              <Toaster />
             </QueryProvider>
           </InquiryAddress>
         </NextIntlClientProvider>

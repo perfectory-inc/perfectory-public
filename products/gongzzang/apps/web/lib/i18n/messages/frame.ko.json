@@ -9,11 +9,12 @@
       "label": "메뉴",
       "find": "찾기",
       "map": "지도",
-      "bookmarks": "관심 매물",
+      "bookmarks": "관심",
       "notifications": "알림",
       "sell": "팔기",
       "myListings": "내 매물",
-      "business": "사업자 인증"
+      "business": "사업자 인증",
+      "recent": "최근 본 매물"
     },
     "tab": {
       "find": "찾기",
@@ -37,8 +38,8 @@
       "title": "로그인이 필요해요",
       "login": "로그인하기",
       "bookmarks": {
-        "title": "관심 매물",
-        "why": "마음에 드는 매물을 담아 두고 다시 볼 수 있어요."
+        "title": "관심",
+        "why": "마음에 드는 매물과 산업단지를 담아 두고 다시 볼 수 있어요."
       },
       "notifications": {
         "title": "알림",

@@ -25,6 +25,9 @@ export type StoredFile = {
   readonly folder?: "display" | "listing-photo";
 };
 
+/** One photo of a set: the stored file its display sizes are made from, and its caption if any. */
+export type GridPhoto = StoredFile & { readonly title?: string | null };
+
 /**
  * The display sizes the edge makes: each width (longest side; `scale-down` never makes
  * one larger than the stored file) in each format up to the format's own limit, of a stored file whose

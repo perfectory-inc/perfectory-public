@@ -43,7 +43,9 @@ function OneMap({
     addressed: first,
     marked: opened ?? picked ?? undefined,
     onListing: (id) => {
-      if (narrow && first) useMapStore.setState({ picked: id });
+      const own = useMapStore.getState().kept?.onListing;
+      if (own) own(id);
+      else if (narrow && first) useMapStore.setState({ picked: id });
       else open({ kind: "listing", id, view: "summary" });
     },
   });

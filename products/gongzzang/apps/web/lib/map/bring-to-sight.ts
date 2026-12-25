@@ -25,6 +25,24 @@ export function inSight(container: HTMLElement): InSight {
   return { left, width: box.width - left, height: box.height - under };
 }
 
+/** Room between the outermost points and the edge of what is seen, in pixels. */
+const EDGE = 64;
+
+/** Moves the map so that every one of `points` is seen beside the panels over it, no closer than `closest`. */
+export function fitToSight(
+  map: naver.maps.Map,
+  container: HTMLElement,
+  points: readonly (readonly [lon: number, lat: number])[],
+  closest: number,
+): void {
+  const { left, height } = inSight(container);
+  const under = container.getBoundingClientRect().height - height;
+  map.fitBounds(
+    points.map(([lon, lat]) => new naver.maps.LatLng(lat, lon)),
+    { top: EDGE, right: EDGE, bottom: under + EDGE, left: left + EDGE, maxZoom: closest },
+  );
+}
+
 /**
  * Moves the map until `at` is seen beside the panels over it, and no farther off than `zoom`; a map that shows it so
  * already stays as it is. Whether it moved.

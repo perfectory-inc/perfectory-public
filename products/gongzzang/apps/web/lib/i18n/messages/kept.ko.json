@@ -1,0 +1,39 @@
+{
+  "kept": {
+    "title": "관심",
+    "see": "무엇을 볼까요",
+    "tab": {
+      "listing": "관심 매물",
+      "complex": "관심 단지",
+      "recent": "최근 본"
+    },
+    "count": {
+      "listing": "담은 매물 {count, number}개",
+      "complex": "담은 산업단지 {count, number}곳",
+      "recent": "최근 본 매물"
+    },
+    "some": {
+      "listing": "담은 매물",
+      "complex": "담은 산업단지",
+      "recent": "최근 본 매물"
+    },
+    "none": {
+      "listing": "담아 둔 매물이 없어요",
+      "complex": "담아 둔 산업단지가 없어요",
+      "recent": "최근 본 매물이 없어요"
+    },
+    "noneWhat": {
+      "listing": "마음에 드는 매물에서 하트를 누르면 여기에 모여요.",
+      "complex": "산업단지를 열고 하트를 누르면 여기에 모여요.",
+      "recent": "매물을 열어 보면 여기에 모여요."
+    },
+    "find": "공장 찾아보기",
+    "findComplex": "산업단지 찾아보기",
+    "gone": {
+      "listing": "더 이상 볼 수 없는 매물이에요",
+      "complex": "더 이상 볼 수 없는 산업단지예요",
+      "what": "누르면 목록에서 빠져요",
+      "drop": "빼기"
+    }
+  }
+}

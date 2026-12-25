@@ -9,8 +9,10 @@ import business from "@/lib/i18n/messages/business.ko.json";
 import find from "@/lib/i18n/messages/find.ko.json";
 import frame from "@/lib/i18n/messages/frame.ko.json";
 import gate from "@/lib/i18n/messages/gate.ko.json";
+import kept from "@/lib/i18n/messages/kept.ko.json";
 import listings from "@/lib/i18n/messages/listings.ko.json";
 import me from "@/lib/i18n/messages/me.ko.json";
+import notifications from "@/lib/i18n/messages/notifications.ko.json";
 import sell from "@/lib/i18n/messages/sell.ko.json";
 import { InquiryAddress } from "@/lib/inquiry";
 
@@ -20,8 +22,10 @@ export const words = {
   ...find,
   ...frame,
   ...gate,
+  ...kept,
   ...listings,
   ...me,
+  ...notifications,
   ...sell,
 };
 

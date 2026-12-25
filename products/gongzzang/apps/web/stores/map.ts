@@ -2,6 +2,17 @@
 import { create } from "zustand";
 import type { Spot } from "@/lib/listings/address";
 
+/** 「관심」이나 「내 매물」을 보는 동안 지도에 보일 것: 매물의 자리와 산업단지의 번호. */
+export interface OnlyOnMap {
+  readonly listings: readonly { readonly id: string; readonly at: readonly [number, number] }[];
+  readonly complexes: readonly string[];
+  /** 다 읽었어요. 지도는 이때 한 번 모두 보이게 맞추고, 그 뒤에는 그대로 둬요. */
+  readonly settled: boolean;
+  /** 목록 옆에 열린 매물. */
+  readonly on?: string | undefined;
+  readonly onListing?: ((id: string) => void) | undefined;
+}
+
 interface MapState {
   /** 찾기가 지도를 보낸 자리. 바뀔 때마다 지도가 그리로 가요. */
   readonly focus: { readonly lat: number; readonly lon: number } | null;
@@ -15,6 +26,8 @@ interface MapState {
   readonly complexes: readonly string[] | null;
   /** 휴대폰의 지도에서 고른 매물. 한 번 더 누르면 자세히 봐요. */
   readonly picked: string | null;
+  /** 이것만 보여요. `null` 이면 모두 보여요. */
+  readonly kept: OnlyOnMap | null;
   /** 매물을 올리며 주소를 고르는 중: 고른 땅을 모두 보이고, 누른 땅은 판을 열지 않고 더 골라요. */
   readonly picking: {
     readonly pnus: readonly string[];
@@ -31,6 +44,7 @@ export const useMapStore = create<MapState>(() => ({
   box: undefined,
   complexes: null,
   picked: null,
+  kept: null,
   picking: null,
   pyeong: false,
 }));

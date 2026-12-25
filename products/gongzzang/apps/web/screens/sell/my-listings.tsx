@@ -15,7 +15,7 @@ import {
 import type { Route } from "next";
 import { useParams, useRouter, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import type { MyListing, MyListingsScope } from "@/lib/listings/mutations";
 import { useOfferedBadges } from "@/lib/listings/offered";
 import { kindOf } from "@/lib/listings/platform";
@@ -24,8 +24,9 @@ import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { Seen, Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
-import { townOf } from "../find/listing-card";
+import { shortTownOf } from "../find/listing-card";
 import { MapBoard } from "../frame/map-board";
+import { dotsOf, useOnMap } from "../frame/use-on-map";
 import { useBusiness } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
 import { AskingBoard } from "./asking-board";
@@ -84,6 +85,14 @@ function ListPanel({ on }: { readonly on: string | undefined }) {
   })).filter(({ count }) => count > 0);
   // 고른 상태의 매물이 하나도 남지 않으면 모두 보여요.
   const shown = counted.some(({ each }) => each === standing) ? standing : ALL;
+  const onListing = useCallback(
+    (id: string) => router.push(ROUTES.me.listing(id) as Route),
+    [router],
+  );
+  useOnMap(
+    { listings: dotsOf(rows.map(({ held }) => held)), complexes: [], settled: !mine.isPending, on },
+    onListing,
+  );
   const paused = usePaused(rows.map(({ held }) => held));
   const add = <Button onPress={() => router.push(ROUTES.listings.new as Route)}>{t("new")}</Button>;
   // 다음 쪽이 남아 있으면 모두 몇 개인지 아직 몰라요.
@@ -278,7 +287,7 @@ function useMyCard(
             <Text typography="body" strong>
               {price}
             </Text>
-            <Where of={held} kind={kind} address={address && townOf(address)} />
+            <Where of={held} kind={kind} address={address && shortTownOf(address)} />
             {name && (
               <Text typography="caption" color="tertiary">
                 {t("mine.by", { name })}

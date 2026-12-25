@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FactWords } from "@/features/parcel/fact-words";
 import ListingPanel from "@/screens/find/listing-panel";
+import { useRecentListings } from "@/stores/recent";
 import { press, show } from "@/tests/show";
 
 const opened = vi.hoisted(() => [] as unknown[]);
@@ -89,6 +90,26 @@ const part = (name: string) =>
 afterEach(() => {
   opened.length = 0;
   vi.unstubAllGlobals();
+});
+
+it("is remembered short enough for the menu: its kind, town and lot, and its price or rent", async () => {
+  const seen = async (changes: object, address: string | null) => {
+    const { unmount } = open(changes, { view: { address } });
+    await screen.findByRole("heading", { name: /^(매매|임대) / });
+    unmount();
+    const { label, note } = useRecentListings.getState().listings[0] ?? {};
+    return [label, note];
+  };
+  expect(await seen({ sale_price_krw: 2_680_000_000 }, "가상도 가상시 다다동 12-3")).toEqual([
+    "공장 다다동 12-3",
+    "매매 26.8억",
+  ]);
+  const lease = { deal_type: "lease", deposit_krw: 50_000_000, monthly_rent_krw: 4_200_000 };
+  expect(await seen(lease, "가상도 가상시 다다동 산 12")).toEqual([
+    "공장 다다동 산 12",
+    "임대 420만",
+  ]);
+  expect(await seen({}, null)).toEqual(["공장", "매매 1억"]);
 });
 
 describe("the land a listing says", () => {

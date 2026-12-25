@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import find from "@/lib/i18n/messages/find.ko.json";
 import listings from "@/lib/i18n/messages/listings.ko.json";
 import { fetchListingCount, fetchListingPage } from "@/lib/listings/platform";
+import { shortTownOf } from "@/screens/find/listing-card";
 import { useListingCards } from "@/screens/find/listing-list";
 import { useMapStore } from "@/stores/map";
 
@@ -94,7 +95,7 @@ it("says what each is, its price, its area and its price by 3.3㎡, and where wi
   show();
   const card = (await screen.findByRole("button", { name: /^공장 매매 12억/ })).parentElement;
   const said = within(card as HTMLElement);
-  expect(said.getByText("가상도 가상시 가동")).toBeTruthy();
+  expect(said.getByText("가상시 가동")).toBeTruthy();
   expect(await said.findByText("가상단지")).toBeTruthy();
   expect(said.getByText("토지 1,652㎡")).toBeTruthy();
   expect(said.getByText("2016년")).toBeTruthy();
@@ -123,8 +124,8 @@ it("keeps what it read when the next page does not come, asks no more by itself,
     .mockResolvedValueOnce(page(["나동"], null));
   show();
   fireEvent.click(await screen.findByRole("button", { name: "다시 불러오기" }));
-  expect(await screen.findByText("가상도 가상시 나동")).toBeTruthy();
-  expect(screen.getByText("가상도 가상시 가동")).toBeTruthy();
+  expect(await screen.findByText("가상시 나동")).toBeTruthy();
+  expect(screen.getByText("가상시 가동")).toBeTruthy();
   expect(fetchListingPage).toHaveBeenCalledTimes(3);
   expect(screen.queryByRole("button", { name: "다시 불러오기" })).toBeNull();
 });
@@ -146,6 +147,11 @@ it("waits for the map to say where it looks, and lists everywhere when there is 
   show();
   expect(fetchListingPage).not.toHaveBeenCalled();
   useMapStore.setState({ box: null });
-  expect(await screen.findByText("가상도 가상시 가동")).toBeTruthy();
+  expect(await screen.findByText("가상시 가동")).toBeTruthy();
   expect(vi.mocked(fetchListingPage).mock.calls[0]?.[0]).toEqual({ filters: {} });
+});
+
+it("leaves the province out of a card, unless no city follows it", () => {
+  expect(shortTownOf("가상도 가상시 나구 다동 12-3")).toBe("가상시 나구 다동");
+  expect(shortTownOf("가상특별자치시 다동 산 12")).toBe("가상특별자치시 다동");
 });

@@ -1,9 +1,9 @@
-// 지도에 칠하는 색의 정본. 지도 라이브러리의 paint 는 CSS 변수를 읽지 못한다. 화면의 색은 theme.css 에 있다.
+// 지도에 칠하는 색의 정본. 지도 라이브러리의 paint 는 CSS 변수를 읽지 못해 값으로 적는다.
 
-/** 매물 점: 이 지도의 주인공이라 강조색(theme.css 의 primary-active)을 쓴다. */
-export const LISTING_POINT_COLOR = "#a9583e";
-/** 지금 연 매물의 점: 다른 점과 갈리도록 글자색(theme.css 의 ink)을 쓴다. */
-export const LISTING_OPENED_COLOR = "#141413";
+/** 매물 점: 이 지도의 주인공이라 강조색(`packages/ui` 의 blue-600)을 쓴다. */
+export const LISTING_POINT_COLOR = "#215bda";
+/** 지금 연 것: 다른 점과 갈리도록 글자색(grey-900)을 쓴다. */
+export const LISTING_OPENED_COLOR = "#131c29";
 
 /** 지도 layer fill/outline. */
 export const MAP_LAYER_COLORS = {

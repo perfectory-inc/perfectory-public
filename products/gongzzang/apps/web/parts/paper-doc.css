@@ -6,6 +6,7 @@
   box-sizing: border-box;
   flex-direction: column;
   gap: 14px;
+  margin: 0;
   padding: 28px 24px 36px;
   border: 1px solid var(--line-hairline);
   border-radius: var(--radius-s);

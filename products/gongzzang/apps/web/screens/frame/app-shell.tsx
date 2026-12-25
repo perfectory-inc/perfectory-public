@@ -16,12 +16,16 @@ import { API, ROUTES } from "@/lib/routes";
 import { DATA_API_SERVING } from "@/lib/search/data-api";
 import { useSignedIn } from "@/lib/session/signed-in";
 import { Shell } from "@/parts/shell";
+import { useRecentListings } from "@/stores/recent";
 import { HeldInstead } from "./held";
 import { useMembership } from "./member";
 import { Search } from "./search";
 
 /** 휴대폰의 아래 메뉴가 바로 여는 화면. 그다음 화면에는 메뉴 대신 「뒤로」가 있어요. */
 const NEXT_SCREENS = [ROUTES.listings.new, ROUTES.me.business, ROUTES.me.leave, ROUTES.me.terms];
+
+/** 옆 메뉴에 보이는 최근 본 매물의 수. */
+const RECENT = 2;
 
 /** 머리, 메뉴, 휴대폰의 아래 메뉴. 지금 있는 자리는 주소가 정해요. */
 export function AppShell({
@@ -51,6 +55,9 @@ export function AppShell({
     { href: ROUTES.me.listings, icon: "list", label: t("nav.myListings") },
     { href: ROUTES.me.business, icon: "document", label: t("nav.business") },
   ];
+  const recent = useRecentListings((state) => state.listings)
+    .slice(0, RECENT)
+    .map(({ id, label, note }) => ({ href: ROUTES.listings.detail(id), label, note }));
   // 휴대폰에서 화면을 덮은 판에는 「뒤로」가 있어요.
   const top = usePanelStack().stack.entries.at(-1);
   const half = useLeavesMap(top);
@@ -103,6 +110,7 @@ export function AppShell({
           groups={[
             { title: t("nav.find"), items: find.map(here) },
             { title: t("nav.sell"), items: sell.map(here) },
+            { title: t("nav.recent"), items: recent },
           ]}
         />
       }

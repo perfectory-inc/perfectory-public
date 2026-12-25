@@ -1,10 +1,10 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { MAP_LAYER_COLORS } from "@gongzzang/ui/tokens/map";
 import { Checkbox, MapButton, MapButtons, Popover, Stack, Text, toast } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { MAP_LAYER_COLORS } from "@/lib/map/colors";
 import {
   foundationVectorFillLayerId,
   foundationVectorUnitLayerIds,

@@ -1,4 +1,4 @@
-import { LISTING_OPENED_COLOR, LISTING_POINT_COLOR } from "@gongzzang/ui/tokens/map";
+import { LISTING_OPENED_COLOR, LISTING_POINT_COLOR } from "@/lib/map/colors";
 import type { MapboxGLLike } from "@/lib/map/listing-map-runtime";
 
 /**
@@ -114,6 +114,53 @@ export function drawListings(mb: MapboxGLLike, tilesUrl: string): void {
   mb.addLayer?.(LISTING_COUNT_LAYER);
   mb.addSource?.(LISTING_OPENED_SOURCE_ID, LISTING_OPENED_SOURCE);
   mb.addLayer?.(LISTING_OPENED_LAYER);
+}
+
+/** The kept listings, each a dot of its own, drawn in place of the tiles' while the member looks through them. */
+const LISTING_KEPT_SOURCE_ID = "listing-kept";
+const LISTING_KEPT_TOUCH_LAYER_ID = "listing-kept-touch";
+/** Every layer whose dots open a listing. */
+export const LISTING_TOUCH_LAYER_IDS = [LISTING_POINT_TOUCH_LAYER_ID, LISTING_KEPT_TOUCH_LAYER_ID];
+const LISTING_KEPT_LAYERS = [
+  { ...LISTING_POINT_TOUCH_LAYER, id: LISTING_KEPT_TOUCH_LAYER_ID },
+  { ...LISTING_POINT_LAYER, id: "listing-kept-circle" },
+].map(({ "source-layer": _, ...layer }) => ({ ...layer, source: LISTING_KEPT_SOURCE_ID }));
+const TILE_LAYER_IDS = [LISTING_POINT_TOUCH_LAYER, LISTING_POINT_LAYER, LISTING_COUNT_LAYER].map(
+  ({ id }) => id,
+);
+
+export interface KeptDot {
+  readonly id: string;
+  readonly at: readonly [lon: number, lat: number];
+}
+
+/** Draws only the `kept` listings, under the opened one's dot; with `null` every listing of the tiles again. */
+export function drawKept(mb: MapboxGLLike, kept: readonly KeptDot[] | null): void {
+  for (const id of TILE_LAYER_IDS) {
+    if (mb.getLayer?.(id)) mb.setLayoutProperty?.(id, "visibility", kept ? "none" : "visible");
+  }
+  if (kept && !mb.getSource?.(LISTING_KEPT_SOURCE_ID)) {
+    mb.addSource?.(LISTING_KEPT_SOURCE_ID, LISTING_OPENED_SOURCE);
+    for (const layer of LISTING_KEPT_LAYERS) mb.addLayer?.(layer, LISTING_OPENED_LAYER.id);
+  }
+  fillPoints(mb, LISTING_KEPT_SOURCE_ID, kept ?? []);
+}
+
+/** Puts one point per dot into a GeoJSON source of ours. */
+export function fillPoints(
+  mb: MapboxGLLike,
+  sourceId: string,
+  dots: readonly { readonly id?: string; readonly at: readonly [lon: number, lat: number] }[],
+): void {
+  const source = mb.getSource?.(sourceId) as { setData?: (data: unknown) => void } | undefined;
+  source?.setData?.({
+    type: "FeatureCollection",
+    features: dots.map(({ id, at }) => ({
+      type: "Feature",
+      properties: { count: 1, ...(id && { listing_id: id }) },
+      geometry: { type: "Point", coordinates: at },
+    })),
+  });
 }
 
 const COUNT_IMAGE_RATIO = 2;

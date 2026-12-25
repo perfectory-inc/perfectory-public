@@ -36,12 +36,14 @@
 
 .shell__brand {
   width: calc(var(--width-side-nav) - 44px);
-  border-radius: var(--radius-m);
   color: var(--fg-brand);
   font-size: var(--text-title-size);
   font-weight: 800;
   line-height: var(--text-title-line);
-  text-decoration: none;
+}
+
+.shell__brand > a {
+  border-radius: var(--radius-m);
 }
 
 .shell__search {

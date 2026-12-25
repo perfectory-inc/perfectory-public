@@ -6,15 +6,6 @@
     "retry": "다시 시도해 주세요",
     "notFound": "페이지를 찾을 수 없어요"
   },
-  "queryState": {
-    "loading": "불러오는 중이에요",
-    "network": "네트워크 연결을 확인해 주세요",
-    "server": "서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요",
-    "signedOut": "로그인이 끝났어요. 다시 로그인해 주세요",
-    "forbidden": "이 내용을 볼 권한이 없어요",
-    "missing": "찾는 내용이 없어요",
-    "again": "다시 시도"
-  },
   "errorPage": {
     "title": "오류가 발생했어요",
     "description": "잠시 후 다시 시도해 주세요. 문제가 계속되면 관리자에게 문의해 주세요.",
@@ -35,21 +26,6 @@
         "D054": "보전·준보전산지",
         "D125": "관리지역"
       }
-    }
-  },
-  "bookmark": {
-    "removed": "관심 매물에서 뺐어요",
-    "error": "관심 매물을 바꾸지 못했어요",
-    "page": {
-      "title": "관심 매물",
-      "description": "담아 둔 매물이에요."
-    },
-    "list": {
-      "loadError": "관심 매물을 불러오지 못했어요",
-      "empty": "담아 둔 매물이 없어요.",
-      "gone": "더 이상 볼 수 없는 매물이에요.",
-      "remove": "빼기",
-      "listingFailed": "이 매물을 불러오지 못했어요"
     }
   },
   "meta": {
@@ -77,134 +53,6 @@
       "sessionRequiredDetail": "로그인 후 다시 시도해 주세요.",
       "insufficientRoleTitle": "권한이 부족해요",
       "insufficientRoleDetail": "이 작업을 수행할 권한이 있는 계정으로 다시 시도해 주세요."
-    }
-  },
-  "notifications": {
-    "page": {
-      "title": "알림",
-      "description": "최근 365일 동안 받은 알림이에요."
-    },
-    "default": "알림이 도착했어요",
-    "approved": {
-      "title": "매물이 검토를 통과했어요",
-      "description": "검토가 끝났어요. 지금 공개 범위는 {visibility}예요.",
-      "plain": "검토가 끝났어요."
-    },
-    "rejected": {
-      "title": "매물을 검토에서 돌려보냈어요",
-      "description": "고칠 곳을 매물에 적어 두었어요. 고쳐서 다시 요청할 수 있어요.",
-      "stillShown": "고칠 곳을 매물에 적어 두었어요. 고쳐서 다시 요청할 수 있어요. 지금 공개된 내용은 그대로예요."
-    },
-    "reportDecided": {
-      "title": "신고하신 매물의 검토가 끝났어요",
-      "plain": "신고해 주셔서 고마워요.",
-      "outcome": {
-        "taken_down": "확인해서 매물을 내렸어요. 신고해 주셔서 고마워요.",
-        "already_down": "확인했어요. 이 매물은 이미 내려가 있어요. 신고해 주셔서 고마워요.",
-        "no_problem": "확인했지만 문제를 찾지 못했어요. 신고해 주셔서 고마워요.",
-        "acted": "확인해서 매물을 올린 분에게 필요한 조치를 했어요. 신고해 주셔서 고마워요."
-      }
-    },
-    "takenDown": {
-      "title": "신고를 확인하고 매물을 내렸어요",
-      "description": "신고 사유: {reason}. 고쳐서 다시 올릴 수 있어요.",
-      "plain": "고쳐서 다시 올릴 수 있어요."
-    },
-    "warned": {
-      "title": "매물에 신고가 있었어요",
-      "plain": "매물 내용을 확인해 주세요.",
-      "reason": {
-        "fake_listing": "없는 매물이라는 신고가 있었어요. 지금 거래할 수 있는 매물인지 확인하고, 아니면 매물을 내려 주세요.",
-        "already_traded": "이미 거래된 매물이라는 신고가 있었어요. 거래가 끝났으면 매물을 내려 주세요.",
-        "wrong_price": "가격이 다르다는 신고가 있었어요. 금액을 확인해 주세요.",
-        "wrong_location": "위치가 다르다는 신고가 있었어요. 주소를 확인해 주세요.",
-        "wrong_details": "정보가 다르다는 신고가 있었어요. 면적·층·용도를 확인해 주세요.",
-        "wrong_lister": "올린 쪽의 정보가 다르다는 신고가 있었어요. 중개사무소·사업자 정보를 확인해 주세요.",
-        "disguised_broker": "중개사가 직거래로 올렸다는 신고가 있었어요. 거래 방식을 확인해 주세요.",
-        "inappropriate_content": "알맞지 않은 내용이 있다는 신고가 있었어요. 설명과 사진을 확인해 주세요.",
-        "other": "신고가 있었어요. 매물 내용을 확인해 주세요."
-      }
-    },
-    "restricted": {
-      "title": "신고로 매물 등록이 잠시 막혔어요",
-      "description": "{until}까지 매물을 새로 올리거나 고칠 수 없어요. 지금 공개된 매물은 그대로예요.",
-      "plain": "정해진 날까지 매물을 새로 올리거나 고칠 수 없어요. 지금 공개된 매물은 그대로예요."
-    },
-    "businessTakenOver": {
-      "title": "다른 분이 회사를 이어받았어요",
-      "nts": "국세청 확인으로 그분이 이 사업자의 대표가 됐어요. 내 사업자 인증은 끝났어요. 잘못된 일이면 사업자 인증을 다시 해 주세요.",
-      "staff": "직원이 그분의 서류를 확인했어요. 내 사업자 인증은 끝났어요. 잘못된 일이면 사업자 인증을 다시 해 주세요.",
-      "plain": "내 사업자 인증은 끝났어요. 잘못된 일이면 사업자 인증을 다시 해 주세요."
-    },
-    "businessClaimApproved": {
-      "title": "인증됐어요",
-      "plain": "직원이 서류를 확인했어요. 이제 직거래 매물을 올릴 수 있어요.",
-      "roster": "중개사무소가 명부에 올라 저절로 인증됐어요. 이제 매물을 올릴 수 있어요."
-    },
-    "businessClaimRefused": {
-      "title": "인증할 수 없었어요",
-      "plain": "직원이 서류를 확인했지만 인증할 수 없었어요. 사업자 인증 화면에서 다음에 할 일을 확인해 주세요.",
-      "roster": "중개사무소를 명부에서 확인하지 못했어요. 사업자 인증 화면에서 다음에 할 일을 확인해 주세요."
-    },
-    "dealRequestReceived": {
-      "title": "찾아 달라는 요청을 받았어요",
-      "plain": "담당자가 조건을 보고 전화해요."
-    },
-    "dealRequestNew": {
-      "title": "새 의뢰가 들어왔어요",
-      "plain": "직원 화면의 의뢰 목록에서 확인해 주세요."
-    },
-    "dealListingSent": {
-      "title": "담당자가 매물을 보냈어요",
-      "plain": "보고 마음에 드는지 답해 주세요."
-    },
-    "dealAnswered": {
-      "title": "보낸 매물에 답이 왔어요",
-      "plain": "직원 화면의 의뢰 목록에서 확인해 주세요."
-    },
-    "dealMustAgreeAgain": {
-      "title": "찾아 달라는 요청에 다시 동의해 주세요",
-      "plain": "맡을 중개법인이나 넘기는 정보가 바뀌었어요. 다시 동의하면 이어서 찾아요."
-    },
-    "dealSellerRefused": {
-      "title": "파는 분이 직접 연락만 받아요",
-      "plain": "중개를 맡긴 매물이에요. 의뢰에서 확인해 주세요."
-    },
-    "conversationMessage": {
-      "title": "새 글이 왔어요",
-      "plain": "대화를 열어 확인해 주세요."
-    },
-    "bell": {
-      "ariaWithUnread": "미읽음 알림 {count}건",
-      "ariaIdle": "알림",
-      "failed": "알림 수를 불러오지 못했어요"
-    },
-    "list": {
-      "markReadError": "읽음 처리 중 오류가 발생했어요",
-      "markReadSuccess": "{count}건 읽음 처리 ({label})",
-      "markAll": "모두 읽음",
-      "loadError": "알림을 불러오지 못했어요",
-      "empty": "알림이 없어요.",
-      "groupHeader": "{label} ({count})",
-      "kind": {
-        "listing_approved": "매물 검토 통과",
-        "listing_rejected": "매물 돌려보냄",
-        "listing_report_decided": "신고 결과",
-        "listing_taken_down": "매물 내림",
-        "listing_warned": "경고",
-        "posting_restricted": "올리기 제한",
-        "business_taken_over": "사업자 이어받음",
-        "business_claim_approved": "인증 완료",
-        "business_claim_refused": "인증 거절",
-        "deal_request_received": "요청 접수",
-        "deal_request_new": "새 의뢰",
-        "deal_listing_sent": "받은 매물",
-        "deal_answered": "매물의 답",
-        "deal_must_agree_again": "다시 동의",
-        "deal_seller_refused": "직접 연락만 받는 매물",
-        "conversation_message": "새 글",
-        "other": "기타"
-      }
     }
   },
   "panels": {
