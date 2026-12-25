@@ -3,7 +3,7 @@
 What failing this prevents: a leaving that a restored database brings back and nobody erases again; a leaving the member
 service could mark done itself; a member who came back taken for one who left, their listings closed or their sign-in
 deleted; a run that calls itself finished while erase answered for fewer members than it was given, or while a member's
-ledger did not answer.
+ledger did not answer, or while the ledger holds no result of a member it erased.
 """
 
 import datetime
@@ -33,7 +33,7 @@ LEDGER = privacy.retention()["ledger"]
 
 class FakeS3:
     def __init__(self, objects):
-        self.objects, self.put = objects, []
+        self.objects, self.put = [*objects], []
 
     def get_paginator(self, _name):
         return self
@@ -47,6 +47,7 @@ class FakeS3:
 
     def put_object(self, Bucket, Key, Body, ContentType):
         self.put.append((Key, json.loads(Body)))
+        self.objects.append(Key)
 
 
 def line(member, sub, **deleted):
@@ -341,8 +342,8 @@ class DefinedWithTheMemberService(unittest.TestCase):
                    "back": {"member_id": "back", "returned": True, "restored": False}}
         order = {"erase_now": ["asked"], "ordered_by": "github:9", "reason": "they asked"}
 
-        def run(answers, config):
-            s3, asked = FakeS3([f"{LEDGER['requests_prefix']}{member}/1.json" for member in answers]), {}
+        def run(answers, config, ledger=FakeS3):
+            s3, asked = ledger([f"{LEDGER['requests_prefix']}{member}/1.json" for member in answers]), {}
             session = mock.Mock()
             session.client.side_effect = lambda name: {"s3": s3}.get(name, mock.Mock(spec=[]))
 
@@ -360,14 +361,16 @@ class DefinedWithTheMemberService(unittest.TestCase):
             with fake_boto3(), mock.patch.object(privacy.collect_lane, "database_url", lambda *_: "postgres://x"), mock.patch.multiple(
                     privacy, listing_photos=lambda *_: [],
                     erase_members=erase_members, erase_owners=erase_owners, delete_users=delete_users,
-                    delete_stale_markers=lambda *_: 0):
+                    delete_stale_markers=lambda *_: 0), mock.patch.object(dagster.DagsterLogManager, "info") as said:
                 sys.modules["boto3"].Session.return_value = session
                 try:
                     done = erasure(dagster.build_asset_context(asset_config=config)).metadata
                 except RuntimeError as failed:
                     done = str(failed)
+            counts[:] = [json.loads(call.args[0].removeprefix("member erasure: ")) for call in said.call_args_list]
             return done, asked, [key for key, _body in s3.put]
 
+        counts = []
         done, asked, _written = run(answers, {**order, "erase_now": ["stranger"]})
         self.assertIn("never asked to leave", done)
         self.assertEqual(asked, {})
@@ -376,9 +379,21 @@ class DefinedWithTheMemberService(unittest.TestCase):
                                  "listings": ["asked", "old"], "zitadel": ["1", "2"]},
                          "one who may come back, and one who did, keep their listings and their sign-in")
         self.assertEqual(written, [f"{LEDGER['results_prefix']}{member}.json" for member in ("asked", "old")])
-        self.assertEqual({key: done[key] for key in ("erased", "members_waiting", "members_returned", "restored",
-                                                     "papers_at_once")},
-                         {"erased": 2, "members_waiting": 1, "members_returned": 1, "restored": 1, "papers_at_once": 1})
+        self.assertEqual({key: done[key] for key in ("due", "erased", "results_written", "failed", "members_waiting",
+                                                     "members_returned", "restored", "papers_at_once")},
+                         {"due": 2, "erased": 2, "results_written": 2, "failed": 0, "members_waiting": 1,
+                          "members_returned": 1, "restored": 1, "papers_at_once": 1})
+        self.assertEqual(counts, [done], "one line of counts, and no id")
+        done, _asked, _written = run({}, {**order, "erase_now": []})
+        self.assertEqual(counts[0]["due"], 0, "a run with nobody to erase says so")
+
+        class Forgetful(FakeS3):
+            def put_object(self, **_):
+                """A write that says it was done and left nothing."""
+
+        done, _asked, _written = run(answers, order, Forgetful)
+        self.assertIn("2 erased member(s) without a result in the ledger", done)
+        self.assertEqual(counts[0]["failed"], 2, "a run that fails so says its counts first")
         # The others are done first, then the run fails.
         dark = {**answers, "dark": {"member_id": "dark", "unreadable": True}}
         done, asked, written = run(dark, order)

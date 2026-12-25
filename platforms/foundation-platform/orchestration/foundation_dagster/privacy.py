@@ -34,8 +34,9 @@ are over is erased, every day again. One who asked not to wait is erased by a ru
 4. a result per member under the ledger's results prefix when anything was deleted or none was written yet.
 
 The run does the rest and then fails, which tells Slack, for a member whose ledger did not answer (nothing of theirs
-changes), an id the member store does not know (the ledger, not the database, says who left) and an order to erase
-someone who came back. The contract's `privacy.erase.paused` stops it.
+changes), an id the member store does not know (the ledger, not the database, says who left), an order to erase someone
+who came back and an erased member the ledger, read again, holds no result of. Its counts, and no id, are one line of
+its log (`member erasure:`), also when it fails so. The contract's `privacy.erase.paused` stops it.
 """
 
 import datetime
@@ -438,20 +439,24 @@ def definitions(platform=None, terms=None):
         if subjects:
             delete_users(session.client("stepfunctions"), platform, subjects)
         written = record(s3, bucket, entries, lines, results, now)
+        # The ledger's own word, not the writes': an erased member it holds no result of fails the run.
+        unrecorded = set(erased) - ledger(s3, bucket, entries)[1]
         unknown, unreadable, back = those("skipped"), those("unreadable"), set(order["erase_now"]) & set(returned)
-        if unknown or unreadable or back:
+        failed = len(unknown) + len(unreadable) + len(back) + len(unrecorded)
+        # `due`: the days are over, each day again; `erased`: this run deleted something of theirs.
+        done = {"members": len(members), "members_waiting": len(waiting), "members_returned": len(returned),
+                "restored": sum(line.get("restored", False) for line in lines.values()),
+                "papers_at_once": sum(line.get("papers", 0) for line in lines.values()),
+                "due": len(erased), "erased": len(subjects), "results_written": len(written), "failed": failed,
+                "listings_closed": closed["listings_closed"], "listings_expired": closed["listings_expired"],
+                "reports_expired": closed["reports_expired"], "photos_deleted": len(ours),
+                "photos_elsewhere": len(photos) - len(ours), "markers_deleted": markers}
+        context.log.info(f"member erasure: {json.dumps(done)}")
+        if failed:
             raise RuntimeError(f"{len(unknown)} leaving(s) of a member the store does not know, {len(unreadable)} member(s) "
-                               f"whose ledger did not answer, {len(back)} of erase_now who came back")
-        return MaterializeResult(metadata={"members": len(members), "members_waiting": len(waiting),
-                                           "members_returned": len(returned),
-                                           "restored": sum(line.get("restored", False) for line in lines.values()),
-                                           "papers_at_once": sum(line.get("papers", 0) for line in lines.values()),
-                                           "erased": len(erased), "results_written": len(written),
-                                           "listings_closed": closed["listings_closed"],
-                                           "listings_expired": closed["listings_expired"],
-                                           "reports_expired": closed["reports_expired"],
-                                           "photos_deleted": len(ours), "photos_elsewhere": len(photos) - len(ours),
-                                           "markers_deleted": markers})
+                               f"whose ledger did not answer, {len(back)} of erase_now who came back, {len(unrecorded)} "
+                               "erased member(s) without a result in the ledger")
+        return MaterializeResult(metadata=done)
 
     sensor = AutomationConditionSensorDefinition(
         "privacy_erasure_automation", target=[key], run_tags=run_tags(platform),
