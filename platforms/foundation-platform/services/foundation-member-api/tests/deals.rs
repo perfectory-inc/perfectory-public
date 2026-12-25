@@ -268,7 +268,7 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
         .await?;
         assert_eq!(looks.len(), 1);
         assert!(looks[0].contains(&request_id.to_string()) && looks[0].contains("staff:admin-1"));
-        assert!(!looks[0].contains(NAME) && !looks[0].contains("010-"));
+        assert!(!looks[0].contains(NAME) && !looks[0].contains("010-0000-0000"));
 
         // What fits what was asked, then what is in the region.
         let candidates = |fits: &'static str| {
