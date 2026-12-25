@@ -587,9 +587,7 @@ def lakekeeper_declaration(documents, aws):
       `pin` on every such table it bakes into a by-PNU lane's serving nodes (`lane_index`) when it commits: a bake
       pins the snapshot it serves with a tag, a tag is a table commit, and the
       reconciler grants a pin as Lakekeeper's `write` (2026-12-10, W129: six bakes holding select alone were
-      refused 403 on their pin); a lane with neither holds no client;
-    - services: per always-on service that reads the catalog, `select` on the tables its contracts name
-      (`service_grants`).
+      refused 403 on their pin); a lane with neither holds no client.
     """
     graph, jobs = documents[GRAPH], all_jobs(documents)
     nodes = {node["id"]: node for node in graph["nodes"]}
@@ -638,40 +636,7 @@ def lakekeeper_declaration(documents, aws):
     return {"schema_version": LAKEKEEPER_SCHEMA,
             "generated_by": "scripts/catalog/declared_definitions.py; never edited, never committed",
             "tables": sorted(held.values()),
-            "lanes": lanes,
-            "services": service_grants(aws, set(held.values()), current_of)}
-
-
-def service_grants(aws, held, current_of, platform_root=None):
-    """{principal: {"select": [table]}} of the platform's always-on services that read the catalog: every block of
-    config/aws-platform.contract.json with a `catalog_principal` and `reads` (the domain-2 listing API
-    listing_api). A service's tables are
-    the values its contracts name (`reads`: {contract file: [dotted field path]}), so the grant follows the code's own
-    declaration and is never a hand list; a versioned table's current table comes with it. Select only:
-    no service writes a table. Refuses a table the catalog does not hold (the service could not read it) and a field
-    its contract lacks."""
-    platform_root = platform_root or ROOT / "platforms" / "foundation-platform"
-    grants = {}
-    for name, service in sorted(aws.items()):
-        if not (isinstance(service, dict) and "catalog_principal" in service and "reads" in service):
-            continue
-        tables = set()
-        for relative, fields in sorted(service["reads"].items()):
-            contract = json.loads((platform_root / relative).read_text(encoding="utf-8"))
-            for field in fields:
-                value = contract
-                for part in field.split("."):
-                    if not isinstance(value, dict) or part not in value:
-                        raise DefinitionError(f"{name}.reads: {relative} has no {field}")
-                    value = value[part]
-                tables.add(value)
-        unheld = sorted(tables - held)
-        if unheld:
-            raise DefinitionError(f"{unheld}: {name} reads a table the Lakekeeper catalog does not hold "
-                                  f"(config/aws-platform.contract.json {name}.reads)")
-        tables |= {current_of[table] for table in tables if table in current_of}
-        grants[service["catalog_principal"]] = {"select": sorted(tables)}
-    return grants
+            "lanes": lanes}
 
 
 def job_tables(documents):

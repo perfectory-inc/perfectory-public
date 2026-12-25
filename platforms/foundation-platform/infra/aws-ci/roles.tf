@@ -7,7 +7,7 @@
 # apply role's one inline policy outgrew it (10,835 with W128 L2's grants, 2026-12-04: its SSO apply was refused); a
 # managed policy holds 6,144, and a role takes 10 (IAM quotas). What the plan and apply roles read is the fixed layer's
 # (infra/aws-ci-root reads.tf: AWS's ReadOnlyAccess under a floor that refuses a workload's data), so the plan role holds
-# nothing here but the snapshot check's start (inputs.tf).
+# nothing here.
 # Every plan holds every rendered policy under its limit with a margin (scripts/deploy/aws-stack.py oversized).
 locals {
   ci_policies = {
@@ -19,10 +19,9 @@ locals {
     node     = { document = data.aws_iam_policy_document.apply_node.json, purpose = "the AI node's activation and association" }
     watch    = { document = data.aws_iam_policy_document.apply_watch.json, purpose = "the alarm channel, the budget, Cost Anomaly Detection and Access Analyzer" }
     serving  = { document = data.aws_iam_policy_document.apply_serving.json, purpose = "the by-PNU shadow table and its HTTP API" }
-    inputs   = { document = data.aws_iam_policy_document.plan_inputs.json, purpose = "the snapshot check a plan starts before a service is raised" }
   }
   # Each role's policies: the apply and base roles apply, each its own stacks (what neither may do to the other's is the
-  # fixed layer's, infra/aws-ci-root deployers.tf); the plan role starts the snapshot check.
+  # fixed layer's, infra/aws-ci-root deployers.tf).
   ci_attachments = {
     apply-services = { role = local.ci.apply.role, policy = "services" }
     apply-keys     = { role = local.ci.apply.role, policy = "keys" }
@@ -36,7 +35,6 @@ locals {
     base-identity  = { role = local.ci.deployers.roles.base.role, policy = "identity" }
     base-guards    = { role = local.ci.deployers.roles.base.role, policy = "guards" }
     base-watch     = { role = local.ci.deployers.roles.base.role, policy = "watch" }
-    plan-inputs    = { role = local.ci.plan.role, policy = "inputs" }
   }
 }
 

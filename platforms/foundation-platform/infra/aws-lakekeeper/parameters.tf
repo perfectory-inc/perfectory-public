@@ -36,8 +36,6 @@ locals {
     { for name, role in local.readers : "reader-${name}" => { role = "/${role}", principals = [name] } },
     # The load test's task (infra/aws check.tf load), round 2's catalog flow: the checks' reader client, read-only.
     { for name in keys(local.readers) : "load-${name}" => { role = "/${local.platform.checks.load.task_role}", principals = [name] } },
-    # The services (identity.tf): the execution role that injects the client into the task, its own alone.
-    { for name in keys(local.services) : "service-${name}" => { role = "/${local.service_execution_roles[name]}", principals = [name] } },
   )
   via_ssm = "ssm.${local.region}.amazonaws.com"
 }

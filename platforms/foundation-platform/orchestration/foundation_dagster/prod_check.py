@@ -95,9 +95,7 @@ artifact, where a worker reads them with gh.
 - lake-snapshot: one declared table's metadata from the Lakekeeper catalog (`table`, one of the generated declaration's,
   `limit` 1-100 snapshots, `property`: only the snapshots whose summary has it), read as the check task's reader
   principal (contract checks.catalog_principal), which selects every declared table and writes none: the table's
-  current snapshot and schema, then its snapshots newest first with their summaries. Nothing reads a row. With `held`
-  true it does not finish (exit 1) when the table holds no current snapshot: the launcher's exit is then the answer to
-  "may a service read it" (scripts/deploy/aws-stack.py, before a service is raised to run; contract ci.inputs_check).
+  current snapshot and schema, then its snapshots newest first with their summaries. Nothing reads a row.
 - r2-list (W134d): the objects and bytes under one prefix of one of its areas (`prefix`, under an area's prefix,
   config/naming.contract.json; contract checks.r2_list areas: serving first, the default, then Bronze and the tables), grouped by its first `depth` path segments past the prefix
   (1-6, default 2), the `limit` largest groups (1-1000, default 200) and then their total. Its R2 credentials are the
@@ -1134,8 +1132,6 @@ def lake_snapshot(args, context):
         raise Refused("table is one of the catalog's declared tables (config/lakekeeper-declaration.v1.json)")
     limit = bounded(args, "limit", 1, 100, 10)
     wanted = named(args, "property")
-    if not isinstance(held := args.get("held", False), bool):
-        raise Refused("held is true or false")
     metadata = catalog_tables(context)(table)
     current = metadata.get("current-snapshot-id")
     schema = next((schema for schema in metadata.get("schemas", []) if schema.get("schema-id") == metadata.get("current-schema-id")), {})
@@ -1147,8 +1143,6 @@ def lake_snapshot(args, context):
     for snapshot in shown:
         yield {"snapshot": snapshot["snapshot-id"], "parent": snapshot.get("parent-snapshot-id"), "current": snapshot["snapshot-id"] == current,
                "committed_at": moment(snapshot["timestamp-ms"]), "summary": snapshot.get("summary") or {}}
-    if held and current is None:
-        raise Unfinished(f"{table} holds no current snapshot: its lane has not loaded it")
 
 
 def r2_reader(context):
@@ -1417,7 +1411,7 @@ CHECKS = {
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
     "asset-checks": (asset_checks, ("table", "lane", "check", "limit")),
-    "lake-snapshot": (lake_snapshot, ("table", "limit", "property", "held")),
+    "lake-snapshot": (lake_snapshot, ("table", "limit", "property")),
     "r2-list": (r2_list, ("prefix", "depth", "limit")),
     "load-test": (load_test, ("scenario", "instance", "instances", "start_at", "run")),
 }

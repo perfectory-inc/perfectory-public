@@ -1388,19 +1388,6 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([line["snapshot"] for line in lines[1:-1]], [1])
 
-    def test_held_does_not_finish_on_a_table_with_no_current_snapshot(self):
-        # The launcher's exit is the answer before a service is raised to read the table (aws-stack.py unready_inputs).
-        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "held": True})], clients={"ssm": Ssm(CLIENT)}, urlopen=self.catalog([]))
-        self.assertEqual(code, 0, lines)
-        empty = {"table-uuid": "u", "format-version": 2, "current-snapshot-id": None, "snapshots": []}
-        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "held": True})], clients={"ssm": Ssm(CLIENT)},
-                          urlopen=self.catalog([], **empty))
-        self.assertEqual(code, prod_check.FAILED)
-        self.assertIsNone(lines[0]["current_snapshot"])
-        self.assertIn("no current snapshot", lines[-1]["unfinished"])
-        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "held": "yes"})], clients={"ssm": Ssm(CLIENT)})
-        self.assertEqual(code, prod_check.REFUSED)
-
     def test_a_table_it_does_not_declare_or_a_client_not_yet_there(self):
         code, lines = run(["lake-snapshot", '{"table": "gold.not_declared_here"}'], clients={"ssm": Ssm(CLIENT)})
         self.assertEqual((code, "refused" in lines[-1]), (prod_check.REFUSED, True))

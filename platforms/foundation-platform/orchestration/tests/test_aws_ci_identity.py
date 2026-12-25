@@ -577,7 +577,7 @@ class EachRoleTrustsOneSubject(unittest.TestCase):
 class TheReadsUnderReadOnlyAccess(unittest.TestCase):
     """What the plan and apply roles read is the fixed layer's (infra/aws-ci-root reads.tf, coordinator 2026-12-09,
     W133): AWS's ReadOnlyAccess, so a new resource type never breaks every plan for want of a hand-listed read, under a
-    floor that refuses a workload's data. The plan role holds only the snapshot check's start of infra/aws-ci."""
+    floor that refuses a workload's data. The plan role holds nothing of infra/aws-ci."""
 
     def test_the_plan_and_apply_roles_read_through_read_only_access_and_the_floor(self) -> None:
         self.assertEqual(ci()["read_only"]["policy"], "arn:aws:iam::aws:policy/ReadOnlyAccess")
@@ -589,10 +589,7 @@ class TheReadsUnderReadOnlyAccess(unittest.TestCase):
             self.assertIn(policy, attachment["for_each"])
         # The floor's policy sits under the fixed layer's path, which the IAM pipeline never detaches.
         self.assertEqual(body("aws_iam_policy.reads", ROOT_STACK)["path"], "${local.ci.root.path}")
-        self.assertEqual(role_documents("plan"), ["data.aws_iam_policy_document.plan_inputs"])
-        self.assertEqual({sid: (s["actions"], "${local.ci.inputs_check.launcher}" in s["resources"][0], len(s["resources"]))
-                          for sid, s in role_statements("plan").items()},
-                         {"StartTheSnapshotCheck": (["states:StartExecution"], True, 1), "ReadItsRuns": (["states:DescribeExecution"], True, 1)})
+        self.assertEqual(role_documents("plan"), [])
 
     def test_every_call_beyond_read_only_access_is_a_read(self) -> None:
         [beyond] = [s for s in statements("data.aws_iam_policy_document.reads", ROOT_STACK).values()

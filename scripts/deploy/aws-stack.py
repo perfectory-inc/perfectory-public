@@ -89,7 +89,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import urllib.error
 from typing import Callable
 
@@ -100,8 +99,6 @@ from redact import redact  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
 CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
-# The catalog grants generated from each service's `reads` (scripts/catalog/declared_definitions.py service_grants).
-DECLARATION = PLATFORM / "config" / "lakekeeper-declaration.v1.json"
 RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
 SEARCH_DEPTH = 100
 # A manual snapshot this script made before an apply: <instance>-pre-apply-<commit 12>-<UTC yyyymmddhhmm>.
@@ -782,49 +779,6 @@ def still_held(plan: dict) -> list[str]:
     return found
 
 
-# --- the inputs a service reads ------------------------------------------------------------------------------
-
-
-def raised_services(plan: dict, c: dict) -> dict[str, list[str]]:
-    """{service name: the tables it reads} for each ECS service the plan takes from no task to some (made, or its
-    desired_count raised from 0) whose contract block reads the catalog (`catalog_principal`, its tables the generated
-    declaration's grants of it). 2026-12-20: the data API was raised before its road addresses were ever loaded, its
-    init stopped on the missing snapshot, and every restart of it failed the apply and minted a token."""
-    grants = json.loads(DECLARATION.read_text(encoding="utf-8"))["services"]
-    reading = {block["service"]["name"]: grants.get(block["catalog_principal"], {}).get("select", [])
-               for block in c.values() if isinstance(block, dict) and "catalog_principal" in block
-               and isinstance(block.get("service"), dict)}
-    found = {}
-    for change in plan.get("resource_changes", []):
-        before, after = change["change"].get("before") or {}, change["change"].get("after") or {}
-        if (change.get("type") == "aws_ecs_service" and reading.get(after.get("name"))
-                and not before.get("desired_count") and (after.get("desired_count") or 0) > 0):
-            found[after["name"]] = reading[after["name"]]
-    return found
-
-
-def unready_inputs(c: dict, tables: list[str], sleep: Callable[[float], None] = time.sleep) -> list[str]:
-    """The tables of `tables` the production catalog holds no current snapshot of: each read by prod-check's
-    lake-snapshot with `held` in the check task, started through the launcher that runs that check alone (contract
-    ci.inputs_check), all at once. The check does not finish on a table with no snapshot, so a run that did not succeed
-    in time is a table not ready (the plan and apply roles read no workload's log: infra/aws-ci-root reads.tf)."""
-    check, region = c["ci"]["inputs_check"], ["--region", c["region"]]
-    machine = f"arn:aws:states:{c['region']}:{c['account']['id']}:stateMachine:{check['launcher']}"
-    started = {table: json.loads(aws("stepfunctions", "start-execution", *region, "--state-machine-arn", machine, "--input",
-                                     json.dumps({"check": check["check"], "args": json.dumps({"table": table, "limit": 1, "held": True})})))["executionArn"]
-               for table in tables}
-    waited, unready = 0, []
-    for table, execution in started.items():
-        described = json.loads(aws("stepfunctions", "describe-execution", *region, "--execution-arn", execution))
-        while described["status"] == "RUNNING" and waited < check["wait_seconds"]:
-            sleep(10)
-            waited += 10
-            described = json.loads(aws("stepfunctions", "describe-execution", *region, "--execution-arn", execution))
-        if described["status"] != "SUCCEEDED":
-            unready.append(f"{table} (its check {described['status'].lower()}: {execution})")
-    return unready
-
-
 def outputs_changing(plan: dict) -> list[str]:
     return sorted(name for name, change in plan.get("output_changes", {}).items() if change["actions"] != ["no-op"])
 
@@ -1014,15 +968,6 @@ def run(arguments: argparse.Namespace) -> int:
         if holds:
             raise fail(f"{arguments.stack}: the apply would delete what running tasks still hold, which the API refuses: "
                        f"{'; '.join(holds)}. Take the hold off in one change and delete in the next, once its apply has run")
-        # A plan only: a branch's plan gates its landing (ci_wait waits for infra-plan) and the plan role alone may start
-        # the check (infra/aws-ci inputs.tf); main's apply applies what landed.
-        raising = raised_services(plan, c) if arguments.command == "plan" else {}
-        if raising:
-            unready = unready_inputs(c, sorted({table for tables in raising.values() for table in tables}))
-            if unready:
-                raise fail(f"{arguments.stack}: {', '.join(sorted(raising))} would start reading tables production holds no "
-                           f"snapshot of: {', '.join(unready)}. Load them first (their lanes run), then raise desired_count")
-            print(f"aws-stack: {', '.join(sorted(raising))}: every table it reads has a snapshot in production", flush=True)
         found, outputs = changes(plan), outputs_changing(plan)
         summary = render(arguments.stack, found, outputs)
         print(summary, flush=True)
