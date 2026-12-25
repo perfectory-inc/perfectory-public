@@ -43,7 +43,7 @@ use foundation_member_api::{
 use serde_json::json;
 use shared::{
     papers,
-    rows::{load, organization, roster_office},
+    rows::{load, organization, publish, roster_office, third_party},
     service::{person as verified_person, NoLogins},
     MemoryLedger, MemoryPapers, Reads, Sheet,
 };
@@ -1098,12 +1098,13 @@ async fn the_import_ends_the_requests_of_its_own_leaving_member_and_no_others() 
             .bind(brokerage)
             .execute(&admin)
             .await?;
+        publish(&admin, &json!([third_party("third-party-1", "2001-01-01")])).await?;
         for member_id in [theirs, other] {
             // The request has its member's id.
             sqlx::query(
                 "INSERT INTO member.deal_request \
-                     (request_id, member_id, version, purpose, conditions, status, notice_version, idempotency_key) \
-                 VALUES ($1, $1, 1, 'own_use', '{}', 'received', 1, $1)",
+                     (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key) \
+                 VALUES ($1, $1, 1, 'own_use', '{}', 'received', 1, 'third-party-1', $1)",
             )
             .bind(member_id)
             .execute(&admin)

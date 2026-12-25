@@ -98,8 +98,8 @@ GRANT INSERT ON TABLE member.access_record TO foundation_member;
 GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
 -- A member's request for help buying as it stands now, each of its steps, and the listings sent for it.
 GRANT INSERT ON TABLE member.deal_request, member.deal_request_step, member.deal_offer TO foundation_member;
-GRANT UPDATE (version, purpose, conditions, status, end_reason, assigned_to, next_contact_on, worked_at, ended_at)
-    ON TABLE member.deal_request TO foundation_member;
+GRANT UPDATE (version, purpose, conditions, status, end_reason, assigned_to, next_contact_on, worked_at, ended_at,
+    notice_version, terms_id) ON TABLE member.deal_request TO foundation_member;
 GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at) ON TABLE member.deal_offer TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
 GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;

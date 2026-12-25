@@ -58,6 +58,14 @@ pub struct NewDealAnswer {
     pub answer: Said,
 }
 
+/// 다시 동의하기.
+#[derive(Clone, Copy, Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DealAgreement {
+    /// 회원이 본 요율과 중개법인의 판(`GET /v1/deal-notice` 의 `version`).
+    pub notice_version: i32,
+}
+
 /// 나의 의뢰 하나.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct DealRequest {
@@ -74,8 +82,10 @@ pub struct DealRequest {
     /// 끝난 까닭. 끝났을 때만.
     #[schema(required = true)]
     pub end_reason: Option<EndReason>,
-    /// 의뢰할 때 본 요율: 거래금액의 몇 퍼센트인가.
+    /// 동의할 때 본 요율: 거래금액의 몇 퍼센트인가.
     pub fee_percent: f64,
+    /// 맡을 중개법인이 바뀌었다. 회원이 다시 동의할 때까지 담당자는 연락하거나 매물을 보낼 수 없다.
+    pub must_agree_again: bool,
     /// 아직 보지 않은 받은 매물 수.
     pub new_listings: i64,
     /// 의뢰한 때.
@@ -128,6 +138,7 @@ impl From<&store::Row> for DealRequest {
             status: row.status,
             end_reason: row.end_reason,
             fee_percent: row.fee_percent,
+            must_agree_again: row.must_agree_again(),
             new_listings: row.new_listings,
             created_at: row.created_at,
             ended_at: row.ended_at,
@@ -238,7 +249,7 @@ pub(crate) async fn notice(State(state): State<AppState>) -> Answer<Json<DealNot
 
 /// Whether the terms a request asks are published, or it is refused, and whether `member_id` (with none, anyone) has some
 /// of them left to consent to.
-pub(super) async fn unconsented(
+async fn unconsented(
     state: &AppState,
     reads: &mut sqlx::PgConnection,
     member_id: Option<Uuid>,
@@ -254,6 +265,26 @@ pub(super) async fn unconsented(
     Ok(terms["required"]
         .as_array()
         .is_none_or(|required| !required.is_empty()))
+}
+
+/// The terms `member_id` agreed to with the notice in force, whose version they name: refused while anything is left.
+async fn agreed(
+    state: &AppState,
+    tx: &mut sqlx::PgConnection,
+    member_id: Uuid,
+    notice_version: i32,
+) -> Answer<String> {
+    let notice = store::notice(tx).await?.ok_or(Reason::DealsUnready)?;
+    let left = unconsented(state, tx, Some(member_id)).await?;
+    if !store::callable(tx, member_id).await? {
+        return Err(Reason::NotVerified.into());
+    }
+    let terms = state.queries.agreed(tx, ACTION, member_id).await?;
+    let terms = terms.filter(|_| !left).ok_or(Reason::ConsentRequired)?;
+    if notice.version != notice_version {
+        return Err(Reason::NoticeChanged.into());
+    }
+    Ok(terms)
 }
 
 /// 공장 찾기 도움받기를 의뢰한다. 개수에 한도가 없고, 열린 의뢰가 있으면 같은 담당자가 맡는다.
@@ -297,24 +328,14 @@ pub(crate) async fn ask(
     let (status, request_id) = if let Some(request_id) = before {
         (StatusCode::OK, request_id)
     } else {
-        let notice = store::notice(&mut tx).await?.ok_or(Reason::DealsUnready)?;
-        let unconsented = unconsented(&state, &mut tx, Some(member_id)).await?;
-        if !store::callable(&mut tx, member_id).await? {
-            return Err(Reason::NotVerified.into());
-        }
-        if unconsented {
-            return Err(Reason::ConsentRequired.into());
-        }
-        if notice.version != new.notice_version {
-            return Err(Reason::NoticeChanged.into());
-        }
+        let terms = agreed(&state, &mut tx, member_id, new.notice_version).await?;
         let asked = store::Asked {
             purpose: new.purpose,
             conditions: &new.conditions,
             words: &words,
         };
-        let request_id =
-            store::ask(&mut tx, member_id, &asked, notice.version, idempotency_key).await?;
+        let agreed = (new.notice_version, terms.as_str());
+        let request_id = store::ask(&mut tx, member_id, &asked, agreed, idempotency_key).await?;
         store::tell_member(&mut tx, "deal_request_received", request_id).await?;
         store::tell_brokerage(&mut tx, "deal_request_new", request_id).await?;
         (StatusCode::CREATED, request_id)
@@ -422,6 +443,41 @@ pub(crate) async fn change(
         words: &words,
     };
     store::change(&mut tx, request_id, &asked).await?;
+    tx.commit().await?;
+    Ok(Json(theirs(&state, member_id, request_id).await?))
+}
+
+/// 맡을 중개법인이 바뀐 의뢰(`must_agree_again`)를 새 중개법인에 맡긴다. 새 판의 약관에 먼저 동의한다. 바뀌지 않았으면 아무 일도 없다.
+#[utoipa::path(
+    post,
+    path = "/v1/me/deal-requests/{request_id}/agreement",
+    operation_id = "agreeToDealBrokerage",
+    params(("request_id" = Uuid, Path, description = "의뢰.")),
+    request_body = DealAgreement,
+    responses(
+        (status = 200, description = "이어지는 의뢰.", body = DealRequestDetail),
+        (status = 403, description = "정보를 넘기는 지금 약관에 동의하지 않았다(`consent_required`: 남은 약관은 `GET /v1/me/consents/actions/deal_request`), 휴대폰 번호가 없다(`not_verified`)."),
+        (status = 404, description = "나의 의뢰가 아니다."),
+        (status = 409, description = "끝난 의뢰거나(`request_ended`), 요율이나 중개법인이 또 바뀌었다(`notice_changed`). `GET /v1/deal-notice` 를 다시 읽어 보인다."),
+        (status = 503, description = "아직 의뢰를 받지 않는다(`deals_unready`)."),
+    )
+)]
+pub(crate) async fn agree(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(request_id): Path<Uuid>,
+    Json(DealAgreement { notice_version }): Json<DealAgreement>,
+) -> Answer<Json<DealRequestDetail>> {
+    let member_id = caller.member_id;
+    let mut tx = state.pool.begin().await?;
+    if open_to(&mut tx, member_id, request_id)
+        .await?
+        .must_agree_again()
+    {
+        let terms = agreed(&state, &mut tx, member_id, notice_version).await?;
+        store::agree(&mut tx, request_id, (notice_version, &terms)).await?;
+        store::tell_brokerage(&mut tx, "deal_request_new", request_id).await?;
+    }
     tx.commit().await?;
     Ok(Json(theirs(&state, member_id, request_id).await?))
 }

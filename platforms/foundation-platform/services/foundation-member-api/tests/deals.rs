@@ -52,7 +52,11 @@ impl Deals {
         )
         .await?;
         fee(&rig.admin, 1, brokerage).await?;
-        rows::publish(&rig.admin, &json!([terms()])).await?;
+        rows::publish(
+            &rig.admin,
+            &json!([rows::third_party("third-party-now", "2001-01-01")]),
+        )
+        .await?;
         let member_id = member(&rig.admin, "sub-buyer", NAME).await?;
         verified(&rig.admin, member_id, None).await?;
         let deals = Self {
@@ -73,6 +77,17 @@ impl Deals {
         let (status, body) = self.rig.post(&self.theirs, "/v1/me/consents", said).await?;
         assert_eq!(status, 201, "{body}");
         Ok(())
+    }
+
+    /// New third-party terms in force since `from`.
+    async fn publish(&self, terms_id: &str, from: &str) -> TestResult {
+        rows::publish(&self.rig.admin, &json!([rows::third_party(terms_id, from)])).await
+    }
+
+    /// The agent looks at the contact of who asked.
+    async fn contact(&self, request_id: Uuid) -> TestResult<(u16, Value)> {
+        let path = format!("{STAFF}/{request_id}/contact");
+        self.rig.post(&self.agent, &path, json!({})).await
     }
 
     /// The member's new request: its id.
@@ -198,14 +213,6 @@ async fn written(
 /// `who` asks for what is [`wanted`], with `key`.
 async fn asks(rig: &Rig, who: &str, key: Uuid) -> TestResult<(u16, Value)> {
     written(rig, who, (Method::POST, MINE, None, Some(key)), &wanted()).await
-}
-
-/// The terms a request asks.
-fn terms() -> Value {
-    json!({ "terms_id": "third-party-now", "kind": "third_party", "title": "합성 제3자 제공",
-        "effective_from": "2001-01-01", "major": true, "body": "합성 전문",
-        "recipients": [{ "recipient_id": "recipient-a", "name": "", "purpose": "", "items": ["연락처"], "retention": "" }],
-        "refusal_right": "", "refusal_consequence": "" })
 }
 
 /// A new notice of `brokerage`'s fee.
@@ -592,50 +599,158 @@ async fn a_consent_taken_back_ends_every_request_and_closes_what_was_sent() -> T
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn new_terms_keep_the_contact_until_the_member_agrees_and_every_answer_is_on_record(
-) -> TestResult {
+async fn an_open_request_goes_on_under_new_terms_and_a_new_one_asks_them_first() -> TestResult {
     run_in_production_database("deal_new_terms", |admin| async move {
         let deals = Deals::new(admin).await?;
+        let theirs = (deals.brokerage, "brokerage");
+        let hidden = out(&deals.rig.admin, theirs, "private", ("factory", 1)).await?;
         let request_id = deals.ask().await?;
-        let contact = format!("{STAFF}/{request_id}/contact");
+        deals.publish("third-party-next", "2001-01-02").await?;
+        assert_eq!(deals.contact(request_id).await?.0, 200);
+        assert_eq!(deals.staff(request_id).await?["note"], "합성 부탁");
+        assert_eq!(deals.send(request_id, hidden).await?.0, 200);
         assert_eq!(
-            deals.rig.post(&deals.agent, &contact, json!({})).await?.0,
-            200
+            deals.mine(request_id).await?["request"]["must_agree_again"],
+            false
         );
-        let mut next = terms();
-        next["terms_id"] = json!("third-party-next");
-        next["effective_from"] = json!("2001-01-02");
-        rows::publish(&deals.rig.admin, &json!([next])).await?;
-        let kept = deals.rig.post(&deals.agent, &contact, json!({})).await?;
-        assert_eq!(code(&kept), (403, "consent_required"));
-        assert_eq!(deals.staff(request_id).await?["note"], Value::Null);
-        let said = json!({ "terms_id": "third-party-next", "given": true });
-        assert_eq!(
-            deals
-                .rig
-                .post(&deals.theirs, "/v1/me/consents", said)
-                .await?
-                .0,
-            201
-        );
-        assert_eq!(
-            deals.rig.post(&deals.agent, &contact, json!({})).await?.0,
-            200
-        );
+        let anew = asks(&deals.rig, &deals.theirs, Uuid::now_v7()).await?;
+        assert_eq!(code(&anew), (403, "consent_required"));
 
-        // A write answers with the same words a read does, so it leaves the same record: one look above, `step` reads once and writes once.
+        // A write answers with the same words a read does, so it leaves the same record: a read above, the send, and
+        // `step` reads once and writes once.
         let (status, done) = deals
             .step(&deals.agent, request_id, json!({ "kind": "assigned" }))
             .await?;
         assert_eq!(status, 200);
         let by = |step: usize| &done["steps"][step]["actor"];
-        assert_eq!((by(0), by(1)), (&json!("agent-1"), &json!("member")));
+        assert_eq!((by(0), by(2)), (&json!("agent-1"), &json!("member")));
         let reads: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM member.audit_event WHERE action = 'staff.deal_request_read'",
         )
         .fetch_one(&deals.rig.admin)
         .await?;
-        assert_eq!(reads, 3);
+        assert_eq!(reads, 4);
+
+        // Taking back the version they asked under ends it, whatever came after.
+        deals.consent(false).await?;
+        assert_eq!(
+            code(&deals.contact(request_id).await?),
+            (409, "request_ended")
+        );
+        assert_eq!(deals.staff(request_id).await?["note"], Value::Null);
+        assert!(!deals.opens(hidden).await?);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> TestResult {
+    run_in_production_database("deal_other_brokerage", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let store = &deals.rig.admin;
+        let request_id = deals.ask().await?;
+        let load = rows::load(store).await?;
+        rows::roster_office(store, load, "99999-2099-00002", "영업중").await?;
+        let other = rows::organization(store, Kind::Brokerage, "99999-2099-00002").await?;
+        let broker = member(store, "sub-next-broker", "합성 다음 중개사").await?;
+        rows::place(store, other, broker, Role::Representative, "roster").await?;
+        let hidden = out(store, (other, "brokerage"), "private", ("factory", 1)).await?;
+        deals.publish("third-party-next", "2001-01-02").await?;
+        fee(store, 2, other).await?;
+
+        // Nobody reads who asked or what they said, nothing is sent, and the member is told why.
+        assert_eq!(
+            deals.told("sub-buyer").await?,
+            ["deal_request_received", "deal_brokerage_changed"]
+        );
+        let seen = deals.staff(request_id).await?;
+        assert_eq!(
+            (
+                &seen["must_agree_again"],
+                &seen["note"],
+                &seen["steps"][0]["words"]
+            ),
+            (&json!(true), &Value::Null, &Value::Null)
+        );
+        let (_, listed) = deals.rig.get(&deals.agent, STAFF).await?;
+        assert_eq!(listed["items"][0]["must_agree_again"], true);
+        assert_eq!(
+            code(&deals.contact(request_id).await?),
+            (403, "consent_required")
+        );
+        assert_eq!(
+            code(&deals.send(request_id, hidden).await?),
+            (403, "consent_required")
+        );
+        let mine = deals.mine(request_id).await?;
+        assert_eq!(mine["request"]["must_agree_again"], true);
+
+        // They read the notice in force and agree to the terms in force; then it goes on.
+        let agree = |notice_version: i32| {
+            let path = format!("{MINE}/{request_id}/agreement");
+            let deals = &deals;
+            async move {
+                let read = json!({ "notice_version": notice_version });
+                deals.rig.post(&deals.theirs, &path, read).await
+            }
+        };
+        assert_eq!(code(&agree(2).await?), (403, "consent_required"));
+        let said = json!({ "terms_id": "third-party-next", "given": true });
+        let (status, _) = deals
+            .rig
+            .post(&deals.theirs, "/v1/me/consents", said)
+            .await?;
+        assert_eq!(status, 201);
+        assert_eq!(
+            code(&deals.contact(request_id).await?),
+            (403, "consent_required"),
+            "of this request they said nothing yet"
+        );
+        assert_eq!(code(&agree(1).await?), (409, "notice_changed"));
+        for _ in 0..2 {
+            let (status, agreed) = agree(2).await?;
+            assert_eq!(
+                (status, &agreed["request"]["must_agree_again"]),
+                (200, &json!(false)),
+                "once, however often"
+            );
+        }
+        assert_eq!(deals.told("sub-next-broker").await?, ["deal_request_new"]);
+        assert_eq!(deals.contact(request_id).await?.0, 200);
+        assert_eq!(deals.send(request_id, hidden).await?.0, 200);
+        let seen = deals.staff(request_id).await?;
+        assert_eq!(seen["note"], "합성 부탁");
+        let kinds: Vec<_> = (0..3)
+            .map(|step| seen["steps"][step]["kind"].as_str())
+            .collect();
+        assert_eq!(kinds, [Some("sent"), Some("agreed"), Some("asked")]);
+        assert!(rows::told_in_other_words(store).await?.is_empty());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_member_who_leaves_is_no_ones_to_call_from_the_next_request_on() -> TestResult {
+    run_in_production_database("deal_left", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let request_id = deals.ask().await?;
+        assert_eq!(deals.contact(request_id).await?.0, 200);
+        let left = ask(
+            &deals.rig.app,
+            Method::DELETE,
+            "/v1/me",
+            &deals.theirs,
+            None,
+        )
+        .await?;
+        assert_eq!(left.0, 202);
+        assert_eq!(code(&deals.contact(request_id).await?).0, 404);
+        let path = format!("{STAFF}/{request_id}");
+        assert_eq!(deals.rig.get(&deals.agent, &path).await?.0, 404);
         Ok(())
     })
     .await

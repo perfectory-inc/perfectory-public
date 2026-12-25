@@ -153,6 +153,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(MemberEvenSuspended, routes!(deal::http::end))
         .route(Member, routes!(deal::http::ask))
         .route(Member, routes!(deal::http::change))
+        .route(Member, routes!(deal::http::agree))
         .route(Member, routes!(deal::http::see))
         .route(Member, routes!(deal::http::answer))
         // Anyone.
