@@ -13,6 +13,8 @@ pub(super) async fn run() -> anyhow::Result<()> {
         "days_since_delivery": days_since_delivery(&pool).await?,
         "box_rows": box_rows(&pool).await?,
     });
+    // The run's log is what prod-check reads.
+    println!("read-source-delivery-summary-json {summary}");
     foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
     Ok(())
 }
