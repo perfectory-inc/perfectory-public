@@ -435,9 +435,9 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
             (String::new(), 2, 1),
             (cheapest.clone(), 1, 1),
             ("&bbox=127.1230,36.12,127.1232,36.13".to_owned(), 1, 1),
-            (format!("&bbox=127.1238,36.12,127.1240,36.13{cheapest}"), 0, 1),
-            ("&bbox=127.1101,36.1401,127.1102,36.1402".to_owned(), 0, 1),
-            ("&bbox=127.1501,36.1101,127.1502,36.1102".to_owned(), 0, 0),
+            (format!("&bbox=127.1238,36.12,127.12395,36.13{cheapest}"), 0, 1),
+            ("&bbox=127.1230,36.1401,127.1231,36.1402".to_owned(), 0, 1),
+            ("&bbox=127.1230,36.1501,127.1231,36.1502".to_owned(), 0, 0),
         ] {
             let told = stage.get(As::Guest, &format!("/v1/listings/count?{}", asked.trim_start_matches('&'))).await?;
             assert_eq!(told.body, json!({ "count": count, "more": false, "locked_count": locked }), "{asked}");
