@@ -95,7 +95,7 @@ SELECT code AS old_code, CAST(try_strptime(last_hop_effective, '%Y%m%d') AS DATE
 FROM code_current WHERE status = 'current' AND hops > 0;";
 
 /// `registry_rows`: the registry rows of the served edition and the editions before it, of the
-/// chain a reader takes (`parcel_registry_stage::read_rules_version`), each with its id's region, spooled under `@dir@` so a region reads only its own rows (`ORDER BY scope`: the
+/// chain this code registers (`parcel_registry_stage::ID_RULES_VERSION`), each with its id's region, spooled under `@dir@` so a region reads only its own rows (`ORDER BY scope`: the
 /// row groups a region skips). The lakehouse is read once. The region is the 시도 of the id's first
 /// row by (`valid_from` first, none last; then `recorded_at_utc`, then `pnu`), as
 /// `parcel_place_id_release.with_scope` orders them, an aggregate that spills rather than a sort of
@@ -173,7 +173,8 @@ DROP TABLE scope_periods; DROP TABLE scope_carried;";
 /// of every region are kept and a number's place is chosen over all of them.
 const NUMBER_LINES_SQL: &str = "\
 CREATE OR REPLACE TABLE number_lines (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, \
-  valid_to VARCHAR, stands BOOLEAN);";
+  valid_to VARCHAR, stands BOOLEAN); \
+CREATE OR REPLACE TABLE place_redirects (place_id VARCHAR, redirect_to VARCHAR);";
 
 /// Adds the built region's lines to `number_lines`. The birth unit is the bridge's one rule
 /// (`place_id_join::place_ids_sql`): the first `@digits@` digits of the place's earliest dated code.
@@ -183,17 +184,38 @@ SELECT b.code, b.place_id, substr(born.code, 1, @digits@), b.valid_to, r.status 
 FROM built_bridge b JOIN built_registry r USING (place_id) JOIN ( \
     SELECT place_id, arg_min(code, {'from': coalesce(valid_from, ''), 'code': code}) \
       FILTER (WHERE valid_from <> '@unknown@') AS code \
-    FROM built_bridge GROUP BY place_id) born USING (place_id);";
+    FROM built_bridge GROUP BY place_id) born USING (place_id); \
+INSERT INTO place_redirects \
+SELECT place_id, redirect_to FROM built_registry WHERE redirect_to IS NOT NULL;";
 
 /// `built_number(pnu, place_id, place_unit)` of the numbers of one 시도: a number's place is that of
 /// its open period, else of its latest closed one, and it is a number only while that place stands.
 const BUILT_NUMBER_SQL: &str = "\
 CREATE OR REPLACE TABLE built_number AS \
 SELECT pnu, place_id, place_unit FROM ( \
-  SELECT pnu, place_id, place_unit, stands, row_number() OVER (PARTITION BY pnu \
-    ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) AS newest \
+  SELECT pnu, place_id, place_unit, stands, @newest@ AS newest \
   FROM number_lines WHERE @range@) \
 WHERE newest = 1 AND stands;";
+
+/// The one rule of which place answers a number: its open period's, else its latest closed one's.
+const NEWEST_LINE_SQL: &str = "row_number() OVER (PARTITION BY pnu \
+    ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id)";
+
+/// The numbers of one 시도 the former release (`former_lines`) answers and the built one answers
+/// otherwise, with no reason on record: `lost`, one the build has no line of, and `moved`, one a
+/// place still held that another place now answers. A place redirected to the other is the reason on
+/// record; a number whose last period had ended may be given to another place.
+/// shortcut: one redirect is followed, a chain of them when a steward's decision ever makes one.
+const MISPLACED_SQL: &str = "\
+WITH former AS (SELECT pnu, place_id, valid_to FROM ( \
+    SELECT *, @newest@ AS newest FROM former_lines WHERE @range@) WHERE newest = 1), \
+  built AS (SELECT pnu, place_id FROM ( \
+    SELECT *, @newest@ AS newest FROM number_lines WHERE @range@) WHERE newest = 1) \
+SELECT CASE WHEN b.pnu IS NULL THEN 'lost' ELSE 'moved' END AS what, CAST(count(*) AS UBIGINT), min(f.pnu) \
+FROM former f LEFT JOIN built b USING (pnu) \
+  LEFT JOIN place_redirects r ON r.place_id = f.place_id AND r.redirect_to = b.place_id \
+WHERE b.pnu IS NULL OR (f.valid_to IS NULL AND b.place_id <> f.place_id AND r.place_id IS NULL) \
+GROUP BY what ORDER BY what;";
 
 /// `template` with each `@name@` in it replaced by its value.
 fn fill(template: &str, values: &[(&str, &str)]) -> String {
@@ -276,14 +298,12 @@ pub fn load_parcel_rows(
         &lakehouse_domain::SILVER_PARCEL_REGISTRY,
         &source.of(REGISTRY_SOURCE.as_str())?,
     )?;
-    let rules =
-        crate::parcel_registry_stage::read_rules_version(connection, &registry, served_snapshots)?;
     connection.execute_batch(&fill(
         REGISTRY_ROWS_SQL,
         &[
             ("registry", &registry),
             ("served", &served),
-            ("rules", rules),
+            ("rules", crate::parcel_registry_stage::ID_RULES_VERSION),
             ("dir", &dir_text),
         ],
     ))?;
@@ -403,8 +423,14 @@ pub fn add_number_lines(connection: &Connection) -> anyhow::Result<()> {
 /// # Errors
 /// Returns an error when `DuckDB` cannot read them.
 pub fn number_sidos(connection: &Connection) -> anyhow::Result<Vec<String>> {
+    sidos_of(connection, "number_lines")
+}
+
+fn sidos_of(connection: &Connection, lines: &str) -> anyhow::Result<Vec<String>> {
     Ok(connection
-        .prepare("SELECT substr(pnu, 1, 2) AS sido FROM number_lines GROUP BY sido ORDER BY sido")?
+        .prepare(&format!(
+            "SELECT substr(pnu, 1, 2) AS sido FROM {lines} GROUP BY sido ORDER BY sido"
+        ))?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?)
 }
@@ -416,8 +442,83 @@ pub fn number_sidos(connection: &Connection) -> anyhow::Result<Vec<String>> {
 pub fn build_numbers(connection: &Connection, sido: &str) -> anyhow::Result<String> {
     let range = foundation_shared_kernel::pnu::sido_range("pnu", sido)
         .with_context(|| format!("{sido:?} is no 시도"))?;
-    connection.execute_batch(&fill(BUILT_NUMBER_SQL, &[("range", &range)]))?;
+    connection.execute_batch(&fill(
+        BUILT_NUMBER_SQL,
+        &[("range", &range), ("newest", NEWEST_LINE_SQL)],
+    ))?;
     Ok(range)
+}
+
+/// Leaves the parcels' lines of an earlier release of the bridge in `former_lines`, a region at a
+/// time: `table` is the bridge's versions as a relation, `version_seq` the release's.
+///
+/// # Errors
+/// Returns an error when the bridge keeps no versions or `DuckDB` refuses the statement.
+pub fn load_former_lines(
+    connection: &Connection,
+    bridge: &LakehouseTableContract,
+    table: &str,
+    version_seq: i64,
+) -> anyhow::Result<()> {
+    connection.execute_batch(
+        "CREATE OR REPLACE TABLE former_lines (pnu VARCHAR, place_id VARCHAR, valid_to VARCHAR);",
+    )?;
+    let scopes = connection
+        .prepare(&format!(
+            "SELECT DISTINCT scope FROM {table} WHERE unit = '{PARCEL_UNIT}' ORDER BY scope"
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for scope in scopes {
+        ensure!(is_plain(&scope), "{scope:?} is no region of the bridge");
+        let lines = bridge
+            .rows_as_of_sql(
+                &format!(
+                    "(SELECT * FROM {table} WHERE unit = '{PARCEL_UNIT}' AND scope = '{scope}')"
+                ),
+                &["code", "place_id", "valid_to"],
+                &version_seq.to_string(),
+            )
+            .context("the bridge keeps no versions of its lines")?;
+        connection.execute_batch(&format!("INSERT INTO former_lines {lines};"))?;
+    }
+    Ok(())
+}
+
+/// Refuses a build in which a number of the former release ([`load_former_lines`]) is lost or
+/// answers another place with no reason on record (`MISPLACED_SQL`), once every region is in
+/// `number_lines`.
+///
+/// # Errors
+/// Such a number, or a failure of `DuckDB`.
+pub fn ensure_numbers_keep_their_places(connection: &Connection) -> anyhow::Result<()> {
+    let mut misplaced = Vec::new();
+    for sido in sidos_of(connection, "former_lines")? {
+        let range = foundation_shared_kernel::pnu::sido_range("pnu", &sido)
+            .with_context(|| format!("{sido:?} is no 시도"))?;
+        let rows = connection
+            .prepare(&fill(
+                MISPLACED_SQL,
+                &[("range", &range), ("newest", NEWEST_LINE_SQL)],
+            ))?
+            .query_map([], |row| {
+                Ok(format!(
+                    "{} {} of 시도 {sido} (one: {})",
+                    row.get::<_, u64>(1)?,
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(2)?
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        misplaced.extend(rows);
+    }
+    ensure!(
+        misplaced.is_empty(),
+        "numbers of the last release would be lost or answer another place with no reason on record: \
+         {}: nothing was committed",
+        misplaced.join("; ")
+    );
+    Ok(())
 }
 
 /// One snapshot of the administrative units: its label and `{unit id: canonical code}`.

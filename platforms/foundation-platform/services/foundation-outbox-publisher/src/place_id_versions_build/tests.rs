@@ -109,3 +109,21 @@ fn a_new_lineage_moves_the_parcels_and_a_new_land_file_alone_nothing() {
         );
     }
 }
+
+#[test]
+fn a_release_is_held_to_the_last_one_of_its_edition_or_an_earlier_one() {
+    let release = |version_seq: i64, edition: &str| (version_seq, edition.to_owned());
+    let releases = [
+        release(11, "synthetic__parcel-209909"),
+        release(10, SERVED),
+        release(9, SERVED),
+    ];
+    assert_eq!(
+        release_to_keep(&releases, "synthetic__parcel-209909"),
+        Some(11)
+    );
+    assert_eq!(release_to_keep(&releases, SERVED), Some(10));
+    // Nothing older is left to hold it to: the newest.
+    assert_eq!(release_to_keep(&releases[..1], SERVED), Some(11));
+    assert_eq!(release_to_keep(&[], SERVED), None);
+}

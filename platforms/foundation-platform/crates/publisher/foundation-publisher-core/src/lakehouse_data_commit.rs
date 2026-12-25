@@ -14,7 +14,8 @@
 //!
 //! A table of appended row versions is appended to with
 //! [`LakehouseDataCommitter::append_at_head`]: its rows were diffed against one snapshot of `main`,
-//! so they are appended only while `main` is still that snapshot.
+//! so they are appended only while `main` is still that snapshot. Tables read together are appended
+//! to together ([`LakehouseDataCommitter::append_together`]): every one of them moves, or none.
 //!
 //! A run that writes a declared rebuild sees the rebuild's
 //! branch as `main` and appends to the branch (`rebuild_view`).
@@ -23,8 +24,10 @@ mod column_type;
 mod commit_line;
 mod current_table;
 mod head_snapshot;
+mod over_inner;
 mod rebuild_view;
 pub mod row_account;
+mod together;
 
 use column_type::iceberg_type;
 pub use current_table::{
@@ -33,7 +36,10 @@ pub use current_table::{
 };
 use head_snapshot::snapshot_on_head;
 pub use head_snapshot::{forget_start, reshape_start};
+use over_inner::catalog_over_inner;
 pub use row_account::{Reason, RowAccount, Unit, Unkept};
+pub use together::CommitTables;
+use together::Written;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -44,7 +50,6 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use async_trait::async_trait;
 use bytes::Bytes;
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use iceberg::{
@@ -57,7 +62,7 @@ use iceberg::{
     table::Table,
     transaction::{ApplyTransactionAction, Transaction},
     transform::create_transform_function,
-    Catalog, Namespace, NamespaceIdent, TableCommit, TableCreation, TableIdent,
+    Catalog, TableCommit, TableCreation, TableIdent,
 };
 use lakehouse_domain::LakehouseTableContract;
 use lakehouse_infrastructure::iceberg_rest_catalog::{RebuildBranches, RebuildStart, REBUILD_MARK};
@@ -212,55 +217,7 @@ struct HeadPinned {
     moved_to: Mutex<Option<Option<i64>>>,
 }
 
-#[async_trait]
-impl Catalog for HeadPinned {
-    async fn list_namespaces(
-        &self,
-        parent: Option<&NamespaceIdent>,
-    ) -> iceberg::Result<Vec<NamespaceIdent>> {
-        self.inner.list_namespaces(parent).await
-    }
-
-    async fn create_namespace(
-        &self,
-        namespace: &NamespaceIdent,
-        properties: HashMap<String, String>,
-    ) -> iceberg::Result<Namespace> {
-        self.inner.create_namespace(namespace, properties).await
-    }
-
-    async fn get_namespace(&self, namespace: &NamespaceIdent) -> iceberg::Result<Namespace> {
-        self.inner.get_namespace(namespace).await
-    }
-
-    async fn namespace_exists(&self, namespace: &NamespaceIdent) -> iceberg::Result<bool> {
-        self.inner.namespace_exists(namespace).await
-    }
-
-    async fn update_namespace(
-        &self,
-        namespace: &NamespaceIdent,
-        properties: HashMap<String, String>,
-    ) -> iceberg::Result<()> {
-        self.inner.update_namespace(namespace, properties).await
-    }
-
-    async fn drop_namespace(&self, namespace: &NamespaceIdent) -> iceberg::Result<()> {
-        self.inner.drop_namespace(namespace).await
-    }
-
-    async fn list_tables(&self, namespace: &NamespaceIdent) -> iceberg::Result<Vec<TableIdent>> {
-        self.inner.list_tables(namespace).await
-    }
-
-    async fn create_table(
-        &self,
-        namespace: &NamespaceIdent,
-        creation: TableCreation,
-    ) -> iceberg::Result<Table> {
-        self.inner.create_table(namespace, creation).await
-    }
-
+catalog_over_inner!(HeadPinned {
     async fn load_table(&self, table: &TableIdent) -> iceberg::Result<Table> {
         let loaded = self.inner.load_table(table).await?;
         let found = loaded.metadata().current_snapshot_id();
@@ -279,34 +236,10 @@ impl Catalog for HeadPinned {
         Ok(loaded)
     }
 
-    async fn drop_table(&self, table: &TableIdent) -> iceberg::Result<()> {
-        self.inner.drop_table(table).await
-    }
-
-    async fn purge_table(&self, table: &TableIdent) -> iceberg::Result<()> {
-        self.inner.purge_table(table).await
-    }
-
-    async fn table_exists(&self, table: &TableIdent) -> iceberg::Result<bool> {
-        self.inner.table_exists(table).await
-    }
-
-    async fn rename_table(&self, src: &TableIdent, dest: &TableIdent) -> iceberg::Result<()> {
-        self.inner.rename_table(src, dest).await
-    }
-
-    async fn register_table(
-        &self,
-        table: &TableIdent,
-        metadata_location: String,
-    ) -> iceberg::Result<Table> {
-        self.inner.register_table(table, metadata_location).await
-    }
-
     async fn update_table(&self, commit: TableCommit) -> iceberg::Result<Table> {
         self.inner.update_table(commit).await
     }
-}
+});
 
 /// Commits staged Parquet files to Iceberg tables of one catalog.
 #[derive(Clone)]
@@ -602,9 +535,26 @@ impl LakehouseDataCommitter {
         &self,
         request: DataAppend<'_>,
         pinned: Option<Option<i64>>,
-        mut table_properties: BTreeMap<String, String>,
+        table_properties: BTreeMap<String, String>,
         keep_record: bool,
     ) -> anyhow::Result<AppendOutcome> {
+        match self
+            .write_on(request, pinned, table_properties, keep_record)
+            .await?
+        {
+            Some(written) => self.landed(written).await,
+            None => Ok(AppendOutcome::AlreadyIngested),
+        }
+    }
+
+    /// Uploads the batch's files and commits them; `None` when `main` already records the batch.
+    async fn write_on<'a>(
+        &self,
+        request: DataAppend<'a>,
+        pinned: Option<Option<i64>>,
+        mut table_properties: BTreeMap<String, String>,
+        keep_record: bool,
+    ) -> anyhow::Result<Option<Written<'a>>> {
         let table_name = request.table_name;
         let account = request.account;
         let batch = batch_identities(request.batch)?;
@@ -613,7 +563,7 @@ impl LakehouseDataCommitter {
             .filter(|identity| request.already_ingested.contains(*identity))
             .collect();
         if held.len() == batch.len() {
-            return Ok(AppendOutcome::AlreadyIngested);
+            return Ok(None);
         }
         ensure!(
             held.is_empty(),
@@ -738,38 +688,23 @@ impl LakehouseDataCommitter {
             }
         }
         .with_context(|| format!("failed to commit the append to {table_name}"))?;
-        let snapshot = committed
-            .metadata()
-            .current_snapshot()
-            .with_context(|| format!("{table_name} has no current snapshot after the append"))?;
-        commit_line::report(table_name.as_str(), snapshot, added_records);
-        row_account::record(
-            table_name.as_str(),
+        Ok(Some(Written {
+            table_name,
+            contract: request.contract,
+            files: request.files,
             account,
-            current_table::row_snapshots(table.metadata()),
-        )?;
-        self.follow_append(
-            request.contract,
-            snapshot.snapshot_id(),
             parent_snapshot_id,
-            request.files,
-        )
-        .await?;
-        Ok(AppendOutcome::Appended {
-            snapshot: IcebergSnapshotManifestList {
-                table_name: table_name.to_string(),
-                snapshot_id: snapshot.snapshot_id(),
-                snapshot_timestamp_ms: snapshot.timestamp_ms(),
-                manifest_list_location: snapshot.manifest_list().to_owned(),
-                metadata_location: committed
-                    .metadata_location()
-                    .map(str::to_owned)
-                    .unwrap_or_default(),
-            },
-            parent_snapshot_id,
+            rows_before: current_table::row_snapshots(table.metadata()),
             added_records,
             data_files: locations,
-        })
+            snapshot_id: committed
+                .metadata()
+                .current_snapshot_id()
+                .with_context(|| {
+                    format!("{table_name} has no current snapshot after the append")
+                })?,
+            committed,
+        }))
     }
 
     async fn load(&self, table_name: lakehouse_domain::TableName) -> anyhow::Result<Table> {

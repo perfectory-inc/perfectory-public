@@ -5,8 +5,10 @@
 //! (`foundation_publisher_silver::place_id_release_stage`): the parcel unit from
 //! `silver.parcel_registry` as of the served edition, one region after another over one read; the
 //! admin unit from the snapshots of `silver.administrative_boundary`; both with the legal-dong
-//! code crosswalk read from `silver.legal_dong_code_current` (SSOT item 1). The publisher appends the keys that changed to each versions table, one commit a
-//! table (`gold_versions_commit`, keyed as the replaced tables and partitioned by (unit, scope)).
+//! code crosswalk read from `silver.legal_dong_code_current` (SSOT item 1). The publisher appends
+//! the keys that changed to each versions table (`gold_versions_commit`, keyed as the replaced tables
+//! and partitioned by (unit, scope)), the three in one catalog commit: a reader finds the whole
+//! release or the one before it.
 //! A third table holds every number a parcel standing today has had (`gold.place_number`, by PNU):
 //! the parcel lane bakes its index of numbers from it.
 //! No Spark session.
@@ -25,7 +27,8 @@
 //!
 //! Of the commit bounds it keeps one row per key (the diff) and the registry's statuses;
 //! it has no floor on lost rows, as an id is never removed from the registry and the Spark job had
-//! none.
+//! none. It has one on numbers: none the last release answers may be lost, or answer another place
+//! with no reason on record ([`ensure_numbers_kept`]).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -53,6 +56,7 @@ use foundation_publisher_silver::{
 use lakehouse_domain::{
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
+use lakehouse_infrastructure::IcebergSnapshotSummary;
 use serde_json::{json, Value};
 
 use crate::{
@@ -115,6 +119,8 @@ struct Table {
     built_sql: &'static str,
     head: Option<i64>,
     base: Option<Base>,
+    /// Its releases `main` still names, newest first: each one's version and served edition.
+    releases: Vec<(i64, String)>,
     content_columns: Vec<&'static str>,
     diff: Diff,
     digests: Digests,
@@ -226,6 +232,54 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 }
 
+/// The releases `history` names, newest first: each one's version and the edition it serves.
+fn releases(history: &[IcebergSnapshotSummary]) -> Vec<(i64, String)> {
+    history
+        .iter()
+        .filter_map(|snapshot| {
+            let of = |key: &str| snapshot.summary.get(key);
+            Some((
+                of(VERSION_SEQ_PROPERTY)?.parse().ok()?,
+                of(SERVED_EDITION_PROPERTY)?.clone(),
+            ))
+        })
+        .collect()
+}
+
+/// The release whose numbers the one now built on `served` must keep: the newest of that edition or an
+/// earlier one. The newest of all when every one is of a later edition: an edition that goes back is
+/// not held to the numbers a later one first drew, unless nothing older is left to hold it to.
+fn release_to_keep(releases: &[(i64, String)], served: &str) -> Option<i64> {
+    releases
+        .iter()
+        .find(|(_, edition)| edition.as_str() <= served)
+        .or_else(|| releases.first())
+        .map(|(version_seq, _)| *version_seq)
+}
+
+/// Refuses the build when a number the last release answers would be lost or answer another place with
+/// no reason on record (`release::ensure_numbers_keep_their_places`).
+fn ensure_numbers_kept(
+    connection: &foundation_publisher_silver::duckdb::Connection,
+    bridge: &Table,
+    served: &str,
+) -> anyhow::Result<()> {
+    let (Some(head), Some(version_seq)) = (bridge.head, release_to_keep(&bridge.releases, served))
+    else {
+        return Ok(());
+    };
+    release::load_former_lines(
+        connection,
+        bridge.versions,
+        &foundation_publisher_silver::duckdb_parquet_stage::table_at(
+            bridge.versions.table_name.as_str(),
+            lakehouse_infrastructure::SnapshotPin::head(head),
+        )?,
+        version_seq,
+    )?;
+    release::ensure_numbers_keep_their_places(connection)
+}
+
 /// The edition this release serves, from the one the last served on
 /// ([`registry_stage::served`]): the one place it is chosen. Every reader takes it from the
 /// release's commit (`gold_versions_support::served_edition`).
@@ -235,15 +289,9 @@ fn choose_edition(
     from: Option<&str>,
 ) -> anyhow::Result<registry_stage::Served> {
     let boundaries = source.of(BOUNDARY_TABLE.as_str())?;
-    let registry = source.of(REGISTRY_SOURCE.as_str())?;
-    let rules = registry_stage::read_rules_version(
-        connection,
-        &registry,
-        &registry_stage::editions(connection, &boundaries)?,
-    )?;
     registry_stage::served(
         connection,
-        &format!("(SELECT * FROM {registry} WHERE id_rules_version = '{rules}')"),
+        &source.of(REGISTRY_SOURCE.as_str())?,
         &boundaries,
         from,
         max_row_loss_fraction_of(REGISTRY.as_str())?,
@@ -331,6 +379,7 @@ async fn build() -> anyhow::Result<()> {
             built_sql,
             head: history.first().map(|snapshot| snapshot.snapshot_id),
             base,
+            releases: releases(&history),
             content_columns: versions_contract
                 .columns
                 .iter()
@@ -349,6 +398,10 @@ async fn build() -> anyhow::Result<()> {
         .as_ref()
         .and_then(|base| base.served_edition.clone());
     if units.is_empty() {
+        // A run whose commit stood but whose current tables did not follow it: this one brings them.
+        for table in &tables {
+            committer.follow_current_of(table.versions).await?;
+        }
         write_summary(
             &summary_path,
             &json!({
@@ -465,6 +518,13 @@ async fn build() -> anyhow::Result<()> {
         }
     }
     drop(spool);
+    if units.contains(PARCEL_UNIT) {
+        let bridge = tables
+            .iter()
+            .find(|table| table.versions.table_name == BRIDGE)
+            .context("the run builds no bridge")?;
+        ensure_numbers_kept(connection, bridge, &served)?;
+    }
     // The numbers, once every region is in: the last place to hold a number may be of any region.
     for sido in release::number_sidos(connection)? {
         let range = release::build_numbers(connection, &sido)?;
@@ -484,8 +544,8 @@ async fn build() -> anyhow::Result<()> {
         process_memory::cgroup_peak_bytes()
     );
 
-    // Commit, one table after the other.
-    let mut committed = Vec::new();
+    // Commit the three as one: a reader sees the whole release or the one before it.
+    let mut commits = Vec::new();
     for (table, run) in tables.iter().zip(&runs) {
         let commit = table.commit(&published_at_utc);
         let (fingerprint, current_records) =
@@ -514,16 +574,36 @@ async fn build() -> anyhow::Result<()> {
             (CODE_VERSION_PROPERTY.to_owned(), code.clone()),
             (SERVED_EDITION_PROPERTY.to_owned(), served.clone()),
         ]);
-        let snapshot = versions::append(
-            &committer,
-            &catalog,
-            &commit,
-            &table.files,
-            run,
+        commits.push((
+            commit,
             properties,
-            &table.diff,
-        )
-        .await?;
+            run.as_str(),
+            current_records,
+            fingerprint,
+        ));
+    }
+    let snapshots = versions::append_together(
+        &committer,
+        &catalog,
+        tables
+            .iter()
+            .zip(&commits)
+            .map(
+                |(table, (commit, properties, run, ..))| versions::TogetherAppend {
+                    commit,
+                    files: &table.files,
+                    run,
+                    summary: properties.clone(),
+                    diff: &table.diff,
+                },
+            )
+            .collect(),
+    )
+    .await?;
+    let mut committed = Vec::new();
+    for ((table, (commit, _, run, current_records, fingerprint)), snapshot) in
+        tables.iter().zip(&commits).zip(snapshots)
+    {
         let tags = versions::pin(&catalog, commit.table, snapshot, &pins).await?;
         println!(
             "committed {}: snapshot {snapshot} version_seq={} keys_changed={} (added {}, changed {}, \
@@ -539,7 +619,7 @@ async fn build() -> anyhow::Result<()> {
             "table": commit.table, "snapshot_id": snapshot, "parent_snapshot_id": table.head,
             "version_seq": commit.version_seq, "run": run, "diff": table.diff,
             "current_records": current_records,
-            "content_fingerprint": versions::fingerprint_text(fingerprint),
+            "content_fingerprint": versions::fingerprint_text(*fingerprint),
             "files": table.files.len(), "tags": tags,
         }));
     }

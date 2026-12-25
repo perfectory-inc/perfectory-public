@@ -10,7 +10,7 @@ struct Requests {
     closed: bool,
 }
 
-#[async_trait]
+#[async_trait::async_trait]
 impl FileWrite for Requests {
     async fn write(&mut self, bs: Bytes) -> iceberg::Result<()> {
         self.sizes.push(bs.len());
