@@ -129,6 +129,8 @@ export type ConversationReportCase =
 	MemberComponents["schemas"]["ConversationReportCase"];
 export type ConversationReportVerdict =
 	MemberComponents["schemas"]["ConversationReportVerdict"];
+/** A visit proposed in a conversation, by its message's number, and how it stands. */
+export type Visit = MemberComponents["schemas"]["ConversationVisit"];
 type Page<Item> = { items: Item[]; next_page_token?: string | null };
 /** What a code asked for stands for today. */
 export type FoundRegion = DataComponents["schemas"]["FoundRegion"];
@@ -882,6 +884,30 @@ export class DawneerClient {
 		return this.call(
 			`staff/conversations/${encodeURIComponent(id)}/messages/${number}`,
 			{ method: "DELETE" },
+			"member",
+		);
+	}
+
+	/** Proposes a visit; the other side is asked. */
+	proposeVisit(
+		id: string,
+		visit: { starts_at: string; place: string },
+	): Promise<ConversationMessage> {
+		return this.once(
+			`staff/conversations/${encodeURIComponent(id)}/visits`,
+			visit,
+		);
+	}
+
+	/** Agrees to the other side's proposal, or calls off a visit or a proposal of either side. */
+	answerVisit(
+		id: string,
+		number: number,
+		answer: "agree" | "cancel",
+	): Promise<Conversation> {
+		return this.call(
+			`staff/conversations/${encodeURIComponent(id)}/visits/${number}/${answer}`,
+			{ method: "POST" },
 			"member",
 		);
 	}
