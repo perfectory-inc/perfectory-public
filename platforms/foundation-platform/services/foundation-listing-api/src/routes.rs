@@ -21,10 +21,10 @@ use crate::{
     fields::{schema, Contract},
     list,
     listing::{view, write},
-    openapi, photo, report, review, AppState,
+    openapi, photo, report, review, validity, AppState,
 };
 
-/// For a hand-over of all the listings one member has.
+/// For a hand-over of all the listings one member has, and an answer for all an office has.
 const MANY_WRITES: Duration = Duration::from_secs(30);
 
 /// For work that waits on others: the tax office, the member service, the photo store.
@@ -63,6 +63,8 @@ fn api(contract: &Contract) -> Api<AppState> {
         .route_within(MANY_WRITES, Member, routes!(charge::hand_over))
         .route(Member, routes!(co_brokerage::agree))
         .route(Member, routes!(co_brokerage::propose))
+        .route(Member, routes!(validity::still))
+        .route_within(MANY_WRITES, Member, routes!(validity::all_still))
         // Staff.
         .route(reviewer.clone(), routes!(review::waiting_listings))
         .route(reviewer.clone(), routes!(review::waiting_reports))

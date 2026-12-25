@@ -10,7 +10,8 @@ imported memberships are checked with the rest. Then the listing API's `wind-up`
 database.foundation listing_holder_secret) gives the listings whose contract with the platform's brokerage is over back to
 their owners, and ends the listings of an office or business closed for good, or with no one in
 it for longer than one who left may come back (after_leave_days, config/privacy-retention.contract.json); one that only
-stopped writes nothing, its listings are not shown while it is stopped. A failed run tells Slack and the next day's
+stopped writes nothing, its listings are not shown while it is stopped; and it asks of the listings whose day it is
+whether they are offered still. A failed run tells Slack and the next day's
 run asks again.
 """
 
@@ -63,8 +64,8 @@ def one_line(command, env, run):
 
 
 def wind_up(listing_url, run=subprocess.run):
-    """The listing API's `wind-up`: how many listings went back to their owners, and how many of the offices and businesses
-    that are over it ended."""
+    """The listing API's `wind-up`: how many listings went back to their owners, how many of the offices and businesses
+    that are over it ended, how many it asked of whether they are offered still and how many are shown no more."""
     days = str(privacy.retention()["after_leave_days"])
     return one_line([privacy.LISTING_API, "wind-up", "--after-leave-days", days], {collect_lane.env_name("LISTING_HOLD_DATABASE_URL"): listing_url}, run)
 
@@ -100,7 +101,8 @@ def definitions(platform=None):
         counts = check_standing(member_url, service_key(secrets, platform))
         listing_url = collect_lane.database_url(secrets, platform, "listing_holder")
         listings = wind_up(listing_url)
-        done = {**counts, "listings_released": listings["released"], "listings_closed": listings["closed"]}
+        done = {**counts, "listings_released": listings["released"], "listings_closed": listings["closed"],
+                "listings_asked": listings["asked"], "listings_lapsed": listings["lapsed"]}
         # The run's counts in its log too, where prod-check reads them.
         context.log.info(f"member standing: {json.dumps(done)}")
         return MaterializeResult(metadata=done)

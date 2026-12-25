@@ -114,7 +114,8 @@
         "organization_paused": "사무소·사업자가 휴업이나 업무정지 중이라 잠시 내려가 있어요",
         "organization_closed": "폐업한 사무소·사업자로 나와 내려가 있어요",
         "nobody_acting": "사무소·사업자에 매물을 맡을 수 있는 회원이 없어 내려가 있어요",
-        "contract_over": "중개 계약이 끝나 잠시 안 보여요. 곧 직거래 매물로 다시 보여요"
+        "contract_over": "중개 계약이 끝나 잠시 안 보여요. 곧 직거래 매물로 다시 보여요",
+        "unanswered": "아직 내놓고 있는지 답이 없어 안 보여요. 알려 주시면 바로 다시 보여요"
       },
       "closedReason": {
         "sold": "거래된 매물이에요",
@@ -445,6 +446,16 @@
       "title": "제안한 매물을 매수자에게 보냈어요",
       "plain": "매수자가 보고 싶어 하면 담당자가 연락해요."
     },
+    "listingAsked": {
+      "title": "매물을 아직 내놓고 계신가요?",
+      "plain": "그대로면 매물을 열어 알려 주세요. 오래 답이 없으면 안 보일 수 있어요.",
+      "many": "매물 {count}개를 아직 내놓고 있는지 알려 주세요. 오래 답이 없으면 안 보일 수 있어요."
+    },
+    "listingLapsed": {
+      "title": "답이 없어 매물이 안 보여요",
+      "plain": "아직 내놓고 있다고 알려 주시면 바로 다시 보여요.",
+      "many": "매물 {count}개가 안 보여요. 아직 내놓고 있다고 알려 주시면 바로 다시 보여요."
+    },
     "conversationMessage": {
       "title": "새 글이 왔어요",
       "plain": "대화를 열어 확인해 주세요."
@@ -483,6 +494,8 @@
         "deal_lead_new": "받은 매수 의뢰",
         "deal_proposed": "제안받은 매물",
         "deal_proposal_sent": "보낸 제안",
+        "listing_asked": "확인할 매물",
+        "listing_lapsed": "안 보이는 매물",
         "conversation_message": "새 글",
         "other": "기타"
       }

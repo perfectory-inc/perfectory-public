@@ -15,14 +15,18 @@ import { REPORT_REASONS } from "@/lib/listings/report";
 const DETAIL = "/listings/l-1";
 const EDIT = "/listings/l-1/edit";
 
-function show(kind: string, detail: unknown): { text: string; href: string | null } {
+function show(
+  kind: string,
+  detail: unknown,
+  target: object = { target_kind: "listing", target_id: "l-1", listing_id: "l-1" },
+): { text: string; href: string | null } {
   const { container } = render(
     <NextIntlClientProvider locale="ko" messages={{ ...koMessages, ...listingMessages }}>
       <NotificationCard
         notification={{
           id: "n-1",
           kind,
-          payload: { target_kind: "listing", target_id: "l-1", listing_id: "l-1", detail },
+          payload: { ...target, detail },
           read_at: null,
           created_at: "2026-01-02T00:00:00Z",
         }}
@@ -73,11 +77,22 @@ describe("a notification", () => {
     ["deal_lead_new", null, "우리 사무소의 매물을 제안할 수 있어요", null],
     ["deal_proposed", null, "지역 중개사가 매물을 제안했어요", null],
     ["deal_proposal_sent", null, "담당자가 연락해요", null],
+    ["listing_asked", null, "그대로면 매물을 열어", EDIT],
+    ["listing_lapsed", null, "바로 다시 보여요", EDIT],
     ["conversation_message", null, "새 글이 왔어요", null],
   ])("%s %j", (kind, detail, words, href) => {
     const shown = show(kind, detail);
     expect(shown.text).toContain(words);
     expect(shown.href).toBe(href);
+  });
+
+  it("to an office is of all the listings asked of that day, and leads to them", () => {
+    const office = { target_kind: "brokerage", target_id: "o-1" };
+    expect(show("listing_asked", { count: 3 }, office)).toEqual({
+      text: expect.stringContaining("매물 3개를 아직"),
+      href: "/me/listings",
+    });
+    expect(show("listing_lapsed", { count: 2 }, office).text).toContain("매물 2개가 안 보여요");
   });
 
   it("from before it said what was decided claims nothing it does not know", () => {

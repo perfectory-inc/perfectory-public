@@ -9,6 +9,8 @@
 //! come back. One that only stopped, or that its last member left yesterday, writes nothing: whether its listings are out
 //! is read each time (`visible`). With the end start the days its papers are kept for. The run is one the trigger lets write nothing else,
 //! and a second run changes nothing.
+//!
+//! Last, it asks of the listings that are out whether they are offered still ([`crate::validity::ask`]).
 
 use anyhow::Context as _;
 use foundation_shared_kernel::settings::non_blank;
@@ -21,6 +23,7 @@ use crate::{
     entrust::released_by_program,
     fields::Contract,
     listing::{state::Step, write::ended_by_program},
+    validity::{self, Asked},
 };
 
 /// `wind-up`'s settings.
@@ -43,6 +46,15 @@ pub struct WoundUp {
     pub released: usize,
     /// The listings it ended.
     pub closed: usize,
+}
+
+/// What `wind-up` did, its two steps in one line.
+#[derive(Debug, Serialize)]
+pub struct Done {
+    #[serde(flatten)]
+    wound_up: WoundUp,
+    #[serde(flatten)]
+    asked: Asked,
 }
 
 /// Gives back the listings whose contract is over, then ends every listing of an office or business that is.
@@ -100,10 +112,14 @@ pub async fn wind_up(
 /// Runs `wind-up`.
 ///
 /// # Errors
-/// The store does not connect, or [`wind_up`] fails.
-pub async fn run(settings: &WindUpSettings) -> anyhow::Result<WoundUp> {
+/// The store does not connect, or [`wind_up`] or [`validity::ask`] fails.
+pub async fn run(settings: &WindUpSettings) -> anyhow::Result<Done> {
     let pool = PgPool::connect(&settings.database_url)
         .await
         .context("the listing store does not connect")?;
-    wind_up(&pool, &Contract::load()?, settings.after_leave_days).await
+    let contract = Contract::load()?;
+    Ok(Done {
+        wound_up: wind_up(&pool, &contract, settings.after_leave_days).await?,
+        asked: validity::ask(&pool, &contract).await?,
+    })
 }

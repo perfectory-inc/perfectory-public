@@ -64,9 +64,10 @@ class TheWindUp(unittest.TestCase):
 
         def run(command, env, **_):
             seen.update(command=command, env=env)
-            return subprocess.CompletedProcess(command, 0, stdout='{"released": 1, "closed": 2}\n', stderr="")
+            return subprocess.CompletedProcess(command, 0, stdout='{"released": 1, "closed": 2, "asked": 3, "lapsed": 4}\n', stderr="")
 
-        self.assertEqual(member_standing.wind_up("postgres://listing", run=run), {"released": 1, "closed": 2})
+        self.assertEqual(member_standing.wind_up("postgres://listing", run=run),
+                         {"released": 1, "closed": 2, "asked": 3, "lapsed": 4})
         self.assertEqual(seen["command"][1:], ["wind-up", "--after-leave-days", "30"])
         self.assertIn("postgres://listing", seen["env"].values())
 
@@ -118,7 +119,8 @@ class DefinedWithTheMemberService(unittest.TestCase):
         with (mock.patch("boto3.Session", return_value=mock.Mock(**{"client.return_value": client})),
               mock.patch.object(member_standing, "service_key", return_value="key"),
               mock.patch.object(member_standing, "check_standing", return_value=json.loads(json.dumps(COUNTS))) as check,
-              mock.patch.object(member_standing, "wind_up", return_value={"released": 0, "closed": 0}) as wind_up):
+              mock.patch.object(member_standing, "wind_up",
+                                return_value={"released": 0, "closed": 0, "asked": 0, "lapsed": 0}) as wind_up):
             self.assertTrue(dagster.materialize([standing]).success)
         self.assertTrue(check.call_args.args[0].startswith("postgres://member:p@db.example.invalid:5432/foundation?"))
         self.assertTrue(wind_up.call_args.args[0].startswith("postgres://listing_holder:p@"))
