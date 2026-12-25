@@ -99,7 +99,7 @@ async fn the_listings_of_a_closed_organization_end_with_it() -> TestResult {
         for closed in [firm, office] {
             stage.stands(closed, "closed").await?;
         }
-        assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp { closed: 3 });
+        assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp { released: 0, closed: 3 });
         assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp::default());
         for ended in [shown, moving, draft] {
             let (publication, revision, reason) = stage.state(ended).await?;
@@ -160,7 +160,7 @@ async fn a_business_no_one_is_left_in_keeps_its_listings_until_they_can_not_come
         sqlx::query("UPDATE member.membership_version SET recorded_at = now() - interval '31 days' WHERE NOT active")
             .execute(&stage.admin)
             .await?;
-        assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp { closed: 2 });
+        assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp { released: 0, closed: 2 });
         for listing in [only, resigned] {
             assert_eq!(stage.state(listing).await?.2.as_deref(), Some("organization_closed"));
         }
@@ -297,7 +297,8 @@ async fn a_programs_login_writes_nothing_but_its_own_end() -> TestResult {
     .await
 }
 
-fn code(answer: &sqlx::Result<()>) -> Option<String> {
+/// The database's code for why it refused.
+pub fn code(answer: &sqlx::Result<()>) -> Option<String> {
     let refused = answer.as_ref().err()?.as_database_error()?;
     refused.code().map(Into::into)
 }

@@ -61,6 +61,12 @@ def listing_function_deletes(table):
                for path in MIGRATIONS)
 
 
+def goes_with_a_version(table):
+    """Whether a migration makes `table` with a key into listing.listing_version whose delete takes its rows along."""
+    made = rf"CREATE TABLE {re.escape(table)} \((?:(?!\n\);).)*REFERENCES listing\.listing_version \([a-z_, ]+\) ON DELETE CASCADE"
+    return any(re.search(made, text(path), re.S) for path in MIGRATIONS)
+
+
 def expiry_of(store, kind, platform):
     """Why `store` of kept kind `kind` ends after its days, or None when no code ends it."""
     name = kind["kind"]
@@ -69,6 +75,9 @@ def expiry_of(store, kind, platform):
     if store in ("listing.listing", "listing.listing_version", "listing.outbox_event"):
         return ("listing.listings_past_retention via erase-owner"
                 if listing_expiry() == name and listing_function_deletes(store) else None)
+    if store == "listing.entrustment":
+        return ("listing.listings_past_retention with its version"
+                if listing_expiry() == name and goes_with_a_version(store) else None)
     if store in ("listing.listing_report", "listing.listing_report_decision"):
         return ("listing.listing_reports_past_retention via erase-owner"
                 if report_expiry() == name and report_function_deletes(store) else None)

@@ -37,7 +37,10 @@ use crate::{
 const IDEMPOTENCY_KEY: &str = "idempotency-key";
 
 /// The version a write names in `If-Match`, by its strong tag `"<version>"`.
-fn named(headers: &HeaderMap) -> Result<i32, Reason> {
+///
+/// # Errors
+/// They name none, or no version.
+pub fn named(headers: &HeaderMap) -> Result<i32, Reason> {
     let tag = headers.get(IF_MATCH).ok_or(Reason::VersionUnnamed)?;
     tag.to_str()
         .ok()
@@ -77,10 +80,15 @@ async fn held(
 }
 
 /// The listing as its lister has it, after a write of it; the photos the public may now see, or no longer, are marked.
-async fn written(state: &AppState, listing_id: Uuid) -> Answer<Response> {
+///
+/// `member` is who wrote it, none for staff.
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn written(state: &AppState, listing_id: Uuid, member: Option<Uuid>) -> Answer<Response> {
     photo::mark_one(state, listing_id).await;
     place::values::read_soon(state, listing_id);
-    let row = view::own(&state.pool, listing_id, None).await?;
+    let row = view::own(&state.pool, listing_id, member).await?;
     Ok(view::tagged(
         row.version,
         row.view(state, usize::MAX).await?,
@@ -136,7 +144,7 @@ pub(crate) async fn create(
     let earlier = made(&mut reads, organization_id, owner, key).await?;
     drop(reads);
     if let Some(listing_id) = earlier {
-        return created(&state, listing_id).await;
+        return created(&state, listing_id, member).await;
     }
     if seat.kind == OrganizationKind::Business {
         state
@@ -173,10 +181,10 @@ pub(crate) async fn create(
         let mut reads = state.pool.acquire().await?;
         let twin = made(&mut reads, organization_id, owner, key).await?;
         drop(reads);
-        return created(&state, twin.ok_or(error)?).await;
+        return created(&state, twin.ok_or(error)?, member).await;
     }
     tx.commit().await?;
-    created(&state, listing.listing_id).await
+    created(&state, listing.listing_id, member).await
 }
 
 /// The listing made with `key` before for `owner` at `organization`, where the caller has a seat.
@@ -197,8 +205,8 @@ async fn made(
     .await
 }
 
-async fn created(state: &AppState, listing_id: Uuid) -> Answer<Response> {
-    let mut response = written(state, listing_id).await?;
+async fn created(state: &AppState, listing_id: Uuid, member: Uuid) -> Answer<Response> {
+    let mut response = written(state, listing_id, Some(member)).await?;
     *response.status_mut() = StatusCode::CREATED;
     if let Ok(location) = HeaderValue::from_str(&format!("/v1/listings/{listing_id}")) {
         response.headers_mut().insert(LOCATION, location);
@@ -268,7 +276,7 @@ pub(crate) async fn edit(
     )
     .await?;
     tx.commit().await?;
-    written(&state, listing_id).await
+    written(&state, listing_id, Some(caller.member_id)).await
 }
 
 /// The field that says our review opened the title deed and heard every owner of it.
@@ -332,7 +340,7 @@ async fn take(
     )
     .await?;
     tx.commit().await?;
-    written(state, listing_id).await
+    written(state, listing_id, Some(member)).await
 }
 
 /// The organization of `listing_id`, when `member` is of it.

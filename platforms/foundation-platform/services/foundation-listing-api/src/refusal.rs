@@ -65,6 +65,14 @@ pub enum Reason {
     BadPhoto(&'static str, String),
     /// More photos than one member uploads in a day.
     TooManyPhotos(i64),
+    /// The owner's listing is not out, or something of it is being changed.
+    NotOut,
+    /// The request to sell is over, or waits for its member to agree again.
+    RequestEnded,
+    /// The request to sell is of another listing, or its member answers for this one no longer.
+    NotTheSellers,
+    /// A contract that ends before it starts, starts after today or is over already.
+    BadContract,
     /// The upload was not put, or is gone.
     NoSuchUpload,
     /// The upload is not what its PUT signed.
@@ -201,6 +209,26 @@ impl Reason {
                     format!("사진은 하루에 {most}장까지 올릴 수 있습니다.").into(),
                 )
             }
+            Self::NotOut => (
+                S::CONFLICT,
+                "not_published",
+                "공개되어 있고 고치는 중이거나 심사 중인 것이 없는 매물만 옮길 수 있습니다. 파는 분에게 고치던 것을 끝내 달라고 해 주세요.",
+            ),
+            Self::RequestEnded => (
+                S::CONFLICT,
+                "request_ended",
+                "끝났거나 회원이 다시 동의해야 하는 의뢰입니다. 의뢰를 다시 열어 확인해 주세요.",
+            ),
+            Self::NotTheSellers => (
+                S::CONFLICT,
+                "not_the_sellers",
+                "의뢰한 분이 지금 이 매물을 맡고 있지 않습니다. 의뢰에 적힌 매물인지 확인해 주세요.",
+            ),
+            Self::BadContract => (
+                S::UNPROCESSABLE_ENTITY,
+                "bad_contract",
+                "계약의 시작일은 오늘이나 그 전, 끝나는 날은 오늘이나 그 뒤여야 합니다.",
+            ),
             Self::NoSuchUpload => (
                 S::NOT_FOUND,
                 "no_such_upload",

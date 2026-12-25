@@ -53,7 +53,7 @@ pub async fn waiting_listings(
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<ListingView>>> {
     let mut sql = QueryBuilder::new("");
-    view::select_own(&mut sql);
+    view::select_own(None, &mut sql);
     sql.push("WHERE l.revision = 'in_review' AND ")
         .push(visible::LISTED_BY_SOMEONE);
     if let Some(after) = page.after()? {
