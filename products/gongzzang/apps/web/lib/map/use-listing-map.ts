@@ -125,6 +125,7 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
   const { stack, open } = usePanelStack();
   const mapbox = drawn?.mapbox ?? null;
   const focus = useMapStore((state) => state.focus);
+  const picking = useMapStore((state) => state.picking);
   /** The map is being moved by us, not by the visitor. */
   const quiet = useRef(false);
 
@@ -171,8 +172,9 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
     if (mapbox && lon !== undefined && lat !== undefined) bring({ lat, lon });
   }, [mapbox, marked, lon, lat, depth, bring]);
 
+  const opened = stack.entries.findLast(({ kind }) => kind === "parcel")?.id;
   const pressedParcel = useOpenedParcel(
-    stack.entries.filter(({ kind }) => kind === "parcel").at(-1)?.id,
+    picking?.pnus ?? (opened === undefined ? [] : [opened]),
     mapbox,
     bring,
   );
@@ -227,17 +229,23 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
         (window as unknown as Record<string, unknown>).__listingMap = map;
       }
 
+      /** The parcel pressed while an address is asked for goes to who asks. */
+      const onParcel = (pnu: string) => {
+        const { picking } = useMapStore.getState();
+        if (picking) picking.onPick(pnu);
+        else now.current.open({ kind: "parcel", id: pnu, view: "summary" });
+      };
       await setupMapboxRuntime(
         map,
         cleanups,
         () => cancelled,
         (pnu) => {
           pressedParcel.current = pnu;
-          now.current.open({ kind: "parcel", id: pnu, view: "summary" });
+          onParcel(pnu);
         },
         ({ listingId, pnu }, at) => {
-          if (listingId) now.current.onListing(listingId);
-          else if (pnu) now.current.open({ kind: "parcel", id: pnu, view: "summary" });
+          if (listingId && !useMapStore.getState().picking) now.current.onListing(listingId);
+          else if (pnu) onParcel(pnu);
           // Several parcels' listings in one dot: closer, they come apart.
           else if (at) map.morph(new program.maps.LatLng(at.lat, at.lng), map.getZoom() + 2);
         },
@@ -245,7 +253,9 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
           followComplexes(ready, box);
           setDrawn({ map, mapbox: ready });
         },
-        (id) => now.current.open({ kind: "complex", id, view: "summary" }),
+        (id) =>
+          useMapStore.getState().picking ||
+          now.current.open({ kind: "complex", id, view: "summary" }),
       );
     };
     build().catch(fail);

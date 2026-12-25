@@ -28,6 +28,10 @@ const MEMBERSHIP = { path: { action: "membership" } } as const;
 /** 이 로그인의 지금과, 가입의 판 가운데 답할 것: 회원이면 아직 동의하지 않은 판, 아니면 가입이 묻는 지금의 판. */
 export type Membership = MyStanding & { readonly terms: ConsentAction };
 
+/** 고른 것 가운데 이 행동이 물은 판의 번호. */
+export const chosenOf = (terms: ConsentAction, on: ReadonlySet<string>): string[] =>
+  [...terms.required, ...terms.offered].map((each) => each.terms_id).filter((id) => on.has(id));
+
 /** 서버 화면은 `client`(`memberClient()`)를 주고, 브라우저는 주지 않아요. */
 export async function readMembership(client?: PlatformClient): Promise<Membership> {
   const by = client ? { client } : {};

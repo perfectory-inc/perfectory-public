@@ -1,0 +1,240 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import type { Organization } from "@perfectory/platform/member";
+import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
+import { Button, Panel, PanelSection, toast, useNarrow } from "@perfectory/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Route } from "next";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import { refusalDetail } from "@/lib/api/refusal";
+import { answerTerms, chosenOf } from "@/lib/data/membership";
+import { BLANK, isSaid, isSpare, type Step, stepAfter, stepsOf } from "@/lib/listings/answers";
+import { actOnListing, createListing, MY_LISTINGS_KEY } from "@/lib/listings/mutations";
+import type { Listing } from "@/lib/listings/platform";
+import { createListingBody } from "@/lib/listings/schema";
+import { ROUTES } from "@/lib/routes";
+import { WaitingPanel } from "../frame/waiting-panel";
+import { Inquiry } from "../inquiry";
+import { useBusiness } from "../me/use-business";
+import { useWayOut } from "../me/way-out";
+import { Answered } from "./answered";
+import { Asking } from "./asking";
+import { AskingBoard } from "./asking-board";
+import type { Asks } from "./check-step";
+import { NotSaved } from "./not-saved";
+import { useUploads } from "./uploads";
+import { useWriting, type Writing } from "./writing";
+
+const CheckStep = dynamic(() => import("./check-step").then((loaded) => loaded.CheckStep));
+
+/** 새 매물의 적던 답이 이 창에 남는 이름. */
+export const NEW_DRAFT = "gongzzang:listing:new";
+
+/** 닫으면 PC 는 지도로, 휴대폰은 「팔기」로. */
+const useLeaveNew = () =>
+  useWayOut(useNarrow() ? ROUTES.me.listings : undefined, ROUTES.listings.index);
+
+/** 매물 올리기(`/listings/new`). 소속이 곧 올릴 자격이라 먼저 소속을 읽어요. */
+export function NewListing(): React.ReactElement {
+  const t = useTranslations("sell");
+  const business = useBusiness();
+  const way = useLeaveNew();
+  const { memberships } = business;
+  const listers = memberships
+    .filter(({ role, organization }) => role !== "assistant" && organization.standing === "open")
+    .map(({ organization }) => organization);
+  const [first] = listers;
+  if (business.loading || business.failed) {
+    return (
+      <AskingBoard onMap={false}>
+        <WaitingPanel title={t("title")} way={way} read={business} />
+      </AskingBoard>
+    );
+  }
+  if (first) return <Steps listers={listers} first={first} />;
+  const why =
+    memberships.length === 0
+      ? "none"
+      : memberships.every(({ role }) => role === "assistant")
+        ? "assistant"
+        : "paused";
+  return (
+    <AskingBoard onMap={false}>
+      <CannotYet why={why} />
+    </AskingBoard>
+  );
+}
+
+/** 아직 올릴 수 없는 이유와, 그러면 할 일. */
+function CannotYet({ why }: { readonly why: "none" | "assistant" | "paused" }) {
+  const t = useTranslations("sell");
+  const router = useRouter();
+  const way = useLeaveNew();
+  return (
+    <Panel title={t("title")} {...way}>
+      <PanelSection look="question" title={t(`why.${why}`)} description={t(`why.${why}What`)}>
+        {why === "none" ? (
+          <Button block size="l" onPress={() => router.push(ROUTES.me.business as Route)}>
+            {t("why.verify")}
+          </Button>
+        ) : (
+          <Inquiry />
+        )}
+      </PanelSection>
+    </Panel>
+  );
+}
+
+/**
+ * 적은 답을 `lister` 의 매물로 만들어요. 사무소의 것은 바로 올리고, 직거래는 회원이 고른 약관(`agreed`)을 남긴 뒤 소유
+ * 확인으로 가요.
+ */
+function useSend(writing: Writing, lister: Organization, agreed: readonly string[]) {
+  const t = useTranslations("sell");
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { draft, answers } = writing;
+  /** 올리고, 다음에 갈 곳을 답해요. 못 올려도 매물은 저장돼 있어요. */
+  const publish = async (listing: Listing): Promise<string> => {
+    try {
+      await actOnListing(listing, { step: "publish" });
+      toast(t("done.publish"));
+      return ROUTES.me.listings;
+    } catch (error) {
+      toast(refusalDetail(error, t("notSaved.publish")), { done: false });
+      return ROUTES.me.listing(listing.listing_id);
+    }
+  };
+  return useMutation({
+    mutationFn: async () => {
+      if (!isSaid(answers)) throw new Error("unsaid");
+      const { organization_id } = lister;
+      const what = JSON.stringify([organization_id, createListingBody(answers)]);
+      const key = draft.sent?.what === what ? draft.sent.key : crypto.randomUUID();
+      writing.remember({ what, key });
+      return (await createListing(answers, organization_id, key)).listing;
+    },
+    onSuccess: async (listing) => {
+      writing.forget();
+      await answerTerms(agreed.map((terms_id) => ({ terms_id, given: true }))).catch(() =>
+        toast(t("check.agreeFailed"), { done: false }),
+      );
+      const to =
+        lister.kind === "business"
+          ? ROUTES.me.listingPapers(listing.listing_id)
+          : await publish(listing);
+      void queryClient.invalidateQueries({ queryKey: MY_LISTINGS_KEY });
+      router.push(to as Route);
+    },
+  });
+}
+
+/** 직거래 매물을 올릴 때(`asked`) 묻는 선택 약관과, 회원이 고른 판의 번호. */
+function useAgreed(asked: boolean): { readonly asks: Asks; readonly agreed: readonly string[] } {
+  const { data: terms } = useQuery({
+    ...myActionConsentTermsOptions({ path: { action: "direct_listing" } }),
+    enabled: asked,
+  });
+  const [on, onChange] = useState<ReadonlySet<string>>(new Set());
+  return {
+    asks: { terms, on, onChange },
+    agreed: asked && terms ? chosenOf({ ...terms, required: [] }, on) : [],
+  };
+}
+
+/** 큰 단추의 말. 비워 둬도 되는 물음은 건너뛰어요. */
+function wordOf(last: boolean, fixing: boolean, spare: boolean) {
+  if (last) return "submit";
+  if (fixing) return "fixed";
+  return spare ? "skip" : "next";
+}
+
+function Steps({
+  listers,
+  first,
+}: {
+  readonly listers: readonly Organization[];
+  readonly first: Organization;
+}) {
+  const t = useTranslations("sell");
+  const way = useLeaveNew();
+  const writing = useWriting(NEW_DRAFT, () => ({ answers: BLANK, step: "kind", fixing: false }));
+  const { draft, answers, go, register } = writing;
+  const uploads = useUploads(writing.change);
+  const [chosen, setChosen] = useState<string>();
+  const lister = listers.find((each) => each.organization_id === chosen) ?? first;
+  const { step, fixing } = draft;
+  const last = step === "check";
+  const { asks, agreed } = useAgreed(last && lister.kind === "business");
+  const send = useSend(writing, lister, agreed);
+  const steps = stepsOf(answers);
+  const at = steps.indexOf(step);
+  const before = fixing ? undefined : steps[at - 1];
+  const move = (to: Step, back = false) => {
+    send.reset();
+    go(to, back);
+  };
+  const next = () => {
+    if (last) return isSaid(answers) ? send.mutate() : undefined;
+    const to = stepAfter(step, answers, fixing);
+    move(to, fixing && to !== "check");
+  };
+  const uploading = uploads.waiting.length > 0;
+  const spare = isSpare(step, answers) && !uploading;
+  const waits = last
+    ? [send.isPending, send.isSuccess, register.loading, uploading].includes(true)
+    : step === "part" && register.loading;
+  return (
+    <AskingBoard onMap={step === "address"} reset={String(answers.places.length)}>
+      <Asking
+        title={t("title")}
+        {...way}
+        step={step}
+        writing={writing}
+        uploads={uploads}
+        progress={{ at: at + 1, of: steps.length }}
+        note={send.error && <NotSaved of={send.error} writing={writing} />}
+        onSubmit={next}
+        footer={
+          <>
+            {before && (
+              <Button size="l" color="neutral" variant="weak" onPress={() => move(before)}>
+                {t("go.back")}
+              </Button>
+            )}
+            <Button block size="l" type="submit" loading={waits}>
+              {t(`go.${wordOf(last, fixing, spare)}`)}
+            </Button>
+          </>
+        }
+        // 주소를 고를 때는 오른쪽을 비워 지도에서 땅을 누를 수 있어요.
+        {...(step !== "address" && {
+          aside: {
+            title: t(last ? "answers.all" : "answers.soFar"),
+            narrow: last ? ("below" as const) : ("none" as const),
+            items: [
+              {
+                id: "answers",
+                children: <Answered answers={answers} at={step} onGo={(to) => move(to, last)} />,
+              },
+            ],
+          },
+        })}
+      >
+        {last && (
+          <CheckStep
+            answers={answers}
+            listers={listers}
+            lister={lister}
+            onLister={setChosen}
+            asks={asks}
+          />
+        )}
+      </Asking>
+    </AskingBoard>
+  );
+}

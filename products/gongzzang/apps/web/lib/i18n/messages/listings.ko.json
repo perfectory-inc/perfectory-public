@@ -1,19 +1,5 @@
 {
   "listings": {
-    "search": {
-      "placeholder": "지역명·지번·도로명주소로 검색해 주세요",
-      "loading": "찾는 중…",
-      "empty": "찾은 것이 없습니다",
-      "failed": "검색하지 못했습니다. 잠시 뒤 다시 해 주세요",
-      "unavailable": "이 결과는 열 수 없습니다",
-      "group": {
-        "lot": "주소",
-        "lotSimilar": "혹시 이 주소인가요?",
-        "complex": "산업단지",
-        "region": "지역",
-        "factory": "공장"
-      }
-    },
     "filter": {
       "category": "매물 분류",
       "deal_type": "거래 종류",
@@ -129,14 +115,6 @@
       "negotiable": "협의 가능",
       "noBuilding": "건물은 적지 않음",
       "viewOriginal": "원본 사진 보기"
-    },
-    "detailNotFound": {
-      "title": "매물을 찾을 수 없어요",
-      "description": "삭제된 매물이거나 권한이 없는 매물일 수 있어요.",
-      "backToSearch": "매물 검색으로 돌아가기"
-    },
-    "errors": {
-      "moreFailed": "다음 매물을 불러오지 못했어요"
     },
     "fields": {
       "directions": "향",

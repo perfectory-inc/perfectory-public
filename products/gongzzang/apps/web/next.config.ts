@@ -42,6 +42,13 @@ const nextConfig: NextConfig = {
       { source: "/profile", destination: ROUTES.me.index, permanent: true },
       { source: "/me/brokerage", destination: ROUTES.me.business, permanent: true },
       {
+        source: "/listings/:id/edit",
+        has: [{ type: "query", key: "submit" }],
+        destination: ROUTES.me.listingPapers(":id"),
+        permanent: true,
+      },
+      { source: "/listings/:id/edit", destination: ROUTES.me.listing(":id"), permanent: true },
+      {
         source: ROUTES.complexes.index,
         destination: `${ROUTES.listings.index}?layer=complex`,
         permanent: true,

@@ -93,7 +93,9 @@ function sum(areas: readonly (number | null)[]): number | null {
 }
 
 /** The land of a listing's parcels and the reads it is made of: `land` is null until they all answered. */
-export function useListingLand(listing: Listing | null) {
+export function useListingLand(
+  listing: Pick<Listing, "parcels" | "spaces" | "excluded_place_ids"> | null,
+) {
   const pnus = (listing?.parcels ?? []).map(({ pnu }) => pnu);
   const parcels = useQueries({ queries: pnus.map(parcelQuery) });
   // Land is offered as it is written: only a building or a unit brings the rest of its land.

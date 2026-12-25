@@ -1,21 +1,24 @@
 /**
- * The listing form's quick checks and the body it sends: the listing contract's fields, the deal's amounts only.
- * The platform is the judge; these only hold the form's feedback and mapping.
+ * What is still lacking of a listing's answers and the body they make: the listing contract's fields, the deal's amounts
+ * only. The platform is the judge; these only hold the screen's feedback and mapping.
  */
 
 import { describe, expect, it } from "vitest";
+import { firstLacking, isSaid, lacksOf, stepAfter } from "@/lib/listings/answers";
 import type { Listing } from "@/lib/listings/platform";
 import {
-  type CreateListingFormValues,
+  answersOf,
   createListingBody,
-  createListingSchema,
   editListingBody,
-  listingFormValues,
   newPlace,
+  ofCategory,
+  ofDeal,
   offeredAt,
+  ofScope,
   type Place,
-  placesFor,
+  type SaidAnswers,
   type Space,
+  withSpaces,
 } from "@/lib/listings/schema";
 
 const PARCEL = "9999900101100010000";
@@ -39,58 +42,60 @@ const sale = {
   monthly_rent_krw: null,
   price_negotiable: false,
   visibility: "public",
+  photos: [],
   description: "합성 설명",
-} satisfies CreateListingFormValues;
+} satisfies SaidAnswers;
 
-function failedFields(values: unknown): string[] {
-  const result = createListingSchema.safeParse(values);
-  return result.success ? [] : result.error.issues.map((issue) => issue.path.map(String).join("."));
-}
-
-describe("createListingSchema", () => {
-  it("passes a sale with its price", () => {
-    expect(failedFields(sale)).toEqual([]);
+describe("what is lacking", () => {
+  it("is nothing of a sale with its price", () => {
+    expect(lacksOf(sale)).toEqual({});
+    expect(isSaid(sale)).toBe(true);
   });
 
-  it("asks a sale for its price and a lease for its deposit and rent", () => {
-    expect(failedFields({ ...sale, sale_price_krw: null })).toEqual(["sale_price_krw"]);
-    expect(failedFields({ ...sale, deal_type: "lease", sale_price_krw: null })).toEqual([
-      "deposit_krw",
-      "monthly_rent_krw",
-    ]);
+  it("is a sale's price, and a lease's deposit and rent", () => {
+    expect(lacksOf({ ...sale, sale_price_krw: null })).toEqual({ sale_price_krw: "sale_price" });
+    expect(lacksOf({ ...sale, sale_price_krw: 0 })).toEqual({ sale_price_krw: "sale_price" });
+    const lease = { ...sale, deal_type: "lease", sale_price_krw: null } as const;
+    expect(lacksOf(lease)).toEqual({ deposit_krw: "deposit", monthly_rent_krw: "monthly_rent" });
+    // A lease of only a deposit or of only a rent, not of neither.
+    expect(lacksOf({ ...lease, deposit_krw: 300_000_000, monthly_rent_krw: 0 })).toEqual({});
+    expect(lacksOf({ ...lease, deposit_krw: 0, monthly_rent_krw: 5_000_000 })).toEqual({});
+    expect(lacksOf({ ...lease, deposit_krw: 0, monthly_rent_krw: 0 })).toEqual({
+      deposit_krw: "lease_free",
+    });
   });
 
-  it("takes a lease of only a deposit or of only a rent, not of neither", () => {
-    const lease = { ...sale, deal_type: "lease", sale_price_krw: null };
-    expect(failedFields({ ...lease, deposit_krw: 300_000_000, monthly_rent_krw: 0 })).toEqual([]);
-    expect(failedFields({ ...lease, deposit_krw: 0, monthly_rent_krw: 5_000_000 })).toEqual([]);
-    expect(failedFields({ ...lease, deposit_krw: 0, monthly_rent_krw: 0 })).toEqual([
-      "deposit_krw",
-    ]);
-    expect(failedFields({ ...sale, sale_price_krw: 0 })).toEqual(["sale_price_krw"]);
+  it("is the address and the kind, the first question unanswered", () => {
+    const none = { ...sale, places: [], category: null };
+    expect(lacksOf(none)).toEqual({ category: "category", places: "places" });
+    expect(firstLacking(none)).toBe("kind");
   });
 
-  it("refuses a listing on no parcel and an unchosen category", () => {
-    expect(failedFields({ ...sale, places: [], category: "" })).toEqual(["places", "category"]);
+  it("is what a factory's listing offers, and nothing of land or of a listing never asked", () => {
+    expect(lacksOf({ ...sale, scope: null })).toEqual({ scope: "scope" });
+    expect(lacksOf({ ...sale, scope: "unsaid" })).toEqual({});
+    const land = { category: "land" as const, places: [newPlace(PARCEL, true)], scope: null };
+    expect(lacksOf({ ...sale, ...land })).toEqual({});
   });
 
-  it("asks what a factory's listing offers, and nothing of land or of a listing never asked", () => {
-    expect(failedFields({ ...sale, scope: null })).toEqual(["scope"]);
-    expect(failedFields({ ...sale, scope: "unsaid" })).toEqual([]);
-    const land = { category: "land", places: [newPlace(PARCEL, true)], scope: null };
-    expect(failedFields({ ...sale, ...land })).toEqual([]);
-  });
-
-  it("refuses an address whose buildings are not read yet, or with nothing picked of its part", () => {
+  it("is where the part is, once its register is read", () => {
     const at = (spaces: Place["spaces"]) => ({
       ...sale,
-      scope: "part",
+      scope: "part" as const,
       places: [factory, { pnu: OTHER, utilities: {}, spaces }],
     });
-    expect(failedFields(at(null))).toEqual(["places"]);
-    expect(failedFields(at([]))).toEqual(["places"]);
-    expect(failedFields(at([{ pnu: OTHER, unsaid: true }]))).toEqual(["places"]);
-    expect(failedFields(at([{ pnu: OTHER, name: "305" }]))).toEqual([]);
+    // Waited for, not lacking: it is neither said nor asked for.
+    expect([lacksOf(at(null)), isSaid(at(null))]).toEqual([{}, false]);
+    expect(lacksOf(at([]))).toEqual({ part: "where" });
+    expect(lacksOf(at([{ pnu: OTHER, unsaid: true }]))).toEqual({ part: "part" });
+    expect(lacksOf(at([{ pnu: OTHER, name: "305" }]))).toEqual({});
+  });
+
+  it("is asked for next when a changed answer took another away, and nothing else is", () => {
+    expect(stepAfter("price", sale, false)).toBe("photo");
+    expect(stepAfter("price", sale, true)).toBe("check");
+    expect(stepAfter("kind", ofDeal(sale, "lease"), true)).toBe("scope");
+    expect(stepAfter("scope", ofScope(sale, "part"), true)).toBe("part");
   });
 });
 
@@ -109,7 +114,7 @@ describe("createListingBody", () => {
         content: [{ type: "paragraph", content: [{ type: "text", text: "합성 설명" }] }],
       },
     });
-    // A sale sends no lease amount, even one the form still holds.
+    // A sale sends no lease amount, even one still written.
     expect(body).not.toHaveProperty("deposit_krw");
     // The platform sets the deal's way from who lists it.
     expect(body).not.toHaveProperty("transaction_method");
@@ -125,7 +130,7 @@ describe("createListingBody", () => {
   });
 
   it("sends the answer, and as land alone an address without a building beside one with them", () => {
-    const sent = (scope: CreateListingFormValues["scope"], other: Space = { pnu: OTHER }) => {
+    const sent = (scope: SaidAnswers["scope"], other: Space = { pnu: OTHER }) => {
       const places = [factory, { pnu: OTHER, utilities: {}, spaces: [other] }];
       const body = createListingBody({ ...sale, scope, places });
       expect(body.parcels).toEqual([{ pnu: PARCEL }, { pnu: OTHER }]);
@@ -161,7 +166,7 @@ describe("createListingBody", () => {
   });
 
   it("sends the parcels kept only where the land goes with the buildings", () => {
-    const sent = (changes: Partial<CreateListingFormValues>) =>
+    const sent = (changes: Partial<SaidAnswers>) =>
       createListingBody({ ...sale, kept: ["p_2"], ...changes }).excluded_place_ids;
     expect(sent({})).toEqual(["p_2"]);
     expect(sent({ kept: [] })).toBeUndefined();
@@ -174,7 +179,7 @@ describe("createListingBody", () => {
       parcels: [],
       spaces: [],
     } as unknown as Listing;
-    expect(editListingBody(held, sale, [])).not.toHaveProperty("excluded_place_ids");
+    expect(editListingBody(held, sale)).not.toHaveProperty("excluded_place_ids");
   });
 
   it("sends an empty document for an empty description", () => {
@@ -184,6 +189,9 @@ describe("createListingBody", () => {
     });
   });
 });
+
+/** The answers of a listing that says its category and its deal. */
+const said = (...of: Parameters<typeof answersOf>) => answersOf(...of) as SaidAnswers;
 
 describe("editListingBody", () => {
   const listing = {
@@ -196,17 +204,18 @@ describe("editListingBody", () => {
     spaces: [{ space_id: "00000000-0000-8000-8000-000000000001", pnu: PARCEL }],
   } as unknown as Listing;
 
-  it("reads the listing back as the form's values", () => {
-    expect(listingFormValues(listing)).toEqual({
+  it("reads the listing back as its answers", () => {
+    expect(answersOf(listing)).toEqual({
       ...sale,
       places: [{ pnu: PARCEL, utilities: { water_available: true }, spaces: listing.spaces }],
       description: "첫 줄\n둘째 줄",
     });
-    expect(listingFormValues({ ...listing, scope: undefined }).scope).toBe("unsaid");
+    expect(answersOf({ ...listing, scope: undefined }).scope).toBe("unsaid");
   });
 
-  it("keeps what the form cannot show and sends the photos in their order", () => {
-    const body = editListingBody(listing, listingFormValues(listing), ["b", "a"]);
+  it("keeps what the screen cannot show and sends the photos in their order", () => {
+    const photos = ["b", "a"].map((key) => ({ key, src: "" }));
+    const body = editListingBody(listing, said(listing, photos));
     expect(body).toMatchObject({
       transaction_method: "brokerage",
       listing_source: "import",
@@ -221,13 +230,12 @@ describe("editListingBody", () => {
     const body = editListingBody(
       { ...listing, whole_company: true },
       {
-        ...listingFormValues(listing),
+        ...said(listing),
         places: [newPlace(OTHER, true)],
         deal_type: "lease",
         deposit_krw: 1,
         monthly_rent_krw: 2,
       },
-      [],
     );
     expect(body).not.toHaveProperty("sale_price_krw");
     expect(body).not.toHaveProperty("whole_company");
@@ -249,29 +257,45 @@ describe("editListingBody", () => {
       parcels: [here, { pnu: OTHER, place_unresolved_reason: "pending" }],
       spaces: [second, first],
     } as Listing;
-    const values = listingFormValues(listed);
+    const values = said(listed);
     expect(values.places).toEqual([
       { pnu: PARCEL, utilities: { water_available: true }, spaces: [first] },
       { pnu: OTHER, utilities: {}, spaces: [second] },
     ]);
     // Nothing changed: the lines go back as they came, in their order.
-    expect(editListingBody(listed, values, [])).toMatchObject({
+    expect(editListingBody(listed, values)).toMatchObject({
       parcels: listed.parcels,
       spaces: [second, first],
     });
-    expect(
-      editListingBody(listed, { ...values, places: values.places.slice(0, 1) }, []),
-    ).toMatchObject({ parcels: [{ pnu: PARCEL, water_available: true }], spaces: [first] });
+    expect(editListingBody(listed, { ...values, places: values.places.slice(0, 1) })).toMatchObject(
+      { parcels: [{ pnu: PARCEL, water_available: true }], spaces: [first] },
+    );
   });
 });
 
-describe("placesFor", () => {
+describe("another answer", () => {
   it("offers land when the category becomes land, and buildings to be read when it no longer is", () => {
-    const land = newPlace(PARCEL, true);
-    expect(placesFor("factory", "land", [factory])).toEqual([land]);
-    expect(placesFor("land", "warehouse", [land])).toEqual([newPlace(PARCEL, false)]);
+    const land = ofCategory({ ...sale, places: [factory] }, "land");
+    expect(land).toMatchObject({ scope: null, places: [{ pnu: PARCEL, spaces: [] }] });
+    const back = ofCategory(land, "warehouse");
+    // Its buildings are asked of the register again; what was written of them comes back with them.
+    expect(back).toMatchObject({ places: [{ spaces: null, before: factory.spaces }] });
     // A factory and the land beside it stay as they are when it is called a warehouse.
-    const both = [factory, newPlace(OTHER, true)];
-    expect(placesFor("factory", "warehouse", both)).toEqual(both);
+    const both = { ...sale, places: [factory, newPlace(OTHER, true)] };
+    expect(ofCategory(both, "warehouse")).toEqual({ ...both, category: "warehouse" });
+  });
+
+  it("gives a building taken off back as it was written", () => {
+    const high = {
+      pnu: PARCEL,
+      building_register_key: "99999-1",
+      facilities: { floor_height_m: 8 },
+    };
+    const place = withSpaces({ ...factory, spaces: [high] }, null);
+    const read = { keys: ["99999-1", "99999-2"], divided: false };
+    expect(offeredAt(PARCEL, "all", read, place.before)).toEqual([
+      high,
+      { pnu: PARCEL, building_register_key: "99999-2" },
+    ]);
   });
 });

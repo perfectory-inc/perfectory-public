@@ -2,6 +2,7 @@ import type { ConsentAction } from "@perfectory/platform/member";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { HTTPError } from "ky";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import ErrorPage from "@/app/error";
 import { SOCIAL_LOGOS } from "@/parts/social-button";
 import { AccountScreen } from "@/screens/gate/account";
 import { Invited } from "@/screens/gate/invite";
@@ -239,4 +240,12 @@ describe("초대", () => {
     expect(await screen.findByText(T.invite[stopped].title)).toBeTruthy();
     expect(asked).toBe(1);
   });
+});
+
+it("오류 화면은 서버에 다시 물어요", () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const retry = vi.fn();
+  show(<ErrorPage error={new Error("503")} retry={retry} />);
+  press(T.broken.again);
+  expect(retry).toHaveBeenCalled();
 });

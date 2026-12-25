@@ -21,7 +21,6 @@ const DOING = [
   { under: ROUTES.me.notifications, title: "nav.notifications" },
   { under: ROUTES.me.business, title: "nav.business" },
 ] as const;
-const EDITING = /^\/listings\/[^/]+\/edit$/;
 
 /** 정지된 회원에게는 하려던 일 대신 이유를 볼 자리를 보여요. */
 export function HeldInstead({ children }: { readonly children: ReactNode }): ReactNode {
@@ -29,9 +28,7 @@ export function HeldInstead({ children }: { readonly children: ReactNode }): Rea
   const router = useRouter();
   const path = usePathname();
   const suspended = useMembership()?.state === "suspended";
-  const doing = EDITING.test(path)
-    ? "nav.myListings"
-    : DOING.find(({ under }) => path === under || path.startsWith(`${under}/`))?.title;
+  const doing = DOING.find(({ under }) => path === under || path.startsWith(`${under}/`))?.title;
   if (!suspended || !doing) return children;
   return (
     <MapBoard>

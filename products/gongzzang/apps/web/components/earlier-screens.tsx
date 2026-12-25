@@ -7,15 +7,6 @@
 
 import dynamic from "next/dynamic";
 
-export const MyListings = dynamic(() =>
-  import("./listings/my-listings").then((loaded) => loaded.MyListings),
-);
-export const ListingForm = dynamic(() =>
-  import("./listings/listing-form").then((loaded) => loaded.ListingForm),
-);
-export const EditListing = dynamic(() =>
-  import("./listings/edit-listing").then((loaded) => loaded.EditListing),
-);
 export const BookmarkList = dynamic(() =>
   import("./bookmarks/bookmark-list").then((loaded) => loaded.BookmarkList),
 );

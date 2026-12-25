@@ -1,0 +1,170 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import { formatArea, formatPriceKrw } from "@perfectory/korean";
+import { List, ListRow, type ListRowProps } from "@perfectory/ui";
+import { useTranslations } from "next-intl";
+import { useAddresses } from "@/lib/api/use-addresses";
+import { firstLacking, STEPS, type Step, stepsOf } from "@/lib/listings/answers";
+import { facilitiesOf, type Options } from "@/lib/listings/facilities";
+import { useListingLand } from "@/lib/listings/land";
+import { useOfferedParts } from "@/lib/listings/offered";
+import { optionRows } from "@/lib/listings/options";
+import { type Answers, DEAL_AMOUNTS, keepsLand } from "@/lib/listings/schema";
+import { unitOf } from "./number-field";
+
+/** 한 줄에 말하는 시설의 수. */
+const FACTS = 4;
+
+/** 이 물음부터는 없어도 올릴 수 있어요. */
+const SPARE_FROM = STEPS.indexOf("photo");
+
+/**
+ * 적은 답을 물음마다 한 줄로. 올리기의 오른쪽과 매물 고치기가 같이 써요. `at` 은 지금 묻는 것이고, 그 뒤의 물음은 아직
+ * 비어 있어요.
+ */
+export function Answered({
+  answers,
+  at = "check",
+  marks = {},
+  onGo,
+}: {
+  readonly answers: Answers;
+  readonly at?: Step;
+  readonly marks?: Readonly<Partial<Record<Step, ListRowProps["mark"]>>>;
+  readonly onGo?: ((step: Step) => void) | undefined;
+}): React.ReactElement {
+  const t = useTranslations("sell.answers");
+  const said = useSaid(answers);
+  const now = STEPS.indexOf(at);
+  const steps = stepsOf(answers).filter((step) => step !== "check");
+  // 다음 물음의 답이 있어도, 앞의 답을 고치는 동안에는 그 답을 다시 볼 수 있어요.
+  const lacking = firstLacking(answers);
+  return (
+    <List>
+      {steps.map((step) => {
+        const place = STEPS.indexOf(step);
+        const { value = "", note = "" } = said[step] ?? {};
+        const later = place > now && !value;
+        const none = place === now || later ? "" : t(place >= SPARE_FROM ? "none" : "notYet");
+        const open = onGo && step !== at && !later && !(lacking && place > STEPS.indexOf(lacking));
+        const mark = marks[step];
+        return (
+          <ListRow
+            key={step}
+            name={t(`names.${step}`)}
+            title={value || none}
+            empty={!value}
+            current={step === at}
+            {...(note && { note })}
+            {...(mark && { mark })}
+            {...(open && { onPress: () => onGo(step) })}
+          />
+        );
+      })}
+    </List>
+  );
+}
+
+/** 적은 시설들, 같은 것은 한 번만. */
+function useFacts({ places }: Answers): readonly string[] {
+  const words = useTranslations("listings");
+  const yes = words("yes");
+  const facilities = places.flatMap((place) => [
+    ...(place.spaces ?? []).map(facilitiesOf),
+    place.utilities as Options,
+  ]);
+  const facts = facilities.flatMap((options) =>
+    optionRows(options, (key) => (words.has(key) ? words(key) : null), yes).map(
+      ([label, value]) => {
+        const { name, unit = "" } = unitOf(label);
+        return value === yes ? name : `${name} ${value}${unit}`;
+      },
+    ),
+  );
+  return [...new Set(facts)];
+}
+
+/** 적은 값: 매매가, 또는 보증금과 월세. 하나만 적었거나 없다고 한 것은 이름을 붙여 말해요. */
+function usePrice({ deal_type, ...answers }: Answers): string {
+  const t = useTranslations("sell.answers");
+  const words = useTranslations("listings");
+  const said = (deal_type ? DEAL_AMOUNTS[deal_type] : []).flatMap((field) => {
+    const won = answers[field];
+    return won === null ? [] : [{ field, won, price: formatPriceKrw(won) }];
+  });
+  const [first, second] = said;
+  if (deal_type === "sale") return first?.price ?? "";
+  if (first?.won && second?.won) {
+    return words("card.leasePrice", { deposit: first.price, rent: second.price });
+  }
+  return said
+    .map(({ field, won, price }) => `${words(`filter.${field}`)} ${won === 0 ? t("free") : price}`)
+    .join(" · ");
+}
+
+type Said = Partial<Record<Step, { readonly value: string; readonly note?: string }>>;
+
+const when = (yes: boolean, word: string) => (yes ? word : "");
+
+function useSaid(answers: Answers): Said {
+  const t = useTranslations("sell");
+  const words = useTranslations("listings");
+  const { category, deal_type, places, photos, description, visibility } = answers;
+  const scope = answers.scope === "unsaid" ? null : answers.scope;
+  const addresses = useAddresses(places.map(({ pnu }) => pnu));
+  const spaces = places.flatMap((place) => place.spaces ?? [{ pnu: place.pnu }]);
+  const land = useListingLand({
+    parcels: places.map(({ pnu }) => ({ pnu })),
+    spaces: category === "land" ? [] : spaces,
+    excluded_place_ids: [...answers.kept],
+  }).land;
+  const [part = "", ...parts] = useOfferedParts(spaces)(spaces).map(({ name }) => name);
+  const landToo = category === "land" || keepsLand(answers);
+  const price = usePrice(answers);
+  const facts = useFacts(answers);
+  return {
+    kind: {
+      value: [
+        category && words(`values.Category.${category}`),
+        deal_type && words(`values.DealType.${deal_type}`),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    },
+    address: {
+      value: addresses[0] ?? "",
+      note: [
+        landToo && land?.total_m2 && formatArea(land.total_m2),
+        places.length > 1 && t("answers.others", { count: places.length - 1 }),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    },
+    scope: {
+      value: scope && deal_type ? t(`scope.${deal_type}.${scope}`) : "",
+    },
+    part: {
+      value:
+        parts.length > 2
+          ? words("offered.andOthers", { name: part, count: parts.length })
+          : [part, ...parts].join(", "),
+    },
+    price: {
+      value: price,
+      note: answers.price_negotiable && price ? t("answers.negotiable") : "",
+    },
+    photo: { value: photos.length > 0 ? t("answers.photos", { count: photos.length }) : "" },
+    text: { value: description.trim() },
+    // 처음부터 골라 둔 답이라, 바로 앞에서 꼭 답할 것까지 답한 뒤에 보여요.
+    open: { value: when(price !== "", words(`values.Visibility.${visibility}`)) },
+    facility: {
+      value: [
+        ...facts.slice(0, FACTS),
+        facts.length > FACTS && t("answers.more", { count: facts.length - FACTS }),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    },
+  };
+}

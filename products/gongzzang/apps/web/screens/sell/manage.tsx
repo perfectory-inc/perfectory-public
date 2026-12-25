@@ -1,0 +1,258 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import {
+  Alert,
+  Button,
+  List,
+  ListRow,
+  type ListRowProps,
+  Panel,
+  type PanelProps,
+  PanelSection,
+  Stack,
+  Text,
+} from "@perfectory/ui";
+import type { Route } from "next";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import { firstLacking, type Step } from "@/lib/listings/answers";
+import type { MemberAction, MyListing } from "@/lib/listings/mutations";
+import { kindOf } from "@/lib/listings/platform";
+import { useListingPrice } from "@/lib/listings/price";
+import { answersOf } from "@/lib/listings/schema";
+import { ROUTES } from "@/lib/routes";
+import { Split } from "@/parts/card";
+import { OwnThumb } from "@/parts/photos";
+import { townOf } from "../find/listing-card";
+import { useWayOut } from "../me/way-out";
+import { Answered } from "./answered";
+import { mainOf, nextOf, othersOf, STANDING_COLORS, standingOf, type Taking } from "./standing";
+import { photosOf, useAct } from "./use-act";
+
+/** 매물 하나를 고치고, 올리고, 내려요. 줄을 누르면 그 물음을 고쳐요. */
+export function Manage({ held }: { readonly held: MyListing }): React.ReactElement {
+  const t = useTranslations("sell");
+  const router = useRouter();
+  const way = useWayOut(undefined, ROUTES.me.listings);
+  const act = useAct(held);
+  const askOf = useAsk(nextOf(held) === "submit");
+  const [asking, setAsking] = useState<Taking>();
+  const { listing_id: id } = held.listing;
+  const { revision } = held.state;
+  const answers = answersOf(held.listing, photosOf(held));
+  const go = (to: string) => router.push(to as Route);
+
+  /** 직원에게 보내거나 바로 올려요. 빠진 답이 있으면 그 물음부터예요. */
+  const send = (again: boolean) => {
+    const lacking = firstLacking(answers);
+    if (lacking) return go(ROUTES.me.listingEdit(id, lacking));
+    act.mutate({ to: { step: nextOf(held) }, again });
+  };
+  const see = () => go(ROUTES.listings.detail(id));
+  const press = {
+    submit: () => go(ROUTES.me.listingPapers(id)),
+    submitAgain: () => send(revision === "rejected"),
+    publish: () => send(revision === "rejected"),
+    again: () => send(true),
+    see,
+  };
+  const main = mainOf(held);
+  const { side, rows } = othersOf(held);
+  const papers = main === "submitAgain";
+  return (
+    <Panel
+      title={t(titleOf(held))}
+      {...way}
+      ask={
+        asking &&
+        askOf(asking, (to) => {
+          setAsking(undefined);
+          if (to) act.mutate({ to });
+        })
+      }
+      footer={
+        (side || main) && (
+          <>
+            {side && (
+              <Button
+                block={!main}
+                size="l"
+                color="neutral"
+                variant="weak"
+                loading={act.isPending && !main}
+                onPress={() => setAsking(side)}
+              >
+                {t(`act.${side}`)}
+              </Button>
+            )}
+            {main && (
+              <Button
+                block
+                size="l"
+                variant={main === "see" ? "weak" : "fill"}
+                loading={act.isPending}
+                onPress={press[main]}
+              >
+                {t(`act.${main}`)}
+              </Button>
+            )}
+          </>
+        )
+      }
+    >
+      <PanelSection>
+        <Stack gap="16">
+          <Head held={held} />
+          <Notes held={held} />
+        </Stack>
+      </PanelSection>
+      <PanelSection>
+        <Answered
+          answers={answers}
+          marks={marksOf(held, t("manage.recheck"), t("manage.scopeUnsaid"))}
+          {...(canChange(held) && { onGo: (step) => go(ROUTES.me.listingEdit(id, step)) })}
+        />
+      </PanelSection>
+      {(rows.length > 0 || papers) && (
+        <PanelSection>
+          <List>
+            {papers && (
+              <ListRow
+                icon="document"
+                title={t("manage.papers")}
+                note={t("manage.papersWhat")}
+                onPress={press.submit}
+              />
+            )}
+            {rows.map((row) => (
+              <ListRow
+                key={row}
+                title={t(`act.${row}`)}
+                onPress={row === "see" ? see : () => setAsking(row)}
+              />
+            ))}
+          </List>
+        </PanelSection>
+      )}
+    </Panel>
+  );
+}
+
+/** 심사하는 동안과 신고로 내린 뒤에는 고칠 수 없어요. */
+const canChange = ({ state }: MyListing) =>
+  state.revision !== "in_review" && state.closed_reason !== "reported";
+
+const titleOf = (held: MyListing) =>
+  standingOf(held.state) === "fix"
+    ? "manage.fix"
+    : canChange(held)
+      ? "manage.title"
+      : "manage.look";
+
+/** 고치기 전에 알 것: 보이는 직거래 매물의 자리를 바꾸면 다시 확인받고, 옛 매물은 무엇을 내놓는지 아직 없어요. */
+function marksOf(
+  held: MyListing,
+  recheck: string,
+  unsaid: string,
+): Partial<Record<Step, ListRowProps["mark"]>> {
+  if (!canChange(held)) return {};
+  const again = { label: recheck, color: "yellow" } as const;
+  return {
+    ...(held.state.publication === "published" &&
+      nextOf(held) === "submit" && { address: again, scope: again, part: again }),
+    ...(held.listing.category !== "land" &&
+      !held.listing.scope && { scope: { label: unsaid, color: "red" } }),
+  };
+}
+
+/** 되돌리거나 내리기 전에 한 번 더 묻는 말. 그대로 두면 아무것도 하지 않아요. */
+function useAsk(direct: boolean) {
+  const t = useTranslations("sell");
+  return (taking: Taking, answer: (to?: MemberAction) => void): PanelProps["ask"] => {
+    const yes = (name: string, to: MemberAction, weak = false) => (
+      <Button block size="l" variant={weak ? "weak" : "fill"} onPress={() => answer(to)}>
+        {name}
+      </Button>
+    );
+    return {
+      title: t(`ask.${taking}.title`),
+      description: t(`ask.${taking}.${taking === "close" && !direct ? "whatOffice" : "what"}`),
+      onClose: () => answer(),
+      children: (
+        <Stack gap="8">
+          {taking === "close" ? (
+            <>
+              {yes(t("ask.close.sold"), { step: "close", reason: "sold" })}
+              {yes(t("ask.close.withdrawn"), { step: "close", reason: "withdrawn" }, true)}
+            </>
+          ) : (
+            yes(t(`ask.${taking}.yes`), { step: taking === "withdraw" ? "withdraw" : "discard" })
+          )}
+          <Button block size="l" color="neutral" variant="weak" onPress={() => answer()}>
+            {t("ask.stay")}
+          </Button>
+        </Stack>
+      ),
+    };
+  };
+}
+
+/** 직원이 돌려보낸 이유와, 안 보이거나 내려간 이유. */
+function Notes({ held: { state } }: { readonly held: MyListing }) {
+  const t = useTranslations("sell.manage");
+  const { publication, revision, hidden, closed_reason: closed, rejection_reason: why } = state;
+  const at = standingOf(state);
+  const notes = [
+    hidden && t(`hidden.${hidden}`),
+    closed && at === "down" && t(`closed.${closed}`),
+    publication === "published" &&
+      revision !== "none" &&
+      t(`beside.${at === "fix" ? "rejected" : revision}`),
+  ].filter((note) => typeof note === "string");
+  return (
+    <>
+      {at === "fix" && why && (
+        <Alert color="red" icon="warning" title={t("why")}>
+          {why}
+        </Alert>
+      )}
+      {notes.map((note) => (
+        <Alert key={note}>{note}</Alert>
+      ))}
+    </>
+  );
+}
+
+/** 지금 어디에 있는지, 값, 그리고 무엇을 하면 되는지. */
+function Head({ held }: { readonly held: MyListing }) {
+  const t = useTranslations("sell");
+  const words = useTranslations("listings.values");
+  const priceOf = useListingPrice();
+  const { listing, state, address } = held;
+  const at = standingOf(state);
+  const [photo] = photosOf(held);
+  const straight = at === "shown" && state.revision === "none";
+  return (
+    <Stack row gap="12" align="start">
+      <Stack gap="4" grow>
+        <Text typography="caption" color={STANDING_COLORS[at]} strong>
+          {t(`standing.${at}`)}
+        </Text>
+        <Text as="h3" typography="title-small">
+          {`${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`}
+        </Text>
+        <Text typography="caption" color="tertiary">
+          <Split items={[words(kindOf(listing)), address && townOf(address)]} />
+        </Text>
+        {(straight || at === "down" || at === "draft") && state.closed_reason !== "reported" && (
+          <Text typography="caption" color="tertiary">
+            {t(`manage.how.${straight ? "shown" : at}`)}
+          </Text>
+        )}
+      </Stack>
+      {photo && <OwnThumb src={photo.src} />}
+    </Stack>
+  );
+}

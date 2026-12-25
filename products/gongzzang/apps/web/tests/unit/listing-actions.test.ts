@@ -13,11 +13,11 @@ import {
 } from "@/lib/listings/mutations";
 import type { Listing } from "@/lib/listings/platform";
 import { reportListing } from "@/lib/listings/report";
-import type { CreateListingFormValues } from "@/lib/listings/schema";
+import type { SaidAnswers } from "@/lib/listings/schema";
 
 const ID = "0192f0aa-0000-7000-8000-000000000001";
 const listing = { listing_id: ID, version: 3, parcels: [], spaces: [] } as unknown as Listing;
-const values: CreateListingFormValues = {
+const values: SaidAnswers = {
   places: [{ pnu: "9999900000100010000", utilities: {}, spaces: null }],
   category: "land",
   deal_type: "sale",
@@ -28,8 +28,10 @@ const values: CreateListingFormValues = {
   deposit_krw: null,
   monthly_rent_krw: null,
   price_negotiable: false,
+  photos: [],
   description: "",
 };
+const photos = (...keys: string[]) => ({ photos: keys.map((key) => ({ key, src: "" })) });
 
 const service = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -66,7 +68,7 @@ describe("a change of a listing", () => {
   });
 
   it("writes its fields with the photos in their order", async () => {
-    await editListing(listing, values, ["b", "a"]);
+    await editListing(listing, { ...values, ...photos("b", "a") });
     expect(sent()).toMatchObject({
       call: `PUT /${ID}`,
       version: '"3"',
@@ -76,13 +78,13 @@ describe("a change of a listing", () => {
 });
 
 it("a new listing is an office's, made once under its key", async () => {
-  await createListing(values, ["a"], "org_1", "key_1");
+  await createListing({ ...values, ...photos("a") }, "org_1", "key_1");
   expect(sent()).toMatchObject({
     call: "POST ?organization_id=org_1",
     key: "key_1",
     body: { category: "land", photos: ["a"] },
   });
-  await createListing(values, [], "org_1", "key_2");
+  await createListing(values, "org_1", "key_2");
   expect(sent().body).not.toHaveProperty("photos");
 });
 

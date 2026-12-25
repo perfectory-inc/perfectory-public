@@ -9,9 +9,9 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
-import { signUp, verifyMe } from "@/lib/data/membership";
+import { chosenOf, signUp, verifyMe } from "@/lib/data/membership";
 import { identityToken } from "@/lib/members/identity";
-import { Agree, chosenOf } from "./agree";
+import { Agree } from "./agree";
 import { NotReady, Unpublished } from "./not-ready";
 import { Failure, Head, Linked, LogOut } from "./pieces";
 

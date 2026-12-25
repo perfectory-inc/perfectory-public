@@ -15,6 +15,11 @@ interface MapState {
   readonly complexes: readonly string[] | null;
   /** 휴대폰의 지도에서 고른 매물. 한 번 더 누르면 자세히 봐요. */
   readonly picked: string | null;
+  /** 매물을 올리며 주소를 고르는 중: 고른 땅을 모두 보이고, 누른 땅은 판을 열지 않고 더 골라요. */
+  readonly picking: {
+    readonly pnus: readonly string[];
+    readonly onPick: (pnu: string) => void;
+  } | null;
   /** 면적을 평으로 볼까. */
   readonly pyeong: boolean;
 }
@@ -26,6 +31,7 @@ export const useMapStore = create<MapState>(() => ({
   box: undefined,
   complexes: null,
   picked: null,
+  picking: null,
   pyeong: false,
 }));
 
