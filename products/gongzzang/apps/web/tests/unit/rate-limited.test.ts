@@ -3,7 +3,9 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const query = vi.fn(async () => ({ rows: [{ weighted: Number.POSITIVE_INFINITY }] }));
+const query = vi.fn(async (_sql: string, _values: unknown[]) => ({
+  rows: [{ weighted: Number.POSITIVE_INFINITY }],
+}));
 vi.mock("@/lib/session/db", () => ({ getDb: () => ({ query }) }));
 vi.mock("@/lib/session/store", () => ({ getSession: vi.fn() }));
 
@@ -56,11 +58,14 @@ describe("too many requests from one address", () => {
   );
 
   it("answers a script or a crawler with the 429 in UTF-8, naming only the path", async () => {
-    const res = await ask("/api/auth/refresh?x=1", "POST", { accept: "text/html" });
+    const res = await ask("/api/auth/logout/everywhere?x=1", "POST", { accept: "text/html" });
 
     expect(res.status).toBe(429);
     expect(res.headers.get("content-type")).toBe("application/problem+json; charset=utf-8");
-    expect(await res.json()).toMatchObject({ status: 429, instance: "/api/auth/refresh" });
+    expect(await res.json()).toMatchObject({
+      status: 429,
+      instance: "/api/auth/logout/everywhere",
+    });
   });
 
   it("does not count the page itself", async () => {
@@ -77,5 +82,27 @@ describe("coming back from the sign-in without a sign-in under way", () => {
 
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/login?error=gone");
+  });
+});
+
+describe("how many a minute", () => {
+  it.each([
+    ["/api/auth/sign-in", 300, "/api/auth/sign-in"],
+    ["/api/auth/withdraw", 300, "/api/auth/withdraw"],
+    ["/api/auth/sign-in/password/new", 30, "/api/auth/sign-in/password/new"],
+    ["/api/auth/sign-in/password/ne%77", 30, "/api/auth/sign-in/password/new"],
+    ["/api/%61uth/sign-in", 300, "/api/auth/sign-in"],
+    ["/api/auth/none-of-ours", 300, "/api/auth"],
+    ["/listings", 1200, "/listings"],
+    ["/listings/new", 1200, "/listings"],
+    ["/complexes", 1200, "/complexes"],
+  ])("%s: %i from one address, counted as %s", async (path, limit, as) => {
+    const counted = async (weighted: number) => {
+      query.mockResolvedValueOnce({ rows: [{ weighted }] });
+      return (await ask(path, "GET", { "x-forwarded-for": "forged, 192.0.2.7" })).status;
+    };
+    expect(await counted(limit)).not.toBe(429);
+    expect(await counted(limit + 0.1)).toBe(429);
+    expect(query.mock.lastCall).toEqual([expect.any(String), [`web:${as}:192.0.2.7`, 60]]);
   });
 });

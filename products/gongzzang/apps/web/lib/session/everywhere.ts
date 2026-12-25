@@ -10,15 +10,13 @@ import { env } from "@/lib/env";
 import { buildEndSessionUrl, discoverAs, revokeRefreshToken } from "@/lib/oidc";
 import { siteOrigin } from "@/lib/site-origin";
 import { deleteSidCookie } from "./cookie";
-import { denyToken, type SessionData, takeMemberSessions } from "./store";
+import { type SessionData, takeMemberSessions } from "./store";
 
-/** `sub` 의 세션을 전부 지우고, 세션마다 남은 접근 토큰을 거부하고 refresh token 을 폐기해요. `current` 는 지금 세션이에요. */
+/** `sub` 의 세션을 전부 지우고, 세션마다 refresh token 을 폐기해요. `current` 는 지금 세션이에요. */
 export async function endMemberSessions(sub: string, current?: SessionData): Promise<void> {
-  const now = Math.floor(Date.now() / 1000);
   const taken = await takeMemberSessions(sub);
   const sessions = current ? [current, ...taken.filter((s) => s.jti !== current.jti)] : taken;
   for (const each of sessions) {
-    await denyToken(each.jti, Math.max(1, each.exp - now));
     if (each.refresh_token) {
       await revokeRefreshToken({
         issuer: env.ZITADEL_ISSUER,

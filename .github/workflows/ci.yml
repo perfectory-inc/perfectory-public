@@ -392,7 +392,7 @@ jobs:
       run:
         working-directory: products/gongzzang
     services:
-      # The gongzzang database the web keeps its sessions in (lib/session/db.ts), migrated below.
+      # The gongzzang database the web keeps its sessions in (lib/session/db.ts).
       postgres:
         image: postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
         env:
@@ -441,14 +441,9 @@ jobs:
         run: pnpm run typecheck
       - name: Unit tests
         run: pnpm run test
-      # gongzzang-api's migrations, in order, as its migrator applies them: the session tables are among them.
-      - name: Migrate the test database
-        shell: bash
-        run: |
-          set -euo pipefail
-          for migration in migrations/2*.sql; do
-            psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$migration"
-          done
+      # Twice: each deployment applies the same file to the tables that are there.
+      - name: The web's tables
+        run: psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f apps/web/db/session.sql -f apps/web/db/session.sql
       - name: Database-backed integration tests
         run: pnpm --filter=@gongzzang/web run test:integration
       - name: Build

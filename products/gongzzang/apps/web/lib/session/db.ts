@@ -4,9 +4,8 @@ import { env } from "@/lib/env";
 let pool: Pool | null = null;
 
 /**
- * The gongzzang database the sessions, denied tokens, refresh locks and rate windows live in (gongzzang-api's
- * migration `..._sessions_tokens_locks_and_rate_windows_live_in_postgres`). Expired rows read as absent here;
- * gongzzang-api's sweep deletes them.
+ * The web's database: its sessions, refresh locks and rate windows (`db/session.sql`). Expired rows read as absent;
+ * `sweep.ts` deletes them.
  */
 export function getDb(): Pool {
   if (pool === null) {

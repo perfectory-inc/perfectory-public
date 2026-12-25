@@ -4,7 +4,7 @@ import { env } from "@/lib/env";
 import { buildEndSessionUrl, discoverAs, revokeRefreshToken } from "@/lib/oidc";
 import { ROUTES } from "@/lib/routes";
 import { deleteSidCookie, SID_COOKIE_NAME } from "@/lib/session/cookie";
-import { denyToken, takeSession } from "@/lib/session/store";
+import { takeSession } from "@/lib/session/store";
 import { siteOrigin } from "@/lib/site-origin";
 import { sanitizeReturnTo } from "@/lib/url";
 
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
 
   // 읽기와 지우기를 한 번에(DELETE … RETURNING): 진행 중인 refresh 는 이 뒤로 세션을 다시 쓰지 못하고
   // (`replaceSessionIfCurrent`), 이 앞에 썼다면 여기서 받은 것이 그 새 토큰이다 — 어느 쪽이든
-  // 아래의 거부·폐기가 이 sid 의 마지막 토큰에 닿는다(보안 감사 run-1 NV-19, W125).
+  // 아래의 폐기가 이 sid 의 마지막 토큰에 닿는다. 브라우저는 토큰을 받은 적이 없다.
   const session = await takeSession(sid);
   if (!session) {
     return new NextResponse(null, {
@@ -35,10 +35,6 @@ export async function POST(req: NextRequest) {
       headers: { Location: again ?? "/", "Set-Cookie": deleteSidCookie() },
     });
   }
-
-  // JTI denylist 추가 (남은 access_token TTL 만큼). 세션은 이미 없어 새 refresh 가 시작될 수 없다.
-  const remainingSec = Math.max(1, session.exp - Math.floor(Date.now() / 1000));
-  await denyToken(session.jti, remainingSec);
 
   await recordSignOut(session.sub);
 

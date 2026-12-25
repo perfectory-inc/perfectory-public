@@ -3,19 +3,16 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getSessionMock, takeMemberSessionsMock, denyTokenMock, revokeMock, discoverMock } =
-  vi.hoisted(() => ({
-    getSessionMock: vi.fn(),
-    takeMemberSessionsMock: vi.fn(),
-    denyTokenMock: vi.fn(),
-    revokeMock: vi.fn(),
-    discoverMock: vi.fn(),
-  }));
+const { getSessionMock, takeMemberSessionsMock, revokeMock, discoverMock } = vi.hoisted(() => ({
+  getSessionMock: vi.fn(),
+  takeMemberSessionsMock: vi.fn(),
+  revokeMock: vi.fn(),
+  discoverMock: vi.fn(),
+}));
 
 vi.mock("@/lib/session/store", () => ({
   getSession: getSessionMock,
   takeMemberSessions: takeMemberSessionsMock,
-  denyToken: denyTokenMock,
 }));
 
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
@@ -89,8 +86,10 @@ describe("withdraw route", () => {
     expect(request.method).toBe("DELETE");
     expect(request.headers.get("authorization")).toBe("Bearer access-token-1");
     expect(takeMemberSessionsMock).toHaveBeenCalledWith("user_1");
-    expect(denyTokenMock.mock.calls.map(([jti]) => jti)).toEqual(["jti_1", "jti_2"]);
-    expect(revokeMock).toHaveBeenCalledTimes(2);
+    expect(revokeMock.mock.calls.map(([sent]) => sent.refresh_token)).toEqual([
+      "refresh-token-1",
+      "refresh-token-2",
+    ]);
     expect(response.status).toBe(200);
     const location = new URL((await response.json()).url);
     expect(location.origin + location.pathname).toBe(`${ISSUER}/discovered/end-session`);
@@ -108,7 +107,7 @@ describe("withdraw route", () => {
 
     expect(response.status).toBe(expected);
     expect(takeMemberSessionsMock).not.toHaveBeenCalled();
-    expect(denyTokenMock).not.toHaveBeenCalled();
+    expect(revokeMock).not.toHaveBeenCalled();
     expect(response.headers.get("set-cookie")).toBeNull();
   });
 
@@ -141,8 +140,10 @@ describe("withdraw route", () => {
       expect.stringMatching(/[^/]\/v1\/sign-out$/),
       expect.objectContaining({ body: '{"sub":"user_1"}' }),
     );
-    expect(denyTokenMock.mock.calls.map(([jti]) => jti)).toEqual(["jti_1", "jti_2"]);
-    expect(revokeMock).toHaveBeenCalledTimes(2);
+    expect(revokeMock.mock.calls.map(([sent]) => sent.refresh_token)).toEqual([
+      "refresh-token-1",
+      "refresh-token-2",
+    ]);
     expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
   });
 
