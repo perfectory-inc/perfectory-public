@@ -37,6 +37,7 @@ import {
 import { TALKS_KEY } from "@/lib/data/talks";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
+import { useAlias } from "./use-alias";
 import { useBusiness } from "./use-business";
 import { WaitingPanel } from "./waiting-panel";
 import { useWayOut } from "./way-out";
@@ -61,6 +62,7 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
   const { kind, organization_id, registration_number, standing } = organization;
   const name = organizationName(organization);
   const open = standing === "open";
+  const alias = useAlias("business", organization_id === useNamed());
   const leaving = useMutation({
     ...endMembershipMutation(),
     onSuccess: async () => {
@@ -81,7 +83,8 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
         )
       }
       ask={
-        asking
+        alias.ask ??
+        (asking
           ? {
               title: t("leave.title", { name }),
               description: t(`leave.${kind}`),
@@ -114,7 +117,7 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
                 </Stack>
               ),
             }
-          : undefined
+          : undefined)
       }
     >
       <PanelSection
@@ -140,6 +143,7 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
       {kind === "business" && open && <Brokerage />}
       <PanelSection>
         <List>
+          {alias.row}
           {kind === "business" && (
             <ListRow icon="plus" title={t("another")} href={ROUTES.me.anotherBusiness} />
           )}
@@ -149,6 +153,14 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
     </Panel>
   );
 }
+
+/** 대화에서 그 별명으로 보이는 사업자: 영업 중인 곳이 여럿이면 가장 먼저 들어간 곳이에요. */
+const useNamed = (): string | undefined =>
+  useBusiness()
+    .memberships.filter(
+      ({ organization }) => organization.kind === "business" && organization.standing === "open",
+    )
+    .toSorted((a, b) => a.joined_at.localeCompare(b.joined_at))[0]?.organization.organization_id;
 
 /** 그만 받기로 한 중개법인의 연락을 다시 받아요. 받고 있으면 할 말이 없어요. */
 function Brokerage(): React.ReactElement | null {
