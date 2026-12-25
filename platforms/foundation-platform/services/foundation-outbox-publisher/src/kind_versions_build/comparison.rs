@@ -58,6 +58,15 @@ struct Placed {
     /// The one of them whose rows are the documents' `rounds`: a parcel with more of them than its document holds
     /// is one the document's ceiling cuts.
     rounds: &'static str,
+    /// When a round closes, as SQL over its row: a document lists its rounds in this order and drops the last.
+    closes: &'static str,
+    /// Whether a round is still to close, as SQL over its row.
+    open: &'static str,
+    /// The lists of what a round's entry holds, and of what stands beside it, that rounds of one parcel may share, as
+    /// SQL over its row and its `entry`.
+    shared: [&'static str; 2],
+    /// The bytes a document gives its rounds.
+    ceiling: u32,
 }
 
 static COMPARISONS: [Comparison; 4] = [
@@ -92,6 +101,10 @@ static COMPARISONS: [Comparison; 4] = [
         placed: Some(Placed {
             steps: &["entries"],
             rounds: "entries",
+            closes: "ends_us",
+            open: "CAST(ends_us AS BIGINT) >= epoch_us(now())",
+            shared: ["[entry->'$.photos']", "[item_json, announcement_json]"],
+            ceiling: 261_120,
         }),
         listed: Some(Listed {
             entries: "json_extract(public_auction_json, '$.rounds[*]')",
@@ -107,6 +120,11 @@ static COMPARISONS: [Comparison; 4] = [
         placed: Some(Placed {
             steps: &["rounds", "sale_results"],
             rounds: "rounds",
+            closes: "sale_date",
+            // The day in Korea. A 시도 of no round is loaded with text columns, so the column says its type.
+            open: "CAST(sale_date AS DATE) >= CAST(make_timestamp(epoch_us(now())) + INTERVAL 9 HOUR AS DATE)",
+            shared: ["list_concat([entry->'$.photos'], json_extract(entry, '$.detail.*'))", "[]"],
+            ceiling: 195_584,
         }),
         // An item in progress has photos, if none; a sale result has no such field.
         listed: Some(Listed {
@@ -210,8 +228,8 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
         "placed": comparison.placed.as_ref().zip(listed.as_ref())
             .map(|(_, listed)| placed_apart(connection, listed)).transpose()?,
         "lost": listed.as_ref().map(|listed| {
-            let stranded = comparison.placed.as_ref().map(|_| built_file(work, STRANDED, "*")).transpose()?;
-            lost(connection, listed, stranded.as_deref())
+            let causes = comparison.placed.as_ref().map(|_| built_file(work, CAUSES, "*")).transpose()?;
+            lost(connection, listed, causes.as_deref())
         }).transpose()?,
         "digest": differ(connection, "pnu, row_digest")?,
         "first_differences": first_differences(connection, key, &columns)?,
@@ -285,7 +303,7 @@ fn name_inputs(connection: &Connection, input: &SideInput<'_>) -> anyhow::Result
 }
 
 /// Builds the 시도 with `stage`, each into its file of `rows`, and what that took; with `placed` (the folder's side) also
-/// how many parcels the document's ceiling cuts, and the entries it finds no parcel for ([`STRANDED`]).
+/// what the document's ceiling cuts ([`Cut`]), and why a document may not list an entry ([`CAUSES`]).
 fn build_side(
     input: &SideInput<'_>,
     rows: &str,
@@ -316,12 +334,12 @@ fn build_side(
         .map(|(rows, key)| keys_placed(connection, dir.path(), rows, key))
         .transpose()?;
     if let Some((placed, listed)) = placed {
-        leave_stranded(
+        leave_causes(
             connection,
             dir.path(),
             placed.steps,
             listed.key,
-            &built_file(input.work, STRANDED, "all")?,
+            &built_file(input.work, CAUSES, "all")?,
         )?;
     }
     let sidos = if input.every_sido {
@@ -329,7 +347,7 @@ fn build_side(
     } else {
         BTreeSet::from([SIDO.to_owned()])
     };
-    let (mut loaded, mut cut) = (0, 0);
+    let (mut loaded, mut cut) = (0, Cut::default());
     for sido in &sidos {
         loaded += load_region(stage, connection, dir.path(), "", sido)?;
         build_in_parts(stage, connection, true, input.snapshot, input.stamp)?;
@@ -338,7 +356,7 @@ fn build_side(
             built_file(input.work, rows, sido)?
         ))?;
         if let Some((placed, _)) = placed {
-            cut += parcels_cut(connection, placed.rounds, stage.section_column())?;
+            cut.add(&cut_of(connection, placed, stage.section_column())?);
         }
     }
     let peaks = measured(connection)?;
@@ -358,7 +376,7 @@ fn build_side(
     );
     Ok(
         json!({"sidos": sidos, "documents": documents, "records_held": records,
-               "parcels_cut": placed.map(|_| cut), "keys": keys,
+               "cut": placed.map(|_| cut), "keys": keys,
                "input_rows": loaded, "served_parcels": spooled.served_parcels,
                "seconds": seconds, "read_seconds": read_seconds,
                "read_millis": spooled.read_millis, "lakehouse_bytes_read": lakehouse_bytes,
@@ -388,26 +406,89 @@ fn keys_placed(
     )?)
 }
 
-/// How many parcels hold more rows in the loaded `rounds` than the `document` built of them lists.
-fn parcels_cut(connection: &Connection, rounds: &str, document: &str) -> anyhow::Result<i64> {
-    Ok(connection.query_row(
-        &format!(
-            "SELECT count(*) FROM (SELECT pnu, count(*) AS held FROM {rounds} GROUP BY pnu) \
-             LEFT JOIN built USING (pnu) \
-             WHERE held > coalesce(json_array_length({document}, '$.rounds'), 0)"
-        ),
-        [],
-        |row| row.get(0),
-    )?)
+/// What the documents' ceiling cuts.
+#[derive(Debug, Default, Eq, PartialEq, serde::Serialize)]
+struct Cut {
+    /// Parcels with more rounds than their document lists.
+    parcels: i64,
+    /// The rounds their documents drop, and those of them still to close.
+    rounds: i64,
+    open_rounds: i64,
+    /// Of the parcels, those still past the ceiling were what their rounds share written once, and the most bytes one
+    /// of them would take.
+    parcels_once: i64,
+    most_bytes_once: i64,
 }
 
-/// The file of the entries the folder's side files under a number no parcel stands under.
-const STRANDED: &str = "stranded";
+impl Cut {
+    fn add(&mut self, other: &Self) {
+        self.parcels += other.parcels;
+        self.rounds += other.rounds;
+        self.open_rounds += other.open_rounds;
+        self.parcels_once += other.parcels_once;
+        self.most_bytes_once = self.most_bytes_once.max(other.most_bytes_once);
+    }
+}
 
-/// Writes `(key, why)` of each entry of the folder's `steps` under `dir` whose number no parcel stands under to `file`:
-/// `no_line` when no place of the bridge has held the number, else how many numbers the place that held it last holds
-/// open (`place_id_join::OFFICIAL_PNUS_SQL` carries a number to the one its place holds alone).
-fn leave_stranded(
+/// What the ceiling cuts of the loaded rounds of `placed`, beside the `document` built of them.
+fn cut_of(connection: &Connection, placed: &Placed, document: &str) -> anyhow::Result<Cut> {
+    let Placed {
+        rounds,
+        closes,
+        open,
+        shared: [within, beside],
+        ceiling,
+        ..
+    } = placed;
+    connection
+        .query_row(
+            &format!(
+                "WITH cut AS ( \
+                   SELECT pnu, count(*) - coalesce(any_value(json_array_length({document}, '$.rounds')), 0) AS dropped \
+                   FROM {rounds} LEFT JOIN built USING (pnu) GROUP BY pnu HAVING dropped > 0), \
+                 held AS ( \
+                   SELECT *, CAST(entry_json AS JSON) AS entry, \
+                     row_number() OVER (PARTITION BY pnu ORDER BY {closes} DESC) <= dropped AND {open} AS lost_open \
+                   FROM {rounds} JOIN cut USING (pnu)), \
+                 own AS ( \
+                   SELECT pnu, any_value(dropped) AS dropped, count(*) FILTER (lost_open) AS open_dropped, \
+                     sum(length(entry_json) + 1 - coalesce(list_sum(list_transform({within}, \
+                       lambda part: length(CAST(part AS VARCHAR)))), 0)) AS bytes \
+                   FROM held GROUP BY pnu), \
+                 shared AS ( \
+                   SELECT pnu, sum(length(part)) AS bytes FROM ( \
+                     SELECT DISTINCT pnu, unnest(list_concat(CAST({within} AS VARCHAR[]), {beside})) AS part FROM held) \
+                   GROUP BY pnu), \
+                 once AS ( \
+                   SELECT dropped, open_dropped, CAST(own.bytes + coalesce(shared.bytes, 0) AS BIGINT) AS bytes \
+                   FROM own LEFT JOIN shared USING (pnu)) \
+                 SELECT count(*), CAST(coalesce(sum(dropped), 0) AS BIGINT), \
+                   CAST(coalesce(sum(open_dropped), 0) AS BIGINT), count(*) FILTER (bytes > {ceiling}), \
+                   coalesce(max(bytes), 0) \
+                 FROM once"
+            ),
+            [],
+            |row| {
+                Ok(Cut {
+                    parcels: row.get(0)?,
+                    rounds: row.get(1)?,
+                    open_rounds: row.get(2)?,
+                    parcels_once: row.get(3)?,
+                    most_bytes_once: row.get(4)?,
+                })
+            },
+        )
+        .context("what the ceiling cuts")
+}
+
+/// The file of why a document of the folder's side may not list an entry.
+const CAUSES: &str = "causes";
+
+/// Writes `(key, why)` of each entry of the folder's `steps` under `dir` to `file`. Of one whose number no parcel stands
+/// under, `no_line` when no place of the bridge has held the number, else how many numbers the place that held it last
+/// holds open (`place_id_join::OFFICIAL_PNUS_SQL` carries a number to the one its place holds alone). One on a parcel is
+/// missing from its document only `past_the_ceiling`.
+fn leave_causes(
     connection: &Connection,
     dir: &Path,
     steps: &[&str],
@@ -451,7 +532,8 @@ fn leave_stranded(
         );
     connection
         .execute_batch(&format!(
-            "COPY (WITH stranded AS (SELECT * FROM ({entries}) ANTI JOIN {served} USING (pnu)), \
+            "COPY (WITH entries AS ({entries}), \
+               stranded AS (FROM entries ANTI JOIN {served} USING (pnu)), \
                lines AS ({lines}), \
                held AS (SELECT code AS pnu, place_id FROM lines QUALIFY row_number() OVER ( \
                  PARTITION BY code ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) = 1), \
@@ -460,24 +542,21 @@ fn leave_stranded(
              SELECT {key} AS key, CASE WHEN held.pnu IS NULL THEN 'no_line' \
                WHEN numbers IS NULL THEN 'no_open_number' WHEN numbers = 1 THEN 'one_open_number' \
                ELSE 'several_open_numbers' END AS why \
-             FROM stranded LEFT JOIN held USING (pnu) LEFT JOIN open USING (place_id)) \
+             FROM stranded LEFT JOIN held USING (pnu) LEFT JOIN open USING (place_id) \
+             UNION ALL SELECT {key}, 'past_the_ceiling' FROM entries SEMI JOIN {served} USING (pnu)) \
              TO {file} (FORMAT parquet)",
             served = spooled("served")?,
         ))
-        .context("the entries no parcel stands for")
+        .context("why a document may not list an entry")
 }
 
 /// How many entries (`listed` of a document) the stage lists and the folder lists on no parcel, by why
-/// ([`leave_stranded`]) when its file `stranded` is given.
-fn lost(
-    connection: &Connection,
-    listed: &str,
-    stranded: Option<&str>,
-) -> anyhow::Result<Vec<Value>> {
+/// ([`leave_causes`]) when its file `causes` is given.
+fn lost(connection: &Connection, listed: &str, causes: Option<&str>) -> anyhow::Result<Vec<Value>> {
     let keys = |rows: &str| {
         format!("(SELECT DISTINCT key FROM (SELECT unnest({listed}, max_depth := 2) FROM {rows}))")
     };
-    let why = stranded.map_or_else(
+    let why = causes.map_or_else(
         || "(SELECT NULL AS key, NULL AS why WHERE false)".to_owned(),
         |file| format!("(SELECT DISTINCT key, why FROM read_parquet({file}))"),
     );
@@ -727,7 +806,7 @@ mod tests {
     }
 
     /// An entry only the stage lists is counted by what the ledger holds of its number, read as the ledger's rows stand
-    /// now: the closed line of the third is a newer version of its open one.
+    /// now: the closed line of the third is a newer version of its open one. The number of the first is a parcel's.
     #[test]
     fn a_lost_entry_is_counted_by_the_state_of_its_number() -> anyhow::Result<()> {
         let listed = Listed {
@@ -739,8 +818,8 @@ mod tests {
         let root = foundation_publisher_silver::duckdb_parquet_stage::sql_path(dir.path())?;
         connection.execute_batch(
             r#"CREATE TABLE stage_rows AS SELECT '9999900001' AS pnu,
-                 '[{"n":1},{"n":2},{"n":3},{"n":4}]' AS j;
-               CREATE TABLE folder_rows AS SELECT '9999900001' AS pnu, '[{"n":1}]' AS j;
+                 '[{"n":0},{"n":1},{"n":2},{"n":3},{"n":4}]' AS j;
+               CREATE TABLE folder_rows AS SELECT '9999900001' AS pnu, '[{"n":0}]' AS j;
                CREATE TABLE gold_place_id_bridge AS FROM (VALUES
                  ('parcel', '99', 'p3', '9999900003', '2020', 1, NULL),
                  ('parcel', '99', 'p3', '9999900003', '2020', 2, '2021'),
@@ -750,10 +829,13 @@ mod tests {
                  t(unit, scope, place_id, code, valid_from, version_seq, valid_to);"#,
         )?;
         for (name, rows) in [
-            ("served", "SELECT '9999900001' AS pnu"),
+            (
+                "served",
+                "SELECT unnest(['9999900000', '9999900001']) AS pnu",
+            ),
             (
                 "step",
-                r#"SELECT '999990000' || n AS pnu, '{"n":' || n || '}' AS entry_json FROM range(1, 6) t(n)"#,
+                r#"SELECT '999990000' || n AS pnu, '{"n":' || n || '}' AS entry_json FROM range(6) t(n)"#,
             ),
         ] {
             foundation_publisher_silver::kind_versions_stage::spool_by_sido(
@@ -763,19 +845,20 @@ mod tests {
                 name,
             )?;
         }
-        let file = format!("'{root}/stranded.parquet'");
-        leave_stranded(&connection, dir.path(), &["step"], listed.key, &file)?;
+        let file = format!("'{root}/causes.parquet'");
+        leave_causes(&connection, dir.path(), &["step"], listed.key, &file)?;
         assert_eq!(
             lost(&connection, &listed.keyed(), Some(&file))?,
             [
                 json!({"why": "no_line", "entries": 1}),
                 json!({"why": "no_open_number", "entries": 1}),
+                json!({"why": "past_the_ceiling", "entries": 1}),
                 json!({"why": "several_open_numbers", "entries": 1}),
             ]
         );
         assert_eq!(
             lost(&connection, &listed.keyed(), None)?,
-            [json!({"why": "unknown", "entries": 3})]
+            [json!({"why": "unknown", "entries": 4})]
         );
         Ok(())
     }
@@ -797,17 +880,40 @@ mod tests {
         Ok(())
     }
 
+    /// The first document drops its later two rounds, one of them open; the second drops the only one it has. What the
+    /// first's rounds share is counted once, and it still is past the ceiling.
     #[test]
-    fn a_parcel_whose_document_lists_fewer_rounds_than_it_has_is_cut() -> anyhow::Result<()> {
+    fn what_the_ceiling_cuts_is_counted_with_what_is_still_open() -> anyhow::Result<()> {
         let connection = Connection::open_in_memory()?;
         connection.execute_batch(
-            "CREATE TABLE entries AS FROM (VALUES ('9999900001'), ('9999900001'), ('9999900002'), \
-               ('9999900003')) t(pnu); \
-             CREATE TABLE built AS FROM (VALUES ('9999900001', '{\"rounds\":[1]}'), \
-               ('9999900002', '{\"rounds\":[1]}')) t(pnu, document);",
+            r#"CREATE TABLE rounds AS FROM (VALUES
+                 ('9999900001', 1, '{"photos":["aaaaaaaa"],"n":1}', 'item'),
+                 ('9999900001', 2, '{"photos":["aaaaaaaa"],"n":2}', 'item'),
+                 ('9999900001', 3, '{"photos":["aaaaaaaa"],"n":3}', NULL),
+                 ('9999900002', 1, '{"photos":[],"n":4}', NULL),
+                 ('9999900003', 3, '{"photos":[],"n":5}', NULL)) t(pnu, day, entry_json, item_json);
+               CREATE TABLE built AS FROM (VALUES ('9999900001', '{"rounds":[1]}'),
+                 ('9999900003', '{"rounds":[1]}')) t(pnu, document);"#,
         )?;
-        // One listed in part, one not at all.
-        assert_eq!(parcels_cut(&connection, "entries", "document")?, 2);
+        let placed = Placed {
+            steps: &[],
+            rounds: "rounds",
+            closes: "day",
+            open: "day >= 3",
+            shared: ["[entry->'$.photos']", "[item_json]"],
+            ceiling: 60,
+        };
+        assert_eq!(
+            cut_of(&connection, &placed, "document")?,
+            Cut {
+                parcels: 2,
+                rounds: 3,
+                open_rounds: 1,
+                parcels_once: 1,
+                // Three entries of 29 bytes and a comma, less two of the three photo lists, and one item.
+                most_bytes_once: 3 * 30 - 2 * 12 + 4,
+            }
+        );
         Ok(())
     }
 
