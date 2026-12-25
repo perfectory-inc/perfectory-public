@@ -332,10 +332,6 @@
               "required": true
             },
             {
-              "path": "real_transaction.as_of_month",
-              "required": true
-            },
-            {
               "path": "real_transaction.transactions",
               "required": true
             },
@@ -384,10 +380,6 @@
               "required": false
             },
             {
-              "path": "real_transaction.transactions[].land_use",
-              "required": false
-            },
-            {
               "path": "real_transaction.transactions[].jibun_raw",
               "required": false
             },
@@ -428,96 +420,8 @@
               "required": true
             },
             {
-              "path": "real_transaction.comparables",
-              "required": true
-            },
-            {
-              "path": "real_transaction.comparables[].deal_date",
-              "required": false
-            },
-            {
-              "path": "real_transaction.comparables[].deal_amount_10k_krw",
-              "required": false
-            },
-            {
-              "path": "real_transaction.comparables[].land_area_m2",
-              "required": false
-            },
-            {
-              "path": "real_transaction.comparables[].building_area_m2",
-              "required": false
-            },
-            {
-              "path": "real_transaction.comparables[].land_use",
-              "required": false
-            },
-            {
-              "path": "real_transaction.comparables[].jibun_raw",
-              "required": false
-            },
-            {
-              "path": "real_transaction.comparables[].pnu",
-              "required": false
-            },
-            {
-              "path": "real_transaction.comparables[].place_identity_grade",
-              "required": false
-            },
-            {
-              "path": "real_transaction.comparables[].place_tier",
-              "required": false
-            },
-            {
-              "path": "real_transaction.comparables[].place_accuracy",
-              "required": false
-            },
-            {
-              "path": "real_transaction.comparables[].place_accuracy_state",
-              "required": false
-            },
-            {
-              "path": "real_transaction.comparables_from",
-              "required": true
-            },
-            {
-              "path": "real_transaction.region",
-              "required": true
-            },
-            {
-              "path": "real_transaction.region.datasets",
-              "required": true
-            },
-            {
-              "path": "real_transaction.region.datasets[].dataset_slug",
-              "required": true
-            },
-            {
-              "path": "real_transaction.region.datasets[].deal_count",
-              "required": true
-            },
-            {
-              "path": "real_transaction.region.datasets[].land_price_per_m2_10k_krw",
-              "required": false
-            },
-            {
-              "path": "real_transaction.region.datasets[].land_price_per_m2_10k_krw.median",
-              "required": false
-            },
-            {
               "path": "transaction_total",
               "required": false
-            },
-            {
-              "path": "real_transaction.coverage",
-              "required": false
-            },
-            {
-              "path": "real_transaction.coverage[].dataset_slug",
-              "required": true
-            },
-            {
-              "path": "real_transaction.coverage[].from_month",
-              "required": true
             }
           ]
         },

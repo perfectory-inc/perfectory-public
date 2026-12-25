@@ -4,8 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import find from "@/lib/i18n/messages/find.ko.json";
-import listings from "@/lib/i18n/messages/listings.ko.json";
 import { formatAreaRound } from "@/lib/listings/format";
 import { fetchListingCount, fetchListingPage, type ListingView } from "@/lib/listings/platform";
 import { dotsOf } from "@/lib/map/dots-of";
@@ -13,6 +11,7 @@ import { Filters } from "@/screens/find/filters";
 import { shortTownOf } from "@/screens/find/listing-card";
 import { useListingCards } from "@/screens/find/listing-list";
 import { useMapStore } from "@/stores/map";
+import { words } from "@/tests/show";
 
 const params = vi.hoisted(() => new URLSearchParams());
 vi.mock("next/navigation", () => ({
@@ -74,7 +73,7 @@ function List() {
 }
 const show = (children = <List />) =>
   render(
-    <NextIntlClientProvider locale="ko" messages={{ ...find, ...listings }}>
+    <NextIntlClientProvider locale="ko" messages={words}>
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >

@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  coverageGroups,
-  fetchRealTransaction,
-  industrialRegion,
-  isInferred,
-  lotOfPnu,
-} from "./real-transaction";
+import { fetchRealTransaction, isInferred, lotOfPnu } from "./real-transaction";
 
 vi.mock("@/lib/public-env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },
@@ -29,7 +23,6 @@ const deal = (date: string, extra: Record<string, unknown> = {}) => ({
   land_area_kind: "plottage",
   floor: null,
   build_year: 2001,
-  land_use: "계획관리",
   jimok: null,
   jibun_raw: "5",
   share_dealing_type: null,
@@ -46,56 +39,11 @@ const document = () => ({
   pnu,
   source: { table: "gold.parcel_real_transaction", iceberg_snapshot_id: "999990000000000001" },
   real_transaction: {
-    as_of_month: "2098-05-01",
     transactions: [
       deal("2098-02-01"),
       deal("2097-11-03", { cancelled: true, cancel_date: "2097-12-01" }),
     ],
     transactions_omitted: 0,
-    comparables: [
-      {
-        deal_date: "2098-04-02",
-        deal_amount_10k_krw: 80000,
-        land_area_m2: 1000,
-        building_area_m2: 500,
-        land_use: "계획관리",
-        building_use: "공장",
-        build_year: 2001,
-        jibun_raw: "3**",
-        pnu: null,
-        place_identity_grade: null,
-        place_tier: null,
-        place_accuracy: null,
-      },
-      {
-        deal_date: "2098-03-02",
-        deal_amount_10k_krw: 8000,
-        land_area_m2: 300,
-        building_area_m2: 120,
-        land_use: "계획관리",
-        building_use: "창고",
-        build_year: 2010,
-        jibun_raw: "4**",
-        pnu,
-        place_identity_grade: "inferred_score",
-        place_tier: "linked",
-        place_accuracy: 0.9957,
-      },
-    ],
-    comparables_from: "2095-05-01",
-    region: {
-      legal_dong_code: "9999900000",
-      from: "2097-05-01",
-      datasets: [
-        {
-          dataset_slug: "real_transaction_industrial_trade",
-          deal_count: 3,
-          cancelled_count: 1,
-          land_price_per_m2_10k_krw: { p25: 50, median: 56.3, p75: 62.5 },
-          building_price_per_m2_10k_krw: { p25: 100, median: 110, p75: 125 },
-        },
-      ],
-    },
   },
   transaction_total: 2,
   attached_via: null,
@@ -104,6 +52,23 @@ const document = () => ({
 afterEach(() => vi.unstubAllGlobals());
 
 describe("real transaction edge", () => {
+  it("reads a document that still carries the deals of its 법정동, and one that does not, as the same", async () => {
+    const town = { comparables: [], comparables_from: "2095-05-01", region: { datasets: [] } };
+    const older = document();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ ...older, real_transaction: { ...older.real_transaction, ...town } }),
+      ),
+    );
+    const before = await fetchRealTransaction(pnu);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(document())),
+    );
+    expect(await fetchRealTransaction(pnu)).toEqual(before);
+  });
+
   it("reads a document of the major the lane still serves until its next whole generation", async () => {
     // 2026-12-19: the readers moved to major 2 first and every request of the lane answered 503.
     const served = {
@@ -121,7 +86,6 @@ describe("real transaction edge", () => {
     const found = await fetchRealTransaction(pnu, signal);
     expect(found?.transactionTotal).toBe(2);
     expect(found?.transactions.map((d) => d.deal_date)).toEqual(["2098-02-01", "2097-11-03"]);
-    expect(found && industrialRegion(found)?.land_price_per_m2_10k_krw?.median).toBe(56.3);
     expect(fetcher).toHaveBeenCalledWith(
       `https://catalog.example.test/v1/parcels/real-transaction/by-pnu/${pnu}`,
       { signal, headers: { accept: "application/json" } },
@@ -167,44 +131,5 @@ describe("real transaction edge", () => {
     expect(isInferred("inferred_score")).toBe(true);
     expect(lotOfPnu(neighbour)).toBe("5-1");
     expect(lotOfPnu("9999900000203000000")).toBe("산 300");
-  });
-
-  it("groups the categories not held whole by the month each is held from", async () => {
-    const coverage = [
-      { dataset_slug: "real_transaction_apartment_trade", from_month: "2097-11" },
-      { dataset_slug: "real_transaction_apartment_rent", from_month: null },
-      { dataset_slug: "real_transaction_commercial_trade", from_month: "2095-05" },
-      { dataset_slug: "real_transaction_officetel_trade", from_month: "2097-11" },
-    ];
-    const body = document();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response(
-            JSON.stringify({
-              ...body,
-              schema_revision: 2,
-              real_transaction: { ...body.real_transaction, coverage },
-            }),
-          ),
-      ),
-    );
-    const read = await fetchRealTransaction(pnu);
-    expect(read && coverageGroups(read)).toEqual([
-      { fromMonth: "2095-05", datasets: ["real_transaction_commercial_trade"] },
-      {
-        fromMonth: "2097-11",
-        datasets: ["real_transaction_apartment_trade", "real_transaction_officetel_trade"],
-      },
-      { fromMonth: null, datasets: ["real_transaction_apartment_rent"] },
-    ]);
-    // A revision 1 document carries no coverage: every category is whole.
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(JSON.stringify(document()))),
-    );
-    const whole = await fetchRealTransaction(pnu);
-    expect(whole && coverageGroups(whole)).toEqual([]);
   });
 });
