@@ -77,7 +77,7 @@ deploy_role := {"name": "Assume the role", "uses": "aws-actions/configure-aws-cr
 	"aws-region": "${{ steps.aws.outputs.region }}",
 }}
 
-deploy_step := {"name": "Deploy", "run": "python3 platforms/foundation-platform/scripts/deploy/worker_autodeploy.py ci"}
+deploy_step := {"name": "Deploy", "run": "python3 scripts/deploy/worker_autodeploy.py ci"}
 
 generate_step := {"name": "Generate the declared artifacts", "run": "bash \"$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh\""}
 

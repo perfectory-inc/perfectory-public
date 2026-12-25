@@ -1,0 +1,184 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "map-edit-fold-complex",
+  "assets": [
+    {
+      "id": "complex-tiles",
+      "type": "serving_surface",
+      "title": "산업단지 지도 타일",
+      "description": "산업단지 경계를 동적 또는 정적 타일로 제공한다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [],
+      "surface_kind": "tiles",
+      "publication_unit": {
+        "key": "complex",
+        "snapshot_table": "gold.industrial_complex_boundary"
+      }
+    },
+    {
+      "id": "gold-industrial-complex-boundary-served",
+      "type": "gold_table",
+      "title": "산업단지 경계 서빙본",
+      "description": "최신 산업단지 경계 판에 원장의 편집을 모두 적용한 모습이었다(호스트 Spark). 다각형 편집 접기 전환(W135) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 타일과 접기는 gold.industrial_complex_boundary 의 현재 행을 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ],
+      "unscheduled": "replaced"
+    },
+    {
+      "id": "gold-industrial-complex-boundary",
+      "type": "gold_table",
+      "title": "산업단지 경계 서빙본 (판을 쌓는 표)",
+      "description": "산업단지 경계 Silver 의 가장 새 판의 공식 경계에 지도 편집 원장의 적용되는 complex 편집을 모두 얹은 서빙본을 판을 쌓는 표로: 옛 gold.industrial_complex_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용이 바뀐 단지만 덧붙인다. 한 코드에 두 단지를 서빙하지 않는다(짓기의 막는 검사). 산업단지 타일 레인과 접기 레인이 이 표의 머리를 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "crates/foundation-publisher-silver/src/industrial_complex_boundary_served_stage.rs",
+        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-industrial-complex-boundary",
+      "to": "gold-industrial-complex-boundary",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/industrial_complex_boundary_served_stage.rs",
+        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "가장 새 판의 현재 공식 경계를 고정해 읽는다. 판이 바뀌면 표 전체를 다시 짓고 내용이 바뀐 단지만 덧붙인다."
+    },
+    {
+      "from": "silver-industrial-complex",
+      "to": "gold-industrial-complex-boundary",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/industrial_complex_boundary_served_stage.rs"
+      ],
+      "description": "단지마다 현재 행의 공식 코드를 경계에 붙인다(조인에서 빠지는 경계는 짓기를 멈춘다)."
+    },
+    {
+      "from": "silver-map-edit-ledger",
+      "to": "gold-industrial-complex-boundary",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/industrial_complex_boundary_served_stage.rs",
+        "crates/foundation-publisher-silver/src/map_edit_fold_stage.rs"
+      ],
+      "description": "complex 편집을 읽어 그 편집이 얹힌 원천 상태가 그대로일 때만 적용한다."
+    },
+    {
+      "from": "gold-industrial-complex-boundary",
+      "to": "complex-tiles",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/tile_assets.rs",
+        "orchestration/foundation_dagster/tile_lane.py"
+      ],
+      "description": "AWS 타일 레인 complex_tile_bake 가 머리의 현재 행 전체를 한 접두(all)로 굽고, 머리의 내용 지문을 입력 버전으로 본다."
+    },
+    {
+      "from": "gold-industrial-complex-boundary",
+      "to": "gold-map-edit-stale",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+      ],
+      "description": "접기 레인이 머리와 그 커밋이 기록한 고정값을 읽어 편집의 결과를 손님이 보는 대로 판정한다."
+    },
+    {
+      "from": "silver-industrial-complex-boundary",
+      "to": "gold-map-edit-stale",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs",
+        "crates/foundation-publisher-silver/src/industrial_complex_boundary_served_stage.rs"
+      ],
+      "description": "판정은 머리가 지어진 판을 그 고정값으로 읽는다."
+    },
+    {
+      "from": "silver-industrial-complex",
+      "to": "gold-map-edit-stale",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs",
+        "crates/foundation-publisher-silver/src/industrial_complex_boundary_served_stage.rs"
+      ],
+      "description": "판정은 머리가 지어진 단지 목록을 그 고정값으로 읽는다."
+    },
+    {
+      "from": "gold-industrial-complex-boundary",
+      "to": "silver-map-edit-ledger",
+      "relation": "anchors",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+      ],
+      "description": "원장 레인이 편집을 고정할 때 이 표를 편집의 판이 지어진 고정 스냅숏으로 읽는다. 머리가 아니라서 그 변화는 레인의 입력이 아니다(계약 pinned_reads)."
+    },
+    {
+      "from": "silver-industrial-complex-boundary",
+      "to": "silver-map-edit-ledger",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+      ],
+      "description": "원장 레인이 편집을 고정할 때 이 표를 편집의 판이 지어진 고정 스냅숏으로 읽는다. 머리가 아니라서 그 변화는 레인의 입력이 아니다(계약 pinned_reads)."
+    },
+    {
+      "from": "silver-industrial-complex",
+      "to": "silver-map-edit-ledger",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+      ],
+      "description": "원장 레인이 편집을 고정할 때 이 표를 편집의 판이 지어진 고정 스냅숏으로 읽는다. 머리가 아니라서 그 변화는 레인의 입력이 아니다(계약 pinned_reads)."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "gold_industrial_complex_boundary_versions_build",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The served industrial-complex boundaries as a table of appended row versions (W135; publisher build-industrial-complex-boundary-versions through run-gold-versions): gold.industrial_complex_boundary, the newest edition's current official boundaries joined to their complexes' codes with every applied complex edit of silver.map_edit_ledger (map_edit_fold_stage), computed whole by DuckDB inside the publisher and appended as the complexes whose row_digest changed, its commit recording its pins; no code is served twice (its blocking check). A complex's parts are in it with their hierarchy_level. Its readers are the complex tile lane, which alone leaves the parts out, the fold lane's judgment and the search names, which take each complex's place from it.",
+      "pipeline_graph_edges": [
+        "silver-industrial-complex-boundary-to-gold-industrial-complex-boundary",
+        "silver-industrial-complex-to-gold-industrial-complex-boundary",
+        "silver-map-edit-ledger-to-gold-industrial-complex-boundary"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved (a new boundary edition, a complex, an edit). That it is not behind them is the asset reconciler's lag."
+      }
+    },
+    {
+      "id": "complex_tile_bake",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The industrial-complex boundary tiles as the four tile assets on AWS (W135; publisher run-tile-step, tiles unit complex): one prefix, all, whose input version is gold.industrial_complex_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff, the merge gates it and the release publishes it and records the fold in the map-edit gateway.",
+      "pipeline_graph_edges": [
+        "gold-industrial-complex-boundary-to-complex-tiles"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when gold.industrial_complex_boundary moved; its lane's behind-inputs bound measures the lag."
+      }
+    }
+  ]
+}

@@ -17,7 +17,7 @@ rules:
       exclude:
         - /scripts/ci/docker-pull.sh
         # A developer's own machine, not CI.
-        - /products/gongzzang/infra/zitadel/init-zitadel.sh
+        - /apps/gongzzang/infra/zitadel/init-zitadel.sh
         # Fixture of another rule.
         - /tools/semgrep/rules/aws-credentials-stay-in-the-cli.sh
     # Only a line that starts with `#` is a comment: `$#` and `${x#y}` are code.
@@ -39,7 +39,7 @@ rules:
       exclude:
         - /scripts/ci/docker-pull.sh
         # A developer's own machine, not CI.
-        - /products/gongzzang/infra/zitadel/init-zitadel.sh
+        - /apps/gongzzang/infra/zitadel/init-zitadel.sh
         # Fixture of another rule.
         - /tools/semgrep/rules/aws-credentials-stay-in-the-cli.sh
     pattern-regex: (?m)^(?!\s*#).*\bdocker(?:[ \t]|\\\r?\n)+(?:-\S+(?:[ \t]|\\\r?\n)+)*(?:(?:buildx|image|builder)(?:[ \t]|\\\r?\n)+)?build\b(?:(?=(?:[^\n\\]|\\\r?\n|\\.)*--build-context)|(?!(?:[^\n\\;&|#]|\\\r?\n|\\.)*[ \t]\.(?:/(?!\S*\.\.)[\w./-]*)?[ \t]*(?:[;&|)#]|\r?$)))

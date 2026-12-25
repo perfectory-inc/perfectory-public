@@ -14,10 +14,10 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ENDPOINT_CATALOG = ROOT / "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
+ENDPOINT_CATALOG = ROOT / "contracts" / "public-source-endpoint-catalog.v1.json"
 # The task group and task of each building HUB dataset that is received.
-HUB_SOURCE = ROOT / "platforms/foundation-platform/datasets/sources/building-hub/source.yaml"
-OUTPUT = ROOT / "platforms/foundation-platform/docs/catalog/public-data-collection-catalog.md"
+HUB_SOURCE = ROOT / "datasets" / "sources" / "building-hub" / "source.yaml"
+OUTPUT = ROOT / "docs" / "catalog" / "public-data-collection-catalog.md"
 
 
 def load_json(path: Path) -> dict[str, Any]:

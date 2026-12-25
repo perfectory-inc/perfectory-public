@@ -23,9 +23,9 @@ rules:
       bare form fails only once the table holds a snapshot (2026-11-21, 2026-11-23).
     paths:
       include:
-        - /platforms/foundation-platform/**/*.rs
-        - /platforms/foundation-platform/**/*.sql
+        - /**/*.rs
+        - /**/*.sql
         - /tools/semgrep/rules/lakehouse-time-travel.rs
       exclude:
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs
+        - /crates/foundation-publisher-silver/src/duckdb_parquet_stage.rs
     pattern-regex: AT\s*\(\s*VERSION\s*=>\s*\{

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """One declared definition per dataset group; every listed artifact is generated from them.
 
-A definition file (a dataset folder's `platforms/foundation-platform/datasets/<layer>/<name>/dataset.definition.json`,
-or `platforms/foundation-platform/jobs/<group>.definition.json` for a group that is not a dataset; schema
+A definition file (a dataset folder's `datasets/<layer>/<name>/dataset.definition.json`,
+or `jobs/<group>.definition.json` for a group that is not a dataset; schema
 `scripts/catalog/definition.v1.schema.json`) holds every fact of one group of datasets: its
 pipeline-graph nodes (the Dagster asset keys), the graph edges into them (their `deps`), the jobs that
 materialize them (`aws_jobs`), and its by-PNU lane and published schemas. `platform.definition.json` holds what no group owns: each artifact's prose and
@@ -35,71 +35,71 @@ DEFINITION = "foundation-platform.definition.v1"
 PLATFORM_FILE = "platform.definition.json"
 SUFFIX = ".definition.json"
 
-JOBS = "platforms/foundation-platform/orchestration/jobs.v1.json"
-GRAPH = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json"
-R2 = "platforms/foundation-platform/config/r2-connections.contract.json"
-REGISTRY = "platforms/foundation-platform/contracts/schema-registry/registry.json"
+JOBS = "orchestration/jobs.v1.json"
+GRAPH = "docs/catalog/pipeline-graph.v1.json"
+R2 = "config/r2-connections.contract.json"
+REGISTRY = "contracts/schema-registry/registry.json"
 MAP = "docs/data-pipeline-map.md"
-ENDPOINTS = "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
-EXAMPLE = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json"
+ENDPOINTS = "contracts/public-source-endpoint-catalog.v1.json"
+EXAMPLE = "docs/catalog/pipeline-graph.v1.example.json"
 # The definitions that are not a dataset (repo overhaul v3): the platform file and every job group, in one flat folder.
-JOB_DEFINITIONS = "platforms/foundation-platform/jobs"
+JOB_DEFINITIONS = "jobs"
 # Where those were at older commits (`show` reads them): one flat folder, then the platform's own folder beside it.
-OLD_DEFINITIONS = ("platforms/foundation-platform/definitions", "platforms/foundation-platform/platform/definitions")
+OLD_DEFINITIONS = ("definitions", "platform/definitions")
 # A dataset is a folder (repo overhaul v3): its definition is the folder's dataset.definition.json, its group the
 # file's `group`.
-DATASETS = "platforms/foundation-platform/datasets"
+DATASETS = "datasets"
 DATASET_FILE = "dataset.definition.json"
-LANE_INDEX = "platforms/foundation-platform/config/by-pnu-lane-index.v1.json"
-NAMING = "platforms/foundation-platform/config/naming.contract.json"
+LANE_INDEX = "config/by-pnu-lane-index.v1.json"
+NAMING = "config/naming.contract.json"
 # What the Lakekeeper catalog holds: the tables of the components that have
 # switched, each lane's grants on them and the Bronze sources whose ledger rows move with those lanes.
-LAKEKEEPER = "platforms/foundation-platform/config/lakekeeper-declaration.v1.json"
+LAKEKEEPER = "config/lakekeeper-declaration.v1.json"
 LAKEKEEPER_SCHEMA = "foundation-platform.lakekeeper_declaration.v1"
-AWS = "platforms/foundation-platform/config/aws-platform.contract.json"
+AWS = "config/aws-platform.contract.json"
 # The Seoul front door's doors: the origin hostname a gateway is asked on behind CloudFront.
-CDN = "platforms/foundation-platform/config/cdn-front-door.contract.json"
+CDN = "config/cdn-front-door.contract.json"
 # The platform's public hostnames as the Gongzzang app and its tests read them (SSOT item 7): each
 # gateway's public_hostname from the connection contract and each door's origin_hostname, so no product file
 # writes a hostname.
-PLATFORM_HOSTS = "products/gongzzang/apps/web/lib/platform-hosts.json"
+PLATFORM_HOSTS = "apps/gongzzang/web/lib/platform-hosts.json"
 # The platform's public services, each with its one health read (coordinator 2026-12-19): what the edge probe asks
 # and what its alarms watch (infra/aws/edge-probe.tf), so a new public hostname is watched without a hand list and
 # one with no health declaration fails generating.
-PUBLIC_SERVICES = "platforms/foundation-platform/config/public-services.v1.json"
-DEPLOYS = "platforms/foundation-platform/config/worker-deploys.contract.json"
+PUBLIC_SERVICES = "config/public-services.v1.json"
+DEPLOYS = "config/worker-deploys.contract.json"
 # The listing filters Gongzzang's web draws (SSOT item 4): the listing contract's properties
 # that carry x-listing.filter, then the filter catalog's place attributes, the same ones the
 # platform's list takes in a CQL2 filter (/v1/listings/queryables).
-LISTING = "platforms/foundation-platform/config/listing.contract.json"
-FILTER_CATALOG = "platforms/foundation-platform/config/filter-catalog.contract.json"
-LISTING_FILTERS = "products/gongzzang/apps/web/lib/listings/listing-filters.json"
+LISTING = "config/listing.contract.json"
+FILTER_CATALOG = "config/filter-catalog.contract.json"
+LISTING_FILTERS = "apps/gongzzang/web/lib/listings/listing-filters.json"
 # The report vocabulary the report screens show (SSOT: the listing contract's x-listing.report, its codes and words,
 # once): Gongzzang's report form and Dawneer's queue read it; the OpenAPI publishes the codes alone.
-LISTING_REPORT_WEB = "products/gongzzang/apps/web/lib/listings/listing-report.json"
-LISTING_REPORT_CONSOLE = "consoles/dawneer/web/src/lib/listing-report.json"
+LISTING_REPORT_WEB = "apps/gongzzang/web/lib/listings/listing-report.json"
+LISTING_REPORT_CONSOLE = "apps/dawneer/web/src/lib/listing-report.json"
 # How many runs the console's run-now of a lane starts, for the lanes whose tables are cut into 시도 (sido_partitions.py).
-SIDO_LANES_CONSOLE = "consoles/dawneer/web/src/lib/sido-lanes.json"
+SIDO_LANES_CONSOLE = "apps/dawneer/web/src/lib/sido-lanes.json"
 # The lakehouse tables each job's run may touch: both ends of its edges that are tables.
 # The run carries its list (an AWS lane's environment, a host unit's 50-lakehouse-tables.conf drop-in), and the
 # publisher refuses any other table at its table loads and DuckDB relations (lakehouse-infrastructure AllowedTables).
-JOB_TABLES = "platforms/foundation-platform/orchestration/job-tables.v1.json"
+JOB_TABLES = "orchestration/job-tables.v1.json"
 JOB_TABLES_SCHEMA = "foundation-platform.job_tables.v1"
 # HUB family files: each entry is a Silver refresh lane whose definition is derived
 # here, as its table and source contracts are in Rust (lakehouse-domain `hub_lane_family`).
-FAMILY_CONTRACTS = "platforms/foundation-platform/contracts/lakehouse"
+FAMILY_CONTRACTS = "contracts/lakehouse"
 FAMILY_GLOB = "hub-lane-family-*.v1.json"
 LANE_INDEX_SCHEMA = "foundation-platform.by_pnu_lane_index.v1"
 # The R2 prefixes of every AWS lane (SSOT item 35), which tofu and the Dagster code location read: a lane states its own,
 # but a Silver refresh lane states none. Its are its source contract's, as the publisher compiles them in: the Bronze
 # sources of its release (`silver_refresh.roles`, else `source`) and the work/ prefix it hands its export through
 # (`handoff_prefix`), in the hand lane's contract whose `silver_refresh.lane` is its LANE, or every family entry's.
-COLLECT_PREFIXES = "platforms/foundation-platform/config/collect-lane-prefixes.v1.json"
+COLLECT_PREFIXES = "config/collect-lane-prefixes.v1.json"
 # The log groups the platform's read-only reader reads (contract reader; infra/aws check.tf, prod-check logs-query):
 # the log group of every service the AWS contract's reader.reads names and the Lakekeeper catalog's; a service that
 # declares a log group and is in neither reads nor withheld fails generating.
-READER_LOG_GROUPS = "platforms/foundation-platform/config/reader-log-groups.v1.json"
-LAKEKEEPER_PROD = "platforms/foundation-platform/config/lakekeeper-prod.contract.json"
+READER_LOG_GROUPS = "config/reader-log-groups.v1.json"
+LAKEKEEPER_PROD = "config/lakekeeper-prod.contract.json"
 SILVER_REFRESH = "run-silver-refresh"
 FAMILY_LANE = "hub-lane-family"
 
@@ -144,7 +144,7 @@ def kebab(name):
 # case, and the table name is filled from the Rust contract artifact, never written.
 TABLE_TYPES = ("silver_table", "gold_table", "intelligence_table")
 TABLE_FIELDS = ("table_name",)
-CONTRACTS_PATH = "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+CONTRACTS_PATH = "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 
 
 def table_ids(root):
@@ -317,15 +317,15 @@ def live_area(naming, key):
 # Where a runtime or its configuration spells a data bucket (SSOT item 40): each name must be one NAMING declares,
 # so a renamed or retired bucket fails here instead of at the first request.
 BUCKET_SPELLINGS = (
-    ("platforms/foundation-platform/crates/lane/src/runtime_environment.rs",
+    ("crates/lane/src/runtime_environment.rs",
      r'Self::\w+ => "([a-z0-9-]+-(?:prod|dev))"'),
-    ("platforms/foundation-platform/config/lakekeeper-prod.contract.json", r'"bucket": "([^"]+)"'),
-    ("platforms/foundation-platform/config/lakekeeper-canary.contract.json", r'"bucket": "([^"]+)"'),
+    ("config/lakekeeper-prod.contract.json", r'"bucket": "([^"]+)"'),
+    ("config/lakekeeper-canary.contract.json", r'"bucket": "([^"]+)"'),
     (AWS, r'"state_bucket": "([^"]+)"'),
-    ("platforms/foundation-platform/.env.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
-    ("platforms/foundation-platform/.env.local.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
+    (".env.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
+    (".env.local.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
 )
-WRANGLER_BUCKETS = ("platforms/foundation-platform/services/*/wrangler*.jsonc", r'"bucket_name": "([^"]+)"')
+WRANGLER_BUCKETS = ("apps/*/wrangler*.jsonc", r'"bucket_name": "([^"]+)"')
 
 
 def bucket_spellings(root):
@@ -378,7 +378,7 @@ def naming_problems(root, documents):
     }
     onbid = "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
     consumers[f"{onbid} media.object_prefix"] = (
-        read_json(root / "platforms/foundation-platform" / onbid)["media"]["object_prefix"] + "/")
+        read_json(root / onbid)["media"]["object_prefix"] + "/")
     aws = aws_contract(root)
     for lane, entry in aws["collect"]["lanes"].items():
         for index, prefix in enumerate(entry.get("write_prefixes", [])):
@@ -567,7 +567,7 @@ def writes_tables(job, edges, tables):
 
 # The node id suffix of a current table in the declaration; the table name is the artifact's.
 CURRENT_SUFFIX = "#current"
-CONTRACT_ARTIFACT = ROOT / "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+CONTRACT_ARTIFACT = ROOT / "contracts" / "lakehouse" / "industrial_complex_lakehouse_contracts.json"
 
 
 def current_tables(tables):
@@ -650,7 +650,7 @@ def service_grants(aws, held, current_of, platform_root=None):
     declaration and is never a hand list; a versioned table's current table comes with it. Select only:
     no service writes a table. Refuses a table the catalog does not hold (the service could not read it) and a field
     its contract lacks."""
-    platform_root = platform_root or ROOT / "platforms" / "foundation-platform"
+    platform_root = platform_root or ROOT
     grants = {}
     for name, service in sorted(aws.items()):
         if not (isinstance(service, dict) and "catalog_principal" in service and "reads" in service):
@@ -731,7 +731,7 @@ def derived(root, documents, renderers_root=None):
         PLATFORM_HOSTS: dump(hosts),
         PUBLIC_SERVICES: dump(public_services(hosts, read_json(root / DEPLOYS), aws)),
         LISTING_FILTERS: dump(listing_filters(read_json(root / LISTING), read_json(root / FILTER_CATALOG),
-                                              root / "platforms" / "foundation-platform")),
+                                              root)),
         LISTING_REPORT_WEB: dump(listing_report(read_json(root / LISTING))),
         LISTING_REPORT_CONSOLE: dump(listing_report(read_json(root / LISTING))),
         SIDO_LANES_CONSOLE: dump(sido_lanes(aws, documents[JOBS])),
@@ -892,7 +892,7 @@ def read_definitions(root):
 # declared table, whose newest build it composes through, and the code snapshots, whose newest a current build was made
 # from. Every export that composes PNUs through it reads them, so each is an edge of its job.
 CROSSWALK_INPUTS = ("silver-sigungu-crosswalk", "silver-legal-dong-code")
-CROSSWALK_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+CROSSWALK_VIA = "crates/foundation-publisher-silver/src/sigungu_crosswalk.rs"
 
 
 def crosswalk_reads(target, status):
@@ -974,7 +974,7 @@ def family_definitions(contracts):
                     "relation": "feeds",
                     # As the lane's source edge: its table is a contract until the family run lands it.
                     "status": "partial",
-                    "via": ["platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"],
+                    "via": ["crates/foundation-publisher-silver/src/sigungu_crosswalk.rs"],
                     "description": ("The export composes each PNU through the 시군구 crosswalk of "
                                     "silver.legal_dong_code_change, proven against its history since the "
                                     "build."),

@@ -40,11 +40,11 @@ import time
 from pathlib import Path
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
+CONTRACT = ROOT / "config" / "aws-platform.contract.json"
 LOOKBACK = 10
 # Runs listed to find LOOKBACK verdicts: main-health.yml's runs after a gating run that did not fail watch nothing,
 # so verdicts sit among runs without one.

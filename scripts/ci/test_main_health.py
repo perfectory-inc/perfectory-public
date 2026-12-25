@@ -213,7 +213,7 @@ class SelectorAnswerTest(unittest.TestCase):
     """A red job is blamed on what that job reads, not on what its workflow reads."""
 
     def test_a_job_answers_for_itself(self) -> None:
-        changed = {"consoles/dawneer/web/src/main.tsx"}
+        changed = {"apps/dawneer/web/src/main.tsx"}
         self.assertIs(mh.selector_answer("ci.yml", "dawneer", changed), True)
         self.assertIs(mh.selector_answer("ci.yml", "identity", changed), False)
         self.assertIs(mh.selector_answer("ci.yml", "repo", changed), True)  # every change runs it

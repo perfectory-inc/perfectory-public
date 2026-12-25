@@ -1,0 +1,44 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "outbox-catalog-event-fanout",
+  "assets": [
+    {
+      "id": "outbox-catalog-event-fanout",
+      "type": "serving_surface",
+      "status": "waiting",
+      "owner": "foundation-platform",
+      "title": "카탈로그 변경 전달",
+      "description": "카탈로그 변경 이벤트를 제품 수신기로 전달한다.",
+      "evidence_refs": [],
+      "runtime_bindings": [
+        {
+          "kind": "outbox_scope",
+          "value": "catalog"
+        }
+      ],
+      "surface_kind": "outbox_event"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "industrial-complex-gold-pointer-publish",
+      "to": "outbox-catalog-event-fanout",
+      "relation": "emits",
+      "status": "implemented",
+      "via": [
+        "publish-industrial-complex-gold-pointer"
+      ]
+    },
+    {
+      "from": "serving-industrial-complex",
+      "to": "outbox-catalog-event-fanout",
+      "relation": "emits",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/industrial_complex_canonical_load.rs"
+      ],
+      "description": "정본 적재가 단지 행을 넣거나 고칠 때 같은 트랜잭션에서 catalog.outbox_event 에 사건을 쓴다. AWS 의 outbox 중계가 그 적재 뒤에 돈다."
+    }
+  ]
+}

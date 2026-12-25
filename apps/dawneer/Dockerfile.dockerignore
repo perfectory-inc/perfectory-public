@@ -1,0 +1,9 @@
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!packages
+!apps/dawneer
+**/node_modules
+**/dist
+**/target

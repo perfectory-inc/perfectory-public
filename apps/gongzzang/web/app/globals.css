@@ -1,0 +1,16 @@
+@import "tailwindcss";
+@import "@gongzzang/ui/tokens";
+
+/* Tailwind reads class names from the folder the build runs in, this app: the shared components sit outside it. */
+@source "../../packages/ui";
+
+html {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  /* Pretendard 600 의 무게감 유지를 위한 antialias */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* A Korean word breaks at its spaces, not between any two of its letters. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}

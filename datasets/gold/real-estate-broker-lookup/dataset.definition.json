@@ -1,0 +1,139 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "real-estate-broker-lookup",
+  "aws_jobs": [
+    {
+      "id": "real_estate_broker_lookup_load",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "Load the broker sign-up roster as its AWS lane (config/aws-platform.contract.json collect.lanes, load-real-estate-broker-lookup, handover none): pin the heads of silver.real_estate_broker_office and silver.real_estate_broker_member in the Lakekeeper catalog, take the offices with a Silver row at or after the last load's watermark (every office on the first load, the declared exception), read their current rows by the contracts' newest-per-key rule, place each office by its 지번 address, else its road address, through the place-identity resolver and give its PNU the place id of gold.place_id_bridge (an office it cannot place is loaded with no place id and the reason), and in one transaction a batch retire those offices' roster rows, insert their current rows into member.real_estate_broker_office and member.real_estate_broker_member of the AWS ledger (the member service's copy of the roster) and record the batch in member.real_estate_broker_lookup_load (`changed`); with no changed office it writes nothing (`unchanged`), and while a broker Silver table holds no snapshot it waits (`waiting`). foundation-api answers the Gongzzang sign-up's one-person check from it (POST /internal/real-estate-brokers/verify). Started when either broker Silver lane changed its table. The roster is not the record: its first run on AWS loads every office from Silver, and no rows moved from the host. A stopped run keeps its committed batches and the next goes on.",
+      "pipeline_graph_edges": [
+        "silver-real-estate-broker-office-to-serving-real-estate-broker-lookup",
+        "silver-real-estate-broker-member-to-serving-real-estate-broker-lookup",
+        "silver-legal-dong-code-change-to-serving-real-estate-broker-lookup",
+        "silver-legal-dong-code-current-to-serving-real-estate-broker-lookup",
+        "silver-legal-dong-code-to-serving-real-estate-broker-lookup",
+        "silver-parcel-boundary-to-serving-real-estate-broker-lookup",
+        "gold-place-id-registry-to-serving-real-estate-broker-lookup",
+        "silver-building-register-title-to-serving-real-estate-broker-lookup",
+        "gold-place-id-bridge-to-serving-real-estate-broker-lookup"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": 72,
+        "basis": "both broker Silver lanes take a new national file every day and offices change every day; its first change on AWS is its first load."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "serving-real-estate-broker-lookup",
+      "type": "serving_group",
+      "title": "중개사 가입 확인 명부",
+      "description": "공짱 회원 가입이 중개사 한 사람(이름 + 자격증번호 또는 사무소 등록번호)을 확인하는 비공개 명부. 두 중개업 Silver 에서 바뀐 사무소만 싣고, 덧붙이기만 한다(물린 행은 물린 적재를 든다). foundation-api 가 서비스 주체에게만 일치·불일치로 답하고 사람 목록은 내주지 않는다.",
+      "status": "schema_defined",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "migrations/20261112090000_a_broker_sign_up_is_checked_against_the_roster.sql",
+        "migrations/20261223203000_a_roster_office_carries_its_address_and_place.sql"
+      ],
+      "tables": [
+        "member.real_estate_broker_office",
+        "member.real_estate_broker_member",
+        "member.real_estate_broker_lookup_load"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-real-estate-broker-office",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "load-real-estate-broker-lookup"
+      ],
+      "description": "바뀐 사무소의 현재 행(상호·상태·대표자·전화·주소)을 명부에 싣고, 주소를 해석기로 놓아 place_id·동·층·호를 붙인다."
+    },
+    {
+      "from": "silver-real-estate-broker-member",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "load-real-estate-broker-lookup"
+      ],
+      "description": "바뀐 사무소의 소속 인원 전부(이름·종별·자격증번호·직위)를 명부에 싣는다."
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each changed office by its address (the run's table list refuses a read no edge names)."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 핀으로 읽어 바뀐 사무소의 주소를 놓는다."
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it reads each changed office's address names."
+    },
+    {
+      "from": "silver-parcel-boundary",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: an office's 지번 address is placed on a served parcel."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/gold_versions_support.rs"
+      ],
+      "description": "어느 필지 판으로 자리를 찾을지 장소 표의 머리에서 읽는다. 줄은 읽지 않으므로 이 표가 바뀌어도 다시 돌지 않는다."
+    },
+    {
+      "from": "silver-building-register-title",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_title at its pinned snapshot: an office's road address is placed through the titles on its road."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_id_join.rs"
+      ],
+      "description": "사무소가 놓인 PNU 의 place_id 를 이 표에서 읽는다(place_id_join, 다리 표의 한 독자)."
+    }
+  ]
+}

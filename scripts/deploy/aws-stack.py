@@ -94,11 +94,11 @@ import urllib.error
 from typing import Callable
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PLATFORM = ROOT / "platforms" / "foundation-platform"
+PLATFORM = ROOT
 CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
 # The catalog grants generated from each service's `reads` (scripts/catalog/declared_definitions.py service_grants).
 DECLARATION = PLATFORM / "config" / "lakekeeper-declaration.v1.json"

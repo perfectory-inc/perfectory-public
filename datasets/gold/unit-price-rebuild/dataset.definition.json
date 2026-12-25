@@ -1,0 +1,145 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "gold-unit-price-rebuild",
+  "aws_jobs": [
+    {
+      "id": "gold_unit_price_versions_build",
+      "dagster_group": "gold",
+      "description": "Unit price Gold as a table of appended row versions (publisher build-unit-price-versions): gold.unit_official_price, keyed by (pnu, building_id), computed by DuckDB inside the publisher on the shared Gold versions driver (kind_versions_build UNIT_PRICE_BUILD; unit_price_stage: the registers placed once by the building panel's evidence rule, the unit prices' current rows (each (unit, reference date)'s newest vintage) spooled by the 시도 of the PNU each unit is served under, each 시도 built a 시군구 at a time) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS, never a shadow (Serves::Table): the prices and the parcels at their heads, the registers pinned to the build of the building profile (gold.building_profile), whose newest commit records the register snapshots it read (pins_from: both documents place a unit under one PNU); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.unit_price left in Basin. Nothing to do when its inputs and code are the base commit's; otherwise every row is built (the reading is the cost) and only the changed keys are appended. A new price vintage (the newest composition id among the current prices, recorded with each commit) explains a change of any size; a build in which more than max_price_history_shrink_fraction of the current units would keep fewer price records is refused before anything is appended. It starts no Spark session. The unit-price lane's AWS bake (by_pnu_unit_price_bake) reads this table, once the building lane it follows serves a building profile built from the same register snapshots (W129).",
+      "started_by": "inputs",
+      "pipeline_graph_edges": [
+        "gold-place-id-registry-to-gold-unit-official-price",
+        "silver-building-register-title-to-gold-unit-official-price",
+        "silver-building-register-unit-to-gold-unit-official-price",
+        "silver-unit-official-price-to-gold-unit-official-price",
+        "silver-legal-dong-code-change-to-gold-unit-official-price",
+        "gold-building-profile-to-gold-unit-official-price",
+        "gold-place-id-bridge-to-gold-unit-official-price"
+      ],
+      "commits": "at_end",
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
+      },
+      "disk_max": "8G"
+    }
+  ],
+  "assets": [
+    {
+      "id": "gold-unit-price",
+      "type": "gold_table",
+      "title": "호 공시가격 by-PNU 패널",
+      "description": "PNU의 건물마다 그 건물이 싣는 호들의 공시가격 이력. 건물에 연결되지 않은 호는 nil UUID 행에 모인다. 건물 패널과 떨어져 있어 가격 판은 건물 행을 건드리지 않는다. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고, 같은 칸은 AWS 판 표 gold.unit_official_price 이 짓는다. 표는 R2 에 남아 있다.",
+      "status": "implemented",
+      "unscheduled": "replaced",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ]
+    },
+    {
+      "id": "gold-unit-official-price",
+      "type": "gold_table",
+      "title": "호 공시가격(판을 쌓는 표)",
+      "description": "PNU·건물마다 그 건물에 놓인 호들의 공시가격 이력을 판을 쌓는 표로: gold.unit_price 의 칸에 version_seq·row_state 를 더해 바뀐 (pnu, building_id) 의 행만 덧붙인다. 현재 행은 키마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 키는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 이름은 새 이름(호 공시가격)이다. AWS 에서 짓고(B5 W136), 표제부·전유부는 건물 프로필이 지은 판에 핀한다. 호 공시가격 레인의 AWS 굽기(by_pnu_unit_price_bake)가 따라가는 건물 레인과 함께 이 표를 읽는다(W129). Lakekeeper 카탈로그의 표다: 빠져 있던 동안 빌드 레인에는 쓰기 권한이 없었다(W129 에서 바로잡음).",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "crates/foundation-publisher-silver/src/unit_price_stage.rs",
+        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-building-register-title",
+      "to": "gold-unit-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/unit_price_stage.rs"
+      ],
+      "description": "표제부의 현재 행이 건물이다: 키·PNU·카탈로그 id(UUIDv8). 근거 있는 링크가 가리키는 건물의 PNU 아래에 호를 둔다."
+    },
+    {
+      "from": "silver-building-register-unit",
+      "to": "gold-unit-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/unit_price_stage.rs"
+      ],
+      "description": "전유부의 현재 행이 호다. 건물 링크는 인계 계약의 근거 규칙(building-unit-handoff.json)을 통과할 때만 선다; 아니면 호는 자기 PNU 아래 nil 건물로 간다(building_unit_placement, 건물 패널과 같은 규칙)."
+    },
+    {
+      "from": "silver-unit-official-price",
+      "to": "gold-unit-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/unit_price_stage.rs"
+      ],
+      "description": "가장 새 vintage 의 배치 하나를 읽는다; 한 vintage 에 배치가 여럿이면 표가 붙인 순서(적재 원장·스냅숏 시각)의 마지막이다. 기준일 최신 순으로 호마다 접는다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "gold-unit-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_id_join.rs"
+      ],
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "gold-unit-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/unit_price_stage.rs"
+      ],
+      "description": "법정동 코드 변경: 대장 행의 PNU 를 서빙 필지의 코드로 맞춘다(renumbering)."
+    },
+    {
+      "from": "gold-building-profile",
+      "to": "gold-unit-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "표제부·전유부는 건물 프로필의 가장 새 빌드 커밋이 읽은 스냅숏에 핀한다(gold-panel-rebuild.contract.json pins_from 의 건물 Gold 의 판 표): 두 문서가 한 호를 같은 PNU 아래에 둔다. 표의 데이터가 아니라 그 커밋이 적은 핀을 읽는다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-unit-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_id_join.rs",
+        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "the place id of each parcel the build serves, read from the bridge's current rows (place_id_join; the build names the bridge among its inputs and pins it)"
+    },
+    {
+      "from": "gold-unit-official-price",
+      "to": "unit-price-by-pnu-section-packs",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
+      ],
+      "description": "호 공시가격 레인의 AWS 굽기(by_pnu_unit_price_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129). 건물 레인이 서빙하는 건물 Gold 와 같은 대장 스냅숏으로 지은 스냅숏만 굽고, 아니면 기다린다."
+    }
+  ],
+  "asset_checks": [
+    {
+      "asset": "gold-unit-price",
+      "check": "rows_valid_per_sido",
+      "blocking": false
+    }
+  ]
+}

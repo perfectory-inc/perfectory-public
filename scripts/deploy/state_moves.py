@@ -22,7 +22,7 @@ import sys
 import uuid
 from typing import Callable
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 
 DECLARES = re.compile(r'^(resource|module) "([^"]+)"(?: "([^"]+)")? \{', re.MULTILINE)

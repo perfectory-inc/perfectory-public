@@ -823,19 +823,19 @@ fn foundation_node_suite_plan_is_owned_by_verify_ssot() {
     assert_eq!(plans.len(), 4);
     assert_eq!(
         plans[0].current_dir,
-        PathBuf::from("platforms/foundation-platform/services/foundation-profile-gateway")
+        PathBuf::from("apps/edge/foundation-profile-gateway")
     );
     assert_eq!(
         plans[1].current_dir,
-        PathBuf::from("platforms/foundation-platform/services/foundation-by-pnu-gateway")
+        PathBuf::from("apps/edge/foundation-by-pnu-gateway")
     );
     assert_eq!(
         plans[2].current_dir,
-        PathBuf::from("platforms/foundation-platform/services/foundation-tile-gateway")
+        PathBuf::from("apps/edge/foundation-tile-gateway")
     );
     assert_eq!(
         plans[3].current_dir,
-        PathBuf::from("platforms/foundation-platform/services/foundation-map-edit-gateway")
+        PathBuf::from("apps/edge/foundation-map-edit-gateway")
     );
     for plan in &plans {
         assert_eq!(

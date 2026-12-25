@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the AWS code location's Dagster tests (of platforms/foundation-platform/orchestration/tests: test_dagster_*.py, and
+# Runs the AWS code location's Dagster tests (of orchestration/tests: test_dagster_*.py, and
 # in any other file the tests that skip where Dagster is not installed, scripts/ci/dagster_only_tests.py)
 # with the Dagster the location runs: an image of the same Python base, installed from the location's CI lock
 # (orchestration/deploy/requirements-ci.txt: the hashed lock Dockerfile.aws installs, requirements-aws.txt, held as a
@@ -29,7 +29,7 @@ log="$work/tests.log"
 trap 'rm -rf "$work" 2>/dev/null || true' EXIT
 
 # The location image's own base, read from Dockerfile.aws so the two cannot drift.
-dagster_dir=platforms/foundation-platform/orchestration/deploy
+dagster_dir=orchestration/deploy
 base="$(sed -n 's/^FROM \(python:[^ ]*\)$/\1/p' "$dagster_dir/Dockerfile.aws" | tail -1)"
 if [ -z "$base" ]; then
   echo "foundation-dagster-aws: no final python base in $dagster_dir/Dockerfile.aws" >&2
@@ -41,7 +41,7 @@ FROM $base
 COPY requirements-ci.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt && rm /tmp/requirements.txt
 DOCKERFILE
-docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dockerfile" ./platforms/foundation-platform/orchestration/deploy
+docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dockerfile" ./orchestration/deploy
 echo "foundation-dagster-aws: image ready in ${SECONDS}s"
 (cd platforms/foundation-platform && python3 "$ROOT/scripts/ci/dagster_only_tests.py" orchestration/tests) >"$work/tests"
 mapfile -t tests <"$work/tests"
@@ -70,7 +70,7 @@ mkdir -p "$work/base" "$work/out"
 git archive "$base" platforms/foundation-platform scripts | tar -x -C "$work/base"
 python3 "$work/base/scripts/catalog/declared_definitions.py" generate --root "$work/base" >/dev/null
 # Each tree's dg project where its dg.toml is (a move of the location moves it).
-project=platforms/foundation-platform/orchestration
+project=orchestration
 base_project=.
 for candidate in "$project/dagster" "$project"; do
   if [ -f "$work/base/$candidate/dg.toml" ]; then

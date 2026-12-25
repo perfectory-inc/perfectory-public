@@ -1,0 +1,1254 @@
+{
+  "definition": "foundation-platform.definition.v1",
+  "$comment": "public-repository-safety: reviewed-runtime-coordinate-inputs (the configured extents of the artifacts below, not places)",
+  "artifacts": {
+    "orchestration/jobs.v1.json": {
+      "schema_version": "foundation-platform.orchestration_jobs.v1",
+      "description": "Every data job (SSOT 19, 2026-12-16): each is an AWS lane's job (aws_jobs), run by the AWS Dagster code location (orchestration/foundation_dagster), with the pipeline-graph edges it carries out (its lineage, read from docs/catalog/pipeline-graph.v1.json). Where and how a lane runs (its task, image, schedule, inputs) is config/aws-platform.contract.json collect.lanes; this list holds what the job is. The host's job list, its Airflow DAGs, host Dagster and systemd units were deleted with the host (SSOT 19).",
+      "commits_means": "When a run commits what it writes. at_end: one commit when the run finishes, so a run stopped midway loses all its work. as_it_goes: it commits file by file, table by table or pack by pack, or writes nothing a stop could lose, so a stopped run loses at most the unit in progress and its next run continues. nothing (or absent): the job only reads, the start of each edge it carries. A load whose job commits as it goes runs on Fargate Spot and one that commits at the end on demand (collect_lane.run_tags, W136): orchestration/tests/test_aws_run_capacity.py refuses an as_it_goes load nothing shows to resume.",
+      "disk_max_means": "The most its DuckDB stage holds on the task's disk: the stage opens only where that fits.",
+      "expected_outcome_means": "What a job is expected to produce, beside whether its unit succeeded. Every job is held to `done`: a run or check that ended `changed` or `unchanged` within one schedule period plus its time and wait limits and an hour (or `done_within_hours`, when longer), so a job that only waits, is skipped, is refused its pool, fails or is never started is reported. `changes_within_hours` is how long it may go without a run that ended `changed`, with its `basis` (the provider's release cadence of contracts/public-source-endpoint-catalog.v1.json and what was measured); null names why no change is owed (`no_change_bound_reason`). The scheduler's runner appends every outcome it says to the outcome ledger (scripts/deploy/job_units.py OUTCOMES); the asset reconciler compares it with these bounds (scripts/ops/job_outcomes.py, job-outcomes.prom) and the foundation-job-outcomes rules call the job's owner with its runbook. orchestration/tests/test_job_outcomes.py refuses a job without it."
+    },
+    "docs/catalog/pipeline-graph.v1.json": {
+      "schema_version": 2,
+      "generated_at_utc": "2026-09-12T00:00:00Z",
+      "owner": "foundation-platform",
+      "viewer_policy": {
+        "canonical_store": "foundation-platform",
+        "ui_state_store": "product-viewer"
+      },
+      "status_policy": "implemented는 코드 경로의 존재만 뜻한다. 운영 성공·배포 완료는 runtime 증거로 판단한다.",
+      "migration_notes": [
+        "v1의 원천별 수집·변환 작업 노드는 원천 그룹과 via로 합쳤다. 운영 조회에 쓰이는 노드 ID와 runtime_bindings는 보존했다.",
+        "silver.building_footprints와 JUSO 변환은 계약·생산자가 없어 제거했다.",
+        "canonical-silver-gold-live-write 및 postgis-mirror-and-dlq-schema의 과거 정적 차단 상태는 최신 계약·마이그레이션·runtime 증거로 대체한다.",
+        "vworldkr__industrial_complex_profile·industrial_complex_boundary 및 ILIS 주소 근거는 실제 생산 코드에서 확인한 연결이다. 다른 sandan 원천까지 연결되었다고 추정하지 않는다.",
+        "gold.building_panel·gold.parcel_panel의 by-PNU 서빙 내보내기를 서빙 접점 노드로 추가했다. 이제 가드가 연결성(비-contract_only 표는 생산자·소비자 각 1개 이상)을 강제한다.",
+        "지역 코드 변경의 정본은 silver.legal_dong_code_change 하나다. Wave 1 의 법정동코드 등록부와 저장된 시군구 대응표는 폐기했다: 읽는 곳이 없었고 운영 카탈로그에 표가 없었다. 시군구 대응표는 변경표의 view 이며 투영 파일이 그 파일 형태다."
+      ],
+      "nodes": null,
+      "edges": null
+    },
+    "config/r2-connections.contract.json": {
+      "schema_version": 2,
+      "provider": "cloudflare-r2",
+      "environment": "production",
+      "purpose": "Non-secret R2 connection metadata and environment-key contract for Foundation Platform.",
+      "profile_gateway": {
+        "worker_name": "foundation-profile-gateway",
+        "public_hostname": "api.perfectory.io",
+        "public_hostname_aliases": [],
+        "connection": "lakehouse",
+        "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
+        "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
+        "public_base_url_env": "FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL",
+        "compatibility_date": "2026-04-26",
+        "object_key": {
+          "root": "serving/industrial_complex/profile",
+          "artifact_id_pattern": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+          "suffix": ".json"
+        },
+        "cors": {
+          "grammar": "comma-separated-serialized-http-origins-v1",
+          "allow_wildcard": false,
+          "accepted": [
+            "https://app.example.test",
+            " http://localhost:3000 , https://app.example.test "
+          ],
+          "rejected": [
+            "*",
+            "file:///tmp/app",
+            "https://app.example.test/path"
+          ]
+        },
+        "content_type": "application/json; charset=utf-8",
+        "cache_control": "public, max-age=31536000, immutable"
+      },
+      "parcel_by_pnu_gateway": {
+        "worker_name": "foundation-parcel-gateway",
+        "public_hostname": "api.perfectory.io",
+        "public_hostname_aliases": [],
+        "connection": "lakehouse",
+        "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
+        "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
+        "load_token_binding": "FOUNDATION_PLATFORM_LOAD_TOKEN",
+        "public_base_url_env": "FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL",
+        "compatibility_date": "2026-04-26",
+        "placement": {
+          "region": "aws:ap-northeast-1"
+        },
+        "placement_reason": "the same bucket and the same Korean traffic as the building gateway (building_by_pnu_gateway.placement_reason, measured 2026-10-06): an R2 read is ~40 ms at Tokyo against ~190 ms at LAX. Placement travels with the uploaded version, so the parcel Worker's code phase rolls it out and back like any other change",
+        "version_metadata_binding": "FOUNDATION_PLATFORM_WORKER_VERSION",
+        "version_header": "Foundation-Worker-Version",
+        "version_header_reason": "as the building gateway's",
+        "cpu_limit_ms": 50,
+        "cpu_limit_reason": "as the building gateway's (Workers Paid): an explicit limit of the contract's",
+        "object_key": {
+          "root": "serving/parcels/by-pnu",
+          "generation_dir_pattern": "v[1-9][0-9]{0,17}",
+          "patch_dir_pattern": "p[1-9][0-9]{0,17}",
+          "pnu_pattern": "[0-9]{10}[1289][0-9]{8}",
+          "suffix": ".json",
+          "manifest_object": "serving/parcels/by-pnu/manifest.json",
+          "manifest_history_dir": "serving/parcels/by-pnu/manifest-history"
+        },
+        "request_path": {
+          "prefix": "/v1/parcels/by-pnu/",
+          "capabilities": "/v1/parcels/by-pnu/_capabilities",
+          "accepted_queries": []
+        },
+        "cors": {
+          "grammar": "comma-separated-serialized-http-origins-v1",
+          "allow_wildcard": false,
+          "accepted": [
+            "https://app.example.test",
+            " http://localhost:3000 , https://app.example.test "
+          ],
+          "rejected": [
+            "*",
+            "file:///tmp/app",
+            "https://app.example.test/path"
+          ]
+        },
+        "content_type": "application/json; charset=utf-8",
+        "cache_control": "public, max-age=3600, s-maxage=60",
+        "manifest_cache_control": "no-cache, max-age=0",
+        "manifest_edge_cache_seconds": 60,
+        "pack_only": true,
+        "pack_only_reason": "the section-pack bake no longer writes the per-PNU objects, so after a pack bake they hold an older document and are no rollback lever; the Worker answers from packs or not at all, and a rollback publishes the previous pack state (the publish command with ROLLBACK_TO_PREVIOUS_PACK_STATE), never objects. The objects stay in R2 untouched: deleting them is an owner decision, no sooner than 30 days after this cut-over deployed (append-only)",
+        "section_packs": {
+          "root": "serving/parcels/packs",
+          "sections": [
+            "documents",
+            "places"
+          ],
+          "anchor_section": "documents",
+          "index_sections": [
+            "places"
+          ],
+          "index_sections_reason": "The PNU alias door (PR 6): a document is packed under its place's birth unit and keyed by its place, so a request that names a PNU first reads the PNU's places entry ({place_id, place_unit}, under the PNU's own dong, keyed by the PNU) from the parcel lane's newest state, then the documents of that place. It is baked from the same gold.parcel_panel rows in the same run and generation as the parcel documents (both columns are the one resolver's), so every PNU the parcel lane serves is reachable by every lane's Worker. An index section is never joined into a document and holds no document of its own; a superseded PNU has no entry yet (cleanup ledger)",
+          "sections_reason": "the parcel document is already one joined document per PNU (zonings, price, characteristics, forest ledger, transfer history, land rights), and the building lane showed that the Worker must hand out the stored member as it is rather than join fragments per request; one section holds it whole",
+          "preview_binding": "FOUNDATION_PLATFORM_PARCEL_PACK_PREVIEW",
+          "preview_worker": {
+            "wrangler_env": "preview",
+            "worker_name": "foundation-parcel-gateway-preview",
+            "public_hostname": "catalog-preview.perfectory.io"
+          }
+        }
+      },
+      "parcel_media": {
+        "purpose": "content-addressed 미디어(경매·공매 공용, 내용해시 write-once)를 공개 서빙한다. 파일명이 곧 내용해시라 immutable·1년 캐시·egress 0 이고, 필지 엣지(api.perfectory.io/media, 판 없이)에서 해시 규칙 하나로 서빙한다(새 호스트·새 버킷 없음 — parcel_by_pnu_gateway 가 이미 바인딩한 lakehouse 버킷의 media/ 를 읽기만 한다 — 미디어 저장소 하나: display/sha256(서빙하는 원본), document/sha256(법원 매각물건명세서, §6-3); received/ 는 서빙하지 않는다). 사진의 표시 크기는 볼 때 엣지에서 원본으로부터 만든다(display). SSOT: 미디어 키·형식 판정 = foundation-shared-kernel media.rs, 쓰기 접두어 = data-go-kr-onbid.contract.json media.object_prefix(media).",
+        "lane": "parcel",
+        "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
+        "path_pattern": "media/(?:display/sha256/[0-9a-f]{64}\\.(?:jpg|png|gif|webp|avif|pdf|hwp|hwpx)|document/sha256/[0-9a-f]{64}\\.pdf)",
+        "cache_control": "public, max-age=31536000, immutable",
+        "$marked": "고객 매물 사진(naming media.listing_photo)은 게시된 매물이 이름하는 동안만, 줄인 크기로만 공개 서빙한다. 주소는 `/<sized_prefix><옵션>/<사진 키>`(옵션은 display 와 같은 글)이고, 게이트웨이가 저장된 사진을 볼 때 줄여 낸다. 저장된 파일 자체는 바깥에 내지 않는다. 매물 서비스가 게시된 판의 사진마다 빈 표시 객체(marker_prefix + 같은 파일 이름, naming media.listing_photo_public)를 두고, 어떤 공개 판도 그 사진을 이름하지 않게 되면(닫음·고침·지우기) 표시를 지운다. 게이트웨이는 엣지 캐시에 없을 때만 표시를 확인한다(보는 횟수마다 R2 읽기가 늘지 않게). 표시나 사진을 지운 곳은 그 키를 사진 purge 큐(AWS 계약 listing_api.photo_purge)에 넣고, 매물 API 가 줄인 크기마다의 URL 을 존 캐시에서 바로 지운다. 그래서 엣지는 길게 두고(s-maxage), 브라우저는 매번 재검증하며(max-age=0, ETag), 앞문 CloudFront 는 이 경로를 캐시하지 않는다(지울 수 없는 캐시를 두지 않는다). 게시 전·비공개 사진은 매물 API 의 짧은 수명 서명 GET 으로만 본다.",
+        "marked": {
+          "path_pattern": "media/listing-photo/sha256/[0-9a-f]{64}\\.(?:jpg|png|webp)",
+          "folder": "listing-photo",
+          "marker_prefix": "media/listing-photo/public/",
+          "sized_prefix": "media/sized/",
+          "cache_control": "public, max-age=0, s-maxage=31536000"
+        },
+        "$max_source_pixels": "받은 이미지를 디코딩하기 전에 거부하는 픽셀 상한(압축 폭탄; 실측 최대 원본 4000×3000 = 12 MP). 저장소가 BMP·TIFF 의 PNG 표시 원본을 만들 때 쓴다. 예전에는 renditions 안에 있었다.",
+        "max_source_pixels": 50000000,
+        "$display": "화면의 사진 크기는 볼 때 엣지에서 원본으로부터 만든다: Cloudflare 이미지 변환의 URL 꼴 `/cdn-cgi/image/width=<폭>,fit=scale-down,format=<형식>,metadata=none/media/display/sha256/<해시>.<확장자>`, 존 perfectory.io 의 사진 호스트(앞문의 원천 catalog-origin.perfectory.io 와 미리보기 호스트)에서. 이 목록이 셋을 정한다: 웹의 URL 만들기 하나(photo-src.ts, edge-contract.test.ts 가 대조), infra/cdn 의 존 설정(변환 켜기·허용 원천)과 WAF 규칙(이 폭 × 형식의 옵션 접두사만 /cdn-cgi/image/ 를 지난다: 한 달의 고유 변환 ≤ 본 원본 × 폭). metadata 는 줄인 사진에 파일의 부가 정보를 싣지 않는다는 뜻으로 URL 이 이름한다(기본값에 기대지 않는다). 고객 매물 사진은 marked 의 길로 낸다. 형식은 URL 이 이름한다: 앞문 CloudFront 의 캐시 키에 Accept 가 없어 format=auto 는 형식 하나로 굳는다; 화면의 <picture> 가 AVIF 다음 WebP 를 낸다. max_width 는 형식의 한계다(Cloudflare 의 AVIF 1,200 px: https://developers.cloudflare.com/images/get-started/limits/). monthly_budget_usd 는 계정의 예산 알림 문턱에서 지금의 사용량 지출 위에 얹는 이미지 몫이다(대시보드 설정 하나). 폭을 바꾸면 그달부터 새 고유 변환이다.",
+        "display": {
+          "widths": [
+            400,
+            960,
+            1920
+          ],
+          "fit": "scale-down",
+          "metadata": "none",
+          "formats": [
+            {
+              "format": "avif",
+              "max_width": 1200
+            },
+            {
+              "format": "webp"
+            }
+          ],
+          "$source_formats": "The stored formats the edge transforms: Cloudflare reads JPEG, PNG, GIF and WebP sources on every plan, AVIF only on Enterprise (https://developers.cloudflare.com/images/get-started/limits/); a BMP or TIFF is stored as its PNG display master. A photo of another stored format is shown as stored.",
+          "source_formats": [
+            "jpg",
+            "png",
+            "gif",
+            "webp"
+          ],
+          "monthly_budget_usd": 10
+        }
+      },
+      "industrial_complex_documents": {
+        "purpose": "산업단지 문서를 프로필 Worker(profile_gateway, api.perfectory.io/v1/industrial-complexes/)에서 서빙한다. 제품 API 의 Postgres 사본을 거치지 않는다 — 레이크하우스가 중심이다. 목록 = index_object 한 장(모든 단지의 목록 칸과 그 단지 프로필의 키), 상세 = 단지마다의 Gold 프로필(profile_gateway.object_key 가 키·형식의 정본, create-only·immutable). 내보내기는 부분이다: 내용이 같은 단지는 지난 프로필을 그대로 가리키고, 바뀐 단지만 새 프로필을 쓴다. index_object 는 유일하게 덮어쓰는 객체이고, 쓰기 전에 같은 바이트를 index_history_dir/<generation>.json 에 create-only 로 남긴다(append-only 이력, by-PNU manifest·manifest-history 와 같은 모양). 읽기만 한다 — Worker 는 이 키들만 get 한다. 자리는 serving/industrial_complex/ 다(2026-11-28 까지 gold/industrial-complex/).",
+        "gateway": "profile_gateway",
+        "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
+        "index_object": "serving/industrial_complex/index/current.json",
+        "request_prefix": "/v1/industrial-complexes/",
+        "key_root": "serving/industrial_complex/",
+        "request_prefix_reason": "A document's public path is its key with key_root swapped for request_prefix (/v1/industrial-complexes/index/current.json, /v1/industrial-complexes/profile/<id>.json): the index names its profiles by key, and the reader swaps the same root.",
+        "index_history_dir": "serving/industrial_complex/index",
+        "profile_path_pattern": "serving/industrial_complex/profile/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.json",
+        "profile_path_pattern_reason": "Worker 가 키를 짓지 않고 경로 규칙 하나로 읽는다(parcel_media.path_pattern 과 같은 꼴). profile_gateway.object_key(root·artifact_id_pattern·suffix)가 정본이고, 둘이 같은지는 프로필 게이트웨이 시험 profile-gateway.test.ts 가 잡는다.",
+        "index_cache_control": "no-cache, max-age=0",
+        "index_cache_control_reason": "덮어쓰는 객체라 브라우저가 매번 ETag 로 다시 묻는다(바뀌지 않았으면 304). 프로필은 키가 내용마다 달라 profile_gateway.cache_control(immutable)이다."
+      },
+      "connections": {
+        "lakehouse": {
+          "required_env": [
+            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID",
+            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT",
+            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
+            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_REGION",
+            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
+            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
+            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_ACCESS_KEY_ID",
+            "FOUNDATION_PLATFORM_LAKEHOUSE_READER_SECRET_ACCESS_KEY",
+            "FOUNDATION_PLATFORM_PARCEL_PUBLICATION_EVIDENCE_WRITER_ACCESS_KEY_ID",
+            "FOUNDATION_PLATFORM_PARCEL_PUBLICATION_EVIDENCE_WRITER_SECRET_ACCESS_KEY",
+            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL"
+          ],
+          "expected_values": {
+            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET": "foundation-platform-lakehouse-prod",
+            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_REGION": "auto"
+          }
+        },
+        "tile_derivatives": {
+          "required_env": [
+            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ACCOUNT_ID",
+            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ENDPOINT",
+            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET",
+            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_REGION",
+            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX",
+            "FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_ACCESS_KEY_ID",
+            "FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_SECRET_ACCESS_KEY",
+            "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_ACCESS_KEY_ID",
+            "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_SECRET_ACCESS_KEY"
+          ],
+          "expected_values": {
+            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET": "foundation-platform-tile-derivatives-prod",
+            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_REGION": "auto",
+            "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX": "gold/vector-tiles/releases"
+          }
+        },
+        "shape_ledger": {
+          "required_env": [
+            "FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_BUCKET",
+            "FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_PUBLIC_BASE_URL"
+          ],
+          "expected_values": {
+            "FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_BUCKET": "foundation-platform-shape-ledger-prod",
+            "FOUNDATION_PLATFORM_R2_SHAPE_LEDGER_PUBLIC_BASE_URL": "https://shape-ledger.perfectory.io"
+          }
+        }
+      },
+      "by_pnu_serving_patches": {
+        "manifest_schema_version": 2,
+        "max_patches": 7,
+        "manifest_patch_ceiling": 64,
+        "max_cumulative_change_ratio": 0.25,
+        "cumulative_change_break_even_ratio": 0.29,
+        "max_cumulative_change_ratio_reason": "Measured in the bake journal 2026-10-08..17: a full bake of a one-section lane runs at 7.8-9.1 thousand documents per second (parcel generation 3, 39,861,511 in 85m05s; transfer history generation 3, 39,802,785 in 72m54s); a patch at 2.6 thousand per second (forest ledger, 250,845 in 1m38s) to 4.7 thousand per second after a fixed 5m22s (parcel). The patch stops being cheaper at 11.4M-20.6M of a 40M lane, 29-52% of the base: cumulative_change_break_even_ratio is the low end, and the bound sits under it. Read cost is bounded by max_patches and the Worker's per-prefix patch skip, not by this ratio. On 2026-10-17 transfer history's 7,173,987 changes (18%) went full at 0.05 (73 minutes); at 0.25 they are a patch (25-46 minutes). Measured on lanes of one section; the contract refuses a lane of more sections until they are measured.",
+        "max_delta_fraction": 0.5,
+        "takeover_first_sido": {
+          "prefix": "28",
+          "reason": "W129, owner 2026-12-16: a by-PNU lane's takeover never bakes the whole country at once and no person starts it. It bakes this 시도's shards alone first, and only when they hold (first_sido_held, orchestration/foundation_dagster/findings.py: documents baked, none withheld) does the same run bake the rest into the same generation and publish; when they do not, nothing is published and the run fails on the blocking check. One run, because a second one would wait for an input to move (2026-12-22: the approved plan asks each lane once, so it would have baked this 시도 only). 28 (인천) is where the most parcel numbers moved (its 구 were reorganized in 2026), so a number left without its document shows there first, and its Golds are the ones compared first; the smallest 시도 (세종) had no such reorganization. The shards are part of the generation the run bakes anyway, so a larger first 시도 costs nothing more."
+        },
+        "over_max_delta_fraction": {
+          "reason": "A change set over max_delta_fraction is past the measured break-even (cumulative_change_break_even_ratio), so a full bake is the cheaper way to publish it (building: 19 minutes, measured 2026-10-29). One rule says when it is no corruption: a Gold's rows follow from its code version, the bake's document schema revision and its input snapshots, which every commit of a table of appended row versions records (foundation.code-version, foundation.source-iceberg-snapshots), so the change goes full exactly when one of the three moved between the two commits (export-gold-versions-change-set names which). All three the same and the rows changed is a fingerprint drift or a wrong baseline, refused. 2026-12-16: gold.parcel_public_auction was refused five times by the hand list of explanations this rule replaces, 1,659 of 3,569 keys after all nine onbid Silver inputs moved."
+        },
+        "pnu_prefix_length": 5,
+        "tombstone_schema_version": "foundation-platform.by_pnu_serving_tombstone.v1",
+        "tombstone_max_bytes": 512
+      },
+      "by_pnu_section_packs": {
+        "magic": "FPNUPACK",
+        "format_version": 2,
+        "max_key_bytes": 128,
+        "format_version_reason": "PR 6: one format, whose header states key_length; its index entries are key_length + 9 bytes and every key of one pack has one length, printable ASCII without '/'. A document section's key is its pack unit (the place's birth unit, gold column place_unit, decided by the one resolver; it does not move when the place's code changes), the place id (36 characters), the 19-digit PNU of the Gold row it is of, then the lane's document_key_suffix when it has one (unit-price: a 36-character building id), so every reader finds a key's unit in the key and a place's documents sit side by side. An index section (index_sections) keys a PNU. Before launch the PNU-keyed format 1 is gone with no reader left (owner 12-12: no old versions side by side). max_key_bytes bounds a key so an index entry stays small",
+        "manifest_section_packs_schema_version": 3,
+        "manifest_section_packs_parted_schema_version": 4,
+        "manifest_section_packs_parted_schema_version_reason": "a section_packs block whose sections name a parts index is version 4: a Worker that reads only 3 would look a parted dong up under its unparted key and miss, so it must refuse the block instead. A block without parts stays 3, so the daily bake of an unparted generation never needs a newer Worker",
+        "parts": {
+          "part_target_bytes": 131072,
+          "part_target_bytes_reason": "half of read_path.whole_pack_max_bytes (262144): a dong of total size S is cut into ceil(S / 131072) parts by hash, so a part averages at most 128 KiB and stays under the 256 KiB whole-read bound with room for the hash's spread; the bake refuses any part above whole_pack_max_bytes rather than serve it by head and range",
+          "hash": "fnv1a32",
+          "hash_definition": "FNV-1a, 32 bit: h = 0x811c9dc5; for each ASCII byte b of the key's anchor (a document key's 36-character place id, an index key's 19-digit PNU): h = (h xor b) * 0x01000193 mod 2^32. A key's part is h mod K, K the unit's part count, so every document of one place is in one part",
+          "hash_test_vectors": [
+            {
+              "input": "a",
+              "fnv1a32": 3826002220
+            },
+            {
+              "input": "foobar",
+              "fnv1a32": 3214735720
+            },
+            {
+              "input": "9999900000100000000",
+              "fnv1a32": 3542029603
+            },
+            {
+              "input": "9999900000100010000",
+              "fnv1a32": 4070446944
+            },
+            {
+              "input": "9999900000200000000",
+              "fnv1a32": 4072006550
+            },
+            {
+              "input": "99999999-9999-5999-9999-000100000000",
+              "fnv1a32": 1845496750
+            },
+            {
+              "input": "99999999-9999-5999-9999-000100010000",
+              "fnv1a32": 649925457
+            }
+          ],
+          "unit_pattern": "[0-9]{10}(-[0-9]{1,4})?",
+          "unit_pattern_reason": "a dong of one part keeps its unparted unit (the dong code); a dong of K > 1 parts writes one pack per part under {dong}-{part}, part in 0..K-1",
+          "index_file_name": "parts.json",
+          "index_schema_version": "foundation-platform.by_pnu_pack_parts.v1",
+          "index_reason": "the part count of every dong with more than one part, one immutable object per section generation ({root}/{section}/g{n}/parts.json, create-only); the manifest names it by key and sha256 and the Worker reads it once per isolate, since the manifest itself is parsed on every request and cannot carry ~19,000 counts"
+        },
+        "unit_prefix_length": 10,
+        "compression": "gzip",
+        "suffix": ".pack",
+        "generation_dir_pattern": "g[1-9][0-9]{0,17}",
+        "patch_dir_pattern": "p[1-9][0-9]{0,17}",
+        "content_type": "application/octet-stream",
+        "cache_control": "public, max-age=31536000, immutable",
+        "max_index_entries": 1000000,
+        "edge_probe": {
+          "reads": 2,
+          "reads_reason": "2026-10-29: every onbid photo GET after the first answered 500 on catalog.perfectory.io (the version header was set on a cache hit's immutable headers), while the HEAD check after the change and every first read passed. The edge copy is shared by every version, so the first read of a version may already be a hit and the second always is: each probe reads a document and a blob twice with GET and holds both answers",
+          "read_timeout_seconds": 20,
+          "transport_tries": 3,
+          "transport_tries_reason": "a read that gets no answer at all (a timeout, a reset connection) says nothing about the edge and is asked again, at most this many times, before it is a failure; any answer, whatever its status, type or bytes, is judged at once. 2026-11-11 01:37Z: the parcel gateway's preview deploy of 789e7bfd rolled back because read 2 of 2 of its factories document timed out at 20 s while read 1 passed and the Worker answers in 6 to 33 ms (Server-Timing total, measured at 03:10Z), as Argo Rollouts keeps a measurement error (consecutiveErrorLimit) apart from a failed measurement",
+          "user_agent": "perfectory-edge-probe/1",
+          "scan_documents": 20,
+          "scan_documents_reason": "the probe reads a lane's gate sample (written on the host at the cut-over, so no PNU enters the repository) in order and holds the first entry the edge does not answer 404: a public auction ends and its PNU's document goes, so the first entry alone would alert on a lane that serves. At most this many single reads before the lane is a failure",
+          "content": {
+            "parcel-nearby": {
+              "any_of": [
+                "airport",
+                "railway_station",
+                "subway_station",
+                "school",
+                "university"
+              ],
+              "reason": "an answer of the lane's section in which every one of these is null is a document built from empty facility files, not a parcel with nothing near it: every parcel in Korea has a nearest 공항, 초중등학교 and 대학 once their files hold rows. 2026-11-10 a failed data.go.kr load left six of its Silver tables empty, and only their missing snapshot stopped the Gold then; a load that commits empty files would build all-null documents that a 200 answer passes (spatial relations review 2026-11-20 §5 item 2). Only a lane named here is held to its content; the others to a non-empty JSON object"
+            }
+          },
+          "media": {
+            "documents_lane": "parcel-public-auction",
+            "reason": "the blobs the parcel edge serves (parcel_media) are named by the served public auction documents (rounds[].photos[], sha256 and media_format); the probe takes the first one the lane's sample documents name, read from the edge within scan_documents, so no hash enters the repository. A sample that names none has no blob a user can reach, and the media read is skipped and said so"
+          }
+        },
+        "superseded_generation_keep_days": 7,
+        "superseded_generation_keep_days_reason": "a pack generation the manifest no longer names is kept this long after the generation that replaced it went live (the first manifest naming it), as the rollback, and then its objects are deleted by retire-<lane>-superseded-pack-generations: serving copies are rebuilt from Gold, which stays the source, so a second full copy is not kept for good",
+        "preview_query_parameter": "packs",
+        "read_path": {
+          "whole_pack_max_bytes": 262144,
+          "whole_pack_max_bytes_reason": "the bound a part of a dong cut into parts was held to so the Worker could read it whole; now the Worker reads every pack by head and range and a base bake no longer cuts, so it only bounds a patch over a generation baked in parts, and retires with the last such generation",
+          "request_cpu_budget": {
+            "document_max_bytes": 262144,
+            "pack_head_max_bytes": 1048576,
+            "reason": "every pack is read by one rule, its head (prefix, header and index, kept in isolate memory) then the one document by range, passed through as stored; a request's Worker CPU must not grow with the data, so the bytes a request copies are bounded here and the bake refuses a document or a pack head past them: a document (its gzip member) at most 256 KiB, a head at most 1 MiB. Measured 2026-10-14 on the served bytes: the largest document 256,326 bytes (building), the largest head 720,333 bytes (parcel bundle, about 25,700 entries). The Worker never decompresses a member: a client that does not accept gzip is answered by the edge's own conversion (gunzip cost 5.8 ms per decompressed MB in V8, and building documents reach 11.5 MB)",
+            "pages": {
+              "page_target_bytes": 196608,
+              "max_pages": 64,
+              "request_path": "<prefix><pnu>/<page>, page a decimal from 2 to max_pages without a leading zero; the bare <prefix><pnu> is page 1",
+              "reason": "on 2026-10-28 one building document (a PNU of a large complex) compressed to 268,404 bytes, above document_max_bytes, and PackWriter refused it six times, so the whole building lane published nothing and served 585-hour-old documents. A document whose gzip member passes document_max_bytes is now served as pages instead: each page is a whole document of its own schema (building_by_pnu_page) naming its index and the page count, its member at most page_target_bytes (75% of document_max_bytes, so a page that grows by a quarter still fits), and the pack header's pages table names each page's member length, so a request still copies one member and the head it already holds. Measured 2026-10-28 on Gold (read-only, calibrated to the refused document): 17 building documents are above document_max_bytes (largest about 483 KB, 3 pages), 63 above 75% of it, 248 above half; every other is below 75 KB. max_pages bounds what a client follows; a document that cannot be paged within it is withheld, never refused for the whole lane"
+            }
+          },
+          "memory_budget_bytes": 33554432,
+          "r2_attempts": 3,
+          "r2_retry_base_ms": 40,
+          "r2_deadline_ms": 6000,
+          "r2_attempt_timeout_ms": 2000,
+          "r2_retry_scope": "the manifest read and every pack read of one request share these attempts and one deadline",
+          "r2_retry_scope_reason": "the manifest read had no retry while the pack reads did, so one transient R2 error on it answered 503 at once: on 2026-10-18 18:19Z the hourly parcel-transfer-history monitor got one 503 of 20 on the live hostname, Workers analytics showed no exception (the Worker answered the 503 itself), the same request answered 200 a minute later, and the Worker had no outage class to say which read it was",
+          "outage_header": "Foundation-Outage",
+          "outage_header_reason": "every 503 names its class (manifest-unavailable, manifest-absent (never published), manifest-invalid, no-section-packs, r2-unavailable, pack-inconsistent, unexpected) on the live route too, and the monitor and canary record it beside the status: the 2026-10-18 503 could not be traced because only a preview version said why it answered as it did",
+          "r2_attempt_timeout_reason": "each R2 attempt was bounded only by what was left of r2_deadline_ms, so one stalled read spent the whole deadline and no retry ever started: the one 503 of the 2026-10-05 1,000-PNU preview probe took 6.44 s at the client, the deadline plus the client path, on a 1 MiB pack (head + range). Measured 2026-10-06 over 3,000 preview reads (LAX and Tokyo placement), a single R2 attempt took at most 1.4 s (p99 1.3 s, a first read of a never-read pack); 2 s abandons only a stall and leaves room for a second attempt within the deadline"
+        },
+        "gate_sample": {
+          "size": 10000,
+          "seed": "foundation-platform.section-pack-cutover.v1",
+          "candidates_per_million": 2000,
+          "reason": "a whole generation names this many of its documents (R2 control/by-pnu-gate-sample/), drawn by a seeded hash so every shard draws alike; the edge probe and a Worker deploy ask the live hostname for them"
+        }
+      },
+      "building_by_pnu_gateway": {
+        "worker_name": "foundation-building-gateway",
+        "public_hostname": "api.perfectory.io",
+        "public_hostname_aliases": [],
+        "connection": "lakehouse",
+        "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
+        "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
+        "load_token_binding": "FOUNDATION_PLATFORM_LOAD_TOKEN",
+        "public_base_url_env": "FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL",
+        "compatibility_date": "2026-04-26",
+        "placement": {
+          "region": "aws:ap-northeast-1"
+        },
+        "placement_reason": "the bucket's location is APAC and the Worker reads it on every cold answer, while this zone's Korean traffic enters at LAX. Measured 2026-10-06 from ai-server, 1,000 PNUs per run, live copy and preview at the same placement: an R2 read of an object read before takes ~190 ms run at LAX, ~40 ms at Tokyo (aws:ap-northeast-1), ~70 ms at Seoul (aws:ap-northeast-2) and ~120 ms at Singapore (aws:ap-southeast-1). At Tokyo a cold pack answer is within the cut-over bounds of the object path; the object path's own edge-cache hits pay the LAX-Tokyo hop (warm p50 444 -> 553 ms), which is what makes the pack path's edge copies affordable to drop. Placement travels with the uploaded version (2026-10-06, a throwaway Worker split 50/50 between an unplaced version and one uploaded with this hint answered both unplaced and remote-NRT), so the canary's code phase rolls it out and back like any other change",
+        "version_metadata_binding": "FOUNDATION_PLATFORM_WORKER_VERSION",
+        "version_header": "Foundation-Worker-Version",
+        "version_header_reason": "every answer names the Worker version that produced it (the version metadata binding's id), so a Worker deploy's check knows which version answered it. A version id is not a secret: Cloudflare's own version-override header that pins a request takes the same id",
+        "cpu_limit_ms": 50,
+        "cpu_limit_reason": "the account is on Workers Paid (2026-10-06), whose default CPU limit is 30 s per request; an explicit limit keeps a runaway request from billing seconds of CPU. 50 ms is above every measured path: the object path runs at CPU p50 1.95 ms, the pack path passes the gzip member through, and the decompressing path for a client without gzip does one gunzip and no parse, a subset of the old four-section join that measured CPU p99 37.5 ms",
+        "object_key": {
+          "root": "serving/buildings/by-pnu",
+          "generation_dir_pattern": "v[1-9][0-9]{0,17}",
+          "patch_dir_pattern": "p[1-9][0-9]{0,17}",
+          "pnu_pattern": "[0-9]{10}[1289][0-9]{8}",
+          "suffix": ".json",
+          "manifest_object": "serving/buildings/by-pnu/manifest.json",
+          "manifest_history_dir": "serving/buildings/by-pnu/manifest-history"
+        },
+        "request_path": {
+          "prefix": "/v1/buildings/by-pnu/",
+          "capabilities": "/v1/buildings/by-pnu/_capabilities",
+          "accepted_queries": [
+            "schema=2"
+          ],
+          "accepted_queries_reason": "the exact schema query separates v2 browser and edge caches from year-only documents; any other query is refused, so a client cannot shape the cache"
+        },
+        "cors": {
+          "grammar": "comma-separated-serialized-http-origins-v1",
+          "allow_wildcard": false,
+          "accepted": [
+            "https://app.example.test",
+            " http://localhost:3000 , https://app.example.test "
+          ],
+          "rejected": [
+            "*",
+            "file:///tmp/app",
+            "https://app.example.test/path"
+          ]
+        },
+        "content_type": "application/json; charset=utf-8",
+        "cache_control": "public, max-age=3600, s-maxage=60",
+        "manifest_cache_control": "no-cache, max-age=0",
+        "manifest_edge_cache_seconds": 60,
+        "pack_only": true,
+        "pack_only_reason": "as the parcel gateway's: the pack bake no longer writes the per-PNU objects, so the Worker answers from packs or not at all and a rollback publishes the previous pack state, never objects; the objects stay in R2 untouched until an owner decides, no sooner than 30 days after this cut-over deployed (append-only)",
+        "section_packs": {
+          "root": "serving/buildings/packs",
+          "sections": [
+            "documents"
+          ],
+          "anchor_section": "documents",
+          "preview_binding": "FOUNDATION_PLATFORM_BUILDING_PACK_PREVIEW",
+          "preview_worker": {
+            "wrangler_env": "preview",
+            "worker_name": "foundation-building-gateway-preview",
+            "public_hostname": "buildings-preview.perfectory.io"
+          }
+        }
+      },
+      "visitor_rate_limit": {
+        "decision": "W139b: every tile read and every by-PNU lane read that reaches its Worker counts against its visitor's allowance (a by-PNU Worker's media and complex documents are not counted: the journey's model has no number for them), kept by Cloudflare's Workers Rate Limiting binding (Workers Paid; the same counters as Cloudflare's rate limiting rules, approximate and per Cloudflare location). A front-door hit never reaches a Worker, so only what costs a Worker and R2 is counted.",
+        "binding": "FOUNDATION_PLATFORM_VISITOR_RATE_LIMIT",
+        "period_seconds": 10,
+        "namespace_ids": {
+          "vector_tile_gateway": "1001",
+          "parcel_by_pnu_gateway": "1002",
+          "building_by_pnu_gateway": "1003",
+          "by_pnu_lanes.unit-price": "1004"
+        },
+        "limits": "apps/edge/edge-worker/limits.mjs",
+        "visitors_per_address": 10,
+        "limits_reason": "Derived from the load test's model of one visitor (config/load-test.contract.json flows.journey), not typed here, so they follow the journey (coordinator 2026-12-12): a tile Worker allows the tiles of the heaviest look (every unit's viewport cells over every step that asks tiles; 315 when written) per period, so one visitor exploring a new area is never cut; a by-PNU Worker allows the requests of one parcel click (the parcel, the panel lanes and the building; 12 when written) for as many clicks as the shortest think time fits in a period (20 when written: 240). That is one visitor at their fastest, and one address is many visitors: an office's Wi-Fi, a mobile carrier's address (CGNAT). So an address is allowed visitors_per_address of them (3,150 tiles and 2,400 by-PNU reads when written): twenty people moving the map without a pause ask 3,900 tiles in 10 seconds, of which the browsers' and the door's caches need to answer one in five. An address that asks its whole allowance all day costs at most 135 USD at the tile Worker and 103 at a by-PNU Worker (load-test.contract.json cost.reason, 4.96 USD per million requests, no free tier): the limit stops a machine's flood, not a bill, because a cached answer costs nearly as much to send (4.20) and is never counted.",
+        "viewer_address_header": "CloudFront-Viewer-Address",
+        "viewer_address_asn": 16509,
+        "viewer_address_reason": "Behind the Seoul front door Cloudflare sees CloudFront's address, so the door forwards the visitor's (CloudFront-Viewer-Address, ip:port, by its origin request policy in infra/cdn) and the Worker keys on it when the request came from viewer_address_asn, Amazon's AS16509 (request.cf.asn, which Cloudflare sets and no client can). That trusts any sender inside AWS, not CloudFront alone (coordinator 2026-12-12): one there can name any visitor address, and so can rotate its own addresses anyway; the limit is a cost and abuse throttle, not access control, which this does not weaken. The stricter way, a shared secret CloudFront sends as an origin header and the Workers check, needs a value both applies know: no CI role may read a secret back (the ceiling's NoWorkloadData), so the edge apply would have to put it in Cloudflare's Secrets Store, which its token may not write today; it moves to that when the owner next changes the edge token for another reason (the cleanup ledger). Anything not from AS16509 is keyed on the address that connected (CF-Connecting-IP).",
+        "ipv6_prefix_bits": 64,
+        "ipv6_prefix_bits_reason": "One subscriber is given a /64 (RFC 6177), so an IPv6 visitor is counted by it, not by each of its addresses.",
+        "load_token_header": "Foundation-Load-Token",
+        "load_token_reason": "Our own load tests are many visitors from a few task addresses: each Worker's minted token (aws-platform checks.load.load_tokens, minted by the Workers deploy into the Worker and its slot) sent in this header skips the count. The front door forwards it (not in the cache key)."
+      },
+      "worker_observability": {
+        "wrangler": {
+          "enabled": true,
+          "head_sampling_rate": 1
+        },
+        "decision": "W141 (owner 2026-12-12, free features): every edge Worker of this contract (the tile, profile, map-edit and by-PNU gateways, the by-PNU previews too) keeps Workers Logs, Cloudflare's own store of each invocation's request, outcome, CPU time and console output, queried in the dashboard's Observability tab for seven days. Each renderer writes `wrangler` verbatim as the Worker's `observability` (https://developers.cloudflare.com/workers/observability/logs/workers-logs/).",
+        "cost_reason": "Workers Paid includes 50 GB of ingestion and 10 GB-month of storage a billing cycle for Workers Logs, Workers Traces and the other Observability datasets together; beyond that $0.25/GB and $0.10/GB-month (https://developers.cloudflare.com/observability/pricing/, from 2026-12-01). The storage allowance covers about 43 GB of ingestion a cycle, tens of millions of invocations at about 1 KB each, far above what reaches the Workers behind the Seoul front door's cache and the visitor allowance (visitor_rate_limit) before launch, so every request is kept (head_sampling_rate 1). Lower it here, for every Worker at once, when Billable Usage nears the allowance."
+      },
+      "browser_origins": {
+        "origins": [
+          "https://next.gongzzang.app",
+          "http://localhost:3000"
+        ],
+        "reason": "The browser apps that read the edge Workers of this contract (the tile, profile, map-edit and by-PNU gateways, the by-PNU previews too, and the API edge, whose public listing list the Gongzzang web reads from the browser), the one list: each renderer writes it, comma-joined, as the Worker's variable its gateway block names in allowed_origins_binding, so the deploy sets it and nothing is kept by hand in the dashboard (worker_autodeploy refuses keep_vars and drops a variable the config lacks). The Gongzzang web on its check address (identity-platform config/member-applications.v1.json redirect URIs; gongzzang.com joins on launch day, when that domain comes over) and on a developer's machine, which reads production's public data. Each origin is exactly its URL's origin: the Workers parse the variable strictly and answer 500 to every request when one field is not."
+      },
+      "vector_tile_gateway": {
+        "worker_name": "foundation-tile-gateway",
+        "public_hostname": "api.perfectory.io",
+        "public_hostname_aliases": [],
+        "request_path": {
+          "prefix": "/v1/tiles"
+        },
+        "proof_tile": "14/13967/6349",
+        "proof_tile_reason": "The tile everyone who judges the tile edge reads of each unit (orchestration/foundation_dagster/tile_edge.py: the manifest asset's check, the Worker's deploy, the edge probe; and tile_lane.py's address step, which compares it before and after a readdress): a non-empty tile of every unit, at zoom 14 in each layer's tile zooms (admin 5-16, complex 6-17, parcels 14-17, zoning 10-17), over 서울디지털산업단지 in 구로, where admin, a complex, parcels and zones all have features (measured 2026-12-22: 1,650, 459, 603,158 and 17,970 bytes).",
+        "connection": "tile_derivatives",
+        "r2_binding": "FOUNDATION_PLATFORM_TILE_DERIVATIVES",
+        "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
+        "load_token_binding": "FOUNDATION_PLATFORM_LOAD_TOKEN",
+        "compatibility_date": "2026-04-26",
+        "object_key": {
+          "root": {
+            "expected_value": "FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX"
+          },
+          "source_id_pattern": "[a-z][a-z0-9_]{0,63}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+          "suffix": ".pmtiles"
+        },
+        "max_zoom": 24,
+        "content_type": "application/x-protobuf",
+        "content_type_reason": "Cloudflare re-encodes a response for the visitor only when its Content-Type is on its compressible list, which has application/x-protobuf (the type the Protomaps PMTiles Worker serves MVT as) and not application/vnd.mapbox-vector-tile. Measured 2026-11-09 on a probe Worker with the same manual gzip body and caches.default: under vnd.mapbox-vector-tile the miss went out gzip (10,482 B) and every cache hit went out decoded (200,000 B, weak ETag); under x-protobuf the hit went out brotli (9,242 B). Production zoning and parcels tiles were 1.8 to 2.4 times their gzip size on every cache hit.",
+        "cache_key_revision": 2,
+        "cache_key_revision_reason": "Part of every caches.default key, so entries stored under the old Content-Type (decoded on each hit) are never served again. Raise it only when the stored response headers change; a raise costs one R2 read per tile per colo.",
+        "cache_control": "public, max-age=31536000, immutable",
+        "runtime_manifest": {
+          "path": "/v1/tiles/runtime-manifest",
+          "object_key": "gold/vector-tiles/runtime-manifest.json",
+          "copies_prefix": "gold/vector-tiles/manifests/",
+          "content_type": "application/json",
+          "cache_control": "no-cache",
+          "reason": "The active v2 runtime manifest the map reads first, served from the pointer object the Dagster asset tiles/manifest writes from Catalog's active one after every step that moves a unit's release (tile_manifest.py, foundation-outbox publish_active_runtime_manifest), beside its immutable copy under copies_prefix. object_key and copies_prefix are foundation-shared-kernel VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY and vector_tile_runtime_manifest_object_key, and every tile lane's credentials reach both (infra/aws collect.tf). It moves with every publication, so a client asks again each time and an unchanged manifest is a 304 by its ETag; the Workers Paid plan (2026-10-06) prices the map's 4-second poll that was left open."
+        },
+        "cors": {
+          "grammar": "comma-separated-serialized-http-origins-v1",
+          "allow_wildcard": false,
+          "accepted": [
+            "https://app.example.test",
+            " http://localhost:3000 , https://app.example.test "
+          ],
+          "rejected": [
+            "*",
+            "file:///tmp/app",
+            "https://app.example.test/path"
+          ]
+        }
+      },
+      "map_edit_gateway": {
+        "worker_name": "foundation-map-edit-gateway",
+        "public_hostname": "api.perfectory.io",
+        "public_hostname_aliases": [],
+        "request_path": {
+          "prefix": "/v1/map-edits"
+        },
+        "d1_binding": "FOUNDATION_PLATFORM_MAP_EDITS",
+        "d1_database_name": "foundation-map-edits",
+        "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
+        "write_token_binding": "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN",
+        "lane_write_token_binding": "FOUNDATION_PLATFORM_MAP_EDIT_LANE_WRITE_TOKEN",
+        "lane_write_token_reason": "A second writer token the gateway accepts beside write_token_binding (two keys, as a rotation holds them; each caller its own, coordinator 2026-12-09): the AWS tile lanes'. The CI deploy mints it, sets it as this Worker's secret and puts it into the source slot map-edit-lane-write-token, never reading it back (config/aws-platform.contract.json collect.minted_source_secrets). It reads the edits and records folds; it never saves an edit. The first token stays with the host's foundation-api, which saves staff edits with it, until that service moves to AWS with its own minted token (W130). Unset, only the first token writes.",
+        "lane_read_token_binding": "FOUNDATION_PLATFORM_MAP_EDIT_LANE_READ_TOKEN",
+        "lane_read_token_reason": "The map-edit ledger lane's token (W135; each caller its own, coordinator 2026-12-09): GET /edits/<unit> and nothing else, since the ledger lane only copies edits into silver.map_edit_ledger and never records a fold or saves an edit. Minted by the CI deploy into the source slot map-edit-lane-read-token as the tile lanes' token is; only the ledger lane's roles read that slot. Unset, the ledger lane cannot read the store.",
+        "lane_observe_token_binding": "FOUNDATION_PLATFORM_MAP_EDIT_LANE_OBSERVE_TOKEN",
+        "lane_observe_token_reason": "The Dagster code server's token (W135, coordinator 2026-12-09): it reads GET /head/<unit>, the unit's newest change_seq, and nothing else, so a sensor tick observes the store (collect.observed_sources.map_edit_store) and the map-edit ledger lane starts only after a staff edit. Minted by the CI deploy into the source slot map-edit-lane-observe-token as the lanes' token is; only the code server's role reads that slot. Unset, the head answers no one and the ledger lane never starts.",
+        "compatibility_date": "2026-04-26",
+        "units": {
+          "complex": {
+            "editable": true,
+            "feature_id_property": "complex_id",
+            "feature_id_pattern": "[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+            "properties": {
+              "official_complex_code": "string"
+            }
+          },
+          "admin": {
+            "editable": true,
+            "feature_id_property": "administrative_unit_id",
+            "feature_id_pattern": "[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+            "properties": {
+              "scope_kind": "string",
+              "canonical_code": "string",
+              "display_name": "string"
+            }
+          },
+          "parcels": {
+            "editable": false,
+            "feature_id_property": "pnu",
+            "feature_id_pattern": "[0-9]{19}",
+            "properties": {}
+          }
+        },
+        "geometry": {
+          "types": [
+            "Polygon",
+            "MultiPolygon"
+          ],
+          "bounds_wgs84": [
+            124.0,
+            32.9,
+            132.0,
+            38.9
+          ],
+          "bounds_wgs84_review": "public-repository-safety: reviewed-runtime-coordinate — the national extent an edit must fall inside, not a place",
+          "max_vertices": 20000,
+          "max_body_bytes": 1048576
+        },
+        "max_pending_edits_per_unit": 5000,
+        "real_user_metrics": {
+          "path": "/v1/map-edits/rum",
+          "analytics_engine_binding": "GONGZZANG_WEB_RUM",
+          "analytics_engine_dataset": "gongzzang_web_rum",
+          "metrics": [
+            "LCP",
+            "INP",
+            "CLS",
+            "TTFB",
+            "panel_data_ready"
+          ],
+          "lane_pattern": "[a-z][a-z-]{0,23}[.][a-z][a-z-]{0,23}",
+          "max_body_bytes": 4096,
+          "max_metrics": 32,
+          "max_value": 600000
+        },
+        "overlay_cache_control": "public, max-age=0, must-revalidate",
+        "content_type": "application/json; charset=utf-8",
+        "cors": {
+          "grammar": "comma-separated-serialized-http-origins-v1",
+          "allow_wildcard": false,
+          "accepted": [
+            "https://app.example.test",
+            " http://localhost:3000 , https://app.example.test "
+          ],
+          "rejected": [
+            "*",
+            "file:///tmp/app",
+            "https://app.example.test/path"
+          ]
+        }
+      },
+      "by_pnu_lane_rule": {
+        "kind_line": "A data kind is one by_pnu_lanes line: host, kind, the host panel's section it is, and that section's content columns (a *_json field first, <name>:long for a count). Everything else follows from it: its Gold table gold.<lane with - as _> (lakehouse-domain by_pnu_kind.rs; a parcel kind adds attached_via), its build (a line naming its own producer: gold-panel-rebuild.contract.json kind_tables; a section of the host panel: its AWS versions build from the section's one copy, land_section_stage.rs), and its lane below. documents_follow_lane may name another lane; it defaults to the host's.",
+        "purpose": "A by_pnu_lanes entry that names a host and a kind writes only what differs per lane; everything else is its host's gateway block with the kind inserted as a path segment before the last by-pnu segment of request_path.prefix, request_path.capabilities, object_key.root, object_key.manifest_object and object_key.manifest_history_dir, and before the last packs segment of section_packs.root; one documents section; request_path.accepted_queries empty; its document schema is its subject in the schema registry (contracts/schema-registry), declared in the lane's definition (published_schemas): the line states no version, and a document that gains, loses or renames a field is a new revision there. The publisher (by_pnu_gateway_contract.rs resolve_lane_entry) and the Worker (lane.ts resolveLane) both apply it; these vectors hold both to it.",
+        "test_vectors": [
+          {
+            "lane": "parcel-example",
+            "host": "parcel_by_pnu_gateway",
+            "kind": "example",
+            "request_prefix": "/v1/parcels/example/by-pnu/",
+            "capabilities": "/v1/parcels/example/by-pnu/_capabilities",
+            "manifest_object": "serving/parcels/example/by-pnu/manifest.json",
+            "pack_root": "serving/parcels/example/packs"
+          },
+          {
+            "lane": "building-example-two",
+            "host": "building_by_pnu_gateway",
+            "kind": "example-two",
+            "request_prefix": "/v1/buildings/example-two/by-pnu/",
+            "capabilities": "/v1/buildings/example-two/by-pnu/_capabilities",
+            "manifest_object": "serving/buildings/example-two/by-pnu/manifest.json",
+            "pack_root": "serving/buildings/example-two/packs"
+          }
+        ]
+      },
+      "by_pnu_lanes": null
+    },
+    "contracts/schema-registry/registry.json": {
+      "$comment": "the one registry of the schemas Foundation publishes to users and downstream. A subject is one kind of published document with one revision, the one its producer writes (2026-12-15 addendum: the best version is the first, no older revision stays beside it); a change replaces it with the next revision, held by scripts/schema_registry.py check --base to standard schema evolution: within its major FULL compatible with the revision it replaces (an optional field added leaves stored documents as they are; readers take a missing field as empty), still reading every string stored documents carry, and a rename or a removal is a new major. A document names its subject and major in `schema_version` (`<subject>.v<major>`), and from the first revision registered here on its revision in `schema_revision`; consumers check the subject and the major only. A revision marked `legacy` was served before the registry and keeps the string it was served under; `aliases` are the other strings of the major stored documents were served under before the registry, and no later major may take one. `consumers` is each reader's pact: the paths it reads, a `required` one being a path it cannot do without, which the revision must guarantee. Every kind lane (a by_pnu_lanes line with a host) has its subject here and states no version; the lanes written whole (the parcel and building documents and pages, the unit price) keep their earlier mechanism (their own document_schema_version, contracts/by-pnu-documents) until they are moved one at a time.",
+      "schema_version": 1,
+      "subjects": null
+    },
+    "config/naming.contract.json": {
+      "schema_version": 1,
+      "$comment": "the one home of each kind of data name; every other spelling is generated from here or checked against it. Generated from platform.definition.json, never committed. Readers: collection-domain source_slug.rs (providers), lakehouse-domain naming.rs (table rules and renames; the guard G2 and the catalog reconciler's G3), scripts/catalog/declared_definitions.py (G1).",
+      "identifier": {
+        "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+        "provider_id_max_length": 16,
+        "reason": "Lowercase snake_case, `_` between words, `__` only between two identifiers. A provider id is at most 16 characters: the owner kept today's values (option K, 2026-11-28), and the longest are courtauctiongokr and industrylandorkr."
+      },
+      "providers": {
+        "vworldkr": {
+          "domains": [
+            "vworld.kr"
+          ],
+          "display_name": "VWorld",
+          "title_ko": "브이월드 공간정보 오픈플랫폼"
+        },
+        "datagokr": {
+          "domains": [
+            "data.go.kr"
+          ],
+          "display_name": "Public Data Portal",
+          "title_ko": "공공데이터포털"
+        },
+        "rtmolitgokr": {
+          "domains": [
+            "rt.molit.go.kr"
+          ],
+          "display_name": "MOLIT Real Transaction",
+          "title_ko": "국토교통부 실거래가 공개시스템"
+        },
+        "hubgokr": {
+          "domains": [
+            "hub.go.kr"
+          ],
+          "display_name": "Building HUB",
+          "title_ko": "건축HUB"
+        },
+        "jusogokr": {
+          "domains": [
+            "juso.go.kr"
+          ],
+          "display_name": "Road Name Address",
+          "title_ko": "도로명주소"
+        },
+        "moisgokr": {
+          "domains": [
+            "mois.go.kr"
+          ],
+          "display_name": "Ministry of the Interior and Safety",
+          "title_ko": "행정안전부",
+          "reason": "no dataset on main (2026-11-28), kept among the owner's eleven values"
+        },
+        "factoryongokr": {
+          "domains": [
+            "factoryon.go.kr"
+          ],
+          "display_name": "Factory On",
+          "title_ko": "팩토리온"
+        },
+        "industrylandorkr": {
+          "domains": [
+            "industryland.or.kr"
+          ],
+          "display_name": "ILIS",
+          "title_ko": "산업입지정보시스템",
+          "reason": "registered before its collectors"
+        },
+        "codegokr": {
+          "domains": [
+            "code.go.kr"
+          ],
+          "display_name": "Administrative Standard Code",
+          "title_ko": "행정표준코드관리시스템",
+          "reason": "the owner chose it as the legal-dong code change source"
+        },
+        "courtauctiongokr": {
+          "domains": [
+            "courtauction.go.kr"
+          ],
+          "display_name": "Court Auction",
+          "title_ko": "법원경매정보",
+          "reason": "the owner decided to collect it, openly and politely"
+        },
+        "kicoxorkr": {
+          "domains": [
+            "kicox.or.kr"
+          ],
+          "display_name": "KICOX",
+          "title_ko": "한국산업단지공단",
+          "reason": "its sale board carries the notices of the complexes it develops itself (owner 2026-11-22)"
+        }
+      },
+      "providers_reason": "A provider id is a fixed key, never derived from a host name at run time; the domains, display name and Korean title are its attributes. A provider is the access endpoint we call (its key, quota and politeness); the source system's name goes in the dataset. A key once written never changes.",
+      "namespaces": [
+        "silver",
+        "gold"
+      ],
+      "namespaces_reason": "a namespace is the layer; reference and intelligence tables fold into silver at their component's switch.",
+      "role_suffixes": [
+        "changes",
+        "current"
+      ],
+      "role_suffixes_reason": "the only suffix of a table name is a generated companion `<table>__<role>`, which its parent's contract declares; __current holds a versioned table's current rows.",
+      "singular_words_ending_in_s": [
+        "address",
+        "gas",
+        "loss",
+        "statistics"
+      ],
+      "forbidden_table_words": [
+        "new",
+        "next",
+        "old",
+        "probe",
+        "served",
+        "smoke",
+        "snapshot",
+        "staging",
+        "test",
+        "tmp",
+        "versions"
+      ],
+      "forbidden_table_word_patterns": [
+        "v[0-9]+",
+        "[0-9]{6,8}"
+      ],
+      "table_words_reason": "a table name is a singular head noun naming one row, in full English words, with no storage, version, date, environment or test word; history is `row_versions`, never the name. A last word ending in s is singular only when listed here.",
+      "buckets": {
+        "foundation-platform-lakehouse-prod": {
+          "purpose": "lakehouse",
+          "environment": "prod"
+        },
+        "foundation-platform-lakehouse-dev": {
+          "purpose": "lakehouse",
+          "environment": "dev"
+        },
+        "foundation-platform-tile-derivatives-prod": {
+          "purpose": "tile-derivatives",
+          "environment": "prod"
+        },
+        "foundation-platform-shape-ledger-prod": {
+          "purpose": "shape-ledger",
+          "environment": "prod"
+        },
+        "foundation-platform-edge-settings-state-prod": {
+          "purpose": "edge-settings-state",
+          "environment": "prod"
+        },
+        "gongzzang-lakehouse-prod": {
+          "purpose": "lakehouse",
+          "environment": "prod"
+        },
+        "dawneer-lakehouse-prod": {
+          "purpose": "lakehouse",
+          "environment": "prod",
+          "status": "retiring"
+        }
+      },
+      "buckets_reason": "a data bucket is <owner>-<purpose>-<environment>, environment prod or dev, the one place a bucket name is spelled (the hyphens are DNS's: rule 3); the owner is the name's part before -<purpose>-<environment>. perfectory-sccache (CI's compiler cache, infra/lakehouse-bucket/ci-compiler-cache.tf) is a tooling bucket and outside these rules; other repositories' buckets are not listed.",
+      "areas": {
+        "bronze": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "bronze/",
+          "template": "bronze/source={provider}__{dataset}/",
+          "class": "canonical",
+          "status": "live",
+          "reason": "rule 3's written exception (option K): the Bronze grammar stays; leaves carry no run stamp after N2"
+        },
+        "media": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "media/",
+          "class": "canonical",
+          "status": "live",
+          "forms": {
+            "display": "media/display/sha256/{sha256}.{extension}",
+            "received": "media/received/sha256/{sha256}.{extension}",
+            "document": "media/document/sha256/{sha256}.pdf",
+            "rendition": "media/rendition/ladder={ladder}/{sha256}/{width}.{format}",
+            "listing_photo": "media/listing-photo/sha256/{sha256}.{extension}",
+            "listing_photo_upload": "media/listing-photo/pending/{upload_id}",
+            "listing_photo_public": "media/listing-photo/public/{sha256}.{extension}"
+          },
+          "reason": "one content-addressed store for every source; served by the parcel edge except received/ and listing-photo/. listing-photo/ is the customers' own listing photos (coordinator 2026-12-20, item 12), private: a customer's upload is put at listing_photo_upload (a presigned PUT that signs its sha256), the platform listing service at its confirm copies it to listing_photo, the key of its bytes, and deletes nothing; the bucket's lifecycle rule expires listing_photo_upload after a day, and only the erasure run deletes a listing_photo. listing_photo_public is an empty marker beside a listing_photo that a published listing names: the listing service puts it at a publish and deletes it when no shown version names the photo any more (and the erasure run with the photos it deletes), and the parcel edge serves display sizes of a listing_photo, never the file itself, and only while its marker is there (r2-connections parcel_media.marked). The customer photo copy (aws-platform.contract.json customer_photos) keeps listing_photo on S3."
+        },
+        "serving": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "serving/",
+          "class": "derived",
+          "status": "live",
+          "reason": "Gold's published form; serving/industrial_complex/ holds the complex profiles and index"
+        },
+        "tables": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "tables/",
+          "class": "canonical",
+          "status": "live",
+          "reason": "Lakekeeper's tables/<namespace>/<table>/"
+        },
+        "work": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "work/",
+          "template": "work/{source}/{object}/run={run_id}/",
+          "class": "derived",
+          "status": "live",
+          "expiry_days": 7,
+          "reason": "scratch of one export: a Silver lane's parts of one Bronze object, under the run that wrote them, expired by a lifecycle rule; replaces silver-handoff/"
+        },
+        "control": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "control/",
+          "class": "canonical",
+          "status": "live",
+          "reason": "evidence (control/evidence/, the r2_move manifests among it) and, at the generated scopes, collector state"
+        },
+        "r2_data_catalog": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "__r2_data_catalog/",
+          "class": "canonical",
+          "status": "retiring",
+          "reason": "Basin's tables until retired; never addressed by path"
+        },
+        "collector_state": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "collector-state/",
+          "class": "canonical",
+          "status": "retiring",
+          "reason": "moves to control/collector_state/ when the write scopes are generated"
+        },
+        "onbid_media": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "onbid/media/",
+          "class": "canonical",
+          "status": "retiring",
+          "reason": "copied to media/ (control/evidence/r2_move/2026-11-28-media), expired once no writer is left"
+        },
+        "court_sale_specification": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "courtauction-go-kr/",
+          "class": "canonical",
+          "status": "retiring",
+          "reason": "copied to media/document/ (2026-11-28-court_sale_specification)"
+        },
+        "gold_industrial_complex": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "gold/",
+          "class": "derived",
+          "status": "retiring",
+          "reason": "copied to serving/industrial_complex/ (2026-11-28-industrial_complex_serving)"
+        },
+        "silver_handoff": {
+          "bucket": "foundation-platform-lakehouse-prod",
+          "prefix": "silver-handoff/",
+          "class": "derived",
+          "status": "retiring",
+          "reason": "replaced by work/; deleted once its writers write work/"
+        }
+      },
+      "areas_reason": "The top level of the lakehouse bucket holds zones only; every area is one prefix with its class (canonical: kept; derived: rebuilt from the canonical) and status (live, or retiring: what a move leaves until it is empty). A consumer's prefix lies in a live area (G1, scripts/catalog/declared_definitions.py).",
+      "renames": {
+        "tables": {
+          "gold.land_use_zone_area_by_tile": "gold.regulation_zone_tile_index",
+          "gold.map_edit_stale": "gold.stale_map_edit",
+          "gold.real_transaction_region_stats_versions": "gold.real_transaction_region_statistics",
+          "intelligence.document_fact": "silver.document_fact",
+          "intelligence.document_fact_outcome": "silver.document_fact_outcome",
+          "intelligence.document_text_outcome": "silver.document_text_outcome",
+          "intelligence.document_text_page": "silver.document_text_page",
+          "silver.building_maintenance_regular_inspection_history": "silver.building_regular_inspection",
+          "silver.building_permit_road_ledger": "silver.building_permit_road_register",
+          "silver.building_permit_structure_ledger": "silver.building_permit_structure_register",
+          "silver.building_register_apartment_price_versions": "silver.building_register_apartment_price",
+          "silver.building_register_master": "silver.building_register_recap_title",
+          "silver.land_forest_ledger": "silver.land_forest_register",
+          "silver.land_transfer_history": "silver.land_transfer",
+          "silver.land_use_zone_area": "silver.regulation_zone",
+          "silver.unit_official_price_versions": "silver.unit_official_price"
+        },
+        "not_recreated": [
+          "gold.administrative_boundary_served",
+          "gold.complex_catalog",
+          "gold.industrial_complex_boundary_served",
+          "gold.parcel_boundary_served",
+          "gold.parcel_building_permits",
+          "gold.parcel_characteristics",
+          "gold.parcel_demolitions",
+          "gold.parcel_energy",
+          "gold.parcel_factories",
+          "gold.parcel_land_rights",
+          "gold.parcel_nearby",
+          "gold.parcel_panel",
+          "gold.parcel_register_masters",
+          "gold.parcel_regulation_zones",
+          "gold.parcel_sub_parcels",
+          "gold.real_transaction_region_stats",
+          "gold.unit_price",
+          "silver.building_register_apartment_price",
+          "silver.unit_official_price"
+        ],
+        "sources": {
+          "codegokr__legal_dong_code_table": "codegokr__legal_dong_code",
+          "courtauctiongokr__auction_appraisal_report": "courtauctiongokr__appraisal_report",
+          "courtauctiongokr__auction_case_appraisal": "courtauctiongokr__case_appraisal",
+          "courtauctiongokr__auction_case_detail": "courtauctiongokr__case_detail",
+          "courtauctiongokr__auction_case_filing": "courtauctiongokr__case_filing",
+          "courtauctiongokr__auction_case_survey": "courtauctiongokr__case_survey",
+          "courtauctiongokr__auction_case_survey_report": "courtauctiongokr__case_survey_report",
+          "courtauctiongokr__auction_common_code": "courtauctiongokr__common_code",
+          "courtauctiongokr__auction_dividend_notice": "courtauctiongokr__dividend_notice",
+          "courtauctiongokr__auction_item": "courtauctiongokr__item",
+          "courtauctiongokr__auction_item_detail": "courtauctiongokr__item_detail",
+          "courtauctiongokr__auction_sale_notice": "courtauctiongokr__sale_notice",
+          "courtauctiongokr__auction_sale_result": "courtauctiongokr__sale_result",
+          "courtauctiongokr__auction_sale_specification": "courtauctiongokr__sale_specification",
+          "datagokr__building_register_house_price": "datagokr__building_register_apartment_price",
+          "vworldkr__sandan_boundary": "vworldkr__industrial_complex_boundary",
+          "vworldkr__sandan_facility_land_use": "vworldkr__industrial_complex_facility_land_use",
+          "vworldkr__sandan_land_use_zone": "vworldkr__industrial_complex_land_use_zone",
+          "vworldkr__sandan_location": "vworldkr__industrial_complex_location",
+          "vworldkr__sandan_parcel": "vworldkr__industrial_complex_parcel",
+          "vworldkr__sandan_permitted_industry": "vworldkr__industrial_complex_permitted_industry",
+          "vworldkr__sandan_profile": "vworldkr__industrial_complex_profile"
+        },
+        "reason": "a temporary work list. A table keeps an old name only while it is listed here; its component's Lakekeeper switch PR creates the new name, moves every reader, and deletes its entries. `not_recreated` tables are replaced by their versioned twin under the entity name. The block is deleted at A9.",
+        "sources_reason": "the dataset ids the Bronze epoch renamed. Their Bronze objects, ledger rows and source_catalog rows carry the new id since the epoch (rekey-bronze-epoch moves them together and records the moves in its evidence manifest), but Silver and Gold rows written before it keep the old id and old key strings as data until their component's Lakekeeper switch rebuilds them from Bronze. A reader that must match such rows asks for a source's former ids here (collection-domain source_slug::former_source_slugs); each switch PR deletes the entries of its component, and the block is deleted at A9. An old id is never declared in the endpoint catalog again (G1)."
+      }
+    }
+  },
+  "order": {
+    "nodes": [
+      "gold-building-panel",
+      "gold-unit-price",
+      "source-building-hub-bulk",
+      "silver-building-register-apartment-price",
+      "silver-building-register-exclusive-unit",
+      "silver-building-permit-basis-outline",
+      "silver-building-register-master",
+      "silver-building-energy-monthly-gas",
+      "silver-building-energy-monthly-electricity",
+      "silver-building-permit-demolition-loss",
+      "silver-building-register-sub-parcel",
+      "silver-building-permit-parking",
+      "silver-unit-official-price",
+      "silver-building-register-apartment-price-versions",
+      "silver-unit-official-price-versions",
+      "building-register-bronze-ingest",
+      "source-ilis",
+      "source-ilis-address",
+      "source-code-go-kr",
+      "source-data-go-kr-onbid",
+      "source-courtauction-go-kr",
+      "silver-court-auction-item",
+      "silver-court-auction-sale-result",
+      "source-data-go-kr-file-data",
+      "silver-registered-factory",
+      "silver-onbid-real-estate-item",
+      "silver-onbid-real-estate-item-photo",
+      "silver-onbid-item-bid-result",
+      "silver-onbid-announcement",
+      "silver-onbid-announcement-bid-result",
+      "silver-onbid-announcement-detail",
+      "silver-onbid-real-estate-item-detail",
+      "silver-onbid-item-bid-info",
+      "source-juso-electronic-map-bulk",
+      "source-rt-molit-bulk",
+      "silver-real-transaction-rejected",
+      "silver-real-transaction",
+      "source-real-transaction-open-api",
+      "source-vworld-dataset",
+      "source-vworld-ned-open-api",
+      "silver-industrial-complex",
+      "silver-industrial-complex-boundary",
+      "silver-parcel-boundary",
+      "silver-land-use-plan",
+      "silver-land-use-zone-area",
+      "silver-land-use-zone-code",
+      "silver-land-individual-price",
+      "silver-land-characteristic",
+      "silver-land-forest-ledger",
+      "silver-land-transfer-history",
+      "silver-land-transfer-relation",
+      "silver-land-right-registration",
+      "silver-land-ownership",
+      "silver-building-register-floor",
+      "silver-building-register-title",
+      "silver-building-register-unit",
+      "silver-building-register-unit-area",
+      "gold-complex-catalog",
+      "gold-parcel-panel",
+      "gold-parcel-regulation-zones",
+      "gold-parcel-sub-parcels",
+      "gold-parcel-energy",
+      "gold-parcel-demolitions",
+      "serving-parcel",
+      "serving-industrial-complex",
+      "serving-industrial-complex-gold-pointer",
+      "serving-industry",
+      "serving-manufacturer",
+      "serving-complex-notice",
+      "serving-building-assets",
+      "serving-administrative-unit",
+      "serving-administrative-revision",
+      "serving-source-catalog",
+      "serving-source-record",
+      "serving-file-asset",
+      "serving-bronze-object",
+      "serving-collection-job",
+      "serving-ingestion-run",
+      "serving-lakehouse-registry",
+      "serving-lakehouse-storage",
+      "serving-lakehouse-runs",
+      "serving-catalog-edits",
+      "serving-operator-actions",
+      "serving-lineage-stewardship",
+      "serving-outbox",
+      "serving-publication",
+      "serving-spatial-schema",
+      "serving-tile-artifact",
+      "serving-tile-build",
+      "serving-tile-release",
+      "serving-tile-manifest",
+      "serving-parcel-boundary",
+      "serving-admin-boundary",
+      "serving-complex-boundary",
+      "serving-spatial-load",
+      "industrial-complex-gold-pointer-publish",
+      "lakehouse-quality-gate",
+      "parcel-edition-readiness",
+      "outbox-catalog-event-fanout",
+      "event-fabric-registry",
+      "gongzzang-catalog-consumer-receiver",
+      "dawneer-catalog-consumer-receiver",
+      "parcel-tiles",
+      "admin-tiles",
+      "complex-tiles",
+      "catalog-read-api-smoke",
+      "profile-gateway",
+      "gongzzang-panel",
+      "daily-source-sweep",
+      "building-by-pnu-section-packs",
+      "unit-price-by-pnu-section-packs",
+      "parcel-by-pnu-section-packs",
+      "parcel-zoning-by-pnu-section-packs",
+      "parcel-price-by-pnu-section-packs",
+      "parcel-public-auction-by-pnu-section-packs",
+      "parcel-characteristics-by-pnu-section-packs",
+      "parcel-forest-ledger-by-pnu-section-packs",
+      "parcel-transfer-history-by-pnu-section-packs",
+      "parcel-land-rights-by-pnu-section-packs",
+      "parcel-ownership-by-pnu-section-packs",
+      "parcel-regulation-zones-by-pnu-section-packs",
+      "parcel-sub-parcels-by-pnu-section-packs",
+      "parcel-energy-by-pnu-section-packs",
+      "parcel-demolitions-by-pnu-section-packs",
+      "source-mois-standard-code",
+      "map-edit-store",
+      "silver-map-edit-ledger",
+      "gold-industrial-complex-boundary-served",
+      "silver-administrative-boundary",
+      "gold-administrative-boundary-served",
+      "gold-parcel-boundary-served",
+      "silver-legal-dong-code",
+      "silver-parcel-number-change-history",
+      "silver-legal-dong-code-change",
+      "silver-parcel-lineage",
+      "gold-place-id-registry",
+      "gold-place-id-bridge",
+      "gold-place-id-changelog",
+      "gold-lineage-review-queue",
+      "zoning-overlay-tiles",
+      "silver-parcel-registry"
+    ],
+    "edges": [
+      "source-building-hub-bulk-to-silver-building-register-apartment-price",
+      "source-building-hub-bulk-to-silver-building-register-exclusive-unit",
+      "source-building-hub-bulk-to-silver-building-permit-basis-outline",
+      "source-building-hub-bulk-to-silver-building-register-master",
+      "source-building-hub-bulk-to-silver-building-energy-monthly-gas",
+      "source-building-hub-bulk-to-silver-building-energy-monthly-electricity",
+      "source-building-hub-bulk-to-silver-building-permit-demolition-loss",
+      "source-building-hub-bulk-to-silver-building-register-sub-parcel",
+      "source-building-hub-bulk-to-silver-building-permit-parking",
+      "source-vworld-dataset-to-silver-parcel-boundary",
+      "source-vworld-dataset-to-silver-land-use-plan",
+      "source-vworld-dataset-to-silver-land-use-zone-area",
+      "source-vworld-dataset-to-silver-land-use-zone-code",
+      "source-vworld-dataset-to-silver-land-individual-price",
+      "source-vworld-dataset-to-silver-land-characteristic",
+      "source-vworld-dataset-to-silver-land-forest-ledger",
+      "source-vworld-dataset-to-silver-land-transfer-history",
+      "source-vworld-dataset-to-silver-land-right-registration",
+      "source-vworld-dataset-to-silver-land-ownership",
+      "source-building-hub-bulk-to-silver-building-register-title",
+      "source-building-hub-bulk-to-silver-building-register-floor",
+      "source-building-hub-bulk-to-silver-building-register-unit",
+      "source-building-hub-bulk-to-silver-building-register-unit-area",
+      "source-ilis-address-to-silver-industrial-complex",
+      "source-vworld-dataset-to-silver-industrial-complex-boundary",
+      "silver-industrial-complex-to-silver-industrial-complex-boundary",
+      "silver-building-register-apartment-price-to-silver-unit-official-price",
+      "silver-building-register-exclusive-unit-to-silver-unit-official-price",
+      "gold-industrial-complex-profile-to-serving-industrial-complex",
+      "gold-industrial-complex-profile-to-industrial-complex-gold-pointer-publish",
+      "industrial-complex-gold-pointer-publish-to-serving-industrial-complex-gold-pointer",
+      "serving-industrial-complex-to-catalog-read-api-smoke",
+      "serving-industrial-complex-gold-pointer-to-profile-gateway",
+      "parcel-tiles-to-gongzzang-panel",
+      "admin-tiles-to-gongzzang-panel",
+      "complex-tiles-to-gongzzang-panel",
+      "catalog-read-api-smoke-to-gongzzang-panel",
+      "daily-source-sweep-to-source-building-hub-bulk",
+      "daily-source-sweep-to-source-vworld-dataset",
+      "gold-industrial-complex-profile-to-lakehouse-quality-gate",
+      "lakehouse-quality-gate-to-industrial-complex-gold-pointer-publish",
+      "industrial-complex-gold-pointer-publish-to-outbox-catalog-event-fanout",
+      "outbox-catalog-event-fanout-to-event-fabric-registry",
+      "outbox-catalog-event-fanout-to-gongzzang-catalog-consumer-receiver",
+      "outbox-catalog-event-fanout-to-dawneer-catalog-consumer-receiver",
+      "source-vworld-dataset-to-silver-industrial-complex",
+      "building-by-pnu-section-packs-to-gongzzang-panel",
+      "unit-price-by-pnu-section-packs-to-gongzzang-panel",
+      "parcel-by-pnu-section-packs-to-gongzzang-panel",
+      "map-edit-store-to-silver-map-edit-ledger",
+      "source-vworld-dataset-to-silver-administrative-boundary",
+      "source-mois-standard-code-to-silver-legal-dong-code",
+      "source-data-go-kr-onbid-to-silver-onbid-real-estate-item",
+      "source-data-go-kr-onbid-to-silver-onbid-real-estate-item-photo",
+      "source-data-go-kr-onbid-to-silver-onbid-item-bid-result",
+      "source-data-go-kr-onbid-to-silver-onbid-announcement",
+      "source-data-go-kr-onbid-to-silver-onbid-announcement-bid-result",
+      "source-data-go-kr-onbid-to-silver-onbid-announcement-detail",
+      "source-data-go-kr-onbid-to-silver-onbid-real-estate-item-detail",
+      "source-data-go-kr-onbid-to-silver-onbid-item-bid-info",
+      "source-real-transaction-open-api-to-silver-real-transaction",
+      "source-real-transaction-open-api-to-silver-real-transaction-rejected",
+      "source-data-go-kr-file-data-to-silver-registered-factory",
+      "source-courtauction-go-kr-to-silver-court-auction-item",
+      "source-courtauction-go-kr-to-silver-court-auction-sale-result",
+      "source-code-go-kr-to-silver-legal-dong-code",
+      "silver-parcel-boundary-to-silver-legal-dong-code-change",
+      "source-vworld-dataset-to-silver-parcel-number-change-history",
+      "silver-parcel-number-change-history-to-silver-legal-dong-code-change",
+      "silver-legal-dong-code-to-silver-legal-dong-code-change",
+      "silver-legal-dong-code-change-to-silver-parcel-lineage",
+      "silver-legal-dong-code-change-to-silver-administrative-boundary",
+      "silver-legal-dong-code-to-silver-administrative-boundary",
+      "silver-parcel-boundary-to-silver-administrative-boundary",
+      "silver-parcel-boundary-to-silver-parcel-lineage",
+      "silver-land-transfer-history-to-silver-land-transfer-relation",
+      "silver-land-transfer-relation-to-silver-parcel-lineage",
+      "silver-parcel-number-change-history-to-silver-parcel-lineage",
+      "silver-building-register-title-to-silver-parcel-lineage",
+      "silver-parcel-boundary-to-silver-parcel-registry",
+      "silver-parcel-lineage-to-silver-parcel-registry",
+      "silver-parcel-lineage-to-silver-parcel-lineage-run",
+      "silver-parcel-lineage-run-to-silver-parcel-registry",
+      "silver-parcel-registry-to-gold-place-id-registry",
+      "silver-administrative-boundary-to-gold-place-id-registry",
+      "silver-parcel-registry-to-gold-place-id-bridge",
+      "silver-administrative-boundary-to-gold-place-id-bridge",
+      "silver-parcel-registry-to-gold-place-id-changelog",
+      "silver-administrative-boundary-to-gold-place-id-changelog",
+      "gold-place-id-registry-to-gongzzang-panel",
+      "gold-place-id-bridge-to-gongzzang-panel",
+      "gold-place-id-changelog-to-gongzzang-panel",
+      "silver-legal-dong-code-to-serving-lineage-stewardship",
+      "serving-lineage-stewardship-to-silver-legal-dong-code-change",
+      "serving-lineage-stewardship-to-silver-parcel-lineage",
+      "silver-land-use-zone-area-to-zoning-overlay-tiles",
+      "silver-parcel-registry-to-gold-parcel-panel"
+    ],
+    "by_pnu_lanes": [
+      "parcel-zoning",
+      "parcel-price",
+      "parcel-characteristics",
+      "parcel-forest-ledger",
+      "parcel-transfer-history",
+      "parcel-land-rights",
+      "parcel-public-auction",
+      "parcel-ownership",
+      "parcel-regulation-zones",
+      "parcel-sub-parcels",
+      "parcel-energy",
+      "parcel-demolitions",
+      "unit-price"
+    ],
+    "subjects": [
+      "foundation-platform.parcel_public_auction_by_pnu",
+      "foundation-platform.parcel_ownership_by_pnu",
+      "foundation-platform.parcel_regulation_zones_by_pnu",
+      "foundation-platform.parcel_sub_parcels_by_pnu",
+      "foundation-platform.parcel_energy_by_pnu",
+      "foundation-platform.parcel_demolitions_by_pnu"
+    ]
+  }
+}

@@ -3,7 +3,7 @@
 # lives in the URL, not in a store.
 #
 # Prevents: until 2026-10-05 the three shell guards these rules replace ran only in pre-commit,
-# and there they read repository-root paths that their `^apps/web/` filter never matched — every
+# and there they read repository-root paths that their `^web/` filter never matched — every
 # commit passed, and a framework->kind import sat on main unseen. One tree-wide scan with
 # repository-root `paths` has no working directory to get wrong.
 rules:
@@ -15,7 +15,7 @@ rules:
       (kinds register themselves) — SP10 spec § 9 #5.
     paths:
       include:
-        - "/products/gongzzang/apps/web/lib/panel/**"
+        - "/apps/gongzzang/web/lib/panel/**"
     patterns:
       - pattern-either:
           - pattern: import "$MOD";
@@ -36,9 +36,9 @@ rules:
       An ad-hoc split(">") of the panel URL. Parse it with lib/panel/codec.ts — SP10 spec § 5.2.
     paths:
       include:
-        - "/products/gongzzang/apps/web/**"
+        - "/apps/gongzzang/web/**"
       exclude:
-        - "/products/gongzzang/apps/web/lib/panel/codec.*"
+        - "/apps/gongzzang/web/lib/panel/codec.*"
     pattern: $S.split(">")
 
   - id: gongzzang-panel-stack-is-not-held-in-a-store
@@ -48,7 +48,7 @@ rules:
       A store holds panelStack. The URL is the panel stack's single source — SP10 spec § 5.4.
     paths:
       include:
-        - "/products/gongzzang/apps/web/stores/**"
+        - "/apps/gongzzang/web/stores/**"
     # Every form reports at the name itself, so a store object literal is flagged on its key.
     patterns:
       - pattern-either:

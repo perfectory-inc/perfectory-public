@@ -19,12 +19,12 @@ rules:
       # One place builds an R2 client: foundation-outbox's, with its read policy (r2/read_retry.rs). Gongzzang talks
       # to no object store; its listing photos are the platform listing API's.
       exclude:
-        - /platforms/foundation-platform/crates/object-store/src/r2.rs
-        - /platforms/foundation-platform/crates/object-store/src/r2/
+        - /crates/object-store/src/r2.rs
+        - /crates/object-store/src/r2/
         # Not R2: the member API's one AWS S3 client (s3_at), for the leaving request it writes once (If-None-Match) to
         # the audit bucket's erasure ledger (config/privacy-retention.contract.json ledger), and for the members' data
         # keys in their own bucket (aws-platform.contract.json member_api.contact_keys), never a lake object.
-        - /platforms/foundation-platform/services/foundation-member-api/src/erasure.rs
+        - /apps/foundation-member-api/src/erasure.rs
     pattern-either:
       - pattern: aws_sdk_s3::Client::from_conf(...)
       - pattern: aws_sdk_s3::Client::new(...)
@@ -55,11 +55,11 @@ rules:
       # The erasure run (orchestration/foundation_dagster/privacy.py) reads no R2 either: it lists the erasure ledger in the
       # platform's AWS S3 audit bucket and puts a result under its results/ prefix only, its run role's one grant.
       exclude:
-        - /platforms/foundation-platform/infra/aws-lakekeeper/probes/
-        - /platforms/foundation-platform/orchestration/foundation_dagster/collect_lane.py
-        - /platforms/foundation-platform/orchestration/foundation_dagster/audit.py
-        - /platforms/foundation-platform/orchestration/foundation_dagster/prod_check.py
-        - /platforms/foundation-platform/orchestration/foundation_dagster/privacy.py
+        - /infra/aws-lakekeeper/probes/
+        - /orchestration/foundation_dagster/collect_lane.py
+        - /orchestration/foundation_dagster/audit.py
+        - /orchestration/foundation_dagster/prod_check.py
+        - /orchestration/foundation_dagster/privacy.py
     pattern-either:
       - pattern: boto3.client("s3", ...)
       - pattern: boto3.resource("s3", ...)
@@ -102,11 +102,11 @@ rules:
       # The publisher's DuckDB is the Rust side's other R2 reader: its retries are
       # httpfs settings, written in one place from the contract. Tests may name them.
       include:
-        - /platforms/foundation-platform/**/*.rs
-        - /platforms/foundation-platform/**/*.sql
+        - /**/*.rs
+        - /**/*.sql
         - /tools/semgrep/rules/r2-read-paths.rs
       exclude:
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs
+        - /crates/foundation-publisher-silver/src/duckdb_parquet_stage.rs
         - "**/tests/**"
         - "**/tests.rs"
         - "**/*_tests.rs"

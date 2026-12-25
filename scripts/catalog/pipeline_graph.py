@@ -23,13 +23,13 @@ DATA_RELATION = "feeds"
 # forms (place_identity_resolver.py, address_pnu.py) were deleted with the host's Spark loads (host
 # retirement B2, 2026-12-15).
 RESOLVER_VIA = {
-    "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs",
+    "crates/foundation-publisher-silver/src/place_identity_stage.rs",
 }
 # A decision is named by its id: the root ADR-NNNN or a frozen area sequence (GZ-ADR-NNNN ...).
 DECISION_ID = re.compile(r"(?:[A-Z]+-)?ADR-\d{4}")
 # A lane's first AWS bake takes over the packs its replaced Gold served by reading that Gold once;
 # the one edge a replaced table keeps until then, and it leaves with the table.
-TAKEOVER_VIA = ("platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/"
+TAKEOVER_VIA = ("crates/foundation-publisher-by-pnu/src/"
                 "building_by_pnu_serving_export/section_packs/takeover.rs")
 # The stable place id is the join key of every parcel source. A PNU-keyed Gold
 # that a resolver-placed Silver feeds carries `place_id`, read from the place-id bridge by a feeds edge.
@@ -119,7 +119,7 @@ def family_files(root: Path) -> list[Path]:
 def reconcile_inputs(root: Path) -> set[Path]:
     """Every file reconcile reads, relative to root: a self-test copies exactly these into its tree."""
     graph = load_json(root / GRAPH)
-    paths = {GRAPH, ENDPOINTS, CONTRACTS, FOUNDATION / "services/foundation-outbox-publisher/src/main.rs"}
+    paths = {GRAPH, ENDPOINTS, CONTRACTS, FOUNDATION / "apps" / "foundation-outbox-publisher" / "src" / "main.rs"}
     paths.update(p.relative_to(root) for p in (root / FOUNDATION / "migrations").glob("*.sql"))
     paths.update(p.relative_to(root) for p in family_files(root))
     paths.update(Path(step) for e in graph["edges"] for step in e.get("via", []) if (root / step).is_file())
@@ -237,7 +237,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
         if any(slug in (e.get("source_slugs") or []) and e["status"] in {"implemented", "partial"}
                for e in graph["edges"]):
             problems.append(f"collected endpoint still says it is not collected: {slug}")
-    main = (root / FOUNDATION / "services/foundation-outbox-publisher/src/main.rs").read_text(encoding="utf-8")
+    main = (root / FOUNDATION / "apps" / "foundation-outbox-publisher" / "src" / "main.rs").read_text(encoding="utf-8")
     # The publisher's commands are named once, on its clap `Command` variants.
     commands = set(re.findall(r'#\[command\(name = "([^"\n]+)"\)\]', main))
     # A HUB family lane's export is no literal there: the publisher's command line takes the names from

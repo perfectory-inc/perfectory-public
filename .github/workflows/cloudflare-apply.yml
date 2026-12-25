@@ -256,7 +256,7 @@ jobs:
           role-session-name: cloudflare-apply-cdn-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Refuse to drop a tile address the served manifest still names
-        run: python3 platforms/foundation-platform/orchestration/foundation_dagster/tile_edge.py
+        run: python3 orchestration/foundation_dagster/tile_edge.py
       - name: Plan and apply (the daily run plans, and fails on drift)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -328,7 +328,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
           WRANGLER_SEND_METRICS: "false"
-        run: python3 platforms/foundation-platform/scripts/deploy/worker_autodeploy.py ci
+        run: python3 scripts/deploy/worker_autodeploy.py ci
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
         env:

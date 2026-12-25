@@ -2,10 +2,10 @@
 """Renders one ODCS v3 data contract per lakehouse table from the two sources that own the facts.
 
 - columns, types, required, allowed values, quality gates: the Rust lakehouse contracts, read from
-  their checked export platforms/foundation-platform/contracts/lakehouse/
+  their checked export contracts/lakehouse/
   industrial_complex_lakehouse_contracts.json
 - name, description, owner, declared status, upstream datasets: the pipeline graph,
-  platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json
+  docs/catalog/pipeline-graph.v1.json
 
 The output files are generated; never edit them. `--check` fails when they differ from what this
 renders (the guard data-contracts-are-generated runs it).
@@ -18,7 +18,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PLATFORM = ROOT / "platforms" / "foundation-platform"
+PLATFORM = ROOT
 LAKEHOUSE_CONTRACTS = PLATFORM / "contracts" / "lakehouse" / "industrial_complex_lakehouse_contracts.json"
 GRAPH = PLATFORM / "docs" / "catalog" / "pipeline-graph.v1.json"
 # Generated files only, apart from the hand-written contracts (repository layout overhaul).

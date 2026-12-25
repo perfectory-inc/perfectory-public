@@ -17,7 +17,7 @@ BUILD_CONTRACT = REPOSITORY_ROOT / "tools/release-build.contract.json"
 BUILDKIT_IMAGE = "moby/buildkit:v0.33.0@sha256:6c2fa84a6b61ccd72899dde4239f8d5717f05f9a8ca6f3cad185fb1a95a94de3"
 # (name, Dockerfile, context) of the release's own images, relative to the platform tree.
 RELEASE_IMAGES = (
-    ("publisher", "services/foundation-outbox-publisher/Dockerfile.lakehouse-control", "."),
+    ("publisher", "apps/foundation-outbox-publisher/Dockerfile.lakehouse-control", "."),
     ("tippecanoe", "infra/tiles/tippecanoe/Dockerfile", "infra/tiles/tippecanoe"),
 )
 # Each image's job count, from the contract, reaches its Dockerfile as the build argument it names.

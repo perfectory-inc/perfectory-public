@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Lakekeeper upgrade canary on a CI runner: the pinned catalog, OpenFGA and PostgreSQL with a
 mock OIDC issuer as containers of one run, our reconciler from the release's code-location image, and the dev probes
-(platforms/foundation-platform/infra/aws-lakekeeper/probes) as its steps. Nothing outlives the run.
+(infra/aws-lakekeeper/probes) as its steps. Nothing outlives the run.
 
     lakekeeper-canary.py up --commit <sha> --run <id>      start everything, reconcile, write the run's state
     lakekeeper-canary.py step <principal> <step> [args...]  one canary step (canary.sh calls this, PROBE_RUNNER)
@@ -31,15 +31,15 @@ import urllib.error
 import urllib.request
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 
 # The one copy of the code that signs R2 temporary credentials (the AWS credential vendor's module).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/infra/aws/r2-vend"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "infra" / "aws" / "r2-vend"))
 import r2_credentials  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PLATFORM = ROOT / "platforms" / "foundation-platform"
+PLATFORM = ROOT
 CONTRACT = PLATFORM / "config" / "lakekeeper-canary.contract.json"
 PROD_CONTRACT = PLATFORM / "config" / "lakekeeper-prod.contract.json"
 PLATFORM_CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"

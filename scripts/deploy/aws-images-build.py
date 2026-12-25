@@ -49,7 +49,7 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
   and its lock file, which the identity config task applies, so its definition carries no source) is built for
   linux/arm64 only: <commit>-aws-identity-config. Before anything is pushed it holds both files and its OpenTofu
   answers, with no network;
-- the runtime image (the compose build of services/foundation-api/Dockerfile, the same entry and build
+- the runtime image (the compose build of apps/foundation-api/Dockerfile, the same entry and build
   arguments as the release's) is built for linux/arm64 too, because AWS runs its foundation-migrate before
   every rollout: <commit>-aws-runtime. Before anything is pushed its migrator starts
   with no network and asks for its database URL.
@@ -93,11 +93,11 @@ import urllib.error
 from pathlib import Path
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-PLATFORM_TREE = ROOT / "platforms" / "foundation-platform"
+PLATFORM_TREE = ROOT
 
 
 def _record_module():
@@ -115,7 +115,7 @@ EXTENSIONS_CONTRACT = PLATFORM_TREE / "contracts" / "lakehouse" / "duckdb-extens
 CODE_LOCATION_DOCKERFILE = "orchestration/deploy/Dockerfile.aws"
 MAINTENANCE_DOCKERFILE = "orchestration/deploy/Dockerfile.maintenance"
 MATCHING_DOCKERFILE = "orchestration/deploy/Dockerfile.matching"
-RAON_BATCH_DOCKERFILE = "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch"
+RAON_BATCH_DOCKERFILE = "apps/foundation-provider-acquisition-worker/Dockerfile.raon-batch"
 RAON_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-raon"
 # The tiles task (W135, config/aws-platform.contract.json collect.lanes.<id>.task): GDAL, tippecanoe and the publisher, on
 # tippecanoe built for this platform from its own Dockerfile (the pinned source commit), as the release builds it for
@@ -136,7 +136,7 @@ DAGSTER_INPUTS = (DAGSTER_DOCKERFILE, "orchestration/deploy/requirements-aws.txt
 # The release's compose image that carries the migrator (foundation-release-build.py compose_builds).
 RUNTIME_IMAGE = "foundation-platform-runtime"
 # The staff console (the release's compose image) and the identity runtime (identity-api, its migrator and provisioner;
-# platforms/identity-platform/docker-compose.yml, not a release image), for the two services that leave the data host
+# apps/identity/docker-compose.yml, not a release image), for the two services that leave the data host
 # (W130, coordinator D3): <commit>-aws-console and <commit>-aws-identity. Each starts with no network and refuses, by
 # the name of the setting it lacks, before anything is pushed.
 CONSOLE_IMAGE = "dawneer-console"
@@ -146,14 +146,14 @@ SERVICE_IMAGES = {
     "console": ("/usr/local/bin/dawneer-server", "--zitadel-issuer-url"),
     "identity": ("/usr/local/bin/identity-database-migrator", "<IDENTITY_MIGRATOR_DATABASE_URL>"),
     "gongzzang-api": ("/usr/local/bin/gongzzang-api", "DATABASE_URL"),
-    # The web's instrumentation hook validates its settings at start (apps/web/lib/env.ts).
+    # The web's instrumentation hook validates its settings at start (web/lib/env.ts).
     "gongzzang-web": ("/usr/local/bin/gongzzang-web", "Invalid environment variables"),
 }
 # The Gongzzang images (the platform account runs Gongzzang), relative to the platform tree. Their context is the
 # repository root: shared-kernel compiles in a platform contract, and the webs' one lock is there.
 GONGZZANG_BUILDS = {
-    "gongzzang-api": ("gongzzang-api", "../../products/gongzzang/services/gongzzang-api/Dockerfile", "../..", {}),
-    "gongzzang-web": ("gongzzang-web", "../../products/gongzzang/apps/web/Dockerfile", "../..", {}),
+    "gongzzang-api": ("gongzzang-api", "../../apps/gongzzang/services/gongzzang-api/Dockerfile", "../..", {}),
+    "gongzzang-web": ("gongzzang-web", "../../apps/gongzzang/web/Dockerfile", "../..", {}),
 }
 # The identity configuration's runner (infra/identity-zitadel/Dockerfile: OpenTofu with the module and its lock file),
 # which the identity config task applies with: <commit>-aws-identity-config. Before anything is pushed it holds both

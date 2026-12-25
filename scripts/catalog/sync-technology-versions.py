@@ -22,11 +22,11 @@ import sys
 from collections.abc import Callable
 
 CONTRACT = "tools/technology-versions.contract.json"
-DUCKDB_CONTRACT = "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json"
+DUCKDB_CONTRACT = "contracts/lakehouse/duckdb-extensions.contract.json"
 # Local, CI, staging and production may differ in endpoints and capacity, not in the database or cache version.
 CANONICAL_IMAGES = ("postgres:17-alpine@sha256:", "postgis/postgis:17-3.5")
 DATABASE_IMAGE = re.compile(r"^\s*image: (postgres:|postgis/postgis:|redis:|valkey/valkey:).*$", re.M)
-PACKAGE_JSON_ROOTS = ("products/gongzzang/", "platforms/foundation-platform/", "consoles/")
+PACKAGE_JSON_ROOTS = ("apps/gongzzang/", "platforms/foundation-platform/", "consoles/")
 
 
 class Sync:

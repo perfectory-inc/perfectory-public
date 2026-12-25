@@ -5,7 +5,7 @@
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"
-platform="$root/platforms/foundation-platform"; identity="$root/platforms/identity-platform"; aws="$platform/infra/aws"; base="$platform/infra/aws-base"
+platform="$root/platforms/foundation-platform"; identity="$root/apps/identity"; aws="$platform/infra/aws"; base="$platform/infra/aws-base"
 contract() { jq -er "$1" "$platform/config/aws-platform.contract.json"; }
 image() { jq -er --arg name "$1" '.[$name]' "$images"; }
 pinned() { jq -er --arg ref "$1" '.container_images[$ref] | "\($ref)@\(.)"' "$root/tools/technology-versions.contract.json"; }

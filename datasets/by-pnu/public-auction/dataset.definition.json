@@ -1,0 +1,1346 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "parcel-public-auction",
+  "aws_jobs": [
+    {
+      "id": "gold_public_auction_versions_build",
+      "dagster_group": "gold",
+      "description": "공매 kind Gold as a table of appended row versions (publisher build-parcel-public-auction-versions): gold.parcel_public_auction_versions, the rounds Onbid lists, a round whose bidding ended included until it leaves the list (the reader leaves it out by bid_ends_at), on each PNU they are served under (auction_placement_stage: the located PNU carried to the current code, lineage successors, merges, the served edition's older code forms; a round no path leaves is counted, never served), soonest-closing first under the 256 KiB ceiling, with each named item's and announcement round's block once, in the form the schema registry's current revision describes (not Spark's bytes: the takeover verdict compares the documents as values and the switch re-bakes the lane once). Built whole from one read of its inputs when one moved; only the PNUs whose digest changed are appended, each commit one version_seq. Since B5 of the Basin move (W136) it is gold.parcel_public_auction itself, built on AWS from its inputs' heads; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
+      "started_by": "inputs",
+      "pipeline_graph_edges": [
+        "silver-onbid-real-estate-item-to-gold-parcel-public-auction",
+        "silver-onbid-real-estate-item-photo-to-gold-parcel-public-auction",
+        "silver-onbid-real-estate-item-detail-to-gold-parcel-public-auction",
+        "silver-onbid-item-bid-info-to-gold-parcel-public-auction",
+        "silver-onbid-item-bid-result-to-gold-parcel-public-auction",
+        "silver-onbid-announcement-to-gold-parcel-public-auction",
+        "silver-onbid-announcement-bid-result-to-gold-parcel-public-auction",
+        "silver-onbid-announcement-detail-to-gold-parcel-public-auction",
+        "gold-place-id-registry-to-gold-parcel-public-auction",
+        "silver-parcel-lineage-to-gold-parcel-public-auction",
+        "silver-parcel-lineage-run-to-gold-parcel-public-auction",
+        "silver-legal-dong-code-change-to-gold-parcel-public-auction",
+        "silver-legal-dong-code-current-to-gold-parcel-public-auction",
+        "gold-place-id-bridge-to-gold-parcel-public-auction"
+      ],
+      "commits": "at_end",
+      "expected_outcome": {
+        "changes_within_hours": 54,
+        "basis": "it rebuilds once a day from an hourly-changing collection; two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 12 of 14 runs, longest gap 48.0 h."
+      },
+      "disk_max": "8G"
+    },
+    {
+      "id": "by_pnu_public_auction_bake",
+      "dagster_group": "gold",
+      "description": "Reflect each new Gold snapshot of gold.parcel_public_auction (the own-producer public-auction kind) in R2 by-PNU serving, as section packs: a change set decides a create-only patch, a reflect-only manifest or a full new generation, exactly as the panel bake does per lane. Its own job so it bakes concurrently with the panel/parcel bake instead of waiting behind it in `by_pnu_serving_bake all`: a slow national parcel re-bake no longer holds public-auction serving for hours (2026-10-28). Own-producer because its servability is resolved at Gold: servable() keeps only the PNUs the served parcel edition carries, which the Gold build reads from Silver; the bake reads no parcel lane state, so a PNU of a parcel edition not served yet may 404 until the parcel lane catches up (accepted). Started when gold_public_auction_rebuild commits a new snapshot, and at 10:45 as the fallback, apart from the panel bake's 10:15 so the two clock starts do not crowd the host at once; each run's containers are its own one-offs (tools/semgrep/rules/batch-containers.yml). It does not take turns: one slot for at most two hours, which the folds run beside and FLOOR waits out (that bound was removed). One slot and MemoryMax=5G, so it runs beside the panel bake inside the host memory budget.",
+      "started_by": "inputs",
+      "pipeline_graph_edges": [
+        "gold-parcel-public-auction-to-parcel-public-auction-by-pnu-section-packs",
+        "gold-place-id-registry-to-parcel-public-auction-by-pnu-section-packs"
+      ],
+      "commits": "as_it_goes",
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
+      },
+      "disk_max": "4G"
+    }
+  ],
+  "assets": [
+    {
+      "id": "gold-parcel-public-auction",
+      "type": "gold_table",
+      "title": "필지 공매 by-PNU 표(판을 쌓는 표)",
+      "description": "공매 by-PNU 표를 판을 쌓는 표로: gold.parcel_public_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 온비드가 목록에 올려 둔 회차를 싣는다. 입찰이 끝난 회차도 목록에서 빠질 때까지 들어 있으니, 읽는 쪽이 bid_ends_at 으로 거른다. 레인이 옛 표를 넘겨받았다(B5 W136): 입력의 머리로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "datasets/by-pnu/public-auction/dataset.definition.json",
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs",
+        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "parcel-public-auction-by-pnu-section-packs",
+      "type": "serving_surface",
+      "title": "필지 공매 by-PNU 묶음 파일",
+      "description": "gold.parcel_public_auction 의 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/public-auction/by-pnu/ 경로로 서빙한다. 첫 발행은 비용 승인 뒤 운영자의 묶음 전용 관문을 거친다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "config/r2-connections.contract.json",
+        "crates/foundation-publisher-by-pnu/src/pack_lane_document.rs"
+      ],
+      "surface_kind": "r2_baked_documents"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-onbid-real-estate-item",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "회차 목록의 현재 행: 입찰 마감 시각이 있는 회차(bid_ends_at), 위치 PNU 를 현재 법정동 코드로(auction_placement_stage)."
+    },
+    {
+      "from": "silver-onbid-real-estate-item-photo",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "물건의 미디어: 회차의 사진과 감정평가서 그림(가장 늦게 실린 원본과 함께), 그 밖의 것은 물건의 media."
+    },
+    {
+      "from": "silver-onbid-real-estate-item-detail",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "물건 상세 블록: 레지스트리 칸마다 같은 이름의 칸, 목록은 `<이름>_json` 을 제공처 키로 읽는다."
+    },
+    {
+      "from": "silver-onbid-item-bid-info",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "물건의 입찰 정보 블록."
+    },
+    {
+      "from": "silver-onbid-item-bid-result",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "물건의 지난 회차 결과(history)."
+    },
+    {
+      "from": "silver-onbid-announcement",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "공고 회차 블록의 목록 값."
+    },
+    {
+      "from": "silver-onbid-announcement-bid-result",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "공고 회차의 개찰 상태(목록에 없는 칸만)."
+    },
+    {
+      "from": "silver-onbid-announcement-detail",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "공고 상세: 첨부 목록, 본문(20,000 자를 넘으면 싣지 않고 그렇다고 적는다)."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_id_join.rs"
+      ],
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
+    },
+    {
+      "from": "silver-parcel-lineage",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "폐쇄된 PNU 의 회차를 현재 후속 필지와 병합된 필지로 옮긴다(lineage_carry_stage); 길이 없으면 세되 싣지 않는다."
+    },
+    {
+      "from": "silver-parcel-lineage-run",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage)."
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "위치 PNU 의 코드를 현재 코드로, 서빙판이 옛 코드를 쥔 필지는 옛 형태로 찾는다."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      ],
+      "description": "행마다 그 필지의 place_id."
+    },
+    {
+      "from": "gold-parcel-public-auction",
+      "to": "parcel-public-auction-by-pnu-section-packs",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
+      ],
+      "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기). 넘겨받은 뒤 첫 굽기는 전량 세대다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "parcel-public-auction-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+      ],
+      "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
+    }
+  ],
+  "by_pnu_lanes": {
+    "parcel-public-auction": {
+      "host": "parcel_by_pnu_gateway",
+      "kind": "public-auction",
+      "section": "public_auction",
+      "columns": [
+        "public_auction_json"
+      ],
+      "place_identity": [
+        "place_id"
+      ],
+      "producer": "onbid_public_auction_silver_to_gold",
+      "versions_table": true,
+      "versions_twin": "gold.parcel_public_auction",
+      "gold_table": "gold.parcel_public_auction",
+      "spark_held_test": "crates/foundation-publisher-silver/src/onbid_kind_stage/tests.rs"
+    }
+  },
+  "published_schemas": [
+    {
+      "subject": "foundation-platform.parcel_public_auction_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel-public-auction",
+        "producer": "crates/foundation-publisher-silver/src/onbid_kind_stage.rs"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 5,
+        "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
+        "reason": "the documents hold every round Onbid lists, one whose bidding ended included until it leaves the list, and the reader leaves it out by rounds[].bid_ends_at (descriptions only: no field changes)",
+        "aliases": [
+          "foundation-platform.parcel_public_auction_by_pnu.v2"
+        ]
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/public-auction/public-auction.generated.ts",
+          "reason": "the 공매 panel: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "public_auction",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].item_name",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].appraisal_amount_krw",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].lowest_bid_price_krw",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].bid_begins_at",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].bid_ends_at",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].pbct_nsq",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].land_area_m2",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].building_area_m2",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].share_item_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].usg_scls_ctgr_name",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].usg_mcls_ctgr_name",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].usg_lcls_ctgr_name",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].photos",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].photos[].sha256",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].photos[].media_kind",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].photos[].sequence",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].photos[].title",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].photos[].media_format",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].photos[].size_bytes",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].photos[].original",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].photos[].original.sha256",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].photos[].original.media_format",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].cltr_mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].onbid_pbanc_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].pbct_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].first_bid_price_krw",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].usbd_nft",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].prpt_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].dsps_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].cptn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].bid_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].bid_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].pbct_stat_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].org_name",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].rqst_org_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].apsl_prc_ctrs_lowst_bid_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].fee_rate",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].dtbt_rqr_edtm_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].evc_rsby_trgt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].pvct_trgt_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].batc_bid_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].crtn_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].eltr_grpr_use_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].collb_bid_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].subt_bid_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].twtm_gthr_bid_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].rent_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].rent_perd_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].cltr_mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].media",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.zadr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.cltr_radr",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.loc_vnty_pscd_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.utlz_pscd_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.icdl_cdtn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.pytn_mtrs_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dspl_vld_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.purr_qlfc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.cltr_etc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.frst_pbanc_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.sqms_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.sqms_list[].cland_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.sqms_list[].sqms_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.sqms_list[].purs_alc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.sqms_list[].dtl_cltr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_evl_org_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_appr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_evl_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_evl_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].sha256",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].media_format",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].irst_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].bid_grtee_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].mthr_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].conv_grtee_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].cfmtn_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].mvin_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.rgst_prmr_inf_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.rgst_prmr_inf_list[].irst_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.rgst_prmr_inf_list[].rgst_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.rgst_prmr_inf_list[].inpr_stng_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].rgt_rel_cd_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].stng_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].bond_dclr_stng_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].dtbt_rqr_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].dtbt_rqr_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].dtbt_rqr_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].ersr_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].etc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].ocpy_rel_cd_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].ctrt_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].mvin_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].cfmtn_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].acpm_grtee_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].rnt_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].lsd_part_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].dlgt_org_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].pbanc_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].dtbt_rqr_edtm_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].pbct_tdps",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].zadr",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].alc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].pbct_espc",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].bid_perd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].opbd_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].dodisp_dudt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].ersr_excl_rgt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].stty_ebr_vld_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].pytn_mtrs_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].prcv_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].etc_smry_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].szr_prpt_indct_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].cltr_mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].onbid_cltr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].apsl_evl_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].land_sqms",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].bld_sqms",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.crtn_lst_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.crtn_lst_clg_list[].crtn_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.crtn_lst_clg_list[].crtn_item_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.crtn_lst_clg_list[].bfmdf_lst_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.crtn_lst_clg_list[].afmdf_lst_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.pbct_tdps_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.pcmt_pay_mtd_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.pcmt_pay_term_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_vld_crtr_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.qlfc_lmt_cdtn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.rgn_lmt_cdtn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.etc_lmt_cdtn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.ptct_cmsn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_rltn_dcmt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.nrnk_aply_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.tdps_sbtn_dcmt_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_ptct_aply_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.pytn_mtrs_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].pbct_nsq",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].bid_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].cltr_bid_bgng_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].cltr_bid_end_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].cltr_opbd_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].pbct_opbd_plc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].lowst_bid_prc_indct_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].cltr_dodisp_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].pbct_nsq",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].cltr_opbd_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].pbct_stat_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].lowst_bid_prc_indct_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].scfb_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].pbct_nsq",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].pbct_stat_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].opened_at",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].lowest_bid_price_krw",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].winning_bid_amount_krw",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].valid_bidder_count",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].invalid_bidder_count",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].rtrcn_rsn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].media[].sha256",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].media[].media_kind",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].media[].sequence",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].media[].media_format",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].onbid_pbanc_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbct_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].onbid_pbanc_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_kind_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].org_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].rspb_sbr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].cltr_opbd_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].exct_stat_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_ptct_qlfc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].ptct_cmsn",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_rtrcn_rsn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].anncm_al_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].anncm_al_cont_omitted",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].atch_file_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].atch_file_list[].btbd_atch_file_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].atch_file_list[].sha256",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].atch_file_list[].media_format",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].totalamt_unpc_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].bid_prgn_nft",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].frst_ctrs_lowst_bid_prc_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].prpt_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].dsps_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].cltr_usg_scls_ctgr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].usbd_nft",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.smns_ip_dpcn_bid_blckt_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.tdps_sbtn_dcmt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.tdps_sbtn_dcmt_sbmsn_term_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.tdps_sbtn_dcmt_sbmsn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_ptct_aply_dcmt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_ptct_aply_term_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_ptct_dcmt_sbmsn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_rltn_dcmt_sbmsn_term_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_rltn_dcmt_sbmsn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.collb_mthod_dcmt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.collb_dcmt_sbmsn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.collb_dcmt_sbmsn_term_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.subt_bid_dcmt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.subt_bid_dcmt_sbmsn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.subt_bid_dcmt_sbmsn_term_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.evl_ptdb_clg_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.evl_perd_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_prc_asmc_calcw_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.min_esure_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.min_esure_rate",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.crtr_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.crtr_rate",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.rsv_prc_rng_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.rsv_prc_chc_num",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.rsv_prc_etmt_num",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.tplm_crrt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.rsnb_hghprc_cfct",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.crtr_amt_bid_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.opsn_cltr_bid_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_psbl_cltr_qnty",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_nsq_bid_rslt_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_nsq_lowst_bid_prc",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].apsl_prc_ctrs_lowst_bid_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].frst_ctrs_lowst_bid_prc_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prpsl_evl_item_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prpsl_evl_item_clg_list[].evl_item_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prpsl_evl_item_clg_list[].evl_item_ptdb_scr",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prpsl_evl_item_clg_list[].evl_item_desc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prpsl_evl_item_clg_list[].evl_item_rmk_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].apsl_prc_ctrs_scfb_prc_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].lowst_bid_ctrs_scfb_prc_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].afsb_rtrcn_rsn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_org_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].bid_amt_rls_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_nsq_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].rltn_pbanc_mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].rltn_pbanc_nm",
+              "required": false
+            }
+          ]
+        },
+        {
+          "name": "foundation-publisher",
+          "at": "crates/foundation-publisher-by-pnu/src/pack_lane_document.rs",
+          "reason": "pack_lane_document::check, which the bake's read-back, the serving monitor (foundation-by-pnu-serving-monitor@parcel-public-auction) and the Worker autodeploy smoke hold every served document to; it takes the subject's major from the registry (by_pnu_gateway_contract::resolve_lane_entry)",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "source",
+              "required": true
+            },
+            {
+              "path": "public_auction",
+              "required": true
+            },
+            {
+              "path": "attached_via",
+              "required": false
+            }
+          ]
+        },
+        {
+          "name": "foundation-by-pnu-gateway",
+          "at": "apps/edge/foundation-by-pnu-gateway/src/schemas.ts",
+          "reason": "the parcel Worker serves the document bytes as they are and reads none of its fields; it holds the manifest's record of the document schema to the subject's strings, and a lane published in others is served from the state before that publish",
+          "reads": []
+        },
+        {
+          "name": "by-pnu-edge-probe",
+          "at": "scripts/ops/by-pnu-edge-probe.py",
+          "reason": "the quarter-hourly probe and the Worker deploy's smoke name the first media blob the lane's sample documents carry",
+          "reads": [
+            {
+              "path": "public_auction.rounds[].photos",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].photos[].sha256",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].photos[].media_format",
+              "required": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

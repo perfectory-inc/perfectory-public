@@ -14,11 +14,11 @@ last_reviewed: 2026-11-05
 
 ```text
 perfectory/
-├── products/gongzzang/                 B2C 산업용 부동산 제품
+├── apps/gongzzang/                 B2C 산업용 부동산 제품
 ├── platforms/foundation-platform/      공공데이터·카탈로그·레이크하우스 SSOT
-├── platforms/identity-platform/        직원·서비스 인증과 인가 정책
-├── platforms/intelligence-platform/    문서 글자·사실 뽑기와 AI 노드 설정
-├── consoles/dawneer/                   직원 통합 콘솔
+├── apps/identity/        직원·서비스 인증과 인가 정책
+├── infra/ai-node/    문서 글자·사실 뽑기와 AI 노드 설정
+├── apps/dawneer/                   직원 통합 콘솔
 ├── docs/                               기술 스택 기준표·공공데이터 카탈로그
 ├── scripts/                            검증·가드·생성기
 ├── tools/                              버전 핀·CI 계약·xtask
@@ -33,11 +33,11 @@ perfectory/
 
 ## 영역 진입점
 
-- [Gongzzang](./products/gongzzang/README.md)
-- [Foundation](./platforms/foundation-platform/README.md)
-- [Identity](./platforms/identity-platform/README.md)
-- [Intelligence](./platforms/intelligence-platform/README.md)
-- [Dawneer](./consoles/dawneer/README.md)
+- [Gongzzang](./apps/gongzzang/README.md)
+- [Foundation](./README.md)
+- [Identity](./apps/identity/README.md)
+- [Intelligence](./infra/ai-node/README.md)
+- [Dawneer](./apps/dawneer/README.md)
 
 ## 공통 기준
 

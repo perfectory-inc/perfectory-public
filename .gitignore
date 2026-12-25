@@ -26,7 +26,7 @@ __pycache__/
 # given at apply time) and the override file the AWS stack's first apply uses. This repository is public.
 .terraform/
 # The AWS stack's vendor package, zipped by OpenTofu's archive_file at plan time.
-platforms/foundation-platform/infra/aws/.build/
+infra/aws/.build/
 *.tfstate
 *.tfstate.*
 *.tfvars
@@ -40,25 +40,25 @@ Thumbs.db
 # Internal agent plans/specs stay local; maintained decisions belong in docs/adr or runbooks.
 docs/superpowers/
 
-# Generated from the definitions, platforms/foundation-platform/jobs and datasets: never committed.
-/platforms/foundation-platform/orchestration/jobs.v1.json
-/platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json
-/platforms/foundation-platform/config/r2-connections.contract.json
-/platforms/foundation-platform/config/naming.contract.json
-/platforms/foundation-platform/config/lakekeeper-declaration.v1.json
-/platforms/foundation-platform/config/collect-lane-prefixes.v1.json
-/platforms/foundation-platform/orchestration/job-tables.v1.json
-/products/gongzzang/apps/web/lib/platform-hosts.json
-/platforms/foundation-platform/config/public-services.v1.json
-/platforms/foundation-platform/config/reader-log-groups.v1.json
-/products/gongzzang/apps/web/lib/listings/listing-filters.json
-/products/gongzzang/apps/web/lib/listings/listing-report.json
-/consoles/dawneer/web/src/lib/listing-report.json
-/consoles/dawneer/web/src/lib/sido-lanes.json
-/platforms/foundation-platform/contracts/schema-registry/registry.json
-/platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json
+# Generated from the definitions, jobs and datasets: never committed.
+/orchestration/jobs.v1.json
+/docs/catalog/pipeline-graph.v1.json
+/config/r2-connections.contract.json
+/config/naming.contract.json
+/config/lakekeeper-declaration.v1.json
+/config/collect-lane-prefixes.v1.json
+/orchestration/job-tables.v1.json
+/apps/gongzzang/web/lib/platform-hosts.json
+/config/public-services.v1.json
+/config/reader-log-groups.v1.json
+/apps/gongzzang/web/lib/listings/listing-filters.json
+/apps/gongzzang/web/lib/listings/listing-report.json
+/apps/dawneer/web/src/lib/listing-report.json
+/apps/dawneer/web/src/lib/sido-lanes.json
+/contracts/schema-registry/registry.json
+/docs/catalog/pipeline-graph.v1.example.json
 /docs/data-pipeline-map.md
-/platforms/foundation-platform/config/by-pnu-lane-index.v1.json
+/config/by-pnu-lane-index.v1.json
 
 # Written from the services' OpenAPI documents by its generate.mjs.
 /packages/platform/generated/

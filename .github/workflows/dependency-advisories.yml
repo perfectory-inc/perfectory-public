@@ -51,7 +51,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            platforms/foundation-platform/orchestration/redaction/redact.py
+            orchestration/redaction/redact.py
             scripts/ci/repository_drift.py
             scripts/github/github-policy-json.py
             tools/github
@@ -86,7 +86,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            platforms/foundation-platform/orchestration/redaction/redact.py
+            orchestration/redaction/redact.py
             scripts/ci/ci_alert.py
           sparse-checkout-cone-mode: false
       - name: Compare with the run before
@@ -112,9 +112,9 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            platforms/foundation-platform/orchestration/redaction/redact.py
+            orchestration/redaction/redact.py
             scripts/ci/ci_alert.py
-            platforms/foundation-platform/config/aws-platform.contract.json
+            config/aws-platform.contract.json
             scripts/ci/aws-role.py
           sparse-checkout-cone-mode: false
       - name: Name the AWS roles from the platform contract (SSOT item 8)

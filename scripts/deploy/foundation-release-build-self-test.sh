@@ -30,7 +30,7 @@ check(len(dockerfiles) == len(set(dockerfiles)), "a Dockerfile is built twice")
 for _, dockerfile, _ in build.compose_builds():
     check(dockerfile in dockerfiles, f"{dockerfile}, which a compose file builds, is not built")
 # The image only a compose file builds.
-check("services/foundation-api/Dockerfile" in dockerfiles, "services/foundation-api/Dockerfile is not built")
+check("apps/foundation-api/Dockerfile" in dockerfiles, "apps/foundation-api/Dockerfile is not built")
 for _, dockerfile, context, _ in builds:
     check((build.PLATFORM / dockerfile).is_file() and (build.PLATFORM / context).is_dir(), f"{dockerfile} or {context} is missing")
 with tempfile.TemporaryDirectory() as tmp:

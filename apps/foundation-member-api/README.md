@@ -1,0 +1,82 @@
+---
+status: current
+owner: foundation-platform
+doc_type: README
+last_reviewed: 2026-12-22
+---
+
+# foundation-member-api
+
+API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는 로그인한 회원 자신 `GET /v1/me`, 그 사람의 소속 `GET /v1/me/memberships` 입니다. 경로마다 문(누가 부르나)이 `src/routes.rs` 한 표에 있고, 문·오류·기록은 공통 껍데기(`crates/service-shell`)가 합니다. 거절은 모두 `application/problem+json` 이고 `code` 로 가릅니다(`src/refusal.rs`). 매물 서비스만 묻는 소속·사업자 상태 경로는 그 서비스의 비밀(`..._LISTING_CALLER`)로만 열리고 공개 문서에는 없습니다.
+
+- 자원 정본: [`config/member.contract.json`](../../config/member.contract.json) — 속성마다 개인정보 등급(`x-member.pii`)이 있고, 개인정보는 `Contact` 에만 있습니다.
+- 계약 문서: [`generated/openapi/member.v1.json`](../../generated/openapi/member.v1.json) — `cargo run -p foundation-member-api --bin export-member-openapi -- generated/openapi/member.v1.json`
+- 저장소: 플랫폼 RDS `foundation` 의 `member` 스키마. 이 서비스 밖의 스키마는 읽지 않습니다. 중개사무소의 상호·영업 상태는 명부 레인이 이 스키마에 채우는 중개사 명부 사본(`member.real_estate_broker_office`)의 현재 행에서 읽습니다. 감사 사건은 같은 트랜잭션에서 `member.audit_event` 에 쓰고, 감사 가져오기가 사슬에 넣습니다.
+- 로그인 토큰: 플랫폼의 검증기 하나(`crates/foundation-identity-token`).
+- 조직(`member.organization`): 중개사무소(`brokerage`)와 사업자(`business`)는 종류가 다른 같은 표입니다. 소속·신청·초대·서류도 표 하나씩이고, 열렸는지·멈췄는지·닫혔는지는 뷰 `member.organization_standing` 하나가 답합니다. 한 사람은 한 종류의 조직에만 속합니다(DB 가 막음).
+- 신청 `POST /v1/me/claims`: 대표가 되거나 대표의 위임을 받은 사람만 이 길로 듭니다. 중개사무소는 명부의 대표자명으로, 사업자는 국세청 확인으로 가립니다. 결정 규칙은 `src/claim/rules.rs` 의 `decide` 하나입니다. 기계가 정하지 못한 신청만 직원에게 갑니다. 아직 명부에 없는 번호의 중개사무소는 받아 두고(`x-member.claims.roster_days`), 매일 받는 명부에 오르면 저절로 정해 알립니다(`src/claim/office.rs`).
+- 대표가 이미 있는 사업자에 새 대표가 확인되면 앞 대표의 이름으로 국세청에 다시 묻습니다. 여전히 맞으면 둘 다 대표이고, 아니라고 할 때만 앞 대표를 끝냅니다. 답이 없으면 직원이 봅니다.
+- 초대 코드(8자, `x-member.invites.days` 동안): 대표가 만들고, 코드를 가진 사람이 바로 들어옵니다. 명부에 그 이름이 있으면 명부의 직위로, 없으면 중개보조원으로 시작합니다. 틀린 코드도 실패에 셉니다.
+- 함께하는 사람: 대표가 직위를 정하고 내보냅니다. 명부와 달라도 막지 않고, 누가 언제 했는지 새 판(`member.membership_version`)과 감사 기록에 남습니다.
+- 서류(등록증·위임장·인감증명서·등기부): 올리면 주민번호 뒤 6자리를 칠한 그림만 남깁니다(`src/papers.rs`). 읽은 값은 읽을 때마다 한 줄(`member.document_reading`)에 회원의 열쇠로 잠가 두고, 서류를 지우면 함께 지워집니다. 위임장과 인감증명서는 낸 사람이 진짜라고 확인해야 받고, 그 확인(`member.paper_statement`)은 서류가 지워진 뒤에도 회원이 있는 동안 남습니다.
+- 서류를 읽는 법: 읽는 엔진에서는 낱말의 글자·자리·확신도만 받고, 행은 저희가 낱말의 기울기로 만듭니다(`src/papers/rows.rs`). 값은 이름표의 오른쪽부터 다음 이름표까지이고, 서류마다 다른 것은 표 하나(`src/document/forms.rs`)입니다. 읽은 값이 아는 사실(검증 자리, 날짜, 주소 찾기, 업태 이름, 지분의 합)과 어긋나면 고치거나 막지 않고 "확인해 주세요"로 표시합니다. 규칙을 바꾸면 저장해 둔 답(`tests/reading/answers.json`)으로 `tests/reading.rs` 가 다시 잽니다. 주소는 데이터 API 에 묻습니다(`FOUNDATION_PLATFORM_MEMBER_API_DATA_API_URL`, 없으면 묻지 않음).
+- **본인인증은 한 사람에 한 번입니다.** 받은 값은 모두 회원의 열쇠로 잠가 할 때마다 한 줄(`member.identity_record`)로 남기고, 이름과 휴대폰 번호는 회원의 연락처(`member.contact_version`)가 됩니다. 이름이 있는 곳은 거기 하나입니다. 사업자·중개사 신청과 합류는 적은 이름을 그 이름과 견줍니다(`identity::name_is`). 이름이나 번호를 바꿨거나(`name_differs`) 본인인증한 이름이 없는 회원(`not_verified`)만 `POST /v1/me/identity` 로 다시 합니다. 사장의 시험 회원(`synthetic_member.kind = temporary`)은 표시가 본인인증을 대신합니다(`load` 는 아닙니다). 국세청·명부·직원 확인은 똑같이 합니다.
+- **로그인할 이메일과 비밀번호는 본인인증한 사람이 정합니다**(`src/account.rs`). 가입, 아이디 찾기, 비밀번호 다시 정하기, 이메일 바꾸기가 한 길입니다: 본인인증(`POST /v1/sign-in/identity`)을 끝내면(`…/finish`) 그 CI 의 회원을 찾거나 동의한 판으로 새로 만들고, 10분짜리 증거로 둘을 정합니다(`POST /v1/sign-in/password/new`). 증거는 시작한 브라우저에서만 쓰입니다. 이메일 하나는 한 회원의 것이고(`member.member.sign_in_email`), 비밀번호는 Zitadel 이 갖습니다. Zitadel 은 회원을 번호로만 압니다. 회원에게 메일은 보내지 않습니다.
+- 접속 기록(`member.access_record`): 로그인은 끝날 때 저절로, 로그아웃은 웹이 알려 줄 때(`POST /v1/sign-out`) 한 줄씩 쌓입니다. 때와 로그인 번호만 남기고, 탈퇴와 상관없이 2년 뒤에 지웁니다. 남기지 못해도 로그인은 됩니다.
+- 거절은 회원마다 하루 상한(계약 `x-member.claims`)에 세고 감사 기록에 남습니다. 본인인증 어댑터가 없으면 가입과 본인인증 다시 하기만 503 입니다.
+- 헬스: `/healthz`
+
+## 약관과 동의
+
+이용약관·개인정보 수집·이용(필수)과 제3자 제공·마케팅 수신(선택)은 모두 **판**입니다. 판의 정본은 이 서비스의 DB(`member` 스키마) 하나이고, 직원이 더니어 「약관」 화면에서 씁니다(사장 2026-12-20: 어드민에서 관리, 버전이 올라가는 대기업식).
+
+| 단계 | 하는 곳 |
+| :--- | :--- |
+| 새 판 작성 | 더니어에서 직원이 초안을 씁니다(`POST /v1/staff/terms`). 고칠 때마다 개정이 하나씩 쌓이고 앞 개정은 남습니다(`…/revisions`) |
+| 검토·승인 | 직원이 승인합니다(`…/decision`). 직원이 한 명이라 그 개정을 쓴 사람도 승인합니다(사장 12-21). `【확인 필요】`·법률 검토 전 표시가 남은 판은 승인되지 않습니다. 철회하면 초안이 끝납니다 |
+| 시행일 예약 | 판의 `effective_from`(오늘 이후만). 승인 즉시 게시되어 시행일 전에는 `GET /v1/terms/versions` 에 예정 판으로 보입니다(변경 공지: 7일 전, 중대한 변경은 30일 전) |
+| 게시 | 시행일이 되면 그 종류의 지금 판(`GET /v1/terms`). 게시된 판·개정·결정은 고치거나 지울 수 없습니다(DB 트리거가 거절), 바꾸려면 새 초안과 새 `terms_id` |
+| 동의 | 회원의 동의·철회는 판 id 에 쌓이고(`member.consent`, 덧붙이기만), 지금의 답은 한 줄(`member.consent_answer`)입니다. 필수 종류는 탈퇴로만 끝납니다 |
+| 다시 묻기 | `major: true` 판은 옛 판의 동의를 잇지 않아 `GET /v1/me/consents/actions/membership` 이 다음 로그인 때 묻습니다. 가벼운 변경은 바로 앞 판의 답을 잇습니다. 제3자 제공 판은 언제나 중대한 변경입니다 |
+| 기록 | 초안·개정·승인·철회는 감사 기록(`terms.draft`·`terms.revise`·`terms.approve`·`terms.withdraw`)에 남습니다 |
+
+- 권한: 직원 프로젝트의 토큰(`FOUNDATION_PLATFORM_MEMBER_API_STAFF_AUDIENCE`, 회원 토큰과 따로 검증)이 계약 `x-member.terms_staff` 역할을 가질 때만. 더니어가 직원 세션의 토큰을 API 엣지로 옮깁니다.
+- 판의 모양 검사는 서비스와 DB(`member.consent_terms_draft` 의 CHECK) 둘 다 합니다. 게시는 승인된 개정과 같은 판만 들어갑니다(트리거).
+- 첫 초안 넷(법률 검토 전, 옛 공짱 약관 2026-05-07 바탕, 보관 기간은 `config/privacy-retention.contract.json` 과 같음)은 마이그레이션 `20261223090000_…` 이 한 번 넣었습니다. 그 뒤로는 더니어에서만 고칩니다.
+
+## 회원 정지
+
+직원이 회원을 정지하는 길은 `POST /v1/staff/members/{member_id}/suspension` 하나, 푸는 길은 `…/suspension/end` 하나입니다(이용약관 제11조·제12조). 정지에는 어긴 항(`rule`, 회원에게 보임)과 메모(회원에게 안 보임)를 적고, 끝나는 때(`until`)를 둘 수 있습니다. 아직 누르는 화면은 없습니다.
+
+- 끝나는 때가 지나면 저절로 풀립니다. 도는 일은 없고, 읽을 때마다 지금 시각과 견줍니다.
+- 요청마다 "이 로그인의 회원이 누구인가"에 답하는 곳은 뷰 `member.acting_member` 와, 정지·탈퇴까지 함께 읽는 `me::known` 입니다. 정지하면 다음 요청부터 회원 서비스가 `403` `suspended` 로 답하고, 이 서비스에 회원을 묻는 매물 서비스도 막습니다.
+- 그 회원의 매물도 다음 읽기부터 아무에게도 안 보입니다. 매물 서비스의 보임(`src/visible.rs`)이 이 뷰와 `member.organization_open` 을 읽을 때마다 봅니다. 사무소와 사업자의 매물은 그 조직의 것이라 거기에 활동하는 사람이 남아 있으면 그대로 보입니다. 정지를 풀면 다시 보입니다.
+- 정지된 회원도 로그인합니다. Zitadel 사용자는 건드리지 않습니다. 로그인해서 까닭과 끝나는 때(`GET /v1/me/standing`), 내 정보, 동의를 보고 탈퇴할 수 있습니다. 이런 경로는 `MemberEvenSuspended` 문으로 엽니다.
+- 결정마다 판 하나(`member.member_suspension`: 누가, 언제, 어긴 항, 메모)가 쌓이고, 감사 기록에는 판 번호만 남습니다. 권한은 계약 `x-member.suspension_staff` 역할입니다.
+
+## 탈퇴
+
+`DELETE /v1/me` 가 지우기 원장(감사 버킷)에 탈퇴를, `member.member_version` 에 탈퇴 판을 남기면 그 회원은 바로 없는 사람입니다. 정보는 `config/privacy-retention.contract.json` 의 `after_leave_days` 동안 두었다가 매일 도는 지우기 실행(`orchestration/foundation_dagster/privacy.py`)이 지웁니다.
+
+- 두는 동안은 손님 화면과 직원 화면 어디에도 보이지 않아야 합니다. 새 조회는 `member.acting_member` 를 쓰거나 `left_at IS NULL` 을 겁니다. 소속은 `…_membership_current` 뷰가 이미 뺍니다.
+- 그동안 같은 사람은 새 회원으로 가입하지 못합니다(`409` `leaving`). 본인인증과 로그인이 아직 그 회원의 것입니다. 로그인은 그대로 되고, 언제까지 돌아올 수 있는지(`GET /v1/me/standing`)를 듣습니다. 본인확인을 하고 돌아오는 길은 `POST /v1/me/return` 하나이고, 지우기가 시작된 뒤에는 `409` `erasing` 입니다. 매물은 떠날 때 그대로이고(그동안 조직에 남은 사람이 없으면 안 보일 뿐입니다) 지운 인감증명서는 돌아오지 않으며, 정지는 그대로 이어집니다.
+- 원장은 회원마다 번호가 붙은 기록(탈퇴·복귀·지우는 중)이고, 번호가 가장 큰 것이 정본입니다. 회원을 바꾸는 쪽은 그 회원을 잠그고, 최근 기록을 읽고, 다음 번호를 쓴 뒤 DB 를 맞춥니다. "지우는 중" 뒤에는 아무것도 오지 않아 되살릴 수 없습니다.
+- 지우기 실행은 날마다 DB 를 원장에 맞춥니다. 원장에만 적히고 DB 저장이 실패한 것도, 백업에서 되살린 DB 도 이렇게 맞습니다. 원장이 답하지 않은 회원은 건드리지 않고 실행을 실패로 끝냅니다.
+- 날은 원장의 최근 탈퇴 시각부터 셉니다. 백업에서 되살려도 날이 바뀌지 않습니다.
+- 계약의 `at_once` 서류(주민번호가 있는 인감증명서)는 기간을 기다리지 않고 탈퇴 다음 실행에서 지웁니다.
+- 탈퇴한 회원이 바로 지워 달라고 하면 직원이 손 실행에 회원 번호를 줍니다. 번호가 원장에 없으면(아직 탈퇴하지 않았으면) 아무것도 지우지 않고 실패합니다. 누가 왜 시켰는지는 감사 기록 `member.erase` 에 남습니다. 성공한 손 실행은 하루 한 번이라 같은 날 요청은 한 번에 모읍니다. `ordered_by` 는 워크플로가 실행한 사람의 번호로 채웁니다.
+
+```bash
+gh workflow run prod-check.yml -R perfectory-inc/perfectory-ops -f check=launch-run \
+  -f args='{"lane":"privacy_erasure","reason":"본인 요청","erase_now":["<member_id>"]}'
+```
+
+## 문의함
+
+고객이 문의 주소로 보낸 메일을 직원이 더니어 「문의함」 화면에서 읽습니다(`GET /v1/staff/inquiries`, `GET /v1/staff/inquiries/{inquiry_id}`).
+
+- 원문은 비공개 버킷에 한 벌만 있습니다. Amazon SES 가 받아 스팸·바이러스를 검사하고 그대로 넣으며, 이 서비스는 직원이 볼 때 읽을 뿐 DB 에 옮기지 않습니다(`FOUNDATION_PLATFORM_MEMBER_API_INQUIRIES`, 없으면 503).
+- 보관: 받은 날부터 3년(`config/privacy-retention.contract.json` 의 `dispute_record`). 버킷의 수명 규칙이 지웁니다.
+- 권한: 계약 `x-member.inquiry_staff` 역할만. 목록과 읽기마다 감사 기록(`inquiry.list`·`inquiry.read`)에 메일 id 만 남습니다.
+- 본문은 글자로만, 첨부는 이름과 크기만 보입니다. 바이러스 검사를 통과하지 못했거나 10MB 를 넘는 메일은 내용을 열지 않습니다.
+- 받을 주소는 `config/aws-platform.contract.json` 의 `member_api.inquiry.address` 하나입니다. 그 도메인의 메일은 모두 SES 로 오므로 다른 메일함을 쓰는 도메인은 고르면 안 됩니다. 답장은 직원이 회사 메일로 합니다.

@@ -17,9 +17,9 @@ rules:
       host's line and report it to Dagster Pipes.
     paths:
       include:
-        - /platforms/foundation-platform/**/*.rs
+        - /**/*.rs
         - /tools/semgrep/rules/job-outcome-goes-through-pipes.rs
       exclude:
         # The reporter itself.
-        - /platforms/foundation-platform/crates/lane/src/pipes.rs
+        - /crates/lane/src/pipes.rs
     pattern-regex: (?:println|print|eprintln|writeln|format)!\([^;]*"foundation-job-(?:outcome|not-ready)

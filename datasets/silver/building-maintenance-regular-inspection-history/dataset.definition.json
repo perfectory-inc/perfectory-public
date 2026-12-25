@@ -1,0 +1,83 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "silver-refresh-building-maintenance-regular-inspection-history",
+  "assets": [
+    {
+      "id": "silver-building-maintenance-regular-inspection-history",
+      "type": "silver_table",
+      "title": "건축물 정기점검이력",
+      "description": "정기점검이 다룬 건물마다 한 행: 점검실시PK, 관리건축물대장PK, 점검기관, 점검시작일, 처리일자. 대지구분 칸이 없어 pnu 를 짓지 않는다; 읽는 쪽이 관리건축물대장PK 로 표제부(silver.building_register_title) 현재 행에 이어 그 pnu 를 쓴다. 원문 11칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 그 표제부의 PNU 로 필지 문서의 목록 하나로 싣는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "datasets/silver/building-maintenance-regular-inspection-history/hub-building-maintenance-regular-inspection-history-source-objects.json"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "source-building-hub-bulk",
+      "to": "silver-building-maintenance-regular-inspection-history",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "export-building-maintenance-regular-inspection-history-silver-handoff",
+        "run-silver-refresh"
+      ],
+      "source_slugs": [
+        "hubgokr__building_maintenance_regular_inspection_history"
+      ],
+      "description": "건축물 정기점검이력(mart_ll_02) 11칸을 행 글자 키로 새 행·사라진 행만 append-only Silver 로 쌓는다. pnu 칸은 없다: 필지는 관리건축물대장PK 를 표제부 현재 행에 읽을 때 이어 얻는다(표제부 키 = <네 자리 기관 코드>||'1'||<일련번호>, 같은 시군구 또는 같은 법정동·번·지; 표본 2,000 행 94.7%) — 적재 때 고정하지 않으므로 표제부 pnu 의 재조합·코드 변경을 따라간다."
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "silver-building-maintenance-regular-inspection-history",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-sigungu-crosswalk",
+      "to": "silver-building-maintenance-regular-inspection-history",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head."
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "silver-building-maintenance-regular-inspection-history",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from it."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "silver_refresh_building_maintenance_regular_inspection_history",
+      "dagster_group": "silver",
+      "started_by": "inputs",
+      "description": "Silver refresh of the 건축물 정기점검이력 lane `building-maintenance-regular-inspection-history` : pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_maintenance_regular_inspection_history already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows in one piece and append to main only the new rows and a removal marker per vanished one (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "pipeline_graph_edges": [
+        "source-building-hub-bulk-to-silver-building-maintenance-regular-inspection-history",
+        "silver-legal-dong-code-change-to-silver-building-maintenance-regular-inspection-history",
+        "silver-sigungu-crosswalk-to-silver-building-maintenance-regular-inspection-history",
+        "silver-legal-dong-code-to-silver-building-maintenance-regular-inspection-history"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, a gap that is accepted, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed once, on its first load.)"
+      }
+    }
+  ]
+}

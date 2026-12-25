@@ -1,0 +1,165 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "intelligence-documents",
+  "assets": [
+    {
+      "id": "intelligence-document-text-outcome",
+      "type": "intelligence_table",
+      "title": "고시 첨부 텍스트 결과",
+      "description": "intelligence platform 이 첨부 해시·추출기 판마다 한 번 읽은 결과(text·partial_ocr·ocr·empty·unsupported_format·failed, 쪽 수, OCR 쪽 수, 걸린 시간)를 쌓는다. 이 판으로 다시 읽지 않는 기록이다. intelligence 만 쓰고 foundation 은 읽기만 한다. 첫 run 전이라 아직 흐르지 않는다.",
+      "status": "contract_only",
+      "owner": "intelligence-platform",
+      "evidence_refs": [
+        "apps/document-text/config/document-extraction.contract.json",
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ]
+    },
+    {
+      "id": "intelligence-document-text-page",
+      "type": "intelligence_table",
+      "title": "고시 첨부 쪽 텍스트",
+      "description": "쪽마다 텍스트와 그 쪽이 문서 전체 텍스트(쪽을 \\f 로 이은 것)에서 차지하는 위치, 읽은 방법(text_layer·ocr)을 쌓는다. 인용은 (sha256, page_number, char_start, char_end) 이고 그 구간이 인용문과 같을 때만 유효하다. 첫 run 전이라 아직 흐르지 않는다.",
+      "status": "contract_only",
+      "owner": "intelligence-platform",
+      "evidence_refs": [
+        "apps/document-text/config/document-extraction.contract.json",
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ]
+    },
+    {
+      "id": "intelligence-document-fact",
+      "type": "intelligence_table",
+      "title": "고시 첨부에서 뽑은 사실",
+      "description": "값 하나와 그 인용 하나: 토지이용계획의 용지별 면적·비율, 유치업종, 지번, 분양가. 규칙이 먼저(method rule), 규칙이 못 닫은 표만 로컬 모델(local_llm, model 기록). 검산을 넘은 값만 쌓는다. 사실 종류마다 손 확인 정밀도가 관문을 넘기 전에는 화면에 싣지 않는다. 첫 run 전이라 아직 흐르지 않는다.",
+      "status": "contract_only",
+      "owner": "intelligence-platform",
+      "evidence_refs": [
+        "apps/document-text/config/document-extraction.contract.json",
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ]
+    },
+    {
+      "id": "intelligence-document-fact-outcome",
+      "type": "intelligence_table",
+      "title": "고시 첨부 사실 결과",
+      "description": "사실 판마다 문서 하나를 읽은 기록: 종류별 사실 수, 규칙이 못 닫은 쪽, 검산에서 버린 값, 모델 호출 수. 이 판으로 다시 읽지 않는 기록이다. 첫 run 전이라 아직 흐르지 않는다.",
+      "status": "contract_only",
+      "owner": "intelligence-platform",
+      "evidence_refs": [
+        "apps/document-text/config/document-extraction.contract.json",
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ]
+    },
+    {
+      "id": "gold-industrial-complex-document-fact",
+      "type": "gold_table",
+      "title": "산업단지 고시에서 읽은 사실(패널용)",
+      "description": "단지마다 가장 새 고시부터 열어 처음으로 스스로 맞는 용지별 면적표(행의 합이 합계와 같다) 하나와 그 고시·쪽을 적는다. 표를 못 찾은 단지는 고시만 적고 \"못 읽음\"이다. 새 고시가 오거나 공식 면적이나 읽는 규칙이 바뀐 단지만 다시 읽어 한 줄 쌓고, 단지마다 가장 새 줄이 현재다. 공식 장부와의 관계는 내보낼 때마다 다시 정한다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "apps/document-text/config/document-extraction.contract.json"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-industrial-complex-notice-attachment",
+      "to": "intelligence-document-text-outcome",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "apps/foundation-outbox-publisher/src/intelligence_documents_load.rs",
+        "apps/document-text/document_text/run.py"
+      ],
+      "description": "색인의 해시 중 이 판의 결과가 없는 것을 새 고시부터 읽고, 문서마다 결과를 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
+    },
+    {
+      "from": "silver-industrial-complex-notice-attachment",
+      "to": "intelligence-document-text-page",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "apps/foundation-outbox-publisher/src/intelligence_documents_load.rs",
+        "apps/document-text/document_text/run.py"
+      ],
+      "description": "읽은 문서의 쪽마다 텍스트와 위치를 결과보다 먼저 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
+    },
+    {
+      "from": "intelligence-document-text-page",
+      "to": "intelligence-document-fact",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "apps/foundation-outbox-publisher/src/intelligence_documents_load.rs",
+        "apps/document-text/document_text/fact_run.py"
+      ],
+      "description": "쪽 텍스트에서 규칙이 먼저, 규칙이 못 닫은 표만 로컬 모델이 사실을 뽑고, 검산을 넘은 값만 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
+    },
+    {
+      "from": "intelligence-document-text-page",
+      "to": "intelligence-document-fact-outcome",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "apps/foundation-outbox-publisher/src/intelligence_documents_load.rs",
+        "apps/document-text/document_text/fact_run.py"
+      ],
+      "description": "사실 판마다 문서 하나를 읽은 기록을 사실보다 뒤에 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
+    },
+    {
+      "from": "silver-industrial-complex-notice-attachment",
+      "to": "gold-industrial-complex-document-fact",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "apps/document-text/document_text/area_run.py"
+      ],
+      "description": "단지의 고시 첨부(PDF·HWP·HWPX)를 새 고시부터 연다."
+    },
+    {
+      "from": "silver-industrial-complex-notice-detail",
+      "to": "gold-industrial-complex-document-fact",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "apps/document-text/document_text/area_run.py"
+      ],
+      "description": "고시 번호·제목·날짜를 출처로 적는다."
+    },
+    {
+      "from": "gold-industrial-complex-profile",
+      "to": "gold-industrial-complex-document-fact",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "apps/document-text/document_text/area_run.py"
+      ],
+      "description": "표의 합계를 견줄 단지의 공식 면적을 읽는다. 바뀐 단지는 다시 읽는다."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "complex_document_facts",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The 용지별 면적 of each industrial complex as its notices print it (publisher run-complex-document-facts): the complexes whose newest notice, official area or reading rules are not those of their row in gold.industrial_complex_document_fact are read newest notice first, a batch at a time, and each gets one appended row, its table or the notice that could not be read. The first run reads every complex (about 27 core-hours, measured 2026-12-23); a stopped run goes on where it was.",
+      "pipeline_graph_edges": [
+        "silver-industrial-complex-notice-attachment-to-gold-industrial-complex-document-fact",
+        "silver-industrial-complex-notice-detail-to-gold-industrial-complex-document-fact",
+        "gold-industrial-complex-profile-to-gold-industrial-complex-document-fact"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when a complex gets a new notice or its official area moves: `unchanged` otherwise."
+      }
+    }
+  ]
+}

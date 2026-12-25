@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PLATFORM = ROOT / "platforms" / "foundation-platform"
+PLATFORM = ROOT
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
 sys.path.insert(0, str(PLATFORM / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402

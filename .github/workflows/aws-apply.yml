@@ -246,7 +246,7 @@ jobs:
           LAKEKEEPER_CANARY_WORK: ${{ runner.temp }}/lakekeeper-canary
         run: |
           secret="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["ci"]["canary"]["secret"])' \
-            platforms/foundation-platform/config/aws-platform.contract.json)"
+            config/aws-platform.contract.json)"
           credential="$(aws secretsmanager get-secret-value --secret-id "$secret" --query SecretString --output text)"
           echo "::add-mask::$credential"
           IFS=: read -r -a parts <<<"$credential"
@@ -254,7 +254,7 @@ jobs:
           export LAKEKEEPER_CANARY_R2_CREDENTIAL="$credential"
           trap 'python3 scripts/ci/lakekeeper-canary.py down' EXIT
           python3 scripts/ci/lakekeeper-canary.py up --commit "$COMMIT" --run "$RUN"
-          bash platforms/foundation-platform/infra/aws-lakekeeper/canary.sh
+          bash infra/aws-lakekeeper/canary.sh
       - name: Assume the apply role again (the canary role only reads its secret)
         if: ${{ failure() }}
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1

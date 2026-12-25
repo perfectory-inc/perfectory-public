@@ -1,0 +1,57 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "listings",
+  "assets": [
+    {
+      "id": "listing-store",
+      "type": "serving_surface",
+      "title": "매물 저장소",
+      "description": "매물의 쓰기 정본(foundation 데이터베이스 listing 스키마). 쓰기마다 이력(listing.listing_version)에 한 줄을 덧붙이고, 같은 쓰기에서 지금의 한 줄(listing.listing)을 고친다. 공개된 판과 고치는 중인 판은 서로 다른 칸이다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "migrations/20261217090000_a_listing_is_its_published_versions_with_its_fields_in_one_contract.sql",
+        "apps/foundation-listing-api/src/listing/store.rs"
+      ],
+      "surface_kind": "api"
+    },
+    {
+      "id": "listing-list",
+      "type": "serving_surface",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "title": "매물 목록·개수 API",
+      "description": "GET /v1/listings 와 지도 타일(GET /v1/listings/tiles/{z}/{x}/{y})이 보이는 매물을 낸다. 보임은 읽을 때 한 규칙(visible.rs)으로 셈하므로 쓰기 직후 보인다. filter(CQL2-JSON)는 매물 계약의 x-listing.filter 와 필터 목록의 places 속성을 말한다. 땅의 값과 점은 매물이 장소를 처음 놓을 때와 배경의 다시 읽기 때 필지 문서에서 읽어 매물 줄에 두고, 요청은 레이크하우스를 읽지 않는다.",
+      "evidence_refs": [
+        "apps/foundation-listing-api/src/list.rs",
+        "apps/foundation-listing-api/src/list/filter.rs",
+        "apps/foundation-listing-api/src/list/tile.rs",
+        "apps/foundation-listing-api/src/visible.rs",
+        "apps/foundation-listing-api/src/place/values.rs"
+      ],
+      "surface_kind": "api"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "listing-store",
+      "to": "listing-list",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-listing-api/src/visible.rs"
+      ],
+      "description": "공개된 판이 있고 올린 쪽이 막히지 않은 매물의 그 판을 목록이 저장소에서 바로 읽는다."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "gongzzang_listing_import",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "One-off (one-off: 옛 공짱 매물 이전 완료): read the old Gongzzang's published listings through its public API alone (config/gongzzang-listing-import.contract.json: the markers name the parcels, one request a parcel returns its listings), drop their personal fields where they are read, map them to config/listing.contract.json and append each changed one to the listing store (listing.listing_version) as its next version; then read each back through the listing service's own read and compare it field by field, failing on any difference (`changed` when it wrote, else `unchanged`). It has no inputs: it runs on its first evaluation and when its code changes.",
+      "pipeline_graph_edges": []
+    }
+  ]
+}

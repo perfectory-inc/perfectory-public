@@ -34,4 +34,4 @@ runs:
         path: |
           ~/.cache/perfectory/pinned
           ~/.cache/perfectory/aqua
-        key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/pinned-artifacts.json', 'tools/*.env', 'aqua.yaml', 'aqua-checksums.json', 'tools/aqua/registry.yaml', 'platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json') }}
+        key: pinned-release-binaries-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/pinned-artifacts.json', 'tools/*.env', 'aqua.yaml', 'aqua-checksums.json', 'tools/aqua/registry.yaml', 'contracts/lakehouse/duckdb-extensions.contract.json') }}

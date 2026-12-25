@@ -1,4 +1,4 @@
-# platforms/intelligence-platform
+# infra/ai-node
 
 문서에서 글자와 사실을 뽑는 작업과 AI 노드 설정이다. Foundation 데이터를 직접 바꾸지 않는다.
 

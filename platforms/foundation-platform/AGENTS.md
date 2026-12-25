@@ -5,12 +5,12 @@
 ## 검증
 
 - `cargo xtask verify foundation` (CI). 노트북에서는 `python scripts/ci/verify_change.py`.
-- Dagster 정의: `python -m pytest platforms/foundation-platform/orchestration/tests` (Dagster 가 필요한 시험은 CI 에서 돈다).
+- Dagster 정의: `python -m pytest orchestration/tests` (Dagster 가 필요한 시험은 CI 에서 돈다).
 - 레인 이동·이름 변경 뒤: 자산 키와 센서·작업 이름이 그대로인지 `DEFS_SAME=1 bash scripts/verify/foundation-dagster-aws.sh` (Linux).
 
 ## 규칙
 
-- 필지 도형·마커 앵커·공공 공간 레이어를 가진다. 매물(가격·상태·노출·필터)과 회원의 정본도 여기다(`services/foundation-listing-api`, `services/foundation-member-api`).
+- 필지 도형·마커 앵커·공공 공간 레이어를 가진다. 매물(가격·상태·노출·필터)과 회원의 정본도 여기다(`apps/foundation-listing-api`, `apps/foundation-member-api`).
 - 수집기는 Dagster 자산이다. 상태·재시도·파티션·백필은 Dagster 몫이고 우리 코드에 만들지 않는다.
 - 계산은 발행기 안의 DuckDB 가 한다. Airflow·Trino 는 없고 Spark 는 Iceberg 표 유지보수에만 남았으니 새로 붙이지 않는다.
 - PNU 가 들어오는 원천은 모두 장소 해석기를 지나고 법정동 코드 변경을 따라간다. 해석기를 건너뛰는 길을 만들지 않는다.

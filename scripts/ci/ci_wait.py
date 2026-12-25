@@ -36,7 +36,7 @@ from collections import Counter
 from pathlib import Path
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 
 INTERVAL_SECONDS = 60
@@ -52,7 +52,7 @@ MIGRATIONS = ":(glob)**/migrations/*.sql"
 # What a branch may add to and never edit, rename or delete. A database that applied a migration refuses every deploy
 # once the file differs (sqlx VersionMismatch, VersionMissing: 2026-12-21, hours), and documents are served under the
 # recorded by-PNU version (#746 added fields without a new one).
-KEPT = (MIGRATIONS, "platforms/foundation-platform/contracts/by-pnu-documents")
+KEPT = (MIGRATIONS, "contracts/by-pnu-documents")
 
 
 class NoAnswer(Exception):

@@ -1,0 +1,288 @@
+# The AI node's playbook: Systems Manager runs it as root on ai-server, at a commit of main, through
+# the fixed layer's document perfectory-ai-node-converge (infra/aws-ci-root ai-node.tf); infra/aws ai-node.tf's
+# association gives it the release's commit at every release and once a day. Everything it installs is pinned in
+# infra/ai-node/config/ai-node.contract.json. It never touches the contract's foreign_data.
+- name: The AI node
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars:
+    contract: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/./config/ai-node.contract.json') | from_json }}"
+    cache: /var/cache/perfectory-ai-node
+    cloudwatch: /opt/aws/amazon-cloudwatch-agent
+    unit: "{{ contract.gpu_unit }}"
+    tool: /usr/local/sbin/perfectory-ai-node-boot-kernel
+  handlers:
+    - name: Load the CloudWatch agent's configuration
+      ansible.builtin.command:
+        argv: ["{{ cloudwatch }}/bin/amazon-cloudwatch-agent-ctl", -a, fetch-config, -m, onPremise, -s, -c, "file:{{ cloudwatch }}/etc/amazon-cloudwatch-agent.json"]
+      # onPremise fetch-config asks the shared config for a region and the SSM agent's credentials carry none.
+      environment:
+        AWS_REGION: "{{ contract.monitoring.region }}"
+      changed_when: true
+
+    - name: Restart Docker
+      ansible.builtin.systemd_service:
+        name: docker.service
+        state: restarted
+
+    - name: Restart journald
+      ansible.builtin.systemd_service:
+        name: systemd-journald.service
+        state: restarted
+  tasks:
+    - name: The node runs the contract's system
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution | lower == contract.host.os.id
+          - ansible_distribution_version == contract.host.os.version
+          - ansible_hostname == contract.host.hostname
+
+    - name: A place for the agents' packages
+      ansible.builtin.file:
+        path: "{{ cache }}"
+        state: directory
+        mode: "0700"
+
+    - name: The agents' packages, by the contract's sha256
+      ansible.builtin.get_url:
+        url: "{{ item.value.url }}"
+        dest: "{{ cache }}/{{ item.key }}-{{ item.value.version }}.deb"
+        checksum: "sha256:{{ item.value.sha256 }}"
+        mode: "0600"
+      loop: "{{ contract.agents | dict2items }}"
+      loop_control:
+        label: "{{ item.key }} {{ item.value.version }}"
+
+    - name: The CloudWatch agent
+      ansible.builtin.apt:
+        deb: "{{ cache }}/amazon-cloudwatch-agent-{{ contract.agents['amazon-cloudwatch-agent'].version }}.deb"
+      notify: Load the CloudWatch agent's configuration
+
+    # The SSM agent runs this playbook, so a new one is installed a minute after the run ends, not inside it.
+    - name: The SSM agent's version
+      ansible.builtin.command:
+        argv: [dpkg-query, -W, "-f=${Version}", amazon-ssm-agent]
+      register: ssm_agent
+      changed_when: false
+      failed_when: false
+
+    - name: The pinned SSM agent, once this run has ended
+      ansible.builtin.command:
+        argv: [systemd-run, --unit=perfectory-ai-node-ssm-agent-upgrade, --on-active=60, --,
+               apt-get, install, -y, -q, "{{ cache }}/amazon-ssm-agent-{{ contract.agents['amazon-ssm-agent'].version }}.deb"]
+      when: not ssm_agent.stdout.startswith(contract.agents['amazon-ssm-agent'].version)
+      changed_when: true
+
+    - name: The CloudWatch agent reads the SSM agent's credentials
+      ansible.builtin.copy:
+        dest: "{{ cloudwatch }}/etc/common-config.toml"
+        mode: "0644"
+        content: |
+          # The SSM agent shares its credentials here on a hybrid node.
+          [credentials]
+            shared_credential_profile = "default"
+            shared_credential_file = "/root/.aws/credentials"
+      notify: Load the CloudWatch agent's configuration
+
+    # Patching is Ubuntu's unattended-upgrades, which comes with the system.
+    - name: What is installed
+      ansible.builtin.package_facts:
+
+    - name: The node has unattended-upgrades
+      ansible.builtin.assert:
+        that:
+          - "'unattended-upgrades' in ansible_facts.packages"
+
+    - name: What unattended-upgrades patches and what it holds for its own change (contract patching)
+      ansible.builtin.template:
+        src: 52perfectory-patching.j2
+        dest: /etc/apt/apt.conf.d/52perfectory-patching
+        mode: "0644"
+        validate: apt-config -c %s dump
+
+    - name: What the CloudWatch agent sends
+      ansible.builtin.template:
+        src: amazon-cloudwatch-agent.json.j2
+        dest: "{{ cloudwatch }}/etc/amazon-cloudwatch-agent.json"
+        mode: "0644"
+      notify: Load the CloudWatch agent's configuration
+
+    # A handler fires only on a change, so a load that failed once would never be retried: a stopped agent asks again.
+    - name: A stopped CloudWatch agent loads its configuration too
+      ansible.builtin.command:
+        argv: ["{{ cloudwatch }}/bin/amazon-cloudwatch-agent-ctl", -a, status]
+      register: cloudwatch_agent
+      changed_when: (cloudwatch_agent.stdout | from_json).status != "running"
+      notify: Load the CloudWatch agent's configuration
+
+    # Every log has a bound (contract log_limits); this drop-in takes over the retired host's, removed above.
+    - name: Docker's daemon settings
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        mode: "0644"
+        content: "{{ contract.log_limits.docker | to_nice_json }}\n"
+      notify: Restart Docker
+
+    - name: The journal's bound
+      ansible.builtin.copy:
+        dest: /etc/systemd/journald.conf.d/50-perfectory-ai-node.conf
+        mode: "0644"
+        content: "[Journal]\n{% for key, value in contract.log_limits.journal.items() %}{{ key }}={{ value }}\n{% endfor %}"
+      notify: Restart journald
+
+    - name: Every rotated log also rotates past its size
+      ansible.builtin.copy:
+        dest: /etc/logrotate.d/00-perfectory-max-size
+        mode: "0644"
+        content: |
+          # Read before every other file here, as if inline: a global maxsize for each of their logs.
+          maxsize {{ contract.log_limits.rotate_max_size }}
+
+    # The GPU unit (contract gpu_unit): the kernel and the NVIDIA driver, one unit. GRUB boots only a kernel that has
+    # the installed driver's module (files/ai-node-boot-kernel.sh, which also keeps an apt hook). Last in the play:
+    # a move ends it with a reboot.
+    - name: The check at the boot after a move
+      ansible.builtin.copy:
+        src: files/ai-node-gpu-check.sh
+        dest: /usr/local/sbin/perfectory-ai-node-gpu-check
+        mode: "0755"
+
+    - name: The check's unit
+      ansible.builtin.copy:
+        src: files/perfectory-ai-node-gpu-check.service
+        dest: /etc/systemd/system/perfectory-ai-node-gpu-check.service
+        mode: "0644"
+      register: gpu_check_unit
+
+    - name: The check runs at boot
+      ansible.builtin.systemd_service:
+        name: perfectory-ai-node-gpu-check.service
+        enabled: true
+        daemon_reload: "{{ gpu_check_unit.changed }}"
+
+    - name: The retired data host's unit files
+      ansible.builtin.find:
+        paths: /etc/systemd/system
+        patterns: "{{ contract.retired_host_units.pattern }}"
+        file_type: any
+      register: retired_units
+
+    - name: The retired units stop and leave the boot
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'disable', '--now'] + retired_names }}"
+      vars:
+        retired_names: "{{ retired_units.files | map(attribute='path') | map('basename')
+                           | select('match', '^[^@]+[.](service|timer|path|socket)$') | list }}"
+      when: retired_names | length > 0
+      changed_when: true
+
+    - name: The retired unit files are gone
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ retired_units.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      register: retired_removed
+
+    - name: systemd forgets the retired units
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: retired_removed.changed
+
+    # A unit that failed before its file went stays listed as failed until this; one never loaded has nothing to reset.
+    - name: The retired units' failed state is cleared
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'reset-failed'] + (retired_units.files | map(attribute='path') | map('basename')
+                  | select('match', '^[^@]+[.](service|timer)$') | list) }}"
+      when: retired_removed.changed
+      changed_when: true
+      failed_when: false
+
+    - name: The retired data host's leftover paths are gone
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ contract.retired_host_paths.paths }}"
+
+    - name: The installed NVIDIA driver
+      ansible.builtin.command:
+        argv: [dpkg-query, -W, "-f=${Version}", "{{ unit.driver.package }}"]
+      register: installed_driver
+      changed_when: false
+      failed_when: false
+
+    - name: Whether the unit moves
+      ansible.builtin.set_fact:
+        gpu_unit_moves: "{{ ansible_kernel != unit.kernel or installed_driver.stdout != unit.driver.version }}"
+        gpu_unit_driver: "{{ unit.driver.version.split('-') | first }}"
+
+    - name: GRUB boots the contract's kernel while it has the driver's module
+      ansible.builtin.command:
+        argv: [bash, "{{ playbook_dir }}/files/ai-node-boot-kernel.sh", install, "{{ unit.kernel }}"]
+      when: not (gpu_unit_moves | bool)
+      changed_when: false
+
+    # The move (coordinator, 2026-12-09): one change sets driver, kernel and fallback_kernel, merged after W130's P3.
+    # Rollback: GRUB's saved entry stays the fallback kernel until the new one passes the check at its first boot, so
+    # a hang or a failed GPU check comes back on it; at the console, Advanced options lists every installed kernel.
+    - name: The GPU unit moves
+      when: gpu_unit_moves | bool
+      block:
+        - name: Where a failed move is recorded
+          ansible.builtin.stat:
+            path: "/var/lib/perfectory-ai-node/gpu-unit-refused-{{ unit.kernel }}-{{ gpu_unit_driver }}"
+          register: gpu_unit_refused
+
+        - name: A failed move is not tried again until the contract changes
+          ansible.builtin.fail:
+            msg: >-
+              The move to {{ unit.kernel }} with NVIDIA {{ gpu_unit_driver }} failed its check at boot
+              ({{ gpu_unit_refused.stat.path }}, and the journal of perfectory-ai-node-gpu-check); this node runs
+              {{ ansible_kernel }}. Change gpu_unit in the contract.
+          when: gpu_unit_refused.stat.exists
+
+        - name: Until the move passes, GRUB's saved entry is the fallback kernel
+          ansible.builtin.command:
+            argv: [bash, "{{ playbook_dir }}/files/ai-node-boot-kernel.sh", install, "{{ unit.fallback_kernel }}"]
+          changed_when: true
+
+        # With the driver, the kernel flavour's module meta package (coordinator, 2026-12-09): a kernel apt brings in
+        # outside the contract (a hand apt upgrade; unattended-upgrades holds linux-*) brings its NVIDIA module with it.
+        # An archive already past the contract's driver leaves it unsatisfiable, and the move stops here, before any reboot.
+        - name: The unit's packages (apt removes the old kernels' modules the new driver replaces)
+          ansible.builtin.apt:
+            name:
+              - "{{ unit.driver.package }}={{ unit.driver.version }}"
+              - "{{ unit.modules }}-{{ unit.kernel.split('-') | last }}"
+              - "linux-image-{{ unit.kernel }}"
+              - "{{ unit.modules }}-{{ unit.kernel }}"
+              - "{{ unit.modules }}-{{ unit.fallback_kernel }}"
+            update_cache: true
+
+        - name: No reboot unless both kernels have the driver's module
+          ansible.builtin.command:
+            argv: ["{{ tool }}", check, "{{ item }}"]
+          loop: ["{{ unit.kernel }}", "{{ unit.fallback_kernel }}"]
+          changed_when: false
+
+        - name: The new kernel boots once; GRUB's saved entry stays the fallback kernel
+          ansible.builtin.command:
+            argv: ["{{ tool }}", try, "{{ unit.kernel }}"]
+          changed_when: true
+
+        - name: What the check at that boot reads
+          ansible.builtin.copy:
+            dest: /var/lib/perfectory-ai-node/gpu-unit-trying
+            mode: "0600"
+            content: |
+              {{ unit.kernel }} {{ gpu_unit_driver }} {{ unit.fallback_kernel }}
+              {% for service in unit.services %}
+              {{ service }}
+              {% endfor %}
+
+        - name: The reboot, once this run has ended
+          ansible.builtin.command:
+            argv: [systemd-run, --unit=perfectory-ai-node-gpu-unit-reboot, --on-active=120, --, systemctl, reboot]
+          changed_when: true

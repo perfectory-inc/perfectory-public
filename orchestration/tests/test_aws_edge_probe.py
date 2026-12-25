@@ -1,0 +1,443 @@
+"""The edge probe on AWS (infra/aws/edge-probe.tf, edge-probe/handler.py, coordinator 2026-12-18 and
+2026-12-19): what it watches is the generated public services list, and each service fails on its health or its SLO."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+PLATFORM = pathlib.Path(__file__).resolve().parents[2]
+STACK = PLATFORM / "infra/aws"
+
+sys.modules.setdefault("boto3", types.ModuleType("boto3"))
+spec = importlib.util.spec_from_file_location("edge_probe_handler", STACK / "edge-probe/handler.py")
+handler = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(handler)
+
+
+class FakeProbe:
+    """The probe script's surface the handler uses: a Worker passes unless its lane is in `failing`; one without a sample
+    probes nothing; a path answers what `answers` gives it on its host (404 when absent)."""
+
+    CONTRACT = "unused"
+
+    def __init__(self, failing=(), answers=None):
+        self.failing, self.answers = set(failing), answers or {}
+        probe = self
+
+        class Probe:
+            def __init__(self, contract, base_url):
+                self.base_url, self.failures, self.probed = base_url, [], []
+                self.policy = {"scan_documents": 2}
+
+            def fail(self, message):
+                self.failures.append(message)
+
+            def get(self, path):
+                return probe.answers.get(self.base_url + path, 404), {}, b""
+
+            def worker(self, lane):
+                if os.environ.get(probe.sample_variable(lane)):
+                    self.probed.append(lane)
+                    if lane in probe.failing:
+                        self.failures.append(f"{lane}: a read failed")
+
+        self.Probe = Probe
+
+    @staticmethod
+    def sample_variable(lane):
+        return f"TEST_EDGE_PROBE_{lane.upper()}_SAMPLE"
+
+    def load(self, path):
+        return {"sample": ["9999910101100010000", "9999910101100020000", "9999910101100030000"]}
+
+
+def by_pnu(lane):
+    return {"hostname": f"{lane}.example.test", "health": {"kind": "by-pnu", "lane": lane}, "enabled": True}
+
+
+def http(hostname, path, status):
+    return {"hostname": hostname, "health": {"kind": "http", "path": path, "status": status}, "enabled": True}
+
+
+class TheHandler(unittest.TestCase):
+    def setUp(self):
+        saved = {k: v for k, v in os.environ.items() if k.startswith("TEST_EDGE_PROBE_")}
+        self.addCleanup(lambda: [os.environ.pop(k) for k in list(os.environ) if k.startswith("TEST_EDGE_PROBE_")]
+                        or os.environ.update(saved))
+
+    def test_each_lane_s_newest_gate_sample_is_read(self):
+        prefix = handler.GATE_SAMPLE_PREFIX
+        keys = [f"{prefix}parcel/2026-12-01.json", f"{prefix}parcel/2026-12-17.json", f"{prefix}building/2026-12-02.json"]
+        self.assertEqual(handler.newest_samples(keys),
+                         {"parcel": f"{prefix}parcel/2026-12-17.json", "building": f"{prefix}building/2026-12-02.json"})
+
+    def test_a_failing_service_is_one_and_a_worker_without_a_sample_puts_no_metric(self):
+        services = {"parcel_gw": by_pnu("parcel"), "building_gw": by_pnu("building"), "price_gw": by_pnu("unit-price"),
+                    "api.listing": http("api.example.test", "/v1/q", 200), "api.data": http("api.example.test", "/v1/d", 200)}
+        probe = FakeProbe(failing=["parcel"], answers={"https://api.example.test/v1/q": 200})
+        results = handler.probe_services(probe, services, {"parcel": "/s/parcel.json", "building": "/s/building.json"})
+        self.assertEqual(sorted(results), ["api.data", "api.listing", "building_gw", "parcel_gw"],
+                         "unit-price has no gate sample: not cut over")
+        self.assertEqual(results["api.listing"], [])
+        self.assertEqual(len(results["api.data"]), 1, "its declared path answered 404, not 200")
+        cloudwatch = mock.Mock()
+        with mock.patch.dict(os.environ, {"METRIC_NAMESPACE": "test/edge-probe"}):
+            handler.put_metrics(results, cloudwatch)
+        sent = cloudwatch.put_metric_data.call_args.kwargs
+        self.assertEqual(sent["Namespace"], "test/edge-probe")
+        self.assertEqual({(m["MetricName"], m.get("Dimensions", [{}])[0].get("Value"), m["Value"]) for m in sent["MetricData"]},
+                         {("ServiceFailed", "building_gw", 0.0), ("ServiceFailed", "parcel_gw", 1.0),
+                          ("ServiceFailed", "api.listing", 0.0), ("ServiceFailed", "api.data", 1.0), ("ServicesProbed", None, 4.0)})
+
+    def test_a_service_that_answers_pnus_is_asked_one_of_the_lane_s_sample(self):
+        service = http("api.example.test", "/v1/d", 200)
+        service["health"]["sampled"] = {"lane": "parcel", "prefix": "/v1/lookup?pnu="}
+        host = "https://api.example.test"
+        lookup = f"{host}/v1/lookup?pnu=99999101011000"
+
+        def failures(samples=None, **answers):
+            probe = FakeProbe(answers={f"{host}/v1/d": 200, **{f"{lookup}{key[1:]}": value for key, value in answers.items()}})
+            return handler.probe_services(probe, {"api.data": service}, {"parcel": "/s"} if samples is None else samples)["api.data"]
+
+        self.assertEqual(failures(_10000=200), [])
+        self.assertEqual(failures(_20000=200), [], "a sampled PNU no place has is passed over")
+        for broken in (failures(_10000=503), failures(_30000=200)):
+            self.assertEqual(len(broken), 1, "503, and 404 for every one it scans")
+            self.assertNotIn("99999", broken[0], "no PNU in the failure")
+        self.assertEqual(failures(samples={}), [], "no gate sample to ask with")
+
+    def test_the_real_probe_reads_every_public_service_from_the_files_the_samples_are_in(self):
+        """2026-12-22 a sample's path reached the real probe's load as text: every run died on it, and the fake passed."""
+        with mock.patch.object(handler, "ROOT", PLATFORM), tempfile.TemporaryDirectory() as directory, \
+                mock.patch.dict(os.environ):
+            probe = handler.load_probe()
+            services = json.loads((PLATFORM / "config/public-services.v1.json").read_text(encoding="utf-8"))["services"]
+            samples = {}
+            for lane in {found["lane"] for each in services.values()
+                         for found in (each["health"], each["health"].get("sampled", {})) if "lane" in found}:
+                samples[lane] = os.path.join(directory, f"{lane}.json")
+                pathlib.Path(samples[lane]).write_text(json.dumps({"sample": ["9999910101100010000"]}), encoding="utf-8")
+            asked = []
+            with mock.patch.object(probe.Probe, "get", lambda one, path: asked.append(path) or (200, {}, b"{}")):
+                results = handler.probe_services(probe, services, samples)
+        self.assertEqual(set(results), set(services))
+        for service in services.values():
+            if "sampled" in service["health"]:
+                self.assertIn(service["health"]["sampled"]["prefix"] + "9999910101100010000", asked)
+
+    def test_no_gate_sample_at_all_puts_zero_services_probed(self):
+        results = handler.probe_services(FakeProbe(), {"parcel_gw": by_pnu("parcel")}, {})
+        cloudwatch = mock.Mock()
+        with mock.patch.dict(os.environ, {"METRIC_NAMESPACE": "test/edge-probe"}):
+            handler.put_metrics(results, cloudwatch)
+        self.assertEqual(cloudwatch.put_metric_data.call_args.kwargs["MetricData"], [{"MetricName": "ServicesProbed", "Value": 0.0}])
+
+    def test_the_samples_come_through_the_vendor_s_alias_with_the_run_s_id(self):
+        prefix = handler.GATE_SAMPLE_PREFIX
+        lambda_client = mock.Mock()
+        lambda_client.invoke.return_value = {"Payload": io.BytesIO(json.dumps({
+            "reader": {"access_key_id": "a", "secret_access_key": "b", "session_token": "c"},
+            "account_id": "acct", "bucket": "lake"}).encode())}
+        s3 = mock.Mock()
+        s3.get_paginator.return_value.paginate.return_value = [{"Contents": [{"Key": f"{prefix}parcel/1.json"},
+                                                                             {"Key": f"{prefix}parcel/2.json"}]}]
+        factory = mock.Mock(return_value=s3)
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"VEND_FUNCTION": "p-r2-vend:by-pnu-smoke"}):
+            samples = handler.fetch_samples("req-1", pathlib.Path(directory), lambda_client, factory)
+        call = lambda_client.invoke.call_args.kwargs
+        self.assertEqual(call["FunctionName"], "p-r2-vend:by-pnu-smoke")
+        self.assertEqual(json.loads(call["Payload"]), {"call": "credentials", "lane": "by-pnu-smoke", "run_id": "req-1"})
+        self.assertEqual(factory.call_args.kwargs["endpoint_url"], "https://acct.r2.cloudflarestorage.com")
+        s3.download_file.assert_called_once_with("lake", f"{prefix}parcel/2.json", samples["parcel"])
+
+    def test_a_vendor_refusal_fails_the_run_without_a_value(self):
+        lambda_client = mock.Mock()
+        lambda_client.invoke.return_value = {"Payload": io.BytesIO(b'{"refused": ["no-lane"]}')}
+        with mock.patch.dict(os.environ, {"VEND_FUNCTION": "p-r2-vend:by-pnu-smoke"}), self.assertRaises(RuntimeError) as raised:
+            handler.fetch_samples("req-1", pathlib.Path("."), lambda_client, mock.Mock())
+        self.assertIn("no-lane", str(raised.exception))
+
+
+class TileProbe:
+    """The probe script's surface the tile lane uses: answers from `answers` by URL, holds as the script does."""
+
+    PLATFORM = PLATFORM
+    CONTRACT = PLATFORM / "config/r2-connections.contract.json"
+
+    def __init__(self, answers):
+        self.answers, self.asked = answers, []
+        probe = self
+
+        class Probe:
+            def __init__(self, contract, base_url):
+                self.base_url, self.failures = base_url, []
+
+            def fail(self, message):
+                self.failures.append(message)
+
+            def get(self, path):
+                probe.asked.append(self.base_url + path)
+                return probe.answers.get(self.base_url + path, (404, {}, b""))
+
+            def hold(self, path, content_type, judge):
+                answer = self.get(path)
+                if answer[0] != 200 or answer[1].get("content-type") != content_type or judge(answer):
+                    self.fail(f"GET {path}: {answer[0]}")
+
+        self.Probe = Probe
+
+    @staticmethod
+    def load(path):
+        return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+
+
+class TheTileLane(unittest.TestCase):
+    """The rule itself is tile_edge.py's (test_tile_edge.py); here, that the probe reads what it names."""
+
+    def setUp(self):
+        gateway = TileProbe.load(TileProbe.CONTRACT)["vector_tile_gateway"]
+        host = f"https://{gateway['public_hostname']}"
+        self.tiles = host + gateway["request_path"]["prefix"]
+        self.manifest, self.proof_tile = host + gateway["runtime_manifest"]["path"], gateway["proof_tile"]
+        self.content_type = gateway["content_type"]
+
+    def manifest_of(self, *names):
+        return json.dumps({"publication_units": {name: {
+            "source": {"tiles_url_template": f"{self.tiles}/{name}-release-1/{{z}}/{{x}}/{{y}}"}} for name in names}}).encode()
+
+    def tile(self, name):
+        return f"{self.tiles}/{name}-release-1/{self.proof_tile}"
+
+    def test_each_unit_s_current_release_is_read_on_the_tile_host(self):
+        probe = TileProbe({self.manifest: (200, {}, self.manifest_of("admin", "parcels")),
+                           self.tile("admin"): (200, {"content-type": self.content_type}, b"mvt"),
+                           self.tile("parcels"): (200, {"content-type": self.content_type}, b"mvt")})
+        self.assertEqual(handler.probe_tiles(probe), [])
+        self.assertEqual(probe.asked, [self.manifest, self.tile("admin"), self.tile("parcels")])
+
+    def test_an_empty_or_missing_tile_fails_the_lane(self):
+        probe = TileProbe({self.manifest: (200, {}, self.manifest_of("admin", "parcels")),
+                           self.tile("admin"): (204, {}, b""),
+                           self.tile("parcels"): (200, {"content-type": self.content_type}, b"")})
+        self.assertEqual(len(handler.probe_tiles(probe)), 2)
+
+    def test_a_unit_named_elsewhere_or_no_manifest_fails_the_lane(self):
+        outside = self.manifest_of("admin").replace(self.tiles.encode(), b"https://gone.example.test")
+        for answers in ({self.manifest: (200, {}, outside)}, {self.manifest: (200, {}, b"<html>")}, {}):
+            with self.subTest(answers=answers):
+                self.assertEqual(len(handler.probe_tiles(TileProbe(answers))), 1)
+
+
+spec = importlib.util.spec_from_file_location("declared_definitions_for_edge_probe",
+                                              PLATFORM / "scripts/catalog/declared_definitions.py")
+declared = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = declared
+spec.loader.exec_module(declared)
+
+
+class ThePublicServices(unittest.TestCase):
+    """What the probe watches is generated from the contracts, never a hand list (coordinator 2026-12-19)."""
+
+    HOSTS = {"public": {"a_gw": "a.example.test", "b_gw": "b.example.test", "api_edge": "api.example.test"}}
+    DEPLOYS = {"workers": [{"gateway": "a_gw", "smoke": {"kind": "by-pnu", "lane": "a"}},
+                           {"gateway": "b_gw", "smoke": {"kind": "http", "path": "/x", "status": 404, "reason": "why"}}]}
+    AWS = {"api_edge": {"apis": {"one_api": "x.json", "two_api": "y.json"}},
+           "one_api": {"health": {"path": "/v1/one", "status": 200, "sampled": {"lane": "a", "prefix": "/v1/l?pnu="}}, "service": {"desired_count": 1}},
+           "two_api": {"health": {"path": "/v1/two", "status": 200}, "service": {"desired_count": 0}}}
+
+    def test_every_public_hostname_is_a_service_with_its_health(self):
+        services = declared.public_services(self.HOSTS, self.DEPLOYS, self.AWS)["services"]
+        self.assertEqual(services["a_gw"], {"hostname": "a.example.test", "health": {"kind": "by-pnu", "lane": "a"},
+                                            "enabled": True})
+        self.assertEqual(services["b_gw"], {"hostname": "b.example.test", "enabled": True,
+                                            "health": {"kind": "http", "path": "/x", "status": 404}}, "the smoke's reason is left out")
+        self.assertEqual(services["api_edge.one_api"]["health"],
+                         {"kind": "http", "path": "/v1/one", "status": 200, "sampled": {"lane": "a", "prefix": "/v1/l?pnu="}})
+        self.assertFalse(services["api_edge.two_api"]["enabled"], "an API with no task is not watched yet")
+
+    def test_a_public_service_without_a_health_read_is_refused(self):
+        with self.assertRaises(declared.DefinitionError):
+            declared.public_services({"public": {**self.HOSTS["public"], "c_gw": "c.example.test"}}, self.DEPLOYS, self.AWS)
+        with self.assertRaises(declared.DefinitionError):
+            declared.public_services(self.HOSTS, self.DEPLOYS, {**self.AWS, "two_api": {"service": {"desired_count": 0}}})
+
+
+class TheStack(unittest.TestCase):
+    def test_the_alarms_watch_the_generated_services_the_probe_reads(self):
+        text = (STACK / "edge-probe.tf").read_text(encoding="utf-8")
+        self.assertIn('file("${path.module}/../../config/public-services.v1.json")).services', text)
+        self.assertIn("for_each            = local.edge_probe_services", text)
+        self.assertIn('treat_missing_data  = "breaching"', text, "a probe that stops running alarms")
+        self.assertIn("aws_lambda_alias.by_pnu_smoke.arn", text, "the samples come through the existing read-only alias")
+        self.assertNotIn("secretsmanager", text, "no SLO: the probe reads no analytics (owner's decision 5)")
+        self.assertNotIn("edge_probe_lanes", text, "no hand list")
+        self.assertFalse((PLATFORM / ".github/workflows/edge-probe.yml").exists())
+
+    def test_the_package_holds_the_probe_and_what_it_reads(self):
+        text = (STACK / "edge-probe.tf").read_text(encoding="utf-8")
+        probe = (PLATFORM / "scripts/ops/by-pnu-edge-probe.py").read_text(encoding="utf-8")
+        for relative in ("config/r2-connections.contract.json", "config/worker-deploys.contract.json",
+                         "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"):
+            self.assertIn(f'"{relative}"', text)
+            self.assertIn(relative, probe)
+        self.assertIn('"scripts/ops/by-pnu-edge-probe.py"', text)
+        reads = (STACK / "edge-probe/handler.py").read_text(encoding="utf-8")
+        for relative in ("orchestration/foundation_dagster/tile_edge.py", "config/public-services.v1.json"):
+            self.assertIn(f'"{relative}"', text)
+            self.assertIn(relative, reads)
+
+
+class SignInOpener:
+    """Answers each URL by the first matching prefix in `answers`: (status, Location); a missing one raises URLError."""
+
+    def __init__(self, answers, clock=None, step=0.0):
+        self.answers, self.opened, self.clock, self.step = answers, [], clock, step
+
+    def open(self, request, timeout):
+        self.opened.append(request.full_url)
+        if self.clock is not None:
+            self.clock.now += self.step
+        for prefix, (status, location) in self.answers.items():
+            if request.full_url.startswith(prefix):
+                headers = {"Location": location} if location else {}
+                if status >= 300:
+                    raise handler.urllib.error.HTTPError(request.full_url, status, "", headers, None)
+                return mock.MagicMock(**{"__enter__.return_value": mock.Mock(status=status, headers=headers)})
+        raise handler.urllib.error.URLError("unreachable")
+
+
+class Clock:
+    now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+class TheSignIn(unittest.TestCase):
+    """2026-12-21: a Zitadel pool of 5 hung every authorize behind Cloudflare's 524 while every health read answered.
+    The sign-in is walked as a browser starts it, into the login page, against the clock."""
+
+    ISSUER = "auth.example.invalid"
+    APP = {"client_id": "111111111111111111", "redirect_uri": "https://app.example.invalid/api/auth/callback"}
+    AUTHORIZE = f"https://{ISSUER}/oauth/v2/authorize"
+    LOGIN = f"https://{ISSUER}/ui/v2/login/login?authRequest=V2_1"
+
+    def test_a_redirect_into_the_login_page_that_answers_in_time_signs_in(self):
+        opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)})
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=opener), [])
+        self.assertIn("client_id=111111111111111111", opener.opened[0])
+        self.assertIn("code_challenge_method=S256", opener.opened[0])
+        self.assertEqual(opener.opened[1], self.LOGIN)
+
+    def test_login_v2_s_own_redirects_are_followed_on_the_issuer(self):
+        name = f"https://{self.ISSUER}/ui/v2/login/loginname?authRequest=V2_1"
+        opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (307, "/ui/v2/login/loginname?authRequest=V2_1"), name: (200, None)})
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=opener), [])
+        self.assertEqual(opener.opened[2], name)
+        loop = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (307, "/ui/v2/login/login?authRequest=V2_1")})
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=loop), ["the login page answered 307, not 200"])
+
+    def test_a_hang_an_error_or_a_slow_walk_fails(self):
+        self.assertEqual(len(handler.sign_in(self.ISSUER, self.APP, 10, opener=SignInOpener({}))), 1)
+        opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (502, None)})
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=opener), ["the login page answered 502, not 200"])
+        error = SignInOpener({self.AUTHORIZE: (400, None)})
+        self.assertIn("authorize answered 400", handler.sign_in(self.ISSUER, self.APP, 10, opener=error)[0])
+        elsewhere = SignInOpener({self.AUTHORIZE: (302, "https://evil.example.invalid/x?authRequest=1")})
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=elsewhere), ["authorize redirected off the issuer"])
+        clock = Clock()
+        slow = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)}, clock, 6.0)
+        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=slow, clock=clock), ["the login page took 12.0 s, over 10 s"])
+
+    def test_a_member_app_is_sent_to_the_product_s_own_login_page_and_the_walk_stops_there(self):
+        # The product's pages sit behind the site's staff gate until launch: only Zitadel's redirect is held.
+        member = {**self.APP, "login": "https://app.example.invalid"}
+        ours = SignInOpener({self.AUTHORIZE: (302, "https://app.example.invalid/login?authRequest=V2_1")})
+        self.assertEqual(handler.sign_in(self.ISSUER, member, 10, opener=ours), [])
+        self.assertEqual(len(ours.opened), 1)
+        issuer_s = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1")})
+        self.assertEqual(handler.sign_in(self.ISSUER, member, 10, opener=issuer_s),
+                         ["authorize sent the browser to /ui/v2/login/login, not https://app.example.invalid/login"])
+        # A staff app's login on the issuer is walked into the page as before.
+        staff = {**self.APP, "login": f"https://{self.ISSUER}/ui/v2/login"}
+        opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)})
+        self.assertEqual(handler.sign_in(self.ISSUER, staff, 10, opener=opener), [])
+
+    def test_every_web_app_is_walked_and_a_failure_names_its_app(self):
+        walked = []
+
+        def walk(issuer, app, within):
+            walked.append(app["client_id"])
+            return ["the login page answered 502, not 200"] if app["client_id"] == "2" else []
+
+        apps = {"gongzzang": {"client_id": "2"}, "dawneer": {"client_id": "1"}, "access": {"client_id": "3"}}
+        self.assertEqual(handler.sign_in_all(self.ISSUER, apps, 10, walk=walk),
+                         ["gongzzang: the login page answered 502, not 200"])
+        self.assertEqual(sorted(walked), ["1", "2", "3"])
+        self.assertEqual(len(handler.sign_in_all(self.ISSUER, {}, 10, walk=walk)), 1,
+                         "the parameter before the identity configuration wrote it walks nothing: a failure")
+
+    def test_the_sign_in_run_reads_the_members_api_onto_its_own_metric(self):
+        services = {"api_edge.member_api": {"hostname": "api.example.invalid", "enabled": True,
+                                            "health": {"kind": "http", "path": "/v1/terms", "status": 200}},
+                    "b_gw": {"hostname": "b.example.invalid", "enabled": True,
+                             "health": {"kind": "http", "path": "/", "status": 200}}}
+        ssm = mock.Mock(**{"get_parameter.return_value": {"Parameter": {"Value": "{}"}}})
+        cloudwatch = mock.Mock()
+        probed = {}
+        with mock.patch.dict(os.environ, {"METRIC_NAMESPACE": "ns", "SIGN_IN_PARAMETER": "p", "SIGN_IN_ISSUER": self.ISSUER,
+                                          "SIGN_IN_WITHIN_SECONDS": "10", "SIGN_IN_SERVICES": "api_edge.member_api"}), \
+                mock.patch.object(handler.boto3, "client", create=True, side_effect=lambda name: ssm if name == "ssm" else cloudwatch), \
+                mock.patch.object(handler, "enabled_services", return_value=services), \
+                mock.patch.object(handler, "load_probe"), \
+                mock.patch.object(handler, "probe_services",
+                                  side_effect=lambda _probe, wanted, _samples: probed.update(wanted) or {"api_edge.member_api": []}):
+            answer = handler.handler({"sign_in": True}, None)
+        self.assertEqual(sorted(probed), ["api_edge.member_api"], "only the services the contract names")
+        self.assertEqual(answer, {"failed": ["identity.sign_in"]})
+        data = [call.kwargs["MetricData"] for call in cloudwatch.put_metric_data.call_args_list]
+        self.assertEqual(data[1], [{"MetricName": "ServiceFailed", "Dimensions": [{"Name": "Service", "Value": "api_edge.member_api"}],
+                                    "Value": 0.0}], "no ServicesProbed: the quarter-hourly heartbeat stays its own")
+
+    def test_the_sign_in_run_puts_its_own_metric_alone(self):
+        cloudwatch = mock.Mock()
+        with mock.patch.dict(os.environ, {"METRIC_NAMESPACE": "ns"}):
+            handler.put_sign_in(["slow"], cloudwatch)
+        data = cloudwatch.put_metric_data.call_args.kwargs["MetricData"]
+        self.assertEqual(data, [{"MetricName": "ServiceFailed", "Dimensions": [{"Name": "Service", "Value": "identity.sign_in"}], "Value": 1.0}])
+
+    def test_the_stack_walks_it_on_its_own_schedule_and_alarms_on_a_failure_or_silence(self):
+        text = (STACK / "edge-probe.tf").read_text(encoding="utf-8")
+        schedule = text.split('resource "aws_scheduler_schedule" "edge_probe_sign_in"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("input    = jsonencode({ sign_in = true })", schedule)
+        self.assertIn("local.edge_probe.sign_in.schedule", schedule)
+        alarm = text.split('resource "aws_cloudwatch_metric_alarm" "edge_probe_sign_in"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('dimensions          = { Service = "identity.sign_in" }', alarm)
+        self.assertIn('treat_missing_data  = "breaching"', alarm)
+        self.assertIn('actions   = ["ssm:GetParameter"]', text)
+        config = (STACK / "identity-config.tf").read_text(encoding="utf-8")
+        self.assertIn("tofu output -json sign_in_probe > /results/sign_in_probe.json", config)
+        self.assertIn('--name \\"$SIGN_IN_PARAMETER\\" --type String --overwrite', config)
+        main = (PLATFORM / "infra/identity-zitadel/main.tf").read_text(encoding="utf-8")
+        output = main.split('output "sign_in_probe"', 1)[1].split("\n}\n", 1)[0]
+        self.assertNotIn("secret", output)
+        for apps in ("zitadel_application_oidc.console", "zitadel_application_oidc.member", "zitadel_application_oidc.access"):
+            self.assertIn(apps, output, "every web app a person signs in through is walked")
+        self.assertIn("terraform_data.identity_config", text.split('resource "aws_lambda_function" "edge_probe"', 1)[1].split("\n}\n", 1)[0])
+        contract = json.loads((PLATFORM / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
+        sign_in = contract["edge_probe"]["sign_in"]
+        self.assertLessEqual(sign_in["within_seconds"], 30)
+        self.assertGreaterEqual(sign_in["period_seconds"], 60)
+
+
+if __name__ == "__main__":
+    unittest.main()

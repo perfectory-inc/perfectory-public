@@ -18,7 +18,7 @@ rules:
       BronzeCommitter and its write adapters.
     paths:
       include:
-        - /platforms/foundation-platform/crates/collect/src/bronze.rs
+        - /crates/collect/src/bronze.rs
     patterns:
       - pattern-either:
           - pattern: $STORAGE.put_object(...)
@@ -37,14 +37,14 @@ rules:
       run collected an object is its ledger row's collected_at.
     paths:
       include:
-        - /platforms/foundation-platform/crates/collect/src/bronze.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/silver_load_plan.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/silver_load_objects.rs
-        - /platforms/foundation-platform/crates/collect/src/sources/onbid.rs
-        - /platforms/foundation-platform/crates/collect/src/mode/posts.rs
+        - /crates/collect/src/bronze.rs
+        - /crates/foundation-publisher-silver/src/courtauction_silver_stage.rs
+        - /crates/foundation-publisher-silver/src/onbid_silver_stage.rs
+        - /crates/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs
+        - /crates/foundation-publisher-silver/src/silver_load_plan.rs
+        - /apps/foundation-outbox-publisher/src/silver_load_objects.rs
+        - /crates/collect/src/sources/onbid.rs
+        - /crates/collect/src/mode/posts.rs
     patterns:
       - pattern-either:
           - pattern: object_key.$READ(...)

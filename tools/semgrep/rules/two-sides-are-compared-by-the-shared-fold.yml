@@ -25,8 +25,8 @@ rules:
       row_fold::changed_keys_sql(keys, left, right): per key, the row count and the sum of row hashes.
     paths:
       include:
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/**/*.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/**/*.sql
+        - /crates/foundation-publisher-silver/src/**/*.rs
+        - /crates/foundation-publisher-silver/src/**/*.sql
         - /tools/semgrep/rules/two-sides-are-compared-by-the-shared-fold.rs
       exclude:
         - "**/tests.rs"

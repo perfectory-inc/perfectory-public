@@ -20,8 +20,8 @@ rules:
       include: ["*.rs", "*.py", "*.json", "*.jsonl", "*.sql", "*.js", "*.mjs", "*.ts", "*.tsx"]
       exclude:
         # The national extents of the tile, map-edit and load-test definitions.
-        - /platforms/foundation-platform/jobs/platform.definition.json
-        - /platforms/foundation-platform/config/load-test.contract.json
+        - /jobs/platform.definition.json
+        - /config/load-test.contract.json
     pattern-regex: (?m)^.*reviewed-runtime-coordinate.*$(*SKIP)(*F)|(?<![\d.])(?!127\.123)(?:12[4-9]|13[0-2])\.\d+(?![\d.])
   - id: no-provider-capture
     languages: [regex]
@@ -29,7 +29,7 @@ rules:
     message: A provider's real file or dataset id. Fixtures use OPN2099… and 20991231DS9999x.
     paths:
       # The measured source-object lists quote the provider's published names.
-      exclude: [/platforms/foundation-platform/datasets/silver/*/*-source-objects.json]
+      exclude: [/datasets/silver/*/*-source-objects.json]
     pattern-regex: OPN20(?!99)[0-9A-Za-z_-]*|\d{8}(?<!20991231)DS\d{5}|20991231DS(?!9999)\d{5}
   - id: no-real-place-in-a-json-fixture
     languages: [regex]

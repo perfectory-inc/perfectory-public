@@ -23,22 +23,22 @@ rules:
       and duckdb_parquet_stage::table_at).
     paths:
       include:
-        - /platforms/foundation-platform/**/*.rs
+        - /**/*.rs
         - /tools/semgrep/rules/hand-written-iceberg-scan.rs
       exclude:
         # The reader itself.
-        - /platforms/foundation-platform/crates/lakehouse/src/snapshot_scan.rs
-        - /platforms/foundation-platform/crates/lakehouse/src/snapshot_scan/
-        - /platforms/foundation-platform/crates/lakehouse/src/lib.rs
+        - /crates/lakehouse/src/snapshot_scan.rs
+        - /crates/lakehouse/src/snapshot_scan/
+        - /crates/lakehouse/src/lib.rs
         # Its callers on 2026-11-25: the list only shrinks.
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/lib.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/main.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_canonical_load.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export/document_facts.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_inventory.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/media_index_delta.rs
+        - /crates/foundation-publisher-by-pnu/src/lib.rs
+        - /crates/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs
+        - /crates/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs
+        - /crates/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs
+        - /apps/foundation-outbox-publisher/src/main.rs
+        - /apps/foundation-outbox-publisher/src/industrial_complex_canonical_load.rs
+        - /apps/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs
+        - /apps/foundation-outbox-publisher/src/industrial_complex_gold_profile_export/document_facts.rs
+        - /apps/foundation-outbox-publisher/src/lakehouse_inventory.rs
+        - /apps/foundation-outbox-publisher/src/media_index_delta.rs
     pattern-regex: \bsnapshot_scan\b

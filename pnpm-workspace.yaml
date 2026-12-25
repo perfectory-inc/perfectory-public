@@ -1,10 +1,10 @@
 # The webs and what they share, on one lock. A package of its own lock (e2e, the foundation gateways) is not one of these.
 packages:
   - "packages/*"
-  - "consoles/dawneer/web"
-  - "products/gongzzang"
-  - "products/gongzzang/apps/*"
-  - "products/gongzzang/packages/*"
+  - "apps/dawneer/web"
+  - "apps/gongzzang"
+  - "apps/gongzzang/apps/*"
+  - "apps/gongzzang/packages/*"
 
 # Settings that lived in .npmrc and package.json#pnpm; pnpm 11 and later read them only here
 # (pnpm's v10 -> v11 migration).

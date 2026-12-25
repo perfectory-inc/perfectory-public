@@ -33,8 +33,8 @@ rules:
       removed key. A table whose contract keeps no markers has no such column (2026-11-27).
     paths:
       include:
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/**/*.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/**/*.sql
+        - /crates/foundation-publisher-silver/src/**/*.rs
+        - /crates/foundation-publisher-silver/src/**/*.sql
         - /tools/semgrep/rules/removal-column-from-contract.rs
       exclude:
         - "**/tests.rs"

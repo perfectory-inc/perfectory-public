@@ -87,7 +87,7 @@ struct LocalOnlyScript {
 /// `coverage::check` accepts a test-shaped script when a workflow invokes it, an area's
 /// `node_tests` owns it OR it appears here. Anything else fails.
 const LOCAL_ONLY_SCRIPTS: &[LocalOnlyScript] = &[LocalOnlyScript {
-    manifest: "products/gongzzang/apps/web/package.json",
+    manifest: "apps/gongzzang/web/package.json",
     script: "probe:naver",
     // The vector-source reload probe launches Chromium with `--enable-gpu
     // --disable-software-rasterizer` (tests/probes/naver-sdk.probe.ts) and drives
@@ -207,7 +207,7 @@ struct NodeCommandPlan {
 const AREAS: &[Area] = &[
     Area {
         slug: "gongzzang",
-        dir: "products/gongzzang",
+        dir: "apps/gongzzang",
         python_tests: &[],
         node_tests: &[],
 
@@ -221,10 +221,10 @@ const AREAS: &[Area] = &[
         dir: "platforms/foundation-platform",
         python_tests: &[
             PythonTests {
-                dir: "services/foundation-provider-acquisition-worker",
+                dir: "apps/foundation-provider-acquisition-worker",
                 python_path: Some("src"),
                 args: &["-m", "pytest", "tests", "-q"],
-                covers: &["services/foundation-provider-acquisition-worker/tests"],
+                covers: &["apps/foundation-provider-acquisition-worker/tests"],
             },
             PythonTests {
                 dir: ".",
@@ -272,22 +272,22 @@ const AREAS: &[Area] = &[
         ],
         node_tests: &[
             NodeTests {
-                dir: "services/foundation-profile-gateway",
+                dir: "apps/edge/foundation-profile-gateway",
                 scripts: &["lint", "config:check", "typecheck", "test", "build:check"],
                 test_script: "test",
             },
             NodeTests {
-                dir: "services/foundation-by-pnu-gateway",
+                dir: "apps/edge/foundation-by-pnu-gateway",
                 scripts: &["lint", "config:check", "typecheck", "test", "build:check"],
                 test_script: "test",
             },
             NodeTests {
-                dir: "services/foundation-tile-gateway",
+                dir: "apps/edge/foundation-tile-gateway",
                 scripts: &["lint", "config:check", "typecheck", "test", "build:check"],
                 test_script: "test",
             },
             NodeTests {
-                dir: "services/foundation-map-edit-gateway",
+                dir: "apps/edge/foundation-map-edit-gateway",
                 scripts: &["lint", "config:check", "typecheck", "test", "build:check"],
                 test_script: "test",
             },
@@ -301,7 +301,7 @@ const AREAS: &[Area] = &[
     },
     Area {
         slug: "identity",
-        dir: "platforms/identity-platform",
+        dir: "apps/identity",
         python_tests: &[],
         node_tests: &[],
 
@@ -334,7 +334,7 @@ const AREAS: &[Area] = &[
     // types must equal the committed Foundation OpenAPI document (`api:check`).
     Area {
         slug: "dawneer",
-        dir: "consoles/dawneer",
+        dir: "apps/dawneer",
         python_tests: &[],
         node_tests: &[NodeTests {
             dir: "web",

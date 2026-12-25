@@ -117,14 +117,14 @@ class RevertTest(unittest.TestCase):
         self.assert_nothing_pushed(Fake(subject='Revert "feat: a"'), "a revert is never reverted")
 
     def test_a_commit_touching_a_migration_is_not_reverted(self) -> None:
-        fake = Fake(touched="platforms/foundation-platform/migrations/20261223140000_x.sql\n")
+        fake = Fake(touched="migrations/20261223140000_x.sql\n")
         self.assert_nothing_pushed(fake, "migrations go forward only")
         self.assertNotIn("git revert --no-commit", " ".join(fake.ran))
 
     def test_a_migration_readme_is_not_a_migration(self) -> None:
-        self.assertIsNone(revert_culprit.MIGRATION.search("products/gongzzang/migrations/README.md"))
+        self.assertIsNone(revert_culprit.MIGRATION.search("apps/gongzzang/migrations/README.md"))
         self.assertTrue(revert_culprit.MIGRATION.search(
-            "platforms/foundation-platform/services/foundation-map-edit-gateway/migrations/20260101000000_a.sql"))
+            "apps/edge/foundation-map-edit-gateway/migrations/20260101000000_a.sql"))
 
     def test_a_conflict_is_aborted_and_only_warned(self) -> None:
         fake = Fake(conflict=True)

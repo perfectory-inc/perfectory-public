@@ -10,7 +10,7 @@
     "Renovate fixes the advisories of direct dependencies only; a transitive one is fixed by the weekly lockfile maintenance. It has no PR limit of its own: the open draft minor PRs held the repository's limits every Monday, so it never opened (2026-12-01, seven transitive advisories).",
     "No advisory feed Renovate reads covers container images. A base image's fixes arrive as patches and new digests: they are looked for every morning, not only on Monday, and the open drafts do not use up their limit, which kept them from being raised at all until 2026-12-23.",
     "There is no dependency dashboard: it is a GitHub issue, and this repository's issues are off. scripts/ci/repository_drift.py reports a ready update that stays red.",
-    "OpenTofu providers and modules (platforms/foundation-platform/infra/*): the terraform manager moves the exact version in every stack and its .terraform.lock.hcl hashes in one branch per update kind, read from the OpenTofu registry the lock files name.",
+    "OpenTofu providers and modules (infra/*): the terraform manager moves the exact version in every stack and its .terraform.lock.hcl hashes in one branch per update kind, read from the OpenTofu registry the lock files name.",
     "Python pins are the uv-compiled requirements.txt and requirements-<name>.txt files (their header names the uv pip compile command): the pip-compile manager moves the direct pins of the requirements(-<name>).in beside each and regenerates the hashed file, so security fixes reach them too. Renovate reads only options written --option=value (never -o or a separated value) and refuses an option it does not list, such as --python-platform (lib/modules/manager/pip-compile/common.ts)."
   ],
   "extends": [
@@ -91,7 +91,7 @@
       "description": "The OpenTofu version every stack requires is the opentofu image's, so it moves in the same group branch as the image copies.",
       "customType": "regex",
       "managerFilePatterns": [
-        "/^platforms/foundation-platform/infra/[^/]+/main\\.tf$/"
+        "/^infra/[^/]+/main\\.tf$/"
       ],
       "matchStrings": [
         "required_version = \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""

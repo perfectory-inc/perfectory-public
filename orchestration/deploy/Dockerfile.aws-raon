@@ -1,0 +1,49 @@
+# The RAON archives task image: linux/amd64 only, because the vendor's RAON K
+# agent ships for amd64 alone. The AWS stack runs it as the one task off Graviton (config/aws-platform.contract.json
+# collect.lanes.vworld_dataset_sweep.files.task; infra/aws/task-lanes.tf), which the lane's files step starts through Dagster Pipes
+# (foundation_dagster/task_lane.py). Built natively on GitHub's x86 runner (scripts/deploy/aws-images-build.py --raon), never
+# emulated, on two named build contexts of the same run:
+#   foundation-raon-batch:local        the worker's image (apps/foundation-provider-acquisition-worker/
+#                                      Dockerfile.raon-batch: the agent, Xvfb, the browser and the worker, all pinned)
+#   foundation-outbox-publisher:local  the release's own linux/amd64 publisher (bookworm, as the worker's image is)
+# It adds the publisher where the worker's batch calls it, the lane runner's own Python (requirements-task-lane.txt,
+# a venv beside the worker's), and the part of the platform tree the lane runner reads, at the code location's paths.
+FROM foundation-raon-batch:local
+
+USER root
+
+COPY orchestration/deploy/requirements-task-lane.txt /tmp/requirements.txt
+RUN python -m venv /opt/lane \
+    && /opt/lane/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
+
+COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /usr/local/bin/foundation-outbox-publisher
+
+# What the lane runner reads at run time, at its paths in the platform tree, as the code location image has them
+# (Dockerfile.aws; the generated artifacts are made before the build).
+COPY orchestration /opt/foundation-platform/current/orchestration
+COPY config /opt/foundation-platform/current/config
+COPY jobs /opt/foundation-platform/current/jobs
+COPY contracts /opt/foundation-platform/current/contracts
+COPY generated /opt/foundation-platform/current/generated
+COPY datasets /opt/foundation-platform/current/datasets
+COPY docs/catalog /opt/foundation-platform/current/docs/catalog
+# The code location's package (orchestration/foundation_dagster), as Dockerfile.aws names it.
+ENV PYTHONPATH=/opt/foundation-platform/current/orchestration
+
+# The vendor's agent runs as its own user in a container of its own in the same task (the contract's files.task.agent,
+# W123o): its entry point, root's and not its user's to change, and the one directory it shares with the task's
+# container, where it says when it listens. Fargate copies a VOLUME's directory, its owner too, into the task volume
+# mounted at the same path (Amazon ECS developer guide, bind mounts), so the agent's user can write it there.
+COPY --chmod=0755 apps/foundation-provider-acquisition-worker/scripts/raon-agent-entrypoint.sh /usr/local/bin/raon-agent-entrypoint.sh
+RUN useradd --system --no-create-home --home-dir /tmp --shell /usr/sbin/nologin raonk \
+    && mkdir -p /run/raon-agent \
+    && chown raonk:raonk /run/raon-agent \
+    && chmod 0755 /run/raon-agent
+VOLUME ["/run/raon-agent"]
+
+USER app
+WORKDIR /opt/foundation-platform/current
+# The run gives the task its command (task_lane.task_params); the worker's entrypoint is the command's to call.
+ENTRYPOINT []
+CMD ["/opt/lane/bin/python", "/opt/foundation-platform/current/orchestration/foundation_dagster/task_lane.py"]

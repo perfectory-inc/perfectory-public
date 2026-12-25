@@ -16,7 +16,7 @@ rules:
       display sizes are made at the edge when it is viewed; store the original only.
     paths:
       include:
-        - /platforms/foundation-platform/**/*.rs
-        - /products/gongzzang/**/*.rs
+        - /**/*.rs
+        - /apps/gongzzang/**/*.rs
         - /tools/semgrep/rules/no-rendition-ladder-writes.rs
     pattern-regex: \brendition_(?:manifest_)?key\s*\(

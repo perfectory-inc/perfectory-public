@@ -8,7 +8,7 @@ live table is the contract of the last apply, and each contract main carries sin
 takes. This judges the step from the base commit (--base, else CHANGE_SCOPE_BASE: the pull request's base, the merge
 group's, or the pushed range's) to this tree; steps it allows one by one, the reconciler takes in one apply.
 
-The reconciler takes a step in two ways (services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs):
+The reconciler takes a step in two ways (apps/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs):
 it adds the optional primitive columns the contract declares, each at its declared place (the live columns keep their
 order), it makes optional a required column the contract has optional (2026-12-11 addendum 4, Iceberg's
 makeColumnOptional), it removes an optional column the contract dropped that no partition spec or sort order reads

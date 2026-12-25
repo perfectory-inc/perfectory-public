@@ -1,0 +1,358 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "gold-panel-rebuild",
+  "aws_jobs": [
+    {
+      "id": "gold_building_profile_versions_build",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "Building panel Gold as a table of appended row versions, the building profile (W138; the owner's word of 12-10, as the parcel profile): gold.building_profile, computed by DuckDB inside the publisher (the publisher's build-building-profile-versions through run-gold-versions; building_profile_stage::BUILDING_PROFILE) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It reads the titles, floors, units, unit areas and unit prices once, nationally, by their contracts' current rows, places every unit under its building's PNU by the shared placing rule (building_unit_placement, the unit price lane's), and folds each PNU's buildings and unlinked units as the Spark building_panel_silver_to_gold does: the PNU is the source's own (no sigungu crosswalk), so a merged 시도's register lands under its own code. Every run builds every PNU (any input moves every document), and appends the ones that changed. Built on AWS from its inputs' heads, never a shadow (Serves::Table): its first build holds every key, and the verdict is the T17 compare of one 시도 against the Spark gold.building_panel left in Basin. The building lane's bake still reads that Spark table until it moves (W129).",
+      "pipeline_graph_edges": [
+        "gold-place-id-registry-to-gold-building-profile",
+        "silver-building-register-title-to-gold-building-profile",
+        "silver-building-register-floor-to-gold-building-profile",
+        "silver-building-register-unit-to-gold-building-profile",
+        "silver-building-register-unit-area-to-gold-building-profile",
+        "silver-unit-official-price-to-gold-building-profile",
+        "silver-legal-dong-code-change-to-gold-building-profile",
+        "gold-place-id-bridge-to-gold-building-profile"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag; a change bound here would report a source that published nothing."
+      }
+    },
+    {
+      "id": "gold_parcel_panel_versions_build",
+      "dagster_group": "gold",
+      "description": "Parcel panel Gold as a table of appended row versions (publisher build-parcel-panel-versions): gold.parcel_profile (the parcel profile, owner 12-10: the word of the industrial complex profile), computed by DuckDB inside the publisher (datasets/by-pnu/parcel-land, one 시도 at a time, each row set's current rows chosen per 시도) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS from its inputs' heads, never a shadow (its readers read it, Serves::Table); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.parcel_panel left in Basin. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows, zone anchors, 법정동 names or served parcels changed (ParcelPanel::changed_pnus). It reads no lineage, as the Spark build it shadows does not (gold-panel-rebuild.contract.json unmeasured_inputs). It starts no Spark session. The six kinds and the parcel lane's bake still read the Spark table until they move (W129).",
+      "started_by": "inputs",
+      "pipeline_graph_edges": [
+        "gold-place-id-registry-to-gold-parcel-profile",
+        "silver-land-use-plan-to-gold-parcel-profile",
+        "silver-land-use-zone-code-to-gold-parcel-profile",
+        "silver-land-individual-price-to-gold-parcel-profile",
+        "silver-land-characteristic-to-gold-parcel-profile",
+        "silver-land-forest-ledger-to-gold-parcel-profile",
+        "silver-land-transfer-history-to-gold-parcel-profile",
+        "silver-land-right-registration-to-gold-parcel-profile",
+        "silver-legal-dong-code-change-to-gold-parcel-profile",
+        "silver-legal-dong-code-to-gold-parcel-profile",
+        "gold-place-id-bridge-to-gold-parcel-profile",
+        "gold-place-number-to-gold-parcel-profile"
+      ],
+      "commits": "as_it_goes",
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
+      },
+      "disk_max": "8G"
+    }
+  ],
+  "assets": [
+    {
+      "id": "gold-building-panel",
+      "type": "gold_table",
+      "title": "건물·층·호 by-PNU 제공용 패널",
+      "description": "독립 R2 서빙 문서 원천이다. 미연결 호도 명시하며 운영 적재 여부는 실행 증거로 판단한다. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고, 같은 칸은 AWS 판 표 gold.building_profile 이 짓는다. 표는 R2 에 남아 있다.",
+      "status": "implemented",
+      "unscheduled": "replaced",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ]
+    },
+    {
+      "id": "gold-building-profile",
+      "type": "gold_table",
+      "title": "건물 프로필(판을 쌓는 표)",
+      "description": "필지마다 건물(표제부·층·옥탑)과 호(전유 면적·공시가격·연결 근거), 건물에 연결되지 못한 호를 담는 건물 패널을 판을 쌓는 표로: gold.building_panel 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 짓고 발행기가 추가 커밋으로 붙인다. PNU 는 원천 코드 그대로다(시군구 대응표 없음). 이름은 건물 프로필이다(사장 12-10, 필지 프로필과 같은 말). 건물 레인의 AWS 굽기(by_pnu_building_bake)가 이 표를 읽는다(W129). 첫 굽기는 Basin 의 Spark 표 gold.building_panel 에서 구운 묶음을 넘겨받는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "crates/foundation-publisher-silver/src/building_profile_stage.rs",
+        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "gold-parcel-panel",
+      "type": "gold_table",
+      "title": "필지 by-PNU 제공용 패널",
+      "description": "R2 미리굽기 레인의 원천 표. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고, 같은 칸은 AWS 판 표 gold.parcel_profile 이 짓는다. 표는 R2 에 남아 있다.",
+      "status": "implemented",
+      "unscheduled": "replaced",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ]
+    },
+    {
+      "id": "gold-parcel-profile",
+      "type": "gold_table",
+      "title": "필지 프로필(판을 쌓는 표)",
+      "description": "필지마다 용도지역·공시지가·토지특성·임야대장·토지이동이력·대지권·법정동 이름을 담는 필지 패널을 판을 쌓는 표로: gold.parcel_panel 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 이름은 필지 프로필이다(사장 12-10, 산업단지 프로필과 같은 말). AWS 에서 입력의 머리로 짓고(B5 W136), 필지 레인의 AWS 굽기(by_pnu_parcel_bake)가 이 표를 읽는다(W129). 첫 굽기는 Basin 의 Spark 표 gold.parcel_panel 에서 구운 묶음을 넘겨받는다. 여섯 종류는 W148 의 종류별 판 표로 옮긴다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "datasets/by-pnu/parcel-land/document.sql",
+        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "gold-place-number",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/by-pnu/parcel-land/dataset.yaml"
+      ],
+      "description": "같은 발행의 번호 표를 커밋에 적어 둔다. 필지 묶음의 번호 목록은 여기 적힌 스냅숏에서 굽는다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "gold-building-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_id_join.rs"
+      ],
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
+    },
+    {
+      "from": "silver-building-register-title",
+      "to": "gold-building-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/building_profile_stage.rs"
+      ],
+      "description": "표제부의 현재 행: 건물 하나가 문서의 건물 하나다. PNU 는 원천 시군구·법정동·번지 그대로 짓는다."
+    },
+    {
+      "from": "silver-building-register-floor",
+      "to": "gold-building-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/building_profile_stage.rs"
+      ],
+      "description": "층별개요의 가장 새 판: 건물의 층과 옥탑을 단다."
+    },
+    {
+      "from": "silver-building-register-unit",
+      "to": "gold-building-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/building_profile_stage.rs"
+      ],
+      "description": "전유부의 현재 행: 호를 공시가격 레인과 같은 놓기 규칙으로 건물의 PNU 아래 놓는다."
+    },
+    {
+      "from": "silver-building-register-unit-area",
+      "to": "gold-building-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/building_profile_stage.rs"
+      ],
+      "description": "전유공용면적의 가장 새 판: 호의 전유 면적을 단다."
+    },
+    {
+      "from": "silver-unit-official-price",
+      "to": "gold-building-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/building_profile_stage.rs"
+      ],
+      "description": "공동주택가격의 현재 행: 호의 공시가격을 단다."
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "gold-building-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/building_profile_stage.rs"
+      ],
+      "description": "법정동 코드 변경: 서빙 필지의 형태로 PNU 를 맞춘다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-building-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_id_join.rs",
+        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "the place id of each parcel the build serves, read from the bridge's current rows (place_id_join; the build names the bridge among its inputs and pins it)"
+    },
+    {
+      "from": "gold-building-profile",
+      "to": "building-by-pnu-section-packs",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
+      ],
+      "description": "건물 레인의 AWS 굽기(by_pnu_building_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129). 첫 실행은 호스트가 gold.building_panel 에서 구운 묶음을 넘겨받는 전량 굽기다."
+    },
+    {
+      "from": "silver-parcel-registry",
+      "to": "gold-parcel-panel",
+      "relation": "feeds",
+      "status": "planned",
+      "via": [
+        "datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "속성을 parcel_id 로 붙이고 스냅숏마다 ID 목록·연결 파일·변경 내역을 낸다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_id_join.rs"
+      ],
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
+    },
+    {
+      "from": "silver-land-use-plan",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "용도지역·지구 판정(포함 1·2, 접함 3 은 버린다)을 서빙 법정동 코드로 다시 매겨 PNU 에 접는다. 현재 행은 시도마다 고른다(4억 행)."
+    },
+    {
+      "from": "silver-land-use-zone-code",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "용도지역 코드의 상위 코드를 따라 앵커를 찾는다(최대 16 단계). 앵커가 바뀐 코드의 필지만 다시 짓는다."
+    },
+    {
+      "from": "silver-land-individual-price",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "가장 새 공시지가(기준연도·월·가격 순)를 필지에 접는다."
+    },
+    {
+      "from": "silver-land-characteristic",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "넓이가 0 보다 큰 토지특성 한 행을 필지에 접는다; 두 행이면 거부한다."
+    },
+    {
+      "from": "silver-land-forest-ledger",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "넓이가 0 보다 큰 임야대장 한 행을 필지에 접는다; 두 행이면 거부한다."
+    },
+    {
+      "from": "silver-land-transfer-history",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "(이동 순번, 필지 이력 순번)마다 한 항목, 이동일 최신 순으로 접는다; 필지 이력 순번이 없으면 거부한다."
+    },
+    {
+      "from": "silver-land-right-registration",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "(권리 일련번호, 동, 층, 호, 실)마다 한 항목, 앞 200 개와 전체 수를 접는다."
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "가장 새 법정동 목록이 존재로 적은 이름과 최하위 이름을 필지에 단다. 이름이 바뀐 코드의 필지만 다시 짓는다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "옛 코드 아래 서빙된 필지에 그 장소의 가장 새 공식 PNU 를 준다: 다리의 현재 줄에서 자기 줄이 닫혔고 장소가 연 코드가 하나뿐일 때 그 코드(place_id_join::official_pnus_sql, 1:1 공식 짝만). 법정동 이름은 그 코드의 이름이다. 공식 PNU 가 바뀐 필지만 다시 짓는다."
+    },
+    {
+      "from": "gold-parcel-profile",
+      "to": "parcel-by-pnu-section-packs",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
+      ],
+      "description": "필지 레인의 AWS 굽기(by_pnu_parcel_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129). 첫 실행은 호스트가 gold.parcel_panel 에서 구운 묶음을 넘겨받는 전량 굽기다."
+    }
+  ],
+  "published_schemas": [
+    {
+      "subject": "foundation-platform.parcel_by_pnu_profile",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel",
+        "producer": "crates/foundation-publisher-by-pnu/src/parcel_by_pnu_serving_export/parcel_document.rs"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 2,
+        "schema_version": "foundation-platform.parcel_by_pnu_profile.v2",
+        "legacy": true,
+        "reason": "the legal dong's names (legal_dong) and the forest ledger's ownership kind name (#746), both optional: an expansion of revision 1 served under its own string before the registry existed, its v1 documents still served beside it"
+      },
+      "consumers": []
+    }
+  ]
+}

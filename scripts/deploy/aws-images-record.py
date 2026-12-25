@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PLATFORM_TREE = ROOT / "platforms" / "foundation-platform"
+PLATFORM_TREE = ROOT
 AWS_CONTRACT = PLATFORM_TREE / "config" / "aws-platform.contract.json"
 TARGET = "linux/arm64"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")

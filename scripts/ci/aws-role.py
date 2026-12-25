@@ -4,7 +4,7 @@
 `python3 scripts/ci/aws-role.py apply canary` appends to $GITHUB_OUTPUT `region=<the account's region>` and, for each
 key under the contract's `ci` or its `deployers.roles`, `<key>=<the role's ARN>`; the job's aws-actions/configure-aws-credentials reads
 `steps.aws.outputs.<key>` and `steps.aws.outputs.region`. The account, the region, the paths and the role names live
-once, in platforms/foundation-platform/config/aws-platform.contract.json, which infra/aws-ci and infra/aws-ci-root
+once, in config/aws-platform.contract.json, which infra/aws-ci and infra/aws-ci-root
 make the roles from; no workflow writes them (tools/conftest/workflow/contracts.rego refuses one that does).
 """
 
@@ -15,7 +15,7 @@ import os
 import pathlib
 import sys
 
-CONTRACT = pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/config/aws-platform.contract.json"
+CONTRACT = pathlib.Path(__file__).resolve().parents[2] / "config" / "aws-platform.contract.json"
 
 
 def outputs(contract: dict, keys: list[str]) -> list[str]:

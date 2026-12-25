@@ -1,0 +1,258 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "onbid-public-auction-collect",
+  "aws_jobs": [
+    {
+      "id": "onbid_public_auction_collect",
+      "dagster_group": "collect",
+      "started_by": "schedule",
+      "description": "차세대 온비드 public sale from data.go.kr, the collection half, once a day: the open-item list and the two announcement lists to their last page, then what is owed of the items and announcements they hold. A round is asked its bid result once it leaves the list, at most 3 days when the provider has none yet. An item is asked its 물건상세 and 입찰정보 once and again when the list shows a newer mdfcnDt; an announcement its 공고상세 once and again when its list row changes; an item that left the list before its 물건상세 came, still. Photos, appraisals and attachments go to the content-addressed media store, and an answer whose files did not all come is asked again, at most 3 times. What is owed is read from the landed Bronze objects (collect.seen). Lands gzip JSON Lines objects per API; hands nothing on (onbid_public_auction_silver finds what it owes in R2).",
+      "pipeline_graph_edges": [
+        "source-data-go-kr-onbid-to-silver-onbid-real-estate-item",
+        "source-data-go-kr-onbid-to-silver-onbid-item-bid-result",
+        "source-data-go-kr-onbid-to-silver-onbid-real-estate-item-photo",
+        "source-data-go-kr-onbid-to-silver-onbid-announcement",
+        "source-data-go-kr-onbid-to-silver-onbid-announcement-bid-result",
+        "source-data-go-kr-onbid-to-silver-onbid-announcement-detail",
+        "source-data-go-kr-onbid-to-silver-onbid-real-estate-item-detail",
+        "source-data-go-kr-onbid-to-silver-onbid-item-bid-info"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": 6,
+        "basis": "onbid lists change continuously (expected_cadence continuous, 6..24 h); measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed in all 437 runs. Six hourly runs that wrote nothing are a collector that stopped collecting.",
+        "landed_within_hours": 30,
+        "landed_basis": "Onbid lists only what is on sale now (endpoint catalog provider_retention, group onbid_open_api). On AWS the lane reads once a day (owner decision 2026-11-27, aws-platform.contract.json beat): 30 h is one daily turn, its run and room for a late start; a day unread is a collector that stopped. On the host it ran hourly and the bound was 12 h (the 11-23 scheduler outage left an 8.4 h gap)."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "silver-onbid-real-estate-item",
+      "type": "silver_table",
+      "title": "온비드 부동산 물건",
+      "description": "열린 공매 회차(물건관리번호·공매조건번호)마다 내용이 바뀐 행을 쌓고, 완전한 전수에서 빠진 회차에 삭제 표지를 쌓는다. 적재 레인은 돌고, 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "silver-onbid-real-estate-item-photo",
+      "type": "silver_table",
+      "title": "온비드 물건 사진",
+      "description": "물건 상세에서 받은 사진·감정평가서 첨부를 내용해시(sha256)로 색인해, 어느 회차(물건관리번호·공매조건번호)가 어떤 미디어 해시를 갖는지 쌓는다. 미디어 블롭은 content-addressed 저장소에 한 번만 쓴다. 적재 레인은 돌고, 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "silver-onbid-item-bid-result",
+      "type": "silver_table",
+      "title": "온비드 물건 입찰결과",
+      "description": "목록에서 빠진(입찰이 끝난) 회차마다 한 번 묻는 입찰결과(낙찰금액·유효 입찰자 수·개찰일시)를 쌓는다. 적재 레인은 돌고, 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "silver-onbid-announcement",
+      "type": "silver_table",
+      "title": "온비드 공고",
+      "description": "공고목록(15157216)의 공고 회차(온비드공고번호·공매번호)마다 내용이 바뀐 행을 쌓는다. 공고명·기관·담당부점·공고일·개찰일시. 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "silver-onbid-announcement-bid-result",
+      "type": "silver_table",
+      "title": "온비드 공고 입찰결과",
+      "description": "공고 입찰결과목록(15157222)의 공고 회차마다 집행상태(개찰준비중·개찰중·개찰완료)가 바뀐 행을 쌓는다. 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "silver-onbid-announcement-detail",
+      "type": "silver_table",
+      "title": "온비드 공고상세",
+      "description": "공고상세(15157218)를 공고관리번호·공매번호마다 내용이 바뀌면 쌓는다: 공고문 전문·첨부파일(내용해시)·참가자격·참가수수료·취소사유. 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "silver-onbid-real-estate-item-detail",
+      "type": "silver_table",
+      "title": "온비드 물건상세",
+      "description": "물건상세(15157247)를 물건마다 내용이 바뀌면 쌓는다: 부대조건·유의사항·공매재산명세서·임대차·점유·등기 주요정보·배분요구·면적·정정내역·감정평가 목록. 사인의 성명은 버린다. 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "silver-onbid-item-bid-info",
+      "type": "silver_table",
+      "title": "온비드 물건 입찰정보",
+      "description": "물건상세 입찰정보(15157251)를 물건마다 내용이 바뀌면 쌓는다: 입찰보증금·잔대금·입찰성립기준·제한경쟁 자격·제출서류·평가방식·이전 회차 결과·회차별 일정. 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "source-data-go-kr-onbid",
+      "to": "silver-onbid-real-estate-item",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "datasets/sources/data-go-kr-onbid/source.yaml",
+        "run-onbid-public-auction-silver",
+        "crates/foundation-publisher-silver/src/onbid_silver_stage.rs",
+        "crates/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__onbid_real_estate_item"
+      ],
+      "description": "날마다 열린 물건 전수를 Bronze 에 받고, 내용이 바뀐 회차와(전수가 완전할 때만) 빠진 회차의 삭제 표지를 쌓는다. 필지는 원천 코드(ltnoPnu)로 먼저, 없거나 못 이으면 물건명의 주소(지번, 도로명)로 놓는다."
+    },
+    {
+      "from": "source-data-go-kr-onbid",
+      "to": "silver-onbid-real-estate-item-photo",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "datasets/sources/data-go-kr-onbid/source.yaml",
+        "run-onbid-public-auction-silver",
+        "crates/foundation-publisher-silver/src/onbid_silver_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__onbid_real_estate_item_detail"
+      ],
+      "description": "물건 상세를 받을 때 사진·감정평가서를 content-addressed 저장소에 내려받고, 어느 회차가 어떤 미디어 해시를 갖는지 사진 색인에 쌓는다."
+    },
+    {
+      "from": "source-data-go-kr-onbid",
+      "to": "silver-onbid-item-bid-result",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "datasets/sources/data-go-kr-onbid/source.yaml",
+        "run-onbid-public-auction-silver",
+        "crates/foundation-publisher-silver/src/onbid_silver_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__onbid_item_bid_result"
+      ],
+      "description": "목록에서 빠진 회차마다 입찰결과를 한 번 묻고(아직 없으면 하루 뒤 다시, 최대 3번) 답을 쌓는다. 오래된 것부터."
+    },
+    {
+      "from": "source-data-go-kr-onbid",
+      "to": "silver-onbid-announcement",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "datasets/sources/data-go-kr-onbid/source.yaml",
+        "run-onbid-public-auction-silver",
+        "crates/foundation-publisher-silver/src/onbid_silver_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__onbid_announcement"
+      ],
+      "description": "날마다 개찰 창의 공고목록을 받고, 공고 회차마다 내용이 바뀐 행만 쌓는다."
+    },
+    {
+      "from": "source-data-go-kr-onbid",
+      "to": "silver-onbid-announcement-bid-result",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "datasets/sources/data-go-kr-onbid/source.yaml",
+        "run-onbid-public-auction-silver",
+        "crates/foundation-publisher-silver/src/onbid_silver_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__onbid_announcement_bid_result"
+      ],
+      "description": "날마다 공고 입찰결과목록을 받고, 공고 회차마다 바뀐 행만 쌓는다."
+    },
+    {
+      "from": "source-data-go-kr-onbid",
+      "to": "silver-onbid-announcement-detail",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "datasets/sources/data-go-kr-onbid/source.yaml",
+        "run-onbid-public-auction-silver",
+        "crates/foundation-publisher-silver/src/onbid_silver_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__onbid_announcement_detail"
+      ],
+      "description": "공고목록에 나온 공고마다 한 번(행이 바뀌면 다시) 공고상세를 묻고, 첨부를 content-addressed 저장소에 받은 뒤 바뀐 행만 쌓는다."
+    },
+    {
+      "from": "source-data-go-kr-onbid",
+      "to": "silver-onbid-real-estate-item-detail",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "datasets/sources/data-go-kr-onbid/source.yaml",
+        "run-onbid-public-auction-silver",
+        "crates/foundation-publisher-silver/src/onbid_silver_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__onbid_real_estate_item_detail"
+      ],
+      "description": "물건상세를 물건마다 한 번 받은 응답에서 미디어 밖의 모든 필드를 물건마다 바뀌면 쌓는다."
+    },
+    {
+      "from": "source-data-go-kr-onbid",
+      "to": "silver-onbid-item-bid-info",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "datasets/sources/data-go-kr-onbid/source.yaml",
+        "run-onbid-public-auction-silver",
+        "crates/foundation-publisher-silver/src/onbid_silver_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__onbid_item_bid_info"
+      ],
+      "description": "열린 물건마다 한 번(목록 행의 수정일시가 바뀌면 다시) 입찰정보를 묻고 바뀐 행만 쌓는다."
+    }
+  ]
+}

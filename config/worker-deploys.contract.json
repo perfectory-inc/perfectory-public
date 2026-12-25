@@ -1,0 +1,146 @@
+{
+  "$comment": "The Cloudflare Workers cloudflare-apply.yml deploys, and nothing else: scripts/deploy/worker_autodeploy.py ci deploys exactly the entries here and refuses an entry whose Wrangler config names another Worker. The Cloudflare account holds other scripts; they are not listed, so they are never touched. Names, hostnames, paths and the preview Worker are read from the entry's gateway block in config/r2-connections.contract.json (gateway, preview), never restated here; inputs are the paths whose bytes make up the Worker, so a change to any of them deploys it again. A smoke is what a deploy must see from the Worker's hostname before it counts: by-pnu reads the gateway's capabilities path until the answer names the new version, then runs the edge probe (scripts/ops/by-pnu-edge-probe.py: every lane the Worker serves and its media, GET twice) against that hostname, reading each lane's newest gate sample; http asks for one path and expects one status. containers holds the cap of the one container a deploy runs.",
+  "schema_version": 1,
+  "workers": [
+    {
+      "id": "parcel-gateway",
+      "gateway": "parcel_by_pnu_gateway",
+      "preview": "section_packs.preview_worker",
+      "service_dir": "apps/edge/foundation-by-pnu-gateway",
+      "wrangler_config": "wrangler.parcel.jsonc",
+      "inputs": [
+        "apps/edge/foundation-by-pnu-gateway",
+        "apps/edge/edge-worker",
+        "apps/edge/package.json",
+        "apps/edge/pnpm-lock.yaml",
+        "apps/edge/pnpm-workspace.yaml",
+        "config/load-test.contract.json",
+        "config/r2-connections.contract.json",
+        "config/cdn-front-door.contract.json",
+        "contracts/schema-registry/registry.json"
+      ],
+      "smoke": {
+        "kind": "by-pnu",
+        "lane": "parcel"
+      }
+    },
+    {
+      "id": "building-gateway",
+      "gateway": "building_by_pnu_gateway",
+      "preview": "section_packs.preview_worker",
+      "service_dir": "apps/edge/foundation-by-pnu-gateway",
+      "wrangler_config": "wrangler.building.jsonc",
+      "inputs": [
+        "apps/edge/foundation-by-pnu-gateway",
+        "apps/edge/edge-worker",
+        "apps/edge/package.json",
+        "apps/edge/pnpm-lock.yaml",
+        "apps/edge/pnpm-workspace.yaml",
+        "config/load-test.contract.json",
+        "config/r2-connections.contract.json",
+        "config/cdn-front-door.contract.json",
+        "contracts/schema-registry/registry.json"
+      ],
+      "smoke": {
+        "kind": "by-pnu",
+        "lane": "building"
+      }
+    },
+    {
+      "id": "unit-price-gateway",
+      "gateway": "by_pnu_lanes.unit-price",
+      "preview": "section_packs.preview_worker",
+      "service_dir": "apps/edge/foundation-by-pnu-gateway",
+      "wrangler_config": "wrangler.unit-price.jsonc",
+      "inputs": [
+        "apps/edge/foundation-by-pnu-gateway",
+        "apps/edge/edge-worker",
+        "apps/edge/package.json",
+        "apps/edge/pnpm-lock.yaml",
+        "apps/edge/pnpm-workspace.yaml",
+        "config/load-test.contract.json",
+        "config/r2-connections.contract.json",
+        "config/cdn-front-door.contract.json",
+        "contracts/schema-registry/registry.json"
+      ],
+      "smoke": {
+        "kind": "by-pnu",
+        "lane": "unit-price",
+        "reason": "a pack-only lane is held to the edge probe once it is cut over, like the parcel and building lanes. Before its first publish every PNU is a 503 and the probe has nothing to read, so while the lane has no gate sample its smoke is the capabilities read alone"
+      }
+    },
+    {
+      "id": "tile-gateway",
+      "gateway": "vector_tile_gateway",
+      "service_dir": "apps/edge/foundation-tile-gateway",
+      "wrangler_config": "wrangler.jsonc",
+      "inputs": [
+        "apps/edge/foundation-tile-gateway",
+        "apps/edge/edge-worker",
+        "apps/edge/package.json",
+        "apps/edge/pnpm-lock.yaml",
+        "apps/edge/pnpm-workspace.yaml",
+        "config/load-test.contract.json",
+        "config/r2-connections.contract.json",
+        "config/cdn-front-door.contract.json"
+      ],
+      "smoke": {
+        "kind": "http",
+        "path": "/v1/tiles/autodeploy-00000000-0000-0000-0000-000000000000/0/0/0",
+        "status": 404,
+        "reason": "a source id of the contract's shape whose archive does not exist: the Worker parses the path and asks the bucket, so a 404 needs the new code and its R2 binding to answer; a release id changes with every bake, so no 200 path stays true",
+        "manifest_units": true,
+        "manifest_units_reason": "then the runtime manifest it serves: every unit's tiles_url_template under the gateway's public hostname and prefix, and each unit's proof tile 200 (tile_edge.py, the rule the manifest asset's check and the edge probe read too). 2026-12-22 the gateway moved to api.perfectory.io/v1/tiles, every path answered and the 404 smoke passed, while the four templates still named the deleted tiles.perfectory.io and the map had no tiles"
+      }
+    },
+    {
+      "id": "profile-gateway",
+      "gateway": "profile_gateway",
+      "service_dir": "apps/edge/foundation-profile-gateway",
+      "wrangler_config": "wrangler.jsonc",
+      "inputs": [
+        "apps/edge/foundation-profile-gateway",
+        "apps/edge/edge-worker",
+        "apps/edge/package.json",
+        "apps/edge/pnpm-lock.yaml",
+        "apps/edge/pnpm-workspace.yaml",
+        "config/r2-connections.contract.json",
+        "config/cdn-front-door.contract.json"
+      ],
+      "smoke": {
+        "kind": "http",
+        "path": "/v1/industrial-complexes/profile/00000000-0000-0000-0000-000000000000.json",
+        "status": 404,
+        "reason": "an artifact id of the contract's shape that no profile has, which the Worker looks up in the bucket; read on the front door's origin hostname (profiles-origin.perfectory.io), as every gateway behind the door is"
+      }
+    },
+    {
+      "id": "map-edit-gateway",
+      "gateway": "map_edit_gateway",
+      "service_dir": "apps/edge/foundation-map-edit-gateway",
+      "wrangler_config": "wrangler.jsonc",
+      "inputs": [
+        "apps/edge/foundation-map-edit-gateway",
+        "apps/edge/edge-worker",
+        "apps/edge/package.json",
+        "apps/edge/pnpm-lock.yaml",
+        "apps/edge/pnpm-workspace.yaml",
+        "config/r2-connections.contract.json",
+        "config/cdn-front-door.contract.json"
+      ],
+      "d1_migrations": true,
+      "smoke": {
+        "kind": "http",
+        "path": "/v1/map-edits/overlay/complex",
+        "status": 200,
+        "reason": "the public overlay read answers 200 from D1 whether or not edits are pending; read on the front door's origin hostname (map-edits-origin.perfectory.io)"
+      }
+    }
+  ],
+  "containers": {
+    "wrangler": {
+      "memory_limit": "2g",
+      "memory_reason": "pnpm install of one gateway and an esbuild bundle by Wrangler; not measured on the host yet. A Worker deploy is one container at a time"
+    }
+  }
+}

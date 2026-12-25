@@ -1,0 +1,261 @@
+"""Every table of the Lakekeeper catalog is maintained by Iceberg's own procedures, with the contract's values, in the
+contract's order, with vended credentials only (orchestration/foundation_dagster/maintenance.py, the Spark
+task's orchestration/deploy/maintenance/spark_maintenance.py).
+
+What failing this prevents: the state lakehouse-maintenance.contract.json was written against on
+2026-08-30, 3,160 data files of 5 MB on average, snapshots never expired and orphan cleanup never run, growing again
+in the Lakekeeper catalog, where nothing maintained a table; and an expiry that falls back to Iceberg's five-day default
+because a table lacks the declared retention.
+
+The Spark program runs here against a stand-in SparkSession that records each statement; the Dagster wiring is loaded
+with Dagster where it is installed (CI), and skipped elsewhere.
+"""
+
+import importlib.util
+import json
+import pathlib
+import re
+import types
+import unittest
+
+try:
+    import dagster
+except ImportError:  # pragma: no cover - CI installs it
+    dagster = None
+
+PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
+ROOT = PLATFORM
+AWS = PLATFORM / "orchestration" / "foundation_dagster"
+SPARK = PLATFORM / "orchestration" / "deploy" / "maintenance" / "spark_maintenance.py"
+from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import maintenance  # noqa: E402
+
+CONTRACT = maintenance.contract()
+PLATFORM_CONTRACT = collect_lane.contract()
+TABLES = ["silver.synthetic_notice_attachment", "silver.synthetic_notice_detail"]
+ENVIRONMENT = {"CLIENT_ID": "client", "CLIENT_SECRET": "not-a-real-secret", "TOKEN_URI": "https://idp.invalid/token",
+               "SCOPE": "catalog/read", "CATALOG_URI": "https://catalog.invalid/catalog", "WAREHOUSE": "synthetic"}
+
+
+def spark_program():
+    spec = importlib.util.spec_from_file_location("spark_maintenance", SPARK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Session:
+    """A SparkSession that records each statement and answers a statement by its prefix (rows, or an exception)."""
+
+    def __init__(self, answers):
+        self.statements, self.answers = [], answers
+
+    def sql(self, text):
+        self.statements.append(text)
+        for prefix, answer in self.answers.items():
+            if text.startswith(prefix):
+                if isinstance(answer, Exception):
+                    raise answer
+                return types.SimpleNamespace(collect=lambda answer=answer: [
+                    types.SimpleNamespace(asDict=lambda row=row: dict(row)) for row in answer])
+        return types.SimpleNamespace(collect=list)
+
+
+class TheContractIsTheOneSource(unittest.TestCase):
+    def test_the_table_properties_are_the_contracts_retention_and_target_size(self):
+        self.assertEqual(CONTRACT["aws"]["table_properties"], {
+            "history.expire.max-snapshot-age-ms": str(CONTRACT["snapshot_expiry"]["retain_days"] * 86_400_000),
+            "history.expire.min-snapshots-to-keep": str(CONTRACT["snapshot_expiry"]["retain_last"]),
+            "write.target-file-size-bytes": str(CONTRACT["compaction"]["target_file_bytes"]),
+        })
+
+    def test_the_steps_keep_the_contracts_order_and_the_program_knows_each(self):
+        steps = CONTRACT["aws"]["steps"]
+        self.assertEqual([step for step in steps if step in CONTRACT["order"]], CONTRACT["order"])
+        self.assertLess(steps.index("month_end_tag"), steps.index("snapshot_expiry"), "the tag is made before expiry")
+        self.assertEqual(set(steps), set(spark_program().STEPS))
+
+    def test_the_image_is_the_pinned_stock_spark_with_the_contracts_iceberg_and_pipes_only(self):
+        dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.maintenance").read_text(encoding="utf-8")
+        pins = json.loads((ROOT / "tools" / "technology-versions.contract.json").read_text(encoding="utf-8"))
+        image = "apache/spark:3.5.10-scala2.12-java17-python3-ubuntu"
+        self.assertIn(f"FROM {image}@{pins['container_images'][image]}\n", dockerfile)
+        version = CONTRACT["aws"]["iceberg_version"]
+        self.assertEqual(re.findall(r"https://repo1\.maven\.org/maven2/org/apache/iceberg/[^/]+/([^/]+)/", dockerfile),
+                         [version, version])
+        self.assertEqual(len(re.findall(r"ADD --checksum=sha256:[0-9a-f]{64}", dockerfile)), 2)
+        self.assertIn(f"COPY orchestration/deploy/maintenance/spark_maintenance.py {maintenance.SPARK_PROGRAM}\n",
+                      dockerfile)
+        lock = (PLATFORM / "orchestration" / "deploy" / "requirements-maintenance.in").read_text(encoding="utf-8")
+        aws = (PLATFORM / "orchestration" / "deploy" / "requirements-aws.in").read_text(encoding="utf-8")
+        dagster_version = re.search(r"^dagster==(\S+)$", aws, re.MULTILINE).group(1)
+        self.assertEqual(re.findall(r"^[a-z][\w-]*==\S+$", lock, re.MULTILINE), [f"dagster-pipes=={dagster_version}"])
+
+
+class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
+    def test_the_plan_carries_each_steps_values(self):
+        plan = maintenance.plan(TABLES, CONTRACT)
+        target = CONTRACT["compaction"]["target_file_bytes"]
+        self.assertEqual(plan["compaction"]["min-file-size-bytes"],
+                         str(int(target * CONTRACT["compaction"]["trigger_small_file_fraction"])))
+        self.assertEqual(plan["compaction"]["min-input-files"], str(CONTRACT["compaction"]["trigger_small_file_count"]))
+        self.assertEqual(set(plan["retention"]), {"history.expire.max-snapshot-age-ms", "history.expire.min-snapshots-to-keep"})
+        self.assertEqual(plan["orphan_cleanup"]["safety_days"], CONTRACT["orphan_cleanup"]["safety_days"])
+        # A table's skip travels with the plan (the floors skipped compaction until their move;
+        # no table skips one now).
+        skipping = dict(CONTRACT, tables={"silver.synthetic": {"skip": ["compaction"], "reason": "synthetic"}})
+        self.assertEqual(maintenance.plan(["silver.synthetic"], skipping)["skip"]["silver.synthetic"], ["compaction"])
+
+    def test_the_catalogs_r2_reads_are_the_engine_contracts_and_a_failed_task_runs_again(self):
+        read = json.loads(maintenance.ENGINE_CONTRACT.read_text(encoding="utf-8"))["r2_read"]
+        catalog = maintenance.plan(TABLES, CONTRACT)["catalog"]
+        self.assertEqual(catalog["s3.retry.num-retries"], str(read["num_retries"]))
+        self.assertEqual(catalog["http-client.apache.connection-time-to-live-ms"], str(read["connection_ttl_ms"]))
+        self.assertRegex(CONTRACT["aws"]["spark"]["master"], r"^local\[\d+,[2-9]\]$", "plain local[N] retries no task")
+
+    def test_the_task_is_the_contracts_family_in_the_runs_network_at_the_contracts_size(self):
+        network = {"cluster": "c", "launchType": "FARGATE", "networkConfiguration": {"awsvpcConfiguration": {}}}
+        task = maintenance.spark_task(PLATFORM_CONTRACT, CONTRACT, network)
+        self.assertEqual(task["taskDefinition"], PLATFORM_CONTRACT["maintenance"]["spark_family"])
+        self.assertEqual(task["cluster"], "c")
+        self.assertEqual(task["overrides"]["memory"], str(CONTRACT["aws"]["run"]["memory"]))
+        [container] = task["overrides"]["containerOverrides"]
+        self.assertEqual(container["name"], PLATFORM_CONTRACT["maintenance"]["spark_container"])
+        self.assertEqual(container["command"][-1], maintenance.SPARK_PROGRAM)
+        self.assertIn(CONTRACT["aws"]["spark"]["driver_memory"], container["command"])
+
+    def test_the_runs_carry_the_maintenance_role_under_the_run_path_and_their_kind(self):
+        tags = maintenance.run_tags(PLATFORM_CONTRACT)
+        role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
+        self.assertTrue(role.startswith(f"arn:aws:iam::{PLATFORM_CONTRACT['account']['id']}:role"
+                                        f"{PLATFORM_CONTRACT['ecs']['run_role_path']}"), role)
+        self.assertTrue(role.endswith(PLATFORM_CONTRACT["maintenance"]["role"]))
+        self.assertEqual(tags[collect_lane.KIND_TAG], maintenance.KIND)
+        # One maintenance run at a time by its op's own Dagster pool, one slot like every pool (the
+        # queue limits by no tag).
+        queue = (AWS.parent / "deploy" / "dagster.yaml").read_text(encoding="utf-8")
+        self.assertIn("  pools:\n    granularity: run\n    default_limit: 1\n", queue, "one run a pool at a time")
+        self.assertNotIn("tag_concurrency_limits", queue)
+        source = (AWS / "maintenance.py").read_text(encoding="utf-8")
+        self.assertIn('pool="lakehouse_maintenance"', source)
+
+    def test_the_failed_tables_come_from_the_programs_custom_message(self):
+        self.assertEqual(maintenance.failed_tables([{"failed": [TABLES[1]]}, "noise", {"failed": []}]), [TABLES[1]])
+
+
+class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
+    def held(self):
+        return [{"key": key, "value": value} for key, value in CONTRACT["aws"]["table_properties"].items()]
+
+    def test_spark_reaches_storage_only_through_the_catalogs_vended_credentials(self):
+        settings = spark_program().catalog_settings(ENVIRONMENT)
+        self.assertEqual(settings["spark.sql.catalog.lk.header.X-Iceberg-Access-Delegation"], "vended-credentials")
+        self.assertEqual(settings["spark.sql.catalog.lk.s3.delete-enabled"], "true")
+        self.assertFalse([key for key in settings if re.search(r"(?i)access-key|secret-access|s3\.endpoint", key)])
+        with self.assertRaises(RuntimeError):
+            spark_program().catalog_settings({"CLIENT_ID": "client"})
+
+    def test_each_table_gets_the_upstream_procedures_in_order_and_is_reported(self):
+        session = Session({"SELECT snapshot_id FROM": [{"snapshot_id": 99}], "SHOW TBLPROPERTIES": self.held()})
+        reported = []
+        failed = spark_program().maintain(session, maintenance.plan(TABLES, CONTRACT),
+                                          lambda table, steps: reported.append((table, sorted(steps))))
+        self.assertEqual(failed, [])
+        self.assertEqual(reported, [(table, sorted(CONTRACT["aws"]["steps"])) for table in TABLES])
+        kinds = [re.match(r"(CALL lk\.system\.\w+|ALTER TABLE \S+ CREATE TAG|SELECT|SHOW TBLPROPERTIES)", text).group(1)
+                 for text in session.statements]
+        # A run in January also tags the year's end: one more CREATE TAG after the month's.
+        once = [kind for index, kind in enumerate(kinds) if index == 0 or kind != kinds[index - 1]]
+        # The input pins' refs read (no consumer pins here, so no tag moves) comes before the expiry.
+        self.assertEqual(once[:8], ["CALL lk.system.rewrite_data_files", "CALL lk.system.rewrite_manifests", "SELECT",
+                                    f"ALTER TABLE lk.{TABLES[0]} CREATE TAG", "SELECT", "SHOW TBLPROPERTIES",
+                                    "CALL lk.system.expire_snapshots", "CALL lk.system.remove_orphan_files"])
+        self.assertEqual(len(once), 16)
+        expiry = next(text for text in session.statements if "expire_snapshots" in text)
+        self.assertNotIn("older_than", expiry, "expiry reads the table's own retention")
+        self.assertIn("prefix_listing => true", next(text for text in session.statements if "remove_orphan_files" in text))
+
+    def test_a_table_without_the_declared_retention_is_not_expired_and_the_next_table_still_runs(self):
+        session = Session({"SELECT snapshot_id FROM": [{"snapshot_id": 99}],
+                           f"SHOW TBLPROPERTIES lk.{TABLES[0]}": [{"key": "history.expire.min-snapshots-to-keep", "value": "1"}],
+                           f"SHOW TBLPROPERTIES lk.{TABLES[1]}": self.held()})
+        reported = []
+        failed = spark_program().maintain(session, maintenance.plan(TABLES, CONTRACT),
+                                          lambda table, steps: reported.append(table))
+        self.assertEqual((failed, reported), ([TABLES[0]], [TABLES[1]]))
+        expired = [text for text in session.statements if "expire_snapshots" in text]
+        self.assertEqual(len(expired), 1)
+        self.assertIn(TABLES[1], expired[0])
+
+    def test_the_input_pins_follow_each_consumers_recorded_base_and_drop_what_none_records(self):
+        # The consumer's newest commit that records the version sequence names
+        # the pin; a later compaction (no version sequence) does not move it, and another consumer's tag goes.
+        job = spark_program()
+        history = [{"summary": {"operation": "replace"}},
+                   {"summary": {job.VERSION_SEQ_PROPERTY: "3", job.SOURCE_SNAPSHOTS_PROPERTY: json.dumps({TABLES[0]: "41"})}},
+                   {"summary": {job.VERSION_SEQ_PROPERTY: "2", job.SOURCE_SNAPSHOTS_PROPERTY: json.dumps({TABLES[0]: "40"})}}]
+        stale = job.INPUT_TAG_PREFIX + "gold-synthetic_retired"
+        session = Session({"SELECT s.summary FROM lk.gold.synthetic_versions": history,
+                           "SELECT s.summary FROM lk.gold.synthetic_other": [{"summary": {"operation": "append"}}],
+                           "SELECT s.summary FROM lk.gold.synthetic_forged": [{"summary": {
+                               job.VERSION_SEQ_PROPERTY: "1", job.SOURCE_SNAPSHOTS_PROPERTY: json.dumps({TABLES[0]: "99"})}}],
+                           "SELECT snapshot_id FROM": [{"snapshot_id": 40}, {"snapshot_id": 41}],
+                           "SELECT name, snapshot_id FROM": [{"name": stale, "snapshot_id": 7},
+                                                             {"name": "2026-11", "snapshot_id": 8}]})
+        plan = {"pins": {TABLES[0]: ["gold.synthetic_forged", "gold.synthetic_other", "gold.synthetic_versions"]}}
+        done = job.input_pins(session, TABLES[0], plan, None)
+        kept = job.INPUT_TAG_PREFIX + "gold-synthetic_versions"
+        # A recorded snapshot the table does not hold is reported, never tagged.
+        self.assertEqual(done, [{"consumer": "gold.synthetic_forged", "snapshot_id": 99, "not_held": True},
+                                {"tag": kept, "snapshot_id": 41}, {"tag": stale, "dropped": True}])
+        changes = [text for text in session.statements if text.startswith("ALTER TABLE")]
+        self.assertEqual(changes, [f"ALTER TABLE lk.{TABLES[0]} CREATE OR REPLACE TAG `{kept}` AS OF VERSION 41",
+                                   f"ALTER TABLE lk.{TABLES[0]} DROP TAG IF EXISTS `{stale}`"],
+                         "a month-end tag is not an input tag")
+
+    def test_the_plan_names_each_tables_consumers_from_the_declarations_grants(self):
+        declaration = {"lanes": {"a_build": {"select": [TABLES[0], "silver.elsewhere"], "write": ["gold.synthetic_versions"]},
+                                 "b_load": {"write": [TABLES[1]]},
+                                 "c_reader": {"select": [TABLES[0]]}}}
+        self.assertEqual(maintenance.plan(TABLES, CONTRACT, declaration=declaration)["pins"],
+                         {TABLES[0]: ["gold.synthetic_versions"]})
+
+    def test_the_asset_key_is_the_maintenance_assets(self):
+        self.assertEqual(spark_program().asset_key(TABLES[0]), "maintenance/silver/synthetic_notice_attachment")
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here; CI runs it")
+class EveryDeclaredTableHasItsMaintenance(unittest.TestCase):
+    def test_one_asset_per_table_after_its_table_one_sensor_and_the_runs_results(self):
+        calls = []
+
+        class Invocation:
+            def get_results(self):
+                return [dagster.MaterializeResult(asset_key=maintenance.maintenance_key(TABLES[0]))]
+
+            def get_custom_messages(self):
+                return [{"failed": [TABLES[1]]}]
+
+        def spark(context, tables, platform, contract):
+            calls.append(tables)
+            return Invocation()
+
+        defs = maintenance.definitions(TABLES, spark=spark)
+        specs = {spec.key: spec for spec in defs.resolve_all_asset_specs() if spec.key.path[0] == "maintenance"}
+        self.assertEqual(sorted(specs), sorted(maintenance.maintenance_key(table) for table in TABLES))
+        for table in TABLES:
+            spec = specs[maintenance.maintenance_key(table)]
+            self.assertEqual([dep.asset_key for dep in spec.deps], [maintenance.table_key(table)])
+            self.assertIsNotNone(spec.automation_condition)
+        [sensor] = defs.sensors
+        self.assertEqual(sensor.run_tags, maintenance.run_tags(PLATFORM_CONTRACT))
+        result = dagster.materialize(defs.assets, raise_on_error=False,
+                                     selection=[maintenance.maintenance_key(table) for table in TABLES])
+        self.assertFalse(result.success, "a table that did not finish fails the run")
+        self.assertEqual(calls, [TABLES])
+        self.assertEqual([event.asset_key for event in result.get_asset_materialization_events()],
+                         [maintenance.maintenance_key(TABLES[0])], "the finished table is recorded")
+
+
+if __name__ == "__main__":
+    unittest.main()

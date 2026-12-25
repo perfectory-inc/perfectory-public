@@ -16,10 +16,10 @@ rules:
       Read Foundation's published contracts instead.
     paths:
       include:
-        - /products/gongzzang/crates/industrial-complex-domain/Cargo.toml
-        - /products/gongzzang/crates/parcel-domain/Cargo.toml
-        - /products/gongzzang/crates/building-domain/Cargo.toml
-        - /products/gongzzang/crates/manufacturer-domain/Cargo.toml
+        - /apps/gongzzang/crates/industrial-complex-domain/Cargo.toml
+        - /apps/gongzzang/crates/parcel-domain/Cargo.toml
+        - /apps/gongzzang/crates/building-domain/Cargo.toml
+        - /apps/gongzzang/crates/manufacturer-domain/Cargo.toml
     # A crate is its manifest: the [package] table of one of those four directories.
     pattern-regex: (?m)^\[package\]
 
@@ -31,9 +31,9 @@ rules:
       Foundation's published contracts.
     paths:
       include:
-        - /products/gongzzang/services/**/*.rs
-        - /products/gongzzang/crates/**/*.rs
-        - /products/gongzzang/apps/**/*.rs
+        - /apps/gongzzang/services/**/*.rs
+        - /apps/gongzzang/crates/**/*.rs
+        - /apps/gongzzang/apps/**/*.rs
     pattern-regex: (?is)\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:"?\w+"?\.)?"?(industrial_complex|industrial_complexes|parcel|parcels|building|buildings|manufacturer|manufacturers)"?\b
 
   - id: gongzzang-catalog-routes-are-get-or-head
@@ -44,9 +44,9 @@ rules:
       consumers allow only get/head.
     paths:
       include:
-        - /products/gongzzang/services/**/*.rs
-        - /products/gongzzang/crates/**/*.rs
-        - /products/gongzzang/apps/**/*.rs
+        - /apps/gongzzang/services/**/*.rs
+        - /apps/gongzzang/crates/**/*.rs
+        - /apps/gongzzang/apps/**/*.rs
     patterns:
       - pattern-either:
           # A literal path, or a `const` one (constant propagation reads it).
@@ -72,9 +72,9 @@ rules:
       method, including mutations; route the catalog path with get/head only.
     paths:
       include:
-        - /products/gongzzang/services/**/*.rs
-        - /products/gongzzang/crates/**/*.rs
-        - /products/gongzzang/apps/**/*.rs
+        - /apps/gongzzang/services/**/*.rs
+        - /apps/gongzzang/crates/**/*.rs
+        - /apps/gongzzang/apps/**/*.rs
     patterns:
       - pattern-either:
           - pattern: $ROUTER.nest("$PATH", $TARGET)

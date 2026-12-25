@@ -37,11 +37,11 @@ rules:
       most one thread per gigabyte of that memory) and caps the spill at a share of the task disk.
     paths:
       include:
-        - /platforms/foundation-platform/**/*.rs
-        - /platforms/foundation-platform/**/*.sql
+        - /**/*.rs
+        - /**/*.sql
         - /tools/semgrep/rules/duckdb-settings.rs
       exclude:
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs
+        - /crates/foundation-publisher-silver/src/duckdb_parquet_stage.rs
         - "**/tests.rs"
         - "**/tests/**"
         - "**/*_tests.rs"

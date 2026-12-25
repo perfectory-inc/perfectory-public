@@ -26,7 +26,7 @@ py() { if command -v python3 >/dev/null 2>&1 && python3 -c '' >/dev/null 2>&1; t
 root="$test_root/real"
 mkdir -p "$root"
 { git ls-files -z -- '*.json' '*.jsonc' '*.env.example' '*.env.local.example' 'scripts/catalog/*' '*/lane/src/runtime_environment.rs'
-  printf '%s\0' platforms/foundation-platform/generated/data-contracts/*.odcs.yaml; } | tar --null -T - -cf - | tar -xf - -C "$root"
+  printf '%s\0' generated/data-contracts/*.odcs.yaml; } | tar --null -T - -cf - | tar -xf - -C "$root"
 git -C "$root" init -q
 git -C "$root" add -A
 git -C "$root" -c user.name=t -c user.email=t@example.invalid commit -qm fixture
@@ -38,9 +38,9 @@ edit_fixture() {
   py - "$root" "$edit" <<'PY'
 import json, pathlib, subprocess, sys
 root, edit = pathlib.Path(sys.argv[1]), sys.argv[2]
-definitions = root / "platforms/foundation-platform/jobs"
+definitions = root / "jobs"
 groups = [*sorted(p for p in definitions.glob("*.definition.json") if p.name != "platform.definition.json"),
-          *sorted((root / "platforms/foundation-platform/datasets").rglob("dataset.definition.json"))]
+          *sorted((root / "datasets").rglob("dataset.definition.json"))]
 def rewrite(path, change):
     doc = json.loads(path.read_text(encoding="utf-8"))
     change(doc)
@@ -53,22 +53,22 @@ elif edit == "twice":
     job = json.loads(with_jobs[0].read_text(encoding="utf-8"))["aws_jobs"][0]
     rewrite(with_jobs[1], lambda doc: doc["aws_jobs"].append(job))
 elif edit == "stale-order":
-    rewrite(root / "platforms/foundation-platform/jobs/platform.definition.json", lambda doc: doc["order"]["edges"].append("no_such_edge"))
+    rewrite(root / "jobs/platform.definition.json", lambda doc: doc["order"]["edges"].append("no_such_edge"))
 elif edit == "foreign-check":
     with_assets = [p for p in groups if json.loads(p.read_text(encoding="utf-8")).get("assets")]
     node = json.loads(with_assets[0].read_text(encoding="utf-8"))["assets"][0]["id"]
     rewrite(with_assets[1], lambda doc: doc.setdefault("asset_checks", []).append(
         {"asset": node, "check": "rows_valid_per_sido", "blocking": False}))
 elif edit == "undeclared-bucket":
-    wrangler = next(p for p in sorted(root.glob("platforms/foundation-platform/services/*/wrangler*.jsonc"))
+    wrangler = next(p for p in sorted(root.glob("apps/*/wrangler*.jsonc"))
                     if '"bucket_name": "' in p.read_text(encoding="utf-8"))
     wrangler.write_text(wrangler.read_text(encoding="utf-8").replace('"bucket_name": "', '"bucket_name": "undeclared-', 1),
                         encoding="utf-8")
 elif edit == "hand-edit":
-    path = root / "platforms/foundation-platform/orchestration/jobs.v1.json"
+    path = root / "orchestration/jobs.v1.json"
     path.write_text(path.read_text(encoding="utf-8").replace('"aws_jobs": [', '"aws_jobs": [{"id": "written_by_hand"},', 1), encoding="utf-8")
 elif edit == "tracked":
-    subprocess.run(["git", "-C", str(root), "add", "-f", "platforms/foundation-platform/orchestration/jobs.v1.json"], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "-f", "orchestration/jobs.v1.json"], check=True)
 PY
 }
 

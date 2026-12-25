@@ -1,0 +1,1433 @@
+"""The production checks (aws/prod_check.py, infra/aws check.tf, infra/aws-ci check.tf): a worker's
+read-only check of production runs as the check task, which only the launcher starts (test_aws_prod_check_stack.py).
+
+- the runner refuses a name or an argument it does not take, prints one redacted JSON line per row and a verdict, and
+  sends the webserver queries, and the mutations of two checks alone: launch-run's launch of a listed lane's run, and
+  instigators' start or stop of a schedule or a sensor that can start a run;
+- load-test runs one execution segment of a declared scenario with k6 and prints its summary, and the
+  launcher runs a scenario's instances in their own task (no task role, a public address, out to HTTPS alone);
+- r2-list counts the objects and bytes under a serving prefix with the vendor's read-only alias for the checks, which
+  only the check task's role invokes and which is minted on the serving area alone, and prints no credential;
+- lake-snapshot reads a declared table's metadata as the reader principal, which the catalog's stack makes where the
+  catalog declares tables, gives `select` on every declared table and nothing else, lets the check task's role alone
+  decrypt, and admits from the checks' security group.
+"""
+
+import datetime
+import io
+import json
+import os
+import pathlib
+import re
+import signal
+import sys
+import threading
+import types
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+import aws_stack  # noqa: E402
+
+PLATFORM = aws_stack.PLATFORM
+from foundation_dagster import alarm_checks, prod_check  # noqa: E402
+
+CONTRACT = prod_check.contract()
+CHECKS = CONTRACT["checks"]
+ENV = {"AWS_REGION": "ap-northeast-2", "CHECK_CLUSTER": "cluster", "CHECK_WEBSERVER_SERVICE": "dagster-webserver", "CHECK_WEBSERVER_PORT": "3000"}
+
+
+class Paginator:
+    def __init__(self, pages):
+        self.pages = pages
+
+    def paginate(self, **_):
+        return iter(self.pages)
+
+
+class Ecs:
+    def __init__(self, services=(), webserver=True, stopped=()):
+        self.services, self.webserver, self.stopped = list(services), webserver, list(stopped)
+
+    def get_paginator(self, name):
+        assert name == "list_services"
+        return Paginator([{"serviceArns": [f"arn:service/{service['serviceName']}" for service in self.services]}])
+
+    def describe_services(self, cluster, services):
+        return {"services": [service for service in self.services if f"arn:service/{service['serviceName']}" in services]}
+
+    def list_tasks(self, cluster, serviceName, desiredStatus):
+        if desiredStatus == "STOPPED":
+            return {"taskArns": [f"arn:stopped/{n}" for n, _ in enumerate(self.stopped)]}
+        return {"taskArns": ["arn:task/1"] if self.webserver else []}
+
+    def describe_task_definition(self, taskDefinition):
+        family, revision = taskDefinition.rsplit("/", 1)[-1].split(":")
+        return {"taskDefinition": {"family": family, "revision": int(revision), "cpu": "1024", "memory": "2048"}}
+
+    def describe_tasks(self, cluster, tasks):
+        if tasks and tasks[0].startswith("arn:stopped/"):
+            return {"tasks": self.stopped[:len(tasks)]}
+        return {"tasks": [{"attachments": [{"details": [{"name": "subnetId", "value": "s"}, {"name": "privateIPv4Address", "value": "192.0.2.9"}]}]}]}
+
+
+class S3:
+    def __init__(self, failing=False):
+        self.failing, self.put = failing, []
+
+    def upload_file(self, path, bucket, key):
+        if self.failing:
+            raise OSError("refused")
+        self.put.append((bucket, key))
+
+
+class Cloudwatch:
+    def __init__(self, pages=()):
+        self.pages, self.asked = list(pages), []
+
+    def get_metric_data(self, **request):
+        self.asked.append(request)
+        return self.pages.pop(0)
+
+    def get_paginator(self, name):
+        assert name == "describe_alarms"
+        return Paginator([{"MetricAlarms": [{"AlarmName": "a", "StateUpdatedTimestamp": "t", "StateReason": "r"}], "CompositeAlarms": []}])
+
+
+class Ce:
+    """Cost Explorer's answers, each listing's in pages (the cost tests add theirs to pages)."""
+
+    def __init__(self, monitors=(), subscriptions=()):
+        self.pages = {"get_anomaly_monitors": list(monitors) or [{"AnomalyMonitors": []}],
+                      "get_anomaly_subscriptions": list(subscriptions) or [{"AnomalySubscriptions": []}]}
+        self.asked = []
+
+    def __getattr__(self, listing):
+        def answer(**request):
+            self.asked.append((listing, request))
+            return self.pages[listing].pop(0)
+        return answer
+
+
+class Optimizer:
+    def __init__(self, pages):
+        self.pages, self.asked = list(pages), []
+
+    def get_enrollment_status(self):
+        return {"status": "Active", "lastUpdatedTimestamp": "t"}
+
+    def get_ecs_service_recommendations(self, **request):
+        self.asked.append(request)
+        return self.pages.pop(0)
+
+
+class Logs:
+    def __init__(self, statuses, results=()):
+        self.statuses, self.results, self.started, self.stopped = list(statuses), list(results), None, False
+
+    def start_query(self, **kwargs):
+        self.started = kwargs
+        return {"queryId": "q"}
+
+    def get_query_results(self, queryId):
+        return {"status": self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0], "results": self.results}
+
+    def stop_query(self, queryId):
+        self.stopped = True
+
+
+class Ssm:
+    def __init__(self, values):
+        self.values, self.asked = values, None
+
+    def get_parameters(self, Names, WithDecryption):
+        self.asked = (Names, WithDecryption)
+        return {"Parameters": [{"Name": name, "Value": self.values[name.rsplit("/", 1)[1]]} for name in Names if name.rsplit("/", 1)[1] in self.values]}
+
+
+CLIENT = {"client_id": "id-1", "client_secret": "s3cr3t-value", "token_uri": "https://auth.example/oauth2/token", "scope": "catalog/use",
+          "catalog_uri": "http://catalog.example:8181/catalog", "warehouse": "wh"}
+
+
+class Answer(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+class Secrets:
+    """Secrets Manager with the given slot values; any other slot is not there."""
+
+    def __init__(self, values=None):
+        self.values, self.asked = values or {}, []
+
+    def get_secret_value(self, SecretId):  # noqa: N803 - boto3's parameter name
+        self.asked.append(SecretId)
+        if SecretId not in self.values:
+            raise KeyError(SecretId)
+        return {"SecretString": self.values[SecretId]}
+
+
+def run(argv, clients=None, urlopen=None, now=lambda: 1_000_000.0, k6=None, slept=None, env=None, r2=None, platform=None):
+    out = io.StringIO()
+    clients = {"secretsmanager": Secrets(), **(clients or {})}
+    code = prod_check.main(argv, env=env or ENV, platform=platform, out=out, client=lambda name, at=None: clients[name if at is None else (name, at)], urlopen=urlopen, now=now,
+                           sleep=(slept.append if slept is not None else lambda _: None), run=k6, r2=r2)
+    return code, [json.loads(line) for line in out.getvalue().splitlines()]
+
+
+class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
+    def test_every_declared_check_is_the_runner_s_and_the_other_way_round(self):
+        self.assertEqual(set(CHECKS["names"]), set(prod_check.CHECKS))
+
+    def test_it_refuses_what_it_does_not_take(self):
+        for argv in ([], ["aws-describe"], ["shell", "{}"], ["aws-describe", "not json"], ["aws-describe", "[]"],
+                     ["aws-describe", '{"x": 1}'], ["dagster-runs", '{"limit": 0}'], ["dagster-runs", '{"limit": true}'],
+                     ["dagster-runs", '{"statuses": ["RUNNING!"]}'], ["dagster-runs", '{"job": "a b"}'],
+                     ["logs-query", '{"log_group": "/aws/lambda/other", "contains": "x"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/not-declared", "contains": "x"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster/x", "contains": "x"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": ""}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "a\\" | replace(@message"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "x", "query": "fields @message"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "x", "stream": "a\\nb"}']):
+            code, lines = run(argv, clients={"ecs": Ecs(), "logs": Logs(["Complete"])})
+            self.assertEqual(code, prod_check.REFUSED, argv)
+            self.assertEqual(len(lines), 1, argv)
+            self.assertFalse(lines[0]["ok"], argv)
+            self.assertIn("refused", lines[0], argv)
+
+    def test_aws_describe_prints_the_services_and_the_alarms_in_alarm(self):
+        service = {"serviceName": "dagster-daemon", "desiredCount": 1, "runningCount": 1, "pendingCount": 0,
+                   "taskDefinition": "arn:aws:ecs:r:a:task-definition/perfectory-platform-dagster-daemon:7",
+                   "deployments": [{"rolloutState": "COMPLETED"}]}
+        monitors = [{"AnomalyMonitors": [{"MonitorArn": "arn:m1", "MonitorName": "Default-Services-Monitor", "MonitorType": "DIMENSIONAL",
+                                          "MonitorDimension": "SERVICE", "CreationDate": "2026-11-20"}], "NextPageToken": "p"},
+                    {"AnomalyMonitors": []}]
+        subscriptions = [{"AnomalySubscriptions": [{"SubscriptionArn": "arn:s1", "SubscriptionName": "Default", "Frequency": "DAILY",
+                                                    "MonitorArnList": ["arn:m1"], "Threshold": 100.0,
+                                                    "Subscribers": [{"Type": "EMAIL", "Address": "someone@example.com"}]}]}]
+        ce = Ce(monitors, subscriptions)
+        code, lines = run(["aws-describe", "{}"], clients={"ecs": Ecs([service]), "cloudwatch": Cloudwatch(), "ce": ce})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"service": "dagster-daemon", "desired": 1, "running": 1, "pending": 0,
+                                    "task_definition": "perfectory-platform-dagster-daemon:7", "rollouts": ["COMPLETED"]})
+        self.assertEqual(lines[1], {"alarm": "a", "since": "t", "reason": "r"})
+        self.assertEqual(lines[2], {"anomaly_monitor": "arn:m1", "name": "Default-Services-Monitor", "type": "DIMENSIONAL",
+                                    "dimension": "SERVICE", "created": "2026-11-20"})
+        # A subscriber is its kind alone: its address is a person's.
+        self.assertEqual(lines[3], {"anomaly_subscription": "arn:s1", "name": "Default", "frequency": "DAILY", "monitors": ["arn:m1"],
+                                    "subscribers": ["EMAIL"], "threshold": 100.0})
+        self.assertNotIn("someone@example.com", json.dumps(lines))
+        self.assertEqual(ce.asked[1], ("get_anomaly_monitors", {"NextPageToken": "p"}))
+        self.assertEqual(lines[-1], {"check": "aws-describe", "ok": True, "rows": 4})
+
+    def test_aws_describe_says_why_a_service_is_short(self):
+        service = {"serviceName": "perfectory-platform-listing-api", "desiredCount": 1, "runningCount": 0, "pendingCount": 0,
+                   "taskDefinition": "arn:aws:ecs:r:a:task-definition/perfectory-platform-listing-api:1",
+                   "deployments": [{"rolloutState": "FAILED"}], "events": [{"message": "deployment failed"}]}
+        stopped = [{"stoppedReason": "Essential container in task exited", "stopCode": "EssentialContainerExited",
+                    "containers": [{"name": "api", "exitCode": 1, "reason": None}, {"name": "cloudflared"}]}]
+        ce = Ce([{"AnomalyMonitors": []}], [{"AnomalySubscriptions": []}])
+        code, lines = run(["aws-describe", "{}"], clients={"ecs": Ecs([service], stopped=stopped), "cloudwatch": Cloudwatch(), "ce": ce})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[1], {"service": "perfectory-platform-listing-api", "events": ["deployment failed"]})
+        self.assertEqual(lines[2], {"service": "perfectory-platform-listing-api", "stopped": "Essential container in task exited",
+                                    "stop_code": "EssentialContainerExited",
+                                    "containers": [{"name": "api", "exit": 1, "reason": None}, {"name": "cloudflared", "exit": None, "reason": None}]})
+
+    def test_ecs_events_names_each_run_task_call_and_why_ecs_refused_it(self):
+        refused = {"requestParameters": {"startedBy": "perfectory-platform-rollout", "launchType": "FARGATE",
+                                         "taskDefinition": "synthetic-migrate:3",
+                                         "networkConfiguration": {"awsvpcConfiguration": {"subnets": ["subnet-c"]}}},
+                   "responseElements": {"tasks": [], "failures": [{"reason": "Capacity is unavailable at this time"}]}}
+        placed = {"requestParameters": {"taskDefinition": "arn:aws:ecs:r:a:task-definition/synthetic-check:9",
+                                        "capacityProviderStrategy": [{"capacityProvider": "FARGATE_SPOT", "weight": 1}]},
+                  "responseElements": {"tasks": [{"availabilityZone": "ap-northeast-2c"}], "failures": []}}
+
+        class Trail:
+            asked = []
+
+            def get_paginator(self, name):
+                assert name == "lookup_events"
+                trail = self
+
+                class Pages:
+                    def paginate(self, **request):
+                        trail.asked.append(request)
+                        return iter([{"Events": [{"EventTime": "t1", "CloudTrailEvent": json.dumps(refused)},
+                                                 {"EventTime": "t2", "CloudTrailEvent": json.dumps(placed)}]}])
+                return Pages()
+
+        trail = Trail()
+        code, lines = run(["ecs-events", '{"hours": 2, "limit": 1}'], clients={"cloudtrail": trail})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"at": "t1", "started_by": "perfectory-platform-rollout", "task_definition": "synthetic-migrate:3",
+                                    "capacity": "FARGATE", "subnets": ["subnet-c"], "zones": [], "error": None, "message": None,
+                                    "failures": ["Capacity is unavailable at this time"]})
+        self.assertEqual(lines[-1], {"check": "ecs-events", "ok": True, "rows": 1}, "the limit stops it")
+        self.assertEqual(trail.asked[0]["LookupAttributes"], [{"AttributeKey": "EventName", "AttributeValue": "RunTask"}])
+        code, lines = run(["ecs-events", '{"limit": 5}'], clients={"cloudtrail": trail})
+        self.assertEqual(lines[1]["capacity"], ["FARGATE_SPOT"])
+        self.assertEqual(lines[1]["zones"], ["ap-northeast-2c"])
+        self.assertEqual(lines[1]["task_definition"], "synthetic-check:9")
+
+    def test_token_requests_counts_the_token_endpoint_s_calls_by_caller_and_by_hour(self):
+        def call(at, agent, client=None):
+            extra = {"responseParameters": {"status": 200}}
+            if client:
+                extra["requestParameters"] = {"client_id": [client], "grant_type": ["client_credentials"]}
+            return {"EventTime": at, "CloudTrailEvent": json.dumps({"eventTime": at, "userAgent": agent,
+                                                                     "sourceIPAddress": "192.0.2.1",
+                                                                     "additionalEventData": extra})}
+
+        class Trail:
+            asked = []
+
+            def get_paginator(self, name):
+                assert name == "lookup_events"
+                trail = self
+
+                class Pages:
+                    def paginate(self, **request):
+                        trail.asked.append(request)
+                        return iter([{"Events": [call("2026-12-21T01:10:00Z", "reqwest"),
+                                                 call("2026-12-21T01:40:00Z", "reqwest")]},
+                                     {"Events": [call("2026-12-21T02:05:00Z", "Python-urllib/3.13", "synthetic-client")]}])
+                return Pages()
+
+        trail = Trail()
+        code, lines = run(["token-requests", '{"hours": 2}'], clients={"cloudtrail": trail})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:4], [
+            {"requests": 2, "client": None, "user_agent": "reqwest", "source": "192.0.2.1", "status": 200},
+            {"requests": 1, "client": "synthetic-client", "user_agent": "Python-urllib/3.13", "source": "192.0.2.1", "status": 200},
+            {"hour": "2026-12-21T01", "requests": 2},
+            {"hour": "2026-12-21T02", "requests": 1}])
+        self.assertEqual(trail.asked[0]["LookupAttributes"], [{"AttributeKey": "EventName", "AttributeValue": "Token_POST"}])
+        self.assertNotEqual(run(["token-requests", '{"hours": 200}'], clients={"cloudtrail": trail})[0], 0)
+        code, lines = run(["token-requests", '{"client": "synthetic-client"}'], clients={"cloudtrail": trail})
+        self.assertEqual(lines[:-1], [{"at": "2026-12-21T02:05:00Z", "requests": 1}], "that client's calls alone")
+
+    def test_secret_reads_lists_the_secrets_then_counts_their_reads_by_role_and_secret(self):
+        class Pages:
+            def __init__(self, pages):
+                self.pages = pages
+
+            def paginate(self, **_):
+                return iter(self.pages)
+
+        class Listing:
+            def get_paginator(self, name):
+                assert name == "list_secrets"
+                return Pages([{"SecretList": [{"Name": "synthetic/b"}, {"Name": "synthetic/a", "LastAccessedDate": "2026-12-21"}]}])
+
+        def read(role, secret):
+            return {"CloudTrailEvent": json.dumps({
+                "userIdentity": {"sessionContext": {"sessionIssuer": {"userName": role}}},
+                "requestParameters": {"secretId": secret}, "userAgent": "Boto3/1"})}
+
+        class Trail:
+            def get_paginator(self, name):
+                assert name == "lookup_events"
+                return Pages([{"Events": [read("synthetic-role", "arn:aws:secretsmanager:r:a:secret:synthetic/a-AbCdEf"),
+                                          read("synthetic-role", "synthetic/a"),
+                                          read("other-role", "synthetic/b")]}])
+
+        code, lines = run(["secret-reads", "{}"], clients={"secretsmanager": Listing(), "cloudtrail": Trail()})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:6], [
+            {"name": "synthetic/a", "last_read": "2026-12-21"}, {"name": "synthetic/b", "last_read": None}, {"listed": 2},
+            {"calls": 2, "role": "synthetic-role", "name": "synthetic/a", "user_agent": "Boto3/1"},
+            {"calls": 1, "role": "other-role", "name": "synthetic/b", "user_agent": "Boto3/1"},
+            {"calls_total": 3, "hours": 1}])
+        self.assertNotEqual(run(["secret-reads", '{"hours": 7}'], clients={"secretsmanager": Listing(), "cloudtrail": Trail()})[0], 0)
+
+    def test_log_groups_lists_each_groups_retention_and_a_days_intake_most_first(self):
+        class Pages:
+            def __init__(self, pages, asked=None):
+                self.pages, self.asked = pages, asked
+
+            def paginate(self, **kwargs):
+                if self.asked is not None:
+                    self.asked.append(kwargs)
+                return iter(self.pages)
+
+        class Logs:
+            def get_paginator(self, name):
+                assert name == "describe_log_groups"
+                return Pages([{"logGroups": [{"logGroupName": "/synthetic/quiet", "retentionInDays": 7, "storedBytes": 0},
+                                             {"logGroupName": "/synthetic/loud", "storedBytes": 3 * 1024 * 1024}]}])
+
+        asked = []
+
+        class Metrics:
+            def get_paginator(self, name):
+                assert name == "get_metric_data"
+                return Pages([{"MetricDataResults": [{"Id": "g0", "Values": []},
+                                                     {"Id": "g1", "Values": [14 * 1024 * 1024]}]}], asked)
+
+        code, lines = run(["log-groups", "{}"], clients={"logs": Logs(), "cloudwatch": Metrics()})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:3], [
+            {"log_group": "/synthetic/loud", "mb_a_day": 2.0, "retention_days": None, "stored_mb": 3.0},
+            {"log_group": "/synthetic/quiet", "mb_a_day": 0.0, "retention_days": 7, "stored_mb": 0.0},
+            {"groups": 2, "mb_a_day": 2.0, "days": 7}])
+        self.assertEqual(asked[0]["MetricDataQueries"][1]["MetricStat"]["Period"], 7 * 86400)
+        self.assertNotEqual(run(["log-groups", '{"days": 15}'], clients={"logs": Logs(), "cloudwatch": Metrics()})[0], 0)
+
+    def test_database_load_names_the_logins_and_the_heaviest_statements_and_never_asks_for_a_statement_s_text(self):
+        instances = [{"DBInstanceIdentifier": "synthetic", "DbiResourceId": "db-SYNTHETIC", "PerformanceInsightsEnabled": True},
+                     {"DBInstanceIdentifier": "blind", "DbiResourceId": "db-BLIND"}]
+        rds = types.SimpleNamespace(get_paginator=lambda name: types.SimpleNamespace(paginate=lambda: [{"DBInstances": instances}]))
+        asked = []
+
+        def keys(**request):
+            asked.append(request)
+            if request["GroupBy"]["Group"] == "db.user":
+                return {"PartitionKeys": [{"Dimensions": {"db.wait_event_type.name": "CPU"}}, {"Dimensions": {"db.wait_event_type.name": "IO"}}],
+                        "Keys": [{"Dimensions": {"db.user.name": "dagster"}, "Total": 0.12, "Partitions": [0.12, float("nan")]}]}
+            return {"PartitionKeys": [{"Dimensions": {"db.user.name": "dagster"}}],
+                    "Keys": [{"Dimensions": {"db.sql_tokenized.statement": "SELECT ? FROM runs"}, "Total": 0.1, "Partitions": [0.1],
+                              "AdditionalMetrics": {"db.sql_tokenized.stats.calls_per_sec.avg": 3.5}}]}
+
+        code, lines = run(["database-load", '{"hours": 48}'],
+                          clients={"rds": rds, "pi": types.SimpleNamespace(describe_dimension_keys=keys)})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:-1], [
+            {"database": "synthetic", "login": "dagster", "load": 0.12, "wait_event_type": {"CPU": 0.12}},
+            {"database": "synthetic", "statement": "SELECT ? FROM runs", "load": 0.1, "user": {"dagster": 0.1},
+             "calls_a_second": 3.5, "milliseconds_a_call": None},
+            {"database": "blind", "performance_insights": False}])
+        self.assertEqual({request["GroupBy"]["Group"] for request in asked}, {"db.user", "db.sql_tokenized"})
+        self.assertEqual(asked[0]["EndTime"] - asked[0]["StartTime"], datetime.timedelta(hours=48))
+        self.assertNotEqual(run(["database-load", '{"hours": 169}'], clients={"rds": rds})[0], 0)
+
+    def test_alarm_history_counts_what_fired_and_what_the_slack_service_did(self):
+        at = datetime.datetime(2026, 12, 22, 3, 38, tzinfo=datetime.timezone.utc)
+
+        def update(name, value):
+            return {"AlarmName": name, "Timestamp": at, "HistoryItemType": "StateUpdate", "HistorySummary": "synthetic",
+                    "HistoryData": json.dumps({"oldState": {"stateValue": "OK"}, "newState": {"stateValue": value}})}
+
+        def action(name, summary):
+            return {"AlarmName": name, "Timestamp": at, "HistoryItemType": "Action", "HistorySummary": summary, "HistoryData": "{}"}
+
+        class Cloudwatch:
+            def __init__(self, pages):
+                self.pages, self.asked = pages, []
+
+            def get_paginator(self, name):
+                return types.SimpleNamespace(paginate=lambda **asked: (self.asked.append((name, asked)), self.pages[name])[1])
+
+        here = Cloudwatch({
+            "describe_alarm_history": [{"AlarmHistoryItems": [
+                update("synthetic-a", "ALARM"), update("synthetic-a", "OK"), update("synthetic-a", "ALARM"), update("synthetic-b", "ALARM"),
+                update("TargetTracking-synthetic", "ALARM"), action("synthetic-a", "Successfully executed action synthetic"),
+                action("synthetic-b", "Failed to execute action synthetic")]}],
+            "describe_alarms": [{"MetricAlarms": [{"AlarmName": "synthetic-a", "StateValue": "OK"}], "CompositeAlarms": []}]})
+        chat = Cloudwatch({"get_metric_data": [{"MetricDataResults": [
+            {"Label": "EventsProcessed", "Timestamps": [at], "Values": [3.0]},
+            {"Label": "MessageDeliverySuccess", "Timestamps": [at], "Values": [2.0]}]}]})
+        code, lines = run(["alarm-history", '{"days": 2}'], clients={"cloudwatch": here, ("cloudwatch", "us-east-1"): chat})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:-1], [
+            {"alarm": "synthetic-a", "entered_alarm": 2, "now": "OK", "at": ["2026-12-22T03:38Z"] * 2},
+            {"alarm": "synthetic-b", "entered_alarm": 1, "now": None, "at": ["2026-12-22T03:38Z"]},
+            {"alarm": "synthetic-b", "action_failed": "Failed to execute action synthetic", "at": "2026-12-22T03:38Z"},
+            {"slack_service_day_from": "2026-12-22T03:38Z", "EventsProcessed": 3.0, "MessageDeliverySuccess": 2.0},
+            {"alarms": 2, "days": 2}])
+        [(_, asked)] = chat.asked
+        self.assertEqual({query["MetricStat"]["Metric"]["Dimensions"][0]["Value"] for query in asked["MetricDataQueries"]},
+                         {CONTRACT["alarms"]["chatbot"]["configuration_name"]})
+        self.assertNotEqual(run(["alarm-history", '{"days": 15}'], clients={"cloudwatch": here})[0], 0)
+
+    def test_the_alarm_drill_sets_its_one_alarm_only_when_it_is_ok_and_waits_for_its_ok(self):
+        class Cloudwatch:
+            def __init__(self, *states):
+                self.states, self.set = list(states), []
+
+            def describe_alarms(self, AlarmNames):  # noqa: N803
+                assert AlarmNames == [alarm_checks.DRILL_ALARM]
+                return {"MetricAlarms": [{"StateValue": self.states.pop(0) if len(self.states) > 1 else self.states[0]}]}
+
+            def set_alarm_state(self, **asked):
+                self.set.append(asked)
+
+        slept = []
+        steady = Cloudwatch("OK", "ALARM", "ALARM", "OK")
+        code, lines = run(["alarm-drill", "{}"], clients={"cloudwatch": steady}, slept=slept)
+        self.assertEqual((code, lines[1]["state"], len(slept)), (0, "OK", 2))
+        [asked] = steady.set
+        self.assertEqual((asked["AlarmName"], asked["StateValue"]), (alarm_checks.DRILL_ALARM, "ALARM"))
+        self.assertIn("drill", asked["StateReason"])
+        firing = Cloudwatch("ALARM")
+        code, lines = run(["alarm-drill", "{}"], clients={"cloudwatch": firing})
+        self.assertEqual((code, firing.set, lines[0]["state"]), (0, [], "ALARM"))
+        self.assertNotEqual(run(["alarm-drill", '{"alarm": "synthetic"}'], clients={"cloudwatch": firing})[0], 0, "it takes no argument")
+
+    def test_ecs_events_with_a_task_says_when_it_started_and_why_it_stopped(self):
+        task = {"createdAt": "c", "startedAt": "s", "stoppedAt": "e", "lastStatus": "STOPPED", "availabilityZone": "ap-northeast-2c",
+                "launchType": "FARGATE", "stopCode": "TaskFailedToStart", "stoppedReason": "Timeout waiting for network interface"}
+
+        class TaskEcs:
+            def describe_tasks(self, cluster, tasks):
+                assert tasks == ["0123abcd"]
+                return {"tasks": [task]}
+
+        code, lines = run(["ecs-events", '{"task": "0123abcd"}'], clients={"ecs": TaskEcs()})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"task": "0123abcd", "createdAt": "c", "startedAt": "s", "stoppedAt": "e", "status": "STOPPED",
+                                    "zone": "ap-northeast-2c", "capacity": "FARGATE", "stop_code": "TaskFailedToStart",
+                                    "stopped": "Timeout waiting for network interface"})
+
+    def test_cost_prints_30_days_by_service_then_the_month_to_date_and_its_forecast(self):
+        ce = Ce()
+        ce.pages["get_cost_and_usage"] = [
+            {"ResultsByTime": [{"Groups": [{"Keys": ["Amazon Elastic Compute Cloud - Compute"],
+                                            "Metrics": {"UnblendedCost": {"Amount": "10.004", "Unit": "USD"}}},
+                                           {"Keys": ["Amazon Elastic Container Service"],
+                                            "Metrics": {"UnblendedCost": {"Amount": "5", "Unit": "USD"}}}]}],
+             "NextPageToken": "n"},
+            {"ResultsByTime": [{"Groups": [{"Keys": ["Amazon Elastic Container Service"],
+                                            "Metrics": {"UnblendedCost": {"Amount": "7.5", "Unit": "USD"}}},
+                                           {"Keys": ["Amazon Simple Storage Service"],
+                                            "Metrics": {"UnblendedCost": {"Amount": "0.1", "Unit": "USD"}}}]}]},
+            {"ResultsByTime": [{"Total": {"UnblendedCost": {"Amount": "8.0", "Unit": "USD"}}}]}]
+        ce.pages["get_cost_forecast"] = [{"Total": {"Amount": "12.3", "Unit": "USD"}}]
+        code, lines = run(["cost", "{}"], clients={"ce": ce}, now=lambda: 1797411600.0)  # 2026-12-16T09:00Z
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:3], [{"service": "Amazon Elastic Container Service", "usd_30d": 12.5},
+                                     {"service": "Amazon Elastic Compute Cloud - Compute", "usd_30d": 10.0},
+                                     {"service": "Amazon Simple Storage Service", "usd_30d": 0.1}])
+        self.assertEqual(lines[3], {"total_30d_usd": 22.6, "from": "2026-11-16", "to": "2026-12-16"})
+        self.assertEqual(lines[4], {"month_to_date_usd": 8.0, "from": "2026-12-01", "to": "2026-12-16"})
+        self.assertEqual(lines[5], {"forecast_rest_of_month_usd": 12.3, "month_end_usd": 20.3, "to": "2027-01-01"})
+        self.assertEqual(lines[-1], {"check": "cost", "ok": True, "rows": 6})
+        grouped, page, to_date, forecast = ce.asked
+        self.assertEqual(grouped, ("get_cost_and_usage", {
+            "TimePeriod": {"Start": "2026-11-16", "End": "2026-12-16"}, "Granularity": "MONTHLY", "Metrics": ["UnblendedCost"],
+            "GroupBy": [{"Type": "DIMENSION", "Key": "SERVICE"}]}))
+        self.assertEqual(page[1]["NextPageToken"], "n")
+        self.assertEqual(to_date[1]["TimePeriod"], {"Start": "2026-12-01", "End": "2026-12-16"})
+        self.assertNotIn("GroupBy", to_date[1])
+        self.assertEqual(forecast, ("get_cost_forecast", {"TimePeriod": {"Start": "2026-12-16", "End": "2027-01-01"},
+                                                          "Metric": "UNBLENDED_COST", "Granularity": "MONTHLY"}))
+
+    def test_cost_on_the_first_has_nothing_to_date(self):
+        ce = Ce()
+        ce.pages["get_cost_and_usage"] = [{"ResultsByTime": [{"Groups": []}]}]
+        ce.pages["get_cost_forecast"] = [{"Total": {"Amount": "30", "Unit": "USD"}}]
+        code, lines = run(["cost", "{}"], clients={"ce": ce}, now=lambda: 1796101200.0)  # 2026-12-01T05:00Z
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:3], [{"total_30d_usd": 0.0, "from": "2026-11-01", "to": "2026-12-01"},
+                                     {"month_to_date_usd": 0.0, "from": "2026-12-01", "to": "2026-12-01"},
+                                     {"forecast_rest_of_month_usd": 30.0, "month_end_usd": 30.0, "to": "2027-01-01"}])
+        self.assertEqual([listing for listing, _ in ce.asked], ["get_cost_and_usage", "get_cost_forecast"])
+
+    def test_cost_with_days_prints_each_day_by_service_and_usage_type(self):
+        ce = Ce()
+
+        def day(start, groups):
+            return {"TimePeriod": {"Start": start}, "Groups": [
+                {"Keys": keys, "Metrics": {"UnblendedCost": {"Amount": amount, "Unit": "USD"}}} for keys, amount in groups]}
+
+        ce.pages["get_cost_and_usage"] = [
+            {"ResultsByTime": [{"Groups": []}]},
+            {"ResultsByTime": [{"Total": {"UnblendedCost": {"Amount": "8.0", "Unit": "USD"}}}]},
+            {"ResultsByTime": [day("2026-12-14", [(["ECS", "APN2-Fargate-vCPU-Hours:perCPU"], "3.5"), (["EC2", "APN2-BoxUsage:c6g.medium"], "0.04")])],
+             "NextPageToken": "n"},
+            {"ResultsByTime": [day("2026-12-15", [(["EC2", "APN2-BoxUsage:c6g.medium"], "1.0"), (["ECS", "APN2-Fargate-vCPU-Hours:perCPU"], "2")])]}]
+        ce.pages["get_cost_forecast"] = [{"Total": {"Amount": "1", "Unit": "USD"}}]
+        code, lines = run(["cost", '{"days": 2}'], clients={"ce": ce}, now=lambda: 1797411600.0)  # 2026-12-16T09:00Z
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[3:-1], [
+            {"day": "2026-12-14", "total_usd": 3.54},
+            {"day": "2026-12-14", "service": "ECS", "usage_type": "APN2-Fargate-vCPU-Hours:perCPU", "usd": 3.5},
+            {"day": "2026-12-15", "total_usd": 3.0},
+            {"day": "2026-12-15", "service": "ECS", "usage_type": "APN2-Fargate-vCPU-Hours:perCPU", "usd": 2.0},
+            {"day": "2026-12-15", "service": "EC2", "usage_type": "APN2-BoxUsage:c6g.medium", "usd": 1.0}])
+        daily = ce.asked[3][1]
+        self.assertEqual((daily["TimePeriod"], daily["Granularity"], daily["GroupBy"]), (
+            {"Start": "2026-12-14", "End": "2026-12-16"}, "DAILY",
+            [{"Type": "DIMENSION", "Key": "SERVICE"}, {"Type": "DIMENSION", "Key": "USAGE_TYPE"}]))
+        self.assertEqual(ce.asked[4][1]["NextPageToken"], "n")
+        self.assertNotEqual(run(["cost", '{"days": 40}'], clients={"ce": Ce()})[0], 0)
+
+    def test_rightsizing_prints_the_enrollment_and_each_service_s_recommendation_across_pages(self):
+        arn = "arn:aws:ecs:ap-northeast-2:111122223333:service/perfectory-platform/perfectory-platform-identity"
+        recommendation = {"serviceArn": arn, "finding": "Underprovisioned", "findingReasonCodes": ["CPUUnderprovisioned"],
+                          "currentPerformanceRisk": "High", "lookbackPeriodInDays": 14.0, "lastRefreshTimestamp": "t",
+                          "currentServiceConfiguration": {"cpu": 512, "memory": 1024, "autoScalingConfiguration": "TargetTrackingScalingCpu"},
+                          "utilizationMetrics": [{"name": "Cpu", "statistic": "Maximum", "value": 97.0},
+                                                 {"name": "Memory", "statistic": "Average", "value": 40.0}],
+                          "serviceRecommendationOptions": [{"cpu": 512, "memory": 2048,
+                                                            "savingsOpportunity": {"estimatedMonthlySavings": {"currency": "USD", "value": -3.0}}}]}
+        optimizer = Optimizer([{"ecsServiceRecommendations": [recommendation], "nextToken": "n"},
+                               {"ecsServiceRecommendations": [], "errors": [{"code": "c", "message": "m"}]}])
+        code, lines = run(["rightsizing", "{}"], clients={"compute-optimizer": optimizer})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"enrollment": "Active", "reason": None, "since": "t"})
+        self.assertEqual(lines[1], {"service": "perfectory-platform-identity", "cluster": "perfectory-platform", "finding": "Underprovisioned",
+                                    "reasons": ["CPUUnderprovisioned"], "risk": "High", "cpu": 512, "memory": 1024,
+                                    "scaling": "TargetTrackingScalingCpu", "lookback_days": 14.0, "refreshed": "t",
+                                    "utilization": {"cpu_maximum": 97.0, "memory_average": 40.0},
+                                    "options": [{"cpu": 512, "memory": 2048, "monthly_savings_usd": -3.0}]})
+        self.assertEqual(lines[2], {"error": "c", "message": "m"})
+        self.assertEqual(optimizer.asked, [{}, {"nextToken": "n"}])
+        self.assertEqual(run(["rightsizing", '{"days": 7}'], clients={"compute-optimizer": optimizer})[0], prod_check.REFUSED)
+
+    def test_dagster_runs_sends_its_one_query_to_the_webserver_s_task(self):
+        sent = []
+
+        def urlopen(request, timeout):
+            sent.append(request)
+            return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": [{
+                "runId": "r1", "jobName": "j", "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0,
+                "tags": [{"key": "perfectory-platform/lane", "value": "l"}]}]}}}).encode())
+
+        code, lines = run(["dagster-runs", '{"lane": "l", "statuses": ["SUCCESS"], "hours": 2}'], clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(code, 0)
+        [request] = sent
+        self.assertEqual(request.full_url, "http://192.0.2.9:3000/graphql")
+        payload = json.loads(request.data)
+        self.assertEqual(payload["query"], prod_check.RUNS_QUERY)
+        self.assertEqual(payload["variables"], {"limit": 20, "filter": {
+            "updatedAfter": 1_000_000.0 - 7200, "tags": [{"key": "perfectory-platform/lane", "value": "l"}], "statuses": ["SUCCESS"]}})
+        self.assertEqual(lines[0]["run"], "r1")
+        self.assertEqual(lines[-1], {"check": "dagster-runs", "ok": True, "rows": 1})
+        # The one text it sends is a query: it holds no mutation and no subscription.
+        self.assertTrue(prod_check.RUNS_QUERY.startswith("query "))
+        self.assertNotRegex(prod_check.RUNS_QUERY.lower(), r"mutation|subscription")
+
+    def test_release_read_waits_until_the_webserver_holds_the_image_and_fails_when_it_never_does(self):
+        def ask(held, args):
+            held, naps = iter(held), []
+
+            def urlopen(request, timeout):
+                self.assertEqual(json.loads(request.data)["query"], prod_check.release_read.QUERY)
+                return Answer(json.dumps({"data": {"assetNodes": [{"opVersion": next(held)}]}}).encode())
+
+            return *run(["release-read", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen, slept=naps), naps
+
+        code, lines, naps = ask(["old", "new"], {"image": "new"})
+        self.assertEqual((code, len(naps)), (0, 1))
+        self.assertEqual(lines[0], {"image": "new", "webservers": 1})
+        code, lines, _ = ask(["old"] * 20, {"image": "new"})
+        self.assertEqual(code, 1)
+        self.assertIn("['old'], not new", lines[-1]["unfinished"])
+        self.assertEqual(ask([], {})[0], 2)
+
+    def test_asset_checks_reads_one_check_s_evaluations_with_their_metadata(self):
+        sent = []
+        table = sorted(prod_check.collect_lane.lakekeeper_declaration()["tables"])[0]
+
+        def urlopen(request, timeout):
+            sent.append(request)
+            return Answer(json.dumps({"data": {"assetCheckExecutions": [{
+                "runId": "r1", "status": "FAILED", "timestamp": 5.0, "evaluation": {"success": False, "metadataEntries": [
+                    {"label": "duplicated_keys", "intValue": 2}, {"label": "sample", "text": '["k1","k2"]'}]}}]}}).encode())
+
+        code, lines = run(["asset-checks", json.dumps({"table": table, "check": "contract_key_unique"})],
+                          clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(code, 0)
+        [request] = sent
+        payload = json.loads(request.data)
+        self.assertEqual(payload["query"], prod_check.CHECKS_QUERY)
+        self.assertEqual(payload["variables"], {"key": {"path": ["iceberg", *table.split(".", 1)]},
+                                                "check": "contract_key_unique", "limit": 5})
+        self.assertEqual(lines[0], {"run": "r1", "status": "FAILED", "at": 5.0, "passed": False,
+                                    "metadata": {"duplicated_keys": 2, "sample": '["k1","k2"]'}})
+        self.assertTrue(prod_check.CHECKS_QUERY.startswith("query "))
+        self.assertNotRegex(prod_check.CHECKS_QUERY.lower(), r"mutation|subscription")
+        code, _ = run(["asset-checks", json.dumps({"table": "silver.not_declared", "check": "c"})],
+                      clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(code, 2)
+        lane = sorted(CONTRACT["collect"]["lanes"])[0]
+        code, _ = run(["asset-checks", json.dumps({"lane": lane, "check": "collected"})],
+                      clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(sent[-1].data)["variables"]["key"], {"path": ["collect", lane]})
+        for refused in ({"lane": "not_a_lane", "check": "c"}, {"table": table, "lane": lane, "check": "c"}):
+            code, _ = run(["asset-checks", json.dumps(refused)], clients={"ecs": Ecs()}, urlopen=urlopen)
+            self.assertEqual(code, 2)
+
+    def instigators(self, action, name=None):
+        sent = []
+        node = {"name": "__repository__", "location": {"name": "foundation-aws"},
+                "schedules": [{"name": "tiles_inputs", "defaultStatus": "RUNNING", "scheduleState": {"id": "s1", "status": "RUNNING"}}],
+                "sensors": [
+                    {"name": "lane_automation", "defaultStatus": "RUNNING", "targets": [], "sensorState": {"id": "a1", "status": "RUNNING"},
+                     "assetSelection": {"assetSelectionString": "iceberg/silver/x"}},
+                    {"name": "lane_release", "defaultStatus": "RUNNING", "targets": [{"pipelineName": "lane_job"}],
+                     "assetSelection": None, "sensorState": {"id": "r1", "status": "STOPPED"}},
+                    {"name": "alarm_on_check_failure", "defaultStatus": "RUNNING", "targets": [], "assetSelection": None,
+                     "sensorState": {"id": "x1", "status": "RUNNING"}}]}
+
+        def urlopen(request, timeout):
+            payload = json.loads(request.data)
+            sent.append(payload)
+            if payload["query"] == prod_check.INSTIGATORS_QUERY:
+                return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [node]}}}).encode())
+            field = next(field for field, text in prod_check.INSTIGATOR_MUTATIONS.values() if text == payload["query"])
+            status = "STOPPED" if field.startswith("stop") else "RUNNING"
+            state = {"stopSensor": "instigationState", "startSensor": "sensorState", "resetSensor": "sensorState"}.get(
+                field, "scheduleState")
+            return Answer(json.dumps({"data": {field: {"__typename": "Ok", state: {"status": status}}}}).encode())
+
+        args = {**({"action": action} if action else {}), **({"name": name} if name else {})}
+        code, lines = run(["instigators", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen)
+        return code, lines, sent[1:]
+
+    def test_instigators_with_a_name_take_that_one_alone(self):
+        code, lines, mutations = self.instigators("stop", "lane_automation")
+        self.assertEqual(code, 0)
+        self.assertEqual([payload["variables"] for payload in mutations], [{"id": "a1"}])
+        self.assertEqual([(line["name"], line["status"]) for line in lines[:-1]], [("lane_automation", "STOPPED")])
+        # The alarm starts no run, so it is no name here; nor is a name nobody has.
+        self.assertEqual(self.instigators("start", "alarm_on_check_failure")[0], 2)
+        self.assertEqual(self.instigators("start", "nobody")[:3:2], (2, []))
+
+    def test_instigators_stop_and_start_what_can_start_a_run_and_leave_the_rest(self):
+        # By nature, not by name: a schedule and a sensor with a target; the alarm, with none, is never listed or touched.
+        code, lines, mutations = self.instigators(None)
+        self.assertEqual((code, mutations), (0, []))
+        self.assertEqual([(line["kind"], line["name"]) for line in lines[:-1]],
+                         [("schedule", "tiles_inputs"), ("sensor", "lane_automation"), ("sensor", "lane_release")])
+        code, lines, mutations = self.instigators("stop")
+        self.assertEqual(code, 0)
+        self.assertEqual([payload["variables"] for payload in mutations], [{"id": "s1"}, {"id": "a1"}])
+        self.assertEqual({line["name"]: line["status"] for line in lines[:-1]},
+                         {"tiles_inputs": "STOPPED", "lane_automation": "STOPPED", "lane_release": "STOPPED"})
+        code, lines, mutations = self.instigators("start")
+        self.assertEqual([payload["variables"] for payload in mutations], [
+            {"selector": {"repositoryLocationName": "foundation-aws", "repositoryName": "__repository__", "sensorName": "lane_release"}}])
+        self.assertEqual(lines[-1], {"check": "instigators", "ok": True, "rows": 3})
+        # Reset hands every one back to its code, whatever its state, by its selector; the alarm still untouched.
+        code, lines, mutations = self.instigators("reset")
+        self.assertEqual(code, 0)
+        self.assertEqual([(payload["query"].split("(")[0].split()[-1], payload["variables"]["selector"]) for payload in mutations], [
+            ("Reset", {"repositoryLocationName": "foundation-aws", "repositoryName": "__repository__", "scheduleName": "tiles_inputs"}),
+            ("Reset", {"repositoryLocationName": "foundation-aws", "repositoryName": "__repository__", "sensorName": "lane_automation"}),
+            ("Reset", {"repositoryLocationName": "foundation-aws", "repositoryName": "__repository__", "sensorName": "lane_release"})])
+        self.assertEqual(self.instigators("delete")[0], 2)
+        # Each text sends one mutation of its own kind, and the listing none.
+        self.assertNotRegex(prod_check.INSTIGATORS_QUERY.lower(), r"mutation|subscription")
+        for (kind, action), (field, text) in prod_check.INSTIGATOR_MUTATIONS.items():
+            self.assertEqual(len(re.findall(r"\bmutation\b", text)), 1)
+            self.assertIn(f"{field}(", text)
+            self.assertIn(action, field.lower().replace("stoprunning", "stop"))
+            self.assertIn(kind, field.lower())
+
+    def test_lanes_unproven_names_each_lane_never_succeeded_or_not_started_by_a_running_sensor(self):
+        # 2026-12-20: a new lane's sensor was stopped by default, it never ran, and nobody saw it.
+        ran, never, idle, *rest = sorted(CONTRACT["collect"]["lanes"])
+        nodes = [{"assetKey": {"path": ["a"]}, "jobNames": [f"{ran}_job"], "assetMaterializations": [{"timestamp": "1"}]},
+                 {"assetKey": {"path": ["b"]}, "jobNames": [f"{never}_job"], "assetMaterializations": []},
+                 {"assetKey": {"path": ["c"]}, "jobNames": [f"{idle}_job"], "assetMaterializations": [{"timestamp": "2"}]},
+                 *({"assetKey": {"path": [lane]}, "jobNames": [f"{lane}_job"], "assetMaterializations": [{"timestamp": "3"}]} for lane in rest)]
+        repository = {"name": "__repository__", "location": {"name": "foundation-aws"}, "schedules": [], "sensors": [
+            {"name": f"{lane}_automation", "defaultStatus": "STOPPED" if lane == idle else "RUNNING", "targets": [],
+             "assetSelection": {"assetSelectionString": lane}, "sensorState": {"id": lane, "status": "STOPPED" if lane == idle else "RUNNING"}}
+            for lane in (ran, never, idle, *rest)]}
+        sent = []
+
+        def urlopen(request, timeout):
+            payload = json.loads(request.data)
+            sent.append(payload["query"])
+            if payload["query"] == prod_check.lanes_unproven.QUERY:
+                return Answer(json.dumps({"data": {"assetNodes": nodes}}).encode())
+            if payload["query"] == prod_check.INSTIGATORS_QUERY:
+                return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [repository]}}}).encode())
+            raise AssertionError(payload["query"])
+
+        code, lines = run(["lanes-unproven", "{}"], clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual([(line["lane"], line["succeeded"]) for line in lines[:-2]], [(never, False), (idle, True)])
+        self.assertEqual(lines[1]["sensors"], {f"{idle}_automation": {"status": "STOPPED", "default": "STOPPED"}})
+        self.assertEqual(lines[-2], {"lanes": len(CONTRACT["collect"]["lanes"]), "unproven": [never], "stopped": [idle]})
+        self.assertNotRegex(prod_check.lanes_unproven.QUERY.lower(), r"mutation|subscription")
+
+    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2", jobs=()):
+        sent = []
+
+        def urlopen(request, timeout):
+            payload = json.loads(request.data)
+            sent.append(payload)
+            if payload["query"] == prod_check.RUNS_QUERY:
+                found = today if "tags" in payload["variables"]["filter"] else going
+                return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": list(found)}}}).encode())
+            if payload["query"] == prod_check.JOBS_QUERY:
+                nodes = [{"name": "__repository__", "location": {"name": f"location-{n}"},
+                          "jobs": [{"name": name, "runTags": [{"key": "ecs/task_overrides", "value": f"role of {name}"}] if tagged else []}
+                                   for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job",
+                                                "event_log_cleanup_job", "privacy_erasure_job", *jobs)],
+                          "assetNodes": [{"jobNames": ["legal_dong_code_current_job"], "opVersion": version},
+                                         {"jobNames": ["other_job"], "opVersion": "other"}]}
+                         for n in range(holders)]
+                return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": nodes}}}).encode())
+            return Answer(json.dumps({"data": {"launchRun": answer or {"__typename": "LaunchRunSuccess", "run": {
+                "runId": "r9", "jobName": "lineage_stewardship_job", "status": "QUEUED"}}}}).encode())
+
+        code, lines = run(["launch-run", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen, platform=platform)
+        return code, lines, sent
+
+    def test_launch_run_launches_a_listed_lane_for_one_sido_with_its_reason(self):
+        code, lines, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "pairing shadow", "approved": True})
+        self.assertEqual(code, 0)
+        runs, jobs, launch = sent
+        self.assertEqual(runs["variables"]["filter"], {"pipelineName": "lineage_stewardship_job", "statuses": prod_check.GOING})
+        self.assertEqual(jobs["query"], prod_check.JOBS_QUERY)
+        self.assertEqual(launch["query"], prod_check.LAUNCH_MUTATION)
+        self.assertEqual(launch["variables"], {"params": {
+            "selector": {"repositoryLocationName": "location-0", "repositoryName": "__repository__", "jobName": "lineage_stewardship_job"},
+            # The 시도 is the run's config (sido_partitions.RunScope), the lane's op's.
+            "runConfigData": {"ops": {"lineage_stewardship": {"config": {"sido": "36"}}}},
+            # The job's own run tags (its task role) first: a GraphQL launch does not add them.
+            "executionMetadata": {"tags": [{"key": "ecs/task_overrides", "value": "role of lineage_stewardship_job"},
+                                           {"key": "perfectory-platform/approved-national", "value": "pairing shadow"},
+                                           {"key": "perfectory-platform/launched-by", "value": "launch-run"},
+                                           {"key": "perfectory-platform/operator-reason", "value": "pairing shadow"}]}}})
+        self.assertEqual(lines[0]["run"], "r9")
+        self.assertEqual(lines[-1], {"check": "launch-run", "ok": True, "rows": 1})
+        # Without approved the run carries no approval: a lane Dagster holds stays held.
+        _, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "pairing shadow"})
+        self.assertNotIn("perfectory-platform/approved-national",
+                         [tag["key"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]])
+        # Every text but the launch is a query.
+        for text in (prod_check.RUNS_QUERY, prod_check.JOBS_QUERY, prod_check.STALE_QUERY):
+            self.assertNotRegex(text.lower(), r"mutation|subscription")
+        self.assertEqual(prod_check.LAUNCH_MUTATION.lower().count("mutation"), 1)
+
+    def train(self, args, going=(), answer=None, approved=True, open_=(), parent=None):
+        sent = []
+        training = [{"path": path} for path in prod_check.matching.ASSETS]
+        platform = json.loads(json.dumps(CONTRACT))
+        if approved:
+            platform["checks"]["launch"]["training"] = {"max_cost_usd": 9, "approved": "owner: the January training"}
+
+        def urlopen(request, timeout):
+            payload = json.loads(request.data)
+            sent.append(payload)
+            if payload["query"] == prod_check.RUNS_QUERY:
+                return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": list(going)}}}).encode())
+            if payload["query"] == prod_check.TRAINING_QUERIES["open"][1]:
+                return Answer(json.dumps({"data": {"partitionBackfillsOrError": {
+                    "__typename": "PartitionBackfills", "results": list(open_)}}}).encode())
+            if payload["query"] == prod_check.TRAINING_QUERIES["one"][1]:
+                return Answer(json.dumps({"data": {"partitionBackfillOrError": parent or {
+                    "__typename": "PartitionBackfill", "id": payload["variables"]["id"], "status": "COMPLETED_FAILED",
+                    "assetSelection": training}}}).encode())
+            field = next(field for field, text in prod_check.TRAINING_MUTATIONS.values() if text == payload["query"])
+            return Answer(json.dumps({"data": {field: answer or {"__typename": "LaunchBackfillSuccess",
+                                                                 "backfillId": "abcdefgh"}}}).encode())
+
+        code, lines = run(["launch-training", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen, platform=platform)
+        return code, lines, sent, platform
+
+    def test_launch_training_backfills_the_three_assets_every_sido_with_the_matching_runs_tags(self):
+        code, lines, sent, platform = self.train({"reason": "January national training"})
+        self.assertEqual(code, 0)
+        runs, _, launch = sent
+        self.assertEqual(runs["variables"]["filter"]["tags"],
+                         [{"key": prod_check.collect_lane.KIND_TAG, "value": prod_check.matching.KIND}])
+        self.assertEqual(launch["query"], prod_check.TRAINING_MUTATIONS["launch"][1])
+        params = launch["variables"]["params"]
+        self.assertEqual(params["assetSelection"], [{"path": path} for path in prod_check.matching.ASSETS])
+        self.assertTrue(params["allPartitions"])
+        tags = {tag["key"]: tag["value"] for tag in params["tags"]}
+        self.assertLessEqual(prod_check.matching.run_tags(platform).items(), tags.items())
+        self.assertEqual(tags["perfectory-platform/operator-reason"], "January national training")
+        self.assertEqual(tags["dagster/max_retries"], "1")
+        self.assertEqual(tags["dagster/max_runtime"], str(platform["matching"]["run_max_seconds"]))
+        self.assertEqual(lines[0]["backfill"], "abcdefgh")
+
+    def test_launch_training_retries_a_backfills_failed_partitions(self):
+        code, lines, sent, _ = self.train({"reason": "경기 again", "retry": "abcdefgh"})
+        self.assertEqual(code, 0)
+        retry = sent[-1]
+        self.assertEqual(retry["query"], prod_check.TRAINING_MUTATIONS["retry"][1])
+        self.assertEqual((retry["variables"]["params"]["parentRunId"], retry["variables"]["params"]["strategy"]),
+                         ("abcdefgh", "FROM_FAILURE"))
+        self.assertEqual(lines[0]["retry_of"], "abcdefgh")
+        for bad in ("ABCDEFGH", "abc", 7):
+            self.assertEqual(self.train({"reason": "x", "retry": bad})[0], prod_check.REFUSED, bad)
+        # Another backfill, or none, takes no training role and size: refused before any mutation.
+        mutations = {text for _, text in prod_check.TRAINING_MUTATIONS.values()}
+        for parent in ({"__typename": "PartitionBackfill", "id": "abcdefgh", "status": "COMPLETED_FAILED",
+                        "assetSelection": [{"path": ["collect", "other"]}]},
+                       {"__typename": "BackfillNotFoundError", "message": "no"}):
+            code, _, sent, _ = self.train({"reason": "x", "retry": "abcdefgh"}, parent=parent)
+            self.assertEqual(code, prod_check.REFUSED, parent)
+            self.assertFalse(mutations & {payload["query"] for payload in sent})
+
+    def test_launch_training_refuses_without_an_approval_beside_a_training_run_and_a_failed_launch(self):
+        mutations = {text for _, text in prod_check.TRAINING_MUTATIONS.values()}
+        code, _, sent, _ = self.train({"reason": "x"}, approved=False)
+        self.assertEqual((code, sent), (prod_check.REFUSED, []))
+        code, _, sent, _ = self.train({"reason": "x"}, going=[{"runId": "r1", "status": "STARTED"}])
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertFalse(mutations & {payload["query"] for payload in sent})
+        # A training backfill still requested (its runs maybe not launched yet) is going too; another is not.
+        requested = {"id": "qwertyui", "status": "REQUESTED",
+                     "assetSelection": [{"path": path} for path in prod_check.matching.ASSETS]}
+        code, _, sent, _ = self.train({"reason": "x"}, open_=[requested])
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertFalse(mutations & {payload["query"] for payload in sent})
+        self.assertEqual(self.train({"reason": "x"}, open_=[{**requested, "assetSelection": [{"path": ["other"]}]}])[0], 0)
+        self.assertEqual(sent[1]["variables"], {"filters": {"statuses": prod_check.OPEN_BACKFILL}})
+        for text in (text for _, text in prod_check.TRAINING_QUERIES.values()):
+            self.assertNotRegex(text.lower(), r"mutation|subscription")
+        code, _, _, _ = self.train({"reason": "x"}, answer={"__typename": "PythonError", "message": "boom"})
+        self.assertNotIn(code, (0, prod_check.REFUSED))
+        for _, text in prod_check.TRAINING_MUTATIONS.values():
+            self.assertEqual(len(re.findall(r"\bmutation\b", text)), 1)
+
+    def test_launch_run_asks_a_bake_to_verify_the_sido_it_names(self):
+        # The launch check (thread 6, 2026-12-19): the run's tag the bake lane reads as VERIFY_SIDO.
+        _, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": "28"})
+        self.assertIn({"key": prod_check.collect_lane.VERIFY_SIDO_TAG, "value": "28"},
+                      sent[-1]["variables"]["params"]["executionMetadata"]["tags"])
+        for verify in ("2", "28,11", 28):
+            code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": verify})
+            self.assertEqual(code, prod_check.REFUSED, verify)
+            self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+
+    def test_launch_run_refetches_only_a_lane_that_reads_the_switch(self):
+        platform = json.loads(json.dumps(CONTRACT))
+        platform["collect"]["lanes"]["lineage_stewardship"] |= {"command": "collect", "environment": {"SOURCE": prod_check.refetch.SOURCE}}
+        for given, contract, tagged in ((True, platform, [True]), (False, platform, [False]), (True, None, []), ("1", platform, [])):
+            code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "refetch": given}, platform=contract)
+            self.assertEqual(code, 0 if tagged else prod_check.REFUSED)
+            self.assertEqual([{"key": prod_check.refetch.TAG, "value": "1"} in payload["variables"]["params"]["executionMetadata"]["tags"]
+                              for payload in sent if payload["query"] == prod_check.LAUNCH_MUTATION], tagged)
+
+    def test_a_bake_is_launched_here_only_to_verify(self):
+        # A bake starts by its inputs: a launch of it here must name the 시도 it verifies.
+        platform = json.loads(json.dumps(CONTRACT))
+        platform["collect"]["lanes"]["lineage_stewardship"]["command"] = prod_check.collect_lane.BAKE_COMMAND
+        code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"}, platform=platform)
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        code, _, _ = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": "28"},
+                                 platform=platform)
+        self.assertEqual(code, 0)
+        # One 시군구 is a smaller check of the same kind; anything else is no area.
+        code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": "28110"},
+                                    platform=platform)
+        self.assertEqual(code, 0)
+        self.assertIn({"key": prod_check.collect_lane.VERIFY_SIDO_TAG, "value": "28110"},
+                      sent[-1]["variables"]["params"]["executionMetadata"]["tags"])
+        for area in ("281", "2811", "281100"):
+            self.assertEqual(self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": area},
+                                         platform=platform)[0], prod_check.REFUSED, area)
+
+    def test_a_by_pnu_lane_is_rolled_back_only_to_a_state_its_dry_run_named(self):
+        # Any bake lane, listed or not; a dry run unless told otherwise.
+        lane, key = "by_pnu_parcel_price_bake", "serving/parcels/price/by-pnu/manifest-history/x.json"
+        back = prod_check.by_pnu_rollback
+        self.assertNotIn(lane, CHECKS["launch"]["lanes"])
+        args = {"lane": lane, "job": "rollback", "reason": "bad publish"}
+        spent = [{"runId": "r7", "jobName": f"{lane}_rollback", "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0, "tags": []}]
+        for given, config in (({"to": "previous"}, {"to": "previous", "dry_run": True}),
+                              ({"to": key, "dry_run": False}, {"to": key, "dry_run": False})):
+            code, _, sent = self.launch({**args, **given}, today=spent, jobs=(f"{lane}_rollback",))
+            self.assertEqual(code, 0, given)
+            params = sent[-1]["variables"]["params"]
+            self.assertEqual(params["selector"]["jobName"], f"{lane}_rollback")
+            self.assertEqual(params["runConfigData"], {"ops": {f"{lane}_roll_back": {"config": config}}})
+            tags = {tag["key"]: tag["value"] for tag in params["executionMetadata"]["tags"]}
+            self.assertEqual((tags["dagster/max_retries"], tags["ecs/task_overrides"]), ("0", f"role of {lane}_rollback"))
+            self.assertIn("dagster/max_runtime", tags)
+        for refused in ({}, {"to": ""}, {"to": "previous", "dry_run": False}, {"to": key, "dry_run": "no"},
+                        {"to": key, "sido": "28"}, {"to": key, "verify_sido": "28"},
+                        {"to": key, "lane": "lineage_stewardship"}, {"to": key, "job": "job", "lane": "by_pnu_parcel_bake"}):
+            code, _, sent = self.launch({**args, **refused}, jobs=(f"{lane}_rollback",))
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
+        self.assertEqual(back.launch_entry(lane, {"job": "job"}, CONTRACT), None)
+
+    def test_the_launch_check_launches_a_verifying_lane_for_its_one_sido_once_approved(self):
+        # Coordinator 2026-12-19: after January's builds and bakes every verifying lane runs once for one 시도
+        # (checks.acceptance), the lanes checks.launch.lanes does not name only once the owner approved it.
+        platform = json.loads(json.dumps(CONTRACT))
+        verifying = next(entry for entry in platform["collect"]["lanes"].values()
+                         if entry.get("command") == prod_check.collect_lane.BAKE_COMMAND)
+        platform["collect"]["lanes"]["other"] = verifying
+        sido = platform["checks"]["acceptance"]["sido"]
+        args = {"lane": "other", "reason": "launch check", "verify_sido": sido}
+        code, _, sent = self.launch(args, platform=platform)
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        platform["checks"]["acceptance"]["approved"] = "owner 2027-01-02"
+        code, _, sent = self.launch(args, platform=platform)
+        self.assertEqual(code, 0)
+        tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
+        self.assertEqual(tags[prod_check.collect_lane.VERIFY_SIDO_TAG], sido)
+        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.collect_lane.run_seconds(
+            platform, "other", platform["checks"]["acceptance"]["max_cost_usd"])))
+        # Another 시도, a lane that verifies nothing, or no lane at all is no launch check.
+        for refused in ({**args, "verify_sido": "11"}, {**args, "lane": "legal_dong_code_current_x"},
+                        {**args, "lane": ["other"]}):
+            self.assertEqual(self.launch(refused, platform=platform)[0], prod_check.REFUSED, refused)
+        platform["collect"]["lanes"]["other"] = {**verifying, "command": "run-gold-versions"}
+        self.assertEqual(self.launch(args, platform=platform)[0], prod_check.REFUSED)
+
+    def test_launch_run_runs_one_partition_of_a_partitioned_lane(self):
+        platform = json.loads(json.dumps(CONTRACT))
+        platform["checks"]["launch"]["lanes"]["lineage_stewardship"] = {"scope": "partition"}
+        code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "28", "reason": "shadow"}, platform=platform)
+        self.assertEqual(code, 0)
+        params = sent[-1]["variables"]["params"]
+        self.assertEqual(params["runConfigData"], {})
+        self.assertIn({"key": prod_check.PARTITION_TAG, "value": "28"}, params["executionMetadata"]["tags"])
+        self.assertNotIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
+        self.assertEqual(self.launch({"lane": "lineage_stewardship", "reason": "national"}, platform=platform)[0],
+                         prod_check.REFUSED)
+        # An approved cost bounds a partition's run as it does a whole lane's.
+        platform["checks"]["launch"]["lanes"]["lineage_stewardship"] = {"scope": "partition", "max_cost_usd": 0.1,
+                                                                         "approved": "one 시도"}
+        _, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "28", "reason": "shadow"}, platform=platform)
+        tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
+        self.assertEqual(tags["dagster/max_retries"], "0")
+        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.whole_run_seconds(
+            "lineage_stewardship", platform["checks"]["launch"]["lanes"]["lineage_stewardship"], platform)))
+
+    def test_launch_run_refuses_a_national_run_an_unlisted_lane_and_a_second_run(self):
+        for args in ({"lane": "lineage_stewardship", "reason": "x"},
+                     {"lane": "lineage_stewardship", "sido": "", "reason": "x"},
+                     {"lane": "lineage_stewardship", "sido": "1", "reason": "x"},
+                     {"lane": "lineage_stewardship", "sido": "11,26", "reason": "x"},
+                     {"lane": "lineage_stewardship", "sido": 36, "reason": "x"},
+                     {"lane": "lineage_derive", "sido": "36", "reason": "x"},
+                     {"lane": "gold_parcel_price_versions_build", "sido": "36", "reason": "x"},
+                     {"lane": "lineage_stewardship", "sido": "36", "reason": " "},
+                     {"lane": "lineage_stewardship", "sido": "36", "reason": "a\nb"},
+                     {"lane": "lineage_stewardship", "sido": "36", "reason": "x", "approved": "yes"},
+                     {"lane": "lineage_stewardship", "sido": "36", "reason": "x", "tags": {}},
+                     {"lane": "legal_dong_code_current", "sido": "36", "reason": "x"}):
+            code, lines, sent = self.launch(args)
+            self.assertEqual(code, prod_check.REFUSED, args)
+            self.assertIn("refused", lines[-1], args)
+            self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent], args)
+        code, lines, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"},
+                                        going=[{"runId": "r1", "jobName": "lineage_stewardship_job", "status": "STARTED",
+                                                "startTime": 1.0, "endTime": None, "tags": []}])
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertIn("r1", lines[-1]["refused"])
+        self.assertEqual(len(sent), 1)
+        # A job no repository or two hold, and a launch Dagster turns down, are unfinished.
+        self.assertEqual(self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"}, holders=2)[0], prod_check.FAILED)
+        # A job Dagster lists without its run tags would run as the default role (2026-12-18).
+        code, lines, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"}, tagged=False)
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        code, lines, _ = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"},
+                                     answer={"__typename": "PythonError", "message": "boom"})
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertIn("PythonError boom", lines[-1]["unfinished"])
+
+    def test_launch_run_runs_an_approved_whole_lane_once_a_day_within_its_cost(self):
+        code, lines, sent = self.launch({"lane": "legal_dong_code_current", "reason": "first fill", "approved": True})
+        self.assertEqual(code, 0)
+        going, _, today, launch = sent
+        self.assertEqual(today["variables"]["filter"], {"pipelineName": "legal_dong_code_current_job",
+                                                        "tags": [prod_check.LAUNCHED_BY], "updatedAfter": 1_000_000.0 - 86400})
+        self.assertEqual(today["variables"]["limit"], 5)
+        tags = {tag["key"]: tag["value"] for tag in launch["variables"]["params"]["executionMetadata"]["tags"]}
+        # 0.01 USD at the small size (0.25 vCPU, 1 GB) on-demand: about 45 minutes.
+        self.assertEqual(tags["dagster/max_runtime"], "2686")
+        self.assertEqual(tags["dagster/max_retries"], "0")
+        self.assertNotIn(prod_check.PARTITION_TAG, tags)
+        self.assertEqual(launch["variables"]["params"]["runConfigData"], {})
+        self.assertEqual(tags["perfectory-platform/approved-national"], "first fill")
+        self.assertEqual(tags[prod_check.CODE_VERSION_TAG], "v2", "the job's own assets' version, not another job's")
+        succeeded_under = [{"runId": "r7", "jobName": "legal_dong_code_current_job", "status": "SUCCESS",
+                            "startTime": 1.0, "endTime": 2.0, "tags": [{"key": prod_check.CODE_VERSION_TAG, "value": "v2"}]}]
+        code, lines, sent = self.launch({"lane": "legal_dong_code_current", "reason": "again"}, today=succeeded_under)
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertIn("r7", lines[-1]["refused"])
+        self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        # Coordinator 2026-12-18: the day limits a version's repeat runs, never the build of a new version; a run that
+        # names no version (launched before the tag) is no run of this one.
+        for earlier in ("v1", None):
+            run = dict(succeeded_under[0], tags=[] if earlier is None else [{"key": prod_check.CODE_VERSION_TAG, "value": earlier}])
+            code, _, sent = self.launch({"lane": "legal_dong_code_current", "reason": "new code"}, today=[run])
+            self.assertEqual(code, 0, earlier)
+            self.assertIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        # A job whose assets carry no code version spends its day on any run that succeeded.
+        code, _, _ = self.launch({"lane": "legal_dong_code_current", "reason": "again"}, version=None,
+                                 today=[dict(succeeded_under[0], tags=[])])
+        self.assertEqual(code, prod_check.REFUSED)
+
+    def test_a_rehearsal_which_commits_nothing_has_three_runs_a_day(self):
+        job = "gold_building_profile_versions_build_rehearsal"
+        for before, launched in ((2, True), (3, False)):
+            today = [{"runId": f"r{n}", "jobName": job, "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0, "tags": []}
+                     for n in range(before)]
+            code, _, sent = self.launch({"lane": "gold_building_profile_versions_build", "job": "rehearsal", "approved": True,
+                                         "reason": "compare"}, today=today, jobs=[job])
+            self.assertEqual(code == 0, launched, before)
+            self.assertEqual(prod_check.LAUNCH_MUTATION in [payload["query"] for payload in sent], launched, before)
+
+    def test_an_entry_s_job_launches_that_job_of_the_lane(self):
+        platform = json.loads(json.dumps(CONTRACT))
+        platform["checks"]["launch"]["lanes"]["legal_dong_code_current"]["jobs"] = ["address", "manifest"]
+        code, _, sent = self.launch({"lane": "legal_dong_code_current", "reason": "readdress"}, platform=platform)
+        self.assertEqual(sent[0]["variables"]["filter"]["pipelineName"], "legal_dong_code_current_address")
+        self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent], "the stub lists no such job")
+        self.assertNotEqual(code, 0)
+        _, _, sent = self.launch({"lane": "legal_dong_code_current", "job": "manifest", "reason": "publish"}, platform=platform)
+        self.assertEqual(sent[0]["variables"]["filter"]["pipelineName"], "legal_dong_code_current_manifest")
+        for job in ("release", 1, None):
+            code, lines, sent = self.launch({"lane": "legal_dong_code_current", "job": job, "reason": "x"}, platform=platform)
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), job)
+
+    def test_a_failed_whole_run_is_retried_and_the_fourth_failure_is_refused(self):
+        # Coordinator 2026-12-18: the day counts the runs that succeeded; a failed one does not spend it.
+        def runs(*statuses):
+            return [{"runId": f"r{n}", "jobName": "legal_dong_code_current_job", "status": status, "startTime": 1.0,
+                     "endTime": 2.0, "tags": []} for n, status in enumerate(statuses)]
+
+        code, _, sent = self.launch({"lane": "legal_dong_code_current", "reason": "again"}, today=runs("FAILURE"))
+        self.assertEqual(code, 0)
+        self.assertIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        code, lines, sent = self.launch({"lane": "legal_dong_code_current", "reason": "again"},
+                                        today=runs("FAILURE", "CANCELED", "FAILURE"))
+        self.assertEqual(code, prod_check.REFUSED)
+        self.assertIn("failed here 3 times", lines[-1]["refused"])
+        self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        self.assertEqual(CHECKS["launch"]["whole_per_day"]["failed"], 3)
+
+    def test_every_launchable_lane_is_a_lane_with_a_scope_and_a_whole_one_an_approved_cost(self):
+        for lane, entry in CHECKS["launch"]["lanes"].items():
+            self.assertIn(lane, CONTRACT["collect"]["lanes"], lane)
+            self.assertIn(entry["scope"], ("sido", "partition", "whole"), lane)
+            if entry["scope"] == "partition":
+                # A versions build that commits a 시도 at a time (sido_partitions.partitioned; no Dagster here).
+                self.assertEqual(CONTRACT["collect"]["lanes"][lane]["command"], "run-gold-versions", lane)
+            if "max_cost_usd" in entry or entry["scope"] == "whole":
+                self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
+                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs"}, lane)
+                # Other jobs of the lane: a tile lane's address and the one manifest (tile_lane.py, tile_manifest.py), a
+                # versions build's rehearsal (rehearsal_lane.py).
+                if "jobs" in entry:
+                    held = CONTRACT["collect"]["lanes"][lane]
+                    self.assertTrue(entry["jobs"], lane)
+                    self.assertLessEqual(set(entry["jobs"]), {"address", "manifest"} if "tiles" in held else {"rehearsal"}, lane)
+                    self.assertTrue("tiles" in held or held["command"] == "run-gold-versions", lane)
+                self.assertGreater(entry["max_cost_usd"], 0, lane)
+                self.assertTrue(entry["approved"].strip(), lane)
+                self.assertGreater(prod_check.whole_run_seconds(lane, entry, CONTRACT), 60, lane)
+            else:
+                self.assertEqual(set(entry), {"scope"}, lane)
+
+    def test_launch_run_runs_dagster_s_own_job_whole_under_its_cost(self):
+        for job, entry in CHECKS["launch"]["jobs"].items():
+            self.assertNotIn(job, CONTRACT["collect"]["lanes"], job)
+            self.assertGreater(prod_check.collect_lane.hourly_usd(CONTRACT, job), 0, job)
+            self.assertEqual(set(entry), {"scope", "block", "max_cost_usd", "approved"}, job)
+            self.assertEqual(entry["scope"], "whole", job)
+            self.assertLessEqual(entry["max_cost_usd"], 0.1, job)
+            code, _, sent = self.launch({"lane": job, "reason": "count"})
+            self.assertEqual(code, 0, job)
+            params = sent[-1]["variables"]["params"]
+            self.assertEqual(params["selector"]["jobName"], f"{job}_job")
+            self.assertIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
+        order = {"reason": "they asked", "ordered_by": "github:9", "erase_now": ["99999999-0000-7000-8000-000000000001"]}
+        code, _, sent = self.launch({"lane": "privacy_erasure", **order}, platform=json.loads(json.dumps(CONTRACT)))
+        self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]),
+                         (0, {"ops": {"privacy__erasure": {"config": order}}}))
+        code, _, _ = self.launch({"lane": "event_log_cleanup", "reason": "count", "refetch": True})
+        self.assertEqual(code, prod_check.REFUSED)
+
+    def test_each_launchable_lane_s_command_narrows_to_the_sido_its_tag_names(self):
+        sources = [path.read_text(encoding="utf-8") for path in
+                   (PLATFORM / "apps" / "foundation-outbox-publisher" / "src").rglob("*.rs")]
+        lanes = CONTRACT["collect"]["lanes"]
+        prefixes = CONTRACT["collect"]["command_env_prefixes"]
+        for lane in [lane for lane, entry in CHECKS["launch"]["lanes"].items() if entry["scope"] == "sido"]:
+            prefix = prefixes[lanes[lane]["command"]]
+            # The setting as one literal, or as the file's PREFIX const and `{PREFIX}_SIDO`.
+            self.assertTrue(any(f'"{prefix}_SIDO"' in text or (f'PREFIX: &str = "{prefix}";' in text and '"{PREFIX}_SIDO"' in text)
+                                for text in sources), lane)
+
+    def test_a_lane_cut_into_sido_is_priced_a_run_of_one_sido(self):
+        # The approved plan runs such a lane once a 시도: a national run over the 시도, else the median 시도 run.
+        lane = next(name for name, entry in sorted(CONTRACT["collect"]["lanes"].items()) if "size" in entry)
+        context = types.SimpleNamespace(contract=CONTRACT)
+
+        def run(hours, sido=None):
+            return {"startTime": 0.0, "endTime": hours * 3600,
+                    "tags": [{"key": prod_check.PARTITION_TAG, "value": sido}] if sido else []}
+
+        def price(runs, partitions):
+            with mock.patch.object(prod_check, "runs_of", return_value=runs), \
+                    mock.patch.object(prod_check, "usage", return_value=[]):
+                row = prod_check.lane_price(context, lane, [], "u", partitions)
+            return row["longest_run_hours"], row.get("per_sido")
+
+        self.assertEqual(price([run(17.0), run(3.0, "41")], 17), (1.0, "national run / 17"))
+        self.assertEqual(price([run(1.0, "11"), run(3.0, "41"), run(2.0, "26")], 17), (2.0, "median of 3 시도 runs"))
+        self.assertEqual(price([run(17.0), run(3.0, "41")], 1), (17.0, None))
+        self.assertEqual(price([], 17), (None, None))
+
+    def test_a_lane_whose_work_runs_in_a_task_of_its_own_is_priced_at_that_task_s_size(self):
+        # Until 2026-12-23 the map tile bakes were priced at the small task that waits for theirs, a sixteenth of it.
+        context, lane = types.SimpleNamespace(contract=CONTRACT), "parcel_tile_bake"
+        run = {"startTime": 0.0, "endTime": 36000.0, "tags": []}
+        with mock.patch.object(prod_check, "runs_of", return_value=[run]), \
+                mock.patch.object(prod_check, "usage", return_value=[(36000.0, 700, 3600.0)]):
+            row = prod_check.lane_price(context, lane, [], "u")
+        task = CONTRACT["collect"]["lanes"][lane]["task"]
+        self.assertEqual((row["cpu"], row["memory"], row["fits"]), (task["cpu"], task["memory"], None))
+        self.assertEqual(row["usd_estimate"], round(10 * prod_check.collect_lane.hourly_usd(CONTRACT, lane), 2))
+        self.assertGreater(row["usd_estimate"], 2)
+
+    def test_code_changed_lanes_lists_each_lane_stale_for_its_own_code_with_a_national_run_s_price(self):
+        # Owner 2026-12-17: the January list, each lane a code change holds, priced from its newest successful run.
+        lanes = CONTRACT["collect"]["lanes"]
+        lane = next(name for name, entry in sorted(prod_check.collect_lane.contract()["collect"]["lanes"].items())
+                    if "size" in entry and prod_check.collect_lane.started_by_inputs(entry))
+        size = CONTRACT["collect"]["size_classes"][lanes[lane]["size"]]
+        sent = []
+
+        def urlopen(request, timeout):
+            payload = json.loads(request.data)
+            sent.append(payload)
+            if payload["query"] == prod_check.INSTIGATORS_QUERY:
+                return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [
+                    {"name": "r", "location": {"name": "l"}, "schedules": [],
+                     "sensors": [{"name": f"{lane}_sensor", "defaultStatus": "STOPPED", "targets": [{"pipelineName": "x"}],
+                                  "sensorState": {"id": "1", "status": "STOPPED"}},
+                                 {"name": "alerts", "defaultStatus": "RUNNING", "targets": [],
+                                  "sensorState": {"id": "2", "status": "RUNNING"}}]}]}}}).encode())
+            if payload["query"] == prod_check.STALE_QUERY:
+                own = {"key": {"path": ["iceberg", "t"]}, "category": "CODE", "dependency": None}
+                upstream = {"key": {"path": ["iceberg", "u"]}, "category": "CODE", "dependency": {"path": ["x"]}}
+                return Answer(json.dumps({"data": {"assetNodes": [
+                    {"assetKey": {"path": ["iceberg", "t"]}, "jobNames": [f"{lane}_job"], "staleCauses": [own], "opVersion": "v9"},
+                    {"assetKey": {"path": ["iceberg", "u"]}, "jobNames": [f"{lane}_job"], "staleCauses": [upstream]},
+                    {"assetKey": {"path": ["iceberg", "p"]}, "jobNames": [f"{lane}_job"], "staleCauses": [],
+                     "assetMaterializations": [{"metadataEntries": [
+                         {"label": prod_check.PROBE_LABEL, "text": "differs in 시도 41"}]}]},
+                    {"assetKey": {"path": ["iceberg", "q"]}, "jobNames": [f"{lane}_job"], "staleCauses": [],
+                     "assetMaterializations": [{"metadataEntries": [
+                         {"label": prod_check.PROBE_LABEL, "text": "same in 시도 41"}]}]},
+                    {"assetKey": {"path": ["iceberg", "n"]}, "jobNames": [f"{lane}_job"], "staleCauses": [],
+                     "assetMaterializations": [{"metadataEntries": [{"label": "outcome", "text": "not_rebuilt"}]}]},
+                    {"assetKey": {"path": ["iceberg", "c"]}, "jobNames": [f"{lane}_job"], "staleCauses": [],
+                     "assetMaterializations": [{"metadataEntries": [{"label": "outcome", "text": "unchanged"}]}]},
+                    {"assetKey": {"path": ["other"]}, "jobNames": ["no_lane_job"], "staleCauses": [own]}]}}).encode())
+            if payload["query"] == prod_check.PEAK_QUERY:
+                # The national run's peak and a held run's few MiB: the highest sizes the lane.
+                peaks = {"t": [(700, 7000.0), (12, 20.0)], "n": [(None, 1.0)]}.get(payload["variables"]["key"]["path"][-1], [])
+                return Answer(json.dumps({"data": {"assetNodeOrError": {"assetMaterializations": [
+                    {"metadataEntries": [{"label": "peak_rss_mib", "intValue": peak}, {"label": "outcome", "text": "x"},
+                                         {"label": "seconds", "floatValue": seconds}, {"label": "cpu_seconds", "floatValue": 700.0}]}
+                    for peak, seconds in peaks]}}}).encode())
+            # A held run of seconds after the national one: the longest prices it.
+            return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": [
+                {"runId": "h", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 9000.0, "endTime": 9030.0,
+                 "tags": []},
+                {"runId": "r", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 0.0, "endTime": 7200.0,
+                 "tags": []}]}}}).encode())
+
+        # What the plan's lanes read is asked of the catalog; here it holds nothing.
+        with mock.patch.object(prod_check, "catalog_tables", return_value=lambda table: None):
+            code, lines = run(["code-changed-lanes", "{}"], clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(lines[4], {"current_tables": {"read": 0, "built": 0, "held": []}})
+        self.assertEqual(code, 0)
+        price = CHECKS["code_changed"]
+        usd = round(2 * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
+        fits = prod_check.january_preview.fitting_size(CONTRACT["collect"]["size_classes"], 700)
+        at_fits = round(2 * prod_check.run_usage.hourly_usd(CONTRACT["collect"]["size_classes"][fits], price), 2)
+        self.assertEqual(lines[0], {"lane": lane, "assets": ["iceberg/n", "iceberg/p", "iceberg/t"], "version": "v9",
+                                    "longest_run_hours": 2.0, "cpu": size["cpu"],
+                                    "memory": size["memory"], "usd_estimate": usd, "size": lanes[lane]["size"],
+                                    "peak_rss_mib": 700, "peak_run_hours": 1.94, "vcpus_used": 0.1, "fits": fits, "usd_at_fits": at_fits,
+                                    "plan": {"step": 0, "runs": 1}})
+        self.assertEqual(lines[1], {"lanes": 1, "total_usd_estimate": usd, "unpriced": [],
+                                    "plan": {"runs": 1, "usd": usd, "usd_at_fits": at_fits, "hours": 2.0,
+                                             "unpriced": [], "beat": []}})
+        # The deployment's sensors, the alarms' among them: the preview compares their names with the code's.
+        self.assertEqual(sorted(lines[2]["instigators"], key=lambda row: row["runs"]), [
+            {"kind": "sensor", "name": "alerts", "status": "RUNNING", "default": "RUNNING", "runs": False},
+            {"kind": "sensor", "name": f"{lane}_sensor", "status": "STOPPED", "default": "STOPPED", "runs": True}])
+        # Then the launch check: every verifying lane once for the acceptance's 시도, priced from its runs that verified it.
+        verifying = sorted(name for name, entry in lanes.items()
+                           if entry.get("command") in prod_check.collect_lane.VERIFYING_COMMANDS)
+        acceptance = lines[3]["acceptance"]
+        self.assertEqual([row["lane"] for row in acceptance["lanes"]], verifying)
+        self.assertTrue(all(row["measured"] and row["hours"] == 2.0 for row in acceptance["lanes"]))
+        self.assertEqual((acceptance["sido"], acceptance["approved"], acceptance["hours"]),
+                         (CHECKS["acceptance"]["sido"], False, 2.0))
+        self.assertEqual(acceptance["usd"], round(sum(row["usd"] for row in acceptance["lanes"]), 2))
+        runs_sent = [payload for payload in sent if payload["query"] == prod_check.RUNS_QUERY]
+        self.assertIn({"tags": [{"key": "perfectory-platform/lane", "value": verifying[0]},
+                                {"key": prod_check.collect_lane.VERIFY_SIDO_TAG, "value": CHECKS["acceptance"]["sido"]}],
+                       "statuses": ["SUCCESS"]}, [payload["variables"]["filter"] for payload in runs_sent])
+        self.assertEqual(runs_sent[0]["variables"]["filter"],
+                         {"tags": [{"key": "perfectory-platform/lane", "value": lane}], "statuses": ["SUCCESS"]})
+        self.assertTrue(prod_check.STALE_QUERY.startswith("query "))
+        self.assertNotRegex(prod_check.STALE_QUERY.lower(), r"mutation|subscription")
+        self.assertNotRegex(prod_check.PEAK_QUERY.lower(), r"mutation|subscription")
+
+    def test_a_check_that_cannot_finish_says_so_and_fails(self):
+        code, lines = run(["dagster-runs", "{}"], clients={"ecs": Ecs(webserver=False)})
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertEqual(lines, [{"check": "dagster-runs", "ok": False, "unfinished": "the Dagster webserver has no running task", "rows": 0}])
+        error = Answer(json.dumps({"data": {"runsOrError": {"__typename": "PythonError", "message": "boom"}}}).encode())
+        code, lines = run(["dagster-runs", "{}"], clients={"ecs": Ecs()}, urlopen=lambda request, timeout: error)
+        self.assertEqual((code, lines[-1]["ok"]), (prod_check.FAILED, False))
+
+    def test_logs_query_reads_one_platform_group_and_redacts_what_it_prints(self):
+        logs = Logs(["Running", "Complete"], [[{"field": "@timestamp", "value": "t"}, {"field": "@message", "value": "SecretAccessKey=abc123def"},
+                                              {"field": "@ptr", "value": "p"}]])
+        code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "run 3f50", "stream": "ledger", "minutes": 43200}'],
+                          clients={"logs": logs})
+        self.assertEqual(code, 0)
+        self.assertEqual(logs.started["logGroupName"], "/perfectory-platform/dagster")
+        # Its own query text, never a caller's: the caller gives the text to find and nothing of the query.
+        self.assertEqual(logs.started["queryString"], 'fields @timestamp, @logStream, @message | filter @message like "run 3f50" '
+                                                      'and @logStream like "ledger" | sort @timestamp desc | limit 100')
+        self.assertEqual(logs.started["startTime"], 1_000_000 - 30 * 86400)
+        self.assertEqual(set(lines[0]), {"@timestamp", "@message"})
+        self.assertNotIn("abc123def", lines[0]["@message"])
+        code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "x"}'], clients={"logs": Logs(["Failed"])})
+        self.assertEqual((code, lines[-1]["unfinished"]), (prod_check.FAILED, "the query ended Failed"))
+
+    def test_metric_stats_reads_one_metric_by_its_own_query_and_refuses_a_shape_it_does_not_take(self):
+        cloudwatch = CloudWatch([{"MetricDataResults": [{"Id": "m0", "Label": "p95", "Timestamps": ["t"], "Values": [12.5]}], "NextToken": "n"},
+                                 {"MetricDataResults": [{"Id": "m1", "Label": "SampleCount", "Timestamps": ["t"], "Values": [3.0]}]}])
+        args = {"namespace": "AWS/ECS", "metric": "CPUUtilization", "dimensions": {"ServiceName": "t", "ClusterName": "c"},
+                "stats": ["p95", "SampleCount"], "minutes": 90}
+        code, lines = run(["metric-stats", json.dumps(args)], clients={"cloudwatch": cloudwatch})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:2], [{"stat": "p95", "at": "t", "value": 12.5}, {"stat": "SampleCount", "at": "t", "value": 3.0}])
+        first = cloudwatch.asked[0]
+        self.assertEqual([query["MetricStat"]["Stat"] for query in first["MetricDataQueries"]], ["p95", "SampleCount"])
+        self.assertEqual(first["MetricDataQueries"][0]["MetricStat"]["Period"], 5400)
+        self.assertEqual(first["MetricDataQueries"][0]["MetricStat"]["Metric"]["Dimensions"],
+                         [{"Name": "ClusterName", "Value": "c"}, {"Name": "ServiceName", "Value": "t"}])
+        self.assertEqual((first["EndTime"] - first["StartTime"]).total_seconds(), 5400)
+        self.assertEqual(cloudwatch.asked[1]["NextToken"], "n")
+        # A month back by day (the budget's notices of a month), and never more than 1440 periods.
+        code, _ = run(["metric-stats", json.dumps({**args, "minutes": 31 * 1440, "period": 86400})],
+                      clients={"cloudwatch": CloudWatch([{"MetricDataResults": []}])})
+        self.assertEqual(code, 0)
+        code, _ = run(["metric-stats", json.dumps({**args, "metric": "EBSIOBalance%"})],
+                      clients={"cloudwatch": CloudWatch([{"MetricDataResults": []}])})
+        self.assertEqual(code, 0)
+        for bad in ({"namespace": "AWS/ECS"}, {**args, "stats": ["p95", "Median"]}, {**args, "period": 90},
+                    {**args, "dimensions": {"ServiceName": 'a"b'}}, {**args, "stats": []},
+                    {**args, "minutes": 31 * 1440 + 1}, {**args, "minutes": 1441, "period": 60}):
+            code, lines = run(["metric-stats", json.dumps(bad)], clients={"cloudwatch": CloudWatch([])})
+            self.assertEqual(code, prod_check.REFUSED, bad)
+            self.assertEqual(cloudwatch.asked[2:], [])
+
+
+class CloudWatch:
+    """CloudWatch's GetMetricData: the pages it answers, and what it was asked."""
+
+    def __init__(self, pages):
+        self.pages, self.asked = list(pages), []
+
+    def get_metric_data(self, **request):
+        self.asked.append(request)
+        return self.pages.pop(0)
+
+
+class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
+    TABLE = sorted(prod_check.collect_lane.lakekeeper_declaration()["tables"])[0]
+
+    def catalog(self, seen, **changed):
+        namespace, name = self.TABLE.split(".", 1)
+        metadata = changed or {"table-uuid": "u", "format-version": 2, "current-snapshot-id": 2, "current-schema-id": 0, "last-updated-ms": 2000,
+                    "schemas": [{"schema-id": 0, "fields": [{"id": 1}, {"id": 2}]}],
+                    "snapshots": [{"snapshot-id": 1, "timestamp-ms": 1000, "summary": {"operation": "append", "foundation.build-source-sha256": "{}"}},
+                                  {"snapshot-id": 2, "parent-snapshot-id": 1, "timestamp-ms": 2000, "summary": {"operation": "overwrite"}}]}
+
+        def urlopen(request, timeout):
+            seen.append(request)
+            if request.full_url == CLIENT["token_uri"]:
+                return Answer(json.dumps({"access_token": "tok-123"}).encode())
+            if request.full_url == f"{CLIENT['catalog_uri']}/v1/config?warehouse=wh":
+                return Answer(json.dumps({"overrides": {"prefix": "wh-id"}}).encode())
+            if request.full_url == f"{CLIENT['catalog_uri']}/v1/wh-id/namespaces/{namespace}/tables/{name}":
+                return Answer(json.dumps({"metadata": metadata}).encode())
+            raise AssertionError(request.full_url)
+
+        return urlopen
+
+    def test_it_prints_the_table_and_its_snapshots_newest_first_and_never_its_client(self):
+        seen, ssm = [], Ssm(CLIENT)
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": ssm}, urlopen=self.catalog(seen))
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(lines[0], {"table": self.TABLE, "uuid": "u", "format_version": 2, "current_snapshot": 2, "snapshots": 2,
+                                    "schema_fields": 2, "updated": "1970-01-01T00:00:02+00:00"})
+        self.assertEqual([(line["snapshot"], line["current"]) for line in lines[1:3]], [(2, True), (1, False)])
+        self.assertEqual(lines[-1], {"check": "lake-snapshot", "ok": True, "rows": 3})
+        # As the contract's reader principal, by the names the catalog's stack writes.
+        names, decrypted = ssm.asked
+        self.assertTrue(decrypted)
+        self.assertIn(f"/perfectory-lakekeeper-prod/principal/{CHECKS['catalog_principal']}/client_secret", names)
+        token, config, table = seen
+        self.assertEqual(token.get_method(), "POST")
+        self.assertEqual((config.get_method(), table.get_method()), ("GET", "GET"))
+        self.assertEqual(table.get_header("Authorization"), "Bearer tok-123")
+        printed = json.dumps(lines)
+        for secret in ("s3cr3t-value", "tok-123"):
+            self.assertNotIn(secret, printed)
+
+    def test_property_keeps_the_snapshots_that_carry_it(self):
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "property": "foundation.build-source-sha256", "limit": 5})],
+                          clients={"ssm": Ssm(CLIENT)}, urlopen=self.catalog([]))
+        self.assertEqual(code, 0)
+        self.assertEqual([line["snapshot"] for line in lines[1:-1]], [1])
+
+    def test_held_does_not_finish_on_a_table_with_no_current_snapshot(self):
+        # The launcher's exit is the answer before a service is raised to read the table (aws-stack.py unready_inputs).
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "held": True})], clients={"ssm": Ssm(CLIENT)}, urlopen=self.catalog([]))
+        self.assertEqual(code, 0, lines)
+        empty = {"table-uuid": "u", "format-version": 2, "current-snapshot-id": None, "snapshots": []}
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "held": True})], clients={"ssm": Ssm(CLIENT)},
+                          urlopen=self.catalog([], **empty))
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertIsNone(lines[0]["current_snapshot"])
+        self.assertIn("no current snapshot", lines[-1]["unfinished"])
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "held": "yes"})], clients={"ssm": Ssm(CLIENT)})
+        self.assertEqual(code, prod_check.REFUSED)
+
+    def test_a_table_it_does_not_declare_or_a_client_not_yet_there(self):
+        code, lines = run(["lake-snapshot", '{"table": "gold.not_declared_here"}'], clients={"ssm": Ssm(CLIENT)})
+        self.assertEqual((code, "refused" in lines[-1]), (prod_check.REFUSED, True))
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": Ssm({})})
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertIn("client_secret", lines[-1]["unfinished"])
+
+
+@unittest.skipUnless(os.name == "posix", "a POSIX signal")
+class TheTasksSigtermReachesK6(unittest.TestCase):
+    def test_a_sigterm_to_the_runner_is_passed_on_and_k6_s_own_exit_comes_back(self):
+        # A stand-in for k6: it exits 105 (k6's code for a signal) on the SIGTERM it is passed.
+        child = [sys.executable, "-c", "import signal, sys, time\n"
+                 "signal.signal(signal.SIGTERM, lambda *a: sys.exit(105))\n"
+                 "print('ready', flush=True)\n"
+                 "time.sleep(30)\n"
+                 "sys.exit(0)"]
+        before = signal.getsignal(signal.SIGTERM)
+        timer = threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGTERM))
+        timer.start()
+        try:
+            code, output, _ = prod_check.run_k6(child, sample_seconds=0.2)
+        finally:
+            timer.cancel()
+        self.assertEqual(code, 105, output)
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

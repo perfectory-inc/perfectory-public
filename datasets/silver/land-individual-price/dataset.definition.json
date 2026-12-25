@@ -1,0 +1,74 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "silver-refresh-land-individual-price",
+  "assets": [
+    {
+      "id": "silver-land-individual-price",
+      "type": "silver_table",
+      "title": "필지별 공시지가",
+      "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "source-vworld-dataset",
+      "to": "silver-land-individual-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "export-land-individual-price-silver-handoff",
+        "run-silver-refresh"
+      ],
+      "source_slugs": [
+        "vworldkr__land_individual_price"
+      ],
+      "description": "D151 CSV만 연결한다. D150 DBF는 Bronze에 남는다.",
+      "pnu_resolution": "the PNU as the provider's file gives it, kept as given at Silver; parcels since merged, split or recoded reach their place through the one place-id bridge at the Gold that reads them, not resolved once at load"
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "silver-land-individual-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "silver-land-individual-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it its release covers the code list's 시도 (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "silver_refresh_land_individual_price",
+      "dagster_group": "silver",
+      "started_by": "inputs",
+      "commits": "as_it_goes",
+      "description": "Silver refresh of the 개별공시지가 lane `land-individual-price` : pick the newest vintage whose objects cover every 시도 the lane contract requires, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_individual_price already records it or a newer one (`unchanged`), export each object, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "pipeline_graph_edges": [
+        "source-vworld-dataset-to-silver-land-individual-price",
+        "silver-legal-dong-code-to-silver-land-individual-price",
+        "silver-legal-dong-code-change-to-silver-land-individual-price"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, a gap that is accepted, so no change is owed here meanwhile. Before the move: 10224 h (individual land prices are released yearly (expected_cadence yearly, 10,200 h) plus one daily fallback.)"
+      }
+    }
+  ]
+}

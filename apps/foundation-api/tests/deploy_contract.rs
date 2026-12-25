@@ -1,0 +1,683 @@
+//! Independent Foundation build and deploy contract.
+
+use std::error::Error;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::PathBuf;
+
+use sha2::{Digest, Sha256};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// The repository's one check workflow, outside the workspace root that [`read_area_file`] resolves against.
+const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
+
+// These files are the immutable launch baseline. Later schema changes are
+// append-only SQLx migrations and must not make this historical hash change.
+const FOUNDATION_BASELINE_MIGRATIONS: [&str; 4] = [
+    "20260719000001_foundation_platform_schema.sql",
+    "20260719000002_foundation_platform_constraints.sql",
+    "20260719000003_foundation_platform_indexes.sql",
+    "20260719000004_foundation_platform_foreign_keys.sql",
+];
+
+#[test]
+fn api_image_is_locked_non_root_and_health_checked() -> TestResult {
+    let dockerfile = read_area_file("apps/foundation-api/Dockerfile")?;
+
+    assert!(dockerfile.contains("cargo build --locked --release"));
+    assert!(dockerfile.contains("USER 10001:10001"));
+    assert!(dockerfile.contains("HEALTHCHECK"));
+    assert!(dockerfile.contains("foundation-migrate"));
+    // `scratch` is Docker's reserved empty image (the release build's sccache stage).
+    assert!(
+        dockerfile
+            .lines()
+            .filter(|line| line.starts_with("FROM "))
+            .all(|line| line.contains("@sha256:")
+                || line.split_whitespace().nth(1) == Some("scratch"))
+    );
+    assert!(!dockerfile.contains("apt-get install"));
+    assert!(!dockerfile.contains("COPY . ."));
+    assert!(!dockerfile.contains("latest"));
+    assert!(!dockerfile.contains("FROM busybox:"));
+    assert!(!dockerfile.contains("/usr/local/bin/busybox"));
+    assert!(dockerfile.contains("CMD [\"/usr/local/bin/foundation-api\", \"--healthcheck\"]"));
+    Ok(())
+}
+
+#[test]
+fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
+    let dockerfile = read_area_file("apps/foundation-api/Dockerfile")?;
+    let runtime = dockerfile
+        .split("AS runtime")
+        .nth(1)
+        .ok_or("the Dockerfile has no runtime stage")?;
+    // Each file a route reads at run time, and the variable that tells the route where it is.
+    for (source, variable) in [
+        (
+            "docs/catalog/pipeline-graph.v1.json",
+            foundation_shared_kernel::settings::names::PIPELINE_GRAPH_REGISTRY_PATH,
+        ),
+        (
+            "orchestration/jobs.v1.json",
+            "FOUNDATION_PLATFORM_SCHEDULED_JOBS_PATH",
+        ),
+    ] {
+        let copy = runtime
+            .lines()
+            .find(|line| line.starts_with(&format!("COPY {source} ")))
+            .ok_or_else(|| format!("the runtime image does not copy {source}"))?;
+        let destination = copy
+            .split_whitespace()
+            .last()
+            .ok_or_else(|| format!("the COPY of {source} names no destination"))?;
+        assert!(
+            runtime.contains(&format!("ENV {variable}={destination}")),
+            "{variable} must name where the image put {source}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
+    for dockerfile in [
+        "apps/foundation-api/Dockerfile",
+        "apps/foundation-outbox-publisher/Dockerfile.lakehouse-control",
+        "apps/foundation-provider-acquisition-worker/Dockerfile.raon-agent-proof",
+        "apps/foundation-provider-acquisition-worker/Dockerfile.raon-batch",
+    ] {
+        let contents = read_area_file(dockerfile)?;
+        // A FROM that names an earlier stage of the same file is not an image reference, and
+        // `scratch` is Docker's reserved empty image, nothing a registry can move (the release
+        // build's `FROM scratch AS sccache`).
+        let mut stages = Vec::new();
+        for line in contents.lines().filter(|line| line.starts_with("FROM ")) {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let image = words.get(1).copied().unwrap_or_default();
+            assert!(
+                image.contains("@sha256:") || image == "scratch" || stages.contains(&image),
+                "{dockerfile} has a mutable FROM: {line}"
+            );
+            if let [.., keyword, stage] = words.as_slice() {
+                if keyword.eq_ignore_ascii_case("AS") {
+                    stages.push(*stage);
+                }
+            }
+        }
+        assert_versioned_apt_installs(dockerfile, &contents);
+    }
+
+    let provider_lock =
+        read_area_file("apps/foundation-provider-acquisition-worker/requirements.lock")?;
+    assert!(provider_lock.contains("--hash=sha256:"));
+    for dockerfile in [
+        "apps/foundation-provider-acquisition-worker/Dockerfile.raon-agent-proof",
+        "apps/foundation-provider-acquisition-worker/Dockerfile.raon-batch",
+    ] {
+        let contents = read_area_file(dockerfile)?;
+        assert!(contents.contains("requirements.lock"));
+        assert!(contents.contains("--require-hashes"));
+        assert!(contents.contains("--no-deps"));
+        assert!(!contents.contains("pip install --no-cache-dir --upgrade pip"));
+        assert!(!contents.contains("if python -m patchright install chromium"));
+    }
+
+    let lakehouse_control =
+        read_area_file("apps/foundation-outbox-publisher/Dockerfile.lakehouse-control")?;
+    assert!(lakehouse_control.contains("USER 10001:10001"));
+    assert!(lakehouse_control.contains("COPY config /src/config"));
+    Ok(())
+}
+
+#[test]
+fn foundation_api_cannot_write_parcel_publication_ledgers_directly() -> TestResult {
+    let grants = read_area_file("infra/compose/grant-foundation-runtime.sql")?;
+    for protected_table in [
+        "catalog.parcel_publication_source_evidence",
+        "serving_postgis.parcel_boundary_mirror_rebuild_run",
+        "serving_postgis.parcel_boundary_mirror",
+        "serving_postgis.spatial_projection_load",
+        "serving_postgis.parcel_boundary_publication",
+    ] {
+        assert!(
+            grants.contains(protected_table),
+            "runtime grants do not name protected parcel table {protected_table}"
+        );
+    }
+    assert!(
+        grants.contains("REVOKE INSERT, UPDATE, DELETE ON TABLE"),
+        "parcel ledgers must be removed from foundation_api's blanket DML grant"
+    );
+    Ok(())
+}
+
+#[test]
+fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
+    let example = read_area_file(".env.example")?;
+    for required in [
+        "DATABASE_URL=postgres://foundation_api:",
+        "IDENTITY_API_BASE_URL=",
+        "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE=foundation-api",
+    ] {
+        assert!(
+            example.contains(required),
+            ".env.example is missing {required}"
+        );
+    }
+    let local_example = read_area_file(".env.local.example")?;
+    for required in [
+        "DATABASE_URL=postgres://foundation_api:",
+        "IDENTITY_API_BASE_URL=",
+        "ZITADEL_ISSUER_URL=",
+        "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE=",
+    ] {
+        assert!(
+            local_example.contains(required),
+            ".env.local.example is missing {required}"
+        );
+    }
+
+    let ci = read_area_file(CI_WORKFLOW)?;
+    // The Node and pnpm versions CI must install come from the pin contract;
+    // restating the numbers here is how this test once pinned CI to a node the repository had
+    // already left behind.
+    let version_pins: serde_json::Value = serde_json::from_str(&read_area_file(
+        "./tools/technology-versions.contract.json",
+    )?)?;
+    let node_pin = version_pins["manifest_exact_pins"]["node"]
+        .as_str()
+        .ok_or("the version pin contract must name a node pin")?;
+    let pnpm_pin = version_pins["manifest_exact_pins"]["pnpm"]
+        .as_str()
+        .ok_or("the version pin contract must name a pnpm pin")?;
+    let pnpm_setup_line = format!("version: {pnpm_pin}");
+    let node_setup_line = format!("node-version: \"{node_pin}\"");
+    for required in [
+        // Full-workspace fmt/clippy/test verification is owned by the
+        // single SSOT command (xtask clippy --all-targets + test --workspace
+        // --all-features compiles+checks the whole workspace); the standalone
+        // `cargo build --locked --workspace` step was retired as redundant.
+        "cargo xtask verify foundation",
+        "uses: pnpm/action-setup@",
+        pnpm_setup_line.as_str(),
+        "uses: actions/setup-node@",
+        node_setup_line.as_str(),
+        // The edge Workers' one lockfile keys the pnpm cache.
+        "apps/edge/pnpm-lock.yaml",
+    ] {
+        assert!(ci.contains(required), "CI is missing {required}");
+    }
+    // CI runs the SSOT as its two halves on two runners: each half exactly once,
+    // and no other invocation beside them. A pull request's cargo half verifies only the crates it
+    // reaches.
+    for half in [
+        "cargo xtask verify foundation --part cargo --affected\n",
+        "cargo xtask verify foundation --part suites\n",
+    ] {
+        assert_eq!(
+            ci.matches(half).count(),
+            1,
+            "CI must run `{}` exactly once",
+            half.trim_end()
+        );
+    }
+    assert_eq!(
+        ci.matches("cargo xtask verify foundation").count(),
+        2,
+        "CI must invoke the Foundation verification SSOT only as its two halves"
+    );
+    Ok(())
+}
+
+#[test]
+fn r2_connection_contract_is_the_single_non_secret_source_for_examples() -> TestResult {
+    let contract_text = read_area_file("config/r2-connections.contract.json")?;
+    let contract: serde_json::Value = serde_json::from_str(&contract_text)?;
+    assert_eq!(contract["schema_version"], 2);
+    assert_eq!(contract["provider"], "cloudflare-r2");
+
+    let connections = contract["connections"]
+        .as_object()
+        .ok_or("R2 connection contract must contain an object of connections")?;
+    let example = read_area_file(".env.example")?;
+    let local_example = read_area_file(".env.local.example")?;
+
+    for (purpose, connection) in connections {
+        let required_env = connection["required_env"]
+            .as_array()
+            .ok_or_else(|| format!("R2 connection {purpose} has no required_env array"))?;
+        for key in required_env {
+            let key = key
+                .as_str()
+                .ok_or_else(|| format!("R2 connection {purpose} has a non-string env key"))?;
+            assert_eq!(
+                env_assignment_count(&example, key),
+                1,
+                ".env.example must declare {key} exactly once"
+            );
+            assert_eq!(
+                env_assignment_count(&local_example, key),
+                1,
+                ".env.local.example must declare {key} exactly once"
+            );
+        }
+
+        let expected_values = connection["expected_values"]
+            .as_object()
+            .ok_or_else(|| format!("R2 connection {purpose} has no expected_values object"))?;
+        for (key, expected) in expected_values {
+            let expected = expected.as_str().ok_or_else(|| {
+                format!("R2 connection {purpose} has a non-string value for {key}")
+            })?;
+            // A developer's examples name the local profile's dev bucket: production is its operational tasks' alone.
+            let expected = if key == foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET
+            {
+                "foundation-platform-lakehouse-dev"
+            } else {
+                expected
+            };
+            assert_eq!(
+                env_assignment(&example, key),
+                Some(expected),
+                ".env.example value for {key} drifted from the R2 connection contract"
+            );
+            assert_eq!(
+                env_assignment(&local_example, key),
+                Some(expected),
+                ".env.local.example value for {key} drifted from the R2 connection contract"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn profile_gateway_policy_is_versioned_and_complete() -> TestResult {
+    let contract: serde_json::Value =
+        serde_json::from_str(&read_area_file("config/r2-connections.contract.json")?)?;
+    assert_eq!(contract["schema_version"], 2);
+
+    let gateway = contract["profile_gateway"]
+        .as_object()
+        .ok_or("R2 connection contract must contain profile_gateway")?;
+    for key in [
+        "worker_name",
+        "connection",
+        "r2_binding",
+        "allowed_origins_binding",
+        "public_base_url_env",
+        "compatibility_date",
+        "content_type",
+        "cache_control",
+    ] {
+        assert!(
+            gateway.get(key).is_some_and(serde_json::Value::is_string),
+            "profile_gateway.{key} must be a string"
+        );
+    }
+    let r2_binding = gateway["r2_binding"]
+        .as_str()
+        .ok_or("profile_gateway.r2_binding must be a string")?;
+    assert!(r2_binding.starts_with("FOUNDATION_PLATFORM_"));
+    assert!(!r2_binding.contains("_R2_"));
+
+    let object_key = gateway["object_key"]
+        .as_object()
+        .ok_or("profile_gateway.object_key must be an object")?;
+    for key in ["root", "artifact_id_pattern", "suffix"] {
+        assert!(
+            object_key
+                .get(key)
+                .is_some_and(serde_json::Value::is_string),
+            "profile_gateway.object_key.{key} must be a string"
+        );
+    }
+
+    let cors = gateway["cors"]
+        .as_object()
+        .ok_or("profile_gateway.cors must be an object")?;
+    assert_eq!(
+        cors["grammar"],
+        "comma-separated-serialized-http-origins-v1"
+    );
+    assert_eq!(cors["allow_wildcard"], false);
+    assert!(cors["accepted"].is_array());
+    assert!(cors["rejected"].is_array());
+    Ok(())
+}
+
+#[test]
+fn profile_gateway_reuses_existing_public_url_and_cors_env_contract() -> TestResult {
+    let contract: serde_json::Value =
+        serde_json::from_str(&read_area_file("config/r2-connections.contract.json")?)?;
+    let gateway = &contract["profile_gateway"];
+    let expected = [
+        (
+            "allowed_origins_binding",
+            foundation_shared_kernel::settings::names::CORS_ALLOWED_ORIGINS,
+        ),
+        (
+            "public_base_url_env",
+            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL",
+        ),
+    ];
+    let example = read_area_file(".env.example")?;
+    let local_example = read_area_file(".env.local.example")?;
+
+    for (field, key) in expected {
+        assert_eq!(gateway[field], key, "profile_gateway.{field} drifted");
+        assert_eq!(
+            env_assignment_count(&example, key),
+            1,
+            ".env.example must declare {key} exactly once"
+        );
+        assert_eq!(
+            env_assignment_count(&local_example, key),
+            1,
+            ".env.local.example must declare {key} exactly once"
+        );
+    }
+    Ok(())
+}
+
+/// How often an example declares `key`: as an assignment, or as a placeholder with no value yet (`# KEY=`),
+/// for a setting is never blank.
+fn env_assignment_count(contents: &str, key: &str) -> usize {
+    let prefix = format!("{key}=");
+    contents
+        .lines()
+        .filter(|line| line.trim_start_matches("# ").starts_with(&prefix))
+        .count()
+}
+
+fn env_assignment<'a>(contents: &'a str, key: &str) -> Option<&'a str> {
+    let prefix = format!("{key}=");
+    contents.lines().find_map(|line| line.strip_prefix(&prefix))
+}
+
+#[test]
+fn foundation_baseline_migration_set_is_complete() -> TestResult {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let migration_dir = root.join("migrations");
+    // SQLx remains the SSOT for the complete migration set.
+    let migrations = FOUNDATION_BASELINE_MIGRATIONS
+        .iter()
+        .map(|name| {
+            let path = migration_dir.join(name);
+            assert!(
+                path.is_file(),
+                "launch baseline migration is missing: {name}"
+            );
+            path
+        })
+        .collect::<Vec<_>>();
+    let mut digest = Sha256::new();
+    for path in migrations {
+        let name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .ok_or("migration filename is not UTF-8")?;
+        digest.update(name.as_bytes());
+        digest.update([0]);
+        digest.update(fs::read(path)?);
+        digest.update([0]);
+    }
+    let mut actual = String::with_capacity(64);
+    for byte in digest.finalize() {
+        write!(&mut actual, "{byte:02x}")?;
+    }
+    // Baseline hash. Rebased 2026-07-20 (three reviewed edits to migration 0001/0002):
+    // (1) removed pg_dump's set_config('search_path','',false) — broke sqlx's
+    //     _sqlx_migrations bookkeeping (42P01);
+    // (2) CREATE SCHEMA catalog/serving_postgis -> IF NOT EXISTS — the Compose
+    //     bootstrap pre-creates them, so the non-idempotent form hit 42P06.
+    // (3) removed COMMENT ON EXTENSION postgis — a superuser-only op the
+    //     least-privilege foundation_migrator cannot run (42501 on the Compose
+    //     path). The extension COMMENT now lives once in the superuser bootstrap.
+    // All behaviour-preserving; verified all 4 apply on live PG17 (bare + pre-seeded).
+    assert_eq!(
+        actual, "be6d934eca79848c2c60259df368b6232ba663705c5ef798e93313a949000caf",
+        "the launch migration baseline was edited without review"
+    );
+
+    Ok(())
+}
+
+#[test]
+fn additive_migrations_are_allowed_without_rewriting_the_baseline() -> TestResult {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let migration = root
+        .join("migrations")
+        .join("20260724000001_spatial_tile_publication.sql");
+    assert!(migration.exists());
+    let file_name = migration
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default();
+    assert!(file_name.starts_with("20260724000001_"));
+    assert!(read_normalized_sql(&migration)?.contains("vector_tile_runtime_manifest_pointer"));
+    Ok(())
+}
+
+/// Reads the whole migration directory, not one file.
+///
+/// This used to read `20260724000001_spatial_tile_publication.sql` alone. `20260730000001` replaced
+/// that file's promotion function with `CREATE OR REPLACE`, so the test kept passing while checking a
+/// body that no longer runs — and a later migration that dropped an invariant would still have passed
+/// as long as the superseded original mentioned it. Concatenating every migration means a superseding
+/// file satisfies the assertion and removing an invariant everywhere fails it.
+///
+/// `additive_migrations_are_allowed_without_rewriting_the_baseline` is what still pins the original
+/// file's identity, so nothing is lost by widening this one.
+#[test]
+fn spatial_publication_migration_keeps_the_transition_invariants_in_sql() -> TestResult {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut paths: Vec<PathBuf> = fs::read_dir(root.join("migrations"))?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|value| value == "sql"))
+        .collect();
+    paths.sort();
+    assert!(
+        paths.len() > 1,
+        "the migration directory must hold more than the baseline"
+    );
+    let mut migration = String::new();
+    for path in &paths {
+        migration.push_str(&read_normalized_sql(path)?);
+        migration.push('\n');
+    }
+    for invariant in [
+        "vector_tile_release_source_fields_check",
+        "vector_tile_release_validation_evidence_check",
+        "vector_tile_publication_unit_fallback_revision_check",
+        "vector_tile_runtime_manifest_unit_release_binding_fkey",
+        "vector_tile_build_job_result_snapshot_check",
+        "vector_tile_runtime_manifest_pointer_singleton_check",
+        "promote_vector_tile_runtime_manifest",
+        "vector tile runtime manifest compare-and-swap conflict",
+        "runtime manifest generation must increase",
+        "runtime manifest % is not a complete publication",
+        "runtime manifest % has a serving-generation gap",
+    ] {
+        assert!(
+            migration.contains(invariant),
+            "missing SQL invariant: {invariant}"
+        );
+    }
+    assert!(migration.contains("source_kind = 'static_pmtiles'"));
+    assert!(migration.contains("non-release-addressed static PMTiles source"));
+    assert!(migration.contains("format('%s-%s', unit.unit_key, release.id)"));
+    assert!(migration.contains("the first runtime publication must be dynamic PostGIS"));
+    assert!(migration.contains("static PMTiles must use the currently selected data revision"));
+    assert!(migration.contains(
+        "vector_tile_publication_unit_key_check CHECK (unit_key ~ '^[A-Za-z][A-Za-z0-9_-]{0,127}$')"
+    ));
+    assert!(migration.contains(
+        "vector_tile_release_layer_id_check CHECK (layer_id ~ '^[A-Za-z][A-Za-z0-9_-]{0,127}$')"
+    ));
+    assert!(migration.contains("vector_tile_release_route_check"));
+    assert!(migration.contains("vector_tile_release_layer_source_layer_check"));
+    assert!(migration.contains(
+        "vector_tile_release_layer_release_source_layer_key UNIQUE (release_id, source_layer)"
+    ));
+    assert!(migration.contains("source_kind = 'dynamic_postgis'"));
+    Ok(())
+}
+
+#[test]
+fn foundation_baseline_contains_final_identity_and_storage_names() -> TestResult {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let migration_dir = root.join("migrations");
+    let schema =
+        read_normalized_sql(&migration_dir.join("20260719000001_foundation_platform_schema.sql"))?;
+    let constraints = read_normalized_sql(
+        &migration_dir.join("20260719000002_foundation_platform_constraints.sql"),
+    )?;
+    let foreign_keys = read_normalized_sql(
+        &migration_dir.join("20260719000004_foundation_platform_foreign_keys.sql"),
+    )?;
+    let indexes =
+        read_normalized_sql(&migration_dir.join("20260719000003_foundation_platform_indexes.sql"))?;
+
+    assert!(schema.contains("CREATE SCHEMA IF NOT EXISTS catalog"));
+    assert!(schema.contains("CREATE EXTENSION IF NOT EXISTS postgis"));
+    assert!(schema.contains("foundation-platform-lakehouse-prod"));
+    assert!(schema.contains("foundation-platform.spark_run_summary.v1"));
+    assert!(schema.contains("foundation_platform.%"));
+    assert!(schema.contains("reviewer_principal_id"));
+    assert!(schema.contains("applied_by_principal_id"));
+    assert!(constraints.contains("industrial_complex_pkey"));
+    assert!(indexes.contains("industrial_complex_active_official_code_idx"));
+    assert!(foreign_keys.contains("normalization_proposal_review_proposal_id_fkey"));
+
+    Ok(())
+}
+
+#[test]
+fn migrations_run_within_migrator_privileges_only() -> TestResult {
+    // The sqlx migrations run as the least-privilege `foundation_migrator`
+    // (NOSUPERUSER) on the real Compose deploy. Owner/superuser-only statements
+    // silently pass the postgres-integration CI — which runs migrations as a
+    // superuser — but fail the actual least-privilege path: `COMMENT ON EXTENSION
+    // postgis` raised `42501 must be owner of extension postgis`. Extension, role,
+    // and system lifecycle belong to the privileged bootstrap
+    // (infra/compose/*.sql), never a migration. This guard makes that class of
+    // drift mechanically impossible to reintroduce.
+    //
+    // Each needle maps to a privilege the migrator role provably lacks.
+    const FORBIDDEN: &[(&str, &str)] = &[
+        (
+            "COMMENT ON EXTENSION",
+            "extension COMMENT is owner-only (42501) — set it in the superuser bootstrap",
+        ),
+        ("ALTER EXTENSION", "ALTER EXTENSION is owner-only"),
+        ("ALTER SYSTEM", "ALTER SYSTEM is superuser-only"),
+        (
+            "CREATE ROLE",
+            "role lifecycle belongs to the bootstrap, not a migration",
+        ),
+        (
+            "ALTER ROLE",
+            "role lifecycle belongs to the bootstrap, not a migration",
+        ),
+        (
+            "DROP ROLE",
+            "role lifecycle belongs to the bootstrap, not a migration",
+        ),
+    ];
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut migrations = fs::read_dir(root.join("migrations"))?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("sql"))
+        .collect::<Vec<_>>();
+    migrations.sort();
+
+    for path in &migrations {
+        let name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default();
+        // Executable DDL only: drop full-line SQL comments so a migration's own
+        // explanatory prose (which may name a forbidden phrase) is never matched.
+        let statements = fs::read_to_string(path)?
+            .lines()
+            .map(|line| {
+                if line.trim_start().starts_with("--") {
+                    ""
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            .to_ascii_uppercase();
+
+        for (needle, why) in FORBIDDEN {
+            assert!(
+                !statements.contains(needle),
+                "{name} contains migrator-forbidden `{needle}` — {why}"
+            );
+        }
+        // CREATE EXTENSION is tolerated ONLY in the idempotent `IF NOT EXISTS`
+        // form — a no-op when the superuser bootstrap already provisioned it.
+        for (idx, _) in statements.match_indices("CREATE EXTENSION") {
+            assert!(
+                statements[idx..].starts_with("CREATE EXTENSION IF NOT EXISTS"),
+                "{name} has a non-idempotent CREATE EXTENSION — use CREATE EXTENSION IF NOT EXISTS \
+                 (postgis install is superuser-only; the migrator only tolerates the no-op form)"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn read_normalized_sql(path: &std::path::Path) -> Result<String, std::io::Error> {
+    fs::read_to_string(path)
+        .map(|contents| contents.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Reads a path relative to the **area** root, `platforms/foundation-platform`.
+///
+/// It was named `read_repo_file`, which reads as the repository root. Sibling tests do resolve
+/// against the repository root, so the two conventions sit side by side and the wrong name made
+/// this file's paths look like repository paths — `scripts/deploy/...` here is
+/// `scripts/deploy/...`, a different file from the one at the root.
+fn read_area_file(relative: &str) -> Result<String, std::io::Error> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    fs::read_to_string(root.join(relative))
+}
+
+fn assert_versioned_apt_installs(dockerfile: &str, contents: &str) {
+    let mut install_continuation = false;
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if let Some(packages) = trimmed
+            .split_once("apt-get install -y --no-install-recommends")
+            .map(|(_, packages)| packages)
+        {
+            install_continuation = trimmed.ends_with('\\');
+            assert_versioned_packages(dockerfile, packages);
+        } else if install_continuation {
+            if trimmed.starts_with("&&") {
+                install_continuation = false;
+            } else {
+                assert_versioned_packages(dockerfile, trimmed);
+                install_continuation = trimmed.ends_with('\\');
+            }
+        }
+    }
+}
+
+fn assert_versioned_packages(dockerfile: &str, packages: &str) {
+    for package in packages.trim_end_matches('\\').split_whitespace() {
+        assert!(
+            package.contains('=') || package.starts_with("/tmp/"),
+            "{dockerfile} installs an unversioned apt package: {package}"
+        );
+    }
+}

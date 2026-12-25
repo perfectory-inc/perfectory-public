@@ -19,10 +19,10 @@ rules:
         - /**/*.mjs
       exclude:
         # The verifiers.
-        - /**/crates/technical/foundation-identity-token/src/lib.rs
+        - /**/crates/foundation-identity-token/src/lib.rs
         - /**/crates/identity-oidc-keys/src/lib.rs
         - /**/crates/product-identity-infrastructure/src/jwks_cache.rs
-        - /**/apps/web/lib/oidc.ts
+        - /**/web/lib/oidc.ts
         # The staff console's sign-in: openidconnect fetches the key set once per sign-in, never per request.
         - /**/dawneer/server/src/oidc.rs
         - "**/tests/**"

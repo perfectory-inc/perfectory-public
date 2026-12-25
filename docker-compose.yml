@@ -1,0 +1,17 @@
+# The one build of the runtime image (foundation-api and foundation-migrate). The release build
+# (scripts/deploy/foundation-release-build.py) reads it; nothing starts it from here: e2e/compose.yml runs the
+# image a release ships, and infra/aws is where it runs.
+x-log-cap: &log-cap
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
+services:
+  foundation-api:
+    logging: *log-cap
+    image: foundation-platform-runtime:local
+    mem_limit: 512m
+    build:
+      context: .
+      dockerfile: apps/foundation-api/Dockerfile

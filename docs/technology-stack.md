@@ -47,13 +47,13 @@ Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드�
 | Relational database | PostgreSQL — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | 모노레포 전역 규칙. 모든 Compose DB 이미지 통일 |
 | Spatial database | PostGIS on PostgreSQL — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Foundation/Gongzzang/tile proof Compose 통일 |
 | Cache | Valkey (Redis protocol) — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | 모든 앱 Compose 통일 |
-| Edge 게이트웨이(데이터 전달) | Cloudflare Workers(module Worker, Wrangler) — 이름·호스트·캐시 헤더·CPU 한도는 [r2-connections.contract.json](../platforms/foundation-platform/config/r2-connections.contract.json) 만 소유 | 타일·by-PNU·프로필·지도 편집 Worker 가 비공개 R2 를 읽어 낸다. 실행 중 |
-| CDN 앞문 | Amazon CloudFront(별도 AWS 계정, OpenTofu `hashicorp/aws`) — 문·캐시 정책·예산은 [cdn-front-door.contract.json](../platforms/foundation-platform/config/cdn-front-door.contract.json) 만 소유 | 한국 방문자가 읽는 문(타일·카탈로그·건물·단가·프로필·API)을 서울 엣지에서 받고 원점 Worker 의 `Cache-Control` 을 따른다. 실행 중 |
+| Edge 게이트웨이(데이터 전달) | Cloudflare Workers(module Worker, Wrangler) — 이름·호스트·캐시 헤더·CPU 한도는 [r2-connections.contract.json](../config/r2-connections.contract.json) 만 소유 | 타일·by-PNU·프로필·지도 편집 Worker 가 비공개 R2 를 읽어 낸다. 실행 중 |
+| CDN 앞문 | Amazon CloudFront(별도 AWS 계정, OpenTofu `hashicorp/aws`) — 문·캐시 정책·예산은 [cdn-front-door.contract.json](../config/cdn-front-door.contract.json) 만 소유 | 한국 방문자가 읽는 문(타일·카탈로그·건물·단가·프로필·API)을 서울 엣지에서 받고 원점 Worker 의 `Cache-Control` 을 따른다. 실행 중 |
 | Object storage | Cloudflare R2, S3 API | `aws-sdk-s3` adapter. 출시 전에는 private 설정으로 production R2 공유; 이후 dev R2 분리. MinIO 미채택 |
-| Lakehouse compute | DuckDB(Rust 발행기 안) — 모든 변환과 조회·검사. Spark — Iceberg 표 유지보수뿐. DuckDB 가 R2 의 Bronze 와 Iceberg 를 읽는 확장(httpfs·avro·iceberg)은 실행 중 내려받지 않고 릴리스가 싣는다 — 판과 다이제스트는 [duckdb-extensions.contract.json](../platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json). 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Foundation lakehouse Compose |
-| 층 자료 임시 그룹 처리 | DuckDB — 정확한 crate 버전은 [Foundation Cargo workspace](../platforms/foundation-platform/Cargo.toml)가 소유 | 기존 Rust 정규화에 완전한 건물 그룹을 전달. 영속 원장 아님. 기존 Cargo 검증 경로에서 검사하며 운영 설치·실행은 별도 확인 |
+| Lakehouse compute | DuckDB(Rust 발행기 안) — 모든 변환과 조회·검사. Spark — Iceberg 표 유지보수뿐. DuckDB 가 R2 의 Bronze 와 Iceberg 를 읽는 확장(httpfs·avro·iceberg)은 실행 중 내려받지 않고 릴리스가 싣는다 — 판과 다이제스트는 [duckdb-extensions.contract.json](../contracts/lakehouse/duckdb-extensions.contract.json). 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Foundation lakehouse Compose |
+| 층 자료 임시 그룹 처리 | DuckDB — 정확한 crate 버전은 [Foundation Cargo workspace](../Cargo.toml)가 소유 | 기존 Rust 정규화에 완전한 건물 그룹을 전달. 영속 원장 아님. 기존 Cargo 검증 경로에서 검사하며 운영 설치·실행은 별도 확인 |
 | Unix 입력 파일 열기 | [rustix](https://github.com/bytecodealliance/rustix) — 버전은 Foundation Cargo workspace/lockfile 소유 | 파일 교체 중에도 no-follow·nonblocking open을 보장. 직접 syscall/OS 숫자 상수를 만들지 않음 |
-| Lakehouse table/catalog | Iceberg Spark runtime — 판은 [lakehouse-maintenance.contract.json](../platforms/foundation-platform/contracts/lakehouse/lakehouse-maintenance.contract.json) `aws.iceberg_version` 만 소유, R2 REST catalog 설정 | 자격증명 주입 시 실행; 기본 Compose는 shell |
+| Lakehouse table/catalog | Iceberg Spark runtime — 판은 [lakehouse-maintenance.contract.json](../contracts/lakehouse/lakehouse-maintenance.contract.json) `aws.iceberg_version` 만 소유, R2 REST catalog 설정 | 자격증명 주입 시 실행; 기본 Compose는 shell |
 | SQL transform | 발행기 안의 DuckDB — SQL 프레임워크는 두지 않는다 | 변환은 Dagster 파티션 + `code_version` |
 | Identity provider | Zitadel local image — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | local Compose만 실행 중; production provider/version 배선 미완료 |
 
@@ -62,7 +62,7 @@ Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드�
 §1이 런타임·툴체인 버전을 고정한다면 이 표는 **필요가 생겼을 때 무엇에 손을 뻗는지**를 고정한다.
 [AGENTS.md 해결 접근 순서](../AGENTS.md) 4·5항(오픈소스 우선, 커스텀은 마지막 수단)은 이미
 규칙으로 있었지만 **명단이 없었다.** 매번 스스로 찾아보라는 규칙은 지켜지지 않았고, 실제로
-`products/gongzzang/apps/web/lib/panel/panel-entry-view.tsx`에 error boundary를 직접
+`apps/gongzzang/web/lib/panel/panel-entry-view.tsx`에 error boundary를 직접
 구현한 클래스가 들어와 있다. 이 표가 그 빈자리다.
 
 | 이 필요가 생기면 | 이것을 쓴다 | 직접 만들면 생기는 일 |
@@ -72,7 +72,7 @@ Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드�
 | 모달·다이얼로그·시트를 여닫고 결과를 돌려받기 | [overlay-kit](https://github.com/toss/overlay-kit) | 화면마다 `isOpen` state와 콜백이 흩어지고, 오버레이 UI가 그것을 띄운 화면에 묶여 재사용이 안 된다 |
 | 화면 부품의 동작(초점, 자판, 화면 읽기, 여닫기)과 지도 위에서 몇 자리에 멈추는 아래 판 | [React Aria Components](https://github.com/adobe/react-spectrum), 멈추는 판만 [pure-web-bottom-sheet](https://github.com/viliket/pure-web-bottom-sheet) — 둘 다 [packages/ui](../packages/ui/README.md) 만 부르고 화면은 그 부품을 쓴다 | 손가락으로 끄는 일을 손으로 짜면 안쪽 스크롤과 다투고, 화면을 막지 않는 판에서 뒤의 지도가 안 만져진다 |
 | 노드·간선 그림(파이프라인 지도, 계보)과 그 자동 배치 | [@xyflow/react](https://github.com/xyflow/xyflow) 위에 [elkjs](https://github.com/kieler/elkjs)(layered) | 좌표를 손으로 계산하는 배치가 화면마다 생기고, 순환·떨어진 노드·단계 열 순서에서 조용히 틀린다 |
-| Iceberg 표에 데이터 스냅샷을 커밋(매니페스트·매니페스트 목록·커밋 본문·충돌 재적용) | [apache/iceberg-rust](https://github.com/apache/iceberg-rust)(`iceberg`·`iceberg-catalog-rest`·`iceberg-storage-opendal` 의 S3 만; 정확한 판은 [Foundation Cargo workspace](../platforms/foundation-platform/Cargo.toml)가 소유) — 발행기의 `lakehouse::data_commit` 하나만 부른다. 추가(append)만 한다. | Avro 매니페스트·순번·요약 집계·낙관적 커밋 재시도를 손으로 다시 만들게 된다. 읽기와 태그·가지 옮기기는 지금의 `iceberg_rest_catalog.rs`·`lakehouse::snapshot_scan` 그대로다 |
+| Iceberg 표에 데이터 스냅샷을 커밋(매니페스트·매니페스트 목록·커밋 본문·충돌 재적용) | [apache/iceberg-rust](https://github.com/apache/iceberg-rust)(`iceberg`·`iceberg-catalog-rest`·`iceberg-storage-opendal` 의 S3 만; 정확한 판은 [Foundation Cargo workspace](../Cargo.toml)가 소유) — 발행기의 `lakehouse::data_commit` 하나만 부른다. 추가(append)만 한다. | Avro 매니페스트·순번·요약 집계·낙관적 커밋 재시도를 손으로 다시 만들게 된다. 읽기와 태그·가지 옮기기는 지금의 `iceberg_rest_catalog.rs`·`lakehouse::snapshot_scan` 그대로다 |
 | JSON 문서를 JSON Schema(스키마 레지스트리의 draft 2020-12 파일)로 검증 | [jsonschema](https://github.com/Stranger6667/jsonschema)(Rust, MIT, 기본 기능 없이 — 원격·파일 참조를 읽지 않는다) — 넘겨받기 판정이 후보 문서마다 부른다. | `type`·`required`·`pattern`·`enum` 을 손으로 걷는 검사기가 생기고, `pattern` 의 ECMA-262 정규식과 `integer`(소수점 0 의 실수도 정수) 같은 규격의 구석에서 조용히 틀린다 |
 | 원천(공공 API·웹사이트)에 묻는 속도: 스로틀·시간 초과·끊긴 연결이면 늦추고 `Retry-After` 를 지킨다 | AWS SDK 적응형 재시도 모드의 CUBIC 토큰 버킷 — aws-smithy-runtime `1.16.2` 의 `client_rate_limiter.rs` 를 그대로 들여온 `foundation-provider-pace::ProviderRate`(Apache-2.0, 그 크레이트는 그 두 메서드를 공개하지 않는다). HTTP 답은 `outbound-http-infrastructure` 의 `execute_paced`·`record_response` 가 읽는다. | 원천마다 손으로 고른 고정 간격(500 ms·5 초·15 초)이 생기고, 그 숫자가 run 을 몇 시간 늘린다(2026-12-01 공매 6,212 초). semgrep 규칙 `collectors-wait-only-on-the-provider` 가 수집기의 `sleep` 을 거부한다 |
 | 원천 하나에 동시에 보내는 요청 수(AIMD) | [tower-resilience-core](https://github.com/joshrotenberg/tower-resilience) 의 `AimdController`(MIT/Apache-2.0, 기본 기능 없이) 위의 `foundation-provider-pace::InFlight` | 넓히고 줄이는 규칙을 레인마다 다시 짠다(법원경매의 옛 `Pace`) |
@@ -169,9 +169,9 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 - 새 버전 도입은 이 문서 갱신 → ADR/마이그레이션 → local/CI/staging 검증 → production rollout
   순서로 한다. Compose에 임의의 두 번째 버전을 추가하지 않는다.
 - Foundation의 환경/bucket policy는
-  [`runtime_environment.rs`](../platforms/foundation-platform/crates/lane/src/runtime_environment.rs)가 소유한다.
+  [`runtime_environment.rs`](../crates/lane/src/runtime_environment.rs)가 소유한다.
 
 ## 근거 파일
 
-- [`products/gongzzang/package.json`](../products/gongzzang/package.json), [`pnpm-lock.yaml`](../pnpm-lock.yaml)
-- [`platforms/foundation-platform/docker-compose.yml`](../platforms/foundation-platform/docker-compose.yml)
+- [`apps/gongzzang/package.json`](../apps/gongzzang/package.json), [`pnpm-lock.yaml`](../pnpm-lock.yaml)
+- [`docker-compose.yml`](../docker-compose.yml)

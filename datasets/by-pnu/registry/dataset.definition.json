@@ -1,0 +1,87 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "parcel-registry",
+  "aws_jobs": [
+    {
+      "id": "parcel_registry",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "Register the served cadastral edition's regions in silver.parcel_registry, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-parcel-registry, B4 of the Basin move): the regions the registry holds nothing for, smallest first, one region at a time, and then the readiness candidate's regions over silver.parcel_lineage. Its place ids are the place-id versions lane's (gold_place_id_versions_build); the host's cycle and its Spark place-id release are gone (W136, host retirement B2).",
+      "pipeline_graph_edges": [
+        "silver-parcel-boundary-to-silver-parcel-registry",
+        "silver-parcel-lineage-to-silver-parcel-registry",
+        "silver-land-forest-ledger-to-silver-parcel-registry",
+        "silver-parcel-lineage-run-to-silver-parcel-registry"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "silver-parcel-registry",
+      "type": "silver_table",
+      "title": "필지 ID 원장",
+      "description": "필지마다 바뀌지 않는 parcel_id 가 언제부터 언제까지 어떤 PNU 였는지를 쌓는다. 합병·분할은 새 ID, 번호만 바뀌면 같은 ID.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-parcel-boundary",
+      "to": "silver-parcel-registry",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/parcel_registry_stage.rs"
+      ]
+    },
+    {
+      "from": "silver-parcel-lineage",
+      "to": "silver-parcel-registry",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/parcel_registry_stage.rs"
+      ]
+    },
+    {
+      "from": "silver-land-forest-ledger",
+      "to": "silver-parcel-registry",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/parcel_registry_stage.rs"
+      ],
+      "description": "판에서 사라진 필지가 판 날짜 이후의 토지·임야대장에 없으면 공식 종료(retired), 있으면 missing 이다. 그 날짜의 대장이 들어오기 전 전진은 기다린다."
+    },
+    {
+      "from": "silver-parcel-lineage-run",
+      "to": "silver-parcel-registry",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/parcel_registry_stage.rs"
+      ],
+      "description": "계보의 도출 실행 표지: 묶음마다 가장 새 표지의 실행이 내놓은 행만 읽는다(parcel_lineage_stage::current_lineage)."
+    },
+    {
+      "from": "silver-parcel-registry",
+      "to": "gold-place-id-changelog",
+      "relation": "feeds",
+      "status": "disabled",
+      "via": [
+        "crates/foundation-publisher-silver/src/place_id_release_stage.rs"
+      ],
+      "description": "호스트 은퇴 B2(W136, 2026-12-15)로 Spark 발행을 지웠다. *_versions 쌍(gold_place_id_versions_build)이 넘겨받았다."
+    }
+  ]
+}

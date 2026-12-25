@@ -18,7 +18,7 @@ intelligence-platform/
 ```
 
 - 결과 표(`intelligence.document_*`)를 싣는 것은 Foundation 의 레인이다
-  ([정의](../foundation-platform/datasets/intelligence/documents/dataset.definition.json)).
+  ([정의](../../datasets/intelligence/documents/dataset.definition.json)).
 - 작업은 OpenAI 호환 주소(`MODEL_RUNTIME_BASE_URL`) 하나만 부른다. 엔진을 바꾸는 것은
   `config/model-runtime.contract.json` 의 `serving` 과 env 값이다. 로컬 모양은 `config/local-ollama.env.example`.
 - 실제 모델 호스트의 이름과 주소는 커밋하지 않는다.
@@ -26,6 +26,6 @@ intelligence-platform/
 시험(표준 라이브러리만 쓴다):
 
 ```bash
-cd platforms/intelligence-platform/jobs/document_text && python -m unittest discover -s tests
-python -m unittest discover -s platforms/intelligence-platform/jobs/model_runtime/tests
+cd apps/document-text && python -m unittest discover -s tests
+python -m unittest discover -s infra/ai-node/model_runtime/tests
 ```

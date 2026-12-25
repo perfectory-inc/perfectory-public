@@ -1,7 +1,7 @@
 # lychee — monorepo-wide internal-link checker (single config SSOT).
 #
 # Replaces gongzzang's Python markdown-link checker (retired: violated the
-# Rust-only tooling rule and only covered products/gongzzang). This gate now
+# Rust-only tooling rule and only covered apps/gongzzang). This gate now
 # validates internal links across ALL areas — products/, platforms/, and root
 # docs — so broken relative links (moved workflows, renamed migrations,
 # relocated docs) cannot rot undetected outside gongzzang.

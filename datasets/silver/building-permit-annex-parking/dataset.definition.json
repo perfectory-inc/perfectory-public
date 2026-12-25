@@ -1,0 +1,84 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "silver-refresh-building-permit-annex-parking",
+  "assets": [
+    {
+      "id": "silver-building-permit-annex-parking",
+      "type": "silver_table",
+      "title": "건축인허가 부설주차장",
+      "description": "허가가 확보한 부설주차장 지번마다 한 행: 지번, 지목, 관련지번, 관리허가대장PK. 허가 하나에 행이 여럿이라 행 글자의 SHA-256 이 키다. 원문 12칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 행의 PNU 로 필지 문서의 목록 하나로 싣는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "datasets/silver/building-permit-annex-parking/hub-building-permit-annex-parking-source-objects.json"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "source-building-hub-bulk",
+      "to": "silver-building-permit-annex-parking",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "export-building-permit-annex-parking-silver-handoff",
+        "run-silver-refresh"
+      ],
+      "source_slugs": [
+        "hubgokr__building_permit_annex_parking"
+      ],
+      "description": "건축인허가 부설주차장(mart_kcy_11) 12칸을 행마다 새 행·사라진 행만 append-only Silver 로 쌓는다.",
+      "pnu_resolution": "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, standard_pnu_from_hub_register_codes), not a raw provider code; an annex parcel since merged, split or recoded reaches its place through the one place-id bridge, not a rule of each consumer"
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "silver-building-permit-annex-parking",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it composes each PNU through the 시군구 crosswalk (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-sigungu-crosswalk",
+      "to": "silver-building-permit-annex-parking",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at its head."
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "silver-building-permit-annex-parking",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-silver/src/sigungu_crosswalk.rs"
+      ],
+      "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from it."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "silver_refresh_building_permit_annex_parking",
+      "dagster_group": "silver",
+      "started_by": "inputs",
+      "description": "Silver refresh of the 건축인허가 부설주차장 lane `building-permit-annex-parking` : pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_permit_annex_parking already records it or a newer one (`unchanged`), export it, compare it, in the publisher's DuckDB, with the table's current rows in one bucket and append to main only the rows it has not held and a removal marker per row it no longer holds (each row keyed by its SHA-256: one permit holds several annex rows) (lane contract compare.content_columns), and read it back (`changed`). One release per run; 59K rows. Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "pipeline_graph_edges": [
+        "source-building-hub-bulk-to-silver-building-permit-annex-parking",
+        "silver-legal-dong-code-change-to-silver-building-permit-annex-parking",
+        "silver-sigungu-crosswalk-to-silver-building-permit-annex-parking",
+        "silver-legal-dong-code-to-silver-building-permit-annex-parking"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, a gap that is accepted, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed once, on its first load.)"
+      }
+    }
+  ]
+}
