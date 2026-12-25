@@ -286,23 +286,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/organizations/{organization_id}/listing-activity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 사무소나 사업자의 매물에 누가 무엇을 했나. 마지막에 한 일부터. 그 대표만 본다. */
-        get: operations["listingActivity"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/organizations/{organization_id}/listing-counts": {
         parameters: {
             query?: never;
@@ -889,37 +872,6 @@ export interface components {
             /** @description 회사째 넘긴다. 매매만. */
             whole_company?: boolean;
         } & (unknown & unknown & unknown & unknown & unknown);
-        /** @description 매물의 한 판. */
-        ListingActivity: {
-            /** @description 한 일(`create`, `edit`, `submit`, `close`, 담당을 넘긴 `reassign` …). 이 기록 전의 판은 null. */
-            action: string | null;
-            /**
-             * Format: uuid
-             * @description 매물.
-             */
-            listing_id: string;
-            /** @description 이 판이 남긴 것: 밖에 나와 있나. */
-            publication: components["schemas"]["Publication"];
-            /**
-             * Format: date-time
-             * @description 쓴 때.
-             */
-            recorded_at: string;
-            /** @description 고치는 중인 것. */
-            revision: components["schemas"]["Revision"];
-            /**
-             * Format: int32
-             * @description 판.
-             */
-            version: number;
-            /** @description 무엇으로 썼나: `representative`, `broker`, `assistant`, `business`, `staff`, `system`. 이 기록 전의 판은 null. */
-            written_as: string | null;
-            /**
-             * Format: uuid
-             * @description 쓴 회원. 직원과 시스템이 쓴 판과 이 기록 전의 판은 null.
-             */
-            written_by: string | null;
-        };
         /** @description 매물 하나를 두고 직원이 보는 것과 할 수 있는 일. */
         ListingCase: {
             /** @description 결정할 수 있는 일과, 지금 못 하면 그 까닭. */
@@ -1189,42 +1141,6 @@ export interface components {
             title_deed: boolean;
             /** @description 아직 가리지 않은 서류가 있다. */
             unpainted: boolean;
-        };
-        /** @description One page of a list. */
-        Page_ListingActivity: {
-            /** @description 이 쪽의 줄. */
-            items: {
-                /** @description 한 일(`create`, `edit`, `submit`, `close`, 담당을 넘긴 `reassign` …). 이 기록 전의 판은 null. */
-                action: string | null;
-                /**
-                 * Format: uuid
-                 * @description 매물.
-                 */
-                listing_id: string;
-                /** @description 이 판이 남긴 것: 밖에 나와 있나. */
-                publication: components["schemas"]["Publication"];
-                /**
-                 * Format: date-time
-                 * @description 쓴 때.
-                 */
-                recorded_at: string;
-                /** @description 고치는 중인 것. */
-                revision: components["schemas"]["Revision"];
-                /**
-                 * Format: int32
-                 * @description 판.
-                 */
-                version: number;
-                /** @description 무엇으로 썼나: `representative`, `broker`, `assistant`, `business`, `staff`, `system`. 이 기록 전의 판은 null. */
-                written_as: string | null;
-                /**
-                 * Format: uuid
-                 * @description 쓴 회원. 직원과 시스템이 쓴 판과 이 기록 전의 판은 null.
-                 */
-                written_by: string | null;
-            }[];
-            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
-            next_page_token: string | null;
         };
         /** @description One page of a list. */
         Page_ListingView: {
@@ -2248,43 +2164,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListingView"];
-                };
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    listingActivity: {
-        parameters: {
-            query?: {
-                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
-                page_size?: number;
-                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
-                page_token?: string;
-            };
-            header?: never;
-            path: {
-                /** @description 사무소나 사업자. */
-                organization_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 한 쪽. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Page_ListingActivity"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */

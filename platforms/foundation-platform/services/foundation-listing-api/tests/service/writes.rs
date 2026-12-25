@@ -371,22 +371,14 @@ async fn an_assistants_listing_is_the_representatives() -> TestResult {
         assert_eq!(owner(theirs).await?, (Some(representative), Some(assistant), "assistant".to_owned()));
         stage.edit(assistant, theirs, &land()).await?.ok()?;
 
-        // Every version names its writer, to the representative alone; a page goes on after the one before.
-        let uri = format!("/v1/organizations/{office}/listing-activity?page_size=2");
-        for who in [assistant, broker] {
-            assert_eq!(stage.get(As::Member(who), &uri).await?.refused(), (403, "not_its_representative"));
-        }
-        let first = stage.get(As::Member(representative), &uri).await?.ok()?;
-        let did = |page: &Value| -> Vec<(String, String)> {
-            let items = page["items"].as_array().into_iter().flatten();
-            items.map(|item| (item["action"].to_string(), item["written_by"].to_string())).collect()
-        };
-        let by = json!(assistant).to_string();
-        assert_eq!(did(&first), [("\"edit\"".to_owned(), by.clone()), ("\"create\"".to_owned(), by.clone())]);
-        let token = first["next_page_token"].as_str().ok_or("no next page")?;
-        let second = stage.get(As::Member(representative), &format!("{uri}&page_token={token}")).await?.ok()?;
-        assert_eq!(did(&second), [("\"create\"".to_owned(), by)]);
-        assert_eq!(second["next_page_token"], Value::Null);
+        // Every version keeps who wrote it and what they did.
+        let did: Vec<(String, Uuid)> = sqlx::query_as(
+            "SELECT action, written_by FROM listing.listing_version WHERE listing_id = $1 ORDER BY version",
+        )
+        .bind(theirs)
+        .fetch_all(&stage.admin)
+        .await?;
+        assert_eq!(did, [("create".to_owned(), assistant), ("edit".to_owned(), assistant)]);
         Ok(())
     })
     .await

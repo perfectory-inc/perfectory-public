@@ -17,7 +17,6 @@ use sqlx::{
     PgPool,
 };
 
-mod activity;
 pub mod audit;
 mod charge;
 mod co_brokerage;
