@@ -751,7 +751,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(lines[-2], {"lanes": len(CONTRACT["collect"]["lanes"]), "unproven": [never], "stopped": [idle]})
         self.assertNotRegex(prod_check.lanes_unproven.QUERY.lower(), r"mutation|subscription")
 
-    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2", jobs=()):
+    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2", jobs=(),
+               added="AddDynamicPartitionSuccess"):
         sent = []
 
         def urlopen(request, timeout):
@@ -770,6 +771,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                          {"jobNames": ["other_job"], "opVersion": "other"}]}
                          for n in range(holders)]
                 return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": nodes}}}).encode())
+            if payload["query"] == prod_check.ADD_PARTITION_MUTATION:
+                return Answer(json.dumps({"data": {"addDynamicPartition": {"__typename": added}}}).encode())
             return Answer(json.dumps({"data": {"launchRun": answer or {"__typename": "LaunchRunSuccess", "run": {
                 "runId": "r9", "jobName": "lineage_stewardship_job", "status": "QUEUED"}}}}).encode())
 
@@ -967,6 +970,29 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                             {"job": "address"}, {"lane": "lineage_stewardship"}):
                 code, _, sent = self.launch({**args, **refused}, jobs=(job, f"{lane}_address"))
                 self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
+
+    def test_one_provider_file_is_received_without_a_plan(self):
+        lane, release = "vworld_dataset_sweep", "20991231DS99991-997-20990403"
+        job = f"{lane}_files_job"
+        args = {"lane": lane, "job": "files_job", "release": release, "reason": "read one file of the past first"}
+        for added in ("AddDynamicPartitionSuccess", "DuplicateDynamicPartitionError"):
+            code, _, sent = self.launch(args, jobs=(job,), added=added)
+            self.assertEqual(code, 0, added)
+            add, launched = sent[-2:]
+            self.assertEqual((add["query"], add["variables"]), (prod_check.ADD_PARTITION_MUTATION, {
+                "repository": {"repositoryLocationName": "location-0", "repositoryName": "__repository__"},
+                "set": f"{lane}_files", "partition": release}))
+            params = launched["variables"]["params"]
+            self.assertEqual(params["selector"]["jobName"], job)
+            tags = {tag["key"]: tag["value"] for tag in params["executionMetadata"]["tags"]}
+            self.assertEqual((tags[prod_check.PARTITION_TAG], tags["dagster/max_retries"]), (release, "0"))
+            self.assertIn("dagster/max_runtime", tags)
+        code, _, sent = self.launch(args, jobs=(job,), added="UnauthorizedError")
+        self.assertEqual((code, sent[-1]["query"]), (prod_check.FAILED, prod_check.ADD_PARTITION_MUTATION))
+        for refused in ({"release": f"{release},x"}, {"release": 7}, {"job": "job"}, {"approved": True}, {"sido": "36"},
+                        {"lane": "building_hub_bulk_sweep"}):
+            code, _, sent = self.launch({**args, **refused}, jobs=(job,))
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
 
     def test_the_launch_check_launches_a_verifying_lane_for_its_one_sido_once_approved(self):
         # Coordinator 2026-12-19: after January's builds and bakes every verifying lane runs once for one 시도

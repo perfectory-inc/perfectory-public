@@ -12,6 +12,7 @@ use crate::{
     recording_ledger::RecordingLedger,
     seen::Seen,
     sources,
+    spec::Mode,
 };
 
 const LIST: &str = "/dtmk/dtmk_ntads_s002.do";
@@ -168,13 +169,53 @@ async fn a_name_the_contract_does_not_know_stops_the_list() -> anyhow::Result<()
     Ok(())
 }
 
+#[tokio::test]
+async fn of_the_past_files_only_the_yearly_tables_are_received() -> anyhow::Result<()> {
+    let (spec, _) = sources::named("vworld-dataset")?;
+    let mut dataset = spec.datasets["boundary_sido"].clone();
+    let Mode::Releases(prices) = &spec.datasets["land_individual_price"].mode else {
+        anyhow::bail!("not received by its releases");
+    };
+    let Mode::Releases(page_of) = &mut dataset.mode else {
+        anyhow::bail!("not received by its releases");
+    };
+    page_of.past.clone_from(&prices.past);
+    page_of.listed_from.clone_from(&prices.listed_from);
+    let site = MockServer::start().await;
+    let map = |number, edition| row(number, "SYNTHETIC.zip", 1, edition, "2099-01-10");
+    let table = |number, edition| {
+        map(number, edition)
+            .replace("<span class=\"shp\">SHP<", "<span class=\"csv\">CSV<")
+            .replace("<em>data</em>", "<em>전체데이터</em>")
+    };
+    page(
+        &site,
+        &[
+            table("1", "1990-12-31"),
+            table("2", "2019-11-26"),
+            table("3", "2024-08-02"),
+            map("4", "1990-12-31"),
+            // From here on, as before: whatever is listed, one without a day too.
+            map("5", "2026-02-10"),
+            map("6", "-"),
+        ],
+    )
+    .await;
+    let files = signed_in(&spec, &site)?.list(&dataset).await?;
+    let numbers: Vec<_> = files.iter().map(|file| file.id.as_str()).collect();
+    assert_eq!(numbers, ["30001-1", "30001-3", "30001-5", "30001-6"]);
+    Ok(())
+}
+
 #[test]
 fn every_dataset_is_received_by_its_releases() -> anyhow::Result<()> {
     let (spec, make) = sources::named("vworld-dataset")?;
     make.catalogue(&spec)?;
     assert!(spec.releases.is_some());
     for dataset in spec.datasets.values() {
-        dataset.releases()?;
+        if let Some(past) = &dataset.releases()?.past {
+            PastFiles::of(past)?;
+        }
     }
     Ok(())
 }

@@ -154,6 +154,24 @@ impl<'a> Bronze<'a> {
     /// # Errors
     /// The ledger or the store refuses.
     pub async fn file(&mut self, id: &str, bytes: Vec<u8>, _whole: Whole) -> anyhow::Result<()> {
+        self.edition(id, bytes, false).await
+    }
+
+    /// As [`Self::file`], an edition the provider had replaced before it was received. Its ledger row says so: it lands
+    /// after the ones that replaced it, and must not be read as the newest.
+    ///
+    /// # Errors
+    /// As [`Self::file`].
+    pub async fn earlier_file(
+        &mut self,
+        id: &str,
+        bytes: Vec<u8>,
+        _whole: Whole,
+    ) -> anyhow::Result<()> {
+        self.edition(id, bytes, true).await
+    }
+
+    async fn edition(&mut self, id: &str, bytes: Vec<u8>, earlier: bool) -> anyhow::Result<()> {
         let format = self.format_of(&bytes);
         let item = self.dataset.edition_id(id);
         let identity = self.identity(self.dataset.leaf(), format.extension());
@@ -162,7 +180,7 @@ impl<'a> Bronze<'a> {
             id: item.clone(),
         };
         let landed = self
-            .named_by_bytes(identity, bytes, format.content_type(), Some(file))
+            .named_by_bytes(identity, bytes, format.content_type(), Some(file), earlier)
             .await?;
         self.saw(&item, &landed.checksum_sha256, landed.run_id, landed.new)
             .await
@@ -177,7 +195,7 @@ impl<'a> Bronze<'a> {
         let item = format!("{}-{page:04}", self.dataset.leaf());
         let identity = self.identity(item.clone(), "json");
         let landed = self
-            .named_by_bytes(identity, answer, "application/json", None)
+            .named_by_bytes(identity, answer, "application/json", None, false)
             .await?;
         self.saw(&item, &landed.checksum_sha256, landed.run_id, landed.new)
             .await
@@ -223,8 +241,12 @@ impl<'a> Bronze<'a> {
         bytes: Vec<u8>,
         content_type: &str,
         provider_file: Option<ProviderFile>,
+        earlier: bool,
     ) -> anyhow::Result<Landed> {
         let named = |plan: &mut PublicDataBulkFilePlan| {
+            if earlier {
+                plan.request_params["earlier_edition"] = json!(true);
+            }
             let key = build_bronze_content_object_key(&plan.object_key, &plan.checksum_sha256);
             plan.object_key = key.with_context(|| {
                 format!("failed to content-qualify {}", plan.object_key.as_str())

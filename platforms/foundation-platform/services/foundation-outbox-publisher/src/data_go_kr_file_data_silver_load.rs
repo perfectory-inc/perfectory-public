@@ -293,8 +293,8 @@ impl Run {
                 continue;
             }
             let pass = self.pass(passes, stage, &file.table()).await?;
-            // A file kept beside the data as evidence is recorded with no rows: the plan owes it no more.
-            if file.recorded_without_rows(&planned.object_key)? {
+            // A file whose rows are not wanted is recorded with none: the plan owes it no more.
+            if file.recorded_without_rows(contract(&file.table())?, planned)? {
                 pass.add(stage, std::slice::from_ref(&planned.object_key), None)?;
                 editions.push(json!({"dataset": file.slug, "object": planned.object_key, "recorded_without_rows": true}));
                 continue;
