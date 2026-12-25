@@ -580,7 +580,8 @@ def current_tables(tables):
 def lakekeeper_declaration(documents, aws):
     """What the Lakekeeper catalog holds, from the graph: never a hand list.
 
-    - tables: the table nodes whose definition says `catalog: lakekeeper` (their component has switched);
+    - tables: the table nodes whose definition says `catalog: lakekeeper` (their component has switched), each written
+      by a lane, but one whose every feed is `disabled`: nothing loads it any more, and it is held for what it keeps;
     - lanes: per AWS lane (config/aws-platform.contract.json collect.lanes, its job's id), `select` on every
       such table one of its job's edges starts from, `write` on every such table its edges feed when the job
       is a table writer (dagster_group silver or gold): `write` names the table's load, one lane a table; and
@@ -599,6 +600,8 @@ def lakekeeper_declaration(documents, aws):
         if node["type"] not in ("silver_table", "gold_table") or not node.get("table_name"):
             raise DefinitionError(f"{node['id']}: only a Silver or Gold table lives in the Lakekeeper catalog")
     held = {node["id"]: node["table_name"] for node in marked}
+    fed = {node: {e.get("status") for e in graph["edges"] if e["to"] == node and e["relation"] == "feeds"} for node in held}
+    kept = {table for node, table in held.items() if fed[node] == {"disabled"}}
     lanes_of = (aws.get("collect") or {}).get("lanes") or {}
     baked = {node for lane in lane_index(documents)["lanes"] for node in lane["serving_nodes"]}
     lanes = {}
@@ -631,7 +634,7 @@ def lakekeeper_declaration(documents, aws):
                 grants[privilege] = sorted({*grants[privilege], *(current_of[t] for t in grants[privilege] if t in current_of)})
     held = {**held, **{f"{node}{CURRENT_SUFFIX}": current_of[table] for node, table in list(held.items()) if table in current_of}}
     written = {table for grants in lanes.values() for table in grants.get("write", [])}
-    unwritten = sorted(set(held.values()) - written)
+    unwritten = sorted(set(held.values()) - written - kept - {current_of[t] for t in kept if t in current_of})
     if unwritten:
         raise DefinitionError(f"{unwritten}: a table of the Lakekeeper catalog that no AWS lane writes; its load "
                               "moves with it (a lane in config/aws-platform.contract.json)")
