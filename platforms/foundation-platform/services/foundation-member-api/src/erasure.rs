@@ -389,11 +389,11 @@ pub struct EraseSettings {
 ///
 /// Each ends once its days (`$1`) are past: the rejoin checks by when the member left, the consents of a member who is
 /// gone once their leaving is that old (one who came back keeps theirs), the sign-ins and sign-outs by their own time,
-/// whoever left, and the papers
+/// whoever left, the reports of messages by their decision, or by their filing when none was made, and the papers
 /// ([`PAPERS`]: what this statement names, each with its file) of listings and business claims once every listing they
 /// are on has been closed that long and every claim naming them was decided that long ago (the claim and its decisions
 /// stay, naming the paper by id).
-pub const EXPIRIES: [(&str, &str); 4] = [
+pub const EXPIRIES: [(&str, &str); 5] = [
     (
         "rejoin_check",
         "DELETE FROM member.left_identity WHERE left_at < now() - make_interval(days => $1)",
@@ -422,6 +422,12 @@ pub const EXPIRIES: [(&str, &str); 4] = [
         "access_record",
         "DELETE FROM member.access_record WHERE recorded_at < now() - make_interval(days => $1)",
     ),
+    (
+        "dispute_record",
+        "DELETE FROM member.conversation_report r WHERE coalesce((SELECT d.decided_at \
+             FROM member.conversation_report_decision d WHERE d.report_id = r.report_id), r.reported_at) \
+             < now() - make_interval(days => $1)",
+    ),
 ];
 
 /// A closed listing's or a decided claim's papers (a title deed, an agent's power of attorney and seal certificate).
@@ -437,11 +443,31 @@ const PAPER_ROWS: [&str; 2] = [
 const LEFT_BEHIND: &str = "SELECT document_id, member_id, object_key FROM member.document \
      WHERE stored_at IS NULL AND recorded_at < now() - interval '1 day'";
 
-/// The photos of a conversation uploaded and never sent, a day old: none is sent past half of one
-/// ([`crate::conversation::photo`]).
-const NEVER_SENT: &str = "SELECT p.photo_id, coalesce(p.member_id, c.seeker_member_id) \
-     FROM member.conversation_photo p JOIN member.conversation c USING (conversation_id) \
-     WHERE p.message_id IS NULL AND p.recorded_at < now() - interval '1 day'";
+/// Whether the message `m` was taken back 30 days ago, and no report of it waits for its decision.
+macro_rules! long_unsent {
+    () => {
+        "(m.unsent_at < now() - interval '30 days' AND NOT EXISTS (SELECT FROM member.conversation_report r \
+          WHERE r.message_id = m.message_id AND NOT EXISTS (SELECT FROM member.conversation_report_decision d \
+              WHERE d.report_id = r.report_id)))"
+    };
+}
+
+/// The photos of a conversation no one will see: uploaded and never sent, a day old, for none is sent past half of one
+/// ([`crate::conversation::photo`]), and those of a message long taken back.
+const UNSEEN: &str = concat!(
+    "SELECT p.photo_id, coalesce(p.member_id, c.seeker_member_id) \
+     FROM member.conversation_photo p JOIN member.conversation c ON c.conversation_id = p.conversation_id \
+     LEFT JOIN member.conversation_message m ON m.message_id = p.message_id \
+     WHERE (p.message_id IS NULL AND p.recorded_at < now() - interval '1 day') OR ",
+    long_unsent!()
+);
+
+/// Deletes the messages long taken back, once their photos are gone.
+const UNSENT: &str = concat!(
+    "DELETE FROM member.conversation_message m WHERE ",
+    long_unsent!(),
+    " AND NOT EXISTS (SELECT FROM member.conversation_photo p WHERE p.message_id = m.message_id)"
+);
 
 /// Why the paper `d` waits for staff to paint it, if it does.
 macro_rules! waits_for {
@@ -520,10 +546,10 @@ async fn end_papers(
     Ok(ended)
 }
 
-/// Deletes the photos [`NEVER_SENT`] names, each one's files and then its row.
-async fn end_never_sent(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Result<()> {
-    let never_sent: Vec<(Uuid, Uuid)> = sqlx::query_as(NEVER_SENT).fetch_all(pool).await?;
-    for (photo_id, member_id) in never_sent {
+/// Deletes the photos [`UNSEEN`] names, each one's files and then its row, and then the messages of [`UNSENT`].
+async fn end_unsent(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Result<()> {
+    let unseen: Vec<(Uuid, Uuid)> = sqlx::query_as(UNSEEN).fetch_all(pool).await?;
+    for (photo_id, member_id) in unseen {
         papers
             .delete(Area::Said, member_id, Some(&photo_id.to_string()))
             .await?;
@@ -532,6 +558,7 @@ async fn end_never_sent(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Resul
             .execute(pool)
             .await?;
     }
+    sqlx::query(UNSENT).execute(pool).await?;
     Ok(())
 }
 
@@ -868,9 +895,9 @@ pub async fn end_past(
     end_papers(pool, papers, left_behind)
         .await
         .context("deleting the uploads that broke off")?;
-    end_never_sent(pool, papers)
+    end_unsent(pool, papers)
         .await
-        .context("deleting the photos never sent")?;
+        .context("deleting the photos never sent and the messages taken back")?;
     Ok(())
 }
 
@@ -930,6 +957,7 @@ mod tests {
             ("rejoin_check", 365),
             ("ownership_document", 30),
             ("access_record", 730),
+            ("dispute_record", 1095),
         ]));
         assert_eq!(
             given.ok().map(|all| all
@@ -940,7 +968,8 @@ mod tests {
                 ("rejoin_check", 365),
                 ("consent_record", 1095),
                 ("ownership_document", 30),
-                ("access_record", 730)
+                ("access_record", 730),
+                ("dispute_record", 1095)
             ])
         );
         assert!(

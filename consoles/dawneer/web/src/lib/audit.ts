@@ -158,6 +158,8 @@ export const ACTION_LABELS: Record<string, string> = {
   "staff.seller_contact_refused": "하루 한도를 넘어 매도자의 연락처를 못 봄",
   "staff.conversation_list": "대화 목록 봄",
   "staff.conversation_read": "대화의 글 봄",
+  "staff.conversation_report_read": "신고된 글 봄",
+  "staff.conversation_report_decide": "대화 신고 결정",
   "staff.claim_view": "인증 열어 봄",
   "staff.member_lookup": "회원 찾음",
   "staff.documents_read": "서류 목록 봄",
@@ -240,6 +242,7 @@ const MEMBER_OBJECT_LABELS: [RegExp, string][] = [
   [/^inquiry\./, "문의"],
   [/^staff\.sign_/, "직원"],
   [/^staff\.(deal|seller)_/, "의뢰"],
+  [/^staff\.conversation_report_/, "대화 신고"],
   [/^staff\.conversation_/, "대화"],
 ];
 

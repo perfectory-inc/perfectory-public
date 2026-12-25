@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{
     all_shown, as_written, brokerage, read, sealed, send, shut,
     store::{self, Move},
-    theirs, theirs_to_answer, words, write, Conversation, ConversationMessage,
+    theirs, theirs_to_answer, unsend, words, write, Conversation, ConversationMessage,
     ConversationMessages, MessagesQuery, NewMessage, ReadUpTo, Reader, Side, State as Standing,
     BEGUN_A_DAY,
 };
@@ -256,6 +256,29 @@ pub(crate) async fn say(
     Ok(Json(
         send(&state, writer, conversation_id, key(&headers)?, &new).await?,
     ))
+}
+
+/// 내가 쓴 글을 지운다. 보낸 지 24시간 안에만 되고, 사진까지 양쪽에서 바로 사라진다. 내용은 30일 동안 잠가 두고, 그 사이 상대가 신고하면 직원이 본다. 화면은 지우기 전에 이것을 한 줄로 알린다. 이미 지운 글이면 아무 일도 없다.
+#[utoipa::path(
+    delete,
+    path = "/v1/me/conversations/{conversation_id}/messages/{number}",
+    operation_id = "unsendMessage",
+    params(
+        ("conversation_id" = Uuid, Path, description = "대화."),
+        ("number" = i32, Path, description = "글의 순번."),
+    ),
+    responses(
+        (status = 204, description = "지웠다."),
+        (status = 404, description = "나의 대화가 아니거나(`no_such_conversation`), 내가 쓴 글이 아니다(`no_such_message`)."),
+        (status = 409, description = "보낸 지 24시간이 지났다(`unsend_too_late`)."),
+    )
+)]
+pub(crate) async fn unsay(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(message): Path<(Uuid, i32)>,
+) -> Answer<StatusCode> {
+    unsend(&state, Reader::Member(caller.member_id), message).await
 }
 
 /// 여기까지 읽었다. 이 대화의 알림도 읽은 것이 된다.

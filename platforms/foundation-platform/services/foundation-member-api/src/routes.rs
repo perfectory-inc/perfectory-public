@@ -116,6 +116,8 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(MemberEvenSuspended, routes!(conversation::http::read_up_to))
         .route(Member, routes!(conversation::http::start))
         .route(Member, routes!(conversation::http::say))
+        .route(Member, routes!(conversation::http::unsay))
+        .route(Member, routes!(conversation::report::file))
         .route_within(
             TAKES_A_PHOTO,
             Member,
@@ -164,6 +166,7 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
         .route(doors.deals.clone(), routes!(conversation::staff::messages))
         .route(doors.deals.clone(), routes!(conversation::photo::staffs))
         .route(doors.agents.clone(), routes!(conversation::staff::say))
+        .route(doors.agents.clone(), routes!(conversation::staff::unsay))
         .route_within(
             TAKES_A_PHOTO,
             doors.agents.clone(),
@@ -189,6 +192,17 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
         )
 }
 
+/// `api` with the routes of the staff who suspend a member, and decide the reports of messages; apart for the same reason.
+fn with_suspensions(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
+    let door = || doors.suspension.clone();
+    api.route(door(), routes!(suspension::suspend))
+        .route(door(), routes!(suspension::end))
+        .route(door(), routes!(conversation::report::waiting))
+        .route(door(), routes!(conversation::report::case))
+        .route(door(), routes!(conversation::report::picture))
+        .route(door(), routes!(conversation::report::decide))
+}
+
 /// Every route of the service.
 // One table: splitting it would only scatter the routes.
 #[allow(clippy::too_many_lines)]
@@ -199,6 +213,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         with_organizations(with_conversations(Api::new())),
         &staff_doors,
     );
+    let apart = with_suspensions(apart, &staff_doors);
     Ok(apart
         // A person who signed in, a member or not yet one.
         .route(SignedIn, routes!(me::standing))
@@ -328,8 +343,6 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             staff_doors.office,
             routes!(document::http::staff_of_member),
         )
-        .route(staff_doors.suspension.clone(), routes!(suspension::suspend))
-        .route(staff_doors.suspension, routes!(suspension::end))
         .route_within(
             ASKS_OTHERS,
             staff_doors.inquiry.clone(),

@@ -525,6 +525,7 @@ async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult
             ("rejoin_check", 365),
             ("ownership_document", 30),
             ("access_record", 730),
+            ("dispute_record", 1095),
         ]
         .map(|(kind, days)| (kind.to_owned(), days));
         erasure::end_past(&eraser, &kept, &keep).await?;
