@@ -6,6 +6,9 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { AskingBoard } from "../sell/asking-board";
 
+/** 의뢰에 적는 말의 길이. */
+export const NOTE_MAX = 500;
+
 /** 물음 하나와, 적은 답. */
 export type Question<Id extends string> = {
   readonly id: Id;

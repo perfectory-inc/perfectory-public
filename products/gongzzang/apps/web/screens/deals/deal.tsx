@@ -38,7 +38,7 @@ import { useWayOut } from "../me/way-out";
 import { useDay } from "../notifications/when";
 import { Lines, Photo } from "../talks/about";
 import { useShortName } from "../talks/who";
-import { mapOf } from "./buy";
+import { mapOf } from "./conditions";
 import { Refused, useDealing } from "./dealing";
 import { Got } from "./got";
 import { HowToContact } from "./how";

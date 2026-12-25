@@ -27,8 +27,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { dealNoticeQuery, dealQuery, useChangeDeal, useDeals, useNewDeal } from "@/lib/data/deals";
 import { type Area, areasQuery, isNamed, shortArea } from "@/lib/data/regions";
-import { writeFind } from "@/lib/listings/address";
-import { type ListingFilters, stopsOf } from "@/lib/listings/filters";
+import { stopsOf } from "@/lib/listings/filters";
 import { formatAreaRound } from "@/lib/listings/format";
 import { CATEGORIES } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
@@ -38,13 +37,13 @@ import { useBetween } from "../find/between";
 import { useWayOut } from "../me/way-out";
 import { Named } from "../sell/steps";
 import { areRead, Before } from "./before";
+import { isOpenBuy, mapOf } from "./conditions";
 import { useDealing } from "./dealing";
-import { Flow, type Question, useAt } from "./flow";
+import { Flow, NOTE_MAX, type Question, useAt } from "./flow";
 import { Firm, Money, MoneyLine, Who } from "./terms";
 
 const PURPOSES = ["own_use", "rental_income", "development", "undecided"] as const;
 type Category = (typeof CATEGORIES)[number];
-export const NOTE_MAX = 500;
 
 /** 찾는 것. 조건의 빈 칸은 「전체」예요. */
 type Want = {
@@ -99,23 +98,6 @@ const conditionsOf = ({ regions, categories, price, land, building }: Want): Dea
     building_area_max_m2: building.max ?? null,
   }),
 });
-
-/** 의뢰의 조건으로 거른 지도. 지역은 지도가 서 있는 자리라 거르지 않아요. */
-export function mapOf(of: DealConditions): string {
-  const range = (name: string, min?: number | null, max?: number | null): ListingFilters =>
-    min == null && max == null ? {} : { [name]: [min ?? undefined, max ?? undefined] };
-  const filters: ListingFilters = {
-    deal_type: ["sale"],
-    ...(of.categories?.length && { category: of.categories }),
-    ...range("sale_price_krw", of.price_min_krw, of.price_max_krw),
-    ...range("area_m2", of.land_area_min_m2, of.land_area_max_m2),
-    ...range("floor_area_m2", of.building_area_min_m2, of.building_area_max_m2),
-  };
-  return `${ROUTES.listings.index}?${writeFind(new URLSearchParams(), { filters })}`;
-}
-
-export const isOpenBuy = ({ side, status }: DealRequest): boolean =>
-  side === "buy" && (status === "received" || status === "working");
 
 /**
  * 공장 찾기 도움받기(`/me/help`). 찾고 있는 의뢰가 있으면 그 의뢰를 보여요. `?more` 는 하나 더, `?edit=` 는 그
