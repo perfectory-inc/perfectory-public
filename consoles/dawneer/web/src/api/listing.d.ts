@@ -150,6 +150,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/listings/{listing_id}/co-brokerage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 의뢰를 받는 중개법인과의 공동중개에 동의하거나 그만둔다. 공개된 중개 매물만 동의할 수 있고, 그만두기는 언제든 된다. 비공개로 바꾸면 저절로 그만둔 것이 된다. 매물의 내용은 그대로다. */
+        put: operations["agreeToCoBrokerage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/listings/{listing_id}/discard": {
         parameters: {
             query?: never;
@@ -161,6 +178,23 @@ export interface paths {
         put?: never;
         /** 고치던 것을 버린다. 공개된 판은 그대로고, 한 번도 공개한 적이 없으면 매물이 끝난다. */
         post: operations["discardListing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/listings/{listing_id}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 사무소가 받은 의뢰에 이 매물을 제안한다. 매물의 공동중개 동의도 같이 켜지며, 둘 다 되거나 둘 다 안 된다. 제안은 담당자만 보고, 이미 제안했으면 그대로다. */
+        post: operations["proposeListing"];
         delete?: never;
         options?: never;
         head?: never;
@@ -455,6 +489,11 @@ export interface components {
         Closing: {
             /** @description 까닭. */
             reason: components["schemas"]["CloseReason"];
+        };
+        /** @description 공동중개를 할까. */
+        CoBrokerage: {
+            /** @description 의뢰를 받는 중개법인과 이 매물을 공동중개한다. */
+            agreed: boolean;
         };
         /** @description 한 단지 안에 있는 매물의 수. */
         ComplexListingCount: {
@@ -903,6 +942,8 @@ export interface components {
             /** @description 부른 회원이 고칠 수 있나. 맡긴 매물은 맡긴 동안 읽기만 한다. 직원에게는 늘 거짓이다. */
             can_edit: boolean;
             closed_reason: null | components["schemas"]["ClosedReason"];
+            /** @description 중개사무소가 의뢰를 받는 중개법인과 이 매물을 공동중개하기로 했나. 직거래 매물이나 비공개 매물은 늘 거짓이다. */
+            co_brokerage: boolean;
             contract: null | components["schemas"]["ContractTerm"];
             hidden: null | components["schemas"]["Hidden"];
             /**
@@ -997,6 +1038,14 @@ export interface components {
             fingerprint: string;
             /** @description 직원끼리의 메모. 회원에게 가지 않는다. 기각 말고 신고의 결정에는 꼭 있어야 한다. */
             note?: string | null;
+        };
+        /** @description 받은 의뢰에 제안하기. */
+        NewProposal: {
+            /**
+             * Format: uuid
+             * @description 이 매물의 사무소가 받은 의뢰(`GET /v1/organizations/{organization_id}/deal-leads` 의 `lead_id`).
+             */
+            lead_id: string;
         };
         /** @description 신고에 적는 것. */
         NewReport: {
@@ -1778,6 +1827,42 @@ export interface operations {
             };
         };
     };
+    agreeToCoBrokerage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 매물. */
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoBrokerage"];
+            };
+        };
+        responses: {
+            /** @description 고친 매물(`state.co_brokerage`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingView"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     discardListing: {
         parameters: {
             query?: never;
@@ -1794,6 +1879,42 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description 버린 뒤의 매물. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingView"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    proposeListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 사무소의 매물. 공개된 매매 매물만 된다. */
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProposal"];
+            };
+        };
+        responses: {
+            /** @description 제안한 매물. */
             200: {
                 headers: {
                     [name: string]: unknown;

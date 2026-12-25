@@ -519,6 +519,27 @@ impl Stage {
 
     /// `member`'s request to have `listing` sold, as the member service writes it once they agreed to the terms.
     pub async fn asks_to_sell(&self, member: Uuid, listing: Uuid) -> TestResult<Uuid> {
+        self.asks(member, "plain", Some(listing)).await
+    }
+
+    /// `member`'s request to find them a place, of which the agent told `offices`: the lead of each.
+    pub async fn told_of(&self, member: Uuid, offices: &[Uuid]) -> TestResult<(Uuid, Vec<Uuid>)> {
+        let request = self.asks(member, "own_use", None).await?;
+        let mut leads = Vec::new();
+        for office in offices {
+            let lead = Uuid::now_v7();
+            sqlx::query("INSERT INTO member.deal_lead (lead_id, request_id, organization_id) VALUES ($1, $2, $3)")
+                .bind(lead)
+                .bind(request)
+                .bind(office)
+                .execute(&self.admin)
+                .await?;
+            leads.push(lead);
+        }
+        Ok((request, leads))
+    }
+
+    async fn asks(&self, member: Uuid, purpose: &str, listing: Option<Uuid>) -> TestResult<Uuid> {
         sqlx::query("INSERT INTO member.consent (consent_id, member_id, terms_id, given) VALUES ($1, $2, $3, true)")
             .bind(Uuid::now_v7())
             .bind(member)
@@ -529,12 +550,13 @@ impl Stage {
         sqlx::query(
             "INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, \
                  terms_id, idempotency_key, listing_id) \
-             VALUES ($1, $2, 1, 'plain', '{}', 'received', 1, $3, $1, $4)",
+             VALUES ($1, $2, 1, $5, '{}', 'received', 1, $3, $1, $4)",
         )
         .bind(request)
         .bind(member)
         .bind(TERMS)
         .bind(listing)
+        .bind(purpose)
         .execute(&self.admin)
         .await?;
         Ok(request)

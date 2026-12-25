@@ -463,6 +463,7 @@ fn listed(old: &Old, fields: Fields, before: Option<&Listing>, contract: &Contra
             body: fields.clone(),
             contract: contract.id.clone(),
             published_at: None,
+            co_brokerage: false,
             updated_at: old.updated_at,
         },
         |before| before.next(out, fields.clone()),

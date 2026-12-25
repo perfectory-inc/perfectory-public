@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::{
     http::{key, named, opened, sealed},
+    office::{self, StaffDealProposal},
     rules,
     store::{
         self, DealCandidate, DealMatch, Listed, ListingUnderContract, OtherDealRequest,
@@ -134,6 +135,10 @@ pub struct StaffDealRequest {
     pub other_requests: Vec<OtherDealRequest>,
     /// 보낸 매물과 회원이 중개를 맡긴 매물들, 새것부터.
     pub listings: Vec<StaffDealListing>,
+    /// 이름과 연락처를 빼고 알린 지역 중개사무소의 수.
+    pub offices_told: i64,
+    /// 알린 사무소들이 제안한 매물, 새것부터. 담당자가 보내야 회원에게 간다.
+    pub proposals: Vec<StaffDealProposal>,
     /// 있었던 일, 새것부터 200개까지.
     pub steps: Vec<DealStep>,
     /// 의뢰한 때.
@@ -174,9 +179,9 @@ pub struct StaffDealListing {
 // No `Debug`: a memo may name a person.
 #[derive(Serialize, ToSchema)]
 pub struct DealStep {
-    /// 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, listed 맡은 곳을 매물로 올림, contracted 매수자와 중개 계약함(`detail.starts_on`, `detail.ends_on`), `sale_signed` 매매 계약함(`detail.signed_on`, `detail.settle_on`), `sale_broken` 매매 계약이 깨짐, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`).
+    /// 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, listed 맡은 곳을 매물로 올림, `offices_told` 지역 중개사에게 알림(`detail.offices`: 이번에 새로 알린 사무소의 수), contracted 매수자와 중개 계약함(`detail.starts_on`, `detail.ends_on`), `sale_signed` 매매 계약함(`detail.signed_on`, `detail.settle_on`), `sale_broken` 매매 계약이 깨짐, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`).
     #[schema(
-        pattern = "^(asked|changed|assigned|called|sent|unsent|answered|seller_refused|listed|contracted|sale_signed|sale_broken|next_contact|memo|agreed|ended)$"
+        pattern = "^(asked|changed|assigned|called|sent|unsent|answered|seller_refused|listed|offices_told|contracted|sale_signed|sale_broken|next_contact|memo|agreed|ended)$"
     )]
     pub kind: String,
     /// 누가: `member`, `system`, 아니면 직원의 id(`assigned_to` 와 같은 값).
@@ -238,6 +243,8 @@ pub enum DealWork {
         /// 올린 매물.
         listing_id: Uuid,
     },
+    /// 활동지역이 의뢰의 지역과 겹치는 중개사무소에 이름과 연락처를 빼고 알린다. 사는 의뢰만. 이미 알린 사무소에는 다시 가지 않는다. 몇 곳에 새로 알렸는지는 `detail.offices` 이고, 0 이면 알릴 곳이 없었다.
+    OfficesTold {},
     /// 매수자와 중개 계약서를 썼다. 사는 의뢰만. 매도자의 계약은 매물에 적는다.
     Contracted {
         /// 시작일.
@@ -374,6 +381,7 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
     };
     let steps = store::steps(&mut reads, request_id, MOST_STEPS).await?;
     let other_requests = store::others(&mut reads, row.member_id, request_id).await?;
+    let proposals = office::proposed(&mut reads, request_id).await?;
     let disclosed = row.disclosed();
     // Opening asks S3 and KMS: no connection waits with it.
     drop(reads);
@@ -453,6 +461,8 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
                 answered_at: sent.answered_at,
             })
             .collect(),
+        offices_told: row.offices_told,
+        proposals,
         steps,
         created_at: row.created_at,
         ended_at: row.ended_at,
@@ -551,7 +561,7 @@ const fn buyers(row: &store::Row) -> Result<(), Reason> {
     }
 }
 
-/// 이 의뢰에 보낼 수 있는 매매 매물들, 새것부터: 중개법인이 맡은 매물(비공개 포함)과 직거래 매물(비공개 제외).
+/// 이 의뢰에 보낼 수 있는 매매 매물들, 새것부터: 중개법인이 맡은 매물(비공개 포함), 공동중개하기로 한 사무소의 매물과 직거래 매물(비공개 제외).
 #[utoipa::path(
     get,
     path = "/v1/staff/deal-requests/{request_id}/listings",
@@ -641,13 +651,14 @@ pub(crate) async fn send(
             };
             store::record(&mut tx, request_id, &step).await?;
             store::tell_member(&mut tx, "deal_listing_sent", request_id).await?;
+            office::tell_sent(&mut tx, request_id, listing_id).await?;
         }
     }
     tx.commit().await?;
     Ok(Json(whole(&state, &caller.staff_id, request_id).await?))
 }
 
-/// 담당자가 한 일을 적는다: 맡음, 전화, 거둠, 올림, 중개 계약, 매매 계약과 깨짐, 다음에 연락할 날, 메모, 끝냄.
+/// 담당자가 한 일을 적는다: 맡음, 전화, 거둠, 올림, 지역 중개사에게 알림, 중개 계약, 매매 계약과 깨짐, 다음에 연락할 날, 메모, 끝냄.
 #[utoipa::path(
     post,
     path = "/v1/staff/deal-requests/{request_id}/steps",
@@ -661,8 +672,9 @@ pub(crate) async fn send(
     responses(
         (status = 200, description = "적은 뒤의 의뢰.", body = StaffDealRequest),
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
+        (status = 403, description = "회원이 아직 다시 동의하지 않아 지역 중개사에게 알릴 수 없다(`consent_required`)."),
         (status = 404, description = "그런 의뢰가 없다."),
-        (status = 409, description = "끝난 의뢰거나(`request_ended`), 보낸 매물이나 이 의뢰의 매물이나 중개법인의 매물이 아니거나(`not_offered`), 다른 의뢰가 파는 매물이거나(`already_entrusted`), 맡지 않은 의뢰의 매매 계약이거나 하지 않은 계약이 깨졌다고 했거나(`wrong_stage`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`)."),
+        (status = 409, description = "끝난 의뢰거나(`request_ended`), 보낸 매물이나 이 의뢰의 매물이나 중개법인의 매물이 아니거나(`not_offered`), 다른 의뢰가 파는 매물이거나(`already_entrusted`), 맡지 않은 의뢰의 매매 계약이거나 하지 않은 계약이 깨졌다고 했거나 계약한 의뢰를 알리려 하거나(`wrong_stage`), 정지된 회원의 의뢰를 알리려 하거나(`member_suspended`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`)."),
         (status = 412, description = "그 사이 의뢰가 바뀌었다(`version_changed`)."),
         (status = 422, description = "메모나 날이 맞지 않거나, 사는 의뢰와 파는 의뢰를 바꾸어 적었다."),
         (status = 428, description = "`If-Match` 가 없다."),
@@ -756,6 +768,20 @@ async fn may_sign(
     }
 }
 
+/// Whether local offices may be told of `row`: it looks for a place to buy, and its member may be sent one.
+fn may_tell(row: &store::Row) -> Result<(), Reason> {
+    buyers(row)?;
+    if row.status == Status::Settling {
+        Err(Reason::WrongStage)
+    } else if row.must_agree_again().is_some() {
+        Err(Reason::ConsentRequired)
+    } else if row.suspended {
+        Err(Reason::MemberSuspended)
+    } else {
+        Ok(())
+    }
+}
+
 /// Does `what`, asked with `key`, to the open request `row`, for the staff member `agent`.
 // One arm a kind of work: splitting it would only scatter them.
 #[allow(clippy::too_many_lines)]
@@ -810,6 +836,14 @@ async fn take(
                 ..step("listed")
             };
             store::record(tx, request_id, &listed).await?;
+        }
+        DealWork::OfficesTold {} => {
+            may_tell(row)?;
+            let told = Step {
+                detail: json!({ "offices": office::tell(tx, request_id).await? }),
+                ..step("offices_told")
+            };
+            store::record(tx, request_id, &told).await?;
         }
         DealWork::Contracted { starts_on, ends_on } => {
             buyers(row)?;
