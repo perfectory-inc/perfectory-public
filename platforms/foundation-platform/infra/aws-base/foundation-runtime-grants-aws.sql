@@ -72,8 +72,7 @@ GRANT INSERT ON TABLE listing.validity_answer TO foundation_listing;
 GRANT SELECT ON TABLE member.buyer_wants TO foundation_listing;
 -- The photo uploads a member asked for, counted over a day (x-listing.photo_upload).
 GRANT SELECT, INSERT ON TABLE listing.photo_upload TO foundation_listing;
--- Its events were the catalog's outbox's until the listing service had its own: what it held there goes.
-REVOKE INSERT ON TABLE catalog.outbox_event FROM foundation_listing, foundation_listing_eraser;
+-- What it held in the catalog goes.
 REVOKE USAGE ON SCHEMA catalog FROM foundation_listing, foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
     listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,

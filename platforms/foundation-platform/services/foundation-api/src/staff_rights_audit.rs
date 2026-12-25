@@ -115,9 +115,11 @@ impl StaffRightsAudit {
     /// Takes what is new every hour, for as long as the service runs.
     pub async fn run(self) {
         let mut failed = 0;
+        let mut whole = true;
         loop {
-            let wait = match self.take().await {
+            let wait = match self.take(whole).await {
                 Ok(added) => {
+                    whole = false;
                     tracing::info!(added, "staff rights' record taken into the audit chain");
                     failed = 0;
                     EVERY
@@ -143,19 +145,23 @@ impl StaffRightsAudit {
         }
     }
 
-    /// Adds the rows the chain does not hold yet; answers how many.
-    async fn take(&self) -> anyhow::Result<usize> {
-        let newest = AuditEventFilter {
-            source: Some(SOURCE.to_owned()),
-            limit: 1,
-            ..AuditEventFilter::default()
+    /// Adds the rows the chain does not hold yet; answers how many. A start's first look reads the `whole` record: a
+    /// row recorded late keeps the moment it tells of, which lies before the chain's newest.
+    async fn take(&self, whole: bool) -> anyhow::Result<usize> {
+        let mut since = if whole {
+            DateTime::UNIX_EPOCH
+        } else {
+            let newest = AuditEventFilter {
+                source: Some(SOURCE.to_owned()),
+                limit: 1,
+                ..AuditEventFilter::default()
+            };
+            self.chain
+                .page(&newest)
+                .await?
+                .first()
+                .map_or(DateTime::UNIX_EPOCH, |event| event.occurred_at - BACK)
         };
-        let mut since = self
-            .chain
-            .page(&newest)
-            .await?
-            .first()
-            .map_or(DateTime::UNIX_EPOCH, |event| event.occurred_at - BACK);
         let mut added = 0;
         loop {
             let page = self.page(since).await?;
@@ -234,7 +240,7 @@ mod tests {
             "synthetic-reader".to_owned(),
             chain.clone(),
         )?;
-        assert_eq!(audit.take().await?, 2);
+        assert_eq!(audit.take(true).await?, 2);
         let appended = chain
             .appended
             .lock()
