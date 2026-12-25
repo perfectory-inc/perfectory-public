@@ -45,6 +45,13 @@
     "branchConcurrentLimit": 0,
     "prHourlyLimit": 0
   },
+  "cargo": {
+    "description": "Its lock maintenance is a branch of its own: one branch for every lock file held four Rust locks back because pnpm refused a day-old stylelint (2026-12-24).",
+    "lockFileMaintenance": {
+      "branchTopic": "cargo-lock-file-maintenance",
+      "commitMessageAction": "Cargo lock file maintenance"
+    }
+  },
   "enabledManagers": ["cargo", "npm", "github-actions", "custom.regex", "pip-compile", "terraform", "nvm"],
   "pip-compile": {
     "managerFilePatterns": ["/(^|/)requirements(-[a-z0-9-]+)?\\.txt$/"]
@@ -160,6 +167,12 @@
       "description": "Third-party actions are admitted by exact SHA in tools/github/selected-actions.json and the live Actions allowlist; that list moves first.",
       "matchManagers": ["github-actions"],
       "matchDepNames": ["Swatinem/rust-cache", "pnpm/action-setup"],
+      "enabled": false
+    },
+    {
+      "description": "cargo hakari writes these crates: their entries are other crates' dependencies, most named twice. Renovate asked cargo to move a version the entry before had already moved, so the cargo patch branch never finished its lock file (2026-11-22 to 12-25). Lock maintenance moves them; a security update passes this rule, because vulnerabilityAlerts enables it by force.",
+      "matchManagers": ["cargo"],
+      "matchFileNames": ["**/*-workspace-hack/Cargo.toml"],
       "enabled": false
     },
     {
