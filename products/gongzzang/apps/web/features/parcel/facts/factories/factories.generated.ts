@@ -15,6 +15,7 @@ export const ParcelFactoriesByPnuSchema = z.object({
       company_name: z.string().nullish(),
       complex_name: z.string().nullish(),
       products: z.string().nullish(),
+      representative_lot: z.boolean().nullish(),
     })),
   }),
   factory_total: z.number().int().nullish(),

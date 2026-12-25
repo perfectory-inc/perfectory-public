@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.parcel_factories_by_pnu",
-  "description": "A parcel's registered factories as 한국산업단지공단 전국등록공장현황 lists them: the newest edition's distinct factories whose 공장주소 resolved to the parcel, by 회사명, each in the provider's words (회사명, 단지명, 생산품), at most 50; factory_total counts them all.",
+  "description": "A parcel's registered factories as 한국산업단지공단 전국등록공장현황 lists them: the newest edition's distinct factories whose 공장주소 resolved to the parcel, by 회사명, each in the provider's words (회사명, 단지명, 생산품) and whether the parcel is only its address's representative lot, at most 50; factory_total counts them all.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -56,6 +56,13 @@
               "products": {
                 "type": [
                   "string",
+                  "null"
+                ]
+              },
+              "representative_lot": {
+                "description": "True when the building register gives the factory's road address several lots and this parcel is the one the official road address base names as the address's representative.",
+                "type": [
+                  "boolean",
                   "null"
                 ]
               }
