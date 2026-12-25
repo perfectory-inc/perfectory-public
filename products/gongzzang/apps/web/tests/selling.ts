@@ -6,6 +6,7 @@ import "@/screens/sell/address-step";
 import "@/screens/sell/check-step";
 import "@/screens/sell/edit-step";
 import "@/screens/sell/facility-step";
+import "@/screens/sell/hand-over";
 import "@/screens/sell/manage";
 import "@/screens/sell/papers";
 import "@/screens/sell/part-step";
@@ -132,6 +133,9 @@ export const held = (
       hidden: null,
       closed_reason: null,
       rejection_reason: null,
+      to_mend: [],
+      organization_id: null,
+      owner_member_id: "m",
       ...state,
     },
     address: ADDRESS,

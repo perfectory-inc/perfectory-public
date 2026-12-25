@@ -21,14 +21,23 @@ import { firstLacking, type Step } from "@/lib/listings/answers";
 import type { MemberAction, MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
-import { answersOf } from "@/lib/listings/schema";
+import { type Answers, answersOf } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
 import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
 import { townOf } from "../find/listing-card";
 import { useWayOut } from "../me/way-out";
 import { Answered } from "./answered";
-import { mainOf, nextOf, othersOf, STANDING_COLORS, standingOf, type Taking } from "./standing";
+import { usePeople, useRepresented } from "./in-charge";
+import {
+  mainOf,
+  mendsOf,
+  nextOf,
+  othersOf,
+  STANDING_COLORS,
+  standingOf,
+  type Taking,
+} from "./standing";
 import { photosOf, useAct } from "./use-act";
 
 /** 매물 하나를 고치고, 올리고, 내려요. 줄을 누르면 그 물음을 고쳐요. */
@@ -60,7 +69,8 @@ export function Manage({ held }: { readonly held: MyListing }): React.ReactEleme
   };
   const main = mainOf(held);
   const { side, rows } = othersOf(held);
-  const papers = main === "submitAgain";
+  // 고치라고 짚은 서류의 줄은 고칠 곳에 있어요.
+  const papers = main === "submitAgain" && !mendsOf(held).papers;
   return (
     <Panel
       title={t(titleOf(held))}
@@ -108,24 +118,12 @@ export function Manage({ held }: { readonly held: MyListing }): React.ReactEleme
           <Notes held={held} />
         </Stack>
       </PanelSection>
-      <PanelSection>
-        <Answered
-          answers={answers}
-          marks={marksOf(held, t("manage.recheck"), t("manage.scopeUnsaid"))}
-          {...(canChange(held) && { onGo: (step) => go(ROUTES.me.listingEdit(id, step)) })}
-        />
-      </PanelSection>
+      <By held={held} />
+      <Rows held={held} answers={answers} />
       {(rows.length > 0 || papers) && (
         <PanelSection>
           <List>
-            {papers && (
-              <ListRow
-                icon="document"
-                title={t("manage.papers")}
-                note={t("manage.papersWhat")}
-                onPress={press.submit}
-              />
-            )}
+            {papers && <PapersRow id={id} />}
             {rows.map((row) => (
               <ListRow
                 key={row}
@@ -137,6 +135,93 @@ export function Manage({ held }: { readonly held: MyListing }): React.ReactEleme
         </PanelSection>
       )}
     </Panel>
+  );
+}
+
+/** 답마다 한 줄. 직원이 짚은 곳이 있으면 그것부터, 나머지는 고치지 않아도 된다고 말해요. */
+function Rows({ held, answers }: { readonly held: MyListing; readonly answers: Answers }) {
+  const t = useTranslations("sell.manage");
+  const router = useRouter();
+  const { count, steps, papers } = mendsOf(held);
+  const { listing_id: id } = held.listing;
+  const here = { label: t("mendHere"), color: "red" } as const;
+  const onGo = canChange(held) && {
+    onGo: (step: Step) => router.push(ROUTES.me.listingEdit(id, step) as Route),
+  };
+  const rest = (
+    <Answered
+      answers={answers}
+      marks={marksOf(held, t("recheck"), t("scopeUnsaid"))}
+      only={(step) => !steps.includes(step)}
+      {...onGo}
+    />
+  );
+  if (count === 0) return <PanelSection>{rest}</PanelSection>;
+  return (
+    <>
+      <PanelSection title={t("mend", { count })}>
+        {steps.length > 0 && (
+          <Answered
+            answers={answers}
+            marks={Object.fromEntries(steps.map((step) => [step, here]))}
+            only={(step) => steps.includes(step)}
+            {...onGo}
+          />
+        )}
+        {papers && (
+          <List>
+            <PapersRow id={id} mark={here} />
+          </List>
+        )}
+      </PanelSection>
+      <PanelSection
+        title={t("rest")}
+        side={
+          <Text typography="caption" color="tertiary">
+            {t("restWhat")}
+          </Text>
+        }
+      >
+        {rest}
+      </PanelSection>
+    </>
+  );
+}
+
+/** 소유 확인 서류를 다시 내러 가요. */
+function PapersRow({ id, mark }: { readonly id: string; readonly mark?: ListRowProps["mark"] }) {
+  const t = useTranslations("sell.manage");
+  const router = useRouter();
+  return (
+    <ListRow
+      icon="document"
+      title={t("papers")}
+      note={t("papersWhat")}
+      onPress={() => router.push(ROUTES.me.listingPapers(id) as Route)}
+      {...(mark && { mark })}
+    />
+  );
+}
+
+/** 이 매물을 맡은 사람. 이름은 대표만 볼 수 있어서 대표에게만 보이고, 누르면 다른 사람에게 맡겨요. */
+function By({ held }: { readonly held: MyListing }) {
+  const t = useTranslations("sell.manage");
+  const router = useRouter();
+  const { organization_id, owner_member_id } = held.state;
+  const of = useRepresented().filter((mine) => mine.organization_id === organization_id);
+  const person = usePeople(of).get(owner_member_id ?? "");
+  if (!person) return null;
+  return (
+    <PanelSection>
+      <List>
+        <ListRow
+          name={t("by")}
+          title={person.called}
+          note={person.does}
+          onPress={() => router.push(ROUTES.me.listingHandOver(held.listing.listing_id) as Route)}
+        />
+      </List>
+    </PanelSection>
   );
 }
 
