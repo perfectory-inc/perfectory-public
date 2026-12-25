@@ -423,9 +423,10 @@ fn a_follow_record_names_the_snapshot_and_the_newest_one_is_the_last_followed() 
         .single()
         .context("a valid instant")?;
     let record = follow_record(42, at);
+    let rule = crate::place_identity_stage::CODE_VERSION;
     assert_eq!(
         record,
-        "follow:silver.legal_dong_code_change@42@20261120T010203Z"
+        format!("follow:silver.legal_dong_code_change@42@20261120T010203Z@{rule}")
     );
     let recorded = [
         "bronze/source=datagokr__port/x.csv",
@@ -435,6 +436,16 @@ fn a_follow_record_names_the_snapshot_and_the_newest_one_is_the_last_followed() 
     ];
     assert_eq!(last_followed(recorded), Some(42));
     assert_eq!(last_followed(["bronze/x"]), None);
+    // Links another rule made are made again, whatever snapshot they were made against.
+    let by_another_rule = [
+        record.as_str(),
+        "follow:silver.legal_dong_code_change@42@20261121T000000Z@another",
+    ];
+    assert_eq!(last_followed(by_another_rule), None);
+    assert_eq!(
+        last_followed(["follow:silver.legal_dong_code_change@42@20261121T000000Z"]),
+        None
+    );
     Ok(())
 }
 

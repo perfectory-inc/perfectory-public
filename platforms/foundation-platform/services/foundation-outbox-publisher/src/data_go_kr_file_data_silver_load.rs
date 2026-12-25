@@ -326,9 +326,9 @@ impl Run {
         Ok((editions, followed))
     }
 
-    /// Links again the rows of `file` a code change since its last record can move, in its table's
-    /// pass; the summary line of it, or `None` when the table was never loaded or its links are as of
-    /// the pin.
+    /// Links again the rows of `file` a code change since its last record can move, every row when
+    /// another rule linked them, in its table's pass; the summary line of it, or `None` when the table
+    /// was never loaded or its links are as of the pin.
     async fn follow(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
@@ -348,17 +348,21 @@ impl Run {
             return Ok(None);
         };
         let after = self.pins()?.code_changes;
-        let Some(before) = last_followed(recorded.iter().map(String::as_str)) else {
-            return Ok(None);
-        };
-        if before == after {
+        let before = last_followed(recorded.iter().map(String::as_str));
+        if before == Some(after) {
             return Ok(None);
         }
         let table_contract = contract(&table)?;
         let pass = self.pass(passes, stage, &table).await?;
+        if pass.head().is_none() {
+            return Ok(None);
+        }
         let mut line = {
             let stage = &*locked(stage)?;
-            let prefixes = changed_prefixes(stage, before, after)?;
+            let prefixes = match before {
+                Some(before) => changed_prefixes(stage, before, after)?,
+                None => None,
+            };
             let affected = affected_filter(file.place_link()?, prefixes.is_some());
             let checked = current(
                 stage,

@@ -7,7 +7,7 @@
 -- run's day, the one resolution every reader reads, SSOT item 1); place_dong_names(region_cd,
 -- full_name, status): every row of the newest snapshot of silver.legal_dong_code.
 -- Output: place_remap(old_code, current_code), place_ambiguous(code), place_forms(code10, form10, rank),
--- place_sido_prefixes(prefix, sido), place_dongs(sido, place, code).
+-- place_sido_prefixes(prefix, sido), place_dongs(sido, place, code), place_regions(sido, sigungu, code).
 
 -- code_crosswalk: each code resolved to its current code by the one resolution; a split or a cycle
 -- is ambiguous. A code recorded as changing to itself is no change.
@@ -135,11 +135,15 @@ WITH RECURSIVE reach(start, node, path) AS (
 SELECT DISTINCT start AS code, node AS successor FROM reach WHERE node IN (SELECT code FROM place_exact);
 
 CREATE OR REPLACE TEMP TABLE place_former AS
-SELECT DISTINCT left(s.successor, 2) AS sido, n.place, s.successor AS code
-FROM (SELECT code, array_to_string(words[2:], ' ') AS place FROM place_names
+SELECT DISTINCT n.sido, n.place, s.successor AS code
+FROM (SELECT code, words[1] AS sido_name, array_to_string(words[2:], ' ') AS place FROM place_names
       WHERE status <> '@exists@' AND len(words) >= 2 AND regexp_full_match(code, '[0-9]{10}')) f
-JOIN place_dong_successors s ON s.code = f.code,
-LATERAL (SELECT unnest(list_distinct([f.place, place_without_gu(f.place)])) AS place) n;
+JOIN place_dong_successors s ON s.code = f.code
+LEFT JOIN place_sido_prefixes p ON p.prefix = f.sido_name,
+-- Under the 시도 it is in now, and under the one the name was written with (a 군 another 시도 took).
+LATERAL (SELECT DISTINCT unnest([left(s.successor, 2), p.sido]) AS sido, place
+         FROM (SELECT unnest([f.place, place_without_gu(f.place)]) AS place)) n
+WHERE n.sido IS NOT NULL;
 
 CREATE OR REPLACE TEMP TABLE place_dongs AS
 WITH exact AS (SELECT sido, place, min(code) AS code, count(DISTINCT code) AS codes FROM place_exact GROUP BY ALL),
@@ -153,3 +157,24 @@ UNION ALL
 SELECT f.sido, f.place, f.code FROM former f
 WHERE f.codes = 1 AND NOT EXISTS (SELECT 1 FROM exact e WHERE e.sido = f.sido AND e.place = f.place)
   AND NOT EXISTS (SELECT 1 FROM loose l WHERE l.sido = f.sido AND l.place = f.place);
+
+-- The 시군구 of an address's or a name's words after the 시도: '화성시 만세구', '' for one without any (세종).
+CREATE OR REPLACE MACRO place_sigungu(words) AS
+  array_to_string(list_filter(words, lambda w: suffix(w, '시') OR suffix(w, '군') OR suffix(w, '구')), ' ');
+
+-- region_index: (the 시도 an address names, its 시군구) -> the 법정동 in force there. A 시군구 in force
+-- wins, then a 시 named without its 구, then a former 시군구: the 법정동 its own were carried to, so
+-- two 시군구 that became one stay apart. The 시도 is the one the name's own first word reads as.
+CREATE OR REPLACE TEMP TABLE place_regions AS
+WITH named AS (
+  SELECT n.code, n.status = '@exists@' AS in_force, p.sido, place_sigungu(n.words[2:]) AS sigungu
+  FROM place_names n JOIN place_sido_prefixes p ON p.prefix = n.words[1]
+  WHERE len(n.words) >= 2 AND regexp_full_match(n.code, '[0-9]{10}') AND right(n.code, 5) <> '00000'
+), read AS (
+  SELECT sido, sigungu, code, 1 AS tier FROM named WHERE in_force
+  UNION SELECT sido, regexp_extract(sigungu, '^([^ ]+시) [^ ]+구$', 1), code, 2 FROM named
+        WHERE in_force AND regexp_matches(sigungu, '^[^ ]+시 [^ ]+구$')
+  UNION SELECT n.sido, n.sigungu, s.successor, 3 FROM named n JOIN place_dong_successors s ON s.code = n.code
+        WHERE NOT n.in_force
+)
+SELECT sido, sigungu, code FROM read QUALIFY tier = min(tier) OVER (PARTITION BY sido, sigungu);

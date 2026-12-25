@@ -15,12 +15,12 @@ CREATE OR REPLACE MACRO place_cut(a, re) AS
   CASE WHEN regexp_matches(a, re) THEN length(regexp_extract(a, re, 1)) ELSE length(a) END;
 
 -- address_words, step one: re.split(r"[(,]|\s외\s|(?<=\d)외|외(?=\d)", address, maxsplit=1)[0], the
--- text before the leftmost of the four.
+-- text before the leftmost of the four; the 외 of a road name (남외1길) cuts nothing.
 CREATE OR REPLACE MACRO place_head(a) AS
   left(a, least(place_cut(a, '(?s)^(.*?)[(,]'),
                 place_cut(a, '(?s)^(.*?)' || place_s() || '외' || place_s()),
                 place_cut(a, '(?s)^(.*?\p{Nd})외'),
-                place_cut(a, '(?s)^(.*?)외\p{Nd}')));
+                place_cut(a, '(?s)^(.*?)외\p{Nd}+(?:번[^길]|번$|[^\p{Nd}번로길]|$)')));
 
 -- Step two: re.sub(r"(?<=\s)산(?=\d)", "산 ", head).
 CREATE OR REPLACE MACRO place_mountain_split(h) AS
@@ -36,10 +36,17 @@ CREATE OR REPLACE MACRO place_city_pieces(w, cuts) AS
   list_transform(range(1, len(cuts) + 2), lambda k:
     substr(w, ([0] || cuts || [length(w)])[k] + 1, ([0] || cuts || [length(w)])[k + 1] - ([0] || cuts || [length(w)])[k]));
 
--- The register's road address: 시도, 시군구 words, 도로명, 건물번호, then anything. Spark read it with Java's
--- regex (\s is [ \t\n\x0B\f\r], `.` stops at a line end) and cast '' to null.
-CREATE OR REPLACE MACRO place_register_road() AS
-  '^[^ \t\n\x0B\f\r]+[ \t\n\x0B\f\r]+([^\n\r\x{85}\x{2028}\x{2029}]+?)[ \t\n\x0B\f\r]+([^ \t\n\x0B\f\r]+(?:로|길))[ \t\n\x0B\f\r]+([0-9]+)(?:-([0-9]+))?';
+-- A road name is one word: '가나로 22번길' and '가나로22번길' are the same road.
+CREATE OR REPLACE MACRO place_road_joined(t) AS
+  regexp_replace(t, '(로|길)' || place_s() || '+(\p{Nd}+(?:번)?[가-하]?길)(' || place_s() || ')', '\1\2\3', 'g');
+
+-- The register's road address as [도로명, 건물 본번, 부번]: 시도, the 시군구 words if any (세종 has none), the
+-- three, then anything. Where it stands is the title's own PNU, not these words: the register writes a
+-- 시군구's newest name over an older code.
+CREATE OR REPLACE MACRO place_register_road(t) AS
+  regexp_extract(place_road_joined(t),
+    '^[^ \t\n\x0B\f\r]+[ \t\n\x0B\f\r]+(?:[^\n\r\x{85}\x{2028}\x{2029}]+?[ \t\n\x0B\f\r]+)?([^ \t\n\x0B\f\r]+(?:로|길))[ \t\n\x0B\f\r]+([0-9]+)(?:-([0-9]+))?',
+    ['road_name', 'main_no', 'sub_no']);
 
 CREATE OR REPLACE MACRO place_lot_re() AS '^(산)?(\p{Nd}+)(?:-(\p{Nd}+))?(?:번지)?$';
 CREATE OR REPLACE MACRO place_lot_word(w, i) AS

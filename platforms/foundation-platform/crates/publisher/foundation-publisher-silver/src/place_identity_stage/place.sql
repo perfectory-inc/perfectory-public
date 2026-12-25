@@ -67,17 +67,22 @@ CREATE OR REPLACE TEMP TABLE place_jibun_asked AS SELECT jibun_pnu AS asked FROM
 CREATE OR REPLACE TEMP TABLE place_jibun_forms AS SELECT * FROM place_held_forms('place_jibun_asked');
 
 CREATE OR REPLACE TEMP TABLE place_road_titles AS
-SELECT road_sido, road_sigungu, road_name, road_main_no, road_sub_no,
-       count(DISTINCT pnu) AS pnus, min(pnu) AS road_pnu
-FROM (
-  SELECT left(pnu, 2) AS road_sido,
-         regexp_extract(road_address_raw, place_register_road(), 1) AS road_sigungu,
-         regexp_extract(road_address_raw, place_register_road(), 2) AS road_name,
-         TRY_CAST(regexp_extract(road_address_raw, place_register_road(), 3) AS INTEGER) AS road_main_no,
-         coalesce(TRY_CAST(regexp_extract(road_address_raw, place_register_road(), 4) AS INTEGER), 0) AS road_sub_no,
-         pnu
-  FROM place_titles WHERE pnu IS NOT NULL AND road_address_raw IS NOT NULL AND road_address_raw <> ''
-)
+SELECT DISTINCT coalesce(m.current_code, left(t.pnu, 10)) AS code, t.road.road_name AS road_name,
+       TRY_CAST(t.road.main_no AS INTEGER) AS road_main_no, coalesce(TRY_CAST(t.road.sub_no AS INTEGER), 0) AS road_sub_no,
+       t.pnu
+FROM (SELECT pnu, place_register_road(road_address_raw) AS road FROM place_titles WHERE pnu IS NOT NULL) t
+LEFT JOIN place_remap m ON m.old_code = left(t.pnu, 10)
+WHERE t.road.road_name <> '';
+
+-- The lots each road address names: the titles on its road and number in the 법정동 its 시군구 holds. One
+-- parcel under its old and its new code is one lot.
+CREATE OR REPLACE TEMP TABLE place_road_lots AS
+SELECT o.road_sido, o.road_sigungu, o.road_name, o.road_main_no, o.road_sub_no,
+       count(DISTINCT t.code || substr(t.pnu, 11)) AS pnus, min(t.pnu) AS road_pnu
+FROM (SELECT DISTINCT road_sido, road_sigungu, road_name, road_main_no, road_sub_no FROM place_offers WHERE road_name IS NOT NULL) o
+JOIN place_regions g ON g.sido = o.road_sido AND g.sigungu = o.road_sigungu
+JOIN place_road_titles t ON t.code = g.code AND t.road_name = o.road_name
+ AND t.road_main_no = o.road_main_no AND t.road_sub_no = o.road_sub_no
 GROUP BY ALL;
 
 CREATE OR REPLACE TEMP TABLE place_address_result AS
@@ -95,7 +100,7 @@ FROM place_offers o
 JOIN place_code_result c ON c._row = o._row AND c.pnu IS NULL
 LEFT JOIN place_jibun j ON j._row = o._row
 LEFT JOIN place_jibun_forms f ON f.asked = CASE WHEN NOT j.held THEN j.jibun_pnu END
-LEFT JOIN place_road_titles t
+LEFT JOIN place_road_lots t
   ON o.road_name IS NOT NULL AND t.road_sido = o.road_sido AND t.road_sigungu = o.road_sigungu
  AND t.road_name = o.road_name AND t.road_main_no = o.road_main_no AND t.road_sub_no = o.road_sub_no,
 LATERAL (SELECT coalesce(f.served_form, j.jibun_pnu) AS jibun,
