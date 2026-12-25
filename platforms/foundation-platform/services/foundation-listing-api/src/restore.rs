@@ -164,8 +164,49 @@ pub struct Restored {
     pub sent_back: Value,
 }
 
+/// 직원이 매물을 내린 일을 직원이 보는 대로.
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+pub struct RemovalRecord {
+    /// 신고를 확인하고 내렸다. 아니면 직원이 살펴보다 내렸다.
+    pub by_report: bool,
+    /// 내리며 적은 까닭. 신고로 내렸으면 null 이고 `report_reason` 이 있다.
+    #[schema(required = true)]
+    pub reason: Option<String>,
+    /// 신고의 까닭 코드(매물 계약의 `x-listing.report.reasons`).
+    #[schema(required = true)]
+    pub report_reason: Option<String>,
+    /// 내리며 남긴 직원끼리의 메모.
+    #[schema(required = true)]
+    pub note: Option<String>,
+    /// 내린 직원의 로그인 번호.
+    #[schema(required = true)]
+    pub removed_by: Option<String>,
+    /// 내린 때.
+    pub removed_at: DateTime<Utc>,
+    /// 직원이 되돌린 일. 되돌리지 않았으면 null.
+    #[schema(required = true)]
+    pub undone: Option<TakenBack>,
+}
+
+/// Every time staff took `listing_id` down, oldest first.
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn records(
+    reads: &mut PgConnection,
+    listing_id: Uuid,
+) -> sqlx::Result<Vec<RemovalRecord>> {
+    let rows: Vec<Stored<RemovalRecord>> = sqlx::query_scalar(
+        "SELECT to_jsonb(r) FROM listing.removal_record r WHERE r.listing_id = $1 ORDER BY r.version",
+    )
+    .bind(listing_id)
+    .fetch_all(reads)
+    .await?;
+    Ok(rows.into_iter().map(|Stored(row)| row).collect())
+}
+
 /// 결정을 거둔 일.
-#[derive(Clone, Debug, Serialize, ToSchema)]
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct TakenBack {
     /// 거둔 까닭. 직원끼리 본다.
     pub reason: String,

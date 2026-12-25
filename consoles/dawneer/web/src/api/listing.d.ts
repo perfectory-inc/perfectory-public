@@ -929,6 +929,8 @@ export interface components {
             /** @description 지금 보고 있는 것의 지문. 결정할 때 그대로 돌려보낸다. 그 사이 바뀌었으면 결정이 거절된다. */
             fingerprint: string;
             listing: null | components["schemas"]["ListingView"];
+            /** @description 직원이 이 매물을 내린 일과 되돌린 일. 오래된 것부터. 신고가 보관을 마쳐 지워져도 남는다. */
+            removals: components["schemas"]["RemovalRecord"][];
             /** @description 이 매물의 신고. 오래된 것부터. */
             reports: components["schemas"]["Report"][];
         };
@@ -1402,6 +1404,25 @@ export interface components {
             removed_at: string;
             /** @description 신고의 까닭 코드(매물 계약의 `x-listing.report.reasons`). 신고한 사람과 신고에 덧붙인 말은 싣지 않는다. */
             report_reason: string | null;
+        };
+        /** @description 직원이 매물을 내린 일을 직원이 보는 대로. */
+        RemovalRecord: {
+            /** @description 신고를 확인하고 내렸다. 아니면 직원이 살펴보다 내렸다. */
+            by_report: boolean;
+            /** @description 내리며 남긴 직원끼리의 메모. */
+            note: string | null;
+            /** @description 내리며 적은 까닭. 신고로 내렸으면 null 이고 `report_reason` 이 있다. */
+            reason: string | null;
+            /**
+             * Format: date-time
+             * @description 내린 때.
+             */
+            removed_at: string;
+            /** @description 내린 직원의 로그인 번호. */
+            removed_by: string | null;
+            /** @description 신고의 까닭 코드(매물 계약의 `x-listing.report.reasons`). */
+            report_reason: string | null;
+            undone: null | components["schemas"]["TakenBack"];
         };
         /** @description 매물의 신고 하나. */
         Report: {

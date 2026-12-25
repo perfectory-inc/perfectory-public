@@ -40,6 +40,8 @@ GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing TO foundation_listing;
 GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
 -- That staff took it down, and why, read the same way.
 GRANT SELECT ON TABLE listing.removed TO foundation_listing;
+-- For a reviewer: each time staff did, and gave it back.
+GRANT SELECT ON TABLE listing.removal_record TO foundation_listing;
 -- A member's report of a listing and a reviewer's one decision on it, appended and never rewritten (x-listing.report).
 -- One staff took back is one more row.
 GRANT SELECT, INSERT ON TABLE listing.listing_report, listing.listing_report_decision, listing.listing_report_undone TO foundation_listing;
