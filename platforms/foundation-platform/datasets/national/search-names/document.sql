@@ -1,12 +1,12 @@
 -- 검색이 찾는 이름마다 한 줄. 열쇠 `name_id` 는 `<종류>:<원천의 열쇠>` 다.
-WITH centres AS (
-  -- 경계의 가운데 점(경도, 위도).
-  SELECT kind, code, ST_X(point) AS lon, ST_Y(point) AS lat
+WITH dong_points AS (
+  -- 읍면동 경계의 가운데 점(경도, 위도)과 넓이.
+  SELECT code, ST_X(point) AS lon, ST_Y(point) AS lat, area
   FROM (
-    SELECT kind, code,
-           ST_Transform(ST_Centroid(ST_GeomFromWKB(geometry_wkb)),
-                        'EPSG:' || geometry_srid::VARCHAR, 'EPSG:4326', true) AS point
-    FROM (SELECT scope_kind AS kind, canonical_code AS code, geometry_wkb, geometry_srid FROM region_shapes)
+    SELECT code, ST_Area(shape) AS area,
+           ST_Transform(ST_Centroid(shape), 'EPSG:' || srid::VARCHAR, 'EPSG:4326', true) AS point
+    FROM (SELECT canonical_code AS code, ST_GeomFromWKB(geometry_wkb) AS shape, geometry_srid AS srid
+          FROM region_shapes WHERE scope_kind = 'legal_dong')
   )
 ), names AS (
   SELECT region_cd AS code, full_name, status,
@@ -21,6 +21,24 @@ WITH centres AS (
               ELSE 'ri' END AS level
   FROM names
   WHERE status = '존재' AND regexp_full_match(coalesce(code, ''), '[0-9]{10}')
+), centres AS (
+  SELECT code, lon, lat FROM dong_points
+  UNION ALL
+  -- 시도와 시군구는 경계가 없다. 넓이로 셈한 가운데에서 가장 가까운 읍면동의 점을 쓴다: 섬이 많아 가운데가
+  -- 바다여도 점은 그 지역 안이다. 구를 둔 시는 동의 코드가 구의 것이라, 속한 읍면동을 이름으로 찾는다.
+  SELECT code, lon, lat
+  FROM (
+    SELECT r.code, d.code AS dong, p.lon, p.lat,
+           sum(p.lon * p.area) OVER held / sum(p.area) OVER held AS mid_lon,
+           sum(p.lat * p.area) OVER held / sum(p.area) OVER held AS mid_lat
+    FROM regions r
+    JOIN regions d ON d.level = 'legal_dong' AND starts_with(d.full_name, r.full_name || ' ')
+    JOIN dong_points p ON p.code = d.code
+    WHERE r.level IN ('sido', 'sigungu')
+    WINDOW held AS (PARTITION BY r.code)
+  )
+  QUALIFY row_number() OVER (
+    PARTITION BY code ORDER BY round((lon - mid_lon) ** 2 + (lat - mid_lat) ** 2, 12), dong) = 1
 ), moved AS (
   SELECT code, current_code FROM dong_moves WHERE current_code IS NOT NULL AND code <> current_code
 ), former AS (
@@ -68,10 +86,7 @@ WITH centres AS (
   FROM regions r
   LEFT JOIN former_names f ON f.code = r.code
   -- 리는 경계가 없어 읍면동의 가운데를 쓴다.
-  LEFT JOIN centres p
-    ON p.kind = CASE r.level WHEN 'ri' THEN 'legal_dong' ELSE r.level END
-   AND p.code = CASE r.level WHEN 'sido' THEN left(r.code, 2) WHEN 'sigungu' THEN left(r.code, 5)
-                             ELSE left(r.code, 8) || '00' END
+  LEFT JOIN centres p ON p.code = CASE r.level WHEN 'ri' THEN left(r.code, 8) || '00' ELSE r.code END
   WHERE coalesce(r.name, '') <> ''
   UNION ALL
   SELECT 'factory:' || pnu || ':' || name, 'factory', name, name || coalesce(' · ' || complex_name, ''), '[]',
@@ -84,7 +99,7 @@ WITH centres AS (
          left(r.sigungu_code, 2), r.sigungu_code, NULL, NULL, NULL, p.lon, p.lat
   FROM (SELECT DISTINCT sigungu_code, road_name FROM roads WHERE road_name <> '') r
   LEFT JOIN regions d ON d.level = 'sigungu' AND d.code = r.sigungu_code || '00000'
-  LEFT JOIN centres p ON p.kind = 'sigungu' AND p.code = r.sigungu_code
+  LEFT JOIN centres p ON p.code = r.sigungu_code || '00000'
 )
 SELECT name_id, kind, name, display_name, aliases_json,
        -- 초성: 한글 음절은 (코드 - 가) / 588 번째 첫소리다. 빈칸은 두고 나머지 글자는 뺀다.
