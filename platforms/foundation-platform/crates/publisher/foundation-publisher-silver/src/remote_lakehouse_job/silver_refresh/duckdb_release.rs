@@ -721,6 +721,7 @@ pub async fn append_release(
     // What the release's rows become: every row read, the
     // ones another row of their key beat, and the current rows they stand in for: all of them, or
     // those of the buckets a release of some buckets covers.
+    let committed_rows = rule.as_committed(&copied);
     let account = if target.release_buckets_only {
         let covered = every
             .iter()
@@ -730,14 +731,19 @@ pub async fn append_release(
         release_account(
             stage.connection(),
             table_contract,
-            &copied,
+            &committed_rows,
             Replaces::CurrentOf {
                 table: &main,
                 covered: &covered,
             },
         )?
     } else {
-        release_account(stage.connection(), table_contract, &copied, Replaces::All)?
+        release_account(
+            stage.connection(),
+            table_contract,
+            &committed_rows,
+            Replaces::All,
+        )?
     };
     let mut account = account;
     account.unkept(release.unkept);

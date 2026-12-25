@@ -112,6 +112,21 @@ impl CompareRule {
             content: content.to_vec(),
         })
     }
+
+    /// `release` as its commit leaves it: every row under one instant and one edition ([`stamped`]).
+    ///
+    /// An export gives each row its own instant, so of two rows of one key the release's copy would
+    /// keep the later alone while the table keeps both.
+    #[must_use]
+    pub fn as_committed(&self, release: &str) -> String {
+        let one = self
+            .newest_first
+            .iter()
+            .map(|column| format!("(SELECT max({column}) FROM {release}) AS {column}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("(SELECT * REPLACE ({one}) FROM {release})")
+    }
 }
 
 /// What every row a compare appends is stamped with, changed row and marker alike.
