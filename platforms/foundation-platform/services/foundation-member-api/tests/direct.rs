@@ -209,6 +209,22 @@ async fn listed(store: &PgPool, firm: Uuid, owner: Uuid) -> TestResult<Uuid> {
     Ok(listing_id)
 }
 
+/// Gives `listing_id` to `owner` to answer for, its next version.
+async fn give(store: &PgPool, listing_id: Uuid, owner: Uuid) -> TestResult {
+    sqlx::query(
+        "WITH now AS (UPDATE listing.listing SET version = version + 1, owner_member_id = $2 WHERE listing_id = $1 RETURNING *) \
+         INSERT INTO listing.listing_version (listing_id, version, publication, revision, organization_id, \
+             organization_kind, owner_member_id, contract, body, updated_at) \
+         SELECT listing_id, version, publication, revision, organization_id, organization_kind, owner_member_id, \
+             'synthetic', body, now() FROM now",
+    )
+    .bind(listing_id)
+    .bind(owner)
+    .execute(store)
+    .await?;
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_listing_left_to_the_brokerage_goes_to_the_one_open_request() -> TestResult {
@@ -390,6 +406,15 @@ async fn the_number_of_who_lists_it_is_given_while_they_agree_and_the_buyer_leav
             .await?;
         let second = member(store, "sub-second", "합성 둘째").await?;
         rows::place(store, direct.firm, second, Role::Representative, "nts").await?;
+        // Given to another of the firm, what the one before agreed to is not theirs: their number waits for their own.
+        give(store, listing_id, second).await?;
+        let kept = direct.number(agent, request_id, listing_id).await?;
+        assert_eq!(code(&kept), (409, "seller_not_consented"));
+        verified(store, second, None).await?;
+        let theirs = direct.rig.member("sub-second")?;
+        direct.consent(&theirs, "third-party-new", true).await?;
+        assert_eq!(direct.number(agent, request_id, listing_id).await?.0, 200);
+        give(store, listing_id, direct.seller_id).await?;
         rows::end(store, direct.firm, direct.seller_id).await?;
         let kept = direct.number(agent, request_id, listing_id).await?;
         assert_eq!(code(&kept), (409, "seller_not_consented"));
@@ -815,6 +840,19 @@ async fn what_is_written_to_a_listing_goes_to_who_listed_it_and_to_the_represent
             Value::Null
         );
 
+        // Given to another of the firm, it is theirs from then on, and the buyer is told; and given back so again.
+        for owner in [people[0], people[1]] {
+            give(store, listing_id, owner).await?;
+            let seen = rig.get(&direct.buyer, &one).await?.1;
+            assert!(seen["other"]["changed_at"].is_string(), "{seen}");
+            assert_eq!(direct.say(&direct.buyer, &words, "합성 물음").await?.0, 200);
+            assert_eq!(
+                told(second.clone()).await?,
+                1,
+                "once, and no more once it is another's"
+            );
+        }
+
         // They leave with it unread: it waits for those who stay, they see no more of it, and the buyer is told.
         rows::end(store, direct.firm, people[1]).await?;
         assert_eq!(
@@ -826,7 +864,7 @@ async fn what_is_written_to_a_listing_goes_to_who_listed_it_and_to_the_represent
             .get(&direct.seller, "/v1/me/notifications/unread")
             .await?
             .1;
-        assert_eq!(waits["contacts"], 1, "{waits}");
+        assert_eq!(waits["contacts"], 3, "{waits}");
         assert!(rig.get(&direct.buyer, &one).await?.1["other"]["changed_at"].is_string());
         assert_eq!(
             rig.get(&direct.seller, &one).await?.1["other"]["changed_at"],
@@ -838,7 +876,8 @@ async fn what_is_written_to_a_listing_goes_to_who_listed_it_and_to_the_represent
         );
         assert_eq!(
             (told(direct.seller.clone()).await?, told(second).await?),
-            (1, 0)
+            (1, 1),
+            "the second still has the one of when it was theirs"
         );
 
         // With no one left nothing is written there, and the listing is no one's to write to.
