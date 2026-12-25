@@ -18,6 +18,7 @@
     "said_names": "said-names.json",
     "parcels": "parcels.duckdb",
     "deals": "deals.duckdb",
+    "deals_by_year": "deals-by-year",
     "nearby": "nearby.duckdb"
   },
   "parcels": {
@@ -51,6 +52,15 @@
   "dataset_slug": "real_transaction_industrial_trade",
   "table": "factory_deals"
  },
+ "deals_by_year": {
+  "source": "silver.real_transaction",
+  "kinds": {
+   "commercial": "real_transaction_commercial_trade",
+   "factory": "real_transaction_industrial_trade",
+   "land": "real_transaction_land_trade"
+  }
+ },
+ "deals_by_year_reason": "GET /v1/deals answers what land, shops and offices, or factories sold for in one 법정동 or in those a complex stands in, computed when asked. Its files (serving_files.deals_by_year, a directory), written by the lane deals_sync, hold every standing (not cancelled) deal of a kind once, with or without a known parcel, under the 법정동 code its report was given, one file for each kind and contract year: a day's reports are of this year and the last and a cancellation of its own, so the other years are not written again (coordinator 2026-12-26). A code's change writes nothing: the service reads a deal under the code in force by the regions' moves. The kinds of housing are not here; a parcel's own document lists them.",
  "nearby": {
   "facilities": "nearby_facilities",
   "stores": "nearby_stores",

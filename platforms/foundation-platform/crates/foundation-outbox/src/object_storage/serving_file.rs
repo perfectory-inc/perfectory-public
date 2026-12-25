@@ -1,7 +1,13 @@
 //! A file a service answers from, left by a lane in the work store: one per scope, named by its digest, and a
 //! record that names the newest. The lane publishes, the service's tasks take, and both read the layout here.
 
-use std::{borrow::Cow, marker::PhantomData, path::Path};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashSet},
+    ffi::OsString,
+    marker::PhantomData,
+    path::{Path, PathBuf},
+};
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -28,6 +34,13 @@ pub const PARCEL_COPY: ServingFileKind = ServingFileKind {
 /// The data API's factory deals (`serving_files.deals`), of every 시도 at once.
 pub const DEAL_COPY: ServingFileKind = ServingFileKind {
     name: Cow::Borrowed("deals"),
+    extension: "duckdb",
+};
+
+/// The data API's deals by kind and contract year (`serving_files.deals_by_year`), of every 시도 at once and in parts:
+/// `<kind>-<year>`, so a day's new deals write the years they are of.
+pub const DEAL_YEARS: ServingFileKind = ServingFileKind {
+    name: Cow::Borrowed("deals-by-year"),
     extension: "duckdb",
 };
 
@@ -76,6 +89,65 @@ pub struct ServingFile<T> {
     pub about: T,
 }
 
+/// The record of a kind kept in parts, each a file of its own by its name: a run writes the parts that moved, a task takes
+/// the ones it does not hold, and the record puts them all in service at once.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ServingParts<T> {
+    /// Each part's newest file.
+    pub parts: BTreeMap<String, ServingFile<T>>,
+}
+
+impl<T> ServingParts<T> {
+    /// The files as one text: it changes when any part does.
+    #[must_use]
+    pub fn edition(&self) -> String {
+        let held: Vec<&str> = self
+            .parts
+            .values()
+            .map(|part| part.sha256.as_str())
+            .collect();
+        held.join(" ")
+    }
+}
+
+/// The name of the record a task keeps beside the parts it took.
+const PARTS_RECORD: &str = "parts.json";
+
+/// Where `part` lies in the directory a task keeps its parts in: named by its bytes, so a part that did not move is not
+/// taken again and one that did never replaces a file being read.
+#[must_use]
+pub fn part_path<T>(dir: &Path, part: &ServingFile<T>) -> PathBuf {
+    dir.join(format!("{}.part", part.sha256))
+}
+
+/// The record of the parts `dir` holds; `None` when none were settled there.
+#[must_use]
+pub fn settled_parts<T: DeserializeOwned>(dir: &Path) -> Option<ServingParts<T>> {
+    serde_json::from_slice(&std::fs::read(dir.join(PARTS_RECORD)).ok()?).ok()
+}
+
+/// Makes `parts` the ones `dir` holds: writes their record, then removes every other file.
+///
+/// # Errors
+/// The record cannot be written, or a file not removed.
+pub fn settle_parts<T: Serialize>(dir: &Path, parts: &ServingParts<T>) -> Result<(), PublishError> {
+    write_record(parts, &dir.join(PARTS_RECORD))?;
+    let mut kept: HashSet<OsString> = HashSet::from([PARTS_RECORD.into()]);
+    for part in parts.parts.values() {
+        kept.extend(part_path(dir, part).file_name().map(OsString::from));
+    }
+    let clear = || -> std::io::Result<()> {
+        for file in std::fs::read_dir(dir)? {
+            let file = file?;
+            if !kept.contains(&file.file_name()) {
+                std::fs::remove_file(file.path())?;
+            }
+        }
+        Ok(())
+    };
+    clear().map_err(|error| refused(format!("failed to clear {}: {error}", dir.display())))
+}
+
 /// Where a lane leaves one kind of file for its scope: `<root><scope>/` of the work store.
 pub struct ServingFileStore<T> {
     storage: R2ObjectStorage,
@@ -120,8 +192,19 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
     /// # Errors
     /// The store refuses, or the record does not read.
     pub async fn record(&self) -> Result<Option<ServingFile<T>>, PublishError> {
-        self.record_at(&format!("{}{}.json", self.prefix, self.kind.name))
-            .await
+        self.record_at(&self.record_key()).await
+    }
+
+    /// The record of the scope's parts, or `None`.
+    ///
+    /// # Errors
+    /// The store refuses, or the record does not read.
+    pub async fn parts(&self) -> Result<Option<ServingParts<T>>, PublishError> {
+        self.record_at(&self.record_key()).await
+    }
+
+    fn record_key(&self) -> String {
+        format!("{}{}.json", self.prefix, self.kind.name)
     }
 
     /// The record a task serves by: the scope's own, else the one written last under any scope, so a scope no lane
@@ -163,7 +246,7 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
         self.record_at(&key).await
     }
 
-    async fn record_at(&self, key: &str) -> Result<Option<ServingFile<T>>, PublishError> {
+    async fn record_at<R: DeserializeOwned>(&self, key: &str) -> Result<Option<R>, PublishError> {
         if !self.storage.object_exists(key).await? {
             return Ok(None);
         }
@@ -181,31 +264,99 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
         &self,
         path: &Path,
         about: T,
-        held: Option<ServingFile<T>>,
+        held: Option<&ServingFile<T>>,
     ) -> Result<String, PublishError> {
+        let (record, stale) = self.put(&self.kind.name, path, about, held).await?;
+        self.leave_record(&record, &path.with_extension("json"))
+            .await?;
+        self.retire(stale.into_iter().collect()).await?;
+        Ok(record.key)
+    }
+
+    /// Leaves the files of `moved` (a part's name, its file, what is said about it) and then the record of every part:
+    /// those and the ones `kept` holds as they were. Deletes the files two records back. A part in neither leaves the
+    /// record and its file stays.
+    ///
+    /// # Errors
+    /// A file cannot be read, or the store refuses.
+    pub async fn publish_parts(
+        &self,
+        moved: Vec<(String, PathBuf, T)>,
+        kept: BTreeMap<String, ServingFile<T>>,
+        held: Option<&ServingParts<T>>,
+        record_at: &Path,
+    ) -> Result<(), PublishError> {
+        let mut record = ServingParts { parts: kept };
+        let mut stale = Vec::new();
+        for (part, path, about) in moved {
+            let before = held.and_then(|held| held.parts.get(&part));
+            let name = format!("{}-{part}", self.kind.name);
+            let (file, gone) = self.put(&name, &path, about, before).await?;
+            stale.extend(gone);
+            record.parts.insert(part, file);
+        }
+        self.leave_record(&record, record_at).await?;
+        self.retire(stale).await
+    }
+
+    /// Leaves the file at `path` under `name`, and returns its record after `held` and the file no record names then.
+    async fn put(
+        &self,
+        name: &str,
+        path: &Path,
+        about: T,
+        held: Option<&ServingFile<T>>,
+    ) -> Result<(ServingFile<T>, Option<String>), PublishError> {
         let sha256 = file_sha256(path)?;
-        let key = format!(
-            "{}{}-{sha256}.{}",
-            self.prefix, self.kind.name, self.kind.extension
-        );
+        let key = format!("{}{name}-{sha256}.{}", self.prefix, self.kind.extension);
         let bytes = self.storage.put_file(&key, path).await?;
         let (previous, stale) = succession(held, &key);
+        let stale = stale.filter(|stale| *stale != key);
         let record = ServingFile {
-            key: key.clone(),
+            key,
             sha256,
             bytes,
             previous,
             about,
         };
-        let written = path.with_extension("json");
-        write_record(&record, &written)?;
-        self.storage
-            .put_file(&format!("{}{}.json", self.prefix, self.kind.name), &written)
-            .await?;
-        if let Some(stale) = stale.filter(|stale| *stale != key) {
-            self.storage.delete_object(&stale).await?;
+        Ok((record, stale))
+    }
+
+    async fn leave_record(
+        &self,
+        record: &(impl Serialize + Sync),
+        at: &Path,
+    ) -> Result<(), PublishError> {
+        write_record(record, at)?;
+        self.storage.put_file(&self.record_key(), at).await?;
+        Ok(())
+    }
+
+    async fn retire(&self, stale: Vec<String>) -> Result<(), PublishError> {
+        for key in stale {
+            self.storage.delete_object(&key).await?;
         }
-        Ok(key)
+        Ok(())
+    }
+
+    /// Takes the `parts` that `dir` does not hold yet; the ones it holds stay until [`settle_parts`].
+    ///
+    /// # Errors
+    /// `dir` cannot be made, the store refuses, or the bytes are not the record's.
+    pub async fn take_parts(
+        &self,
+        parts: &ServingParts<T>,
+        dir: &Path,
+    ) -> Result<(), PublishError> {
+        std::fs::create_dir_all(dir)
+            .map_err(|error| refused(format!("failed to make {}: {error}", dir.display())))?;
+        for part in parts.parts.values() {
+            let path = part_path(dir, part);
+            if !path.exists() {
+                self.take(part, &path).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Takes the file `record` names to `path`: downloaded aside and renamed, so no reader opens half a file.
@@ -248,10 +399,7 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
 ///
 /// # Errors
 /// The file cannot be written.
-pub fn write_record<T: Serialize>(
-    record: &ServingFile<T>,
-    path: &Path,
-) -> Result<(), PublishError> {
+pub fn write_record(record: &impl Serialize, path: &Path) -> Result<(), PublishError> {
     serde_json::to_vec(record)
         .map_err(std::io::Error::other)
         .and_then(|bytes| std::fs::write(path, bytes))
@@ -287,10 +435,10 @@ fn file_sha256(path: &Path) -> Result<String, PublishError> {
 }
 
 /// What a record naming `key` keeps after `held`: the file before it, and the one no record names any more.
-fn succession<T>(held: Option<ServingFile<T>>, key: &str) -> (Option<String>, Option<String>) {
+fn succession<T>(held: Option<&ServingFile<T>>, key: &str) -> (Option<String>, Option<String>) {
     match held {
-        Some(held) if held.key != key => (Some(held.key), held.previous),
-        Some(held) => (held.previous, None),
+        Some(held) if held.key != key => (Some(held.key.clone()), held.previous.clone()),
+        Some(held) => (held.previous.clone(), None),
         None => (None, None),
     }
 }
@@ -321,14 +469,51 @@ mod tests {
         };
         assert_eq!(succession::<()>(None, "c"), (None, None));
         assert_eq!(
-            succession(Some(record("b", Some("a"))), "c"),
+            succession(Some(&record("b", Some("a"))), "c"),
             (Some("b".to_owned()), Some("a".to_owned()))
         );
         assert_eq!(
-            succession(Some(record("c", Some("b"))), "c"),
+            succession(Some(&record("c", Some("b"))), "c"),
             (Some("b".to_owned()), None),
             "the same bytes again retire nothing"
         );
+    }
+
+    #[test]
+    fn a_directory_holds_the_parts_settled_and_no_other() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = tempfile::tempdir()?;
+        let part = |sha256: &str| ServingFile {
+            key: format!("k-{sha256}"),
+            sha256: sha256.to_owned(),
+            bytes: 1,
+            previous: None,
+            about: (),
+        };
+        let mut parts = ServingParts {
+            parts: BTreeMap::from([
+                ("land-2098".to_owned(), part("a")),
+                ("land-2099".to_owned(), part("b")),
+            ]),
+        };
+        for sha256 in ["a", "b", "c"] {
+            std::fs::write(part_path(dir.path(), &part(sha256)), sha256)?;
+        }
+        assert!(settled_parts::<()>(dir.path()).is_none());
+        settle_parts(dir.path(), &parts)?;
+        assert!(!part_path(dir.path(), &part("c")).exists());
+
+        parts.parts.insert("land-2099".to_owned(), part("c"));
+        std::fs::write(part_path(dir.path(), &part("c")), "c")?;
+        settle_parts(dir.path(), &parts)?;
+        let held = settled_parts::<()>(dir.path()).ok_or("no record")?;
+        assert_eq!(held.edition(), "a c");
+        let left: Vec<bool> = ["a", "b", "c"]
+            .iter()
+            .map(|sha256| part_path(dir.path(), &part(sha256)).exists())
+            .collect();
+        assert_eq!(left, [true, false, true]);
+        Ok(())
     }
 
     #[test]
