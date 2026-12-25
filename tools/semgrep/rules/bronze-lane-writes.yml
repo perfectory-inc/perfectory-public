@@ -46,8 +46,7 @@ rules:
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/detail.rs
         - /platforms/foundation-platform/crates/collect/src/sources/onbid.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_land_sale_notice_collect.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs
+        - /platforms/foundation-platform/crates/collect/src/mode/posts.rs
     patterns:
       - pattern-either:
           - pattern: object_key.$READ(...)

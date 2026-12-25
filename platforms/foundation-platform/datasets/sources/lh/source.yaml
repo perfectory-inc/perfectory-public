@@ -1,0 +1,28 @@
+# 한국토지주택공사의 토지 분양임대공고(공공데이터포털): 목록, 그리고 공고마다의 상세(첨부)와 공급정보(필지마다의 용도·면적·예정가격).
+# 세 서비스의 활용신청이 먼저다: 그 전에는 게이트웨이가 거부하고, 실행은 아무것도 남기지 않고 주인을 기다린다고 끝난다. 아직 도는
+# 작업이 없다. 공고의 상태가 바뀌는 목록이라 그 답도 둔다.
+provider: data.go.kr
+base_url: https://apis.data.go.kr/B552555
+user_agent: "foundation-platform-industrial-land-sale-notice/1.0 (+https://github.com/perfectory)"
+request_timeout_seconds: 120
+media:
+  host: apply.lh.or.kr
+  timeout_seconds: 600
+  max_file_bytes: 2147483648
+datasets:
+  korea_land_housing_land_notice_list:
+    name_ko: LH 토지 분양임대공고 목록
+    institution_ko: 한국토지주택공사
+    mode: { listing: { operation: lhLeaseNoticeInfo1 } }
+  korea_land_housing_land_notice_detail:
+    name_ko: LH 토지 분양임대공고 상세·공급정보·첨부
+    institution_ko: 한국토지주택공사
+    mode:
+      posts:
+        operation: detail
+        list: /lhLeaseNoticeInfo1/lhLeaseNoticeInfo1
+        page_rows: 100
+        post: /lhLeaseNoticeDtlInfo1/getLeaseNoticeDtlInfo1
+        changed_by: [PAN_NM, PAN_SS, PAN_NT_ST_DT, CLSG_DT]
+        walked: whole
+        kept_in: korea_land_housing_land_notice_list

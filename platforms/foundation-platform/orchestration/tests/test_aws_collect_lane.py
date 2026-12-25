@@ -321,8 +321,8 @@ class Run(unittest.TestCase):
             self.collect(Store(), vendor=Vendor({"refused": "no write prefix"}))
 
 
-SALE = "industrial_land_sale_notice_kicox_collect"
-DECLARATION = {"tables": ["silver.t"], "lanes": {SALE: {"select": ["silver.t"]}}}
+TABLE_LANE = "media_reconcile"
+DECLARATION = {"tables": ["silver.t"], "lanes": {TABLE_LANE: {"select": ["silver.t"]}}}
 CATALOG = {"name": "perfectory-lakekeeper-prod"}
 CLIENT = {"client_id": "c", "client_secret": "s", "token_uri": "https://issuer/oauth2/token",
           "scope": "lakekeeper-prod/catalog", "catalog_uri": "http://catalog.internal:8181/catalog",
@@ -366,10 +366,10 @@ class ATableStateLane(unittest.TestCase):
 
     def test_its_catalog_client_comes_from_its_own_parameters_with_the_catalog_s_address(self):
         name = CATALOG["name"]
-        values = {**{f"/{name}/principal/{SALE}/{field}": CLIENT[field] for field in ("client_id", "client_secret")},
+        values = {**{f"/{name}/principal/{TABLE_LANE}/{field}": CLIENT[field] for field in ("client_id", "client_secret")},
                   **{f"/{name}/catalog/{field}": CLIENT[field] for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
         parameters = Parameters(values)
-        env = collect_lane.catalog_client(parameters, SALE, DECLARATION, CATALOG)
+        env = collect_lane.catalog_client(parameters, TABLE_LANE, DECLARATION, CATALOG)
         self.assertEqual(parameters.decrypted, [True], "one GetParameters, the secret decrypted")
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER"], "iceberg_rest")
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI"], CLIENT["catalog_uri"])
@@ -378,14 +378,14 @@ class ATableStateLane(unittest.TestCase):
         # A lane the declaration grants nothing holds no client, so the publisher stays on its own catalog.
         self.assertEqual(collect_lane.catalog_client(Parameters({}), "pension_workplace_collect", DECLARATION, CATALOG), {})
         # A field not there yet (an apply that has not written it) asks nothing and names it, never its value.
-        del values[f"/{name}/principal/{SALE}/client_secret"]
+        del values[f"/{name}/principal/{TABLE_LANE}/client_secret"]
         with self.assertRaises(collect_lane.NotReady) as raised:
-            collect_lane.catalog_client(Parameters(values), SALE, DECLARATION, CATALOG)
+            collect_lane.catalog_client(Parameters(values), TABLE_LANE, DECLARATION, CATALOG)
         self.assertIn("client_secret", str(raised.exception))
 
     def test_the_generated_declaration_grants_the_switched_lanes_as_decided(self):
-        # Coordinator 2026-11-28: collectors select on the table they read their state from, the load writes both
-        # tables (the sale notices, W109e; the ILIS notices, W109f).
+        # The load writes both tables (the sale notices, W109e; the ILIS notices, W109f); a collector that reads what
+        # it collected from Bronze itself holds no grant.
         declared = collect_lane.lakekeeper_declaration()
         attempt = "silver.industrial_land_sale_notice_fetch_attempt"
         sale = sorted([attempt, "silver.industrial_land_sale_notice_attachment"])
@@ -398,11 +398,11 @@ class ATableStateLane(unittest.TestCase):
             return sorted({*tables, *(f"{table}__current" for table in tables)})
 
         for source in ("factoryon", "ilis", "kicox"):
-            self.assertEqual(declared["lanes"][f"industrial_land_sale_notice_{source}_collect"], {"select": kept(attempt)})
+            self.assertNotIn(f"industrial_land_sale_notice_{source}_collect", declared["lanes"])
         # A load also selects the code tables its contract step reads (declared_definitions CHECK_READS).
         codes = ["silver.legal_dong_code", "silver.legal_dong_code_change"]
         self.assertEqual(declared["lanes"]["industrial_land_sale_notice_silver"], {"write": kept(*sale), "select": codes})
-        self.assertEqual(declared["lanes"]["industrial_complex_notice_collect"], {"select": kept(detail)})
+        self.assertNotIn("industrial_complex_notice_collect", declared["lanes"])
         self.assertEqual(declared["lanes"]["industrial_complex_notice_silver"], {"write": kept(*ilis), "select": codes})
         for job_id in declared["lanes"]:
             # A by-PNU bake reads its Gold and owes the served manifest, not a table: what a cut run leaves to resume
@@ -422,7 +422,7 @@ class ATableStateLane(unittest.TestCase):
             collect_lane.catalog_client = lambda client, job_id, *rest: {}
             try:
                 with self.assertRaises(collect_lane.NotReady) as raised:
-                    collect_lane.collect(SALE, "run-1", secrets_for(), Parameters({}), Vendor(), [].append, launch_into([].append),
+                    collect_lane.collect(TABLE_LANE, "run-1", secrets_for(), Parameters({}), Vendor(), [].append, launch_into([].append),
                                          program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
             finally:
                 collect_lane.catalog_client = old

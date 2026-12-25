@@ -297,7 +297,7 @@ async fn a_file_that_moved_off_the_provider_s_host_is_not_followed() -> anyhow::
         .await;
     let mut rules = Rig::new()?.spec.media.context("media")?;
     "127.0.0.1".clone_into(&mut rules.host);
-    let client = media::client("test", &rules)?;
+    let client = crate::http::files_client("test", &rules)?;
     for (from, status) in [("stays", 200), ("leaves", 302)] {
         let answer = client.get(format!("{}/{from}", site.uri())).send().await?;
         assert_eq!(answer.status(), status);
