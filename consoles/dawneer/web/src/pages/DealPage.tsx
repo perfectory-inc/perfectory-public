@@ -291,7 +291,7 @@ function Contact({ client, deal, acts, record, me, staffName }: Part & { client:
   const who = deal.assigned_to ? staffName(deal.assigned_to) : "없음";
 
   const plan = () => {
-    if (day && day <= koreaToday()) return toast("내일부터의 날을 골라 주세요");
+    if (day && day <= koreaToday()) return toast("내일부터의 날을 골라 주세요", { done: false });
     quick.mutate({
       what: { kind: "next_contact", on: day ?? null },
       said: day ? "다음에 연락할 날을 정했습니다" : "다음에 연락할 날을 지웠습니다",
@@ -299,7 +299,7 @@ function Contact({ client, deal, acts, record, me, staffName }: Part & { client:
   };
   const note = () => {
     const words = memo.trim();
-    if (!words) return toast("메모를 적어 주세요");
+    if (!words) return toast("메모를 적어 주세요", { done: false });
     quick.mutate({ what: { kind: "memo" }, said: "메모를 남겼습니다", words }, { onSuccess: () => setMemo("") });
   };
 

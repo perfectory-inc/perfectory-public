@@ -122,6 +122,28 @@ it("gives a person another name, once it is another", async () => {
   expect(renameStaff).toHaveBeenCalledExactlyOnceWith("2", "보기 둘", "잘못 적음");
 });
 
+it("calls a person without a name by their address until one is written", async () => {
+  const renameStaff = vi.fn(async () => account(2));
+  const inviteStaff = vi.fn(async () => new Promise(() => {}));
+  const nameless = { name: null };
+  const { user } = show([account(2, nameless), account(3, { ...nameless, state: "inactive" })], { renameStaff, inviteStaff });
+  const line = await row("staff2@example.com");
+  expect(line.getByText("이름 없음")).toBeTruthy();
+  await user.click(line.getByRole("button", { name: "이름 적기" }));
+  expect(dialog().getByText("staff2@example.com 직원의 이름을 적습니까?")).toBeTruthy();
+  await user.type(dialog().getByRole("textbox", { name: "이름" }), "보기 둘");
+  await user.type(dialog().getByRole("textbox", { name: "이유" }), "처음 적음");
+  await user.click(dialog().getByRole("button", { name: "이름 적기" }));
+  expect(renameStaff).toHaveBeenCalledExactlyOnceWith("2", "보기 둘", "처음 적음");
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+  await user.click((await row("staff3@example.com")).getByRole("button", { name: "다시 초대하기" }));
+  await user.type(dialog().getByRole("textbox", { name: "이름" }), "보기 셋");
+  await user.type(dialog().getByRole("textbox", { name: "이유" }), "돌아옴");
+  await user.click(dialog().getByRole("button", { name: "다시 초대하기" }));
+  expect(inviteStaff).toHaveBeenCalledExactlyOnceWith({ name: "보기 셋", email: "staff3@example.com", roles: [], reason: "돌아옴" });
+});
+
 it("says who may make a link when an administrator may not", async () => {
   const staffPasswordLink = vi.fn().mockRejectedValue(new ApiError(403, "x"));
   const { user } = show([account(2)], { staffPasswordLink });
