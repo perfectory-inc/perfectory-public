@@ -367,12 +367,14 @@ def evolved_since(platform: pathlib.Path, base: str) -> list[str]:
     before_text = shown.stdout if shown.returncode == 0 else None
     if before_text is None:
         return []
-    before = {entry["subject"]: entry for entry in json.loads(before_text)["subjects"]}
-    now = {entry["subject"]: entry for entry in load(platform)["subjects"]}
-    out = []
+    was, registry = json.loads(before_text), load(platform)
+    before = {entry["subject"]: entry for entry in was["subjects"]}
+    now = {entry["subject"]: entry for entry in registry["subjects"]}
+    retired = set(registry.get("retired", []))
+    out = [f"{subject}: removed from the registry; a subject no longer published is named in `retired`, for good"
+           for subject in [*before, *was.get("retired", [])] if subject not in now and subject not in retired]
     for subject, entry in before.items():
         if subject not in now:
-            out.append(f"{subject}: removed from the registry; a subject is retired, never deleted")
             continue
         old, new = current(entry), current(now[subject])
         old_path, new_path = schema_file(subject, old), schema_file(subject, new)
@@ -410,6 +412,8 @@ def check(platform: pathlib.Path = PLATFORM, base: str | None = None) -> list[st
     subjects = [entry.get("subject") for entry in registry["subjects"]]
     if len(set(subjects)) != len(subjects):
         out.append("registry.json: a subject is listed twice")
+    out += [f"{subject}: retired, so no document may take its name again"
+            for subject in sorted(set(subjects) & set(registry.get("retired", [])))]
     owners = [owner_key(entry) for entry in registry["subjects"]]
     if len(set(owners)) != len(owners):
         out.append("registry.json: two subjects name the same owner lane (and part) or surface")

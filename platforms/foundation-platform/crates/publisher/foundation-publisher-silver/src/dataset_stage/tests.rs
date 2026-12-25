@@ -16,8 +16,6 @@ mod registers;
 mod sub_parcels;
 mod unit_price;
 
-pub use parcel_land::{build_all, built, load, EDITION, P1};
-
 const DEFINITION: &str =
     include_str!("../../../../../datasets/by-pnu/register-masters/dataset.yaml");
 

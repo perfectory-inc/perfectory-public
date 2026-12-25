@@ -749,7 +749,7 @@ class TheConditionStartsIt(unittest.TestCase):
 
     def test_a_new_release_asks_a_lane_cut_into_sido_for_the_one_that_spent_its_budget(self):
         (first, collect_lane), (second, _) = self.released("release-1", "release-2")
-        job, state = "gold_parcel_forest_ledger_versions_build", {"instance": dagster.DagsterInstance.ephemeral()}
+        job, state = "gold_parcel_energy_versions_build", {"instance": dagster.DagsterInstance.ephemeral()}
         keys = first.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
         codes = first.sido_partitions.codes(collect_lane.contract())
         for code in codes:

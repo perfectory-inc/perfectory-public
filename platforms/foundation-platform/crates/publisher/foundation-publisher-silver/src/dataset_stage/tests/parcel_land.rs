@@ -16,8 +16,8 @@ use crate::{
     },
 };
 
-pub const EDITION: &str = "synthetic__parcel-209906";
-pub const P1: &str = "9999910100100010000";
+const EDITION: &str = "synthetic__parcel-209906";
+const P1: &str = "9999910100100010000";
 const P2: &str = "9999910100100020000";
 /// The served parcel the code change table renumbers `9999910200…` into.
 const P3: &str = "9999910300100010000";
@@ -39,7 +39,7 @@ fn the_documents_commit_pins_the_numbers_they_are_found_by() -> anyhow::Result<(
 }
 
 /// Every input of the document, as local tables (`Source::Local`), with `extra` statements after.
-pub fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
+fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
     let places = crate::place_id_join::test_places(&[P1, P2, P3, P4], &[UNSERVED]);
     connection.execute_batch(&format!(
         r"
@@ -130,7 +130,7 @@ INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-place', '999
 }
 
 /// The built rows as (pnu, every content column parsed when it is a document).
-pub fn built(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
+fn built(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
     let rows: Vec<(String, String)> = connection
         .prepare("SELECT pnu, to_json(b)::VARCHAR FROM built b ORDER BY pnu")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -150,7 +150,7 @@ pub fn built(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>>
         .collect()
 }
 
-pub fn build_all(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
+fn build_all(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
     let read = read_for_test(folder()?, connection, EDITION, "")?;
     assert_eq!(read.served_parcels, 4);
     folder()?.build(

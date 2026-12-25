@@ -552,7 +552,7 @@
       "worker_connections": 2,
       "maintenance_connections": 2,
       "concurrent_lanes": { "building_register_titles_collect": 8, "building_hub_bulk_sweep": 8, "vworld_dataset_sweep": 8 },
-      "ledgerless_lanes": ["by_pnu_building_bake", "by_pnu_court_auction_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_characteristics_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_forest_ledger_bake", "by_pnu_parcel_land_rights_bake", "by_pnu_parcel_nearby_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_price_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_regulation_zones_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_parcel_transfer_history_bake", "by_pnu_parcel_zoning_bake", "by_pnu_public_auction_bake", "by_pnu_unit_price_bake", "complex_document_facts", "customer_photo_copy", "factory_deals_sync", "gold_administrative_boundary_versions_build", "gold_building_profile_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_characteristics_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_forest_ledger_versions_build", "gold_parcel_land_rights_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_nearby_rebuild", "gold_parcel_ownership_versions_build", "gold_parcel_panel_versions_build", "gold_parcel_price_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_regulation_zones_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_parcel_transfer_history_versions_build", "gold_parcel_zoning_versions_build", "gold_place_filter_attribute_versions_build", "gold_place_id_versions_build", "gold_public_auction_versions_build", "gold_search_name_versions_build", "gold_unit_price_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_reconcile", "number_without_place", "parcel_boundaries_silver", "parcel_registry", "search_name_index_sync", "silver_unit_official_price_versions_build"],
+      "ledgerless_lanes": ["by_pnu_building_bake", "by_pnu_court_auction_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_nearby_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_regulation_zones_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_public_auction_bake", "by_pnu_unit_price_bake", "complex_document_facts", "customer_photo_copy", "factory_deals_sync", "gold_administrative_boundary_versions_build", "gold_building_profile_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_nearby_rebuild", "gold_parcel_ownership_versions_build", "gold_parcel_panel_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_regulation_zones_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_filter_attribute_versions_build", "gold_place_id_versions_build", "gold_public_auction_versions_build", "gold_search_name_versions_build", "gold_unit_price_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_reconcile", "number_without_place", "parcel_boundaries_silver", "parcel_registry", "search_name_index_sync", "silver_unit_official_price_versions_build"],
       "reason": "What every lane's run at once holds of the database: each run of a lane, one at a time by its pool, holds its Dagster worker's worker_connections (dagster-postgres 0.29.27, NullPool: one or two at a time) and its command's pool, sized by config/ledger-database.contract.json: publisher_pool.sequential, or for a lane named in concurrent_lanes its width plus one up to publisher_pool.concurrent_max (a member measurement, 8: the building-hub lanes and the vworld sweep), or none for a lane named in ledgerless_lanes (its command opens no ledger pool). What each lane's command opens is what its code calls (orchestration/tests/test_publisher_pool.py holds each declaration to the code). The lakehouse maintenance run holds maintenance_connections (its Spark task talks to the catalog, not to this database). max_concurrent_runs in orchestration/deploy/dagster.yaml is the most runs whose worst case (the costliest lanes' runs, the maintenance among them) fits within database.max_connections beside database.reserved_connections and every other client at its most (database.connection_budget: 2026-12-20, every login in one budget, 12 runs at once where 17 were when only Gongzzang's pools were counted, and under the alarm; 10 since Zitadel's pool went back to its default 10 on at most 3 tasks; 8 since Gongzzang scales out to 3 tasks of 3 and 2, coordinator 2026-12-22, still 8 with the listing API's 2 on up to 3 tasks; 9 since two of the V-World lanes land through the collection engine, whose pool is the sequential one); a further run waits in the queue (2026-12-03 note: 32 lanes after the root switch, 20 runs at once). orchestration/tests/test_dagster_aws_connection_budget.py derives the number from these declarations and fails when dagster.yaml says another."
     },
     "reason": "Owner approval 2026-11-25: Dagster always on, on Fargate ARM; first the webserver and the daemon in one task of 0.5 vCPU and 2 GB, since 2026-11-27 each its own service (services). Their image is the release's Dagster image by digest, given at apply time; the workspace is the AWS code locations, which hold no job until A2 moves collectors one at a time. Runs are tasks of their own (EcsRunLauncher), sized per run. No inbound rule and no public address of its own beyond the task's IPv4 for egress; the UI is reached by SSM port forwarding (ECS Exec). EcsRunLauncher registers every run's task definition in the family <run_task_definition_prefix>_<hashes> (dagster-aws get_task_definition_family; dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher), and Dagster's role may start only that family: never the database bootstrap, which carries the master user's secret."
@@ -1245,90 +1245,6 @@
         "write_prefixes": [],
         "read_prefixes": []
       },
-      "gold_parcel_zoning_versions_build": {
-        "role": "gold-parcel-zoning",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-zoning-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_parcel_price_versions_build": {
-        "role": "gold-parcel-price",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-price-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_parcel_characteristics_versions_build": {
-        "role": "gold-parcel-characteristic",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-characteristics-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_parcel_forest_ledger_versions_build": {
-        "role": "gold-parcel-forest-ledger",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-forest-ledger-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_parcel_transfer_history_versions_build": {
-        "role": "gold-parcel-transfer-history",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-transfer-history-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_parcel_land_rights_versions_build": {
-        "role": "gold-parcel-land-right",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-land-rights-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
       "gold_parcel_regulation_zones_versions_build": {
         "$comment": "The regulation zones' first build on AWS (W142b, coordinator 2026-12-16: the retired host's Spark job gold_parcel_regulation_zones_rebuild was the only producer and never committed). PARTITIONS 36 (세종, the 시도 the overlap rules were measured on, 2026-11-03) builds one 시도 first; the commit that records its verdict removes the line and the next run builds the nation.",
         "role": "gold-parcel-regulation-zone",
@@ -1982,96 +1898,6 @@
         "work_dirs": [],
         "write_prefixes": [
           "serving/parcels/sub-parcels/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_zoning_bake": {
-        "role": "by-pnu-parcel-zoning-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-zoning"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/zoning/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_price_bake": {
-        "role": "by-pnu-parcel-price-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-price"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/price/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_characteristics_bake": {
-        "role": "by-pnu-parcel-characteristics-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-characteristics"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/characteristics/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_forest_ledger_bake": {
-        "role": "by-pnu-parcel-forest-ledger-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-forest-ledger"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/forest-ledger/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_transfer_history_bake": {
-        "role": "by-pnu-parcel-transfer-history-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-transfer-history"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/transfer-history/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_land_rights_bake": {
-        "role": "by-pnu-parcel-land-rights-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-land-rights"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/land-rights/"
         ],
         "read_prefixes": []
       },
@@ -3730,7 +3556,6 @@
           "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.12 USD (908 s that day, 0.06 at the task's own price), 8.7 GB copied; about 0.14 USD a month more storage for the four, approved"},
         "lineage_stewardship": { "scope": "sido" },
         "by_pnu_parcel_bake": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-19: one verification of 인천 (verify_sido 28, thread 6), which bakes nothing: a Gold sample held to the served packs and the live hostname, at most 0.10 USD (xlarge, about 28 minutes)" },
-        "gold_parcel_zoning_versions_build": { "scope": "partition", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-18: one 시도 partition's shadow run (인천 28, thread 3) under the new code, at most 0.10 USD (xlarge, about 28 minutes)" },
         "gold_parcel_marker_versions_build": { "scope": "partition", "max_cost_usd": 0.25, "approved": "owner 2026-12-22 (coordinator): the marker table's first fill, every 시도, at most 1.5 USD in all with what failed runs spent; 인천 (28) first, measured, then the other 시도 one at a time while the national estimate stays within it (thread 1). This table alone: no new version of gold.parcel_boundary, no fill of its current table, nothing downstream" },
         "factory_deals_sync": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-18 standing (a small whole lane at most 0.10 USD): the first fill of the factory deals' file (thread 3), about 0.002 USD" },
         "search_name_index_sync": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-23: listed for one run, started only on the coordinator's word: the chain that brings road addresses and former names back to the search (thread 3), at most 0.15 USD for its five runs together: the nationwide copy after them (479 s on 2026-12-23)" },

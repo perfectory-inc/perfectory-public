@@ -13,7 +13,7 @@ fn a_lane_behind_a_front_door_is_read_on_its_origin_hostname() -> anyhow::Result
     // lane's); every door shares one public hostname, so a lane finds its door by Worker, and a
     // kind lane is its host's Worker.
     let unit_price = ByPnuLane::from_unit("unit-price-by-pnu").context("the unit price lane")?;
-    let parcel_kind = ByPnuLane::from_unit("parcel-zoning-by-pnu").context("a parcel kind lane")?;
+    let parcel_kind = ByPnuLane::from_unit("parcel-energy-by-pnu").context("a parcel kind lane")?;
     let lanes = [
         ("catalog", ByPnuLane::Parcel),
         ("buildings", ByPnuLane::Building),
@@ -123,21 +123,21 @@ fn a_lane_with_a_host_is_its_hosts_block_with_the_kind_in_its_paths() -> anyhow:
 fn a_lane_with_a_host_that_writes_a_derived_field_or_names_no_host_block_is_refused(
 ) -> anyhow::Result<()> {
     let contract = written()?;
-    let lane = json!({"host": "parcel_by_pnu_gateway", "kind": "zoning", "section": "zonings"});
+    let lane = json!({"host": "parcel_by_pnu_gateway", "kind": "energy", "section": "energy"});
     for (field, value) in [
         ("section_packs", json!({"root": "serving/elsewhere/packs"})),
         ("host", json!("by_pnu_lanes")),
-        ("kind", json!("Zoning")),
+        ("kind", json!("Energy")),
         ("gold_table", json!("gold.elsewhere")),
         // Only the versions table, and only beside its declaration.
-        ("gold_table", json!("gold.parcel_zoning")),
-        ("gold_table", json!("gold.parcel_zoning_versions")),
+        ("gold_table", json!("gold.parcel_energy")),
+        ("gold_table", json!("gold.parcel_energy_versions")),
         ("versions_table", json!(false)),
     ] {
         let mut entry = lane.clone();
         entry[field] = value;
         assert!(
-            resolve_lane_entry("parcel-zoning", &entry, &contract).is_err(),
+            resolve_lane_entry("parcel-energy", &entry, &contract).is_err(),
             "{field}"
         );
     }
@@ -146,18 +146,18 @@ fn a_lane_with_a_host_that_writes_a_derived_field_or_names_no_host_block_is_refu
     let mut shadow = lane.clone();
     shadow["versions_table"] = json!(true);
     assert_eq!(
-        resolve_lane_entry("parcel-zoning", &shadow, &contract).map_err(anyhow::Error::msg)?
+        resolve_lane_entry("parcel-energy", &shadow, &contract).map_err(anyhow::Error::msg)?
             ["gold_table"],
-        json!("gold.parcel_zoning")
+        json!("gold.parcel_energy")
     );
-    shadow["gold_table"] = json!("gold.parcel_zoning_versions");
+    shadow["gold_table"] = json!("gold.parcel_energy_versions");
     assert_eq!(
-        resolve_lane_entry("parcel-zoning", &shadow, &contract).map_err(anyhow::Error::msg)?
+        resolve_lane_entry("parcel-energy", &shadow, &contract).map_err(anyhow::Error::msg)?
             ["gold_table"],
-        json!("gold.parcel_zoning_versions")
+        json!("gold.parcel_energy_versions")
     );
     shadow["gold_table"] = json!("gold.parcel_price_versions");
-    assert!(resolve_lane_entry("parcel-zoning", &shadow, &contract).is_err());
+    assert!(resolve_lane_entry("parcel-energy", &shadow, &contract).is_err());
     // A kind's document schema is the registry's: its line states none.
     for field in [
         "document_schema_version",
@@ -167,7 +167,7 @@ fn a_lane_with_a_host_that_writes_a_derived_field_or_names_no_host_block_is_refu
         let mut entry = lane.clone();
         entry[field] = json!("a version");
         assert!(
-            resolve_lane_entry("parcel-zoning", &entry, &contract).is_err(),
+            resolve_lane_entry("parcel-energy", &entry, &contract).is_err(),
             "{field}"
         );
     }
@@ -191,41 +191,25 @@ fn a_lane_with_a_host_that_writes_a_derived_field_or_names_no_host_block_is_refu
 }
 
 #[test]
-fn the_zoning_lane_is_served_by_the_parcel_worker_under_its_own_paths() -> anyhow::Result<()> {
-    let lane = ByPnuLane::named("parcel-zoning")?.context("the contract names the zoning lane")?;
+fn the_energy_lane_is_served_by_the_parcel_worker_under_its_own_paths() -> anyhow::Result<()> {
+    let lane = ByPnuLane::named("parcel-energy")?.context("the contract names the energy lane")?;
     let pack = lane
         .pack_lane()
         .context("a contract lane serves packs only")?;
     let policy = lane.policy()?;
     let parcel = ByPnuLane::Parcel.policy()?;
     assert_eq!(policy.worker_name, parcel.worker_name);
-    assert_eq!(policy.request_path.prefix, "/v1/parcels/zoning/by-pnu/");
-    assert_eq!(lane.section_packs()?.root, "serving/parcels/zoning/packs");
-    assert_eq!(pack.gold.table_name, "gold.parcel_zoning");
-    let zoning = crate::schema_registry::subject_of_lane("parcel-zoning")?
-        .context("the registry lists the zoning subject")?;
+    assert_eq!(policy.request_path.prefix, "/v1/parcels/energy/by-pnu/");
+    assert_eq!(lane.section_packs()?.root, "serving/parcels/energy/packs");
+    assert_eq!(pack.gold.table_name, "gold.parcel_energy_use");
+    let energy = crate::schema_registry::subject_of_lane("parcel-energy")?
+        .context("the registry lists the energy subject")?;
     assert_eq!(
         pack.document_schema_version,
-        format!("{}.v1", zoning.subject)
+        format!("{}.v1", energy.subject)
     );
     assert!(pack.document_schema_expands.is_empty());
-    // The forest ledger gained ownership_kind_name (#746) under the legacy string `.v2`, which
-    // only added an optional field: a served `.v1` base takes its patches.
-    let forest = ByPnuLane::named("parcel-forest-ledger")?
-        .and_then(ByPnuLane::pack_lane)
-        .context("the contract names the forest ledger lane")?;
-    let ledger = crate::schema_registry::subject_of_lane("parcel-forest-ledger")?
-        .context("the registry lists the forest ledger subject")?;
-    assert_eq!(
-        forest.document_schema_version,
-        format!("{}.v2", ledger.subject)
-    );
-    assert_eq!(
-        forest.document_schema_expands,
-        [format!("{}.v1", ledger.subject)]
-    );
-    assert_eq!(forest.document_schema_revision, None);
-    assert_eq!(lane.unit(), "parcel-zoning-by-pnu");
+    assert_eq!(lane.unit(), "parcel-energy-by-pnu");
     Ok(())
 }
 

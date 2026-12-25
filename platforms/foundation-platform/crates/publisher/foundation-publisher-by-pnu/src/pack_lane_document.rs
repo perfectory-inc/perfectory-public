@@ -231,30 +231,27 @@ mod tests {
         )
         .is_err());
         // A lane keyed by PNU alone keeps the PNU as its key.
-        let zoning = ByPnuLane::named("parcel-zoning")?
+        let energy = ByPnuLane::named("parcel-energy")?
             .and_then(ByPnuLane::pack_lane)
-            .context("the contract names the zoning lane")?;
-        assert!(zoning.key_suffix.is_none());
-        assert_eq!(key(zoning, &row("[]"))?, "9999900000100000000");
+            .context("the contract names the energy lane")?;
+        assert!(energy.key_suffix.is_none());
+        assert_eq!(key(energy, &row("[]"))?, "9999900000100000000");
         Ok(())
     }
 
     #[test]
     fn a_parcel_kind_carries_its_lineage_path_as_text_or_null() -> anyhow::Result<()> {
         // A column that is not `*_json` (the lineage path) goes out as its value.
-        let lane = ByPnuLane::named("parcel-zoning")?
+        let lane = ByPnuLane::named("parcel-energy")?
             .and_then(ByPnuLane::pack_lane)
-            .context("the contract names the zoning lane")?;
+            .context("the contract names the energy lane")?;
         assert_eq!(
             fields(lane),
-            vec![
-                ("zonings", "zonings_json"),
-                ("attached_via", "attached_via")
-            ]
+            vec![("energy", "energy_json"), ("attached_via", "attached_via")]
         );
         let mut row = row("[]");
         row.remove("units_json");
-        row.insert("zonings_json".to_owned(), r#"[{"code":"x"}]"#.into());
+        row.insert("energy_json".to_owned(), r#"[{"code":"x"}]"#.into());
         for (via, expected) in [
             (JsonValue::Null, "null"),
             (
@@ -263,11 +260,11 @@ mod tests {
             ),
         ] {
             row.insert("attached_via".to_owned(), via);
-            let (_, bytes) = render(lane, "gold.parcel_zoning", "1", &row)?;
+            let (_, bytes) = render(lane, "gold.parcel_energy_use", "1", &row)?;
             let text = String::from_utf8(bytes.clone())?;
             assert!(
                 text.ends_with(&format!(
-                    r#""zonings":[{{"code":"x"}}],"attached_via":{expected}}}"#
+                    r#""energy":[{{"code":"x"}}],"attached_via":{expected}}}"#
                 )),
                 "{text}"
             );
@@ -277,7 +274,7 @@ mod tests {
             "attached_via".to_owned(),
             serde_json::json!(["not", "a", "scalar"]),
         );
-        assert!(render(lane, "gold.parcel_zoning", "1", &row).is_err());
+        assert!(render(lane, "gold.parcel_energy_use", "1", &row).is_err());
         Ok(())
     }
 

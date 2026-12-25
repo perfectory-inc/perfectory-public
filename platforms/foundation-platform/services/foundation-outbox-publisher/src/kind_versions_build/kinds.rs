@@ -85,84 +85,6 @@ pub(crate) const OWNERSHIP_BUILD: KindBuild = KindBuild {
     partitioning: Partitioning::Folder("by-pnu/ownership"),
 };
 
-/// The 용도지역 kind, a land section of the parcel profile built by its one copy
-/// (`land_section_stage`).
-pub(crate) const ZONING_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_zoning",
-    lane: Serves::ByPnuLane("parcel-zoning"),
-    replaced: "gold.parcel_zoning",
-    job: "build-parcel-zoning-versions",
-    partitioning: Partitioning::Sido {
-        stage: &LAND_ZONING,
-        per_sido_commits: true,
-    },
-};
-
-/// The 공시지가 kind, a land section of the parcel profile built by its one copy
-/// (`land_section_stage`).
-pub(crate) const PRICE_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_price",
-    lane: Serves::ByPnuLane("parcel-price"),
-    replaced: "gold.parcel_price",
-    job: "build-parcel-price-versions",
-    partitioning: Partitioning::Sido {
-        stage: &LAND_PRICE,
-        per_sido_commits: true,
-    },
-};
-
-/// The 토지특성 kind, a land section of the parcel profile built by its one copy
-/// (`land_section_stage`).
-pub(crate) const CHARACTERISTICS_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_characteristic",
-    lane: Serves::ByPnuLane("parcel-characteristics"),
-    replaced: "gold.parcel_characteristics",
-    job: "build-parcel-characteristics-versions",
-    partitioning: Partitioning::Sido {
-        stage: &LAND_CHARACTERISTICS,
-        per_sido_commits: true,
-    },
-};
-
-/// The 임야대장 kind, a land section of the parcel profile built by its one copy
-/// (`land_section_stage`).
-pub(crate) const FOREST_LEDGER_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_forest_ledger",
-    lane: Serves::ByPnuLane("parcel-forest-ledger"),
-    replaced: "gold.parcel_forest_ledger",
-    job: "build-parcel-forest-ledger-versions",
-    partitioning: Partitioning::Sido {
-        stage: &LAND_FOREST_LEDGER,
-        per_sido_commits: true,
-    },
-};
-
-/// The 토지이동이력 kind, a land section of the parcel profile built by its one copy
-/// (`land_section_stage`).
-pub(crate) const TRANSFER_HISTORY_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_transfer_history",
-    lane: Serves::ByPnuLane("parcel-transfer-history"),
-    replaced: "gold.parcel_transfer_history",
-    job: "build-parcel-transfer-history-versions",
-    partitioning: Partitioning::Sido {
-        stage: &LAND_TRANSFER_HISTORY,
-        per_sido_commits: true,
-    },
-};
-
-/// The 대지권 kind, a land section of the parcel profile built by its one copy
-/// (`land_section_stage`).
-pub(crate) const LAND_RIGHTS_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_land_right",
-    lane: Serves::ByPnuLane("parcel-land-rights"),
-    replaced: "gold.parcel_land_rights",
-    job: "build-parcel-land-rights-versions",
-    partitioning: Partitioning::Sido {
-        stage: &LAND_RIGHTS,
-        per_sido_commits: true,
-    },
-};
-
 /// The regulation zones, a kind with its own producer built from the zone polygons
 /// (`regulation_zone_stage`).
 pub(crate) const REGULATION_ZONES_BUILD: KindBuild = KindBuild {
@@ -351,7 +273,7 @@ pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
 };
 
 /// Every lane the driver builds, by its command (`describe-checks` answers for them).
-pub(crate) const KIND_BUILDS: [&KindBuild; 28] = [
+pub(crate) const KIND_BUILDS: [&KindBuild; 22] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
@@ -360,12 +282,6 @@ pub(crate) const KIND_BUILDS: [&KindBuild; 28] = [
     &PARCEL_PANEL_BUILD,
     &BUILDING_PROFILE_BUILD,
     &OWNERSHIP_BUILD,
-    &ZONING_BUILD,
-    &PRICE_BUILD,
-    &CHARACTERISTICS_BUILD,
-    &FOREST_LEDGER_BUILD,
-    &TRANSFER_HISTORY_BUILD,
-    &LAND_RIGHTS_BUILD,
     &REGULATION_ZONES_BUILD,
     &FACTORIES_BUILD,
     &PUBLIC_AUCTION_BUILD,

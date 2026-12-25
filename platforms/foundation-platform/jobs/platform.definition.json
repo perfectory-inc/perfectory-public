@@ -627,7 +627,7 @@
         }
       },
       "by_pnu_lane_rule": {
-        "kind_line": "A data kind is one by_pnu_lanes line: host, kind, the host panel's section it is, and that section's content columns (a *_json field first, <name>:long for a count). Everything else follows from it: its Gold table gold.<lane with - as _> (lakehouse-domain by_pnu_kind.rs; a parcel kind adds attached_via), its build (a line naming its own producer: gold-panel-rebuild.contract.json kind_tables; a section of the host panel: its AWS versions build from the section's one copy, land_section_stage.rs), and its lane below. documents_follow_lane may name another lane; it defaults to the host's.",
+        "kind_line": "A data kind is one by_pnu_lanes line: host, kind, the host panel's section it is, and that section's content columns (a *_json field first, <name>:long for a count). Everything else follows from it: its Gold table gold.<lane with - as _> (lakehouse-domain by_pnu_kind.rs; a parcel kind adds attached_via), its build (its own producer: a dataset folder or a stage named in kind_versions_build/kinds.rs; what the host panel's document already holds is no kind of its own), and its lane below. documents_follow_lane may name another lane; it defaults to the host's.",
         "purpose": "A by_pnu_lanes entry that names a host and a kind writes only what differs per lane; everything else is its host's gateway block with the kind inserted as a path segment before the last by-pnu segment of request_path.prefix, request_path.capabilities, object_key.root, object_key.manifest_object and object_key.manifest_history_dir, and before the last packs segment of section_packs.root; one documents section; request_path.accepted_queries empty; its document schema is its subject in the schema registry (contracts/schema-registry), declared in the lane's definition (published_schemas): the line states no version, and a document that gains, loses or renames a field is a new revision there. The publisher (by_pnu_gateway_contract.rs resolve_lane_entry) and the Worker (lane.ts resolveLane) both apply it; these vectors hold both to it.",
         "test_vectors": [
           {
@@ -653,8 +653,16 @@
       "by_pnu_lanes": null
     },
     "platforms/foundation-platform/contracts/schema-registry/registry.json": {
-      "$comment": "the one registry of the schemas Foundation publishes to users and downstream. A subject is one kind of published document with one revision, the one its producer writes (2026-12-15 addendum: the best version is the first, no older revision stays beside it); a change replaces it with the next revision, held by scripts/schema_registry.py check --base to standard schema evolution: within its major FULL compatible with the revision it replaces (an optional field added leaves stored documents as they are; readers take a missing field as empty), still reading every string stored documents carry, and a rename or a removal is a new major. A document names its subject and major in `schema_version` (`<subject>.v<major>`), and from the first revision registered here on its revision in `schema_revision`; consumers check the subject and the major only. A revision marked `legacy` was served before the registry and keeps the string it was served under; `aliases` are the other strings of the major stored documents were served under before the registry, and no later major may take one. `consumers` is each reader's pact: the paths it reads, a `required` one being a path it cannot do without, which the revision must guarantee. Every kind lane (a by_pnu_lanes line with a host) has its subject here and states no version; the lanes written whole (the parcel and building documents and pages, the unit price) keep their earlier mechanism (their own document_schema_version, contracts/by-pnu-documents) until they are moved one at a time.",
+      "$comment": "the one registry of the schemas Foundation publishes to users and downstream. A subject is one kind of published document with one revision, the one its producer writes (2026-12-15 addendum: the best version is the first, no older revision stays beside it); a change replaces it with the next revision, held by scripts/schema_registry.py check --base to standard schema evolution: within its major FULL compatible with the revision it replaces (an optional field added leaves stored documents as they are; readers take a missing field as empty), still reading every string stored documents carry, and a rename or a removal is a new major. A subject no longer published moves to `retired`, and its name never names another document. A document names its subject and major in `schema_version` (`<subject>.v<major>`), and from the first revision registered here on its revision in `schema_revision`; consumers check the subject and the major only. A revision marked `legacy` was served before the registry and keeps the string it was served under; `aliases` are the other strings of the major stored documents were served under before the registry, and no later major may take one. `consumers` is each reader's pact: the paths it reads, a `required` one being a path it cannot do without, which the revision must guarantee. Every kind lane (a by_pnu_lanes line with a host) has its subject here and states no version; the lanes written whole (the parcel and building documents and pages, the unit price) keep their earlier mechanism (their own document_schema_version, contracts/by-pnu-documents) until they are moved one at a time.",
       "schema_version": 1,
+      "retired": [
+        "foundation-platform.parcel_characteristics_by_pnu",
+        "foundation-platform.parcel_forest_ledger_by_pnu",
+        "foundation-platform.parcel_land_rights_by_pnu",
+        "foundation-platform.parcel_price_by_pnu",
+        "foundation-platform.parcel_transfer_history_by_pnu",
+        "foundation-platform.parcel_zoning_by_pnu"
+      ],
       "subjects": null
     },
     "platforms/foundation-platform/config/naming.contract.json": {
@@ -940,11 +948,9 @@
           "gold.industrial_complex_boundary_served",
           "gold.parcel_boundary_served",
           "gold.parcel_building_permits",
-          "gold.parcel_characteristics",
           "gold.parcel_demolitions",
           "gold.parcel_energy",
           "gold.parcel_factories",
-          "gold.parcel_land_rights",
           "gold.parcel_nearby",
           "gold.parcel_panel",
           "gold.parcel_register_masters",
@@ -1098,13 +1104,7 @@
       "building-by-pnu-section-packs",
       "unit-price-by-pnu-section-packs",
       "parcel-by-pnu-section-packs",
-      "parcel-zoning-by-pnu-section-packs",
-      "parcel-price-by-pnu-section-packs",
       "parcel-public-auction-by-pnu-section-packs",
-      "parcel-characteristics-by-pnu-section-packs",
-      "parcel-forest-ledger-by-pnu-section-packs",
-      "parcel-transfer-history-by-pnu-section-packs",
-      "parcel-land-rights-by-pnu-section-packs",
       "parcel-ownership-by-pnu-section-packs",
       "parcel-regulation-zones-by-pnu-section-packs",
       "parcel-sub-parcels-by-pnu-section-packs",
@@ -1228,12 +1228,6 @@
       "silver-parcel-registry-to-gold-parcel-panel"
     ],
     "by_pnu_lanes": [
-      "parcel-zoning",
-      "parcel-price",
-      "parcel-characteristics",
-      "parcel-forest-ledger",
-      "parcel-transfer-history",
-      "parcel-land-rights",
       "parcel-public-auction",
       "parcel-ownership",
       "parcel-regulation-zones",
