@@ -50,8 +50,9 @@ describe("a parcel's zones", () => {
     expect(screen.getByText("용도지역 말고 다른 규제는 자료에 없어요")).toBeTruthy();
     cleanup();
     // A document baked before it carried them says neither.
-    renderParcel(parcel());
-    expect(screen.queryByText("그 밖의 규제")).toBeNull();
+    renderParcel(parcel({ zonings: [{ zone_code: "UQA122", zone_name: "제2종일반주거지역" }] }));
+    expect(screen.getByText("나머지 규제는 준비 중이에요")).toBeTruthy();
+    expect(screen.queryByText("아직 받은 자료가 없어요")).toBeNull();
   });
 
   it("says the day the data is reflected through once, and none it was not told", () => {

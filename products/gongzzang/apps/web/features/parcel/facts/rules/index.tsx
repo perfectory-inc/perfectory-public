@@ -42,19 +42,19 @@ function RulesSection({ data }: { data: ParcelDocument }) {
           </ul>
         </Group>
       )}
-      {data.regulations !== undefined && (
-        <Group title={t("others")} note={zonings.length > 0 ? undefined : source}>
-          <Regulations regulations={data.regulations} />
-        </Group>
-      )}
+      <Group title={t("others")} note={zonings.length > 0 ? undefined : source}>
+        <Regulations regulations={data.regulations} />
+      </Group>
     </div>
   );
 }
 
-/** 토지이용계획 of the parcel beyond its 용도지역, in the source's names: not received, none, or every line of it. */
-function Regulations({ regulations }: { regulations: Regulation[] | null }) {
+/** 토지이용계획 of the parcel beyond its 용도지역, in the source's names: not carried yet, not received, none, or every line of it. */
+function Regulations({ regulations }: { regulations: Regulation[] | null | undefined }) {
   const t = useTranslations("parcel.rules");
   const [open, setOpen] = useState(false);
+  // A document baked before it carried them: no word on the parcel, only that they are still to come.
+  if (regulations === undefined) return <Quiet>{t("beingPrepared")}</Quiet>;
   if (regulations === null) return <Quiet>{t("notReceived")}</Quiet>;
   if (regulations.length === 0) return <Quiet>{t("onlyZoning")}</Quiet>;
   const { first, more } = regulationsInOrder(regulations);
