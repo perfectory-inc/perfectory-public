@@ -74,6 +74,22 @@ export const ROUTES = {
     /** 대표가 매물을 맡을 사람을 바꿔요: 하나와 여럿. */
     listingHandOver: (id: string) => `/me/listings/${id}?hand-over` as const,
     listingsHandOver: "/me/listings/hand-over",
+    /** 연락: 대화와 내 의뢰. 하나는 그 옆의 판이에요 (`(authenticated)/me/contact`). */
+    contact: "/me/contact",
+    deals: "/me/contact?see=deal",
+    talk: (id: string) => `/me/contact/${id}` as const,
+    /** 그 매물에 처음 글을 보내요. 나누던 대화가 있으면 그리로 가요. */
+    newTalk: (listing: string) => `/me/contact/new?listing=${listing}` as const,
+    deal: (id: string) => `/me/contact/deal/${id}` as const,
+    /** 공장 찾기 도움받기. `edit` 은 고칠 의뢰, `like` 는 조건을 가져올 끝난 의뢰예요. */
+    help: "/me/help",
+    /** 중개 맡기기(팔기). `listing` 은 맡길 내 매물이에요. */
+    agent: "/me/agent",
+    /** 사무소가 받은 매수 의뢰와 활동지역 (`(authenticated)/me/leads`). */
+    leads: "/me/leads",
+    lead: (id: string) => `/me/leads/${id}` as const,
+    leadProposal: (id: string) => `/me/leads/${id}?propose` as const,
+    leadAreas: "/me/leads/areas",
   },
 } as const;
 

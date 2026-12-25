@@ -26,30 +26,47 @@ const ICONS: Record<Kind, IconName> = {
   deal_answered: "person",
   deal_must_agree_again: "warning",
   deal_seller_refused: "person",
+  listing_entrusted: "person",
+  listing_given_back: "sell",
+  deal_seller_withdrew: "warning",
+  deal_lead_new: "search",
+  deal_proposed: "send",
+  deal_proposal_sent: "send",
+  listing_asked: "calendar",
+  listing_lapsed: "warning",
+  listing_removed: "warning",
+  listing_restored: "check",
+  posting_restriction_lifted: "check",
+  deal_still_looking: "calendar",
   conversation_message: "chat",
 };
 
 const reasonOf = ({ reason }: Detail) => REPORT_REASONS.find(({ code }) => code === reason);
 
-/** 같은 종류 안에서 무엇이 정해졌는지: `notifications.said.<종류>` 아래의 어느 글. */
-function caseOf(kind: Kind, detail: Detail): string {
-  switch (kind) {
-    case "listing_approved":
-      return detail.visibility ?? "plain";
-    case "listing_rejected":
-      return detail.still_shown ? "stillShown" : "plain";
-    case "listing_report_decided":
-      return detail.outcome ?? "plain";
-    case "listing_taken_down":
-      return reasonOf(detail) ? "why" : "plain";
-    case "listing_warned":
-      return reasonOf(detail)?.code ?? "plain";
-    case "posting_restricted":
-      return detail.until ? "until" : "plain";
-    default:
-      return detail.verified_by ?? "plain";
-  }
+/** 정해진 것에 따라 글이 갈리는 종류와, 어느 글인지. 없으면 `plain`. */
+const CASES: Partial<Record<Kind, (detail: Detail) => string | false | undefined>> = {
+  listing_approved: ({ visibility }) => visibility,
+  listing_rejected: ({ still_shown }) => still_shown && "stillShown",
+  listing_report_decided: ({ outcome }) => outcome,
+  listing_taken_down: (detail) => reasonOf(detail) && "why",
+  listing_warned: (detail) => reasonOf(detail)?.code,
+  listing_removed: ({ told }) => told && "told",
+  listing_given_back: returned,
+  listing_restored: returned,
+  listing_asked: ({ count }) => count !== undefined && "many",
+  listing_lapsed: ({ count }) => count !== undefined && "many",
+  posting_restricted: ({ until }) => until && "until",
+};
+
+/** 돌아온 매물이 지금 보이는지, 아니면 무엇을 기다리는지. */
+function returned({ in_review, still_shown }: Detail): string | false {
+  if (in_review) return "inReview";
+  return still_shown === false && "waits";
 }
+
+/** 같은 종류 안에서 무엇이 정해졌는지: `notifications.said.<종류>` 아래의 어느 글. */
+const caseOf = (kind: Kind, detail: Detail): string =>
+  CASES[kind]?.(detail) || detail.verified_by || "plain";
 
 /** 알림 하나의 그림, 제목, 무엇이 정해졌는지. 무엇인지 적히지 않은 옛 알림과 모르는 종류는 아는 만큼만 말해요. */
 export function useSaid(): (one: Notification) => {
@@ -67,6 +84,8 @@ export function useSaid(): (one: Notification) => {
     const note = t(t.has(said) ? said : `${kind}.plain`, {
       reason: reasonOf(detail)?.label ?? "",
       until: detail.until ? formatDay(detail.until) : "",
+      told: detail.told ?? "",
+      count: detail.count ?? 0,
     });
     return [whichOf(detail), note].filter(Boolean).join(" · ");
   };
@@ -78,24 +97,42 @@ export function useSaid(): (one: Notification) => {
 
 /** 누르면 갈 곳. 모두가 보는 매물만 손님의 화면으로, 나머지는 고칠 수 있는 자리로 가요. */
 export function placeOf({ kind, detail, target_kind, target_id }: Notification): string | null {
-  if (kind === "business_claim_approved" || kind === "business_claim_refused") {
-    return ROUTES.me.business;
-  }
-  if (target_kind !== "listing") return null;
-  switch (kind) {
-    case "listing_approved":
-      return detail?.visibility === "public"
-        ? ROUTES.listings.detail(target_id)
-        : ROUTES.me.listing(target_id);
-    case "listing_rejected":
-    case "listing_taken_down":
-    case "listing_warned":
-      return ROUTES.me.listing(target_id);
-    case "listing_report_decided":
-      return detail?.outcome === "no_problem" || detail?.outcome === "acted"
-        ? ROUTES.listings.detail(target_id)
-        : null;
+  switch (target_kind) {
+    case "business_claim":
+      return ROUTES.me.business;
+    // 사무소의 매물 여럿을 한꺼번에 물어요.
+    case "brokerage":
+      return ROUTES.me.listings;
+    case "conversation":
+      return ROUTES.me.talk(target_id);
+    case "deal_request":
+      return FOR_THE_BROKERAGE.has(kind) ? null : ROUTES.me.deal(target_id);
+    case "deal_lead":
+      return ROUTES.me.lead(target_id);
+    case "listing":
+      return listingPlaceOf(kind, detail, target_id);
     default:
       return null;
+  }
+}
+
+/** 의뢰를 맡는 중개법인의 구성원에게 온 소식. 그 의뢰는 직원 화면에 있어요. */
+const FOR_THE_BROKERAGE: ReadonlySet<Kind> = new Set<Kind>([
+  "deal_request_new",
+  "deal_answered",
+  "deal_seller_withdrew",
+  "deal_proposed",
+]);
+
+function listingPlaceOf(kind: Kind, detail: Notification["detail"], id: string): string | null {
+  switch (kind) {
+    case "listing_approved":
+      return detail?.visibility === "public" ? ROUTES.listings.detail(id) : ROUTES.me.listing(id);
+    case "listing_report_decided":
+      return detail?.outcome === "no_problem" || detail?.outcome === "acted"
+        ? ROUTES.listings.detail(id)
+        : null;
+    default:
+      return ROUTES.me.listing(id);
   }
 }
