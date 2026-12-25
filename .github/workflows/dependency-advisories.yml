@@ -36,6 +36,31 @@ jobs:
         with:
           sarif_file: target/supply-chain/osv.sarif
           category: osv-scanner
+  # The images AWS runs, their operating systems' packages too, which no lockfile names: how many known
+  # vulnerabilities each holds, in the run's summary. It counts and gates nothing.
+  images:
+    name: Vulnerabilities in the deployed images (count)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          # Back to the newest commit with a release.
+          fetch-depth: 200
+      # BuildKit's own rules, without building: a warning is listed, never judged.
+      - name: Check every Dockerfile
+        run: |
+          while IFS= read -r -d '' dockerfile; do
+            # An image this repository builds first (`name:local`) is read as an empty one.
+            if ! { sed -E 's/[a-z0-9-]+:local/scratch/' "$dockerfile" | docker build --check --file - .; } >"$RUNNER_TEMP/check" 2>&1; then
+              { echo "#### $dockerfile"; echo; sed 's/^/    /' "$RUNNER_TEMP/check"; echo; } | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          done < <(git ls-files -z '*Dockerfile' '*Dockerfile.*' ':!*.dockerignore')
+      - name: Count each image's known vulnerabilities
+        run: |
+          bash scripts/ci/osv-scan.sh images target/supply-chain/images.md
+          cat target/supply-chain/images.md >>"$GITHUB_STEP_SUMMARY"
   # The repository against tools/github (the part the workflow token can read) and
   # Renovate's pulse. The job fails on drift or silence and names each
   # finding in a `repository-drift` annotation; when that verdict changes, `repository-alert` tells
