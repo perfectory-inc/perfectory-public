@@ -94,7 +94,7 @@ fn a_column_the_table_does_not_take_or_a_required_one_left_empty_is_refused() ->
         build(
             "SELECT code AS name_id, 'region' AS kind, code AS name, code AS display_name, '[]' AS aliases_json, \
              'ㄱ' AS chosung, NULL AS sido, NULL AS sigungu, NULL AS legal_dong_code, NULL AS place_id, \
-             NULL AS complex_id, NULL AS lon, NULL AS lat FROM codes"
+             NULL AS complex_id, NULL AS lon, NULL AS lat, NULL AS register_json FROM codes"
         )?,
         1
     );
@@ -102,7 +102,7 @@ fn a_column_the_table_does_not_take_or_a_required_one_left_empty_is_refused() ->
         refused(
             "SELECT code AS name_id, 'region' AS kind, NULL AS name, code AS display_name, NULL AS aliases_json, \
              'ㄱ' AS chosung, NULL AS sido, NULL AS sigungu, NULL AS legal_dong_code, NULL AS place_id, \
-             NULL AS complex_id, NULL AS lon, NULL AS lat FROM codes"
+             NULL AS complex_id, NULL AS lon, NULL AS lat, NULL AS register_json FROM codes"
         )
         .as_deref(),
         Some("gold.search_name: rows hold nothing in the required name, aliases_json")

@@ -19,6 +19,10 @@ reads:
   factories:
     table: gold.parcel_factory
     columns: [pnu, factories_json, place_id]
+  # 등록부의 공장. 필지를 못 찾은 것만 읽는다: 찾은 것은 `factories` 에 있다.
+  register:
+    table: silver.registered_factory
+    columns: [company_name, complex_name, products, factory_address_raw, pnu]
   roads:
     table: silver.juso_road_address
     columns: [sigungu_code, road_name]
