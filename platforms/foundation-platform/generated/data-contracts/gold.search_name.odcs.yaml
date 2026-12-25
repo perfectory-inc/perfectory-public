@@ -140,7 +140,6 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "gold.administrative_boundary"
-      - "gold.industrial_complex_boundary"
       - "gold.industrial_complex_profile"
       - "gold.parcel_factory"
       - "silver.juso_road_address"

@@ -826,6 +826,18 @@ pub(super) const GOLD_COMPLEX_CATALOG_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
+    // The middle of the served boundary in EPSG:4326: where search and a map put the complex. Null for one
+    // without a boundary.
+    LakehouseColumn {
+        name: "lon",
+        logical_type: "double",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "lat",
+        logical_type: "double",
+        required: false,
+    },
     LakehouseColumn {
         name: "source_snapshot_id",
         logical_type: "string",

@@ -6,11 +6,7 @@ WITH centres AS (
     SELECT kind, code,
            ST_Transform(ST_Centroid(ST_GeomFromWKB(geometry_wkb)),
                         'EPSG:' || geometry_srid::VARCHAR, 'EPSG:4326', true) AS point
-    FROM (
-      SELECT 'complex' AS kind, complex_id AS code, geometry_wkb, geometry_srid FROM complex_shapes
-      UNION ALL
-      SELECT scope_kind, canonical_code, geometry_wkb, geometry_srid FROM region_shapes
-    )
+    FROM (SELECT scope_kind AS kind, canonical_code AS code, geometry_wkb, geometry_srid FROM region_shapes)
   )
 ), names AS (
   SELECT region_cd AS code, full_name, status,
@@ -62,8 +58,8 @@ WITH centres AS (
                             regexp_replace(c.name, '(국가|일반|도시첨단)?산업단지$', '산단')]
                       ELSE CAST([] AS VARCHAR[]) END)::VARCHAR AS aliases_json,
          c.sido_code AS sido, c.sigungu_code AS sigungu, NULL AS legal_dong_code,
-         NULL AS place_id, c.complex_id, p.lon, p.lat
-  FROM complexes c LEFT JOIN centres p ON p.kind = 'complex' AND p.code = c.complex_id
+         NULL AS place_id, c.complex_id, c.lon, c.lat
+  FROM complexes c
   WHERE coalesce(trim(c.name), '') <> ''
   UNION ALL
   SELECT 'region:' || r.code, 'region', r.name, r.full_name, coalesce(f.aliases_json, '[]'),

@@ -213,6 +213,9 @@ fn the_unloaded_gold_columns_are_only_the_ones_with_no_canonical_home() {
             "calculated_area_sqm",
             "parcel_count",
             "boundary_object_key",
+            // The point search and the complex list give; the catalog API gives none.
+            "lon",
+            "lat",
             // Lineage rather than description: the canonical row's provenance comes from the
             // load itself, not from a column copied out of the projection.
             "source_snapshot_id",

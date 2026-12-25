@@ -6433,6 +6433,16 @@
           "required": false
         },
         {
+          "name": "lon",
+          "logical_type": "double",
+          "required": false
+        },
+        {
+          "name": "lat",
+          "logical_type": "double",
+          "required": false
+        },
+        {
           "name": "source_snapshot_id",
           "logical_type": "string",
           "required": true
@@ -9731,6 +9741,16 @@
         {
           "name": "boundary_object_key",
           "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "lon",
+          "logical_type": "double",
+          "required": false
+        },
+        {
+          "name": "lat",
+          "logical_type": "double",
           "required": false
         },
         {

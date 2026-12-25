@@ -5,10 +5,7 @@ split: whole
 reads:
   complexes:
     table: gold.industrial_complex_profile
-    columns: [complex_id, name, sido_code, sigungu_code]
-  complex_shapes:
-    table: gold.industrial_complex_boundary
-    columns: [complex_id, geometry_wkb, geometry_srid]
+    columns: [complex_id, name, sido_code, sigungu_code, lon, lat]
   region_shapes:
     table: gold.administrative_boundary
     columns: [scope_kind, canonical_code, geometry_wkb, geometry_srid]

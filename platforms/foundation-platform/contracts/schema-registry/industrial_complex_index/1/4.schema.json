@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.industrial_complex_index major 1 revision 3",
+  "title": "foundation-platform.industrial_complex_index major 1 revision 4",
   "description": "Every industrial complex's list fields and the key of its current Gold profile, one document at gold/industrial-complex/index.json on the parcel edge, complex_id order. generation counts the index's changes; each one is also kept create-only at gold/industrial-complex/index-history/<generation>.json. content_sha256 is the hash of the complex's Gold row without its run columns (iceberg_snapshot_id, published_at_utc): a complex whose hash did not change keeps its profile. source is the Gold snapshot the last change was read from. A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
@@ -80,6 +80,20 @@
               "string",
               "null"
             ]
+          },
+          "lon": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Longitude (EPSG:4326) of the middle of the complex's served boundary, the point search gives it; null without a boundary."
+          },
+          "lat": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Latitude of the same point."
           },
           "official_area_sqm": {
             "type": [

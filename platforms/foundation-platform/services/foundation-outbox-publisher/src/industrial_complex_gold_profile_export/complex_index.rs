@@ -20,7 +20,7 @@ const INDEX_SURFACE: &str = "industrial_complex_documents";
 const RUN_COLUMNS: [&str; 2] = ["iceberg_snapshot_id", "published_at_utc"];
 
 /// One complex in the index.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub(super) struct IndexEntry {
     pub(super) complex_id: String,
     pub(super) official_complex_code: String,
@@ -32,6 +32,11 @@ pub(super) struct IndexEntry {
     pub(super) sido_name: Option<String>,
     pub(super) sigungu_code: Option<String>,
     pub(super) address_text: Option<String>,
+    /// The complex's point, as search gives it; a list written before it had one reads as none.
+    #[serde(default)]
+    pub(super) lon: Option<f64>,
+    #[serde(default)]
+    pub(super) lat: Option<f64>,
     pub(super) official_area_sqm: Option<String>,
     /// ILIS's level in its tree: a list counts level 0 or none, not a complex and its parts twice.
     #[serde(default)]
@@ -161,6 +166,8 @@ pub(super) fn entry(
         sido_name: text("sido_name"),
         sigungu_code: text("sigungu_code"),
         address_text: text("address_text"),
+        lon: row.get("lon").and_then(JsonValue::as_f64),
+        lat: row.get("lat").and_then(JsonValue::as_f64),
         official_area_sqm: text("official_area_sqm"),
         hierarchy_level: row.get("hierarchy_level").and_then(JsonValue::as_i64),
         parent_official_complex_code: text("parent_official_complex_code"),
@@ -186,6 +193,8 @@ mod tests {
             "status": "operating",
             "sido_code": "99",
             "address_text": null,
+            "lon": 127.1232,
+            "lat": 36.1232,
             "official_area_sqm": "1234.56",
             "hierarchy_level": 1,
             "parent_official_complex_code": "999990",
@@ -270,6 +279,7 @@ mod tests {
         assert_eq!(part.hierarchy_level, Some(1));
         assert_eq!(part.parent_official_complex_code.as_deref(), Some("999990"));
         assert_eq!(part.parent_method.as_deref(), Some("inferred_code_scheme"));
+        assert_eq!((part.lon, part.lat), (Some(127.1232), Some(36.1232)));
         assert!(
             IndexDocument::next(Some(&first), source(), vec![one("fixture complex")?], false)?
                 .is_none()
