@@ -33,7 +33,7 @@ use crate::by_pnu_serving_pins::{self as pins, SnapshotPins};
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore, ManifestMoved};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 use crate::parcel_by_pnu_serving_export::parcel_document::{
-    PARCEL_DOCUMENT_SCHEMA_EXPANDS, PARCEL_DOCUMENT_SCHEMA_VERSION,
+    PARCEL_DOCUMENT_SCHEMA_EXPANDS, PARCEL_DOCUMENT_SCHEMA_REVISION, PARCEL_DOCUMENT_SCHEMA_VERSION,
 };
 use crate::r2_layout::by_pnu;
 
@@ -53,7 +53,8 @@ pub fn document_schema_version(lane: ByPnuLane) -> &'static str {
 /// major share one `schema_version` string, so the name alone cannot say the documents moved.
 pub fn document_schema_revision(lane: ByPnuLane) -> Option<u32> {
     match lane {
-        ByPnuLane::Parcel | ByPnuLane::Building => None,
+        ByPnuLane::Parcel => PARCEL_DOCUMENT_SCHEMA_REVISION,
+        ByPnuLane::Building => None,
         ByPnuLane::Pack(lane) => lane.document_schema_revision,
     }
 }

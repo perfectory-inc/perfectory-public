@@ -347,10 +347,12 @@
       },
       "revision": {
         "major": 1,
-        "revision": 2,
-        "schema_version": "foundation-platform.parcel_by_pnu_profile.v2",
-        "legacy": true,
-        "reason": "the legal dong's names (legal_dong) and the forest ledger's ownership kind name (#746), both optional: an expansion of revision 1 served under its own string before the registry existed, its v1 documents still served beside it"
+        "revision": 3,
+        "schema_version": "foundation-platform.parcel_by_pnu_profile.v1",
+        "aliases": [
+          "foundation-platform.parcel_by_pnu_profile.v2"
+        ],
+        "reason": "regulations, optional: every line the 토지이용계획 holds of the parcel beyond the 용도지역 of zonings, 접함 included, null when it holds none of the parcel. Revision 2 added legal_dong and the forest ledger's ownership_kind_name under its own string, v2, before the registry existed; its documents stay readable by that alias"
       },
       "consumers": []
     }
