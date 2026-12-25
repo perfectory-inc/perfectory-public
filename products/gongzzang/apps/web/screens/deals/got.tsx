@@ -14,14 +14,16 @@ import {
   Text,
   TextButton,
 } from "@perfectory/ui";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatAreaRound } from "@/lib/listings/format";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Split } from "@/parts/card";
+import { OwnThumb } from "@/parts/photos";
 import { useMapStore } from "@/stores/map";
 import { shortTownOf } from "../find/listing-card";
-import { Photo } from "../talks/about";
+import { listingQuery, Photo } from "../talks/about";
 import { useShortName } from "../talks/who";
 
 /** 의뢰로 받은 매물 하나와 그 답. 답은 거래하기 전까지 바꿀 수 있어요. */
@@ -106,6 +108,12 @@ export function Got({
   );
 }
 
+/** 모두에게 보이지 않는 매물의 첫 사진: 이 매물을 받은 손님에게만 잠깐 열리는 주소가 매물과 함께 와요. */
+function Shown({ id }: { readonly id: string }) {
+  const [photo] = useQuery(listingQuery(id)).data?.photos?.items ?? [];
+  return photo ? <OwnThumb src={photo.url} /> : null;
+}
+
 /** 무엇·어디 → 값 → 면적 → 호이스트, 옆에 사진. */
 function Card({ id, card }: { readonly id: string; readonly card: DealListingCard }) {
   const t = useTranslations("deals.deal.got");
@@ -148,7 +156,7 @@ function Card({ id, card }: { readonly id: string; readonly card: DealListingCar
             </Text>
           )}
         </Stack>
-        <Photo of={card} />
+        {card.not_public ? <Shown id={id} /> : <Photo of={card} />}
       </Stack>
     </PressCard>
   );

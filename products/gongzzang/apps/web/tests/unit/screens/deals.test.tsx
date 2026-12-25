@@ -47,6 +47,7 @@ let notice: () => Response;
 let deals: DealRequestDetail[];
 let mine: MyListing[];
 let required: unknown[];
+let photos: MyListing["photos"];
 let make: () => Response;
 let sent: ReturnType<typeof answerPlatform>;
 
@@ -58,6 +59,7 @@ beforeEach(() => {
   deals = [];
   mine = [];
   required = [];
+  photos = null;
   make = () => Response.json(detailOf(), { status: 201 });
   sent = answerPlatform((call) => {
     if (call.startsWith("GET /deal-notice")) return notice();
@@ -72,7 +74,7 @@ beforeEach(() => {
     const said = {
       "GET /me/deal-requests": { items: deals.map((each) => each.request), next_page_token: null },
       "GET /listings/one?view=mine": mine[0],
-      "GET /listings/one": held({ category: "factory" }, {}, { state: undefined as never }),
+      "GET /listings/one": held({ category: "factory" }, {}, { state: undefined as never, photos }),
     }[call];
     return said && Response.json(said);
   });
@@ -200,6 +202,15 @@ describe("의뢰 하나", () => {
     );
   });
 
+  it("모두에게 보이지 않는 매물도 받은 손님에게는 사진이 보여요", async () => {
+    photos = { items: [{ key: "k", url: "https://photo.example.invalid/one" }], expires_at: "" };
+    const card = { ...sentListing("one").card, not_public: true } as never;
+    got([sentListing("one", { card })]);
+    await waitFor(() =>
+      expect(document.querySelector("img")?.src).toBe("https://photo.example.invalid/one"),
+    );
+  });
+
   it("직거래 매물은 누가 얼마를 내는지 보고 나서 맡겨요", async () => {
     got([DIRECT]);
     fireEvent.click(await screen.findByRole("button", { name: D.got.contact }));
@@ -255,6 +266,17 @@ describe("직거래 매물 하나를 맡기기", () => {
     );
   });
 
+  it("동의할 것이 있으면 동의한 뒤에만 보내요", async () => {
+    required = [TERMS];
+    one();
+    const agree = await screen.findByRole("checkbox", { name: new RegExp(TERMS.title) });
+    press(T.flow.send);
+    expect(sent("POST /me/deal-requests")).toEqual([]);
+    fireEvent.click(agree);
+    press(T.flow.send);
+    await waitFor(() => expect(sent("POST /me/deal-requests")).toHaveLength(1));
+  });
+
   it("파는 분이 중개법인의 연락을 받지 않으면 맡길 수 없고 직접 연락해요", async () => {
     notice = () => Response.json({ ...NOTICE, direct_only: true } satisfies DealNotice);
     one();
@@ -265,6 +287,23 @@ describe("직거래 매물 하나를 맡기기", () => {
 });
 
 describe("중개 맡기기", () => {
+  it("동의할 것이 있으면 동의한 뒤에만 맡겨요", async () => {
+    required = [TERMS];
+    mine = [held({}, { publication: "published", revision: "none" })];
+    see(<Agent />);
+    await asked(T.agent.which.title);
+    fireEvent.click(screen.getAllByRole("radio")[0] as HTMLElement);
+    press(G.next);
+    await asked(T.agent.note.title);
+    press(G.skip);
+    await asked(T.flow.check);
+    press(T.flow.send);
+    expect(sent("POST /me/deal-requests")).toEqual([]);
+    fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(TERMS.title) }));
+    press(T.flow.send);
+    await waitFor(() => expect(sent("POST /me/deal-requests")).toHaveLength(1));
+  });
+
   it("보이는 내 직거래 매매를 골라 맡겨요", async () => {
     mine = [
       held({}, { publication: "published", revision: "none" }),
