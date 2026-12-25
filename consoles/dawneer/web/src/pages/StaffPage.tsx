@@ -27,8 +27,11 @@ const ACCOUNTS = ["staff-accounts"];
 const REASON = { memo: "이유", memoHelp: "기록에 남습니다. 다른 사람이 부탁했으면 그 이름도 적어 주세요", memoMax: 300 };
 const NAME_HELP = "의뢰 담당은 중개사 명부에 있는 이름 그대로 적어 주세요";
 
+/** What the person is called; by their address until an administrator has written a name. */
+const person = ({ name, email }: Pick<StaffAccount, "name" | "email">) => `${name ?? email} 직원`;
+
 /** A link shown once: an invitation's, or a new password's. An invitation without one is for a password already set. */
-type Shown = { for: "invite" | "password"; name: string; link: string | null; until: string | null };
+type Shown = { for: "invite" | "password"; who: string; link: string | null; until: string | null };
 
 /** The staff's accounts and the roles each holds. Every change asks why, and the reason goes on the audit record. */
 export function StaffPage({ client }: { client: DawneerClient }) {
@@ -59,7 +62,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
     setShowing(true);
   };
   const flip = (account: StaffAccount, role: StaffRole, on: boolean) => {
-    if (account.last_admin && role.key === "Admin") return toast("마지막 관리자는 뺄 수 없습니다. 다른 관리자를 먼저 더하세요");
+    if (account.last_admin && role.key === "Admin") return toast("마지막 관리자는 뺄 수 없습니다. 다른 관리자를 먼저 더하세요", { done: false });
     setTurn({ account, role, on });
     setTurning(true);
   };
@@ -92,7 +95,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
               rowHeader: true,
               cell: (account) => (
                 <Stack gap="4" align="start">
-                  <Text strong>{account.name}</Text>
+                  {account.name ? <Text strong>{account.name}</Text> : <Text color="tertiary">이름 없음</Text>}
                   <Text typography="caption" color="tertiary">
                     {account.email}
                   </Text>
@@ -134,7 +137,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                     onRename={async (name, reason) => {
                       await act(client.renameStaff(account.user_id, name, reason));
                       void queries.invalidateQueries({ queryKey: ["staff-names"] });
-                      toast(`이름을 ${name} 직원으로 고쳤습니다`);
+                      toast("이름을 적었습니다");
                     }}
                   />
                   {account.state !== "active" && (
@@ -146,7 +149,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                     <ConfirmAction
                       size="s"
                       label="비밀번호 다시 정하기"
-                      title={`${account.name} 직원의 비밀번호를 다시 정하게 합니까?`}
+                      title={`${person(account)}의 비밀번호를 다시 정하게 합니까?`}
                       effects={[
                         "한 시간 동안 쓸 수 있는 링크를 만듭니다. 메일은 가지 않으니 직접 전해 주세요.",
                         "앞에 만든 링크는 못 쓰게 됩니다.",
@@ -154,7 +157,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                       {...REASON}
                       onConfirm={async (reason) => {
                         const { link, expires_at } = await act(client.staffPasswordLink(account.user_id, reason));
-                        show({ for: "password", name: account.name, link, until: expires_at });
+                        show({ for: "password", who: person(account), link, until: expires_at });
                       }}
                       refusal={(error) => accountRefusal(error, { forbidden: LINK_FORBIDDEN })}
                     />
@@ -169,7 +172,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                         size="s"
                         danger
                         label="내보내기"
-                        title={`${account.name} 직원을 내보냅니까?`}
+                        title={`${person(account)}을 내보냅니까?`}
                         now={[
                           ["이메일", account.email],
                           ["권한", named(roles, account.roles)],
@@ -184,7 +187,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                         seen={account.revision}
                         onConfirm={async (reason) => {
                           await act(client.deactivateStaff(account.user_id, reason));
-                          toast(`${account.name} 직원을 내보냈습니다`);
+                          toast(`${person(account)}을 내보냈습니다`);
                         }}
                         refusal={(error) =>
                           accountRefusal(error, { unanswered: "일부만 됐을 수 있습니다. 다시 누르면 남은 것만 합니다." })
@@ -212,8 +215,8 @@ export function StaffPage({ client }: { client: DawneerClient }) {
           danger={!turn.on}
           title={
             turn.on
-              ? `${turn.account.name} 직원에게 ${turn.role.display} 권한을 줍니까?`
-              : `${turn.account.name} 직원의 ${turn.role.display} 권한을 뺍니까?`
+              ? `${person(turn.account)}에게 ${turn.role.display} 권한을 줍니까?`
+              : `${person(turn.account)}의 ${turn.role.display} 권한을 뺍니까?`
           }
           confirm={turn.on ? "권한 주기" : "권한 빼기"}
           {...REASON}
@@ -228,7 +231,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                 reason,
               }),
             );
-            toast(on ? `${account.name} 직원에게 ${role.display} 권한을 줬습니다` : `${account.name} 직원의 ${role.display} 권한을 뺐습니다`);
+            toast(on ? `${person(account)}에게 ${role.display} 권한을 줬습니다` : `${person(account)}의 ${role.display} 권한을 뺐습니다`);
           }}
           refusal={(error) => accountRefusal(error, { unanswered: "바뀐 것은 없습니다. 잠시 뒤 다시 하세요." })}
         >
@@ -251,7 +254,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
         onClose={() => setInviting(false)}
         act={act}
         onDone={({ account, invite_link, invite_expires_at }) =>
-          show({ for: "invite", name: account.name, link: invite_link, until: invite_expires_at })
+          show({ for: "invite", who: person(account), link: invite_link, until: invite_expires_at })
         }
       />
       {shown && <OnceLink {...shown} open={showing} onClose={() => setShowing(false)} />}
@@ -272,15 +275,18 @@ function State({ state }: { state: StaffAccount["state"] }) {
   return state === "invited" ? <Badge color="yellow">아직 안 들어옴</Badge> : <Badge>내보냄</Badge>;
 }
 
-/** Gives the person another name: what the console and the broker's roll are held against. */
+/** Gives the person a name, or another: what the console and the broker's roll are held against. */
 function Rename({ account, onRename }: { account: StaffAccount; onRename: (name: string, reason: string) => Promise<void> }) {
-  const [name, setName] = useState(account.name);
+  const [name, setName] = useState(account.name ?? "");
   return (
     <ConfirmAction
       size="s"
-      label="이름 고치기"
-      title={`${account.name} 직원의 이름을 고칩니까?`}
-      effects={["앞의 이름과 고친 이름이 기록에 남습니다.", "이 직원에게는 길어야 5분 뒤부터 새 이름이 보입니다."]}
+      label={account.name ? "이름 고치기" : "이름 적기"}
+      title={`${person(account)}의 이름을 ${account.name ? "고칩니까" : "적습니까"}?`}
+      effects={[
+        account.name ? "앞의 이름과 고친 이름이 기록에 남습니다." : "적은 이름이 기록에 남습니다.",
+        "이 직원에게는 길어야 5분 뒤부터 새 이름이 보입니다.",
+      ]}
       {...REASON}
       onConfirm={(reason) => onRename(name.trim(), reason)}
       refusal={accountRefusal}
@@ -323,6 +329,7 @@ function Invite({
   const [email, setEmail] = useState(again?.email ?? "");
   const [chosen, setChosen] = useState(again?.state === "invited" ? again.roles : []);
   const [left, setLeft] = useState<ReturnType<typeof undone>>(null);
+  const writesName = !again?.name && !left;
   const invite = async (reason: string) => {
     const invited = await act(client.inviteStaff({ email: email.trim(), name: name.trim(), roles: chosen, reason }));
     const rest = undone(invited);
@@ -341,26 +348,20 @@ function Invite({
       refusal={(error) => (error instanceof PartlyDone ? undefined : accountRefusal(error))}
     >
       {again || left ? (
-        <InfoList
-          rows={[
-            ["이름", name],
-            ["이메일", email],
-          ]}
+        <InfoList rows={[!writesName && ["이름", name], ["이메일", email]]} />
+      ) : null}
+      {writesName && <TextField label="이름" required maxLength={100} help={NAME_HELP} value={name} onChange={setName} />}
+      {!again && !left && (
+        <TextField
+          label="이메일"
+          required
+          inputMode="email"
+          maxLength={200}
+          help="로그인할 때 쓰는 주소입니다. 메일은 가지 않습니다"
+          value={email}
+          onChange={setEmail}
+          check={/^\S+@\S+\.\S+$/.test(email.trim()) ? undefined : "이메일 주소를 적어 주세요."}
         />
-      ) : (
-        <>
-          <TextField label="이름" required maxLength={100} help={NAME_HELP} value={name} onChange={setName} />
-          <TextField
-            label="이메일"
-            required
-            inputMode="email"
-            maxLength={200}
-            help="로그인할 때 쓰는 주소입니다. 메일은 가지 않습니다"
-            value={email}
-            onChange={setEmail}
-            check={/^\S+@\S+\.\S+$/.test(email.trim()) ? undefined : "이메일 주소를 적어 주세요."}
-          />
-        </>
       )}
       <Stack gap="8">
         <Text typography="body-small" strong>
@@ -392,7 +393,7 @@ function Invite({
   );
 }
 
-function OnceLink({ for: what, name, link, until, open, onClose }: Shown & { open: boolean; onClose: () => void }) {
+function OnceLink({ for: what, who, link, until, open, onClose }: Shown & { open: boolean; onClose: () => void }) {
   if (!link)
     return (
       <Dialog
@@ -405,13 +406,13 @@ function OnceLink({ for: what, name, link, until, open, onClose }: Shown & { ope
           </Button>
         }
       >
-        <Text typography="body-small">{name} 직원은 쓰던 비밀번호로 들어오면 됩니다.</Text>
+        <Text typography="body-small">{who}은 쓰던 비밀번호로 들어오면 됩니다.</Text>
       </Dialog>
     );
   const copy = () =>
     navigator.clipboard.writeText(link).then(
       () => toast("링크를 복사했습니다"),
-      () => toast("복사하지 못했습니다. 링크를 끌어 골라 복사하세요"),
+      () => toast("복사하지 못했습니다. 링크를 끌어 골라 복사하세요", { done: false }),
     );
   return (
     <Dialog
@@ -426,7 +427,7 @@ function OnceLink({ for: what, name, link, until, open, onClose }: Shown & { ope
     >
       <Stack gap="16">
         <Text as="p" typography="body-small">
-          {name} 직원에게 이 링크를 직접 전해 주세요.{" "}
+          {who}에게 이 링크를 직접 전해 주세요.{" "}
           {what === "invite" ? "열어서 비밀번호를 정하면 들어올 수 있습니다." : "열어서 새 비밀번호를 정하면 됩니다."}
         </Text>
         <InfoList rows={[["링크", link], until !== null && ["언제까지", formatTime(until)]]} />
