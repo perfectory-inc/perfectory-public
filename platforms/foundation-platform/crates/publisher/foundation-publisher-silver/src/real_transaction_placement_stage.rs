@@ -300,7 +300,7 @@ const REGISTERS: [&str; 4] = ["land", "titles", "ownership", "land_history"];
 const INFERRED_SQL: &str = "
 CREATE OR REPLACE TABLE inferred (row_id VARCHAR, pnu VARCHAR, place_lots VARCHAR[],
   place_identity_grade VARCHAR, place_tier VARCHAR, place_accuracy DOUBLE, place_accuracy_state VARCHAR, place_area_as_of DATE,
-  place_zone_as_of DATE);";
+  place_zone_as_of DATE, place_probability DOUBLE);";
 
 /// Places every deal and leaves `placed`.
 ///
@@ -367,7 +367,7 @@ pub fn place_from(
     for (dataset, model) in &scoring.models {
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug = {};
-             INSERT INTO inferred SELECT * EXCLUDE (_p) FROM ({});",
+             INSERT INTO inferred {};",
             scoring::quoted(dataset),
             scoring::scored_sql(&scoring, model)
         ))?;
