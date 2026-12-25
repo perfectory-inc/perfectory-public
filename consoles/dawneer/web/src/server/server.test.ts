@@ -268,6 +268,7 @@ describe("the relay", () => {
       };
     });
     const answer = await relay("member/staff/conversations", { cookie });
+    expect(answer.headers.get("cache-control")).toBe("no-store, no-transform");
     const reader = answer.body?.getReader();
     expect(new TextDecoder().decode((await reader?.read())?.value)).toBe("data: 1\n\n");
     // The service's side ends with the browser's.

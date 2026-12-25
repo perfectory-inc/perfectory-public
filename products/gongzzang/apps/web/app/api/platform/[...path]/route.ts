@@ -4,7 +4,7 @@ import type { NextRequest } from "next/server";
 import { clientAddress } from "@/lib/http/client-address";
 import { tStatic } from "@/lib/i18n/static";
 import { BodyRefused, inPlace, readWhole } from "@/lib/platform/body";
-import { SERVICE_ORIGIN, sendAs, sendAsNobody } from "@/lib/platform/server";
+import { isNews, SERVICE_ORIGIN, sendAs, sendAsNobody } from "@/lib/platform/server";
 import { checkRate } from "@/lib/ratelimit";
 import { memberOf, members, SessionUnavailable } from "@/lib/session/members";
 import { siteOrigin } from "@/lib/site-origin";
@@ -156,7 +156,12 @@ async function relay(req: NextRequest): Promise<Response> {
       const answer = who ? await sendAs(who, address, call) : await sendAsNobody(address, call);
       return new Response(answer.body, {
         status: answer.status,
-        headers: copied(answer.headers, PASSED_BACK, { ...GUARD, "x-request-id": requestId }),
+        headers: copied(answer.headers, PASSED_BACK, {
+          ...GUARD,
+          // Squeezed, news would wait for more of it, and each listener would hold a window of its own.
+          ...(isNews(answer) ? { "cache-control": "private, no-store, no-transform" } : {}),
+          "x-request-id": requestId,
+        }),
       });
     });
   } catch (error) {

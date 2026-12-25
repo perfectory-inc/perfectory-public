@@ -80,6 +80,8 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
     const headers = new Headers({ "cache-control": "no-store" });
     const type = answer.headers.get("content-type");
     if (type) headers.set("content-type", type);
+    // Squeezed, news would wait for more of it.
+    if (type?.startsWith("text/event-stream")) headers.set("cache-control", "no-store, no-transform");
     return new Response(answer.body, { status: answer.status, headers });
   } catch (error) {
     if (!request.signal.aborted) console.warn(`[relay] ${method} ${api} was not answered:`, error);

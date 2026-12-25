@@ -135,6 +135,37 @@ describe("a call that is let by", () => {
     expect(answer.headers.get("x-request-id")).toBe("req_1");
   });
 
+  it("passes news on as it comes for as long as it lasts, and cuts any other answer that is late", async () => {
+    vi.useFakeTimers();
+    try {
+      let left = false;
+      upstream.mockImplementation(async (address) => {
+        const news = String(address).endsWith("/v1/me/stream");
+        const body = new ReadableStream({
+          start: (out) => out.enqueue(new TextEncoder().encode("event: again\ndata: {}\n\n")),
+          cancel: () => {
+            left = true;
+          },
+        });
+        return new Response(body, {
+          headers: { "content-type": news ? "text/event-stream" : "application/json" },
+        });
+      });
+      const opened = await ask("GET", "/v1/me/stream");
+      expect(opened.headers.get("cache-control")).toContain("no-transform");
+      const heard = opened.body?.getReader();
+      expect(new TextDecoder().decode((await heard?.read())?.value)).toContain("event: again");
+      await ask("GET", "/v1/me");
+      await vi.advanceTimersByTimeAsync(240_000);
+      const cut = upstream.mock.calls.map(([, init]) => init?.signal?.aborted);
+      expect(cut).toEqual([false, true]);
+      await heard?.cancel();
+      expect(left).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("gives a file back as it came, and lets nothing in it run", async () => {
     upstream.mockResolvedValue(
       new Response(new Uint8Array([1, 2, 3]), {
