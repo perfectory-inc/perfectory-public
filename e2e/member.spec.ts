@@ -26,6 +26,21 @@ test("회원: 로그인 단추를 두 번 눌러도 한 번 로그인된다", as
   await expect(page.getByRole("heading", { name: "내 정보" })).toBeVisible();
 });
 
+test("회원: 로그아웃하면 그 전의 쿠키로는 아무것도 열리지 않고, 다시 로그인된다", async ({ page, request }) => {
+  await signIn(page, "/profile");
+  const home = new URL("/", page.url()).href;
+  const cookie = (await page.context().cookies(home)).map(({ name, value }) => `${name}=${value}`).join("; ");
+  const read = async () => (await request.get("/api/platform/v1/me/standing", { headers: { cookie } })).status();
+  expect(await read()).toBe(200);
+  const ending = page.waitForResponse((answer) => new URL(answer.url()).pathname === "/oidc/v1/end_session");
+  await page.getByRole("main").getByRole("button", { name: "로그아웃", exact: true }).click();
+  // The issuer ends its own session before it sends the browser back; one it cannot end goes to its own page.
+  expect(await (await ending).headerValue("location")).toBe(home);
+  await page.waitForURL((url) => url.pathname === "/listings");
+  expect(await read()).toBe(401);
+  await signIn(page, "/profile");
+});
+
 for (const [who, login] of [
   ["메일을 확인한", "OLD_LOGIN"],
   ["메일을 확인하지 않은", "OLD_UNCONFIRMED"],
