@@ -16,6 +16,7 @@ steps:
         columns:
           - pnu
           - mgm_bldrgst_pk
+          - register_kind_name_raw
           - purpose_code_raw
           - purpose_name_raw
           - structure_code_raw
@@ -42,6 +43,7 @@ steps:
     sql: buildings.sql
     columns:
       - register_pk
+      - register_division_name
       - purpose_code
       - purpose_name
       - structure_code

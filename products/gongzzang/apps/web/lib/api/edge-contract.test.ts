@@ -16,7 +16,7 @@ import {
   SIZED_ROOT,
   storedPhoto,
 } from "@/lib/media/photo-src";
-import { EdgeBuildingProfileSchema } from "./building-edge";
+import { EdgeBuildingPageSchema, EdgeBuildingProfileSchema } from "./building-edge";
 import { COMPLEX_INDEX_PATH, COMPLEX_KEY_ROOT, COMPLEX_REQUEST_PREFIX } from "./complexes";
 
 // The web's copies of what the foundation publishes are checked against their sources: the
@@ -62,10 +62,16 @@ const registry = JSON.parse(
     revision: { major: number; schema_version: string; aliases?: string[] };
   }[];
 };
-const buildingVersion = readFileSync(
+const buildingPanel = readFileSync(
   resolve(FOUNDATION, "crates/foundation-contracts/src/building_panel.rs"),
   "utf8",
-).match(/pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "([^"]+)";/)?.[1];
+);
+const buildingVersion = buildingPanel.match(
+  /pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "([^"]+)";/,
+)?.[1];
+const buildingPageVersion = buildingPanel.match(
+  /pub const BUILDING_PAGE_SCHEMA_VERSION: &str = "([^"]+)";/,
+)?.[1];
 
 describe("the web reads what the foundation publishes", () => {
   it("checks a PNU with the foundation's one pattern", () => {
@@ -118,6 +124,7 @@ describe("the web reads what the foundation publishes", () => {
   it("accepts the building document version the publisher writes", () => {
     expect(buildingVersion).toBeDefined();
     expect(EdgeBuildingProfileSchema.shape.schema_version.options).toContain(buildingVersion);
+    expect(EdgeBuildingPageSchema.shape.schema_version.options).toContain(buildingPageVersion);
   });
 
   it("reads the unit price lane's host from the contract", () => {

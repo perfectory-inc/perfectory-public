@@ -7,23 +7,28 @@ use uuid::Uuid;
 
 /// Wire version of one baked building panel.
 ///
-/// v4 is v2 with the register's names beside its codes (`purpose_name`, `structure_name`); v3
-/// stays reserved for v2 without the unit prices. Every version's
+/// v5 is v4 with the register's division (`register_division_name`); v4 is v2 with the register's names beside its
+/// codes (`purpose_name`, `structure_name`); v3 stays reserved for v2 without the unit prices. Every version's
 /// fields: `contracts/by-pnu-documents`.
-pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_profile.v4";
+pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_profile.v5";
 
-/// The earlier versions v4 only adds optional fields to.
+/// The earlier versions v5 only adds optional fields to.
 ///
-/// A served base of one of them takes v4 patches, and its documents stay served beside them until the next whole
+/// A served base of one of them takes v5 patches, and its documents stay served beside them until the next whole
 /// generation. v3 has no record of its fields, so a v3 base is still rebaked whole.
-pub const BUILDING_DOCUMENT_SCHEMA_EXPANDS: &[&str] =
-    &["foundation-platform.building_by_pnu_profile.v2"];
+pub const BUILDING_DOCUMENT_SCHEMA_EXPANDS: &[&str] = &[
+    "foundation-platform.building_by_pnu_profile.v4",
+    "foundation-platform.building_by_pnu_profile.v2",
+];
 
 /// Wire version of one page of a building document too large for one request.
 ///
 /// The document's fields cut into pages, each naming its index and the page count. Its own schema,
 /// so a reader that knows only the whole document refuses a page instead of taking it as whole.
-pub const BUILDING_PAGE_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_page.v1";
+pub const BUILDING_PAGE_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_page.v2";
+
+/// The earlier page versions a served generation may still answer with: v2 only adds optional fields to them.
+pub const BUILDING_PAGE_SCHEMA_EXPANDS: &[&str] = &["foundation-platform.building_by_pnu_page.v1"];
 
 /// Canonical building response.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
@@ -35,6 +40,10 @@ pub struct BuildingPanelBuilding {
     /// Natural key: the title-register record (관리대장 PK) this building was loaded from —
     /// the name a person calls the building by.
     pub register_pk: String,
+    /// The register's division (대장구분명, 일반 or 집합) exactly as it wrote it. Absent when the
+    /// register stated none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub register_division_name: Option<String>,
     /// Source building purpose code. `null` when the register stated nothing.
     pub purpose_code: Option<String>,
     /// The register's name for `purpose_code` (주용도코드명) exactly as it wrote it. Absent when

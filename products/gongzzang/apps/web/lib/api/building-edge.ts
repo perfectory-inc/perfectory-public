@@ -47,6 +47,8 @@ const EdgeBuildingSchema = z.object({
   id: z.string().uuid(),
   parcel_id: z.string().uuid(),
   register_pk: z.string(),
+  // The register's own word for the title (대장구분명, 일반·집합), from v5 on.
+  register_division_name: z.string().nullish(),
   purpose_code: z.string().nullable(),
   structure_code: z.string().nullable(),
   // The register's own names for the two codes (표제부 주용도코드명·구조코드명), once the bake
@@ -66,11 +68,12 @@ const EdgeBuildingSchema = z.object({
 });
 export const EdgeBuildingProfileSchema = z.object({
   // v3 is v2 without the unit prices; v4 is v2 with the register's names beside its
-  // codes. All are read until v2 is no longer served.
+  // codes; v5 is v4 with the register's division. All are read until v2 is no longer served.
   schema_version: z.enum([
     "foundation-platform.building_by_pnu_profile.v2",
     "foundation-platform.building_by_pnu_profile.v3",
     "foundation-platform.building_by_pnu_profile.v4",
+    "foundation-platform.building_by_pnu_profile.v5",
   ]),
   pnu: PnuSchema,
   source: EdgeSourceSchema,
@@ -80,13 +83,16 @@ export const EdgeBuildingProfileSchema = z.object({
 
 export type EdgeBuildingProfile = z.infer<typeof EdgeBuildingProfileSchema>;
 
-const PAGE_SCHEMA_VERSION = "foundation-platform.building_by_pnu_page.v1";
+const PageSchemaVersionSchema = z.enum([
+  "foundation-platform.building_by_pnu_page.v1",
+  "foundation-platform.building_by_pnu_page.v2",
+]);
 
 // One page of a building document too large for one request: page 1 answers the
 // parcel's own path, page n `<pnu>/<n>`; a building cut between pages appears on each, its floors
 // on the first. `withheld` says the document could not be served at all, and why.
 export const EdgeBuildingPageSchema = z.object({
-  schema_version: z.literal(PAGE_SCHEMA_VERSION),
+  schema_version: PageSchemaVersionSchema,
   pnu: PnuSchema,
   source: EdgeSourceSchema,
   page: z.object({ index: z.number().int().positive(), count: z.number().int().positive() }),
@@ -152,9 +158,9 @@ export function joinBuildingPages(pnu: string, pages: EdgeBuildingPage[]): EdgeB
     }
     unlinked.push(...page.unlinked_units);
   });
-  // A page carries the v4 document's fields, cut; joined, it is that document.
+  // A page carries the v5 document's fields, cut; joined, it is that document.
   return {
-    schema_version: "foundation-platform.building_by_pnu_profile.v4",
+    schema_version: "foundation-platform.building_by_pnu_profile.v5",
     pnu,
     source: first.source,
     buildings,
@@ -170,8 +176,9 @@ export async function fetchBuildingProfile(
   PnuSchema.parse(pnu);
   const body = await fetchEdge(pnu, 1, signal);
   if (body === undefined) return { buildings: [], unlinked_units: [] };
-  const paged =
-    (body as { schema_version?: unknown } | null)?.schema_version === PAGE_SCHEMA_VERSION;
+  const paged = PageSchemaVersionSchema.safeParse(
+    (body as { schema_version?: unknown } | null)?.schema_version,
+  ).success;
   if (!paged) {
     const profile = EdgeBuildingProfileSchema.parse(body);
     if (profile.pnu !== pnu) throw new Error("building edge response PNU disagrees with request");
