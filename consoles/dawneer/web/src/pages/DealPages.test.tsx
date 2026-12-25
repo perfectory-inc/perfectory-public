@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { koreaToday } from "@perfectory/korean";
 import { I18nProvider } from "@perfectory/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -13,7 +12,10 @@ import { DealSendPage } from "./DealSendPage";
 import { DealsPage } from "./DealsPage";
 import { HeldPage } from "./HeldPage";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const ME: SessionInfo = {
@@ -304,6 +306,8 @@ it("offers no sale of a listing its owner still holds", async () => {
 });
 
 it("writes the seller's contract on the listing's own version, and says why a listing may not be held", async () => {
+  // The calendar marks the device's today and the page asks Korea's: at noon in Seoul a machine on UTC has the same day.
+  vi.setSystemTime("2026-12-10T03:00:00Z");
   const theirs = seller({ listing_id: id(2), listing: card({ handled_by: "direct" }), listing_version: 8 });
   const read = vi
     .fn()
@@ -321,7 +325,7 @@ it("writes the seller's contract on the listing's own version, and says why a li
   await user.click(dialog().getByRole("button", { name: "계약 적고 옮기기" }));
   expect(await dialog().findByText(/매도자가 고치던 내용이 남아 있습니다/)).toBeTruthy();
   await user.click(dialog().getByRole("button", { name: "계약 적고 옮기기" }));
-  const today = koreaToday();
+  const today = "2026-12-10";
   expect(entrustListing).toHaveBeenLastCalledWith(id(2), 8, { request_id: id(1), contract_starts_on: today, contract_ends_on: today });
   expect(await screen.findByText("2020년 1월 2일부터 2999년 1월 2일까지")).toBeTruthy();
   expect(screen.getByRole("link", { name: /공짱에서 고치기/ }).getAttribute("href")).toBe(`https://site.example.test/listings/${id(2)}/edit`);
