@@ -535,6 +535,54 @@ async fn one_agent_has_a_members_requests_and_gives_up_after_three_days_of_calli
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_leavers_open_requests_go_back_to_no_one_as_far_as_they_had_come() -> TestResult {
+    run_in_production_database("deal_released", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let (ended, signed, other) = (deals.ask().await?, deals.ask().await?, deals.ask().await?);
+        let taken = json!({ "kind": "assigned" });
+        assert_eq!(deals.step(&deals.agent, ended, taken.clone()).await?.0, 200);
+        let done = json!({ "kind": "ended", "reason": "traded_elsewhere" });
+        assert_eq!(deals.step(&deals.agent, ended, done).await?.0, 200);
+        let theirs = (deals.brokerage, "brokerage");
+        let sold = out(&deals.rig.admin, theirs, "public", ("factory", 900_000_000)).await?;
+        assert_eq!(deals.send(signed, sold).await?.0, 200);
+        let sale = json!({ "kind": "sale_signed", "listing_id": sold, "signed_on": "2001-01-01", "settle_on": "2099-01-01" });
+        assert_eq!(deals.step(&deals.agent, signed, sale).await?.0, 200);
+
+        let assignees = format!("{STAFF}/assignees");
+        let release = "/v1/staff/deal-assignees/agent-1/release";
+        assert_eq!(deals.rig.get(&deals.agent, &assignees).await?.0, 403);
+        assert_eq!(deals.rig.post(&deals.agent, release, json!({})).await?.0, 403);
+        let held = deals.rig.get(&deals.admin, &assignees).await?;
+        assert_eq!(held, (200, json!([{ "staff_id": "agent-1", "open": 2 }])));
+        // Another's is nobody's business here, and a second press finds nothing left.
+        for (whose, released) in [("agent-2", 0), ("agent-1", 2), ("agent-1", 0)] {
+            let path = format!("/v1/staff/deal-assignees/{whose}/release");
+            let answer = deals.rig.post(&deals.admin, &path, json!({})).await?;
+            assert_eq!(answer, (200, json!({ "released": released })), "{whose}");
+        }
+        assert_eq!(deals.rig.get(&deals.admin, &assignees).await?, (200, json!([])));
+
+        for (request_id, status) in [(signed, "settling"), (other, "working")] {
+            let left = deals.staff(request_id).await?;
+            assert_eq!((&left["assigned_to"], &left["status"]), (&Value::Null, &json!(status)));
+            let step = &left["steps"][0];
+            assert_eq!((&step["kind"], &step["actor"]), (&json!("unassigned"), &json!("system")));
+            assert_eq!(step["detail"], json!({ "from": "agent-1" }));
+        }
+        assert_eq!(deals.staff(ended).await?["assigned_to"], "agent-1", "what is over stays as it was");
+        let (_, nobodys) = deals.rig.get(&deals.colleague, &format!("{STAFF}?assigned=nobody")).await?;
+        assert_eq!(nobodys["items"].as_array().map(Vec::len), Some(2));
+        let (status, next) = deals.step(&deals.colleague, signed, taken).await?;
+        assert_eq!((status, &next["assigned_to"], &next["status"]), (200, &json!("agent-2"), &json!("settling")));
+        assert_eq!(deals.staff(other).await?["assigned_to"], "agent-2", "who takes one takes the member's others");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_consent_taken_back_ends_every_request_and_closes_what_was_sent() -> TestResult {
     run_in_production_database("deal_consent", |admin| async move {
         let deals = Deals::new(admin).await?;
