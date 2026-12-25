@@ -125,6 +125,16 @@ body {
 }
 
 .select__list:focus-visible,
+/* 달력은 표다. 칸 사이는 화면의 기본 스타일이 있든 없든 같다. */
+.date-picker__grid {
+  border-spacing: 2px;
+  border-collapse: separate;
+}
+
+.date-picker__grid :is(th, td) {
+  padding: 1px;
+}
+
 .date-picker__body:focus-visible,
 .popover__in:focus-visible,
 .dialog__in:focus-visible,
