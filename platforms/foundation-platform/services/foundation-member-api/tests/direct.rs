@@ -152,6 +152,17 @@ impl Direct {
         written(&self.rig, who, write, &json!({ "text": text })).await
     }
 
+    /// Whether the listing service would open the listing to the buyer past its own rule.
+    async fn shown(&self) -> TestResult<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM member.shown_listing WHERE member_id = $1 AND listing_id = $2)",
+        )
+        .bind(self.buyer_id)
+        .bind(self.listing_id)
+        .fetch_one(&self.rig.admin)
+        .await?)
+    }
+
     async fn staff(&self, request_id: Uuid) -> TestResult<Value> {
         let (status, body) = self
             .rig
@@ -291,6 +302,7 @@ async fn a_listing_left_to_the_brokerage_goes_to_the_one_open_request() -> TestR
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
 async fn the_number_of_who_lists_it_is_given_while_they_agree_and_the_buyer_leaves_it() -> TestResult
 {
     run_in_production_database("direct_number", |admin| async move {
@@ -382,6 +394,39 @@ async fn the_number_of_who_lists_it_is_given_while_they_agree_and_the_buyer_leav
         let kept = direct.number(agent, request_id, listing_id).await?;
         assert_eq!(code(&kept), (409, "seller_not_consented"));
 
+        // Who lists it lets fewer see it: the buyer who found it no longer does, until the agent sends it.
+        sqlx::query(
+            "UPDATE listing.listing SET visibility = 'verified_business' WHERE listing_id = $1",
+        )
+        .bind(listing_id)
+        .execute(store)
+        .await?;
+        let path = format!("{MINE}/{request_id}");
+        let (_, mine) = direct.rig.get(&direct.buyer, &path).await?;
+        assert_eq!(mine["listings"][0]["card"], Value::Null, "{mine}");
+        let refused = direct.answer(request_id, "broker", Some(1)).await?;
+        assert_eq!(code(&refused), (404, "no_such_listing"));
+        let seen = direct.staff(request_id).await?;
+        assert!(seen["listings"][0]["card"].is_object(), "{seen}");
+        assert!(!direct.shown().await?);
+        let sends = format!("{STAFF}/{request_id}/sends");
+        let write = (Method::POST, sends.as_str(), None, Some(Uuid::now_v7()));
+        let sent = written(
+            &direct.rig,
+            agent,
+            write,
+            &json!({ "listing_id": listing_id }),
+        )
+        .await?;
+        assert_eq!(sent.0, 200, "{}", sent.1);
+        assert!(direct.shown().await?);
+        let (_, mine) = direct.rig.get(&direct.buyer, &path).await?;
+        assert!(mine["listings"][0]["card"].is_object(), "{mine}");
+        assert_eq!(
+            mine["listings"][0]["answer"], "broker",
+            "what they chose stands"
+        );
+
         // Nor once it is off the market, nor for a request that ended.
         sqlx::query("UPDATE listing.listing SET visibility = 'private' WHERE listing_id = $1")
             .bind(listing_id)
@@ -432,7 +477,7 @@ async fn an_agent_is_given_no_more_numbers_in_a_day_than_a_person_calls() -> Tes
                      organization_kind, owner_member_id, filterable, body, updated_at) \
                  SELECT listing_id, 1, 'published', 'none', 1, $1, 'business', owner, '{}', '{}', now() FROM others) \
              INSERT INTO member.seller_look (staff_id, looked_on, request_id, listing_id) \
-             SELECT 'agent-1', (now() AT TIME ZONE 'Asia/Seoul')::date, $2, listing_id FROM others",
+             SELECT staff_id, (now() AT TIME ZONE 'Asia/Seoul')::date, $2, listing_id FROM others CROSS JOIN unnest(ARRAY['agent-1', 'agent-2']) AS staff (staff_id)",
         )
         .bind(direct.firm)
         .bind(request_id)
@@ -453,6 +498,16 @@ async fn an_agent_is_given_no_more_numbers_in_a_day_than_a_person_calls() -> Tes
         assert!(past.1.get("phone").is_none());
         assert_eq!(direct.recorded("staff.seller_contact_refused").await?.len(), 1);
         assert_eq!(direct.number(&direct.admin, request_id, theirs).await?.0, 200, "each has their own");
+
+        // Two at once, with one left to give.
+        let another = direct.rig.staff_as("agent-2", "DealAgent")?;
+        let (one, two) = tokio::join!(
+            direct.number(&another, request_id, direct.listing_id),
+            direct.number(&another, request_id, theirs)
+        );
+        let mut given = [one?.0, two?.0];
+        given.sort_unstable();
+        assert_eq!(given, [200, 429]);
         Ok(())
     })
     .await
