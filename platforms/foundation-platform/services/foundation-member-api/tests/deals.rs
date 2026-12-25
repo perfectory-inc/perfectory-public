@@ -1,0 +1,640 @@
+//! A member's request for help buying, on the migrated store as production's own logins: what it asks before it is taken,
+//! what the agents see and do, which listings may be sent and to whom they open, and what ends it.
+
+mod shared;
+
+use axum::{
+    body::{to_bytes, Body},
+    http::{header, Method, Request},
+};
+use foundation_disposable_database::{run_in_production_database, TestResult};
+use foundation_member_api::{membership::Role, organization::Kind};
+use serde_json::{json, Value};
+use shared::{
+    rows,
+    service::{ask, member, verified, Rig},
+};
+use sqlx::PgPool;
+use tower::ServiceExt as _;
+use uuid::Uuid;
+
+const MINE: &str = "/v1/me/deal-requests";
+const STAFF: &str = "/v1/staff/deal-requests";
+const NAME: &str = "합성 의뢰인";
+/// The number of the brokerage's office.
+const OFFICE: &str = "99999-2099-00001";
+
+/// The service with its brokerage open, its fee and its terms published, and a verified member who agreed to them.
+struct Deals {
+    rig: Rig,
+    brokerage: Uuid,
+    member_id: Uuid,
+    /// The member's token, two agents' and the administrator's.
+    theirs: String,
+    agent: String,
+    colleague: String,
+    admin: String,
+}
+
+impl Deals {
+    async fn new(store: PgPool) -> TestResult<Self> {
+        let rig = Rig::new(store, |_| ()).await?;
+        let load = rows::load(&rig.admin).await?;
+        rows::roster_office(&rig.admin, load, OFFICE, "영업중").await?;
+        let brokerage = rows::organization(&rig.admin, Kind::Brokerage, OFFICE).await?;
+        let broker = member(&rig.admin, "sub-broker", "합성 중개사").await?;
+        rows::place(
+            &rig.admin,
+            brokerage,
+            broker,
+            Role::Representative,
+            "roster",
+        )
+        .await?;
+        fee(&rig.admin, 1, brokerage).await?;
+        rows::publish(&rig.admin, &json!([terms()])).await?;
+        let member_id = member(&rig.admin, "sub-buyer", NAME).await?;
+        verified(&rig.admin, member_id, None).await?;
+        let deals = Self {
+            brokerage,
+            member_id,
+            theirs: rig.member("sub-buyer")?,
+            agent: rig.staff_as("agent-1", "DealAgent")?,
+            colleague: rig.staff_as("agent-2", "DealAgent")?,
+            admin: rig.staff_as("admin-1", "Admin")?,
+            rig,
+        };
+        deals.consent(true).await?;
+        Ok(deals)
+    }
+
+    async fn consent(&self, given: bool) -> TestResult {
+        let said = json!({ "terms_id": "third-party-now", "given": given });
+        let (status, body) = self.rig.post(&self.theirs, "/v1/me/consents", said).await?;
+        assert_eq!(status, 201, "{body}");
+        Ok(())
+    }
+
+    /// The member's new request: its id.
+    async fn ask(&self) -> TestResult<Uuid> {
+        let (status, made) = asks(&self.rig, &self.theirs, Uuid::now_v7()).await?;
+        assert_eq!(status, 201, "{made}");
+        Ok(made["request"]["request_id"]
+            .as_str()
+            .ok_or("no id")?
+            .parse()?)
+    }
+
+    async fn mine(&self, request_id: Uuid) -> TestResult<Value> {
+        let (status, body) = self
+            .rig
+            .get(&self.theirs, &format!("{MINE}/{request_id}"))
+            .await?;
+        assert_eq!(status, 200, "{body}");
+        Ok(body)
+    }
+
+    async fn staff(&self, request_id: Uuid) -> TestResult<Value> {
+        let (status, body) = self
+            .rig
+            .get(&self.agent, &format!("{STAFF}/{request_id}"))
+            .await?;
+        assert_eq!(status, 200, "{body}");
+        Ok(body)
+    }
+
+    /// `who` does `what` from the newest version of the request.
+    async fn step(&self, who: &str, request_id: Uuid, what: Value) -> TestResult<(u16, Value)> {
+        let version = self.staff(request_id).await?["version"].clone();
+        let new = json!({ "what": what, "memo": null });
+        self.step_from(
+            who,
+            request_id,
+            (&version.to_string(), Uuid::now_v7()),
+            &new,
+        )
+        .await
+    }
+
+    async fn step_from(
+        &self,
+        who: &str,
+        request_id: Uuid,
+        (version, key): (&str, Uuid),
+        new: &Value,
+    ) -> TestResult<(u16, Value)> {
+        let path = format!("{STAFF}/{request_id}/steps");
+        let write = (Method::POST, path.as_str(), Some(version), Some(key));
+        written(&self.rig, who, write, new).await
+    }
+
+    async fn send(&self, request_id: Uuid, listing_id: Uuid) -> TestResult<(u16, Value)> {
+        let path = format!("{STAFF}/{request_id}/sends");
+        let write = (Method::POST, path.as_str(), None, Some(Uuid::now_v7()));
+        let listing = json!({ "listing_id": listing_id });
+        written(&self.rig, &self.agent, write, &listing).await
+    }
+
+    async fn answer(
+        &self,
+        request_id: Uuid,
+        listing_id: Uuid,
+        answer: &str,
+    ) -> TestResult<(u16, Value)> {
+        let said = json!({ "listing_id": listing_id, "answer": answer });
+        self.rig
+            .post(&self.theirs, &format!("{MINE}/{request_id}/answers"), said)
+            .await
+    }
+
+    /// Whether the listing service would open `listing_id` to the member past its own rule.
+    async fn opens(&self, listing_id: Uuid) -> TestResult<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM member.shown_listing WHERE member_id = $1 AND listing_id = $2)",
+        )
+        .bind(self.member_id)
+        .bind(listing_id)
+        .fetch_one(&self.rig.admin)
+        .await?)
+    }
+
+    /// The kinds the member `sub` was told, the first first.
+    async fn told(&self, sub: &str) -> TestResult<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT n.kind FROM member.notification n JOIN member.member m USING (member_id) \
+             WHERE m.zitadel_sub = $1 ORDER BY n.recorded_at, n.kind",
+        )
+        .bind(sub)
+        .fetch_all(&self.rig.admin)
+        .await?)
+    }
+}
+
+/// `method` of `path` with `body` as `who`, naming the version it changes and its own key.
+async fn written(
+    rig: &Rig,
+    who: &str,
+    (method, path, version, key): (Method, &str, Option<&str>, Option<Uuid>),
+    body: &Value,
+) -> TestResult<(u16, Value)> {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {who}"))
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(version) = version {
+        request = request.header(header::IF_MATCH, format!("\"{version}\""));
+    }
+    if let Some(key) = key {
+        request = request.header("idempotency-key", key.to_string());
+    }
+    let request = request.body(Body::from(body.to_string()))?;
+    let answer = rig.app.clone().oneshot(request).await?;
+    let status = answer.status().as_u16();
+    let body = to_bytes(answer.into_body(), 1 << 20).await?;
+    Ok((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
+}
+
+/// `who` asks for what is [`wanted`], with `key`.
+async fn asks(rig: &Rig, who: &str, key: Uuid) -> TestResult<(u16, Value)> {
+    written(rig, who, (Method::POST, MINE, None, Some(key)), &wanted()).await
+}
+
+/// The terms a request asks.
+fn terms() -> Value {
+    json!({ "terms_id": "third-party-now", "kind": "third_party", "title": "합성 제3자 제공",
+        "effective_from": "2001-01-01", "major": true, "body": "합성 전문",
+        "recipients": [{ "recipient_id": "recipient-a", "name": "", "purpose": "", "items": ["연락처"], "retention": "" }],
+        "refusal_right": "", "refusal_consequence": "" })
+}
+
+/// A new notice of `brokerage`'s fee.
+async fn fee(store: &PgPool, version: i32, brokerage: Uuid) -> TestResult {
+    sqlx::query("INSERT INTO member.deal_notice (version, organization_id, fee_percent) VALUES ($1, $2, 0.5)")
+        .bind(version)
+        .bind(brokerage)
+        .execute(store)
+        .await?;
+    Ok(())
+}
+
+/// A factory of at most a billion won in the synthetic district.
+fn wanted() -> Value {
+    json!({
+        "purpose": "own_use",
+        "conditions": { "regions": ["99999"], "categories": ["factory"], "price_max_krw": 1_000_000_000 },
+        "note": "합성 부탁",
+        "notice_version": 1,
+    })
+}
+
+/// A listing out for sale: `organization`'s, seen by `visibility`, a `category` at `price` won.
+async fn out(
+    store: &PgPool,
+    (organization, kind): (Uuid, &str),
+    visibility: &str,
+    (category, price): (&str, i64),
+) -> TestResult<Uuid> {
+    let listing_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, organization_id, \
+             organization_kind, visibility, pnu, address, area_m2, filterable, body, published_at, updated_at) \
+         VALUES ($1, 1, 'published', 'none', 1, $2, $3, $4, '9999910100100010000', '예시도 예시시 예시동 1', 500, \
+             jsonb_build_object('category', $5::text, 'deal_type', 'sale', 'sale_price_krw', $6::bigint), \
+             '{\"photos\": [\"media/listing-photo/synthetic.webp\"]}', now(), now())",
+    )
+    .bind(listing_id)
+    .bind(organization)
+    .bind(kind)
+    .bind(visibility)
+    .bind(category)
+    .bind(price)
+    .execute(store)
+    .await?;
+    Ok(listing_id)
+}
+
+/// A business open for business, someone acting for it.
+async fn business(store: &PgPool) -> TestResult<Uuid> {
+    let business = rows::organization(store, Kind::Business, "9999900001").await?;
+    let owner = member(store, "sub-owner", "합성 주인").await?;
+    rows::place(store, business, owner, Role::Representative, "nts").await?;
+    sqlx::query("INSERT INTO member.nts_standing (organization_id, standing, checked_at) VALUES ($1, 'open', now())")
+        .bind(business)
+        .execute(store)
+        .await?;
+    Ok(business)
+}
+
+fn code(answer: &(u16, Value)) -> (u16, &str) {
+    (answer.0, answer.1["code"].as_str().unwrap_or_default())
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_alone() -> TestResult
+{
+    run_in_production_database("deal_sent", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let store = &deals.rig.admin;
+        let theirs = (deals.brokerage, "brokerage");
+        let hidden = out(store, theirs, "private", ("factory", 900_000_000)).await?;
+        let dear = out(store, theirs, "public", ("factory", 1_100_000_000)).await?;
+        let direct = (business(store).await?, "business");
+        let owners = out(store, direct, "public", ("factory", 800_000_000)).await?;
+        let secret = out(store, direct, "private", ("factory", 800_000_000)).await?;
+
+        let request_id = deals.ask().await?;
+        assert_eq!(deals.told("sub-buyer").await?, ["deal_request_received"]);
+        assert_eq!(deals.told("sub-broker").await?, ["deal_request_new"]);
+
+        // The list names nobody; the request says what was asked, and still nobody.
+        let (status, listed) = deals.rig.get(&deals.agent, STAFF).await?;
+        assert_eq!((status, listed["items"].as_array().map(Vec::len)), (200, Some(1)));
+        assert_eq!(listed["items"][0]["status"], "received");
+        let seen = deals.staff(request_id).await?;
+        assert_eq!(seen["note"], "합성 부탁");
+        assert!(!format!("{listed}{seen}").contains(NAME));
+
+        // Their name and phone, each look on record without them.
+        let contact = format!("{STAFF}/{request_id}/contact");
+        let (status, opened) = deals.rig.post(&deals.admin, &contact, json!({})).await?;
+        assert_eq!((status, &opened["name"], &opened["phone"]), (200, &json!(NAME), &json!("010-0000-0000")));
+        let looks: Vec<String> = sqlx::query_scalar(
+            "SELECT row_to_json(e)::text FROM member.audit_event e WHERE action = 'staff.deal_contact'",
+        )
+        .fetch_all(store)
+        .await?;
+        assert_eq!(looks.len(), 1);
+        assert!(looks[0].contains(&request_id.to_string()) && looks[0].contains("staff:admin-1"));
+        assert!(!looks[0].contains(NAME) && !looks[0].contains("010-"));
+
+        // What fits what was asked, then what is in the region.
+        let candidates = |fits: &'static str| {
+            let deals = &deals;
+            async move {
+                let path = format!("{STAFF}/{request_id}/listings?match={fits}");
+                let (status, page) = deals.rig.get(&deals.agent, &path).await?;
+                assert_eq!(status, 200, "{page}");
+                let items = page["items"].as_array().cloned().unwrap_or_default();
+                let mut ids = Vec::new();
+                for item in &items {
+                    ids.push(item["listing_id"].as_str().ok_or("no id")?.parse::<Uuid>()?);
+                }
+                TestResult::Ok(ids)
+            }
+        };
+        assert_eq!(candidates("all").await?, [owners, hidden]);
+        assert_eq!(candidates("region").await?, [owners, dear, hidden]);
+        assert_eq!(candidates("region&handled_by=direct").await?, [owners]);
+
+        let (status, taken) = deals.step(&deals.agent, request_id, json!({ "kind": "assigned" })).await?;
+        assert_eq!((status, &taken["status"], &taken["assigned_to"]), (200, &json!("working"), &json!("agent-1")));
+        assert!(!deals.opens(hidden).await?);
+        for _ in 0..2 {
+            assert_eq!(deals.send(request_id, hidden).await?.0, 200, "sent once, however often");
+        }
+        assert_eq!(deals.send(request_id, owners).await?.0, 200);
+        assert_eq!(code(&deals.send(request_id, secret).await?), (409, "not_offered"));
+        assert!(deals.opens(hidden).await?);
+        assert_eq!(
+            deals.told("sub-buyer").await?.iter().filter(|kind| *kind == "deal_listing_sent").count(),
+            1,
+            "two sent before they looked are one piece of news"
+        );
+
+        let mine = deals.mine(request_id).await?;
+        assert_eq!(mine["request"]["new_listings"], 2);
+        let card = &mine["listings"][1]["card"];
+        assert_eq!((&card["not_public"], &card["photo"]), (&json!(true), &Value::Null));
+        assert_eq!(card["price_krw"], 900_000_000);
+        assert_eq!(deals.rig.post(&deals.theirs, &format!("{MINE}/{request_id}/seen"), json!({})).await?.0, 204);
+        assert_eq!(deals.mine(request_id).await?["request"]["new_listings"], 0);
+        assert_eq!(deals.answer(request_id, hidden, "visit").await?.0, 200);
+        assert_eq!(deals.answer(request_id, owners, "visit").await?.0, 422, "no agent shows an owner's own");
+        assert_eq!(deals.answer(request_id, owners, "no").await?.0, 200);
+        assert_eq!(code(&deals.answer(request_id, dear, "no").await?), (409, "not_offered"));
+        assert_eq!(deals.staff(request_id).await?["listings"][1]["answer"], "visit");
+
+        // Taken back, it closes; and so it does with the request.
+        let unsent = json!({ "kind": "unsent", "listing_id": hidden });
+        assert_eq!(deals.step(&deals.agent, request_id, unsent).await?.0, 200);
+        assert!(!deals.opens(hidden).await?);
+        assert_eq!(deals.mine(request_id).await?["listings"][1]["card"], Value::Null);
+        assert_eq!(deals.send(request_id, hidden).await?.0, 200);
+        assert!(deals.opens(hidden).await?);
+        let (status, ended) = deals.rig.post(&deals.theirs, &format!("{MINE}/{request_id}/end"), json!({})).await?;
+        assert_eq!((status, &ended["request"]["end_reason"]), (200, &json!("withdrawn")));
+        assert!(!deals.opens(hidden).await?);
+        assert_eq!(code(&deals.send(request_id, owners).await?), (409, "request_ended"));
+        assert_eq!(code(&deals.rig.post(&deals.agent, &contact, json!({})).await?), (409, "request_ended"));
+        assert!(rows::told_in_other_words(store).await?.is_empty());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_request_is_taken_from_who_can_be_called_and_agreed_on_the_fee_they_read() -> TestResult {
+    run_in_production_database("deal_asked", |admin| async move {
+        // Nothing is set yet: neither the fee nor, with it, the terms.
+        let bare = Rig::new(admin.clone(), |_| ()).await?;
+        let early = member(&admin, "sub-early", "합성 이른이").await?;
+        let early_token = bare.member("sub-early")?;
+        let unready = asks(&bare, &early_token, Uuid::now_v7()).await?;
+        assert_eq!(code(&unready), (503, "deals_unready"));
+
+        let deals = Deals::new(admin).await?;
+        let rig = &deals.rig;
+        // Each rig takes only its own issuer's tokens.
+        let early_token = rig.member("sub-early")?;
+        let (status, notice) = rig.get("", "/v1/deal-notice").await?;
+        assert_eq!(
+            (status, &notice["version"], &notice["fee_percent"]),
+            (200, &json!(1), &json!(0.5))
+        );
+        assert_eq!(notice["brokerage"]["registration_number"], OFFICE);
+
+        assert_eq!(
+            code(&asks(rig, &early_token, Uuid::now_v7()).await?),
+            (403, "not_verified")
+        );
+        verified(&rig.admin, early, None).await?;
+        assert_eq!(
+            code(&asks(rig, &early_token, Uuid::now_v7()).await?),
+            (403, "consent_required")
+        );
+
+        // The same key again is the same request.
+        let keyless = rig.post(&deals.theirs, MINE, wanted()).await?;
+        assert_eq!(code(&keyless), (400, "bad_idempotency_key"));
+        let once = Uuid::now_v7();
+        let (first, made) = asks(rig, &deals.theirs, once).await?;
+        let (again, same) = asks(rig, &deals.theirs, once).await?;
+        assert_eq!((first, again), (201, 200));
+        assert_eq!(made["request"], same["request"]);
+        let path = format!(
+            "{MINE}/{}",
+            made["request"]["request_id"].as_str().ok_or("no id")?
+        );
+        assert_eq!(
+            rig.get(&early_token, &path).await?.0,
+            404,
+            "another's is none"
+        );
+
+        // A change names the version it is of.
+        let change = json!({ "purpose": "undecided", "conditions": {}, "note": null });
+        let put = |version: Option<&'static str>| {
+            written(
+                rig,
+                &deals.theirs,
+                (Method::PUT, path.as_str(), version, None),
+                &change,
+            )
+        };
+        assert_eq!(code(&put(None).await?), (428, "version_unnamed"));
+        assert_eq!(code(&put(Some("9")).await?), (412, "version_changed"));
+        let (status, changed) = put(Some("1")).await?;
+        assert_eq!(
+            (status, &changed["request"]["purpose"], &changed["note"]),
+            (200, &json!("undecided"), &Value::Null)
+        );
+
+        fee(&rig.admin, 2, deals.brokerage).await?;
+        assert_eq!(
+            code(&asks(rig, &deals.theirs, Uuid::now_v7()).await?),
+            (409, "notice_changed")
+        );
+        // The brokerage out of business takes none.
+        let load = rows::load(&rig.admin).await?;
+        sqlx::query("UPDATE member.real_estate_broker_office SET retired_by_load_id = $1")
+            .bind(load)
+            .execute(&rig.admin)
+            .await?;
+        rows::roster_office(&rig.admin, load, OFFICE, "휴업").await?;
+        assert_eq!(
+            code(&rig.get("", "/v1/deal-notice").await?),
+            (503, "deals_unready")
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn one_agent_has_a_members_requests_and_gives_up_after_three_days_of_calling() -> TestResult {
+    run_in_production_database("deal_worked", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let first = deals.ask().await?;
+        // Staff of another role see nothing, and the administrator reads and does not write.
+        let operator = deals.rig.staff_as("operator-1", "Operator")?;
+        assert_eq!(deals.rig.get(&operator, STAFF).await?.0, 403);
+        assert_eq!(deals.rig.get(&deals.admin, STAFF).await?.0, 200);
+        let assigned = json!({ "kind": "assigned" });
+        assert_eq!(deals.step(&deals.admin, first, assigned.clone()).await?.0, 403);
+
+        assert_eq!(deals.step(&deals.agent, first, assigned.clone()).await?.0, 200);
+        let second = deals.ask().await?;
+        let agent_of = |request_id| {
+            let deals = &deals;
+            async move { TestResult::Ok(deals.staff(request_id).await?["assigned_to"].clone()) }
+        };
+        assert_eq!(agent_of(second).await?, "agent-1", "the next one goes to the same agent");
+        assert_eq!(deals.step(&deals.colleague, second, assigned).await?.0, 200);
+        assert_eq!((agent_of(first).await?, agent_of(second).await?), (json!("agent-2"), json!("agent-2")));
+
+        let count = |which: &'static str| {
+            let deals = &deals;
+            async move {
+                let path = format!("{STAFF}?{which}");
+                let (_, page) = deals.rig.get(&deals.agent, &path).await?;
+                TestResult::Ok(page["items"].as_array().map(Vec::len))
+            }
+        };
+        assert_eq!((count("assigned=me").await?, count("assigned=nobody").await?), (Some(0), Some(0)));
+        sqlx::query("UPDATE member.deal_request SET assigned_to = NULL, status = 'received' WHERE request_id = $1")
+            .bind(second)
+            .execute(&deals.rig.admin)
+            .await?;
+        assert_eq!(count("assigned=nobody").await?, Some(1));
+        assert_eq!((count("status=received").await?, count("status=ended").await?), (Some(1), Some(0)));
+        assert_eq!((count("region=99999").await?, count("region=99998").await?), (Some(2), Some(0)));
+        assert_ne!(deals.staff(first).await?["number"], deals.staff(second).await?["number"]);
+        assert_eq!(deals.step(&deals.agent, first, json!({ "kind": "assigned" })).await?.0, 200);
+        assert_eq!(count("assigned=me").await?, Some(2), "who takes one takes the member's others");
+
+        // A step from an old version is refused; the same key again does nothing more.
+        let memo = json!({ "what": { "kind": "memo" }, "memo": "합성 메모" });
+        let key = Uuid::now_v7();
+        assert_eq!(code(&deals.step_from(&deals.agent, first, ("1", key), &memo).await?), (412, "version_changed"));
+        let version = deals.staff(first).await?["version"].to_string();
+        let (status, kept) = deals.step_from(&deals.agent, first, (&version, key), &memo).await?;
+        assert_eq!((status, &kept["steps"][0]["words"]), (200, &json!("합성 메모")));
+        let (status, again) = deals.step_from(&deals.agent, first, (&version, key), &memo).await?;
+        assert_eq!((status, &again["version"]), (200, &kept["version"]));
+
+        let next = |on: &'static str| deals.step(&deals.agent, first, json!({ "kind": "next_contact", "on": on }));
+        assert_eq!(next("2000-01-01").await?.0, 422);
+        assert_eq!(next("2099-01-01").await?.0, 200);
+        let (_, listed) = deals.rig.get(&deals.agent, &format!("{STAFF}?limit=1")).await?;
+        assert_eq!(listed["items"][0]["request_id"], json!(second), "a day to come waits last");
+
+        let unreachable = json!({ "kind": "ended", "reason": "unreachable" });
+        let called = json!({ "kind": "called", "reached": false });
+        for days in [3, 2, 0] {
+            assert_eq!(code(&deals.step(&deals.agent, first, unreachable.clone()).await?), (409, "called_too_few"));
+            assert_eq!(deals.step(&deals.agent, first, called.clone()).await?.0, 200);
+            sqlx::query(
+                "UPDATE member.deal_request_step SET recorded_at = now() - make_interval(days => $2) \
+                 WHERE request_id = $1 AND version = (SELECT version FROM member.deal_request WHERE request_id = $1)",
+            )
+            .bind(first)
+            .bind(days)
+            .execute(&deals.rig.admin)
+            .await?;
+        }
+        let (status, ended) = deals.step(&deals.agent, first, unreachable).await?;
+        assert_eq!((status, &ended["end_reason"]), (200, &json!("unreachable")));
+        assert_eq!(deals.staff(second).await?["status"], "working", "the other goes on");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_consent_taken_back_ends_every_request_and_closes_what_was_sent() -> TestResult {
+    run_in_production_database("deal_consent", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let theirs = (deals.brokerage, "brokerage");
+        let hidden = out(&deals.rig.admin, theirs, "private", ("factory", 1)).await?;
+        let (first, second) = (deals.ask().await?, deals.ask().await?);
+        assert_eq!(deals.send(first, hidden).await?.0, 200);
+        assert!(deals.opens(hidden).await?);
+        deals.consent(false).await?;
+        for request_id in [first, second] {
+            assert_eq!(
+                deals.mine(request_id).await?["request"]["end_reason"],
+                "consent_withdrawn"
+            );
+        }
+        assert!(!deals.opens(hidden).await?);
+        // What they told the agent closes with it.
+        assert_eq!(deals.staff(first).await?["note"], Value::Null);
+        assert_eq!(
+            code(&asks(&deals.rig, &deals.theirs, Uuid::now_v7()).await?),
+            (403, "consent_required")
+        );
+        // Suspended, they read what is theirs and ask for nothing.
+        deals.consent(true).await?;
+        let third = deals.ask().await?;
+        sqlx::query(
+            "INSERT INTO member.member_suspension (member_id, version, suspended, suspended_until, rule, staff_subject, reason) \
+             VALUES ($1, 1, true, now() + interval '1 day', 'false_listing', 'staff-sub', '합성 메모')",
+        )
+        .bind(deals.member_id)
+        .execute(&deals.rig.admin)
+        .await?;
+        assert_eq!(deals.mine(third).await?["request"]["status"], "received");
+        assert_eq!(code(&asks(&deals.rig, &deals.theirs, Uuid::now_v7()).await?), (403, "suspended"));
+        assert_eq!(code(&deals.send(third, hidden).await?), (409, "member_suspended"));
+        let end = format!("{MINE}/{third}/end");
+        assert_eq!(ask(&deals.rig.app, Method::POST, &end, &deals.theirs, None).await?.0, 200);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn new_terms_keep_the_contact_until_the_member_agrees_and_every_answer_is_on_record(
+) -> TestResult {
+    run_in_production_database("deal_new_terms", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let request_id = deals.ask().await?;
+        let contact = format!("{STAFF}/{request_id}/contact");
+        assert_eq!(
+            deals.rig.post(&deals.agent, &contact, json!({})).await?.0,
+            200
+        );
+        let mut next = terms();
+        next["terms_id"] = json!("third-party-next");
+        next["effective_from"] = json!("2001-01-02");
+        rows::publish(&deals.rig.admin, &json!([next])).await?;
+        let kept = deals.rig.post(&deals.agent, &contact, json!({})).await?;
+        assert_eq!(code(&kept), (403, "consent_required"));
+        assert_eq!(deals.staff(request_id).await?["note"], Value::Null);
+        let said = json!({ "terms_id": "third-party-next", "given": true });
+        assert_eq!(
+            deals
+                .rig
+                .post(&deals.theirs, "/v1/me/consents", said)
+                .await?
+                .0,
+            201
+        );
+        assert_eq!(
+            deals.rig.post(&deals.agent, &contact, json!({})).await?.0,
+            200
+        );
+
+        // A write answers with the same words a read does, so it leaves the same record: one look above, `step` reads once and writes once.
+        let (status, done) = deals
+            .step(&deals.agent, request_id, json!({ "kind": "assigned" }))
+            .await?;
+        assert_eq!(status, 200);
+        let by = |step: usize| &done["steps"][step]["actor"];
+        assert_eq!((by(0), by(1)), (&json!("agent-1"), &json!("member")));
+        let reads: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM member.audit_event WHERE action = 'staff.deal_request_read'",
+        )
+        .fetch_one(&deals.rig.admin)
+        .await?;
+        assert_eq!(reads, 3);
+        Ok(())
+    })
+    .await
+}

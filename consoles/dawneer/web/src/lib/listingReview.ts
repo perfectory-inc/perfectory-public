@@ -38,7 +38,7 @@ export function listingStatus(state: ListingState): [BadgeColor, string][] {
 export const VISIBILITY: Record<Listing["visibility"], [label: string, published: string]> = {
   public: ["전체 공개", "누구나 바로 볼 수 있습니다."],
   verified_business: ["인증 사업자만", "인증한 사업자만 볼 수 있습니다. 매물을 올린 회원이 그렇게 골랐습니다."],
-  private: ["비공개", "올린 쪽만 봅니다. 매물을 올린 회원이 비공개로 골랐습니다."],
+  private: ["비공개", "올린 쪽과, 의뢰를 받고 이 매물을 보내 준 회원만 봅니다. 매물을 올린 회원이 비공개로 골랐습니다."],
 };
 
 const CATEGORY_LABEL: Record<string, string> = { factory: "공장", warehouse: "창고", land: "토지" };

@@ -14,8 +14,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    access, account, claim, consent, contract, document, enumerated, erasure, identity, inbox,
-    inquiry, me, membership, organization, schema, sign_in, staff, suspension, AppState,
+    access, account, claim, consent, contract, deal, document, enumerated, erasure, identity,
+    inbox, inquiry, me, membership, organization, schema, sign_in, staff, suspension, AppState,
 };
 
 /// The product's API, which signs members in on its own screens.
@@ -35,6 +35,10 @@ struct StaffDoors {
     office: Staff,
     inquiry: Staff,
     suspension: Staff,
+    /// Reads the members' requests for help buying, and a contact.
+    deals: Staff,
+    /// Works on them: the agents of the brokerage.
+    agents: Staff,
     /// Any of them.
     any: Staff,
 }
@@ -42,17 +46,21 @@ struct StaffDoors {
 impl StaffDoors {
     fn from_contract(contract: &Value) -> anyhow::Result<Self> {
         let roles = |name: &str| enumerated(contract, &format!("/x-member/{name}"));
-        let (terms, office, inquiry, suspension) = (
+        let (terms, office, inquiry, suspension, deals, agents) = (
             roles("terms_staff")?,
             roles("office_staff")?,
             roles("inquiry_staff")?,
             roles("suspension_staff")?,
+            roles("deal_staff")?,
+            roles("deal_agents")?,
         );
         let mut any = [
             terms.clone(),
             office.clone(),
             inquiry.clone(),
             suspension.clone(),
+            deals.clone(),
+            agents.clone(),
         ]
         .concat();
         any.sort_unstable();
@@ -62,6 +70,8 @@ impl StaffDoors {
             office: Staff::any_of(office),
             inquiry: Staff::any_of(inquiry),
             suspension: Staff::any_of(suspension),
+            deals: Staff::any_of(deals),
+            agents: Staff::any_of(agents),
             any: Staff::any_of(any),
         })
     }
@@ -138,7 +148,18 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(Member, routes!(inbox::unread))
         .route(Member, routes!(inbox::read_all))
         .route(Member, routes!(inbox::read))
+        .route(MemberEvenSuspended, routes!(deal::http::mine))
+        .route(MemberEvenSuspended, routes!(deal::http::my_one))
+        .route(MemberEvenSuspended, routes!(deal::http::end))
+        .route(Member, routes!(deal::http::ask))
+        .route(Member, routes!(deal::http::change))
+        .route(Member, routes!(deal::http::see))
+        .route(Member, routes!(deal::http::answer))
         // Anyone.
+        .route(
+            public("의뢰하기 전에, 로그인하기 전에도 요율과 중개법인을 본다"),
+            routes!(deal::http::notice),
+        )
         .route(
             public("시행 중인 약관은 누구나 본다"),
             routes!(consent::current_terms),
@@ -213,6 +234,20 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             staff_doors.office,
             routes!(document::http::staff_of_member),
         )
+        .route(staff_doors.deals.clone(), routes!(deal::staff::list))
+        .route_within(
+            ASKS_OTHERS,
+            staff_doors.deals.clone(),
+            routes!(deal::staff::one),
+        )
+        .route(staff_doors.deals.clone(), routes!(deal::staff::contact))
+        .route(staff_doors.deals, routes!(deal::staff::candidates))
+        .route_within(
+            ASKS_OTHERS,
+            staff_doors.agents.clone(),
+            routes!(deal::staff::send),
+        )
+        .route_within(ASKS_OTHERS, staff_doors.agents, routes!(deal::staff::step))
         .route(staff_doors.suspension.clone(), routes!(suspension::suspend))
         .route(staff_doors.suspension, routes!(suspension::end))
         .route_within(

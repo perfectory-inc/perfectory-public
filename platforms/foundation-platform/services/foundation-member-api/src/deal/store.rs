@@ -1,0 +1,910 @@
+//! The store of requests: each one row as it stands now, its steps beside it, and the listings sent for it.
+//!
+//! Whoever writes a member's request locks the member first ([`lock`]), so a request, a consent taken back, a suspension,
+//! a leaving and an agent's step come one after another.
+
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::Serialize;
+use serde_json::{json, Value};
+use sqlx::{types::Json, FromRow, PgConnection};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::{Actor, Card, Conditions, EndReason, HandledBy, Purpose, Said, Status, Words};
+pub(crate) use crate::erasure::lock;
+use crate::organization::{self, notice::BrokerageNotice};
+
+/// Today where the agents and the members are.
+const TODAY: &str = "(now() AT TIME ZONE 'Asia/Seoul')::date";
+
+/// A listing's [`Card`], of `listing.offer f`.
+const CARD: &str = "f.handled_by, f.visibility <> 'public' AS not_public, f.category, f.price_krw::bigint AS price_krw, \
+     f.area_m2 AS land_area_m2, f.floor_area_m2 AS building_area_m2, f.address, f.photo";
+
+/// 의뢰하기 전에 회원이 보는 것.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct DealNotice {
+    /// 판. 의뢰할 때 `notice_version` 으로 그대로 보낸다. 요율, 중개법인, 화면의 문구 가운데 하나라도 바뀌면 새 판이다.
+    pub version: i32,
+    /// 요율: 거래금액의 몇 퍼센트인가.
+    pub fee_percent: f64,
+    /// 의뢰를 받는 중개법인.
+    pub brokerage: BrokerageNotice,
+}
+
+/// The notice in force, while its brokerage is open: with none no request is taken.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn notice(reads: &mut PgConnection) -> sqlx::Result<Option<DealNotice>> {
+    let newest: Option<(i32, f64, Uuid)> = sqlx::query_as(
+        "SELECT n.version, n.fee_percent::float8, organization_id \
+         FROM (SELECT * FROM member.deal_notice ORDER BY version DESC LIMIT 1) n \
+         JOIN member.organization_open USING (organization_id)",
+    )
+    .fetch_optional(&mut *reads)
+    .await?;
+    let Some((version, fee_percent, organization_id)) = newest else {
+        return Ok(None);
+    };
+    let brokerage = organization::notice::notice(reads, organization_id).await?;
+    Ok(brokerage.map(|brokerage| DealNotice {
+        version,
+        fee_percent,
+        brokerage,
+    }))
+}
+
+/// Whether an agent could call `member_id`: verified with a phone, or a synthetic member, whom no one calls.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn callable(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = $1) OR ( \
+             EXISTS (SELECT FROM member.identity_verification v WHERE v.member_id = $1) \
+             AND EXISTS (SELECT FROM member.member m JOIN member.contact_current c USING (contact_id) \
+                 WHERE m.member_id = $1 AND c.phone IS NOT NULL))",
+    )
+    .bind(member_id)
+    .fetch_one(reads)
+    .await
+}
+
+/// A request as it stands now.
+#[derive(Debug, FromRow)]
+pub struct Row {
+    /// Its id.
+    pub request_id: Uuid,
+    /// What people call it by.
+    pub number: i64,
+    /// Whose.
+    pub member_id: Uuid,
+    /// The number of its newest step: what staff name.
+    pub version: i32,
+    /// The number of the step that says what is asked for: what its member names.
+    pub asked_version: i32,
+    /// What it is for.
+    pub purpose: Purpose,
+    /// On what conditions.
+    pub conditions: Json<Conditions>,
+    /// Where it stands.
+    pub status: Status,
+    /// Why it ended.
+    pub end_reason: Option<EndReason>,
+    /// The fee its member read.
+    pub fee_percent: f64,
+    /// The staff member whose it is.
+    pub assigned_to: Option<String>,
+    /// The day its agent means to be in touch.
+    pub next_contact_on: Option<NaiveDate>,
+    /// How many listings its member has not seen.
+    pub new_listings: i64,
+    /// Whether its member is suspended.
+    pub suspended: bool,
+    /// When it was asked.
+    pub created_at: DateTime<Utc>,
+    /// When it ended.
+    pub ended_at: Option<DateTime<Utc>>,
+    words_step_id: Uuid,
+    words: Option<Vec<u8>>,
+}
+
+impl Row {
+    /// What the member told the agent, sealed.
+    #[must_use]
+    pub fn words(&self) -> Words {
+        Words {
+            step_id: self.words_step_id,
+            sealed: self.words.clone(),
+        }
+    }
+
+    /// Whether it is open.
+    #[must_use]
+    pub fn open(&self) -> bool {
+        self.status != Status::Ended
+    }
+}
+
+/// The columns of a [`Row`]. A member who left has none: their requests ended with them, and a restored store may not know.
+const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.version AS asked_version, r.purpose, r.conditions, \
+     r.status, r.end_reason, n.fee_percent::float8 AS fee_percent, r.assigned_to, r.next_contact_on, \
+     (SELECT count(*) FROM member.deal_offer o JOIN listing.offer f USING (listing_id) \
+       WHERE o.request_id = r.request_id AND o.sent AND o.seen_at IS NULL AND r.status <> 'ended') AS new_listings, \
+     coalesce(m.suspended_until > now(), false) AS suspended, r.created_at, r.ended_at, \
+     said.step_id AS words_step_id, said.words \
+     FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
+     JOIN member.member m ON m.member_id = r.member_id AND m.left_at IS NULL \
+     CROSS JOIN LATERAL (SELECT s.version, s.step_id, s.words FROM member.deal_request_step s \
+         WHERE s.request_id = r.request_id AND s.kind IN ('asked', 'changed') ORDER BY s.version DESC LIMIT 1) said";
+
+/// The request `request_id`.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn one(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Option<Row>> {
+    sqlx::query_as(&format!("{ROW} WHERE r.request_id = $1"))
+        .bind(request_id)
+        .fetch_optional(reads)
+        .await
+}
+
+/// The request `request_id` with its member locked, to write.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn one_to_write(tx: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Option<Row>> {
+    let whose: Option<Uuid> =
+        sqlx::query_scalar("SELECT member_id FROM member.deal_request WHERE request_id = $1")
+            .bind(request_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(member_id) = whose else {
+        return Ok(None);
+    };
+    lock(tx, member_id).await?;
+    one(tx, request_id).await
+}
+
+/// `member_id`'s requests before `after`, newest first.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn of_member(
+    reads: &mut PgConnection,
+    member_id: Uuid,
+    after: Option<Uuid>,
+    most: i64,
+) -> sqlx::Result<Vec<Row>> {
+    sqlx::query_as(&format!(
+        "{ROW} WHERE r.member_id = $1 AND ($2::uuid IS NULL OR r.request_id < $2) ORDER BY r.request_id DESC LIMIT $3"
+    ))
+    .bind(member_id)
+    .bind(after)
+    .bind(most)
+    .fetch_all(reads)
+    .await
+}
+
+/// The request `member_id` made with `idempotency_key`.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn asked(
+    reads: &mut PgConnection,
+    member_id: Uuid,
+    idempotency_key: Uuid,
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT request_id FROM member.deal_request WHERE member_id = $1 AND idempotency_key = $2",
+    )
+    .bind(member_id)
+    .bind(idempotency_key)
+    .fetch_optional(reads)
+    .await
+}
+
+/// What a member asks for.
+#[derive(Debug)]
+pub struct Asked<'a> {
+    /// What it is for.
+    pub purpose: Purpose,
+    /// On what conditions.
+    pub conditions: &'a Conditions,
+    /// What they tell the agent.
+    pub words: &'a Words,
+}
+
+/// Keeps `member_id`'s new request, which goes to the agent who has another of theirs: its id.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn ask(
+    tx: &mut PgConnection,
+    member_id: Uuid,
+    asked: &Asked<'_>,
+    notice_version: i32,
+    idempotency_key: Uuid,
+) -> sqlx::Result<Uuid> {
+    let agent: Option<String> = sqlx::query_scalar(
+        "SELECT assigned_to FROM member.deal_request \
+         WHERE member_id = $1 AND status <> 'ended' AND assigned_to IS NOT NULL ORDER BY worked_at DESC LIMIT 1",
+    )
+    .bind(member_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let request_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO member.deal_request \
+             (request_id, member_id, version, purpose, conditions, status, notice_version, idempotency_key) \
+         VALUES ($1, $2, 1, $3, $4, 'received', $5, $6)",
+    )
+    .bind(request_id)
+    .bind(member_id)
+    .bind(asked.purpose)
+    .bind(Json(asked.conditions))
+    .bind(notice_version)
+    .bind(idempotency_key)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor, detail, words) \
+         VALUES ($1, 1, $2, 'asked', 'member', $3, $4)",
+    )
+    .bind(request_id)
+    .bind(asked.words.step_id)
+    .bind(json!({ "purpose": asked.purpose, "conditions": asked.conditions }))
+    .bind(&asked.words.sealed)
+    .execute(&mut *tx)
+    .await?;
+    if let Some(agent) = agent {
+        assign(tx, member_id, &agent, Actor::System, None).await?;
+    }
+    Ok(request_id)
+}
+
+/// Changes what `request_id` asks for.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn change(
+    tx: &mut PgConnection,
+    request_id: Uuid,
+    asked: &Asked<'_>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE member.deal_request SET purpose = $2, conditions = $3 WHERE request_id = $1",
+    )
+    .bind(request_id)
+    .bind(asked.purpose)
+    .bind(Json(asked.conditions))
+    .execute(&mut *tx)
+    .await?;
+    let step = Step {
+        detail: json!({ "purpose": asked.purpose, "conditions": asked.conditions }),
+        words: Some(asked.words),
+        ..Step::of("changed", Actor::Member)
+    };
+    record(tx, request_id, &step).await
+}
+
+/// One thing that happened to a request.
+#[derive(Debug)]
+pub struct Step<'a> {
+    /// What, of the table's kinds.
+    pub kind: &'static str,
+    /// By whom.
+    pub actor: Actor<'a>,
+    /// The listing it is about.
+    pub listing_id: Option<Uuid>,
+    /// Its particulars.
+    pub detail: Value,
+    /// What was written with it.
+    pub words: Option<&'a Words>,
+    /// The key it was asked with, once a request.
+    pub idempotency_key: Option<Uuid>,
+}
+
+impl<'a> Step<'a> {
+    /// A step of `kind` by `actor`, with nothing more to it.
+    #[must_use]
+    pub fn of(kind: &'static str, actor: Actor<'a>) -> Self {
+        Self {
+            kind,
+            actor,
+            listing_id: None,
+            detail: json!({}),
+            words: None,
+            idempotency_key: None,
+        }
+    }
+}
+
+/// Whether a step of `request_id` was asked with `idempotency_key` already.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn taken(
+    reads: &mut PgConnection,
+    request_id: Uuid,
+    idempotency_key: Uuid,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.deal_request_step WHERE request_id = $1 AND idempotency_key = $2)",
+    )
+    .bind(request_id)
+    .bind(idempotency_key)
+    .fetch_one(reads)
+    .await
+}
+
+/// Adds `step` to `request_id`: what its agent does starts its waiting anew.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn record(tx: &mut PgConnection, request_id: Uuid, step: &Step<'_>) -> sqlx::Result<()> {
+    sqlx::query(
+        "WITH moved AS (UPDATE member.deal_request SET version = version + 1, \
+                 worked_at = CASE WHEN $4 LIKE 'staff:%' THEN now() ELSE worked_at END \
+             WHERE request_id = $1 RETURNING version) \
+         INSERT INTO member.deal_request_step \
+             (request_id, version, step_id, kind, actor, listing_id, detail, words, idempotency_key) \
+         SELECT $1, version, $2, $3, $4, $5, $6, $7, $8 FROM moved",
+    )
+    .bind(request_id)
+    .bind(step.words.map_or_else(Uuid::now_v7, |words| words.step_id))
+    .bind(step.kind)
+    .bind(step.actor.to_string())
+    .bind(step.listing_id)
+    .bind(&step.detail)
+    .bind(step.words.and_then(|words| words.sealed.as_deref()))
+    .bind(step.idempotency_key)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Gives every open request of `member_id` to the staff member `agent`: one person hears from one agent. `asked` is the
+/// request the agent took and the key they took it with.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn assign(
+    tx: &mut PgConnection,
+    member_id: Uuid,
+    agent: &str,
+    actor: Actor<'_>,
+    asked: Option<(Uuid, Uuid)>,
+) -> sqlx::Result<()> {
+    let (request_id, idempotency_key) = asked.unzip();
+    sqlx::query(
+        "WITH moved AS (UPDATE member.deal_request SET version = version + 1, assigned_to = $2, status = 'working', \
+                 worked_at = CASE WHEN $3 LIKE 'staff:%' THEN now() ELSE worked_at END \
+             WHERE member_id = $1 AND status <> 'ended' AND assigned_to IS DISTINCT FROM $2 RETURNING request_id, version) \
+         INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor, detail, idempotency_key) \
+         SELECT request_id, version, gen_random_uuid(), 'assigned', $3, jsonb_build_object('to', $2::text), \
+                CASE WHEN request_id = $4 THEN $5::uuid END FROM moved",
+    )
+    .bind(member_id)
+    .bind(agent)
+    .bind(actor.to_string())
+    .bind(request_id)
+    .bind(idempotency_key)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Ends the open requests of `member_id`, `only` that one when given (with the key its end was asked with): what was sent
+/// for them closes and no one opens the contact any more.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn end(
+    tx: &mut PgConnection,
+    member_id: Uuid,
+    only: Option<(Uuid, Option<Uuid>)>,
+    actor: Actor<'_>,
+    reason: EndReason,
+) -> sqlx::Result<()> {
+    lock(tx, member_id).await?;
+    let (request_id, idempotency_key) = only.unzip();
+    sqlx::query(
+        "WITH moved AS (UPDATE member.deal_request SET version = version + 1, status = 'ended', end_reason = $3, ended_at = now() \
+             WHERE member_id = $1 AND status <> 'ended' AND ($4::uuid IS NULL OR request_id = $4) \
+             RETURNING request_id, version) \
+         INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor, detail, idempotency_key) \
+         SELECT request_id, version, gen_random_uuid(), 'ended', $2, jsonb_build_object('reason', $3::text), $5 FROM moved",
+    )
+    .bind(member_id)
+    .bind(actor.to_string())
+    .bind(reason)
+    .bind(request_id)
+    .bind(idempotency_key.flatten())
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Writes down when the agent means to be in touch, `None` for no day.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn plan(
+    tx: &mut PgConnection,
+    request_id: Uuid,
+    on: Option<NaiveDate>,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE member.deal_request SET next_contact_on = $2 WHERE request_id = $1")
+        .bind(request_id)
+        .bind(on)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+/// Whether `day` is still to come.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn to_come(reads: &mut PgConnection, day: NaiveDate) -> sqlx::Result<bool> {
+    sqlx::query_scalar(&format!("SELECT $1 > {TODAY}"))
+        .bind(day)
+        .fetch_one(reads)
+        .await
+}
+
+/// On how many days the agent called in vain since the member last answered.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn days_called_in_vain(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(DISTINCT (s.recorded_at AT TIME ZONE 'Asia/Seoul')::date) FROM member.deal_request_step s \
+         WHERE s.request_id = $1 AND s.kind = 'called' AND s.version > coalesce(( \
+             SELECT max(a.version) FROM member.deal_request_step a \
+             WHERE a.request_id = $1 AND a.kind = 'called' AND a.detail->'reached' = 'true'), 0)",
+    )
+    .bind(request_id)
+    .fetch_one(reads)
+    .await
+}
+
+/// A listing sent for a request.
+#[derive(Debug, FromRow)]
+pub struct Sent {
+    /// Which.
+    pub listing_id: Uuid,
+    /// Whether it still is: false once the agent took it back.
+    pub sent: bool,
+    /// When.
+    pub sent_at: DateTime<Utc>,
+    /// Whether the member saw it.
+    pub seen: bool,
+    /// What they answered.
+    pub answer: Option<Said>,
+    /// When.
+    pub answered_at: Option<DateTime<Utc>>,
+    /// Its card, while the member may open it.
+    pub card: Option<Json<Card>>,
+}
+
+/// The listings ever sent for `request_id`, newest first. One taken back, off the market, or closed with the request has
+/// no card.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn sent(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Vec<Sent>> {
+    sqlx::query_as(&format!(
+        "SELECT o.listing_id, o.sent, o.sent_at, o.seen_at IS NOT NULL AS seen, o.answer, o.answered_at, \
+                (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = o.listing_id \
+                    AND o.sent AND (r.status <> 'ended' OR f.visibility = 'public')) card) AS card \
+         FROM member.deal_offer o JOIN member.deal_request r USING (request_id) \
+         WHERE o.request_id = $1 ORDER BY o.sent_at DESC, o.listing_id"
+    ))
+    .bind(request_id)
+    .fetch_all(reads)
+    .await
+}
+
+/// The card of `listing_id`, when it is one the brokerage may send now.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn offered(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<Option<Card>> {
+    sqlx::query_as(&format!(
+        "SELECT {CARD} FROM listing.offer f WHERE f.listing_id = $1"
+    ))
+    .bind(listing_id)
+    .fetch_optional(reads)
+    .await
+}
+
+/// Whether `listing_id` is sent for `request_id` and not taken back.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn is_sent(
+    reads: &mut PgConnection,
+    request_id: Uuid,
+    listing_id: Uuid,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.deal_offer WHERE request_id = $1 AND listing_id = $2 AND sent)",
+    )
+    .bind(request_id)
+    .bind(listing_id)
+    .fetch_one(reads)
+    .await
+}
+
+/// Sends `listing_id` for `request_id`, anew when it was taken back: its member is asked again.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn send(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) VALUES ($1, $2, true, now()) \
+         ON CONFLICT (request_id, listing_id) DO UPDATE \
+             SET sent = true, sent_at = now(), seen_at = NULL, answer = NULL, answered_at = NULL",
+    )
+    .bind(request_id)
+    .bind(listing_id)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Takes `listing_id` back.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn unsend(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE member.deal_offer SET sent = false WHERE request_id = $1 AND listing_id = $2",
+    )
+    .bind(request_id)
+    .bind(listing_id)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Keeps what the member answered of `listing_id`. Whether it is another answer than before.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn answer(
+    tx: &mut PgConnection,
+    request_id: Uuid,
+    listing_id: Uuid,
+    said: Said,
+) -> sqlx::Result<bool> {
+    let changed = sqlx::query(
+        "UPDATE member.deal_offer SET answer = $3, answered_at = now(), seen_at = coalesce(seen_at, now()) \
+         WHERE request_id = $1 AND listing_id = $2 AND answer IS DISTINCT FROM $3",
+    )
+    .bind(request_id)
+    .bind(listing_id)
+    .bind(said)
+    .execute(tx)
+    .await?;
+    Ok(changed.rows_affected() > 0)
+}
+
+/// Marks what was sent for `member_id`'s request `request_id` as seen.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn seen(tx: &mut PgConnection, member_id: Uuid, request_id: Uuid) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE member.deal_offer SET seen_at = now() WHERE request_id = $2 AND seen_at IS NULL AND EXISTS \
+             (SELECT FROM member.deal_request r WHERE r.request_id = $2 AND r.member_id = $1)",
+    )
+    .bind(member_id)
+    .bind(request_id)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// Tells `request_id`'s member `kind`, once while they have not read it: five listings sent in a row are one piece of news.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn tell_member(tx: &mut PgConnection, kind: &str, request_id: Uuid) -> sqlx::Result<()> {
+    tell(
+        tx,
+        kind,
+        request_id,
+        "SELECT member_id FROM member.deal_request WHERE request_id = $2",
+    )
+    .await
+}
+
+/// Tells everyone in the brokerage that has `request_id` of `kind`: staff accounts and members are not joined, so no one
+/// is picked out, and an agent who left takes no news with them.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn tell_brokerage(
+    tx: &mut PgConnection,
+    kind: &str,
+    request_id: Uuid,
+) -> sqlx::Result<()> {
+    tell(
+        tx,
+        kind,
+        request_id,
+        "SELECT m.member_id FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
+         JOIN member.membership_current m USING (organization_id) WHERE r.request_id = $2",
+    )
+    .await
+}
+
+/// Tells the members `whom` selects.
+async fn tell(tx: &mut PgConnection, kind: &str, request_id: Uuid, whom: &str) -> sqlx::Result<()> {
+    sqlx::query(&format!(
+        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
+         SELECT gen_random_uuid(), whom.member_id, $1, 'deal_request', $2::text FROM ({whom}) whom \
+         WHERE NOT EXISTS (SELECT FROM member.notification n WHERE n.member_id = whom.member_id AND n.kind = $1 \
+             AND n.target_id = $2::text AND n.read_at IS NULL)"
+    ))
+    .bind(kind)
+    .bind(request_id)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// 담당자의 목록에 있는 의뢰 하나. 의뢰한 사람에 관한 것은 없다.
+#[derive(Clone, Debug, Serialize, ToSchema, FromRow)]
+pub struct StaffDealRow {
+    /// 의뢰.
+    pub request_id: Uuid,
+    /// 사람이 부르는 의뢰 번호.
+    pub number: i64,
+    /// 무엇에 쓸 곳인가.
+    pub purpose: Purpose,
+    /// 조건.
+    #[schema(value_type = Conditions)]
+    pub conditions: Json<Conditions>,
+    /// 지금 상태.
+    pub status: Status,
+    /// 끝난 까닭. 끝났을 때만.
+    #[schema(required = true)]
+    pub end_reason: Option<EndReason>,
+    /// 맡은 직원의 id.
+    #[schema(required = true)]
+    pub assigned_to: Option<String>,
+    /// 이때부터 기다렸다: 의뢰한 때와 담당자가 마지막으로 한 일 가운데 늦은 때.
+    pub waiting_since: DateTime<Utc>,
+    /// 다음에 연락할 날.
+    #[schema(required = true)]
+    pub next_contact_on: Option<NaiveDate>,
+    /// 연락할 날이 됐는데 그날부터 아무 일도 하지 않았다. 목록의 맨 위에 온다.
+    pub due: bool,
+    /// 보낸 매물 수.
+    pub sent_count: i64,
+    /// 그 가운데 회원이 답한 수.
+    pub answered_count: i64,
+    /// 정지된 회원의 의뢰다. 매물을 새로 보낼 수 없다.
+    pub suspended: bool,
+    /// 의뢰한 때.
+    pub created_at: DateTime<Utc>,
+    /// Where it is in the list, as text that sorts.
+    #[serde(skip)]
+    #[schema(ignore)]
+    pub place: String,
+}
+
+/// Which requests staff list.
+#[derive(Debug, Default)]
+pub struct Listed<'a> {
+    /// Those that stand so: the ended ones latest first, or all the open ones, due first, then longest waiting, a day to come last.
+    pub status: Option<Status>,
+    /// Those looking in this 시군구, or anywhere.
+    pub region: Option<&'a str>,
+    /// This staff member's alone, or no one's (`Some(None)`).
+    pub assigned_to: Option<Option<&'a str>>,
+    /// Those after this place and id.
+    pub after: Option<(String, Uuid)>,
+}
+
+/// The requests `listed` says, `most` of them.
+///
+/// # Errors
+/// The store cannot be read.
+// shortcut: every open request is put in order for each page, until thousands are open at once: then `place` is a column.
+pub async fn list(
+    reads: &mut PgConnection,
+    listed: &Listed<'_>,
+    most: i64,
+) -> sqlx::Result<Vec<StaffDealRow>> {
+    let (place, request_id) = listed.after.clone().unzip();
+    sqlx::query_as(&format!(
+        "SELECT * FROM (SELECT r.request_id, r.number, r.purpose, r.conditions, r.status, r.end_reason, r.assigned_to, \
+                r.worked_at AS waiting_since, r.next_contact_on, d.due, \
+                (SELECT count(*) FROM member.deal_offer o WHERE o.request_id = r.request_id AND o.sent) AS sent_count, \
+                (SELECT count(*) FROM member.deal_offer o \
+                  WHERE o.request_id = r.request_id AND o.sent AND o.answer IS NOT NULL) AS answered_count, \
+                coalesce(m.suspended_until > now(), false) AS suspended, r.created_at, \
+                (CASE WHEN r.status = 'ended' THEN lpad((9999999999999999 - extract(epoch FROM r.ended_at) * 1000000)::bigint::text, 16, '0') \
+                      WHEN d.due THEN '0' || to_char(r.next_contact_on, 'YYYYMMDD') \
+                      WHEN r.next_contact_on > {TODAY} THEN '2' || to_char(r.next_contact_on, 'YYYYMMDD') \
+                      ELSE '1' || to_char(r.worked_at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISSUS') END) COLLATE \"C\" AS place \
+             FROM member.deal_request r JOIN member.member m ON m.member_id = r.member_id AND m.left_at IS NULL \
+             CROSS JOIN LATERAL (SELECT r.status <> 'ended' AND coalesce(r.next_contact_on <= {TODAY} \
+                 AND (r.worked_at AT TIME ZONE 'Asia/Seoul')::date < r.next_contact_on, false) AS due) d \
+             WHERE CASE WHEN $1::text IS NULL THEN r.status <> 'ended' ELSE r.status = $1 END \
+             AND ($7::text IS NULL OR r.conditions->'regions' = '[]' OR r.conditions->'regions' ? $7) AND (NOT $6 OR r.assigned_to IS NOT DISTINCT FROM $2)) listed \
+         WHERE $3::text IS NULL OR (place, request_id) > ($3, $4) ORDER BY place, request_id LIMIT $5"
+    ))
+    .bind(listed.status)
+    .bind(listed.assigned_to.flatten())
+    .bind(place)
+    .bind(request_id)
+    .bind(most)
+    .bind(listed.assigned_to.is_some())
+    .bind(listed.region)
+    .fetch_all(reads)
+    .await
+}
+
+/// The other open requests of `member_id`.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn others(
+    reads: &mut PgConnection,
+    member_id: Uuid,
+    request_id: Uuid,
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT request_id FROM member.deal_request \
+         WHERE member_id = $1 AND request_id <> $2 AND status <> 'ended' ORDER BY request_id DESC",
+    )
+    .bind(member_id)
+    .bind(request_id)
+    .fetch_all(reads)
+    .await
+}
+
+/// A step as it is read.
+#[derive(Debug, FromRow)]
+pub struct StepRow {
+    /// Its id, to which its words are sealed.
+    pub step_id: Uuid,
+    /// What.
+    pub kind: String,
+    /// By whom.
+    pub actor: String,
+    /// Of which listing.
+    pub listing_id: Option<Uuid>,
+    /// Its particulars.
+    pub detail: Value,
+    /// Its words, sealed.
+    pub words: Option<Vec<u8>>,
+    /// When.
+    pub recorded_at: DateTime<Utc>,
+}
+
+/// The newest steps of `request_id`, `most` of them.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn steps(
+    reads: &mut PgConnection,
+    request_id: Uuid,
+    most: i64,
+) -> sqlx::Result<Vec<StepRow>> {
+    sqlx::query_as(
+        "SELECT step_id, kind, actor, listing_id, detail, words, recorded_at FROM member.deal_request_step \
+         WHERE request_id = $1 ORDER BY version DESC LIMIT $2",
+    )
+    .bind(request_id)
+    .bind(most)
+    .fetch_all(reads)
+    .await
+}
+
+/// How wide the agent looks for listings.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum DealMatch {
+    /// 조건에 모두 맞는 것. 매물에 값이 없으면 맞는 것으로 본다.
+    #[default]
+    All,
+    /// 지역만 맞는 것.
+    Region,
+    /// 보낼 수 있는 매매 매물 전부.
+    Any,
+}
+
+/// 담당자가 고르는 매물 하나.
+#[derive(Clone, Debug, Serialize, ToSchema, FromRow)]
+pub struct DealCandidate {
+    /// 매물.
+    pub listing_id: Uuid,
+    /// 카드.
+    #[sqlx(flatten)]
+    pub card: Card,
+    /// 이 의뢰에 이미 보냈고 거두지 않았다.
+    pub sent: bool,
+    /// 회원의 답.
+    #[schema(required = true)]
+    pub answer: Option<Said>,
+}
+
+/// The listings for sale the brokerage may send for `request_id`, of all or of one who handles them, newest first.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn candidates(
+    reads: &mut PgConnection,
+    request_id: Uuid,
+    (fits, handled_by): (DealMatch, Option<HandledBy>),
+    after: Option<Uuid>,
+    most: i64,
+) -> sqlx::Result<Vec<DealCandidate>> {
+    // A value the listing or the request does not say keeps nothing out.
+    let within = |column: &str, least: &str, most: &str| {
+        format!(
+            "({column} >= (r.conditions->>'{least}')::float8) IS NOT FALSE \
+             AND ({column} <= (r.conditions->>'{most}')::float8) IS NOT FALSE"
+        )
+    };
+    let (price, land, building) = (
+        within("f.price_krw", "price_min_krw", "price_max_krw"),
+        within("f.area_m2", "land_area_min_m2", "land_area_max_m2"),
+        within(
+            "f.floor_area_m2",
+            "building_area_min_m2",
+            "building_area_max_m2",
+        ),
+    );
+    sqlx::query_as(&format!(
+        "SELECT f.listing_id, {CARD}, coalesce(o.sent, false) AS sent, CASE WHEN o.sent THEN o.answer END AS answer \
+         FROM member.deal_request r CROSS JOIN listing.offer f \
+         LEFT JOIN member.deal_offer o ON o.request_id = r.request_id AND o.listing_id = f.listing_id \
+         WHERE r.request_id = $1 AND f.deal_type = 'sale' AND ($5::text IS NULL OR f.handled_by = $5) AND ($3::uuid IS NULL OR f.listing_id < $3) \
+         AND ($2 = 'any' OR r.conditions->'regions' = '[]' OR coalesce(r.conditions->'regions' ? left(f.pnu, 5), false)) \
+         AND ($2 <> 'all' OR ((r.conditions->'categories' = '[]' OR (r.conditions->'categories' ? f.category) IS NOT FALSE) \
+             AND {price} AND {land} AND {building})) \
+         ORDER BY f.listing_id DESC LIMIT $4"
+    ))
+    .bind(request_id)
+    .bind(fits)
+    .bind(after)
+    .bind(most)
+    .bind(handled_by)
+    .fetch_all(reads)
+    .await
+}
+
+/// A member's contact.
+#[derive(Debug, FromRow)]
+pub struct Contact {
+    /// What its values are sealed to.
+    pub contact_id: Uuid,
+    /// Their name, sealed.
+    pub name: Option<Vec<u8>>,
+    /// Their phone, sealed.
+    pub phone: Option<Vec<u8>>,
+}
+
+/// `member_id`'s contact now, sealed.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn contact(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Option<Contact>> {
+    sqlx::query_as(
+        "SELECT c.contact_id, c.name, c.phone FROM member.member m JOIN member.contact_current c USING (contact_id) \
+         WHERE m.member_id = $1 AND m.left_at IS NULL",
+    )
+    .bind(member_id)
+    .fetch_optional(reads)
+    .await
+}

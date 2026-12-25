@@ -352,7 +352,7 @@ pub async fn own(pool: &PgPool, listing_id: Uuid, member: Option<Uuid>) -> Answe
     Ok(row.ok_or(Reason::NoSuchListing)?)
 }
 
-/// `listing_id` as the public has it, when `reader` sees it.
+/// `listing_id` as the public has it, when `reader` may open it.
 ///
 /// # Errors
 /// They do not, or the store refuses the read.
@@ -362,7 +362,7 @@ pub async fn public(pool: &PgPool, listing_id: Uuid, reader: Option<Uuid>) -> An
     sql.push("WHERE l.listing_id = ")
         .push_bind(listing_id)
         .push(" AND ");
-    visible::to(reader, visible::OUT, &mut sql);
+    visible::opened_by(reader, &mut sql);
     let row: Option<PublicRow> = sql.build_query_as().fetch_optional(pool).await?;
     Ok(row.ok_or(Reason::NoSuchListing)?)
 }

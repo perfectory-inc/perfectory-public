@@ -83,6 +83,25 @@ fn of_a_business(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
     .push(")");
 }
 
+/// Whether the listing is out and `reader` may open it by its number.
+///
+/// What they see ([`to`]), and what the brokerage's agent sent them for their request for help buying
+/// (`member.shown_listing`, the member service's), which no list and no map has.
+pub fn opened_by(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
+    let Some(member) = reader else {
+        return to(None, OUT, sql);
+    };
+    sql.push("((");
+    to(reader, OUT, sql);
+    sql.push(") OR (")
+        .push(OUT)
+        .push(
+            " AND EXISTS (SELECT FROM member.shown_listing s WHERE s.listing_id = l.listing_id AND s.member_id = ",
+        )
+        .push_bind(member)
+        .push(")))");
+}
+
 /// Whether the listing is `member`'s to see and to change: of an office or a business they are in now, or their own when
 /// it is of neither. One who left the office keeps no hold on its listings.
 pub fn held_by(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {

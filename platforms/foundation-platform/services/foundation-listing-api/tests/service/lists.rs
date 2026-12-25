@@ -542,3 +542,87 @@ fn in_a_query(filter: &Value) -> String {
         said
     })
 }
+
+/// What the brokerage's agent sends a member for their request opens to them alone, one by one and in no list, while it
+/// is out and the request open; and the listings that may be sent are out by this service's own rule.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_hidden_listing_sent_to_a_member_opens_to_them_while_it_is_sent_and_out() -> TestResult {
+    run_in_production_database("listing_sent", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let (broker, colleague, owner, buyer, other) = (
+            stage.member().await?,
+            stage.member().await?,
+            stage.member().await?,
+            stage.member().await?,
+            stage.member().await?,
+        );
+        let brokerage = stage.office(&[(broker, "representative"), (colleague, "broker")]).await?;
+        let firm = stage.business(&[owner]).await?;
+        let rival = stage.office(&[(other, "representative")]).await?;
+        let seen_by = |visibility: &str| land_but(&json!({ "visibility": visibility }));
+        let hidden = stage.shown(broker, brokerage, &seen_by("private")).await?;
+        let quiet = stage.shown(owner, firm, &seen_by("verified_business")).await?;
+        let secret = stage.shown(owner, firm, &seen_by("private")).await?;
+        let rivals = stage.shown(other, rival, &seen_by("public")).await?;
+        let draft = stage.draft(broker, brokerage, &land()).await?;
+        let request = Uuid::now_v7();
+        sqlx::raw_sql(&format!(
+            "INSERT INTO member.deal_notice (version, organization_id, fee_percent) VALUES (1, '{brokerage}', 0.5);
+             INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, idempotency_key)
+             VALUES ('{request}', '{buyer}', 1, 'own_use', '{{}}', 'received', 1, '{request}');"
+        ))
+        .execute(&stage.admin)
+        .await?;
+        let offered = || async {
+            let ids: Vec<Uuid> = sqlx::query_scalar("SELECT listing_id FROM listing.offer ORDER BY listing_id")
+                .fetch_all(&stage.admin)
+                .await?;
+            TestResult::Ok(ids)
+        };
+        let mut may_be_sent = [hidden, quiet];
+        may_be_sent.sort_unstable();
+        assert_eq!(offered().await?, may_be_sent, "no owner's private one, no rival's, no draft");
+
+        assert!(!stage.sees(As::Member(buyer), hidden).await?);
+        // Even one written as sent that may not be opens to nobody.
+        for listing in [hidden, quiet, secret, rivals, draft] {
+            sqlx::query("INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) VALUES ($1, $2, true, now())")
+                .bind(request)
+                .bind(listing)
+                .execute(&stage.admin)
+                .await?;
+        }
+        for (who, sees) in [
+            (As::Guest, [false, false, false, false]),
+            (As::Member(other), [false, false, false, false]),
+            (As::Member(buyer), [true, true, false, false]),
+            (As::Member(colleague), [true, true, false, false]),
+        ] {
+            let mut now = Vec::new();
+            for listing in [hidden, quiet, secret, draft] {
+                now.push(stage.sees(who, listing).await?);
+            }
+            assert_eq!(now, sees, "{who:?}");
+        }
+        let listed = stage.get(As::Member(buyer), "/v1/listings").await?.listed();
+        assert_eq!(listed, [rivals], "in no list");
+
+        // Whose organization paused is out for nobody.
+        stage.stands(firm, "paused").await?;
+        assert!(!stage.sees(As::Member(buyer), quiet).await?);
+        assert_eq!(offered().await?, [hidden]);
+        stage.stands(firm, "open").await?;
+        for closes in [
+            "UPDATE member.deal_offer SET sent = false",
+            "UPDATE member.deal_offer SET sent = true",
+            "UPDATE member.deal_request SET status = 'ended', end_reason = 'withdrawn', ended_at = now()",
+        ] {
+            sqlx::query(closes).execute(&stage.admin).await?;
+            let open = closes.ends_with("true");
+            assert_eq!(stage.sees(As::Member(buyer), hidden).await?, open, "{closes}");
+        }
+        Ok(())
+    })
+    .await
+}
