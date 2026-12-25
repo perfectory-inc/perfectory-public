@@ -37,6 +37,23 @@ export function talkOf({ conversation_id, for_a_buyer, listing, request, other }
   };
 }
 
+/** Who wrote a message of a side where several answer. */
+export const authorText = ({ name, division }: NonNullable<ConversationMessage["author"]>): string =>
+  `${name} ${division ?? "· 중개사 명부 확인 전"}`;
+
+/** Told of each message in turn, answers with its time and, when a day starts with it, that day. */
+export function saidAt(): (at: string) => Pick<ChatBubble, "when" | "day"> {
+  const today = koreaToday();
+  let before = "";
+  return (at) => {
+    const when = formatClock(at);
+    const on = koreaToday(new Date(at));
+    if (on === before) return { when };
+    before = on;
+    return { when, day: on === today ? "오늘" : formatDay(at) };
+  };
+}
+
 /** The messages as they are shown, then those on their way. `idOf` keeps the place of one that this screen wrote. */
 export function bubbles(
   messages: ConversationMessage[],
@@ -44,25 +61,17 @@ export function bubbles(
   outgoing: Outgoing[],
   idOf: (number: number) => string,
 ): ChatBubble[] {
-  const today = koreaToday();
-  let before = "";
-  const day = (at: string) => {
-    const on = koreaToday(new Date(at));
-    if (on === before) return {};
-    before = on;
-    return { day: on === today ? "오늘" : formatDay(at) };
-  };
+  const at = saidAt();
   return [
     ...messages.map(({ number, mine, author, text, sent_at }) => ({
       id: idOf(number),
       text,
       mine,
       read: mine && number <= otherRead,
-      when: formatClock(sent_at),
-      by: author ? `${author.name} ${author.division ?? "· 중개사 명부 확인 전"}` : undefined,
-      ...day(sent_at),
+      by: author ? authorText(author) : undefined,
+      ...at(sent_at),
     })),
-    ...outgoing.map(({ id, text, at, state, why }) => ({ id, text, mine: true, state, why, when: formatClock(at), ...day(at) })),
+    ...outgoing.map(({ at: wrote, ...said }) => ({ ...said, mine: true, ...at(wrote) })),
   ];
 }
 
