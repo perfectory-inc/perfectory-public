@@ -99,16 +99,24 @@ export function Panel<Sort extends string>(props: PanelProps<Sort>) {
 
 function Head({
   title,
+  label,
   onBack,
   onClose,
   actions,
   scrolled,
-}: Pick<PanelProps, "title" | "onBack" | "onClose" | "actions"> & { scrolled: boolean }) {
+}: Pick<PanelProps, "title" | "label" | "onBack" | "onClose" | "actions"> & { scrolled: boolean }) {
   return (
     <header className={cls("panel__head", { back: Boolean(onBack), scrolled })}>
       {onBack ? <IconButton icon="back" label="뒤로" onPress={onBack} /> : null}
       <div className="panel__title">
-        {typeof title === "string" ? <h2 className="panel__name">{title}</h2> : title}
+        {typeof title === "string" ? (
+          <h2 className="panel__name">{title}</h2>
+        ) : (
+          <>
+            {label ? <h2 className="visually-hidden">{label}</h2> : null}
+            {title}
+          </>
+        )}
       </div>
       {actions}
       {onClose ? <IconButton icon="close" label="닫기" onPress={onClose} /> : null}
