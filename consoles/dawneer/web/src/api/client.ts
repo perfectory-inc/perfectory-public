@@ -3,6 +3,7 @@
 // CSRF value, and a decision carries an idempotency key so a retry cannot decide twice.
 
 import type { components as CatalogComponents } from "./catalog";
+import type { components as DataComponents } from "./data";
 import type { components as DataCatalogComponents } from "./data-catalog";
 import type { components } from "./foundation";
 import type { components as IdentityComponents } from "./identity";
@@ -101,6 +102,22 @@ export type StaffDocument = MemberComponents["schemas"]["StaffDocument"];
 export type StaffDocumentPage =
 	MemberComponents["schemas"]["StaffDocumentPage"];
 export type FieldRead = MemberComponents["schemas"]["FieldRead"];
+/** What a person calls a request by. */
+type Numbered = { number: number };
+/** A member's request for help buying, as the list shows it: nothing of the member. */
+export type DealRow = MemberComponents["schemas"]["StaffDealRow"] & Numbered;
+export type Deal = MemberComponents["schemas"]["StaffDealRequest"] & Numbered;
+export type DealConditions = MemberComponents["schemas"]["DealConditions"];
+export type DealCard = MemberComponents["schemas"]["DealListingCard"];
+export type DealStep = MemberComponents["schemas"]["DealStep"];
+export type DealWork = MemberComponents["schemas"]["DealWork"];
+export type DealClosing = MemberComponents["schemas"]["DealClosing"];
+/** The member's name and phone. */
+export type DealContact = MemberComponents["schemas"]["DealContact"];
+export type DealCandidate = MemberComponents["schemas"]["DealCandidate"];
+type Page<Item> = { items: Item[]; next_page_token?: string | null };
+/** What a code asked for stands for today. */
+export type FoundRegion = DataComponents["schemas"]["FoundRegion"];
 
 /** A role of the platform's project, with the name staff know it by. */
 export interface StaffRole {
@@ -183,6 +200,8 @@ export interface SessionInfo {
 	/** The platform project's roles the person holds. */
 	roles: string[];
 	csrf: string;
+	/** The member site's origin, where a listing's own page is. */
+	gongzzang: string;
 	/** How long the session still lives. */
 	ends_in_seconds: number;
 }
@@ -192,6 +211,8 @@ export class ApiError extends Error {
 	constructor(
 		readonly status: number,
 		message: string,
+		/** Why, as the API's own code. */
+		readonly reason?: string,
 	) {
 		super(message);
 	}
@@ -213,6 +234,7 @@ async function refused(response: Response): Promise<ApiError> {
 		const body = JSON.parse(text) as {
 			error?: string;
 			detail?: string;
+			code?: string;
 			violations?: { detail: string }[];
 		};
 		const told = [
@@ -222,13 +244,28 @@ async function refused(response: Response): Promise<ApiError> {
 		return new ApiError(
 			response.status,
 			body.error ?? (body.detail ? told.join(" ") : text),
+			body.code,
 		);
 	} catch {
 		return new ApiError(response.status, text || response.statusText);
 	}
 }
 
+/** `path` with the values of `asked` that are there. */
+function withQuery(
+	path: string,
+	asked: Record<string, string | undefined>,
+): string {
+	const query = new URLSearchParams();
+	for (const [name, value] of Object.entries(asked))
+		if (value) query.set(name, value);
+	return query.size > 0 ? `${path}?${query}` : path;
+}
+
 export class DawneerClient {
+	/** The key of each write whose answer never came, so that asking it again does it once. */
+	private readonly unanswered = new Map<string, string>();
+
 	constructor(
 		private readonly session: SessionInfo,
 		private readonly fetchImpl: Fetch = browserFetch,
@@ -671,6 +708,118 @@ export class DawneerClient {
 			{ method: "POST", body: JSON.stringify(decision) },
 			"member",
 		);
+	}
+
+	/** The members' requests for help buying: those whose day to call has come, then the longest waiting. */
+	deals(filter: {
+		status?: DealRow["status"] | undefined;
+		region?: string | undefined;
+		assigned?: "me" | "nobody" | undefined;
+		after?: string | undefined;
+	}): Promise<Page<DealRow>> {
+		const { after, ...rest } = filter;
+		return this.call(
+			withQuery("staff/deal-requests", { ...rest, page_token: after }),
+			{},
+			"member",
+		);
+	}
+
+	/** One request, what was sent for it and what was done. Every look goes on the audit record. */
+	deal(id: string): Promise<Deal> {
+		return this.call(
+			`staff/deal-requests/${encodeURIComponent(id)}`,
+			{},
+			"member",
+		);
+	}
+
+	/** The listings that may be sent for a request, newest first. */
+	dealCandidates(
+		id: string,
+		filter: {
+			match: "all" | "region";
+			handled_by?: DealCard["handled_by"] | undefined;
+			after?: string | undefined;
+		},
+	): Promise<Page<DealCandidate>> {
+		const { after, ...rest } = filter;
+		return this.call(
+			withQuery(`staff/deal-requests/${encodeURIComponent(id)}/listings`, {
+				...rest,
+				page_token: after,
+			}),
+			{},
+			"member",
+		);
+	}
+
+	/** The member's name and phone. Every look goes on the audit record. */
+	dealContact(id: string): Promise<DealContact> {
+		return this.call(
+			`staff/deal-requests/${encodeURIComponent(id)}/contact`,
+			{ method: "POST" },
+			"member",
+		);
+	}
+
+	sendDealListing(id: string, listingId: string): Promise<Deal> {
+		return this.once(`staff/deal-requests/${encodeURIComponent(id)}/sends`, {
+			listing_id: listingId,
+		});
+	}
+
+	/** Writes down what an agent did, decided on `version`. */
+	recordDealStep(
+		id: string,
+		version: number,
+		what: DealWork,
+		memo?: string,
+	): Promise<Deal> {
+		return this.once(
+			`staff/deal-requests/${encodeURIComponent(id)}/steps`,
+			{ what, ...(memo ? { memo } : {}) },
+			{ "if-match": `"${version}"` },
+		);
+	}
+
+	/** A write of the member API that asking again, while no answer came, does once. */
+	private async once<T>(
+		path: string,
+		body: unknown,
+		headers: Record<string, string> = {},
+	): Promise<T> {
+		const write = JSON.stringify([path, body, headers]);
+		const key = this.unanswered.get(write) ?? crypto.randomUUID();
+		this.unanswered.set(write, key);
+		try {
+			const answer = await this.call<T>(
+				path,
+				{
+					method: "POST",
+					body: JSON.stringify(body),
+					headers,
+					idempotencyKey: key,
+				},
+				"member",
+			);
+			this.unanswered.delete(write);
+			return answer;
+		} catch (error) {
+			if (error instanceof ApiError && error.status < 500)
+				this.unanswered.delete(write);
+			throw error;
+		}
+	}
+
+	/** The regions that 10-digit legal-dong codes stand for today; at most 200 codes. */
+	async regions(codes: readonly string[]): Promise<FoundRegion[]> {
+		const { found } = await this.call<{ found: FoundRegion[] }>(
+			withQuery("regions:lookup", { codes: codes.join(",") }),
+			{},
+			"listing",
+		);
+		return found;
 	}
 
 	/** Whether the person may do `action` on `resource`, as the identity service answers each data route. */

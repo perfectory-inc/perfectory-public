@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context};
 use clap::Parser;
-use url::Url;
+use url::{Origin, Url};
 
 /// Server settings. Every value comes from the environment.
 ///
@@ -39,6 +39,8 @@ pub struct Config {
     pub listing_base: Url,
     /// The origin a member's document photo is shown from (a signed address of the member service's bucket).
     pub document_origin: Url,
+    /// The member site, where a listing's own page is.
+    pub gongzzang: Origin,
     /// Built screens (`web/dist`).
     pub web_dir: PathBuf,
     /// `DAWNEER_DATABASE_URL`: the session store's Postgres; required when served over https.
@@ -86,6 +88,8 @@ struct Settings {
     listing_base: Url,
     #[arg(long = "document-photo-origin", env = "DAWNEER_DOCUMENT_PHOTO_ORIGIN")]
     document_origin: Url,
+    #[arg(long = "gongzzang-base-url", env = "DAWNEER_GONGZZANG_BASE_URL")]
+    gongzzang_base: Url,
     #[arg(long = "web-dir", env = "DAWNEER_WEB_DIR", default_value = "web/dist")]
     web_dir: PathBuf,
     #[arg(
@@ -117,6 +121,7 @@ impl Config {
             identity_base: given.identity_base,
             listing_base: given.listing_base,
             document_origin: given.document_origin,
+            gongzzang: given.gongzzang_base.origin(),
             web_dir: given.web_dir,
             database_url: given.database_url.filter(|url| !url.trim().is_empty()),
         };

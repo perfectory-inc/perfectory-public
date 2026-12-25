@@ -409,6 +409,7 @@ async fn session(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Resp
             "email": session.identity.email,
             "roles": oidc::issued_roles(&session.access_token),
             "csrf": session.csrf,
+            "gongzzang": state.config.gongzzang.ascii_serialization(),
             "ends_in_seconds": session.remaining().as_secs(),
         })),
     )
