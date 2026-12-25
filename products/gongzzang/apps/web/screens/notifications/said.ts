@@ -41,6 +41,8 @@ const ICONS: Record<Kind, IconName> = {
   posting_restriction_lifted: "check",
   deal_still_looking: "calendar",
   conversation_message: "chat",
+  visit_in_a_day: "calendar",
+  visit_in_an_hour: "calendar",
 };
 
 const reasonOf = ({ reason }: Detail) => reportReasonOf(reason);

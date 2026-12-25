@@ -200,6 +200,14 @@ pub enum Reason {
     NoSuchReport,
     /// The report has its decision.
     ReportDecided,
+    /// The time to meet is past or far, or the place empty or too long.
+    VisitInvalid,
+    /// No such visit was proposed in the conversation.
+    NoSuchVisit,
+    /// The visit was called off or another took its place, or its time is past.
+    VisitOver,
+    /// The visit was proposed by the caller's own side.
+    OwnVisit,
     /// The conversation is closed.
     ConversationClosed,
     /// A side blocked the other.
@@ -563,6 +571,18 @@ impl Reason {
             ),
             Self::NoSuchReport => (MISSING, "no_such_report", "그런 신고가 없습니다."),
             Self::ReportDecided => (CONFLICT, "report_decided", "이미 결정한 신고입니다."),
+            Self::VisitInvalid => (
+                INVALID,
+                "visit_invalid",
+                "만날 때는 지금부터 1년 안으로, 만날 곳은 200자 안으로 적어 주세요.",
+            ),
+            Self::NoSuchVisit => (MISSING, "no_such_visit", "그런 약속이 없습니다."),
+            Self::VisitOver => (
+                CONFLICT,
+                "visit_over",
+                "취소되었거나 바뀌었거나 시간이 지난 약속입니다. 새로 고쳐 확인해 주세요.",
+            ),
+            Self::OwnVisit => (INVALID, "own_visit", "상대의 답을 기다리는 약속입니다."),
             Self::ConversationClosed => (CONFLICT, "conversation_closed", "닫힌 대화입니다."),
             Self::ConversationBlocked => (
                 CONFLICT,

@@ -8,7 +8,7 @@ use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::alias::business_of;
+use super::{alias::business_of, store, visit, Reader};
 use crate::{deal, refusal::Reason, Answer, AppState};
 
 /// 나의 사업자가 매수자를 대신한 중개법인의 연락을 받는가.
@@ -30,9 +30,10 @@ pub struct NewBrokerageContact {
 }
 
 /// What `organization_id`, a business, said of `brokerage_id` last: `refused` when it is new, with which the requests that
-/// left a listing of it to that brokerage hear of it.
+/// left a listing of it to that brokerage hear of it, and what `who`, who said it, was to meet of it is called off.
 async fn refuse(
     tx: &mut PgConnection,
+    who: Reader<'_>,
     (organization_id, brokerage_id): (Uuid, Uuid),
     refused: bool,
 ) -> sqlx::Result<()> {
@@ -57,6 +58,22 @@ async fn refuse(
     .await?;
     if refused && said.rows_affected() > 0 {
         deal::store::stopped(tx, organization_id, brokerage_id).await?;
+        let to_meet: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT c.conversation_id FROM member.conversation c WHERE c.for_request_id IS NOT NULL \
+               AND c.holder_organization_id = $1 AND c.seeker_organization_id = $2 \
+               AND EXISTS (SELECT FROM member.conversation_visit v WHERE v.conversation_id = c.conversation_id \
+                   AND v.state IN ('proposed', 'agreed') AND v.starts_at > now()) ORDER BY c.conversation_id",
+        )
+        .bind(organization_id)
+        .bind(brokerage_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        for conversation_id in to_meet {
+            store::hold(tx, conversation_id).await?;
+            if let Some(row) = store::one(tx, who, conversation_id).await? {
+                visit::call_off(tx, who, &row, None).await?;
+            }
+        }
     }
     Ok(())
 }
@@ -64,6 +81,7 @@ async fn refuse(
 /// The same, of the two sides of `conversation_id`, one for a buyer.
 pub(super) async fn refuse_of(
     tx: &mut PgConnection,
+    who: Reader<'_>,
     conversation_id: Uuid,
     refused: bool,
 ) -> sqlx::Result<()> {
@@ -74,7 +92,7 @@ pub(super) async fn refuse_of(
     .bind(conversation_id)
     .fetch_one(&mut *tx)
     .await?;
-    refuse(tx, sides, refused).await
+    refuse(tx, who, sides, refused).await
 }
 
 /// What `business` said of the brokerage that takes requests, with that brokerage.
@@ -145,7 +163,8 @@ pub(crate) async fn change(
         .await?
         .0
         .ok_or(Reason::DealsUnready)?;
-    refuse(&mut tx, (business, brokerage), new.refused).await?;
+    let who = Reader::Member(caller.member_id);
+    refuse(&mut tx, who, (business, brokerage), new.refused).await?;
     let now = standing(&mut tx, Some(business)).await?.1;
     tx.commit().await?;
     Ok(Json(now))

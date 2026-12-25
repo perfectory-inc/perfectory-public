@@ -11,6 +11,7 @@ pub mod photo;
 pub mod report;
 pub mod staff;
 pub mod store;
+pub mod visit;
 
 use std::collections::BTreeMap;
 
@@ -100,6 +101,9 @@ pub struct Conversation {
     pub for_a_buyer: bool,
     /// 상대.
     pub other: ConversationOther,
+    /// 정해진 약속 가운데 곧 올 것, 오늘 지난 것까지. 화면은 대화 맨 위에 보인다. 없으면 null.
+    #[schema(required = true)]
+    pub visit: Option<visit::ComingVisit>,
     /// 마지막 글. 아직 없으면 null.
     #[schema(required = true)]
     pub last_message: Option<LastMessage>,
@@ -171,6 +175,9 @@ pub struct LastMessage {
     pub photos: i64,
     /// 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다. `text` 는 비고 `photos` 는 0이다.
     pub unsent: bool,
+    /// 약속에 관한 글이면 한 일. 아니면 null.
+    #[schema(required = true)]
+    pub visit: Option<visit::MessageVisit>,
     /// 우리 쪽이 썼다.
     pub mine: bool,
     /// 쓴 때.
@@ -196,6 +203,9 @@ pub struct ConversationMessage {
     pub photos: Vec<photo::ConversationPhoto>,
     /// 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다. `text` 와 `photos` 는 비어 있다. 지운 지 30일이 지나면 그 순번이 빈다.
     pub unsent: bool,
+    /// 약속에 관한 글이면 한 일. 아니면 null. 약속의 지금 상태는 `ConversationMessages` 의 `visits` 에 있다.
+    #[schema(required = true)]
+    pub visit: Option<visit::MessageVisit>,
     /// 쓴 때.
     pub sent_at: DateTime<Utc>,
 }
@@ -220,6 +230,8 @@ pub struct ConversationMessages {
     pub more: bool,
     /// 이 대화에서 지금까지 지운 글의 순번 모두, 이 답에 없는 글의 것도. 화면은 이미 받아 둔 글도 이것을 보고 지운다.
     pub unsent: Vec<i32>,
+    /// 이 대화의 약속 모두의 지금 상태, 제안한 차례대로. 화면은 이미 받아 둔 글의 것도 이것을 보고 고친다.
+    pub visits: Vec<visit::ConversationVisit>,
     /// 상대가 이 순번까지 읽었다.
     pub other_read: i32,
     /// 상태.
@@ -257,6 +269,14 @@ pub struct NewMessage {
     #[serde(default)]
     #[schema(max_items = 30)]
     pub photo_ids: Vec<Uuid>,
+}
+
+/// What a message is sent with beside its words.
+#[derive(Clone, Copy, Default)]
+struct Attached<'a> {
+    photo_ids: &'a [Uuid],
+    /// When it proposes to meet: its words are where.
+    visit_at: Option<DateTime<Utc>>,
 }
 
 /// 여기까지 읽었다.
@@ -332,43 +352,63 @@ async fn all_shown(
     reader: Reader<'_>,
     rows: Vec<store::Row>,
 ) -> anyhow::Result<Vec<Conversation>> {
+    let shut = |row: &store::Row| matches!(reader, Reader::Staff(_)) && row.undisclosed;
     let told = rows
         .iter()
-        .filter(|row| !(matches!(reader, Reader::Staff(_)) && row.undisclosed))
-        .filter_map(|row| Some((row.last_key?, row.last_id?, row.last_words.clone()?)))
+        .filter(|row| !shut(row))
+        .flat_map(|row| {
+            [
+                (row.last_key, row.last_id, row.last_words.clone()),
+                (row.visit_key, row.visit_id, row.visit_words.clone()),
+            ]
+        })
+        .filter_map(|(key, id, words)| Some((key?, id?, words?)))
         .collect();
     let mut words = opened(vault, told).await?;
     Ok(rows
         .into_iter()
-        .map(|row| Conversation {
-            conversation_id: row.conversation_id,
-            listing: row.listing.map(|listing| listing.0),
-            request: row.request.map(|request| request.0),
-            for_a_buyer: row.for_a_buyer,
-            other: ConversationOther {
-                kind: row.other_kind,
-                name: row.other_name,
-                changed_at: row.other_changed_at,
-                changed_to: row.other_changed_to.map(|person| person.0),
-            },
-            last_message: row.last_id.zip(row.last_at).map(|(message_id, sent_at)| {
-                let text = if row.last_unsent {
-                    Some(String::new())
-                } else {
-                    words.remove(&message_id)
-                };
-                LastMessage {
-                    photos: text.as_ref().map_or(0, |_| row.last_photos),
-                    text,
-                    unsent: row.last_unsent,
-                    mine: row.last_side == Some(row.side),
-                    sent_at,
-                }
-            }),
-            unread: row.unread,
-            state: row.state,
-            mine_to_open: row.mine_to_open,
-            read_only: row.read_only,
+        .map(|row| {
+            let shut = shut(&row);
+            Conversation {
+                conversation_id: row.conversation_id,
+                listing: row.listing.map(|listing| listing.0),
+                request: row.request.map(|request| request.0),
+                for_a_buyer: row.for_a_buyer,
+                other: ConversationOther {
+                    kind: row.other_kind,
+                    name: row.other_name,
+                    changed_at: row.other_changed_at,
+                    changed_to: row.other_changed_to.map(|person| person.0),
+                },
+                visit: row
+                    .visit_number
+                    .zip(row.visit_at)
+                    .map(|(number, starts_at)| visit::ComingVisit {
+                        number,
+                        starts_at,
+                        place: row.visit_id.and_then(|id| words.get(&id).cloned()),
+                    }),
+                last_message: row.last_id.zip(row.last_at).map(|(message_id, sent_at)| {
+                    // One taken back, or that says what was done to a visit, has no words.
+                    let text = if row.last_words.is_none() {
+                        Some(String::new())
+                    } else {
+                        words.remove(&message_id)
+                    };
+                    LastMessage {
+                        photos: text.as_ref().map_or(0, |_| row.last_photos),
+                        text,
+                        unsent: row.last_unsent,
+                        visit: row.last_visit.filter(|_| !shut).map(|did| did.0),
+                        mine: row.last_side == Some(row.side),
+                        sent_at,
+                    }
+                }),
+                unread: row.unread,
+                state: row.state,
+                mine_to_open: row.mine_to_open,
+                read_only: row.read_only,
+            }
         })
         .collect())
 }
@@ -392,7 +432,7 @@ async fn all_told(
                 mine: row.side == side,
                 by_me: row.writer == me,
                 author: row.author.map(|author| author.0),
-                // One with no words is shut to who reads.
+                // One with no words is shut to who reads, or says what was done to a visit.
                 text: if row.words.is_none() {
                     String::new()
                 } else {
@@ -402,6 +442,7 @@ async fn all_told(
                 },
                 photos: row.photos.0,
                 unsent: row.unsent,
+                visit: row.visit.map(|did| did.0),
                 sent_at: row.recorded_at,
             })
         })
@@ -451,6 +492,7 @@ async fn read(
         None => store::messages_before(&mut reads, conversation_id, query.before, most + 1).await?,
     };
     let unsent = store::unsent(&mut reads, conversation_id).await?;
+    let visits = visit::all(&mut reads, conversation_id).await?;
     // Opening asks S3 and KMS: no connection waits with it.
     drop(reads);
     let asked = usize::try_from(most).context("a page")?;
@@ -463,6 +505,7 @@ async fn read(
         messages: all_told(state.vault.as_ref(), (row.side, reader), rows).await?,
         more,
         unsent,
+        visits,
         other_read: row.other_read,
         state: row.state,
         mine_to_open: row.mine_to_open,
@@ -487,14 +530,14 @@ async fn sealed(
     })
 }
 
-/// Adds the message to `conversation_id` in `tx` with the photos `photo_ids` and tells the other side, or finds the one
+/// Adds the message to `conversation_id` in `tx` with what is `attached` and tells the other side, or finds the one
 /// `writer` wrote with `idempotency_key` before: its number.
 async fn write(
     tx: &mut sqlx::PgConnection,
     writer: Reader<'_>,
     conversation_id: Uuid,
     sealed: &store::Sealed,
-    photo_ids: &[Uuid],
+    attached: Attached<'_>,
     idempotency_key: Uuid,
 ) -> Answer<i32> {
     // Before the conversation is held: who agrees again holds the request first, then its conversation.
@@ -510,20 +553,31 @@ async fn write(
     if let Some(shut) = shut(row.state) {
         return Err(shut.into());
     }
-    let number = store::add(tx, &row, writer, sealed, idempotency_key).await?;
-    photo::sent(tx, conversation_id, writer, sealed.message_id, photo_ids).await?;
+    let message_id = sealed.message_id;
+    let said = store::Said {
+        message_id,
+        words: Some(&sealed.words),
+        step: None,
+        idempotency_key,
+    };
+    let number = store::add(tx, &row, writer, &said).await?;
+    photo::sent(tx, conversation_id, writer, message_id, attached.photo_ids).await?;
+    if let Some(starts_at) = attached.visit_at {
+        visit::proposed(tx, conversation_id, message_id, starts_at).await?;
+    }
     store::tell_other_side(tx, &row).await?;
     Ok(number)
 }
 
-/// The message `number` of `conversation_id`, which `side` wrote as `text` with `photo_ids`: another under the same key is
+/// The message `number` of `conversation_id`, which `side` wrote as `text` with what is `attached`: another under the same key is
 /// refused.
 async fn as_written(
     state: &AppState,
     conversation_id: Uuid,
     seen: (Side, Reader<'_>),
     number: i32,
-    (text, photo_ids): (&str, &[Uuid]),
+    text: &str,
+    attached: Attached<'_>,
 ) -> Answer<ConversationMessage> {
     let mut reads = state.pool.acquire().await?;
     let row = store::message(&mut reads, conversation_id, number)
@@ -535,7 +589,8 @@ async fn as_written(
         .pop()
         .context("a message was not told")?;
     let photos = message.photos.iter().map(|photo| &photo.photo_id);
-    if message.text != text || !photos.eq(photo_ids) {
+    let visit_at = message.visit.map(|visit| visit.starts_at);
+    if message.text != text || !photos.eq(attached.photo_ids) || visit_at != attached.visit_at {
         return Err(Reason::MessageDiffers.into());
     }
     Ok(message)
@@ -551,6 +606,30 @@ async fn send(
 ) -> Answer<ConversationMessage> {
     let photo_ids = new.photo_ids.as_slice();
     let text = words_with(&new.text, photo_ids)?;
+    let attached = Attached {
+        photo_ids,
+        visit_at: None,
+    };
+    sent(
+        state,
+        writer,
+        conversation_id,
+        idempotency_key,
+        text,
+        attached,
+    )
+    .await
+}
+
+/// Writes `text` in `conversation_id` with what is `attached`.
+async fn sent(
+    state: &AppState,
+    writer: Reader<'_>,
+    conversation_id: Uuid,
+    idempotency_key: Uuid,
+    text: &str,
+    attached: Attached<'_>,
+) -> Answer<ConversationMessage> {
     let mut reads = state.pool.acquire().await?;
     let row = theirs_to_answer(&mut reads, writer, conversation_id).await?;
     drop(reads);
@@ -569,7 +648,7 @@ async fn send(
         writer,
         conversation_id,
         &sealed,
-        photo_ids,
+        attached,
         idempotency_key,
     )
     .await?;
@@ -579,24 +658,28 @@ async fn send(
         conversation_id,
         (row.side, writer),
         number,
-        (text, photo_ids),
+        text,
+        attached,
     )
     .await
 }
 
-/// Takes back the message `number` of `conversation_id`, which `writer` wrote within a day: neither side reads it again.
+/// Takes back the message `number` of `conversation_id`, which `writer` wrote within a day: neither side reads it again,
+/// and the visit it proposes is called off.
 async fn unsend(
     state: &AppState,
     writer: Reader<'_>,
     (conversation_id, number): (Uuid, i32),
 ) -> Answer<StatusCode> {
     let mut tx = state.pool.begin().await?;
-    theirs(&mut tx, writer, conversation_id).await?;
+    store::hold(&mut tx, conversation_id).await?;
+    let row = theirs(&mut tx, writer, conversation_id).await?;
     match store::unsend(&mut tx, writer, conversation_id, number).await? {
         None => return Err(Reason::NoSuchMessage.into()),
         Some(false) => return Err(Reason::UnsendTooLate.into()),
-        Some(true) => tx.commit().await?,
+        Some(true) => visit::call_off(&mut tx, writer, &row, Some(number)).await?,
     }
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

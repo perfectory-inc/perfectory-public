@@ -21,8 +21,8 @@ use super::{
     http::{at, mark, one, place, NewConversation, StartedConversation},
     read, sealed, send,
     store::{self, Listed},
-    unsend, words, write, Conversation, ConversationMessage, ConversationMessages, MessagesQuery,
-    NewMessage, ReadUpTo, Reader, Side,
+    unsend, words, write, Attached, Conversation, ConversationMessage, ConversationMessages,
+    MessagesQuery, NewMessage, ReadUpTo, Reader, Side,
 };
 use crate::{
     deal::{self, http::key, seller::entrusted},
@@ -244,7 +244,7 @@ pub(crate) async fn start_with_seller(
         writer,
         conversation_id,
         &sealed,
-        &[],
+        Attached::default(),
         idempotency_key,
     )
     .await?;
@@ -256,7 +256,8 @@ pub(crate) async fn start_with_seller(
             conversation_id,
             (Side::Seeker, writer),
             number,
-            (text, &[]),
+            text,
+            Attached::default(),
         )
         .await?,
     }))
