@@ -7,7 +7,10 @@ use chrono::{DateTime, NaiveDate, Utc};
 use collection_domain::{source_slug, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat};
 use foundation_shared_kernel::ids::SourceCatalogId;
 use serde::Deserialize;
+use serde_json::Value as JsonValue;
 use uuid::Uuid;
+
+use crate::sources::court_auction::Site;
 
 /// One source.
 #[derive(Clone, Debug, Deserialize)]
@@ -29,6 +32,8 @@ pub struct Spec {
     pub windows: Option<WindowRules>,
     /// How the files its answers name are downloaded.
     pub media: Option<MediaRules>,
+    /// How the site is asked, for one asked as its own screens ask it.
+    pub site: Option<Site>,
     pub datasets: BTreeMap<String, Dataset>,
 }
 
@@ -117,6 +122,8 @@ pub enum Mode {
     Posts(Posts),
     Releases(Releases),
     Rows(Rows),
+    /// What a site's own screen sends, as only the source's code reads it.
+    Screens(BTreeMap<String, JsonValue>),
     Table(Table),
     Windows(Windows),
 }
@@ -379,6 +386,7 @@ impl Spec {
                 | Mode::Pages(_)
                 | Mode::Posts(_)
                 | Mode::Rows(_)
+                | Mode::Screens(_)
                 | Mode::Table(_) => SourceAuthKind::NoAuth,
                 Mode::Answers(_) | Mode::Months(_) | Mode::Windows(_) => SourceAuthKind::ServiceKey,
                 Mode::Releases(_) => SourceAuthKind::Manual,
@@ -390,7 +398,8 @@ impl Spec {
                 | Mode::Months(_)
                 | Mode::Pages(_)
                 | Mode::Posts(_)
-                | Mode::Rows(_) => SourcePayloadFormat::Json,
+                | Mode::Rows(_)
+                | Mode::Screens(_) => SourcePayloadFormat::Json,
                 Mode::Table(_) => SourcePayloadFormat::Html,
                 Mode::Windows(_) => SourcePayloadFormat::Zip,
                 Mode::Releases(_) => self
@@ -448,7 +457,7 @@ impl Dataset {
             Mode::Pages(pages) => format!("stdData{}", pages.pk),
             Mode::Listing(listing) => listing.operation.clone(),
             Mode::Posts(posts) => posts.operation.clone(),
-            Mode::Releases(_) => self.slug.clone(),
+            Mode::Releases(_) | Mode::Screens(_) => self.slug.clone(),
             Mode::Rows(rows) => rows.operation.clone(),
             Mode::Table(table) => table.operation.clone(),
             Mode::Windows(windows) => windows.operation.clone(),

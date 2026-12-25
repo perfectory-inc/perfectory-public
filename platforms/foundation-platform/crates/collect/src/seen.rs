@@ -39,8 +39,7 @@ pub struct Seen {
 }
 
 impl Seen {
-    /// Nothing seen and nothing kept.
-    #[cfg(any(test, feature = "test-fixtures"))]
+    /// Nothing seen and nothing kept: of a source that only lands.
     #[must_use]
     pub fn nothing(source: &str) -> Self {
         Self {

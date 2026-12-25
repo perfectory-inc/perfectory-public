@@ -28,8 +28,6 @@ clap = { workspace = true }
 catalog-infrastructure = { workspace = true }
 collect = { workspace = true }
 collection-domain = { workspace = true }
-collection-application = { workspace = true }
-collection-infrastructure = { workspace = true }
 chrono = { workspace = true }
 stewardship-domain = { workspace = true }
 stewardship-infrastructure = { workspace = true }
@@ -46,7 +44,6 @@ serde_json = { workspace = true }
 futures-util = { workspace = true }
 proj4rs = { workspace = true }
 reqwest = { workspace = true }
-regex = { workspace = true }
 meilisearch-sdk = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
@@ -59,19 +56,13 @@ foundation-publisher-by-pnu = { workspace = true }
 foundation-publisher-collection = { workspace = true }
 foundation-publisher-core = { workspace = true }
 foundation-publisher-tiles = { workspace = true }
-outbound-http-infrastructure = { workspace = true }
 uuid = { workspace = true, features = ["v4", "v5", "v7"] }
 zip = { workspace = true }
 foundation-workspace-hack.workspace = true
 
-[target.'cfg(unix)'.dependencies]
-# The 법원경매 collector runs on the Linux host only: BoringSSL needs NASM to build on Windows.
-collection-infrastructure = { workspace = true, features = ["court-auction-browser"] }
-
 [dev-dependencies]
 encoding_rs = { workspace = true }
 lakehouse-domain = { workspace = true, features = ["fixtures"] }
-image = { workspace = true }
 foundation-normalization-domain = { workspace = true }
 foundation-publisher-collection = { workspace = true, features = ["test-fixtures"] }
 foundation-publisher-core = { workspace = true, features = ["test-fixtures"] }

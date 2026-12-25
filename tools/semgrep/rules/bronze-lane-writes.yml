@@ -43,8 +43,6 @@ rules:
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/silver_load_plan.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/silver_load_objects.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/detail.rs
         - /platforms/foundation-platform/crates/collect/src/sources/onbid.rs
         - /platforms/foundation-platform/crates/collect/src/mode/posts.rs
     patterns:

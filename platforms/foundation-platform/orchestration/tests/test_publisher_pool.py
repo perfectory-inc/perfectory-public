@@ -27,8 +27,6 @@ LANE_COMMANDS = {
                                 f"{SERVICE}/lineage_steward_fold.rs": {"connect"}},
     # The engine's own landing, one step at a time.
     "collect-vworld-parcel-edition": {f"{SERVICE}/vworld_parcel_edition_collect.rs": {"connect"}},
-    # Its pages (HTTP) and photo stores (R2) run side by side; its ledger writes go one step at a time.
-    "collect-courtauction-go-kr": {f"{SERVICE}/courtauction_go_kr_collect.rs": {"connect"}},
     # A lane by release: its plan and its landings one step at a time, then its member measurement (config.concurrency).
     "collect-plan": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},
     "collect-files": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},

@@ -387,12 +387,37 @@ impl<'a> Bronze<'a> {
     /// The dataset is no board, or the writer's contract does not read.
     pub fn lines_as_they_come(&self) -> anyhow::Result<LineWriter<'a>> {
         let dataset = self.dataset;
+        let file_id = |number| format!("{}-{number:03}", dataset.leaf());
+        self.writer(&dataset.posts()?.operation, Box::new(file_id))
+    }
+
+    /// As [`Self::lines_as_they_come`], the objects numbered as the parts of one answer (`<dataset>-part<nnnn>`, from 1).
+    ///
+    /// # Errors
+    /// The writer's contract does not read.
+    pub fn parts<'o>(&self, operation: &'o str) -> anyhow::Result<LineWriter<'o>>
+    where
+        'a: 'o,
+    {
+        let dataset = self.dataset;
+        let file_id = |number| format!("{}-part{:04}", dataset.leaf(), number + 1);
+        self.writer(operation, Box::new(file_id))
+    }
+
+    fn writer<'o>(
+        &self,
+        operation: &'o str,
+        file_id: Box<dyn Fn(u32) -> String + Send + Sync + 'o>,
+    ) -> anyhow::Result<LineWriter<'o>>
+    where
+        'a: 'o,
+    {
         JsonLinesWriter::new(
             LineObjects {
-                source: self.spec.catalog_entry(dataset, self.at)?,
-                operation: &dataset.posts()?.operation,
+                source: self.spec.catalog_entry(self.dataset, self.at)?,
+                operation,
                 collected_at: self.at,
-                file_id: Box::new(|number| format!("{}-{number:03}", dataset.leaf())),
+                file_id,
                 content_qualified: true,
                 params: Box::new(|| JsonValue::Null),
             },
@@ -408,6 +433,20 @@ impl<'a> Bronze<'a> {
         self.landed += objects.iter().filter(|object| object.new).count();
     }
 
+    /// Lands the lines of `operation`'s answers in one gzip JSON Lines object, named by the dataset; nothing when there is
+    /// none. What they tell is counted by the next [`Seen::load_answers`].
+    ///
+    /// # Errors
+    /// As [`Self::pass`].
+    pub async fn screen(&mut self, operation: &str, lines: &[String]) -> anyhow::Result<()> {
+        if !lines.is_empty() {
+            let leaf = self.dataset.leaf();
+            let object = self.object_of(operation, leaf, JsonValue::Null, lines);
+            self.landed += usize::from(object.await?.new);
+        }
+        Ok(())
+    }
+
     async fn lines(
         &self,
         file_id: String,
@@ -415,10 +454,20 @@ impl<'a> Bronze<'a> {
         lines: &[String],
     ) -> anyhow::Result<LineObject> {
         let operation = self.dataset.operation();
+        self.object_of(&operation, file_id, params, lines).await
+    }
+
+    async fn object_of(
+        &self,
+        operation: &str,
+        file_id: String,
+        params: JsonValue,
+        lines: &[String],
+    ) -> anyhow::Result<LineObject> {
         let mut objects = JsonLinesWriter::new(
             LineObjects {
                 source: self.spec.catalog_entry(self.dataset, self.at)?,
-                operation: &operation,
+                operation,
                 collected_at: self.at,
                 file_id: Box::new(|_| file_id.clone()),
                 content_qualified: true,

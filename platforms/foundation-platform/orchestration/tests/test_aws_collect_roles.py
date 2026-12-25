@@ -266,14 +266,14 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
     def test_only_the_court_auction_lane_reaches_court_auction(self) -> None:
         # The court auction collector moved with its component's switch (root PR-B, W121; W101c 2026-12-02) and its
         # host copy left with the host (W136, 2026-12-15): the lane is the one copy (handover none), its owed work
-        # read from its Silver tables (state table: it asks nothing until their rebuild holds a snapshot).
+        # read from the lines it landed itself (state ledger, collect.seen).
         for name, lane in lanes().items():
             scopes = [*lane["write_prefixes"], *lane.get("read_prefixes", [])]
             if name == "court_auction_collect":
-                self.assertEqual((lane["handover"], lane["state"]), ("none", "table"))
+                self.assertEqual((lane["handover"], lane["state"]), ("none", "ledger"))
                 self.assertTrue(all(scope.startswith(("bronze/source=courtauctiongokr__", "media/")) for scope in scopes))
                 # The collector stores photos and their sources, and the sale specifications as documents
-                # (courtauction_go_kr_collect/specs.rs): every form (2026-12-07: six runs failed on the first PDF).
+                # (crates/collect, sources/court_auction/specifications.rs): every form (2026-12-07: six runs failed on the first PDF).
                 self.assertEqual(sorted(p for p in lane["write_prefixes"] if p.startswith("media/")), list(MEDIA))
                 continue
             if name == "court_auction_silver":

@@ -1,8 +1,5 @@
+use foundation_shared_kernel::Sha256Hex;
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
-
-/// The SHA-256 of a row's watched fields.
-pub type Fingerprint = [u8; 32];
 
 /// The fingerprint of `row` over `fields`, in the contract's order.
 ///
@@ -11,16 +8,16 @@ pub type Fingerprint = [u8; 32];
 /// same bytes. Fields outside the list do not count: a row whose watched fields are unchanged is
 /// unchanged.
 #[must_use]
-pub fn fingerprint(row: &Value, fields: &[String]) -> Fingerprint {
-    let mut hasher = Sha256::new();
+pub fn fingerprint(row: &Value, fields: &[String]) -> Sha256Hex {
+    let mut watched = Vec::new();
     for field in fields {
         let value = row.get(field).unwrap_or(&Value::Null).to_string();
         for part in [field.as_str(), value.as_str()] {
-            hasher.update((part.len() as u64).to_be_bytes());
-            hasher.update(part.as_bytes());
+            watched.extend((part.len() as u64).to_be_bytes());
+            watched.extend(part.as_bytes());
         }
     }
-    hasher.finalize().into()
+    Sha256Hex::of(&watched)
 }
 
 #[cfg(test)]
