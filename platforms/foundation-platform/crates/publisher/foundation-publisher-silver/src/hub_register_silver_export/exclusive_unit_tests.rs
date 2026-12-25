@@ -5,7 +5,7 @@ fn row(san: &str) -> String {
 }
 
 fn convert_text(text: &str, rows_per_part: u64) -> anyhow::Result<Value> {
-    let layout = crate::building_register_exclusive_unit_silver_export::layout()?;
+    let layout = crate::hub_register_lanes::EXCLUSIVE_UNIT.layout()?;
     let zip = test_support::fixture_named(text, &layout.inner_file)?;
     test_support::convert_fixture(zip, layout, rows_per_part)
 }
@@ -13,7 +13,7 @@ fn convert_text(text: &str, rows_per_part: u64) -> anyhow::Result<Value> {
 #[test]
 fn the_hub_feed_placeholder_composes_no_pnu() -> anyhow::Result<()> {
     // 허브 원천 계약은 99999 를 허브 자리표시자로 선언한다: 고아 PNU 대신 NULL, pnu_bad 로 센다.
-    let layout = crate::building_register_exclusive_unit_silver_export::layout()?;
+    let layout = crate::hub_register_lanes::EXCLUSIVE_UNIT.layout()?;
     let zip = test_support::fixture_named(&row("0"), &layout.inner_file)?;
     let crosswalk = crate::sigungu_crosswalk::baseline_crosswalk()?;
     let report = test_support::convert_fixture_via(zip, layout, 2, &crosswalk)?;
@@ -130,7 +130,7 @@ fn exclusive_unit_rejects_later_wrong_width_and_retains_raw_floor_text() -> anyh
 
 #[test]
 fn exclusive_unit_layout_cannot_drop_labels_or_consume_price_fields() -> anyhow::Result<()> {
-    let original = crate::building_register_exclusive_unit_silver_export::layout()?;
+    let original = crate::hub_register_lanes::EXCLUSIVE_UNIT.layout()?;
     for name in ["dong_name", "ho_name", "floor_kind", "floor_no"] {
         let mut missing = original.clone();
         missing.columns.remove(name);
@@ -159,7 +159,7 @@ fn exclusive_unit_layout_cannot_drop_labels_or_consume_price_fields() -> anyhow:
 
 #[test]
 fn exclusive_unit_integrity_failure_never_publishes_a_completed_manifest() -> anyhow::Result<()> {
-    let layout = crate::building_register_exclusive_unit_silver_export::layout()?;
+    let layout = crate::hub_register_lanes::EXCLUSIVE_UNIT.layout()?;
     let mut zip =
         test_support::fixture_named(&format!("{}\n{}", row("0"), row("1")), &layout.inner_file)?;
     let central = zip
