@@ -18,10 +18,12 @@ export type AccordionProps = {
     /** 처음부터 펼쳐 둔다. */
     open?: boolean;
   }[];
+  /** 둘러싼 제목 바로 아래의 단계. */
+  level?: 3 | 4;
 };
 
 /** 접힌 줄들. 제목과 요점이 보이고, 누르면 그 아래로 펼쳐진다. 여럿을 함께 펼칠 수 있다. */
-export function Accordion({ items }: AccordionProps) {
+export function Accordion({ items, level = 4 }: AccordionProps) {
   return (
     <div>
       {items.map(({ id, title, summary, children, open = false }, at) => (
@@ -32,7 +34,7 @@ export function Accordion({ items }: AccordionProps) {
         >
           {({ isExpanded }) => (
             <>
-              <Heading level={4} className="accordion__heading">
+              <Heading level={level} className="accordion__heading">
                 <Button
                   slot="trigger"
                   className={(state) =>

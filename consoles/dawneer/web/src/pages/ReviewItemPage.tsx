@@ -329,6 +329,7 @@ function ParcelCandidates({ item, decide }: { item: ReviewItem; decide: Decide }
             {
               title: "결정",
               untitled: true,
+              drops: true,
               nowrap: true,
               cell: (one) => decide("link", one.predecessor_pnu),
             },
@@ -402,7 +403,7 @@ export function LegalDongPanel({ item, decide }: { item: ReviewItem; decide: Dec
             { title: "이름", cell: (one) => one.name },
             { title: "생성일", nowrap: true, cell: (one) => codeTableDay(one.created_date) },
             ...(mayPair
-              ? [{ title: "결정", untitled: true, nowrap: true, cell: (one: { code: string }) => decide("link", one.code) }]
+              ? [{ title: "결정", untitled: true, drops: true, nowrap: true, cell: (one: { code: string }) => decide("link", one.code) }]
               : []),
           ]}
         />

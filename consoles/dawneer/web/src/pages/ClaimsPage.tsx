@@ -323,6 +323,7 @@ function Papers({ client, claimId }: { client: DawneerClient; claimId: string })
               {
                 title: "열기",
                 untitled: true,
+                drops: true,
                 nowrap: true,
                 cell: (row) => (
                   <TextButton onPress={() => setOpened(opened === row.document_id ? null : row.document_id)}>

@@ -49,3 +49,32 @@
   font-weight: 600;
   text-align: end;
 }
+
+.info-list--look-cells {
+  display: grid;
+  overflow: hidden;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  border: 1px solid var(--line-hairline);
+  border-radius: var(--radius-l);
+}
+
+/* 맨 끝 칸의 선은 테두리에 가려진다. */
+.info-list__row--look-cells {
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -1px -1px 0;
+  padding: 12px 14px;
+  border-right: 1px solid var(--line-hairline);
+  border-bottom: 1px solid var(--line-hairline);
+}
+
+.info-list__name--look-cells {
+  width: auto;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+
+.info-list__value--look-cells {
+  font-weight: 600;
+}

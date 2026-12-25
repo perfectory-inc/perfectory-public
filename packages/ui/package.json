@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@internationalized/date": "^3.12.4",
+    "motion": "15.0.3",
     "pure-web-bottom-sheet": "1.1.1",
     "react-aria-components": "1.23.0"
   },
@@ -40,7 +41,6 @@
     "@types/react-dom": "^19.2.7",
     "axe-core": "^4.13.0",
     "happy-dom": "^21.0.0",
-    "motion": "15.0.3",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "style-dictionary": "5.8.1",

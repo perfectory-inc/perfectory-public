@@ -1,6 +1,10 @@
+"use client";
+
 import { Fragment, type ReactNode } from "react";
 import { cls } from "../cls";
+import { Stack } from "./Layout";
 import { Skeleton } from "./Skeleton";
+import { useNarrow } from "./useNarrow";
 
 export type Column<Row> = {
   title: string;
@@ -13,6 +17,8 @@ export type Column<Row> = {
   rowHeader?: boolean;
   /** 제목이 화면에 없어도 되는 칸(여는 버튼). 화면 읽는 기기는 읽는다. */
   untitled?: boolean;
+  /** 좁은 화면에서는 그 줄 아래로 내려온다: 단추, 고를 것 여럿. 표를 옆으로 밀지 않아도 눌린다. */
+  drops?: boolean;
   cell: (row: Row, at: number) => ReactNode;
 };
 export type TableProps<Row> = {
@@ -35,13 +41,28 @@ const CURRENT = { "aria-current": true, className: "table__row--current" } as co
 /** 좁으면 표만 옆으로 밀린다. */
 export function Table<Row>({
   label,
-  columns,
+  columns: all,
   rows,
   rowKey,
   opened,
   current,
   fit,
 }: TableProps<Row>) {
+  const narrow = useNarrow();
+  const columns = narrow ? all.filter(({ drops }) => !drops) : all;
+  const under = (row: Row, at: number) => {
+    const dropped = narrow ? all.filter(({ drops }) => drops) : [];
+    const parts = [...dropped.map(({ cell }) => cell(row, at)), opened?.(row, at)].filter(Boolean);
+    if (parts.length < 2) return parts[0];
+    return (
+      <Stack gap="12">
+        {parts.map((part, order) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: 칸의 순서는 바뀌지 않는다.
+          <div key={order}>{part}</div>
+        ))}
+      </Stack>
+    );
+  };
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: 옆으로 미는 칸은 키보드로도 밀 수 있어야 한다
     <section className="table-scroll" aria-label={label} tabIndex={0}>
@@ -71,7 +92,7 @@ export function Table<Row>({
                 </tr>
               ))
             : rows.map((row, at) => {
-                const below = opened?.(row, at);
+                const below = under(row, at);
                 return (
                   <Fragment key={rowKey(row, at)}>
                     <tr {...(current?.(row) ? CURRENT : {})}>
