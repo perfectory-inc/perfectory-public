@@ -415,3 +415,44 @@ async fn a_conversation_is_begun_by_who_looks_for_a_place_about_what_they_may_op
     })
     .await
 }
+
+/// Who joins a second business, as by its head office's number, is written to and answers about what each has.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_member_of_two_businesses_answers_about_what_each_has() -> TestResult {
+    run_in_production_database("talk_two_businesses", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let store = &talk.rig.admin;
+        let first = rows::business(store, "9999900001", "sub-owner").await?;
+        let second = rows::organization(store, Kind::Business, "9999900002").await?;
+        sqlx::query(
+            "INSERT INTO member.nts_standing (organization_id, standing) VALUES ($1, 'open')",
+        )
+        .bind(second)
+        .execute(store)
+        .await?;
+        let owner_id = sqlx::query_scalar(
+            "SELECT member_id FROM member.member WHERE zitadel_sub = 'sub-owner'",
+        )
+        .fetch_one(store)
+        .await?;
+        rows::place(store, second, owner_id, Role::Representative, "nts").await?;
+        let owner = talk.rig.member("sub-owner")?;
+        for organization in [first, second] {
+            let listing =
+                rows::out(store, (organization, "business"), "public", ("factory", 1)).await?;
+            let told = talk.told("sub-owner").await?;
+            let (status, begun) = talk
+                .start(&talk.buyer, listing, Uuid::now_v7(), "합성 물음")
+                .await?;
+            assert_eq!(status, 200, "{begun}");
+            assert_eq!(talk.told("sub-owner").await?, told + 1);
+            let id = begun["conversation_id"].as_str().ok_or("no id")?;
+            assert_eq!(talk.say(&owner, id, "합성 답").await?.0, 200);
+        }
+        let (_, listed) = talk.rig.get(&owner, PATH).await?;
+        assert_eq!(listed["items"].as_array().map(Vec::len), Some(2));
+        Ok(())
+    })
+    .await
+}

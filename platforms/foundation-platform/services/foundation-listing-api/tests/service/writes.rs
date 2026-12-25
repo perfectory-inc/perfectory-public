@@ -170,6 +170,40 @@ async fn a_direct_listing_is_out_once_reviewed_and_stays_out_while_a_move_is_rev
     .await
 }
 
+/// Who joins a second business, as by its head office's number, loses nothing of what the first has.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_member_of_two_businesses_writes_what_each_has() -> TestResult {
+    run_in_production_database("listing_two_businesses", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let owner = stage.member().await?;
+        let first = stage.business(&[owner]).await?;
+        let listing = stage.shown(owner, first, &land()).await?;
+        let second = stage.business(&[owner]).await?;
+        let moved = land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }));
+        let beside = stage.draft(owner, second, &moved).await?;
+        for view in ["mine", "organization"] {
+            let mine = stage
+                .get(As::Member(owner), &format!("/v1/listings?view={view}"))
+                .await?;
+            assert_eq!(mine.listed(), [beside, listing], "{view}");
+        }
+        let cheaper = land_but(&json!({ "sale_price_krw": 900 }));
+        stage.edit(owner, listing, &cheaper).await?.ok()?;
+        let uri = format!("/v1/listings/{listing}");
+        let shown = stage.get(As::Guest, &uri).await?.ok()?;
+        assert_eq!(shown["listing"]["sale_price_krw"], 900);
+        let sold = json!({ "reason": "sold" });
+        stage
+            .step(owner, listing, "close", Some(&sold))
+            .await?
+            .ok()?;
+        assert!(!stage.sees(As::Guest, listing).await?);
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_new_listing_names_its_organization_says_what_it_must_and_is_made_once() -> TestResult {

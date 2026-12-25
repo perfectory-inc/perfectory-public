@@ -282,6 +282,9 @@ async fn a_claims_certificate_stands_for_what_the_tax_office_does_not_confirm() 
         placed(&rig.admin, &clearer, Some("a-place")).await?;
         assert_eq!(rig.decide().await?, 1);
         assert_eq!(newest().await?["state"], "joined");
+        // A second business, as by the head office's number, ends nothing of the first.
+        assert_eq!(holders(&rig.admin, "9999900001").await?, [member_id]);
+        assert_eq!(holders(&rig.admin, "9999900005").await?, [member_id]);
         assert_eq!(rig.get(&staff, "/v1/staff/claims").await?.1["items"], json!([]));
         Ok(())
     })
