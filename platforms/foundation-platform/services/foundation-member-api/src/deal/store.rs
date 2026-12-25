@@ -832,7 +832,7 @@ pub async fn wrote_to_owner(
 ) -> sqlx::Result<()> {
     let requests: Vec<Uuid> = sqlx::query_scalar(
         "SELECT o.request_id FROM member.deal_offer o JOIN member.deal_request r USING (request_id) \
-         JOIN listing.offer f USING (listing_id) \
+         JOIN listing.offer f ON f.listing_id = o.listing_id \
          WHERE r.member_id = $1 AND r.status <> 'ended' AND o.listing_id = $2 AND o.sent AND f.handled_by = 'direct'",
     )
     .bind(member_id)
