@@ -75,8 +75,8 @@ const dong: ReviewItem = {
 
 describe("the review list", () => {
   it("shows a parcel and a 법정동 pair in one table, each read its own way", () => {
-    const text = show(<ReviewTable items={[dong, parcel]} />);
-    for (const shown of ["필지 계보", "법정동 짝", "9999930100 산 12-3", "9999910100", "합성시 옛동", "사람 확인", "후보 2개"])
+    const text = show(<ReviewTable items={[dong, parcel]} nameOf={() => "합성시 지금동"} />);
+    for (const shown of ["필지 계보", "법정동 짝", "9999930100 산 12-3", "9999910100", "합성시 옛동", "합성시 지금동", "사람 확인", "후보 2개"])
       expect(text).toContain(shown);
     expect(screen.getByRole("link", { name: "9999910100" }).getAttribute("href")).toBe(`#/items/${dong.item_id}`);
   });
@@ -131,11 +131,21 @@ describe("a parcel item's page", () => {
     in_effect: true,
   };
   const me = "00000000-0000-0000-0000-000000000002";
+  const regions = async (codes: string[]) =>
+    codes.map((asked) => ({ asked, region: asked === "9999930100" ? { full_name: "합성시 지금동" } : null }));
   const open = (item: ReviewItem, calls: object) => {
-    const client = { getItem: async () => item, dryRun: async () => ({ requires_approval: true }), ...calls };
+    const client = { getItem: async () => item, dryRun: async () => ({ requires_approval: true }), regions, ...calls };
     show(<ReviewItemPage client={client as unknown as DawneerClient} itemId={item.item_id} me={me} />);
   };
   const dialog = () => within(screen.getByRole("alertdialog"));
+
+  it("names the place of the parcel, and leaves the bare number where no region has the code", async () => {
+    open({ ...parcel, candidates: [candidate] }, {});
+    expect(await screen.findByRole("heading", { name: "9999930100 산 12-3 합성시 지금동" })).toBeTruthy();
+    expect(screen.queryByText(/지역 코드/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "같은 땅" }));
+    expect(dialog().getByText("9999930100 산 12-3 합성시 지금동")).toBeTruthy();
+  });
 
   it("decides on the candidate whose button was pressed, and sends a lost request again under the same key", async () => {
     const decide = vi
@@ -208,7 +218,7 @@ const reference: ReviewItem = {
 
 describe("a place-reference item", () => {
   it("reads as its source, reason and 법정동, with its row count", () => {
-    const text = show(<ReviewTable items={[reference]} />);
+    const text = show(<ReviewTable items={[reference]} nameOf={() => undefined} />);
     for (const shown of ["자리를 못 찾은 자료", "실거래가 · 지번이 가려져서 옴 · 9999910100", "12,345건", "자료를 기다림"])
       expect(text).toContain(shown);
     const panel = show(<PlaceReferencePanel item={reference} />);
