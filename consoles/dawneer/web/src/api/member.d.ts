@@ -2158,6 +2158,8 @@ export interface components {
         /** @description 글 하나. */
         ConversationMessage: {
             author: null | components["schemas"]["ConversationAuthor"];
+            /** @description 바로 내가 썼다. 같은 쪽의 동료가 쓴 글이면 false 다. 지우기는 내가 쓴 글에만 된다. */
+            by_me: boolean;
             /** @description 우리 쪽이 썼다. */
             mine: boolean;
             /**
@@ -2268,7 +2270,9 @@ export interface components {
         };
         /** @description 신고 하나와, 신고된 글과 그 앞뒤의 글. */
         ConversationReportCase: {
-            /** @description 신고된 글과 앞뒤 다섯까지, 순번 차례로. `mine` 은 신고한 쪽이 썼다는 뜻이다. 신고된 글은 보낸 사람이 지웠어도(`unsent`) 30일 동안, 결정하기 전이면 결정할 때까지 나온다. 이미 없어졌으면 그 순번이 없다. */
+            /** @description 신고한 사람이 덧붙인 말. 적지 않았거나 그 사람이 탈퇴해 지워졌으면 null. */
+            memo: string | null;
+            /** @description 신고된 글과 앞뒤 다섯까지, 순번 차례로. `mine` 은 신고한 쪽이, `by_me` 는 신고한 사람이 썼다는 뜻이다. 신고된 글은 보낸 사람이 지웠어도(`unsent`) 30일 동안, 결정하기 전이면 결정할 때까지 나온다. 이미 없어졌으면 그 순번이 없다. */
             messages: components["schemas"]["ConversationMessage"][];
             /** @description 신고. */
             report: components["schemas"]["ConversationReport"];
@@ -2289,7 +2293,7 @@ export interface components {
          * @description 신고하는 까닭.
          * @enum {string}
          */
-        ConversationReportReason: "fraud" | "abuse" | "advertising" | "personal_data";
+        ConversationReportReason: "fraud" | "abuse" | "advertising" | "personal_data" | "other";
         /**
          * @description 직원의 결정.
          * @enum {string}
@@ -3310,6 +3314,8 @@ export interface components {
         };
         /** @description 신고에 적는 것. */
         NewConversationReport: {
+            /** @description 덧붙이는 말. 직원만 본다. */
+            memo?: string | null;
             /** @description 까닭. */
             reason: components["schemas"]["ConversationReportReason"];
         };
@@ -5841,7 +5847,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 우리 쪽이 쓴 글이다(`own_message`). */
+            /** @description 우리 쪽이 쓴 글이거나(`own_message`), 덧붙이는 말이 1000자를 넘는다. */
             422: {
                 headers: {
                     [name: string]: unknown;
