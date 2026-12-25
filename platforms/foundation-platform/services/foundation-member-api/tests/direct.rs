@@ -4,15 +4,17 @@
 
 mod shared;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::http::Method;
 use foundation_disposable_database::{run_in_production_database, TestResult};
-use foundation_member_api::{deal::store::SELLERS_A_DAY, membership::Role, organization::Kind};
+use foundation_member_api::{
+    deal::store::SELLERS_A_DAY, live::follow_the_store, membership::Role, organization::Kind,
+};
 use serde_json::{json, Value};
 use shared::{
     rows::{self, pass},
-    service::{code, member, verified, written, Rig},
+    service::{code, member, verified, written, Rig, Screen},
     MemoryLedger,
 };
 use sqlx::PgPool;
@@ -1289,6 +1291,60 @@ async fn a_contract_is_seen_by_both_and_the_brokerage_hears_that_its_seller_with
         direct.consent(seller, "third-party-now", false).await?;
         assert_eq!(heard().await?, 1);
         assert!(rows::told_in_other_words(store).await?.is_empty());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn what_is_written_for_a_buyer_rings_the_owner_and_the_agents_alone() -> TestResult {
+    run_in_production_database("direct_rings", |admin| async move {
+        let direct = Direct::new(admin).await?;
+        let rig = &direct.rig;
+        let request_id = direct.left().await?;
+        let broker = rig.member("sub-broker")?;
+        let mut screens = Vec::new();
+        for (who, path) in [
+            (&direct.seller, "/v1/me/stream"),
+            (&direct.agent, "/v1/staff/stream"),
+            (&direct.buyer, "/v1/me/stream"),
+            (&broker, "/v1/me/stream"),
+        ] {
+            screens.push(Screen::open(&rig.app, who, path).await?);
+        }
+        let store = tokio::spawn(follow_the_store(
+            rig.state.pool.clone(),
+            rig.state.live.clone(),
+        ));
+        for screen in &mut screens {
+            screen.hears("again", &json!({})).await?;
+            screen.hears("again", &json!({})).await?;
+        }
+
+        let (status, begun) = direct.reach(&direct.agent, request_id, "합성 안내").await?;
+        assert_eq!(status, 200, "{begun}");
+        let changed = json!({ "conversation_id": begun["conversation_id"] });
+        for screen in &mut screens[..2] {
+            screen.hears("conversation", &changed).await?;
+        }
+        // The owner wants none from the brokerage, and then does again: what may be written changed.
+        for refused in [true, false] {
+            let contact = (Method::PUT, "/v1/me/brokerage-contact", None, None);
+            let body = json!({ "refused": refused });
+            assert_eq!(written(rig, &direct.seller, contact, &body).await?.0, 200);
+            for screen in &mut screens[..2] {
+                screen.hears("conversation", &changed).await?;
+            }
+        }
+        for screen in &mut screens {
+            assert_eq!(
+                screen.rung(Duration::from_secs(1)).await?,
+                None,
+                "each change once, and neither the buyer nor the brokerage's members"
+            );
+        }
+        store.abort();
         Ok(())
     })
     .await
