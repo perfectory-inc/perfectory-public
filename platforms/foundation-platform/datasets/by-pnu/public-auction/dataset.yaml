@@ -262,4 +262,5 @@ steps:
       - entry_json
       - item_json
       - announcement_json
+documents_of: [entries]
 sql: document.sql

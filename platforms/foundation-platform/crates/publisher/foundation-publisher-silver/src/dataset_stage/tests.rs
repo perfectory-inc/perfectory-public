@@ -25,6 +25,7 @@ fn a_definition_past_the_closed_list_is_refused() {
     for (from, to) in [
         ("split: sido", "split: sigungu"),
         ("split: sido", "split: sido\nretries: 3"),
+        ("split: sido", "split: sido\ndocuments_of: [registers]"),
         ("key: [pnu]", "key: [mgmt_key]"),
         ("key: [pnu]", "key: [pnu, mgmt_key]"),
         ("- mgmt_key", "- no_such_column"),

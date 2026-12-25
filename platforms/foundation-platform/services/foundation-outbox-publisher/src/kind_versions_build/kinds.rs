@@ -110,10 +110,7 @@ pub(crate) const PUBLIC_AUCTION_BUILD: KindBuild = KindBuild {
     lane: Serves::ByPnuLane("parcel-public-auction"),
     replaced: "gold.parcel_public_auction",
     job: "build-parcel-public-auction-versions",
-    partitioning: Partitioning::Sido {
-        stage: &PUBLIC_AUCTION,
-        per_sido_commits: false,
-    },
+    partitioning: Partitioning::FolderAtOnce("by-pnu/public-auction"),
 };
 
 /// Lane 9: the 실거래 deals: a deal is placed by its address, so the stage
@@ -186,10 +183,7 @@ pub(crate) const COURT_AUCTION_BUILD: KindBuild = KindBuild {
     lane: Serves::ByPnuLane("parcel-court-auction"),
     replaced: "gold.parcel_court_auction",
     job: "build-parcel-court-auction-versions",
-    partitioning: Partitioning::Sido {
-        stage: &COURT_AUCTION,
-        per_sido_commits: false,
-    },
+    partitioning: Partitioning::FolderAtOnce("by-pnu/court-auction"),
 };
 
 /// The industrial-complex catalog: one partition, keyed by its complex (revision 2026-11-26). Its

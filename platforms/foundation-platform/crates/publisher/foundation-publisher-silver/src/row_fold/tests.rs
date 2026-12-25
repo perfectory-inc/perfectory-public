@@ -1,6 +1,6 @@
 use duckdb::Connection;
 
-use super::{changed_keys_sql, content_columns, rows_on_one_side_sql};
+use super::{changed_keys_sql, content_columns};
 
 fn sides() -> anyhow::Result<Connection> {
     let connection = Connection::open_in_memory()?;
@@ -70,28 +70,6 @@ fn without_keys_compares_the_sides_whole() -> anyhow::Result<()> {
     assert_eq!(rows("a", "a")?, 0);
     assert_eq!(rows("none_a", "none_b")?, 0);
     assert_eq!(rows("none_a", "(SELECT 'x' AS k)")?, 1);
-    Ok(())
-}
-
-#[test]
-fn counts_the_rows_of_each_side_as_except_all_does() -> anyhow::Result<()> {
-    let connection = sides()?;
-    let pair = |sql: &str| -> anyhow::Result<(i64, i64)> {
-        Ok(connection.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))?)
-    };
-    for (left, right) in [("a", "a"), ("a", "b"), ("b", "a"), ("none_a", "none_b")] {
-        let row_wise = format!(
-            "SELECT (SELECT count(*) FROM (FROM {left} EXCEPT ALL FROM {right})), \
-                    (SELECT count(*) FROM (FROM {right} EXCEPT ALL FROM {left}))"
-        );
-        assert_eq!(
-            pair(&rows_on_one_side_sql(left, right))?,
-            pair(&row_wise)?,
-            "{left} {right}"
-        );
-    }
-    // x once too often and z's old value; z's new value and w.
-    assert_eq!(pair(&rows_on_one_side_sql("a", "b"))?, (2, 2));
     Ok(())
 }
 

@@ -104,7 +104,7 @@ mod tests {
         }
         let auction = names(&found["build-parcel-public-auction-versions"]);
         assert!(auction.contains(&"changed_documents_hold_their_schema"));
-        assert!(auction.contains(&"rounds_carry_their_media"));
+        assert!(auction.contains(&"every_input_pnu_is_built_and_no_other"));
         // The served boundaries: no by-PNU lane bakes them, so their documents are not checked.
         let boundaries = names(&found["build-parcel-boundary-served-versions"]);
         assert!(!boundaries.contains(&"changed_documents_hold_their_schema"));

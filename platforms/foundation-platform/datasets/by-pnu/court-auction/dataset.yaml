@@ -288,4 +288,5 @@ steps:
           - pnu
     sql: sale_results.sql
     columns: [sale_date, court_office_code, case_no, property_seq, item_seq, entry_json]
+documents_of: [rounds, sale_results]
 sql: document.sql

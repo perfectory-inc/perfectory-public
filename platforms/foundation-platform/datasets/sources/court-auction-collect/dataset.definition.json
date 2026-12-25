@@ -846,7 +846,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/court-auction/dataset.yaml"
       ],
       "description": "매각물건명세서 PDF 의 색인. 필지별 경매 자료는 아직 읽지 않는다."
     },
@@ -856,7 +856,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/court-auction/dataset.yaml"
       ],
       "description": "배당요구종기공고 물건의 등기 고유번호. 필지별 경매 자료는 아직 읽지 않는다."
     }

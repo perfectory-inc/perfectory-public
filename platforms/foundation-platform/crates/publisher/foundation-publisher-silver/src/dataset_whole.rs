@@ -64,6 +64,7 @@ impl WholeDataset {
             removed_when,
             parcel,
             renumbering_reissues,
+            documents_of,
             pins,
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
@@ -76,6 +77,7 @@ impl WholeDataset {
                 && removed_when.is_none()
                 && parcel.is_none()
                 && renumbering_reissues.is_empty()
+                && documents_of.is_empty()
                 && pins.is_empty(),
             "{table} is built whole: it names its reads and its sql"
         );

@@ -1,5 +1,5 @@
-//! The 공매 and 경매 folders on synthetic inputs (PNUs under `99999`, dates in 2099): every document is the one the
-//! lane's stage builds of the same inputs, holds the registry's fields, and follows a parcel that took another number.
+//! The 공매 and 경매 folders on synthetic inputs (PNUs under `99999`, dates in 2099): what a document says, that it holds
+//! the registry's fields, and that it follows a parcel that took another number.
 //!
 //! Every column of every input holds a value of its own, so a field read from another column shows.
 
@@ -7,14 +7,14 @@ use std::collections::BTreeSet;
 
 use anyhow::Context;
 use duckdb::Connection;
-use serde_json::Value;
+use foundation_publisher_core::schema_registry::lane_document_schema;
+use serde_json::{json, Value};
 
 use super::{json_paths, schema_paths};
 use crate::{
-    court_kind_stage::COURT_AUCTION,
+    dataset_stage::DatasetStage,
     duckdb_parquet_stage::open_engine,
     kind_versions_stage::{partial_for_test, read_for_test, KindVersionsStage},
-    onbid_kind_stage::PUBLIC_AUCTION,
     place_id_join::BRIDGE_SOURCE,
 };
 
@@ -50,9 +50,8 @@ const KEYS: [&str; 15] = [
 
 struct Auction {
     folder: &'static str,
-    stage: &'static (dyn KindVersionsStage + Sync),
     section: &'static str,
-    schema: &'static str,
+    lane: &'static str,
     /// The prefix of its own inputs' names.
     inputs: &'static str,
     /// The input its rounds are read from.
@@ -61,13 +60,16 @@ struct Auction {
     rows: &'static str,
 }
 
+impl Auction {
+    fn stage(&self) -> anyhow::Result<&'static DatasetStage> {
+        crate::dataset_folders::stage(self.folder)
+    }
+}
+
 const PUBLIC: Auction = Auction {
     folder: "by-pnu/public-auction",
-    stage: &PUBLIC_AUCTION,
     section: "public_auction",
-    schema: include_str!(
-        "../../../../../../contracts/schema-registry/parcel_public_auction_by_pnu/1/6.schema.json"
-    ),
+    lane: "parcel-public-auction",
     inputs: "silver.onbid_",
     items: "silver_onbid_real_estate_item",
     rows: "\
@@ -98,11 +100,8 @@ UPDATE silver_onbid_announcement SET onbid_pbanc_nm = NULL;",
 
 const COURT: Auction = Auction {
     folder: "by-pnu/court-auction",
-    stage: &COURT_AUCTION,
     section: "court_auction",
-    schema: include_str!(
-        "../../../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/13.schema.json"
-    ),
+    lane: "parcel-court-auction",
     inputs: "silver.court_auction_",
     items: "silver_court_auction_item",
     rows: "\
@@ -161,7 +160,7 @@ fn value(table: &str, column: &str, kind: &str) -> String {
 
 /// Every table `auction` reads of its own source, each with one row on [`PNU`].
 fn fill(connection: &Connection, auction: &Auction) -> anyhow::Result<()> {
-    for table in auction.stage.inputs() {
+    for table in auction.stage()?.inputs() {
         if !table.starts_with(auction.inputs) {
             continue;
         }
@@ -287,8 +286,8 @@ fn built(connection: &Connection, auction: &Auction) -> anyhow::Result<Vec<Row>>
         .collect::<Result<_, _>>()?)
 }
 
-/// Every document `stage` builds of the inputs of `auction`.
-fn documents(auction: &Auction, stage: &dyn KindVersionsStage) -> anyhow::Result<Vec<Row>> {
+/// Every document the folder builds of the inputs of `auction` after `change`.
+fn documents(auction: &Auction, change: &str) -> anyhow::Result<Vec<Row>> {
     let connection = open_engine(None, None)?;
     setup(
         &connection,
@@ -300,6 +299,8 @@ fn documents(auction: &Auction, stage: &dyn KindVersionsStage) -> anyhow::Result
             ("P-2", OTHER, None),
         ],
     )?;
+    connection.execute_batch(change)?;
+    let stage = auction.stage()?;
     read_for_test(stage, &connection, EDITION, "")?;
     stage.build(
         &connection,
@@ -309,6 +310,38 @@ fn documents(auction: &Auction, stage: &dyn KindVersionsStage) -> anyhow::Result
     )?;
     crate::kind_versions_stage::ensure_no_commit_tables(&connection)?;
     built(&connection, auction)
+}
+
+/// How many parcels the folder's one check of `built` refuses.
+fn refused(auction: &Auction, connection: &Connection) -> anyhow::Result<i64> {
+    let checks = auction.stage()?.result_checks();
+    let [check] = checks.as_slice() else {
+        anyhow::bail!("the documents are held to their steps' parcels: {checks:?}");
+    };
+    assert!(check.blocking);
+    Ok(connection.query_row(&check.sql, [], |row| row.get(0))?)
+}
+
+/// The documents of [`PNU`] and [`OTHER`] after `change`, each with its place.
+fn said(auction: &Auction, change: &str) -> anyhow::Result<[Value; 2]> {
+    let rows = documents(auction, change)?;
+    let [(PNU, own, Some("P-1")), (OTHER, other, Some("P-2"))] = rows
+        .iter()
+        .map(|(pnu, document, place, _)| (pnu.as_str(), document, place.as_deref()))
+        .collect::<Vec<_>>()[..]
+    else {
+        anyhow::bail!("one document of each parcel, with its place: {rows:?}");
+    };
+    Ok([serde_json::from_str(own)?, serde_json::from_str(other)?])
+}
+
+/// `field` of each entry of `list`.
+fn each(list: &Value, field: &str) -> Vec<Value> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| entry[field].clone())
+        .collect()
 }
 
 /// How many `list` of the document holds, and the path each was placed by.
@@ -322,33 +355,151 @@ fn paths(document: &str, list: &str) -> anyhow::Result<Vec<Option<String>>> {
         .collect())
 }
 
+/// The rounds soonest-closing first, the one whose bidding ended with them; each item and announcement once.
 #[test]
-fn a_folder_s_documents_are_the_stage_s() -> anyhow::Result<()> {
-    for auction in [&PUBLIC, &COURT] {
-        let of_folder = documents(auction, crate::dataset_folders::stage(auction.folder)?)?;
-        let of_stage = documents(auction, auction.stage)?;
-        assert_eq!(of_stage.len(), 2, "{}", auction.folder);
-        for (folder, stage) in of_folder.iter().zip(&of_stage) {
-            let values = |row: &Row| serde_json::from_str::<Value>(&row.1);
-            assert_eq!(values(folder)?, values(stage)?, "{}", auction.folder);
-        }
-        // Byte for byte, with the place and the digest.
-        assert!(of_folder == of_stage, "{}", auction.folder);
-        // The number the parcel stood under before leads to it; the ceiling leaves rounds of the other parcel out.
-        let own = |rounds: usize| vec![None; rounds];
-        let carried = Some("lineage:official".to_owned());
-        assert_eq!(paths(&of_folder[0].1, "rounds")?, [carried, None]);
-        let kept = paths(&of_folder[1].1, "rounds")?;
-        assert_eq!(kept, own(3), "{}", auction.folder);
-    }
+fn a_public_auction_document_says_what_onbid_lists() -> anyhow::Result<()> {
+    let [own, other] = said(
+        &PUBLIC,
+        "INSERT INTO silver_onbid_real_estate_item_photo SELECT base.* REPLACE ('older' AS sha256, \
+           to_timestamp(0) AS ingested_at_utc) FROM silver_onbid_real_estate_item_photo base \
+           WHERE media_kind = 'photo_original'; \
+         UPDATE silver_onbid_real_estate_item_detail SET leas_inf_list_json = NULL, \
+           sqms_list_json = '[{\"clandCont\":\"대\",\"sqmsCont\":100}]', paps_inf_json = '{\"dlgtOrgNm\":\"기관\"}';",
+    )?;
+    let rounds = &own["rounds"];
+    assert_eq!(
+        each(rounds, "attached_via"),
+        [json!("lineage:official"), Value::Null]
+    );
+    assert_eq!(rounds[0]["pbct_cdtn_no"], 901);
+    assert_eq!(rounds[0]["bid_ends_at"], "2098-02-01T00:00:00Z");
+    assert_eq!(
+        rounds[1]["usg_lcls_ctgr_name"],
+        "silver.onbid_real_estate_item.cltr_usg_lcls_ctgr_nm"
+    );
+    // The photos by kind, the one with an original with its latest; the item's other media with the item.
+    let photo = "silver.onbid_real_estate_item_photo.sha256";
+    assert_eq!(each(&rounds[1]["photos"], "sha256"), ["e", photo, "f"]);
+    let originals = each(&rounds[1]["photos"], "original");
+    assert_eq!(originals[1]["sha256"], "b");
+    assert!(originals[0].is_null() && originals[2].is_null());
+    let items = &own["items"];
+    assert_eq!(each(items, "cltr_mng_no"), ["cltr_mng_no"]);
+    assert_eq!(each(&items[0]["media"], "sha256"), ["d", "c"]);
+    assert_eq!(
+        each(&items[0]["history"], "opened_at"),
+        [Value::Null, json!("2099-01-30T15:00:00Z")]
+    );
+    let detail = &items[0]["detail"];
+    // A number the provider wrote is text, an object it wrote for a list is a list of one, and none is an empty one.
+    assert_eq!(detail["sqms_list"][0]["cland_cont"], "대");
+    assert_eq!(detail["sqms_list"][0]["sqms_cont"], "100");
+    assert_eq!(each(&detail["paps_inf"], "dlgt_org_nm"), ["기관"]);
+    assert_eq!(detail["leas_inf_list"], json!([]));
+    assert_eq!(own["announcements"].as_array().map(Vec::len), Some(1));
+    assert_eq!(own["source_datasets"].as_array().map(Vec::len), Some(7));
+    // The latest-closing round past the document's ceiling is left out; an item never read has no detail.
+    assert_eq!(each(&other["rounds"], "pbct_cdtn_no"), [904, 910, 911]);
+    let unread = &other["items"][1];
+    assert_eq!(
+        (&unread["cltr_mng_no"], &unread["detail"]),
+        (&json!("unknown"), &Value::Null)
+    );
+    assert_eq!(
+        (&unread["media"], &unread["history"]),
+        (&json!([]), &json!([]))
+    );
+    Ok(())
+}
+
+/// An announcement has a detail a revision: the one the list names, else the one received last.
+#[test]
+fn an_announcement_has_the_detail_of_its_named_revision() -> anyhow::Result<()> {
+    let announcement = |change: &str| -> anyhow::Result<(Value, Value, usize)> {
+        let [own, _] = said(&PUBLIC, change)?;
+        let of = &own["announcements"][0];
+        assert_eq!(own["announcements"].as_array().map(Vec::len), Some(1));
+        let files = of["atch_file_list"].as_array().map_or(0, Vec::len);
+        Ok((
+            of["anncm_al_cont"].clone(),
+            of["anncm_al_cont_omitted"].clone(),
+            files,
+        ))
+    };
+    let named = json!("silver.onbid_announcement_detail.anncm_al_cont");
+    assert_eq!(announcement("")?, (named, json!(false), 1));
+    // The last one's text is past the limit: left out, and said to be.
+    assert_eq!(
+        announcement("UPDATE silver_onbid_announcement SET pbanc_mng_no = NULL;")?,
+        (Value::Null, json!(true), 1)
+    );
+    assert_eq!(
+        announcement("DELETE FROM silver_onbid_announcement_detail;")?,
+        (Value::Null, json!(false), 0)
+    );
+    Ok(())
+}
+
+/// The items in progress soonest sale first, each with its case's photos and detail, and the newest sale results.
+#[test]
+fn a_court_auction_document_says_what_the_site_lists() -> anyhow::Result<()> {
+    let [own, other] = said(&COURT, "")?;
+    let rounds = &own["rounds"];
+    assert_eq!(
+        each(rounds, "attached_via"),
+        [json!("lineage:official"), Value::Null]
+    );
+    assert_eq!(
+        (&rounds[0]["item_seq"], &rounds[0]["sale_date"]),
+        (&json!(901), &json!("2098-02-01"))
+    );
+    let photos = &rounds[1]["photos"];
+    let photo = "silver.court_auction_item_photo.sha256";
+    assert_eq!(each(photos, "sha256"), ["b", photo]);
+    assert_eq!(each(photos, "media_kind"), ["photo", "photo"]);
+    let detail = &rounds[1]["detail"];
+    // A code with the site's name for it, or none.
+    let usage = "silver.court_auction_item_spec.item_usage_code";
+    assert_eq!(detail["spec"]["item_usage_code"], usage);
+    assert_eq!(
+        detail["spec"]["item_usage_name"],
+        format!("the name of {usage}")
+    );
+    assert_eq!(detail["schedule"][1]["result_name"], Value::Null);
+    // The parties by kind, never one by one.
+    assert_eq!(
+        detail["parties"],
+        json!([
+            {"count": 2, "kind_name": "silver.court_auction_case_party.party_kind_name"},
+            {"count": 1, "kind_name": "another"}
+        ])
+    );
+    // The newest survey and appraisal; the notice's corrections and cancellations, not its own listing.
+    let of = |table: &str| json!(format!("silver.court_auction_{table}"));
+    assert_eq!(detail["survey"]["lease_text"], of("survey.lease_text"));
+    assert_eq!(detail["appraisal"]["opinion"], of("appraisal.opinion"));
+    assert_eq!(
+        each(&detail["notice_changes"], "list"),
+        ["cancellation", "correction"]
+    );
+    // The newest first, as many as fit, with how many there are.
+    let sales = each(&own["sale_results"], "sale_date");
+    assert_eq!(own["sale_result_total"], 60);
+    assert_eq!((sales.len(), &sales[1]), (50, &json!("2098-01-07")));
+    assert_eq!(own["source_datasets"], json!(["courtauction.go.kr"]));
+    // Neither what is not in progress nor what the site took off; the latest past the ceiling is left out, and an
+    // item never read has no detail.
+    assert_eq!(each(&other["rounds"], "item_seq"), [904, 910, 911]);
+    assert_eq!(other["rounds"][1]["detail"], Value::Null);
     Ok(())
 }
 
 #[test]
 fn a_document_holds_the_registry_s_fields_and_no_other() -> anyhow::Result<()> {
     for auction in [&PUBLIC, &COURT] {
-        let documents = documents(auction, crate::dataset_folders::stage(auction.folder)?)?;
-        let schema: Value = serde_json::from_str(auction.schema)?;
+        let documents = documents(auction, "")?;
+        let schema = lane_document_schema(auction.lane).context("the lane's schema")?;
+        let schema: Value = serde_json::from_str(schema)?;
         let (mut recorded, mut written) = (BTreeSet::new(), BTreeSet::new());
         schema_paths(
             &schema["properties"][auction.section],
@@ -369,7 +520,7 @@ fn a_document_holds_the_registry_s_fields_and_no_other() -> anyhow::Result<()> {
 #[test]
 fn a_place_s_new_number_builds_both_its_numbers_again() -> anyhow::Result<()> {
     for auction in [&PUBLIC, &COURT] {
-        let folder = crate::dataset_folders::stage(auction.folder)?;
+        let folder = auction.stage()?;
         assert!(folder.inputs().contains(&BRIDGE_SOURCE.as_str()));
         let connection = open_engine(None, None)?;
         let state = |lines: &[(&str, &str, Option<&str>)]| -> anyhow::Result<()> {
@@ -410,6 +561,15 @@ fn a_place_s_new_number_builds_both_its_numbers_again() -> anyhow::Result<()> {
         )?;
         let rows = built(&connection, auction)?;
         assert_eq!(rows.len(), 1, "{}", auction.folder);
+        // Held to the parcels this run was asked for: the one built has its document, and the others are not missed.
+        assert_eq!(refused(auction, &connection)?, 0, "{}", auction.folder);
+        for (change, breaches) in [
+            ("UPDATE built SET pnu = '9999910100100070000';", 2),
+            ("DELETE FROM built;", 1),
+        ] {
+            connection.execute_batch(change)?;
+            assert_eq!(refused(auction, &connection)?, breaches, "{change}");
+        }
         assert_eq!(
             (rows[0].0.as_str(), rows[0].2.as_deref()),
             (MOVED, Some("P-3"))

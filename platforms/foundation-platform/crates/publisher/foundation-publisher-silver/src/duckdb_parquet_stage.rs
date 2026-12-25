@@ -1080,18 +1080,6 @@ impl DuckDbParquetStage {
         &self.connection
     }
 
-    /// Holds the session to `bytes` of memory, to measure what a build needs.
-    ///
-    /// # Errors
-    /// `DuckDB` refuses the setting.
-    pub fn hold_to(&self, bytes: u64) -> anyhow::Result<()> {
-        let own = "SELECT current_setting('threads')::BIGINT";
-        let own = self.connection.query_row(own, [], |row| row.get(0))?;
-        let threads = held_threads(bytes, own);
-        let held = format!("SET memory_limit = '{bytes}B'; SET threads = {threads};");
-        Ok(self.connection.execute_batch(&held)?)
-    }
-
     /// The rows `query` answers, one JSON object per row as `DuckDB`'s `to_json` writes it, for a
     /// reader that loads them somewhere else (the Silver-to-Postgres loads: they read
     /// through Trino's CLI before, one JSON object per row as well).
