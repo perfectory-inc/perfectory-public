@@ -4,14 +4,12 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
   DatePicker,
   Grid,
   InfoList,
   List,
   ListRow,
   MultilineTextField,
-  RadioCards,
   Result,
   Stack,
   Table,
@@ -20,34 +18,38 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 
-import { ApiError, type DawneerClient, type Deal, type DealClosing, type DealWork, type SessionInfo } from "../api/client";
+import { ApiError, type DawneerClient, type Deal, type DealCard, type DealWork, type SessionInfo } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import {
   ANSWER,
   cardSize,
   cardTitle,
-  CLOSING,
-  DEAL_STATUS,
   DIRECT_ONLY,
   dealRefusal,
+  dealStatus,
   END_REASON,
   HANDLED_BY,
+  listingIn,
+  NOT_SHOWN,
+  offers,
   onHold,
   PURPOSE,
+  SIDE,
   stepText,
   wanted,
 } from "../lib/deals";
 import { useRegionNames } from "../lib/regions";
 import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
-import { useDeal } from "../lib/useDeal";
+import { type RecordWork, useDeal } from "../lib/useDeal";
 import { Failed } from "../parts/Failed";
+import { DealContract, Listed } from "./DealContract";
+import { Section } from "./Section";
 import { Talk } from "./Talk";
 
-type Record = (seen: Deal, what: DealWork, said: string, memo?: string) => Promise<void>;
 /** What each part of the screen is given: the request, whether this person acts on it, and how. */
-type Part = { deal: Deal; acts: boolean; record: Record; me: SessionInfo };
+type Part = { deal: Deal; acts: boolean; record: RecordWork; me: SessionInfo };
 
 /** One request: what is known on the left, what to do on the right. */
 export function DealPage({ client, requestId, me }: { client: DawneerClient; requestId: string; me: SessionInfo }) {
@@ -64,7 +66,7 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
     );
   const deal = read.data;
   const part = { deal, acts, record, me };
-  const [status, color] = DEAL_STATUS[deal.status];
+  const [status, color] = dealStatus(deal);
   return (
     <Stack as="section" gap="16">
       <Text typography="body-small">
@@ -76,7 +78,7 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
         <Stack gap="4">
           <Stack row gap="8" align="center" wrap>
             <Text as="h1" typography="title">
-              {`매수 의뢰 ${deal.number}`}
+              {`${SIDE[deal.side]} 의뢰 ${deal.number}`}
             </Text>
             <Badge color={color}>{status}</Badge>
             {deal.suspended && <Badge color="red">정지된 회원</Badge>}
@@ -99,7 +101,7 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
             </Text>
             {deal.other_requests.map(({ request_id, number }) => (
               <Text key={request_id} typography="body-small">
-                <TextButton href={`#/deals/${request_id}`}>{`매수 ${number}`}</TextButton>
+                <TextButton href={`#/deals/${request_id}`}>{number}</TextButton>
               </Text>
             ))}
           </Stack>
@@ -115,28 +117,23 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
       ))}
       <Grid min="480">
         <Stack gap="16">
-          <Conditions client={client} deal={deal} />
-          <Sent client={client} {...part} />
+          {deal.side === "buy" ? (
+            <>
+              <Conditions client={client} deal={deal} />
+              <Sent client={client} {...part} />
+            </>
+          ) : (
+            <Offer {...part} />
+          )}
           <Steps deal={deal} staffName={staffName} />
         </Stack>
         <Stack gap="16">
           <Contact client={client} staffName={staffName} {...part} />
           <Talk client={client} id={deal.conversation_id} title="회원과의 대화" who="의뢰한 회원" acts={acts} />
-          {acts && <Close {...part} />}
+          {acts && <DealContract deal={deal} record={record} />}
         </Stack>
       </Grid>
     </Stack>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Card gap="12">
-      <Text as="h2" typography="body" strong>
-        {title}
-      </Text>
-      {children}
-    </Card>
   );
 }
 
@@ -170,6 +167,45 @@ function Conditions({ client, deal: { conditions, purpose, note } }: { client: D
   );
 }
 
+/** What a seller left to us, and how they would sell it. */
+function Offer({ deal, acts, record, me }: Part) {
+  const { listing, listing_id, conditions, purpose, note } = deal;
+  return (
+    <Section title="조건">
+      <InfoList
+        rows={[
+          ["파는 방법", PURPOSE[purpose]],
+          conditions.site != null && ["맡긴 곳", conditions.site.address],
+          listing_id !== null && ["매물", <Shown key="listing" id={listing_id} card={listing} me={me} />],
+          ...offers(deal),
+          note !== null && [
+            "담당자에게 한 말",
+            <Text key="note" lines>
+              {note}
+            </Text>,
+          ],
+        ]}
+      />
+      {acts && conditions.site && deal.status !== "settling" && <Listed deal={deal} record={record} me={me} />}
+    </Section>
+  );
+}
+
+/** A listing as staff may know it: its page on the member site, and its price and size. */
+function Shown({ id, card, me }: { id: string; card: DealCard | null; me: SessionInfo }) {
+  if (!card) return <Text color="tertiary">{NOT_SHOWN}</Text>;
+  return (
+    <Stack gap="4" align="start">
+      <TextButton href={`${me.gongzzang}/listings/${id}`} newWindow>
+        {cardTitle(card)}
+      </TextButton>
+      <Text typography="caption" color="tertiary">
+        {cardSize(card)}
+      </Text>
+    </Stack>
+  );
+}
+
 function Sent({ client, deal, acts, record, me }: Part & { client: DawneerClient }) {
   const sent = deal.listings.filter((listing) => listing.sent && !listing.by_member).length;
   return (
@@ -200,19 +236,7 @@ function Sent({ client, deal, acts, record, me }: Part & { client: DawneerClient
               title: "매물",
               rowHeader: true,
               wide: true,
-              cell: ({ card, listing_id }) =>
-                card ? (
-                  <Stack gap="4" align="start">
-                    <TextButton href={`${me.gongzzang}/listings/${listing_id}`} newWindow>
-                      {cardTitle(card)}
-                    </TextButton>
-                    <Text typography="caption" color="tertiary">
-                      {cardSize(card)}
-                    </Text>
-                  </Stack>
-                ) : (
-                  <Text color="tertiary">지금은 볼 수 없는 매물</Text>
-                ),
+              cell: ({ card, listing_id }) => <Shown id={listing_id} card={card} me={me} />,
             },
             {
               title: "구분",
@@ -241,7 +265,7 @@ function Sent({ client, deal, acts, record, me }: Part & { client: DawneerClient
                     size="s"
                     label="거두기"
                     title="보낸 매물을 거둡니까?"
-                    now={[["매물", card ? cardTitle(card) : "지금은 볼 수 없는 매물"]]}
+                    now={[["매물", card ? cardTitle(card) : NOT_SHOWN]]}
                     effects={["매수자는 이 매물을 더 볼 수 없습니다.", "다시 보낼 수 있습니다."]}
                     seen={deal.version}
                     onConfirm={() => record(deal, { kind: "unsent", listing_id }, "보낸 매물을 거뒀습니다")}
@@ -252,7 +276,7 @@ function Sent({ client, deal, acts, record, me }: Part & { client: DawneerClient
           ]}
         />
       )}
-      {acts && onHold(deal).length === 0 && (
+      {acts && deal.status !== "settling" && onHold(deal).length === 0 && (
         <Stack align="start">
           <Button
             onPress={() => {
@@ -343,10 +367,9 @@ function Seller({
 }
 
 function Steps({ deal, staffName }: { deal: Deal; staffName: StaffNameOf }) {
-  const cards = new Map(deal.listings.map(({ listing_id, card }) => [listing_id, card]));
   const listing = (id: string) => {
-    const card = cards.get(id);
-    return card ? cardTitle(card) : "지금은 볼 수 없는 매물";
+    const card = listingIn(deal, id);
+    return card ? cardTitle(card) : NOT_SHOWN;
   };
   return (
     <Section title="한 일">
@@ -412,7 +435,7 @@ function Contact({ client, deal, acts, record, me, staffName }: Part & { client:
               label={deal.assigned_to ? "넘겨받기" : "내가 맡기"}
               title={deal.assigned_to ? "이 의뢰를 넘겨받습니까?" : "이 의뢰를 맡습니까?"}
               now={[
-                ["의뢰", `매수 ${deal.number}`],
+                ["의뢰", `${SIDE[deal.side]} ${deal.number}`],
                 ["지금 맡은 사람", who],
               ]}
               effects={["맡은 사람이 나로 바뀝니다.", "같은 회원의 열린 의뢰도 함께 옮겨집니다."]}
@@ -481,41 +504,6 @@ function Contact({ client, deal, acts, record, me, staffName }: Part & { client:
           {dealRefusal(quick.error)}
         </Text>
       )}
-    </Section>
-  );
-}
-
-function Close({ deal, record }: Part) {
-  const [why, setWhy] = useState<DealClosing>();
-  return (
-    <Section title="끝내기">
-      <Stack align="start">
-        <ConfirmAction
-          danger
-          label="의뢰 끝내기"
-          title="이 의뢰를 끝냅니까?"
-          effects={[
-            "끝난 의뢰는 다시 열 수 없습니다. 회원이 새로 의뢰해야 합니다.",
-            "보낸 매물과 연락처 보기가 바로 닫힙니다.",
-          ]}
-          seen={deal.version}
-          memo="메모"
-          memoHelp="의뢰 담당과 관리자만 봅니다"
-          memoOptional
-          onConfirm={async (memo) => {
-            if (why) await record(deal, { kind: "ended", reason: why }, "의뢰를 끝냈습니다", memo);
-          }}
-          refusal={dealRefusal}
-        >
-          <RadioCards
-            label="끝내는 이유"
-            value={why}
-            onChange={setWhy}
-            check={why ? undefined : "이유를 골라 주세요"}
-            items={CLOSING}
-          />
-        </ConfirmAction>
-      </Stack>
     </Section>
   );
 }

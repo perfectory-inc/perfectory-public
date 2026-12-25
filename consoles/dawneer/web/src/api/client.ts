@@ -716,6 +716,7 @@ export class DawneerClient {
 
 	/** The members' requests for help buying: those whose day to call has come, then the longest waiting. */
 	deals(filter: {
+		side?: DealRow["side"] | undefined;
 		status?: DealRow["status"] | undefined;
 		region?: string | undefined;
 		assigned?: "me" | "nobody" | undefined;
