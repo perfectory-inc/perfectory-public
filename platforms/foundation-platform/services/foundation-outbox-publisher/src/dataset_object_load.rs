@@ -323,11 +323,11 @@ async fn load(
         let at = Instant::now();
         let table = folder.contract().table_name.as_str();
         let pass = pass_of(&mut passes, &catalog, &committer, &stage, folder).await?;
-        let (read, changes) = {
+        let (read, changes, moves) = {
             let stage = &*locked(&stage)?;
             let read = folder.read(stage, object)?;
             let changes = folder.changes(stage, object, &read, pass.current(), pass.rederives())?;
-            (read, changes)
+            (read, changes, folder.parcel_changes(stage)?)
         };
         // Recorded with the pass even when it holds no row; an object the table records already
         // is not taken, its rows are at the head.
@@ -335,7 +335,7 @@ async fn load(
         loaded.push(json!({
             "object": object.object_key, "table": table,
             "lines": read.lines, "lines_with_rows": read.lines_with_rows, "rows": read.rows, "whole": read.whole,
-            "changes": changes.rows, "removed": changes.removed, "appended": appended, "seconds": seconds(at),
+            "changes": changes.rows, "removed": changes.removed, "parcels": moves, "appended": appended, "seconds": seconds(at),
         }));
     }
     let mut follows = Vec::with_capacity(due.len());
@@ -347,19 +347,17 @@ async fn load(
         for (folder, before) in due {
             let at = Instant::now();
             let pass = pass_of(&mut passes, &catalog, &committer, &stage, folder).await?;
-            let followed = folder.follow(
-                &*locked(&stage)?,
-                places,
-                before,
-                pass.current(),
-                ingested_at,
-            )?;
+            let (followed, moves) = {
+                let stage = &*locked(&stage)?;
+                let followed = folder.follow(stage, places, before, pass.current(), ingested_at)?;
+                (followed, folder.parcel_changes(stage)?)
+            };
             // Recorded even with no row moved, so the next follow starts from this snapshot.
             let record = follow_record(pins.code_changes, ingested_at);
             let appended = pass.add(&stage, &[record], Some(CHANGES))?;
             follows.push(json!({
                 "table": folder.contract().table_name.as_str(), "from": before, "to": pins.code_changes,
-                "prefixes": followed.prefixes, "checked": followed.checked, "moved": followed.moved,
+                "prefixes": followed.prefixes, "checked": followed.checked, "moved": followed.moved, "parcels": moves,
                 "appended": appended, "seconds": seconds(at),
             }));
         }

@@ -511,5 +511,37 @@ fn the_rows_a_code_change_moves_are_appended_with_only_their_parcel_changed() ->
     // The changes since the last follow are unknown: every current row is asked about.
     assert_eq!(follow(false)?, (4, 3));
     assert_eq!(moved(&stage)?.len(), 3);
+
+    // The edition no longer holds the parcel `a` stood on, and still holds the one `c` lost.
+    connection.execute_batch(&format!(
+        "UPDATE {CHANGES} SET pnu = NULL, pnu_basis = NULL, pnu_unresolved_reason = 'parcel_absent' \
+         WHERE cltr_mng_no IN ('a', 'c');
+         CREATE TEMP TABLE place_served_read AS SELECT '9999920100100010000' AS pnu;
+         INSERT INTO {CHANGES} BY NAME SELECT * REPLACE ('f' AS cltr_mng_no) FROM {CHANGES} WHERE cltr_mng_no = 'b';
+         INSERT INTO {CHANGES} BY NAME SELECT * REPLACE ('removed' AS row_state) FROM {CHANGES} WHERE cltr_mng_no = 'b';"
+    ))?;
+    let told: Vec<_> = folder
+        .parcel_changes(&stage)?
+        .into_iter()
+        .map(|change| {
+            let (from, to) = (
+                change.from.unwrap_or_default(),
+                change.to.unwrap_or_default(),
+            );
+            format!(
+                "{} {from} {to} {} {}",
+                change.parcel, change.held, change.rows
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            "found parcel_absent jibun_address false 1",
+            "lost legal_dong_code parcel_absent false 1",
+            "lost legal_dong_code parcel_absent true 1",
+            "new  jibun_address false 1",
+        ]
+    );
     Ok(())
 }
