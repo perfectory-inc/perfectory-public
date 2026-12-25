@@ -2,14 +2,18 @@
 
 use std::{future::Future, time::Duration};
 
-use anyhow::Context;
+use anyhow::{anyhow, Context};
+use collection_domain::CollectionError;
 use outbound_http_infrastructure::{
     execute_paced, redact_transport_error, AttemptError, OutboundHttpError, ProviderRate,
     ResilienceAudit, ResilienceCtx, ResiliencePolicy, DATA_GO_KR_FILE,
 };
-use reqwest::{header::HeaderMap, RequestBuilder, Response};
+use reqwest::{header::HeaderMap, redirect::Policy, RequestBuilder, Response, StatusCode, Url};
 
-use crate::spec::Spec;
+use crate::{
+    media_store::{spool_response, Spooled},
+    spec::{MediaRules, Spec},
+};
 
 /// What is asked again and after how long; the unit tests wait milliseconds, not half a minute.
 #[cfg(not(test))]
@@ -31,6 +35,9 @@ pub struct Answer<T> {
 /// A source's provider.
 pub struct Http {
     client: reqwest::Client,
+    /// How the files its answers name are asked for.
+    files: Option<(reqwest::Client, MediaRules)>,
+    stops_when_refused: bool,
     base_url: String,
     rate: ProviderRate,
     audit: ResilienceAudit,
@@ -48,6 +55,11 @@ impl Http {
                 .timeout(Duration::from_secs(spec.request_timeout_seconds))
                 .build()
                 .context("failed to build the HTTP client")?,
+            files: match &spec.media {
+                Some(rules) => Some((files_client(&spec.user_agent, rules)?, rules.clone())),
+                None => None,
+            },
+            stops_when_refused: spec.stops_when_refused,
             base_url: base_url.trim_end_matches('/').to_owned(),
             rate: ProviderRate::new(&spec.provider),
             audit: ResilienceAudit::new("collect"),
@@ -77,7 +89,20 @@ impl Http {
         what: &str,
         request: RequestBuilder,
     ) -> anyhow::Result<Answer<String>> {
-        self.ask(what, request, Response::text).await
+        there(what, self.text_or_gone(what, request).await?)
+    }
+
+    /// As [`Self::text`], but with the status of a provider that says there is no such thing.
+    ///
+    /// # Errors
+    /// As [`Self::text`], unless the status is one of [`gone`]'s.
+    pub async fn text_or_gone(
+        &self,
+        what: &str,
+        request: RequestBuilder,
+    ) -> anyhow::Result<Result<Answer<String>, StatusCode>> {
+        let read = |response: Response| async { response.text().await.map_err(|e| lost(what, &e)) };
+        self.ask(what, request, read).await
     }
 
     /// Asks `request`, called `what` in an error, and reads its bytes.
@@ -85,21 +110,52 @@ impl Http {
     /// # Errors
     /// As [`Self::text`].
     pub async fn bytes(&self, what: &str, request: RequestBuilder) -> anyhow::Result<Vec<u8>> {
-        let answer = self.ask(what, request, Response::bytes).await?;
+        let read =
+            |response: Response| async { response.bytes().await.map_err(|e| lost(what, &e)) };
+        let answer = there(what, self.ask(what, request, read).await?)?;
         Ok(answer.body.into())
     }
 
+    /// Whether `url` is on the host the source's files are asked from.
+    #[must_use]
+    pub fn serves(&self, url: &str) -> bool {
+        let host = self.files.as_ref().map(|(_, rules)| rules.host.as_str());
+        Url::parse(url).is_ok_and(|url| url.host_str().is_some() && url.host_str() == host)
+    }
+
+    /// The file at `url`, written to disk as it comes; the status of a provider that has it no more.
+    ///
+    /// # Errors
+    /// The source's files are not on that host, or as [`Self::text`].
+    pub async fn file(&self, url: &str) -> anyhow::Result<Result<Spooled, StatusCode>> {
+        let (client, rules) = self
+            .files
+            .as_ref()
+            .filter(|_| self.serves(url))
+            .context("the file is not on the provider's host")?;
+        let read = |response: Response| async {
+            let spooled = spool_response(response, rules.max_file_bytes).await;
+            spooled.map_err(|error| match error.downcast_ref::<reqwest::Error>() {
+                Some(cut) => lost("a file", cut),
+                None => OutboundHttpError::new(format!("{error:#}")).into(),
+            })
+        };
+        let answer = self.ask("a file", client.get(url), read).await?;
+        Ok(answer.map(|answer| answer.body))
+    }
+
     /// One attempt is the request, its status and its whole body, at the provider's adaptive rate: a cut body, a 5xx or
-    /// a 429 is asked again after a backoff, any other status is not.
+    /// a 429 is asked again after a backoff, any other status is not. A provider whose refusal stops the collector is
+    /// asked nothing again.
     async fn ask<T, Read, Body>(
         &self,
         what: &str,
         request: RequestBuilder,
         read: Read,
-    ) -> anyhow::Result<Answer<T>>
+    ) -> anyhow::Result<Result<Answer<T>, StatusCode>>
     where
         Read: Fn(Response) -> Body + Send + Sync,
-        Body: Future<Output = reqwest::Result<T>> + Send,
+        Body: Future<Output = Result<T, AttemptError>> + Send,
         T: Send,
     {
         let ctx = ResilienceCtx {
@@ -107,19 +163,16 @@ impl Http {
             policy: &POLICY,
             audit: &self.audit,
         };
-        let failed = |error: reqwest::Error| {
-            AttemptError::transport(
-                format!("{what} failed: {}", redact_transport_error(&error)),
-                &error,
-            )
-        };
-        let (request, read, failed) = (&request, &read, &failed);
+        let (request, read) = (&request, &read);
         let answer = execute_paced(&ctx, &self.rate, || async move {
             let request = request.try_clone().ok_or_else(|| {
                 OutboundHttpError::new(format!("{what} streams its body and cannot be asked again"))
             })?;
-            let response = request.send().await.map_err(failed)?;
+            let response = request.send().await.map_err(|error| lost(what, &error))?;
             let status = response.status();
+            if gone(status) || (self.stops_when_refused && status.is_client_error()) {
+                return Ok(Err(status));
+            }
             if !status.is_success() {
                 return Err(AttemptError::status(
                     format!("{what} answered HTTP {status}"),
@@ -127,13 +180,63 @@ impl Http {
                     response.headers(),
                 ));
             }
-            Ok(Answer {
+            Ok(Ok(Answer {
                 status: status.as_u16(),
                 headers: response.headers().clone(),
-                body: read(response).await.map_err(failed)?,
-            })
+                body: read(response).await?,
+            }))
         })
         .await?;
-        Ok(answer)
+        match answer {
+            Err(status) if self.stops_when_refused => {
+                Err(CollectionError::ProviderAcquisitionBlocked(format!(
+                    "{what} answered HTTP {status}"
+                ))
+                .into())
+            }
+            answer => Ok(answer),
+        }
     }
+}
+
+/// Whether `status` says there is no such thing: any refusal but one of who asks, or of how fast.
+fn gone(status: StatusCode) -> bool {
+    status.is_client_error() && !matches!(status.as_u16(), 401 | 403 | 407 | 408 | 429)
+}
+
+fn there<T>(what: &str, answer: Result<Answer<T>, StatusCode>) -> anyhow::Result<Answer<T>> {
+    answer.map_err(|status| anyhow!("{what} answered HTTP {status}"))
+}
+
+/// A request or a body that was cut, as one attempt's outcome.
+fn lost(what: &str, error: &reqwest::Error) -> AttemptError {
+    AttemptError::transport(
+        format!("{what} failed: {}", redact_transport_error(error)),
+        error,
+    )
+}
+
+/// The client of a source's files. A redirect cannot send it off their host either.
+///
+/// # Errors
+/// The client cannot be built.
+pub(crate) fn files_client(
+    user_agent: &str,
+    rules: &MediaRules,
+) -> anyhow::Result<reqwest::Client> {
+    let host = rules.host.clone();
+    let redirects = Policy::custom(move |hop| {
+        let stays = hop.url().host_str() == Some(host.as_str());
+        if stays && hop.previous().len() <= 3 {
+            hop.follow()
+        } else {
+            hop.stop()
+        }
+    });
+    reqwest::Client::builder()
+        .user_agent(user_agent)
+        .timeout(Duration::from_secs(rules.timeout_seconds))
+        .redirect(redirects)
+        .build()
+        .context("failed to build the client of the files")
 }

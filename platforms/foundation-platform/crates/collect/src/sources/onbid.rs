@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{bail, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
-use foundation_shared_kernel::settings;
+use foundation_shared_kernel::{settings, ObjectKeyPrefix};
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 use sha2::{Digest as _, Sha256};
@@ -86,6 +86,14 @@ impl Contract {
         let status = line["http_status"].as_u64()?.try_into().ok()?;
         read_answer(&self.result_codes, status, line["body"].as_str()?).ok()
     }
+}
+
+/// Where the media store, which every source's files go to, keeps them.
+///
+/// # Errors
+/// The contract does not read.
+pub fn media_prefix() -> anyhow::Result<ObjectKeyPrefix> {
+    Contract::compiled()?.media.prefix()
 }
 
 /// What a request says.

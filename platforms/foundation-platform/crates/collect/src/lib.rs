@@ -38,6 +38,7 @@ pub mod bulk_streaming_bronze;
 pub mod complex_profile;
 pub mod content_spool;
 pub mod data_go_kr;
+mod html;
 pub mod http;
 pub mod lane;
 pub mod media_store;

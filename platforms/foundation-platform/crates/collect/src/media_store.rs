@@ -313,7 +313,7 @@ pub async fn spool_response(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|error| anyhow::anyhow!("the file body failed: {}", error.without_url()))?
+        .map_err(|error| anyhow::Error::new(error.without_url()).context("the file body failed"))?
     {
         spool.push(&chunk).await?;
     }

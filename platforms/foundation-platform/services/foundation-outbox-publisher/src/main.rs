@@ -64,8 +64,6 @@ mod industrial_complex_bronze_raw_jsonl_export;
 mod industrial_complex_canonical_load;
 mod industrial_complex_gold_pointer_publish;
 mod industrial_complex_gold_profile_export;
-mod industrial_complex_notice_collect;
-mod industrial_land_sale_notice_collect;
 mod onbid_silver_load;
 mod search_engine;
 mod search_name_index_sync;
@@ -206,10 +204,6 @@ enum Command {
     /// Reads each complex's 용지별 면적 from its newest notices.
     #[command(name = "run-complex-document-facts")]
     RunComplexDocumentFacts,
-    #[command(name = "collect-industrial-complex-notice-attachments")]
-    CollectIndustrialComplexNoticeAttachments,
-    #[command(name = "collect-industrial-land-sale-notices")]
-    CollectIndustrialLandSaleNotices,
     #[command(name = "export-building-register-floor-silver-handoff")]
     ExportBuildingRegisterFloorSilverHandoff,
     #[command(name = "run-silver-refresh")]
@@ -598,12 +592,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ReconcileMedia => Box::pin(media_reconcile::run()),
         Command::CopyCustomerPhotos => Box::pin(customer_photo_copy::run()),
         Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
-        Command::CollectIndustrialComplexNoticeAttachments => {
-            Box::pin(industrial_complex_notice_collect::run())
-        }
-        Command::CollectIndustrialLandSaleNotices => {
-            Box::pin(industrial_land_sale_notice_collect::run())
-        }
         Command::ExportBuildingRegisterFloorSilverHandoff => {
             Box::pin(building_register_floor_silver_export::run())
         }
