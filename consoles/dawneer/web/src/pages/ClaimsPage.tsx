@@ -33,7 +33,8 @@ import {
   staffRefusal,
   WAITS_FOR,
 } from "../lib/claims";
-import { FIELD_LABEL, KIND_LABEL as PAPER_LABEL, shortId, STATE, TONE_COLOR } from "../lib/documents";
+import { FIELD_LABEL, KIND_LABEL as PAPER_LABEL, STATE, TONE_COLOR } from "../lib/documents";
+import { useStaffNames } from "../lib/staffNames";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
 import { MemberLink } from "./DocumentCard";
@@ -217,7 +218,7 @@ function ClaimView({ client, claimId }: { client: DawneerClient; claimId: string
         </Stack>
         <Stack gap="16">
           {seen.state === "waiting" && <Decide client={client} claim={seen} />}
-          <Decisions claim={seen} />
+          <Decisions client={client} claim={seen} />
         </Stack>
       </Grid>
       <Papers client={client} claimId={claimId} />
@@ -484,7 +485,11 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
 }
 
 /** Every move of a claim, the oldest first. */
-function Decisions({ claim }: { claim: StaffClaim }) {
+function Decisions({ client, claim }: { client: DawneerClient; claim: StaffClaim }) {
+  const staffName = useStaffNames(
+    client,
+    claim.decisions.map((move) => move.decided_by_staff_id),
+  );
   return (
     <Card>
       <CardTitle>지나온 결정</CardTitle>
@@ -511,7 +516,7 @@ function Decisions({ claim }: { claim: StaffClaim }) {
               nowrap: true,
               cell: (move) =>
                 move.decided_by_staff_id ? (
-                  <Text title={move.decided_by_staff_id}>직원 {shortId(move.decided_by_staff_id)}</Text>
+                  <Text title={move.decided_by_staff_id}>{staffName(move.decided_by_staff_id)}</Text>
                 ) : (
                   "저절로"
                 ),

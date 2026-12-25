@@ -9,10 +9,9 @@ import {
   type DealClosing,
   type DealConditions,
   type DealStep,
-  type SessionInfo,
 } from "../api/client";
-import { shortId } from "./documents";
 import { CATEGORY_LABEL } from "./listingReview";
+import type { StaffNameOf } from "./staffNames";
 
 export const DEAL_STATUS: Record<Deal["status"], [label: string, color: BadgeColor]> = {
   received: ["접수됨", "yellow"],
@@ -103,19 +102,15 @@ export function waited(at: string, now: Date = new Date()): string {
   return days > 0 ? `${days}일` : "오늘";
 }
 
-/** Who a staff id is, to the one who looks. */
-export const staffName = (id: string, me: Pick<SessionInfo, "sub" | "name">): string =>
-  id === me.sub ? me.name : `직원 ${shortId(id)}`;
-
 /** Who took a step: "한지우 · 통화했습니다". */
-export function stepText(step: DealStep, me: Pick<SessionInfo, "sub" | "name">, listing: (id: string) => string): string {
-  const who = step.actor === "member" ? "회원" : step.actor === "system" ? "자동으로" : staffName(step.actor, me);
-  return `${who} · ${whatText(step, me, listing)}`;
+export function stepText(step: DealStep, staffName: StaffNameOf, listing: (id: string) => string): string {
+  const who = step.actor === "member" ? "회원" : step.actor === "system" ? "자동으로" : staffName(step.actor);
+  return `${who} · ${whatText(step, staffName, listing)}`;
 }
 
 function whatText(
   { kind, detail, actor, listing_id }: DealStep,
-  me: Pick<SessionInfo, "sub" | "name">,
+  staffName: StaffNameOf,
   listing: (id: string) => string,
 ): string {
   const said = detail as { to?: string; reached?: boolean; answer?: keyof typeof ANSWER; on?: string | null; reason?: keyof typeof END_REASON };
@@ -126,7 +121,7 @@ function whatText(
     case "changed":
       return "조건을 고쳤습니다";
     case "assigned":
-      return said.to && said.to !== actor ? `맡은 사람이 바뀌었습니다 · ${staffName(said.to, me)}` : "맡았습니다";
+      return said.to && said.to !== actor ? `맡은 사람이 바뀌었습니다 · ${staffName(said.to)}` : "맡았습니다";
     case "called":
       return said.reached ? "통화했습니다" : "전화를 받지 않았습니다";
     case "sent":

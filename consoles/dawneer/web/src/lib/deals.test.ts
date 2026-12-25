@@ -34,9 +34,9 @@ it("counts the days waited as Seoul does", () => {
 });
 
 it("says who did what", () => {
-  const me = { sub: "1", name: "한보기" };
+  const name = (id: string) => (id === "1" ? "한보기" : "모르는 직원");
   const step = (kind: string, actor: string, detail: object, listing_id: string | null = null) =>
-    stepText({ kind, actor, detail, listing_id, words: null, recorded_at: "" }, me, (id) => `매물 ${id}`);
+    stepText({ kind, actor, detail, listing_id, words: null, recorded_at: "" }, name, (id) => `매물 ${id}`);
   expect(step("assigned", "1", { to: "1" })).toBe("한보기 · 맡았습니다");
   expect(step("assigned", "system", { to: "1" })).toBe("자동으로 · 맡은 사람이 바뀌었습니다 · 한보기");
   expect(step("answered", "member", { answer: "visit" }, "7")).toBe("회원 · 「보러 가겠습니다」 · 매물 7");

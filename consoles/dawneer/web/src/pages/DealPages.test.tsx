@@ -66,12 +66,13 @@ const deal = (more: Partial<Deal> = {}): Deal => ({
 });
 const regions = async (codes: readonly string[]) =>
   codes.map((asked) => ({ asked, region: { code: asked.slice(0, 5), legal_dong_code: asked, level: "sigungu", name: "가람시", full_name: "보기도 가람시" } }));
+const staffNames = async () => [{ user_id: "1", name: "한보기" }];
 
 function show(screenOf: (client: DawneerClient) => ReactNode, more: Partial<Record<keyof DawneerClient, unknown>>) {
   render(
     <I18nProvider locale="ko-KR">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        {screenOf({ regions, ...more } as unknown as DawneerClient)}
+        {screenOf({ regions, staffNames, ...more } as unknown as DawneerClient)}
       </QueryClientProvider>
     </I18nProvider>,
   );
