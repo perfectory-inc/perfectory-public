@@ -22,7 +22,6 @@
   font-weight: 600;
   line-height: var(--text-body-small-line);
   animation: toast-in var(--motion-small);
-  pointer-events: auto;
 }
 
 @keyframes toast-in {
