@@ -158,9 +158,9 @@ pub(crate) async fn messages(
         (status = 200, description = "보낸 글.", body = ConversationMessage),
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`)."),
-        (status = 404, description = "중개법인의 대화가 아니다(`no_such_conversation`)."),
+        (status = 404, description = "중개법인의 대화가 아니거나(`no_such_conversation`), 답하려는 글이 없거나 지워졌다(`no_such_message`)."),
         (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
-        (status = 422, description = "사진 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`)."),
+        (status = 422, description = "사진이나 매물 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`). 함께 보낼 매물이 우리 매물이 아니거나 상대가 지금 볼 수 없다(`listing_not_shown`)."),
     )
 )]
 pub(crate) async fn say(

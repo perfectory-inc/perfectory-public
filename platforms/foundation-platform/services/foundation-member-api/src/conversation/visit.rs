@@ -185,6 +185,8 @@ async fn take(
         message_id: Uuid::now_v7(),
         words: None,
         step: Some((visit_id, step)),
+        listing_id: None,
+        reply_to: None,
         idempotency_key: Uuid::now_v7(),
     };
     store::add(tx, row, writer, &said).await?;
@@ -234,8 +236,8 @@ async fn propose(
         return Err(Reason::VisitInvalid.into());
     }
     let attached = Attached {
-        photo_ids: &[],
         visit_at: Some(starts_at),
+        ..Attached::default()
     };
     let message = sent(
         state,

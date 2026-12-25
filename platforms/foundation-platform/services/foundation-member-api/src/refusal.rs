@@ -200,6 +200,8 @@ pub enum Reason {
     NoSuchReport,
     /// The report has its decision.
     ReportDecided,
+    /// Not a listing of the caller's side, or one the other may not open now.
+    ListingNotShown,
     /// The time to meet is past or far, or the place empty or too long.
     VisitInvalid,
     /// No such visit was proposed in the conversation.
@@ -571,6 +573,11 @@ impl Reason {
             ),
             Self::NoSuchReport => (MISSING, "no_such_report", "그런 신고가 없습니다."),
             Self::ReportDecided => (CONFLICT, "report_decided", "이미 결정한 신고입니다."),
+            Self::ListingNotShown => (
+                INVALID,
+                "listing_not_shown",
+                "우리 매물이 아니거나 상대가 지금 볼 수 없는 매물입니다.",
+            ),
             Self::VisitInvalid => (
                 INVALID,
                 "visit_invalid",

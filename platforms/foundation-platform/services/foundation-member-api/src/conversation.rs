@@ -34,6 +34,8 @@ const MOST_WORDS: usize = 5000;
 const MOST_MESSAGES: i64 = 50;
 /// How many members' messages are opened at once.
 const OPENED_AT_ONCE: usize = 10;
+/// The most characters of the message another answers that are said with it.
+const QUOTED: usize = 100;
 /// The vault's column of a message's words.
 const WORDS: &str = "conversation_words";
 
@@ -54,8 +56,9 @@ pub enum State {
 }
 
 /// Which side of a conversation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, sqlx::Type)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum Side {
     /// Who looks for a place.
     Seeker,
@@ -178,6 +181,8 @@ pub struct LastMessage {
     /// 약속에 관한 글이면 한 일. 아니면 null.
     #[schema(required = true)]
     pub visit: Option<visit::MessageVisit>,
+    /// 매물을 보냈다. 화면은 글이 비었으면 "매물을 보냈어요"라고 적는다.
+    pub listing: bool,
     /// 우리 쪽이 썼다.
     pub mine: bool,
     /// 쓴 때.
@@ -206,8 +211,32 @@ pub struct ConversationMessage {
     /// 약속에 관한 글이면 한 일. 아니면 null. 약속의 지금 상태는 `ConversationMessages` 의 `visits` 에 있다.
     #[schema(required = true)]
     pub visit: Option<visit::MessageVisit>,
+    /// 함께 보낸 매물, 지금 그대로. 없으면 null.
+    #[schema(required = true)]
+    pub listing: Option<ConversationListing>,
+    /// 어느 글에 한 답장인가. 답장이 아니거나 그 글이 없어졌으면 null.
+    #[schema(required = true)]
+    pub reply_to: Option<RepliedMessage>,
     /// 쓴 때.
     pub sent_at: DateTime<Utc>,
+}
+
+/// 답장이 가리키는 글.
+// No `Debug`: a person's words.
+#[derive(Serialize, ToSchema)]
+pub struct RepliedMessage {
+    /// 순번.
+    pub number: i32,
+    /// 우리 쪽이 썼다.
+    pub mine: bool,
+    /// 앞의 100자까지. 사진이나 매물만 보냈거나 지운 글이면 비어 있다.
+    pub text: String,
+    /// 함께 보낸 사진의 수.
+    pub photos: i64,
+    /// 매물을 보낸 글이다.
+    pub listing: bool,
+    /// 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다.
+    pub unsent: bool,
 }
 
 /// 중개사무소에서 글을 쓰거나 담당하는 사람.
@@ -262,13 +291,19 @@ pub(crate) struct MessagesQuery {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewMessage {
-    /// 글. 사진을 함께 보내면 비어 있어도 된다.
+    /// 글. 사진이나 매물을 함께 보내면 비어 있어도 된다.
     #[schema(max_length = 5000)]
     pub text: String,
     /// 함께 보낼 사진, 보일 차례대로. 이 대화에 내가 올렸고 아직 보내지 않은 것만 된다.
     #[serde(default)]
     #[schema(max_items = 30)]
     pub photo_ids: Vec<Uuid>,
+    /// 함께 보낼 매물. 매물의 대화에서 매물을 맡은 쪽이 자기 매물만 보내고, 상대가 지금 볼 수 있는 것만 된다.
+    #[serde(default)]
+    pub listing_id: Option<Uuid>,
+    /// 이 순번의 글에 답한다.
+    #[serde(default)]
+    pub reply_to: Option<i32>,
 }
 
 /// What a message is sent with beside its words.
@@ -277,6 +312,9 @@ struct Attached<'a> {
     photo_ids: &'a [Uuid],
     /// When it proposes to meet: its words are where.
     visit_at: Option<DateTime<Utc>>,
+    listing_id: Option<Uuid>,
+    /// The number of the message it answers.
+    reply_to: Option<i32>,
 }
 
 /// 여기까지 읽었다.
@@ -297,12 +335,13 @@ fn words(text: &str) -> Result<&str, Reason> {
     Ok(text)
 }
 
-/// `text` sent with `photo_ids`, as it is kept: with photos it may say nothing.
-fn words_with<'a>(text: &'a str, photo_ids: &[Uuid]) -> Result<&'a str, Reason> {
-    if photo_ids.len() > photo::MOST_PHOTOS {
+/// `text` sent with what is `attached`, as it is kept: with photos or a listing it may say nothing.
+fn words_with<'a>(text: &'a str, attached: Attached<'_>) -> Result<&'a str, Reason> {
+    if attached.photo_ids.len() > photo::MOST_PHOTOS {
         return Err(Reason::TooManyPhotos);
     }
-    if !photo_ids.is_empty() && text.trim().is_empty() {
+    let shows = !attached.photo_ids.is_empty() || attached.listing_id.is_some();
+    if shows && text.trim().is_empty() {
         return Ok("");
     }
     words(text)
@@ -400,6 +439,7 @@ async fn all_shown(
                         text,
                         unsent: row.last_unsent,
                         visit: row.last_visit.filter(|_| !shut).map(|did| did.0),
+                        listing: row.last_listing && !shut,
                         mine: row.last_side == Some(row.side),
                         sent_at,
                     }
@@ -422,9 +462,20 @@ async fn all_told(
     let me = store::name(reader);
     let sealed = rows
         .iter()
-        .filter_map(|row| Some((row.key_member_id, row.message_id, row.words.clone()?)))
+        .flat_map(|row| {
+            let of = row.replied.as_ref().map(|replied| &replied.0);
+            [
+                (Some(row.key_member_id), Some(row.message_id), &row.words),
+                (
+                    of.map(|of| of.key_member_id),
+                    of.map(|of| of.message_id),
+                    &row.replied_words,
+                ),
+            ]
+        })
+        .filter_map(|(key, id, words)| Some((key?, id?, words.clone()?)))
         .collect();
-    let mut words = opened(vault, sealed).await?;
+    let words = opened(vault, sealed).await?;
     rows.into_iter()
         .map(|row| {
             Ok(ConversationMessage {
@@ -437,12 +488,25 @@ async fn all_told(
                     String::new()
                 } else {
                     words
-                        .remove(&row.message_id)
+                        .get(&row.message_id)
+                        .cloned()
                         .context("a message did not open")?
                 },
                 photos: row.photos.0,
                 unsent: row.unsent,
                 visit: row.visit.map(|did| did.0),
+                listing: row.listing.map(|listing| listing.0),
+                reply_to: row.replied.map(|replied| RepliedMessage {
+                    number: replied.number,
+                    mine: replied.side == side,
+                    text: words
+                        .get(&replied.message_id)
+                        .map(|text| text.chars().take(QUOTED).collect())
+                        .unwrap_or_default(),
+                    photos: replied.photos,
+                    listing: replied.listing,
+                    unsent: replied.unsent,
+                }),
                 sent_at: row.recorded_at,
             })
         })
@@ -553,11 +617,23 @@ async fn write(
     if let Some(shut) = shut(row.state) {
         return Err(shut.into());
     }
+    if let Some(listing_id) = attached.listing_id {
+        if !store::may_show(tx, &row, listing_id).await? {
+            return Err(Reason::ListingNotShown.into());
+        }
+    }
+    if let Some(number) = attached.reply_to {
+        if !store::may_answer(tx, conversation_id, number).await? {
+            return Err(Reason::NoSuchMessage.into());
+        }
+    }
     let message_id = sealed.message_id;
     let said = store::Said {
         message_id,
         words: Some(&sealed.words),
         step: None,
+        listing_id: attached.listing_id,
+        reply_to: attached.reply_to,
         idempotency_key,
     };
     let number = store::add(tx, &row, writer, &said).await?;
@@ -590,7 +666,13 @@ async fn as_written(
         .context("a message was not told")?;
     let photos = message.photos.iter().map(|photo| &photo.photo_id);
     let visit_at = message.visit.map(|visit| visit.starts_at);
-    if message.text != text || !photos.eq(attached.photo_ids) || visit_at != attached.visit_at {
+    let listing_id = message.listing.as_ref().map(|listing| listing.listing_id);
+    let reply_to = message.reply_to.as_ref().map(|replied| replied.number);
+    if message.text != text
+        || !photos.eq(attached.photo_ids)
+        || (visit_at, listing_id, reply_to)
+            != (attached.visit_at, attached.listing_id, attached.reply_to)
+    {
         return Err(Reason::MessageDiffers.into());
     }
     Ok(message)
@@ -604,12 +686,13 @@ async fn send(
     idempotency_key: Uuid,
     new: &NewMessage,
 ) -> Answer<ConversationMessage> {
-    let photo_ids = new.photo_ids.as_slice();
-    let text = words_with(&new.text, photo_ids)?;
     let attached = Attached {
-        photo_ids,
+        photo_ids: &new.photo_ids,
         visit_at: None,
+        listing_id: new.listing_id,
+        reply_to: new.reply_to,
     };
+    let text = words_with(&new.text, attached)?;
     sent(
         state,
         writer,
@@ -687,7 +770,7 @@ async fn unsend(
 mod tests {
     use uuid::Uuid;
 
-    use super::{photo::MOST_PHOTOS, words, words_with, MOST_WORDS};
+    use super::{photo::MOST_PHOTOS, words, words_with, Attached, MOST_WORDS};
 
     #[test]
     fn a_message_says_something_and_not_too_much() {
@@ -698,14 +781,23 @@ mod tests {
     }
 
     #[test]
-    fn photos_may_go_without_a_word_and_are_not_too_many() {
+    fn photos_or_a_listing_may_go_without_a_word_and_photos_are_not_too_many() {
         let photos = [Uuid::nil(); MOST_PHOTOS + 1];
-        assert_eq!(words_with(" \n", &photos[..1]).ok(), Some(""));
+        let with = |photo_ids| Attached {
+            photo_ids,
+            ..Attached::default()
+        };
+        assert_eq!(words_with(" \n", with(&photos[..1])).ok(), Some(""));
         assert_eq!(
-            words_with(" 합성 ", &photos[..MOST_PHOTOS]).ok(),
+            words_with(" 합성 ", with(&photos[..MOST_PHOTOS])).ok(),
             Some("합성")
         );
-        assert!(words_with("", &[]).is_err());
-        assert!(words_with("합성", &photos).is_err());
+        let listing = Attached {
+            listing_id: Some(Uuid::nil()),
+            ..Attached::default()
+        };
+        assert_eq!(words_with("", listing).ok(), Some(""));
+        assert!(words_with("", Attached::default()).is_err());
+        assert!(words_with("합성", with(&photos)).is_err());
     }
 }

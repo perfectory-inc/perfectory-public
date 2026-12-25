@@ -2,6 +2,7 @@
 
 use catalog_domain::real_estate_broker::name_key;
 use chrono::{DateTime, Utc};
+use serde::Deserialize;
 use service_shell::access::StaffMember;
 use sqlx::{types::Json, FromRow, PgConnection, PgPool};
 use uuid::Uuid;
@@ -63,6 +64,8 @@ pub struct Row {
     pub last_unsent: bool,
     /// What it did about a visit.
     pub last_visit: Option<Json<MessageVisit>>,
+    /// Whether it shows a listing.
+    pub last_listing: bool,
     /// When.
     pub last_at: Option<DateTime<Utc>>,
     /// The visit agreed to that comes next, or was today: the number of the message that proposed it.
@@ -144,7 +147,7 @@ fn row(reader: Reader<'_>) -> String {
             CASE WHEN n.unsent_at IS NULL THEN n.words END AS last_words, n.recorded_at AS last_at, \
             n.unsent_at IS NOT NULL AS last_unsent, \
             (SELECT count(*) FROM member.conversation_photo p WHERE p.message_id = n.message_id AND n.unsent_at IS NULL) AS last_photos, \
-            {last_visit} AS last_visit, w.number AS visit_number, w.starts_at AS visit_at, w.visit_id, w.key AS visit_key, w.words AS visit_words, \
+            {last_visit} AS last_visit, coalesce(n.listing_id IS NOT NULL AND n.unsent_at IS NULL, false) AS last_listing, w.number AS visit_number, w.starts_at AS visit_at, w.visit_id, w.key AS visit_key, w.words AS visit_words, \
             (extract(epoch FROM c.stirred_at) * 1000000)::bigint AS place \
          FROM {sides} s JOIN member.conversation c USING (conversation_id) \
          JOIN member.conversation_state t USING (conversation_id) \
@@ -295,10 +298,35 @@ pub struct MessageRow {
     pub unsent: bool,
     /// What it did about a visit.
     pub visit: Option<Json<MessageVisit>>,
+    /// The listing it shows.
+    pub listing: Option<Json<ConversationListing>>,
+    /// The message it answers.
+    pub replied: Option<Json<Replied>>,
+    /// That one's words, sealed; none when it was taken back.
+    pub replied_words: Option<Vec<u8>>,
     /// Who in the office wrote it.
     pub author: Option<Json<ConversationAuthor>>,
     /// When.
     pub recorded_at: DateTime<Utc>,
+}
+
+/// The message another answers, without its words.
+#[derive(Debug, Deserialize)]
+pub struct Replied {
+    /// Its number.
+    pub number: i32,
+    /// Its id, to which its words are sealed.
+    pub message_id: Uuid,
+    /// Which side wrote it.
+    pub side: Side,
+    /// Whose key its words are sealed with.
+    pub key_member_id: Uuid,
+    /// How many photos it was sent with.
+    pub photos: i64,
+    /// Whether it shows a listing.
+    pub listing: bool,
+    /// Whether it was taken back.
+    pub unsent: bool,
 }
 
 /// What a side reads of a conversation: the messages not taken back.
@@ -312,9 +340,18 @@ fn message_row(open: &str) -> String {
              CASE WHEN {open} THEN m.words END AS words, m.unsent_at IS NOT NULL AS unsent, \
              (SELECT coalesce(jsonb_agg(jsonb_build_object('photo_id', p.photo_id, 'width', p.width, 'height', p.height) \
                  ORDER BY p.place), '[]') FROM member.conversation_photo p WHERE p.message_id = m.message_id AND ({open})) AS photos, {visit} AS visit, \
+             (SELECT to_jsonb(l) FROM listing.spoken_of l WHERE l.listing_id = m.listing_id AND ({open})) AS listing, \
+             CASE WHEN {open} THEN a.words END AS replied_words, CASE WHEN a.number IS NOT NULL AND ({open}) THEN jsonb_build_object( \
+                 'number', a.number, 'message_id', a.message_id, 'side', a.side, 'key_member_id', coalesce(a.member_id, c.seeker_member_id), \
+                 'photos', CASE WHEN a.unsent_at IS NULL THEN (SELECT count(*) FROM member.conversation_photo p WHERE p.message_id = a.message_id) ELSE 0 END, \
+                 'listing', a.listing_id IS NOT NULL AND a.unsent_at IS NULL, 'unsent', a.unsent_at IS NOT NULL) END AS replied, \
              CASE WHEN m.staff_name IS NOT NULL THEN jsonb_build_object('name', m.staff_name, 'division', m.staff_division) \
                   WHEN m.side = 'holder' THEN {author} END AS author, m.recorded_at \
-         FROM member.conversation_message m JOIN member.conversation c USING (conversation_id) WHERE m.conversation_id = $1",
+         FROM member.conversation_message m JOIN member.conversation c USING (conversation_id) \
+         LEFT JOIN LATERAL (SELECT r.number, r.message_id, r.side, r.member_id, r.listing_id, r.unsent_at, \
+                 CASE WHEN r.unsent_at IS NULL THEN r.words END AS words \
+             FROM member.conversation_message r WHERE r.conversation_id = m.conversation_id AND r.number = m.reply_to) a ON true \
+         WHERE m.conversation_id = $1",
         visit = visit::of_message("m"),
         author = on_the_roster("c.holder_organization_id", "m.member_id")
     )
@@ -475,6 +512,10 @@ pub struct Said<'a> {
     pub words: Option<&'a [u8]>,
     /// Or what it does to a visit.
     pub step: Option<(Uuid, VisitStep)>,
+    /// The listing it shows.
+    pub listing_id: Option<Uuid>,
+    /// The number of the message it answers.
+    pub reply_to: Option<i32>,
     /// The key it is written once with.
     pub idempotency_key: Uuid,
 }
@@ -510,6 +551,43 @@ pub(super) const fn apart(writer: Reader<'_>) -> (Option<Uuid>, Option<&str>) {
     }
 }
 
+/// Whether the side `row` is read by may show the other `listing_id`: it holds the conversation, which is about a listing of
+/// its own, and the other may open that one too now.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn may_show(reads: &mut PgConnection, row: &Row, listing_id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT $3 = 'holder' AND EXISTS (SELECT FROM member.conversation c JOIN listing.contactable l ON l.member_id = c.seeker_member_id \
+             WHERE c.conversation_id = $1 AND l.listing_id = $2 AND c.listing_id IS NOT NULL AND c.for_request_id IS NULL \
+               AND coalesce(l.holder_organization_id, l.holder_member_id) = coalesce(c.holder_organization_id, c.holder_member_id))",
+    )
+    .bind(row.conversation_id)
+    .bind(listing_id)
+    .bind(row.side)
+    .fetch_one(reads)
+    .await
+}
+
+/// Whether the message `number` of `conversation_id` may be answered: it says something still.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn may_answer(
+    reads: &mut PgConnection,
+    conversation_id: Uuid,
+    number: i32,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.conversation_message \
+             WHERE conversation_id = $1 AND number = $2 AND unsent_at IS NULL AND visit_step IS NULL)",
+    )
+    .bind(conversation_id)
+    .bind(number)
+    .fetch_one(reads)
+    .await
+}
+
 /// Adds `said` to the conversation `row`, held: its number.
 ///
 /// An agent's keeps their name, and the 구분 the roster has now of the people so named at the brokerage: none when it holds
@@ -535,8 +613,8 @@ pub async fn add(
              WHERE conversation_id = $1 \
              RETURNING last_number, CASE $3 WHEN 'seeker' THEN seeker_organization_id ELSE holder_organization_id END AS office) \
          INSERT INTO member.conversation_message \
-             (conversation_id, number, message_id, side, member_id, staff_id, words, idempotency_key, staff_name, visit_id, visit_step, staff_division) \
-         SELECT $1, last_number, $2, $3, $4, $5, $6, $7, $8, $10, $11, \
+             (conversation_id, number, message_id, side, member_id, staff_id, words, idempotency_key, staff_name, visit_id, visit_step, listing_id, reply_to, staff_division) \
+         SELECT $1, last_number, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $13, \
              (SELECT CASE WHEN count(DISTINCT coalesce(p.member_kind_name, '')) = 1 THEN min(p.member_kind_name) END \
                 FROM member.organization o JOIN member.real_estate_broker_member p \
                   ON p.sigungu_code = o.sigungu_code AND p.registration_no = o.registration_number \
@@ -554,6 +632,8 @@ pub async fn add(
     .bind(staff_name.and_then(name_key))
     .bind(visit_id)
     .bind(step)
+    .bind(said.listing_id)
+    .bind(said.reply_to)
     .fetch_one(tx)
     .await
 }
