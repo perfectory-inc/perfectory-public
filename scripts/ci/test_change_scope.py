@@ -835,12 +835,13 @@ class RepositoryTest(unittest.TestCase):
 
     def test_the_aws_images_check_run_holds_no_write_and_publishes_nothing(self) -> None:
         text = (cs.ROOT / cs.WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-        block = cs._jobs(text)["aws-images-check"]
-        self.assertIn("scripts/deploy/aws-images-build.py --check-only", block)
-        work = "\n".join(line for line in block.splitlines() if "name:" not in line)
-        for forbidden in ("permissions:", "attest", "--publish-record", "docker login", "upload-artifact", "ci-cache-write", "CI_SCCACHE_WRITES"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, work)
+        for job, command in (("aws-images-check", "--check-only"), ("aws-raon-check", "--raon --check-only")):
+            block = cs._jobs(text)[job]
+            self.assertIn(f"scripts/deploy/aws-images-build.py {command} ", block)
+            work = "\n".join(line for line in block.splitlines() if "name:" not in line)
+            for forbidden in ("permissions:", "attest", "--publish-record", "docker login", "upload-artifact", "ci-cache-write", "CI_SCCACHE_WRITES"):
+                with self.subTest(job=job, forbidden=forbidden):
+                    self.assertNotIn(forbidden, work)
 
     def test_only_a_job_that_runs_pnpm_caches_pnpm(self) -> None:
         # A job that created no store fails main's save step with "Path(s) specified ... do(es) not exist".

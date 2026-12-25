@@ -252,6 +252,11 @@
       "paths": [],
       "by_hand": true
     },
+    "aws-raon-check": {
+      "workflow": "ci.yml",
+      "paths": [],
+      "by_hand": true
+    },
     "gongzzang": {
       "workflow": "ci.yml",
       "paths": [

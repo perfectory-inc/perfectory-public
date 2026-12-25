@@ -35,6 +35,7 @@ checks the part of `verify` that token can see, and the symptom of the part it c
    refuses ends the same way and is reported the same way.
 5. Renovate's ready pull requests that stay red. It merges them itself once green, so nobody opens them: on
    2026-12-22 the cargo patches had been red since 2026-11-22 and the lockfile maintenance since 2026-12-06.
+   So do the green ones only a person merges: base images waited five weeks in one (2026-11-22 to 12-25).
 
 Each signal is read on its own: one that cannot be read is reported as unreadable and the others still
 count. Only when nothing could be read is there no verdict: the job fails without a count, and the
@@ -73,6 +74,7 @@ PULSE_DAYS = 14
 START_HOURS = 48
 # Renovate refreshes its branches every Monday: a week is one refresh that did not help.
 RED_DAYS = 7
+WAIT_DAYS = 14
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -158,7 +160,8 @@ def could_not_start(runs: list[dict]) -> list[str]:
 
 
 def red_updates(pulls: list[dict], now: datetime) -> list[str]:
-    """One finding per open pull request that is not a draft, is older than RED_DAYS and has a failed check."""
+    """One finding per open pull request that is not a draft and is older than RED_DAYS with a failed check, or older
+    than WAIT_DAYS and waiting for a person to merge it."""
     found = []
     for pull in pulls:
         failed = sorted({
@@ -170,6 +173,10 @@ def red_updates(pulls: list[dict], now: datetime) -> list[str]:
                 f"Renovate's #{pull['number']} ({pull['title']}) would merge itself once green and has been open since "
                 f"{pull['createdAt'][:10]} with failed checks: {', '.join(failed[:3])}"
             )
+        elif ("merge this manually" in pull["body"] and not pull["isDraft"]
+              and stamp(pull["createdAt"]) <= now - timedelta(days=WAIT_DAYS)):
+            found.append(f"Renovate's #{pull['number']} ({pull['title']}) has waited since {pull['createdAt'][:10]} for "
+                         f"a person to merge it")
     return found
 
 
@@ -235,7 +242,7 @@ def check(summary: Path, now: datetime) -> int:
     signal("runs that could not start", starts)
     signal("red updates", lambda: red_updates(read_json(
         "pr", "list", "--repo", repo, "--state", "open", "--author", "app/renovate", "--limit", "30",
-        "--json", "number,title,isDraft,createdAt,statusCheckRollup"), now))
+        "--json", "number,title,isDraft,createdAt,body,statusCheckRollup"), now))
 
     lines = [f"- {line}" for line in found] + [f"- could not read {line}" for line in unreadable]
     summary.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
