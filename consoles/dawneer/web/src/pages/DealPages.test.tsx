@@ -59,6 +59,7 @@ const deal = (more: Partial<Deal> = {}): Deal => ({
   assigned_to: "1",
   next_contact_on: null,
   must_agree_again: null,
+  conversation_id: id(70),
   other_requests: [],
   listings: [],
   steps: [{ kind: "asked", actor: "member", listing_id: null, detail: {}, words: null, recorded_at: "2026-12-20T04:58:00Z" }],
@@ -69,12 +70,13 @@ const deal = (more: Partial<Deal> = {}): Deal => ({
 const regions = async (codes: readonly string[]) =>
   codes.map((asked) => ({ asked, region: { code: asked.slice(0, 5), legal_dong_code: asked, level: "sigungu", name: "가람시", full_name: "보기도 가람시" } }));
 const staffNames = async () => [{ user_id: "1", name: "한보기" }];
+const conversationMessages = async () => ({ messages: [], more: false, other_read: 0, state: "open" });
 
 function show(screenOf: (client: DawneerClient) => ReactNode, more: Partial<Record<keyof DawneerClient, unknown>>) {
   render(
     <I18nProvider locale="ko-KR">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        {screenOf({ regions, staffNames, ...more } as unknown as DawneerClient)}
+        {screenOf({ regions, staffNames, conversationMessages, ...more } as unknown as DawneerClient)}
       </QueryClientProvider>
     </I18nProvider>,
   );
@@ -93,12 +95,13 @@ it("lists the requests with the names of their regions and asks for the ones pic
     next_contact_on: "2020-01-01",
     sent_count: 0,
     answered_count: 0,
+    unread_messages: 2,
   } as unknown as DealRow;
   const deals = vi.fn(async () => ({ items: [row], next_page_token: null }));
   const user = show((client) => <DealsPage client={client} me={ME} />, { deals });
   const line = within((await screen.findByRole("link", { name: "매수 1001" })).closest("tr") as HTMLElement);
   expect(await line.findByText("보기도 가람시 · 공장")).toBeTruthy();
-  for (const text of ["20억원까지", "찾는 중", "보낸 매물 없음", "오늘", "지남", "한보기"]) expect(line.getByText(text)).toBeTruthy();
+  for (const text of ["20억원까지", "찾는 중", "보낸 매물 없음", "안 읽은 글 2개", "오늘", "지남", "한보기"]) expect(line.getByText(text)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: /맡은 사람/ }));
   await user.click(screen.getByRole("option", { name: "맡은 사람 없음" }));
   await waitFor(() => expect(deals).toHaveBeenLastCalledWith({ assigned: "nobody", after: undefined }));

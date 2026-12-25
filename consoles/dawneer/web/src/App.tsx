@@ -21,6 +21,7 @@ import { ReportListPage } from "./pages/ReportListPage";
 import { ReviewItemPage } from "./pages/ReviewItemPage";
 import { ReviewListPage } from "./pages/ReviewListPage";
 import { StaffPage } from "./pages/StaffPage";
+import { TalkPage, TalksPage } from "./pages/TalkPages";
 import { TermsPage } from "./pages/TermsPage";
 import { Failed } from "./parts/Failed";
 import { Frame } from "./parts/Frame";
@@ -135,6 +136,10 @@ export function App() {
           <DealPage key={page.requestId} client={client} requestId={page.requestId} me={current} />
         ) : page.page === "deal-send" ? (
           <DealSendPage key={page.requestId} client={client} requestId={page.requestId} me={current} />
+        ) : page.page === "talks" ? (
+          <TalksPage client={client} me={current} />
+        ) : page.page === "talk" ? (
+          <TalkPage key={page.conversationId} client={client} conversationId={page.conversationId} me={current} />
         ) : page.page === "staff" ? (
           <StaffPage client={client} />
         ) : page.page === "claims" ? (
