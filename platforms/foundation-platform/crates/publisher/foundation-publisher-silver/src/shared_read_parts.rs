@@ -181,8 +181,8 @@ where
 #[tokio::test]
 async fn the_place_identity_inputs_are_on_every_placing_job_s_list() -> anyhow::Result<()> {
     use crate::place_identity_stage::{
-        PlacePins, CODE_CHANGE_TABLE, CODE_CURRENT_TABLE, DONG_NAME_TABLE, PARCEL_TABLE,
-        ROAD_ADDRESS_TABLE, TITLE_TABLE,
+        PlacePins, ADMINISTRATIVE_DONG_TABLE, CODE_CHANGE_TABLE, CODE_CURRENT_TABLE,
+        DONG_NAME_TABLE, PARCEL_TABLE, ROAD_ADDRESS_TABLE, TITLE_TABLE,
     };
     let asked = each_job_reads_inside_its_list("place_identity_stage.rs", |catalog| async move {
         PlacePins::pin(&catalog, "fixture-edition".to_owned())
@@ -198,6 +198,7 @@ async fn the_place_identity_inputs_are_on_every_placing_job_s_list() -> anyhow::
             PARCEL_TABLE,
             TITLE_TABLE,
             ROAD_ADDRESS_TABLE,
+            ADMINISTRATIVE_DONG_TABLE,
             CODE_CURRENT_TABLE
         ]
     );

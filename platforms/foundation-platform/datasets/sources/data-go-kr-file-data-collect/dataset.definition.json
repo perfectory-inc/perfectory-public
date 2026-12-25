@@ -87,24 +87,34 @@
         "silver-parcel-boundary-to-silver-university",
         "gold-place-id-registry-to-silver-university",
         "silver-juso-road-address-to-silver-airport",
+        "silver-administrative-dong-to-legal-dong-to-silver-airport",
         "silver-building-register-title-to-silver-airport",
         "silver-juso-road-address-to-silver-commercial-district",
+        "silver-administrative-dong-to-legal-dong-to-silver-commercial-district",
         "silver-building-register-title-to-silver-commercial-district",
         "silver-juso-road-address-to-silver-elevator-installation",
+        "silver-administrative-dong-to-legal-dong-to-silver-elevator-installation",
         "silver-building-register-title-to-silver-elevator-installation",
         "silver-juso-road-address-to-silver-knowledge-industry-center",
+        "silver-administrative-dong-to-legal-dong-to-silver-knowledge-industry-center",
         "silver-building-register-title-to-silver-knowledge-industry-center",
         "silver-juso-road-address-to-silver-port",
+        "silver-administrative-dong-to-legal-dong-to-silver-port",
         "silver-building-register-title-to-silver-port",
         "silver-juso-road-address-to-silver-railway-station",
+        "silver-administrative-dong-to-legal-dong-to-silver-railway-station",
         "silver-building-register-title-to-silver-railway-station",
         "silver-juso-road-address-to-silver-school-location",
+        "silver-administrative-dong-to-legal-dong-to-silver-school-location",
         "silver-building-register-title-to-silver-school-location",
         "silver-juso-road-address-to-silver-standard-land-price",
+        "silver-administrative-dong-to-legal-dong-to-silver-standard-land-price",
         "silver-building-register-title-to-silver-standard-land-price",
         "silver-juso-road-address-to-silver-subway-station",
+        "silver-administrative-dong-to-legal-dong-to-silver-subway-station",
         "silver-building-register-title-to-silver-subway-station",
         "silver-juso-road-address-to-silver-university",
+        "silver-administrative-dong-to-legal-dong-to-silver-university",
         "silver-building-register-title-to-silver-university"
       ],
       "expected_outcome": {
@@ -130,8 +140,8 @@
       "id": "silver-administrative-dong-to-legal-dong",
       "type": "silver_table",
       "title": "법정동 연계정보",
-      "description": "국가데이터처 법정동 연계정보, (행정동코드, 법정동코드, 개정일자)마다 한 행. 행정동 단위 원천(인구·세대수)을 법정동에 잇는 다리다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 읽는 소비자가 아직 없어 contract_only 다.",
-      "status": "contract_only",
+      "description": "국가데이터처 법정동 연계정보, (행정동코드, 법정동코드, 개정일자)마다 한 행. 행정동 단위 원천(인구·세대수)을 법정동에 잇는 다리다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 주소로 필지를 찾는 레인들이 읽는다: 법정동 하나에만 걸친 행정동의 이름을 그 법정동으로 읽는다.",
+      "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
@@ -1061,6 +1071,16 @@
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     },
     {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-airport",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
+    },
+    {
       "from": "silver-building-register-title",
       "to": "silver-commercial-district",
       "relation": "feeds",
@@ -1079,6 +1099,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-commercial-district",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
     },
     {
       "from": "silver-building-register-title",
@@ -1101,6 +1131,16 @@
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     },
     {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-elevator-installation",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
+    },
+    {
       "from": "silver-building-register-title",
       "to": "silver-knowledge-industry-center",
       "relation": "feeds",
@@ -1119,6 +1159,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-knowledge-industry-center",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
     },
     {
       "from": "silver-building-register-title",
@@ -1141,6 +1191,16 @@
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     },
     {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-port",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
+    },
+    {
       "from": "silver-building-register-title",
       "to": "silver-railway-station",
       "relation": "feeds",
@@ -1159,6 +1219,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-railway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
     },
     {
       "from": "silver-building-register-title",
@@ -1181,6 +1251,16 @@
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     },
     {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-school-location",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
+    },
+    {
       "from": "silver-building-register-title",
       "to": "silver-standard-land-price",
       "relation": "feeds",
@@ -1199,6 +1279,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-standard-land-price",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
     },
     {
       "from": "silver-building-register-title",
@@ -1221,6 +1311,16 @@
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     },
     {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-subway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
+    },
+    {
       "from": "silver-building-register-title",
       "to": "silver-university",
       "relation": "feeds",
@@ -1239,6 +1339,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-university",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
     }
   ]
 }

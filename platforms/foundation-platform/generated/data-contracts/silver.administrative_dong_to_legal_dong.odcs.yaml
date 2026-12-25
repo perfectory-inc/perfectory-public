@@ -5,10 +5,10 @@ kind: "DataContract"
 id: "silver.administrative_dong_to_legal_dong"
 name: "법정동 연계정보"
 version: "1.0.0"
-status: "draft"
+status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "국가데이터처 법정동 연계정보, (행정동코드, 법정동코드, 개정일자)마다 한 행. 행정동 단위 원천(인구·세대수)을 법정동에 잇는 다리다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 읽는 소비자가 아직 없어 contract_only 다."
+  purpose: "국가데이터처 법정동 연계정보, (행정동코드, 법정동코드, 개정일자)마다 한 행. 행정동 단위 원천(인구·세대수)을 법정동에 잇는 다리다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 주소로 필지를 찾는 레인들이 읽는다: 법정동 하나에만 걸친 행정동의 이름을 그 법정동으로 읽는다."
 team:
   name: "foundation-platform"
 servers:
@@ -87,7 +87,7 @@ customProperties:
   - property: "pipelineGraphNode"
     value: "silver-administrative-dong-to-legal-dong"
   - property: "declaredStatus"
-    value: "contract_only"
+    value: "implemented"
   - property: "servingRole"
     value: "Canonical"
   - property: "physicalFormat"

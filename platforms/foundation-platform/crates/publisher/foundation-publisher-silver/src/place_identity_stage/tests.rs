@@ -72,6 +72,48 @@ fn the_code_comes_first_then_the_jibun_then_the_road_and_each_says_how() -> anyh
     Ok(())
 }
 
+/// A 행정동 on one 법정동 reads as it, under its old code too; one on two, or one whose name is a 법정동's own, does not.
+#[test]
+fn an_administrative_dong_reads_as_the_one_legal_dong_it_stands_on() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    let connection = stage.connection();
+    let reference = super::reference_sql()?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE place_code_changes AS SELECT * FROM (VALUES
+           ('pair', '9999810100', '9999910100', 'dong', '2099-01-01', 'derived:x'))
+           t(kind, old_code, new_code, level, effective_date, source);
+         CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
+           ('9900000000', '합성도', '존재'), ('9999910100', '합성도 가상시 첫구 가나동', '존재'),
+           ('9999910200', '합성도 가상시 첫구 다라동', '존재'), ('9999910300', '합성도 가상시 첫구 마바동', '존재'))
+           t(region_cd, full_name, status);
+         {reference}
+         CREATE TABLE linkage AS SELECT dong || code || day AS row_key, '{{\"시도명\":\"합성도\",\"시군구명\":\"가상시 첫구\",\"행정동명\":\"' || dong || '\"}}' AS provider_fields_json,
+           code AS legal_dong_code, TIMESTAMPTZ '2099-01-01' AS ingested_at_utc, NULL::VARCHAR AS row_state
+         FROM (VALUES ('가나1동', '9999810100', '1'), ('가나1동', '9999910100', '2'), ('다라1동', '9999910200', '1'),
+           ('다라1동', '9999910300', '1'), ('마바동', '9999910200', '1')) t(dong, code, day);
+         CREATE TABLE place_rows AS SELECT row_number() OVER () AS _row, NULL::VARCHAR AS pnu, address FROM (VALUES
+           ('합성도 가상시 첫구 가나1동 7'), ('합성도 가상시 가나1동 7-1번지'), ('합성도 가상시 첫구 다라1동 7'),
+           ('합성도 가상시 첫구 마바동 7')) t(address);"
+    ))?;
+    super::add_administrative_dongs(connection, "linkage")?;
+    offers(&stage)?;
+    let mut query =
+        connection.prepare("SELECT coalesce(jibun_pnu, reason) FROM place_offers ORDER BY _row")?;
+    let found = query
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        found,
+        [
+            "9999910100100070000",
+            "9999910100100070001",
+            "no_legal_dong",
+            "9999910300100070000"
+        ]
+    );
+    Ok(())
+}
+
 /// Two 리 of one 읍 that share their hangul are told apart by the 한자 alone; without it neither is chosen.
 #[test]
 fn the_hanja_tells_two_places_of_one_name_apart() -> anyhow::Result<()> {

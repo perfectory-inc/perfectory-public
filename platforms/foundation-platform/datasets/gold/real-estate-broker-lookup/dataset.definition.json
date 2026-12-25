@@ -17,6 +17,7 @@
         "silver-parcel-boundary-to-serving-real-estate-broker-lookup",
         "gold-place-id-registry-to-serving-real-estate-broker-lookup",
         "silver-juso-road-address-to-serving-real-estate-broker-lookup",
+        "silver-administrative-dong-to-legal-dong-to-serving-real-estate-broker-lookup",
         "silver-building-register-title-to-serving-real-estate-broker-lookup",
         "gold-place-id-bridge-to-serving-real-estate-broker-lookup"
       ],
@@ -135,6 +136,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
     },
     {
       "from": "gold-place-id-bridge",
