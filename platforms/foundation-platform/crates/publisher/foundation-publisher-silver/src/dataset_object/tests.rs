@@ -426,8 +426,8 @@ fn a_folder_names_the_columns_that_tell_of_a_parcel_and_the_engine_finds_it() ->
     Ok(())
 }
 
-/// The open rounds, and whether the object read every one of them: a combination of division and private contract ends at an
-/// answer of no data, at an empty page, or once its pages hold the total.
+/// The open rounds, and whether the object read every one of them: a combination of division and private contract ends once its
+/// pages hold the total, or at an answer of no data before any item; an empty page is no end.
 #[test]
 fn the_item_list_is_the_rows_of_the_role_and_whole_when_every_combination_ended(
 ) -> anyhow::Result<()> {
@@ -453,7 +453,9 @@ fn the_item_list_is_the_rows_of_the_role_and_whole_when_every_combination_ended(
     };
     let none = json!({"header": {"resultCode": "03"}});
     let (last, others) = asked.split_last().context("a combination")?;
-    let ended: Vec<_> = others.iter().map(|asked| line(asked, 200, &none)).collect();
+    let mut ended: Vec<_> = others.iter().map(|asked| line(asked, 200, &none)).collect();
+    // One combination holds a round of its own, so that a list always has a row to compare.
+    ended[0] = line(&others[0], 200, &page(&["z"], &json!(1)));
     for (pages, whole) in [
         (
             vec![
@@ -465,7 +467,13 @@ fn the_item_list_is_the_rows_of_the_role_and_whole_when_every_combination_ended(
         (vec![(200, page(&["a", "b"], &json!("2")))], true),
         (
             vec![(200, page(&["a"], &json!(9))), (200, page(&[], &json!(9)))],
-            true,
+            false,
+        ),
+        (vec![(200, page(&[], &json!(0)))], true),
+        (vec![(200, page(&[], &Value::Null))], false),
+        (
+            vec![(200, page(&["a"], &json!(9))), (200, none.clone())],
+            false,
         ),
         (vec![(200, page(&["a", "b"], &json!(3)))], false),
         (vec![(200, page(&["a"], &Value::Null))], false),

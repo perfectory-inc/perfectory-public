@@ -1,5 +1,5 @@
--- 진행 중인 물건의 목록을 끝까지 읽었으면 한 줄. 물어야 할 조건마다 끝을 봐야 한다: 빈 쪽, 또는 여기까지 받은 수가 전체 건수에
--- 닿은 쪽. 기일의 범위를 적지 않은 물음에는 원천이 날마다 밀리는 범위로 답하므로 세지 않는다. 물건이 하나도 없는 목록은 끝난
+-- 진행 중인 물건의 목록을 끝까지 읽었으면 한 줄. 물어야 할 조건마다 여기까지 받은 수가 전체 건수에 닿아야 한다.
+-- 빈 쪽은 끝이 아니다: 전체 건수를 적지 않은 답과 목록 중간의 빈 답도 비어 있다. 기일의 범위를 적지 않은 물음에는 원천이 날마다 밀리는 범위로 답하므로 세지 않는다. 물건이 하나도 없는 목록은 끝난
 -- 목록이 아니라 잘못된 답이다.
 WITH conditions AS (
   SELECT unnest(json_extract(document, '$.item_search.conditions[*]')) AS condition,
@@ -17,6 +17,6 @@ WITH conditions AS (
   WHERE json_contains(asked, condition) AND py_truthy(json_extract(asked, starts)) AND py_truthy(json_extract(asked, ends))
 )
 SELECT bool_and(ended) AS whole
-FROM (SELECT condition, coalesce(bool_or(items = 0 OR so_far >= total), false) AS ended
+FROM (SELECT condition, coalesce(bool_or(so_far >= total), false) AS ended
       FROM conditions LEFT JOIN counted USING (condition) GROUP BY condition)
 HAVING (SELECT sum(items) FROM pages) > 0
