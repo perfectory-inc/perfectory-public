@@ -14,6 +14,10 @@ it for longer than one who left may come back (after_leave_days, config/privacy-
 stopped writes nothing, its listings are not shown while it is stopped; and it asks of the listings whose day it is
 whether they are offered still. A failed run tells Slack and the next day's
 run asks again.
+
+`member_standing_rehearsal`, by hand alone (prod-check launch-run, `job` rehearsal), is the same run with --preview: both
+commands do everything in a transaction they roll back. It is an op's job and no run of the asset: a materialization would
+take the roster's change as handled, and the day's run would not start.
 """
 
 import json
@@ -44,10 +48,11 @@ def service_key(client, platform):
     return value
 
 
-def check_standing(url, key, run=subprocess.run):
-    """The member API's `check-standing`: its one JSON line of counts."""
+def check_standing(url, key, preview=False, run=subprocess.run):
+    """The member API's `check-standing`: its one JSON line of counts, a preview's with the organizations it would change."""
     env = {**os.environ, collect_lane.env_name("MEMBER_API_DATABASE_URL"): url, "DATA_GO_KR_SERVICE_KEY": key}
-    done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", privacy.MEMBER_API), "check-standing"],
+    command = [os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", privacy.MEMBER_API), "check-standing"]
+    done = run([*command, *(["--preview"] if preview else [])],
                env=env, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         raise RuntimeError(f"check-standing exited {done.returncode}: {collect_lane.redact(done.stderr[-2000:])}")
@@ -64,19 +69,48 @@ def one_line(command, env, run):
     return line
 
 
-def wind_up(listing_url, run=subprocess.run):
+def wind_up(listing_url, changed=None, run=subprocess.run):
     """The listing API's `wind-up`: how many listings went back to their owners, how many of the offices and businesses
-    that are over it ended, how many it asked of whether they are offered still and how many are shown no more."""
-    days = str(privacy.retention()["after_leave_days"])
-    return one_line([privacy.LISTING_API, "wind-up", "--after-leave-days", days], {collect_lane.env_name("LISTING_HOLD_DATABASE_URL"): listing_url}, run)
+    that are over it ended, how many it asked of whether they are offered still and how many are shown no more. With what
+    the member API's preview `changed`, its preview over them, with how many listings of each organization that touches."""
+    command = [privacy.LISTING_API, "wind-up", "--after-leave-days", str(privacy.retention()["after_leave_days"])]
+    if changed is not None:
+        command.append("--preview")
+        closing = [each["organization_id"] for each in changed if each["why"] == "closed"]
+        stopping = [each["organization_id"] for each in changed if each["why"] != "closed" and not each["open"]]
+        for flag, named in (("--closing", closing), ("--stopping", stopping)):
+            command += [flag, *named] if named else []
+    return one_line(command, {collect_lane.env_name("LISTING_HOLD_DATABASE_URL"): listing_url}, run)
+
+
+def stand(platform, log, preview=False):
+    """The run, or its preview: its counts, in its log too, where prod-check reads them. A preview says each organization it
+    would close, stop or tell by its id alone, why, and how many of its listings that touches, the most first."""
+    import boto3
+
+    secrets = boto3.Session(region_name=platform["region"]).client("secretsmanager")
+    counts = check_standing(collect_lane.database_url(secrets, platform, "member"), service_key(secrets, platform), preview)
+    changed = counts.pop("organizations") if preview else None
+    listings = wind_up(collect_lane.database_url(secrets, platform, "listing_holder"), changed)
+    done = {**counts, "listings_released": listings["released"], "listings_closed": listings["closed"],
+            "listings_asked": listings["asked"], "listings_lapsed": listings["lapsed"]}
+    log(f"member standing{' preview' if preview else ''}: {json.dumps(done)}")
+    if preview:
+        why = {each["organization_id"]: each["why"] for each in changed}
+        touched = listings["organizations"]
+        # One the member API did not change now closed before, or no one has been in it for long.
+        for each in sorted({*why, *touched}, key=lambda each: (-touched.get(each, 0), each)):
+            log("member standing preview organization: " + json.dumps(
+                {"organization_id": each, "why": why.get(each, "over_before"), "listings": touched.get(each, 0)}))
+    return done
 
 
 def definitions(platform=None):
-    """The standing asset and its automation sensor, or nothing while the member service does not run."""
+    """The standing asset, its automation sensor and its jobs by hand, or nothing while the member service does not run."""
     from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions,
-                         MaterializeResult, asset, define_asset_job)
+                         MaterializeResult, asset, define_asset_job, job, op)
 
-    from foundation_dagster import instigators
+    from foundation_dagster import instigators, rehearsal_lane
 
     # Imported here: lanes imports this module to merge its definitions.
     from foundation_dagster import lanes
@@ -95,24 +129,23 @@ def definitions(platform=None):
            description="Each membership the broker roster and the tax office no longer bear out, ended; each "
                        "business's standing kept when it changed.")
     def member_standing(context):
-        import boto3
-
-        secrets = boto3.Session(region_name=platform["region"]).client("secretsmanager")
-        member_url = collect_lane.database_url(secrets, platform, "member")
-        counts = check_standing(member_url, service_key(secrets, platform))
-        listing_url = collect_lane.database_url(secrets, platform, "listing_holder")
-        listings = wind_up(listing_url)
-        done = {**counts, "listings_released": listings["released"], "listings_closed": listings["closed"],
-                "listings_asked": listings["asked"], "listings_lapsed": listings["lapsed"]}
-        # The run's counts in its log too, where prod-check reads them.
-        context.log.info(f"member standing: {json.dumps(done)}")
-        return MaterializeResult(metadata=done)
+        return MaterializeResult(metadata=stand(platform, context.log.info))
 
     sensor = AutomationConditionSensorDefinition(
         "member_standing_automation", target=[key], run_tags=run_tags(platform),
         default_status=instigators.job_status(standing),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts members/standing after the roster's load and at its beat with its run's role and size.")
-    job = define_asset_job(f"{KIND}_job", selection=[key], run_tags=run_tags(platform), description=(
+    by_hand = define_asset_job(f"{KIND}_job", selection=[key], run_tags=run_tags(platform), description=(
         "The standing run by hand: after the old members' import, before the site opens. It ends what it finds over."))
-    return Definitions(assets=[member_standing], sensors=[sensor], jobs=[job])
+
+    @op(name=f"{KIND}_rehearse")
+    def rehearse(context):
+        stand(platform, context.log.info, preview=True)
+
+    @job(name=f"{KIND}_{rehearsal_lane.REHEARSAL}", run_tags=run_tags(platform),
+         description="What the standing run would close, stop and tell now, none of it done.")
+    def rehearsal():
+        rehearse()
+
+    return Definitions(assets=[member_standing], sensors=[sensor], jobs=[by_hand, rehearsal])

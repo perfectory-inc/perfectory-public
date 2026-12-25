@@ -10,7 +10,7 @@ use chrono::{Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use service_shell::{Caller, Json, Member, Path, Violation};
-use sqlx::{types::Json as Stored, PgConnection, PgPool};
+use sqlx::{types::Json as Stored, Acquire, PgConnection, Postgres};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -320,12 +320,15 @@ pub struct Asked {
 ///
 /// # Errors
 /// The store refuses a read or a write.
-pub async fn ask(pool: &PgPool, contract: &Contract) -> anyhow::Result<Asked> {
+pub async fn ask(
+    store: impl Acquire<'_, Database = Postgres>,
+    contract: &Contract,
+) -> anyhow::Result<Asked> {
     let (after, from) = (
         contract.validity.lapses_after_days,
         contract.validity.lapses_from,
     );
-    let mut tx = pool.begin().await?;
+    let mut tx = store.begin().await?;
     let asked = sqlx::query(
         "WITH due AS (UPDATE listing.listing SET asked_at = now() \
              WHERE publication = 'published' AND asked_at IS NULL AND ask_on <= listing.today() RETURNING listing_id) \

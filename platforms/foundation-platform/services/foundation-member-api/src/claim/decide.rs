@@ -377,9 +377,9 @@ impl Decider {
         }
         .await;
         match answer {
-            Ok(Registered::Open | Registered::Suspended | Registered::Closed) => {
-                StillRepresents::Yes
-            }
+            Ok(
+                Registered::Open | Registered::Suspended | Registered::Closed | Registered::Merged,
+            ) => StillRepresents::Yes,
             Ok(Registered::NoMatch) => StillRepresents::No,
             Err(error) => {
                 tracing::warn!(

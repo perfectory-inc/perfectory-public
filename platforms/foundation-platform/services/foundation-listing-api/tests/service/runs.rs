@@ -4,7 +4,7 @@ use foundation_disposable_database::{login, run_in_production_database, TestResu
 use foundation_listing_api::{
     erase::{erase_owners, photos_past_retention, Erased, EXPIRES, REPORTS_EXPIRE},
     fields::Contract,
-    wind_up::{wind_up, WoundUp},
+    wind_up::{preview, wind_up, WoundUp},
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -94,6 +94,18 @@ async fn the_listings_of_a_closed_organization_end_with_it() -> TestResult {
         stage.step(broker, sold, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
         let rests = stage.shown(broker, resting, &land()).await?;
         assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp::default());
+
+        // The member service's preview would close the firm and stop the other: its listings end and are seen no more, and
+        // nothing of it is kept.
+        let kept = "SELECT string_agg(l::text, ',' ORDER BY listing_id) || (SELECT count(*) FROM listing.listing_version) \
+                        || '/' || (SELECT count(*) FROM listing.audit_event) || '/' || (SELECT count(*) FROM listing.validity_notice) \
+                    FROM listing.listing l";
+        let before: String = sqlx::query_scalar(kept).fetch_one(&stage.admin).await?;
+        let would = preview(&pool, &contract, DAYS, (&[firm], &[resting])).await?;
+        assert_eq!(would.organizations, [(firm, 2), (resting, 1)].into());
+        assert_eq!(serde_json::to_value(&would)?["closed"], 2);
+        let after: String = sqlx::query_scalar(kept).fetch_one(&stage.admin).await?;
+        assert_eq!(after, before);
 
         stage.stands(resting, "paused").await?;
         for closed in [firm, office] {

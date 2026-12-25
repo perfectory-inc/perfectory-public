@@ -2,7 +2,8 @@
 //! roster and a fake tax office: an office the roster left out of two loads in a row or holds as 폐업 ends its places, one
 //! it holds as 휴업 or 업무정지 keeps them; a closed business's places end, a suspended one's stay, an unknown number is only
 //! counted; a business joined under a broker office's trade name in an open roster office's building ends. A second run
-//! changes nothing, and an empty roster ends nothing.
+//! changes nothing, and an empty roster ends nothing. A number merged into its head office's ends nothing and is told
+//! once; a preview says what the run then does, and keeps nothing.
 //! What the listing service shows and ends by (`member.organization_open`, `member.organization_standing`): an office the
 //! roster holds open with a member and a business with a representative and no suspended or closed standing are open.
 
@@ -17,14 +18,15 @@ use foundation_member_api::{
     nts::{BusinessStatus, Registered},
     organization::Kind,
     schema,
-    standing::{check, StandingReport},
+    standing::{check, preview, Changed, StandingReport, Why},
     Queries,
 };
 use shared::rows::{end, load, organization, place, roster_office, SIGUNGU};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// The tax office: 9999900001 open, 9999900002 suspended, 9999900003 closed, every other number unknown.
+/// The tax office: 9999900001 open, 9999900002 suspended, 9999900003 closed, 9999900008 merged into its head office's, every
+/// other number unknown.
 struct TestTaxOffice;
 
 #[async_trait]
@@ -34,6 +36,7 @@ impl BusinessStatus for TestTaxOffice {
             "9999900001" => Registered::Open,
             "9999900002" => Registered::Suspended,
             "9999900003" => Registered::Closed,
+            "9999900008" => Registered::Merged,
             _ => Registered::NoMatch,
         })
     }
@@ -227,6 +230,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
                 businesses_asked: 4,
                 businesses_changed: 3,
                 businesses_paused: 1,
+                businesses_merged: 0,
                 businesses_unknown: 1,
                 business_ended: 2,
                 business_ended_broker_office: 1,
@@ -286,6 +290,76 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
             count(&admin, "SELECT count(*) FROM member.membership_current WHERE kind = 'brokerage'").await?,
             7
         );
+        Ok(())
+    })
+    .await
+}
+
+/// Every row the standing run may write, as one text.
+async fn kept(pool: &PgPool) -> sqlx::Result<String> {
+    sqlx::query_scalar(
+        "SELECT concat_ws('/', \
+             (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.nts_standing t), \
+             (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.membership t), \
+             (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.membership_version t), \
+             (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.notification t), \
+             (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.audit_event t))",
+    )
+    .fetch_one(pool)
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_merged_number_ends_nothing_and_a_preview_says_what_the_run_does_and_keeps_none_of_it(
+) -> TestResult {
+    run_in_production_database("member_standing_preview", |admin| async move {
+        let runner = login(&admin, "foundation_member").await?;
+        roster_office(&admin, load(&admin).await?, "99999-2026-00001", "영업중").await?;
+        let (first, second) = (member(&admin).await?, member(&admin).await?);
+        let open = business_member(&admin, "9999900001", member(&admin).await?, "nts").await?;
+        let suspended = business_member(&admin, "9999900002", member(&admin).await?, "nts").await?;
+        let closed = business_member(&admin, "9999900003", member(&admin).await?, "import").await?;
+        let merged = business_member(&admin, "9999900008", first, "import").await?;
+        business_member(&admin, "9999900008", second, "nts").await?;
+        // What it held suspended before goes on under the head office's number.
+        business_stands(&admin, merged, "paused").await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let told = "SELECT member_id, target_kind, target_id FROM member.notification WHERE kind = 'business_number_merged' ORDER BY 1";
+
+        let before = kept(&admin).await?;
+        let would = preview(&runner, &TestTaxOffice, &queries).await?;
+        assert_eq!(kept(&admin).await?, before, "a preview keeps nothing and tells no one");
+        let mut changed = [
+            Changed { organization_id: suspended, why: Why::Paused, open: false },
+            Changed { organization_id: closed, why: Why::Closed, open: false },
+            Changed { organization_id: merged, why: Why::Merged, open: true },
+        ];
+        changed.sort_by_key(|one| one.organization_id);
+        assert_eq!(would.organizations, changed);
+
+        let did = check(&runner, &TestTaxOffice, &queries).await?;
+        assert_eq!(did, would.report, "the run does what its preview said");
+        let expected = StandingReport {
+            businesses_asked: 4,
+            businesses_changed: 4,
+            businesses_paused: 1,
+            businesses_merged: 1,
+            business_ended: 1,
+            ..StandingReport::default()
+        };
+        assert_eq!(did, expected);
+        let standing = stands(&runner, &[open, suspended, closed, merged]).await?;
+        let of = |id: &Uuid| standing[id].as_str();
+        assert_eq!((of(&open), of(&suspended), of(&closed), of(&merged)), ("open", "stopped", "closed", "open"));
+
+        // It is merged tomorrow too, and told of no more.
+        let again = check(&runner, &TestTaxOffice, &queries).await?;
+        assert_eq!((again.businesses_merged, again.businesses_changed), (1, 0));
+        let heard: Vec<(Uuid, String, String)> = sqlx::query_as(told).fetch_all(&admin).await?;
+        let mut whom = [first, second];
+        whom.sort();
+        assert_eq!(heard, whom.map(|id| (id, "business".to_owned(), merged.to_string())));
         Ok(())
     })
     .await

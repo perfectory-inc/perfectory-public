@@ -765,7 +765,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                           "jobs": [{"name": name, "runTags": [{"key": "ecs/task_overrides", "value": f"role of {name}"}] if tagged else []}
                                    for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job",
                                                 "event_log_cleanup_job", "lakehouse_maintenance_job", "privacy_erasure_job",
-                                                "member_standing_job", *jobs)],
+                                                "member_standing_job", "member_standing_rehearsal", *jobs)],
                           "assetNodes": [{"jobNames": ["legal_dong_code_current_job"], "opVersion": version},
                                          {"jobNames": ["other_job"], "opVersion": "other"}]}
                          for n in range(holders)]
@@ -1150,7 +1150,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         for job, entry in CHECKS["launch"]["jobs"].items():
             self.assertNotIn(job, CONTRACT["collect"]["lanes"], job)
             self.assertGreater(prod_check.collect_lane.hourly_usd(CONTRACT, job), 0, job)
-            self.assertEqual(set(entry), {"scope", "block", "max_cost_usd", "approved"}, job)
+            self.assertEqual(set(entry) - {"jobs"}, {"scope", "block", "max_cost_usd", "approved"}, job)
             self.assertEqual(entry["scope"], "whole", job)
             self.assertLessEqual(entry["max_cost_usd"], 0.1, job)
             code, _, sent = self.launch({"lane": job, "reason": "count"})
@@ -1158,6 +1158,13 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             params = sent[-1]["variables"]["params"]
             self.assertEqual(params["selector"]["jobName"], f"{job}_job")
             self.assertIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
+        # A rehearsal is a job of its own: its day is not the run's, and the run's is not its.
+        done = [{"runId": f"r{n}", "jobName": "member_standing_rehearsal", "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0,
+                 "tags": []} for n in range(2)]
+        code, _, sent = self.launch({"lane": "member_standing", "job": "rehearsal", "reason": "first"}, today=done)
+        self.assertEqual((code, sent[-1]["variables"]["params"]["selector"]["jobName"]), (0, "member_standing_rehearsal"))
+        self.assertEqual({payload["variables"]["filter"]["pipelineName"] for payload in sent if "filter" in payload["variables"]},
+                         {"member_standing_rehearsal"})
         order = {"reason": "they asked", "ordered_by": "github:9", "erase_now": ["99999999-0000-7000-8000-000000000001"]}
         code, _, sent = self.launch({"lane": "privacy_erasure", **order}, platform=json.loads(json.dumps(CONTRACT)))
         self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]),

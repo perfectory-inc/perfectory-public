@@ -11,11 +11,15 @@
 //! and a second run changes nothing.
 //!
 //! Last, it asks of the listings that are out whether they are offered still ([`crate::validity::ask`]).
+//!
+//! A preview is the same run in one transaction that is rolled back, over what the member service's own preview changed.
+
+use std::collections::BTreeMap;
 
 use anyhow::Context as _;
 use foundation_shared_kernel::settings::non_blank;
 use serde::Serialize;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -37,6 +41,15 @@ pub struct WindUpSettings {
     /// organization with no one in it for longer is over.
     #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
     pub after_leave_days: u16,
+    /// Does everything, says how many listings of which organization it changed, and keeps none of it.
+    #[arg(long)]
+    pub preview: bool,
+    /// What the member service's preview closed, which its store does not hold.
+    #[arg(long, requires = "preview", num_args = 1..)]
+    pub closing: Vec<Uuid>,
+    /// What it only stopped: their listings that are out would be seen no more.
+    #[arg(long, requires = "preview", num_args = 1..)]
+    pub stopping: Vec<Uuid>,
 }
 
 /// What a run did: the run prints it as one JSON line.
@@ -57,6 +70,16 @@ pub struct Done {
     asked: Asked,
 }
 
+/// What a run would do.
+#[derive(Debug, Serialize)]
+pub struct Preview {
+    /// The counts the run would print.
+    #[serde(flatten)]
+    done: Done,
+    /// How many listings of each organization would end, or be seen no more.
+    pub organizations: BTreeMap<Uuid, i64>,
+}
+
 /// Gives back the listings whose contract is over, then ends every listing of an office or business that is.
 ///
 /// That is one the member service holds closed for good, or empty for longer than `after_leave_days`.
@@ -68,7 +91,22 @@ pub async fn wind_up(
     contract: &Contract,
     after_leave_days: u16,
 ) -> anyhow::Result<WoundUp> {
+    Ok(
+        settle(&mut *pool.acquire().await?, contract, after_leave_days, &[])
+            .await?
+            .0,
+    )
+}
+
+/// [`wind_up`], `closing` held closed too, and how many listings of each organization it ended.
+async fn settle(
+    store: &mut PgConnection,
+    contract: &Contract,
+    after_leave_days: u16,
+    closing: &[Uuid],
+) -> anyhow::Result<(WoundUp, BTreeMap<Uuid, i64>)> {
     let mut done = WoundUp::default();
+    let mut ended = BTreeMap::new();
     let over: Vec<Uuid> = sqlx::query_scalar(
         "SELECT e.listing_id FROM listing.entrusted e JOIN listing.listing l USING (listing_id) \
            LEFT JOIN member.organization_ending o ON o.organization_id = e.organization_id \
@@ -78,24 +116,25 @@ pub async fn wind_up(
           ORDER BY e.listing_id",
     )
     .bind(i32::from(after_leave_days))
-    .fetch_all(pool)
+    .fetch_all(&mut *store)
     .await?;
     for listing_id in over {
-        if released_by_program(pool, contract, listing_id).await? {
+        if released_by_program(&mut *store, contract, listing_id).await? {
             done.released += 1;
         }
     }
-    let listings: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT l.listing_id FROM listing.listing l JOIN member.organization_ending e USING (organization_id) \
-         WHERE (e.closed OR e.empty_since < now() - make_interval(days => $1)) \
+    let listings: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT l.listing_id, organization_id FROM listing.listing l JOIN member.organization_ending e USING (organization_id) \
+         WHERE (e.closed OR e.empty_since < now() - make_interval(days => $1) OR organization_id = ANY($2)) \
            AND NOT (l.publication = 'closed' AND l.revision = 'none') ORDER BY l.listing_id",
     )
     .bind(i32::from(after_leave_days))
-    .fetch_all(pool)
+    .bind(closing)
+    .fetch_all(&mut *store)
     .await?;
-    for listing_id in listings {
+    for (listing_id, organization_id) in listings {
         if ended_by_program(
-            pool,
+            &mut *store,
             contract,
             listing_id,
             (Step::WindUp, "wind_up"),
@@ -104,22 +143,58 @@ pub async fn wind_up(
         .await?
         {
             done.closed += 1;
+            *ended.entry(organization_id).or_default() += 1;
         }
     }
-    Ok(done)
+    Ok((done, ended))
 }
 
-/// Runs `wind-up`.
+/// What the run would do, none of it kept.
+///
+/// # Errors
+/// As the run's.
+pub async fn preview(
+    pool: &PgPool,
+    contract: &Contract,
+    after_leave_days: u16,
+    (closing, stopping): (&[Uuid], &[Uuid]),
+) -> anyhow::Result<Preview> {
+    let mut tx = pool.begin().await?;
+    let unseen: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT organization_id, count(*) FROM listing.listing \
+         WHERE organization_id = ANY($1) AND publication = 'published' GROUP BY organization_id",
+    )
+    .bind(stopping)
+    .fetch_all(&mut *tx)
+    .await?;
+    let (wound_up, mut organizations) =
+        settle(&mut tx, contract, after_leave_days, closing).await?;
+    organizations.extend(unseen);
+    let asked = validity::ask(&mut *tx, contract).await?;
+    tx.rollback().await?;
+    Ok(Preview {
+        done: Done { wound_up, asked },
+        organizations,
+    })
+}
+
+/// Runs `wind-up`: what it did, or its preview.
 ///
 /// # Errors
 /// The store does not connect, or [`wind_up`] or [`validity::ask`] fails.
-pub async fn run(settings: &WindUpSettings) -> anyhow::Result<Done> {
+pub async fn run(settings: &WindUpSettings) -> anyhow::Result<serde_json::Value> {
     let pool = PgPool::connect(&settings.database_url)
         .await
         .context("the listing store does not connect")?;
     let contract = Contract::load()?;
-    Ok(Done {
-        wound_up: wind_up(&pool, &contract, settings.after_leave_days).await?,
+    let days = settings.after_leave_days;
+    if settings.preview {
+        let changed = (&settings.closing[..], &settings.stopping[..]);
+        let preview = preview(&pool, &contract, days, changed).await?;
+        return Ok(serde_json::to_value(preview)?);
+    }
+    Ok(serde_json::to_value(Done {
+        wound_up: wind_up(&pool, &contract, days).await?,
         asked: validity::ask(&pool, &contract).await?,
-    })
+    })?)
 }

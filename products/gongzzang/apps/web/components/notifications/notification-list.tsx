@@ -35,6 +35,7 @@ export function NotificationList(): React.ReactElement {
       case "listing_warned":
       case "posting_restricted":
       case "business_taken_over":
+      case "business_number_merged":
       case "business_claim_approved":
       case "business_claim_refused":
       case "deal_request_received":

@@ -260,6 +260,7 @@ it.each([
   ["claim_brokerage", "office"],
   ["ask_for_invite", "close"],
   ["wait_until_open", "inquiry"],
+  ["claim_head_office", "certificate"],
   ["verify_again", "identity"],
   ["leave_first", "organization"],
   ["contact_us", "inquiry"],

@@ -7,7 +7,7 @@
 use anyhow::Context as _;
 use chrono::NaiveDate;
 use serde::Deserialize;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{Acquire, PgConnection, Postgres};
 use uuid::Uuid;
 
 /// The listings' contract, whose days a request is asked by too.
@@ -41,8 +41,11 @@ impl Validity {
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn ask(pool: &PgPool, validity: &Validity) -> sqlx::Result<u64> {
-    let mut tx = pool.begin().await?;
+pub async fn ask(
+    store: impl Acquire<'_, Database = Postgres>,
+    validity: &Validity,
+) -> sqlx::Result<u64> {
+    let mut tx = store.begin().await?;
     let asked = sqlx::query(
         "WITH due AS (UPDATE member.deal_request r SET asked_at = now() FROM member.acting_member m \
              WHERE m.member_id = r.member_id AND r.side = 'buy' AND r.status IN ('received', 'working') \
