@@ -10,11 +10,16 @@ use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
     source_editions::pinned_editions,
 };
+use foundation_publisher_silver::{
+    dataset_folders,
+    dataset_object::collected_day,
+    duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
+};
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
-use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
+use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary, SnapshotPin};
 
 use super::{host_pins, KindBuild, Serves, PARTITIONS_ENV, REHEARSAL_ENV};
 use crate::{
@@ -88,7 +93,8 @@ pub(super) struct Opened {
     pub(super) shadow: Option<versions::Shadow>,
     /// The inputs' current tables (`versions::current_pins`), or why the run is held.
     pub(super) currents: Result<BTreeMap<String, i64>, String>,
-    /// The day of the edition each input holds at its pin, where its loads record one.
+    /// The day of the edition each input holds at its pin, where its loads record one. [`plan`] adds
+    /// [`collected_days`].
     pub(super) editions: BTreeMap<String, chrono::NaiveDate>,
 }
 
@@ -131,7 +137,8 @@ pub(super) async fn plan(kind: &KindBuild) -> anyhow::Result<Plan> {
         Some(committer) => committer.create_table_if_absent(versions_contract).await?,
         None => false,
     };
-    let opened = open(&catalog, kind, rehearsal).await?;
+    let mut opened = open(&catalog, kind, rehearsal).await?;
+    opened.editions.extend(collected_days(&opened.pins)?);
     Ok(Plan {
         rehearsal,
         catalog,
@@ -139,6 +146,33 @@ pub(super) async fn plan(kind: &KindBuild) -> anyhow::Result<Plan> {
         created,
         opened,
     })
+}
+
+/// The day each input of `pins` that follows a list was last collected: the list has no edition, and says what was so
+/// on the day it was read.
+fn collected_days(
+    pins: &BTreeMap<String, i64>,
+) -> anyhow::Result<BTreeMap<String, chrono::NaiveDate>> {
+    let mut listed = dataset_folders::listed_tables()?;
+    listed.retain(|table| pins.contains_key(*table));
+    if listed.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let duck = DuckDbParquetStage::open_reading_lakehouse(
+        &std::env::temp_dir(),
+        &LakehouseRead::from_env()?,
+    )?;
+    let mut days = BTreeMap::new();
+    for table in listed {
+        let pin = SnapshotPin::unkept(
+            pins[table],
+            "the run stops, as its own read of the pin would",
+        );
+        if let Some(day) = collected_day(duck.connection(), &table_at(table, pin)?)? {
+            days.insert(table.to_owned(), day);
+        }
+    }
+    Ok(days)
 }
 
 /// [`Opened`] of `kind`'s run.
