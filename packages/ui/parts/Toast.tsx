@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import {
   UNSTABLE_Toast as Base,
   UNSTABLE_ToastContent as Content,
@@ -9,13 +10,21 @@ import {
 } from "react-aria-components/Toast";
 import { Icon } from "./Icon";
 
-const queue = new Queue<string>({ maxVisibleToasts: 1 });
+const queue = new Queue<{ message: string; done: boolean }>({ maxVisibleToasts: 1 });
 
-/** 방금 한 일을 한 줄로 알린다: 「관심에 담았어요」. 5초 뒤 사라지니 놓치면 안 되는 것은 화면에 둔다. */
-export function toast(message: string) {
+/** 방금 한 일을 한 줄로 알린다: 「관심에 담았어요」. 5초 뒤 사라지니 놓치면 안 되는 것은 화면에 둔다.
+ * 한 일이 아니면(「메모를 적어 주세요」) `done: false` 로 체크를 뺀다. */
+export function toast(message: string, { done = true }: { done?: boolean } = {}) {
   // 큐는 앞의 것을 세워 두었다가 새것이 사라지면 다시 띄운다.
   queue.clear();
-  queue.add(message, { timeout: 5000 });
+  queue.add({ message, done }, { timeout: 5000 });
+}
+
+/** 창이 열리면 앞의 알림은 사라진다. 창의 단추 위에 남지 않는다. */
+export function useNoToast(open: boolean) {
+  useEffect(() => {
+    if (open) queue.clear();
+  }, [open]);
 }
 
 /** 알림이 뜨는 자리. 앱의 맨 바깥에 하나만 놓는다. */
@@ -24,9 +33,9 @@ export function Toasts() {
     <Region queue={queue} aria-label="알림" className="toasts">
       {({ toast: shown }) => (
         <Base toast={shown} className="toast">
-          <Icon name="check" size={16} />
+          {shown.content.done && <Icon name="check" size={16} />}
           <Content>
-            <Text slot="title">{shown.content}</Text>
+            <Text slot="title">{shown.content.message}</Text>
           </Content>
         </Base>
       )}
