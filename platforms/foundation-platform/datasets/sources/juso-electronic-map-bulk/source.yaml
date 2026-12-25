@@ -1,0 +1,81 @@
+# 주소정보 전자지도의 변동자료(국가주소연계서비스): 무엇을 받는가. 머리글 100바이트와 zip 을 어떻게 읽는지는
+# crates/collect/src/sources/juso.rs 에, 받은 zip 안의 표와 열쇠는 옆의 juso-electronic-map.contract.json 에 있다.
+provider: juso.go.kr
+base_url: https://update.juso.go.kr
+user_agent: foundation-platform-juso-electronic-map-collector/1
+request_timeout_seconds: 600
+windows:
+  path: /updateInfo.do
+  # 변동자료가 남아 있는 첫날.
+  first_day: "2020-01-01"
+  # 한 번에 물을 수 있는 날 수의 끝.
+  days: 10
+datasets:
+  building:
+    name_ko: 도로명주소 건물 도형
+    institution_ko: 행정안전부
+    published: daily
+    mode:
+      windows: { operation: juso_building, code: "300001", change: D }
+  building_entrance:
+    name_ko: 도로명주소 건물 출입구
+    institution_ko: 행정안전부
+    published: daily
+    mode:
+      windows: { operation: juso_building_entrance, code: "300001", change: D }
+  building_group:
+    name_ko: 건물군 내 상세주소 동 도형
+    institution_ko: 행정안전부
+    published: daily
+    mode:
+      windows: { operation: juso_building_group, code: "300002", change: D }
+  road_section:
+    name_ko: 도로구간
+    institution_ko: 행정안전부
+    published: daily
+    mode:
+      windows: { operation: juso_road_section, code: "300003", change: D }
+  base_interval:
+    name_ko: 기초구간
+    institution_ko: 행정안전부
+    published: daily
+    mode:
+      windows: { operation: juso_base_interval, code: "300003", change: D }
+  road_width:
+    name_ko: 실폭도로
+    institution_ko: 행정안전부
+    published: daily
+    mode:
+      windows: { operation: juso_road_width, code: "300003", change: D }
+  # 구역은 달마다 낸다. 날마다(D)로 물으면 모든 날이 "없음"이다. 한 달 치는 그달이 지난 뒤에 만들어지므로 62일이 지날 때까지는
+  # 빈 날을 다시 묻는다.
+  basic_area:
+    name_ko: 국가기초구역
+    institution_ko: 행정안전부
+    published: monthly
+    mode:
+      windows: { operation: juso_basic_area, code: "300006", change: M, settles_in_days: 62 }
+  legal_sido:
+    name_ko: 법정구역 시도
+    institution_ko: 행정안전부
+    published: monthly
+    mode:
+      windows: { operation: juso_legal_sido, code: "300006", change: M, settles_in_days: 62 }
+  legal_sigungu:
+    name_ko: 법정구역 시군구
+    institution_ko: 행정안전부
+    published: monthly
+    mode:
+      windows: { operation: juso_legal_sigungu, code: "300006", change: M, settles_in_days: 62 }
+  legal_emd:
+    name_ko: 법정구역 읍면동
+    institution_ko: 행정안전부
+    published: monthly
+    mode:
+      windows: { operation: juso_legal_emd, code: "300006", change: M, settles_in_days: 62 }
+  legal_ri:
+    name_ko: 법정구역 리
+    institution_ko: 행정안전부
+    published: monthly
+    mode:
+      windows: { operation: juso_legal_ri, code: "300006", change: M, settles_in_days: 62 }
