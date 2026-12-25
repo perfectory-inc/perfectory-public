@@ -259,7 +259,7 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
         let suspension = format!("/v1/staff/members/{member_id}/suspension");
         let end = format!("{suspension}/end");
         let until = "2126-01-01T00:00:00Z";
-        let why = |until: Option<&str>| Some(json!({ "until": until, "rule": "false_listing", "note": "합성 메모" }));
+        let why = |until: Option<&str>| Some(json!({ "until": until, "rule": "fraud", "note": "합성 메모" }));
         let note = || Some(json!({ "note": "합성 메모" }));
 
         assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, 200);
@@ -279,7 +279,7 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
         assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, 200);
 
         let (status, now) = ask(&app, Method::POST, &suspension, &staff, why(Some(until))).await?;
-        let theirs_now = json!({ "until": until, "rule": "false_listing" });
+        let theirs_now = json!({ "until": until, "rule": "fraud" });
         assert_eq!((status, &now), (200, &theirs_now));
         let office = token(&issuer.uri(), STAFF, "staff-sub", &["BrokerVerifier"])?;
         let memberships = format!("/v1/staff/members/{member_id}/memberships");

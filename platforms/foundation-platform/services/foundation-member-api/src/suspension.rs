@@ -1,4 +1,4 @@
-//! Staff suspend a member until a day, or with no end, for breaking a rule of the terms (이용약관 제11조·제12조), and
+//! Staff suspend a member until a day, or with no end, for one of the reasons in [`Rule`], and
 //! lift it. They hold an `x-member.suspension_staff` role.
 //!
 //! The store decides, and a day that is past needs no one to lift it: `member.acting_member` leaves a suspended member
@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::staff::evidence;
 use crate::{audit, erasure, refusal::Reason, Answer, AppState};
 
-/// 회원이 어긴 약관의 항(제11조).
+/// 회원을 정지한 까닭.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
@@ -35,6 +35,10 @@ pub enum Rule {
     Disruption,
     /// 다른 이용자의 개인정보 수집·공개.
     PersonalData,
+    /// 사기로 의심되는 행동.
+    Fraud,
+    /// 욕설이나 괴롭힘.
+    Abuse,
 }
 
 /// 회원의 지금 정지.
@@ -43,7 +47,7 @@ pub struct Suspension {
     /// 끝나는 때. 끝이 없으면 null.
     #[schema(required = true)]
     pub until: Option<DateTime<Utc>>,
-    /// 어긴 항. 항을 적기 전의 정지면 null.
+    /// 까닭. 까닭을 적기 전의 정지면 null.
     #[schema(required = true)]
     pub rule: Option<Rule>,
 }
@@ -56,7 +60,7 @@ pub struct NewSuspension {
     /// 끝나는 때. 그때가 지나면 저절로 풀린다. 끝을 두지 않으면 null.
     #[schema(required = true)]
     pub until: Option<DateTime<Utc>>,
-    /// 어긴 항. 회원에게 보인다.
+    /// 까닭. 회원에게 보인다.
     pub rule: Rule,
     /// 직원의 메모. 회원에게 보이지 않는다. 개인정보(실명·연락처)는 적지 않는다.
     #[schema(min_length = 1, max_length = 2000)]
