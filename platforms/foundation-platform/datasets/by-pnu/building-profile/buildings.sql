@@ -15,6 +15,7 @@ WITH rooftops AS (
 SELECT
   coalesce(official_pnu, trim(titles.pnu, ' ')) AS pnu,
   mgm_bldrgst_pk AS register_pk,
+  nullif(trim(register_kind_name_raw, ' '), '') AS register_division_name,
   nullif(trim(purpose_code_raw, ' '), '') AS purpose_code,
   nullif(trim(purpose_name_raw, ' '), '') AS purpose_name,
   nullif(trim(structure_code_raw, ' '), '') AS structure_code,
