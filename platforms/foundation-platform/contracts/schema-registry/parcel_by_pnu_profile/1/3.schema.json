@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.parcel_by_pnu_profile",
-  "description": "A parcel's document on the parcel edge: its zonings, official land price, cadastral characteristics, forest ledger, transfer history and land rights from gold.parcel_panel, with the Gold snapshot it was read from. Revision 2 adds the legal dong's names and the forest ledger's ownership kind name, both optional.",
+  "description": "A parcel's document on the parcel edge: its zonings, official land price, cadastral characteristics, forest ledger, transfer history and land rights from gold.parcel_panel, with the Gold snapshot it was read from. Revision 2 adds the legal dong's names and the forest ledger's ownership kind name, both optional. Revision 3 adds regulations, every other line of the 토지이용계획, optional.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -10,6 +10,9 @@
         "foundation-platform.parcel_by_pnu_profile.v1",
         "foundation-platform.parcel_by_pnu_profile.v2"
       ]
+    },
+    "schema_revision": {
+      "type": "integer"
     },
     "pnu": {
       "type": "string",
@@ -92,6 +95,42 @@
         "required": [
           "zone_code",
           "anchor_code",
+          "inclusion_code"
+        ]
+      }
+    },
+    "regulations": {
+      "description": "Every line the 토지이용계획 holds of the parcel beyond those of zonings, 접함 included, in the provider's own names. An empty list: the plan holds the parcel and names nothing more. Null or absent: the plan holds nothing of the parcel (not yet received), or an older document.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "zone_code": {
+            "type": "string"
+          },
+          "zone_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inclusion_code": {
+            "description": "1 포함, 2 저촉, 3 접함.",
+            "type": "string"
+          },
+          "remark": {
+            "description": "The provider's note on the line, as written.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "zone_code",
           "inclusion_code"
         ]
       }

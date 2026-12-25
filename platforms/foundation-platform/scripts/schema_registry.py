@@ -459,6 +459,9 @@ def host_schemas(registry: dict[str, Any]) -> str:
             "/// `schema_version`.",
             f"pub const {name}_SCHEMA_VERSION: &str = {json.dumps(now['schema_version'])};",
             "",
+            "/// What they carry in `schema_revision`: none under a revision older than the registry.",
+            f"pub const {name}_SCHEMA_REVISION: Option<u32> = {'None' if now.get('legacy') else 'Some(' + str(now['revision']) + ')'};",
+            "",
             "/// The other strings of the major: documents the export reads and patches over.",
             f"pub const {name}_SCHEMA_EXPANDS: &[&str] = &[{', '.join(json.dumps(s) for s in expands)}];",
         ]

@@ -56,19 +56,20 @@ INSERT INTO silver_land_use_zone_code VALUES ('UQA100', '000000', TIMESTAMP '209
   ('UQC110', 'UQC001', TIMESTAMP '2099-01-01', NULL), ('UQC001', NULL, TIMESTAMP '2099-01-01', NULL),
   ('UQD001', NULL, TIMESTAMP '2099-01-01', NULL);
 CREATE OR REPLACE TABLE silver_land_use_plan (pnu VARCHAR, inclusion_code VARCHAR, zone_code VARCHAR,
-  zone_name VARCHAR, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR);
+  zone_name VARCHAR, remark VARCHAR, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR);
 INSERT INTO silver_land_use_plan VALUES
-  ('{P1}', '1', 'UQA110', 'superseded', 's1', TIMESTAMP '2099-01-01', NULL),
-  ('{P1}', '2', 'UQA110', ' 제2종 ', 's2', TIMESTAMP '2099-02-01', NULL),
-  ('{P1}', '1', 'UQA110', ' 제2종 ', 's2', TIMESTAMP '2099-02-01', NULL),
-  ('{P1}', '1', 'UQB001', 'B', 's2', TIMESTAMP '2099-02-01', NULL),
-  ('{P1}', '1', 'UQZ999', 'dies', 's2', TIMESTAMP '2099-02-01', NULL),
-  ('{P1}', '3', 'UQA001', 'adjacent', 's2', TIMESTAMP '2099-02-01', NULL),
-  ('{P2}', '1', 'UQA001', 'removed later', 's1', TIMESTAMP '2099-01-01', NULL),
-  ('{P2}', '1', 'UQA001', 'removed later', 's2', TIMESTAMP '2099-02-01', 'removed'),
-  ('{OLD_CODE_PNU}', '1', 'UQA100', ' ', 's2', TIMESTAMP '2099-02-01', NULL),
-  ('{P4}', '1', 'UQC110', 'C', 's2', TIMESTAMP '2099-02-01', NULL),
-  ('{UNSERVED}', '1', 'UQA100', 'x', 's2', TIMESTAMP '2099-02-01', NULL);
+  ('{P1}', '1', 'UQA110', 'superseded', NULL, 's1', TIMESTAMP '2099-01-01', NULL),
+  ('{P1}', '2', 'UQA110', ' 제2종 ', NULL, 's2', TIMESTAMP '2099-02-01', NULL),
+  ('{P1}', '1', 'UQA110', ' 제2종 ', NULL, 's2', TIMESTAMP '2099-02-01', NULL),
+  ('{P1}', '1', 'UQB001', 'B', NULL, 's2', TIMESTAMP '2099-02-01', NULL),
+  ('{P1}', '1', 'UQZ999', 'dies', NULL, 's2', TIMESTAMP '2099-02-01', NULL),
+  ('{P1}', '3', 'UQA001', 'adjacent', ' note ', 's2', TIMESTAMP '2099-02-01', NULL),
+  ('{P1}', '3', 'UQA001', 'adjacent', 'note', 's2', TIMESTAMP '2099-02-01', NULL),
+  ('{P2}', '1', 'UQA001', 'removed later', NULL, 's1', TIMESTAMP '2099-01-01', NULL),
+  ('{P2}', '1', 'UQA001', 'removed later', NULL, 's2', TIMESTAMP '2099-02-01', 'removed'),
+  ('{OLD_CODE_PNU}', '1', 'UQA100', ' ', NULL, 's2', TIMESTAMP '2099-02-01', NULL),
+  ('{P4}', '1', 'UQC110', 'C', NULL, 's2', TIMESTAMP '2099-02-01', NULL),
+  ('{UNSERVED}', '1', 'UQA100', 'x', NULL, 's2', TIMESTAMP '2099-02-01', NULL);
 CREATE OR REPLACE TABLE silver_land_individual_price (pnu VARCHAR, base_year VARCHAR, base_month VARCHAR,
   price_per_m2 VARCHAR, announced_date VARCHAR, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP,
   row_state VARCHAR);
@@ -182,6 +183,15 @@ fn every_section_is_folded_as_the_spark_job_folds_it() -> anyhow::Result<()> {
             {"zone_code": "UQB001", "zone_name": "B", "anchor_code": "UQB001", "inclusion_code": "1"}
         ])
     );
+    // Every other line of the plan, each once: the verdict UQA110 dropped, a code of no 용도지역, 접함.
+    assert_eq!(
+        p1["regulations_json"],
+        json!([
+            {"zone_code": "UQZ999", "zone_name": "dies", "inclusion_code": "1", "remark": null},
+            {"zone_code": "UQA110", "zone_name": "제2종", "inclusion_code": "2", "remark": null},
+            {"zone_code": "UQA001", "zone_name": "adjacent", "inclusion_code": "3", "remark": "note"}
+        ])
+    );
     // The newest valid price: month 13 is skipped; the price `1.5` is 1, as Spark's cast reads it.
     assert_eq!(
         p1["price_json"],
@@ -234,6 +244,9 @@ fn every_section_is_folded_as_the_spark_job_folds_it() -> anyhow::Result<()> {
     );
     // Its plan's newest version is a removal marker; its area 0 and negative co-owners are invalid.
     assert_eq!(p2["zonings_json"], json!([]));
+    // Nothing of the parcel in the plan is no list; a plan its 용도지역 says whole is an empty one.
+    assert_eq!(p2["regulations_json"], Value::Null);
+    assert_eq!(rows[P4]["regulations_json"], json!([]));
     assert_eq!(p2["characteristics_json"], Value::Null);
     assert_eq!(p2["forest_ledger_json"], Value::Null);
     assert_eq!(p2["transfer_history_json"], json!([]));
@@ -383,7 +396,7 @@ fn a_zone_is_listed_under_the_anchor_its_code_s_walk_reaches() -> anyhow::Result
     );
     let on_parcel = ["IN0", "OUT0", "LOOP1", "TWICE", "LISTED"]
         .map(|code| {
-            format!("('9999910100100040000', '2', '{code}', ' {code} ', 's2', TIMESTAMP '2099-02-01', NULL)")
+            format!("('9999910100100040000', '2', '{code}', ' {code} ', NULL, 's2', TIMESTAMP '2099-02-01', NULL)")
         })
         .join(", ");
     load(
