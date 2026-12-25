@@ -64,6 +64,12 @@ mod industrial_complex_bronze_raw_jsonl_export;
 mod industrial_complex_canonical_load;
 mod industrial_complex_gold_pointer_publish;
 mod industrial_complex_gold_profile_export;
+#[cfg(test)]
+#[allow(dead_code)]
+mod industrial_complex_notice_collect;
+#[cfg(test)]
+#[allow(dead_code)]
+mod industrial_land_sale_notice_collect;
 mod onbid_silver_load;
 mod search_engine;
 mod search_name_index_sync;

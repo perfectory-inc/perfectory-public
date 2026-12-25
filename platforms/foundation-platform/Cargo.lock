@@ -3135,6 +3135,7 @@ dependencies = [
  "proj4rs",
  "regex",
  "reqwest 0.12.28",
+ "scraper",
  "serde",
  "serde_json",
  "sha2 0.10.9",
