@@ -19,7 +19,7 @@ const INTEREST: &str =
 
 /// What the lists and the badge look back over: a notification is a year's news, and one of a conversation is theirs only
 /// while they are of a side of it, one of an office's lead while they are of that office. The brokerage's are told of what their agents read as staff.
-const NOTIFIED_WITHIN: &str = "n.recorded_at > now() - interval '365 days' AND CASE WHEN n.kind = 'conversation_message' \
+const NOTIFIED_WITHIN: &str = "n.recorded_at > now() - interval '365 days' AND CASE WHEN n.target_kind = 'conversation' \
      THEN EXISTS (SELECT FROM member.conversation c WHERE c.conversation_id = n.target_id::uuid \
          AND (c.holder_member_id = n.member_id OR (c.seeker_organization_id IS NULL AND c.seeker_member_id = n.member_id) \
               OR EXISTS (SELECT FROM member.membership_current m WHERE m.member_id = n.member_id \

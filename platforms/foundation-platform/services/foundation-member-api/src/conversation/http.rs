@@ -13,9 +13,9 @@ use uuid::Uuid;
 use super::{
     all_shown, as_written, brokerage, read, sealed, send, shut,
     store::{self, Move},
-    theirs, theirs_to_answer, unsend, words, write, Conversation, ConversationMessage,
-    ConversationMessages, MessagesQuery, NewMessage, ReadUpTo, Reader, Side, State as Standing,
-    BEGUN_A_DAY,
+    theirs, theirs_to_answer, unsend, visit, words, write, Attached, Conversation,
+    ConversationMessage, ConversationMessages, MessagesQuery, NewMessage, ReadUpTo, Reader, Side,
+    State as Standing, BEGUN_A_DAY,
 };
 use crate::{
     deal::{self, http::key},
@@ -121,7 +121,7 @@ pub(crate) async fn start(
         writer,
         conversation_id,
         &sealed,
-        &[],
+        Attached::default(),
         idempotency_key,
     )
     .await?;
@@ -133,7 +133,8 @@ pub(crate) async fn start(
             conversation_id,
             (Side::Seeker, writer),
             number,
-            (text, &[]),
+            text,
+            Attached::default(),
         )
         .await?,
     }))
@@ -265,7 +266,7 @@ pub(crate) async fn say(
     ))
 }
 
-/// 내가 쓴 글을 지운다. 보낸 지 24시간 안에만 되고, 사진까지 양쪽에서 바로 사라진다. 내용은 30일 동안 잠가 두고, 그 사이 상대가 신고하면 직원이 본다. 화면은 지우기 전에 이것을 한 줄로 알린다. 이미 지운 글이면 아무 일도 없다.
+/// 내가 쓴 글을 지운다. 만나자고 한 글이면 그 약속은 취소된다. 보낸 지 24시간 안에만 되고, 사진까지 양쪽에서 바로 사라진다. 내용은 30일 동안 잠가 두고, 그 사이 상대가 신고하면 직원이 본다. 화면은 지우기 전에 이것을 한 줄로 알린다. 이미 지운 글이면 아무 일도 없다.
 #[utoipa::path(
     delete,
     path = "/v1/me/conversations/{conversation_id}/messages/{number}",
@@ -345,7 +346,7 @@ async fn alter(
             .for_a_buyer
     {
         let refused = matches!(what, Move::Block);
-        brokerage::refuse_of(&mut tx, conversation_id, refused).await?;
+        brokerage::refuse_of(&mut tx, reader, conversation_id, refused).await?;
         tx.commit().await?;
         return one(state, Reader::Member(member_id), conversation_id).await;
     }
@@ -356,12 +357,16 @@ async fn alter(
             return Err(shut.into());
         }
     }
+    // Said before nothing more may be.
+    if matches!(what, Move::Close | Move::Block) {
+        visit::call_off(&mut tx, reader, &row, None).await?;
+    }
     store::alter(&mut tx, &row, what).await?;
     tx.commit().await?;
     one(state, Reader::Member(member_id), conversation_id).await
 }
 
-/// 대화를 닫는다. 읽을 수는 있고, 다시 열 때까지 서로 글을 쓸 수 없다.
+/// 대화를 닫는다. 읽을 수는 있고, 다시 열 때까지 서로 글을 쓸 수 없다. 앞으로 만나기로 한 약속은 취소되고 상대가 안다.
 #[utoipa::path(
     post,
     path = "/v1/me/conversations/{conversation_id}/close",
@@ -402,7 +407,7 @@ pub(crate) async fn reopen(
     alter(&state, caller.member_id, conversation_id, Move::Reopen).await
 }
 
-/// 상대를 차단한다. 풀 때까지 서로 글을 쓸 수 없다. 매수자를 대신한 중개법인의 대화(`for_a_buyer`)면 그 중개법인의 연락을 그만 받는다: 다른 매수자를 대신한 대화도 모두 막히고, 번호도 나가지 않고, 나의 사업자의 매물에 중개를 맡길 수 없다. 매수자가 직접 보내는 글은 그대로 온다.
+/// 상대를 차단한다. 풀 때까지 서로 글을 쓸 수 없다. 앞으로 만나기로 한 약속은 취소되고 상대가 안다. 매수자를 대신한 중개법인의 대화(`for_a_buyer`)면 그 중개법인의 연락을 그만 받는다: 다른 매수자를 대신한 대화도 모두 막히고, 번호도 나가지 않고, 나의 사업자의 매물에 중개를 맡길 수 없다. 매수자가 직접 보내는 글은 그대로 온다.
 #[utoipa::path(
     post,
     path = "/v1/me/conversations/{conversation_id}/block",

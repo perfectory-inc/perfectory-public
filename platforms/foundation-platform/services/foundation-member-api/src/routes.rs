@@ -118,6 +118,9 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(Member, routes!(conversation::http::say))
         .route(Member, routes!(conversation::http::unsay))
         .route(Member, routes!(conversation::report::file))
+        .route(Member, routes!(conversation::visit::mine))
+        .route(Member, routes!(conversation::visit::agree))
+        .route(Member, routes!(conversation::visit::cancel))
         .route_within(
             TAKES_A_PHOTO,
             Member,
@@ -167,6 +170,15 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
         .route(doors.deals.clone(), routes!(conversation::photo::staffs))
         .route(doors.agents.clone(), routes!(conversation::staff::say))
         .route(doors.agents.clone(), routes!(conversation::staff::unsay))
+        .route(doors.agents.clone(), routes!(conversation::visit::staffs))
+        .route(
+            doors.agents.clone(),
+            routes!(conversation::visit::staff_agree),
+        )
+        .route(
+            doors.agents.clone(),
+            routes!(conversation::visit::staff_cancel),
+        )
         .route_within(
             TAKES_A_PHOTO,
             doors.agents.clone(),

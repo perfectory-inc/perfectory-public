@@ -160,6 +160,14 @@
       "conversation_message": {
         "title": "새 글이 왔어요",
         "plain": "대화를 열어 확인해 주세요."
+      },
+      "visit_in_a_day": {
+        "title": "방문 약속이 하루 남았어요",
+        "plain": "시간과 만날 곳은 대화 맨 위에 있어요."
+      },
+      "visit_in_an_hour": {
+        "title": "방문 약속이 한 시간 남았어요",
+        "plain": "시간과 만날 곳은 대화 맨 위에 있어요."
       }
     }
   }

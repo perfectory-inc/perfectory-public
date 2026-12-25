@@ -925,6 +925,17 @@ async fn an_owner_who_wants_none_from_the_brokerage_hears_from_buyers_alone() ->
             json!(false)
         );
 
+        // The agent and the owner agree to meet, which stopping calls off.
+        let starts_at = chrono::Utc::now() + chrono::TimeDelta::days(3);
+        let visit = json!({ "starts_at": starts_at, "place": "합성 정문" });
+        let propose = format!("/v1/staff/conversations/{id}/visits");
+        let write = (Method::POST, propose.as_str(), None, Some(Uuid::now_v7()));
+        let (status, proposed) = written(&direct.rig, agent, write, &visit).await?;
+        assert_eq!(status, 200, "{proposed}");
+        let agree = format!("{TALKS}/{id}/visits/{}/agree", proposed["number"]);
+        let (_, agreed) = direct.rig.post(seller, &agree, json!({})).await?;
+        assert_eq!(agreed["visit"]["place"], "합성 정문", "{agreed}");
+
         // Pressed twice it is said once.
         for _ in 0..2 {
             let (status, stopped) = direct
@@ -942,6 +953,8 @@ async fn an_owner_who_wants_none_from_the_brokerage_hears_from_buyers_alone() ->
             code(&direct.say(agent, &said, "합성").await?),
             (409, "conversation_blocked")
         );
+        let (_, read) = direct.rig.get(agent, &said).await?;
+        assert_eq!(read["visits"][0]["state"], "cancelled", "{read}");
         assert_eq!(
             code(&direct.reach(agent, request_id, "합성").await?),
             (409, "direct_only")

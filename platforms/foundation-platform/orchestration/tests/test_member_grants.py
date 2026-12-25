@@ -47,7 +47,7 @@ ERASE_GRANTS = {
 # How a claim stands (each move is a row of claim_decision too), when a paper's file was stored, a reading's start and
 # finish, when a notification was read, how far the news of listings is told, and how a request for help buying and what
 # was sent for it stand (each move is a row of deal_request_step), how a conversation stands, when a message was taken
-# back, and what a member is called in one. All else is only added to.
+# back, how a visit its two sides agree to stands, and what a member is called in one. All else is only added to.
 MEMBER_REWRITES = {
     "GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member",
     "GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member",
@@ -64,6 +64,7 @@ MEMBER_REWRITES = {
     "GRANT UPDATE (name) ON TABLE member.alias TO foundation_member",
     "GRANT UPDATE (message_id, place) ON TABLE member.conversation_photo TO foundation_member",
     "GRANT UPDATE (unsent_at) ON TABLE member.conversation_message TO foundation_member",
+    "GRANT UPDATE (state, agreed_at, told_day_at, told_hour_at) ON TABLE member.conversation_visit TO foundation_member",
 }
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing but that a
