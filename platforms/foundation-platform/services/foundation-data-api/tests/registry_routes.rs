@@ -188,6 +188,66 @@ async fn a_place_names_the_one_complex_its_point_lies_in() -> Outcome {
     Ok(())
 }
 
+#[tokio::test]
+async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome {
+    let copied = "CREATE TABLE complex_regions AS SELECT * FROM (VALUES \
+           ('c1', '9999910001', 30), ('c1', '9999910000', 10), ('c2', '9999910000', 90), ('c3', '9999940000', 5)) \
+           AS t(complex_id, code, parcels); \
+         CREATE TABLE factory_deals AS SELECT code, CAST(deal_date AS DATE) AS deal_date, deal_amount_10k_krw, \
+             land_area_m2, building_area_m2, building_type, '공장' AS building_use, '일반공업' AS land_use, \
+             2001 AS build_year, NULL::VARCHAR AS floor, '9*' AS jibun_raw, NULL::VARCHAR AS share_dealing_type \
+           FROM (VALUES \
+             ('9999910000', '2098-05-01', 1000::BIGINT, 100::DOUBLE, 50::DOUBLE, '일반'), \
+             ('9999910000', '2099-02-01', 3000, 100, 50, '일반'), \
+             ('9999910001', '2099-03-01', 5000, 100, 100, '일반'), \
+             ('9999910001', '2099-04-01', 900, NULL, 10, '집합'), \
+             ('9999950000', '2099-05-01', 7000, 100, 50, '일반')) \
+           AS t(code, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type);";
+    let (app, _dir) = service_with(copied)?;
+    let (status, _, both) = get(&app, "/v1/factory-deals?complex_ids=c1,c2").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        both["regions"],
+        serde_json::json!([
+            {"legal_dong_code": "9999910000", "name": "가동", "full_name": "가상도 가상시 가동", "parcels": 100},
+            {"legal_dong_code": "9999910001", "name": "가리", "full_name": "가상도 가상시 가동 가리", "parcels": 30}
+        ])
+    );
+    assert_eq!(
+        both["years"],
+        serde_json::json!([
+            {"year": 2098, "deal_count": 1, "land_deal_count": 1,
+             "land_price_per_m2_10k_krw": 10.0, "building_price_per_m2_10k_krw": 20.0},
+            {"year": 2099, "deal_count": 3, "land_deal_count": 2,
+             "land_price_per_m2_10k_krw": 40.0, "building_price_per_m2_10k_krw": 60.0}
+        ])
+    );
+    let dates: Vec<&str> = both["recent"]
+        .as_array()
+        .ok_or("no deals")?
+        .iter()
+        .filter_map(|deal| deal["deal_date"].as_str())
+        .collect();
+    assert_eq!(
+        dates,
+        ["2099-04-01", "2099-03-01", "2099-02-01", "2098-05-01"]
+    );
+    let (_, _, one) = get(&app, "/v1/factory-deals?complex_ids=c2").await?;
+    assert_eq!(one["recent"].as_array().map(Vec::len), Some(2));
+    let nothing = serde_json::json!({"regions": [], "years": [], "recent": []});
+    let (_, _, unknown) = get(&app, "/v1/factory-deals?complex_ids=none").await?;
+    assert_eq!(unknown, nothing);
+    for wrong in ["", "c1,,c2", &vec!["c"; 101].join(",")] {
+        let uri = format!("/v1/factory-deals?complex_ids={wrong}");
+        assert_eq!(get(&app, &uri).await?.0, StatusCode::BAD_REQUEST);
+    }
+    // The service is deployed before the copy is written with the deals.
+    let (before, _dir) = service()?;
+    let (status, _, empty) = get(&before, "/v1/factory-deals?complex_ids=c1").await?;
+    assert_eq!((status, empty), (StatusCode::OK, nothing));
+    Ok(())
+}
+
 /// The service is deployed before the copy is written with the points.
 #[tokio::test]
 async fn a_place_of_a_copy_without_points_answers_without_one() -> Outcome {

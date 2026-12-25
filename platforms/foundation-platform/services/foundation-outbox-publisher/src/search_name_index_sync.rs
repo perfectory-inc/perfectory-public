@@ -89,6 +89,7 @@ pub struct IndexContract {
     regions: RegionCopy,
     roads: RoadCopy,
     complexes: ComplexCopy,
+    deals: DealCopy,
     pub settings: Settings,
 }
 
@@ -140,16 +141,25 @@ struct RoadCopy {
     table: String,
 }
 
-/// The complexes' boundary table, and the copy's table of its edges.
+/// The complexes' boundary table, and the copy's tables of its edges and of the 법정동 each stands in.
 #[derive(Debug, Deserialize)]
 struct ComplexCopy {
     shapes: String,
     table: String,
+    regions_table: String,
+}
+
+/// The real transaction table, its data set the copy holds, and the copy's table.
+#[derive(Debug, Deserialize)]
+struct DealCopy {
+    source: String,
+    dataset_slug: String,
+    table: String,
 }
 
 /// The snapshots the copy is written from: the registry's, the bridge's, the code-current table's,
-/// the road addresses', the parcels' marker points' and the complexes' boundaries' (the last two 0 in a
-/// record from before the copy held them).
+/// the road addresses', the parcels' marker points', the complexes' boundaries' and the deals' (the last three 0 in
+/// a record from before the copy held them).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CopyHeads {
     registry: i64,
@@ -160,6 +170,8 @@ pub struct CopyHeads {
     markers: i64,
     #[serde(default)]
     complexes: i64,
+    #[serde(default)]
+    deals: i64,
 }
 
 /// What the copy's record says about it: the parcel codes and the places it holds (no place count in a record written
@@ -452,7 +464,7 @@ fn rank_registry(connection: &Connection, copy: &ParcelCopy) -> anyhow::Result<(
 /// index table's names already read (`search_versions`), the regions in force nationwide less the
 /// codes the code-current table at `codes_head` says moved, and those moves; of the road addresses
 /// at their head and `scope`, every building number of a road with the served parcel it stands on; and
-/// nationwide the edges of the complexes' boundaries.
+/// nationwide the edges of the complexes' boundaries, the 법정동 they stand in and the factory deals.
 /// Every current row is the table contract's rule.
 fn write_parcel_copy(
     connection: &Connection,
@@ -556,7 +568,8 @@ fn write_parcel_copy(
         connection,
         &contract.complexes,
         heads.complexes,
-        &format!("parcel_copy.{}", contract.complexes.table),
+        "parcel_copy",
+        &format!("parcel_copy.{}", copy.table),
     )?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE serving_region_moves AS \
@@ -569,12 +582,25 @@ fn write_parcel_copy(
            FROM ({names}) n \
            WHERE n.legal_dong_code IS NOT NULL \
              AND NOT EXISTS (SELECT 1 FROM serving_region_moves m WHERE m.code = n.legal_dong_code) \
-           ORDER BY code; \
-         DETACH parcel_copy;",
+           ORDER BY code;",
         in_force = regions.current_status,
         moves_table = regions.moves_table,
         regions_table = regions.table,
     ))?;
+    let deals = &contract.deals;
+    let deals_pinned = table_at(
+        &deals.source,
+        lakehouse_infrastructure::SnapshotPin::head(heads.deals),
+    )?;
+    deals::write(
+        connection,
+        deals,
+        &with_contract_columns(connection, table_contract(&deals.source)?, &deals_pinned)?,
+        &format!("parcel_copy.{}", regions.moves_table),
+        &regions.current_status,
+        &format!("parcel_copy.{}", deals.table),
+    )?;
+    connection.execute_batch("DETACH parcel_copy;")?;
     let (parcels, places): (i64, i64) = {
         let check = Connection::open(&aside)?;
         check.query_row(
@@ -1215,6 +1241,7 @@ pub async fn run() -> anyhow::Result<()> {
         addresses: copy_pin(&catalog, &contract.roads.addresses, "road addresses").await?,
         markers: copy_pin(&catalog, &contract.parcels.markers, "marker points").await?,
         complexes: copy_pin(&catalog, &contract.complexes.shapes, "complex boundaries").await?,
+        deals: copy_pin(&catalog, &contract.deals.source, "factory deals").await?,
     };
     // A new copy when the store's is of other snapshots or a code change asks it whole.
     let copy_path = (whole || record.as_ref().is_none_or(|held| held.about.heads != heads))
@@ -1309,5 +1336,6 @@ pub async fn run() -> anyhow::Result<()> {
 }
 
 mod complexes;
+mod deals;
 #[cfg(test)]
 mod tests;
