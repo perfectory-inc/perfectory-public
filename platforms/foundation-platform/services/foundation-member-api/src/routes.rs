@@ -40,6 +40,8 @@ struct StaffDoors {
     deals: Staff,
     /// Works on them: the agents of the brokerage.
     agents: Staff,
+    /// Who finds a member by their contact: the office's work and a suspension both start from one.
+    lookup: Staff,
     /// Any of them.
     any: Staff,
 }
@@ -68,6 +70,7 @@ impl StaffDoors {
         any.dedup();
         Ok(Self {
             terms: Staff::any_of(terms),
+            lookup: Staff::any_of([office.clone(), suspension.clone()].concat()),
             office: Staff::any_of(office),
             inquiry: Staff::any_of(inquiry),
             suspension: Staff::any_of(suspension),
@@ -204,7 +207,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         )
         .route(staff_doors.terms.clone(), routes!(consent::revise))
         .route(staff_doors.terms, routes!(consent::decide))
-        .route(staff_doors.office.clone(), routes!(staff::lookup))
+        .route(staff_doors.lookup, routes!(staff::lookup))
         .route_within(
             ASKS_OTHERS,
             staff_doors.office.clone(),

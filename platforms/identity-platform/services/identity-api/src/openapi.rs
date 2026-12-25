@@ -6,7 +6,13 @@ use utoipa::openapi::OpenApi;
 use utoipa::{Modify, OpenApi as OpenApiDerive};
 
 use crate::error::ApiErrorResponse;
+use crate::routes::staff_accounts::{
+    ChangeStaffRolesRequest, InviteStaffRequest, InviteStaffResponse, InviteSteps,
+    PasswordLinkResponse, StaffAccount, StaffAccounts, StaffChangeReason, StaffName, StaffNames,
+    StepResult,
+};
 use crate::routes::{HealthResponse, ReadinessResponse};
+use crate::staff_accounts::{StaffRole, StaffState};
 use identity_contracts::{
     AssignStaffRoleRequest, ExternalAccountChange, PolicyDecisionRequest, PolicyDecisionResponse,
     PrincipalId, ResourceAction, StaffExternalAccountRequest, StaffExternalAccountResponse,
@@ -28,21 +34,40 @@ use identity_contracts::{
         crate::routes::staff::verify_session,
         crate::routes::staff::revoke_session,
         crate::routes::staff::assign_role,
-        crate::routes::staff::change_external_account
+        crate::routes::staff::change_external_account,
+        crate::routes::staff_accounts::list,
+        crate::routes::staff_accounts::invite,
+        crate::routes::staff_accounts::change_roles,
+        crate::routes::staff_accounts::deactivate,
+        crate::routes::staff_accounts::password_link,
+        crate::routes::staff_accounts::names
     ),
     components(schemas(
         ApiErrorResponse,
         AssignStaffRoleRequest,
+        ChangeStaffRolesRequest,
         ExternalAccountChange,
         HealthResponse,
+        InviteStaffRequest,
+        InviteStaffResponse,
+        InviteSteps,
+        PasswordLinkResponse,
         PolicyDecisionRequest,
         PolicyDecisionResponse,
         PrincipalId,
         ReadinessResponse,
         ResourceAction,
+        StaffAccount,
+        StaffAccounts,
+        StaffChangeReason,
         StaffExternalAccountRequest,
         StaffExternalAccountResponse,
+        StaffName,
+        StaffNames,
+        StaffRole,
         StaffRoleResponse,
+        StaffState,
+        StepResult,
         VerifyStaffSessionResponse
     )),
     modifiers(&BearerSecurity, &IdentityLicense)

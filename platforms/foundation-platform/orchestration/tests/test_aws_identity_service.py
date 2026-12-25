@@ -2,7 +2,6 @@
 first tokens are written by the setup task alone, the owner's first password and the admin token never reach the
 service, and nothing runs before the release's identity image (whose record mirrored Zitadel's images)."""
 
-import datetime
 import json
 import re
 import unittest
@@ -102,8 +101,10 @@ class IdentityOnAws(unittest.TestCase):
                           # The next run's own token and the login page's, new each period (contract identity.zitadel.token_months).
                           "${aws_secretsmanager_secret.identity_tokens.arn}"]},
             # The edge probe's sign-in check's member app (edge-probe.tf): public values, a plain parameter.
-            "StoreTheSignInProbe": {"sid": "StoreTheSignInProbe", "actions": ["ssm:PutParameter"],
-                                    "resources": ["${aws_ssm_parameter.identity_sign_in_probe.arn}"]}})
+            # The staff accounts screen's key (staff.tf InjectTheStaffRights).
+            "StoreTheSignInProbeAndTheStaffRights": {
+                "sid": "StoreTheSignInProbeAndTheStaffRights", "actions": ["ssm:PutParameter"],
+                "resources": ["${aws_ssm_parameter.identity_sign_in_probe.arn}", "${aws_ssm_parameter.identity_staff_rights.arn}"]}})
         writers = sorted(address for address, value in blocks() if "secretsmanager:PutSecretValue" in json.dumps(value))
         # The member import lane's run writes the restored copy's address, no identity secret (collect.tf HandTheCopiesOn).
         self.assertEqual(writers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.identity_setup",
@@ -125,24 +126,21 @@ class IdentityOnAws(unittest.TestCase):
                        "value": '${file("${local.identity_platform}/config/staff-grants.v1.json")}'},
                       body("local.identity_config_inputs"))
 
-    def test_every_staff_right_records_who_asked_who_approved_and_why(self) -> None:
+    def test_the_configuration_makes_the_first_administrator_and_changes_no_right_after(self) -> None:
+        zitadel = aws_stack.STACK.parent / "identity-zitadel"
         grants = json.loads((aws_stack.PLATFORM.parent / "identity-platform/config/staff-grants.v1.json")
                             .read_text(encoding="utf-8"))["grants"]
-        for grant in grants:
-            with self.subTest(grant=grant):
-                for person in ("who", "requested_by", "approved_by"):
-                    self.assertRegex(grant[person], r"^(owner|[0-9]{18,20})$")
-                asked, given = (datetime.date.fromisoformat(grant[day]) for day in ("requested_on", "granted_on"))
-                self.assertLessEqual(asked, given)
-                self.assertTrue(grant["reason"].strip())
-                if "recorded_on" in grant:  # written after the fact: it says so, and whether its approver confirmed it
-                    self.assertLess(given, datetime.date.fromisoformat(grant["recorded_on"]))
-                    self.assertTrue(grant["recorded_from"].strip())
-                    if grant["confirmed_on"] is not None:
-                        self.assertLessEqual(grant["recorded_on"], grant["confirmed_on"])
-                if grant["ended"] is not None:
-                    self.assertLessEqual(given, datetime.date.fromisoformat(grant["ended"]))
-                    self.assertTrue(grant["ended_reason"].strip())
+        self.assertEqual(grants, [{"who": "owner", "role": "Admin"}])
+        self.assertEqual(body("zitadel_user_grant.staff", zitadel)["lifecycle"][0]["ignore_changes"], ["${role_keys}"])
+        # What the console's staff accounts screen works with: a user manager of the staff organization alone, whose key
+        # the configuration writes and the staff task alone reads.
+        self.assertEqual(body("zitadel_org_member.staff_rights", zitadel)["roles"], ["ORG_USER_MANAGER"])
+        parameter = "${aws_ssm_parameter.identity_staff_rights.arn}"
+        self.assertEqual(body("aws_ssm_parameter.identity_staff_rights")["type"], "SecureString")
+        readers = sorted(address for address, value in blocks() if address.startswith("data.aws_iam_policy_document.")
+                         and "aws_ssm_parameter.identity_staff_rights" in json.dumps(value))
+        self.assertEqual(readers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.staff_execution"])
+        self.assertEqual(statements("data.aws_iam_policy_document.staff_execution")["InjectTheStaffRights"]["resources"], [parameter])
 
     def test_access_admits_only_its_zitadel_client(self) -> None:
         zitadel = aws_stack.STACK.parent / "identity-zitadel"

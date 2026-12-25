@@ -94,6 +94,11 @@ data "aws_iam_policy_document" "staff_execution" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = concat([data.aws_secretsmanager_secret.foundation_staff.arn, aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.identity_database.arn], local.staff_cutover_secrets)
   }
+  statement {
+    sid       = "InjectTheStaffRights"
+    actions   = ["ssm:GetParameters"]
+    resources = [aws_ssm_parameter.identity_staff_rights.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "staff_execution" {
@@ -165,10 +170,13 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "IDENTITY_API_BIND_ADDR", value = "127.0.0.1:${local.identity_service.api_port}" },
         { name = "IDENTITY_DATABASE_URL", value = "postgres://${local.identity.database.api}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.identity.database.name}?sslmode=require" },
         { name = "IDENTITY_ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
+        # Staff accounts are changed over Zitadel's private name.
+        { name = "IDENTITY_ZITADEL_INTERNAL_URL", value = local.identity_internal_url },
       ]
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.identity_database.arn}:api::" },
         { name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
+        { name = "IDENTITY_STAFF_DIRECTORY", valueFrom = aws_ssm_parameter.identity_staff_rights.arn },
       ]
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = merge(local.health_check, { command = local.health_commands["identity-api"], startPeriod = 30 })

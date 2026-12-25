@@ -7,6 +7,8 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::staff_accounts::Refusal;
+
 /// Published error envelope for Identity HTTP failures.
 #[derive(Serialize, ToSchema)]
 pub struct ApiErrorResponse {
@@ -25,7 +27,18 @@ pub enum ApiError {
     Conflict,
     NotFound,
     BadRequest,
-    Internal { correlation_id: Uuid },
+    /// A change of a staff account that is not made, by its reason's code.
+    StaffAccount {
+        status: StatusCode,
+        code: &'static str,
+        message: &'static str,
+    },
+    Unavailable {
+        correlation_id: Uuid,
+    },
+    Internal {
+        correlation_id: Uuid,
+    },
 }
 
 impl ApiError {
@@ -35,6 +48,37 @@ impl ApiError {
         let correlation_id = Uuid::now_v7();
         tracing::error!(%correlation_id, operation, %cause, "identity request failed");
         Self::Internal { correlation_id }
+    }
+}
+
+impl From<Refusal> for ApiError {
+    fn from(refusal: Refusal) -> Self {
+        let conflict = |code, message| Self::StaffAccount {
+            status: StatusCode::CONFLICT,
+            code,
+            message,
+        };
+        match refusal {
+            Refusal::Forbidden => Self::Forbidden,
+            Refusal::Invalid => Self::BadRequest,
+            Refusal::NotFound => Self::NotFound,
+            Refusal::Changed => conflict("changed", "The roles were changed since they were read."),
+            Refusal::LastAdmin => conflict(
+                "last_admin",
+                "Nobody else could do what this staff member may.",
+            ),
+            Refusal::AlreadyActive => {
+                conflict("already_active", "This person is a working staff member.")
+            }
+            Refusal::NotActive => {
+                conflict("not_active", "This person is not a working staff member.")
+            }
+            Refusal::Unavailable(cause) => {
+                let correlation_id = Uuid::now_v7();
+                tracing::error!(%correlation_id, %cause, "staff accounts are unavailable");
+                Self::Unavailable { correlation_id }
+            }
+        }
     }
 }
 
@@ -70,6 +114,17 @@ impl IntoResponse for ApiError {
                 "invalid_request",
                 "The request is invalid.",
                 None,
+            ),
+            Self::StaffAccount {
+                status,
+                code,
+                message,
+            } => (status, code, message, None),
+            Self::Unavailable { correlation_id } => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "unavailable",
+                "The login server or the record did not answer. Ask again.",
+                Some(correlation_id),
             ),
             Self::Internal { correlation_id } => (
                 StatusCode::INTERNAL_SERVER_ERROR,

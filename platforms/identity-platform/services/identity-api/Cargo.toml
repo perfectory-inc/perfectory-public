@@ -29,6 +29,7 @@ service-identity-application = { workspace = true }
 service-identity-domain = { workspace = true }
 service-identity-infrastructure = { workspace = true }
 sqlx = { workspace = true }
+thiserror = { workspace = true }
 staff-identity-application = { workspace = true }
 staff-identity-domain = { workspace = true }
 staff-identity-infrastructure = { workspace = true }

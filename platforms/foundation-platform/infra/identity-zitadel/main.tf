@@ -394,24 +394,25 @@ resource "zitadel_application_oidc" "console" {
   }
 }
 
-# What staff may do: the rows of staff-grants.v1.json that have not ended, one grant a person and project. The file is also
-# the record of who asked, who approved and why, so a right is given there and nowhere else. The owner holds the
-# platform's Admin role and the office verifier role, so the first reviewer and verifier exist without a hand step.
+# The first administrator (staff-grants.v1.json): let into the console and given its roles, so that somebody can give the
+# others theirs there. Made once: what a staff member may do is changed at the console (identity-api staff_accounts),
+# and a run of this changes no role back.
 locals {
-  staff_rights = [for grant in jsondecode(var.staff_grants).grants : grant if grant.ended == null]
-  staff_roles = {
-    platform = { for name, role in zitadel_project_role.member : name => role.role_key }
-    access   = { (local.access.role) = zitadel_project_role.access.role_key }
-  }
+  first_staff = { for grant in jsondecode(var.staff_grants).grants : grant.who => grant.role... }
+  first_grants = merge([for who, roles in local.first_staff : {
+    "${who}/platform" = { who = who, project_id = zitadel_project.platform.id, role_keys = [for role in roles : zitadel_project_role.member[role].role_key] }
+    "${who}/access"   = { who = who, project_id = zitadel_project.access.id, role_keys = [zitadel_project_role.access.role_key] }
+  }]...)
 }
 
 resource "zitadel_user_grant" "staff" {
-  for_each   = { for grant in local.staff_rights : "${grant.who}/${grant.project}" => grant... }
+  for_each   = local.first_grants
   org_id     = local.org_id
-  project_id = { platform = zitadel_project.platform.id, access = zitadel_project.access.id }[each.value[0].project]
-  user_id    = each.value[0].who == "owner" ? one(local.owner_ids) : each.value[0].who
-  role_keys  = [for grant in each.value : local.staff_roles[grant.project][grant.role]]
+  project_id = each.value.project_id
+  user_id    = each.value.who == "owner" ? one(local.owner_ids) : each.value.who
+  role_keys  = each.value.role_keys
   lifecycle {
+    ignore_changes = [role_keys]
     precondition {
       condition     = length(local.owner_ids) == 1
       error_message = local.owner_found
@@ -427,6 +428,69 @@ moved {
 moved {
   from = zitadel_user_grant.access_owner
   to   = zitadel_user_grant.staff["owner/access"]
+}
+
+# The first administrator's name as tokens and the console tell it: the others are given theirs when they are invited.
+resource "zitadel_user_metadata" "first_staff_name" {
+  org_id  = local.org_id
+  user_id = one(local.owner_ids)
+  key     = "staff_name"
+  value   = data.zitadel_human_user.owner.display_name
+  lifecycle {
+    enabled        = length(local.owner_ids) == 1
+    ignore_changes = [value]
+  }
+}
+
+# The console's staff accounts screen (identity-api staff_accounts): it lets people in and out and gives them their roles.
+# ORG_USER_MANAGER of the staff organization alone, the narrowest role that may; it cannot raise itself. It could set a
+# colleague's password, which identity-api never does and looks for every day (staff_accounts/daily.rs). Its tokens are
+# token_expires'; the configuration writes the current one to the parameter only the staff task reads.
+resource "zitadel_machine_user" "staff_rights" {
+  org_id            = local.org_id
+  user_name         = "staff-rights"
+  name              = "StaffRights"
+  access_token_type = "ACCESS_TOKEN_TYPE_BEARER"
+}
+
+resource "zitadel_org_member" "staff_rights" {
+  org_id  = local.org_id
+  user_id = zitadel_machine_user.staff_rights.id
+  roles   = ["ORG_USER_MANAGER"]
+}
+
+resource "zitadel_personal_access_token" "staff_rights" {
+  for_each        = local.token_expires
+  org_id          = local.org_id
+  user_id         = zitadel_machine_user.staff_rights.id
+  expiration_date = each.value
+}
+
+# Written to the staff rights parameter alone (infra/aws identity-config.tf).
+output "staff_rights" {
+  sensitive = true
+  value = {
+    token          = zitadel_personal_access_token.staff_rights[local.token_current].token
+    user           = zitadel_machine_user.staff_rights.id
+    organization   = local.org_id
+    access_project = zitadel_project.access.id
+    access_role    = zitadel_project_role.access.role_key
+    login_pages    = zitadel_machine_user.instance["login"].id
+  }
+}
+
+# What the staff's sign-in page says when a new password was asked for: a mail may not reach an address of another
+# company's, and an administrator can always give a link (the console's staff accounts screen). Login V2 has no Korean of
+# its own, so its English carries both.
+resource "zitadel_hosted_login_translation" "staff" {
+  org_id   = local.org_id
+  language = "en"
+  translations = jsonencode({
+    password = {
+      verify = { info = { passwordResetSent = "Please check your email. If no mail comes, ask an administrator for a link. 메일이 오지 않으면 관리자에게 링크를 받으세요." } }
+      set    = { codeSent = "A new code has been sent to your email address. If no mail comes, ask an administrator for a link. 메일이 오지 않으면 관리자에게 링크를 받으세요." }
+    }
+  })
 }
 
 # A staff member who lost their authenticator or is locked, back in by a line of the contract (identity.recoveries_reason

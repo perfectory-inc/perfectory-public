@@ -4,6 +4,8 @@ pub mod environment;
 mod error;
 mod openapi;
 mod routes;
+/// Staff accounts and their rights.
+pub mod staff_accounts;
 /// Production and test composition state.
 pub mod state;
 

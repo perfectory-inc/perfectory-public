@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::staff_accounts::{StaffAccounts, StaffDirectorySettings};
 use anyhow::{bail, Context};
 use async_trait::async_trait;
 use authorization_application::{
@@ -41,12 +42,14 @@ pub trait ReadinessProbe: Send + Sync {
     }
 }
 
-/// The use cases that change what a staff member holds: roles and external-account links.
+/// The use cases that change what a staff member holds: rights, data roles and external-account links.
 pub struct StaffAdministration {
     /// Grants a role to a staff member.
     pub assign_staff_role: Arc<AssignStaffRole>,
     /// Links or unlinks a source's account to a staff member.
     pub link_external_account: Arc<LinkStaffExternalAccount>,
+    /// Lets staff in and out and gives them their rights.
+    pub staff_accounts: Arc<StaffAccounts>,
 }
 
 /// Immutable application composition shared by all Identity routes.
@@ -55,6 +58,7 @@ pub struct AppState {
     pub(crate) revoke_staff_session: Arc<RevokeStaffSession>,
     pub(crate) assign_staff_role: Arc<AssignStaffRole>,
     pub(crate) link_external_account: Arc<LinkStaffExternalAccount>,
+    pub(crate) staff_accounts: Arc<StaffAccounts>,
     pub(crate) evaluate_access: EvaluateAccess,
     pub(crate) service_credential_verifier: Arc<dyn ServiceCredentialVerifier>,
     pub(crate) authorize_service_call: Arc<AuthorizeServiceCall>,
@@ -79,6 +83,7 @@ impl AppState {
             revoke_staff_session,
             assign_staff_role: staff_administration.assign_staff_role,
             link_external_account: staff_administration.link_external_account,
+            staff_accounts: staff_administration.staff_accounts,
             evaluate_access,
             service_credential_verifier,
             authorize_service_call,
@@ -139,6 +144,14 @@ impl AppState {
         let link_external_account = Arc::new(LinkStaffExternalAccount::new(Arc::new(
             PgExternalAccountLinkUnitOfWork::new(pool.clone()),
         )));
+        let staff_accounts = Arc::new(StaffAccounts::new(
+            &config.zitadel_internal_url,
+            &config.zitadel_issuer_url,
+            &config.audience,
+            config.staff_directory,
+            pool.clone(),
+        )?);
+        tokio::spawn(Arc::clone(&staff_accounts).look_daily());
         let service_reader = Arc::new(PgServicePrincipalCapabilityReader::new(pool.clone()));
         let service_credential_verifier = Arc::new(ZitadelMachineTokenVerifier::new(
             &config.zitadel_issuer_url,
@@ -155,6 +168,7 @@ impl AppState {
             StaffAdministration {
                 assign_staff_role,
                 link_external_account,
+                staff_accounts,
             },
             EvaluateAccess::new(),
             service_credential_verifier,
@@ -256,6 +270,8 @@ pub struct ProductionConfig {
     database_url: String,
     zitadel_issuer_url: String,
     audience: String,
+    zitadel_internal_url: String,
+    staff_directory: StaffDirectorySettings,
     bootstrap_admin: Option<BootstrapAdminConfig>,
 }
 
@@ -276,11 +292,24 @@ impl ProductionConfig {
             lookup("IDENTITY_ZITADEL_ISSUER_URL"),
         )?)?;
         let audience = required_value("IDENTITY_API_AUDIENCE", lookup("IDENTITY_API_AUDIENCE"))?;
+        let zitadel_internal_url = required_value(
+            "IDENTITY_ZITADEL_INTERNAL_URL",
+            lookup("IDENTITY_ZITADEL_INTERNAL_URL"),
+        )?;
+        let staff_directory = required_value(
+            "IDENTITY_STAFF_DIRECTORY",
+            lookup("IDENTITY_STAFF_DIRECTORY"),
+        )?;
+        // Its cause could quote the token, so it is not kept.
+        let staff_directory = serde_json::from_str(&staff_directory)
+            .map_err(|_| anyhow::anyhow!("IDENTITY_STAFF_DIRECTORY is invalid"))?;
         let bootstrap_admin = bootstrap_from_lookup(&lookup)?;
         Ok(Self {
             database_url,
             zitadel_issuer_url,
             audience,
+            zitadel_internal_url,
+            staff_directory,
             bootstrap_admin,
         })
     }
@@ -343,6 +372,9 @@ mod tests {
 
     use super::ProductionConfig;
 
+    const STAFF_DIRECTORY: &str = r#"{"token": "synthetic", "user": "1", "organization": "2",
+        "access_project": "3", "access_role": "staff", "login_pages": "4"}"#;
+
     #[test]
     fn production_config_requires_final_identity_wiring_names() {
         let values = HashMap::from([
@@ -363,6 +395,32 @@ mod tests {
     }
 
     #[test]
+    fn a_staff_directory_that_is_not_whole_is_refused_without_its_token() {
+        let values = HashMap::from([
+            ("IDENTITY_DATABASE_URL", "postgres://identity-secret"),
+            (
+                "IDENTITY_ZITADEL_ISSUER_URL",
+                "https://identity.example.test",
+            ),
+            ("IDENTITY_API_AUDIENCE", "identity-api"),
+            (
+                "IDENTITY_ZITADEL_INTERNAL_URL",
+                "http://identity.invalid:8080",
+            ),
+            (
+                "IDENTITY_STAFF_DIRECTORY",
+                r#"{"token": "synthetic-token"}"#,
+            ),
+        ]);
+        let error = ProductionConfig::from_lookup(|name| values.get(name).map(ToString::to_string))
+            .err()
+            .map(|error| format!("{error:?}"))
+            .unwrap_or_default();
+        assert!(error.contains("IDENTITY_STAFF_DIRECTORY"), "{error}");
+        assert!(!error.contains("synthetic-token"));
+    }
+
+    #[test]
     fn production_config_accepts_absent_or_complete_bootstrap_but_rejects_partial() {
         let base = HashMap::from([
             ("IDENTITY_DATABASE_URL", "postgres://identity-secret"),
@@ -371,6 +429,11 @@ mod tests {
                 "https://identity.example.test",
             ),
             ("IDENTITY_API_AUDIENCE", "identity-api"),
+            (
+                "IDENTITY_ZITADEL_INTERNAL_URL",
+                "http://identity.invalid:8080",
+            ),
+            ("IDENTITY_STAFF_DIRECTORY", STAFF_DIRECTORY),
         ]);
         let without_bootstrap =
             ProductionConfig::from_lookup(|name| base.get(name).map(ToString::to_string));
@@ -405,6 +468,11 @@ mod tests {
                 ("IDENTITY_DATABASE_URL", "postgres://identity-secret"),
                 ("IDENTITY_ZITADEL_ISSUER_URL", issuer),
                 ("IDENTITY_API_AUDIENCE", "identity-api"),
+                (
+                    "IDENTITY_ZITADEL_INTERNAL_URL",
+                    "http://identity.invalid:8080",
+                ),
+                ("IDENTITY_STAFF_DIRECTORY", STAFF_DIRECTORY),
             ]);
 
             assert!(
@@ -422,6 +490,11 @@ mod tests {
                 ("IDENTITY_DATABASE_URL", "postgres://identity-secret"),
                 ("IDENTITY_ZITADEL_ISSUER_URL", issuer),
                 ("IDENTITY_API_AUDIENCE", "identity-api"),
+                (
+                    "IDENTITY_ZITADEL_INTERNAL_URL",
+                    "http://identity.invalid:8080",
+                ),
+                ("IDENTITY_STAFF_DIRECTORY", STAFF_DIRECTORY),
             ]);
 
             assert!(

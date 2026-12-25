@@ -33,6 +33,8 @@ pub struct VerifiedStaffContext {
 pub struct VerifyStaffSessionOutput {
     /// Trusted staff authorization context.
     pub context: VerifiedStaffContext,
+    /// The staff member's number at the login server.
+    pub subject: String,
     /// Staff email address from the loaded Identity profile.
     pub email: String,
     /// Staff display name from the loaded Identity profile.
@@ -116,6 +118,7 @@ impl VerifyStaffSession {
                 staff_id: staff.id,
                 roles,
             },
+            subject: claims.subject,
             email: staff.email,
             display_name: staff.display_name,
             expires_at: claims.expires_at,

@@ -44,6 +44,7 @@ impl Tokens for TestTokens {
         Ok(VerifiedMember {
             subject: token.to_owned(),
             roles,
+            staff_name: None,
         })
     }
 }

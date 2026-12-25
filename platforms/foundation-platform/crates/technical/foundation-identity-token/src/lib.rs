@@ -109,6 +109,10 @@ pub struct VerifiedMember {
         deserialize_with = "role_keys"
     )]
     pub roles: std::collections::BTreeSet<String>,
+    /// A staff member's name as an administrator gave it (identity-platform `infra/zitadel/actions/principal-kind.js`);
+    /// a member's token has none.
+    #[serde(default)]
+    pub staff_name: Option<String>,
 }
 
 // The claim's values (the orgs a role is granted in) are not read, only its keys.

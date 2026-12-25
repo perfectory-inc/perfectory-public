@@ -125,7 +125,7 @@ services:
         tofu apply -input=false -no-color -auto-approve -target=zitadel_org.members -target=zitadel_personal_access_token.member_link -target=zitadel_personal_access_token.member_sign_in
         tofu apply -input=false -no-color -auto-approve -exclude=terraform_data.console_sign_in_proof -exclude=terraform_data.smtp_test
         tofu output -json results > /results/results.json; tofu output -json member_link > /results/member_link.json
-        tofu output -json member_import > /results/member_import.json
+        tofu output -json member_import > /results/member_import.json; tofu output -json staff_rights > /results/staff_rights.json
 
   login:
     <<: *service
@@ -158,17 +158,21 @@ services:
     entrypoint: [/usr/local/bin/gongzzang-migrate]
     environment: { DATABASE_URL: "postgres://gongzzang_migrator:${SECRET}@db:5432/${GONGZZANG_DB}?sslmode=require" }
 
-  # The staff service is one task: its three containers meet on the loopback.
+  # The staff service is one task: its three containers meet on the loopback. Its identity API is open to this machine too,
+  # for the calls whose screens are not there yet (staff.spec.ts).
   identity-api:
     <<: *service
     image: e2e-identity:local
+    ports: ["127.0.0.1:18082:18082"]
     environment:
       <<: *trust
-      IDENTITY_API_BIND_ADDR: 127.0.0.1:18082
+      IDENTITY_API_BIND_ADDR: 0.0.0.0:18082
       IDENTITY_DATABASE_URL: postgres://identity_api@db:5432/identity?sslmode=require
       PGPASSWORD: ${SECRET:?run.sh sets it}
       IDENTITY_ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
       IDENTITY_API_AUDIENCE: ${PROJECT_ID:-}
+      IDENTITY_ZITADEL_INTERNAL_URL: http://zitadel:8080
+      IDENTITY_STAFF_DIRECTORY: ${STAFF_RIGHTS:?run.sh sets it}
       # Production's first staff member came by the ledger's move; an empty ledger takes its first one from here.
       IDENTITY_BOOTSTRAP_ADMIN_ZITADEL_SUBJECT: ${OWNER_SUBJECT:-}
       IDENTITY_BOOTSTRAP_ADMIN_EMAIL: ${STAFF_LOGIN}

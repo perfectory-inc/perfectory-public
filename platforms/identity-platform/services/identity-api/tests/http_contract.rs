@@ -15,6 +15,7 @@ use axum::http::{header, Method, Request, StatusCode};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use chrono::{Duration, TimeZone, Utc};
+use identity_api::staff_accounts::StaffAccounts;
 use identity_api::state::{AppState, ReadinessProbe, StaffAdministration};
 use identity_api::{openapi_document, router};
 use identity_contracts::{
@@ -72,6 +73,20 @@ async fn protected_routes_require_a_well_formed_bearer_header() -> Result<(), Bo
             "/identity/v1/policy/decisions",
             Some(policy_body()),
         ),
+        (Method::GET, "/identity/v1/staff-accounts", None),
+        (Method::POST, "/identity/v1/staff-accounts", None),
+        (Method::PUT, "/identity/v1/staff-accounts/7/roles", None),
+        (
+            Method::POST,
+            "/identity/v1/staff-accounts/7/deactivate",
+            None,
+        ),
+        (
+            Method::POST,
+            "/identity/v1/staff-accounts/7/password-link",
+            None,
+        ),
+        (Method::GET, "/identity/v1/staff-names?ids=7", None),
     ] {
         for authorization in [
             None,
@@ -567,6 +582,109 @@ fn openapi_declares_header_bearer_security_without_credential_request_fields(
     Ok(())
 }
 
+/// A login server with one working operator and one working administrator, neither of whom `ListUsers` leaves out.
+async fn login_server() -> MockServer {
+    let person = |id: &str, name: &str| {
+        json!({"userId": id, "state": "USER_STATE_ACTIVE", "human": {"profile": {"displayName": name},
+            "email": {"email": format!("{id}@example.invalid")}, "passwordChanged": "2026-12-01T00:00:00Z"}})
+    };
+    let grant = |user: &str, project: &str, role: &str| {
+        json!({"id": format!("{user}-{project}"), "user": {"id": user}, "project": {"id": project},
+            "state": "STATE_ACTIVE", "roles": [{"key": role}]})
+    };
+    let server = MockServer::start().await;
+    for (called, answer) in [
+        (
+            "/zitadel.user.v2.UserService/ListUsers",
+            json!({"details": {"totalResult": "2"},
+                "result": [person("staff-user", "합성 직원"), person("staff-admin", "합성 관리자")]}),
+        ),
+        (
+            "/zitadel.authorization.v2.AuthorizationService/ListAuthorizations",
+            json!({"pagination": {"totalResult": "4"}, "authorizations": [
+                grant("staff-user", "3", "staff"), grant("staff-user", "5", "Operator"),
+                grant("staff-admin", "3", "staff"), grant("staff-admin", "5", "Admin")]}),
+        ),
+        (
+            "/zitadel.user.v2.UserService/ListUserMetadata",
+            json!({"metadata": [{"key": "staff_name", "value": "7KeA7J2AIOydtOumhA=="}]}),
+        ),
+    ] {
+        Mock::given(method("POST"))
+            .and(path(called))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .mount(&server)
+            .await;
+    }
+    server
+}
+
+#[tokio::test]
+async fn only_a_working_administrator_reads_or_changes_staff_accounts() -> Result<(), Box<dyn Error>>
+{
+    let zitadel = login_server().await;
+    let app = harness(true, true, staff_accounts(&zitadel.uri())).app;
+    let ask = |who: &'static str, body: Option<Value>| {
+        let method = if body.is_some() {
+            Method::POST
+        } else {
+            Method::GET
+        };
+        send(
+            &app,
+            method,
+            "/identity/v1/staff-accounts",
+            Some(bearer(Some("staff"), who)),
+            body,
+            &[],
+        )
+    };
+    let listed = ask("staff-user", None).await?;
+    assert_eq!(listed.status, StatusCode::FORBIDDEN);
+    // An administrator gets as far as the record, which does not answer: nothing is changed without it.
+    let listed = ask("staff-admin", None).await?;
+    assert_eq!(listed.status, StatusCode::SERVICE_UNAVAILABLE);
+    let invited = ask(
+        "staff-admin",
+        Some(json!({"email": "new@example.invalid", "name": "합성", "roles": ["Operator"], "reason": "시험"})),
+    )
+    .await?;
+    assert_eq!(invited.status, StatusCode::SERVICE_UNAVAILABLE);
+    let calls = zitadel.received_requests().await.unwrap_or_default();
+    assert!(calls.iter().all(|call| call.url.path().contains("/List")));
+    Ok(())
+}
+
+#[tokio::test]
+async fn staff_names_are_for_anybody_of_the_staff() -> Result<(), Box<dyn Error>> {
+    let zitadel = login_server().await;
+    let app = harness(true, true, staff_accounts(&zitadel.uri())).app;
+    for (ids, status) in [
+        ("12,34", StatusCode::OK),
+        ("12,name", StatusCode::BAD_REQUEST),
+        ("", StatusCode::BAD_REQUEST),
+    ] {
+        let answer = send(
+            &app,
+            Method::GET,
+            &format!("/identity/v1/staff-names?ids={ids}"),
+            Some(bearer(Some("staff"), "staff-user")),
+            None,
+            &[],
+        )
+        .await?;
+        assert_eq!(answer.status, status, "{ids}");
+        if status == StatusCode::OK {
+            // The name an administrator gave, not the profile's.
+            assert_eq!(
+                serde_json::from_slice::<Value>(&answer.body)?["items"][0]["name"],
+                "지은 이름"
+            );
+        }
+    }
+    Ok(())
+}
+
 struct Harness {
     app: axum::Router,
     events: Arc<Mutex<Vec<&'static str>>>,
@@ -577,6 +695,36 @@ fn test_harness(database_ready: bool) -> Harness {
 }
 
 fn test_harness_with_readiness(database_ready: bool, issuer_ready: bool) -> Harness {
+    harness(
+        database_ready,
+        issuer_ready,
+        staff_accounts("http://identity.invalid"),
+    )
+}
+
+/// Staff accounts over the Zitadel at `url`, and a record nobody answers for.
+fn staff_accounts(url: &str) -> Arc<StaffAccounts> {
+    let settings = json!({"token": "synthetic", "user": "1", "organization": "2", "access_project": "3",
+        "access_role": "staff", "login_pages": "4"});
+    let made = serde_json::from_value(settings)
+        .map_err(Into::into)
+        .and_then(|settings| {
+            let pool = sqlx::postgres::PgPoolOptions::new()
+                .acquire_timeout(std::time::Duration::from_millis(200))
+                .connect_lazy("postgres://nobody@127.0.0.1:1/identity")?;
+            StaffAccounts::new(url, "https://identity.example.test", "5", settings, pool)
+        });
+    match made {
+        Ok(accounts) => Arc::new(accounts),
+        Err(error) => unreachable!("synthetic staff accounts: {error}"),
+    }
+}
+
+fn harness(
+    database_ready: bool,
+    issuer_ready: bool,
+    staff_accounts: Arc<StaffAccounts>,
+) -> Harness {
     let events = Arc::new(Mutex::new(Vec::new()));
     let staff_repository = Arc::new(FakeStaffRepository);
     let session_uow = Arc::new(FakeSessionUnitOfWork {
@@ -610,6 +758,7 @@ fn test_harness_with_readiness(database_ready: bool, issuer_ready: bool) -> Harn
         StaffAdministration {
             assign_staff_role: assign,
             link_external_account: link,
+            staff_accounts,
         },
         EvaluateAccess::new(),
         Arc::new(FakeServiceVerifier {
@@ -660,6 +809,7 @@ fn real_verifier_harness(issuer: &str) -> Harness {
         StaffAdministration {
             assign_staff_role: assign,
             link_external_account: link,
+            staff_accounts: staff_accounts("http://identity.invalid"),
         },
         EvaluateAccess::new(),
         service_verifier,

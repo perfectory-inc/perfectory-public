@@ -1,7 +1,10 @@
 GRANT USAGE ON SCHEMA identity TO :"identity_api_role";
 REVOKE UPDATE ON identity.staff FROM :"identity_api_role";
 GRANT SELECT, INSERT ON identity.staff TO :"identity_api_role";
-GRANT SELECT, INSERT ON identity.staff_role TO :"identity_api_role";
+-- A staff member who is let out loses their data roles too; the audit event says which they held.
+GRANT SELECT, INSERT, DELETE ON identity.staff_role TO :"identity_api_role";
+-- Every right given or taken is an append-only record: no UPDATE, no DELETE.
+GRANT SELECT, INSERT ON identity.audit_event TO :"identity_api_role";
 -- External-account links are an append-only record: no UPDATE, no DELETE.
 GRANT SELECT, INSERT ON identity.staff_external_account TO :"identity_api_role";
 GRANT SELECT, INSERT, UPDATE ON identity.staff_session TO :"identity_api_role";

@@ -396,6 +396,8 @@ impl Staff {
 pub struct StaffMember {
     /// The staff member's Zitadel user number.
     pub staff_id: String,
+    /// Their name as an administrator gave it, for what is told to somebody else; none until one did.
+    pub staff_name: Option<String>,
 }
 
 impl sealed::Sealed for Staff {}
@@ -408,10 +410,16 @@ impl Door for Staff {
         request: &Parts,
         identities: &Identities,
     ) -> Result<StaffMember, Problem> {
-        let VerifiedMember { subject, roles } =
-            verified(request, identities.staff_tokens.as_deref()).await?;
+        let VerifiedMember {
+            subject,
+            roles,
+            staff_name,
+        } = verified(request, identities.staff_tokens.as_deref()).await?;
         if self.roles.iter().any(|role| roles.contains(role)) {
-            Ok(StaffMember { staff_id: subject })
+            Ok(StaffMember {
+                staff_id: subject,
+                staff_name,
+            })
         } else {
             Err(Problem::new(
                 StatusCode::FORBIDDEN,

@@ -2,11 +2,12 @@
 
 pub mod policy;
 pub mod staff;
+pub mod staff_accounts;
 
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -31,6 +32,23 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/identity/v1/staff/{staff_id}/external-accounts",
             post(staff::change_external_account),
         )
+        .route(
+            "/identity/v1/staff-accounts",
+            get(staff_accounts::list).post(staff_accounts::invite),
+        )
+        .route(
+            "/identity/v1/staff-accounts/{user_id}/roles",
+            put(staff_accounts::change_roles),
+        )
+        .route(
+            "/identity/v1/staff-accounts/{user_id}/deactivate",
+            post(staff_accounts::deactivate),
+        )
+        .route(
+            "/identity/v1/staff-accounts/{user_id}/password-link",
+            post(staff_accounts::password_link),
+        )
+        .route("/identity/v1/staff-names", get(staff_accounts::names))
         .route("/identity/v1/policy/decisions", post(policy::decide))
         .route("/healthz", get(live))
         .route("/readyz", get(ready))

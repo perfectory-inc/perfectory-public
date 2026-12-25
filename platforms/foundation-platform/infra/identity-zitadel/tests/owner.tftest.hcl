@@ -115,8 +115,8 @@ run "the_owner_is_found_at_the_org_domain" {
     error_message = "the Access grant goes to the owner"
   }
   assert {
-    condition     = zitadel_user_grant.staff["owner/platform"].user_id == "999999999999999999" && contains(zitadel_user_grant.staff["owner/platform"].role_keys, "Admin") && contains(zitadel_user_grant.staff["owner/platform"].role_keys, "BrokerVerifier")
-    error_message = "the owner holds the platform's Admin role and the office verifier role, the first listing reviewer and office verifier"
+    condition     = zitadel_user_grant.staff["owner/platform"].user_id == "999999999999999999" && contains(zitadel_user_grant.staff["owner/platform"].role_keys, "Admin")
+    error_message = "the owner holds the platform's Admin role, the first who may give the others theirs"
   }
   assert {
     condition     = alltrue([for app in zitadel_application_oidc.console : app.access_token_role_assertion])
@@ -396,22 +396,19 @@ run "a_year_ends_inside_a_tokens_life" {
   }
 }
 
-# A colleague is given one right, and one that ended is no grant; a role no project has stops the plan.
-run "a_right_is_a_row_that_has_not_ended" {
+# The first administrator is let in and given their role; what the console changed after is not this run's to change.
+run "the_first_administrator_is_made" {
   command = plan
   override_data {
     target = data.zitadel_human_users.owner_setup
     values = { user_ids = ["999999999999999999"] }
   }
-  variables {
-    staff_grants = jsonencode({ grants = [
-      { who = "999999999999999998", project = "platform", role = "Operator", ended = null },
-      { who = "999999999999999998", project = "platform", role = "Admin", ended = "2027-01-02" },
-      { who = "999999999999999998", project = "access", role = "staff", ended = "2027-01-02" },
-    ] })
+  assert {
+    condition     = keys(zitadel_user_grant.staff) == ["owner/access", "owner/platform"] && zitadel_user_grant.staff["owner/platform"].role_keys == toset(["Admin"]) && zitadel_user_grant.staff["owner/access"].role_keys == toset(["staff"])
+    error_message = "the file names the first administrator alone: their role and the console"
   }
   assert {
-    condition     = keys(zitadel_user_grant.staff) == ["999999999999999998/platform"] && zitadel_user_grant.staff["999999999999999998/platform"].user_id == "999999999999999998" && zitadel_user_grant.staff["999999999999999998/platform"].role_keys == toset(["Operator"])
-    error_message = "a colleague holds what their open rows say, and nothing more"
+    condition     = zitadel_org_member.staff_rights.roles == toset(["ORG_USER_MANAGER"]) && keys(zitadel_personal_access_token.staff_rights) == ["12161", "12162"]
+    error_message = "the console's key manages the staff organization's users and nothing else, and its tokens overlap"
   }
 }

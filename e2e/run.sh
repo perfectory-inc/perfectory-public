@@ -33,7 +33,7 @@ for name in zitadel zitadel-login; do
   name_image "$name" "$reference"
 done
 # What only the sign-in's configuration makes, until it has.
-export LOGIN_TOKEN=none MEMBER_IMPORT_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none CONSOLE_CLIENT_SECRET=none
+export LOGIN_TOKEN=none MEMBER_IMPORT_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none CONSOLE_CLIENT_SECRET=none STAFF_RIGHTS=none
 REGION="$(contract .region)"
 MEMBER_KEYS_BUCKET="$(contract .member_api.contact_keys.bucket)"
 MEMBER_PAPERS_BUCKET="$(contract .member_api.papers.bucket)"
@@ -154,7 +154,8 @@ TF_VAR_admin_token="$(tr -d '\n' <"$RUN/tokens/admin")"
   TF_VAR_synthetic_members="$(contract '.identity.synthetic_members | tojson')"
   TF_VAR_console_applications="$(<"$config/staff-console-applications.v1.json")"
   TF_VAR_member_applications="$(<"$config/member-applications.v1.json")"
-  TF_VAR_staff_grants="$(<"$config/staff-grants.v1.json")"
+  # The one staff member of this stack verifies offices too, which production's was given at the console.
+  TF_VAR_staff_grants="$(jq '.grants += [{who: "owner", role: "BrokerVerifier"}]' "$config/staff-grants.v1.json")"
   TF_VAR_login_policy="$(<"$config/staff-login-policy.v1.json")"
   TF_VAR_member_login_policy="$(<"$config/member-login-policy.v1.json")"
   TF_VAR_principal_policy="$(<"$config/workload-principal-policy.v1.json")"
@@ -181,8 +182,9 @@ MEMBER_IMPORT_TOKEN="$(jq -er .token "$RUN/results/member_import.json")"
 SIGN_IN_TOKEN="$(link sign_in_token)"
 SIGN_IN_CLIENTS="$(link sign_in_clients)"
 SYNTHETIC="$(link synthetic)"
+STAFF_RIGHTS="$(<"$RUN/results/staff_rights.json")"
 export PROJECT_ID OWNER_SUBJECT STAFF_ORG_ID MEMBER_ORG_ID MEMBER_API_AUDIENCE LISTING_API_AUDIENCE GONGZZANG_AUDIENCE \
-  CONSOLE_CLIENT_ID CONSOLE_CLIENT_SECRET GONGZZANG_CLIENT_ID MEMBER_IMPORT_TOKEN MEMBER_LINK_TOKEN SIGN_IN_TOKEN SIGN_IN_CLIENTS SYNTHETIC
+  CONSOLE_CLIENT_ID CONSOLE_CLIENT_SECRET GONGZZANG_CLIENT_ID MEMBER_IMPORT_TOKEN MEMBER_LINK_TOKEN SIGN_IN_TOKEN SIGN_IN_CLIENTS SYNTHETIC STAFF_RIGHTS
 
 echo "== services"
 MEMBER_LOGIN="$(contract .identity.synthetic_members.load.username_prefix)1"; export MEMBER_LOGIN
@@ -262,6 +264,27 @@ wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
 EDGE_NAMES="$(compose config --format json | jq -er '.services.edge.networks.default.aliases | join(",")')"; export EDGE_NAMES
 sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 ${EDGE_NAMES//,/ }"
 (cd "$here" && pnpm test)
+echo "== staff rights"
+# Every change has its two rows and none failed, and no link's code is in a row or a log.
+staff_rows="$(old_members -d identity <<'SQL'
+SELECT string_agg(format('%s %s %s', action, result, rows), E'\n' ORDER BY action, result) FROM (
+  SELECT action, result, count(*) AS rows FROM identity.audit_event WHERE object_type = 'staff_account' GROUP BY 1, 2) told;
+SQL
+)"
+echo "$staff_rows"
+for change in 'invite %s 3' 'roles %s 1' 'password_link %s 1' 'deactivate %s 1'; do
+  for result in requested succeeded; do grep -qxF "staff.${change/\%s/$result}" <<<"$staff_rows"; done
+done
+if grep -q failed <<<"$staff_rows"; then exit 1; fi
+[[ "$(old_members -d identity <<<"SELECT count(*) FROM identity.audit_event told WHERE told::text ~ 'code=|example\.test'")" == 0 ]]
+if compose logs identity-api | grep -E 'code=|differ'; then exit 1; fi
+# A run of the configuration after it leaves the rights the console gave.
+rights() { at "$ISSUER_HOST" /zitadel.authorization.v2.AuthorizationService/ListAuthorizations --header "Authorization: Bearer $TF_VAR_admin_token" --json '{}' |
+  jq -c '[.authorizations[] | [.user.id, .project.id, .state, ([.roles[]?.key] | sort)]] | sort'; }
+given="$(rights)"
+once "${passed[@]}" identity-config
+[[ "$(rights)" == "$given" ]]
+
 kept_as argon2id  # each member signed in with the old password, which the login server then keeps its own way
 
 echo "== the daily standing run"
