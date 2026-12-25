@@ -19,7 +19,7 @@ const TODAY: &str = "(now() AT TIME ZONE 'Asia/Seoul')::date";
 
 /// A listing's [`Card`], of `listing.offer f`.
 const CARD: &str = "f.handled_by, f.visibility <> 'public' AS not_public, f.category, f.price_krw::bigint AS price_krw, \
-     f.area_m2 AS land_area_m2, f.floor_area_m2 AS building_area_m2, f.address, f.photo";
+     f.area_m2 AS land_area_m2, f.floor_area_m2 AS building_area_m2, f.address, f.photo, f.hoists";
 
 /// 의뢰하기 전에 회원이 보는 것.
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -916,6 +916,8 @@ pub struct DealCandidate {
     /// 카드.
     #[sqlx(flatten)]
     pub card: Card,
+    /// 맨 앞 필지에 나와 있는 다른 매물의 수. 누구나 보는 것과 보낼 수 있는 것만 센다.
+    pub others_on_parcel: i64,
     /// 이 의뢰에 이미 보냈고 거두지 않았다.
     pub sent: bool,
     /// 회원의 답.
@@ -951,7 +953,7 @@ pub async fn candidates(
         ),
     );
     sqlx::query_as(&format!(
-        "SELECT f.listing_id, {CARD}, coalesce(o.sent, false) AS sent, CASE WHEN o.sent THEN o.answer END AS answer \
+        "SELECT f.listing_id, {CARD}, f.others_on_parcel, coalesce(o.sent, false) AS sent, CASE WHEN o.sent THEN o.answer END AS answer \
          FROM member.deal_request r CROSS JOIN listing.offer f \
          LEFT JOIN member.deal_offer o ON o.request_id = r.request_id AND o.listing_id = f.listing_id \
          WHERE r.request_id = $1 AND f.deal_type = 'sale' AND ($5::text IS NULL OR f.handled_by = $5) AND ($3::uuid IS NULL OR f.listing_id < $3) \
