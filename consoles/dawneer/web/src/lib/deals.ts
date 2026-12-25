@@ -209,6 +209,8 @@ function whatText(
       return "조건을 고쳤습니다";
     case "assigned":
       return said.to && said.to !== actor ? `맡은 사람이 바뀌었습니다 · ${staffName(said.to)}` : "맡았습니다";
+    case "unassigned":
+      return "맡은 사람이 없어졌습니다";
     case "called":
       return said.reached ? "통화했습니다" : "전화를 받지 않았습니다";
     case "sent":

@@ -242,6 +242,24 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
     // Members' requests for help buying: the list, one opened with the listings that may be sent, its member's contact,
     // a listing sent, what an agent does, and who lists a listing the member left to them.
     (Method::GET, &[Literal("staff"), Literal("deal-requests")]),
+    // How many each agent has, and those of one who goes given back to no one.
+    (
+        Method::GET,
+        &[
+            Literal("staff"),
+            Literal("deal-requests"),
+            Literal("assignees"),
+        ],
+    ),
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("deal-assignees"),
+            AccountId,
+            Literal("release"),
+        ],
+    ),
     (
         Method::GET,
         &[Literal("staff"), Literal("deal-requests"), Uuid],
@@ -668,6 +686,18 @@ mod tests {
         assert!(!member_allowed(&Method::POST, "staff/inquiries/abc123"));
         assert!(member_allowed(&Method::GET, "staff/deal-requests"));
         assert!(!member_allowed(&Method::POST, "staff/deal-requests"));
+        assert!(member_allowed(
+            &Method::GET,
+            "staff/deal-requests/assignees"
+        ));
+        assert!(member_allowed(
+            &Method::POST,
+            "staff/deal-assignees/123/release"
+        ));
+        assert!(!member_allowed(
+            &Method::POST,
+            "staff/deal-assignees/../release"
+        ));
         let deal = format!("staff/deal-requests/{member}");
         for (method, rest) in [
             (Method::GET, ""),

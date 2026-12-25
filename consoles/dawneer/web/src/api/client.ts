@@ -1109,6 +1109,22 @@ export class DawneerClient {
 		);
 	}
 
+	/** How many requests that go on each staff member has; who has none is not there. */
+	dealAssignees(): Promise<MemberComponents["schemas"]["DealAssignee"][]> {
+		return this.call("staff/deal-requests/assignees", {}, "member");
+	}
+
+	/** Leaves the requests a staff member has to no one, for another to take. Asking again is harmless. */
+	releaseDeals(
+		userId: string,
+	): Promise<MemberComponents["schemas"]["DealsReleased"]> {
+		return this.call(
+			`staff/deal-assignees/${encodeURIComponent(userId)}/release`,
+			{ method: "POST" },
+			"member",
+		);
+	}
+
 	/** Gives a staff member another name; their tokens carry it from the next one on. */
 	renameStaff(
 		userId: string,
