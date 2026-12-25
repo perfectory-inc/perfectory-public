@@ -146,11 +146,14 @@ const FIELDS: [Field; 8] = [
     Field::Item,
 ];
 
+/// A value read but not surely: its field, the reader's confidence, and whether what is known of it speaks against it.
+pub type Unsure = (Field, Option<f32>, bool);
+
 /// Reads the synthetic certificate now, keeping nothing: the fields not read, and those read but not surely.
 ///
 /// # Errors
 /// The certificate does not open, or the reader does not answer.
-pub async fn read_afresh(state: &AppState) -> anyhow::Result<(Vec<Field>, Vec<Field>)> {
+pub async fn read_afresh(state: &AppState) -> anyhow::Result<(Vec<Field>, Vec<Unsure>)> {
     let opened = state
         .papers
         .opener
@@ -160,9 +163,13 @@ pub async fn read_afresh(state: &AppState) -> anyhow::Result<(Vec<Field>, Vec<Fi
     let paper = state.papers.mask(opened.pages, false).await?;
     let read = document::read::values(CERTIFICATE.kind, &paper);
     let not_read = |field: &Field| read.of(*field).next().is_none();
+    let floor = state.queries.certificate_confidence_floor;
+    let unsure = read.values.iter().filter(|value| value.is_unsure(floor));
     Ok((
         FIELDS.into_iter().filter(not_read).collect(),
-        read.unsure(state.queries.certificate_confidence_floor),
+        unsure
+            .map(|value| (value.field, value.confidence, value.doubtful))
+            .collect(),
     ))
 }
 

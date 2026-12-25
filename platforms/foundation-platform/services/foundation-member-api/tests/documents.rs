@@ -881,7 +881,10 @@ async fn a_start_sends_synthetic_papers_and_a_claim_a_members_way_and_starts_do_
         // Read whole; its business's number, made up, has no check digit.
         assert_eq!(
             paper_check::read_afresh(&rig.state).await?,
-            (Vec::new(), vec![document::Field::RegistrationNumber])
+            (
+                Vec::new(),
+                vec![(document::Field::RegistrationNumber, Some(99.0), true)]
+            )
         );
         // Asked of the number the certificate reads, it does not answer; then it holds no such business.
         office.says("0000000001", None);

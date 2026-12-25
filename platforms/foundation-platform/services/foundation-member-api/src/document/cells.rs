@@ -61,23 +61,22 @@ pub struct Written<'a> {
 pub struct Piece {
     /// Its row's place in the paper.
     pub row: usize,
-    /// Its letters; at least one.
+    /// Its letters, without the punctuation of the label before them; at least one.
     pub letters: Vec<Letter>,
-    /// What they say, a space between words, without the punctuation of the label before them.
+    /// What they say, a space between words.
     pub text: String,
 }
 
 impl Piece {
     /// `letters` of the row `row`; none when they say nothing but punctuation.
     pub fn of(row: usize, letters: &[Letter]) -> Option<Self> {
-        let text = spaced(letters);
-        let text = text
-            .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '.' | ']' | ')'))
-            .trim();
-        (!text.is_empty()).then(|| Self {
+        let says = |letter: &Letter| !matches!(letter.says, ':' | '.' | ']' | ')');
+        // A colon is often a word of its own, read with less confidence than the value after it.
+        let letters = &letters[letters.iter().position(says)?..];
+        Some(Self {
             row,
             letters: letters.to_vec(),
-            text: text.to_owned(),
+            text: spaced(letters),
         })
     }
 

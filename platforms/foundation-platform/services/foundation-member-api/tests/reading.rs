@@ -169,6 +169,33 @@ fn a_value_too_long_for_its_row_goes_on_under_it() {
 }
 
 #[test]
+fn the_colon_after_a_label_says_nothing_of_how_surely_its_value_was_read() {
+    let mut said = words(&[
+        "등록번호 : 000-00-00000",
+        "상 호 : 예시 금속",
+        "대표자 : 김예시",
+        "개업연월일 : 2015년 03월 02일",
+        "사업장 소재지 : 예시도 예시시 예시로 1",
+        FULL,
+    ]);
+    for word in said.iter_mut().filter(|word| word.text == ":") {
+        word.confidence = 40.0;
+    }
+    let read = |said| {
+        let page = rows(said, (900.0, 1200.0));
+        fields::read(Kind::BusinessCertificate, &[page], &[])
+    };
+    let sure = read(said.clone());
+    assert_eq!(sure.values.len(), 5);
+    assert!(sure.unsure(FLOOR).is_empty(), "{sure:?}");
+    // The value's own words still do.
+    for word in said.iter_mut().filter(|word| word.text == "금속") {
+        word.confidence = 40.0;
+    }
+    assert_eq!(read(said).unsure(FLOOR), [Field::TradeName]);
+}
+
+#[test]
 fn what_does_not_add_up_is_to_be_checked() {
     for (says, field, text) in [
         // A digit of a number read otherwise.
