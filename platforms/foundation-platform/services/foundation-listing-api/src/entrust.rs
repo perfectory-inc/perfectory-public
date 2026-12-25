@@ -169,8 +169,14 @@ pub(crate) async fn entrust(
     let brokerage = brokerage_for(&mut tx, &listing, new.request_id).await?;
     let owners = listing.way() == Way::Direct;
     let from = (listing.state.publication, listing.state.revision);
-    if from.0 != Publication::Published || (owners && from.1 != Revision::None) {
-        return Err(Reason::NotOut.into());
+    // Why it cannot be handed over says what its owner does next.
+    match from {
+        (Publication::Published, Revision::None) => {}
+        (Publication::Published, _) if !owners => {}
+        (_, Revision::InReview) => return Err(Reason::StillInReview.into()),
+        (_, Revision::Rejected) => return Err(Reason::SentBack.into()),
+        (Publication::Published, Revision::Draft) => return Err(Reason::BeingChanged.into()),
+        _ => return Err(Reason::NotOut.into()),
     }
     let owner = if owners {
         members::for_an_assistant(&mut tx, brokerage).await?
