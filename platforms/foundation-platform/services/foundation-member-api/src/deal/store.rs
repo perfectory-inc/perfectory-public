@@ -21,6 +21,10 @@ const TODAY: &str = "(now() AT TIME ZONE 'Asia/Seoul')::date";
 const CARD: &str = "f.handled_by, f.visibility <> 'public' AS not_public, f.category, f.price_krw::bigint AS price_krw, \
      f.area_m2 AS land_area_m2, f.floor_area_m2 AS building_area_m2, f.address, f.photo";
 
+/// Whether a request's notice `n` names another brokerage than takes requests now.
+const OTHER_BROKERAGE: &str =
+    "n.organization_id IS DISTINCT FROM (SELECT b.organization_id FROM member.deal_brokerage b)";
+
 /// 의뢰하기 전에 회원이 보는 것.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct DealNotice {
@@ -94,6 +98,8 @@ pub struct Row {
     pub end_reason: Option<EndReason>,
     /// The fee its member read.
     pub fee_percent: f64,
+    /// Whether another brokerage takes requests now than its member agreed to.
+    pub other_brokerage: bool,
     /// The staff member whose it is.
     pub assigned_to: Option<String>,
     /// The day its agent means to be in touch.
@@ -125,11 +131,19 @@ impl Row {
     pub fn open(&self) -> bool {
         self.status != Status::Ended
     }
+
+    /// Whether it waits for its member to agree to the brokerage that takes requests now.
+    #[must_use]
+    pub fn must_agree_again(&self) -> bool {
+        self.open() && self.other_brokerage
+    }
 }
 
-/// The columns of a [`Row`]. A member who left has none: their requests ended with them, and a restored store may not know.
-const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.version AS asked_version, r.purpose, r.conditions, \
-     r.status, r.end_reason, n.fee_percent::float8 AS fee_percent, r.assigned_to, r.next_contact_on, \
+/// Reads [`Row`]s. A member who left has none: their requests ended with them, and a restored store may not know.
+fn rows() -> String {
+    format!(
+        "SELECT r.request_id, r.number, r.member_id, r.version, said.version AS asked_version, r.purpose, r.conditions, \
+     r.status, r.end_reason, n.fee_percent::float8 AS fee_percent, {OTHER_BROKERAGE} AS other_brokerage, r.assigned_to, r.next_contact_on, \
      (SELECT count(*) FROM member.deal_offer o JOIN listing.offer f USING (listing_id) \
        WHERE o.request_id = r.request_id AND o.sent AND o.seen_at IS NULL AND r.status <> 'ended') AS new_listings, \
      coalesce(m.suspended_until > now(), false) AS suspended, r.created_at, r.ended_at, \
@@ -137,14 +151,16 @@ const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.v
      FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
      JOIN member.member m ON m.member_id = r.member_id AND m.left_at IS NULL \
      CROSS JOIN LATERAL (SELECT s.version, s.step_id, s.words FROM member.deal_request_step s \
-         WHERE s.request_id = r.request_id AND s.kind IN ('asked', 'changed') ORDER BY s.version DESC LIMIT 1) said";
+         WHERE s.request_id = r.request_id AND s.kind IN ('asked', 'changed') ORDER BY s.version DESC LIMIT 1) said"
+    )
+}
 
 /// The request `request_id`.
 ///
 /// # Errors
 /// The store cannot be read.
 pub async fn one(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Option<Row>> {
-    sqlx::query_as(&format!("{ROW} WHERE r.request_id = $1"))
+    sqlx::query_as(&format!("{} WHERE r.request_id = $1", rows()))
         .bind(request_id)
         .fetch_optional(reads)
         .await
@@ -178,7 +194,8 @@ pub async fn of_member(
     most: i64,
 ) -> sqlx::Result<Vec<Row>> {
     sqlx::query_as(&format!(
-        "{ROW} WHERE r.member_id = $1 AND ($2::uuid IS NULL OR r.request_id < $2) ORDER BY r.request_id DESC LIMIT $3"
+        "{} WHERE r.member_id = $1 AND ($2::uuid IS NULL OR r.request_id < $2) ORDER BY r.request_id DESC LIMIT $3",
+        rows()
     ))
     .bind(member_id)
     .bind(after)
@@ -216,7 +233,8 @@ pub struct Asked<'a> {
     pub words: &'a Words,
 }
 
-/// Keeps `member_id`'s new request, which goes to the agent who has another of theirs: its id.
+/// Keeps `member_id`'s new request, which goes to the agent who has another of theirs: its id. `agreed` is the notice and
+/// the terms they agreed to.
 ///
 /// # Errors
 /// The store cannot be written.
@@ -224,7 +242,7 @@ pub async fn ask(
     tx: &mut PgConnection,
     member_id: Uuid,
     asked: &Asked<'_>,
-    notice_version: i32,
+    agreed: (i32, &str),
     idempotency_key: Uuid,
 ) -> sqlx::Result<Uuid> {
     let agent: Option<String> = sqlx::query_scalar(
@@ -237,14 +255,15 @@ pub async fn ask(
     let request_id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO member.deal_request \
-             (request_id, member_id, version, purpose, conditions, status, notice_version, idempotency_key) \
-         VALUES ($1, $2, 1, $3, $4, 'received', $5, $6)",
+             (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key) \
+         VALUES ($1, $2, 1, $3, $4, 'received', $5, $6, $7)",
     )
     .bind(request_id)
     .bind(member_id)
     .bind(asked.purpose)
     .bind(Json(asked.conditions))
-    .bind(notice_version)
+    .bind(agreed.0)
+    .bind(agreed.1)
     .bind(idempotency_key)
     .execute(&mut *tx)
     .await?;
@@ -285,6 +304,30 @@ pub async fn change(
         detail: json!({ "purpose": asked.purpose, "conditions": asked.conditions }),
         words: Some(asked.words),
         ..Step::of("changed", Actor::Member)
+    };
+    record(tx, request_id, &step).await
+}
+
+/// Gives `request_id` to the brokerage that takes requests now, whose notice and terms its member `agreed` to.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn agree(
+    tx: &mut PgConnection,
+    request_id: Uuid,
+    agreed: (i32, &str),
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE member.deal_request SET notice_version = $2, terms_id = $3 WHERE request_id = $1",
+    )
+    .bind(request_id)
+    .bind(agreed.0)
+    .bind(agreed.1)
+    .execute(&mut *tx)
+    .await?;
+    let step = Step {
+        detail: json!({ "notice_version": agreed.0, "terms_id": agreed.1 }),
+        ..Step::of("agreed", Actor::Member)
     };
     record(tx, request_id, &step).await
 }
@@ -623,8 +666,8 @@ pub async fn tell_member(tx: &mut PgConnection, kind: &str, request_id: Uuid) ->
     .await
 }
 
-/// Tells everyone in the brokerage that has `request_id` of `kind`: staff accounts and members are not joined, so no one
-/// is picked out, and an agent who left takes no news with them.
+/// Tells everyone in the brokerage that has `request_id` of `kind`, while it is the one that takes requests: staff accounts
+/// and members are not joined, so no one is picked out, and an agent who left takes no news with them.
 ///
 /// # Errors
 /// The store cannot be written.
@@ -638,7 +681,7 @@ pub async fn tell_brokerage(
         kind,
         request_id,
         "SELECT m.member_id FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
-         JOIN member.membership_current m USING (organization_id) WHERE r.request_id = $2",
+         JOIN member.deal_brokerage USING (organization_id) JOIN member.membership_current m USING (organization_id) WHERE r.request_id = $2",
     )
     .await
 }
@@ -691,6 +734,8 @@ pub struct StaffDealRow {
     pub answered_count: i64,
     /// 정지된 회원의 의뢰다. 매물을 새로 보낼 수 없다.
     pub suspended: bool,
+    /// 맡을 중개법인이 바뀌었고 회원이 아직 다시 동의하지 않았다.
+    pub must_agree_again: bool,
     /// 의뢰한 때.
     pub created_at: DateTime<Utc>,
     /// Where it is in the list, as text that sorts.
@@ -729,12 +774,14 @@ pub async fn list(
                 (SELECT count(*) FROM member.deal_offer o WHERE o.request_id = r.request_id AND o.sent) AS sent_count, \
                 (SELECT count(*) FROM member.deal_offer o \
                   WHERE o.request_id = r.request_id AND o.sent AND o.answer IS NOT NULL) AS answered_count, \
-                coalesce(m.suspended_until > now(), false) AS suspended, r.created_at, \
+                coalesce(m.suspended_until > now(), false) AS suspended, \
+                r.status <> 'ended' AND {OTHER_BROKERAGE} AS must_agree_again, r.created_at, \
                 (CASE WHEN r.status = 'ended' THEN lpad((9999999999999999 - extract(epoch FROM r.ended_at) * 1000000)::bigint::text, 16, '0') \
                       WHEN d.due THEN '0' || to_char(r.next_contact_on, 'YYYYMMDD') \
                       WHEN r.next_contact_on > {TODAY} THEN '2' || to_char(r.next_contact_on, 'YYYYMMDD') \
                       ELSE '1' || to_char(r.worked_at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISSUS') END) COLLATE \"C\" AS place \
              FROM member.deal_request r JOIN member.member m ON m.member_id = r.member_id AND m.left_at IS NULL \
+             JOIN member.deal_notice n ON n.version = r.notice_version \
              CROSS JOIN LATERAL (SELECT r.status <> 'ended' AND coalesce(r.next_contact_on <= {TODAY} \
                  AND (r.worked_at AT TIME ZONE 'Asia/Seoul')::date < r.next_contact_on, false) AS due) d \
              WHERE CASE WHEN $1::text IS NULL THEN r.status <> 'ended' ELSE r.status = $1 END \

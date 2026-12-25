@@ -309,6 +309,32 @@ impl Queries {
         .map(Some)
     }
 
+    /// The terms `action` asks as `member_id` last agreed to them, newer ones aside, or `None` once they took that back:
+    /// of each kind, their answer to the newest version they answered.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    pub async fn agreed(
+        &self,
+        reads: &mut PgConnection,
+        action: &str,
+        member_id: Uuid,
+    ) -> sqlx::Result<Option<String>> {
+        let Some(kinds) = self.consent_actions.get(action) else {
+            return Ok(None);
+        };
+        sqlx::query_scalar(
+            "SELECT CASE WHEN count(*) = cardinality($2::text[]) AND bool_and(given) THEN max(terms_id) END \
+             FROM (SELECT DISTINCT ON (t.kind) terms_id, g.given \
+                 FROM member.consent_answer g JOIN member.consent_terms t USING (terms_id) \
+                 WHERE g.member_id = $1 AND t.kind = ANY($2) ORDER BY t.kind, t.effective_from DESC, terms_id DESC) newest",
+        )
+        .bind(member_id)
+        .bind(&kinds.required)
+        .fetch_one(reads)
+        .await
+    }
+
     /// `member_id`'s consent to each version they have answered, as it now stands.
     ///
     /// # Errors

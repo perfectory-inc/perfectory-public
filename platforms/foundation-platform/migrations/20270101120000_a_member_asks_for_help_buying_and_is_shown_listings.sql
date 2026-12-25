@@ -23,7 +23,10 @@ CREATE TABLE member.deal_request (
     status text NOT NULL CHECK (status IN ('received', 'working', 'ended')),
     end_reason text CHECK (end_reason IN
         ('traded', 'traded_elsewhere', 'withdrawn', 'unreachable', 'consent_withdrawn', 'member_left')),
+    -- What its member agreed to: the notice, which names the brokerage, and the terms that let it have their contact.
+    -- Newer terms do not stop it; another brokerage does, until its member agrees again.
     notice_version integer NOT NULL REFERENCES member.deal_notice (version),
+    terms_id text NOT NULL REFERENCES member.consent_terms (terms_id),
     -- The staff member whose it is.
     assigned_to text CHECK (length(btrim(assigned_to)) > 0),
     next_contact_on date,
@@ -45,7 +48,7 @@ CREATE TABLE member.deal_request_step (
     version integer NOT NULL CHECK (version >= 1),
     step_id uuid NOT NULL UNIQUE,
     kind text NOT NULL CHECK (kind IN
-        ('asked', 'changed', 'assigned', 'called', 'sent', 'unsent', 'answered', 'next_contact', 'memo', 'ended')),
+        ('asked', 'changed', 'assigned', 'called', 'sent', 'unsent', 'answered', 'next_contact', 'memo', 'agreed', 'ended')),
     -- `member`, `staff:<staff id>` or `system`.
     actor text NOT NULL CHECK (actor IN ('member', 'system') OR actor LIKE 'staff:_%'),
     listing_id uuid,
@@ -96,6 +99,22 @@ CREATE TRIGGER import_only_ends_its_members_requests BEFORE INSERT ON member.dea
 -- The brokerage that takes requests now.
 CREATE VIEW member.deal_brokerage AS
     SELECT organization_id FROM member.deal_notice ORDER BY version DESC LIMIT 1;
+
+-- Another brokerage has none of the open requests until their members agree again, so they are told: once while unread.
+CREATE FUNCTION member.another_brokerage_is_told() RETURNS trigger
+LANGUAGE plpgsql SET search_path = member, pg_temp AS $$
+BEGIN
+    INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id)
+    SELECT gen_random_uuid(), r.member_id, 'deal_brokerage_changed', 'deal_request', r.request_id::text
+      FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version
+     WHERE r.status <> 'ended' AND n.organization_id <> NEW.organization_id
+       AND NOT EXISTS (SELECT FROM member.notification t WHERE t.member_id = r.member_id
+           AND t.kind = 'deal_brokerage_changed' AND t.target_id = r.request_id::text AND t.read_at IS NULL);
+    RETURN NULL;
+END;
+$$;
+CREATE TRIGGER another_brokerage_is_told AFTER INSERT ON member.deal_notice
+    FOR EACH ROW EXECUTE FUNCTION member.another_brokerage_is_told();
 
 -- The listings that brokerage may send a member, while they are out (the listing service's visible::OUT, of those that
 -- are an organization's): its own however hidden, and one its owner lists themselves unless it is private.

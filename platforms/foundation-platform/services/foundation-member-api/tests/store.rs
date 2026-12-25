@@ -519,10 +519,7 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
         .await?;
         rows::publish(
             &pool,
-            &serde_json::json!([{ "terms_id": "third-party-1", "kind": "third_party", "title": "합성 제3자 제공",
-                "effective_from": "2001-01-01", "major": true, "body": "합성 전문",
-                "recipients": [{ "recipient_id": "recipient-a", "name": "", "purpose": "", "items": ["연락처"], "retention": "" }],
-                "refusal_right": "", "refusal_consequence": "" }]),
+            &serde_json::json!([rows::third_party("third-party-1", "2001-01-01")]),
         )
         .await?;
         sqlx::query(
@@ -663,10 +660,15 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .execute(&pool)
             .await?;
         // A request for help buying, its first step and a listing sent for it.
+        rows::publish(
+            &pool,
+            &serde_json::json!([rows::third_party("third-party-1", "2001-01-01")]),
+        )
+        .await?;
         sqlx::raw_sql(&format!(
             "INSERT INTO member.deal_notice (version, organization_id, fee_percent) VALUES (1, '{business}', 0.5);
-             INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, idempotency_key)
-             VALUES ('{0}', '{leaving}', 1, 'own_use', '{{}}', 'received', 1, '{0}');
+             INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key)
+             VALUES ('{0}', '{leaving}', 1, 'own_use', '{{}}', 'received', 1, 'third-party-1', '{0}');
              INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor) VALUES ('{0}', 1, '{0}', 'asked', 'member');
              INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) VALUES ('{0}', '{0}', true, now());",
             Uuid::now_v7()
