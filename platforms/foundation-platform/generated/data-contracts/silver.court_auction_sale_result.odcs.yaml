@@ -161,6 +161,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "register_pnu"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "pnu_candidate_count"
         physicalType: "int"
         logicalType: "integer"

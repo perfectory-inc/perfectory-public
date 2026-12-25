@@ -305,6 +305,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "register_pnu"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
     quality:
       - type: "text"
         description: "append_only"

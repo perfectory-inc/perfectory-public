@@ -358,10 +358,10 @@ fn an_edition_appends_its_new_and_changed_keys_and_a_marker_per_vanished_key() -
     .context("the stations have a contract")?;
     let row = |key: &str, fields: &str, pnu: &str, snapshot: &str| {
         format!(
-            "('{key}', '{fields}', {pnu}, NULL, NULL, NULL, 'bronze/old', 2, '{snapshot}', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL)"
+            "('{key}', '{fields}', {pnu}, NULL, NULL, NULL, NULL, 'bronze/old', 2, '{snapshot}', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL)"
         )
     };
-    let columns = "row_key, provider_fields_json, pnu, pnu_basis, pnu_unresolved_reason, legal_dong_code, \
+    let columns = "row_key, provider_fields_json, pnu, pnu_basis, pnu_unresolved_reason, register_pnu, legal_dong_code, \
                    source_record_id, source_line_number, source_snapshot_id, ingested_at_utc, row_state";
     stage.connection().execute_batch(&format!(
         "CREATE TABLE file_current AS SELECT * FROM (VALUES {}, {}, {}) t({columns});
@@ -649,12 +649,12 @@ fn an_edition_of_a_table_of_editions_is_appended_whole_and_a_follow_reads_it_who
     let contract = table("silver.registered_factory")?;
     let row = |serial: i64, line: i32| {
         format!(
-            "({serial}, 'a', NULL, NULL, NULL, NULL, NULL, 'no_address', NULL, NULL, 'bronze/x', {line}, '20990131', TIMESTAMPTZ '2099-01-31 00:00:00+00')"
+            "({serial}, 'a', NULL, NULL, NULL, NULL, NULL, 'no_address', NULL, NULL, NULL, 'bronze/x', {line}, '20990131', TIMESTAMPTZ '2099-01-31 00:00:00+00')"
         )
     };
     stage.connection().execute_batch(&format!(
         "CREATE TABLE file_staged AS SELECT * FROM (VALUES {}, {}) t(serial_no, company_name, complex_name, products, \
-         factory_address_raw, pnu, pnu_basis, pnu_unresolved_reason, pnu_candidate_count, legal_dong_code, \
+         factory_address_raw, pnu, pnu_basis, pnu_unresolved_reason, register_pnu, pnu_candidate_count, legal_dong_code, \
          source_record_id, source_line_number, source_snapshot_id, ingested_at_utc)",
         row(1, 2),
         row(2, 3)

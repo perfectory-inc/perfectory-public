@@ -347,7 +347,7 @@ fn read_served_from(
                  SELECT pnu, arg_min(form, (rank, form)) AS form FROM place_lot_forms \
                  WHERE form IN (SELECT pnu FROM place_served_read) GROUP BY pnu) h ON h.pnu = t.pnu;\n\
              CREATE OR REPLACE TEMP TABLE place_titles AS \
-               SELECT coalesce(l.served_pnu, t.pnu) AS pnu, t.road_address_raw \
+               SELECT coalesce(l.served_pnu, t.pnu) AS pnu, t.road_address_raw, l.served_pnu IS NOT NULL AS served \
                FROM place_titles_read t LEFT JOIN place_lots_served l ON l.pnu = t.pnu;\n\
              CREATE OR REPLACE TEMP TABLE place_official AS \
                SELECT coalesce(l.served_pnu, t.pnu) AS pnu, l.served_pnu IS NOT NULL AS served, t.road_name, \

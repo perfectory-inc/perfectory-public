@@ -42,7 +42,7 @@ fn the_code_comes_first_then_the_jibun_then_the_road_and_each_says_how() -> anyh
     offers(&stage)?;
     connection.execute_batch(&format!(
         "CREATE TABLE place_parcels AS SELECT * FROM (VALUES ('9999910100100070000'), ('9999910100100080000')) t(pnu);
-         CREATE TABLE place_titles AS SELECT * FROM (VALUES ('9999910100100070000', '합성도 가상시 가나대로 3')) t(pnu, road_address_raw);
+         CREATE TABLE place_titles AS SELECT * FROM (VALUES ('9999910100100070000', '합성도 가상시 가나대로 3', true)) t(pnu, road_address_raw, served);
          CREATE TABLE place_official (pnu VARCHAR, served BOOLEAN, road_name VARCHAR, road_main_no INTEGER, road_sub_no INTEGER);
          {PLACE_SQL}"
     ))?;
@@ -202,7 +202,8 @@ fn titles_pinned_before_a_column_the_contract_gained_are_read_with_it_null() -> 
 /// old codes: the case that left 35,252 factories without a lot.
 ///
 /// The road is read by the 법정동 its 시군구 holds, never by the 시군구's name alone, and the official base
-/// answers only where the register names no lot, or several with the official one among them.
+/// answers only where the register names no lot, one that is off the map, or several with the official one
+/// among them.
 #[test]
 fn an_old_region_s_road_address_is_read_as_today_s_and_two_answers_place_nothing(
 ) -> anyhow::Result<()> {
@@ -225,28 +226,31 @@ fn an_old_region_s_road_address_is_read_as_today_s_and_two_answers_place_nothing
            ('합성도 옛구 가나로 1'), ('합성도 첫구 가나로 1'), ('합성도 둘구 가나로 1'), ('합성도 옛구 가나로 2'),
            ('합성도 옛구 가나로 3'), ('합성도 옛구 가나로 4'), ('합성도 옛구 가나로 5'), ('합성도 옛구 가나로 6'),
            ('합성도 옛구 가나로 12번길 7'), ('합성도 옛구 남외1길 8 (가나동)'), ('가상특별자치시 사아로 9'),
-           ('합성도 가나로 1')) t(address);"
+           ('합성도 가나로 1'), ('합성도 옛구 가나로 7'), ('합성도 옛구 가나로 8')) t(address);"
     ))?;
     offers(&stage)?;
     connection.execute_batch(&format!(
-        "CREATE TABLE lots AS SELECT code || '1' || lpad(lot::VARCHAR, 4, '0') || '0000' AS pnu, road FROM (VALUES
+        "CREATE TABLE lots AS SELECT code || '1' || lpad(lot::VARCHAR, 4, '0') || '0000' AS pnu, road, lot NOT IN (14, 15) AS served FROM (VALUES
            ('9999910100', 1, '합성도 첫구 가나로 1'), ('9999910100', 2, '합성도 첫구 가나로 2'),
            ('9999930200', 2, '합성도 둘구 가나로 2'), ('9999910100', 4, '합성도 첫구 가나로 4'),
            ('9999920100', 5, '합성도 첫구 가나로 4'), ('9999910100', 6, '합성도 첫구 가나로 5'),
            ('9999910100', 7, '합성도 첫구 가나로 5'), ('9999910100', 12, '합성도 첫구 가나로12번길 7'),
-           ('9999910100', 13, '합성도 첫구 남외1길 8'), ('9800010100', 9, '가상특별자치시 사아로 9 (마바동)'))
+           ('9999910100', 13, '합성도 첫구 남외1길 8'), ('9800010100', 9, '가상특별자치시 사아로 9 (마바동)'),
+           ('9999910100', 14, '합성도 첫구 가나로 7'), ('9999910100', 15, '합성도 첫구 가나로 8'))
            t(code, lot, road);
-         CREATE TABLE place_titles AS SELECT pnu, road AS road_address_raw FROM lots;
+         CREATE TABLE place_titles AS SELECT pnu, road AS road_address_raw, served FROM lots;
          CREATE TABLE place_parcels (pnu VARCHAR);
          CREATE TABLE place_official AS SELECT code || '1' || lpad(lot::VARCHAR, 4, '0') || '0000' AS pnu, served,
            '가나로' AS road_name, main_no AS road_main_no, 0 AS road_sub_no FROM (VALUES
            ('9999920100', 20, true, 1), ('9999920100', 3, true, 3), ('9999920100', 4, true, 4),
-           ('9999920100', 21, true, 5), ('9999920100', 22, false, 6)) t(code, lot, served, main_no);
+           ('9999920100', 21, true, 5), ('9999920100', 22, false, 6),
+           ('9999920100', 23, true, 7), ('9999920100', 24, false, 8)) t(code, lot, served, main_no);
          {PLACE_SQL}"
     ))?;
     let mut query = connection.prepare(
         "SELECT concat_ws('|', address, coalesce(left(a.pnu, 10) || ' ' || CAST(substr(a.pnu, 12, 4) AS INTEGER), '-'), \
-                coalesce(a.pnu_basis, reason), candidate_count) \
+                coalesce(a.pnu_basis, reason), candidate_count, \
+                CAST(substr(a.register_pnu, 12, 4) AS INTEGER)) \
          FROM place_rows r JOIN place_address_result a USING (_row) ORDER BY _row",
     )?;
     let found = query
@@ -267,6 +271,9 @@ fn an_old_region_s_road_address_is_read_as_today_s_and_two_answers_place_nothing
             "합성도 옛구 남외1길 8 (가나동)|9999910100 13|road_address|1",
             "가상특별자치시 사아로 9|9800010100 9|road_address|1",
             "합성도 가나로 1|-|unparsed",
+            // A lot of the register's that no edition holds any more: the official one, when an edition holds it.
+            "합성도 옛구 가나로 7|9999920100 23|road_address_official|1|14",
+            "합성도 옛구 가나로 8|9999910100 15|road_address|1",
         ]
     );
     Ok(())

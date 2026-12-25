@@ -43,6 +43,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "register_pnu"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "legal_dong_code"
         physicalType: "string"
         logicalType: "string"

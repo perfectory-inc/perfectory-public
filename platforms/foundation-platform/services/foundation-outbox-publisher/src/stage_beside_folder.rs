@@ -12,10 +12,11 @@ use lakehouse_domain::LakehouseTableContract;
 use serde_json::{json, Value};
 
 /// The columns the place-identity resolver fills.
-const PARCEL: [&str; 5] = [
+const PARCEL: [&str; 6] = [
     "pnu",
     "pnu_basis",
     "pnu_unresolved_reason",
+    "register_pnu",
     "pnu_candidate_count",
     "legal_dong_code",
 ];

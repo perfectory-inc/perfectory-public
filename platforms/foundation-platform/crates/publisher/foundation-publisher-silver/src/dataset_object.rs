@@ -44,8 +44,9 @@ const SOURCE_LINE_NUMBER: &str = "source_line_number";
 
 /// The columns the resolver fills, of every table whose folder names a `parcel`.
 const PARCEL_COLUMNS: [&str; 3] = ["pnu", "pnu_basis", "pnu_unresolved_reason"];
-/// Those it fills of a table that has them: how many parcels a row's code or address names, and the 법정동 it names.
-const MORE_PARCEL_COLUMNS: [&str; 2] = ["pnu_candidate_count", "legal_dong_code"];
+/// Those it fills of a table that has them: how many parcels a row's code or address names, the 법정동 it
+/// names, and the register's lot the parcel edition no longer holds.
+const MORE_PARCEL_COLUMNS: [&str; 3] = ["pnu_candidate_count", "legal_dong_code", "register_pnu"];
 
 /// The name the `parcel` statement reads the rows by: the table's columns, those the resolver fills NULL.
 const PARCEL_ROWS: &str = "rows";
@@ -494,7 +495,7 @@ impl ObjectDataset {
             "UPDATE {ROWS} SET {filled} FROM ( \
                SELECT d.*, p.pnu, p.pnu_basis, p.{reason} AS pnu_unresolved_reason, \
                       CASE WHEN c.pnu IS NOT NULL THEN 1 ELSE a.candidate_count END AS pnu_candidate_count, \
-                      CASE WHEN c.pnu IS NOT NULL THEN left(c.pnu, 10) ELSE o.jibun_code END AS legal_dong_code \
+                      CASE WHEN c.pnu IS NOT NULL THEN left(c.pnu, 10) ELSE o.jibun_code END AS legal_dong_code, a.register_pnu \
                FROM object_unplaced d JOIN {found} p USING (_row) JOIN place_code_result c USING (_row) \
                     JOIN place_offers o USING (_row) LEFT JOIN place_address_result a USING (_row) \
              ) p WHERE {same}; \

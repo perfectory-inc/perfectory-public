@@ -1050,6 +1050,7 @@ pub fn finish_search(
             | "pnu_basis"
             | "pnu_unresolved_reason"
             | "pnu_candidate_count"
+            | "register_pnu"
             | "legal_dong_code" => {
                 format!("p.{}", column.name)
             }

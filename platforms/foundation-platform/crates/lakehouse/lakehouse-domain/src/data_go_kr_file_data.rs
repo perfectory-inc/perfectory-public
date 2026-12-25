@@ -47,6 +47,9 @@ const PARCEL_COLUMNS: &[LakehouseColumn] = &[
     // `code_exact`/`code_superseded` (the place-identity resolver).
     column("pnu_basis", "string", false),
     column("pnu_unresolved_reason", "string", false),
+    // The lot the building register gives a `road_address_official` row, when the parcel edition no longer
+    // holds it; null on every other row.
+    column("register_pnu", "string", false),
     column("legal_dong_code", "string", false),
     LOAD[0],
     LOAD[1],

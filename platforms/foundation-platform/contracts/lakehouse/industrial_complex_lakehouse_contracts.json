@@ -1578,6 +1578,11 @@
           "required": false
         },
         {
+          "name": "register_pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "legal_dong_code",
           "logical_type": "string",
           "required": false
@@ -1668,6 +1673,11 @@
         },
         {
           "name": "pnu_unresolved_reason",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "register_pnu",
           "logical_type": "string",
           "required": false
         },
@@ -1766,6 +1776,11 @@
           "required": false
         },
         {
+          "name": "register_pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "legal_dong_code",
           "logical_type": "string",
           "required": false
@@ -1856,6 +1871,11 @@
         },
         {
           "name": "pnu_unresolved_reason",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "register_pnu",
           "logical_type": "string",
           "required": false
         },
@@ -2043,6 +2063,11 @@
           "required": false
         },
         {
+          "name": "register_pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "legal_dong_code",
           "logical_type": "string",
           "required": false
@@ -2133,6 +2158,11 @@
         },
         {
           "name": "pnu_unresolved_reason",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "register_pnu",
           "logical_type": "string",
           "required": false
         },
@@ -2231,6 +2261,11 @@
           "required": false
         },
         {
+          "name": "register_pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "legal_dong_code",
           "logical_type": "string",
           "required": false
@@ -2321,6 +2356,11 @@
         },
         {
           "name": "pnu_unresolved_reason",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "register_pnu",
           "logical_type": "string",
           "required": false
         },
@@ -2419,6 +2459,11 @@
           "required": false
         },
         {
+          "name": "register_pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "legal_dong_code",
           "logical_type": "string",
           "required": false
@@ -2509,6 +2554,11 @@
         },
         {
           "name": "pnu_unresolved_reason",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "register_pnu",
           "logical_type": "string",
           "required": false
         },
@@ -11224,6 +11274,11 @@
           "name": "pnu_unresolved_reason",
           "logical_type": "string",
           "required": false
+        },
+        {
+          "name": "register_pnu",
+          "logical_type": "string",
+          "required": false
         }
       ],
       "partition_spec": [],
@@ -11734,6 +11789,11 @@
           "required": false
         },
         {
+          "name": "register_pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "pnu_candidate_count",
           "logical_type": "int",
           "required": false
@@ -11969,6 +12029,11 @@
         },
         {
           "name": "pnu_unresolved_reason",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "register_pnu",
           "logical_type": "string",
           "required": false
         },
@@ -16032,6 +16097,11 @@
         },
         {
           "name": "pnu_unresolved_reason",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "register_pnu",
           "logical_type": "string",
           "required": false
         },

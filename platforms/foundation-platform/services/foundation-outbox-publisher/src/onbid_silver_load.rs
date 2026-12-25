@@ -115,7 +115,8 @@ impl Run {
                     let grades = place_identity_stage::place(stage)?;
                     stage.connection().execute_batch(
                         "CREATE OR REPLACE TEMP TABLE onbid_staged AS \
-                         SELECT r.* REPLACE (p.pnu AS pnu, p.pnu_basis AS pnu_basis, p.pnu_unresolved_reason AS pnu_unresolved_reason) \
+                         SELECT r.* REPLACE (p.pnu AS pnu, p.pnu_basis AS pnu_basis, p.pnu_unresolved_reason AS pnu_unresolved_reason, \
+                                             p.register_pnu AS register_pnu) \
                          FROM onbid_rows r JOIN place_rows x USING (cltr_mng_no, pbct_cdtn_no) JOIN place_result p ON p._row = x._row",
                     )?;
                     let (changes, removed) = removal_changes_of(
