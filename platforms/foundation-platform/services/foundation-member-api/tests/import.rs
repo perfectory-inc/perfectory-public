@@ -1094,7 +1094,7 @@ async fn the_import_ends_the_requests_of_its_own_leaving_member_and_no_others() 
             .execute(&admin)
             .await?;
         let brokerage = organization(&admin, Kind::Brokerage, "99999-0000-00001").await?;
-        sqlx::query("INSERT INTO member.deal_notice (version, organization_id, fee_percent) VALUES (1, $1, 0.5)")
+        sqlx::query("INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent) VALUES (1, $1, 'recipient-a', 0.5)")
             .bind(brokerage)
             .execute(&admin)
             .await?;

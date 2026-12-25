@@ -6,6 +6,8 @@
 CREATE TABLE member.deal_notice (
     version integer PRIMARY KEY CHECK (version >= 1),
     organization_id uuid NOT NULL REFERENCES member.organization (organization_id),
+    -- What the third-party terms call it: while those in force list no such recipient, no request is taken.
+    recipient_id text NOT NULL,
     -- Percent of the price.
     fee_percent numeric(4, 2) NOT NULL CHECK (fee_percent > 0),
     recorded_at timestamptz NOT NULL DEFAULT now()
@@ -24,7 +26,7 @@ CREATE TABLE member.deal_request (
     end_reason text CHECK (end_reason IN
         ('traded', 'traded_elsewhere', 'withdrawn', 'unreachable', 'consent_withdrawn', 'member_left')),
     -- What its member agreed to: the notice, which names the brokerage, and the terms that let it have their contact.
-    -- Newer terms do not stop it; another brokerage does, until its member agrees again.
+    -- Another brokerage, or terms that give it more or for something else, stop it until its member agrees again.
     notice_version integer NOT NULL REFERENCES member.deal_notice (version),
     terms_id text NOT NULL REFERENCES member.consent_terms (terms_id),
     -- The staff member whose it is.
@@ -98,23 +100,32 @@ CREATE TRIGGER import_only_ends_its_members_requests BEFORE INSERT ON member.dea
 
 -- The brokerage that takes requests now.
 CREATE VIEW member.deal_brokerage AS
-    SELECT organization_id FROM member.deal_notice ORDER BY version DESC LIMIT 1;
+    SELECT version, organization_id, recipient_id FROM member.deal_notice ORDER BY version DESC LIMIT 1;
 
--- Another brokerage has none of the open requests until their members agree again, so they are told: once while unread.
-CREATE FUNCTION member.another_brokerage_is_told() RETURNS trigger
-LANGUAGE plpgsql SET search_path = member, pg_temp AS $$
-BEGIN
-    INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id)
-    SELECT gen_random_uuid(), r.member_id, 'deal_brokerage_changed', 'deal_request', r.request_id::text
-      FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version
-     WHERE r.status <> 'ended' AND n.organization_id <> NEW.organization_id
-       AND NOT EXISTS (SELECT FROM member.notification t WHERE t.member_id = r.member_id
-           AND t.kind = 'deal_brokerage_changed' AND t.target_id = r.request_id::text AND t.read_at IS NULL);
-    RETURN NULL;
-END;
-$$;
-CREATE TRIGGER another_brokerage_is_told AFTER INSERT ON member.deal_notice
-    FOR EACH ROW EXECUTE FUNCTION member.another_brokerage_is_told();
+-- What that brokerage is given, by the third-party terms in force: none when they do not list it.
+CREATE VIEW member.deal_recipient AS
+SELECT b.version, b.organization_id, t.terms_id, line AS given
+  FROM member.deal_brokerage b
+  JOIN member.consent_terms_current t ON t.kind = 'third_party'
+ CROSS JOIN LATERAL jsonb_array_elements(t.body->'recipients') line
+ WHERE line->>'recipient_id' = b.recipient_id;
+
+-- The requests whose member must agree again, and why: another brokerage takes requests now, or its line of the terms in
+-- force is none its member agreed to. The same recipient, purpose and period with no item more is what they agreed to;
+-- the rest of the terms does not matter.
+CREATE VIEW member.deal_again AS
+SELECT r.request_id,
+       CASE WHEN n.organization_id = b.organization_id THEN 'terms_changed' ELSE 'brokerage_changed' END AS why
+  FROM member.deal_request r
+  JOIN member.deal_notice n ON n.version = r.notice_version
+ CROSS JOIN member.deal_brokerage b
+ WHERE n.organization_id <> b.organization_id
+    OR NOT EXISTS (
+        SELECT FROM member.deal_recipient now
+          JOIN member.consent_answer g ON g.member_id = r.member_id AND g.given
+          JOIN member.consent_terms t ON t.terms_id = g.terms_id AND t.kind = 'third_party'
+         CROSS JOIN LATERAL jsonb_array_elements(t.body->'recipients') agreed
+         WHERE agreed - 'items' = now.given - 'items' AND agreed->'items' @> now.given->'items');
 
 -- The listings that brokerage may send a member, while they are out (the listing service's visible::OUT, of those that
 -- are an organization's): its own however hidden, and one its owner lists themselves unless it is private.

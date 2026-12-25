@@ -93,7 +93,7 @@ const CARDS: Record<string, { words: string; Icon: LucideIcon }> = {
   deal_request_new: { words: "dealRequestNew", Icon: ListChecks },
   deal_listing_sent: { words: "dealListingSent", Icon: Building2 },
   deal_answered: { words: "dealAnswered", Icon: ListChecks },
-  deal_brokerage_changed: { words: "dealBrokerageChanged", Icon: TriangleAlert },
+  deal_must_agree_again: { words: "dealMustAgreeAgain", Icon: TriangleAlert },
 };
 
 function describeDecision(
@@ -127,7 +127,7 @@ function describeDecision(
     case "deal_request_new":
     case "deal_listing_sent":
     case "deal_answered":
-    case "deal_brokerage_changed":
+    case "deal_must_agree_again":
       return t(`${CARDS[kind]?.words}.${detail.verified_by ?? "plain"}`);
     default:
       return undefined;

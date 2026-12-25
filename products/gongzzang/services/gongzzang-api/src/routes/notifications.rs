@@ -30,7 +30,7 @@ const KINDS: [&str; 14] = [
     "deal_request_new",
     "deal_listing_sent",
     "deal_answered",
-    "deal_brokerage_changed",
+    "deal_must_agree_again",
 ];
 
 /// 핸들러 공유 상태.
