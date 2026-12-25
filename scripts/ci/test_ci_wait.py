@@ -125,14 +125,14 @@ class CiWaitTest(unittest.TestCase):
     def test_what_main_already_holds_is_checked_on_the_rebased_head(self) -> None:
         fake = Fake(listed("success"), migrations="a/migrations/20261225100000_x.sql\nb/migrations/20261225100000_y.sql\n")
         self.assertEqual(main(fake, "--land"), 0)
-        self.assertLess(fake.ran.index("git rebase origin/main"), fake.ran.index("git diff --no-renames --diff-filter=a"))
-        for refused in (Fake(listed("success"), edited="a/migrations/20261225100000_x.sql\n",
+        self.assertLess(fake.ran.index("git rebase origin/main"), fake.ran.index("git diff --name-status -M100%"))
+        for refused in (Fake(listed("success"), edited="M\ta/migrations/20261225100000_x.sql\n",
                              migrations="a/migrations/20261225100001_y.sql\n"),
                         Fake(listed("success"), migrations="a/migrations/20261225100000_x.sql\na/migrations/20261225100000_y.sql\n")):
             self.assertEqual(main(refused, "--land"), 1)
             self.assertNotIn("git push origin HEAD:main", refused.ran)
 
-    def test_git_names_an_edited_a_renamed_and_a_deleted_migration_and_not_a_new_one(self) -> None:
+    def test_git_names_an_edited_a_renamed_and_a_deleted_migration_and_not_a_new_or_a_moved_one(self) -> None:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         with tempfile.TemporaryDirectory() as scratch:
             def git(*args: str) -> str:
@@ -142,6 +142,10 @@ class CiWaitTest(unittest.TestCase):
             folder.mkdir(parents=True)
             gone = Path(scratch, "retired/migrations")
             gone.mkdir(parents=True)
+            old, new = Path(scratch, "platforms/area/migrations"), Path(scratch, "migrations")
+            old.mkdir(parents=True), new.mkdir()
+            for version in "67":
+                (old / f"2026122510000{version}_x.sql").write_text(f"select {version};\n", encoding="utf-8")
             (gone / "20261225100000_x.sql").write_text("select 0;\n", encoding="utf-8")
             for version in "123":
                 (folder / f"2026122510000{version}_x.sql").write_text(f"select {version};\n", encoding="utf-8")
@@ -149,6 +153,9 @@ class CiWaitTest(unittest.TestCase):
             (folder / "20261225100001_x.sql").write_text("select 9;\n", encoding="utf-8")
             (folder / "20261225100002_x.sql").unlink()
             (gone / "20261225100000_x.sql").unlink()  # the whole service left: not named
+            (old / "20261225100006_x.sql").rename(new / "20261225100006_x.sql")  # moved with its folder: not named
+            (old / "20261225100007_x.sql").unlink()  # moved and edited: named
+            (new / "20261225100007_x.sql").write_text("select 8;\n", encoding="utf-8")
             (folder / "20261225100003_x.sql").rename(folder / "20261225100003_y.sql")
             (folder / "20261225100004_new.sql").write_text("select 4;\n", encoding="utf-8")
             git("add", "-A"), git("commit", "-qm", "branch")
@@ -157,7 +164,8 @@ class CiWaitTest(unittest.TestCase):
                     self.assertRaises(ci_wait.Refused) as refused:
                 ci_wait.keep_what_main_holds()
         self.assertEqual([name for name in str(refused.exception).split() if name.endswith(".sql")],
-                         [f"area/migrations/2026122510000{version}_x.sql" for version in "123"])
+                         [*(f"area/migrations/2026122510000{version}_x.sql" for version in "123"),
+                          "platforms/area/migrations/20261225100007_x.sql"])
 
     def test_main_moving_three_times_stops(self) -> None:
         fake = Fake(listed("success"), push_error="! [remote rejected] HEAD -> main (cannot lock ref)")
