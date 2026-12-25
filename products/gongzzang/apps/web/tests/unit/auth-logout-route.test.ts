@@ -15,9 +15,7 @@ vi.mock("@/lib/session/store", () => ({
   denyToken: denyTokenMock,
 }));
 
-vi.mock("@/lib/auth/internal-event", () => ({
-  emitAuthEvent: vi.fn(async () => undefined),
-}));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 
 vi.mock("@/lib/oidc", async () => {
   const actual = await vi.importActual<typeof import("@/lib/oidc")>("@/lib/oidc");
@@ -37,8 +35,12 @@ function signedInRequest() {
 }
 
 describe("logout route", () => {
+  const fetchMock = vi.fn();
+
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     takeSessionMock.mockResolvedValue({
       sub: "user_1",
       jti: "jti_1",
@@ -66,6 +68,23 @@ describe("logout route", () => {
     const location = new URL(String(response.headers.get("location")));
     expect(location.origin + location.pathname).toBe(`${ISSUER}/discovered/end-session`);
     expect(location.searchParams.get("id_token_hint")).toBe("id-token-1");
+  });
+
+  it("tells the member service who signed out, and signs out though it does not answer", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const answer of [
+      () => Promise.resolve(new Response(null, { status: 204 })),
+      () => Promise.resolve(new Response(null, { status: 503 })),
+      () => Promise.reject(new TypeError("fetch failed")),
+    ]) {
+      fetchMock.mockImplementation(answer);
+      const response = await POST(signedInRequest());
+      expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
+      const [address, init] = fetchMock.mock.lastCall as [string, RequestInit];
+      expect(address).toMatch(/[^/]\/v1\/sign-out$/);
+      expect(init.body).toBe('{"sub":"user_1"}');
+    }
+    expect(warned).toHaveBeenCalledTimes(2);
   });
 
   it("still signs out locally when the revocation fails", async () => {

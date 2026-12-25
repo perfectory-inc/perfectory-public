@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { emitAuthEvent } from "@/lib/auth/internal-event";
+import { recordSignOut } from "@/lib/auth/sign-out";
 import { env } from "@/lib/env";
 import { buildEndSessionUrl, discoverAs, revokeRefreshToken } from "@/lib/oidc";
 import { deleteSidCookie, SID_COOKIE_NAME } from "@/lib/session/cookie";
@@ -30,8 +30,7 @@ export async function POST(req: NextRequest) {
   const remainingSec = Math.max(1, session.exp - Math.floor(Date.now() / 1000));
   await denyToken(session.jti, remainingSec);
 
-  // audit_log emit — emitAuthEvent helper 가 X-Internal-Auth header + best-effort 처리.
-  await emitAuthEvent("Logout", { user_sub: session.sub, jti: session.jti });
+  await recordSignOut(session.sub);
 
   // refresh token 을 IdP 에서 폐기한다(RFC 7009). 실패해도 로컬 로그아웃은 끝낸다 — 세션은 이미 지웠다.
   if (session.refresh_token) {
