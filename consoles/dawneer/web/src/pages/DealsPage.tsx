@@ -153,8 +153,9 @@ function Status({ row }: { row: DealRow }) {
   const [label, color] = DEAL_STATUS[row.status];
   return (
     <Stack gap="4" align="start">
-      <Stack row gap="4">
+      <Stack row gap="4" wrap>
         <Badge color={color}>{label}</Badge>
+        {row.must_agree_again && <Badge color="yellow">다시 동의 기다림</Badge>}
         {row.suspended && <Badge color="red">정지된 회원</Badge>}
       </Stack>
       <Text typography="caption" color="tertiary">
