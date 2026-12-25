@@ -12,6 +12,7 @@ import {
   Stack,
   Table,
   Text,
+  TextButton,
   TextField,
   toast,
 } from "@perfectory/ui";
@@ -62,7 +63,6 @@ export function StaffPage({ client }: { client: DawneerClient }) {
     setShowing(true);
   };
   const flip = (account: StaffAccount, role: StaffRole, on: boolean) => {
-    if (account.last_admin && role.key === "Admin") return toast("마지막 관리자는 뺄 수 없습니다. 다른 관리자를 먼저 더하세요", { done: false });
     setTurn({ account, role, on });
     setTurning(true);
   };
@@ -95,7 +95,18 @@ export function StaffPage({ client }: { client: DawneerClient }) {
               rowHeader: true,
               cell: (account) => (
                 <Stack gap="4" align="start">
-                  {account.name ? <Text strong>{account.name}</Text> : <Text color="tertiary">이름 없음</Text>}
+                  <Stack row gap="8" align="center">
+                    {account.name && <Text strong>{account.name}</Text>}
+                    <Rename
+                      key={account.name}
+                      account={account}
+                      onRename={async (name, reason) => {
+                        await act(client.renameStaff(account.user_id, name, reason));
+                        void queries.invalidateQueries({ queryKey: ["staff-names"] });
+                        toast("이름을 저장했습니다");
+                      }}
+                    />
+                  </Stack>
                   <Text typography="caption" color="tertiary">
                     {account.email}
                   </Text>
@@ -111,15 +122,23 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                 account.state === "inactive" ? (
                   <Text color="tertiary">권한 없음</Text>
                 ) : (
-                  <Stack row gap="16" wrap>
-                    {roles.map((role) => (
-                      <Checkbox
-                        key={role.key}
-                        label={role.display}
-                        checked={account.roles.includes(role.key)}
-                        onChange={(on) => flip(account, role, on)}
-                      />
-                    ))}
+                  <Stack gap="4" align="start">
+                    <Stack row gap="16" wrap>
+                      {roles.map((role) => (
+                        <Checkbox
+                          key={role.key}
+                          label={role.display}
+                          checked={account.roles.includes(role.key)}
+                          disabled={account.last_admin && role.key === "Admin" && account.roles.includes(role.key)}
+                          onChange={(on) => flip(account, role, on)}
+                        />
+                      ))}
+                    </Stack>
+                    {account.last_admin && (
+                      <Text typography="caption" color="tertiary">
+                        마지막 관리자라 빼거나 내보낼 수 없습니다. 다른 관리자를 먼저 더하세요.
+                      </Text>
+                    )}
                   </Stack>
                 ),
             },
@@ -131,15 +150,6 @@ export function StaffPage({ client }: { client: DawneerClient }) {
               drops: true,
               cell: (account) => (
                 <Stack row wrap gap="8" align="center">
-                  <Rename
-                    key={account.name}
-                    account={account}
-                    onRename={async (name, reason) => {
-                      await act(client.renameStaff(account.user_id, name, reason));
-                      void queries.invalidateQueries({ queryKey: ["staff-names"] });
-                      toast("이름을 적었습니다");
-                    }}
-                  />
                   {account.state !== "active" && (
                     <Button size="s" color="neutral" variant="weak" onPress={() => invite(account)}>
                       다시 초대하기
@@ -149,9 +159,11 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                     <ConfirmAction
                       size="s"
                       label="비밀번호 다시 정하기"
-                      title={`${person(account)}의 비밀번호를 다시 정하게 합니까?`}
+                      title={`${person(account)}의 비밀번호 링크를 만듭니까?`}
+                      confirm="링크 만들기"
                       effects={[
-                        "한 시간 동안 쓸 수 있는 링크를 만듭니다. 메일은 가지 않으니 직접 전해 주세요.",
+                        "비밀번호를 잊은 직원이 새로 정하는 링크입니다. 새 비밀번호는 직원만 압니다.",
+                        "한 시간 동안 쓸 수 있습니다. 메일은 가지 않으니 직접 전해 주세요.",
                         "앞에 만든 링크는 못 쓰게 됩니다.",
                       ]}
                       {...REASON}
@@ -162,38 +174,32 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                       refusal={(error) => accountRefusal(error, { forbidden: LINK_FORBIDDEN })}
                     />
                   )}
-                  {account.last_admin ? (
-                    <Text typography="caption" color="tertiary">
-                      마지막 관리자
-                    </Text>
-                  ) : (
-                    account.state !== "inactive" && (
-                      <ConfirmAction
-                        size="s"
-                        danger
-                        label="내보내기"
-                        title={`${person(account)}을 내보냅니까?`}
-                        now={[
-                          ["이메일", account.email],
-                          ["권한", named(roles, account.roles)],
-                        ]}
-                        effects={[
-                          "로그아웃되고, 다시 로그인할 수 없습니다.",
-                          "데이터를 고치는 권한도 함께 없어집니다.",
-                          ...(account.roles.includes("DealAgent") ? [RETURNED] : []),
-                          "지금까지 한 일의 기록은 남습니다.",
-                        ]}
-                        {...REASON}
-                        seen={account.revision}
-                        onConfirm={async (reason) => {
-                          await act(client.deactivateStaff(account.user_id, reason));
-                          toast(`${person(account)}을 내보냈습니다`);
-                        }}
-                        refusal={(error) =>
-                          accountRefusal(error, { unanswered: "일부만 됐을 수 있습니다. 다시 누르면 남은 것만 합니다." })
-                        }
-                      />
-                    )
+                  {!account.last_admin && account.state !== "inactive" && (
+                    <ConfirmAction
+                      size="s"
+                      danger
+                      label="내보내기"
+                      title={`${person(account)}을 내보냅니까?`}
+                      now={[
+                        ["이메일", account.email],
+                        ["권한", named(roles, account.roles)],
+                      ]}
+                      effects={[
+                        "로그아웃되고, 다시 로그인할 수 없습니다.",
+                        "더니어의 권한과 데이터 역할이 모두 지워집니다.",
+                        ...(account.roles.includes("DealAgent") ? [RETURNED] : []),
+                        "지금까지 한 일의 기록은 남습니다.",
+                      ]}
+                      {...REASON}
+                      seen={account.revision}
+                      onConfirm={async (reason) => {
+                        await act(client.deactivateStaff(account.user_id, reason));
+                        toast(`${person(account)}을 내보냈습니다`);
+                      }}
+                      refusal={(error) =>
+                        accountRefusal(error, { unanswered: "일부만 됐을 수 있습니다. 다시 누르면 남은 것만 합니다." })
+                      }
+                    />
                   )}
                 </Stack>
               ),
@@ -278,29 +284,36 @@ function State({ state }: { state: StaffAccount["state"] }) {
 /** Gives the person a name, or another: what the console and the broker's roll are held against. */
 function Rename({ account, onRename }: { account: StaffAccount; onRename: (name: string, reason: string) => Promise<void> }) {
   const [name, setName] = useState(account.name ?? "");
+  const [open, setOpen] = useState(false);
   return (
-    <ConfirmAction
-      size="s"
-      label={account.name ? "이름 고치기" : "이름 적기"}
-      title={`${person(account)}의 이름을 ${account.name ? "고칩니까" : "적습니까"}?`}
-      effects={[
-        account.name ? "앞의 이름과 고친 이름이 기록에 남습니다." : "적은 이름이 기록에 남습니다.",
-        "이 직원에게는 길어야 5분 뒤부터 새 이름이 보입니다.",
-      ]}
-      {...REASON}
-      onConfirm={(reason) => onRename(name.trim(), reason)}
-      refusal={accountRefusal}
-    >
-      <TextField
-        label="이름"
-        required
-        maxLength={100}
-        help={NAME_HELP}
-        value={name}
-        onChange={setName}
-        check={name.trim() === account.name ? "지금 이름과 같습니다. 고쳐서 적어 주세요." : undefined}
-      />
-    </ConfirmAction>
+    <>
+      <TextButton size="caption" color="neutral" underline onPress={() => setOpen(true)}>
+        {account.name ? "고치기" : "이름 적기"}
+      </TextButton>
+      <ActDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        confirm="저장하기"
+        title={`${person(account)}의 이름을 ${account.name ? "고칩니까" : "적습니까"}?`}
+        effects={[
+          account.name ? "앞의 이름과 고친 이름이 기록에 남습니다." : "적은 이름이 기록에 남습니다.",
+          "이 직원에게는 길어야 5분 뒤부터 새 이름이 보입니다.",
+        ]}
+        {...REASON}
+        onConfirm={(reason) => onRename(name.trim(), reason)}
+        refusal={accountRefusal}
+      >
+        <TextField
+          label="이름"
+          required
+          maxLength={100}
+          help={NAME_HELP}
+          value={name}
+          onChange={setName}
+          check={name.trim() === account.name ? "지금 이름과 같습니다. 고쳐서 적어 주세요." : undefined}
+        />
+      </ActDialog>
+    </>
   );
 }
 
@@ -385,9 +398,19 @@ function Invite({
         </Text>
       )}
       {left && (
-        <Alert color="red" icon="warning" title={left.title}>
-          {left.rest}
-        </Alert>
+        <>
+          <Alert color="red" icon="warning" title={left.some(([, done]) => done) ? "일부만 됐습니다" : "초대하지 못했습니다"}>
+            다시 누르면 안 된 것만 합니다.
+          </Alert>
+          <InfoList
+            rows={left.map(([part, done]) => [
+              part,
+              <Text key={part} typography="body-small" strong={!done}>
+                {done ? "됨" : "안 됨"}
+              </Text>,
+            ])}
+          />
+        </>
       )}
     </ActDialog>
   );
