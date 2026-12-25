@@ -854,8 +854,8 @@ fn rows_equal_in_every_column_are_folded_and_counted_and_any_other_row_is_kept(
         .path()
         .join("folded.parquet");
     let buckets = [
-        Bucket::Prefix("98".to_owned()),
-        Bucket::Prefix("99".to_owned()),
+        Bucket::Prefix("99999101".to_owned()),
+        Bucket::Prefix("99999201".to_owned()),
     ];
     let single = "('9999910100100010000', 'a1', NULL, 'load', 1, NULL),
          ('9999910100100010000', 'a1', '', 'load', 1, NULL)";
@@ -865,7 +865,7 @@ fn rows_equal_in_every_column_are_folded_and_counted_and_any_other_row_is_kept(
         contract()?,
         "release_rows".to_owned(),
         &buckets,
-        ("pnu", 2),
+        ("pnu", 8),
         &folded,
     )?;
     assert_eq!(relation, "release_rows");
@@ -879,8 +879,8 @@ fn rows_equal_in_every_column_are_folded_and_counted_and_any_other_row_is_kept(
              ('9999910100100020000', 'b1', 'r', 'load', 1, NULL),
              ('9999910100100020000', 'b1', 'r', 'load', 1, NULL),
              ('9999910100100020000', 'b1', 'r', 'load', 1, NULL),
-             ('9899910100100030000', 'c1', NULL, 'load', 1, NULL),
-             ('9899910100100030000', 'c1', NULL, 'load', 2, NULL)"
+             ('9999920100100030000', 'c1', NULL, 'load', 1, NULL),
+             ('9999920100100030000', 'c1', NULL, 'load', 2, NULL)"
         ),
     )?;
     let (relation, away) = fold(
@@ -888,13 +888,10 @@ fn rows_equal_in_every_column_are_folded_and_counted_and_any_other_row_is_kept(
         contract()?,
         "release_rows".to_owned(),
         &buckets,
-        ("pnu", 2),
+        ("pnu", 8),
         &folded,
     )?;
-    assert_eq!(
-        away.into_iter().collect::<Vec<_>>(),
-        [("98".to_owned(), 1), ("99".to_owned(), 2)]
-    );
+    assert_eq!(away.into_iter().collect::<Vec<_>>(), [("99".to_owned(), 3)]);
     let differing: i64 = stage.connection().query_row(
         &format!(
             "WITH once AS (SELECT DISTINCT * REPLACE (to_timestamp(1) AS ingested_at_utc) FROM release_rows) \

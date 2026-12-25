@@ -7515,6 +7515,11 @@
           "name": "row_state",
           "logical_type": "string",
           "required": false
+        },
+        {
+          "name": "source_row_count",
+          "logical_type": "int",
+          "required": false
         }
       ],
       "partition_spec": [],
@@ -7772,6 +7777,11 @@
         {
           "name": "row_state",
           "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "source_row_count",
+          "logical_type": "int",
           "required": false
         }
       ],
