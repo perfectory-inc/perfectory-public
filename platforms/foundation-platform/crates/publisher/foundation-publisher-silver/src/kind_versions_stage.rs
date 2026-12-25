@@ -15,7 +15,6 @@ use std::time::Instant;
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::LakehouseRowVersions;
-use lakehouse_infrastructure::IngestCommitLog;
 
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::legal_dong_code_change_stage::{PAIR_ROWS_SQL, RENUMBERED_INTO_SQL};
@@ -136,65 +135,6 @@ pub struct ResultCheck {
     pub samples_sql: Option<String>,
 }
 
-/// A check of the whole build, held before anything is appended.
-///
-/// A rule over every 시도's result together, which no 시도's own [`ResultCheck`] can judge (a
-/// share of the nation's units; a unit that moved 시도 meets its new row in another 시도's result).
-///
-/// It belongs to a table committed whole: one that commits a 시도 at a time has appended its first
-/// 시도 before the last is built, and the driver refuses the two together. It judges the 시도 the
-/// run built: every 시도, for a lane whose every run is whole.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct NationalCheck {
-    /// The check's name, as the orchestrator records it.
-    pub name: &'static str,
-    /// Whether a breach past the bound refuses the build: nothing is appended.
-    pub blocking: bool,
-    /// Statements run once, before the first 시도: the tables the check gathers into. Empty when it
-    /// reads what the stage's read left.
-    pub setup_sql: String,
-    /// Statements run after each 시도's diff, over its `built`, `appended` and `current_rows`. Empty
-    /// when nothing is gathered.
-    pub gather_sql: String,
-    /// One statement returning `(breaches, of)`: the rows that break the rule, and how many it was
-    /// judged over.
-    pub count_sql: String,
-    /// The acceptance gate (`acceptance-gates.contract.json`) whose threshold for the
-    /// replaced table is the share of `of` allowed to break; `None`: any breach is past the bound.
-    pub bound: Option<&'static str>,
-    /// Why the rule holds: what a refusal says beside the counts.
-    pub why: &'static str,
-}
-
-/// Why `breaches` of `of` refuse a build under `check`, when the share of them `bound` allows to
-/// break is passed (any breach, without a bound); `None` otherwise.
-#[must_use]
-pub fn national_verdict(
-    check: &NationalCheck,
-    breaches: u64,
-    of: u64,
-    bound: Option<f64>,
-) -> Option<String> {
-    #[allow(clippy::cast_precision_loss)]
-    let (breaches_f, of_f) = (breaches as f64, of as f64);
-    if breaches == 0 || bound.is_some_and(|share| breaches_f <= of_f * share) {
-        return None;
-    }
-    let allowed = bound.map_or_else(String::new, |share| {
-        format!(
-            "; at most {:.4}% may, the acceptance gate {}",
-            100.0 * share,
-            check.bound.unwrap_or("-")
-        )
-    });
-    Some(format!(
-        "{breaches} of {of} break {} ({:.4}%{allowed}): {}",
-        check.name,
-        100.0 * breaches_f / of_f.max(1.0),
-        check.why
-    ))
-}
-
 /// An input a 시도's load reads straight from the lakehouse by the run's key ranges, never spooled.
 ///
 /// Rows too wide to copy to the stage's disk, as the served parcel boundaries'
@@ -268,8 +208,9 @@ pub fn load_ranged(
 /// the bake reads it; without it a change past the bound on changed keys is refused.
 ///
 /// The nearby Gold's stores: a store file's move changes the store counts near the stores that
-/// moved and nothing else. It belongs to a table committed whole, as a [`NationalCheck`] does, and is
-/// gathered and judged only on a run in which exactly `moved` moved.
+/// moved and nothing else. It belongs to a table committed whole (one that commits a 시도 at a time has
+/// appended its first before the last is built), and is gathered and judged only on a run in which
+/// exactly `moved` moved.
 #[derive(Clone)]
 pub struct ChangeExplanation {
     /// The inputs whose move alone it explains.
@@ -286,26 +227,6 @@ pub struct ChangeExplanation {
 /// How a [`ChangeExplanation`] judges: the connection after the last 시도, the run's `(added,
 /// changed, removed)` keys and the bound on lost rows; `Some` is why the change is explained.
 pub type Explain = fn(&Connection, (u64, u64, u64), f64) -> anyhow::Result<Option<String>>;
-
-/// An input whose newest batch every commit records.
-///
-/// The unit prices: the newest vintage's composition among the price table's current rows,
-/// which the stage reads whole.
-///
-/// The driver reads the input's ingest log before the session opens (the session cannot await the
-/// catalog) and has [`Self::choose`] name the batch at the pins once it opens. Every commit records
-/// the batch under `property`, and a batch that moved from the base commit's explains a change of
-/// any size, as a moved code version does. The input's pin stamps the rows'
-/// `source_snapshot_id`.
-#[derive(Clone, Copy)]
-pub struct BatchInput {
-    /// The input.
-    pub input: &'static str,
-    /// The commit property that records the batch a commit read.
-    pub property: &'static str,
-    /// The input's newest batch at the source (it may read the input's ingest log).
-    pub choose: fn(&Connection, &Source<'_>, &IngestCommitLog) -> anyhow::Result<String>,
-}
 
 /// Columns of a row that follow from its others and cost too much to work out for every row a run
 /// reads.
@@ -450,15 +371,6 @@ pub trait KindVersionsStage: Sync {
     /// refusals. None by default.
     fn result_checks(&self) -> Vec<ResultCheck> {
         Vec::new()
-    }
-    /// The checks of the whole build the kind holds before anything is appended: its domain's
-    /// refusals over every 시도 together, and what its read dropped. None by default.
-    fn national_checks(&self) -> Vec<NationalCheck> {
-        Vec::new()
-    }
-    /// The input whose newest batch every commit records. `None` by default.
-    fn batch_input(&self) -> Option<BatchInput> {
-        None
     }
     /// What explains a change of the kind's documents beyond a moved code version.
     /// `None` by default.

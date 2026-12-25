@@ -26,7 +26,7 @@ class AcceptanceGatesTest(unittest.TestCase):
         self.assertEqual(acceptance_gates.threshold_for("gold_row_loss", "gold.parcel_panel"), declared["gold.parcel_panel"])
         self.assertEqual(acceptance_gates.threshold_for("gold_row_loss", "gold.no_such_kind"), declared[default])
         with self.assertRaisesRegex(KeyError, "no default"):
-            acceptance_gates.threshold_for("gold_unit_price_history_shrink", "gold.no_such_table")
+            acceptance_gates.threshold_for("silver_history_shrink", "gold.no_such_table")
 
     def test_a_gate_is_a_check_of_the_tables_it_names_and_blocks_when_it_refuses(self) -> None:
         self.assertIn("silver.port", acceptance_gates.tables("data_go_kr_file_shrink"))

@@ -3,8 +3,7 @@
 //! (`foundation_publisher_silver::kind_versions_stage`, one stage per kind) and the publisher appends the keys that
 //! changed (`gold_versions_commit`). A new lane is a stage, a [`KindBuild`], a kind line and a job. What a lane
 //! needs beyond its SQL is declared, never a driver of its own: inputs pinned to another Gold's build (the rebuild
-//! contract's `pins_from`), an input whose newest batch every commit records (`batch_input`), and checks of the
-//! whole build held before anything is appended (`national_checks`).
+//! contract's `pins_from`) and what explains a change of any size (`change_explanation`).
 //!
 //! While a lane serves the Spark table its versions table replaces, the versions table is its shadow:
 //! its inputs are pinned to that table's build-tag commit (`planned_inputs`), so the takeover verdict
@@ -32,7 +31,7 @@ use foundation_publisher_silver::{
     kind_versions_spool_store::{self, Exported, Manifest, SpoolStore},
     kind_versions_stage::{
         build_in_parts, ensure_no_commit_tables, load_ranged, load_region, spool, spool_base,
-        targets_from_spools, KindVersionsStage, NationalCheck, ResultCheck, Spooled, PLACES_SOURCE,
+        targets_from_spools, KindVersionsStage, ResultCheck, Spooled, PLACES_SOURCE,
     },
     onbid_kind_stage::PUBLIC_AUCTION,
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
@@ -41,7 +40,6 @@ use foundation_publisher_silver::{
     process_memory,
     real_transaction_versions_stage::REAL_TRANSACTION,
     regulation_zone_stage::REGULATION_ZONES,
-    unit_price_stage::UNIT_PRICE,
     whole_table_stage::WholeTableStage,
 };
 use foundation_shared_kernel::settings;
@@ -74,7 +72,7 @@ mod whole;
 pub(crate) use kinds::*;
 
 pub(crate) use checks::{declared, report};
-use checks::{explaining, run_national_checks, run_result_checks, DOCUMENTS_CHECK};
+use checks::{explaining, run_result_checks, DOCUMENTS_CHECK};
 use replaced::replaced_edition;
 use same_rows::same_rows;
 
@@ -176,16 +174,6 @@ impl KindBuild {
             Partitioning::Sido { stage, .. } => stage.result_checks(),
             Partitioning::Whole { stage, .. } => stage.result_checks(),
         })
-    }
-
-    /// The lane's checks of the whole build; a whole-table lane's result checks already judge it.
-    ///
-    /// # Errors
-    /// The lane's dataset folder is refused.
-    pub(crate) fn national_checks(&self) -> anyhow::Result<Vec<NationalCheck>> {
-        Ok(self
-            .sido_stage()?
-            .map_or_else(Vec::new, KindVersionsStage::national_checks))
     }
 }
 
@@ -298,27 +286,14 @@ async fn run_by_sido(
             return held(committer, &[table], &summary_path, kind.job, table, &why).await;
         }
     };
-    // What the driver holds only for a table committed whole: a check that judges every 시도
-    // together, the batch a commit records, and an explanation judged over every 시도's diff.
-    let national = stage.national_checks();
     let declared = declared(kind)?;
-    let batch_input = stage.batch_input();
+    // An explanation is judged over every 시도's diff, so only a table committed whole has one.
     let explanation = stage.change_explanation();
     ensure!(
-        !per_sido_commits
-            || (national.is_empty() && batch_input.is_none() && explanation.is_none()),
-        "{table} commits a 시도 at a time: a check of the whole build, a batch read or an explanation \
-         of a change holds only for a table committed whole"
+        !per_sido_commits || explanation.is_none(),
+        "{table} commits a 시도 at a time: an explanation of a change holds only for a table \
+         committed whole"
     );
-    let base_batch = batch_input.and_then(|batch| {
-        let base = base.as_ref()?;
-        history
-            .iter()
-            .find(|commit| commit.snapshot_id == base.snapshot_id)?
-            .summary
-            .get(batch.property)
-            .cloned()
-    });
     let shadow_build = shadow
         .as_ref()
         .map(|shadow| json!({"table": shadow.replaced, "build": shadow.build}));
@@ -440,18 +415,6 @@ async fn run_by_sido(
         Some(committer) => Some(committer.table_shape(table).await?),
         None => None,
     };
-    // The ingest log a batch is chosen by, read here for the same reason.
-    let ingest_log = match &batch_input {
-        Some(batch) => Some(
-            catalog
-                .load_ingest_commit_log(
-                    foundation_publisher_core::lakehouse_catalog::contract_table(batch.input)?,
-                )
-                .await?
-                .with_context(|| format!("{} does not exist", batch.input))?,
-        ),
-        None => None,
-    };
     // The renderer and schema every changed document is held to, loaded here for
     // the same reason. The lane's renderer is found by the table its lane bakes: the replaced
     // table while this one shadows it, this one once the lane took it over.
@@ -482,22 +445,6 @@ async fn run_by_sido(
         catalog: LAKEHOUSE_CATALOG,
         pins: &new_pins,
     };
-    // The input's newest batch at the pins, which the commit records.
-    let chosen_batch = match (batch_input, &ingest_log) {
-        (Some(batch), Some(log)) => Some((batch.choose)(connection, &source, log)?),
-        _ => None,
-    };
-    // A moved batch explains a change of any size too, as a moved code version does.
-    let moved_whole = moved_whole.or_else(|| {
-        let (batch, id) = (batch_input?, chosen_batch.as_ref()?);
-        (base.is_some() && base_batch.as_deref() != Some(id.as_str())).then(|| {
-            format!(
-                "the batch of {} moved {} -> {id}",
-                batch.input,
-                base_batch.as_deref().unwrap_or("-")
-            )
-        })
-    });
     let read = match restored {
         Some(manifest) => manifest.spooled,
         None => {
@@ -548,12 +495,10 @@ async fn run_by_sido(
     if per_sido_commits {
         states.owed.clone_from(&sidos);
     }
-    // Every row's `source_snapshot_id`: the place table's pin, or a batch read's, whose rows they
-    // are.
-    let stamp_input = batch_input.map_or(PLACES_SOURCE.as_str(), |batch| batch.input);
+    // Every row's `source_snapshot_id`: the place table's pin.
     let source_snapshot = pins
-        .get(stamp_input)
-        .with_context(|| format!("{stamp_input} is not pinned"))?
+        .get(PLACES_SOURCE.as_str())
+        .with_context(|| format!("{PLACES_SOURCE} is not pinned"))?
         .to_string();
     let version_seq = base.as_ref().map_or(1, |base| base.version_seq + 1);
     let mut commit = Commit {
@@ -569,6 +514,8 @@ async fn run_by_sido(
     };
     let run = versions::run_id(table, &pins, &code, &edition);
     let (mut diff, mut digests, mut files) = (Diff::default(), Digests::default(), Vec::new());
+    // Of a table committed whole: the changed keys whose document moved on to a later reference period.
+    let mut advanced = 0;
     // The changed keys under a renumbered code, when the kind declares what a renumbering re-issues.
     let mut renumbered: Option<versions::Renumbered> = None;
     let (mut rows, mut targets) = (0, (!every_pnu).then_some(0));
@@ -592,11 +539,6 @@ async fn run_by_sido(
         checks.push(json!({
             "table": table, "check": DOCUMENTS_CHECK, "skipped": why, "blocking": true,
         }));
-    }
-    for check in national.iter().filter(|check| !check.setup_sql.is_empty()) {
-        duck.connection()
-            .execute_batch(&check.setup_sql)
-            .with_context(|| format!("the check {} of {table} did not set up", check.name))?;
     }
     let explaining = explaining(explanation, &moved, base.is_some() && moved_whole.is_none());
     if let Some(explanation) = &explaining {
@@ -724,14 +666,6 @@ async fn run_by_sido(
             let sido_digests = versions::digests(connection, &commit)?;
             phases.add("diff", at);
             let at = Instant::now();
-            // The 시도's share of the checks of the whole build, judged after the last 시도.
-            for check in national.iter().filter(|check| !check.gather_sql.is_empty()) {
-                connection
-                    .execute_batch(&check.gather_sql)
-                    .with_context(|| {
-                        format!("the check {} of {table} did not gather", check.name)
-                    })?;
-            }
             if let Some(explanation) = &explaining {
                 connection
                     .execute_batch(&explanation.gather_sql)
@@ -797,6 +731,10 @@ async fn run_by_sido(
             continue;
         }
         if !per_sido_commits {
+            // Counted while the 시도's rows are loaded; a run its code or the kind explains needs no count.
+            if moved_whole.is_none() && explaining.is_none() {
+                advanced += versions::advanced(duck.connection(), &commit)?;
+            }
             diff += sido_diff;
             digests += sido_digests;
             files.extend(sido_files);
@@ -925,14 +863,6 @@ async fn run_by_sido(
         started.elapsed().as_secs_f64(),
         process_memory::cgroup_peak_bytes()
     );
-    // The checks of the whole build, before anything is appended (a table committed whole).
-    run_national_checks(
-        &national,
-        duck.connection(),
-        (table.as_str(), kind.replaced),
-        &declared,
-        &mut checks,
-    )?;
     // A rehearsal stops here: nothing is appended or tagged. A diff that is not empty is the code's
     // only when no input, edition or code version moved since the head's build.
     if rehearsal {
@@ -1045,6 +975,7 @@ async fn run_by_sido(
                 (None, None) => None,
             })
         },
+        || Ok(advanced),
     )?;
 
     // Commit.
@@ -1058,9 +989,6 @@ async fn run_by_sido(
         versions::BUILD_SCOPE_PROPERTY.to_owned(),
         versions::build_scope(every_pnu).to_owned(),
     );
-    if let (Some(batch), Some(id)) = (batch_input, &chosen_batch) {
-        properties.insert(batch.property.to_owned(), id.clone());
-    }
     let snapshot = versions::append(
         committer
             .as_ref()
@@ -1082,7 +1010,7 @@ async fn run_by_sido(
             "created_table": created, "snapshot_id": snapshot, "parent_snapshot_id": head,
             "version_seq": version_seq, "run": run, "pins": pins, "moved": moved,
             "served_edition": edition, "shadow_of": shadow_build, "code_version": code,
-            "input_batch": chosen_batch, "lost_base_pins": lost,
+            "lost_base_pins": lost,
             "every_pnu": every_pnu, "targets": targets, "recorded_explanation": recorded_explanation,
             "served_parcels": read.served_parcels, "rows": rows, "read_millis": read.read_millis,
             "phase_millis": phases.0, "checks": checks,

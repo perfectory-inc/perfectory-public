@@ -25,15 +25,14 @@ use super::{host_pins, KindBuild, Serves, PARTITIONS_ENV, REHEARSAL_ENV};
 use crate::{
     by_pnu_gateway_contract::ByPnuLane,
     gold_versions_commit as versions,
-    gold_versions_support::{contract, edition_of, judge_commit},
+    gold_versions_support::{contract, edition_of, judge, Verdict},
 };
 
 /// The bounds on a commit of the whole table, against its base
-/// ([`judge_commit`]); a first commit has no base and none. Returns the explanation the commit
-/// records.
+/// ([`judge`]); a first commit has no base and none. Returns the explanation the commit records.
 ///
 /// # Errors
-/// Refuses a commit past a bound (nothing is appended), and returns `explain`'s failure.
+/// Refuses a commit past a bound (nothing is appended), and returns `explain`'s or `advanced`'s failure.
 pub(super) fn whole_table_bounds(
     table: &str,
     base: Option<&versions::Base>,
@@ -41,18 +40,23 @@ pub(super) fn whole_table_bounds(
     max_loss: f64,
     renumbered: Option<&versions::Renumbered>,
     explain: impl FnOnce() -> anyhow::Result<Option<String>>,
+    advanced: impl FnOnce() -> anyhow::Result<u64>,
 ) -> anyhow::Result<Option<String>> {
     let Some(base) = base else {
         return Ok(None);
     };
-    judge_commit(
+    match judge(
         table,
         None,
         (base.current_records, current_records, keys_changed),
         max_loss,
         renumbered,
         explain,
-    )
+        advanced,
+    )? {
+        Verdict::Admitted(explained) => Ok(explained),
+        Verdict::Refused(why) => anyhow::bail!(why),
+    }
 }
 
 /// The versions table's columns but the two each commit adds: the replaced table's, and the digest

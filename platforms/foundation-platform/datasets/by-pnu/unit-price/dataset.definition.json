@@ -160,7 +160,7 @@
       "major": 1,
       "owner": {
         "lane": "unit-price",
-        "producer": "crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
+        "producer": "datasets/by-pnu/unit-price/document.sql"
       },
       "revision": {
         "major": 1,

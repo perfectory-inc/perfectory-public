@@ -254,7 +254,7 @@ mod tests {
             threshold_for("gold_row_loss", "gold.no_such_kind")?,
             threshold("gold_row_loss", default)?
         );
-        assert!(threshold_for("gold_unit_price_history_shrink", "gold.no_such_table").is_err());
+        assert!(threshold_for("silver_history_shrink", "gold.no_such_table").is_err());
         Ok(())
     }
 

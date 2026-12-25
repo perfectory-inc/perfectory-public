@@ -144,9 +144,6 @@ pub mod legal_dong_code_snapshot_stage;
 /// What every polygon unit's served edition shares: the judgment of the ledgered edits.
 pub mod map_edit_fold_stage;
 
-/// Where a building register unit is served: its building's PNU with evidence, else its own.
-pub mod building_unit_placement;
-/// The industrial-complex catalog in `DuckDB`.
 /// The connected groups of a graph by its edges (petgraph's union-find).
 pub mod connected_groups;
 /// The dataset folders built into the publisher.
@@ -182,12 +179,8 @@ pub mod place_id_join;
 /// The place-id release's registry and bridge.
 pub mod place_id_release_stage;
 pub mod regulation_zone_stage;
-/// The names text search serves.
 /// One vintage's unit prices in `DuckDB`, the Spark join they replace.
 pub mod unit_official_price_stage;
-/// The unit price Gold in `DuckDB`.
-pub mod unit_price_stage;
-
 /// What a whole-table lane gives the shared versions build (revision 2026-11-26).
 pub mod whole_table_stage;
 
