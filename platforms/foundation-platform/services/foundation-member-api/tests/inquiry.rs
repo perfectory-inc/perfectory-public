@@ -2,13 +2,11 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::inquiry::{inquiries, inquiry, Mail, Mailbox};
 use foundation_member_api::staff::looked;
 use foundation_shared_kernel::staff_address::within;
 use serde_json::{json, Value};
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 /// A mailbox of the synthetic mails `a` and `b`, `b` the newer.
 struct Two;
@@ -38,13 +36,8 @@ impl Mailbox for Two {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn each_look_at_a_mail_is_one_audit_event_of_ids_and_the_staff_address_alone() -> TestResult {
-    run_in_disposable_database("member_inquiry", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_inquiry", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let page = inquiries(&pool, &Two, "s1", None).await?;
         assert_eq!(page["inquiries"][0]["inquiry_id"], "b");
         assert_eq!(page["inquiries"][1]["from_address"], "x@example.test");
@@ -57,7 +50,7 @@ async fn each_look_at_a_mail_is_one_audit_event_of_ids_and_the_staff_address_alo
         let events: Vec<(String, String, String, Value)> = sqlx::query_as(
             "SELECT action, actor_subject, object_id, after FROM member.audit_event ORDER BY event_id",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         let event = |action: &str, object: &str, after: Value| {
             (
