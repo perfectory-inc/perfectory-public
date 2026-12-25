@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Context;
+use chrono::NaiveDate;
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 
 /// The table's commit number.
@@ -24,6 +25,10 @@ pub struct BuiltFrom {
     pub pins: BTreeMap<String, i64>,
     pub code_version: String,
     pub served_edition: String,
+    /// The day of the edition each input held at its pin, where its loads record one
+    /// (`source_editions`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub editions: BTreeMap<String, NaiveDate>,
 }
 
 /// One 시도 at the head: the version it was built at and its current rows.
@@ -152,6 +157,35 @@ impl PartitionStates {
         first.is_some() && built.all(|each| each == first)
     }
 
+    /// The day the whole table reflects each `silver` dataset it was built from through: the oldest
+    /// edition over the 시도, `None` when one of them was built from an edition nobody recorded.
+    ///
+    /// A 시도 none of whose rows changed is recorded at its new inputs as any other, so it holds no
+    /// dataset at an old day.
+    #[must_use]
+    pub fn reflected_editions(&self) -> BTreeMap<String, Option<NaiveDate>> {
+        let inputs: BTreeSet<&String> = self
+            .versions
+            .values()
+            .flat_map(|from| from.pins.keys())
+            .collect();
+        inputs
+            .into_iter()
+            .filter_map(|input| {
+                let dataset = input.strip_prefix("silver.")?;
+                let days: Option<Vec<NaiveDate>> = self
+                    .versions
+                    .values()
+                    .map(|from| from.editions.get(input).copied())
+                    .collect();
+                Some((
+                    dataset.to_owned(),
+                    days.and_then(|days| days.into_iter().min()),
+                ))
+            })
+            .collect()
+    }
+
     /// The property's text.
     ///
     /// # Errors
@@ -234,10 +268,37 @@ mod tests {
                 pins: BTreeMap::new(),
                 code_version: (*code).to_owned(),
                 served_edition: (*edition).to_owned(),
+                editions: BTreeMap::new(),
             };
             states.record(sido, &format!("{code}-{edition}-{sido}"), &from, 1, None);
         }
         states
+    }
+
+    #[test]
+    fn a_sido_with_no_changed_row_advances_with_the_edition_it_was_built_from() {
+        let from = |snapshot: i64, day: Option<NaiveDate>| BuiltFrom {
+            pins: BTreeMap::from([("silver.land_use_plan".to_owned(), snapshot)]),
+            code_version: "code".to_owned(),
+            served_edition: String::new(),
+            editions: day
+                .map(|day| ("silver.land_use_plan".to_owned(), day))
+                .into_iter()
+                .collect(),
+        };
+        let through = |states: &PartitionStates| states.reflected_editions()["land_use_plan"];
+        let november = NaiveDate::from_ymd_opt(2026, 11, 9);
+        let december = NaiveDate::from_ymd_opt(2026, 12, 9);
+        let mut states = PartitionStates::default();
+        states.record("36", "november", &from(1, november), 3, Some(7));
+        states.record("28", "november", &from(1, november), 5, Some(8));
+        states.record("36", "december", &from(2, december), 4, Some(9));
+        assert_eq!(through(&states), november, "28 is not built from it yet");
+        // The same rows and digest: the new edition changed nothing of the 시도.
+        states.record("28", "december", &from(2, december), 5, Some(8));
+        assert_eq!(through(&states), december);
+        states.record("28", "unrecorded", &from(3, None), 5, Some(8));
+        assert_eq!(through(&states), None);
     }
 
     fn commit(id: i64, states: Option<&PartitionStates>) -> anyhow::Result<IcebergSnapshotSummary> {

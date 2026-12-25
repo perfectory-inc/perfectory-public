@@ -54,6 +54,8 @@ export interface PackPlan {
   fingerprint: string;
   /// The lane the packs are of: their root and the unit their parts indexes name.
   lane: ServedLane;
+  /// The `DATA_THROUGH_HEADER` of the lane's answers; empty when no source dataset has a day.
+  dataThrough: string;
   /// Whether pack heads come from and go to the colo's edge cache: every published state, never
   /// a cut-over preview, whose gate measures first reads from R2
   /// (`cold_reads_not_from_r2_max_share`) and whose generation is not yet published.
@@ -142,8 +144,22 @@ export function parseSectionPacks(raw: unknown, patchCeiling: number, lane: Serv
     unitLength,
     fingerprint: `${lane.cacheScope}packs-g${sections.map((section) => section.generation).join(".")}-p${newest}`,
     lane,
+    dataThrough: dataThrough(block.reflected_editions),
     edgeHeads: true,
   };
+}
+
+/// Which edition of each source dataset the answer reflects: `land_use_plan=2026-12-09`, one per
+/// dataset, comma separated. A dataset that is not named has no known edition.
+export const DATA_THROUGH_HEADER = "X-Data-Through";
+
+/// A day that is not one is left out, never an outage: the documents are served all the same.
+function dataThrough(editions: unknown): string {
+  if (typeof editions !== "object" || editions === null) return "";
+  return Object.entries(editions)
+    .filter(([dataset, day]) => /^[a-z_]+$/.test(dataset) && typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day))
+    .map(([dataset, day]) => `${dataset}=${day}`)
+    .join(", ");
 }
 
 /// Every contract section at one unpublished generation with no patches: the preview a cut-over
@@ -171,6 +187,7 @@ export function previewPlan(
       run === null ? "" : `-r${run}`
     }`,
     lane,
+    dataThrough: "",
     edgeHeads: false,
   };
 }

@@ -274,6 +274,7 @@ async fn run_by_sido(
                 edition,
                 shadow,
                 currents,
+                editions,
             },
     } = plan(kind).await?;
     let ranged = stage.ranged_reads();
@@ -359,6 +360,7 @@ async fn run_by_sido(
         pins: pins.clone(),
         code_version: code.clone(),
         served_edition: edition.clone(),
+        editions,
     };
     let wanted = versions::data_version(&built_from);
     // What every commit records it was built from, with the current tables read beside the inputs.
