@@ -11,17 +11,18 @@ use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_S
 
 use super::{table_contract, ComplexCopy, CopyHeads};
 
-/// The 법정동 of each complex, from its address and the registered factories.
+/// The 법정동 of each complex, from its address, the road addresses, its parts and the registered factories.
 const REGIONS_SQL: &str = include_str!("complex_regions.sql");
 
 /// The copy's two tables of complexes in the database `into`, at `heads`: the edges of every current boundary, and the
-/// 법정동 each complex is in (`codes`: the code-current table's rows). A complex drawn by its parts (반월특수지역, 구미)
+/// 법정동 each complex is in (`codes`: the code-current table's rows; `roads`: the copy's road addresses). A complex drawn by its parts (반월특수지역, 구미)
 /// has no boundary of its own, only theirs, so a part's counts as a complex's does.
 pub(super) fn write(
     connection: &Connection,
     copy: &ComplexCopy,
     heads: CopyHeads,
     codes: &str,
+    roads: &str,
     into: &str,
 ) -> anyhow::Result<()> {
     let shapes_now = newest_rows(
@@ -45,13 +46,26 @@ pub(super) fn write(
         connection,
         &copy.profiles,
         heads.profiles,
-        &["complex_id", "name", "address_text"],
+        &[
+            "complex_id",
+            "name",
+            "address_text",
+            "sigungu_code",
+            "official_complex_code",
+            "parent_official_complex_code",
+        ],
     )?;
     let dongs = newest_rows(
         connection,
         &copy.dongs,
         heads.dongs,
-        &["region_cd", "full_name", "status"],
+        &[
+            "region_cd",
+            "full_name",
+            "status",
+            "created_date",
+            "abolished_date",
+        ],
     )?;
     let factories = newest_rows(
         connection,
@@ -62,7 +76,7 @@ pub(super) fn write(
     write_regions(
         connection,
         &format!("{into}.{}", copy.regions_table),
-        [&complexes, &dongs, codes, &factories],
+        [&complexes, &dongs, codes, &factories, roads],
     )?;
     connection.execute_batch("DROP TABLE complex_shapes;")?;
     Ok(())
@@ -93,11 +107,11 @@ fn newest_rows(
 }
 
 /// `target`: the 법정동 of each complex (`complex_regions.sql`), from the queries of the complexes, the 법정동 names, the
-/// codes in force and the registered factories.
+/// codes in force, the registered factories and the road addresses.
 pub(super) fn write_regions(
     connection: &Connection,
     target: &str,
-    [complexes, dongs, codes, factories]: [&str; 4],
+    [complexes, dongs, codes, factories, roads]: [&str; 5],
 ) -> anyhow::Result<()> {
     let sql = [
         ("@target@", target),
@@ -105,6 +119,7 @@ pub(super) fn write_regions(
         ("@dongs@", dongs),
         ("@codes@", codes),
         ("@factories@", factories),
+        ("@roads@", roads),
     ]
     .iter()
     .fold(REGIONS_SQL.to_owned(), |sql, (name, value)| {

@@ -267,7 +267,22 @@ fn a_complex_is_in_the_dongs_its_address_or_its_factories_say() -> anyhow::Resul
            ('e_streets', '마단지', '가상도 가상시 네동 일원'), \
            ('f_twice', '바단지', '가상도 가상군 별리 일원'), \
            ('g_registered', '사단지[구:옛단지]', '가상도 가상시 일원'), \
-           ('h_city', '아단지', '가상도 가상시, 가상군 일원')) t(complex_id, name, address_text); \
+           ('h_city', '아단지', '가상도 가상시, 가상군 일원'), \
+           ('i_slip', '자단지', '가상도 가싱군 을면 달리 일원'), \
+           ('j_renamed_that_day', '차단지', '가상도 가상군 무면 물리, 기면 불리 일원'), \
+           ('k_numbered', '카단지', '가상도 가상시 다섯동 일원'), \
+           ('l_road', '타단지', '가상도 가상시 가상대학로7, 가상대학교'), \
+           ('m_two_dongs_road', '파단지', '가상도 가상시 두동로 일원'), \
+           ('n_whole', '하단지', '가상도 가상시 일원'), ('n_whole_1', '하(1지구)', '가상도 가상시 세동 일원'), \
+           ('n_whole_2', '하(2지구)', '가상도 가상시 일부지역'), \
+           ('o_two_towns', '거단지', '가상도 가상시 및 가상군 갑읍 일원'), \
+           ('p_exact', '너단지', '가상도 가상군 갑읍 별리 일원'), ('p_exact_1', '너(1지구)', '가상도 가상군 갑읍, 을면 일원')) \
+           t(complex_id, name, address_text); \
+         ALTER TABLE complexes ADD COLUMN sigungu_code VARCHAR; \
+         ALTER TABLE complexes ADD COLUMN official_complex_code VARCHAR; \
+         ALTER TABLE complexes ADD COLUMN parent_official_complex_code VARCHAR; \
+         UPDATE complexes SET official_complex_code = complex_id, \
+           parent_official_complex_code = nullif(regexp_extract(complex_id, '^(.*)_[0-9]$', 1), ''); \
          CREATE TABLE dongs AS SELECT * FROM (VALUES \
            ('9900000000', '가상도', '존재'), ('9911000000', '가상도 가상시', '존재'), \
            ('9911010100', '가상도 가상시 하나동', '존재'), ('9911010200', '가상도 가상시 두울동', '존재'), \
@@ -278,6 +293,20 @@ fn a_complex_is_in_the_dongs_its_address_or_its_factories_say() -> anyhow::Resul
            ('9912031022', '가상도 가상군 을면 별리', '존재'), ('9912025600', '가상도 가상군 정읍', '존재'), \
            ('9912025621', '가상도 가상군 정읍 해리', '존재'), ('9912032021', '가상도 가상군 정면 해리', '폐지'), \
            ('9811010100', '옆도 옆시 하나동', '존재')) t(region_cd, full_name, status); \
+         ALTER TABLE dongs ADD COLUMN created_date VARCHAR; ALTER TABLE dongs ADD COLUMN abolished_date VARCHAR; \
+         INSERT INTO dongs VALUES \
+           ('9912033000', '가상도 가상군 무면', '폐지', NULL, '20030501'), \
+           ('9912033021', '가상도 가상군 무면 물리', '폐지', NULL, '20030501'), \
+           ('9912025900', '가상도 가상군 무읍', '존재', '20030501', NULL), \
+           ('9912025921', '가상도 가상군 무읍 물리', '존재', '20030501', NULL), \
+           ('9912034021', '가상도 가상군 기면 불리', '폐지', NULL, '20150102'), \
+           ('9912010100', '가상도 가상군 불동', '존재', '20150102', NULL), \
+           ('9912010200', '가상도 가상군 물동', '존재', '20150102', NULL), \
+           ('9911010600', '가상도 가상시 다섯1동', '존재', NULL, NULL), \
+           ('9911010700', '가상도 가상시 다섯이동', '존재', NULL, NULL); \
+         CREATE TABLE roads AS SELECT * FROM (VALUES ('가상대학로', 7, '9911010200'), ('가상대학로', 8, '9911010300'), \
+           ('두동로', 1, '9911010100'), ('두동로', 2, '9911010200'), ('가상대학로', 7, '9811010100')) \
+           t(road_name, main_no, code); \
          CREATE TABLE codes AS SELECT '9912032021' AS code, '9912025621' AS current_code; \
          CREATE TABLE factories AS \
            SELECT '가상 사단지' AS complex_name, '9911010300' AS legal_dong_code FROM range(11) \
@@ -285,15 +314,16 @@ fn a_complex_is_in_the_dongs_its_address_or_its_factories_say() -> anyhow::Resul
            UNION ALL SELECT '가단지', '9912025021';",
     )?;
     let of = |name: &str| format!("SELECT * FROM {name}");
-    let [complexes, dongs, codes, factories] = ["complexes", "dongs", "codes", "factories"].map(of);
+    let [complexes, dongs, codes, factories, roads] =
+        ["complexes", "dongs", "codes", "factories", "roads"].map(of);
     complexes::write_regions(
         &connection,
         "regions",
-        [&complexes, &dongs, &codes, &factories],
+        [&complexes, &dongs, &codes, &factories, &roads],
     )?;
     let regions = connection
         .prepare(
-            "SELECT complex_id || ' ' || string_agg(code, ' ' ORDER BY rowid) FROM regions \
+            "SELECT complex_id || ' ' || string_agg(code, ' ' ORDER BY rowid) || if(bool_or(partial), ' ...', '') FROM regions \
              GROUP BY complex_id ORDER BY complex_id",
         )?
         .query_map([], |row| row.get::<_, String>(0))?
@@ -309,6 +339,18 @@ fn a_complex_is_in_the_dongs_its_address_or_its_factories_say() -> anyhow::Resul
             "e_streets 9911010400 9911010500",
             // Its factories but the one elsewhere; what `h_city` stands in and which 별리 is `f_twice`'s, nobody says.
             "g_registered 9911010300",
+            // 가싱군 is no town, and one 을면 has a 달리.
+            "i_slip 9912031021",
+            "j_renamed_that_day 9912025921 9912010100",
+            "k_numbered 9911010600 9911010700",
+            "l_road 9911010200",
+            // Nobody says where its other part is, nor where in 가상시 the next complex is.
+            "n_whole 9911010300 ...",
+            "n_whole_1 9911010300",
+            "o_two_towns 9912025000 ...",
+            // Its own words say which 리 of 갑읍; its part adds the 을면 it leaves out.
+            "p_exact 9912025021 9912031000",
+            "p_exact_1 9912025000 9912031000",
         ]
     );
     Ok(())
