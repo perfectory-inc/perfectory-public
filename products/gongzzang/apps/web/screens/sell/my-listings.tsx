@@ -12,17 +12,11 @@ import {
   Stack,
   Text,
 } from "@perfectory/ui";
-import { useInfiniteQuery } from "@tanstack/react-query";
 import type { Route } from "next";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
-import {
-  fetchMyListings,
-  type MyListing,
-  type MyListingsScope,
-  myListingsKey,
-} from "@/lib/listings/mutations";
+import type { MyListing, MyListingsScope } from "@/lib/listings/mutations";
 import { useOfferedBadges } from "@/lib/listings/offered";
 import { kindOf } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
@@ -35,22 +29,28 @@ import { MapBoard } from "../frame/map-board";
 import { useBusiness } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
 import { AskingBoard } from "./asking-board";
+import { usePeople, useRepresented } from "./in-charge";
 import { nextOf, STANDING_COLORS, STANDINGS, type Standing, standingOf } from "./standing";
 import { photosOf } from "./use-act";
+import { useMyListings } from "./use-my-listings";
 
-/** 내 매물과, 그 옆에 열리는 매물 하나(`/me/listings/<번호>`). 서류를 내는 넓은 판은 혼자 서요. */
+/**
+ * 내 매물과, 그 옆에 열리는 매물 하나(`/me/listings/<번호>`)나 여럿의 담당자 바꾸기. 서류를 내는 넓은 판은 혼자
+ * 서요.
+ */
 export function MyListings({ children }: { readonly children: ReactNode }): React.ReactElement {
   const { id } = useParams<{ id?: string }>();
+  const second = useSelectedLayoutSegment() !== null;
   const asked = useSearchParams();
   if (id && asked.has("papers")) {
     return <AskingBoard onMap={false}>{children}</AskingBoard>;
   }
   const board = (
     <MapBoard>
-      <Slot covered={id !== undefined}>
+      <Slot covered={second}>
         <ListPanel on={id} />
       </Slot>
-      {id && <Slot second>{children}</Slot>}
+      {second && <Slot second>{children}</Slot>}
     </MapBoard>
   );
   return asked.get("edit") === "address" ? (
@@ -70,13 +70,11 @@ function ListPanel({ on }: { readonly on: string | undefined }) {
   const wayOut = useWayOut(undefined, ROUTES.listings.index);
   const [scope, setScope] = useState<MyListingsScope>("own");
   const [standing, setStanding] = useState<Standing | typeof ALL>(ALL);
-  const mine = useInfiniteQuery({
-    queryKey: myListingsKey(scope),
-    queryFn: ({ pageParam }) => fetchMyListings(scope, pageParam),
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_page_token,
-  });
-  const cardOf = useMyCard(on);
+  const mine = useMyListings(scope);
+  // 소속의 매물은 누가 맡았는지도 말해요. 이름은 대표만 볼 수 있어요.
+  const represented = useRepresented();
+  const people = usePeople(scope === "office" ? represented : []);
+  const cardOf = useMyCard(on, (held) => people.get(held.state.owner_member_id ?? "")?.called);
   const rows = (mine.data?.pages ?? [])
     .flatMap(({ items }) => items)
     .map((held) => ({ held, at: standingOf(held.state) }));
@@ -119,11 +117,7 @@ function ListPanel({ on }: { readonly on: string | undefined }) {
       // 휴대폰에서는 아래 메뉴의 첫 화면이라 나가는 단추가 없어요.
       {...(onClose && { onClose })}
       actions={
-        rows.length > 0 && (
-          <Button size="s" variant="weak" onPress={() => router.push(ROUTES.listings.new as Route)}>
-            {t("new")}
-          </Button>
-        )
+        rows.length > 0 && <HeadAct handing={scope === "office" && represented.length > 0} />
       }
       cards={{
         loading: mine.isPending,
@@ -146,6 +140,23 @@ function ListPanel({ on }: { readonly on: string | undefined }) {
           : { title: mine.isLoadingError ? t("title") : t("count", { count: 0 }) }),
       }}
     />
+  );
+}
+
+/** 목록 머리의 할 일: 매물 올리기, 대표가 소속의 매물을 볼 때는 담당자 바꾸기. */
+function HeadAct({ handing }: { readonly handing: boolean }) {
+  const t = useTranslations("sell.mine");
+  const router = useRouter();
+  const to = handing ? ROUTES.me.listingsHandOver : ROUTES.listings.new;
+  return (
+    <Button
+      size="s"
+      color={handing ? "neutral" : "brand"}
+      variant="weak"
+      onPress={() => router.push(to as Route)}
+    >
+      {t(handing ? "handOver" : "new")}
+    </Button>
   );
 }
 
@@ -222,8 +233,11 @@ function More({
   );
 }
 
-/** 내 매물 하나: 지금 어디에 있는지 → 값 → 무엇·어디. 할 일이 있으면 그 단추까지. */
-function useMyCard(on: string | undefined): (held: MyListing) => PanelCard {
+/** 내 매물 하나: 지금 어디에 있는지 → 값 → 무엇·어디 → 맡은 사람. 할 일이 있으면 그 단추까지. */
+function useMyCard(
+  on: string | undefined,
+  nameOf: (held: MyListing) => string | undefined,
+): (held: MyListing) => PanelCard {
   const t = useTranslations("sell");
   const words = useTranslations("listings.values");
   const priceOf = useListingPrice();
@@ -237,6 +251,7 @@ function useMyCard(on: string | undefined): (held: MyListing) => PanelCard {
     const said = t(`standing.${at}`);
     const go = (to: string) => () => router.push(to as Route);
     const [photo] = photosOf(held);
+    const name = nameOf(held);
     const papers = at === "draft" && nextOf(held) === "submit";
     return {
       id,
@@ -264,6 +279,11 @@ function useMyCard(on: string | undefined): (held: MyListing) => PanelCard {
               {price}
             </Text>
             <Where of={held} kind={kind} address={address && townOf(address)} />
+            {name && (
+              <Text typography="caption" color="tertiary">
+                {t("mine.by", { name })}
+              </Text>
+            )}
           </Stack>
           {photo && <OwnThumb src={photo.src} />}
         </Stack>

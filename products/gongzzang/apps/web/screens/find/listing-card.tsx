@@ -20,6 +20,12 @@ import { Heart } from "./heart";
 /** 주소에서 지번을 뺀 동네. */
 export const townOf = (address: string): string => address.replace(/\s(산\s?)?\d[\d-]*$/, "");
 
+/** 좁은 줄에 적는 자리. 동네의 마지막 이름과 지번: 「가상동 12-3」. */
+export function lotOf(address: string): string {
+  const town = townOf(address);
+  return `${town.split(" ").at(-1)}${address.slice(town.length)}`;
+}
+
 /** 통째가 아니면 무엇을 내놓았는지. 카드마다 건축물대장을 부르지 않으니 층과 호는 상세에서 말해요. */
 function offeredAs({ scope, spaces, category, deal_type }: Listing) {
   if (scope === "building_only") return "buildingOnly";

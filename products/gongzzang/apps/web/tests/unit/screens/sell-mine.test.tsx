@@ -4,6 +4,7 @@ import { Toasts } from "@perfectory/ui";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListingState, MyListing } from "@/lib/listings/mutations";
+import { HandOver } from "@/screens/sell/hand-over";
 import { HeldListing } from "@/screens/sell/held-listing";
 import { MyListings } from "@/screens/sell/my-listings";
 import { held, landAnswer, membership, PNU, register, unit } from "../../selling";
@@ -13,6 +14,7 @@ const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   useParams: () => ({}),
+  useSelectedLayoutSegment: () => null,
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/screens/frame/map-board", () => ({
@@ -38,20 +40,31 @@ class InView {
 let pages: Record<string, () => Response>;
 let newest: MyListing;
 let step: () => Response;
+let handed: () => Response;
 let memberships: unknown[];
+let people: unknown[];
 let buildings: () => Response;
 let sent: ReturnType<typeof answerPlatform>;
+
+function ofOffice(call: string) {
+  if (call.endsWith("/members")) return Response.json(people);
+  if (call.endsWith("/listing-counts")) return Response.json([{ member_id: "b", count: 2 }]);
+  return handed();
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("IntersectionObserver", InView);
   memberships = [];
+  people = [];
   pages = {};
   buildings = () => Response.json(register([]));
   step = () => Response.json(newest);
+  handed = () => Response.json({ count: 1 });
   sent = answerPlatform((call) => {
     if (call === "GET /me/memberships") return Response.json(memberships);
     if (call === "GET /me/claims") return Response.json([]);
+    if (call.includes(" /organizations/")) return ofOffice(call);
     if (call.startsWith("GET /listings?")) return pages[call.replace("GET /listings?", "")]?.();
     if (call === "GET /listings/one?view=mine") return Response.json(newest);
     if (call.startsWith("POST /listings/one/") || call === "PUT /listings/one") return step();
@@ -239,6 +252,17 @@ describe("매물 하나", () => {
     expect(sent("PUT /listings/one")).toHaveLength(1);
   });
 
+  it("직원이 짚은 곳은 먼저 따로 보이고, 나머지는 고치지 않아도 된다고 말해요", async () => {
+    await open(["unpublished", "rejected"], {
+      state: { rejection_reason: "합성", to_mend: ["price", "papers"] },
+    });
+    expect(screen.getByRole("heading", { name: /^2곳을 고치면/ })).toBeTruthy();
+    expect(screen.getAllByText(T.manage.mendHere)).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /^가격/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: new RegExp(T.manage.papers) })).toHaveLength(1);
+    expect(screen.getByText(T.manage.restWhat)).toBeTruthy();
+  });
+
   it("빠진 답이 있으면 보내지 않고 그 물음부터 물어요", async () => {
     await open(["unpublished", "draft"], {
       listing: { ...office.listing, category: "factory", scope: "part", spaces: [] },
@@ -279,5 +303,102 @@ describe("매물 하나", () => {
     sent = answerPlatform(() => refusal(404, "no_listing"));
     show(<HeldListing id="one" />);
     expect(await screen.findByText(T.manage.gone)).toBeTruthy();
+  });
+});
+
+describe("담당자 바꾸기", () => {
+  const H = T.handOver;
+  const person = (member_id: string, name: string, role: string) => ({
+    member_id,
+    name,
+    role,
+    contact_hint: null,
+    joined_at: "2026-12-01T00:00:00Z",
+    roster: null,
+  });
+  const BOSS = person("m", "가대표", "representative");
+  const BROKER = person("b", "나소속", "broker");
+  const office = (listing_id: string, owner_member_id = "m", state: object = {}) =>
+    held({ listing_id }, { organization_id: "brokerage", owner_member_id, ...state });
+  const give = "POST /organizations/brokerage/listing-hand-overs";
+  const run = (one?: MyListing) =>
+    show(
+      <>
+        <HandOver {...(one && { held: one })} />
+        <Toasts />
+      </>,
+    );
+
+  beforeEach(() => {
+    memberships = [membership("brokerage")];
+    people = [BOSS, BROKER, person("a", "다보조", "assistant")];
+    pages["view=mine"] = page([]);
+    pages["view=organization"] = page(
+      [
+        office("one"),
+        office("two", "b"),
+        office("ended", "m", { publication: "closed", revision: "none" }),
+      ],
+      "next",
+    );
+    pages["view=organization&page_token=next"] = page([office("three")]);
+  });
+
+  it("소속의 매물은 맡은 사람을 말하고, 대표는 거기서 바꾸러 가요", async () => {
+    show(<MyListings>{null}</MyListings>);
+    fireEvent.click(await screen.findByRole("radio", { name: T.mine.office.brokerage }));
+    expect(await screen.findByText("담당 나소속")).toBeTruthy();
+    press(T.mine.handOver);
+    expect(router.push).toHaveBeenLastCalledWith("/me/listings/hand-over");
+  });
+
+  it("대표가 아니면 사람을 묻지 않아요", async () => {
+    memberships = [membership("brokerage", { role: "broker" })];
+    show(<MyListings>{null}</MyListings>);
+    fireEvent.click(await screen.findByRole("radio", { name: T.mine.office.brokerage }));
+    await screen.findAllByRole("button", { name: /^토지 매매/ });
+    expect(screen.queryByRole("button", { name: T.mine.handOver })).toBeNull();
+    expect(sent("GET /organizations/brokerage/members")).toEqual([]);
+  });
+
+  it("끝난 매물은 빼고 끝까지 읽고, 실제로 바뀌는 것만 세어 넘겨요", async () => {
+    run();
+    expect(await screen.findByText("가대표 님이 맡은 매물 2개")).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: /다보조/ })).toBeNull();
+    // 아무것도 고르지 않았으면 묻는 말 바로 밑에 한 번만 말해요.
+    press(H.title);
+    expect(await screen.findAllByText(H.whichLack)).toHaveLength(1);
+    for (const every of screen.getAllByRole("button", { name: H.every })) fireEvent.click(every);
+    press("매물 3개의 담당자 바꾸기");
+    expect(await screen.findByText(H.whoLack)).toBeTruthy();
+    expect(sent(give)).toEqual([]);
+    fireEvent.click(screen.getByRole("radio", { name: /나소속/ }));
+    // 나소속 님이 이미 맡은 하나는 세지 않아요.
+    press("매물 2개의 담당자 바꾸기");
+    await waitFor(() => expect(sent(give)).toEqual([{ to: "b", listing_ids: ["one", "three"] }]));
+    expect(await screen.findByText("매물 1개의 담당자를 나소속 님으로 바꿨어요")).toBeTruthy();
+    expect(router.push).toHaveBeenLastCalledWith("/me/listings");
+  });
+
+  it("매물 하나는 지금 맡은 사람을 빼고 고르고, 거절은 플랫폼의 말로 해요", async () => {
+    const detail = "받을 분의 이용이 정지되어 있습니다. 다른 분을 골라 주세요.";
+    handed = () => Response.json({ code: "taker_suspended", detail }, { status: 409 });
+    run(office("one"));
+    expect(await screen.findByText("지금은 가대표 님이 맡고 있어요")).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: /가대표/ })).toBeNull();
+    fireEvent.click(await screen.findByRole("radio", { name: /나소속.*맡은 매물 2개/ }));
+    press(H.title);
+    expect(await screen.findByText(detail)).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("넘길 사람이 없으면 초대하러 가고, 내가 대표가 아닌 매물은 바꾸지 못해요", async () => {
+    people = [BOSS];
+    run(office("one"));
+    fireEvent.click(await screen.findByRole("button", { name: H.invite }));
+    expect(router.push).toHaveBeenLastCalledWith("/me/business/brokerage/invite");
+    cleanup();
+    run(held());
+    expect(await screen.findByText(H.notMine)).toBeTruthy();
   });
 });

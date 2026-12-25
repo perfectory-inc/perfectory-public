@@ -27,17 +27,20 @@ export function Answered({
   answers,
   at = "check",
   marks = {},
+  only,
   onGo,
 }: {
   readonly answers: Answers;
   readonly at?: Step;
   readonly marks?: Readonly<Partial<Record<Step, ListRowProps["mark"]>>>;
+  /** 이 물음들의 줄만. */
+  readonly only?: (step: Step) => boolean;
   readonly onGo?: ((step: Step) => void) | undefined;
 }): React.ReactElement {
   const t = useTranslations("sell.answers");
   const said = useSaid(answers);
   const now = STEPS.indexOf(at);
-  const steps = stepsOf(answers).filter((step) => step !== "check");
+  const steps = stepsOf(answers).filter((step) => step !== "check" && (only?.(step) ?? true));
   // 다음 물음의 답이 있어도, 앞의 답을 고치는 동안에는 그 답을 다시 볼 수 있어요.
   const lacking = firstLacking(answers);
   return (

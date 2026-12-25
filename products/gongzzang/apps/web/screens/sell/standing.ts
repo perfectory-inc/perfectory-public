@@ -1,3 +1,5 @@
+import type { ToMend } from "@perfectory/platform/listing";
+import type { Step } from "@/lib/listings/answers";
 import type { ListingState, MyListing } from "@/lib/listings/mutations";
 
 /** 내 매물이 지금 어디에 있는지, 회원이 할 일의 차례로. */
@@ -40,6 +42,35 @@ export function undoOf({ publication, revision }: ListingState): Exclude<Taking,
 }
 
 type Held = Pick<MyListing, "listing" | "state">;
+
+const MENDS: Readonly<Record<Exclude<ToMend, "papers">, readonly Step[]>> = {
+  address: ["address"],
+  offered: ["scope", "part"],
+  price: ["price"],
+  photos: ["photo"],
+  description: ["text"],
+};
+
+/** 직원이 고치라고 짚은 곳: 몇 곳인지, 어느 물음인지, 서류도인지. 다시 보내기 전까지 남아 있어요. */
+export function mendsOf({ listing, state }: Held): {
+  readonly count: number;
+  readonly steps: readonly Step[];
+  readonly papers: boolean;
+} {
+  const told = isSentBack(state) ? state.to_mend : [];
+  return {
+    count: told.length,
+    steps: told.flatMap((each) =>
+      each === "papers"
+        ? []
+        : // 토지는 무엇을 내놓는지 묻지 않아요. 땅의 넓이는 주소가 정해요.
+          each === "offered" && listing.category === "land"
+          ? MENDS.address
+          : MENDS[each],
+    ),
+    papers: told.includes("papers"),
+  };
+}
 
 /** 지금 가장 먼저 할 일. 직원이 확인하는 중이거나 신고로 내린 매물에는 없어요. */
 export function mainOf(held: Held): "submitAgain" | "submit" | "publish" | "again" | "see" | null {

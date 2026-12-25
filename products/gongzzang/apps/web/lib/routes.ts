@@ -74,6 +74,9 @@ export const ROUTES = {
     listingEdit: (id: string, step: string) => `/me/listings/${id}?edit=${step}` as const,
     /** 직거래 매물의 소유 확인 서류. */
     listingPapers: (id: string) => `/me/listings/${id}?papers` as const,
+    /** 대표가 매물을 맡을 사람을 바꿔요: 하나와 여럿. */
+    listingHandOver: (id: string) => `/me/listings/${id}?hand-over` as const,
+    listingsHandOver: "/me/listings/hand-over",
   },
 } as const;
 
