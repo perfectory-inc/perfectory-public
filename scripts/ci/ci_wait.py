@@ -49,10 +49,10 @@ PASSING = frozenset({"success", "skipped", "neutral"})
 LAND_ENV = "PERFECTORY_LAND"
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = ":(glob)**/migrations/*.sql"
-# What a branch may add to and never edit, rename or delete. A database that applied a migration refuses every deploy
+# What a branch may add to and move whole to another folder, and never edit, rename or delete. A database that applied a migration refuses every deploy
 # once the file differs (sqlx VersionMismatch, VersionMissing: 2026-12-21, hours), and documents are served under the
 # recorded by-PNU version (#746 added fields without a new one).
-KEPT = (MIGRATIONS, "platforms/foundation-platform/contracts/by-pnu-documents")
+KEPT = (MIGRATIONS, ":(glob)**/contracts/by-pnu-documents/**")
 
 
 class NoAnswer(Exception):
@@ -109,11 +109,17 @@ def wait(branch: str, sha: str) -> list[dict]:
 
 
 def keep_what_main_holds() -> None:
-    edited = run("git", "diff", "--no-renames", "--diff-filter=a", "--name-only", "origin/main...HEAD", "--", *KEPT).stdout.split()
+    changes = run("git", "diff", "--name-status", "-M100%", "--diff-filter=a", "origin/main...HEAD", "--", *KEPT).stdout.splitlines()
     held = run("git", "ls-files", "--", MIGRATIONS).stdout.split()
     # A folder with no migration left went with its service; the last one of a service that still runs breaks its image, which copies them.
-    folders = {path.rsplit("/", 1)[0] for path in held}
-    edited = [path for path in edited if not path.endswith(".sql") or path.rsplit("/", 1)[0] in folders]
+    folders, names = ({path.rsplit("/", 1)[at] for path in held} for at in (0, 1))
+    edited = []
+    for _, path, *moved in (line.split("\t") for line in changes):
+        folder, name = path.rsplit("/", 1)
+        if moved and moved[0].rsplit("/", 1)[1] == name:
+            continue  # the same bytes under the same name in another folder
+        if not name.endswith(".sql") or folder in folders or name in names:
+            edited.append(path)
     if edited:
         raise Refused(f"main already holds these; restore them and add a new file instead: {' '.join(edited)}")
     versions = Counter((path.rsplit("/", 1)[0], path.rsplit("/", 1)[1].split("_")[0]) for path in held)

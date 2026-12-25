@@ -736,14 +736,14 @@ jobs:
       - name: Migrations only add
         if: ${{ !cancelled() }}
         run: |
-          git diff --name-only --diff-filter=d origin/main... -- '*/migrations/*.sql' ':!*/services/*' \
+          git diff --name-only -M100% --diff-filter=AM origin/main... -- ':(glob)**/migrations/*.sql' ':!*/services/*' \
             | xargs -r python3 scripts/ci/aqua.py exec -- squawk --config .squawk.toml
       # PostgreSQL takes every area's migrations in order: on 2026-12-21 an index over a STABLE function passed its
       # branch, and every deploy stopped at the migrate step.
       - name: Apply each area's migrations to an empty database
         if: ${{ !cancelled() }}
         run: |
-          for folder in $(git ls-files '*/migrations/*.sql' ':!*/services/*' | xargs -n1 dirname | sort -u); do
+          for folder in $(git ls-files ':(glob)**/migrations/*.sql' ':!*/services/*' | xargs -n1 dirname | sort -u); do
             database="$(basename "$(dirname "$folder")" | tr - _)"
             createdb "$database"
             for file in "$folder"/*.sql; do
