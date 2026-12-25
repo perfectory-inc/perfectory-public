@@ -7,7 +7,7 @@ import { shortId } from "./documents";
 /** Who a staff number is: their name, or `직원` and the short of `other`, by default the number itself. */
 export type StaffNameOf = (id: string, other?: string) => string;
 
-const isNumber = (id: string | null | undefined): id is string => /^\d{1,20}$/.test(id ?? "");
+const isNumber = (id: string | null | undefined): id is string => /^\d{1,40}$/.test(id ?? "");
 
 /** Names the staff whose sign-in numbers `ids` are; what is no number is not asked. */
 export function useStaffNames(client: DawneerClient, ids: readonly (string | null | undefined)[]): StaffNameOf {

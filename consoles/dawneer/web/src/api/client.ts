@@ -130,8 +130,8 @@ export interface StaffAccount {
 	/** `invited`: no password set yet; `inactive`: let go. */
 	state: "active" | "invited" | "inactive";
 	roles: string[];
-	/** What a change of roles was decided on; the server refuses one decided on an older revision. */
-	revision: number;
+	/** What a change of roles was decided on; the server refuses it once the roles are others. */
+	revision: string;
 	/** The only administrator left: neither the role nor the account may go. */
 	last_admin: boolean;
 }
@@ -147,7 +147,7 @@ export type InviteSteps = Record<
 export interface StaffInvited {
 	account: StaffAccount;
 	steps: InviteSteps;
-	/** Given in this answer alone; null when the person has a password already. */
+	/** Given in this answer alone; null when the person has a password already, or when no link could be made. */
 	invite_link: string | null;
 	invite_expires_at: string | null;
 }
@@ -873,7 +873,7 @@ export class DawneerClient {
 	}): Promise<StaffInvited> {
 		return this.call(
 			"staff-accounts",
-			{ method: "POST", body: JSON.stringify(invited) },
+			{ method: "POST", body: JSON.stringify(oneLined(invited)) },
 			"identity",
 		);
 	}
@@ -881,11 +881,24 @@ export class DawneerClient {
 	/** Sets every role a staff member holds, decided on `revision`. */
 	setStaffRoles(
 		userId: string,
-		change: { roles: string[]; revision: number; reason: string },
+		change: { roles: string[]; revision: string; reason: string },
 	): Promise<StaffAccount> {
 		return this.call(
 			`staff-accounts/${encodeURIComponent(userId)}/roles`,
-			{ method: "PUT", body: JSON.stringify(change) },
+			{ method: "PUT", body: JSON.stringify(oneLined(change)) },
+			"identity",
+		);
+	}
+
+	/** Gives a staff member another name; their tokens carry it from the next one on. */
+	renameStaff(
+		userId: string,
+		name: string,
+		reason: string,
+	): Promise<StaffAccount> {
+		return this.call(
+			`staff-accounts/${encodeURIComponent(userId)}/name`,
+			{ method: "PUT", body: JSON.stringify(oneLined({ name, reason })) },
 			"identity",
 		);
 	}
@@ -894,7 +907,7 @@ export class DawneerClient {
 	deactivateStaff(userId: string, reason: string): Promise<StaffAccount> {
 		return this.call(
 			`staff-accounts/${encodeURIComponent(userId)}/deactivate`,
-			{ method: "POST", body: JSON.stringify({ reason }) },
+			{ method: "POST", body: JSON.stringify(oneLined({ reason })) },
 			"identity",
 		);
 	}
@@ -903,7 +916,7 @@ export class DawneerClient {
 	staffPasswordLink(userId: string, reason: string): Promise<PasswordLink> {
 		return this.call(
 			`staff-accounts/${encodeURIComponent(userId)}/password-link`,
-			{ method: "POST", body: JSON.stringify({ reason }) },
+			{ method: "POST", body: JSON.stringify(oneLined({ reason })) },
 			"identity",
 		);
 	}
@@ -918,6 +931,12 @@ export class DawneerClient {
 		);
 	}
 }
+
+/** The identity service takes a reason of one line; staff may write it on several. */
+const oneLined = <T extends { reason: string }>(change: T): T => ({
+	...change,
+	reason: change.reason.trim().replace(/\s+/g, " "),
+});
 
 /** Who is signed in, or null. */
 export async function loadSession(

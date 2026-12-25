@@ -77,8 +77,11 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	mayDo: (c) => c.mayDo("foundation.lineage", "review"),
 	staffNames: (c) => c.staffNames([ACCOUNT]),
 	staffAccounts: (c) => c.staffAccounts(),
-	inviteStaff: (c) => c.inviteStaff({} as never),
-	setStaffRoles: (c) => c.setStaffRoles(ACCOUNT, {} as never),
+	inviteStaff: (c) =>
+		c.inviteStaff({ email: "x", name: "x", roles: [], reason: "x" }),
+	setStaffRoles: (c) =>
+		c.setStaffRoles(ACCOUNT, { roles: [], revision: "on:", reason: "x" }),
+	renameStaff: (c) => c.renameStaff(ACCOUNT, "x", "x"),
 	deactivateStaff: (c) => c.deactivateStaff(ACCOUNT, "x"),
 	staffPasswordLink: (c) => c.staffPasswordLink(ACCOUNT, "x"),
 };
