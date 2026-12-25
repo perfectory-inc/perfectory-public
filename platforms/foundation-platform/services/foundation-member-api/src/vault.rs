@@ -35,6 +35,20 @@ pub trait Vault: Send + Sync {
         contact_id: Uuid,
         sealed: &[u8],
     ) -> anyhow::Result<String>;
+    /// The values sealed to `column` of `member_id`, each beside the id it was sealed to: all of them in their order, or an
+    /// error when one does not open.
+    async fn open_all(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        sealed: &[(Uuid, Vec<u8>)],
+    ) -> anyhow::Result<Vec<String>> {
+        let mut opened = Vec::with_capacity(sealed.len());
+        for (id, sealed) in sealed {
+            opened.push(self.open(member_id, column, *id, sealed).await?);
+        }
+        Ok(opened)
+    }
     /// What `contact`, an e-mail or a phone, is found by: the keyed hash of [`found_by`].
     async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>>;
     /// What an identity verification's CI is kept as: its HMAC, 32 bytes, never the CI.
@@ -134,6 +148,18 @@ pub async fn seal_with(
     Ok(sealed)
 }
 
+/// `member_id`'s key to open with; never makes one, and an error when it is gone (erased).
+async fn key_to_open(
+    wrap: &dyn KeyWrap,
+    keys: &dyn MemberKeys,
+    member_id: Uuid,
+) -> anyhow::Result<RandomizedNonceKey> {
+    let Some(wrapped) = keys.get(member_id).await? else {
+        bail!("member {member_id} has no key: what was sealed with it opens no more");
+    };
+    cipher(&wrap.unwrap(member_id, &wrapped).await?)
+}
+
 /// The value [`seal_with`] sealed; never makes a key.
 ///
 /// # Errors
@@ -146,10 +172,36 @@ pub async fn open_with(
     contact_id: Uuid,
     sealed: &[u8],
 ) -> anyhow::Result<String> {
-    let Some(wrapped) = keys.get(member_id).await? else {
-        bail!("member {member_id} has no key: what was sealed with it opens no more");
-    };
-    let key = cipher(&wrap.unwrap(member_id, &wrapped).await?)?;
+    let key = key_to_open(wrap, keys, member_id).await?;
+    opened(&key, member_id, column, contact_id, sealed)
+}
+
+/// The values [`seal_with`] sealed to `column` of `member_id`, each beside its id, their key asked once.
+///
+/// # Errors
+/// As [`open_with`], of any of them.
+pub async fn open_all_with(
+    wrap: &dyn KeyWrap,
+    keys: &dyn MemberKeys,
+    member_id: Uuid,
+    column: &str,
+    sealed: &[(Uuid, Vec<u8>)],
+) -> anyhow::Result<Vec<String>> {
+    let key = key_to_open(wrap, keys, member_id).await?;
+    sealed
+        .iter()
+        .map(|(id, sealed)| opened(&key, member_id, column, *id, sealed))
+        .collect()
+}
+
+/// The value sealed with `key`, `member_id`'s, to `column` of `contact_id`.
+fn opened(
+    key: &RandomizedNonceKey,
+    member_id: Uuid,
+    column: &str,
+    contact_id: Uuid,
+    sealed: &[u8],
+) -> anyhow::Result<String> {
     let Some((&SEALED_V1, rest)) = sealed.split_first() else {
         bail!("a contact's {column} is not a sealed value");
     };
@@ -383,6 +435,15 @@ impl Vault for KmsVault {
         open_with(self, &self.keys, member_id, column, contact_id, sealed).await
     }
 
+    async fn open_all(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        sealed: &[(Uuid, Vec<u8>)],
+    ) -> anyhow::Result<Vec<String>> {
+        open_all_with(self, &self.keys, member_id, column, sealed).await
+    }
+
     // One key and three kinds of message, none another's: a contact is digits alone or an e-mail, which holds no `:`.
     async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>> {
         self.mac(found_by(contact)).await
@@ -407,7 +468,7 @@ mod tests {
     use async_trait::async_trait;
     use uuid::Uuid;
 
-    use super::{open_with, seal_with, KeyWrap, MemberKeys};
+    use super::{open_all_with, open_with, seal_with, KeyWrap, MemberKeys};
 
     /// Wraps a key as the member id and the key, and opens it only for that member.
     struct Wrap;
@@ -513,6 +574,29 @@ mod tests {
                 .is_err(),
             "another member's key"
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn many_values_of_a_member_open_in_their_order_or_none_does() -> anyhow::Result<()> {
+        let keys = Keys::default();
+        let (member, first, second) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let mut sealed = Vec::new();
+        for (id, said) in [(second, "둘"), (first, "하나")] {
+            sealed.push((id, seal_with(&Wrap, &keys, member, "said", id, said).await?));
+        }
+        let opened = open_all_with(&Wrap, &keys, member, "said", &sealed).await?;
+        assert_eq!(opened, ["둘", "하나"]);
+        let one_is_anothers = [sealed[0].clone(), (second, sealed[1].1.clone())];
+        assert!(
+            open_all_with(&Wrap, &keys, member, "said", &one_is_anothers)
+                .await
+                .is_err()
+        );
+        keys.shred(member).await?;
+        assert!(open_all_with(&Wrap, &keys, member, "said", &sealed)
+            .await
+            .is_err());
         Ok(())
     }
 
