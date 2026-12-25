@@ -195,6 +195,8 @@ pub(crate) async fn entrust(
             owner,
             contract: state.contract.id.clone(),
             updated_at: Utc::now(),
+            // An office agrees for itself: whoever has it next was not asked.
+            co_brokerage: false,
             ..listing.next(to, body)
         };
         (Some(listing.version), next)
@@ -270,6 +272,7 @@ fn given_back(contract: &Contract, listing: &Listing, entrusted: Entrusted) -> O
         owner: entrusted.in_charge,
         // A review reads the papers staff opened since it came to them.
         updated_at: Utc::now(),
+        co_brokerage: false,
         ..listing.next(to, body)
     })
 }

@@ -100,6 +100,10 @@ const CARDS: Record<string, { words: string; Icon: LucideIcon }> = {
   listing_entrusted: { words: "listingEntrusted", Icon: Building2 },
   listing_given_back: { words: "listingGivenBack", Icon: Building2 },
   deal_seller_withdrew: { words: "dealSellerWithdrew", Icon: TriangleAlert },
+  // A buyer's request told to local offices, without who asks: the offices hear it, the brokerage what they propose.
+  deal_lead_new: { words: "dealLeadNew", Icon: Building2 },
+  deal_proposed: { words: "dealProposed", Icon: ListChecks },
+  deal_proposal_sent: { words: "dealProposalSent", Icon: ListChecks },
   conversation_message: { words: "conversationMessage", Icon: MessageCircle },
 };
 
@@ -141,6 +145,9 @@ function describeDecision(
     case "deal_seller_refused":
     case "listing_entrusted":
     case "deal_seller_withdrew":
+    case "deal_lead_new":
+    case "deal_proposed":
+    case "deal_proposal_sent":
     case "conversation_message":
       return t(`${CARDS[kind]?.words}.${detail.verified_by ?? "plain"}`);
     default:

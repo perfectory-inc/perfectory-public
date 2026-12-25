@@ -216,7 +216,7 @@ async fn a_message_is_kept_once_and_read_by_both_sides_alone() -> TestResult {
         let waits = "/v1/me/notifications/unread";
         assert_eq!(
             rig.get(&talk.buyer, waits).await?.1,
-            json!({ "count": 1, "contacts": 1 })
+            json!({ "count": 1, "contacts": 1, "deal_leads": 0 })
         );
         let messages = format!("{PATH}/{conversation}/messages");
         let (_, page) = rig.get(&talk.buyer, &messages).await?;
@@ -255,7 +255,7 @@ async fn a_message_is_kept_once_and_read_by_both_sides_alone() -> TestResult {
         );
         assert_eq!(
             rig.get(&talk.buyer, waits).await?.1,
-            json!({ "count": 0, "contacts": 0 })
+            json!({ "count": 0, "contacts": 0, "deal_leads": 0 })
         );
         let (_, one) = rig
             .get(&talk.buyer, &format!("{PATH}/{conversation}"))

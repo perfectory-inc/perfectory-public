@@ -20,6 +20,7 @@ use sqlx::{
 mod activity;
 pub mod audit;
 mod charge;
+mod co_brokerage;
 pub mod entrust;
 pub mod erase;
 pub mod fields;

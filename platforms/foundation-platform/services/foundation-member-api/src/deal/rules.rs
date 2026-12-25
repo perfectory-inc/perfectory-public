@@ -107,7 +107,10 @@ pub fn note(said: Option<&str>) -> Result<Option<&str>, Reason> {
 #[must_use]
 pub const fn takes(handled_by: HandledBy, said: Said) -> bool {
     match said {
-        Said::Visit => matches!(handled_by, HandledBy::PlatformBrokerage),
+        Said::Visit => matches!(
+            handled_by,
+            HandledBy::PlatformBrokerage | HandledBy::CoBroker
+        ),
         Said::Broker => matches!(handled_by, HandledBy::Direct),
         Said::Direct => false,
         Said::Known | Said::No => true,
@@ -208,6 +211,8 @@ mod tests {
         assert!(!takes(HandledBy::Direct, Said::Visit));
         assert!(takes(HandledBy::Direct, Said::No));
         assert!(takes(HandledBy::PlatformBrokerage, Said::Visit));
+        assert!(takes(HandledBy::CoBroker, Said::Visit));
+        assert!(!takes(HandledBy::CoBroker, Said::Broker));
         assert!(takes(HandledBy::Direct, Said::Broker));
         assert!(!takes(HandledBy::PlatformBrokerage, Said::Broker));
         assert!(!takes(HandledBy::Direct, Said::Direct));

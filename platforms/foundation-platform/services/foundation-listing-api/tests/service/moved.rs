@@ -111,7 +111,8 @@ async fn an_old_status_is_two_words_and_is_shown_as_it_was() -> TestResult {
         let moved: BTreeMap<_, _> = moved.into_iter().map(|(id, out, now, why, version)| (id, (out, now, why, version))).collect();
         assert_eq!(moved, expected);
 
-        // The service reads each, and its versions make its row again.
+        // The service, of the schema it is built with, reads each, and its versions make its row again.
+        migrations_up_to(i64::MAX).await?.run(&pool).await?;
         let mut reads = pool.acquire().await?;
         for listing in expected.keys() {
             let read = load(&mut reads, *listing).await?.ok_or("not read")?;
