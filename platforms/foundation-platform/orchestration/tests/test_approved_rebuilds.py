@@ -81,6 +81,27 @@ class EachLaneOnce(unittest.TestCase):
         self.assertEqual(self.asked(Instance(self.done("a"), self.done("b"), self.done("c", "11")), partitions),
                          [("c_job", "c", "26")])
 
+    def test_a_lane_waits_until_its_collection_was_read_to_the_end_under_the_collector_s_code(self):
+        key, instance = dagster.AssetKey(["collect", "x_collect"]), dagster.DagsterInstance.ephemeral()
+
+        def ran(code_version, whole):
+            """One run of the collector, as lanes.py declares it: a day whose quota was spent warns and materializes."""
+            @dagster.asset(key=key, code_version=code_version,
+                           check_specs=[dagster.AssetCheckSpec("collected", asset=key)])
+            def collector():
+                yield dagster.MaterializeResult(check_results=[dagster.AssetCheckResult(
+                    check_name="collected", passed=whole, severity=dagster.AssetCheckSeverity.WARN)])
+
+            self.assertTrue(dagster.materialize([collector], instance=instance).success)
+            return self.rebuilds.read_whole(instance, "x_collect", "new")
+
+        self.assertFalse(self.rebuilds.read_whole(instance, "x_collect", "new"), "never ran")
+        self.assertEqual([ran("old", True), ran("new", False), ran("new", True), ran("new", False)],
+                         [False, False, True, False])
+        left = {**dict.fromkeys(LOADS, []), "b": [None]}
+        self.assertEqual(self.rebuilds.requests(left, self.plan, UPSTREAM, JOBS, {"b"}), [])
+        self.assertEqual(len(self.rebuilds.requests(left, self.plan, UPSTREAM, JOBS)), 1)
+
     def test_a_tile_lane_is_observed_then_baked_prefix_by_prefix_then_merged(self):
         # Coordinator 2026-12-23: the map tiles are the plan's too, so its stop counts them.
         jobs = {name: name for name in ("t_inputs", "t_prefixes", "t_job", "t_address")}
@@ -146,9 +167,10 @@ class InTheCodeLocation(unittest.TestCase):
         graph = module.defs.get_repository_def().asset_graph
         version = graph.get(dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_attachment"])).code_version
         recipe = graph.get(dagster.AssetKey(["tiles", "parcels", "partitions"])).code_version
+        waits = graph.get(dagster.AssetKey(["iceberg", "silver", "real_transaction"])).code_version
         real = collect_lane.contract
 
-        def approving():
+        def approving(approvals):
             platform = real()
             for lane in collectors.switched(collect_lane, platform["collect"]["lanes"]).values():
                 lane.pop("paused", None)
@@ -156,10 +178,18 @@ class InTheCodeLocation(unittest.TestCase):
             platform["dagster"]["automation"]["paused"] = False
             platform["checks"]["code_changed"]["approved"] = {
                 lane: {"version": approved, "approved": "owner 2027-01", "max_cost_usd": 0.1}
-                for lane, approved in ((job_id, version), ("parcel_tile_bake", recipe))}
+                for lane, approved in approvals.items()}
             return platform
 
-        module, collect_lane = collectors.load(contract=approving)
+        # A lane of a collection never read to its end waits for it (contract after_whole).
+        deals = "rt_molit_real_transaction_silver"
+        module, _ = collectors.load(contract=lambda: approving({deals: waits}))
+        result = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR).evaluate_tick(
+            dagster.build_sensor_context(instance=dagster.DagsterInstance.ephemeral(), definitions=module.defs))
+        self.assertEqual(result.run_requests, [])
+        self.assertIn(f"{deals} waits for data_go_kr_rtms_collect", result.skip_message)
+
+        module, collect_lane = collectors.load(contract=lambda: approving({job_id: version, "parcel_tile_bake": recipe}))
         ask = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR)
         # It alone starts runs while the approvals are in: a lane's own sensor would run a load again on each input.
         starting = {each.name: each.default_status.value for each in module.defs.get_repository_def().sensor_defs
