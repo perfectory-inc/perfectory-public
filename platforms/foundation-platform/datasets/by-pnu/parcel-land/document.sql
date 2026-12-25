@@ -21,6 +21,28 @@ zoning AS (
   FROM judged
   GROUP BY pnu
 ),
+plan_line AS (
+  SELECT DISTINCT
+    pnu,
+    zone_code,
+    nullif(trim(zone_name, ' '), '') AS zone_name,
+    inclusion_code,
+    nullif(trim(remark, ' '), '') AS remark
+  FROM zonings
+),
+regulation AS (
+  -- 토지이용계획이 이 필지에 적은 것 전부에서 위의 용도지역으로 이미 보인 줄만 뺀다. 접함(3)도 싣는다.
+  -- 줄이 하나도 없는 필지는 여기에 없어 빈 값으로 남는다: 아직 받은 자료가 없다는 뜻이고, 빈 목록과 다르다.
+  SELECT pnu, to_json(coalesce(list({
+    'zone_code': plan_line.zone_code,
+    'zone_name': plan_line.zone_name,
+    'inclusion_code': plan_line.inclusion_code,
+    'remark': plan_line.remark
+  } ORDER BY plan_line.inclusion_code, plan_line.zone_code, plan_line.zone_name NULLS FIRST, plan_line.remark NULLS FIRST)
+    FILTER (WHERE judged.pnu IS NULL), []))::VARCHAR AS regulations_json
+  FROM plan_line LEFT JOIN judged USING (pnu, zone_code, inclusion_code)
+  GROUP BY pnu
+),
 price_numbers AS (
   -- 글자로 온 숫자. 소수점 아래는 버리고, 숫자가 아니면 비운다.
   SELECT
@@ -151,6 +173,7 @@ SELECT
   NULL AS kind,
   NULL AS area_m2,
   coalesce(zonings_json, '[]') AS zonings_json,
+  regulations_json,
   price_json,
   characteristics_json,
   forest_ledger_json,
@@ -162,6 +185,7 @@ SELECT
   legal_dong_json
 FROM parcels
 LEFT JOIN zoning USING (pnu)
+LEFT JOIN regulation USING (pnu)
 LEFT JOIN price USING (pnu)
 LEFT JOIN characteristic USING (pnu)
 LEFT JOIN forest USING (pnu)

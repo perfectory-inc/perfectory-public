@@ -25,7 +25,7 @@ use serde_json::{Map as JsonMap, Value as JsonValue};
 /// other strings of its major stay served beside it until the next whole generation, so a
 /// revision costs the documents that change.
 pub use foundation_publisher_core::host_document_schemas::{
-    PARCEL_DOCUMENT_SCHEMA_EXPANDS, PARCEL_DOCUMENT_SCHEMA_VERSION,
+    PARCEL_DOCUMENT_SCHEMA_EXPANDS, PARCEL_DOCUMENT_SCHEMA_REVISION, PARCEL_DOCUMENT_SCHEMA_VERSION,
 };
 
 /// One parcel's document, ready to be packed.
@@ -57,6 +57,9 @@ pub struct GoldSnapshotProvenance {
 #[cfg_attr(test, derive(utoipa::ToSchema))]
 pub(crate) struct ParcelByPnuDocument<'a> {
     schema_version: &'static str,
+    /// The subject's revision the document was written under; older documents carry none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schema_revision: Option<u32>,
     pnu: &'a str,
     source: &'a GoldSnapshotProvenance,
     /// The 법정동 the PNU's first ten digits are, by the source's own names.
@@ -70,6 +73,9 @@ pub(crate) struct ParcelByPnuDocument<'a> {
     kind: Option<String>,
     area_m2: Option<u64>,
     zonings: Vec<ParcelZoningResponse>,
+    /// The other lines the 토지이용계획 holds of the parcel, 접함 included, none of `zonings` said
+    /// again. Null when that data holds nothing of the parcel: not yet received, never "none apply".
+    regulations: Option<Vec<ParcelRegulation>>,
     price: Option<ParcelPriceResponse>,
     characteristics: Option<ParcelCharacteristicResponse>,
     forest_ledger: Option<ParcelForestLedgerResponse>,
@@ -87,6 +93,18 @@ pub(crate) struct ParcelByPnuDocument<'a> {
     /// byte-identical to before.
     #[serde(skip_serializing_if = "Option::is_none")]
     lineage: Option<Vec<ParcelLineageEdge>>,
+}
+
+/// One line of `gold.parcel_profile.regulations_json`, in the provider's own words.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(utoipa::ToSchema))]
+struct ParcelRegulation {
+    zone_code: String,
+    zone_name: Option<String>,
+    /// 1 포함, 2 저촉, 3 접함.
+    inclusion_code: String,
+    remark: Option<String>,
 }
 
 /// One `silver.parcel_lineage` edge as `gold.parcel_panel.lineage_json` carries it.
@@ -142,12 +160,14 @@ pub fn build(
 
     let document = ParcelByPnuDocument {
         schema_version: PARCEL_DOCUMENT_SCHEMA_VERSION,
+        schema_revision: PARCEL_DOCUMENT_SCHEMA_REVISION,
         pnu,
         source: provenance,
         legal_dong: optional_section(row, "legal_dong_json")?,
         kind: optional_string(row, "kind")?,
         area_m2: optional_u64(row, "area_m2")?,
         zonings: required_section(row, "zonings_json")?,
+        regulations: optional_section(row, "regulations_json")?,
         price: optional_section(row, "price_json")?,
         characteristics: optional_section(row, "characteristics_json")?,
         forest_ledger: optional_section(row, "forest_ledger_json")?,
@@ -335,6 +355,23 @@ mod tests {
             build(&provenance(), &row())?,
             "a null path column is the same document as no column"
         );
+        Ok(())
+    }
+
+    /// No 토지이용계획 of the parcel, one that names nothing beyond its 용도지역, and one that does.
+    #[test]
+    fn a_parcel_without_a_plan_is_not_one_nothing_applies_to() -> anyhow::Result<()> {
+        let said = |held: JsonValue| -> anyhow::Result<JsonValue> {
+            let mut row = row();
+            row.insert("regulations_json".to_owned(), held);
+            let document: JsonValue = serde_json::from_slice(&build(&provenance(), &row)?.body)?;
+            Ok(document["regulations"].clone())
+        };
+        assert_eq!(said(JsonValue::Null)?, JsonValue::Null);
+        assert_eq!(said(json!("[]"))?, json!([]));
+        let line = json!([{"zone_code": "UMZ100", "zone_name": "합성구역", "inclusion_code": "3",
+                           "remark": null}]);
+        assert_eq!(said(json!(line.to_string()))?, line);
         Ok(())
     }
 
