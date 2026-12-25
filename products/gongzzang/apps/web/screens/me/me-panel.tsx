@@ -32,6 +32,7 @@ import { useMembership } from "../frame/member";
 import { Failure } from "../gate/pieces";
 import { BusinessCards } from "./business-cards";
 import { useIdentityAgain } from "./identity-again";
+import { useAlias } from "./use-alias";
 import { useOffice } from "./use-business";
 
 /** 내 정보의 첫 판: 누구인지, 어디 소속인지, 바꾸고 나가는 길. */
@@ -41,6 +42,8 @@ export function MePanel(): React.ReactElement {
   const narrow = useNarrow();
   const office = useOffice();
   const identity = useIdentityAgain(() => toast(t("identity.done")));
+  // 사무소 사람은 사무소 이름으로 대화해요.
+  const alias = useAlias("mine", !office);
   return (
     <Panel
       title={t("title")}
@@ -54,7 +57,7 @@ export function MePanel(): React.ReactElement {
           />
         )
       }
-      ask={identity.ask}
+      ask={alias.ask ?? identity.ask}
     >
       <Contact />
       <HeldNote />
@@ -74,7 +77,7 @@ export function MePanel(): React.ReactElement {
       <PanelSection>
         <Stack gap="12">
           <Failure of={identity.error} fallback={t("identity.failed")} />
-          <Settings onIdentity={identity.verify} />
+          <Settings alias={alias.row} onIdentity={identity.verify} />
         </Stack>
       </PanelSection>
       <PanelSection>
@@ -135,7 +138,13 @@ function Contact(): React.ReactElement {
   );
 }
 
-function Settings({ onIdentity }: { readonly onIdentity: () => void }): React.ReactElement {
+function Settings({
+  alias,
+  onIdentity,
+}: {
+  readonly alias: React.ReactNode;
+  readonly onIdentity: () => void;
+}): React.ReactElement {
   const t = useTranslations("me");
   const path = usePathname();
   const inquiry = useInquiryAddress();
@@ -143,6 +152,7 @@ function Settings({ onIdentity }: { readonly onIdentity: () => void }): React.Re
   const ready = membership?.terms.identity_ready ?? false;
   return (
     <List>
+      {alias}
       <ListRow
         icon="lock"
         title={t("signIn.title")}
