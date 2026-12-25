@@ -592,8 +592,10 @@ pub async fn end(
     Ok(())
 }
 
-/// Tells everyone in the brokerage that `member_id` is about to end their open requests, `only` that one when given, whose
-/// listing it still sells: the contract goes on, and its agent asks whether to end it early.
+/// Tells everyone in the brokerage that `member_id` is about to end a request whose listing it still sells.
+///
+/// It is of each open request of theirs, `only` that one when given. The contract goes on, and its agent asks whether to
+/// end it early.
 ///
 /// # Errors
 /// The store cannot be written.
