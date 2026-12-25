@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
+import { formatPrice } from "@perfectory/korean";
 import { Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import { formatPriceKrw } from "@/lib/listings/format";
 import { onbidMediaSrc } from "@/lib/media/parcel-media";
 import { Dated, Group, Quiet, Records, UNSAID } from "../../fact";
 import { dayLabel, day as dayOf } from "../../provider-values";
@@ -12,7 +12,7 @@ import type { CourtAuctionRound } from "./court-auction";
 type Translate = ReturnType<typeof useTranslations<"parcel.courtAuction">>;
 type Detail = NonNullable<CourtAuctionRound["detail"]>;
 
-const money = (won: number | null | undefined) => (won ? formatPriceKrw(won) : null);
+const money = (won: number | null | undefined) => (won ? formatPrice(won) : null);
 const joined = (...said: (string | number | null | undefined | false)[]) =>
   said.filter(Boolean).join(" · ");
 

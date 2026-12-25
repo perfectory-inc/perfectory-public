@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ComplexInfo, ComplexInfoSchema, complexQuery } from "@/lib/api/complexes";
@@ -14,6 +14,11 @@ vi.mock("@/lib/public-env", () => ({
   },
 }));
 vi.mock("@/lib/panel/use-panel-way", () => ({ usePanelWay: () => ({}) }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/listings",
+  useRouter: () => ({ push: () => {} }),
+}));
 
 const COMPLEX_ID = "7df3859c-1e0a-51fa-8b7d-9a1c2e3f4a5b";
 
@@ -34,7 +39,7 @@ function complexInfo(overrides: Record<string, unknown> = {}): ComplexInfo {
 }
 
 function show(data: ComplexInfo): HTMLElement {
-  const client = new QueryClient();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(complexQuery(COMPLEX_ID).queryKey, data);
   render(
     <NextIntlClientProvider locale="ko" messages={words}>
@@ -193,11 +198,48 @@ describe("what a complex's notices state", () => {
   });
 });
 
+describe("the listings in a complex", () => {
+  const answer = (items: unknown[], count: number) => {
+    const asked = vi.fn(async (address: string | URL | Request) => {
+      const url = String(address instanceof Request ? address.url : address);
+      if (url.includes("/listings/count"))
+        return Response.json({ count, more: false, locked_count: 0 });
+      if (url.includes("/listings")) return Response.json({ items, next_page_token: null });
+      return Response.json({ regions: [], years: [], recent: [] });
+    });
+    vi.stubGlobal("fetch", asked);
+    return () => asked.mock.calls.map(([address]) => decodeURIComponent(String(address)));
+  };
+
+  it("asks for those in every part, and says so when there are none", async () => {
+    const asked = answer([], 0);
+    show(complexInfo({ part_complex_ids: ["part-2"] }));
+    expect(await screen.findByText("지금 나온 매물이 없어요")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "단지 안 매물 0개" })).toBeVisible();
+    expect(asked().some((url) => url.includes(`["${COMPLEX_ID}","part-2"]`))).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "임대" }));
+    expect(await screen.findByText("지금 나온 임대 매물이 없어요")).toBeVisible();
+  });
+
+  it("says a failed read failed, and asks again when pressed", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
+    show(complexInfo());
+    expect(await screen.findByText("목록을 불러오지 못했어요")).toBeVisible();
+    answer([], 0);
+    fireEvent.click(screen.getAllByRole("button", { name: "다시 불러오기" })[0] as HTMLElement);
+    expect(await screen.findByText("지금 나온 매물이 없어요")).toBeVisible();
+  });
+});
+
 describe("what factories near a complex sold for", () => {
   const region = { legal_dong_code: "9999900501", name: "가상동" };
   const answer = (body: unknown) => {
     const asked = vi.fn(async (_: URL) => Response.json(body));
-    vi.stubGlobal("fetch", asked);
+    const waiting = new Promise<Response>(() => {});
+    // What the listings answer is not what this looks at.
+    vi.stubGlobal("fetch", (address: URL | string | Request) =>
+      address instanceof URL ? asked(address) : waiting,
+    );
     return asked;
   };
 
@@ -226,7 +268,7 @@ describe("what factories near a complex sold for", () => {
     expect(await deals.findByText(/^가상동 외 1곳의 공장과 창고 거래예요/)).toBeVisible();
     expect(asked.mock.calls[0]?.[0].searchParams.get("complex_ids")).toBe(`${COMPLEX_ID},part-2`);
     expect(deals.getByRole("img", { name: /2097년 .*2099년 / })).toBeVisible();
-    expect(deals.getByText("25억원")).toBeVisible();
+    expect(deals.getByText("25억")).toBeVisible();
     expect(deals.getByText("지분")).toBeVisible();
   });
 

@@ -9,6 +9,7 @@ WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml /repo/
 COPY products/gongzzang/apps/web/package.json /repo/products/gongzzang/apps/web/
 COPY products/gongzzang/packages/ui/package.json /repo/products/gongzzang/packages/ui/
+COPY packages/korean/package.json /repo/packages/korean/
 COPY packages/platform/package.json /repo/packages/platform/
 COPY packages/ui/package.json /repo/packages/ui/
 RUN corepack enable && pnpm install --frozen-lockfile --filter "@gongzzang/web..."

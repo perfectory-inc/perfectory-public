@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatPrice } from "@perfectory/korean";
 import {
   Accordion,
   Badge,
@@ -31,7 +32,6 @@ import {
   type Sale,
 } from "@/features/parcel/sales";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
-import { formatPriceKrw } from "@/lib/listings/format";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { Photos } from "@/parts/photos";
@@ -137,12 +137,12 @@ function Sheet({
             <Text as="h2" typography="title">
               {sale.minimum === null
                 ? t("minimumUnsaid")
-                : t("minimum", { price: formatPriceKrw(sale.minimum) })}
+                : t("minimum", { price: formatPrice(sale.minimum) })}
             </Text>
             {sale.appraisal !== null && (
               <Text typography="body-small" color="tertiary">
                 {[
-                  t("appraisal", { price: formatPriceKrw(sale.appraisal) }),
+                  t("appraisal", { price: formatPrice(sale.appraisal) }),
                   share !== null && t("ofAppraisal", { percent: share }),
                 ]
                   .filter(Boolean)

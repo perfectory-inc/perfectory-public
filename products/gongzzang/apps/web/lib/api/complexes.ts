@@ -38,6 +38,14 @@ export async function fetchComplexIndex(signal?: AbortSignal): Promise<ComplexIn
   return IndustrialComplexIndexSchema.parse(await edgeJson(COMPLEX_INDEX_PATH, signal));
 }
 
+/** The index under one key: the list, the names on the listings and the map all read this one answer. */
+export const complexIndexQuery = queryOptions({
+  queryKey: ["complex-index"],
+  queryFn: ({ signal }) => fetchComplexIndex(signal),
+  // A designation changes on the order of years.
+  staleTime: 5 * 60_000,
+});
+
 /** A decimal text area as whole square metres, or null when the source stated none. */
 export function wholeSquareMetres(value: string | null | undefined): number | null {
   if (value == null || value.trim() === "") return null;

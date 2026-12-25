@@ -9,7 +9,9 @@ import {
   formatDay,
   formatManwon,
   formatPnu,
+  formatPrice,
   formatPriceKrw,
+  formatPriceShort,
   formatTime,
   koreaToday,
   lotOfPnu,
@@ -23,6 +25,18 @@ describe("금액과 면적", () => {
     [345_678_000, "3억 4,567만 8,000원"],
     [1_500_000_000_000, "1조 5,000억원"],
   ])("%d원", (won, said) => expect(formatPriceKrw(won)).toBe(said));
+
+  it.each([
+    [0, "0원", "0원"],
+    [450_000, "45만", "45만"],
+    [612_300, "612,300원", "612,300원"],
+    [18_500_000, "1,850만", "1,850만"],
+    [3_850_000_000, "38억 5,000만", "38.5억"],
+    [2_684_000_000, "26억 8,400만", "26.8억"],
+    [345_678_000, "3억 4,567만 8,000원", "3.5억"],
+  ])("%d원을 목록과 좁은 자리에", (won, listed, short) =>
+    expect([formatPrice(won), formatPriceShort(won)]).toEqual([listed, short]),
+  );
 
   it.each([
     [0, "0원"],

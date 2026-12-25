@@ -83,11 +83,11 @@ it("displays every reference-date price the unit price lane serves for the unit"
     new Map([[idOf(101), [price("20100601", 35_000_000), price("20100101", 36_000_000)]]]),
   );
   show(BUILDING, [building([unit(101)])]);
-  await waitFor(() => expect(folds()[0]?.[1]).toContain("공시 3,500만원"));
+  await waitFor(() => expect(folds()[0]?.[1]).toContain("공시 3,500만"));
   expect(fetchUnitPrices).toHaveBeenCalledWith(PNU, BUILDING, expect.anything());
   unfold("101호");
   expect(screen.getByText("공시가격 2010.06.01")).toBeVisible();
-  expect(screen.getByText("3,600만원")).toBeVisible();
+  expect(screen.getByText("3,600만")).toBeVisible();
 });
 
 it("shows the document's own prices when the lane fails or has none for the unit", async () => {
@@ -96,7 +96,7 @@ it("shows the document's own prices when the lane fails or has none for the unit
     building([unit(101, { official_price_history: [price("20090101", 30_000_000)] })]),
   ]);
   await waitFor(() => expect(fetchUnitPrices).toHaveBeenCalled());
-  expect(folds()[0]?.[1]).toContain("공시 3,000만원");
+  expect(folds()[0]?.[1]).toContain("공시 3,000만");
   expect(screen.queryByText("공시가격을 불러오지 못했어요")).toBeNull();
 });
 

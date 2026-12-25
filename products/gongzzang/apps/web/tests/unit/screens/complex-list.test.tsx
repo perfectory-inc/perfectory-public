@@ -21,14 +21,28 @@ const one = (code: string, name: string, area: string, parent: string | null = n
 });
 vi.mock("@/lib/api/complexes", async (original) => ({
   ...(await original<typeof import("@/lib/api/complexes")>()),
-  fetchComplexIndex: async () => ({
-    complexes: [
-      one("900010", "가상단지", "3000000"),
-      one("900011", "가상단지(가지구)", "1000000", "900010"),
-      one("900012", "가상단지(나지구)", "2000000", "900010"),
-      one("900020", "먼단지", "500000"),
-    ],
-  }),
+  complexIndexQuery: {
+    queryKey: ["complex-index"],
+    queryFn: async () => ({
+      complexes: [
+        {
+          ...one("900010", "가상단지", "3000000"),
+          part_complex_ids: ["id-900011", "id-900012"],
+        },
+        one("900011", "가상단지(가지구)", "1000000", "900010"),
+        one("900012", "가상단지(나지구)", "2000000", "900010"),
+        one("900020", "먼단지", "500000"),
+      ],
+    }),
+  },
+}));
+vi.mock("@/lib/listings/platform", async (original) => ({
+  ...(await original<typeof import("@/lib/listings/platform")>()),
+  fetchComplexCounts: async () =>
+    new Map([
+      ["id-900011", 3],
+      ["id-900012", 9],
+    ]),
 }));
 
 function List() {
@@ -50,9 +64,12 @@ it("lists what the map draws, widest first: the parts where only they are drawn,
   useMapStore.setState({ complexes: ["id-900011", "id-900012"] });
   show();
   expect(await screen.findByText("산업단지 2곳")).toBeTruthy();
-  expect(names()).toEqual(["가상단지(나지구)", "가상단지(가지구)"]);
+  await screen.findByText("매물 9개");
+  expect(names()).toEqual(["가상단지(나지구), 매물 9개", "가상단지(가지구), 매물 3개"]);
   act(() => useMapStore.setState({ complexes: ["id-900010", "id-900011", "id-900020"] }));
-  expect(names()).toEqual(["가상단지", "먼단지"]);
+  // One drawn by its parts has what stands in them; one with none says so.
+  expect(names()).toEqual(["가상단지, 매물 12개", "먼단지"]);
+  expect(screen.getAllByText("지금 나온 매물이 없어요")).toHaveLength(1);
   act(() => useMapStore.setState({ complexes: [] }));
   expect(screen.getByText("여기에는 산업단지가 없어요")).toBeTruthy();
 });

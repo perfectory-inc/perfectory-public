@@ -65,10 +65,10 @@ it("lists a building's listings by unit, in its order, and opens the one pressed
   const section = heading.closest("section") as HTMLElement;
   const rows = within(section).getAllByRole("button");
   expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
-    "매매 4억 8,000만원, 공장, 203호 외 1개",
-    "매매 4억 8,000만원, 공장, 3층 전부(2호), 합계 168㎡ (50.8평)",
-    "매매 4억 8,000만원, 공장, 711호, 7층, 84㎡ (25.4평)",
-    "매매 4억 8,000만원, 공장, 건물 일부, 지하 1층, 33㎡ (10.0평)",
+    "매매 4억 8,000만, 공장, 203호 외 1개",
+    "매매 4억 8,000만, 공장, 3층 전부(2호), 합계 168㎡ (50.8평)",
+    "매매 4억 8,000만, 공장, 711호, 7층, 84㎡ (25.4평)",
+    "매매 4억 8,000만, 공장, 건물 일부, 지하 1층, 33㎡ (10.0평)",
   ]);
   rows[2]?.click();
   expect(opened.at(-1)).toEqual({

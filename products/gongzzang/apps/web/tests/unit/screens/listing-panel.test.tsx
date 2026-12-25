@@ -92,7 +92,7 @@ afterEach(() => {
 });
 
 describe("the land a listing says", () => {
-  const together = "1,330.5㎡ (402.5평), 2필지 합계";
+  const together = "1,330.5㎡ (402평), 2필지 합계";
   const landOf = async (changes: object, site?: object) => {
     const { asked, unmount } = open(changes, site && { site });
     const name = await screen.findByText(/^(토지 면적|건물이 선 땅)$/);
@@ -111,9 +111,9 @@ describe("the land a listing says", () => {
       expect((await landOf({ scope })).land).toEqual(["건물이 선 땅", together]);
     }
     const { land, kept } = await landOf({ excluded_place_ids: ["p_0013"] });
-    expect(land[1]).toBe("330.5㎡ (100.0평)");
+    expect(land[1]).toBe("330.5㎡ (100평)");
     // Which land it is, not only how many.
-    expect(kept).toBe("13 · 1,000㎡ (302.5평)");
+    expect(kept).toBe("13 · 1,000㎡ (303평)");
   });
 
   it("goes too, or was not said to", async () => {
@@ -127,9 +127,9 @@ describe("the land a listing says", () => {
       land_area_m2: null,
       land_area_unknown_reason: "lot_unknown",
     };
-    expect((await landOf({}, site)).land[1]).toBe("적힌 주소만 330.5㎡ (100.0평) · 외 1필지");
+    expect((await landOf({}, site)).land[1]).toBe("적힌 주소만 330.5㎡ (100평) · 외 1필지");
     expect(await landOf({ category: "land", spaces: [] })).toMatchObject({
-      land: ["토지 면적", "330.5㎡ (100.0평)"],
+      land: ["토지 면적", "330.5㎡ (100평)"],
       offered: "땅 1필지",
       sites: false,
     });
@@ -145,7 +145,7 @@ const building = (total_area_m2: number) => ({
 it.each([
   [
     { buildings: [building(300), building(94.5)], unlinked_units: [] },
-    /대장에 2동 · 394.5㎡ \(119.3평\)\. 매물에 드는지는/,
+    /대장에 2동 · 394.5㎡ \(119평\)\. 매물에 드는지는/,
   ],
   [{ buildings: [], unlinked_units: [] }, /대장에도 건물이 없어요/],
   [undefined, /^올린 분이 적지 않았어요$/],
@@ -223,7 +223,7 @@ describe("a listing of an office", () => {
 
 it("says where it is as the listing says, and that this is still being read when it does not", async () => {
   const { unmount } = open();
-  await screen.findByRole("heading", { name: "매매 1억원" });
+  await screen.findByRole("heading", { name: "매매 1억" });
   expect(screen.getAllByText("다다동 12-3")).toHaveLength(2);
   unmount();
   open({}, { view: { address: null } });
@@ -232,7 +232,7 @@ it("says where it is as the listing says, and that this is still being read when
 
 it("opens the parcel it stands on, and its report", async () => {
   open();
-  await screen.findByRole("heading", { name: "매매 1억원" });
+  await screen.findByRole("heading", { name: "매매 1억" });
   press("이 땅 자세히 보기");
   press("신고하기");
   expect(opened).toEqual([

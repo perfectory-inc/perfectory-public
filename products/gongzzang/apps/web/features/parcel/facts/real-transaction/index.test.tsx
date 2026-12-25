@@ -38,7 +38,7 @@ describe("a parcel's deals", () => {
       },
     });
     expect(screen.getByText("이 땅의 거래 1건")).toBeTruthy();
-    expect(screen.getByText("5억 2,300만원")).toBeTruthy();
+    expect(screen.getByText("5억 2,300만")).toBeTruthy();
     expect(screen.getByText("같은 동의 공장·창고")).toBeTruthy();
     expect(screen.getByText(/지번 4\*\*/)).toBeTruthy();
     expect(screen.getByText("추정")).toBeTruthy();
@@ -62,8 +62,8 @@ describe("a parcel's deals", () => {
         transactionTotal: 2,
       },
     });
-    expect(screen.getByText("전세 6,500만원")).toBeTruthy();
-    expect(screen.getByText("보증금 500만원 · 월세 45만원")).toBeTruthy();
+    expect(screen.getByText("전세 6,500만")).toBeTruthy();
+    expect(screen.getByText("보증금 500만 · 월세 45만")).toBeTruthy();
   });
 
   it("labels a scored deal by its tier and measured accuracy, and names a bundle's parcels", () => {

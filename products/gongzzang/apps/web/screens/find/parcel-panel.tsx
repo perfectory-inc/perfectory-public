@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatAreaM2 } from "@perfectory/korean";
 import {
   InfoList,
   Panel,
@@ -22,7 +23,6 @@ import { publicAuction } from "@/features/parcel/facts/public-auction";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
 import { jibunOf, mainZoning, type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
-import { formatAreaM2 } from "@/lib/listings/format";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";

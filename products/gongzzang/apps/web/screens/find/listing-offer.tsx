@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatArea, formatPrice } from "@perfectory/korean";
 import { Stack, Text } from "@perfectory/ui";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -10,7 +11,6 @@ import { dayLabel } from "@/features/parcel/provider-values";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { formatDay } from "@/lib/data/business";
 import { facilitiesOf } from "@/lib/listings/facilities";
-import { formatArea, formatPriceKrw } from "@/lib/listings/format";
 import { type Lot, useListingLand } from "@/lib/listings/land";
 import { useLandWords, useOfferedBadges, useOfferedParts } from "@/lib/listings/offered";
 import { optionRows } from "@/lib/listings/options";
@@ -25,8 +25,8 @@ type Row = [name: string, value: ReactNode];
 function useRentWords() {
   const t = useTranslations("find.listing.deal");
   return ({ deposit_krw: deposit, monthly_rent_krw: rent }: Partial<Listing>) => [
-    deposit && t("depositOf", { price: formatPriceKrw(deposit) }),
-    rent && t("rentOf", { price: formatPriceKrw(rent) }),
+    deposit && t("depositOf", { price: formatPrice(deposit) }),
+    rent && t("rentOf", { price: formatPrice(rent) }),
   ];
 }
 
@@ -55,7 +55,7 @@ export function useDealRows(listing: Listing): {
   const leased = ({ months, ...rests }: NonNullable<Listing["leaseback"]>) =>
     said([...rent(rests), months && t("months", { count: months })]) || t("leasebackAsk");
   const won = (name: "sale" | "deposit" | "rent" | "fee", price: number | undefined) =>
-    price !== undefined && ([t(name), formatPriceKrw(price)] satisfies Row);
+    price !== undefined && ([t(name), formatPrice(price)] satisfies Row);
   return {
     reads: land.reads,
     rows: [

@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatPrice } from "@perfectory/korean";
 import { Accordion, PanelSection, PressCard, Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { Dated, UNSAID } from "@/features/parcel/fact";
@@ -12,7 +13,6 @@ import type { PublicAuctions } from "@/features/parcel/facts/public-auction/publ
 import { dayLabel } from "@/features/parcel/provider-values";
 import { useReceivedWords, useWaitWords } from "@/features/parcel/sale-words";
 import { courtSales, ofAppraisal, onbidSales, type Sale } from "@/features/parcel/sales";
-import { formatPriceKrw } from "@/lib/listings/format";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
 /** 이 땅의 경매와 공매, 그리고 지난 경매의 결과. 아무것도 없으면 이 묶음도 없어요. */
@@ -65,8 +65,7 @@ function SaleRow({ sale, onOpen }: { readonly sale: Sale; readonly onOpen: () =>
   const t = useTranslations("find.sale");
   const waits = useWaitWords();
   const { way, number, minimum, failed, day, wait } = sale;
-  const price =
-    minimum === null ? t("minimumUnsaid") : t("least", { price: formatPriceKrw(minimum) });
+  const price = minimum === null ? t("minimumUnsaid") : t("least", { price: formatPrice(minimum) });
   const share = ofAppraisal(sale);
   return (
     <PressCard flat label={[t(`way.${way}`), price, waits(wait)].join(", ")} onPress={onOpen}>
@@ -99,7 +98,7 @@ function SaleRow({ sale, onOpen }: { readonly sale: Sale; readonly onOpen: () =>
 function Ended({ results }: { readonly results: readonly CourtAuctionSaleResult[] }) {
   const t = useTranslations("find.sale");
   const won = (key: string, price: number | null | undefined) =>
-    !!price && t(key, { price: formatPriceKrw(price) });
+    !!price && t(key, { price: formatPrice(price) });
   return (
     <Accordion
       items={[

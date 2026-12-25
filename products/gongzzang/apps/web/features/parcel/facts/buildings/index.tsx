@@ -1,10 +1,10 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatAreaM2 } from "@perfectory/korean";
 import { List, ListRow, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { BuildingsResponse } from "@/lib/api/buildings";
-import { formatAreaM2 } from "@/lib/listings/format";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useBuildingWords } from "../../building-words";
 import { Group, type Parcel, type ParcelFact, Quiet, Rows } from "../../fact";

@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatPriceShort } from "@perfectory/korean";
 import {
   Button,
   Checkbox,
@@ -19,7 +20,7 @@ import {
   LISTING_FILTERS,
   type RangeValue,
 } from "@/lib/listings/filters";
-import { formatAreaRound, formatPriceKrw } from "@/lib/listings/format";
+import { formatAreaRound } from "@/lib/listings/format";
 import { changeFind, useFind } from "@/lib/listings/use-find";
 import { countText, useListings } from "@/lib/listings/use-listings";
 import { ChipRow } from "@/parts/ground";
@@ -59,7 +60,7 @@ export function Filters(): React.ReactElement {
 
   const picked = (name: string) => (filters[name] as readonly string[] | undefined) ?? [];
   const say = (name: Name) => (value: number) =>
-    name.endsWith("_krw") ? formatPriceKrw(value) : formatAreaRound(value, pyeong);
+    name.endsWith("_krw") ? formatPriceShort(value) : formatAreaRound(value, pyeong);
   // 임대만 찾으면 매매가를, 매매만 찾으면 보증금과 월세를 묻지 않아요. 토지에는 건물의 것이 없어요.
   const asked = (name: Name) => {
     if (name in filters) return true;

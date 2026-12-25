@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatArea, formatAreaM2 } from "@perfectory/korean";
 import {
   Alert,
   Badge,
@@ -24,12 +25,15 @@ import {
   lotSalesStatusLabel,
   stated,
 } from "@/lib/complexes/wire-values";
-import { formatArea, formatAreaM2 } from "@/lib/listings/format";
+import { formatAreaWide } from "@/lib/listings/format";
+import { countText } from "@/lib/listings/use-listings";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { mediaFileSrc } from "@/lib/media/photo-src";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
+import { useMapStore } from "@/stores/map";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
-import { ComplexDeals } from "./complex-deals";
+import { ComplexDeals, landPriceOf, useFactoryDeals } from "./complex-deals";
+import { ComplexListings, useComplexListingCount } from "./complex-listings";
 import { ShareButton } from "./share";
 
 /** 산업단지 하나. 원천이 말하지 않은 칸은 줄도 없어요. 조성률 0% 는 아직 시작하지 않았다는 답이에요. */
@@ -49,11 +53,15 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
       />
     );
   }
+  const stage = developmentStageLabel(tValues, of.development_stage);
+  const lotSales = lotSalesStatusLabel(tValues, of.lot_sales_status);
   const plan = of.document_facts?.kinds.land_use_area;
   const industries = of.document_facts?.kinds.invited_industry;
   const words = wordsOf(of).filter(([, said]) => said !== undefined);
   const invited = stated(of.invited_industries_raw);
+  const ids = [id, ...(of.part_complex_ids ?? [])];
   const tabs = [
+    "listings" as const,
     "about" as const,
     "trades" as const,
     plan && ("plan" as const),
@@ -77,20 +85,24 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
               {of.name}
             </Text>
           </Stack>
-          <InfoList
-            look="cells"
-            rows={[
-              [t("area"), of.area_m2 == null ? t("unsaid") : formatAreaM2(of.area_m2)],
-              [t("stage"), developmentStageLabel(tValues, of.development_stage) ?? t("unsaid")],
-              [t("lotSales"), lotSalesStatusLabel(tValues, of.lot_sales_status) ?? t("unsaid")],
-            ]}
-          />
+          {(stage || lotSales) && (
+            <Stack row gap="8" wrap>
+              {stage && <Badge>{stage}</Badge>}
+              {lotSales && (
+                <Badge color={of.lot_sales_status === "in_progress" ? "blue" : "grey"}>
+                  {lotSales}
+                </Badge>
+              )}
+            </Stack>
+          )}
+          <Facts ids={ids} area={of.area_m2} />
         </Stack>
       </PanelSection>
       <SectionTabs
         label={t("title")}
         items={tabs.map((tab) => ({ id: tab, label: t(`tab.${tab}`) }))}
       />
+      <ComplexListings ids={ids} />
       <PanelSection id="about" title={t("tab.about")}>
         <Stack gap="24">
           <About of={of} />
@@ -106,7 +118,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
           ))}
         </Stack>
       </PanelSection>
-      <ComplexDeals ids={[id, ...(of.part_complex_ids ?? [])]} />
+      <ComplexDeals ids={ids} />
       {plan && (
         <PanelSection id="plan" title={t("tab.plan")} side={<FromNotice of={plan} />}>
           <Plan of={plan} />
@@ -114,6 +126,35 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
       )}
       <Industries of={industries} invited={invited} />
     </Panel>
+  );
+}
+
+/** 머리의 세 칸: 근처 공장의 땅값, 넓이, 나온 매물. */
+function Facts({
+  ids,
+  area,
+}: {
+  readonly ids: readonly string[];
+  readonly area: number | null | undefined;
+}) {
+  const t = useTranslations("find.complex");
+  const pyeong = useMapStore((state) => state.pyeong);
+  const deals = useFactoryDeals(ids);
+  const land = landPriceOf(deals.data);
+  const unknown = deals.isPending ? "waiting" : deals.isLoadingError ? "lost" : "unsaid";
+  const count = useComplexListingCount(ids);
+  return (
+    <InfoList
+      look="cells"
+      rows={[
+        [
+          land?.town ? t("landPriceOf", { town: land.town }) : t("landPrice"),
+          land ? t("perPyeong", { price: land.price }) : t(unknown),
+        ],
+        [t("area"), area == null ? t("unsaid") : formatAreaWide(area, pyeong)],
+        count && [t("listings.title"), t("listings.some", { count: countText(count) })],
+      ]}
+    />
   );
 }
 
