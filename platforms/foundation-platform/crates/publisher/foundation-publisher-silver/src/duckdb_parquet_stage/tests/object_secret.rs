@@ -2,7 +2,7 @@
 //! `work` only (incident: B1's land lanes on AWS, 2026-12-03 20:41Z, read their handoff parts with
 //! no R2 secret and were answered 404).
 
-use foundation_outbox::object_storage::{R2KeyNamespace, R2ObjectStorageConfig};
+use object_store::{R2KeyNamespace, R2ObjectStorageConfig};
 
 use super::super::{fresh_credentials, object_secret, object_secret_under};
 

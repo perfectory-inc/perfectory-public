@@ -12,11 +12,11 @@ use std::{
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
-use foundation_publisher_core::{acceptance_gates, pipes};
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseRowVersions,
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
+use lane::{acceptance_gates, pipes};
 use serde::Deserialize;
 use serde_json::json;
 use serde_json::Value;

@@ -18,9 +18,6 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
-use foundation_publisher_core::{
-    lakehouse_data_commit::LakehouseDataCommitter, legal_dong_table::FullTableContract,
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     legal_dong_code_change_stage::ChangeRow,
@@ -39,7 +36,9 @@ use foundation_publisher_silver::{
     process_memory,
     vworld_parcel_editions::cadastral_sido,
 };
+use lakehouse::data_commit::LakehouseDataCommitter;
 use lakehouse_infrastructure::IcebergRestCatalog;
+use lane::legal_dong_table::FullTableContract;
 use serde_json::json;
 
 use crate::{
@@ -207,7 +206,7 @@ pub(crate) async fn export() -> anyhow::Result<()> {
     let started = std::time::Instant::now();
     let directory = PathBuf::from(required_env_value(DIR_ENV)?);
     let phase = required_env_value(PHASE_ENV)?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     let written = match phase.as_str() {
@@ -317,7 +316,7 @@ pub(crate) async fn append_changes() -> anyhow::Result<()> {
     );
     let changes = contract(CHANGE_TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     // A table is born on its first commit, as the Spark job made it.

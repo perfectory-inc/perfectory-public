@@ -75,8 +75,8 @@ pub async fn run() -> anyhow::Result<()> {
     let crosswalk = hub_sigungu_crosswalk().await?;
     let report = if config.output_format == OutputFormat::R2Parts {
         // The parts and their manifest go to the work store (W140), read back by the same run.
-        let storage = foundation_outbox::R2ObjectStorage::work_store(
-            &foundation_outbox::object_storage::WorkStoreSettings::from_env()?,
+        let storage = object_store::R2ObjectStorage::work_store(
+            &object_store::WorkStoreSettings::from_env()?,
         )
         .await
         .context("the unit-area part export writes the work store")?;

@@ -25,9 +25,6 @@ use std::{
     time::Instant,
 };
 
-use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::plan_dirs,
@@ -40,6 +37,7 @@ use foundation_publisher_silver::{
     },
     silver_changes::{result_checks, ResultChecks},
 };
+use lakehouse::{catalog::CatalogSettings, data_commit::LakehouseDataCommitter};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 

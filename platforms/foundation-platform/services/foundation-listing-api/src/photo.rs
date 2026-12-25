@@ -26,8 +26,8 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use foundation_outbox::R2ObjectStorage;
 use foundation_shared_kernel::{MediaFormat, Sha256Hex};
+use object_store::R2ObjectStorage;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::PgPool;

@@ -17,9 +17,7 @@ pub(super) async fn same_rows(
         return Ok(Vec::new());
     };
     let history = catalog
-        .load_main_snapshot_history(
-            foundation_publisher_core::lakehouse_catalog::contract_table(of)?,
-        )
+        .load_main_snapshot_history(lakehouse::catalog::contract_table(of)?)
         .await?
         .unwrap_or_default();
     let (compared, differ) = compare_rows(states, &versions::PartitionStates::of(&history)?);

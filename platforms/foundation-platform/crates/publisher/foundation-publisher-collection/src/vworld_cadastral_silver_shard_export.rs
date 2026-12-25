@@ -9,15 +9,14 @@ use std::{
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
 use collection_domain::VWorldCadastralFeatureDedupeAccumulator;
-use foundation_outbox::{
-    object_storage::{ObjectWriteMode, PutObjectRequest},
-    FileObjectStorage, ObjectStorageService, R2ObjectStorage,
-};
 use foundation_shared_kernel::settings::{self, non_blank};
 use lakehouse_application::{
     build_vworld_cadastral_silver_parcel_boundary_handoff,
     normalize_vworld_cadastral_silver_parcel_boundary_rows,
     VWorldCadastralSilverParcelBoundaryRowsInput,
+};
+use object_store::{
+    FileObjectStorage, ObjectStorageService, ObjectWriteMode, PutObjectRequest, R2ObjectStorage,
 };
 use serde::Deserialize;
 use serde_json::Value as JsonValue;

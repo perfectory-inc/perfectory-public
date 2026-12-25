@@ -4,7 +4,7 @@ lane started by its inputs, no list of exceptions).
 A lane's code version is the digest of the texts its run derives rows with (collect_lane.code_version), and Dagster
 records it on each materialization (`dagster/code_version`). While what a lane last settled (alerts.settled) is of
 another version, its run is held without the owner's approval (held), and an approved run gives the command the new
-version (REBUILD_ENV, the publisher's foundation_publisher_core::code_change). A command that read it rebuilds what the
+version (REBUILD_ENV, the publisher's lane::code_change). A command that read it rebuilds what the
 version owes and commits; one that reports "unchanged" under it rebuilt nothing, so its outcome is NOT_REBUILT
 (outcome): that materialization settles nothing (alerts.settled passes over it), the lane stays held, and it stays on
 the owner's January list (prod_check code-changed-lanes).

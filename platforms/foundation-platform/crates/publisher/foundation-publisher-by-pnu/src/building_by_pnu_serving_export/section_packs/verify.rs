@@ -16,8 +16,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::pipes::ServedVsGold;
 use foundation_shared_kernel::settings;
+use lane::pipes::ServedVsGold;
 use serde_json::Value as JsonValue;
 
 use super::bake::{self, BakeConfig, Pass, TableReader, DEFAULT_MAX_CONCURRENCY};
@@ -100,7 +100,7 @@ pub async fn verify(
         .with_context(|| format!("the {} lane serves no packs yet", lane.name()))?;
     let gold = state.reflected_gold_iceberg_snapshot_id.clone();
     let table = sections::gold_table(lane).table_name;
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+    let catalog = lakehouse::catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?;
     let snapshot =

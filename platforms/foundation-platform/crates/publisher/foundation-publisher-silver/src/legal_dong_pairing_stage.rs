@@ -20,7 +20,7 @@ use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
-use foundation_publisher_core::{
+use lane::{
     acceptance_gates::{self, Bound},
     pipes,
 };

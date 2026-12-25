@@ -21,9 +21,6 @@ use std::{
 };
 
 use anyhow::Context;
-use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::{
@@ -33,6 +30,7 @@ use foundation_publisher_silver::{
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
 };
+use lakehouse::{catalog::CatalogSettings, data_commit::LakehouseDataCommitter};
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
 };

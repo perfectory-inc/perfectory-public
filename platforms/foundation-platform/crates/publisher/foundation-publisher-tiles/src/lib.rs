@@ -25,10 +25,10 @@
 //!
 //! The lakehouse tile bake, static-release readdressing and the tile derivative object storage they
 //! share. The publisher executable parses the commands and calls `run` here;
-//! this crate depends on `foundation-publisher-core` and on no other lane.
+//! this crate depends on the base crates and on no other lane.
 
 // The shared modules keep their `crate::` paths in this lane.
-use foundation_publisher_core::r2_layout;
+use object_store::r2_layout;
 
 pub mod lakehouse_tile_bake;
 pub mod static_release_readdress;

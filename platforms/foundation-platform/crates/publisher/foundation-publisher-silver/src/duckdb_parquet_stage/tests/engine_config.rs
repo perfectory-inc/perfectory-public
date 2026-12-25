@@ -86,9 +86,9 @@ fn the_spill_cap_is_the_share_of_what_the_disk_has_free() -> anyhow::Result<()> 
         return Ok(());
     }
     let directory = tempfile::tempdir()?;
-    let before = foundation_publisher_core::free_space::free_bytes(directory.path())?;
+    let before = lane::free_space::free_bytes(directory.path())?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let after = foundation_publisher_core::free_space::free_bytes(directory.path())?;
+    let after = lane::free_space::free_bytes(directory.path())?;
     let text: String = stage.connection().query_row(
         "SELECT current_setting('max_temp_directory_size')",
         [],

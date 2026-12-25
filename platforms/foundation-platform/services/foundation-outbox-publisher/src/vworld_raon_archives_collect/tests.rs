@@ -127,7 +127,7 @@ fn the_batch_environment_is_its_allowlist_only() {
         ]
     );
     let names = batch_environment_names().unwrap();
-    for name in foundation_publisher_core::pipes::BOOTSTRAP_ENV {
+    for name in lane::pipes::BOOTSTRAP_ENV {
         assert!(!names.contains(&name), "{name} reaches the batch");
     }
     assert!(

@@ -1,4 +1,4 @@
-# The hand-written Iceberg reader (`foundation_publisher_core::lakehouse_snapshot_scan`, with its
+# The hand-written Iceberg reader (`lakehouse::snapshot_scan`, with its
 # `iceberg_scan`, `ranged_parquet` and `shard_plan`, about 2,400 lines) takes no new caller. A new
 # read of a lakehouse table goes through the publisher's DuckDB, whose own Iceberg extension reads
 # it (`DuckDbParquetStage::open_reading_lakehouse`), pinned by `table_at`. The scan
@@ -19,7 +19,7 @@ rules:
     languages: [regex]
     severity: ERROR
     message: >-
-      This reads a lakehouse table through the hand-written lakehouse_snapshot_scan, which takes
+      This reads a lakehouse table through the hand-written lakehouse::snapshot_scan, which takes
       no new caller. Read it with the publisher's DuckDB (DuckDbParquetStage::open_reading_lakehouse
       and duckdb_parquet_stage::table_at).
     paths:
@@ -28,9 +28,9 @@ rules:
         - /tools/semgrep/rules/hand-written-iceberg-scan.rs
       exclude:
         # The reader itself.
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_snapshot_scan.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_snapshot_scan/
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lib.rs
+        - /platforms/foundation-platform/crates/lakehouse/src/snapshot_scan.rs
+        - /platforms/foundation-platform/crates/lakehouse/src/snapshot_scan/
+        - /platforms/foundation-platform/crates/lakehouse/src/lib.rs
         # Its callers on 2026-11-25: the list only shrinks.
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/lib.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs
@@ -43,4 +43,4 @@ rules:
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export/document_facts.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_inventory.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/media_index_delta.rs
-    pattern-regex: \blakehouse_snapshot_scan\b
+    pattern-regex: \bsnapshot_scan\b

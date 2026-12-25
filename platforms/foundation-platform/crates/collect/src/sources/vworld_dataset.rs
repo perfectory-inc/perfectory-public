@@ -12,8 +12,8 @@ use collection_infrastructure::{
     VWorldDatasetFileInventorySelector, VWorldDatasetFileKind, VWorldDatasetLoginClient,
     VWorldDatasetLoginConfig,
 };
-use foundation_publisher_core::provider_outcome;
 use foundation_shared_kernel::settings;
+use lane::provider_outcome;
 use regex::Regex;
 use serde_json::Value as JsonValue;
 use tokio::sync::OnceCell;

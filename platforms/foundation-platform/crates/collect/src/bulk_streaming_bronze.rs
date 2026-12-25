@@ -24,15 +24,15 @@ use collection_application::{
     BronzeStreamingWriteRequest, StreamedObjectRehash,
 };
 use collection_domain::CollectionError;
-use foundation_outbox::{
-    object_storage::{ByteStream, ObjectWriteMode, StreamingPutObjectRequest},
-    ObjectStorageStreamingService, PublishError,
-};
 use futures_util::{
     stream::{self, BoxStream},
     Stream, StreamExt as _,
 };
 use http_body::Frame;
+use object_store::{
+    ByteStream, ObjectStorageStreamingService, ObjectWriteMode, StoreError,
+    StreamingPutObjectRequest,
+};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt as _;
 
@@ -191,7 +191,7 @@ where
 ///
 /// On success returns [`BronzeStreamingWriteOutcome::Written`] with the in-flight checksum + size
 /// (after asserting the streamed length equals the declared `Content-Length`). A `CreateOnly`
-/// collision (the storage maps R2's `412` to [`PublishError::ObjectAlreadyExists`]) returns
+/// collision (the storage maps R2's `412` to [`StoreError::ObjectAlreadyExists`]) returns
 /// [`BronzeStreamingWriteOutcome::AlreadyExists`] — NOT an error — so the committer reconciles by
 /// GET-rehash. An empty body or an HTML-instead-of-file payload fails loud.
 async fn stream_bronze_object_create_only<Storage>(
@@ -259,7 +259,7 @@ where
     match put_result {
         Ok(()) => {}
         // CreateOnly collision is NOT a failure: report it so the committer reconciles by GET-rehash.
-        Err(PublishError::ObjectAlreadyExists { .. }) => {
+        Err(StoreError::ObjectAlreadyExists { .. }) => {
             return Ok(BronzeStreamingWriteOutcome::AlreadyExists)
         }
         Err(error) => {
@@ -341,7 +341,7 @@ where
             checksum_sha256: file.checksum_sha256,
             size_bytes: file.size_bytes,
         }),
-        Err(PublishError::ObjectAlreadyExists { .. }) => {
+        Err(StoreError::ObjectAlreadyExists { .. }) => {
             Ok(BronzeStreamingWriteOutcome::AlreadyExists)
         }
         Err(error) => Err(anyhow::Error::new(error))
@@ -425,14 +425,11 @@ mod tests {
         BronzeStreamingRawObjectWriter, BronzeStreamingWriteOutcome, BronzeStreamingWriteRequest,
     };
     use collection_domain::CollectionError;
-    use foundation_outbox::{
-        object_storage::{
-            ByteStream, ObjectWriteMode, PutObjectRequest, StreamingObjectRehash,
-            StreamingPutObjectRequest,
-        },
-        ObjectStorageService, ObjectStorageStreamingService, PublishError,
-    };
     use futures_util::{stream, StreamExt as _};
+    use object_store::{
+        ByteStream, ObjectStorageService, ObjectStorageStreamingService, ObjectWriteMode,
+        PutObjectRequest, StoreError, StreamingObjectRehash, StreamingPutObjectRequest,
+    };
     use sha2::{Digest, Sha256};
 
     use super::{BronzeStreamingObjectStorageWriter, HashedLocalFile};
@@ -628,11 +625,11 @@ mod tests {
             }
         }
 
-        fn writes(&self) -> Result<Vec<PutObjectRequest>, PublishError> {
+        fn writes(&self) -> Result<Vec<PutObjectRequest>, StoreError> {
             Ok(lock(&self.writes, "writes")?.clone())
         }
 
-        fn streaming_writes(&self) -> Result<Vec<StreamingWriteRecord>, PublishError> {
+        fn streaming_writes(&self) -> Result<Vec<StreamingWriteRecord>, StoreError> {
             Ok(lock(&self.streaming_writes, "streaming_writes")?.clone())
         }
     }
@@ -651,12 +648,12 @@ mod tests {
 
     #[async_trait]
     impl ObjectStorageService for RecordingObjectStorage {
-        async fn put_object(&self, request: PutObjectRequest) -> Result<(), PublishError> {
+        async fn put_object(&self, request: PutObjectRequest) -> Result<(), StoreError> {
             lock(&self.writes, "writes")?.push(request);
             Ok(())
         }
 
-        async fn read_object_sha256(&self, _key: &str) -> Result<Option<String>, PublishError> {
+        async fn read_object_sha256(&self, _key: &str) -> Result<Option<String>, StoreError> {
             Ok(None)
         }
     }
@@ -666,9 +663,9 @@ mod tests {
         async fn put_streaming_object(
             &self,
             request: StreamingPutObjectRequest,
-        ) -> Result<(), PublishError> {
+        ) -> Result<(), StoreError> {
             if self.already_exists {
-                return Err(PublishError::ObjectAlreadyExists { key: request.key });
+                return Err(StoreError::ObjectAlreadyExists { key: request.key });
             }
             let key = request.key;
             let content_type = request.content_type;
@@ -681,9 +678,7 @@ mod tests {
                 .collect()
                 .await
                 .map_err(|error| {
-                    PublishError::Infrastructure(format!(
-                        "streaming test body read failed: {error}"
-                    ))
+                    StoreError::Infrastructure(format!("streaming test body read failed: {error}"))
                 })?
                 .into_bytes()
                 .to_vec();
@@ -702,7 +697,7 @@ mod tests {
         async fn read_object_sha256_and_size_by_rehash(
             &self,
             _key: &str,
-        ) -> Result<Option<StreamingObjectRehash>, PublishError> {
+        ) -> Result<Option<StreamingObjectRehash>, StoreError> {
             Ok(self.rehash.clone())
         }
     }
@@ -710,10 +705,10 @@ mod tests {
     fn lock<'a, T>(
         mutex: &'a Mutex<T>,
         name: &'static str,
-    ) -> Result<MutexGuard<'a, T>, PublishError> {
+    ) -> Result<MutexGuard<'a, T>, StoreError> {
         mutex
             .lock()
-            .map_err(|_| PublishError::Infrastructure(format!("{name} mutex poisoned")))
+            .map_err(|_| StoreError::Infrastructure(format!("{name} mutex poisoned")))
     }
 
     fn sha256_hex(bytes: &[u8]) -> String {

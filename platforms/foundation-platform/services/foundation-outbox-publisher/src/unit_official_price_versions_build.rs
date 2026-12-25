@@ -26,7 +26,6 @@
 use std::{collections::BTreeSet, path::Path, time::Instant};
 
 use anyhow::Context;
-use foundation_publisher_core::code_change;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{sql_path, DuckDbParquetStage, LakehouseRead},
     remote_lakehouse_job::{append_release, CompareRelease, CompareTarget, ReleaseAppend},
@@ -35,6 +34,7 @@ use foundation_publisher_silver::{
     },
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
+use lane::code_change;
 use serde_json::{json, Value};
 
 use crate::{gold_versions_support::write_summary, kind_versions_build::SUMMARY_ENV};
@@ -228,7 +228,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
         .to_path_buf();
     // Opened with the lane's client (`catalog_from_env`): on Lakekeeper the token configuration alone
     // asks with no identity and is refused (401).
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let waiting = |input: &str| -> anyhow::Result<()> {
         write_summary(
             &summary_path,
@@ -334,7 +334,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use foundation_publisher_core::code_change;
+    use lane::code_change;
 
     use super::{held_under, plan, vintage_object, Plan};
 

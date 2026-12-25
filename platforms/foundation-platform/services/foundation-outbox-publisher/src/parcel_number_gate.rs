@@ -15,17 +15,18 @@ use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{ensure, Context as _};
 use foundation_publisher_by_pnu::by_pnu_serving_pins::pins_at;
-use foundation_publisher_core::{lakehouse_catalog::catalog_from_env, ledger_pool};
 use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead},
 };
 use foundation_shared_kernel::settings;
+use lakehouse::catalog::catalog_from_env;
 use lakehouse_domain::{
     LakehouseTableContract, GOLD_PLACE_ID_BRIDGE, GOLD_PLACE_ID_REGISTRY, GOLD_PLACE_NUMBER,
     SILVER_LAND_TRANSFER_HISTORY,
 };
 use lakehouse_infrastructure::{reader_tag, SnapshotPin};
+use lane::ledger_pool;
 
 pub(crate) const PREFIX: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_GATE_";
 /// The reason of a number that is gone with none.

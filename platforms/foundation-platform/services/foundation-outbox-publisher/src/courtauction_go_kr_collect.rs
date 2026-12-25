@@ -42,10 +42,10 @@ use collection_domain::{source_slug, SourceAuthKind, SourceCatalogEntry, SourceP
 use collection_infrastructure::{
     BrowserSessionConfig, BrowserSessionPool, PgBronzeIngestUnitOfWork,
 };
-use foundation_outbox::ObjectStorageService;
-use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::SourceCatalogId;
 use futures_util::future::join_all;
+use lane::ledger_pool;
+use object_store::ObjectStorageService;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;
@@ -811,8 +811,7 @@ pub(crate) async fn head_rows(
         "{section} names {named}, the collector reads {}",
         contract.table_name
     );
-    let settings =
-        foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?;
+    let settings = lakehouse::catalog::CatalogSettings::reader_from_env()?;
     let Some(head) = settings
         .rest_catalog()
         .await?
@@ -836,8 +835,7 @@ pub(crate) async fn head_rows(
 /// load's rebuild from Bronze comes first, so the collector never starts from empty state and asks the site
 /// nothing. `None` elsewhere, where a table with no snapshot is a first run.
 async fn waiting_on_lakekeeper(contract: &SourceContract) -> anyhow::Result<Option<String>> {
-    let settings =
-        foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?;
+    let settings = lakehouse::catalog::CatalogSettings::reader_from_env()?;
     if settings.client.is_none() {
         return Ok(None);
     }
@@ -853,9 +851,7 @@ async fn waiting_on_lakekeeper(contract: &SourceContract) -> anyhow::Result<Opti
         &reports.reads_from,
     ] {
         let head = catalog
-            .load_current_snapshot_manifest_list(
-                foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
-            )
+            .load_current_snapshot_manifest_list(lakehouse::catalog::contract_table(table)?)
             .await
             .with_context(|| format!("failed to resolve {table}"))?;
         if head.is_none() {
@@ -874,10 +870,10 @@ pub async fn run() -> anyhow::Result<()> {
     let contract = source_contract()?;
     let config = Config::from_env(&contract)?;
     if let Some(table) = waiting_on_lakekeeper(&contract).await? {
-        foundation_publisher_core::pipes::not_ready(&format!(
+        lane::pipes::not_ready(&format!(
             "{table} holds no snapshot yet: its load's rebuild from Bronze comes first, before courtauction.go.kr is asked anything"
         ));
-        foundation_publisher_core::pipes::outcome("waiting", None);
+        lane::pipes::outcome("waiting", None);
         return Ok(());
     }
     std::fs::create_dir_all(&config.output_dir)?;
@@ -1272,7 +1268,7 @@ pub async fn run() -> anyhow::Result<()> {
             counts.renewals
         );
     }
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if objects
             .iter()
             .any(|o| o["written"] == JsonValue::Bool(true))

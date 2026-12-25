@@ -20,11 +20,6 @@
 use std::{collections::BTreeMap, path::Path, time::Instant};
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::{
-    code_change,
-    lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::{LakehouseDataCommitter, TableShape},
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     kind_versions_stage::ensure_no_commit_tables,
@@ -32,9 +27,14 @@ use foundation_publisher_silver::{
     place_link_stage::{self as stage, PlaceSource, BRIDGE_SOURCE, REGISTRY_SOURCE},
     process_memory,
 };
+use lakehouse::{
+    catalog::CatalogSettings,
+    data_commit::{LakehouseDataCommitter, TableShape},
+};
 use lakehouse_domain::{
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
+use lane::code_change;
 use serde_json::json;
 
 use crate::gold_versions_commit::{
@@ -170,7 +170,7 @@ struct Table {
     content_columns: Vec<&'static str>,
     diff: Diff,
     digests: Digests,
-    files: Vec<foundation_publisher_core::lakehouse_data_commit::StagedFile>,
+    files: Vec<lakehouse::data_commit::StagedFile>,
 }
 
 impl Table {
@@ -317,11 +317,8 @@ async fn build() -> anyhow::Result<()> {
         versions::planned_inputs(&catalog, LINK.as_str(), LINK.as_str(), &inputs).await?;
     let mut table_names = vec![LINK];
     for source in &sources {
-        if !table_names
-            .contains(&foundation_publisher_core::lakehouse_catalog::contract_table(&source.panel)?)
-        {
-            table_names
-                .push(foundation_publisher_core::lakehouse_catalog::contract_table(&source.panel)?);
+        if !table_names.contains(&lakehouse::catalog::contract_table(&source.panel)?) {
+            table_names.push(lakehouse::catalog::contract_table(&source.panel)?);
         }
     }
     let currents = match versions::current_pins(&catalog, &pins).await? {

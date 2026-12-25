@@ -10,11 +10,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
-use foundation_outbox::{
-    object_storage::{names_snapshot, write_record, PARCEL_COPY},
-    webhook::hmac_sha256,
-};
+use foundation_outbox::webhook::hmac_sha256;
 use foundation_shared_kernel::settings;
+use object_store::{names_snapshot, write_record, PARCEL_COPY};
 use serde_json::json;
 
 use crate::search_name_index_sync::{

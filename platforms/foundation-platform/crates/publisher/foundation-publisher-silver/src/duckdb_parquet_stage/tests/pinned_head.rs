@@ -11,8 +11,8 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use foundation_publisher_core::lakehouse_data_commit::{data_file_name, HeadMoved};
 use iceberg::{table::Table, Namespace, TableCommit};
+use lakehouse::data_commit::{data_file_name, HeadMoved};
 
 use super::*;
 

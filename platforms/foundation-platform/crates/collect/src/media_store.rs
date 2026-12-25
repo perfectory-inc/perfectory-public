@@ -8,15 +8,13 @@
 //! the photo index, the edge and every screen see only the master.
 
 use anyhow::Context as _;
-use foundation_outbox::errors::PublishError;
-use foundation_outbox::object_storage::{
-    ByteStream, ObjectStorageStreamingService, ObjectWriteMode, PutObjectRequest,
-    StreamingPutObjectRequest,
-};
-use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::{
     content_addressed_key, document_key, source_key, MediaFormat, ObjectKey, ObjectKeyPrefix,
     Sha256Hex,
+};
+use object_store::{
+    ByteStream, ObjectStorageService, ObjectStorageStreamingService, ObjectWriteMode,
+    PutObjectRequest, StoreError, StreamingPutObjectRequest,
 };
 use sha2::{Digest as _, Sha256};
 use std::sync::OnceLock;
@@ -403,7 +401,7 @@ async fn store_spooled_at(
     {
         Ok(()) => Ok(Stored::New(media)),
         // A concurrent run stored the same content first: identical bytes, so it is a dedup.
-        Err(PublishError::ObjectAlreadyExists { .. }) => Ok(Stored::Deduplicated(media)),
+        Err(StoreError::ObjectAlreadyExists { .. }) => Ok(Stored::Deduplicated(media)),
         Err(error) => Err(error).context("media streaming put failed"),
     }
 }
@@ -497,20 +495,20 @@ pub async fn put_once(
     {
         Ok(()) => Ok(true),
         // A concurrent run stored the same content first: identical bytes, so it is a dedup, not a fault.
-        Err(PublishError::ObjectAlreadyExists { .. }) => Ok(false),
+        Err(StoreError::ObjectAlreadyExists { .. }) => Ok(false),
         Err(error) => Err(error).context("media put_object failed"),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use foundation_outbox::object_storage::FileObjectStorage;
     use foundation_shared_kernel::{
         content_addressed_key, MediaFormat, ObjectKeyPrefix, Sha256Hex,
     };
+    use object_store::FileObjectStorage;
 
     use super::{store_spooled, store_spooled_shown, MediaStore, Spool, Stored};
-    use foundation_outbox::ObjectStorageService;
+    use object_store::ObjectStorageService;
 
     fn pattern(length: usize) -> Vec<u8> {
         (0..length)

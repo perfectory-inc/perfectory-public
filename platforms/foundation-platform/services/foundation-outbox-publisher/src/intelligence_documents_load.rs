@@ -13,9 +13,6 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, StagedFile,
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     intelligence_documents_stage::{
@@ -25,6 +22,9 @@ use foundation_publisher_silver::{
     onbid_silver_stage::write,
     process_memory,
     row_account_count::staged_account,
+};
+use lakehouse::data_commit::{
+    AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, StagedFile,
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Map, Value};
@@ -121,7 +121,7 @@ impl Lakehouse {
         )?;
         Ok(Self {
             committer,
-            catalog: foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?,
+            catalog: lakehouse::catalog::catalog_from_env().await?,
             stage: Mutex::new(stage),
         })
     }

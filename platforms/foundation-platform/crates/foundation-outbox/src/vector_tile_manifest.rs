@@ -16,10 +16,8 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{
-    errors::PublishError,
-    object_storage::{ObjectStorageService, ObjectWriteMode, PutObjectRequest},
-};
+use crate::errors::PublishError;
+use object_store::{ObjectStorageService, ObjectWriteMode, PutObjectRequest};
 
 const MANIFEST_POINTER_CONTENT_TYPE: &str = "application/json";
 const MANIFEST_POINTER_CACHE_CONTROL: &str = "no-cache, max-age=0";
@@ -103,8 +101,8 @@ pub async fn write_runtime_manifest(
     };
     match storage.put_object(copy).await {
         // Written before: the copy is derived from the immutable manifest row, so it is the same.
-        Ok(()) | Err(PublishError::ObjectAlreadyExists { .. }) => {}
-        Err(error) => return Err(error),
+        Ok(()) | Err(object_store::StoreError::ObjectAlreadyExists { .. }) => {}
+        Err(error) => return Err(error.into()),
     }
     storage
         .put_object(PutObjectRequest {

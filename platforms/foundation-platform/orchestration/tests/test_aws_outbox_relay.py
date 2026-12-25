@@ -88,7 +88,7 @@ class TheRelayIsAnAssetAfterTheCollectors(unittest.TestCase):
         self.assertEqual([event.asset_key for event in result.get_asset_materialization_events()], [spec.key])
 
 
-# The publisher's stand-in that reports its tick through Pipes, as foundation_publisher_core::pipes::outcome does.
+# The publisher's stand-in that reports its tick through Pipes, as lane::pipes::outcome does.
 REPORTING_STAND_IN = """#!/usr/bin/env python3
 import json, os
 from dagster_pipes import open_dagster_pipes

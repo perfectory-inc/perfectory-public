@@ -75,7 +75,7 @@ mod silver_load_objects;
 mod test_table_pass;
 mod vworld_parcel_edition_collect;
 mod vworld_raon_archives_collect;
-use foundation_publisher_core::industrial_complex_gold_profile_store;
+use lane::industrial_complex_gold_profile_store;
 mod answers_file;
 mod lakehouse_catalog_reconcile;
 mod lakehouse_catalog_writes_check;
@@ -91,7 +91,7 @@ mod main_tests;
 mod media_reconcile;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export;
 use foundation_publisher_by_pnu::by_pnu_serving_state;
-use foundation_publisher_core::by_pnu_gateway_contract;
+use object_store::by_pnu_gateway_contract;
 mod by_pnu_bake_lane;
 mod gold_documents_check;
 mod gold_versions_change_set;
@@ -117,10 +117,10 @@ mod place_id_versions_build;
 mod place_link_versions_build;
 mod polygon_handoff_export;
 use foundation_publisher_collection::provider_acquisition_import;
-use foundation_publisher_core::public_data_control_support;
+use lane::public_data_control_support;
 mod publisher_runtime;
-use foundation_publisher_core::r2_layout;
 use foundation_publisher_silver::remote_lakehouse_job;
+use object_store::r2_layout;
 #[cfg(test)]
 use publisher_runtime::parse_webhook_endpoint_specs;
 use publisher_runtime::{run_publisher, run_publisher_once};
@@ -426,14 +426,14 @@ fn main() -> anyhow::Result<()> {
         }
     };
     // Every commit of a versioned table that keeps a current table brings it along.
-    foundation_publisher_core::lakehouse_data_commit::register_current_rows(std::sync::Arc::new(
+    lakehouse::data_commit::register_current_rows(std::sync::Arc::new(
         foundation_publisher_silver::current_rows_follow::DuckDbCurrentRows,
     ));
     let started = std::time::Instant::now();
     let result = run_command_runtime(command);
     if result.is_err() {
         // A failed run still reports the acceptance gates it judged, a refusal that ended it too.
-        foundation_publisher_core::pipes::report_gates();
+        lane::pipes::report_gates();
     }
     // Before an error's lines, so a failed run still ends on its error.
     if env::var(RUN_USAGE_ENV).is_ok_and(|value| value == "1") {
@@ -442,7 +442,7 @@ fn main() -> anyhow::Result<()> {
             run_usage_line(
                 started.elapsed(),
                 &std::fs::read_to_string("/proc/self/status").unwrap_or_default(),
-                foundation_outbox::object_storage::r2_bytes_written(),
+                object_store::r2_bytes_written(),
             )
         );
     }
@@ -458,7 +458,8 @@ fn main() -> anyhow::Result<()> {
 /// shows the hold (`collect_lane.HELD`) until the owner's approved run builds it. Nothing was read or
 /// committed. On the host (no session) the error goes on to the exits below.
 fn exit_if_held(error: anyhow::Error) -> anyhow::Error {
-    use foundation_publisher_core::{lakehouse_data_commit::CurrentTableUnbuilt, pipes};
+    use lakehouse::data_commit::CurrentTableUnbuilt;
+    use lane::pipes;
     if pipes::under_session() {
         if let Some(unbuilt) = error.downcast_ref::<CurrentTableUnbuilt>() {
             eprintln!("Error: {error:?}");
@@ -477,7 +478,7 @@ fn exit_if_held(error: anyhow::Error) -> anyhow::Error {
 /// `collect.step_retry_reason`). The provider's outcome line is printed as before. On the host (no
 /// session) the error goes on to the exits below.
 fn exit_if_stopped(error: anyhow::Error) -> anyhow::Error {
-    use foundation_publisher_core::{pipes, provider_outcome};
+    use lane::{pipes, provider_outcome};
     if pipes::under_session() && provider_outcome::is_stop(&error) {
         eprintln!("Error: {error:?}");
         if let Some((line, _)) = provider_outcome::provider_side(&error) {
@@ -515,10 +516,10 @@ fn run_usage_line(elapsed: std::time::Duration, proc_status: &str, r2_bytes: u64
 }
 
 /// A provider that did not serve or refuses the account exits with its own code and one outcome
-/// line (`foundation_publisher_core::provider_outcome`), so the staging smoke and
+/// line (`lane::provider_outcome`), so the staging smoke and
 /// the jobs tell the provider's side from the release's.
 fn exit_if_provider_side(error: anyhow::Error) -> anyhow::Error {
-    if let Some((line, code)) = foundation_publisher_core::provider_outcome::provider_side(&error) {
+    if let Some((line, code)) = lane::provider_outcome::provider_side(&error) {
         eprintln!("Error: {error:?}");
         eprintln!("{line}");
         std::process::exit(code);
@@ -527,9 +528,9 @@ fn exit_if_provider_side(error: anyhow::Error) -> anyhow::Error {
 }
 
 /// A refusal of the inputs exits `REFUSED_EXIT_CODE`, so the bakes do not retry it; any other
-/// error returns to exit 1, which they retry (`foundation_publisher_core::refusal`).
+/// error returns to exit 1, which they retry (`lane::refusal`).
 fn exit_if_refused(error: anyhow::Error) -> anyhow::Error {
-    use foundation_publisher_core::refusal::{is_refused, REFUSED_EXIT_CODE};
+    use lane::refusal::{is_refused, REFUSED_EXIT_CODE};
     if is_refused(&error) {
         eprintln!("Error: {error:?}");
         std::process::exit(REFUSED_EXIT_CODE);

@@ -79,8 +79,7 @@ impl IndexDocument {
         if !whole && previous.is_some_and(|previous| previous.complexes == complexes) {
             return Ok(None);
         }
-        let subject =
-            foundation_publisher_core::schema_registry::subject_of_surface(INDEX_SURFACE)?;
+        let subject = object_store::schema_registry::subject_of_surface(INDEX_SURFACE)?;
         Ok(Some(Self {
             schema_version: format!("{}.v{}", subject.subject, subject.major),
             schema_revision: subject.written_revision(),

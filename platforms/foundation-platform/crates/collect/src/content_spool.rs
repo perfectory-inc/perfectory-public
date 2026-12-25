@@ -46,7 +46,7 @@ pub struct SpoolDir {
 impl SpoolDir {
     /// The spool at `path`, created if missing, measured with the host's free-space call.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        Self::with_free_bytes(path, foundation_publisher_core::free_space::free_bytes)
+        Self::with_free_bytes(path, lane::free_space::free_bytes)
     }
 
     pub fn with_free_bytes(path: &Path, free_bytes: FreeBytes) -> anyhow::Result<Self> {

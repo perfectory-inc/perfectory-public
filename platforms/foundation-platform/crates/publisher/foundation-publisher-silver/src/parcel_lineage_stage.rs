@@ -7,7 +7,7 @@
 //! and a `VWorld` 30527 parcel record, each a link only when both of its ends have no other
 //! counterpart. Which of them make links is `parcel-lineage.contract.json`'s list of methods, each
 //! official or inferred; official goes first. The caller appends
-//! the staged file once (`foundation_publisher_core::lakehouse_data_commit`).
+//! the staged file once (`lakehouse::data_commit`).
 //!
 //! The run id is the digest of the pins and rules, so a group derived again from the same pins
 //! names the same run and the append's re-run guard skips it.
@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
 use duckdb::Connection;
-use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
+use lakehouse::data_commit::{StagedFile, TableShape};
 use lakehouse_domain::SILVER_LAND_TRANSFER_RELATION;
 use serde::Serialize;
 use sha2::{Digest, Sha256};

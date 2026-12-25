@@ -6,10 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context};
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
-use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
-};
 use foundation_shared_kernel::settings;
+use lakehouse::{catalog::CatalogSettings, data_commit::LakehouseDataCommitter};
 use lakehouse_domain::{
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
@@ -107,7 +105,7 @@ pub(super) fn rehearses() -> anyhow::Result<bool> {
 /// Returns the catalog's or the committer's failure, a versions table that does not exist after its
 /// creation, and a lane the contract does not name.
 pub(super) async fn plan(kind: &KindBuild) -> anyhow::Result<Plan> {
-    let table = foundation_publisher_core::lakehouse_catalog::contract_table(kind.table)?;
+    let table = lakehouse::catalog::contract_table(kind.table)?;
     let versions_contract = contract(table.as_str())?;
     // A rehearsal reads with the reader's catalog token and writes nothing.
     let rehearsal = rehearses()?;
@@ -147,7 +145,7 @@ pub(super) async fn open(
     kind: &KindBuild,
     rehearsal: bool,
 ) -> anyhow::Result<Opened> {
-    let table = foundation_publisher_core::lakehouse_catalog::contract_table(kind.table)?;
+    let table = lakehouse::catalog::contract_table(kind.table)?;
     // A rehearsal of a table that does not exist yet rehearses its first build.
     let history = catalog.load_main_snapshot_history(table).await?;
     ensure!(
@@ -162,9 +160,7 @@ pub(super) async fn open(
             ByPnuLane::named(name)?
                 .with_context(|| format!("the contract names no {name} lane"))?,
         ),
-        Serves::Table(served) => {
-            foundation_publisher_core::lakehouse_catalog::contract_table(served)?
-        }
+        Serves::Table(served) => lakehouse::catalog::contract_table(served)?,
     };
     // A rehearsal builds its candidate from the inputs' heads, never as a shadow.
     let versions::Planned { mut pins, shadow } = versions::planned_inputs(

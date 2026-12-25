@@ -9,7 +9,7 @@ fn by_hand(changed: bool) {
 
 fn through_the_reporter(changed: bool) {
     // ok: job-outcome-goes-through-pipes
-    foundation_publisher_core::pipes::not_ready("the table holds no snapshot yet");
+    lane::pipes::not_ready("the table holds no snapshot yet");
     // ok: job-outcome-goes-through-pipes
-    foundation_publisher_core::pipes::outcome(if changed { "changed" } else { "unchanged" }, None);
+    lane::pipes::outcome(if changed { "changed" } else { "unchanged" }, None);
 }

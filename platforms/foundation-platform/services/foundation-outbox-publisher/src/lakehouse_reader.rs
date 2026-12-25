@@ -9,10 +9,10 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
 };
+use lakehouse::catalog::CatalogSettings;
 use lakehouse_infrastructure::IcebergRestCatalog;
 
 /// The catalog and the `DuckDB` a command reads with. The connection is not shared between threads,

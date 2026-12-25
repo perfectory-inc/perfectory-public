@@ -10,7 +10,7 @@
 //! refused audit fails the command and leaves `main` and the branch as they are.
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
+use lakehouse::catalog::CatalogSettings;
 use lakehouse_infrastructure::iceberg_rest_catalog::RebuildBranches;
 use serde_json::json;
 
@@ -22,10 +22,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .await?;
     for (table, branch) in rebuilds.iter() {
         let line = match catalog
-            .publish_rebuild(
-                foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
-                branch,
-            )
+            .publish_rebuild(lakehouse::catalog::contract_table(table)?, branch)
             .await?
         {
             Some(published) => json!({ "published": published }),

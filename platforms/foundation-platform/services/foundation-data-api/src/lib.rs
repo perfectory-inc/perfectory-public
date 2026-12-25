@@ -28,9 +28,9 @@ use axum::{
     routing::get,
     Router,
 };
-use foundation_outbox::object_storage::WorkStoreSettings;
 use foundation_shared_kernel::settings::non_blank;
 use meilisearch_sdk::client::Client;
+use object_store::WorkStoreSettings;
 use serde::Deserialize;
 use tokio::sync::Semaphore;
 use tower_http::timeout::TimeoutLayer;

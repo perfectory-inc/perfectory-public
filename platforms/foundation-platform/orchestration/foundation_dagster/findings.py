@@ -6,7 +6,7 @@ served_current: WARN when a serving run (a by-PNU bake) ended with the served pa
 Gold head it read, none included: a lane not cut over, or one whose publish left the service behind its Gold (the AWS
 court-auction bake built its documents and failed at publish, and service kept the host's last pack: the Gold was fresh
 and the served generation was not). The bake reports both in its outcome's summary (`findings`,
-foundation_publisher_core::pipes::Findings, through Dagster Pipes), read from the lane's serving state it already reads.
+lane::pipes::Findings, through Dagster Pipes), read from the lane's serving state it already reads.
 
 base_pins_held: WARN when a versions build's inputs no longer held a pin its base commit recorded, so it built every
 key instead of the changed ones (`lost_base_pins`): the run is right and only slower, but the pin was lost before the
@@ -66,7 +66,7 @@ LOAD_CLEAN = "load_clean"
 CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_MATCHES_GOLD, LOAD_CLEAN)
 # The summary's entry a command reports them in.
 SUMMARY_KEY = "findings"
-# The command that reports them: the by-PNU bake's (by_pnu_bake_lane.rs, foundation_publisher_core::pipes::Findings).
+# The command that reports them: the by-PNU bake's (by_pnu_bake_lane.rs, lane::pipes::Findings).
 COMMAND = collect_lane.BAKE_COMMAND
 # The command that reports base_pins_held: every versions build's lane command (gold_versions_lane.rs).
 VERSIONS_COMMAND = "run-gold-versions"

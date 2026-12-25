@@ -1,7 +1,7 @@
 //! The settings a provider acquisition import reads from its unit's environment.
 
-use foundation_publisher_core::ledger_pool::LedgerDatabase;
 use foundation_shared_kernel::settings::{non_blank, switch};
+use lane::ledger_pool::LedgerDatabase;
 
 use super::{
     BASE_URI_ENV, BRONZE_KEY_ENV, COMMIT_BRONZE_ENV, DATASET_NAME_ENV, DEFAULT_OUTPUT_PATH,

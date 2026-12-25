@@ -31,7 +31,8 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 uuid = { workspace = true }
 
-foundation-publisher-core = { workspace = true }
+object-store = { workspace = true }
+lakehouse = { workspace = true }
 foundation-publisher-silver = { workspace = true }
 foundation-http-validators = { workspace = true }
 foundation-identity-token = { workspace = true }

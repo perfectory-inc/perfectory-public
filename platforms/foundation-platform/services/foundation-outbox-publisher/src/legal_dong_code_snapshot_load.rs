@@ -4,7 +4,7 @@
 //! pass (the contract's `silver_load`), and each planned object is the table file, its ledger row's
 //! `collected_at` in UTC the day the collector names it by, and its key the source record. The publisher
 //! reads the table and checks its shape and size
-//! (`foundation_publisher_core::legal_dong_table`), `DuckDB` inside the publisher
+//! (`lane::legal_dong_table`), `DuckDB` inside the publisher
 //! stages the rows, and the table's one commit of the pass (`silver_load_lane::TablePass`) records the
 //! file, so the same file is never loaded twice. A table out of its shape or its bounds loads nothing and
 //! the command fails.
@@ -13,10 +13,6 @@ use std::{path::Path, sync::Mutex};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
-use foundation_publisher_core::{
-    lakehouse_data_commit::LakehouseDataCommitter,
-    legal_dong_table::{FullTableContract, CONTRACT_JSON},
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     legal_dong_code_snapshot_stage::{
@@ -25,6 +21,8 @@ use foundation_publisher_silver::{
     },
     process_memory,
 };
+use lakehouse::data_commit::LakehouseDataCommitter;
+use lane::legal_dong_table::{FullTableContract, CONTRACT_JSON};
 use serde_json::json;
 
 use crate::{
@@ -122,7 +120,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
     let table_contract = contract(TABLE.as_str())?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     // A table is born on its first commit, as the Spark job made it.

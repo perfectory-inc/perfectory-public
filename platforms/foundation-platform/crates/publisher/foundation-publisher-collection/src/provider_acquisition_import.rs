@@ -16,13 +16,12 @@ use collection_application::{
 use collection_domain::{
     IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
 };
-use foundation_outbox::{
-    object_storage::{ByteStream, ObjectWriteMode, StreamingPutObjectRequest},
-    ObjectStorageStreamingService,
-};
 use foundation_shared_kernel::settings;
 use foundation_shared_kernel::Sha256Hex;
 use futures_util::StreamExt as _;
+use object_store::{
+    ByteStream, ObjectStorageStreamingService, ObjectWriteMode, StreamingPutObjectRequest,
+};
 use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use reqwest::header::{
     ACCEPT_RANGES, CONTENT_RANGE, CONTENT_TYPE, COOKIE, RANGE, REFERER, USER_AGENT,
@@ -336,7 +335,7 @@ async fn run_replay_to_landing(replay_request_path: PathBuf, output_path: PathBu
             "DATABASE_URL is required when FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_COMMIT_BRONZE=1",
         )?;
         // The RAON lane's import, one step at a time (a lane's run holds the connections it uses).
-        let pool = foundation_publisher_core::ledger_pool::connect(database_url)
+        let pool = lane::ledger_pool::connect(database_url)
             .await
             .context("failed to connect to DATABASE_URL for provider acquisition Bronze commit")?;
         Some(collection_infrastructure::PgBronzeIngestUnitOfWork::new(

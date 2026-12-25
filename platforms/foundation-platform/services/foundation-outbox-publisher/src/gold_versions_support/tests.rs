@@ -1,6 +1,6 @@
 use std::{path::PathBuf, sync::Arc};
 
-use foundation_publisher_core::lakehouse_data_commit::{register_current_rows, CurrentRows};
+use lakehouse::data_commit::{register_current_rows, CurrentRows};
 use lakehouse_domain::{ComputedCurrentTable, CURRENT_OF_PROPERTY};
 
 use super::*;

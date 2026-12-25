@@ -15,7 +15,7 @@ use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
-use foundation_outbox::ObjectStorageService;
+use object_store::ObjectStorageService;
 
 use super::{
     appraisal_reports_on, asked_condition, collect, night_summary, objects_of, reach::reach,

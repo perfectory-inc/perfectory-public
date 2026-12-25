@@ -254,7 +254,7 @@ async fn unit_price_patch_scan_keeps_the_change_set_by_key_2026_10_30() -> anyho
 
     use crate::building_by_pnu_serving_export::select_rows_by;
     use crate::by_pnu_serving_patch_export::{refuse_live_deletes, PatchTarget};
-    use foundation_publisher_core::refusal::is_refused;
+    use lane::refusal::is_refused;
 
     const NIL: &str = "00000000-0000-0000-0000-000000000000";
     let lane = lane()?;

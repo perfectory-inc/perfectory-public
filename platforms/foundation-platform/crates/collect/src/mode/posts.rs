@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{bail, ensure, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::provider_outcome::is_stop;
 use foundation_shared_kernel::ObjectKeyPrefix;
+use lane::provider_outcome::is_stop;
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest as _, Sha256};
 

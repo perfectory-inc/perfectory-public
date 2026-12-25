@@ -18,12 +18,12 @@ use std::{
 };
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_catalog::{catalog_from_env, contract_table};
 use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     place_identity_stage::head,
 };
+use lakehouse::catalog::{catalog_from_env, contract_table};
 use lakehouse_domain::{LakehouseTableContract, TableName};
 use lakehouse_infrastructure::{IcebergRestCatalog, SnapshotPin};
 use serde_json::Value;

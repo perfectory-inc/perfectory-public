@@ -17,7 +17,7 @@ use crate::lakehouse_config::{LakehouseCatalogConfig, LakehouseCatalogProvider};
 ///
 /// It is the Lakekeeper catalog, opened through iceberg-catalog-rest with the lane's `OAuth2` client
 /// (the transport is iceberg-catalog-rest's, the surface stays this client's). The
-/// publisher implements it (`foundation_publisher_core::lakehouse_catalog`); this crate stays free of
+/// publisher implements it (`lakehouse::catalog`); this crate stays free of
 /// iceberg-rust.
 #[async_trait]
 pub trait TableMetadataSource: std::fmt::Debug + Send + Sync {

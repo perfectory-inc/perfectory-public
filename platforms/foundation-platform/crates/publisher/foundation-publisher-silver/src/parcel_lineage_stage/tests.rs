@@ -18,7 +18,7 @@
 use anyhow::Context;
 use chrono::{DateTime, Utc};
 use duckdb::params;
-use foundation_publisher_core::lakehouse_data_commit::{TableField, TableShape};
+use lakehouse::data_commit::{TableField, TableShape};
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use serde_json::Value;
 

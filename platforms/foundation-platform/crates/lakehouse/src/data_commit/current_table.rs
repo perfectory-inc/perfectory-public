@@ -1,0 +1,411 @@
+//! A versioned table's current table follows each append (SSOT item 2).
+
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+
+use anyhow::Context;
+use iceberg::{
+    spec::{Operation, TableMetadata},
+    transaction::{ApplyTransactionAction, Transaction},
+};
+use lakehouse_domain::{ComputedCurrentTable, LakehouseTableContract};
+pub use lakehouse_domain::{CURRENT_OF_PROPERTY, CURRENT_SNAPSHOT_PROPERTY};
+
+use super::{row_account, LakehouseDataCommitter, RowAccount, StagedFile, Unit};
+use crate::partition_states::{PartitionStates, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY};
+
+/// What keeps a versioned table's current table (`<table>__current`) at
+/// its parent's head. Called after every append to a table that keeps one: the core has no SQL
+/// engine, so the binary registers one ([`register_current_rows`]) and every committer of the
+/// process calls it, with no lane wiring it.
+#[async_trait::async_trait]
+pub trait CurrentRows: Send + Sync {
+    /// Brings `current` to the rows `parent`'s rule picks at snapshot `head`.
+    ///
+    /// `appended` names the local files of the rows `head` added when the current table stands at
+    /// `head`'s parent: only their keys are chosen again. `None` when it stands anywhere else (its
+    /// first build, or a commit it missed): every key is, from the history copied to the keeper's
+    /// disk, whose size `history_bytes` is (the snapshot's `total-files-size`, when it records one).
+    ///
+    /// # Errors
+    /// When the tables cannot be read, the history does not fit the keeper's disk, or the current
+    /// table cannot be written.
+    async fn follow(
+        &self,
+        parent: &LakehouseTableContract,
+        current: &LakehouseTableContract,
+        head: i64,
+        appended: Option<&[PathBuf]>,
+        history_bytes: Option<u64>,
+    ) -> anyhow::Result<()>;
+
+    /// Replaces `computed`'s rows with its batch's answer over its inputs at `pins` and `today`
+    /// (nothing is written when the table holds the answer already), and gives the answer's rows per
+    /// group (`group`, the SQL of a row's group, [`RowAccount::group_sql`]): the table's rows either
+    /// way.
+    ///
+    /// # Errors
+    /// When the inputs cannot be read, the batch fails, or the table cannot be written.
+    async fn compute(
+        &self,
+        computed: &ComputedCurrentTable,
+        pins: &[(String, i64)],
+        today: &str,
+        group: &str,
+    ) -> anyhow::Result<BTreeMap<String, u64>>;
+}
+
+/// The owner's approval of a national run (Dagster's `perfectory-platform/approved-national` tag,
+/// passed as its reason): a current table never built is built only in a run that carries it
+/// (owner 2026-12-17: national first fills wait for a cost estimate and approval).
+pub const FIRST_BUILD_ENV: &str =
+    foundation_shared_kernel::settings::names::CURRENT_TABLE_FIRST_BUILD;
+
+/// A versioned table's current table stands at no snapshot of the rows a run reads.
+///
+/// Its history is never read in its place, so the run is held until the table is built
+/// ([`FIRST_BUILD_ENV`] past the first-fill ceiling). The text says which and why.
+#[derive(Debug)]
+pub struct CurrentTableUnbuilt(pub String);
+
+impl std::fmt::Display for CurrentTableUnbuilt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "current-table-unbuilt {}", self.0)
+    }
+}
+
+impl std::error::Error for CurrentTableUnbuilt {}
+
+/// The property of a computed current table that names the input heads and the day its rows were
+/// computed from: a run with the same ones computes nothing.
+pub const COMPUTED_FROM_PROPERTY: &str = "foundation.computed-from";
+
+/// What [`LakehouseDataCommitter::compute_current`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Computed {
+    /// The input holds no snapshot yet: nothing to compute from.
+    WaitingFor(lakehouse_domain::TableName),
+    /// The rows stand at the inputs' heads and today already.
+    Unchanged,
+    /// The rows were computed again.
+    Changed,
+}
+
+static CURRENT_ROWS: std::sync::OnceLock<Arc<dyn CurrentRows>> = std::sync::OnceLock::new();
+
+/// The process's [`CurrentRows`], once registered.
+pub(super) fn keeper() -> Option<&'static Arc<dyn CurrentRows>> {
+    CURRENT_ROWS.get()
+}
+
+/// Registers the process's [`CurrentRows`]; a second registration is ignored (one per process).
+pub fn register_current_rows(keeper: Arc<dyn CurrentRows>) {
+    let _ = CURRENT_ROWS.set(keeper);
+}
+
+impl LakehouseDataCommitter {
+    /// After an append of `files` to `contract`'s table made `head` on `after`: brings along its
+    /// current table, when the process registered a [`CurrentRows`]. A computed table that reads
+    /// it is its own lane's ([`Self::compute_current`]).
+    pub(super) async fn follow_append(
+        &self,
+        contract: &LakehouseTableContract,
+        head: i64,
+        after: Option<i64>,
+        files: &[StagedFile],
+    ) -> anyhow::Result<()> {
+        let appended: Vec<PathBuf> = files
+            .iter()
+            .map(|staged| staged.local_path.clone())
+            .collect();
+        self.follow_all(contract, Some(head), after, &appended)
+            .await
+    }
+
+    /// Brings `contract`'s current table to its table's head when it stands behind: a run that
+    /// committed nothing (a lane whose source has no new release) still builds it.
+    ///
+    /// # Errors
+    /// When the current table cannot follow.
+    pub async fn follow_current_of(&self, contract: &LakehouseTableContract) -> anyhow::Result<()> {
+        self.follow_all(contract, None, None, &[]).await
+    }
+
+    /// The run fails when a current table cannot follow: its parent's append stays
+    /// committed, the current table stands behind it, and readers read the rule over the history
+    /// until a later run of the lane brings it along (it then chooses every key again).
+    async fn follow_all(
+        &self,
+        contract: &LakehouseTableContract,
+        head: Option<i64>,
+        after: Option<i64>,
+        appended: &[PathBuf],
+    ) -> anyhow::Result<()> {
+        let Some(keeper) = keeper() else {
+            return Ok(());
+        };
+        if let Some(current) = contract.current_table() {
+            let head = match head {
+                Some(head) => Ok(Some(head)),
+                None => self
+                    .load(contract.table_name)
+                    .await
+                    .map(|table| table.metadata().current_snapshot_id()),
+            };
+            let followed = match head {
+                Ok(Some(head)) => {
+                    self.follow(keeper.as_ref(), contract, current, head, after, appended)
+                        .await
+                }
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            };
+            followed.with_context(|| {
+                format!(
+                    "{} did not follow {}",
+                    current.table_name, contract.table_name
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Recomputes `computed` ([`CurrentRows::compute`]) when an input head moved, or the run's day where it follows the day,
+    /// since its rows ([`COMPUTED_FROM_PROPERTY`]), or `whole` (its lane's code moved, and the mark
+    /// records no code version), then marks it: the one writer of a computed
+    /// current table, its own lane's command (owner 2026-12-17). The batch says what became of the
+    /// table's rows as every commit does ([`RowAccount`]): its answer is the whole table, written or
+    /// already held, so the table's `contract_rows_by_sido` check holds it to the answer's rows.
+    ///
+    /// # Errors
+    /// When an input cannot be read, or the table cannot be computed or marked.
+    pub async fn compute_current(
+        &self,
+        keeper: &dyn CurrentRows,
+        computed: &ComputedCurrentTable,
+        whole: bool,
+    ) -> anyhow::Result<Computed> {
+        let mut pins = Vec::with_capacity(computed.inputs.len());
+        for input in computed.inputs {
+            let Some(head) = self.load(*input).await?.metadata().current_snapshot_id() else {
+                return Ok(Computed::WaitingFor(*input));
+            };
+            pins.push((input.to_string(), head));
+        }
+        // The run's day in Korea (UTC+9), as the batches compare dates.
+        let today = (chrono::Utc::now() + chrono::Duration::hours(9))
+            .format("%Y%m%d")
+            .to_string();
+        let mut mark = serde_json::json!({"inputs": pins});
+        if computed.follows_day {
+            mark["today"] = today.clone().into();
+        }
+        let mark = mark.to_string();
+        let name = computed.contract.table_name;
+        let table = self.load(name).await?;
+        if !whole && table.metadata().properties().get(COMPUTED_FROM_PROPERTY) == Some(&mark) {
+            return Ok(Computed::Unchanged);
+        }
+        let from = row_snapshots(table.metadata());
+        let mut account = RowAccount::replacing_all_of(Unit::Rows, computed.contract);
+        let answer = keeper
+            .compute(computed, &pins, &today, &account.group_sql())
+            .await?;
+        // A batch that found its answer held still says the table is its answer, so the check
+        // judges the rows it stands at rather than expecting none.
+        row_account::record(name.as_str(), account.read_all(&answer), from)?;
+        let table = self.load(name).await?;
+        record_rows_head(name.as_str(), table.metadata());
+        let transaction = Transaction::new(&table);
+        transaction
+            .update_table_properties()
+            .set(COMPUTED_FROM_PROPERTY.to_owned(), mark)
+            .apply(transaction)?
+            .commit(self.catalog.as_ref())
+            .await
+            .with_context(|| format!("failed to mark {name} with what it was computed from"))?;
+        Ok(Computed::Changed)
+    }
+
+    /// Brings `current` to `parent`'s snapshot `head` ([`CurrentRows::follow`]), then marks it with
+    /// `head` ([`CURRENT_OF_PROPERTY`]).
+    ///
+    /// Nothing when it stands at rows `head` holds unchanged; only the keys of `appended` when it
+    /// stands at `after`'s rows (the snapshot `head` was appended on), and the mark alone when that
+    /// commit appended nothing (one that records what the rows were built from); every key otherwise.
+    /// A table never built is built when the parent's history at `head` holds at most the maintenance
+    /// contract's `current_table_first_fill.max_history_rows`, a larger one only in a run the owner
+    /// approved ([`FIRST_BUILD_ENV`]): its first build ranks the whole history. Of a parent that
+    /// commits a 시도 at a time it waits for the last of them ([`part_way`]).
+    /// The reconciler makes the table from its contract.
+    pub(super) async fn follow(
+        &self,
+        keeper: &dyn CurrentRows,
+        parent: &LakehouseTableContract,
+        current: &LakehouseTableContract,
+        head: i64,
+        after: Option<i64>,
+        appended: &[PathBuf],
+    ) -> anyhow::Result<()> {
+        let name = current.table_name;
+        let table = self.load(name).await?;
+        let stands_at = table
+            .metadata()
+            .properties()
+            .get(CURRENT_OF_PROPERTY)
+            .and_then(|value| value.parse::<i64>().ok());
+        let history = self.load(parent.table_name).await?;
+        if stands_at.is_none() {
+            if part_way(history.metadata(), head)? {
+                println!(
+                    "current-table-unbuilt table={name} parent={} head={head} (some 시도 stand at another code version or edition: built once, after the last)",
+                    parent.table_name,
+                );
+                return Ok(());
+            }
+            let rows = history
+                .metadata()
+                .snapshot_by_id(head)
+                .and_then(|snapshot| {
+                    snapshot
+                        .summary()
+                        .additional_properties
+                        .get("total-records")
+                })
+                .and_then(|rows| rows.parse::<u64>().ok());
+            let approved = foundation_shared_kernel::settings::one(FIRST_BUILD_ENV)?.is_some();
+            if !lakehouse_infrastructure::may_first_fill(rows, approved)? {
+                // Its readers and writer are held until it is built (`load_current_pin`).
+                println!(
+                    "current-table-unbuilt table={name} parent={} head={head} history_rows={} (over {} rows a first build needs {FIRST_BUILD_ENV})",
+                    parent.table_name,
+                    rows.map_or_else(|| "unrecorded".to_owned(), |rows| rows.to_string()),
+                    lakehouse_infrastructure::first_fill_max_history_rows()?,
+                );
+                return Ok(());
+            }
+        }
+        let rows_of = |at: Option<i64>| {
+            at.zip(stands_at)
+                .is_some_and(|(from, to)| same_rows(history.metadata(), from, to))
+        };
+        if rows_of(Some(head)) {
+            return Ok(());
+        }
+        let only = rows_of(after).then_some(appended);
+        // Every key again for a commit of no row wrote the whole table back out (7 GB of the parcel
+        // boundaries for each 시도 whose content stood).
+        if only.is_none_or(|files| !files.is_empty()) {
+            let history_bytes = history
+                .metadata()
+                .snapshot_by_id(head)
+                .and_then(|snapshot| {
+                    snapshot
+                        .summary()
+                        .additional_properties
+                        .get("total-files-size")
+                })
+                .and_then(|bytes| bytes.parse::<u64>().ok());
+            keeper
+                .follow(parent, current, head, only, history_bytes)
+                .await?;
+        }
+        let table = self.load(name).await?;
+        record_rows_head(name.as_str(), table.metadata());
+        // A current table of no row may hold no snapshot: readers then read the rule (no pin).
+        let left = table.metadata().current_snapshot_id();
+        let transaction = Transaction::new(&table);
+        let marks = transaction
+            .update_table_properties()
+            .set(CURRENT_OF_PROPERTY.to_owned(), head.to_string());
+        let marks = match left {
+            Some(left) => marks.set(CURRENT_SNAPSHOT_PROPERTY.to_owned(), left.to_string()),
+            None => marks,
+        };
+        marks
+            .apply(transaction)?
+            .commit(self.catalog.as_ref())
+            .await
+            .with_context(|| format!("failed to mark {name} with the snapshot it stands at"))?;
+        Ok(())
+    }
+}
+
+/// Records for `name`'s Dagster materialization the newest snapshot that changed its rows, its
+/// data version on the table asset model (`commit_line::SNAPSHOT_ID`). The batch wrote through
+/// DuckDB, not the committer's append; a batch that found its answer held wrote nothing, so the
+/// head, and with it the version, stays. A compaction since is passed over ([`row_snapshots`]).
+fn record_rows_head(name: &str, metadata: &TableMetadata) {
+    if let Some(head) = row_snapshots(metadata).last() {
+        lane::pipes::record(
+            name,
+            [(
+                super::commit_line::SNAPSHOT_ID.to_owned(),
+                serde_json::json!(head.to_string()),
+            )],
+        );
+    }
+}
+
+/// The snapshots that hold a table's current rows, newest first: each compaction at the head
+/// (`replace`, which changes no row), then the newest snapshot that changed them. None of an empty
+/// table.
+pub(super) fn row_snapshots(metadata: &TableMetadata) -> Vec<i64> {
+    let mut held = Vec::new();
+    let mut at = metadata.current_snapshot();
+    while let Some(snapshot) = at {
+        held.push(snapshot.snapshot_id());
+        if snapshot.summary().operation != Operation::Replace {
+            break;
+        }
+        at = snapshot
+            .parent_snapshot_id()
+            .and_then(|parent| metadata.snapshot_by_id(parent));
+    }
+    held
+}
+
+/// Whether the newest commit at `head` or before it left some 시도 at another code version or served
+/// edition than the rest ([`PartitionStates::settled`]).
+///
+/// A run of the others follows and writes their rows again, so a first build now would write them
+/// twice. Never for a table committed whole.
+fn part_way(metadata: &TableMetadata, head: i64) -> anyhow::Result<bool> {
+    let mut at = metadata.snapshot_by_id(head);
+    while let Some(snapshot) = at {
+        let summary = &snapshot.summary().additional_properties;
+        if summary.contains_key(VERSION_SEQ_PROPERTY) {
+            let Some(text) = summary.get(PARTITION_STATE_PROPERTY) else {
+                return Ok(false);
+            };
+            let states: PartitionStates = serde_json::from_str(text)
+                .with_context(|| format!("{PARTITION_STATE_PROPERTY} is not the 시도 states"))?;
+            return Ok(!states.settled());
+        }
+        at = snapshot
+            .parent_snapshot_id()
+            .and_then(|parent| metadata.snapshot_by_id(parent));
+    }
+    Ok(false)
+}
+
+/// Whether a table holds the same rows at snapshot `from` as at its ancestor `to`: every snapshot
+/// after `to` up to `from` only rewrote files (`replace`, the compaction R2 and Spark run).
+fn same_rows(metadata: &TableMetadata, from: i64, to: i64) -> bool {
+    let mut at = from;
+    while at != to {
+        let Some(snapshot) = metadata.snapshot_by_id(at) else {
+            return false;
+        };
+        if snapshot.summary().operation != Operation::Replace {
+            return false;
+        }
+        let Some(parent) = snapshot.parent_snapshot_id() else {
+            return false;
+        };
+        at = parent;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests;

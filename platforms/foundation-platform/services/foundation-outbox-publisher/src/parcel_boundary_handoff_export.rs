@@ -74,12 +74,11 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
         sido,
     } = request;
     ensure!(parts_wanted > 0, "a handoff needs at least one part");
-    let table =
-        foundation_publisher_core::lakehouse_catalog::contract_table(BOUNDARY_SERVED_BUILD.table)?;
+    let table = lakehouse::catalog::contract_table(BOUNDARY_SERVED_BUILD.table)?;
     let versions = contract(table.as_str())?;
     // The snapshot's current rows are read through their current table there, never by the rule over
     // the table's history.
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let current = versions
         .current_table()
         .with_context(|| format!("{table} keeps no current table"))?;

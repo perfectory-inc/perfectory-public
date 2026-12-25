@@ -410,9 +410,7 @@ const fn failure_code(error: &PublishError) -> &'static str {
     match error {
         PublishError::Broadcaster(_) => "broadcaster.error",
         PublishError::Infrastructure(_) => "infrastructure.error",
-        // Task: CreateOnly write-once collision. Reachable once Bronze flips to
-        // CreateOnly (NEXT task); kept as a distinct code for that observability.
-        PublishError::ObjectAlreadyExists { .. } => "object.already_exists",
+        PublishError::Store(_) => "object_store.error",
     }
 }
 

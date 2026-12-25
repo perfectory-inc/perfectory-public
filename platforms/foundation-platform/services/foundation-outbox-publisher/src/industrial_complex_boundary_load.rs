@@ -13,9 +13,6 @@
 use std::{path::PathBuf, sync::Mutex, time::Instant};
 
 use anyhow::{ensure, Context};
-use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
-use foundation_publisher_core::code_change;
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     industrial_complex_boundary_stage::{
@@ -23,6 +20,9 @@ use foundation_publisher_silver::{
     },
 };
 use foundation_shared_kernel::settings;
+use lakehouse::data_commit::LakehouseDataCommitter;
+use lane::code_change;
+use object_store::{R2ObjectStorage, R2ObjectStorageConfig};
 use serde_json::{json, Value};
 
 use crate::bronze_ledger_objects::{ledger_from_env, objects_of};
@@ -37,7 +37,7 @@ const WORK_ENV: &str = "FOUNDATION_PLATFORM_COMPLEX_BOUNDARY_RELEASE_OUTPUT_DIR"
 
 fn finish(outcome: &str, summary: &Value) {
     println!("complex-boundary-release-summary-json {summary}");
-    foundation_publisher_core::pipes::outcome(outcome, Some(summary));
+    lane::pipes::outcome(outcome, Some(summary));
 }
 
 /// `run-complex-boundary-release`.
@@ -52,7 +52,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .into_iter()
         .filter(|object| object.key.ends_with(".zip"))
         .collect();
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     let recorded = catalog

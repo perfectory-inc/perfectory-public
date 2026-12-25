@@ -23,12 +23,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Duration, Utc};
-use foundation_outbox::object_storage::{
-    R2InventoryObject, R2InventoryRequest, R2ObjectStorageConfig,
-};
-use foundation_outbox::R2ObjectStorage;
-use foundation_publisher_core::code_change;
-use foundation_publisher_core::lakehouse_catalog::contract_table;
+use lakehouse::catalog::contract_table;
+use lane::code_change;
+use object_store::{R2InventoryObject, R2InventoryRequest, R2ObjectStorage, R2ObjectStorageConfig};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
@@ -337,7 +334,7 @@ pub async fn run() -> anyhow::Result<()> {
         fields.insert(code_change::REBUILT_UNDER.to_owned(), json!(version));
     }
     println!("media-reconcile {summary}");
-    foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
+    lane::pipes::outcome("unchanged", Some(&summary));
     Ok(())
 }
 

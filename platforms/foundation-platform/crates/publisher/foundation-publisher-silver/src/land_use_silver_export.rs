@@ -22,12 +22,12 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::Utc;
-use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use lakehouse_domain::{
     LakehouseTableContract, SILVER_LAND_CHARACTERISTIC, SILVER_LAND_FOREST_LEDGER,
     SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP, SILVER_LAND_RIGHT_REGISTRATION,
     SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_CODES,
 };
+use object_store::{R2ObjectStorage, WorkStoreSettings};
 use serde_json::json;
 
 use crate::data_go_kr_file_data_stage::literal;

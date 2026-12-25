@@ -27,7 +27,9 @@ members = [
     "crates/technical/service-shell",
     "crates/foundation-outbox",
     "crates/collect",
-    "crates/publisher/foundation-publisher-core",
+    "crates/object-store",
+    "crates/lakehouse",
+    "crates/lane",
     "crates/publisher/foundation-publisher-by-pnu",
     "crates/publisher/foundation-publisher-collection",
     "crates/publisher/foundation-publisher-tiles",
@@ -163,7 +165,7 @@ prost = { version = "0.14", default-features = false, features = ["derive", "std
 # file, so no async runtime feature and no HTTP or S3 client comes with it.
 pmtiles = { version = "0.28.1", default-features = false, features = ["iter", "write"] }
 # The publisher's Iceberg data commit: apache/iceberg-rust writes the manifest,
-# the manifest list and the commit of an append; only `lakehouse_data_commit` calls it. It brings
+# the manifest list and the commit of an append; only `lakehouse::data_commit` calls it. It brings
 # its own arrow/parquet 58.4 beside the workspace's 60 until it moves to 60. S3 storage only.
 iceberg = "=0.11.0"
 iceberg-catalog-rest = "=0.11.0"
@@ -247,7 +249,9 @@ foundation-media-originals = { path = "crates/technical/foundation-media-origina
 foundation-disposable-database = { path = "crates/technical/foundation-disposable-database" }
 collect = { path = "crates/collect" }
 foundation-outbox       = { path = "crates/foundation-outbox" }
-foundation-publisher-core   = { path = "crates/publisher/foundation-publisher-core" }
+object-store = { path = "crates/object-store" }
+lakehouse = { path = "crates/lakehouse" }
+lane = { path = "crates/lane" }
 foundation-publisher-by-pnu = { path = "crates/publisher/foundation-publisher-by-pnu" }
 foundation-publisher-collection = { path = "crates/publisher/foundation-publisher-collection" }
 foundation-publisher-tiles = { path = "crates/publisher/foundation-publisher-tiles" }

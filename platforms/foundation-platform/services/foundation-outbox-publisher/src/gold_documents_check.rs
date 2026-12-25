@@ -23,8 +23,8 @@ use anyhow::Context;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::sections::{
     self, PackProvenance, Renderer,
 };
-use foundation_publisher_core::{by_pnu_gateway_contract::ByPnuLane, schema_registry};
 use foundation_publisher_silver::{duckdb::Connection, duckdb_parquet_stage::each_json_row};
+use object_store::{by_pnu_gateway_contract::ByPnuLane, schema_registry};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 /// How many refused documents the record names.

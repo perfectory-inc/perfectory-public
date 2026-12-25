@@ -51,10 +51,10 @@ use crate::by_pnu_serving_manifest::ServedManifest;
 use crate::by_pnu_serving_patch_export::{self as patch_export, PatchTarget};
 use crate::by_pnu_serving_store::ByPnuServingStore;
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
-use crate::lakehouse_snapshot_scan::{scan_snapshot_rows_kept, KeptPrefix};
+use lakehouse::snapshot_scan::{scan_snapshot_rows_kept, KeptPrefix};
 // The bake's Gold reader, also the verification's: it reads the rows the bake renders, the same way.
-pub(super) use crate::lakehouse_snapshot_scan::TableReader;
 use crate::r2_layout::by_pnu_packs;
+pub(super) use lakehouse::snapshot_scan::TableReader;
 
 /// The schema of a lane's export summary; the publish reads only its own lane's (a pack-only
 /// lane's summary names its own Gold table, which the publish holds it to).
@@ -305,7 +305,7 @@ pub struct PackEntry {
 }
 
 /// Prints the shards a generation bake of the lane's settled Gold head runs, planned from its
-/// manifests (`lakehouse_snapshot_scan::shard_plan`), to `<lane>_PACK_SHARD_PLAN_PATH`: one JSON
+/// manifests (`lakehouse::snapshot_scan::shard_plan`), to `<lane>_PACK_SHARD_PLAN_PATH`: one JSON
 /// object with the snapshot it pins,
 /// the snapshot's record count, the export's row cap, and each shard's prefix and the most rows
 /// the manifests allow it. `by-pnu-pack-bake.sh` starts from it.
@@ -314,11 +314,11 @@ pub struct PackEntry {
 /// Returns an error when the catalog or a manifest cannot be read.
 pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
     let table = sections::gold_table(lane).table_name;
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+    let catalog = lakehouse::catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?;
     // The head the bake reflects, as `by_pnu_serving_state` reads it.
-    let settled = foundation_publisher_core::partition_states::settled_head(&catalog, table)
+    let settled = lakehouse::partition_states::settled_head(&catalog, table)
         .await?
         .with_context(|| format!("{table} has no snapshot to plan"))?;
     let snapshot = catalog
@@ -327,10 +327,9 @@ pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
         .with_context(|| format!("{table} no longer holds snapshot {settled}"))?;
     let lakehouse = TableReader::for_table(table).await?;
     let max_rows = u64::try_from(MAX_ROWS_PER_RUN)?;
-    let (shards, records) = crate::lakehouse_snapshot_scan::plan_snapshot_shards(
-        &lakehouse, &snapshot, "pnu", max_rows,
-    )
-    .await?;
+    let (shards, records) =
+        lakehouse::snapshot_scan::plan_snapshot_shards(&lakehouse, &snapshot, "pnu", max_rows)
+            .await?;
     let plan = serde_json::json!({
         "table": table,
         "gold_iceberg_snapshot_id": snapshot.snapshot_id.to_string(),
@@ -369,7 +368,7 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
     sections::check_contract_sections(lane)?;
     let mut config = BakeConfig::from_env(lane)?;
     let table = sections::gold_table(lane).table_name;
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+    let catalog = lakehouse::catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?;
     if let Some(pinned) = &config.expected_gold_snapshot {

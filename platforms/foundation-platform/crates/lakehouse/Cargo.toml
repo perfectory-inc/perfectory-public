@@ -1,0 +1,42 @@
+[package]
+name = "lakehouse"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+apache-avro = { workspace = true }
+arrow-array = { workspace = true }
+arrow-schema = { workspace = true }
+async-trait = { workspace = true }
+base64 = { workspace = true }
+bytes = { workspace = true }
+chrono = { workspace = true }
+foundation-shared-kernel = { workspace = true }
+iceberg = { workspace = true }
+iceberg-catalog-rest = { workspace = true }
+iceberg-storage-opendal = { workspace = true }
+lakehouse-domain = { workspace = true }
+lakehouse-infrastructure = { workspace = true }
+lane = { workspace = true }
+object-store = { workspace = true }
+parquet = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+tracing = { workspace = true }
+uuid = { workspace = true, features = ["v4", "v5", "v7"] }
+foundation-workspace-hack.workspace = true
+
+[dev-dependencies]
+lakehouse-domain = { workspace = true, features = ["fixtures"] }
+wiremock = { workspace = true }

@@ -16,7 +16,6 @@ use std::{
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     parcel_registry_stage::{
@@ -28,6 +27,7 @@ use foundation_publisher_silver::{
     vworld_parcel_editions::valid_from_utc,
 };
 use foundation_shared_kernel::settings;
+use lakehouse::data_commit::LakehouseDataCommitter;
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::json;
 
@@ -55,7 +55,7 @@ struct Opened {
 /// one the environment names: the current one, or Lakekeeper with the lane's client (#1902's class).
 async fn open(stage_dir: &Path) -> anyhow::Result<Opened> {
     let committer = LakehouseDataCommitter::from_env().await?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
@@ -103,7 +103,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         let opened = open(&stage_dir).await?;
         if opened.pins.registry.is_none() {
             println!("parcel-registry-waiting the registry holds no snapshot: it is migrated from Basin, not built here");
-            foundation_publisher_core::pipes::outcome("waiting", None);
+            lane::pipes::outcome("waiting", None);
             return Ok(());
         }
         let stage = &*locked(&opened.stage)?;
@@ -135,15 +135,15 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         steps.extend(registered.steps);
         if let Some(why) = registered.waits {
             println!("parcel-registry-waiting {why}");
-            foundation_publisher_core::pipes::not_ready(&why);
+            lane::pipes::not_ready(&why);
             if !changed {
-                foundation_publisher_core::pipes::outcome("waiting", None);
+                lane::pipes::outcome("waiting", None);
                 return Ok(());
             }
             break;
         }
     }
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if changed { "changed" } else { "unchanged" },
         Some(&json!({ "steps": steps })),
     );

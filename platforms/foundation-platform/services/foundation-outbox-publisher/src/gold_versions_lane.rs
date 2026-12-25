@@ -13,7 +13,7 @@
 use std::path::PathBuf;
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::pipes;
+use lane::pipes;
 use serde_json::Value;
 
 use crate::{

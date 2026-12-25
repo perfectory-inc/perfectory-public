@@ -6,11 +6,11 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::NaiveDate;
 use collection_domain::CollectionError;
-use foundation_outbox::ObjectStorageStreamingService;
 use futures_util::{
     stream::{self, BoxStream},
     StreamExt as _,
 };
+use object_store::ObjectStorageStreamingService;
 
 use crate::{
     body_retry::asking_again_for_a_broken_body, bronze::Bronze, bronze_file_landing::Landed,

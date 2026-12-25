@@ -472,7 +472,7 @@ impl GeometryTolerance {
 /// Called after [`compare_bucket`], with its relations. A candidate is a changed key with one row
 /// in the release and one current row whose content differs in the checksum alone; the
 /// geometries are read only for those, and the rule is
-/// `foundation_publisher_core::wkb_polygons::within_tolerance`.
+/// `lane::wkb_polygons::within_tolerance`.
 ///
 /// # Errors
 /// `DuckDB` fails.
@@ -541,11 +541,7 @@ pub fn tolerate(
             let (Some(new), Some(old)) = (new, old) else {
                 continue;
             };
-            if foundation_publisher_core::wkb_polygons::within_tolerance(
-                &old,
-                &new,
-                tolerance.metres,
-            ) {
+            if lane::wkb_polygons::within_tolerance(&old, &new, tolerance.metres) {
                 kept.push(
                     (0..width)
                         .map(|index| row.get(index))

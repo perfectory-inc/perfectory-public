@@ -15,10 +15,8 @@ use std::{
 };
 
 use anyhow::Context as _;
-use foundation_outbox::object_storage::{
-    ServingFile, ServingFileStore, WorkStoreSettings, PARCEL_COPY,
-};
 use foundation_publisher_silver::duckdb_parquet_stage::open_engine;
+use object_store::{ServingFile, ServingFileStore, WorkStoreSettings, PARCEL_COPY};
 use serde::{Deserialize, Serialize};
 use tokio::{runtime::Handle, sync::OwnedSemaphorePermit, task::AbortHandle};
 

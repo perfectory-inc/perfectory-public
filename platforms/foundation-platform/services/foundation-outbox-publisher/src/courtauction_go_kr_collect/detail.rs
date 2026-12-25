@@ -23,9 +23,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::ports::BronzeIngestUnitOfWork;
 use collection_application::{ask, Asked, PaceGate, SiteMethod, SiteRequest};
 use collection_domain::court_auction::{due, fingerprint, CaseView, RecrawlRule};
-use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::{MediaFormat, ObjectKeyPrefix};
 use futures_util::stream::{self, StreamExt as _};
+use object_store::ObjectStorageService;
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest as _, Sha256};
@@ -927,8 +927,7 @@ mod tests {
         let contract = contract();
         let fields = &contract.item_detail.photos;
         let root = tempfile::tempdir().unwrap();
-        let storage =
-            foundation_outbox::object_storage::FileObjectStorage::new(root.path()).unwrap();
+        let storage = object_store::FileObjectStorage::new(root.path()).unwrap();
         let mut pixels = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut pixels, 90)
             .encode(&[90_u8; 8 * 8 * 3], 8, 8, image::ExtendedColorType::Rgb8)

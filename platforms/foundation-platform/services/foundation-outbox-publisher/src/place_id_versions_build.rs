@@ -34,11 +34,6 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::{
-    code_change,
-    lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::{LakehouseDataCommitter, TableShape},
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     kind_versions_stage::ensure_no_commit_tables,
@@ -50,9 +45,14 @@ use foundation_publisher_silver::{
     },
     process_memory,
 };
+use lakehouse::{
+    catalog::CatalogSettings,
+    data_commit::{LakehouseDataCommitter, TableShape},
+};
 use lakehouse_domain::{
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
+use lane::code_change;
 use serde_json::{json, Value};
 
 use crate::{
@@ -118,7 +118,7 @@ struct Table {
     content_columns: Vec<&'static str>,
     diff: Diff,
     digests: Digests,
-    files: Vec<foundation_publisher_core::lakehouse_data_commit::StagedFile>,
+    files: Vec<lakehouse::data_commit::StagedFile>,
 }
 
 impl Table {

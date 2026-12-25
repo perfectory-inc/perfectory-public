@@ -7,7 +7,7 @@ use std::io::Write as _;
 
 use anyhow::Context as _;
 use chrono::TimeZone as _;
-use foundation_publisher_core::acceptance_gates;
+use lane::acceptance_gates;
 use serde_json::json;
 
 use super::read::decode;
@@ -129,9 +129,9 @@ fn a_csv_edition_is_keyed_by_its_provider_key_and_keeps_every_cell() -> anyhow::
     assert_eq!((read.rows, read.blank), (2, 1));
     assert_eq!(
         read.unkept(),
-        vec![foundation_publisher_core::lakehouse_data_commit::Unkept {
+        vec![lakehouse::data_commit::Unkept {
             code: None,
-            reason: foundation_publisher_core::lakehouse_data_commit::Reason::BLANK_LINE,
+            reason: lakehouse::data_commit::Reason::BLANK_LINE,
             rows: 1,
         }]
     );

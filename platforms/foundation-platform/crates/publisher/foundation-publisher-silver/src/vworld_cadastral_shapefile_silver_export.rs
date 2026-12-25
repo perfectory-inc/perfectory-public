@@ -14,7 +14,6 @@ use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
 use collection_domain::VWorldCadastralDedupedFeature;
 use flate2::{write::GzEncoder, Compression as GzipCompression};
-use foundation_outbox::R2ObjectStorage;
 use foundation_shapefile::{ShapefileMetadata, ZipShapefileReader};
 use foundation_shared_kernel::Pnu;
 use lakehouse_application::{
@@ -22,6 +21,7 @@ use lakehouse_application::{
     normalize_vworld_cadastral_silver_parcel_boundary_rows, VWorldCadastralSilverParcelBoundaryRow,
     VWorldCadastralSilverParcelBoundaryRowsInput,
 };
+use object_store::R2ObjectStorage;
 use serde_json::json;
 
 use crate::silver_handoff_io::{

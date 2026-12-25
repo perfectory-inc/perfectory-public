@@ -17,7 +17,7 @@ use std::io::Write as _;
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableField, TableShape};
+use lakehouse::data_commit::{StagedFile, TableField, TableShape};
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use serde_json::{json, Value};
 

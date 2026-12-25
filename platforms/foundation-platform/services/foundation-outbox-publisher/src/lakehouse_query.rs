@@ -162,9 +162,7 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
         match asked.snapshot_id {
             Some(snapshot) => answer.snapshot_id = Some(snapshot),
             None => match reader
-                .main_snapshot(
-                    foundation_publisher_core::lakehouse_catalog::contract_table(&asked.table)?,
-                )
+                .main_snapshot(lakehouse::catalog::contract_table(&asked.table)?)
                 .await
             {
                 Ok(None) => answer.absent = true,

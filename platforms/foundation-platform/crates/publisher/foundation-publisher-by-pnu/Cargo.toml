@@ -20,8 +20,9 @@ chrono = { workspace = true }
 # switched zlib-rs on as a side effect; this lane names the backend it is pinned to instead.
 flate2 = { workspace = true, features = ["zlib-rs"] }
 foundation-contracts = { workspace = true }
-foundation-outbox = { workspace = true }
-foundation-publisher-core = { workspace = true }
+object-store = { workspace = true }
+lakehouse = { workspace = true }
+lane = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 futures-util = { workspace = true }
 lakehouse-domain = { workspace = true }
@@ -36,7 +37,7 @@ uuid = { workspace = true, features = ["v4", "v5", "v7"] }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
-foundation-publisher-core = { workspace = true, features = ["test-fixtures"] }
+lane = { workspace = true, features = ["test-fixtures"] }
 # The documents' fields are generated from their types and held to contracts/by-pnu-documents.
 utoipa = { workspace = true }
 wiremock = { workspace = true }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use foundation_outbox::{FileObjectStorage, ObjectStorageService as _};
+use object_store::{FileObjectStorage, ObjectStorageService as _};
 use serde_json::{json, Value};
 use wiremock::{
     matchers::{method, path},

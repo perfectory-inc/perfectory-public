@@ -19,9 +19,9 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use chrono::Utc;
 use duckdb::params;
-use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_shapefile::for_each_dbf_record;
 use lakehouse_domain::SILVER_JUSO_ROAD_ADDRESS;
+use object_store::{R2ObjectStorage, WorkStoreSettings};
 use serde::Deserialize;
 use serde_json::{json, Map as JsonMap, Value as JsonValue};
 

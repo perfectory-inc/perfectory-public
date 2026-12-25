@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::code_change;
+use lane::code_change;
 use serde_json::Value;
 
 const STATE_SCHEMA: &str = "foundation-platform.by_pnu_serving_state.v2";
@@ -463,7 +463,7 @@ pub(super) fn takeover_first(
     if under_way {
         return Ok(None);
     }
-    let first = &foundation_publisher_core::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?
+    let first = &object_store::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?
         .takeover_first_sido
         .prefix;
     Ok(Some(self::prefixes(Some(first))?))

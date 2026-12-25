@@ -1,0 +1,38 @@
+[package]
+name = "object-store"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+aws-config = { workspace = true }
+aws-credential-types = { workspace = true }
+aws-sdk-s3 = { workspace = true }
+aws-smithy-types = "1"
+catalog-domain = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+foundation-shared-kernel = { workspace = true }
+jsonschema = { workspace = true }
+lakehouse-domain = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+tracing = { workspace = true }
+uuid = { workspace = true, features = ["v4", "v5", "v7"] }
+foundation-workspace-hack.workspace = true
+
+[dev-dependencies]
+lakehouse-domain = { workspace = true, features = ["fixtures"] }

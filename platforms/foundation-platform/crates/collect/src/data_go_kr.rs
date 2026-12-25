@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{bail, ensure, Context as _};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
-use foundation_publisher_core::provider_outcome::Stopped;
+use lane::provider_outcome::Stopped;
 use outbound_http_infrastructure::{
     classify_response, execute_paced, quota_fields, slow_down_of_transport, AttemptError, Backoff,
     OutboundHttpError, ProviderRate, ResilienceAudit, ResilienceCtx, RetryDecision, SlowDown,

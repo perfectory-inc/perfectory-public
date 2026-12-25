@@ -11,11 +11,8 @@ use anyhow::{bail, ensure, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use collection_application::ports::BronzeIngestUnitOfWork;
-use foundation_outbox::{
-    object_storage::{R2ObjectStorage, R2ObjectStorageConfig},
-    ObjectStorageService,
-};
-use foundation_publisher_core::legal_dong_table::{CodeRow, FullTableContract, EXISTS};
+use lane::legal_dong_table::{CodeRow, FullTableContract, EXISTS};
+use object_store::{ObjectStorageService, R2ObjectStorage, R2ObjectStorageConfig};
 use reqwest::header::{HeaderMap, COOKIE, REFERER, SET_COOKIE};
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;

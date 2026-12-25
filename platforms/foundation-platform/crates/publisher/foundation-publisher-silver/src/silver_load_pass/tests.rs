@@ -1,7 +1,7 @@
 //! A pass compares with its head and the rows added before, and commits them as files in sort order.
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::{TableField, TableShape};
+use lakehouse::data_commit::{TableField, TableShape};
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 
 use super::PassRows;
@@ -378,9 +378,8 @@ async fn a_writer_reads_its_current_table_and_never_its_history() -> anyhow::Res
         .err()
         .context("an unbuilt current table holds the run")?;
     assert!(
-        held.downcast_ref::<foundation_publisher_core::lakehouse_data_commit::CurrentTableUnbuilt>(
-        )
-        .is_some(),
+        held.downcast_ref::<lakehouse::data_commit::CurrentTableUnbuilt>()
+            .is_some(),
         "{held:#}"
     );
     Ok(())

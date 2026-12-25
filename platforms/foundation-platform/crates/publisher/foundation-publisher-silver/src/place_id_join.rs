@@ -162,8 +162,8 @@ fn current_lines_sql(
 /// # Errors
 /// Returns an error when `source` does not pin the bridge.
 pub fn place_ids_sql(source: &Source<'_>, within: &str) -> anyhow::Result<String> {
-    let unit_length = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-        .unit_prefix_length;
+    let unit_length =
+        object_store::by_pnu_gateway_contract::section_pack_policy()?.unit_prefix_length;
     Ok(format!(
         "WITH lines AS (SELECT code, place_id, valid_from, valid_to FROM {bridge} WHERE unit = 'parcel'), \
          own AS (SELECT code AS pnu, place_id, valid_to AS place_code_until FROM ( \
@@ -358,8 +358,7 @@ mod place_unit_tests {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         let unit_length =
-            foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-                .unit_prefix_length;
+            object_store::by_pnu_gateway_contract::section_pack_policy()?.unit_prefix_length;
         let born = |code: &str| Some(code[..unit_length].to_owned());
         // The old code's row keeps its closed period's end; the place's open code has none.
         assert_eq!(

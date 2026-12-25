@@ -71,7 +71,7 @@ def silent_sources(days_since, endpoints=None):
 
 
 def reported_summary(metadata):
-    """The summary a materialization's metadata carries (foundation_publisher_core::pipes::outcome), or None."""
+    """The summary a materialization's metadata carries (lane::pipes::outcome), or None."""
     entry = (metadata or {}).get("summary")
     value = getattr(entry, "value", None)
     return value if isinstance(value, dict) else None

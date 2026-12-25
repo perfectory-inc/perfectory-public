@@ -129,7 +129,7 @@ impl PublishConfig {
         let Some(table) = numbers::table(lane)? else {
             return Ok(None);
         };
-        let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+        let catalog = lakehouse::catalog::catalog_from_env().await?;
         let pinned = |gold: String| {
             let catalog = &catalog;
             async move {

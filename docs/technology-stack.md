@@ -72,7 +72,7 @@ Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드�
 | 모달·다이얼로그·시트를 여닫고 결과를 돌려받기 | [overlay-kit](https://github.com/toss/overlay-kit) | 화면마다 `isOpen` state와 콜백이 흩어지고, 오버레이 UI가 그것을 띄운 화면에 묶여 재사용이 안 된다 |
 | 화면 부품의 동작(초점, 자판, 화면 읽기, 여닫기)과 지도 위에서 몇 자리에 멈추는 아래 판 | [React Aria Components](https://github.com/adobe/react-spectrum), 멈추는 판만 [pure-web-bottom-sheet](https://github.com/viliket/pure-web-bottom-sheet) — 둘 다 [packages/ui](../packages/ui/README.md) 만 부르고 화면은 그 부품을 쓴다 | 손가락으로 끄는 일을 손으로 짜면 안쪽 스크롤과 다투고, 화면을 막지 않는 판에서 뒤의 지도가 안 만져진다 |
 | 노드·간선 그림(파이프라인 지도, 계보)과 그 자동 배치 | [@xyflow/react](https://github.com/xyflow/xyflow) 위에 [elkjs](https://github.com/kieler/elkjs)(layered) | 좌표를 손으로 계산하는 배치가 화면마다 생기고, 순환·떨어진 노드·단계 열 순서에서 조용히 틀린다 |
-| Iceberg 표에 데이터 스냅샷을 커밋(매니페스트·매니페스트 목록·커밋 본문·충돌 재적용) | [apache/iceberg-rust](https://github.com/apache/iceberg-rust)(`iceberg`·`iceberg-catalog-rest`·`iceberg-storage-opendal` 의 S3 만; 정확한 판은 [Foundation Cargo workspace](../platforms/foundation-platform/Cargo.toml)가 소유) — 발행기의 `lakehouse_data_commit` 하나만 부른다. 추가(append)만 한다. | Avro 매니페스트·순번·요약 집계·낙관적 커밋 재시도를 손으로 다시 만들게 된다. 읽기와 태그·가지 옮기기는 지금의 `iceberg_rest_catalog.rs`·`lakehouse_snapshot_scan` 그대로다 |
+| Iceberg 표에 데이터 스냅샷을 커밋(매니페스트·매니페스트 목록·커밋 본문·충돌 재적용) | [apache/iceberg-rust](https://github.com/apache/iceberg-rust)(`iceberg`·`iceberg-catalog-rest`·`iceberg-storage-opendal` 의 S3 만; 정확한 판은 [Foundation Cargo workspace](../platforms/foundation-platform/Cargo.toml)가 소유) — 발행기의 `lakehouse::data_commit` 하나만 부른다. 추가(append)만 한다. | Avro 매니페스트·순번·요약 집계·낙관적 커밋 재시도를 손으로 다시 만들게 된다. 읽기와 태그·가지 옮기기는 지금의 `iceberg_rest_catalog.rs`·`lakehouse::snapshot_scan` 그대로다 |
 | JSON 문서를 JSON Schema(스키마 레지스트리의 draft 2020-12 파일)로 검증 | [jsonschema](https://github.com/Stranger6667/jsonschema)(Rust, MIT, 기본 기능 없이 — 원격·파일 참조를 읽지 않는다) — 넘겨받기 판정이 후보 문서마다 부른다. | `type`·`required`·`pattern`·`enum` 을 손으로 걷는 검사기가 생기고, `pattern` 의 ECMA-262 정규식과 `integer`(소수점 0 의 실수도 정수) 같은 규격의 구석에서 조용히 틀린다 |
 | 원천(공공 API·웹사이트)에 묻는 속도: 스로틀·시간 초과·끊긴 연결이면 늦추고 `Retry-After` 를 지킨다 | AWS SDK 적응형 재시도 모드의 CUBIC 토큰 버킷 — aws-smithy-runtime `1.16.2` 의 `client_rate_limiter.rs` 를 그대로 들여온 `foundation-provider-pace::ProviderRate`(Apache-2.0, 그 크레이트는 그 두 메서드를 공개하지 않는다). HTTP 답은 `outbound-http-infrastructure` 의 `execute_paced`·`record_response` 가 읽는다. | 원천마다 손으로 고른 고정 간격(500 ms·5 초·15 초)이 생기고, 그 숫자가 run 을 몇 시간 늘린다(2026-12-01 공매 6,212 초). semgrep 규칙 `collectors-wait-only-on-the-provider` 가 수집기의 `sleep` 을 거부한다 |
 | 원천 하나에 동시에 보내는 요청 수(AIMD) | [tower-resilience-core](https://github.com/joshrotenberg/tower-resilience) 의 `AimdController`(MIT/Apache-2.0, 기본 기능 없이) 위의 `foundation-provider-pace::InFlight` | 넓히고 줄이는 규칙을 레인마다 다시 짠다(법원경매의 옛 `Pace`) |
@@ -169,7 +169,7 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 - 새 버전 도입은 이 문서 갱신 → ADR/마이그레이션 → local/CI/staging 검증 → production rollout
   순서로 한다. Compose에 임의의 두 번째 버전을 추가하지 않는다.
 - Foundation의 환경/bucket policy는
-  [`runtime_environment.rs`](../platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/runtime_environment.rs)가 소유한다.
+  [`runtime_environment.rs`](../platforms/foundation-platform/crates/lane/src/runtime_environment.rs)가 소유한다.
 
 ## 근거 파일
 

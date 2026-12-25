@@ -322,14 +322,12 @@ fn ascending(set: BTreeSet<u64>) -> Vec<u64> {
 /// that committed some 시도 of a new code or edition is not served half way; the current snapshot
 /// of a table committed whole.
 async fn current_snapshot(table: lakehouse_domain::TableName) -> anyhow::Result<Option<String>> {
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+    let catalog = lakehouse::catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?;
-    Ok(
-        foundation_publisher_core::partition_states::settled_head(&catalog, table)
-            .await?
-            .map(|snapshot| snapshot.to_string()),
-    )
+    Ok(lakehouse::partition_states::settled_head(&catalog, table)
+        .await?
+        .map(|snapshot| snapshot.to_string()))
 }
 
 fn write_state(state: &LaneState) -> anyhow::Result<()> {

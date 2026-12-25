@@ -27,7 +27,7 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
   and names what it waits for;
 - the command runs under a Dagster Pipes session (W119c; Dagster's open_pipes_session, launched as its
   PipesSubprocessClient launches): it reports those checks and its materializations itself, with its run summary as
-  their metadata (foundation_publisher_core::pipes); the step adds the run's own facts (the state read and written,
+  their metadata (lane::pipes); the step adds the run's own facts (the state read and written,
   the seconds) and the data version, and reports what the command did not; what a command that failed reported
   stands beside the step's own verdict (addendum 2026-12-09 on stage 5); a stopped run forwards the
   stop to the command, so the step still saves the lane's state (contract dagster.pipes);
@@ -413,7 +413,7 @@ def output_keys(job_id, lane, declaration):
 
 
 def reported_summary(invocation):
-    """The summary a command reported with its outcome (foundation_publisher_core::pipes::outcome); None without one."""
+    """The summary a command reported with its outcome (lane::pipes::outcome); None without one."""
     for result in invocation.get_results(implicit_materializations=False):
         entry = (result.metadata or {}).get("summary")
         if entry is not None:
@@ -501,7 +501,7 @@ def gate_specs(keys):
     """The acceptance gates' checks of a lane's tables (addendum 2026-12-09 on stage 5): each gate the
     gate list names one of `keys`' tables for, on that table, blocking when the gate's severity is an error, with the
     gate's numbers and their reasons as metadata. The command reports each verdict where it judges the gate
-    (foundation_publisher_core::pipes::gate_verdict); none is written here. A gate no command judges is no lane's
+    (lane::pipes::gate_verdict); none is written here. A gate no command judges is no lane's
     check (`commanded`): no run of a lane could give it a verdict."""
     return [AssetCheckSpec(gate, asset=key, blocking=acceptance_gates.blocking(gate),
                            description=acceptance_gates.gate(gate)["description"],
@@ -513,7 +513,7 @@ def gate_specs(keys):
 # The Dagster check modules (the acceptance gates' guard, rule 3): a gate only they judge is no lane run's.
 CHECK_MODULES = "platforms/foundation-platform/orchestration/foundation_dagster/"
 # What a run's commits of a table said became of the rows they read, on its materialization
-# (foundation_publisher_core lakehouse_data_commit::row_account::ROW_ACCOUNT).
+# (lakehouse data_commit::row_account::ROW_ACCOUNT).
 ROW_ACCOUNT = "row_account"
 
 
@@ -624,7 +624,7 @@ def pipes_launcher(context, platform, key, done, checks=True):
 
     The command's output goes to the run's log stream as it is (the launch forwards it; ECS keeps it); what it reports
     comes back as Pipes messages, read here into collect_lane's Report. The extras name the checks the command reports
-    (foundation_publisher_core::pipes). A stopped run sends the command SIGINT and waits for it at most the contract's
+    (lane::pipes). A stopped run sends the command SIGINT and waits for it at most the contract's
     dagster.pipes.termination_timeout_seconds, then collect_lane saves the state before the step ends. A command that
     exits non-zero failed, whatever it said; the Report keeps the session, so what it reported stands beside the step's
     own verdict (step_results)."""
@@ -1285,7 +1285,7 @@ def latest_evaluations(instance):
 
 
 # The materialization metadata entry the publisher records of each table a run committed: the newest snapshot that
-# changed its rows (foundation_publisher_core lakehouse_data_commit::commit_line::SNAPSHOT_ID), the table's data version.
+# changed its rows (lakehouse data_commit::commit_line::SNAPSHOT_ID), the table's data version.
 SNAPSHOT_ID = "snapshot_id"
 
 
@@ -1307,7 +1307,7 @@ def changed_in(event, run_id):
 
 def row_accounts(instance, tables, run_id):
     """{table: what this run's commits of it said became of the rows they read}: the `row_account` the shared commit
-    records on the table's materialization (foundation_publisher_core lakehouse_data_commit::row_account), {} for a
+    records on the table's materialization (lakehouse data_commit::row_account), {} for a
     table the run did not commit (none of its rows may have changed)."""
     found = {}
     for table in tables:

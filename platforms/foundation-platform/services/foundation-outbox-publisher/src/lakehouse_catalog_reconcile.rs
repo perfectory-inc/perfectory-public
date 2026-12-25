@@ -59,17 +59,16 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::{contract_layout, reshape_start, LakehouseDataCommitter},
-    lakehouse_rest_catalog,
-};
 use foundation_shared_kernel::settings;
 use iceberg::{
     spec::{NestedField, NestedFieldRef, Schema},
     table::Table,
     transaction::{ApplyTransactionAction, Transaction},
     Catalog, NamespaceIdent, TableIdent,
+};
+use lakehouse::{
+    catalog::CatalogSettings,
+    data_commit::{contract_layout, reshape_start, LakehouseDataCommitter},
 };
 use lakehouse_domain::naming::naming_registry;
 use lakehouse_domain::{
@@ -608,9 +607,7 @@ async fn commit_schema(
     schema: Schema,
 ) -> anyhow::Result<()> {
     rest.set_current_schema(
-        foundation_publisher_core::lakehouse_catalog::contract_table(
-            &table.identifier().to_string(),
-        )?,
+        lakehouse::catalog::contract_table(&table.identifier().to_string())?,
         table.metadata().current_schema_id(),
         serde_json::to_value(schema)?,
     )
@@ -921,7 +918,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .build()?;
     let jwt = settings.token(&http).await?;
     // The catalog this run opens with the same client attaches this token, not one of its own.
-    foundation_publisher_core::lakehouse_rest_catalog::keep_token(
+    lakehouse::rest_catalog::keep_token(
         &settings.token_uri,
         &settings.client_id,
         &settings.scope,
@@ -1017,7 +1014,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     };
 
     let catalog: Arc<dyn Catalog> =
-        lakehouse_rest_catalog::open(settings.catalog_properties(&warehouse.bucket)).await?;
+        lakehouse::rest_catalog::open(settings.catalog_properties(&warehouse.bucket)).await?;
     for name in &warehouse.namespaces {
         let namespace = NamespaceIdent::new(name.clone());
         if !catalog.namespace_exists(&namespace).await? {

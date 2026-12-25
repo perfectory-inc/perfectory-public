@@ -103,13 +103,13 @@ def on_table(table: str) -> list[str]:
 
 
 # The file a run's child hands the verdicts it judged to: the command that started it reports them as its own
-# (foundation_publisher_core::pipes::GATE_RELAY_ENV and child_of_the_run).
+# (lane::pipes::GATE_RELAY_ENV and child_of_the_run).
 RELAY_ENV = "FOUNDATION_PIPES_GATE_RELAY"
 
 
 def relay_verdict(gate_id: str, table: str, passed: bool, entries: dict[str, Any]) -> None:
     """Hands a verdict of `gate_id` on `table` to the command that started this process, the line
-    foundation_publisher_core::pipes::gate_verdict writes in a child of the run; nothing where no command waits for one
+    lane::pipes::gate_verdict writes in a child of the run; nothing where no command waits for one
     (RELAY_ENV unset: the host). A table the list does not name for the gate is an error, as there."""
     if table not in tables(gate_id):
         raise ValueError(f"the acceptance gate {gate_id} judged {table}, which {PATH.name} does not name for it")

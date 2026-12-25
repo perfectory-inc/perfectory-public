@@ -7,9 +7,9 @@
 use std::collections::BTreeMap;
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane;
 use lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
 use lakehouse_infrastructure::IcebergSnapshotSummary;
+use object_store::by_pnu_gateway_contract::ByPnuLane;
 use serde_json::Value;
 
 use crate::gold_versions_support::REBUILD_CONTRACT;

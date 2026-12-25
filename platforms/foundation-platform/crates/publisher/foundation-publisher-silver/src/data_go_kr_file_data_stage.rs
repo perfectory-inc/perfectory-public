@@ -29,8 +29,8 @@ use std::path::PathBuf;
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::{acceptance_gates, pipes};
 use lakehouse_domain::{LakehouseRowVersions, LakehouseTableContract};
+use lane::{acceptance_gates, pipes};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 

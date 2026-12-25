@@ -20,10 +20,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read {path}"))?;
     let handoff =
         parse_handoff(&text).with_context(|| format!("{path} is not a whole review queue"))?;
-    let pool =
-        foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
-            .await
-            .context("cannot connect to the Foundation database")?;
+    let pool = lane::ledger_pool::connect(&settings::required("DATABASE_URL")?)
+        .await
+        .context("cannot connect to the Foundation database")?;
     let verdict = PgLineageStewardshipStore::new(pool)
         .replace_review_items(&handoff)
         .await

@@ -27,7 +27,7 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
 LAKEKEEPER = PLATFORM / "infra" / "aws-lakekeeper"
 NAMING = PLATFORM / "config" / "naming.contract.json"
 # The bake's half: the names it reads and the step that reads the table.
-RUST_SETTINGS = PLATFORM / "crates" / "publisher" / "foundation-publisher-core" / "src" / "by_pnu_gateway_contract.rs"
+RUST_SETTINGS = PLATFORM / "crates" / "object-store" / "src" / "by_pnu_gateway_contract.rs"
 TAKEOVER = (PLATFORM / "crates" / "publisher" / "foundation-publisher-by-pnu" / "src" / "building_by_pnu_serving_export" /
             "section_packs" / "takeover.rs")
 BUCKET = "foundation-platform-lakehouse-prod"

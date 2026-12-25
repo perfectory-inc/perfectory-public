@@ -17,13 +17,13 @@
 //!   bid result is asked once, so a row it holds again is the same answer loaded again).
 //!
 //! The caller appends the staged file, each object in its own commit that records the object even
-//! when it holds no row (`lakehouse_data_commit::append_at_head`).
+//! when it holds no row (`lakehouse::data_commit::append_at_head`).
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
+use lakehouse::data_commit::{StagedFile, TableShape};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 use sha2::{Digest, Sha256};

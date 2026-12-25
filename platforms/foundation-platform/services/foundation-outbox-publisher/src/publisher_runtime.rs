@@ -66,7 +66,7 @@ pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
         "pending": pending,
         "days_since_delivery": days_since_delivery(&pool).await?,
     });
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if delivered > 0 {
             "changed"
         } else {

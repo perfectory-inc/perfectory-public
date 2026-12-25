@@ -17,17 +17,17 @@ use std::{
 };
 
 use anyhow::Context;
-use foundation_publisher_core::code_change::{self, recorded_as};
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, RowAccount, Unit,
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::DuckDbParquetStage,
     row_account_count::{rows_by_group, staged_account},
     silver_load_pass::{rows_at_head, PassRows},
 };
+use lakehouse::data_commit::{
+    AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, RowAccount, Unit,
+};
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::IcebergRestCatalog;
+use lane::{code_change, code_change::recorded_as};
 use sha2::{Digest, Sha256};
 
 pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
@@ -499,7 +499,7 @@ where
             eprintln!("{}: {name}: {why}", lane.name);
         }
     }
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if changed { "changed" } else { "unchanged" },
         Some(&serde_json::json!({"findings": {"to_see": found}})),
     );

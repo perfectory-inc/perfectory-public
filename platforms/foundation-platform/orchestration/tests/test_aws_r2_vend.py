@@ -286,7 +286,7 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         self.assertEqual(aws_stack.body("local.gate_samples"), "control/by-pnu-gate-sample/")
         # Each bake writes its own lane's sample and no other's; the publisher names the key.
         self.assertIn('lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : []', lanes)
-        layout = (PLATFORM / "crates/publisher/foundation-publisher-core/src/r2_layout/by_pnu.rs").read_text(encoding="utf-8")
+        layout = (PLATFORM / "crates/object-store/src/r2_layout/by_pnu.rs").read_text(encoding="utf-8")
         self.assertIn('"control/by-pnu-gate-sample/{}/{published_compact}-{}.json"', layout)
 
 

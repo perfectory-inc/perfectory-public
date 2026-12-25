@@ -49,8 +49,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::{bail, ensure, Context};
 use chrono::NaiveDate;
-use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
+use lakehouse::catalog::CatalogSettings;
 use lakehouse_domain::SILVER_SIGUNGU_CROSSWALK;
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotRegistry};
 use serde::Deserialize;

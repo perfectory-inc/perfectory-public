@@ -20,12 +20,12 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use chrono::Utc;
 use duckdb::params;
-use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_shapefile::{SequentialShapefileReader, ShapefileFeature};
 use lakehouse_application::{
     geometry_bounding_box, geometry_to_wkb, parse_geojson_polygonal_geometry,
 };
 use lakehouse_domain::SILVER_LAND_USE_ZONE_AREA;
+use object_store::{R2ObjectStorage, WorkStoreSettings};
 use regex::Regex;
 use serde_json::json;
 

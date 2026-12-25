@@ -19,11 +19,11 @@
 use std::collections::BTreeMap;
 use std::io::BufWriter;
 
-use foundation_outbox::object_storage::{ObjectStorageStreamingService as _, R2ObjectStorage};
 use foundation_outbox::vector_tile_manifest::{
     publish_active_runtime_manifest, WrittenRuntimeManifest,
 };
-use foundation_publisher_core::ledger_pool;
+use lane::ledger_pool;
+use object_store::{ObjectStorageStreamingService as _, R2ObjectStorage};
 use serde::{Deserialize, Serialize};
 
 use super::upload::{gate_built, upload_gated, Classify};
