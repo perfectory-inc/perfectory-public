@@ -1,17 +1,20 @@
-//! The unit price folder on the building folder's synthetic registers: every document is the one the lane's stage builds
-//! of the same inputs, a partial run builds what a whole one would, and a parcel's prices follow it to its new number.
+//! The unit price folder on the building folder's synthetic registers: what a document says of its units, a partial run
+//! builds what a whole one would, and a parcel's prices follow it to its new number.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use duckdb::Connection;
+use serde_json::{json, Value};
 
 use super::building_profile::{parcel, setup, BEFORE, EDITION, PRICES, TITLES, UNITS};
 use crate::{
     dataset_stage::DatasetStage,
     duckdb_parquet_stage::open_engine,
     kind_versions_stage::{partial_for_test, read_for_test, KindVersionsStage},
-    unit_price_stage::{UNIT_PRICE, UNLINKED_BUILDING_ID},
 };
+
+/// The building of the units no evidenced link places in one, as the web's reader names it.
+const UNLINKED: &str = "00000000-0000-0000-0000-000000000000";
 
 fn folder() -> anyhow::Result<&'static DatasetStage> {
     crate::dataset_folders::stage("by-pnu/unit-price")
@@ -59,21 +62,84 @@ fn documents(
     Ok(rows)
 }
 
+/// The first parcel's building has a unit of the second parcel; the second's other two units have a link without evidence
+/// and none. A price of no register row, and a unit and a title of no parcel, are in no document.
+const SPELLED: &str = "\
+DELETE FROM silver_building_register_title; DELETE FROM silver_building_register_unit; \
+DELETE FROM silver_unit_official_price; \
+INSERT INTO silver_building_register_title BY NAME SELECT * FROM (VALUES \
+  ('t1', ' 9999910100100010000 '), ('t9', NULL)) v(mgm_bldrgst_pk, pnu); \
+INSERT INTO silver_building_register_unit BY NAME SELECT *, 'parent_key' AS building_link_method, \
+  'record' AS building_link_source_record_id FROM (VALUES \
+  ('u1', '9999910100100020000', 't1', 'r1', repeat('a', 64)), ('u2', '9999910100100020000', 't1', 'r2', 'short'), \
+  ('u3', '9999910100100020000', NULL, 'r3', NULL), ('u4', NULL, 't1', 'r4', repeat('a', 64))) \
+  v(mgm_bldrgst_pk, pnu, building_mgm_bldrgst_pk, unit_row_id, building_link_input_sha256); \
+INSERT INTO silver_unit_official_price BY NAME SELECT * FROM (VALUES ('u1', '20980101', 100), \
+  ('u1', '20990101', 200), ('u2', '20990101', 300), ('u3', '20990101', 400), ('u4', '20990101', 500), \
+  ('u9', '20990101', 600)) v(mgm_bldrgst_pk, base_date, price_won);";
+
+/// A document's parcel, whether it is of a building, its units' histories and their ids.
+type Said = (String, bool, Value, Vec<String>);
+
+/// What the documents of [`SPELLED`] say.
+fn spelled() -> anyhow::Result<Vec<Said>> {
+    documents(folder()?, &[], SPELLED)?
+        .into_iter()
+        .map(|((pnu, building), (units, ..))| {
+            let units: Vec<Value> = serde_json::from_str(&units)?;
+            let ids = units
+                .iter()
+                .filter_map(|unit| unit["id"].as_str().map(str::to_owned))
+                .collect();
+            let histories = units
+                .iter()
+                .map(|unit| unit["official_price_history"].clone())
+                .collect();
+            Ok((pnu, building != UNLINKED, histories, ids))
+        })
+        .collect()
+}
+
 #[test]
-fn a_folder_s_documents_are_the_stage_s() -> anyhow::Result<()> {
-    let of_folder = documents(folder()?, &[], "")?;
-    assert_eq!(of_folder, documents(&UNIT_PRICE, &[], "")?);
-    // Units under a building and under none, and a unit with more than one year, all occur.
-    let unlinked = of_folder
-        .keys()
-        .filter(|(_, building)| building == UNLINKED_BUILDING_ID)
-        .count();
-    assert_eq!(unlinked, 8);
-    assert!(of_folder.len() > unlinked);
-    assert!(of_folder
-        .values()
-        .any(|(units, ..)| units.contains(r#"[{"base_date":"20110101""#)
-            && units.contains(r#"{"base_date":"20100101""#)));
+fn a_document_holds_the_prices_of_its_building_s_units() -> anyhow::Result<()> {
+    let built = spelled()?;
+    let [(first, true, linked, _), (second, false, unlinked, ids)] = built.as_slice() else {
+        anyhow::bail!("one building's document and one of the units of none: {built:?}");
+    };
+    assert_eq!((first, second), (&parcel(1), &parcel(2)));
+    // The newest reference date first.
+    assert_eq!(
+        *linked,
+        json!([[{"base_date": "20990101", "price_won": 200}, {"base_date": "20980101", "price_won": 100}]])
+    );
+    // By the unit's id, which the test does not name: each of the two once.
+    assert!(ids.len() == 2 && ids[0] < ids[1], "{ids:?}");
+    let prices = [&unlinked[0][0]["price_won"], &unlinked[1][0]["price_won"]];
+    assert!(prices == [300, 400] || prices == [400, 300], "{prices:?}");
+    Ok(())
+}
+
+/// The digest is what a commit compares: whatever a document says moves it.
+#[test]
+fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
+    let digests = |change: &str| -> anyhow::Result<BTreeSet<String>> {
+        Ok(documents(folder()?, &[], &format!("{SPELLED} {change}"))?
+            .into_values()
+            .map(|(.., digest)| digest)
+            .collect())
+    };
+    let before = digests("")?;
+    assert_eq!(before.len(), 2);
+    for (change, kept) in [
+        ("UPDATE silver_unit_official_price SET price_won = 201 WHERE price_won = 200;", 1),
+        // Another building of the same parcel, then the same building's units on another parcel.
+        ("UPDATE silver_building_register_title SET mgm_bldrgst_pk = 't2' WHERE mgm_bldrgst_pk = 't1'; \
+          UPDATE silver_building_register_unit SET building_mgm_bldrgst_pk = 't2';", 1),
+        ("UPDATE silver_building_register_title SET pnu = '9999910100100030000' WHERE mgm_bldrgst_pk = 't1';", 1),
+        ("UPDATE gold_place_id_bridge SET place_id = 'another-' || place_id;", 0),
+    ] {
+        assert_eq!(before.intersection(&digests(change)?).count(), kept, "{change}");
+    }
     Ok(())
 }
 
@@ -126,7 +192,7 @@ fn a_parcel_s_prices_follow_it_to_its_new_number() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A row that cannot be right stops the build, in the folder as in the stage, and the message names what is wrong.
+/// A row that cannot be right stops the build, and the message names what is wrong.
 #[test]
 fn a_wrong_row_stops_the_build() -> anyhow::Result<()> {
     for (change, said) in [
@@ -146,7 +212,6 @@ fn a_wrong_row_stops_the_build() -> anyhow::Result<()> {
     ] {
         let refused = documents(folder()?, &[], change).err().map(|error| format!("{error:?}"));
         assert!(refused.as_ref().is_some_and(|text| text.contains(said)), "{change}: {refused:?}");
-        assert!(documents(&UNIT_PRICE, &[], change).is_err(), "{change}");
     }
     Ok(())
 }

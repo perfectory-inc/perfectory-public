@@ -41,24 +41,6 @@ pub(crate) enum Verdict {
     Refused(String),
 }
 
-/// [`judge`], refusing the commit as the run's failure.
-///
-/// # Errors
-/// Refuses a commit past a bound (nothing of it is appended), and returns `explain`'s failure.
-pub(crate) fn judge_commit(
-    table: &str,
-    sido: Option<&str>,
-    counts: (u64, u64, u64),
-    max_loss: f64,
-    renumbered: Option<&Renumbered>,
-    explain: impl FnOnce() -> anyhow::Result<Option<String>>,
-) -> anyhow::Result<Option<String>> {
-    match judge(table, sido, counts, max_loss, renumbered, explain, || Ok(0))? {
-        Verdict::Admitted(explained) => Ok(explained),
-        Verdict::Refused(why) => anyhow::bail!(why),
-    }
-}
-
 /// The bounds on a commit of `table`, or of its 시도 `sido`, against the
 /// `rows_before` current rows it starts from: it may not hold fewer than `max_loss` allows, nor change
 /// more keys than [`changed_key_share`] admits unless `explain` (asked once the rows are kept) says

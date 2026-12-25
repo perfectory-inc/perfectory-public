@@ -7,8 +7,7 @@ In its place every table is held, after each load that changed it, to three chec
 - `contract_key_unique` (ODCS library metric `duplicateValues`): no two current rows share the contract's key, or, in
   a table that keeps every row tied as newest (`keep_ties`), no two current rows are the same row;
 - `contract_rows_by_sido`: the current rows per 시도 (the first two digits of the table's code column, or the table
-  as one group) against the check's previous evaluation, so a partial load that loses a 시도's rows is refused (the
-  shrink guard `gold_unit_price_history_shrink` holds one Gold to, for every table); a 시도 the official code change
+  as one group) against the check's previous evaluation, so a partial load that loses a 시도's rows is refused; a 시도 the official code change
   table renumbered (전라남도·광주 to 12, 2026) is compared under its new code; and every group is held exactly to what
   the run's commits said became of the rows they read (`account_verdict`: the shared commit's `row_account`);
 - `contract_resolution`: the rows the resolver placed (its identity column not null) and placed by an

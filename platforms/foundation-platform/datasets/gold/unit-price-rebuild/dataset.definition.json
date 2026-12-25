@@ -6,7 +6,7 @@
     {
       "id": "gold_unit_price_versions_build",
       "dagster_group": "gold",
-      "description": "Unit price Gold as a table of appended row versions (publisher build-unit-price-versions): gold.unit_official_price, keyed by (pnu, building_id), computed by DuckDB inside the publisher on the shared Gold versions driver (kind_versions_build UNIT_PRICE_BUILD; unit_price_stage: the registers placed once by the building panel's evidence rule, the unit prices' current rows (each (unit, reference date)'s newest vintage) spooled by the 시도 of the PNU each unit is served under, each 시도 built a 시군구 at a time) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS, never a shadow (Serves::Table): the prices and the parcels at their heads, the registers pinned to the build of the building profile (gold.building_profile), whose newest commit records the register snapshots it read (pins_from: both documents place a unit under one PNU); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.unit_price left in Basin. Nothing to do when its inputs and code are the base commit's; otherwise every row is built (the reading is the cost) and only the changed keys are appended. A new price vintage (the newest composition id among the current prices, recorded with each commit) explains a change of any size; a build in which more than max_price_history_shrink_fraction of the current units would keep fewer price records is refused before anything is appended. It starts no Spark session. The unit-price lane's AWS bake (by_pnu_unit_price_bake) reads this table, once the building lane it follows serves a building profile built from the same register snapshots (W129).",
+      "description": "Unit price Gold as a table of appended row versions (publisher build-unit-price-versions): gold.unit_official_price, keyed by (pnu, building_id), computed by DuckDB inside the publisher on the shared Gold versions driver (kind_versions_build UNIT_PRICE_BUILD, the folder datasets/by-pnu/unit-price: each unit under its building's parcel when its link has evidence (datasets/functions/evidenced_building.sql) and under its own otherwise, by the number the parcel stands under now, the unit prices' current rows (each (unit, reference date)'s newest vintage) spooled by 시도, each 시도 built a 시군구 at a time) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS, never a shadow (Serves::Table): the prices and the parcels at their heads, the registers pinned to the build of the building profile (gold.building_profile), whose newest commit records the register snapshots it read (pins_from: both documents place a unit under one PNU); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.unit_price left in Basin. Nothing to do when its inputs and code are the base commit's; otherwise the parcels whose rows moved are built, every parcel for a first build or a new code version, and the changed keys are appended in one commit of the whole table. A document a new price vintage gave a later reference date is no unexplained change (gold_versions_changed_key_share); a vintage that would shorten the units' histories is refused where the prices are loaded (silver_history_shrink). It starts no Spark session. The unit-price lane's AWS bake (by_pnu_unit_price_bake) reads this table, once the building lane it follows serves a building profile built from the same register snapshots (W129).",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "gold-place-id-registry-to-gold-unit-official-price",
@@ -22,7 +22,7 @@
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       },
-      "disk_max": "8G"
+      "disk_max": "16G"
     }
   ],
   "assets": [
@@ -46,7 +46,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs",
+        "platforms/foundation-platform/datasets/by-pnu/unit-price/document.sql",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
@@ -59,7 +59,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/unit-price/document.sql"
       ],
       "description": "표제부의 현재 행이 건물이다: 키·PNU·카탈로그 id(UUIDv8). 근거 있는 링크가 가리키는 건물의 PNU 아래에 호를 둔다."
     },
@@ -69,9 +69,9 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/unit-price/document.sql"
       ],
-      "description": "전유부의 현재 행이 호다. 건물 링크는 인계 계약의 근거 규칙(building-unit-handoff.json)을 통과할 때만 선다; 아니면 호는 자기 PNU 아래 nil 건물로 간다(building_unit_placement, 건물 패널과 같은 규칙)."
+      "description": "전유부의 현재 행이 호다. 건물 링크는 인계 계약의 근거 규칙(building-unit-handoff.json)을 통과할 때만 선다; 아니면 호는 자기 PNU 아래 nil 건물로 간다(datasets/functions/evidenced_building.sql, 건물 패널과 같은 규칙)."
     },
     {
       "from": "silver-unit-official-price",
@@ -79,9 +79,9 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/unit-price/document.sql"
       ],
-      "description": "가장 새 vintage 의 배치 하나를 읽는다; 한 vintage 에 배치가 여럿이면 표가 붙인 순서(적재 원장·스냅숏 시각)의 마지막이다. 기준일 최신 순으로 호마다 접는다."
+      "description": "호와 기준일마다 현재 행(가장 새 vintage)을 읽어 기준일 최신 순으로 호마다 접는다."
     },
     {
       "from": "gold-place-id-registry",
@@ -99,9 +99,9 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/unit-price/document.sql"
       ],
-      "description": "법정동 코드 변경: 대장 행의 PNU 를 서빙 필지의 코드로 맞춘다(renumbering)."
+      "description": "법정동 코드 변경: 대장 행의 PNU 를 필지가 지금 선 번호로 맞춘다."
     },
     {
       "from": "gold-building-profile",

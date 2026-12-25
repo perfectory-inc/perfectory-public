@@ -1,5 +1,5 @@
-//! The checks a run judges: each 시도's counts and result checks, the declared explanation of a
-//! commit, and the checks of the whole build held before anything is appended.
+//! The checks a run judges: each 시도's counts and result checks, and the declared explanation of a
+//! commit.
 //!
 //! Every check a run can report is in [`declared`], read from the same places the run reads it, and
 //! `describe-checks` answers with it: the code location declares the checks from that answer, never
@@ -9,7 +9,7 @@
 //! so the message goes out bare in the same PR that declares the checks (the lanes' Dagster assets on
 //! AWS).
 
-use foundation_publisher_silver::kind_versions_stage::{national_verdict, ChangeExplanation};
+use foundation_publisher_silver::kind_versions_stage::ChangeExplanation;
 
 use super::*;
 
@@ -37,7 +37,7 @@ pub(crate) struct DeclaredCheck {
 
 /// Every check a run of `kind` can report: the counts, the documents check where the lane's
 /// documents are checked (by the table whose renderer the run loads: the replaced one, else its
-/// own), the lane's result checks and its checks of the whole build.
+/// own) and the lane's result checks.
 ///
 /// # Errors
 /// Returns an error when the by-PNU lane contract cannot be read.
@@ -64,10 +64,6 @@ pub(crate) fn declared(kind: &KindBuild) -> anyhow::Result<Vec<DeclaredCheck>> {
         });
     }
     found.extend(kind.result_checks()?.iter().map(|check| DeclaredCheck {
-        name: check.name,
-        blocking: check.blocking,
-    }));
-    found.extend(kind.national_checks()?.iter().map(|check| DeclaredCheck {
         name: check.name,
         blocking: check.blocking,
     }));
@@ -178,67 +174,4 @@ pub(super) fn explaining(
                     .map(|input| (*input).to_owned())
                     .collect::<BTreeSet<_>>()
     })
-}
-
-/// Judges the kind's checks of the whole build over what its 시도 gathered, reports each
-/// ([`report`]) and adds it to `results`; a blocking one past its bound refuses the
-/// build, before anything is appended. A bound is the acceptance gate the check names, at its threshold
-/// for the replaced table (`acceptance-gates.contract.json`).
-///
-/// # Errors
-/// Returns the refusals, or an error when a check does not run or names a bound the contract lacks.
-pub(super) fn run_national_checks(
-    national: &[foundation_publisher_silver::kind_versions_stage::NationalCheck],
-    connection: &foundation_publisher_silver::duckdb::Connection,
-    (table, replaced): (&str, &str),
-    declared: &[DeclaredCheck],
-    results: &mut Vec<Value>,
-) -> anyhow::Result<()> {
-    if national.is_empty() {
-        return Ok(());
-    }
-    let mut refusals = Vec::new();
-    for check in national {
-        let (breaches, of): (i64, i64) = connection
-            .query_row(&check.count_sql, [], |row| Ok((row.get(0)?, row.get(1)?)))
-            .with_context(|| format!("the check {} of {table} did not run", check.name))?;
-        let (breaches, of) = (u64::try_from(breaches)?, u64::try_from(of)?);
-        let bound = check
-            .bound
-            .map(|gate| {
-                foundation_publisher_core::acceptance_gates::threshold_for(gate, replaced)
-                    .map(|bound| bound.value)
-            })
-            .transpose()?;
-        let refused = national_verdict(check, breaches, of, bound);
-        if let Some(gate) = check.bound {
-            // A check bounded by an acceptance gate is the gate's verdict on the table too.
-            foundation_publisher_core::pipes::gate_verdict(
-                gate,
-                table,
-                refused.is_none(),
-                [
-                    ("check".to_owned(), json!(check.name)),
-                    ("breaches".to_owned(), json!(breaches)),
-                    ("of".to_owned(), json!(of)),
-                    ("bound".to_owned(), json!(bound)),
-                ],
-            )?;
-        }
-        let result = json!({
-            "table": table, "check": check.name, "breaches": breaches, "of": of, "bound": bound,
-            "blocking": check.blocking, "passed": refused.is_none(),
-        });
-        report(table, declared, &result)?;
-        results.push(result);
-        if let Some(why) = refused.filter(|_| check.blocking) {
-            refusals.push(why);
-        }
-    }
-    ensure!(
-        refusals.is_empty(),
-        "{}: nothing of {table} was appended",
-        refusals.join("; ")
-    );
-    Ok(())
 }

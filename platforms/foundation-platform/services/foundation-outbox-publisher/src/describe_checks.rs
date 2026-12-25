@@ -94,14 +94,6 @@ mod tests {
                     check.name
                 );
             }
-            for check in kind.national_checks()? {
-                assert!(
-                    names.contains(&check.name),
-                    "{} lacks {}",
-                    kind.job,
-                    check.name
-                );
-            }
             let unique: std::collections::BTreeSet<&str> = names.iter().copied().collect();
             assert_eq!(
                 unique.len(),

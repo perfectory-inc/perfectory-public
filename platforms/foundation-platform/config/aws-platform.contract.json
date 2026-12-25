@@ -1468,7 +1468,7 @@
         }
       },
       "silver_unit_official_price_versions_build": {
-        "$comment": "The unit prices: each vintage the apartment prices record and this table does not, composed in DuckDB with the exclusive units as they stood at it and compared into silver.unit_official_price, oldest first. It replaced the Spark join and the one-time migration; the readers (the building panel, the unit price panel, unit_price_stage) read the contract's current rows.",
+        "$comment": "The unit prices: each vintage the apartment prices record and this table does not, composed in DuckDB with the exclusive units as they stood at it and compared into silver.unit_official_price, oldest first. It replaced the Spark join and the one-time migration; the readers (the building panel, the unit price panel) read the contract's current rows.",
         "role": "silver-unit-official-price",
         "command": "run-gold-versions",
         "size": "xlarge",
@@ -3737,7 +3737,6 @@
         "search_name_index_sync": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-23: listed for one run, started only on the coordinator's word: the chain that brings road addresses and former names back to the search (thread 3), at most 0.15 USD for its five runs together: the nationwide copy after them (479 s on 2026-12-23)" },
         "gold_public_auction_versions_build": { "scope": "whole", "jobs": ["rehearsal"], "max_cost_usd": 0.1, "approved": "coordinator 2026-12-25: the public auction's documents built twice from the same inputs, by the lane's stage and by its dataset folder, compared and nothing committed (thread 9); started only after a word to the coordinator" },
         "gold_court_auction_versions_build": { "scope": "whole", "jobs": ["rehearsal"], "max_cost_usd": 0.1, "approved": "coordinator 2026-12-25: the court auction's documents built twice from the same inputs, by the lane's stage and by its dataset folder, compared and nothing committed (thread 9); started only after a word to the coordinator" },
-        "gold_unit_price_versions_build": { "scope": "whole", "jobs": ["rehearsal"], "max_cost_usd": 0.1, "approved": "coordinator 2026-12-25: the unit prices of the smallest 시도 built twice from the same inputs, by the lane's stage and by its dataset folder, compared and nothing committed (thread 9); once, and not again on a failure without asking" },
         "legal_dong_code_current": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-18: the current 법정동 code table's first fill (thread 3), under 0.01 USD" },
         "rt_molit_real_transaction_silver": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-22: the months already loaded, read again from the same exports under the one-read-a-pass load (thread 4), before 12-28: a pass of 282 exports commits by itself and the run ends at 0.10 USD, so it is the first pass or two of January's rebuild; every month must answer changes 0 and removed 0, else January loads the old way" },
         "silver_refresh_real_estate_broker_member": { "scope": "whole", "max_cost_usd": 0.08, "approved": "coordinator 2026-12-18: one refresh (thread 3), about 0.04 USD; the ceiling is twice that" },

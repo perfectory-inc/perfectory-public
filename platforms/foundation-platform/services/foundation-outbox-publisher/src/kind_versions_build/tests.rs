@@ -97,9 +97,7 @@ fn an_explanation_is_judged_only_where_it_alone_can_explain() {
     assert!(explaining(None, &BTreeSet::new(), true).is_none());
 }
 
-/// A check of the whole build and a batch read hold only for a table committed whole (the run
-/// refuses the rest at its start), and a check's bound is an acceptance gate with a threshold for the
-/// replaced table.
+/// An explanation of a change holds only for a table committed whole (the run refuses the rest at its start).
 #[test]
 fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<()> {
     for kind in LANES {
@@ -114,10 +112,7 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
                     ..
                 }
         );
-        let national = stage.national_checks();
         if per_sido_commits {
-            assert!(national.is_empty(), "{}", kind.table);
-            assert!(stage.batch_input().is_none(), "{}", kind.table);
             assert!(stage.change_explanation().is_none(), "{}", kind.table);
         } else {
             // W143: a table committed whole holds every 시도's staged files on the task's disk until
@@ -126,9 +121,7 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
             // whole, or a kind that places its national inputs itself: a run of one 시도 would
             // read them all.
             assert!(
-                !national.is_empty()
-                    || stage.batch_input().is_some()
-                    || stage.change_explanation().is_some()
+                stage.change_explanation().is_some()
                     || stage.whole_table_inputs() == stage.inputs()
                     || stage.row_sets().iter().any(|set| set.prepared.is_some()),
                 "{} is committed whole with nothing that judges every 시도 together: it commits a \
@@ -146,18 +139,6 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
                 "{} explains a move a partial run never sees",
                 kind.table
             );
-        }
-        for gate in national.iter().filter_map(|check| check.bound) {
-            assert!(
-                foundation_publisher_core::acceptance_gates::threshold_for(gate, kind.replaced)
-                    .is_ok(),
-                "{} names the acceptance gate {gate}, which declares no threshold for {}",
-                kind.table,
-                kind.replaced
-            );
-        }
-        if let Some(batch) = stage.batch_input() {
-            assert!(stage.inputs().contains(&batch.input), "{}", kind.table);
         }
         // A ranged read has no spool a partial run could compare: its input is whole-table.
         for read in stage.ranged_reads() {
@@ -180,6 +161,47 @@ fn a_sido_s_range_bounds_its_keys_and_the_last_one_is_open() -> anyhow::Result<(
     for bad in ["4", "411", "4'", "+1"] {
         assert!(sido_range(bad).is_err(), "{bad} was taken");
     }
+    Ok(())
+}
+
+/// The whole table's commit, as a 시도's: a new reference date on most of its documents is no unexplained change, and a
+/// change of what most of them say of the same date is refused. What the code explains is never counted.
+#[test]
+fn a_table_committed_whole_admits_a_new_reference_date_alone() -> anyhow::Result<()> {
+    let base = versions::Base {
+        snapshot_id: 1,
+        version_seq: 1,
+        pins: BTreeMap::new(),
+        currents: BTreeMap::new(),
+        code_version: "1".to_owned(),
+        served_edition: None,
+        current_records: 100,
+        fingerprint: (0, 0),
+    };
+    let bounds = |explained: Option<&str>, advanced: &dyn Fn() -> anyhow::Result<u64>| {
+        whole_table_bounds(
+            "gold.unit_official_price",
+            Some(&base),
+            (100, 90),
+            0.01,
+            None,
+            || Ok(explained.map(str::to_owned)),
+            advanced,
+        )
+    };
+    assert_eq!(bounds(None, &|| Ok(90))?, None);
+    let refused = bounds(None, &|| Ok(0)).err().map(|why| why.to_string());
+    assert!(
+        refused
+            .as_ref()
+            .is_some_and(|why| why.contains("90 of gold.unit_official_price's 100 current rows")),
+        "{refused:?}"
+    );
+    let uncounted = || anyhow::bail!("counted");
+    assert_eq!(
+        bounds(Some("the code"), &uncounted)?.as_deref(),
+        Some("the code")
+    );
     Ok(())
 }
 
@@ -232,17 +254,6 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
             "{COVERAGE_GATE} on {}",
             kind.table
         );
-    }
-    for kind in LANES {
-        for check in kind.national_checks()? {
-            if let Some(gate) = check.bound {
-                assert!(
-                    judges(gate, kind.table)?,
-                    "{gate} does not name {}",
-                    kind.table
-                );
-            }
-        }
     }
     Ok(())
 }
