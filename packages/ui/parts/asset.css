@@ -1,0 +1,37 @@
+.asset {
+  display: inline-flex;
+  width: var(--control-xl);
+  height: var(--control-xl);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-full);
+  animation: asset-in var(--motion-small);
+}
+
+.asset--color-blue {
+  background-color: var(--bg-brand-weak);
+  color: var(--fg-brand);
+}
+
+.asset--color-red {
+  background-color: var(--bg-danger-weak);
+  color: var(--fg-danger);
+}
+
+.asset--color-grey {
+  background-color: var(--bg-neutral);
+  color: var(--fg-secondary);
+}
+
+@keyframes asset-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { usePresence } from "motion/react";
 import { BottomSheet as Base, type BottomSheetElement } from "pure-web-bottom-sheet/react";
 import {
   type CSSProperties,
@@ -27,7 +28,8 @@ type WindowShape = {
 };
 
 type StopsShape = {
-  open: boolean;
+  /** `Panel` 처럼 `AnimatePresence` 안에서는 주지 않는다. */
+  open?: boolean;
   /** 끝까지 내리면 부른다. 없으면 가장 낮은 자리 밑으로 내려가지 않는다. */
   onClose?: () => void;
   /** `Panel` 하나. */
@@ -98,14 +100,38 @@ function Back({ close }: { close: () => void }) {
 
 const TYPED = "textarea, input:not([type=radio], [type=checkbox], [type=file], [type=range])";
 
-function Stops({ open, onClose, children, stops, at, onStop, room = 12, onTabBar }: StopsShape) {
+function Stops({
+  open: wanted = true,
+  onClose,
+  children,
+  stops,
+  at,
+  onStop,
+  room = 12,
+  onTabBar,
+}: StopsShape) {
   const sheet = useRef<BottomSheetElement>(null);
   const [first] = useState(at);
+  const [here, gone] = usePresence();
+  const open = wanted && here;
   /** 브라우저가 멈췄다고 알린 자리. 아직 한 번도 서지 않았으면 없다. */
   const stood = useRef<number>(undefined);
   const top = stops.length;
 
   useEffect(watchKeyboard, []);
+  useEffect(() => {
+    if (here) return;
+    let back = false;
+    // 판은 웹 컴포넌트 안에서 움직인다. 그 끝은 밖으로 알려지지 않는다.
+    const moves = sheet.current?.shadowRoot?.getAnimations() ?? [];
+    const slides = moves.filter((move) => move instanceof CSSTransition);
+    Promise.allSettled(slides.map((slide) => slide.finished)).then(() => {
+      if (!back) gone();
+    });
+    return () => {
+      back = true;
+    };
+  }, [here, gone]);
   useEffect(() => {
     if (!open || stood.current === undefined || stood.current === at) return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;

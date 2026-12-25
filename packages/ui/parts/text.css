@@ -92,6 +92,13 @@
   white-space: nowrap;
 }
 
+.text--one-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .text--lines {
   white-space: pre-wrap;
 }
