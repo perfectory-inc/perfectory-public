@@ -8,7 +8,7 @@ import {
 	type StaffClaimRow,
 	type StaffMembership,
 } from "../api/client";
-import type { Tone } from "./operations";
+import type { Tone } from "./documents";
 
 type Choice = StaffClaim["refusal_choices"][number];
 type Represents = StaffClaim["representatives"][number]["still_represents"];

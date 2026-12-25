@@ -6,22 +6,22 @@ describe("routes", () => {
   it("sends the old 운영 현황 and 데이터 카탈로그 addresses to the 데이터 흐름 screen", () => {
     expect(movedTo("/operations")).toBe("/flow");
     expect(movedTo("/catalog")).toBe("/flow/catalog");
-    expect(resolveRoute("/operations")).toEqual({ page: "flow", tab: "freshness", focus: null });
+    expect(resolveRoute("/operations")).toEqual({ page: "flow", tab: "status", focus: null });
     expect(resolveRoute("/catalog")).toEqual({ page: "flow", tab: "catalog", focus: null });
     expect(movedTo("/flow")).toBeNull();
   });
 
-  it("keeps collection freshness and the catalog search reachable from the flow screen", () => {
+  it("keeps the data status and the catalog search reachable from the flow screen", () => {
     // A lane's runs and checks are Dagster's own screen; the catalog search opens an entity's detail and lineage.
-    expect(FLOW_TABS.map((tab) => tab.id)).toEqual(["freshness", "catalog"]);
+    expect(FLOW_TABS.map((tab) => tab.id)).toEqual(["status", "catalog"]);
     for (const tab of FLOW_TABS) expect(resolveRoute(`/flow/${tab.id}`)).toEqual({ page: "flow", tab: tab.id, focus: null });
-    expect(resolveRoute("/flow/unknown")).toEqual({ page: "flow", tab: "freshness", focus: null });
+    expect(resolveRoute("/flow/unknown")).toEqual({ page: "flow", tab: "status", focus: null });
   });
 
   it("opens the panel a link names", () => {
     expect(resolveRoute("/flow?node=silver-synthetic-table")).toEqual({
       page: "flow",
-      tab: "freshness",
+      tab: "status",
       focus: { kind: "dataset", id: "silver-synthetic-table" },
     });
     expect(resolveRoute("/flow/catalog?lane=gold_synthetic")).toEqual({
@@ -37,7 +37,7 @@ describe("routes", () => {
     for (const focus of [{ kind: "dataset", id: "a b&c" }, { kind: "lane", id: "load" }] as const) {
       expect(resolveRoute(flowHref("catalog", focus).slice(1))).toEqual({ page: "flow", tab: "catalog", focus });
     }
-    expect(resolveRoute(flowHref("freshness").slice(1))).toEqual({ page: "flow", tab: "freshness", focus: null });
+    expect(resolveRoute(flowHref("status").slice(1))).toEqual({ page: "flow", tab: "status", focus: null });
   });
 
   it("has one menu for the flow and none for the moved pages", () => {
