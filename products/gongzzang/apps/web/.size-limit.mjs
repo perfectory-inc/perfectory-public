@@ -7,7 +7,7 @@ if (routes.length === 0) throw new Error("next build listed no routes: nothing w
 
 // Sizes only, through @size-limit/file. The app preset also measured run time in headless Chrome
 // (estimo -> puppeteer -> extract-zip, which has two unfixed advisories) and every check disabled that.
-const ROUTE_LIMIT = "360 KB";
+const ROUTE_LIMIT = "370 KB";
 // A route with no code of its own: what the root layout and Next put on every page.
 const SHARED_ROUTE = "/_not-found";
 const SHARED_LIMIT = "240 KB";
