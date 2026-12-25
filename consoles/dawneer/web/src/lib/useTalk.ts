@@ -21,7 +21,7 @@ const together = (some: ConversationMessage[], more: ConversationMessage[]) =>
 /** `messages` without what those of `numbers` said: one already here may have been taken back since. */
 const takenBack = (messages: ConversationMessage[], numbers: number[]) =>
   messages.map((message) =>
-    message.unsent || !numbers.includes(message.number) ? message : { ...message, text: "", photos: [], visit: null, unsent: true },
+    message.unsent || !numbers.includes(message.number) ? message : { ...message, text: "", photos: [], visit: null, listing: null, reply_to: null, unsent: true },
   );
 
 /** One conversation as it goes on: only what is new is asked, every 5 seconds while the tab is seen. */
