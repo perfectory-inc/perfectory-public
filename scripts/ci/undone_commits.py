@@ -117,6 +117,12 @@ def main() -> int:
             if is_named(sha, subject, named) or subject.startswith('Revert "'):
                 continue
             sections = [f"diff --git {s.rstrip(chr(10))}\n" for s in ("\n" + patch).split("\ndiff --git ")[1:]]
+            # An undone hunk leaves a line it added among the change's deleted ones, or one it deleted among the added:
+            # git apply (a process each, 0.4 s on Windows) is asked only about files where one does.
+            sections = [s for s in sections if any(
+                add & changed[path][1] or gone & changed[path][0] for path, (add, gone) in lines(s).items() if path in changed)]
+            if not sections:
+                continue
             forward = applies(sections, indexes["head"], reverse=False)
             if not forward:
                 continue
