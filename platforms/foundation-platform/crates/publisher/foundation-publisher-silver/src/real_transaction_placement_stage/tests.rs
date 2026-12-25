@@ -172,7 +172,8 @@ pub fn inputs(
          CREATE TABLE titles (pnu VARCHAR, approval_year INTEGER, floor_area_m2 DOUBLE); \
          CREATE TABLE sub_parcels (mgmt_key VARCHAR, pnu VARCHAR, sub_pnu VARCHAR); \
          CREATE TABLE permits (mgmt_key VARCHAR, pnu VARCHAR, cmplx_nm VARCHAR); \
-         CREATE TABLE ownership (pnu VARCHAR, ownership_changed_on VARCHAR, ownership_change_reason VARCHAR); \
+         CREATE TABLE ownership (pnu VARCHAR, ownership_changed_on VARCHAR, ownership_change_reason VARCHAR, \
+           data_reference_date VARCHAR); \
          INSERT INTO ownership {ownership}; \
          CREATE TABLE lineage (predecessor_pnu VARCHAR, successor_pnu VARCHAR, relation VARCHAR, grade VARCHAR, \
            evidence_kind VARCHAR, evidence_ref VARCHAR);",
@@ -189,7 +190,7 @@ pub fn inputs(
         ownership = values(
             ownership
                 .iter()
-                .map(|(p, on, why)| format!("('{p}', '{on}', '{why}')"))
+                .map(|(p, on, why)| format!("('{p}', '{on}', '{why}', '2099-12-31')"))
                 .collect(),
             "SELECT * FROM ownership"
         ),
@@ -321,7 +322,7 @@ fn a_masked_lot_is_linked_to_the_parcel_its_weights_single_out() -> anyhow::Resu
 #[test]
 fn a_band_its_truths_left_unmeasured_links_nothing_and_says_so() -> anyhow::Result<()> {
     // The training's rule: the 0.9..1 band's two truths disagree, so it
-    // carries no accuracy. 300 (p about 0.9999) is listed as a candidate whose accuracy is unmeasured.
+    // carries no accuracy. 300 (p about 0.9999) is the one candidate, an estimate whose accuracy is unmeasured.
     let (pick, other) = (pnu(OTHER, 300, 0), pnu(OTHER, 301, 0));
     let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
     let land = [
@@ -336,22 +337,23 @@ fn a_band_its_truths_left_unmeasured_links_nothing_and_says_so() -> anyhow::Resu
     place(&connection, &inference)?;
     let rows: Vec<(String, String, Option<f64>, String, bool)> = connection
         .prepare(
-            "SELECT pnu, place_tier, place_accuracy, place_accuracy_state, place_probability > 0.99 FROM placed \
+            "SELECT pnu, place_tier, place_accuracy, place_accuracy_state, \
+             place_probability > 0.99 AND place_candidate_count = 1 FROM placed \
              WHERE place_tier IS NOT NULL ORDER BY pnu",
         )?
         .query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
         })?
         .collect::<Result<_, _>>()?;
     assert_eq!(
         rows,
-        [(
-            pick,
-            CANDIDATE.to_owned(),
-            None,
-            UNMEASURED.to_owned(),
-            true
-        )]
+        [(pick, SOLE.to_owned(), None, UNMEASURED.to_owned(), true)]
     );
     Ok(())
 }
@@ -503,30 +505,33 @@ fn a_deal_no_candidate_links_lists_its_candidates_with_their_accuracy() -> anyho
 
 #[test]
 fn a_candidate_the_records_contradict_is_not_listed() -> anyhow::Result<()> {
-    // One parcel has the deal's area and kept its owner; the other was sold in time and has another
-    // area. The deal is on neither. Without the first one's owner on record, it is listed.
+    // One parcel has the deal's area and kept its owner; the other was sold in time and is 1% off
+    // the area. The deal is on neither.
     let (sized, sold) = (pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
     let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
     let land = [
         (sized.clone(), "공장용지", 800.0),
-        (sold.clone(), "공장용지", 500.0),
+        (sold.clone(), "공장용지", 792.0),
     ];
-    let kept_owner = (sized.clone(), "2090-01-01", "소유권이전");
-    let ownership = [
-        (sold.clone(), "2098-05-01", "소유권이전"),
-        (pnu(OTHER, 999, 0), "2098-12-01", "소유권이전"),
-        kept_owner,
-    ];
-    let parcels = [sized.clone(), sold];
-    let connection = inputs(&deals, &[], &parcels, &land, &ownership)?;
-    place(&connection, &inference(true))?;
-    assert!(scored(&connection)?.is_empty());
-    let connection = inputs(&deals, &[], &parcels, &land, &ownership[..2])?;
-    place(&connection, &inference(true))?;
-    assert_eq!(
-        scored(&connection)?,
-        [("m-1".to_owned(), sized, CANDIDATE.to_owned(), 0.4, None)]
-    );
+    let parcels = [sized.clone(), sold.clone()];
+    let of = |owner_changed: &str, known_until: &str| -> anyhow::Result<Vec<Scored>> {
+        let ownership = [
+            (sold.clone(), "2098-05-01", "소유권이전"),
+            (sized.clone(), owner_changed, "주소변경"),
+        ];
+        let connection = inputs(&deals, &[], &parcels, &land, &ownership)?;
+        connection.execute_batch(&format!(
+            "UPDATE ownership SET data_reference_date = '{known_until}';"
+        ))?;
+        place(&connection, &inference(true))?;
+        scored(&connection)
+    };
+    assert!(of("2090-01-01", "2099-12-31")?.is_empty());
+    let listed = [("m-1".to_owned(), sized.clone(), SOLE.to_owned(), 0.4, None)];
+    // The register is of a day the sale may not have reached yet.
+    assert_eq!(of("2090-01-01", "2098-12-31")?, listed);
+    // A later change of the owner's row stands over the sale's.
+    assert_eq!(of("2099-10-01", "2099-12-31")?, listed);
     Ok(())
 }
 

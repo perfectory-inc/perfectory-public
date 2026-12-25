@@ -10,7 +10,8 @@
 //! deal's probabilities are normalised over its candidates. The best candidate is linked when the
 //! band of its probability measured a precision whose Wilson low end reaches `precision_bar`
 //! (coordinator 2026-12-18: the band's measurement decides, not a probability per dataset);
-//! otherwise the candidates at or over `candidate_floor` are listed. Every row carries the precision
+//! otherwise the candidates at or over `candidate_floor` nothing on record contradicts are listed, and
+//! one that is alone and likely is the deal's `sole` one. Every row carries the precision
 //! its band measured, or that the band is unmeasured (its two truths disagree, the training's
 //! `band_of`), which the API serves.
 
@@ -26,7 +27,10 @@ use super::LOT_BIN;
 pub const SCORED_GRADE: &str = "inferred_score";
 /// A linked deal's tier: its best candidate's band measured `precision_bar` at its Wilson low end.
 pub const LINKED: &str = "linked";
-/// A listed candidate's tier: the deal's best candidate's band did not.
+/// The one candidate of a deal its band does not link: no other is listed, its area is the deal's and
+/// it is as likely as not. An estimate, counted as the parcel's deal.
+pub const SOLE: &str = "sole";
+/// A listed candidate's tier otherwise: the deal may be on it, and is counted on none.
 pub const CANDIDATE: &str = "candidate";
 /// A scored row's `place_accuracy_state`: its band measured the `place_accuracy` it carries.
 pub const MEASURED: &str = "measured";
@@ -54,8 +58,12 @@ const RIGHT_COLUMNS: [&str; 8] = [
     "floor_sum",
 ];
 
-/// The share of its own area by which a listed candidate may differ from the deal's reported area.
+/// The m² a listed candidate's area may differ from the deal's by: the models' own exact match. The
+/// training found nearly no true parcel between it and 5%, so a near area is another parcel's.
 const AREA_APART: &str = "0.05";
+/// The days after a deal by which its sale is registered: the longest the models count as its sale
+/// (over nine in ten come within 120).
+const REGISTERED_WITHIN_DAYS: u32 = 400;
 
 /// One level of a comparison: its SQL and its weight, log2(m/u) (0 for a null level).
 #[derive(Debug, Clone, PartialEq)]
@@ -369,7 +377,7 @@ WHERE v.valid_from < v.valid_to;
 ///
 /// Reads `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`, `erased_at`), `land` (`pnu`,
 /// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `ownership` (`pnu`,
-/// `ownership_changed_on`, `ownership_change_reason`), `titles` (`pnu`, `approval_year`,
+/// `ownership_changed_on`, `ownership_change_reason`, `data_reference_date`), `titles` (`pnu`, `approval_year`,
 /// `floor_area_m2`: the main buildings'), `sub_parcels` and `crosswalk`.
 #[must_use]
 pub fn candidates_sql(scoring: &Scoring) -> String {
@@ -402,9 +410,12 @@ pub fn candidates_sql(scoring: &Scoring) -> String {
   SELECT pnu, list(DISTINCT TRY_CAST(ownership_changed_on AS DATE)) AS sold_on FROM ownership
   WHERE ownership_change_reason IN ({causes}) AND TRY_CAST(ownership_changed_on AS DATE) IS NOT NULL
   GROUP BY pnu;
--- The newest day its owner changed, for any reason: the register keeps no older sale under a later change.
+-- The newest day its owner changed, for any reason (the register keeps no older sale under a later change),
+-- and the day the register is of for this parcel: an edition holds some parcels only.
 CREATE OR REPLACE TABLE score_owner_changed AS
-  SELECT pnu, max(TRY_CAST(ownership_changed_on AS DATE)) AS last_change FROM ownership GROUP BY pnu;
+  SELECT pnu, max(TRY_CAST(ownership_changed_on AS DATE)) AS last_change,
+         max(TRY_CAST(data_reference_date AS DATE)) AS known_until
+  FROM ownership GROUP BY pnu;
 -- As the models were trained: every main title's year and floor area, nulls kept.
 CREATE OR REPLACE TABLE score_titles AS
   SELECT pnu, list(DISTINCT TRY_CAST(approval_year AS INTEGER)) AS years, list(floor_area_m2) AS floors,
@@ -532,11 +543,13 @@ pub fn pairs_sql() -> String {
 /// `score_candidates`: a row per (deal, parcel), the candidate of the higher probability where two
 /// name one parcel: `row_id`, `pnu`, `place_lots` (a bundle's parcels, else NULL),
 /// `place_identity_grade`, `place_tier`, `place_accuracy`, `place_accuracy_state`, `place_area_as_of`,
-/// `place_zone_as_of`, `place_probability` (its share of the deal, which no measurement backs:
+/// `place_zone_as_of`, `place_candidate_count` (the deal's candidates nothing contradicts, those over
+/// `max_candidates` too; a bundle is one), `place_probability` (its share of the deal, which no measurement backs:
 /// evidence for a count, never an accuracy).
 ///
 /// A candidate that is not linked is listed only where nothing on record contradicts it: its area
-/// is the deal's within [`AREA_APART`], and an owner of it changed since the deal. The probability
+/// is the deal's within [`AREA_APART`] or one of the two is not known, and its owner changed since the
+/// deal or the register is of a day too soon after it to say. The probability
 /// alone lists a parcel of another area whose building year or sale day happens to agree, and where
 /// the two disagree on the parcel the deal is on neither.
 #[must_use]
@@ -552,9 +565,7 @@ pub fn scored_sql(scoring: &Scoring, model: &Model) -> String {
         "{pairs}
 weighed AS (
   SELECT row_id, candidate, lots, area_as_of, zone_as_of,
-       coalesce(abs(area_l - area_r) <= {AREA_APART} * area_r, true) AS _area_fits,
-       -- The day an owner has changed since, if the register covers the days a sale is registered in.
-       CASE WHEN deal_date_l + 120 <= owner_file_end_r THEN deal_date_l - 60 END AS _changed_since,
+       abs(area_l - area_r) < {AREA_APART} AS _area_fits, deal_date_l AS _deal,
        {weight} AS _w
   FROM pairs
 ),
@@ -576,21 +587,29 @@ best AS (
 kept AS (
   SELECT s.*, b._linked FROM scored s JOIN best b USING (row_id)
   WHERE (b._linked AND s._rank = 1)
-     OR (NOT b._linked AND s._p >= {listed:?} AND s._rank <= {most} AND s._area_fits)
+     OR (NOT b._linked AND s._p >= {listed:?} AND coalesce(s._area_fits, true))
 ),
-unnested AS (
-  SELECT k.*, o.last_change FROM (SELECT *, unnest(lots) AS pnu FROM kept) k
-  LEFT JOIN score_owner_changed o USING (pnu)
-  QUALIFY _linked OR coalesce(max(o.last_change) OVER (PARTITION BY row_id, candidate) >= _changed_since, true)
+-- A candidate every parcel of which kept its owner from before the deal is not where it was.
+changed AS (
+  SELECT k.* FROM (SELECT *, unnest(lots) AS pnu FROM kept) k LEFT JOIN score_owner_changed o USING (pnu)
+  QUALIFY _linked OR NOT bool_and(coalesce(
+    o.last_change < _deal - 60 AND _deal + {REGISTERED_WITHIN_DAYS} <= o.known_until, false))
+    OVER (PARTITION BY row_id, candidate)
+),
+counted AS (
+  SELECT *, count(DISTINCT candidate) OVER (PARTITION BY row_id) AS _candidates,
+         dense_rank() OVER (PARTITION BY row_id ORDER BY _rank) AS _place
+  FROM changed
 )
 SELECT row_id, pnu, CASE WHEN len(lots) > 1 THEN lots END AS place_lots,
        '{SCORED_GRADE}' AS place_identity_grade,
-       CASE WHEN _linked THEN '{LINKED}' ELSE '{CANDIDATE}' END AS place_tier,
+       CASE WHEN _linked THEN '{LINKED}'
+            WHEN _candidates = 1 AND _area_fits AND _p >= 0.5 THEN '{SOLE}' ELSE '{CANDIDATE}' END AS place_tier,
        _accuracy AS place_accuracy,
        CASE WHEN _accuracy IS NULL THEN '{UNMEASURED}' ELSE '{MEASURED}' END AS place_accuracy_state,
        area_as_of AS place_area_as_of, zone_as_of AS place_zone_as_of,
-       round(_p, 4) AS place_probability
-FROM unnested
+       _candidates AS place_candidate_count, round(_p, 4) AS place_probability
+FROM counted WHERE _place <= {most}
 QUALIFY row_number() OVER (PARTITION BY row_id, pnu ORDER BY _p DESC, candidate) = 1",
         floor = scoring.min_pair_weight,
         bar = scoring.precision_bar,
