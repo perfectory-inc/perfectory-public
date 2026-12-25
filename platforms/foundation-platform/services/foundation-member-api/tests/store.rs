@@ -260,11 +260,12 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         let tell = |kind: String| {
             sqlx::query(
                 "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-                 VALUES ($1, $2, $3, 'listing', 'lst_synthetic_1') ON CONFLICT DO NOTHING",
+                 VALUES ($1, $2, $3, 'listing', $4) ON CONFLICT DO NOTHING",
             )
             .bind(Uuid::now_v7())
             .bind(owner)
             .bind(kind)
+            .bind(Uuid::from_u128(1).to_string())
             .execute(&pool)
         };
         let schema = schema()?;
@@ -274,7 +275,13 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         for kind in kinds {
             tell(kind.as_str().ok_or("not a string")?.to_owned()).await?;
         }
-        let told = i64::try_from(kinds.len())?;
+        // Of a conversation that is not theirs they are shown none.
+        let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM member.notification WHERE member_id = $1")
+            .bind(owner)
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(kept, i64::try_from(kinds.len())?);
+        let told = kept - 1;
         assert_eq!(queries.unread(&pool, owner).await?, told);
         let all = queries.notifications(&pool, owner, false, 50).await?;
         let all = all.as_array().ok_or("not a list")?;
@@ -289,7 +296,7 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         let unread = queries.notifications(&pool, owner, true, 50).await?;
         assert_eq!(unread.as_array().map(Vec::len).map(i64::try_from).transpose()?, Some(told - 1));
         assert_eq!(queries.read_all(&pool, owner, Some("listing_approved")).await?, 1);
-        assert_eq!(i64::try_from(queries.read_all(&pool, owner, None).await?)?, told - 2);
+        assert_eq!(i64::try_from(queries.read_all(&pool, owner, None).await?)?, kept - 2);
         assert_eq!(queries.read_all(&pool, owner, None).await?, 0);
         assert_eq!(queries.unread(&pool, owner).await?, 0);
         assert_eq!(queries.notifications(&pool, owner, false, 2).await?.as_array().map(Vec::len), Some(2));
