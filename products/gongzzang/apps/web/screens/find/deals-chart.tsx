@@ -174,7 +174,8 @@ export function DealsChart({
     official: basis === "land" ? officialOf(own?.official) : [],
   };
   const ats = [...all.line, ...all.official, ...all.dots].map(({ at }) => Math.ceil(at - 0.5));
-  const [first, to] = [Math.min(...ats), Math.max(...ats)];
+  // 거래가 없던 해도 공개된 첫 해부터 0건으로 보인다.
+  const [first, to] = [Math.min(OPENED, ...ats), Math.max(...ats)];
   const long = to - first >= Number(PERIODS[0]);
   const from = period === "all" ? first : Math.max(first, to - Number(period) + 1);
   const shown = <One extends Point>(of: One[]) => of.filter(({ at }) => at >= from - 0.5);

@@ -105,6 +105,22 @@ describe("a parcel's deals", () => {
     expect(screen.queryByText(/이 땅일 수도 있는/)).toBeNull();
   });
 
+  it("counts a masked lot that could be no other parcel, and says a 토지 deal's accuracy is not measured", () => {
+    trades([
+      {
+        ...masked,
+        dataset_slug: "real_transaction_land_trade",
+        place_identity_grade: "inferred_score",
+        place_tier: "sole",
+        place_accuracy: null,
+      },
+    ]);
+    expect(screen.getByText("이 땅의 거래 1건")).toBeVisible();
+    expect(screen.getByText("위치 추정")).toBeVisible();
+    expect(screen.getByText("토지 거래는 얼마나 맞는지 아직 재지 못했어요.")).toBeVisible();
+    expect(screen.queryByText(/이 땅일 수도 있는/)).toBeNull();
+  });
+
   it("does not call a masked lot that may be another parcel's this parcel's", () => {
     trades([
       { ...masked, place_identity_grade: "inferred_same_main_lot_group" },
