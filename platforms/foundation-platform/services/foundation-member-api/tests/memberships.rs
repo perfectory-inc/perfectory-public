@@ -172,6 +172,17 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         let word = |division: &str, role: &str| json!({ "division": division, "role": role });
         let (theirs, assists) = (word("공인중개사", "broker"), word("중개보조원", "assistant"));
         assert_eq!(on_roster, [&word("공인중개사", "representative"), &theirs, &assists, &Value::Null]);
+        // Whoever is there reads who the others are, and no more of them; no one else does.
+        let colleagues = format!("/v1/organizations/{organization}/colleagues");
+        let one = |id: Uuid, name: &str, role: &str| json!({ "member_id": id, "name": name, "role": role });
+        let everyone = json!([
+            one(head_id, HEAD, "representative"),
+            one(broker_id, BROKER, "broker"),
+            one(assistant_id, ASSISTANT, "assistant"),
+            one(stranger_id, "합성 아무개", "assistant"),
+        ]);
+        assert_eq!(rig.get(&assistant, &colleagues).await?, (200, everyone));
+        assert_eq!(refused(&rig.get(&unnamed, &colleagues).await?), (403, "not_representative"));
         for (who, whose, role, answer) in [
             (&broker, stranger_id, "broker", (403, "not_representative")),
             (&head, stranger_id, "representative", (422, "role_not_given")),
@@ -194,6 +205,7 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
             let path = format!("{people}/{whose}");
             assert_eq!(ask(&rig.app, Method::DELETE, &path, who, None).await?.0, answer);
         }
+        assert_eq!(refused(&rig.get(&assistant, &colleagues).await?), (403, "not_representative"));
         let (_, gone) = rig.get(&assistant, "/v1/me/memberships").await?;
         assert_eq!(gone, json!([]));
         let again = rig.post(&assistant, &join(&now), nothing).await?;
