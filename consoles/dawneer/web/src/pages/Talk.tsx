@@ -9,6 +9,7 @@ import { useTalk } from "../lib/useTalk";
 import { Failed } from "../parts/Failed";
 import { TalkBox } from "../parts/TalkBox";
 import { Section } from "./Section";
+import { useVisits } from "./TalkVisits";
 
 /** A conversation and, for who `acts`, the field that writes in it. */
 export function Talk({
@@ -29,6 +30,7 @@ export function Talk({
   const [asked, setAsked] = useState<number>();
   const refused = talk.error && talkRefused(talk.error);
   const state = talk.data?.state;
+  const visits = useVisits(client, id, talk.data?.visits ?? [], messages, acts && state === "open", talk.refetch);
   return (
     <Section title={title} note="회원에게는 중개법인 이름과 답한 사람의 이름이 보입니다. 대화를 볼 때마다 누가 보았는지 기록이 남습니다.">
       {refused ? (
@@ -46,16 +48,22 @@ export function Talk({
                 outgoing,
                 idOf,
                 (photo, size) => client.conversationPhoto(id, photo, size),
-                (message) =>
-                  acts && mayTakeBack(message)
-                    ? [{ label: "지우기", icon: "trash", danger: true, onPress: () => setAsked(message.number) }]
-                    : [],
+                {
+                  actsOf: (message) =>
+                    acts && mayTakeBack(message)
+                      ? [{ label: "지우기", icon: "trash", danger: true, onPress: () => setAsked(message.number) }]
+                      : [],
+                  cardOf: visits.cardOf,
+                  who,
+                },
               )}
               onResend={resend}
               earlier={earlier}
+              about={visits.ahead}
               none="아직 주고받은 글이 없습니다."
             />
           </TalkBox>
+          {visits.dialogs}
           <ActDialog
             open={asked !== undefined}
             onClose={() => setAsked(undefined)}
@@ -65,7 +73,8 @@ export function Talk({
             effects={[
               "상대에게도 보이지 않습니다. 되돌릴 수 없습니다.",
               "지운 글도 30일 동안은 상대가 신고하면 직원이 볼 수 있습니다.",
-            ]}
+              messages.find(({ number }) => number === asked)?.visit && "이 글로 제안한 방문 약속도 취소됩니다.",
+            ].filter(Boolean)}
             onConfirm={async () => asked !== undefined && takeBack(asked)}
             refusal={talkRefusal}
           />
@@ -83,6 +92,7 @@ export function Talk({
                 value={text}
                 onChange={setText}
                 maxLength={5000}
+                more={visits.more}
                 onSend={() => {
                   send(text.trim());
                   setText("");

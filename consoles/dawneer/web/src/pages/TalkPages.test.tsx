@@ -17,7 +17,10 @@ import {
 import { Talk } from "./Talk";
 import { TalkPage, TalksPage } from "./TalkPages";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const ME: SessionInfo = {
@@ -80,7 +83,7 @@ function show(screenOf: (client: DawneerClient) => ReactNode, client: Partial<Re
 const talk = (client: Partial<Record<keyof DawneerClient, unknown>>, acts = true) =>
   show((c) => <Talk client={c} id={id(70)} title="회원과의 대화" who="의뢰한 회원" acts={acts} />, client);
 const field = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "보낼 글" });
-const log = () => screen.getByRole("log").textContent ?? "";
+const log = () => screen.getByRole("log", { name: /대화$/ }).textContent ?? "";
 const send = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
   await user.type(await field(), text);
   await user.click(screen.getByRole("button", { name: "보내기" }));
@@ -180,10 +183,70 @@ it("offers nobody who only watches to take a message back, and says in words a m
       { ...message(3, ""), listing: { listing_id: id(2), address: null, category: "factory", photo: null, published: false } },
     ]);
   talk({ conversationMessages }, false);
-  await waitFor(() => expect(log()).toContain("방문 약속 제안: 2026. 12. 28. 오후 2:00 · 합성: 정문 앞"));
+  await waitFor(() => expect(log()).toContain("2026. 12. 28. 오후 2:00합성: 정문 앞"));
   expect(log()).toContain("방문 약속 수락: 2026. 12. 28. 오후 2:00");
   expect(log()).toContain("매물: 주소 모름 공장");
   expect(screen.queryByRole("button", { name: /이 글에서 할 일/ })).toBeNull();
+});
+
+const soon = new Date(Date.now() + 3 * 86_400_000).toISOString();
+const proposal = (number: number, place: string, mine = false): ConversationMessage => ({
+  ...message(number, place, mine),
+  visit: { number, starts_at: soon, step: "proposed" },
+});
+const visitOf = (number: number, state: "proposed" | "agreed" | "cancelled" | "changed") => ({ number, starts_at: soon, state });
+
+it("lets staff accept the other side's visit, which then stands above the conversation until it is called off", async () => {
+  let state: "proposed" | "agreed" | "cancelled" = "proposed";
+  const conversationMessages = async () => page([proposal(1, "합성: 정문 앞")], { visits: [visitOf(1, state)] });
+  const answerVisit = vi.fn(async (_id: string, _number: number, answer: string) => {
+    state = answer === "agree" ? "agreed" : "cancelled";
+  });
+  const { user } = talk({ conversationMessages, answerVisit });
+  expect(await screen.findByRole("button", { name: "거절" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "수락" }));
+  expect(answerVisit).toHaveBeenLastCalledWith(id(70), 1, "agree");
+  expect(await screen.findByText(/^방문 약속: /)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "수락" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "약속 취소" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "약속 취소" }));
+  await waitFor(() => expect(screen.queryByText(/^방문 약속: /)).toBeNull());
+  expect(answerVisit).toHaveBeenLastCalledWith(id(70), 1, "cancel");
+  expect(log()).toContain("취소됨");
+});
+
+it("offers no answer to one's own side's proposal but to call it off, and none at all to who only watches", async () => {
+  const conversationMessages = async () => page([proposal(1, "합성: 정문 앞", true)], { visits: [visitOf(1, "proposed")] });
+  talk({ conversationMessages });
+  expect(await screen.findByRole("button", { name: "제안 취소" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "수락" })).toBeNull();
+  cleanup();
+  talk({ conversationMessages }, false);
+  await screen.findByText("합성: 정문 앞");
+  expect(screen.queryByRole("button", { name: "제안 취소" })).toBeNull();
+});
+
+it("proposes a visit once a day, a time and a place are written", async () => {
+  vi.setSystemTime("2026-12-10T03:00:00Z");
+  const proposeVisit = vi.fn(async () => {});
+  const { user } = talk({ conversationMessages: async () => page([message(1, "안녕하세요")]), proposeVisit });
+  await user.click(await screen.findByRole("button", { name: "더 보내기" }));
+  await user.click(await screen.findByRole("menuitem", { name: "방문 약속 제안" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  await user.click(dialog.getByRole("button", { name: "제안하기" }));
+  expect(proposeVisit).not.toHaveBeenCalled();
+  await user.click(within(dialog.getByRole("group", { name: "날짜" })).getByRole("button"));
+  await user.click(await screen.findByRole("button", { name: /12월 14일/ }));
+  await user.type(dialog.getByRole("textbox", { name: "만날 곳" }), " 합성: 정문 앞 ");
+  await user.click(dialog.getByRole("button", { name: "제안하기" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(proposeVisit).toHaveBeenCalledExactlyOnceWith(id(70), { starts_at: "2026-12-14T01:00:00.000Z", place: "합성: 정문 앞" });
+});
+
+it("shows what a message answers", async () => {
+  const reply_to = { number: 1, mine: true, text: "합성: 언제가 좋으세요?", photos: 0, listing: false, unsent: false };
+  talk({ conversationMessages: async () => page([{ ...message(2, "합성: 토요일이요"), reply_to }]) });
+  await waitFor(() => expect(log()).toContain("우리 쪽에게 답장합성: 언제가 좋으세요?합성: 토요일이요"));
 });
 
 it("lists the conversations by who and what, and asks for the unread ones", async () => {

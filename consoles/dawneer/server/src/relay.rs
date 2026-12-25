@@ -296,7 +296,18 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("staff"),
             Literal("conversations"),
             Uuid,
-            OneOf(&["messages", "read"]),
+            OneOf(&["messages", "read", "visits"]),
+        ],
+    ),
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("conversations"),
+            Uuid,
+            Literal("visits"),
+            Number,
+            OneOf(&["agree", "cancel"]),
         ],
     ),
     // A photo of one, and a message its own writer takes back.
@@ -664,7 +675,13 @@ mod tests {
         assert!(member_allowed(&Method::GET, "staff/conversations"));
         assert!(member_allowed(&Method::GET, &talk));
         assert!(member_allowed(&Method::GET, &format!("{talk}/messages")));
-        for rest in ["messages", "read"] {
+        for rest in [
+            "messages",
+            "read",
+            "visits",
+            "visits/3/agree",
+            "visits/3/cancel",
+        ] {
             assert!(
                 member_allowed(&Method::POST, &format!("{talk}/{rest}")),
                 "{rest}"
