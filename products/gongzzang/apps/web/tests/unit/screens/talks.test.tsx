@@ -28,7 +28,7 @@ const T = words.talks;
 const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
   conversation_id: "c1",
   for_a_buyer: false,
-  last_message: { mine: false, sent_at: "2026-12-24T01:00:00Z", text: "합성: 아직 있어요" },
+  last_message: { mine: false, photos: 0, sent_at: "2026-12-24T01:00:00Z", text: "합성: 아직 있어요" },
   listing: {
     listing_id: "one",
     address: "가람시 다다동 12-3",
@@ -45,7 +45,7 @@ const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
   ...changes,
 });
 const said = (number: number, text: string, mine = false, author: object | null = null) =>
-  ({ number, text, mine, author, sent_at: `2026-12-24T0${number}:00:00Z` }) as never;
+  ({ number, text, mine, author, photos: [], sent_at: `2026-12-24T0${number}:00:00Z` }) as never;
 
 let talk: Conversation;
 let page: ConversationMessages;
