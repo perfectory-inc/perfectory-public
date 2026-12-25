@@ -152,6 +152,26 @@ pub enum Reason {
     NotOffered,
     /// The agent has not called on three days.
     CalledTooFew,
+    /// No such conversation, or one they are on no side of.
+    NoSuchConversation,
+    /// Not a listing they may open now.
+    NoSuchListing,
+    /// The listing is theirs.
+    OwnListing,
+    /// Of an office, which begins no conversation.
+    BrokerBeginsNone,
+    /// They began as many conversations as they may in a day.
+    TooManyConversations,
+    /// The message is empty or too long.
+    MessageInvalid,
+    /// Another message was written with the same key.
+    MessageDiffers,
+    /// The conversation is closed.
+    ConversationClosed,
+    /// A side blocked the other.
+    ConversationBlocked,
+    /// A side may not act now.
+    ConversationPaused,
     /// The write names no version of what it changes.
     VersionUnnamed,
     /// The version it names is no longer the newest.
@@ -416,6 +436,44 @@ impl Reason {
                 CONFLICT,
                 "called_too_few",
                 "서로 다른 날 세 번 전화한 뒤에 끝낼 수 있습니다.",
+            ),
+            Self::NoSuchConversation => (
+                MISSING,
+                "no_such_conversation",
+                "그런 대화가 없습니다.",
+            ),
+            Self::NoSuchListing => (MISSING, "no_such_listing", "지금 볼 수 있는 매물이 아닙니다."),
+            Self::OwnListing => (CONFLICT, "own_listing", "내가 올린 매물입니다."),
+            Self::BrokerBeginsNone => (
+                FORBIDDEN,
+                "broker_begins_none",
+                "중개사무소에서는 대화를 먼저 시작할 수 없습니다. 매물에 적힌 사무소 전화로 연락해 주세요.",
+            ),
+            Self::TooManyConversations => (
+                TOO_MANY,
+                "too_many_conversations",
+                "오늘 새로 시작할 수 있는 대화 200건을 모두 시작했습니다. 내일 다시 할 수 있고, 급하면 문의하기로 알려 주세요.",
+            ),
+            Self::MessageInvalid => (
+                INVALID,
+                "message_invalid",
+                "글을 1자에서 5000자로 적어 주세요.",
+            ),
+            Self::MessageDiffers => (
+                CONFLICT,
+                "message_differs",
+                "이미 다른 글을 보냈습니다. 새로 고쳐 확인해 주세요.",
+            ),
+            Self::ConversationClosed => (CONFLICT, "conversation_closed", "닫힌 대화입니다."),
+            Self::ConversationBlocked => (
+                CONFLICT,
+                "conversation_blocked",
+                "차단되어 글을 보낼 수 없습니다.",
+            ),
+            Self::ConversationPaused => (
+                CONFLICT,
+                "conversation_paused",
+                "상대가 지금 답할 수 없어 글을 보낼 수 없습니다.",
             ),
             Self::BadIdempotencyKey => (
                 StatusCode::BAD_REQUEST,

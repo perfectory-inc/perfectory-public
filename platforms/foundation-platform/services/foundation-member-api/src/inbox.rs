@@ -11,7 +11,7 @@ use std::time::Duration;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
-use crate::{contract, refusal::Reason, Answer, AppState, Queries};
+use crate::{contract, conversation, refusal::Reason, Answer, AppState, Queries};
 
 /// An interest of `member.interest i`, in the contract's shape.
 const INTEREST: &str =
@@ -486,18 +486,19 @@ pub async fn notifications(
     ))
 }
 
-/// 안 읽은 알림 수 (배지).
+/// 안 읽은 알림 수와, 연락에서 기다리는 것의 수 (배지 둘).
 #[utoipa::path(
     get,
     path = "/v1/me/notifications/unread",
     operation_id = "unreadNotifications",
     responses(
-        (status = 200, description = "안 읽은 알림 수.", body = contract::UnreadNotifications),
+        (status = 200, description = "두 수.", body = contract::UnreadNotifications),
     )
 )]
 pub async fn unread(State(state): State<AppState>, caller: Caller<Member>) -> Answer {
     let count = state.queries.unread(&state.pool, caller.member_id).await?;
-    Ok(Json(json!({ "count": count })))
+    let contacts = conversation::store::waiting(&state.pool, caller.member_id).await?;
+    Ok(Json(json!({ "count": count, "contacts": contacts })))
 }
 
 /// 알림 하나를 읽음으로. 이미 읽었어도 같은 답.

@@ -16,7 +16,7 @@ use super::members::{client, refused, Members};
 use crate::http::problem::{problem, ProblemResponse};
 
 /// 회원 서비스가 아는 알림 종류.
-const KINDS: [&str; 14] = [
+const KINDS: [&str; 15] = [
     "listing_approved",
     "listing_rejected",
     "listing_report_decided",
@@ -31,6 +31,7 @@ const KINDS: [&str; 14] = [
     "deal_listing_sent",
     "deal_answered",
     "deal_must_agree_again",
+    "conversation_message",
 ];
 
 /// 핸들러 공유 상태.

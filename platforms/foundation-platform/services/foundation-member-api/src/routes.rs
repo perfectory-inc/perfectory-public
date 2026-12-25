@@ -14,8 +14,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    access, account, claim, consent, contract, deal, document, enumerated, erasure, identity,
-    inbox, inquiry, me, membership, organization, schema, sign_in, staff, suspension, AppState,
+    access, account, claim, consent, contract, conversation, deal, document, enumerated, erasure,
+    identity, inbox, inquiry, me, membership, organization, schema, sign_in, staff, suspension,
+    AppState,
 };
 
 /// The product's API, which signs members in on its own screens.
@@ -156,6 +157,18 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(Member, routes!(deal::http::agree))
         .route(Member, routes!(deal::http::see))
         .route(Member, routes!(deal::http::answer))
+        .route(MemberEvenSuspended, routes!(conversation::http::mine))
+        .route(MemberEvenSuspended, routes!(conversation::http::my_one))
+        .route(MemberEvenSuspended, routes!(conversation::http::messages))
+        .route(MemberEvenSuspended, routes!(conversation::http::read_up_to))
+        .route(Member, routes!(conversation::http::start))
+        .route(Member, routes!(conversation::http::say))
+        .route(Member, routes!(conversation::http::close))
+        .route(Member, routes!(conversation::http::reopen))
+        .route(Member, routes!(conversation::http::block))
+        .route(Member, routes!(conversation::http::unblock))
+        .route(MemberEvenSuspended, routes!(conversation::alias::mine))
+        .route(Member, routes!(conversation::alias::change))
         // Anyone.
         .route(
             public("의뢰하기 전에, 로그인하기 전에도 요율과 중개법인을 본다"),
@@ -242,7 +255,20 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             routes!(deal::staff::one),
         )
         .route(staff_doors.deals.clone(), routes!(deal::staff::contact))
-        .route(staff_doors.deals, routes!(deal::staff::candidates))
+        .route(staff_doors.deals.clone(), routes!(deal::staff::candidates))
+        .route(
+            staff_doors.deals.clone(),
+            routes!(conversation::staff::list),
+        )
+        .route(staff_doors.deals, routes!(conversation::staff::messages))
+        .route(
+            staff_doors.agents.clone(),
+            routes!(conversation::staff::say),
+        )
+        .route(
+            staff_doors.agents.clone(),
+            routes!(conversation::staff::read_up_to),
+        )
         .route_within(
             ASKS_OTHERS,
             staff_doors.agents.clone(),

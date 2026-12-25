@@ -543,7 +543,7 @@ fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'stati
 
 /// What a leaving member's rows are deleted by, each table's in turn.
 /// A notification the member caused goes with theirs.
-pub const ERASED: [(&str, &str); 15] = [
+pub const ERASED: [(&str, &str); 17] = [
         ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
         ("interest_version", "DELETE FROM member.interest_version WHERE member_id = $1"),
         ("listing_event", "DELETE FROM member.listing_event WHERE owner_member_id = $1"),
@@ -556,7 +556,12 @@ pub const ERASED: [(&str, &str); 15] = [
         ("listing_document", "DELETE FROM member.listing_document WHERE document_id IN \
           (SELECT document_id FROM member.document WHERE member_id = $1)"),
         ("document", "DELETE FROM member.document WHERE member_id = $1"),
-        // Its steps and the listings sent for it go with it.
+        // What they wrote, and what staff wrote them, which their key alone opens. What another member wrote them stays that
+        // member's, beside no name.
+        ("conversation_message", "DELETE FROM member.conversation_message WHERE member_id = $1 OR (staff_id IS NOT NULL \
+          AND conversation_id IN (SELECT conversation_id FROM member.conversation WHERE seeker_member_id = $1))"),
+        ("alias", "DELETE FROM member.alias WHERE member_id = $1"),
+        // Its steps, the listings sent for it and its conversation go with it.
         ("deal_request", "DELETE FROM member.deal_request WHERE member_id = $1"),
         ("paper_statement", "DELETE FROM member.paper_statement WHERE member_id = $1"),
         ("member_suspension", "DELETE FROM member.member_suspension WHERE member_id = $1"),

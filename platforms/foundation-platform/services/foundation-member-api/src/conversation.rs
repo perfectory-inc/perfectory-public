@@ -1,0 +1,478 @@
+//! What a member writes to whoever holds a listing, and to the agent of their request for help buying, and what is written back.
+//!
+//! A conversation is about one listing or one request, and has a side who looks for a place and a side who has it. A
+//! business's and an office's is everyone's who is in it. The agents of the brokerage that takes requests read and write
+//! theirs as staff ([`staff`]).
+
+pub mod alias;
+pub mod http;
+pub mod staff;
+pub mod store;
+
+use anyhow::Context as _;
+use chrono::{DateTime, Utc};
+use futures_util::{stream, StreamExt as _, TryStreamExt as _};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::{deal, refusal::Reason, vault::Vault, Answer, AppState};
+
+/// How many conversations a member may begin in a day: far past what a person looking for a place does.
+pub const BEGUN_A_DAY: i64 = 200;
+/// The most characters of a message.
+const MOST_WORDS: usize = 5000;
+/// The most messages of an answer.
+const MOST_MESSAGES: i64 = 50;
+/// How many messages are opened at once.
+const OPENED_AT_ONCE: usize = 10;
+/// The vault's column of a message's words.
+const WORDS: &str = "conversation_words";
+
+/// 대화의 상태.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[schema(as = ConversationState)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// 열림. 글을 쓸 수 있다.
+    Open,
+    /// 닫힘. 한쪽이 닫았거나, 매물의 대화가 90일 동안 조용했다.
+    Closed,
+    /// 한쪽이 상대를 차단했다.
+    Blocked,
+    /// 멈춤. 한쪽이 지금 답할 수 없다: 정지되었거나 탈퇴한 회원, 영업 중이 아닌 곳, 끝났거나 다시 동의를 기다리는 의뢰.
+    Paused,
+}
+
+/// Which side of a conversation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum Side {
+    /// Who looks for a place.
+    Seeker,
+    /// Who has it, or finds it.
+    Holder,
+}
+
+/// 상대가 누구인가.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationWith {
+    /// 중개사무소.
+    Brokerage,
+    /// 사업자.
+    Business,
+    /// 회원 한 사람.
+    Member,
+}
+
+/// Who reads or writes.
+#[derive(Clone, Copy, Debug)]
+pub enum Reader<'a> {
+    /// A member, of whichever side they are.
+    Member(Uuid),
+    /// An agent of the brokerage that takes requests, by their staff id.
+    Staff(&'a str),
+}
+
+/// 대화 하나.
+// No `Debug`: the last words are a person's.
+#[derive(Serialize, ToSchema)]
+pub struct Conversation {
+    /// 대화.
+    pub conversation_id: Uuid,
+    /// 어느 매물에 관한 대화인가. 의뢰의 대화면 null.
+    #[schema(required = true)]
+    pub listing: Option<ConversationListing>,
+    /// 어느 의뢰에 관한 대화인가. 매물의 대화면 null.
+    #[schema(required = true)]
+    pub request: Option<ConversationRequest>,
+    /// 상대.
+    pub other: ConversationOther,
+    /// 마지막 글. 아직 없으면 null.
+    #[schema(required = true)]
+    pub last_message: Option<LastMessage>,
+    /// 상대가 쓴 글 가운데 읽지 않은 수.
+    pub unread: i64,
+    /// 상태.
+    pub state: State,
+    /// 닫히거나 차단된 대화를 내가 다시 열 수 있다. 상대가 닫거나 차단했으면 false.
+    pub mine_to_open: bool,
+}
+
+/// 대화하는 매물.
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+pub struct ConversationListing {
+    /// 매물.
+    pub listing_id: Uuid,
+    /// 분류(매물 계약의 `category`).
+    #[schema(required = true)]
+    pub category: Option<String>,
+    /// 맨 앞 필지의 주소.
+    #[schema(required = true)]
+    pub address: Option<String>,
+    /// 첫 사진의 객체 키. 전체 공개된 매물에만 있다.
+    #[schema(required = true)]
+    pub photo: Option<String>,
+    /// 지금 나와 있는 매물이다.
+    pub published: bool,
+}
+
+/// 대화하는 의뢰.
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+pub struct ConversationRequest {
+    /// 의뢰.
+    pub request_id: Uuid,
+    /// 사람이 부르는 의뢰 번호.
+    pub number: i64,
+    /// 무엇에 쓸 곳인가.
+    pub purpose: deal::Purpose,
+    /// 조건.
+    pub conditions: deal::Conditions,
+}
+
+/// 대화의 상대.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ConversationOther {
+    /// 누구인가.
+    pub kind: ConversationWith,
+    /// 중개사무소면 상호, 아니면 별명. 지워진 회원이면 null.
+    #[schema(required = true)]
+    pub name: Option<String>,
+}
+
+/// 마지막 글.
+// No `Debug`: a person's words.
+#[derive(Serialize, ToSchema)]
+pub struct LastMessage {
+    /// 글. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null.
+    #[schema(required = true)]
+    pub text: Option<String>,
+    /// 우리 쪽이 썼다.
+    pub mine: bool,
+    /// 쓴 때.
+    pub sent_at: DateTime<Utc>,
+}
+
+/// 글 하나.
+// No `Debug`: a person's words.
+#[derive(Serialize, ToSchema)]
+pub struct ConversationMessage {
+    /// 대화 안의 순번. 1부터이고, 지운 회원의 글이 있던 번호는 빈다.
+    pub number: i32,
+    /// 우리 쪽이 썼다.
+    pub mine: bool,
+    /// 중개사무소의 글이면 쓴 사람. 명부에서 찾지 못하면 null.
+    #[schema(required = true)]
+    pub author: Option<ConversationAuthor>,
+    /// 글.
+    pub text: String,
+    /// 쓴 때.
+    pub sent_at: DateTime<Utc>,
+}
+
+/// 중개사무소에서 글을 쓴 사람.
+#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
+pub struct ConversationAuthor {
+    /// 이름.
+    pub name: String,
+    /// 중개사 명부의 구분(공인중개사, 중개보조원 …).
+    #[schema(required = true)]
+    pub division: Option<String>,
+}
+
+/// 한 대화의 글들, 순번 차례로.
+// No `Debug`: persons' words.
+#[derive(Serialize, ToSchema)]
+pub struct ConversationMessages {
+    /// 글들. 앞의 것부터.
+    pub messages: Vec<ConversationMessage>,
+    /// 묻는 쪽(`after` 면 뒤, 아니면 앞)에 글이 더 있다.
+    pub more: bool,
+    /// 상대가 이 순번까지 읽었다.
+    pub other_read: i32,
+    /// 상태.
+    pub state: State,
+    /// `Conversation` 의 `mine_to_open` 과 같다.
+    pub mine_to_open: bool,
+}
+
+/// 어느 글들을 볼까. 둘 다 없으면 가장 새 글들.
+#[derive(Clone, Copy, Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct MessagesQuery {
+    /// 이 순번보다 뒤의 글, 바로 뒤부터.
+    #[param(minimum = 0)]
+    after: Option<i32>,
+    /// 이 순번보다 앞의 글, 바로 앞부터. `after` 와 함께 쓰지 않는다.
+    #[param(minimum = 1)]
+    before: Option<i32>,
+    /// 많아야 몇 개. 없으면 50, 50 까지.
+    #[param(minimum = 1, maximum = 50)]
+    limit: Option<i64>,
+}
+
+/// 새 글.
+// No `Debug`: a person's words.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewMessage {
+    /// 글.
+    #[schema(min_length = 1, max_length = 5000)]
+    pub text: String,
+}
+
+/// 여기까지 읽었다.
+#[derive(Clone, Copy, Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadUpTo {
+    /// 읽은 마지막 글의 순번.
+    #[schema(minimum = 0)]
+    pub number: i32,
+}
+
+/// `text` as it is kept: trimmed, something and not too much.
+fn words(text: &str) -> Result<&str, Reason> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > MOST_WORDS {
+        return Err(Reason::MessageInvalid);
+    }
+    Ok(text)
+}
+
+/// Why nothing can be written in a conversation that stands so.
+const fn shut(state: State) -> Option<Reason> {
+    match state {
+        State::Open => None,
+        State::Closed => Some(Reason::ConversationClosed),
+        State::Blocked => Some(Reason::ConversationBlocked),
+        State::Paused => Some(Reason::ConversationPaused),
+    }
+}
+
+/// `row` as its reader sees it.
+async fn shown(
+    vault: &dyn Vault,
+    reader: Reader<'_>,
+    row: store::Row,
+) -> anyhow::Result<Conversation> {
+    let last_message = match (row.last_id, row.last_key, row.last_words, row.last_at) {
+        (Some(message_id), Some(key), Some(sealed), Some(sent_at)) => {
+            let hidden = matches!(reader, Reader::Staff(_)) && row.undisclosed;
+            Some(LastMessage {
+                text: if hidden {
+                    None
+                } else {
+                    Some(vault.open(key, WORDS, message_id, &sealed).await?)
+                },
+                mine: row.last_side == Some(row.side),
+                sent_at,
+            })
+        }
+        _ => None,
+    };
+    Ok(Conversation {
+        conversation_id: row.conversation_id,
+        listing: row.listing.map(|listing| listing.0),
+        request: row.request.map(|request| request.0),
+        other: ConversationOther {
+            kind: row.other_kind,
+            name: row.other_name,
+        },
+        last_message,
+        unread: row.unread,
+        state: row.state,
+        mine_to_open: row.mine_to_open,
+    })
+}
+
+/// `rows` as their reader sees them.
+// shortcut: each row asks S3 and KMS for the key of who wrote last; keep the words opened a moment when a list is measured slow.
+async fn all_shown(
+    vault: &dyn Vault,
+    reader: Reader<'_>,
+    rows: Vec<store::Row>,
+) -> anyhow::Result<Vec<Conversation>> {
+    let opening: Vec<_> = rows
+        .into_iter()
+        .map(|row| shown(vault, reader, row))
+        .collect();
+    stream::iter(opening)
+        .buffered(OPENED_AT_ONCE)
+        .try_collect()
+        .await
+}
+
+/// `row`'s message as its reader's side sees it.
+async fn told(
+    vault: &dyn Vault,
+    side: Side,
+    row: store::MessageRow,
+) -> anyhow::Result<ConversationMessage> {
+    Ok(ConversationMessage {
+        number: row.number,
+        mine: row.side == side,
+        author: row.author.map(|author| author.0),
+        text: vault
+            .open(row.key_member_id, WORDS, row.message_id, &row.words)
+            .await?,
+        sent_at: row.recorded_at,
+    })
+}
+
+/// The conversation `conversation_id` as `reader` has it; one they are on no side of is none.
+async fn theirs(
+    reads: &mut sqlx::PgConnection,
+    reader: Reader<'_>,
+    conversation_id: Uuid,
+) -> Answer<store::Row> {
+    Ok(store::one(reads, reader, conversation_id)
+        .await?
+        .ok_or(Reason::NoSuchConversation)?)
+}
+
+/// The messages of `conversation_id` that `query` asks.
+async fn read(
+    state: &AppState,
+    reader: Reader<'_>,
+    conversation_id: Uuid,
+    query: MessagesQuery,
+) -> Answer<(store::Row, ConversationMessages)> {
+    let most = query.limit.unwrap_or(MOST_MESSAGES).clamp(1, MOST_MESSAGES);
+    let mut reads = state.pool.acquire().await?;
+    let row = theirs(&mut reads, reader, conversation_id).await?;
+    if matches!(reader, Reader::Staff(_)) && row.undisclosed {
+        return Err(Reason::ConsentRequired.into());
+    }
+    // One more than asked tells whether there are more.
+    let mut rows = match query.after {
+        Some(after) => store::messages_after(&mut reads, conversation_id, after, most + 1).await?,
+        None => store::messages_before(&mut reads, conversation_id, query.before, most + 1).await?,
+    };
+    // Opening asks S3 and KMS: no connection waits with it.
+    drop(reads);
+    let asked = usize::try_from(most).context("a page")?;
+    let more = rows.len() > asked;
+    rows.truncate(asked);
+    if query.after.is_none() {
+        rows.reverse();
+    }
+    let vault = state.vault.as_ref();
+    let opening: Vec<_> = rows
+        .into_iter()
+        .map(|message| told(vault, row.side, message))
+        .collect();
+    let messages = stream::iter(opening)
+        .buffered(OPENED_AT_ONCE)
+        .try_collect()
+        .await?;
+    let answer = ConversationMessages {
+        messages,
+        more,
+        other_read: row.other_read,
+        state: row.state,
+        mine_to_open: row.mine_to_open,
+    };
+    Ok((row, answer))
+}
+
+/// `text` written by `writer`, sealed with `key_member_id`'s key, for a message to be.
+async fn sealed(
+    state: &AppState,
+    key_member_id: Uuid,
+    text: &str,
+) -> anyhow::Result<store::Sealed> {
+    let message_id = Uuid::now_v7();
+    Ok(store::Sealed {
+        message_id,
+        words: state
+            .vault
+            .seal(key_member_id, WORDS, message_id, text)
+            .await?,
+    })
+}
+
+/// Adds the message to `conversation_id` in `tx` and tells the other side, or finds the one `writer` wrote with
+/// `idempotency_key` before: its number.
+async fn write(
+    tx: &mut sqlx::PgConnection,
+    writer: Reader<'_>,
+    conversation_id: Uuid,
+    sealed: &store::Sealed,
+    idempotency_key: Uuid,
+) -> Answer<i32> {
+    // Whoever closes, blocks or writes holds the row, so one comes after another.
+    store::hold(tx, conversation_id).await?;
+    let row = theirs(tx, writer, conversation_id).await?;
+    if let Some(number) = store::written(tx, conversation_id, writer, idempotency_key).await? {
+        return Ok(number);
+    }
+    if let Some(shut) = shut(row.state) {
+        return Err(shut.into());
+    }
+    let number = store::add(tx, &row, writer, sealed, idempotency_key).await?;
+    store::tell_other_side(tx, &row).await?;
+    Ok(number)
+}
+
+/// The message `number` of `conversation_id`, which `side` wrote as `text`: another text under the same key is refused.
+async fn as_written(
+    state: &AppState,
+    conversation_id: Uuid,
+    side: Side,
+    number: i32,
+    text: &str,
+) -> Answer<ConversationMessage> {
+    let mut reads = state.pool.acquire().await?;
+    let row = store::message(&mut reads, conversation_id, number)
+        .await?
+        .context("a message just written is gone")?;
+    drop(reads);
+    let message = told(state.vault.as_ref(), side, row).await?;
+    if message.text != text {
+        return Err(Reason::MessageDiffers.into());
+    }
+    Ok(message)
+}
+
+/// Writes `text` in `conversation_id`.
+async fn send(
+    state: &AppState,
+    writer: Reader<'_>,
+    conversation_id: Uuid,
+    idempotency_key: Uuid,
+    text: &str,
+) -> Answer<ConversationMessage> {
+    let text = words(text)?;
+    let mut reads = state.pool.acquire().await?;
+    let row = theirs(&mut reads, writer, conversation_id).await?;
+    drop(reads);
+    if matches!(writer, Reader::Staff(_)) && row.undisclosed {
+        return Err(Reason::ConsentRequired.into());
+    }
+    let key_member_id = match writer {
+        Reader::Member(member_id) => member_id,
+        Reader::Staff(_) => row.seeker_member_id,
+    };
+    // Sealing asks S3 and KMS, so it is done before the transaction.
+    let sealed = sealed(state, key_member_id, text).await?;
+    let mut tx = state.pool.begin().await?;
+    let number = write(&mut tx, writer, conversation_id, &sealed, idempotency_key).await?;
+    tx.commit().await?;
+    as_written(state, conversation_id, row.side, number, text).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{words, MOST_WORDS};
+
+    #[test]
+    fn a_message_says_something_and_not_too_much() {
+        assert_eq!(words("  합성 글\n").ok(), Some("합성 글"));
+        assert!(words(" \n ").is_err());
+        assert!(words(&"가".repeat(MOST_WORDS)).is_ok());
+        assert!(words(&"가".repeat(MOST_WORDS + 1)).is_err());
+    }
+}

@@ -299,3 +299,56 @@ pub fn third_party(terms_id: &str, from: &str) -> serde_json::Value {
         "recipients": [{ "recipient_id": "recipient-a", "name": "", "purpose": "", "items": ["이름", "연락처"], "retention": "" }],
         "refusal_right": "", "refusal_consequence": "" })
 }
+
+/// A new notice of `brokerage`'s fee, which the terms call `recipient_id`.
+pub async fn fee(
+    pool: &PgPool,
+    version: i32,
+    (brokerage, recipient_id): (Uuid, &str),
+) -> TestResult {
+    sqlx::query("INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent) VALUES ($1, $2, $3, 0.5)")
+        .bind(version)
+        .bind(brokerage)
+        .bind(recipient_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// A listing out for sale: `organization`'s, seen by `visibility`, a `category` at `price` won.
+pub async fn out(
+    pool: &PgPool,
+    (organization, kind): (Uuid, &str),
+    visibility: &str,
+    (category, price): (&str, i64),
+) -> TestResult<Uuid> {
+    let listing_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, organization_id, \
+             organization_kind, visibility, pnu, address, area_m2, filterable, body, published_at, updated_at) \
+         VALUES ($1, 1, 'published', 'none', 1, $2, $3, $4, '9999910100100010000', '예시도 예시시 예시동 1', 500, \
+             jsonb_build_object('category', $5::text, 'deal_type', 'sale', 'sale_price_krw', $6::bigint), \
+             '{\"photos\": [\"media/listing-photo/synthetic.webp\"]}', now(), now())",
+    )
+    .bind(listing_id)
+    .bind(organization)
+    .bind(kind)
+    .bind(visibility)
+    .bind(category)
+    .bind(price)
+    .execute(pool)
+    .await?;
+    Ok(listing_id)
+}
+
+/// The business `number`, open, the member `sub` acting for it.
+pub async fn business(pool: &PgPool, number: &str, sub: &str) -> TestResult<Uuid> {
+    let business = organization(pool, Kind::Business, number).await?;
+    let owner = super::service::member(pool, sub, "합성 주인").await?;
+    place(pool, business, owner, Role::Representative, "nts").await?;
+    sqlx::query("INSERT INTO member.nts_standing (organization_id, standing, checked_at) VALUES ($1, 'open', now())")
+        .bind(business)
+        .execute(pool)
+        .await?;
+    Ok(business)
+}
