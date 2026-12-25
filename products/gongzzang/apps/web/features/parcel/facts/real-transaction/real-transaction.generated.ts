@@ -11,7 +11,6 @@ export const ParcelRealTransactionByPnuSchema = z.object({
   schema_version: z.enum(["foundation-platform.parcel_real_transaction_by_pnu.v1", "foundation-platform.parcel_real_transaction_by_pnu.v2"]),
   pnu: z.string().regex(/^[0-9]{19}$/),
   real_transaction: z.object({
-    as_of_month: z.string(),
     transactions: z.array(z.object({
       dataset_slug: z.string(),
       deal_date: z.string().nullish(),
@@ -36,33 +35,6 @@ export const ParcelRealTransactionByPnuSchema = z.object({
       place_lots: z.array(z.string().regex(/^[0-9]{19}$/)).nullish(),
     })),
     transactions_omitted: z.number().int(),
-    comparables: z.array(z.object({
-      deal_date: z.string().nullish(),
-      deal_amount_10k_krw: z.number().int().nullish(),
-      land_area_m2: z.number().nullish(),
-      building_area_m2: z.number().nullish(),
-      land_use: z.string().nullish(),
-      jibun_raw: z.string().nullish(),
-      pnu: z.string().nullish(),
-      place_identity_grade: z.string().nullish(),
-      place_tier: z.string().nullish(),
-      place_accuracy: z.number().nullish(),
-      place_accuracy_state: z.string().nullish(),
-    })),
-    comparables_from: z.string(),
-    region: z.object({
-      datasets: z.array(z.object({
-        dataset_slug: z.string(),
-        deal_count: z.number().int(),
-        land_price_per_m2_10k_krw: z.object({
-          median: z.number().nullish(),
-        }).nullish(),
-      })),
-    }),
-    coverage: z.array(z.object({
-      dataset_slug: z.string(),
-      from_month: z.string().nullable(),
-    })).nullish(),
   }),
   transaction_total: z.number().int().nullish(),
 });

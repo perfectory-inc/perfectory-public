@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { PNU, renderFound } from "@/tests/parcel-panel";
 
 describe("a parcel's deals", () => {
-  it("counts the parcel's own, and labels a deal linked by inference 추정", () => {
+  it("counts the parcel's own", () => {
     const deal = {
       dataset_slug: "real_transaction_industrial_trade",
       deal_date: "2098-02-01",
@@ -15,36 +15,13 @@ describe("a parcel's deals", () => {
     };
     renderFound("trades", PNU, {
       realTransaction: {
-        as_of_month: "2098-05-01",
         transactions: [deal],
         transactions_omitted: 0,
-        comparables: [
-          {
-            deal_date: "2098-03-02",
-            deal_amount_10k_krw: 8000,
-            jibun_raw: "4**",
-            building_area_m2: 120.5,
-            pnu: PNU,
-            place_identity_grade: "inferred_attributes",
-          },
-        ],
-        comparables_from: "2095-05-01",
-        region: { datasets: [] },
-        coverage: [
-          { dataset_slug: "real_transaction_commercial_trade", from_month: "2095-05" },
-          { dataset_slug: "real_transaction_apartment_rent", from_month: null },
-        ],
         transactionTotal: 1,
       },
     });
     expect(screen.getByText("이 땅의 거래 1건")).toBeTruthy();
     expect(screen.getByText("5억 2,300만")).toBeTruthy();
-    expect(screen.getByText("같은 동의 공장·창고")).toBeTruthy();
-    expect(screen.getByText(/지번 4\*\*/)).toBeTruthy();
-    expect(screen.getByText("추정")).toBeTruthy();
-    // A category not held whole says from when, in its own words; no source line.
-    expect(screen.getByText("상업/업무용 매매 2095.05 이후")).toBeTruthy();
-    expect(screen.getByText("아파트 전월세 아직 없음")).toBeTruthy();
     expect(screen.queryByText(/실거래가 공개시스템/)).toBeNull();
   });
 
@@ -57,8 +34,6 @@ describe("a parcel's deals", () => {
           { ...rent, deal_date: "2098-01-05", deposit_10k_krw: 500, monthly_rent_10k_krw: 45 },
         ],
         transactions_omitted: 0,
-        comparables: [],
-        region: { datasets: [] },
         transactionTotal: 2,
       },
     });
@@ -76,7 +51,6 @@ describe("a parcel's deals", () => {
     };
     renderFound("trades", PNU, {
       realTransaction: {
-        as_of_month: "2098-05-01",
         transactions: [
           {
             ...masked,
@@ -95,9 +69,6 @@ describe("a parcel's deals", () => {
           },
         ],
         transactions_omitted: 0,
-        comparables: [],
-        comparables_from: "2095-05-01",
-        region: { datasets: [] },
         transactionTotal: 3,
       },
     });

@@ -10,10 +10,7 @@ import { dayLabel } from "../../provider-values";
 import {
   accuracyPercent,
   CANDIDATE_TIER,
-  type Comparable,
-  coverageGroups,
   type Deal,
-  industrialRegion,
   isInferred,
   LINKED_TIER,
   lotOfPnu,
@@ -56,51 +53,12 @@ export function OwnDeals({ data, only }: { data: RealTransaction; only?: number 
   );
 }
 
-/** The newest 공장창고 deals of the parcel's 법정동, masked lots as the provider writes them. */
-export function NearDeals({ data, only }: { data: RealTransaction; only?: number }) {
-  const t = useTranslations("parcel.realTransaction");
-  return <Dated of={data.comparables.slice(0, only).map((deal) => comparableRow(t, deal))} />;
-}
-
-/** The middle price of the 법정동's factories and warehouses, or null when the document has none. */
-export function useMedianWords(): (data: RealTransaction) => string | null {
-  const t = useTranslations("parcel.realTransaction");
-  return (data) => {
-    const region = industrialRegion(data);
-    const median = region?.land_price_per_m2_10k_krw?.median;
-    return region && median != null
-      ? t("median", { price: formatPrice(Math.round(median) * 10_000), count: region.deal_count })
-      : null;
-  };
-}
-
-/** From when each category not held whole yet is held: "<categories> YYYY-MM 이후". */
-export function Coverage({ data }: { data: RealTransaction }) {
-  const t = useTranslations("parcel.realTransaction");
-  const groups = coverageGroups(data);
-  if (groups.length === 0) return null;
-  return (
-    <Stack gap="4">
-      {groups.map(({ fromMonth, datasets }) => {
-        const names = datasets.map((slug) => t(`datasets.${slug}`)).join(", ");
-        return (
-          <Quiet key={fromMonth ?? "none"}>
-            {fromMonth === null
-              ? t("coverageNone", { datasets: names })
-              : t("coverage", { datasets: names, month: dayLabel(fromMonth) })}
-          </Quiet>
-        );
-      })}
-    </Stack>
-  );
-}
-
 /**
  * A scored masked lot says its tier and the accuracy its band measured: 추정 · 정확도 N% when linked,
  * 후보 · 정확도 N% when this parcel is one of its candidates, 후보 · 정확도 미측정 when its band is
  * unmeasured; any other inferred link says 추정.
  */
-function inferredMark(t: T, deal: Deal | Comparable): string | null {
+function inferredMark(t: T, deal: Deal): string | null {
   const percent = accuracyPercent(deal.place_accuracy);
   if (deal.place_tier === CANDIDATE_TIER) {
     if (deal.place_accuracy_state === UNMEASURED) return t("candidateUnmeasured");
@@ -150,20 +108,5 @@ function dealRow(t: T, deal: Deal): Row {
       inferredMark(t, deal),
       lots.length > 1 && t("bundleLots", { lots: lots.map(lotOfPnu).join(", ") }),
     ]),
-  };
-}
-
-function comparableRow(t: T, deal: Comparable): Row {
-  return {
-    day: deal.deal_date ?? UNSAID,
-    value:
-      deal.deal_amount_10k_krw == null ? UNSAID : formatPrice(deal.deal_amount_10k_krw * 10_000),
-    notes: [
-      deal.jibun_raw && t("lot", { jibun: deal.jibun_raw }),
-      deal.land_area_m2 != null && `${t("fields.plottage")} ${formatAreaM2(deal.land_area_m2)}`,
-      deal.building_area_m2 != null && `${t("fields.area")} ${formatAreaM2(deal.building_area_m2)}`,
-      deal.land_use,
-    ],
-    marks: marksOf([inferredMark(t, deal)]),
   };
 }
