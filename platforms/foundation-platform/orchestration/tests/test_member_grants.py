@@ -55,7 +55,7 @@ MEMBER_REWRITES = {
     "GRANT UPDATE (started_at, finished_at, pages, unread_fields, unread_reason, waits_for, rules, held, read_values, address) "
     "ON TABLE member.document_reading TO foundation_member",
     "GRANT UPDATE (version, purpose, conditions, listing_id, status, end_reason, assigned_to, next_contact_on, settle_on, worked_at, ended_at, "
-    "notice_version, terms_id) ON TABLE member.deal_request TO foundation_member",
+    "notice_version, terms_id, confirmed_on, asked_at, lapses_on) ON TABLE member.deal_request TO foundation_member",
     "GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at, by_member) ON TABLE member.deal_offer TO foundation_member",
     "GRANT UPDATE (holder_organization_id, seeker_organization_id, last_number, seeker_read, holder_read, closed_by, blocked_by_seeker, "
     "blocked_by_holder, stirred_at) ON TABLE member.conversation TO foundation_member",

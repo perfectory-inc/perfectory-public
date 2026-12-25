@@ -422,6 +422,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/deal-requests/{request_id}/still-looking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 네, 아직 찾아요. 쉬던 의뢰면 바로 이어지고, 30일 뒤에 다시 묻는다. 묻지 않은 의뢰면 아무 일도 없다. */
+        post: operations["stillLooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/documents": {
         parameters: {
             query?: never;
@@ -2241,6 +2258,11 @@ export interface components {
         DealPurpose: "own_use" | "rental_income" | "development" | "undecided" | "plain" | "leaseback";
         /** @description 나의 의뢰 하나. */
         DealRequest: {
+            /**
+             * Format: date-time
+             * @description 사는 의뢰에 아직 찾는지 물은 때. 답을 기다리지 않으면 null. `POST …/still-looking` 으로 답하고, 조건을 고치거나 매물에 답하거나 담당자에게 글을 써도 답이다.
+             */
+            asked_at: string | null;
             /** @description 조건. */
             conditions: components["schemas"]["DealConditions"];
             contract: null | components["schemas"]["DealContract"];
@@ -2288,6 +2310,8 @@ export interface components {
              * @description 의뢰.
              */
             request_id: string;
+            /** @description 오래 답이 없어 쉬는 의뢰다. 담당자와 지역 중개사무소의 목록에서 빠지고, 받은 잠긴 매물이 닫힌다. 답하면 그대로 이어진다. */
+            resting: boolean;
             /** @description 사는 의뢰인가 파는 의뢰인가. */
             side: components["schemas"]["DealSide"];
             /** @description 지금 상태. */
@@ -3022,10 +3046,10 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 공개된 매물을 아직 내놓고 있는지 물음(직거래는 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나), 물었는데 오래 답이 없어 매물이 안 보이게 됨(같음), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 공개된 매물을 아직 내놓고 있는지 물음(직거래는 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나), 물었는데 오래 답이 없어 매물이 안 보이게 됨(같음), 공장을 아직 찾는지 물음(의뢰한 회원에게, 답할 때까지 한 번), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "deal_lead_new" | "deal_proposed" | "deal_proposal_sent" | "listing_asked" | "listing_lapsed" | "conversation_message";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "deal_lead_new" | "deal_proposed" | "deal_proposal_sent" | "listing_asked" | "listing_lapsed" | "deal_still_looking" | "conversation_message";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
@@ -3235,6 +3259,11 @@ export interface components {
         Page_DealRequest: {
             /** @description 이 쪽의 줄. */
             items: {
+                /**
+                 * Format: date-time
+                 * @description 사는 의뢰에 아직 찾는지 물은 때. 답을 기다리지 않으면 null. `POST …/still-looking` 으로 답하고, 조건을 고치거나 매물에 답하거나 담당자에게 글을 써도 답이다.
+                 */
+                asked_at: string | null;
                 /** @description 조건. */
                 conditions: components["schemas"]["DealConditions"];
                 contract: null | components["schemas"]["DealContract"];
@@ -3282,6 +3311,8 @@ export interface components {
                  * @description 의뢰.
                  */
                 request_id: string;
+                /** @description 오래 답이 없어 쉬는 의뢰다. 담당자와 지역 중개사무소의 목록에서 빠지고, 받은 잠긴 매물이 닫힌다. 답하면 그대로 이어진다. */
+                resting: boolean;
                 /** @description 사는 의뢰인가 파는 의뢰인가. */
                 side: components["schemas"]["DealSide"];
                 /** @description 지금 상태. */
@@ -3844,6 +3875,8 @@ export interface components {
              * @description 의뢰.
              */
             request_id: string;
+            /** @description 쉬는 의뢰다: 아직 찾는지 물었는데 오래 답이 없다. 회원이 답할 때까지 목록에 없고, 담당자가 하는 일을 받지 않는다. */
+            resting: boolean;
             /**
              * Format: date
              * @description 잔금을 치를 날. 계약했을 때만(`settling`).
@@ -5809,6 +5842,52 @@ export interface operations {
         responses: {
             /** @description 봤다고 적었다. */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    stillLooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 이어지는 의뢰. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealRequestDetail"];
+                };
+            };
+            /** @description 나의 의뢰가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 끝난 의뢰다(`request_ended`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7809,7 +7888,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 끝난 의뢰다(`request_ended`). */
+            /** @description 끝났거나 쉬는 의뢰다(`request_ended`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7921,7 +8000,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 끝난 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 올린 사람이 중개법인의 연락을 받지 않거나(`direct_only`), 올린 사람이 번호를 넘기는 데 동의하지 않았다(`seller_not_consented`: 화면은 대화로 연락하기를 보인다). */
+            /** @description 끝났거나 쉬는 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 올린 사람이 중개법인의 연락을 받지 않거나(`direct_only`), 올린 사람이 번호를 넘기는 데 동의하지 않았다(`seller_not_consented`: 화면은 대화로 연락하기를 보인다). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8069,7 +8148,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 끝난 의뢰거나(`request_ended`), 지금 보낼 수 없는 매물이거나(`not_offered`), 정지된 회원이다(`member_suspended`). */
+            /** @description 끝났거나 쉬는 의뢰거나(`request_ended`), 지금 보낼 수 없는 매물이거나(`not_offered`), 정지된 회원이다(`member_suspended`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8145,7 +8224,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 끝난 의뢰거나(`request_ended`), 보낸 매물이나 이 의뢰의 매물이나 중개법인의 매물이 아니거나(`not_offered`), 다른 의뢰가 파는 매물이거나(`already_entrusted`), 맡지 않은 의뢰의 매매 계약이거나 하지 않은 계약이 깨졌다고 했거나 계약한 의뢰를 알리려 하거나(`wrong_stage`), 정지된 회원의 의뢰를 알리려 하거나(`member_suspended`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`). */
+            /** @description 끝났거나 쉬는 의뢰거나(`request_ended`), 보낸 매물이나 이 의뢰의 매물이나 중개법인의 매물이 아니거나(`not_offered`), 다른 의뢰가 파는 매물이거나(`already_entrusted`), 맡지 않은 의뢰의 매매 계약이거나 하지 않은 계약이 깨졌다고 했거나 계약한 의뢰를 알리려 하거나(`wrong_stage`), 정지된 회원의 의뢰를 알리려 하거나(`member_suspended`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`). */
             409: {
                 headers: {
                     [name: string]: unknown;

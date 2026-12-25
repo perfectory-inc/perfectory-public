@@ -77,6 +77,7 @@ describe("a notification", () => {
     ["deal_lead_new", null, "우리 사무소의 매물을 제안할 수 있어요", null],
     ["deal_proposed", null, "지역 중개사가 매물을 제안했어요", null],
     ["deal_proposal_sent", null, "담당자가 연락해요", null],
+    ["deal_still_looking", null, "아직 찾는다고 알려 주시면", null],
     ["listing_asked", null, "그대로면 매물을 열어", EDIT],
     ["listing_lapsed", null, "바로 다시 보여요", EDIT],
     ["conversation_message", null, "새 글이 왔어요", null],
