@@ -306,7 +306,7 @@ async fn alter(
         let refused = matches!(what, Move::Block);
         brokerage::refuse_of(&mut tx, conversation_id, refused).await?;
         tx.commit().await?;
-        return one(state, member_id, conversation_id).await;
+        return one(state, Reader::Member(member_id), conversation_id).await;
     }
     store::hold(&mut tx, conversation_id).await?;
     let row = theirs(&mut tx, reader, conversation_id).await?;
@@ -317,7 +317,7 @@ async fn alter(
     }
     store::alter(&mut tx, &row, what).await?;
     tx.commit().await?;
-    one(state, member_id, conversation_id).await
+    one(state, Reader::Member(member_id), conversation_id).await
 }
 
 /// 대화를 닫는다. 읽을 수는 있고, 다시 열 때까지 서로 글을 쓸 수 없다.

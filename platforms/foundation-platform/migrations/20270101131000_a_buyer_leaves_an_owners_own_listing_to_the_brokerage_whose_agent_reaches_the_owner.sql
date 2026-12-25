@@ -2,10 +2,10 @@
 -- reaches the owner for them: by the number of the owner who agreed to that, on record, or by a conversation of its own.
 
 -- A widening, not a contract step: every row the old check accepted, this accepts.
--- squawk-ignore ban-drop-constraint
 ALTER TABLE member.deal_offer
     -- The member found it and left it to the brokerage; the agent did not send it.
     ADD COLUMN by_member boolean NOT NULL DEFAULT false,
+    -- squawk-ignore ban-drop-constraint
     DROP CONSTRAINT deal_offer_answer_check,
     ADD CONSTRAINT deal_offer_answer_check CHECK (answer IN ('visit', 'broker', 'direct', 'known', 'no')) NOT VALID;
 
@@ -46,11 +46,12 @@ SELECT l.listing_id
   JOIN member.deal_brokerage b ON b.organization_id = r.brokerage_id;
 
 -- It is on the request that who lists a listing left to the brokerage stopped its agent: a widening too.
--- squawk-ignore ban-drop-constraint
 ALTER TABLE member.deal_request_step
+    -- squawk-ignore ban-drop-constraint
     DROP CONSTRAINT deal_request_step_kind_check,
     ADD CONSTRAINT deal_request_step_kind_check CHECK (kind IN ('asked', 'changed', 'assigned', 'called', 'sent', 'unsent',
         'answered', 'seller_refused', 'next_contact', 'memo', 'agreed', 'ended')) NOT VALID,
+    -- squawk-ignore ban-drop-constraint
     DROP CONSTRAINT a_listing_is_sent_and_answered,
     ADD CONSTRAINT a_listing_is_sent_and_answered
         CHECK ((kind IN ('sent', 'unsent', 'answered', 'seller_refused')) = (listing_id IS NOT NULL)) NOT VALID;
