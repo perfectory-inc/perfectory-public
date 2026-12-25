@@ -45,7 +45,7 @@ def command_source(command):
     main = (PUBLISHER / "main.rs").read_text(encoding="utf-8")
     variant = re.search(r'#\[command\(name = "' + re.escape(command) + r'"\)\]\s*(\w+)', main).group(1)
     modules = set(re.findall(r"^mod (\w+);", main, re.MULTILINE))
-    dispatch = re.search(r"Command::" + variant + r"\b[^\n]*=>([^\n]*)", main).group(1)
+    dispatch = re.search(r"Command::" + variant + r"\b[^\n]*=>\s*(?:\{\s*)?([^\n]*)", main).group(1)
     return PUBLISHER / f"{next(name for name in re.findall(r'(\w+)::', dispatch) if name in modules)}.rs"
 
 
@@ -321,4 +321,4 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
     def test_a_price_vintage_s_history_gate_is_relayed_to_the_command_that_starts_it(self):
         lane = command_source("build-unit-official-price-versions").read_text(encoding="utf-8")
         self.assertIn("pipes::child_of_the_run(&mut child)", lane)
-        self.assertIn("gates.take()", lane)
+        self.assertRegex(lane, r"gates\s*\.take\(\)")
