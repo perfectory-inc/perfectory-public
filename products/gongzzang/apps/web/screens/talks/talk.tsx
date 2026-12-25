@@ -216,15 +216,6 @@ function useTurning(talk: Conversation, state: Conversation["state"], mine: bool
   };
 }
 
-/** 여럿이 함께 답하는 중개사무소의 글에는 누가 썼는지가 때 앞에 있어요. */
-function useSaidWhen() {
-  const t = useTranslations("talks.talk");
-  return ({ author, sent_at }: ConversationMessage) =>
-    author
-      ? `${author.name} ${author.division ?? t("unlisted")} · ${formatClock(sent_at)}`
-      : formatClock(sent_at);
-}
-
 /**
  * 글들을 말풍선으로. 날이 바뀌는 글과, 담당하는 사람이 바뀐 뒤의 첫 글 위에는 그렇다고 적어요. 바뀐 뒤로 글이 아직
  * 없으면 `unsaid` 예요.
@@ -235,7 +226,9 @@ function useBubbles(
   page: { readonly more: boolean; readonly other_read: number } | undefined,
 ): { readonly bubbles: ChatBubble[]; readonly unsaid: boolean } {
   const t = useTranslations("talks");
-  const whenOf = useSaidWhen();
+  /** 여럿이 함께 답하는 중개사무소의 글에는 누가 썼는지가 있어요. */
+  const byOf = ({ author }: ConversationMessage) =>
+    author ? `${author.name} ${author.division ?? `· ${t("talk.unlisted")}`}` : undefined;
   const dayText = useDay();
   const now = Date.now();
   const changed = changed_at ? Date.parse(changed_at) : Number.POSITIVE_INFINITY;
@@ -258,7 +251,8 @@ function useBubbles(
       return {
         id,
         text: said.text,
-        when: whenOf(said),
+        when: formatClock(said.sent_at),
+        by: byOf(said),
         mine: said.mine,
         read: said.mine && said.number <= (page?.other_read ?? 0),
         ...mark,

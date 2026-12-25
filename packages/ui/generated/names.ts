@@ -162,6 +162,8 @@ export type ClassName =
   | "chat__about"
   | "chat__bubble"
   | "chat__bubble--mine"
+  | "chat__by"
+  | "chat__by--mine"
   | "chat__day"
   | "chat__earlier"
   | "chat__failed"
