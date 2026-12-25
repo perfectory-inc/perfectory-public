@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import type { Removal } from "@perfectory/platform/listing";
 import {
   Alert,
   Button,
@@ -21,11 +22,13 @@ import { firstLacking, type Step } from "@/lib/listings/answers";
 import type { MemberAction, MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
+import { reportReasonOf } from "@/lib/listings/report";
 import { type Answers, answersOf } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
 import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
 import { townOf } from "../find/listing-card";
+import { Inquiry } from "../inquiry";
 import { useWayOut } from "../me/way-out";
 import { Answered } from "./answered";
 import { usePeople, useRepresented } from "./in-charge";
@@ -287,11 +290,18 @@ function useAsk(direct: boolean) {
 /** 직원이 돌려보낸 이유와, 안 보이거나 내려간 이유. */
 function Notes({ held: { state } }: { readonly held: MyListing }) {
   const t = useTranslations("sell.manage");
-  const { publication, revision, hidden, closed_reason: closed, rejection_reason: why } = state;
+  const {
+    publication,
+    revision,
+    hidden,
+    closed_reason: closed,
+    rejection_reason: why,
+    removed,
+  } = state;
   const at = standingOf(state);
   const notes = [
     hidden && t(`hidden.${hidden}`),
-    closed && at === "down" && t(`closed.${closed}`),
+    closed && !removed && at === "down" && t(`closed.${closed}`),
     publication === "published" &&
       revision !== "none" &&
       t(`beside.${at === "fix" ? "rejected" : revision}`),
@@ -303,10 +313,25 @@ function Notes({ held: { state } }: { readonly held: MyListing }) {
           {why}
         </Alert>
       )}
+      {removed && <Removed of={removed} />}
       {notes.map((note) => (
         <Alert key={note}>{note}</Alert>
       ))}
     </>
+  );
+}
+
+/** 직원이 내린 매물: 무엇 때문인지와, 잘못 내렸으면 말할 곳. */
+function Removed({ of }: { readonly of: Removal }) {
+  const t = useTranslations("sell.manage");
+  const why = reportReasonOf(of.report_reason)?.label;
+  return (
+    <Stack gap="8" align="start">
+      <Alert color="red" icon="warning" title={t(`removed.${of.by_report ? "report" : "staff"}`)}>
+        {of.reason ?? (why ? t("removed.reportWhat", { reason: why }) : t("closed.reported"))}
+      </Alert>
+      <Inquiry>{t("removed.wrong")}</Inquiry>
+    </Stack>
   );
 }
 
