@@ -66,8 +66,9 @@ LATERAL (SELECT unnest(range(CAST(len(l.items) AS BIGINT))) AS ordinal, unnest(l
 WHERE l.items IS NOT NULL;
 
 -- step: pass
--- item_pass_complete: a combination ends at a 03 answer, at an empty page, or once its pages hold
--- totalCount items; a combination the run never reached has no such line.
+-- item_pass_complete: a combination ends once its pages hold totalCount items, or at a 03 answer before
+-- any of them; an empty page or a 03 answer after some is a list cut short, and a combination the run
+-- never reached has no such line.
 CREATE OR REPLACE TEMP TABLE onbid_pass AS
 WITH asked AS (
   SELECT a.line_number,
@@ -79,14 +80,12 @@ WITH asked AS (
   FROM onbid_answers a
   WHERE http_ok
 ), counted AS (
-  SELECT *, CASE WHEN code = '{ok_code}'
-                 THEN sum(items) OVER (PARTITION BY division, private_flag, code = '{ok_code}' ORDER BY line_number
-                                       ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) END AS so_far
+  SELECT *, sum(items) OVER (PARTITION BY division, private_flag ORDER BY line_number
+                             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS so_far
   FROM asked
 ), ended AS (
   SELECT DISTINCT division, private_flag FROM counted
-  WHERE code = '{no_data_code}'
-     OR (code = '{ok_code}' AND (items = 0 OR (total IS NOT NULL AND so_far >= total)))
+  WHERE CASE code WHEN '{no_data_code}' THEN so_far = 0 WHEN '{ok_code}' THEN so_far >= total END
 )
 SELECT NOT EXISTS (
   SELECT 1 FROM (VALUES {combos}) AS c(division, private_flag)
