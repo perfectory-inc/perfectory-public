@@ -265,6 +265,11 @@ wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
 EDGE_NAMES="$(compose config --format json | jq -er '.services.edge.networks.default.aliases | join(",")')"; export EDGE_NAMES
 sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 ${EDGE_NAMES//,/ }"
 (cd "$here" && pnpm test)
+echo "== a deploy's last look"
+# Another load member than the browsers': the member service makes one at its first sign-in.
+GONGZZANG_LOAD="$(jq -cn --arg site "https://$WEB_HOST" --arg member "${MEMBER_LOGIN%1}2" \
+  '{site: $site, members: [$member], password: env.PASSWORD, access: {client_id: "e2e", client_secret: "e2e"}}')"; export GONGZZANG_LOAD
+once member-steps | jq -e '.metrics.step_ok.values.rate == 1'
 echo "== staff rights"
 # Every change has its two rows and none failed, and no link's code is in a row or a log.
 staff_rows="$(old_members -d identity <<'SQL'

@@ -303,6 +303,16 @@ services:
       <<: [*trust, *aws]
       AWS_CA_BUNDLE: /e2e/ca.pem
       DAGSTER_HOME: /tmp/dagster
+  # What a deploy asks last, by the same script (infra/aws gongzzang_sign_in_proof): a load member signs in, answers the
+  # terms, reads, uploads a photo, is refused a listing and signs out. Its times are the runner's, so no threshold holds.
+  member-steps:
+    <<: *service
+    profiles: [once]
+    image: e2e-code-location:local
+    command: [k6, run, --quiet, --no-color, --no-usage-report, --no-thresholds, -e, SCENARIO=gongzzang_smoke, -e, SUMMARY_PATH=stdout, orchestration/load/services.js]
+    environment:
+      <<: *trust
+      GONGZZANG_LOAD: ${GONGZZANG_LOAD:-}
 
   gongzzang-api:
     <<: *service
