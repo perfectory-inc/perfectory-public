@@ -33,6 +33,7 @@ const message = (number: number, text: string, mine = false): ConversationMessag
   number,
   text,
   mine,
+  by_me: mine,
   author: null,
   photos: [],
   unsent: false,
