@@ -13,6 +13,7 @@ import type { PublicAuctions } from "@/features/parcel/facts/public-auction/publ
 import { dayLabel } from "@/features/parcel/provider-values";
 import { useReceivedWords, useWaitWords } from "@/features/parcel/sale-words";
 import { courtSales, ofAppraisal, onbidSales, type Sale } from "@/features/parcel/sales";
+import { useSome } from "@/features/parcel/use-some";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
 /** 이 땅의 경매와 공매, 그리고 지난 경매의 결과. 아무것도 없으면 이 묶음도 없어요. */
@@ -29,6 +30,7 @@ export function Sales({
   const received = useReceivedWords();
   const { push } = usePanelStack();
   const sales: Sale[] = [...courtSales(pnu, court), ...onbidSales(pnu, onbid)];
+  const { some, more } = useSome(sales);
   const results = court?.sale_results ?? [];
   if (sales.length + results.length === 0) return null;
   const days = {
@@ -41,7 +43,7 @@ export function Sales({
       <Stack gap="12">
         {sales.length > 0 && (
           <Stack>
-            {sales.map((sale) => (
+            {some.map((sale) => (
               <SaleRow
                 key={sale.id}
                 sale={sale}
@@ -50,6 +52,7 @@ export function Sales({
             ))}
           </Stack>
         )}
+        {more}
         {ways.map((way) => (
           <Text key={way} as="p" typography="caption" color="tertiary">
             {received(way, days[way])}
@@ -97,6 +100,7 @@ function SaleRow({ sale, onOpen }: { readonly sale: Sale; readonly onOpen: () =>
 
 function Ended({ results }: { readonly results: readonly CourtAuctionSaleResult[] }) {
   const t = useTranslations("find.sale");
+  const { some, more } = useSome(results);
   const won = (key: string, price: number | null | undefined) =>
     !!price && t(key, { price: formatPrice(price) });
   return (
@@ -107,21 +111,24 @@ function Ended({ results }: { readonly results: readonly CourtAuctionSaleResult[
           title: t("ended.title"),
           summary: t("ended.count", { count: results.length }),
           children: (
-            <Dated
-              of={results.map((one) => ({
-                day: one.sale_date ?? UNSAID,
-                value: won("ended.sold", one.sale_amount_krw) || UNSAID,
-                notes: [
-                  one.user_case_no ?? one.case_no,
-                  one.building_name,
-                  [one.court_name, one.department_name].filter(Boolean).join(" "),
-                  won("appraisal", one.appraisal_amount_krw),
-                  won("least", one.minimum_bid_price_krw),
-                  !!one.failed_bid_count && t("failed", { count: one.failed_bid_count }),
-                  one.print_address_raw,
-                ],
-              }))}
-            />
+            <Stack gap="12">
+              <Dated
+                of={some.map((one) => ({
+                  day: one.sale_date ?? UNSAID,
+                  value: won("ended.sold", one.sale_amount_krw) || UNSAID,
+                  notes: [
+                    one.user_case_no ?? one.case_no,
+                    one.building_name,
+                    [one.court_name, one.department_name].filter(Boolean).join(" "),
+                    won("appraisal", one.appraisal_amount_krw),
+                    won("least", one.minimum_bid_price_krw),
+                    !!one.failed_bid_count && t("failed", { count: one.failed_bid_count }),
+                    one.print_address_raw,
+                  ],
+                }))}
+              />
+              {more}
+            </Stack>
           ),
         },
       ]}
