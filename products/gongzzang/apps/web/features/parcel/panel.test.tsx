@@ -134,6 +134,22 @@ describe("the parcel panel", () => {
     expect(screen.getByText("실거래는 2006년 1월부터 공개돼요.")).toBeVisible();
   });
 
+  it("says a year without a deal had none, from the first year the deals are open", async () => {
+    const town = { ...TOWN, years: TOWN.years.map((one, at) => ({ ...one, year: 2008 + at })) };
+    renderParcel(factory, {}, async (url) =>
+      url.includes("/v1/factory-deals") ? Response.json(town) : new Response(null, { status: 404 }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "표로 보기" }));
+    const counts = screen
+      .getAllByRole("rowheader")
+      .map((head) => [head.textContent, head.nextSibling?.nextSibling?.textContent]);
+    expect(counts.slice(-3)).toEqual([
+      ["2008년", "9건"],
+      ["2007년", "0건"],
+      ["2006년", "0건"],
+    ]);
+  });
+
   it("asks nothing of the 법정동 when the deals are not a factory's", () => {
     const asked: string[] = [];
     const flat = { ...own.transactions[0], dataset_slug: "real_transaction_officetel_trade" };

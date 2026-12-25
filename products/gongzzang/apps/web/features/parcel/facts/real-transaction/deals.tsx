@@ -14,7 +14,8 @@ import {
   type Deal,
   isFactorySale,
   isInferred,
-  LINKED_TIER,
+  isLandSale,
+  isSettled,
   lotOfPnu,
   type RealTransaction,
   splitDeals,
@@ -38,6 +39,7 @@ export function OwnDeals({
   const note = useTranslations("find.against");
   const against = useAgainst(town);
   const shown = splitDeals(data).own.slice(0, only);
+  const inferred = shown.filter((deal) => isInferred(deal.place_identity_grade));
   const all = only === undefined;
   return (
     <Stack gap="16">
@@ -50,9 +52,8 @@ export function OwnDeals({
           against: isFactorySale(deal) ? against(deal) : undefined,
         }))}
       />
-      {shown.some((deal) => isInferred(deal.place_identity_grade)) && (
-        <Quiet>{t("inferredNote")}</Quiet>
-      )}
+      {inferred.length > 0 && <Quiet>{t("inferredNote")}</Quiet>}
+      {inferred.some(isLandSale) && <Quiet>{t("landUnmeasured")}</Quiet>}
       {all && data.transactions_omitted > 0 && (
         <Quiet>{t("omitted", { count: data.transactions_omitted })}</Quiet>
       )}
@@ -80,9 +81,7 @@ export function MaybeDeals({ data }: { data: RealTransaction }) {
                   return { ...row, marks: [t("candidate"), ...(row.marks ?? [])] };
                 })}
               />
-              {maybe.some((deal) => deal.dataset_slug === "real_transaction_land_trade") && (
-                <Quiet>{t("landUnmeasured")}</Quiet>
-              )}
+              {maybe.some(isLandSale) && <Quiet>{t("landUnmeasured")}</Quiet>}
             </Stack>
           ),
         },
@@ -136,7 +135,7 @@ function dealRow(t: T, deal: Deal): Row {
       deal.cancelled && t("cancelled", { date: dayLabel(deal.cancel_date ?? "") }).trim(),
       // The provider's own word (지분구분): with it the areas are the share's.
       deal.share_dealing_type,
-      deal.place_tier === LINKED_TIER && inferredMark(t, deal),
+      isSettled(deal) && inferredMark(t, deal),
       lots.length > 1 && t("bundleLots", { lots: lots.map(lotOfPnu).join(", ") }),
     ]),
   };

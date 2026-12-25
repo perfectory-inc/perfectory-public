@@ -5,7 +5,7 @@ import { ParcelRealTransactionByPnuSchema as Generated } from "./real-transactio
 
 // A parcel's 국토교통부 실거래 are their own by-PNU document on the parcel edge (`parcel-real-transaction`
 // lane): the parcel's own deals. Those of its 법정동 are the data API's (`fetchFactoryDeals`).
-// Amounts are the provider's 만원; a masked lot's deal carries its tier (linked or a listed
+// Amounts are the provider's 만원; a masked lot's deal carries its tier (linked, sole or a listed
 // candidate) and the accuracy its band measured. The document's shape is
 // the schema registry's, narrowed to what the panel reads; this file only extends it.
 export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
@@ -28,8 +28,8 @@ export async function fetchRealTransaction(
   };
 }
 
-/** The tier of a scored masked lot that is settled on this parcel, or on the bundle it was sold in. */
-export const LINKED_TIER = "linked";
+/** The tiers of a scored masked lot that is settled on this parcel or its bundle: a band measured sure enough, or no other lot it could be. */
+const SETTLED: ReadonlySet<string> = new Set(["linked", "sole"]);
 
 /** The measured accuracy as a whole percent, never more than it is and never 100 (0.9957 → 99, 0.4571 → 45), or null when the deal carries none. */
 export function accuracyPercent(accuracy: number | null | undefined): number | null {
@@ -48,16 +48,22 @@ export function isInferred(grade: string | null | undefined): boolean {
   return grade?.startsWith("inferred_") ?? false;
 }
 
+/** Whether an inferred deal is this parcel's, not one of several it could be. */
+export const isSettled = ({ place_tier }: Deal): boolean => SETTLED.has(place_tier ?? "");
+
+/** Whether it is a 토지 deal, of whose inference nothing is measured yet. */
+export const isLandSale = ({ dataset_slug }: Deal): boolean =>
+  dataset_slug === "real_transaction_land_trade";
+
 /**
  * The parcel's own deals, and those that may be another parcel's: a masked lot is a candidate on every parcel it could be,
  * and only one settled on this parcel (or its bundle) is this parcel's. A cancelled deal is not counted: it is often
  * reported again in parts.
  */
 export function splitDeals({ transactions, transactionTotal }: RealTransaction) {
-  const settled = (deal: Deal) =>
-    !isInferred(deal.place_identity_grade) || deal.place_tier === LINKED_TIER;
-  const own = transactions.filter(settled);
-  const maybe = transactions.filter((deal) => !settled(deal));
+  const isOwn = (deal: Deal) => !isInferred(deal.place_identity_grade) || isSettled(deal);
+  const own = transactions.filter(isOwn);
+  const maybe = transactions.filter((deal) => !isOwn(deal));
   const cancelled = own.filter((deal) => deal.cancelled).length;
   return { own, maybe, cancelled, count: transactionTotal - maybe.length - cancelled };
 }
