@@ -180,6 +180,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/deal-requests/{request_id}/agreement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 멈춘 의뢰(`must_agree_again`)를 다시 잇는다. 지금 약관에 먼저 동의한다. 멈추지 않은 의뢰면 아무 일도 없다. */
+        post: operations["agreeToDealBrokerage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/deal-requests/{request_id}/answers": {
         parameters: {
             query?: never;
@@ -1467,6 +1484,19 @@ export interface components {
             phone: string | null;
         };
         /**
+         * @description 회원이 다시 동의해야 하는 까닭.
+         * @enum {string}
+         */
+        DealAgain: "brokerage_changed" | "terms_changed";
+        /** @description 다시 동의하기. */
+        DealAgreement: {
+            /**
+             * Format: int32
+             * @description 회원이 본 요율과 중개법인의 판(`GET /v1/deal-notice` 의 `version`).
+             */
+            notice_version: number;
+        };
+        /**
          * @description 받은 매물에 대한 회원의 답.
          * @enum {string}
          */
@@ -1647,9 +1677,10 @@ export interface components {
             ended_at: string | null;
             /**
              * Format: double
-             * @description 의뢰할 때 본 요율: 거래금액의 몇 퍼센트인가.
+             * @description 동의할 때 본 요율: 거래금액의 몇 퍼센트인가.
              */
             fee_percent: number;
+            must_agree_again: null | components["schemas"]["DealAgain"];
             /**
              * Format: int64
              * @description 아직 보지 않은 받은 매물 수.
@@ -1707,7 +1738,7 @@ export interface components {
             actor: string;
             /** @description 자세한 것. */
             detail: unknown;
-            /** @description 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`), `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, ended 끝남(`detail.reason`). */
+            /** @description 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`), `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`). */
             kind: string;
             /**
              * Format: uuid
@@ -2211,10 +2242,10 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함.
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
@@ -2285,6 +2316,19 @@ export interface components {
          * @enum {string}
          */
         OrganizationStanding: "open" | "paused" | "closed";
+        /** @description 같은 회원의 다른 의뢰. */
+        OtherDealRequest: {
+            /**
+             * Format: int64
+             * @description 사람이 부르는 의뢰 번호.
+             */
+            number: number;
+            /**
+             * Format: uuid
+             * @description 의뢰.
+             */
+            request_id: string;
+        };
         /** @description 매물의 서류를 직원이 봤는지. */
         OwnershipOpened: {
             /** @description 직원이 연 등기부들에서 읽은 소유자의 수. 토지와 건물의 등기부에 같은 이름이 있으면 한 사람이고, 한 등기부 안의 같은 이름은 두 사람이다. 소유자를 못 읽었거나 확실하지 않은 등기부가 있으면 null. */
@@ -2363,9 +2407,10 @@ export interface components {
                 ended_at: string | null;
                 /**
                  * Format: double
-                 * @description 의뢰할 때 본 요율: 거래금액의 몇 퍼센트인가.
+                 * @description 동의할 때 본 요율: 거래금액의 몇 퍼센트인가.
                  */
                 fee_percent: number;
+                must_agree_again: null | components["schemas"]["DealAgain"];
                 /**
                  * Format: int64
                  * @description 아직 보지 않은 받은 매물 수.
@@ -2447,6 +2492,7 @@ export interface components {
                 /** @description 연락할 날이 됐는데 그날부터 아무 일도 하지 않았다. 목록의 맨 위에 온다. */
                 due: boolean;
                 end_reason: null | components["schemas"]["DealEndReason"];
+                must_agree_again: null | components["schemas"]["DealAgain"];
                 /**
                  * Format: date
                  * @description 다음에 연락할 날.
@@ -2780,12 +2826,13 @@ export interface components {
              * @description 의뢰한 회원의 id.
              */
             member_id: string;
+            must_agree_again: null | components["schemas"]["DealAgain"];
             /**
              * Format: date
              * @description 다음에 연락할 날.
              */
             next_contact_on: string | null;
-            /** @description 회원이 담당자에게 한 말. 회원이 정보를 넘기는 지금 약관에 동의하지 않은 동안은 null. */
+            /** @description 회원이 담당자에게 한 말. 회원이 다시 동의해야 하거나(`must_agree_again`) 동의를 거두었으면 null. */
             note: string | null;
             /**
              * Format: int64
@@ -2793,7 +2840,7 @@ export interface components {
              */
             number: number;
             /** @description 같은 회원의 다른 열린 의뢰들. 같은 담당자가 맡는다. */
-            other_requests: string[];
+            other_requests: components["schemas"]["OtherDealRequest"][];
             /** @description 무엇에 쓸 곳인가. */
             purpose: components["schemas"]["DealPurpose"];
             /**
@@ -2832,6 +2879,7 @@ export interface components {
             /** @description 연락할 날이 됐는데 그날부터 아무 일도 하지 않았다. 목록의 맨 위에 온다. */
             due: boolean;
             end_reason: null | components["schemas"]["DealEndReason"];
+            must_agree_again: null | components["schemas"]["DealAgain"];
             /**
              * Format: date
              * @description 다음에 연락할 날.
@@ -3178,7 +3226,7 @@ export interface operations {
                     "application/json": components["schemas"]["DealNotice"];
                 };
             };
-            /** @description 아직 의뢰를 받지 않는다(`deals_unready`): 요율, 중개법인, 정보를 넘기는 약관 가운데 정해지지 않은 것이 있다. */
+            /** @description 아직 의뢰를 받지 않는다(`deals_unready`): 요율, 중개법인, 정보를 넘기는 약관 가운데 정해지지 않은 것이 있거나, 약관의 받는 자에 그 중개법인이 없다. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3894,6 +3942,70 @@ export interface operations {
             };
             /** @description `If-Match` 가 없다. */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    agreeToDealBrokerage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DealAgreement"];
+            };
+        };
+        responses: {
+            /** @description 이어지는 의뢰. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealRequestDetail"];
+                };
+            };
+            /** @description 정보를 넘기는 지금 약관에 동의하지 않았다(`consent_required`: 남은 약관은 `GET /v1/me/consents/actions/deal_request`), 휴대폰 번호가 없다(`not_verified`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 나의 의뢰가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 끝난 의뢰거나(`request_ended`), 요율이나 중개법인이 또 바뀌었다(`notice_changed`). `GET /v1/deal-notice` 를 다시 읽어 보인다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 아직 의뢰를 받지 않는다(`deals_unready`). */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5602,7 +5714,7 @@ export interface operations {
                     "application/json": components["schemas"]["DealContact"];
                 };
             };
-            /** @description 정보를 넘기는 약관이 바뀌었고 회원이 새 판에 아직 동의하지 않았다(`consent_required`). */
+            /** @description 회원이 아직 다시 동의하지 않았다(`consent_required`: 까닭은 의뢰의 `must_agree_again`). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -5712,6 +5824,13 @@ export interface operations {
             };
             /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 회원이 아직 다시 동의하지 않았다(`consent_required`: 까닭은 의뢰의 `must_agree_again`). */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
