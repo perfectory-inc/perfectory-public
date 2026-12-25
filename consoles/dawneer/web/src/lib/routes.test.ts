@@ -42,7 +42,7 @@ describe("routes", () => {
   });
 
   it("has one menu for the flow and none for the moved pages", () => {
-    expect(MENU.map((item) => item.href)).toEqual(["#/deals", "#/", "#/flow", "#/complexes", "#/listings", "#/reports", "#/terms", "#/claims", "#/documents", "#/inquiries", "#/audit", "#/staff"]);
+    expect(MENU.map((item) => item.href)).toEqual(["#/deals", "#/", "#/flow", "#/complexes", "#/listings", "#/reports", "#/terms", "#/claims", "#/members", "#/documents", "#/inquiries", "#/audit", "#/staff"]);
   });
 
   it("shows a menu to those whom the API lets read its first page, and to nobody else", () => {
@@ -55,6 +55,7 @@ describe("routes", () => {
       ["#/deals", "/v1/staff/deal-requests"],
       ["#/terms", "/v1/staff/terms"],
       ["#/claims", "/v1/staff/claims"],
+      ["#/members", "/v1/staff/members/{member_id}/memberships"],
       ["#/documents", "/v1/staff/documents"],
       ["#/inquiries", "/v1/staff/inquiries"],
     ] as const)
@@ -69,7 +70,9 @@ describe("routes", () => {
     expect(labels([])).toEqual(["산업단지"]);
     expect(labels(["BrokerVerifier"])).toEqual(["산업단지", "회원·인증", "서류"]);
     expect(labels(["DealAgent"])).toEqual(["의뢰", "산업단지"]);
-    expect(labels(["Admin"], ["foundation.metadata/read"])).toEqual(["의뢰", "데이터 흐름", "산업단지", "매물 검토", "매물 신고", "약관", "문의함", "권한 설정"]);
+    expect(labels(["Admin"], ["foundation.metadata/read"])).toEqual(["의뢰", "데이터 흐름", "산업단지", "매물 검토", "매물 신고", "약관", "회원·인증", "문의함", "권한 설정"]);
+    const opens = (role: string) => menuFor([role], () => false).find(({ label }) => label === "회원·인증")?.href;
+    expect([opens("BrokerVerifier"), opens("Operator")]).toEqual(["#/claims", "#/members"]);
   });
 
   it("opens the requests, one of them, and the listings to send for it", () => {
