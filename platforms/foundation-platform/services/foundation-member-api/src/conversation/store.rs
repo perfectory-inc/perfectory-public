@@ -363,9 +363,10 @@ pub async fn add(
     .await
 }
 
-/// Tells the side across from who `row` is read by that something was written, once while they have not read it: a person,
-/// or of an office or a business the one who wrote last, and before anyone did its representative. Of a request the
-/// whole brokerage hears, as of the rest that happens to it.
+/// Tells the side across from who `row` is read by that something was written, once while they have not read it.
+///
+/// That is a person, or of an office or a business the one who wrote last, and before anyone did its representative. Of a
+/// request the whole brokerage hears, as of the rest that happens to it.
 ///
 /// # Errors
 /// The store cannot be written.

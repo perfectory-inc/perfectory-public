@@ -208,7 +208,7 @@ pub(super) fn named(headers: &HeaderMap) -> Result<i32, Reason> {
 }
 
 /// The id a screen gives a write (`Idempotency-Key`), so that one sent again is done once.
-pub(super) fn key(headers: &HeaderMap) -> Result<Uuid, Reason> {
+pub(crate) fn key(headers: &HeaderMap) -> Result<Uuid, Reason> {
     headers
         .get("idempotency-key")
         .and_then(|key| Uuid::try_parse(key.to_str().ok()?).ok())

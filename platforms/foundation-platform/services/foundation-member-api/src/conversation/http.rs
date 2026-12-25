@@ -11,7 +11,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::{
-    all_shown, as_written, read, sealed, send, shown, shut,
+    all_shown, as_written, read, sealed, send, shut,
     store::{self, Move},
     theirs, words, write, Conversation, ConversationMessage, ConversationMessages, MessagesQuery,
     NewMessage, ReadUpTo, Reader, Side, State as Standing, BEGUN_A_DAY,
@@ -169,7 +169,10 @@ async fn one(
     let mut reads = state.pool.acquire().await?;
     let row = theirs(&mut reads, reader, conversation_id).await?;
     drop(reads);
-    Ok(Json(shown(state.vault.as_ref(), reader, row).await?))
+    let one = all_shown(state.vault.as_ref(), reader, vec![row])
+        .await?
+        .pop();
+    Ok(Json(one.context("a conversation was not shown")?))
 }
 
 /// 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다.
