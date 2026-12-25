@@ -3,6 +3,10 @@ use std::{path::Path, sync::Arc};
 use iceberg::spec::{NestedField, PrimitiveType, Type};
 
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
+use wiremock::{
+    matchers::{body_json, method, path, query_param},
+    Mock, MockServer, ResponseTemplate,
+};
 
 use super::*;
 
@@ -459,12 +463,76 @@ fn a_rebuild_of_a_table_the_declaration_does_not_hold_is_refused() -> anyhow::Re
 #[test]
 fn a_retired_table_that_is_still_declared_is_refused() -> anyhow::Result<()> {
     let mut declared = declaration(&[TABLE.as_str()], json!({LANE: {"write": [TABLE]}}))?;
-    declared
-        .retired
-        .push("silver.no_longer_declared".to_owned());
+    declared.retired.push("gold.no_longer_declared".to_owned());
     validate(&declared)?;
     declared.retired.push(TABLE.to_string());
     assert!(validate(&declared).is_err());
+    Ok(())
+}
+
+/// Only a Gold table, and only by its name.
+#[test]
+fn a_table_is_retired_by_its_name_and_never_from_bronze_or_silver() -> anyhow::Result<()> {
+    let mut declared = declaration(&[TABLE.as_str()], json!({LANE: {"write": [TABLE]}}))?;
+    declared.retired.push("gold.no_longer_declared".to_owned());
+    assert!(retires(&declared, "gold.no_longer_declared"));
+    for unnamed in [
+        "gold.another",
+        "gold.no_longer_declared__current",
+        TABLE.as_str(),
+    ] {
+        assert!(!retires(&declared, unnamed), "{unnamed} is not named");
+    }
+    for original in ["bronze.kept", "silver.kept"] {
+        let mut listed = declaration(&[TABLE.as_str()], json!({LANE: {"write": [TABLE]}}))?;
+        listed.retired.push(original.to_owned());
+        assert!(validate(&listed).is_err(), "{original} is refused");
+        assert!(!retires(&listed, original), "{original} is kept");
+    }
+    Ok(())
+}
+
+/// The run is cut after the protection came off: the drop fails, the table stays, and the next run ends it.
+#[tokio::test]
+async fn a_drop_cut_after_the_protection_came_off_is_ended_by_the_next_run() -> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    let protection = protection_path("warehouse", "table");
+    let table = "/catalog/v1/prefix/namespaces/gold/tables/no_longer_declared";
+    Mock::given(method("GET"))
+        .and(path("/catalog/v1/config"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"overrides": {"prefix": "prefix"}})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(protection.as_str()))
+        .and(body_json(json!({"protected": false})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"protected": false})))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let dropped = |status: u16| {
+        Mock::given(method("DELETE"))
+            .and(path(table))
+            .and(query_param("purgeRequested", "true"))
+            .respond_with(ResponseTemplate::new(status))
+            .expect(1)
+    };
+    dropped(503).up_to_n_times(1).mount(&server).await;
+    dropped(204).mount(&server).await;
+    let api = Management {
+        http: reqwest::Client::new(),
+        base: server.uri(),
+        jwt: "synthetic".to_owned(),
+    };
+    let run = || drop_retired(&api, "bucket", "gold", "no_longer_declared", &protection);
+    assert!(
+        run().await.is_err(),
+        "the cut run fails, it does not pass over the table"
+    );
+    run().await?;
+    server.verify().await;
     Ok(())
 }
 

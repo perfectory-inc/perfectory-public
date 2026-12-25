@@ -92,10 +92,9 @@
       "gold.place_land_panel",
       "gold.place_land_panel__current",
       "gold.place_link",
-      "gold.place_link__current",
-      "silver.listing_version"
+      "gold.place_link__current"
     ],
-    "retired_reason": "The tables the reconciler drops with their files (purgeRequested) in the deploy that stops declaring them, so a table no lane writes or reads leaves the catalog instead of failing the run as drift. silver.listing_version: the listing store keeps every version and the list reads the store, so nothing read the copy (coordinator 2026-12-21, owner approved). The six gold.place_* tables: the lane that built them left, and only that lane read them; each can be built again from Silver. An entry stays until that deploy has run; a table that is gone is skipped.",
+    "retired_reason": "The tables the reconciler drops with their files (purgeRequested) in the deploy that stops declaring them, so a table no lane writes or reads leaves the catalog instead of failing the run as drift. Only a Gold table can be named, by its whole name: Bronze is the original, and Silver holds what was read from it. The six gold.place_* tables: the lane that built them left, and only that lane read them; each can be built again from Silver. An entry stays until that deploy has run; a table that is gone is skipped.",
     "rebuild": {
       "silver.building_permit_demolition_loss": "2026-12-10-release-history",
       "silver.land_characteristic": "2026-12-10-release-history",

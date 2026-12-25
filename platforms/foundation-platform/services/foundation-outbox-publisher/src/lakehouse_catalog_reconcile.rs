@@ -144,6 +144,14 @@ enum DriftMode {
     Report,
 }
 
+/// The one namespace a table is retired from.
+const RETIRED_FROM: &str = "gold.";
+
+/// Whether the reconciler takes `table`, which the declaration does not hold, out of the catalog: only by its name.
+fn retires(declaration: &Declaration, table: &str) -> bool {
+    table.starts_with(RETIRED_FROM) && declaration.retired.iter().any(|name| name == table)
+}
+
 /// Lakekeeper's own protection of a table, read and set at one path.
 fn protection_path(warehouse_id: &str, table_id: &str) -> String {
     format!("/management/v1/warehouse/{warehouse_id}/table/{table_id}/protection")
@@ -152,7 +160,8 @@ fn protection_path(warehouse_id: &str, table_id: &str) -> String {
 /// Drops retired table `namespace.name` through the catalog with its files (`purgeRequested`: without it
 /// Lakekeeper never deletes them, and the soft deletion keeps them for its expiry either way).
 /// `protection` is the path of the table's own protection, taken off first: Lakekeeper refuses the drop of a
-/// protected table, and the declaration that retires it is the purpose.
+/// protected table, and the declaration that retires it is the purpose. A run cut between the two leaves the table in
+/// the catalog, so the next run finds it and does both again.
 async fn drop_retired(
     api: &Management,
     bucket: &str,
@@ -376,6 +385,11 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
         ensure!(
             !declaration.tables.contains(table),
             "{table} is both declared and retired"
+        );
+        ensure!(
+            table.starts_with(RETIRED_FROM),
+            "{table} is retired, and only a table of {RETIRED_FROM}* can be: Bronze is the original and Silver holds \
+             what was read from it"
         );
     }
     for namespace in &declaration.protected_namespaces {
@@ -1092,7 +1106,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         {
             let table = format!("{name}.{}", ident.name());
             let Some(contract) = contracts.iter().find(|c| c.table_name == table) else {
-                if declaration.retired.contains(&table) {
+                if retires(&declaration, &table) {
                     let id = catalog.load_table(&ident).await?.metadata().uuid();
                     let protection = protection_path(&warehouse_id, &id.to_string());
                     drop_retired(&api, &warehouse.bucket, name, ident.name(), &protection).await?;
