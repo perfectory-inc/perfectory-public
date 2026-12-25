@@ -126,6 +126,8 @@ pub enum Reason {
     MemberSuspended,
     /// A claim's or a join's values are not ones there could be.
     ValuesInvalid,
+    /// A corporation's 사업자등록번호 comes without its 법인등록번호.
+    CorporateNumberMissing,
     /// A paper named is not the member's, or not of its kind.
     PaperNotTheirs,
     /// The claim is not one whose papers may be sent again.
@@ -435,6 +437,11 @@ impl Reason {
                 INVALID,
                 "values_invalid",
                 "적은 값을 다시 확인해 주세요.",
+            ),
+            Self::CorporateNumberMissing => (
+                INVALID,
+                "corporate_number_missing",
+                "사업자등록증의 법인등록번호 13자리를 적어 주세요.",
             ),
             Self::PaperNotTheirs => (INVALID, "paper_not_theirs", "올린 서류가 아닙니다."),
             Self::PapersNotReplaceable => (

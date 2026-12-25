@@ -21,22 +21,22 @@ use foundation_member_api::{
     standing::{check, preview, Changed, StandingReport, Why},
     Queries,
 };
-use shared::rows::{end, load, organization, place, roster_office, SIGUNGU};
+use shared::rows::{end, load, organization, place, roster_office, tax_office_says, SIGUNGU};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// The tax office: 9999900001 open, 9999900002 suspended, 9999900003 closed, 9999900008 merged into its head office's, every
-/// other number unknown.
+/// The tax office: 9999900001 and 11 open, 02 suspended, 03 and 13 closed, 08, 18 and 28 merged into their head office's,
+/// every other number unknown.
 struct TestTaxOffice;
 
 #[async_trait]
 impl BusinessStatus for TestTaxOffice {
     async fn status(&self, business_no: &str) -> anyhow::Result<Registered> {
         Ok(match business_no {
-            "9999900001" => Registered::Open,
+            "9999900001" | "9999900011" => Registered::Open,
             "9999900002" => Registered::Suspended,
-            "9999900003" => Registered::Closed,
-            "9999900008" => Registered::Merged,
+            "9999900003" | "9999900013" => Registered::Closed,
+            "9999900008" | "9999900018" | "9999900028" => Registered::Merged,
             _ => Registered::NoMatch,
         })
     }
@@ -227,10 +227,13 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
             StandingReport {
                 brokerage_ended: 1,
                 representatives_off_roster: 1,
+                offices_in_two_districts: 0,
                 businesses_asked: 4,
+                workplaces_asked: 4,
                 businesses_changed: 3,
                 businesses_paused: 1,
                 businesses_merged: 0,
+                corporations_in_two: 0,
                 businesses_unknown: 1,
                 business_ended: 2,
                 business_ended_broker_office: 1,
@@ -267,6 +270,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
                 brokerage_ended: 1,
                 representatives_off_roster: 1,
                 businesses_asked: 3,
+                workplaces_asked: 3,
                 businesses_paused: 1,
                 businesses_unknown: 1,
                 ..StandingReport::default()
@@ -274,7 +278,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         );
 
         // A tax office that does not answer fails the run: no standing is kept and no place ends.
-        let kept = "SELECT (SELECT count(*) FROM member.nts_standing) + (SELECT count(*) FROM member.membership_current)";
+        let kept = "SELECT (SELECT count(*) FROM member.workplace_standing) + (SELECT count(*) FROM member.membership_current)";
         let before = count(&admin, kept).await?;
         assert!(check(&runner, &SilentTaxOffice, &queries).await.is_err());
         assert_eq!(count(&admin, kept).await?, before);
@@ -299,7 +303,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
 async fn kept(pool: &PgPool) -> sqlx::Result<String> {
     sqlx::query_scalar(
         "SELECT concat_ws('/', \
-             (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.nts_standing t), \
+             (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.workplace_standing t), \
              (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.membership t), \
              (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.membership_version t), \
              (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.notification t), \
@@ -323,7 +327,7 @@ async fn a_merged_number_ends_nothing_and_a_preview_says_what_the_run_does_and_k
         let merged = business_member(&admin, "9999900008", first, "import").await?;
         business_member(&admin, "9999900008", second, "nts").await?;
         // What it held suspended before goes on under the head office's number.
-        business_stands(&admin, merged, "paused").await?;
+        tax_office_says(&admin, merged, "paused").await?;
         let queries = Queries::from_contract(&schema()?)?;
         let told = "SELECT member_id, target_kind, target_id FROM member.notification WHERE kind = 'business_number_merged' ORDER BY 1";
 
@@ -342,6 +346,7 @@ async fn a_merged_number_ends_nothing_and_a_preview_says_what_the_run_does_and_k
         assert_eq!(did, would.report, "the run does what its preview said");
         let expected = StandingReport {
             businesses_asked: 4,
+            workplaces_asked: 4,
             businesses_changed: 4,
             businesses_paused: 1,
             businesses_merged: 1,
@@ -365,6 +370,64 @@ async fn a_merged_number_ends_nothing_and_a_preview_says_what_the_run_does_and_k
     .await
 }
 
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_business_stands_while_one_of_its_workplaces_does() -> TestResult {
+    run_in_production_database("member_standing_workplaces", |admin| async move {
+        let runner = login(&admin, "foundation_member").await?;
+        roster_office(&admin, load(&admin).await?, "99999-2026-00001", "영업중").await?;
+        // Of each: a number the tax office says one thing of, and one of which it says another.
+        let mut of = Vec::new();
+        for (first, second) in [
+            ("9999900001", "9999900003"),
+            ("9999900011", "9999900008"),
+            ("9999900013", "9999900028"),
+            ("9999900002", "9999900018"),
+        ] {
+            let id = business_member(&admin, first, member(&admin).await?, "nts").await?;
+            sqlx::query("INSERT INTO member.workplace (registration_number, organization_id) VALUES ($1, $2)")
+                .bind(second)
+                .bind(id)
+                .execute(&admin)
+                .await?;
+            of.push(id);
+        }
+        let [one_closed, one_merged, rest_closed, rest_paused] = of[..] else {
+            return Err("four businesses".into());
+        };
+        let queries = Queries::from_contract(&schema()?)?;
+        let report = check(&runner, &TestTaxOffice, &queries).await?;
+        let expected = StandingReport {
+            businesses_asked: 4,
+            workplaces_asked: 8,
+            businesses_changed: 8,
+            businesses_paused: 1,
+            // One whose other workplace is open is asked for no other number.
+            businesses_merged: 1,
+            business_ended: 1,
+            ..StandingReport::default()
+        };
+        assert_eq!(report, expected);
+        let standing = stands(&runner, &of).await?;
+        for (id, said) in [
+            (one_closed, "open"),
+            (one_merged, "open"),
+            (rest_closed, "closed"),
+            (rest_paused, "stopped"),
+        ] {
+            assert_eq!(standing[&id], said);
+        }
+        let told: Vec<String> = sqlx::query_scalar(
+            "SELECT target_id FROM member.notification WHERE kind = 'business_number_merged'",
+        )
+        .fetch_all(&admin)
+        .await?;
+        assert_eq!(told, [rest_paused.to_string()]);
+        Ok(())
+    })
+    .await
+}
+
 /// How each of `asked` stands to who shows or ends its listings: `open`, `closed` for good, or `stopped`.
 async fn stands(pool: &PgPool, asked: &[Uuid]) -> sqlx::Result<HashMap<Uuid, String>> {
     let said: Vec<(Uuid, String)> = sqlx::query_as(
@@ -377,16 +440,6 @@ async fn stands(pool: &PgPool, asked: &[Uuid]) -> sqlx::Result<HashMap<Uuid, Str
     .fetch_all(pool)
     .await?;
     Ok(said.into_iter().collect())
-}
-
-/// Records what the tax office last answered about a business.
-async fn business_stands(admin: &PgPool, business_id: Uuid, standing: &str) -> TestResult {
-    sqlx::query("INSERT INTO member.nts_standing (organization_id, standing) VALUES ($1, $2)")
-        .bind(business_id)
-        .bind(standing)
-        .execute(admin)
-        .await?;
-    Ok(())
 }
 
 #[tokio::test]
@@ -417,7 +470,7 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         end(&admin, offices[4], last).await?;
         let open = business_member(&admin, "9999900001", member(&admin).await?, "nts").await?;
         let suspended = business_member(&admin, "9999900002", member(&admin).await?, "nts").await?;
-        business_stands(&admin, suspended, "paused").await?;
+        tax_office_says(&admin, suspended, "paused").await?;
         let unknown = Uuid::now_v7();
 
         let asked = [offices.clone(), vec![open, suspended, unknown]].concat();
@@ -430,7 +483,7 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
             let runner = runner.clone();
             async move { stands(&runner, &[id]).await.map(|answer| answer[&id].clone()) }
         };
-        business_stands(&admin, suspended, "closed").await?;
+        tax_office_says(&admin, suspended, "closed").await?;
         assert_eq!(of(suspended).await?, "closed");
         // An office one load left out is stopped, two in a row closed; one held under another district now is not closed.
         let second = load(&admin).await?;

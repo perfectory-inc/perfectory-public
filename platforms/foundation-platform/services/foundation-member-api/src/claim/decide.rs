@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -29,9 +29,9 @@ use crate::{
         EndedReason, Role, VerifiedThrough,
     },
     nts::{self, BusinessRegistry, Registered},
-    organization::{store::named, Kind},
+    organization::{self, is_corporation, is_head_office, Kind},
     vault::Vault,
-    Queries,
+    AppState, Queries,
 };
 
 /// What a decision asks.
@@ -76,6 +76,18 @@ impl JoinRefusal {
 }
 
 impl Decider {
+    /// What the service of `state` decides with.
+    #[must_use]
+    pub fn of(state: &AppState) -> Self {
+        Self {
+            pool: state.pool.clone(),
+            queries: state.queries.clone(),
+            vault: state.vault.clone(),
+            roster: state.broker.clone(),
+            registry: state.registry.clone(),
+        }
+    }
+
     /// Decides the claims that can be while the service runs; one that fails is tried again at the next pass.
     pub async fn run(self) {
         let mut every = tokio::time::interval(EVERY);
@@ -125,17 +137,21 @@ impl Decider {
 
     async fn one(&self, claim: &Row) -> anyhow::Result<bool> {
         let (found, met) = self.found(claim).await?;
-        let refused = matches!(rules::decide(&found), Outcome::Refuse(_));
-        // A refused claim ends no one, so no one is asked of.
-        let earlier = if refused {
-            Vec::new()
-        } else {
-            self.earlier(claim).await?
-        };
-        let asked = self.ask(claim, &earlier).await;
+        // A refused claim joins nothing and ends no one, so no one is asked of.
+        if let Outcome::Refuse(reason) = rules::decide(&found) {
+            let basis = Basis {
+                met,
+                ..Basis::default()
+            };
+            return self.refuse(claim, reason, &basis).await;
+        }
+        let company = self.company(claim).await?;
+        let earlier = self.earlier(claim, &company).await?;
+        let asked = self.ask(claim, &company, &earlier).await?;
         let says: Vec<StillRepresents> = asked.iter().map(|one| one.still_represents).collect();
         let outcome = rules::decide(&Found {
             earlier: &says,
+            not_at_head_office: !self.heads(claim, &company).await?,
             ..found
         });
         let basis = Basis {
@@ -144,66 +160,49 @@ impl Decider {
             reading_ids: Vec::new(),
         };
         let mut tx = self.pool.begin().await?;
-        if !hold_unchanged(&mut tx, claim, &earlier).await? {
+        if !hold_unchanged(&mut tx, claim, &company, &earlier).await? {
             return Ok(false);
         }
-        let decided = match outcome {
-            Outcome::Wait(reason) => {
-                store::decide(
-                    &mut tx,
-                    claim.claim_id,
-                    Move::Wait(reason),
-                    &basis,
-                    By::Service,
-                )
-                .await?
-            }
-            Outcome::Refuse(reason) => {
-                store::decide(
-                    &mut tx,
-                    claim.claim_id,
-                    Move::Refuse(reason),
-                    &basis,
-                    By::Service,
-                )
-                .await?
-            }
+        let to = match outcome {
+            Outcome::Wait(reason) => Move::Wait(reason),
+            Outcome::Refuse(reason) => Move::Refuse(reason),
             Outcome::Join => {
                 let ending: Vec<Uuid> = asked
                     .iter()
                     .filter(|one| one.still_represents == StillRepresents::No)
                     .map(|one| one.member_id)
                     .collect();
-                match admit(&mut tx, claim, &ending, VerifiedThrough::Nts, By::Service).await? {
-                    Ok(organization_id) => {
-                        store::decide(
-                            &mut tx,
-                            claim.claim_id,
-                            Move::Join(organization_id),
-                            &basis,
-                            By::Service,
-                        )
-                        .await?
-                    }
+                let nts = VerifiedThrough::Nts;
+                match admit(&mut tx, claim, &company, &ending, nts, By::Service).await? {
+                    Ok(organization_id) => Move::Join(organization_id),
                     Err(refusal) => {
                         // What `admit` wrote goes back.
                         tx.rollback().await?;
-                        tx = self.pool.begin().await?;
-                        places::hold(&mut tx, claim.member_id).await?;
-                        store::decide(
-                            &mut tx,
-                            claim.claim_id,
-                            Move::Refuse(refusal.reason()),
-                            &basis,
-                            By::Service,
-                        )
-                        .await?
+                        return self.refuse(claim, refusal.reason(), &basis).await;
                     }
                 }
             }
         };
+        let decided = store::decide(&mut tx, claim.claim_id, to, &basis, By::Service).await?;
+        if let Move::Join(organization_id) = to {
+            review(&mut tx, organization_id, &earlier, &asked).await?;
+        }
         tx.commit().await?;
         Ok(decided)
+    }
+
+    async fn refuse(
+        &self,
+        claim: &Row,
+        reason: RefusalReason,
+        basis: &Basis<'_>,
+    ) -> anyhow::Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        places::hold(&mut tx, claim.member_id).await?;
+        let to = Move::Refuse(reason);
+        let refused = store::decide(&mut tx, claim.claim_id, to, basis, By::Service).await?;
+        tx.commit().await?;
+        Ok(refused)
     }
 
     /// What the store and the roster say of `claim`, the earlier representatives aside, and the roster office it met.
@@ -280,6 +279,7 @@ impl Decider {
             test_member,
             another_certificate: photo.another,
             unconfirmed: !photo.says_the_rest,
+            not_at_head_office: false,
             earlier: &[],
         };
         Ok((found, met))
@@ -323,21 +323,130 @@ impl Decider {
         })
     }
 
-    /// Who represents the business of `claim` now.
+    /// The business `claim` is of, when the store says there is one already.
     ///
     /// # Errors
     /// The store cannot be read.
-    pub async fn earlier(&self, claim: &Row) -> sqlx::Result<Vec<Earlier>> {
+    pub(super) async fn held(&self, claim: &Row) -> sqlx::Result<Company> {
         let mut reads = self.pool.acquire().await?;
-        store::earlier(&mut reads, claim).await
+        let held = store::business(&mut reads, claim).await?;
+        Ok(Company { held, same: None })
+    }
+
+    /// The business `claim` would join.
+    ///
+    /// The corporation of a claimant who already represents one without a number, when the tax office says that one has
+    /// the number it confirmed of the claim.
+    ///
+    /// # Errors
+    /// The store cannot be read, or the tax office does not answer: two businesses of one corporation cannot be made one
+    /// later.
+    pub(super) async fn company(&self, claim: &Row) -> anyhow::Result<Company> {
+        let company = self.held(claim).await?;
+        let (None, Some(corporation)) = (company.held, claim.corporation()) else {
+            return Ok(company);
+        };
+        let mut reads = self.pool.acquire().await?;
+        let unnumbered = store::unnumbered(&mut reads, claim.member_id).await?;
+        drop(reads);
+        for one in unnumbered {
+            let said = self
+                .represents(
+                    (claim.member_id, one.claim_id, &one.representative_name),
+                    (&one.registration_number, one.opened_on),
+                    corporation,
+                )
+                .await;
+            anyhow::ensure!(
+                said != StillRepresents::NoAnswer,
+                "the claimant's other corporation could not be asked of"
+            );
+            if said == StillRepresents::Yes {
+                return Ok(Company {
+                    held: None,
+                    same: Some(one.organization_id),
+                });
+            }
+        }
+        Ok(company)
+    }
+
+    /// Who represents `company` now beside the claimant.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    pub(super) async fn earlier(
+        &self,
+        claim: &Row,
+        company: &Company,
+    ) -> sqlx::Result<Vec<Earlier>> {
+        let mut reads = self.pool.acquire().await?;
+        store::earlier(&mut reads, company.organization_id(), claim.member_id).await
+    }
+
+    /// Whether the claimant may join `company` by their number alone.
+    ///
+    /// Another workplace of a corporation than its head office may name a manager of its own, so the tax office must hold
+    /// them as the head office's 대표 too. With no head office claimed yet, the number is all there is: it joins the
+    /// business it is the workplace of, and no other.
+    async fn heads(&self, claim: &Row, company: &Company) -> anyhow::Result<bool> {
+        let number = &claim.registration_number;
+        let (Some(organization_id), true) = (
+            company.organization_id(),
+            is_corporation(number) && !is_head_office(number),
+        ) else {
+            return Ok(true);
+        };
+        let mut reads = self.pool.acquire().await?;
+        if places::role(&mut reads, organization_id, claim.member_id)
+            .await?
+            .is_some()
+        {
+            return Ok(true);
+        }
+        let head_office = store::head_office(&mut reads, organization_id).await?;
+        let its_workplace = organization::store::of_workplace(&mut reads, number)
+            .await?
+            .is_some();
+        drop(reads);
+        Ok(match (head_office, &claim.representative_name) {
+            (None, _) => its_workplace,
+            (Some((head_office, Some(opened_on))), Some(name)) => {
+                let who = (claim.member_id, claim.claim_id, name.as_slice());
+                // A closed or merged one's record says who was its 대표, not who is.
+                matches!(
+                    self.registered(who, (&head_office, opened_on), "").await,
+                    Some(Ok(Registered::Open | Registered::Suspended))
+                )
+            }
+            (Some(_), _) => false,
+        })
     }
 
     /// What the tax office says now of each of `earlier`: asked with their own name beside the number and the opening
-    /// date it just confirmed, and nothing it may not have.
-    pub async fn ask(&self, claim: &Row, earlier: &[Earlier]) -> Vec<Asked> {
+    /// date they claimed by, and nothing it may not have.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    pub(super) async fn ask(
+        &self,
+        claim: &Row,
+        company: &Company,
+        earlier: &[Earlier],
+    ) -> sqlx::Result<Vec<Asked>> {
+        let head_office = match company.organization_id() {
+            Some(organization_id) if !earlier.is_empty() => {
+                let mut reads = self.pool.acquire().await?;
+                store::head_office(&mut reads, organization_id).await?
+            }
+            _ => None,
+        };
+        let head_office = head_office
+            .as_ref()
+            .and_then(|(number, opened_on)| Some((number.as_str(), (*opened_on)?)));
         let mut answers = Vec::with_capacity(earlier.len());
         for one in earlier {
-            let still_represents = self.asks(claim, one).await;
+            let still_represents = self.asks(claim, head_office, one).await;
             answers.push(Asked {
                 member_id: one.member_id,
                 still_represents,
@@ -345,98 +454,200 @@ impl Decider {
                 ended_for: None,
             });
         }
-        answers
+        Ok(answers)
     }
 
-    async fn asks(&self, claim: &Row, one: &Earlier) -> StillRepresents {
-        let (Some(registry), Some(claim_id), Some(sealed), Some(opened_on)) = (
-            &self.registry,
+    async fn asks(
+        &self,
+        claim: &Row,
+        head_office: Option<(&str, NaiveDate)>,
+        one: &Earlier,
+    ) -> StillRepresents {
+        let (Some(claim_id), Some(name), Some(number), Some(opened_on)) = (
             one.claim_id,
             &one.representative_name,
-            claim.opened_on,
+            &one.registration_number,
+            one.opened_on,
         ) else {
             return StillRepresents::CannotAsk;
         };
+        let who = (one.member_id, claim_id, name.as_slice());
+        let own = (number.as_str(), opened_on);
+        let arrives = claim.opened_on.filter(|_| {
+            is_head_office(&claim.registration_number)
+                && is_corporation(number)
+                && *number != claim.registration_number
+        });
+        let Some(opened_on) = arrives else {
+            let said = self.represents(who, own, "").await;
+            // Who is no longer one workplace's may be the corporation's still.
+            return match head_office {
+                Some(head_office) if said == StillRepresents::No && head_office.0 != number => {
+                    self.represents(who, head_office, "").await
+                }
+                _ => said,
+            };
+        };
+        // They came by another workplace's number before this head office was known. Its 대표 does not wait for them: with
+        // no answer of them staff look at them, not at the claim.
+        let there = (claim.registration_number.as_str(), opened_on);
+        let said = self.represents(who, there, "").await;
+        if matches!(said, StillRepresents::Yes | StillRepresents::CannotAsk) {
+            return said;
+        }
+        let nowhere = said == StillRepresents::No
+            && self.represents(who, own, "").await == StillRepresents::No;
+        if nowhere {
+            StillRepresents::No
+        } else {
+            StillRepresents::NotAtHeadOffice
+        }
+    }
+
+    /// Whether the tax office holds a member's sealed `name`, kept with that claim of theirs, as the 대표 of a number with
+    /// that opening date, and as `corporation`'s when it is given.
+    async fn represents(
+        &self,
+        who: (Uuid, Uuid, &[u8]),
+        of: (&str, NaiveDate),
+        corporation: &str,
+    ) -> StillRepresents {
+        match self.registered(who, of, corporation).await {
+            None => StillRepresents::CannotAsk,
+            Some(Ok(
+                Registered::Open | Registered::Suspended | Registered::Closed | Registered::Merged,
+            )) => StillRepresents::Yes,
+            Some(Ok(Registered::NoMatch)) => StillRepresents::No,
+            Some(Err(_)) => StillRepresents::NoAnswer,
+        }
+    }
+
+    /// What the tax office says of that number under a member's sealed `name`, kept with that claim of theirs; none when
+    /// it cannot be asked.
+    async fn registered(
+        &self,
+        (member_id, claim_id, name): (Uuid, Uuid, &[u8]),
+        (registration_number, opened_on): (&str, NaiveDate),
+        corporation: &str,
+    ) -> Option<anyhow::Result<Registered>> {
+        let registry = self.registry.as_ref()?;
         let answer = async {
-            let name = self
-                .vault
-                .open(one.member_id, NAME, claim_id, sealed)
-                .await?;
+            let name = self.vault.open(member_id, NAME, claim_id, name).await?;
             registry
                 .validate(&nts::Asked {
-                    business_no: &claim.registration_number,
+                    business_no: registration_number,
                     start_date: opened_on,
                     name: &name,
                     trade_name: "",
                     address: "",
                     sector: "",
                     item: "",
-                    corp_no: "",
+                    corp_no: corporation,
                 })
                 .await
         }
         .await;
-        match answer {
-            Ok(
-                Registered::Open | Registered::Suspended | Registered::Closed | Registered::Merged,
-            ) => StillRepresents::Yes,
-            Ok(Registered::NoMatch) => StillRepresents::No,
-            Err(error) => {
-                tracing::warn!(
-                    error = format!("{error:#}"),
-                    "an earlier representative could not be asked of"
-                );
-                StillRepresents::NoAnswer
-            }
+        if let Err(error) = &answer {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "a representative could not be asked of"
+            );
+        }
+        Some(answer)
+    }
+}
+
+/// The business a claim would join; a new one when neither is there.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Company {
+    /// The one the store says it is of ([`store::business`]).
+    pub held: Option<Uuid>,
+    /// Else the claimant's own, which the tax office says is the same corporation.
+    pub same: Option<Uuid>,
+}
+
+impl Company {
+    /// Which.
+    pub const fn organization_id(self) -> Option<Uuid> {
+        match self.held {
+            Some(organization_id) => Some(organization_id),
+            None => self.same,
         }
     }
 }
 
 /// Holds the business, the claimant and the earlier representatives still, always in one order, and says whether they are
-/// who they were when `earlier` was read: none then may be one now, whom nobody asked of.
+/// who they were when `company` and `earlier` were read: none then may be one now, whom nobody asked of.
 ///
 /// # Errors
 /// The store cannot be read.
 pub(super) async fn hold_unchanged(
     tx: &mut PgConnection,
     claim: &Row,
+    company: &Company,
     earlier: &[Earlier],
 ) -> sqlx::Result<bool> {
     places::hold_business(tx, &claim.registration_number).await?;
+    if let Some(corporation) = claim.corporation() {
+        places::hold_business(tx, corporation).await?;
+    }
+    if let Some(organization_id) = company.organization_id() {
+        places::hold_business(tx, &organization_id.to_string()).await?;
+    }
     let mut members: Vec<Uuid> = earlier.iter().map(|one| one.member_id).collect();
     members.push(claim.member_id);
     members.sort_unstable();
     for member_id in members {
         places::hold(tx, member_id).await?;
     }
-    let now = store::earlier(tx, claim).await?;
+    if store::business(tx, claim).await? != company.held {
+        return Ok(false);
+    }
+    if let Some(same) = company.same {
+        let unnumbered = store::unnumbered(tx, claim.member_id).await?;
+        if !unnumbered.iter().any(|one| one.organization_id == same) {
+            return Ok(false);
+        }
+    }
+    let now = store::earlier(tx, company.organization_id(), claim.member_id).await?;
     let who = |all: &[Earlier]| -> Vec<(Uuid, i32)> {
         all.iter().map(|one| (one.member_id, one.version)).collect()
     };
     Ok(who(&now) == who(earlier))
 }
 
-/// Puts the member of `claim` in its organization and ends the representatives `ending`, each told. The caller rolls back
-/// what was written when it is refused.
+/// Puts the member of `claim` in `company`, or a new business, whose workplace its number then is, and ends the
+/// representatives `ending`, each told. The caller rolls back what was written when it is refused.
 ///
 /// # Errors
 /// The store cannot be written.
 pub(super) async fn admit(
     tx: &mut PgConnection,
     claim: &Row,
+    company: &Company,
     ending: &[Uuid],
     verified_through: VerifiedThrough,
     by: By<'_>,
 ) -> sqlx::Result<Result<Uuid, JoinRefusal>> {
-    let organization_id = named(tx, Kind::Business, None, &claim.registration_number).await?;
-    // The tax office said it is open when it confirmed the claim, later than what is kept of it.
+    let number = &claim.registration_number;
+    let organization_id = match company.organization_id() {
+        Some(organization_id) => {
+            organization::store::add_workplace(tx, organization_id, number).await?;
+            organization_id
+        }
+        None => organization::store::business(tx, number).await?,
+    };
+    if let Some(corporation) = claim.corporation() {
+        organization::store::incorporate(tx, organization_id, corporation).await?;
+    }
+    // The tax office said it is open when it confirmed the claim, later than the stop or the closing kept of it.
     sqlx::query(
-        "INSERT INTO member.nts_standing (organization_id, standing, checked_at) \
-         SELECT $1, 'open', $2 WHERE $3 AND 'open' IS DISTINCT FROM (SELECT standing FROM member.nts_standing \
-              WHERE organization_id = $1 ORDER BY checked_at DESC LIMIT 1) \
-           AND NOT EXISTS (SELECT FROM member.nts_standing WHERE organization_id = $1 AND checked_at >= $2)",
+        "INSERT INTO member.workplace_standing (registration_number, standing, checked_at) \
+         SELECT registration_number, 'open', $2 FROM (SELECT * FROM member.workplace_standing \
+              WHERE registration_number = $1 ORDER BY checked_at DESC LIMIT 1) last \
+         WHERE $3 AND standing IN ('paused', 'closed') AND checked_at < $2",
     )
-    .bind(organization_id)
+    .bind(number)
     .bind(claim.recorded_at)
     .bind(verified_through == VerifiedThrough::Nts)
     .execute(&mut *tx)
@@ -472,6 +683,33 @@ pub(super) async fn admit(
         }
     }
     Ok(Ok(organization_id))
+}
+
+/// Leaves to staff the claim of each of `earlier` who stays in `organization_id`, whose head office came, and whom the
+/// tax office does not have there.
+///
+/// # Errors
+/// The store cannot be written.
+pub(super) async fn review(
+    tx: &mut PgConnection,
+    organization_id: Uuid,
+    earlier: &[Earlier],
+    asked: &[Asked],
+) -> anyhow::Result<()> {
+    let unsure = asked.iter().filter(|one| {
+        one.still_represents == StillRepresents::NotAtHeadOffice && one.ended_for.is_none()
+    });
+    for one in unsure {
+        let claim_id = earlier
+            .iter()
+            .find(|earlier| earlier.member_id == one.member_id)
+            .and_then(|earlier| earlier.claim_id);
+        if let Some(claim_id) = claim_id {
+            let to = Move::Review(organization_id);
+            store::decide(tx, claim_id, to, &Basis::default(), By::Service).await?;
+        }
+    }
+    Ok(())
 }
 
 impl Queries {

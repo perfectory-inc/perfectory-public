@@ -38,6 +38,8 @@ struct Listing {
     id: Uuid,
     place_id: Option<String>,
     by_business: bool,
+    /// Its business's 법인등록번호, when the tax office confirmed one.
+    corporation: Option<String>,
     claim: Option<Claim>,
 }
 
@@ -84,6 +86,7 @@ struct Listed {
     listing_id: Uuid,
     place_id: Option<String>,
     by_business: bool,
+    corporation: Option<String>,
     claim_id: Option<Uuid>,
 }
 
@@ -91,6 +94,8 @@ struct Listed {
 async fn listings(pool: &PgPool, ids: &[Uuid]) -> sqlx::Result<Vec<Listing>> {
     let rows: Vec<Listed> = sqlx::query_as(
         "SELECT l.listing_id, l.place_id, l.organization_kind IS NOT DISTINCT FROM 'business' AS by_business, \
+                (SELECT o.corporate_registration_number FROM member.organization o \
+                  WHERE o.organization_id = l.organization_id) AS corporation, \
                 (SELECT c.claim_id FROM member.claim c WHERE l.organization_kind = 'business' \
                  AND c.organization_id = l.organization_id AND c.state = 'joined' \
                  ORDER BY c.recorded_at DESC LIMIT 1) AS claim_id \
@@ -112,6 +117,7 @@ async fn listings(pool: &PgPool, ids: &[Uuid]) -> sqlx::Result<Vec<Listing>> {
             id: listed.listing_id,
             place_id: listed.place_id,
             by_business: listed.by_business,
+            corporation: listed.corporation,
             claim,
         });
     }
@@ -185,6 +191,27 @@ impl Known {
                 compared(ComparedWith::ListingPlace, Some(listing.id), found)
             })
             .collect()
+    }
+
+    /// `number`, a corporation's on a title deed, beside that of each business the paper is for.
+    fn incorporated(&self, number: &str) -> Vec<Compared> {
+        let with = |id, corporation: Option<&str>| {
+            let found = corporation.map_or_else(
+                || unknown(UnknownWhy::NotConfirmed),
+                |own| is(own == number),
+            );
+            compared(ComparedWith::Representative, Some(id), found)
+        };
+        let claims = self
+            .claims
+            .iter()
+            .map(|business| with(business.claim.claim_id, business.claim.corporation()));
+        let listings = self
+            .listings
+            .iter()
+            .filter(|(listing, _)| listing.by_business)
+            .map(|(listing, _)| with(listing.id, listing.corporation.as_deref()));
+        claims.chain(listings).collect()
     }
 
     /// What `same` says of each business the paper is for: that of its claims, and that which lists its listings.
@@ -337,12 +364,7 @@ pub async fn compare(
                 all.extend(known.represented(representative));
                 all
             }
-            (Kind::TitleDeed, Field::CorporateRegistrationNumber) => {
-                known.represented(|business| {
-                    let number = business.claim.corporate_registration_number.as_deref()?;
-                    Some(number == text)
-                })
-            }
+            (Kind::TitleDeed, Field::CorporateRegistrationNumber) => known.incorporated(text),
             (Kind::PowerOfAttorney, Field::Agent) => {
                 vec![lister(pool, vault, paper.member_id, text).await?]
             }

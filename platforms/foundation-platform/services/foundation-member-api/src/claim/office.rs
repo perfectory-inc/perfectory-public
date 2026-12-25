@@ -23,7 +23,7 @@ use crate::{
         store::{self as places, By, NewPlace},
         Role, VerifiedThrough,
     },
-    organization::{store::named, Kind},
+    organization::{self, Kind},
     refusal::Reason,
     Answer, AppState, Queries,
 };
@@ -163,7 +163,7 @@ async fn office(tx: &mut PgConnection, found: &BrokerMatch) -> anyhow::Result<Uu
         .as_deref()
         .context("the roster's office has no 시군구")?;
     let number = found.registration_no.as_str();
-    Ok(named(tx, Kind::Brokerage, Some(sigungu_code), number).await?)
+    Ok(organization::store::office(tx, sigungu_code, number).await?)
 }
 
 /// Puts the member of the claim in the office as its 대표.
@@ -216,7 +216,7 @@ impl Decider {
         }
         let told = match to {
             Move::Join(_) => "business_claim_approved",
-            Move::Wait(_) | Move::Refuse(_) => "business_claim_refused",
+            Move::Wait(_) | Move::Review(_) | Move::Refuse(_) => "business_claim_refused",
         };
         let about = ("business_claim", claim_id);
         let detail = Some(json!({ "verified_by": "roster" }));

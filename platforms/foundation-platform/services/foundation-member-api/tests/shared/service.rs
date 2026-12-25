@@ -1,5 +1,6 @@
 //! The whole service on a migrated store, asked by address as the product's API, staff and the listing service ask it.
 
+use std::collections::BTreeMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex, PoisonError,
@@ -186,6 +187,8 @@ pub struct TaxOffice {
     representatives: Mutex<Vec<String>>,
     /// What it says of a number now, in place of what it said at first; `None` does not answer.
     said: Mutex<Vec<(String, Option<Registered>)>>,
+    /// The corporations' numbers it knows: the 대표 and the 법인등록번호 of each.
+    corporations: Mutex<BTreeMap<String, (Vec<String>, String)>>,
     /// It takes longer to answer than anything else a claim waits for.
     pub slow: AtomicBool,
 }
@@ -205,6 +208,15 @@ impl TaxOffice {
             names.iter().map(|name| (*name).to_owned()).collect();
     }
 
+    /// It has `number`, open unless it says otherwise, as `corporation`'s, whose 대표 are `names` from now on.
+    pub fn holds(&self, number: &str, corporation: &str, names: &[&str]) {
+        let names = names.iter().map(|name| (*name).to_owned()).collect();
+        self.corporations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(number.to_owned(), (names, corporation.to_owned()));
+    }
+
     pub fn says(&self, number: &str, said: Option<Registered>) {
         self.said
             .lock()
@@ -218,6 +230,14 @@ impl TaxOffice {
             return said.context("no answer");
         }
         drop(said);
+        let corporations = self
+            .corporations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if corporations.contains_key(number) {
+            return Ok(Registered::Open);
+        }
+        drop(corporations);
         Ok(match number.strip_prefix("99999000") {
             Some("01" | "04" | "05" | "06" | "07") => Registered::Open,
             Some("02") => Registered::Suspended,
@@ -236,11 +256,24 @@ impl BusinessRegistry for TaxOffice {
         }
         let stands = self.stands(asked.business_no)?;
         let opened = NaiveDate::from_ymd_opt(2020, 1, 1).context("a date")?;
-        let names = self
-            .representatives
+        let corporation = self
+            .corporations
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(asked.business_no)
+            .cloned();
+        let (names, its_number) = corporation.map_or_else(
+            || {
+                let names = self.representatives.lock();
+                (names.unwrap_or_else(PoisonError::into_inner).clone(), true)
+            },
+            |(names, number)| {
+                let its_number = asked.corp_no.is_empty() || asked.corp_no == number;
+                (names, its_number)
+            },
+        );
         let matches = asked.start_date == opened
+            && its_number
             && names.iter().any(|name| name == asked.name)
             && (asked.address.is_empty() || asked.address.starts_with("예시도 예시시"))
             && (asked.sector.is_empty() || asked.sector == "부동산업");
@@ -338,14 +371,7 @@ impl Rig {
 
     /// Decides every claim whose address is placed or whose office is on the roster now: how many.
     pub async fn decide(&self) -> TestResult<usize> {
-        let decider = Decider {
-            pool: self.state.pool.clone(),
-            queries: self.state.queries.clone(),
-            vault: self.state.vault.clone(),
-            roster: self.state.broker.clone(),
-            registry: self.state.registry.clone(),
-        };
-        Ok(decider.pass().await?)
+        Ok(Decider::of(&self.state).pass().await?)
     }
 }
 

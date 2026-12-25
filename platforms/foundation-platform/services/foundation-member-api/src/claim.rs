@@ -139,8 +139,40 @@ pub enum WaitReason {
     AddressUnchecked,
     /// 같은 건물 중개사무소의 명부 대표가 이 사람이다.
     NamedInBuilding,
+    /// 지점 번호의 대표가 본점의 대표이기도 한지 국세청에서 확인되지 않았다. 들어오려는 사람이거나, 본점보다 먼저 지점 번호로 들어와 있는 사람이다.
+    HeadOffice,
     /// 국세청이 맞다고 하지 않은 칸이 있고, 등록증 사진에서도 그 칸을 신청대로 읽지 못했다.
     Unconfirmed,
+}
+
+/// 직원이 확인하고 있는 것. 회원에게 보인다.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+#[schema(as = ClaimBeingChecked)]
+#[serde(rename_all = "snake_case")]
+pub enum BeingChecked {
+    /// 이 회사의 대표인지.
+    Authority,
+    /// 위임장과 인감증명서.
+    Papers,
+    /// 사업장 주소.
+    Address,
+    /// 올린 등록증.
+    Certificate,
+}
+
+impl WaitReason {
+    /// What the member is told is being checked: never that another member, or an office of their building, is why.
+    #[must_use]
+    pub const fn being_checked(self) -> BeingChecked {
+        match self {
+            Self::OtherRepresentative | Self::CoRepresentative | Self::HeadOffice => {
+                BeingChecked::Authority
+            }
+            Self::Delegated => BeingChecked::Papers,
+            Self::AddressUnchecked | Self::NamedInBuilding => BeingChecked::Address,
+            Self::Unconfirmed => BeingChecked::Certificate,
+        }
+    }
 }
 
 /// 앞 대표가 여전히 대표인지 국세청에 다시 물은 답.
@@ -155,6 +187,8 @@ pub enum StillRepresents {
     NoAnswer,
     /// 이름을 저희가 몰라 물을 수 없다(옛 공짱에서 온 대표).
     CannotAsk,
+    /// 지점 번호로 먼저 들어온 대표인데, 본점 번호로는 대표라는 답이 없었다. 본점 신청이 받아지면 그 사람의 소속을 직원이 본다.
+    NotAtHeadOffice,
 }
 
 /// 국세청이 아니라고 하지 않은 앞 대표를 직원이 끝내는 까닭.

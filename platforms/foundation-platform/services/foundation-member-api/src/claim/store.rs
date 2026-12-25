@@ -7,7 +7,12 @@ use sqlx::{types::Json, PgConnection};
 use uuid::Uuid;
 
 use super::{attempt, rules, EndReason, RefusalReason, State, StillRepresents, WaitReason};
-use crate::{audit, document::Field, membership::store::By, organization::Kind};
+use crate::{
+    audit,
+    document::Field,
+    membership::store::By,
+    organization::{is_corporation, Kind},
+};
 
 /// The column a claim's 대표's name is sealed to.
 pub(crate) const NAME: &str = "representative_name";
@@ -17,6 +22,8 @@ pub(crate) const NAME: &str = "representative_name";
 pub enum Move {
     /// Staff decide.
     Wait(WaitReason),
+    /// Staff look again at the one by which the member is in this organization, who stays in it meanwhile.
+    Review(Uuid),
     /// The member is in this organization by it.
     Join(Uuid),
     /// Refused.
@@ -33,7 +40,7 @@ fn word<T: Serialize>(value: T) -> Option<String> {
 impl Move {
     const fn state(self) -> State {
         match self {
-            Self::Wait(_) => State::Waiting,
+            Self::Wait(_) | Self::Review(_) => State::Waiting,
             Self::Join(_) => State::Joined,
             Self::Refuse(_) => State::Refused,
         }
@@ -42,6 +49,7 @@ impl Move {
     fn reason(self) -> Option<String> {
         match self {
             Self::Wait(reason) => word(reason),
+            Self::Review(_) => word(WaitReason::HeadOffice),
             Self::Refuse(reason) => word(reason),
             Self::Join(_) => None,
         }
@@ -49,7 +57,7 @@ impl Move {
 
     const fn organization_id(self) -> Option<Uuid> {
         match self {
-            Self::Join(organization_id) => Some(organization_id),
+            Self::Join(organization_id) | Self::Review(organization_id) => Some(organization_id),
             Self::Wait(_) | Self::Refuse(_) => None,
         }
     }
@@ -251,7 +259,12 @@ pub async fn decide(
     let Some((member_id, from)) = now else {
         return Ok(false);
     };
-    if !rules::may_become(from, to.state()) {
+    let may = match to {
+        // The one move a joined claim has.
+        Move::Review(_) => from == State::Joined,
+        Move::Wait(_) | Move::Join(_) | Move::Refuse(_) => rules::may_become(from, to.state()),
+    };
+    if !may {
         return Ok(false);
     }
     sqlx::query(
@@ -394,6 +407,21 @@ pub struct Row {
     pub place_id: Option<String>,
     /// The fields the tax office did not confirm.
     pub unconfirmed: Vec<Field>,
+    /// Where its member is in by it.
+    pub organization_id: Option<Uuid>,
+}
+
+impl Row {
+    /// The 법인등록번호 the tax office confirmed with the claim's other values: what makes two workplaces one business.
+    #[must_use]
+    pub fn corporation(&self) -> Option<&str> {
+        self.corporate_registration_number.as_deref().filter(|_| {
+            is_corporation(&self.registration_number)
+                && !self
+                    .unconfirmed
+                    .contains(&Field::CorporateRegistrationNumber)
+        })
+    }
 }
 
 const ROW: &str = "c.claim_id, c.member_id, c.kind, c.registration_number, c.recorded_at, c.state, \
@@ -401,7 +429,7 @@ const ROW: &str = "c.claim_id, c.member_id, c.kind, c.registration_number, c.rec
     CASE WHEN c.state = 'refused' THEN c.state_reason END AS refusal_reason, \
     c.opened_on, c.trade_name, c.address, c.address_unit, c.sector, c.item, c.corporate_registration_number, \
     c.representative_name, c.certificate_id, c.power_of_attorney_id, c.seal_certificate_id, c.place_id, \
-    c.unconfirmed";
+    c.unconfirmed, c.organization_id";
 
 /// The claim `claim_id`, of a member who has not left.
 ///
@@ -564,7 +592,8 @@ pub async fn told(
     sqlx::query_as(
         "SELECT c.claim_id, c.kind, coalesce(c.trade_name, s.name) AS name, c.state, c.unconfirmed, \
                 CASE WHEN c.state = 'waiting' THEN c.state_reason END AS waits_for, \
-                CASE WHEN c.state = 'refused' THEN c.state_reason END AS refusal_reason, c.organization_id, \
+                CASE WHEN c.state = 'refused' THEN c.state_reason END AS refusal_reason, \
+                CASE WHEN c.state = 'joined' THEN c.organization_id END AS organization_id, \
                 c.recorded_at AS claimed_at, \
                 CASE WHEN c.state IN ('joined', 'refused') THEN (SELECT max(d.recorded_at) \
                      FROM member.claim_decision d WHERE d.claim_id = c.claim_id) END AS decided_at \
@@ -589,26 +618,131 @@ pub struct Earlier {
     pub claim_id: Option<Uuid>,
     /// The sealed name.
     pub representative_name: Option<Vec<u8>>,
+    /// The workplace they claimed.
+    pub registration_number: Option<String>,
+    /// Its opening date.
+    pub opened_on: Option<NaiveDate>,
 }
 
-/// Who represents the organization a claim is to now, other than the claimant.
+/// Who represents the business `organization_id` now, other than `claimant`, each with the newest claim of theirs that
+/// kept a name.
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn earlier(reads: &mut PgConnection, claim: &Row) -> sqlx::Result<Vec<Earlier>> {
+pub async fn earlier(
+    reads: &mut PgConnection,
+    organization_id: Option<Uuid>,
+    claimant: Uuid,
+) -> sqlx::Result<Vec<Earlier>> {
     sqlx::query_as(
-        "SELECT m.member_id, m.version, n.claim_id, n.representative_name \
-         FROM member.organization o JOIN member.membership_current m USING (organization_id) \
-         LEFT JOIN LATERAL (SELECT e.claim_id, e.representative_name FROM member.claim e \
-              WHERE e.organization_id = o.organization_id AND e.member_id = m.member_id \
+        "SELECT m.member_id, m.version, n.claim_id, n.representative_name, n.registration_number, n.opened_on \
+         FROM member.membership_current m \
+         LEFT JOIN LATERAL (SELECT e.claim_id, e.representative_name, e.registration_number, e.opened_on \
+              FROM member.claim e \
+              WHERE e.organization_id = m.organization_id AND e.member_id = m.member_id \
                 AND e.representative_name IS NOT NULL ORDER BY e.recorded_at DESC LIMIT 1) n ON true \
-         WHERE o.kind = $1 AND o.registration_number = $2 AND o.kind = 'business' \
-           AND m.role = 'representative' AND m.member_id <> $3 ORDER BY m.member_id",
+         WHERE m.organization_id = $1 AND m.role = 'representative' AND m.member_id <> $2 ORDER BY m.member_id",
     )
-    .bind(claim.kind)
-    .bind(&claim.registration_number)
-    .bind(claim.member_id)
+    .bind(organization_id)
+    .bind(claimant)
     .fetch_all(&mut *reads)
+    .await
+}
+
+/// The business `claim` is of, as far as the store tells: the one whose workplace its number is, else the corporation the
+/// tax office confirmed it is of.
+///
+/// Else, for one person's business, the one business the claimant has whose every number was closed into its head
+/// office's, which the tax office does not name: at worst two businesses of the same person are one. One another person
+/// is in too, or which they were let in by a 위임장 for another, is not told to be theirs.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn business(reads: &mut PgConnection, claim: &Row) -> sqlx::Result<Option<Uuid>> {
+    if claim.kind != Kind::Business {
+        return Ok(None);
+    }
+    let own = claim.power_of_attorney_id.is_none() && !is_corporation(&claim.registration_number);
+    sqlx::query_scalar(
+        "SELECT coalesce( \
+             (SELECT organization_id FROM member.workplace WHERE registration_number = $1), \
+             (SELECT organization_id FROM member.organization WHERE corporate_registration_number = $2), \
+             (SELECT (array_agg(m.organization_id))[1] FROM member.membership m \
+               WHERE $4 AND m.member_id = $3 AND m.active AND m.kind = 'business' \
+                 AND NOT EXISTS (SELECT FROM member.workplace_current w WHERE w.organization_id = m.organization_id \
+                       AND (w.standing <> 'merged' OR substr(w.registration_number, 4, 2) BETWEEN '81' AND '88')) \
+                 AND NOT EXISTS (SELECT FROM member.membership o WHERE o.organization_id = m.organization_id \
+                       AND o.active AND o.member_id <> m.member_id) \
+                 AND NOT EXISTS (SELECT FROM member.claim c WHERE c.organization_id = m.organization_id \
+                       AND c.member_id = m.member_id AND c.power_of_attorney_id IS NOT NULL) \
+              HAVING count(*) = 1))",
+    )
+    .bind(&claim.registration_number)
+    .bind(claim.corporation())
+    .bind(claim.member_id)
+    .bind(own)
+    .fetch_one(&mut *reads)
+    .await
+}
+
+/// A corporation a member represents whose 법인등록번호 the tax office did not confirm, by their own claim to it.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct Unnumbered {
+    /// Which.
+    pub organization_id: Uuid,
+    /// Their claim.
+    pub claim_id: Uuid,
+    /// The workplace they claimed.
+    pub registration_number: String,
+    /// Its opening date.
+    pub opened_on: NaiveDate,
+    /// Its 대표's sealed name.
+    pub representative_name: Vec<u8>,
+}
+
+/// The corporations without a number that `member_id` represents.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn unnumbered(
+    reads: &mut PgConnection,
+    member_id: Uuid,
+) -> sqlx::Result<Vec<Unnumbered>> {
+    sqlx::query_as(
+        "SELECT DISTINCT ON (c.organization_id) c.organization_id, c.claim_id, c.registration_number, c.opened_on, \
+                c.representative_name \
+         FROM member.claim c JOIN member.organization o USING (organization_id) \
+         JOIN member.membership m ON m.organization_id = c.organization_id AND m.member_id = c.member_id AND m.active \
+         WHERE c.member_id = $1 AND c.kind = 'business' AND o.corporate_registration_number IS NULL \
+           AND substr(c.registration_number, 4, 2) BETWEEN '81' AND '88' \
+           AND c.opened_on IS NOT NULL AND c.representative_name IS NOT NULL \
+         ORDER BY c.organization_id, c.recorded_at DESC",
+    )
+    .bind(member_id)
+    .fetch_all(&mut *reads)
+    .await
+}
+
+/// The head office of the corporation `organization_id` among its workplaces, and the opening date it was claimed by.
+///
+/// One that does business comes before one that was closed or merged. No date when nobody claimed it here.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn head_office(
+    reads: &mut PgConnection,
+    organization_id: Uuid,
+) -> sqlx::Result<Option<(String, Option<NaiveDate>)>> {
+    sqlx::query_as(
+        "SELECT w.registration_number, (SELECT c.opened_on FROM member.claim c \
+              WHERE c.organization_id = w.organization_id AND c.registration_number = w.registration_number \
+                AND c.opened_on IS NOT NULL ORDER BY c.recorded_at DESC LIMIT 1) AS opened_on \
+         FROM member.workplace_current w \
+         WHERE w.organization_id = $1 AND substr(w.registration_number, 4, 2) IN ('81', '86', '87', '88') \
+         ORDER BY w.standing IN ('open', 'paused') DESC, opened_on NULLS LAST, w.recorded_at LIMIT 1",
+    )
+    .bind(organization_id)
+    .fetch_optional(&mut *reads)
     .await
 }
 

@@ -546,10 +546,7 @@ async fn a_conversation_is_begun_by_who_looks_for_a_place_about_what_they_may_op
         assert_eq!(talk.begun("합성 셋째 물음").await?, id);
 
         // Those whose business closed write no more, and are written to no more.
-        sqlx::query("INSERT INTO member.nts_standing (organization_id, standing) VALUES ($1, 'closed')")
-            .bind(firm)
-            .execute(store)
-            .await?;
+        rows::tax_office_says(store, firm, "closed").await?;
         let id = begun.1["conversation_id"].as_str().ok_or("no id")?;
         assert_eq!(code(&talk.say(&second, id, "합성").await?), (409, "conversation_paused"));
         Ok(())
@@ -566,12 +563,7 @@ async fn a_member_of_two_businesses_answers_about_what_each_has() -> TestResult 
         let store = &talk.rig.admin;
         let first = rows::business(store, "9999900001", "sub-owner").await?;
         let second = rows::organization(store, Kind::Business, "9999900002").await?;
-        sqlx::query(
-            "INSERT INTO member.nts_standing (organization_id, standing) VALUES ($1, 'open')",
-        )
-        .bind(second)
-        .execute(store)
-        .await?;
+        rows::tax_office_says(store, second, "open").await?;
         let owner_id = sqlx::query_scalar(
             "SELECT member_id FROM member.member WHERE zitadel_sub = 'sub-owner'",
         )

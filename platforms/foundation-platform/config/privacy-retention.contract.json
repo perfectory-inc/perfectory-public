@@ -102,7 +102,9 @@
     }
   ],
   "not_personal": {
-    "member.organization": "A broker office or a business by its registration number alone, which the public registries confirm to anyone who asks; who is in it is in its membership versions.",
+    "member.organization": "A broker office or a business by its registration number, and a corporation's own, alone, which the public registries confirm to anyone who asks; who is in it is in its membership versions.",
+    "member.workplace": "A workplace of a business by its registration number alone, which the National Tax Service confirms to anyone who asks.",
+    "member.workplace_standing": "What the National Tax Service said of a workplace's standing (open, paused, closed, merged) on the day it changed: the business's, never a person's.",
     "member.brokerage_refusal": "Which businesses want no more from the brokerage that writes to them for its buyers: two organizations, whether, and when, and not who of them said it.",
     "member.activity_area_version": "The 시도 and 시군구 a broker office says it works in: of the office, and of no one in it.",
     "member.deal_notice": "Which brokerage takes the requests for help buying, and its fee: a version each time one changes.",

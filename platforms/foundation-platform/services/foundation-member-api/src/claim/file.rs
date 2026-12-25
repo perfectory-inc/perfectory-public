@@ -21,7 +21,7 @@ use crate::{
     identity::{compact, name_is, NameIs},
     membership::store::{self as places, By},
     nts::{Asked, BusinessRegistry, Registered},
-    organization::Kind,
+    organization::{has_corporate_number, is_corporation, Kind},
     refusal::Reason,
     Answer, AppState,
 };
@@ -68,16 +68,19 @@ struct Written<'a> {
 }
 
 impl<'a> Written<'a> {
-    fn of(claim: &'a NewBusinessClaim) -> Option<Self> {
+    fn of(claim: &'a NewBusinessClaim) -> Result<Self, Reason> {
         let within = |text: &str, most: usize| (1..=most).contains(&text.chars().count());
         let given = |text: &'a Option<String>| text.as_deref().unwrap_or_default().trim();
+        let number = claim.registration_number.trim();
+        // One person's certificate has none, whatever was written.
         let corporate = claim
             .corporate_registration_number
             .as_deref()
+            .filter(|_| is_corporation(number))
             .map(|written| compact(written).replace('-', ""))
             .filter(|digits| !digits.is_empty());
         let written = Self {
-            number: claim.registration_number.trim(),
+            number,
             opened_on: claim.opened_on,
             name: claim.representative_name.trim(),
             trade_name: claim.trade_name.trim(),
@@ -86,7 +89,7 @@ impl<'a> Written<'a> {
             item: given(&claim.item),
             corporate,
         };
-        (digits(written.number, 10)
+        let shaped = digits(written.number, 10)
             && written
                 .corporate
                 .as_deref()
@@ -95,8 +98,14 @@ impl<'a> Written<'a> {
             && within(written.trade_name, 200)
             && within(written.address, 300)
             && written.sector.chars().count() <= 100
-            && written.item.chars().count() <= 100)
-            .then_some(written)
+            && written.item.chars().count() <= 100;
+        if !shaped {
+            return Err(Reason::ValuesInvalid);
+        }
+        if written.corporate.is_none() && has_corporate_number(written.number) {
+            return Err(Reason::CorporateNumberMissing);
+        }
+        Ok(written)
     }
 
     fn asked<'b>(&'b self, name: &'b str) -> Asked<'b> {
@@ -227,6 +236,7 @@ fn judged(
     };
     match standing {
         Registered::Open => Ok(said),
+        // Its record says who was the 대표 when it was closed into its head office's, not who is.
         Registered::Merged => Err((RefusalReason::HeadOfficeNumber, Vec::new())),
         Registered::Suspended | Registered::Closed | Registered::NoMatch => {
             Err((RefusalReason::NotOpen, Vec::new()))
@@ -255,7 +265,7 @@ fn papers(claim: &NewBusinessClaim) -> Vec<(Uuid, document::Kind)> {
 /// The tax office must confirm the number, the opening date and the 대표. The other fields are the certificate's word when
 /// the claim comes with one: the photo is compared once it is read.
 async fn business(state: &AppState, member_id: Uuid, claim: &NewBusinessClaim) -> Answer<Uuid> {
-    let written = Written::of(claim).ok_or(Reason::ValuesInvalid)?;
+    let written = Written::of(claim)?;
     let to = (Kind::Business, written.number);
     let mut reads = state.pool.acquire().await?;
     match store::standing(&mut reads, member_id, to.0, to.1).await? {

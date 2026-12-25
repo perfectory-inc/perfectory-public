@@ -6,7 +6,7 @@ use sqlx::{types::Json, PgConnection};
 use uuid::Uuid;
 
 use super::{
-    decide::{admit, hold_unchanged, units_compared, Decider},
+    decide::{admit, hold_unchanged, review, units_compared, Decider},
     http::{
         Approval, ClaimDecision, ConfirmedBusiness, EarlierRepresentative, RefusalChoice,
         RosterOffice, StaffClaim, StaffClaimRow, StaffDecision,
@@ -17,8 +17,11 @@ use super::{
 };
 use crate::{
     document::{sha256, store::unpainted},
-    membership::{store::By, VerifiedThrough},
-    organization::Kind,
+    membership::{
+        store::{self as places, By, Change},
+        EndedReason, VerifiedThrough,
+    },
+    organization::{self, Kind, Organization},
     refusal::Reason,
     staff::evidence,
     Answer, AppState,
@@ -76,9 +79,12 @@ pub(super) async fn list(
 struct Seen {
     claim: Row,
     row: StaffClaimRow,
-    /// Who represents its business now, and what the tax office last said of each.
-    earlier: Vec<Earlier>,
+    /// The business it is of, when there is one already.
+    joins: Option<Organization>,
+    /// What the tax office last said of each who represents its business now.
     asked: Vec<Asked>,
+    /// What it said of each asked of at the last decision.
+    last_asked: Vec<Asked>,
     /// The papers kept still.
     document_ids: Vec<Uuid>,
     /// The newest finished reading of each.
@@ -148,23 +154,26 @@ async fn see(reads: &mut PgConnection, claim_id: Uuid) -> anyhow::Result<Option<
     .bind(claim_id)
     .fetch_all(&mut *reads)
     .await?;
-    let earlier = store::earlier(reads, &claim).await?;
+    let held = store::business(reads, &claim).await?;
+    let joins = match held {
+        Some(organization_id) => organization::store::one(reads, organization_id).await?,
+        None => None,
+    };
+    let earlier = store::earlier(reads, held, claim.member_id).await?;
     let last = moves.last();
-    let asked: Vec<Asked> = earlier
-        .iter()
-        .map(|one| {
-            said(
-                one,
-                last.map_or(&[], |last| last.representatives.0.as_slice()),
-            )
-        })
-        .collect();
+    let last_asked = last.map_or_else(Vec::new, |last| last.representatives.0.clone());
+    // One the store cannot tell yet: the claimant's own corporation, which the tax office said is the same.
+    let asked = if held.is_none() {
+        last_asked.clone()
+    } else {
+        earlier.iter().map(|one| said(one, &last_asked)).collect()
+    };
     let versions: Vec<(Uuid, i32)> = earlier
         .iter()
         .map(|one| (one.member_id, one.version))
         .collect();
     let reading_ids: Vec<Uuid> = papers.iter().filter_map(|(_, reading)| *reading).collect();
-    let looked = serde_json::to_vec(&(moves.len(), &versions, &papers, row.masking_waits))?;
+    let looked = serde_json::to_vec(&(moves.len(), held, &versions, &papers, row.masking_waits))?;
     Ok(Some(Seen {
         fingerprint: sha256(&looked),
         office: last.and_then(|last| {
@@ -190,8 +199,9 @@ async fn see(reads: &mut PgConnection, claim_id: Uuid) -> anyhow::Result<Option<
         reading_ids,
         claim,
         row,
-        earlier,
+        joins,
         asked,
+        last_asked,
     }))
 }
 
@@ -250,6 +260,7 @@ pub(super) async fn one(reads: &mut PgConnection, claim_id: Uuid) -> Answer<Staf
         row: seen.row,
         member_name: None,
         confirmed,
+        joins: seen.joins,
         representatives: seen
             .asked
             .into_iter()
@@ -286,17 +297,12 @@ async fn waiting(state: &AppState, claim_id: Uuid) -> Answer<Row> {
 /// The claim is none that waits, or the store fails.
 pub(super) async fn ask_again(state: &AppState, staff_id: &str, claim_id: Uuid) -> Answer<()> {
     let claim = waiting(state, claim_id).await?;
-    let decider = Decider {
-        pool: state.pool.clone(),
-        queries: state.queries.clone(),
-        vault: state.vault.clone(),
-        roster: state.broker.clone(),
-        registry: state.registry.clone(),
-    };
-    let earlier = decider.earlier(&claim).await?;
-    let asked = decider.ask(&claim, &earlier).await;
+    let decider = Decider::of(state);
+    let company = decider.company(&claim).await?;
+    let earlier = decider.earlier(&claim, &company).await?;
+    let asked = decider.ask(&claim, &company, &earlier).await?;
     let mut tx = state.pool.begin().await?;
-    if !hold_unchanged(&mut tx, &claim, &earlier).await? {
+    if !hold_unchanged(&mut tx, &claim, &company, &earlier).await? {
         return Err(Reason::ClaimChanged.into());
     }
     if !store::asked_again(&mut tx, claim_id, &asked, staff_id).await? {
@@ -345,13 +351,18 @@ pub(super) async fn decide(
     let note = evidence(note).ok_or(Reason::EvidenceInvalid)?;
     let by = By::Staff { id: staff_id, note };
     let claim = waiting(state, claim_id).await?;
+    let decider = Decider::of(state);
+    let company = match decision {
+        StaffDecision::Approve(_) => decider.company(&claim).await?,
+        StaffDecision::Refuse(_) => decider.held(&claim).await?,
+    };
+    let earlier = decider.earlier(&claim, &company).await?;
     let mut tx = state.pool.begin().await?;
-    let earlier = store::earlier(&mut tx, &claim).await?;
-    if !hold_unchanged(&mut tx, &claim, &earlier).await? {
+    if !hold_unchanged(&mut tx, &claim, &company, &earlier).await? {
         return Err(Reason::ClaimChanged.into());
     }
     let seen = see(&mut tx, claim_id).await?.ok_or(Reason::NoSuchClaim)?;
-    if seen.fingerprint != *fingerprint || seen.earlier.len() != earlier.len() {
+    if seen.fingerprint != *fingerprint {
         return Err(Reason::ClaimChanged.into());
     }
     if seen.row.masking_waits {
@@ -362,14 +373,43 @@ pub(super) async fn decide(
             if !rules::refusals(claim.power_of_attorney_id.is_some()).contains(&order.reason) {
                 return Err(Reason::ValuesInvalid.into());
             }
+            // Looked at again while its member was in the business by it.
+            if let Some(organization_id) = claim.organization_id {
+                let end = Change::End(EndedReason::Removed);
+                places::change(&mut tx, organization_id, claim.member_id, end, by).await?;
+            }
             let to = Move::Refuse(order.reason);
             (to, seen.asked, "business_claim_refused")
         }
         StaffDecision::Approve(approval) => {
-            let (ending, kept) = ended(approval, &seen.asked)?;
-            let organization_id = admit(&mut tx, &claim, &ending, VerifiedThrough::Staff, by)
-                .await?
-                .map_err(Reason::from)?;
+            // The store alone does not say it is of their own corporation: staff saw whom the last decision asked of.
+            let whom = earlier.iter().map(|one| one.member_id);
+            if company.held.is_none() && !whom.eq(seen.last_asked.iter().map(|one| one.member_id)) {
+                return Err(Reason::ClaimChanged.into());
+            }
+            let asked: Vec<Asked> = earlier
+                .iter()
+                .map(|one| said(one, &seen.last_asked))
+                .collect();
+            let (ending, kept) = ended(approval, &asked)?;
+            let organization_id = match claim.organization_id {
+                // Looked at again, and its member left meanwhile: that puts no one back.
+                Some(organization_id)
+                    if places::role(&mut tx, organization_id, claim.member_id)
+                        .await?
+                        .is_none() =>
+                {
+                    organization_id
+                }
+                _ => {
+                    let staff = VerifiedThrough::Staff;
+                    admit(&mut tx, &claim, &company, &ending, staff, by)
+                        .await?
+                        .map_err(Reason::from)?
+                }
+            };
+            // Whom this approval does not end is looked at by their own claim.
+            review(&mut tx, organization_id, &earlier, &kept).await?;
             let to = Move::Join(organization_id);
             (to, kept, "business_claim_approved")
         }

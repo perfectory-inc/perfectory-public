@@ -4,10 +4,11 @@
 //! - A broker office stands as the roster holds it, a business as the tax office last said (`member.organization_standing`).
 //!   One that is closed, for good, ends every place in it; one that is paused keeps its people, and only its listings
 //!   wait.
-//! - Every business with someone in it is asked of the tax office in batches (상태조회), and what it says is kept when it
-//!   changed. A number it does not know, or leaves out, says nothing: the standing kept before stands.
+//! - Every workplace of a business with someone in it is asked of the tax office in batches (상태조회), and what it says is
+//!   kept when it changed. A number it does not know, or leaves out, says nothing: the standing kept before stands. The
+//!   business is open while one of its workplaces is.
 //! - A number closed into its head office's (단위과세 전환) is no closing: the business goes on, so its places and listings
-//!   stay, and its members are told once to join by the head office's number.
+//!   stay. When no other workplace of it is open, its members are told once to join by the head office's number.
 //! - A business a member joined on the tax office's word is looked at again by its trade name: when an open roster office
 //!   is in its claim's building now and its trade name holds a broker office's word, the place ends (a broker office joins
 //!   as an office). What staff decided stands.
@@ -16,7 +17,7 @@
 //!
 //! A preview is the same run in one transaction that is rolled back.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Context as _;
 use foundation_shared_kernel::settings::non_blank;
@@ -34,7 +35,7 @@ use crate::{
         EndedReason,
     },
     nts::{BusinessStatus, NtsRegistry, Registered, NTS_STATUS_URL, STATUS_BATCH},
-    organization::{Kind, Standing},
+    organization::{Kind, Standing, Workplace, WorkplaceStanding},
     AppState, Queries,
 };
 
@@ -59,14 +60,20 @@ pub struct StandingReport {
     pub brokerage_ended: u64,
     /// Representatives the roster no longer holds at their office: counted, their place kept.
     pub representatives_off_roster: i64,
+    /// Office numbers the roster holds in more than one 시군구 now: such an office that leaves one of them is taken as moved.
+    pub offices_in_two_districts: i64,
     /// Businesses asked of the tax office.
     pub businesses_asked: u64,
-    /// Businesses whose standing changed since it was last kept.
+    /// Their workplaces, each a number asked.
+    pub workplaces_asked: u64,
+    /// Workplaces whose standing changed since it was last kept.
     pub businesses_changed: u64,
-    /// Businesses the tax office holds suspended now.
+    /// Businesses suspended now: no workplace of theirs is open.
     pub businesses_paused: u64,
-    /// Businesses whose number was closed into their head office's.
+    /// Businesses with no workplace open but one closed into its head office's number.
     pub businesses_merged: u64,
+    /// Corporations that are two businesses here: one joined without its 법인등록번호 confirmed before another did with it.
+    pub corporations_in_two: i64,
     /// Numbers the tax office does not know, or left out of its answer.
     pub businesses_unknown: u64,
     /// Places in a business that ended because it closed.
@@ -214,6 +221,8 @@ async fn settle(
     let mut report = StandingReport {
         brokerage_ended: end_all(store, &offices, EndedReason::OrganizationClosed).await?,
         representatives_off_roster: representatives_off_roster(store).await?,
+        offices_in_two_districts: offices_in_two_districts(store).await?,
+        corporations_in_two: corporations_in_two(store).await?,
         ..StandingReport::default()
     };
     let mut changed = ask_all(store, registry, &mut report).await?;
@@ -284,6 +293,29 @@ async fn representatives_off_roster(store: &mut PgConnection) -> sqlx::Result<i6
     .await
 }
 
+/// The office numbers that are in two 시군구 of the roster at once.
+async fn offices_in_two_districts(store: &mut PgConnection) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM (SELECT FROM member.real_estate_broker_office \
+             WHERE retired_by_load_id IS NULL AND status_name IS DISTINCT FROM '폐업' \
+             GROUP BY registration_key HAVING count(DISTINCT sigungu_code) > 1) twice",
+    )
+    .fetch_one(store)
+    .await
+}
+
+/// The corporations of which another business here has the confirmed 법인등록번호.
+async fn corporations_in_two(store: &mut PgConnection) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(DISTINCT c.organization_id) FROM member.claim c \
+         JOIN member.organization o ON o.corporate_registration_number = c.corporate_registration_number \
+         WHERE c.state = 'joined' AND o.organization_id <> c.organization_id \
+           AND substr(c.registration_number, 4, 2) BETWEEN '81' AND '88'",
+    )
+    .fetch_one(store)
+    .await
+}
+
 /// The places a member joined on a claim the tax office confirmed whose building holds an open roster office now and whose
 /// trade name, its spaces removed, holds a broker office's word (x-member.broker_office).
 async fn broker_offices(store: &mut PgConnection, queries: &Queries) -> sqlx::Result<Vec<PlaceOf>> {
@@ -303,49 +335,67 @@ async fn broker_offices(store: &mut PgConnection, queries: &Queries) -> sqlx::Re
     .await
 }
 
-/// Asks the tax office of every business with someone in it, and keeps what it says: the ones it now holds suspended, and
-/// the ones whose number was merged.
+/// Asks the tax office of every workplace of a business with someone in it, and keeps what it says: the businesses it
+/// stopped, and the ones that go on under another number.
 async fn ask_all(
     store: &mut PgConnection,
     registry: &dyn BusinessStatus,
     report: &mut StandingReport,
 ) -> anyhow::Result<BTreeMap<Uuid, Why>> {
-    let mut changed = BTreeMap::new();
-    let businesses: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT o.organization_id, o.registration_number FROM member.organization o \
+    let workplaces: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT w.organization_id, w.registration_number FROM member.workplace w \
          WHERE EXISTS (SELECT FROM member.membership m \
-                        WHERE m.organization_id = o.organization_id AND m.active AND m.kind = 'business') \
-         ORDER BY o.registration_number",
+                        WHERE m.organization_id = w.organization_id AND m.active AND m.kind = 'business') \
+         ORDER BY w.registration_number",
     )
     .fetch_all(&mut *store)
     .await?;
-    for batch in businesses.chunks(STATUS_BATCH) {
+    let mut news = BTreeSet::new();
+    for batch in workplaces.chunks(STATUS_BATCH) {
         let numbers: Vec<String> = batch.iter().map(|(_, number)| number.clone()).collect();
         let said = registry.statuses(&numbers).await?;
         let mut tx = store.begin().await?;
         for (organization_id, number) in batch {
-            report.businesses_asked += 1;
-            let word = said.get(number).copied().unwrap_or(Registered::NoMatch);
-            let Some(standing) = standing_of(word) else {
+            report.workplaces_asked += 1;
+            let Some(standing) = said.get(number).copied().and_then(standing_of) else {
                 report.businesses_unknown += 1;
                 continue;
             };
-            let news = keep(&mut tx, *organization_id, standing).await?;
-            report.businesses_changed += u64::from(news);
-            if standing == Standing::Paused {
-                report.businesses_paused += 1;
-                if news {
-                    changed.insert(*organization_id, Why::Paused);
-                }
-            }
-            if word == Registered::Merged {
-                report.businesses_merged += 1;
-                tell_merged(&mut tx, *organization_id).await?;
-                changed.insert(*organization_id, Why::Merged);
+            if keep(&mut tx, number, standing).await? {
+                report.businesses_changed += 1;
+                news.insert(*organization_id);
             }
         }
         tx.commit().await?;
     }
+    let asked: BTreeSet<Uuid> = workplaces.into_iter().map(|(id, _)| id).collect();
+    report.businesses_asked = asked.len().try_into()?;
+    // What its workplaces come to: whether it is suspended, or goes on under a number nobody claimed.
+    let businesses: Vec<(Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT s.organization_id, s.standing = 'paused', \
+                s.standing <> 'closed' AND EXISTS (SELECT FROM member.workplace_current w \
+                     WHERE w.organization_id = s.organization_id AND w.standing = 'merged') \
+                AND NOT EXISTS (SELECT FROM member.workplace_current w \
+                     WHERE w.organization_id = s.organization_id AND w.standing = 'open') \
+         FROM member.organization_standing s WHERE s.organization_id = ANY ($1)",
+    )
+    .bind(asked.into_iter().collect::<Vec<_>>())
+    .fetch_all(&mut *store)
+    .await?;
+    let mut changed = BTreeMap::new();
+    let mut tx = store.begin().await?;
+    for (organization_id, paused, merged) in businesses {
+        report.businesses_paused += u64::from(paused);
+        report.businesses_merged += u64::from(merged);
+        if paused && news.contains(&organization_id) {
+            changed.insert(organization_id, Why::Paused);
+        }
+        if merged {
+            tell_merged(&mut tx, organization_id).await?;
+            changed.insert(organization_id, Why::Merged);
+        }
+    }
+    tx.commit().await?;
     Ok(changed)
 }
 
@@ -367,49 +417,55 @@ async fn tell_merged(tx: &mut PgConnection, organization_id: Uuid) -> sqlx::Resu
 }
 
 /// The standing the tax office's word means; none when it does not know the number, which says nothing of it.
-const fn standing_of(said: Registered) -> Option<Standing> {
+const fn standing_of(said: Registered) -> Option<WorkplaceStanding> {
     match said {
-        Registered::Open | Registered::Merged => Some(Standing::Open),
-        Registered::Suspended => Some(Standing::Paused),
-        Registered::Closed => Some(Standing::Closed),
+        Registered::Open => Some(WorkplaceStanding::Open),
+        Registered::Suspended => Some(WorkplaceStanding::Paused),
+        Registered::Closed => Some(WorkplaceStanding::Closed),
+        Registered::Merged => Some(WorkplaceStanding::Merged),
         Registered::NoMatch => None,
     }
 }
 
-/// Keeps what the tax office said of a business when it changed: whether it did.
+/// Keeps what the tax office said of a workplace when it changed: whether it did.
 async fn keep(
     tx: &mut PgConnection,
-    organization_id: Uuid,
-    standing: Standing,
+    registration_number: &str,
+    standing: WorkplaceStanding,
 ) -> sqlx::Result<bool> {
     let kept = sqlx::query(
-        "INSERT INTO member.nts_standing (organization_id, standing, checked_at) \
+        "INSERT INTO member.workplace_standing (registration_number, standing, checked_at) \
          SELECT $1, $2, clock_timestamp() WHERE $2 IS DISTINCT FROM ( \
-             SELECT standing FROM member.nts_standing WHERE organization_id = $1 ORDER BY checked_at DESC LIMIT 1)",
+             SELECT standing FROM member.workplace_standing WHERE registration_number = $1 \
+             ORDER BY checked_at DESC LIMIT 1)",
     )
-    .bind(organization_id)
+    .bind(registration_number)
     .bind(standing)
     .execute(&mut *tx)
     .await?;
     Ok(kept.rows_affected() > 0)
 }
 
-/// How a business stands as the tax office says now, asked when a member lists for it, and kept.
+/// How a business stands as the tax office says now of its `workplaces`, asked when a member lists for it, and kept.
 ///
-/// None when it does not know the number, does not answer in time or cannot be asked: the standing kept before stands,
-/// and the member waits no longer than the ask. A closed one's places are ended by the daily run.
+/// None when it does not answer in time or cannot be asked: the standing kept before stands, and the member waits no
+/// longer than the ask. A closed one's places are ended by the daily run.
 ///
 /// # Errors
 /// The store failed.
 pub(crate) async fn ask_now(
     state: &AppState,
     organization_id: Uuid,
-    registration_number: &str,
+    workplaces: &[Workplace],
 ) -> anyhow::Result<Option<Standing>> {
     let Some(registry) = &state.standing else {
         return Ok(None);
     };
-    let said = match registry.status_now(registration_number).await {
+    let numbers: Vec<String> = workplaces
+        .iter()
+        .map(|one| one.registration_number.clone())
+        .collect();
+    let said = match registry.statuses_now(&numbers).await {
         Ok(said) => said,
         // The registry's errors name no key.
         Err(error) => {
@@ -417,11 +473,18 @@ pub(crate) async fn ask_now(
             return Ok(None);
         }
     };
-    let Some(standing) = standing_of(said) else {
-        return Ok(None);
-    };
     let mut tx = state.pool.begin().await?;
-    keep(&mut tx, organization_id, standing).await?;
+    for (number, said) in said {
+        if let Some(standing) = standing_of(said) {
+            keep(&mut tx, &number, standing).await?;
+        }
+    }
+    let standing = sqlx::query_scalar(
+        "SELECT standing FROM member.organization_standing WHERE organization_id = $1",
+    )
+    .bind(organization_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     tx.commit().await?;
-    Ok(Some(standing))
+    Ok(standing)
 }

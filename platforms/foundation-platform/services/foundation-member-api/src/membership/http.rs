@@ -19,7 +19,7 @@ use crate::{
     audit,
     claim::{attempt, file::digits, office::roster_role},
     identity,
-    organization::{store::named, Kind, Organization, Standing},
+    organization::{self, Kind, Organization, Standing},
     refusal::Reason,
     staff::{evidence, is_member, looked, names},
     standing,
@@ -470,7 +470,7 @@ async fn code(
     let mut tx = state.pool.begin().await?;
     represents(&mut tx, organization_id, member_id).await?;
     // A business has its 대표 alone.
-    crate::organization::store::one(&mut tx, organization_id)
+    organization::store::one(&mut tx, organization_id)
         .await?
         .filter(|organization| organization.kind == Kind::Brokerage)
         .ok_or(Reason::NotRepresentative)?;
@@ -649,12 +649,12 @@ pub(crate) async fn for_listing(
     let Organization {
         kind,
         standing,
-        registration_number,
+        workplaces,
         ..
     } = place.organization;
     let now = match kind {
         Kind::Brokerage => None,
-        Kind::Business => standing::ask_now(&state, organization_id, &registration_number).await?,
+        Kind::Business => standing::ask_now(&state, organization_id, &workplaces).await?,
     };
     Ok(Json(ListingMembership {
         organization_id,
@@ -754,25 +754,29 @@ pub(crate) async fn staff_place(
     let note = evidence(&placement.note).ok_or(Reason::EvidenceInvalid)?;
     let (kind, number) = (placement.kind, placement.registration_number.trim());
     let sigungu_code = placement.sigungu_code.as_deref().map(str::trim);
-    let named_so = match kind {
-        Kind::Brokerage => {
-            sigungu_code.is_some_and(|code| digits(code, 5))
-                && (1..=64).contains(&number.chars().count())
+    // An office by its 시군구 and number, a business by the number of any workplace of it.
+    let office = match (kind, sigungu_code) {
+        (Kind::Brokerage, Some(code))
+            if digits(code, 5) && (1..=64).contains(&number.chars().count()) =>
+        {
+            Some(code)
         }
-        Kind::Business => sigungu_code.is_none() && digits(number, 10),
+        (Kind::Business, None) if digits(number, 10) => None,
+        _ => return Err(Reason::PlacementInvalid.into()),
     };
-    if !named_so || !rules::has_role(kind, placement.role) {
+    if !rules::has_role(kind, placement.role) {
         return Err(Reason::PlacementInvalid.into());
     }
     let mut tx = state.pool.begin().await?;
     if !is_member(&mut tx, member_id).await? {
         return Err(Reason::NoSuchMember.into());
     }
-    if kind == Kind::Business {
+    let organization_id = if let Some(code) = office {
+        organization::store::office(&mut tx, code, number).await?
+    } else {
         store::hold_business(&mut tx, number).await?;
-    }
-    store::hold(&mut tx, member_id).await?;
-    let organization_id = named(&mut tx, kind, sigungu_code, number).await?;
+        organization::store::business(&mut tx, number).await?
+    };
     let place = NewPlace {
         organization_id,
         member_id,

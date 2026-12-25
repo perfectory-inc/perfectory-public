@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     audit,
-    organization::{Kind, Organization, Standing},
+    organization::{store::COLUMNS, Kind, Organization, Standing},
 };
 
 /// Who writes a version of a place.
@@ -80,15 +80,16 @@ pub async fn hold(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result<()> {
         .map(|_| ())
 }
 
-/// Holds who represents the business `registration_number` still until the transaction ends.
+/// Holds the business `named` still until the transaction ends: who represents it, and which numbers are its.
 ///
-/// One decision on it at a time. Taken before any member of it is held ([`hold`]), always, so no two wait for each other.
+/// `named` is a 사업자등록번호, a 법인등록번호 or an organization's id. One decision on it at a time. Taken in that order and
+/// before any member of it is held ([`hold`]), always, so no two wait for each other.
 ///
 /// # Errors
 /// The store does not answer.
-pub async fn hold_business(tx: &mut PgConnection, registration_number: &str) -> sqlx::Result<()> {
+pub async fn hold_business(tx: &mut PgConnection, named: &str) -> sqlx::Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('business:' || $1::text, 0))")
-        .bind(registration_number)
+        .bind(named)
         .execute(&mut *tx)
         .await
         .map(|_| ())
@@ -291,15 +292,14 @@ pub async fn of_member(
     organization_id: Option<Uuid>,
     ended: bool,
 ) -> sqlx::Result<Vec<Place>> {
-    sqlx::query_as(
-        "SELECT m.member_id, s.organization_id, s.kind, s.name, s.sigungu_code, s.registration_number, s.standing, \
-                m.role, m.active, m.verified_through, m.joined_at, CASE WHEN NOT m.active THEN v.recorded_at END AS ended_at, \
+    sqlx::query_as(&format!(
+        "SELECT m.member_id, {COLUMNS}, m.role, m.active, m.verified_through, m.joined_at, CASE WHEN NOT m.active THEN v.recorded_at END AS ended_at, \
                 v.ended_reason \
          FROM member.membership m JOIN member.membership_version v USING (organization_id, member_id, version) \
          JOIN member.organization_standing s USING (organization_id) \
          WHERE m.member_id = $1 AND ($2::uuid IS NULL OR m.organization_id = $2) AND (m.active OR $3) \
-         ORDER BY m.active DESC, m.joined_at DESC, m.organization_id",
-    )
+         ORDER BY m.active DESC, m.joined_at DESC, m.organization_id"
+    ))
     .bind(member_id)
     .bind(organization_id)
     .bind(ended)

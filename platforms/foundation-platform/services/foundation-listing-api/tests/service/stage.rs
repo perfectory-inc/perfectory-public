@@ -308,9 +308,8 @@ impl Stage {
     /// The tax office or the roster says from now on that `organization` is `open`, `paused` or `closed`.
     pub async fn stands(&self, organization: Uuid, standing: &str) -> TestResult {
         sqlx::query(
-            "INSERT INTO member.nts_standing (organization_id, standing, checked_at) \
-             SELECT organization_id, $2, clock_timestamp() FROM member.organization \
-              WHERE organization_id = $1 AND kind = 'business'",
+            "INSERT INTO member.workplace_standing (registration_number, standing, checked_at) \
+             SELECT registration_number, $2, clock_timestamp() FROM member.workplace WHERE organization_id = $1",
         )
         .bind(organization)
         .bind(standing)

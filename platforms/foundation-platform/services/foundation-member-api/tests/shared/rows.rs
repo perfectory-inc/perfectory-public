@@ -374,11 +374,21 @@ pub async fn business(pool: &PgPool, number: &str, sub: &str) -> TestResult<Uuid
     let business = organization(pool, Kind::Business, number).await?;
     let owner = super::service::member(pool, sub, "합성 주인").await?;
     place(pool, business, owner, Role::Representative, "nts").await?;
-    sqlx::query("INSERT INTO member.nts_standing (organization_id, standing, checked_at) VALUES ($1, 'open', now())")
-        .bind(business)
-        .execute(pool)
-        .await?;
+    tax_office_says(pool, business, "open").await?;
     Ok(business)
+}
+
+/// The tax office says from now on that every workplace of `business` is `standing`.
+pub async fn tax_office_says(pool: &PgPool, business: Uuid, standing: &str) -> TestResult {
+    sqlx::query(
+        "INSERT INTO member.workplace_standing (registration_number, standing, checked_at) \
+         SELECT registration_number, $2, clock_timestamp() FROM member.workplace WHERE organization_id = $1",
+    )
+    .bind(business)
+    .bind(standing)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// How many the member service tells of all that is committed now. Another test's write on this server that began before

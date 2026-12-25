@@ -93,6 +93,9 @@ GRANT INSERT ON TABLE member.member, member.member_version, member.contact_versi
     member.membership_version, member.interest_version, member.notification,
     member.consent_terms, member.consent_terms_draft, member.consent_terms_decision, member.consent,
     member.refused_attempt, member.nts_standing TO foundation_member;
+-- A business's workplaces, what the tax office says of each, and the corporation's number it confirmed.
+GRANT INSERT ON TABLE member.workplace, member.workplace_standing TO foundation_member;
+GRANT UPDATE (corporate_registration_number) ON TABLE member.organization TO foundation_member;
 -- A member's claim to an organization and each of its moves.
 GRANT INSERT ON TABLE member.claim, member.claim_decision TO foundation_member;
 GRANT UPDATE (state, state_reason, organization_id, power_of_attorney_id, seal_certificate_id) ON TABLE member.claim
@@ -212,7 +215,8 @@ GRANT INSERT ON TABLE member.deal_request_step TO foundation_member_import;
 -- (verified_through import); the same trigger holds it to those members.
 GRANT SELECT ON TABLE member.real_estate_broker_member, member.real_estate_broker_office,
     member.membership_current TO foundation_member_import;
-GRANT SELECT, INSERT ON TABLE member.organization, member.membership_version TO foundation_member_import;
+GRANT SELECT, INSERT ON TABLE member.organization, member.workplace, member.membership_version TO foundation_member_import;
+GRANT UPDATE (corporate_registration_number) ON TABLE member.organization TO foundation_member_import;
 -- With them, their old document photos (owner 2026-12-21), kept beside their key; the same trigger holds it to them.
 GRANT SELECT, INSERT ON TABLE member.document, member.document_reading TO foundation_member_import;
 -- With them, the old listings' owners: whether an office or business stopped is asked of the member schema's own views, and

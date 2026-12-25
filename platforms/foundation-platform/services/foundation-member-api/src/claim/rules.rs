@@ -35,6 +35,9 @@ pub struct Found<'a> {
     pub another_certificate: bool,
     /// The tax office did not confirm every field, nor was the certificate read to say each of the others.
     pub unconfirmed: bool,
+    /// The claimant's number is a branch's, and the tax office did not confirm them as the 대표 of the head office of the
+    /// business it would join them to.
+    pub not_at_head_office: bool,
     /// What the tax office says now of each representative the business has.
     pub earlier: &'a [StillRepresents],
 }
@@ -42,8 +45,9 @@ pub struct Found<'a> {
 /// What a claim comes to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Outcome {
-    /// The claimant joins. The earlier representatives the tax office denied ([`StillRepresents::No`]) end; the others
-    /// stay.
+    /// The claimant joins. The earlier representatives the tax office denied ([`StillRepresents::No`]) end, those of a
+    /// branch it did not confirm at the head office ([`StillRepresents::NotAtHeadOffice`]) are staff's to look at, and
+    /// the others stay.
     Join,
     /// Staff decide, for this reason.
     Wait(WaitReason),
@@ -78,6 +82,8 @@ pub fn decide(found: &Found<'_>) -> Outcome {
         Outcome::Wait(WaitReason::CoRepresentative)
     } else if unanswered || (found.test_member && !found.earlier.is_empty()) {
         Outcome::Wait(WaitReason::OtherRepresentative)
+    } else if found.not_at_head_office {
+        Outcome::Wait(WaitReason::HeadOffice)
     } else if found.unconfirmed {
         Outcome::Wait(WaitReason::Unconfirmed)
     } else {
@@ -157,6 +163,7 @@ mod tests {
         test_member: false,
         another_certificate: false,
         unconfirmed: false,
+        not_at_head_office: false,
         earlier: &[],
     };
 
@@ -177,7 +184,7 @@ mod tests {
     // One table: splitting it would only scatter the cases.
     #[allow(clippy::too_many_lines)]
     fn a_claim_comes_to_the_first_that_holds() {
-        use StillRepresents::{CannotAsk, No, NoAnswer, Yes};
+        use StillRepresents::{CannotAsk, No, NoAnswer, NotAtHeadOffice, Yes};
         let other = Outcome::Wait(WaitReason::OtherRepresentative);
         for (found, expected) in [
             (PLAIN, Outcome::Join),
@@ -304,6 +311,24 @@ mod tests {
                 },
                 other,
             ),
+            // A branch's 대표 the tax office does not hold as the head office's is staff's to look at.
+            (
+                Found {
+                    not_at_head_office: true,
+                    unconfirmed: true,
+                    earlier: &[Yes],
+                    ..PLAIN
+                },
+                Outcome::Wait(WaitReason::HeadOffice),
+            ),
+            // The head office's 대표 does not wait for one who came by a branch before them.
+            (
+                Found {
+                    earlier: &[NotAtHeadOffice],
+                    ..PLAIN
+                },
+                Outcome::Join,
+            ),
         ] {
             assert_eq!(decide(&found), expected, "{found:?}");
         }
@@ -342,9 +367,9 @@ mod tests {
 
     #[test]
     fn an_earlier_representative_the_tax_office_did_not_deny_ends_only_with_a_reason() {
-        use StillRepresents::{CannotAsk, No, NoAnswer, Yes};
+        use StillRepresents::{CannotAsk, No, NoAnswer, NotAtHeadOffice, Yes};
         assert!(may_end_earlier(&[No, No], None));
-        for says in [Yes, NoAnswer, CannotAsk] {
+        for says in [Yes, NoAnswer, CannotAsk, NotAtHeadOffice] {
             assert!(!may_end_earlier(&[No, says], None), "{says:?}");
             assert!(may_end_earlier(
                 &[No, says],

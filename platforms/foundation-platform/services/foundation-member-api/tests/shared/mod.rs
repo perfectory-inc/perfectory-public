@@ -2,6 +2,7 @@
 //! still show, a store of papers, the erasure ledger and the members' keys in memory.
 #![allow(dead_code, reason = "each test file takes what it needs")]
 
+pub mod claims;
 pub mod rows;
 pub mod service;
 

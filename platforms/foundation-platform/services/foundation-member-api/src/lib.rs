@@ -35,6 +35,7 @@ pub mod email;
 pub mod erasure;
 pub mod identity;
 pub mod import;
+pub mod import_businesses;
 pub mod import_documents;
 pub mod import_listings;
 pub mod import_logins;

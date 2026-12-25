@@ -10,12 +10,12 @@ use uuid::Uuid;
 use super::{
     file, rules, staff,
     store::{self, Basis, Move, Told},
-    EndReason, NextStep, RefusalReason, State, StillRepresents, WaitReason,
+    BeingChecked, EndReason, NextStep, RefusalReason, State, StillRepresents, WaitReason,
 };
 use crate::{
     document::{self, Field},
     membership::store::{self as places, By},
-    organization::Kind,
+    organization::{Kind, Organization},
     refusal::Reason,
     staff::{looked, names},
     Answer, AppState,
@@ -67,7 +67,7 @@ pub struct NewBusinessClaim {
     /// 첫 종목.
     #[schema(max_length = 100)]
     pub item: Option<String>,
-    /// 법인등록번호 13자리. 개인사업자면 뺀다.
+    /// 법인등록번호 13자리. 영리법인의 번호(가운데 두 자리 81·85·86·87·88)면 있어야 한다. 개인사업자의 번호면 보지 않는다.
     #[schema(pattern = "^[0-9]{6}-?[0-9]{7}$")]
     pub corporate_registration_number: Option<String>,
     /// 올린 사업자등록증의 서류 id. 직접 적었으면 뺀다.
@@ -98,6 +98,9 @@ pub struct Claim {
     pub name: Option<String>,
     /// 상태.
     pub state: State,
+    /// 직원이 확인하고 있는 것. `waiting` 일 때만 있다.
+    #[schema(required = true)]
+    pub being_checked: Option<BeingChecked>,
     /// 다음에 할 일. `refused` 일 때 있고, `waiting` 이면 등록증을 다시 찍어 바로 끝낼 수 있을 때만 있다(`retake_certificate`: 새 등록증으로 다시 신청한다).
     #[schema(required = true)]
     pub next_step: Option<NextStep>,
@@ -129,6 +132,7 @@ impl From<Told> for Claim {
             kind: told.kind,
             name: told.name,
             state: told.state,
+            being_checked: told.waits_for.map(WaitReason::being_checked),
             next_step,
             differing_fields,
             organization_id: told.organization_id,
@@ -200,7 +204,10 @@ pub struct StaffClaim {
     /// 국세청에 물은 값. 중개사무소의 신청이면 null.
     #[schema(required = true)]
     pub confirmed: Option<ConfirmedBusiness>,
-    /// 지금 이 조직의 대표들과, 국세청에 다시 물은 답.
+    /// 이 신청이 들어가는(들어간) 이미 있는 사업자. 받으면 그 사업자의 매물 전체를 보고 고친다. 새로 생기는 사업자나 중개사무소의 신청이면 null.
+    #[schema(required = true)]
+    pub joins: Option<Organization>,
+    /// 지금 이 사업자의 대표들과, 국세청에 다시 물은 답.
     pub representatives: Vec<EarlierRepresentative>,
     /// `named_in_building` 의 근거인 명부 사무소. 그 밖에는 null.
     #[schema(required = true)]
@@ -336,7 +343,7 @@ pub struct RefusalOrder {
     responses(
         (status = 200, description = "신청과 지금 상태.", body = Claim),
         (status = 403, description = "code: not_verified 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다."),
-        (status = 422, description = "본문의 값이 모양에 맞지 않거나, 서류가 이 회원의 것이 아니다."),
+        (status = 422, description = "code: corporate_number_missing 법인의 번호인데 법인등록번호가 없다. 그 밖에는 본문의 값이 모양에 맞지 않거나, 서류가 이 회원의 것이 아니다."),
         (status = 429, description = "code: too_many_failures 지난 하루 막힌 신청이 너무 많다, still_answering 앞의 신청에 답하는 중이다."),
         (status = 503, description = "명부·국세청이 답하지 않는다."),
     )

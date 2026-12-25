@@ -32,10 +32,12 @@ use crate::{
     contact::SealedContact,
     erasure::{self, ErasureLedger},
     identity::SealedRecord,
+    import_businesses::{business_office, Checks},
+    import_documents::READER_DOWN,
     import_logins::{OldLogin, Password},
     membership::Role,
-    nts::{BusinessStatus, NtsRegistry, Registered, NTS_VALIDATE_URL},
-    organization::{store::named, Kind},
+    nts::{NtsRegistry, NTS_VALIDATE_URL},
+    organization::{self, is_head_office},
     papers::{open::Opener, reader::Textract, Papers, S3Papers},
     roster::PgRealEstateBrokerRoster,
     vault::{found_by, Vault},
@@ -998,7 +1000,8 @@ pub(crate) fn skip(report: &mut Report, why: &str) {
 /// Owner 2026-12-21: a broker where the roster finds the name their old identity verification returned under the old
 /// office's registration number, in the role the roster gives (a 중개보조원 too, as an invite code's join), when the
 /// roster holds the office 영업중; a business's 대표 when the old service held the
-/// business verified and open, their verified name is its 대표's and the tax office holds it open. Who was both is
+/// business verified and open, their verified name is its 대표's and the tax office holds it open
+/// ([`crate::import_businesses`]), once the certificates were read. Who was both is
 /// left to staff. A member already active there is left as they are; anyone else is counted skipped by why, and
 /// verifies as a new member does.
 ///
@@ -1007,7 +1010,7 @@ pub(crate) fn skip(report: &mut Report, why: &str) {
 pub async fn import_offices(
     pool: &PgPool,
     roster: &dyn BrokerRegister,
-    registry: &dyn BusinessStatus,
+    checks: Checks<'_>,
     offices: &OldOffices,
     report: &mut Report,
 ) -> anyhow::Result<()> {
@@ -1046,9 +1049,22 @@ pub async fn import_offices(
             }
         }
     }
-    for old in &offices.businesses {
+    // A corporation's head office before its branches: whose 대표 a branch's must be is known by it.
+    let mut businesses: Vec<&OldBusiness> = offices.businesses.iter().collect();
+    businesses.sort_by_key(|old| {
+        let number = old.business_no.as_deref().and_then(business_digits);
+        !number.is_some_and(|number| is_head_office(&number))
+    });
+    for old in businesses {
         if let Some(member_id) = member(&old.user_id, report, "business") {
-            match business_office(pool, registry, member_id, old).await? {
+            let put = match representative(old) {
+                Ok(name) => {
+                    let certificates = &mut report.certificates;
+                    business_office(pool, checks, member_id, (old, name), certificates).await?
+                }
+                Err(why) => Err(why),
+            };
+            match put {
                 Ok(()) => report.businesses += 1,
                 Err(why) => skip(report, why),
             }
@@ -1084,13 +1100,8 @@ async fn broker_office(
         return Ok(Err("broker:office_not_open"));
     }
     let mut tx = pool.begin().await?;
-    let organization_id = named(
-        &mut tx,
-        Kind::Brokerage,
-        Some(&sigungu_code),
-        &found.registration_no,
-    )
-    .await?;
+    let organization_id =
+        organization::store::office(&mut tx, &sigungu_code, &found.registration_no).await?;
     let (role, person) = (roster_role(&found), found.roster_member_id);
     if !put_in(&mut tx, member_id, organization_id, role, person).await? {
         return Ok(Err("broker:already_held"));
@@ -1101,7 +1112,7 @@ async fn broker_office(
 
 /// Puts `member_id` in `organization_id` as `role` (`person` the roster's row of them), with its audit event, unless they
 /// are in an organization already.
-async fn put_in(
+pub(crate) async fn put_in(
     tx: &mut PgConnection,
     member_id: Uuid,
     organization_id: Uuid,
@@ -1129,80 +1140,30 @@ async fn put_in(
     Ok(true)
 }
 
-/// Puts `member_id` in `old` as its 대표 when the tax office holds it open, or why not.
-async fn business_office(
-    pool: &PgPool,
-    registry: &dyn BusinessStatus,
-    member_id: Uuid,
-    old: &OldBusiness,
-) -> anyhow::Result<Result<(), &'static str>> {
+/// The name of `old`'s 대표 the member verified under in the old service, or why they are not put in it.
+fn representative(old: &OldBusiness) -> Result<&str, &'static str> {
     if !old.held {
-        return Ok(Err("business:not_verified_before"));
+        return Err("business:not_verified_before");
     }
     let representatives = old
         .representative_name
         .as_deref()
         .map(name_keys)
         .unwrap_or_default();
-    let Some(verified) = old.verified_name.as_deref().and_then(name_key) else {
-        return Ok(Err("business:no_identity"));
-    };
-    if representatives.is_empty() {
-        return Ok(Err("business:no_identity"));
-    }
+    let name = old.verified_name.as_deref().unwrap_or_default();
+    let verified = name_key(name).filter(|_| !representatives.is_empty());
+    let verified = verified.ok_or("business:no_identity")?;
     // A 공동대표 field names several: the person is one of them.
     if !representatives.contains(&verified) {
-        return Ok(Err("business:not_representative"));
+        return Err("business:not_representative");
     }
-    let Some(business_no) = old.business_no.as_deref().and_then(business_digits) else {
-        return Ok(Err("business:invalid_number"));
-    };
-    let held: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM member.membership_current m JOIN member.organization o USING (organization_id) \
-         WHERE m.member_id = $1 AND o.kind = 'business' AND o.registration_number = $2)",
-    )
-    .bind(member_id)
-    .bind(&business_no)
-    .fetch_one(pool)
-    .await?;
-    if held {
-        return Ok(Err("business:already_held"));
-    }
-    match registry.status(&business_no).await {
-        // A merged number's business goes on: the standing run asks its member for the head office's.
-        Ok(Registered::Open | Registered::Merged) => {}
-        Ok(Registered::Suspended) => {
-            return Ok(Err("business:suspended"));
-        }
-        Ok(Registered::Closed) => {
-            return Ok(Err("business:closed"));
-        }
-        Ok(Registered::NoMatch) => {
-            return Ok(Err("business:unregistered"));
-        }
-        Err(error) => {
-            tracing::warn!(%error, "the tax office could not be asked of an old business");
-            return Ok(Err("business:tax_office_unavailable"));
-        }
-    }
-    let mut tx = pool.begin().await?;
-    let organization_id = named(&mut tx, Kind::Business, None, &business_no).await?;
-    if !put_in(
-        &mut tx,
-        member_id,
-        organization_id,
-        Role::Representative,
-        None,
-    )
-    .await?
-    {
-        return Ok(Err("business:already_held"));
-    }
-    tx.commit().await?;
-    Ok(Ok(()))
+    Ok(name)
 }
 
-/// Runs `import-gongzzang`: checks the copy against the contract, reads it, imports the members, then their offices.
+/// Runs `import-gongzzang`: checks the copy against the contract, reads it and imports what it has.
+///
+/// The members, their papers, their offices and then their listings. With the reader down it stops at the papers, and the
+/// next run does the rest.
 ///
 /// # Errors
 /// The contract, the copy, Zitadel, the vault, the ledger or the store fails; see [`import`].
@@ -1249,10 +1210,6 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     )?;
     let ledger = erasure::S3Ledger::new(&settings.erasure_ledger).await?;
     let mut report = import(&pool, &vault, &directory, &ledger, &members).await?;
-    let roster = PgRealEstateBrokerRoster::new(pool.clone());
-    let registry = NtsRegistry::new(NTS_VALIDATE_URL, settings.data_go_kr_service_key.clone())?;
-    import_offices(&pool, &roster, &registry, &offices, &mut report).await?;
-    report.listings = crate::import_listings::import_listings(&pool, &members, &listings).await?;
     let folders = crate::import_documents::DocumentFolders::of(&contract)?;
     let queries = Queries::from_contract(&crate::schema()?)?;
     let papers = Papers {
@@ -1264,7 +1221,6 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     let tools = crate::import_documents::Tools {
         papers: &papers,
         vault: &vault,
-        registry: &registry,
         pages: queries.document_pages,
     };
     crate::import_documents::import_documents(
@@ -1276,6 +1232,18 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
         &mut report,
     )
     .await?;
+    if report.skipped.contains_key(READER_DOWN) {
+        return Ok(report);
+    }
+    let roster = PgRealEstateBrokerRoster::new(pool.clone());
+    let registry = NtsRegistry::new(NTS_VALIDATE_URL, settings.data_go_kr_service_key.clone())?;
+    let checks = Checks {
+        standing: &registry,
+        registry: &registry,
+        vault: &vault,
+    };
+    import_offices(&pool, &roster, checks, &offices, &mut report).await?;
+    report.listings = crate::import_listings::import_listings(&pool, &members, &listings).await?;
     Ok(report)
 }
 

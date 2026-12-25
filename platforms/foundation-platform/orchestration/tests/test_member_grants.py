@@ -47,9 +47,10 @@ ERASE_GRANTS = {
 # How a claim stands (each move is a row of claim_decision too), when a paper's file was stored, a reading's start and
 # finish, when a notification was read, how far the news of listings is told, and how a request for help buying and what
 # was sent for it stand (each move is a row of deal_request_step), how a conversation stands, when a message was taken
-# back, how a visit its two sides agree to stands, what a member is called in one, and what they
-# or an agent often write. All else is only added to.
+# back, how a visit its two sides agree to stands, what a member is called in one, what they or an
+# agent often write, and a corporation's number, written once. All else is only added to.
 MEMBER_REWRITES = {
+    "GRANT UPDATE (corporate_registration_number) ON TABLE member.organization TO foundation_member",
     "GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member",
     "GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member",
     "GRANT UPDATE (state, state_reason, organization_id, power_of_attorney_id, seal_certificate_id) "
@@ -81,7 +82,8 @@ IMPORT_GRANTS = {
     # Their offices (owner 2026-12-21): the roster read, an office or business and a membership version added.
     "GRANT SELECT ON TABLE member.real_estate_broker_member, member.real_estate_broker_office, "
     "member.membership_current TO foundation_member_import",
-    "GRANT SELECT, INSERT ON TABLE member.organization, member.membership_version TO foundation_member_import",
+    "GRANT SELECT, INSERT ON TABLE member.organization, member.workplace, member.membership_version TO foundation_member_import",
+    "GRANT UPDATE (corporate_registration_number) ON TABLE member.organization TO foundation_member_import",
     # Their old document photos (owner 2026-12-21).
     "GRANT SELECT, INSERT ON TABLE member.document, member.document_reading TO foundation_member_import",
     # The old listings' owners: one function appends them, and no listing table is read or written.

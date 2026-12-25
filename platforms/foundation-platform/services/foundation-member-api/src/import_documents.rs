@@ -16,12 +16,13 @@ use uuid::Uuid;
 
 use crate::{
     document::{read, sha256, values::Values, Field, Kind},
-    identity::{compact, verified_name},
     import::{audit, left_members, made_members, skip, Report},
-    nts::{Asked, BusinessRegistry, Registered},
     papers::{Masked, Papers},
     vault::Vault,
 };
+
+/// Why the papers from one on were not read: the reader does not answer.
+pub(crate) const READER_DOWN: &str = "document:reader_unavailable";
 
 /// How long one may take to open.
 const OPENS_WITHIN: std::time::Duration = std::time::Duration::from_secs(300);
@@ -199,8 +200,6 @@ pub struct Tools<'a> {
     pub papers: &'a Papers,
     /// Seals what is read of them.
     pub vault: &'a dyn Vault,
-    /// The tax office, asked of each certificate's business.
-    pub registry: &'a dyn BusinessRegistry,
     /// How many pages one may have (`x-member.business_documents.pages`).
     pub pages: usize,
 }
@@ -281,7 +280,7 @@ pub async fn import_documents(
                     error = format!("{error:#}"),
                     "an imported document was not read"
                 );
-                skip(report, "document:reader_unavailable");
+                skip(report, READER_DOWN);
                 break;
             }
         };
@@ -291,7 +290,7 @@ pub async fn import_documents(
         report.numbers_painted += u64::from(!paper.fronts.is_empty());
         report.waiting_for_staff += u64::from(paper.waits_for.is_some());
         if kind == Kind::BusinessCertificate {
-            bear_out(pool, tools, member_id, &values, &mut report.certificates).await?;
+            report.certificates.count(&values);
         }
     }
     Ok(())
@@ -389,124 +388,26 @@ pub struct ImportedReading {
     pub opened_on: u64,
     /// Those whose 대표자 was read.
     pub name: u64,
-    /// Business memberships raised from the import's to the tax office's (`verified_through` nts).
+    /// Business memberships that are the tax office's by them (`verified_through` nts).
     pub verified: u64,
-    /// Certificates whose membership stays as the import left it, by why.
+    /// Why a certificate, or a business without one, left its membership the import's.
     pub not_verified: BTreeMap<String, u64>,
 }
 
-/// Counts what `values`, read of an imported certificate, say and raises the membership they bear out, or counts why not
-/// (owner 2026-12-21).
-///
-/// When the tax office finds its number, opening date and 대표 (01) for a business the member holds by the import, the
-/// membership is raised to the tax office's, asked with the member's own verified name, which the certificate must name as
-/// its 대표; otherwise it stays as it is, and nobody is asked to verify again.
-async fn bear_out(
-    pool: &PgPool,
-    tools: &Tools<'_>,
-    member_id: Uuid,
-    values: &Values,
-    report: &mut ImportedReading,
-) -> anyhow::Result<()> {
-    let has = |field| u64::from(values.of(field).next().is_some());
-    report.read += 1;
-    report.registration_number += has(Field::RegistrationNumber);
-    report.opened_on += has(Field::OpenedOn);
-    report.name += has(Field::Representative);
-    match raise(pool, tools, member_id, values).await? {
-        Ok(()) => report.verified += 1,
-        Err(why) => *report.not_verified.entry(why.to_owned()).or_default() += 1,
+impl ImportedReading {
+    /// Counts what one certificate's reading says.
+    fn count(&mut self, values: &Values) {
+        let has = |field| u64::from(values.of(field).next().is_some());
+        self.read += 1;
+        self.registration_number += has(Field::RegistrationNumber);
+        self.opened_on += has(Field::OpenedOn);
+        self.name += has(Field::Representative);
     }
-    Ok(())
-}
 
-/// Raises `member_id`'s imported membership of the business `values` name to the tax office's when they name the member's
-/// verified name among its 대표 and the tax office finds the number, opening date and that name (01), unless another
-/// member represents the business by a check of its own; otherwise why not.
-async fn raise(
-    pool: &PgPool,
-    tools: &Tools<'_>,
-    member_id: Uuid,
-    values: &Values,
-) -> anyhow::Result<Result<(), &'static str>> {
-    let Some(number) = values.of(Field::RegistrationNumber).next() else {
-        return Ok(Err("no_number"));
-    };
-    let opened_on = values.of(Field::OpenedOn).next();
-    let Some(opened_on) = opened_on.and_then(|day| day.parse().ok()) else {
-        return Ok(Err("no_opening_date"));
-    };
-    if values.of(Field::Representative).next().is_none() {
-        return Ok(Err("no_name"));
+    /// Counts a business the certificates did not bear out, by why.
+    pub(crate) fn not(&mut self, why: &str) {
+        *self.not_verified.entry(why.to_owned()).or_default() += 1;
     }
-    let imported: Option<Uuid> = sqlx::query_scalar(
-        "SELECT m.organization_id FROM member.membership_current m JOIN member.organization o USING (organization_id) \
-         WHERE o.kind = 'business' AND o.registration_number = $1 AND m.member_id = $2 AND m.verified_through = 'import'",
-    )
-    .bind(number)
-    .bind(member_id)
-    .fetch_optional(pool)
-    .await?;
-    let Some(organization_id) = imported else {
-        return Ok(Err("not_an_imported_business"));
-    };
-    let Some(verified) = verified_name(pool, tools.vault, member_id).await?.flatten() else {
-        return Ok(Err("no_identity"));
-    };
-    let key = compact(&verified);
-    if !values
-        .of(Field::Representative)
-        .any(|name| compact(name) == key)
-    {
-        return Ok(Err("not_the_representative"));
-    }
-    let asked = Asked {
-        business_no: number,
-        start_date: opened_on,
-        name: &verified,
-        trade_name: "",
-        address: "",
-        sector: "",
-        item: "",
-        corp_no: "",
-    };
-    match tools.registry.validate(&asked).await {
-        Ok(Registered::Open | Registered::Suspended) => {}
-        Ok(Registered::Closed) => return Ok(Err("closed")),
-        Ok(Registered::Merged) => return Ok(Err("head_office_number")),
-        Ok(Registered::NoMatch) => return Ok(Err("tax_office_02")),
-        Err(error) => {
-            tracing::warn!(
-                error = format!("{error:#}"),
-                "the tax office could not be asked of an imported certificate"
-            );
-            return Ok(Err("tax_office_unavailable"));
-        }
-    }
-    let mut tx = pool.begin().await?;
-    // A member who represents it by the tax office's or staff's check keeps it: this is no claim to take its place.
-    let raised = sqlx::query(
-        "INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through) \
-         SELECT m.organization_id, m.member_id, m.version + 1, m.role, true, 'nts' FROM member.membership_current m \
-         WHERE m.organization_id = $1 AND m.member_id = $2 AND NOT EXISTS (SELECT FROM member.membership_current o \
-               WHERE o.organization_id = $1 AND o.member_id <> $2 AND o.verified_through <> 'import')",
-    )
-    .bind(organization_id)
-    .bind(member_id)
-    .execute(&mut *tx)
-    .await?;
-    if raised.rows_affected() == 0 {
-        return Ok(Err("represented_by_another"));
-    }
-    audit(
-        &mut tx,
-        member_id,
-        "modify",
-        &json!({ "organization_id": organization_id, "verified_through": "nts" }),
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(Ok(()))
 }
 
 #[cfg(test)]

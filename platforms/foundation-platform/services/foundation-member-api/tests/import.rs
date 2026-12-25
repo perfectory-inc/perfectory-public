@@ -30,6 +30,7 @@ use foundation_member_api::{
     erasure::{come_back, Step},
     identity::{self, Recorded},
     import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
+    import_businesses::Checks,
     import_documents::{
         self, import_documents, DocumentFolders, ImportedReading, OldDocument, OldFiles, Tools,
     },
@@ -43,7 +44,7 @@ use foundation_member_api::{
 use serde_json::json;
 use shared::{
     papers,
-    rows::{load, organization, publish, roster_office, third_party},
+    rows::{load, organization, publish, roster_office, tax_office_says, third_party},
     service::{person as verified_person, NoLogins},
     MemoryLedger, MemoryPapers, Reads, Sheet,
 };
@@ -198,7 +199,15 @@ impl BrokerRegister for TestRoster {
     }
 }
 
-/// The tax office: 9999900001 is open, 9999900002 closed, and every number it is asked is counted.
+/// One corporation's head office and two branches, and its 법인등록번호.
+const HEAD: &str = "9998100001";
+const BRANCH: &str = "9998500001";
+const BRANCH_2: &str = "9998500002";
+const CORPORATION: &str = "1101111234569";
+/// A number of the corporation's closed into its head office's.
+const MOVED: &str = "9998700001";
+
+/// The tax office: 9999900001 and the corporation's are open, 9999900002 closed, and every number it is asked is counted.
 #[derive(Default)]
 struct TestTaxOffice(Mutex<u32>);
 
@@ -207,8 +216,9 @@ impl BusinessStatus for TestTaxOffice {
     async fn status(&self, business_no: &str) -> anyhow::Result<Registered> {
         *self.0.lock().await += 1;
         Ok(match business_no {
-            "9999900001" => Registered::Open,
+            "9999900001" | HEAD | BRANCH | BRANCH_2 => Registered::Open,
             "9999900002" => Registered::Closed,
+            MOVED => Registered::Merged,
             _ => Registered::NoMatch,
         })
     }
@@ -461,7 +471,8 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
         };
         let tax_office = TestTaxOffice::default();
         let mut report = Report::default();
-        import::import_offices(&importer, &TestRoster, &tax_office, &offices, &mut report).await?;
+        import::import_offices(&importer, &TestRoster, checks(&tax_office), &offices, &mut report).await?;
+        assert_eq!(report.certificates.not_verified, BTreeMap::from([("no_certificate".to_owned(), 1)]));
         assert_eq!((report.brokerages, report.businesses), (1, 1));
         let skipped: Vec<(&str, u64)> = report.skipped.iter().map(|(why, n)| (why.as_str(), *n)).collect();
         assert_eq!(
@@ -495,7 +506,7 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
 
         // A second run finds them in their offices and asks the tax office nothing more.
         let mut again = Report::default();
-        import::import_offices(&importer, &TestRoster, &tax_office, &offices, &mut again).await?;
+        import::import_offices(&importer, &TestRoster, checks(&tax_office), &offices, &mut again).await?;
         assert_eq!((again.brokerages, again.businesses), (0, 0));
         assert_eq!(again.skipped.get("broker:already_held"), Some(&1));
         assert_eq!(again.skipped.get("business:already_held"), Some(&1));
@@ -536,7 +547,7 @@ async fn an_old_members_documents_are_kept_painted_once() -> TestResult {
         ];
         let store = Arc::new(MemoryPapers::default());
         let papers = papers(store.clone(), Arc::new(Reads(vec![certificate, license])));
-        let tools = Tools { papers: &papers, vault: &TestVault, registry: &ImportedRegistry, pages: 3 };
+        let tools = Tools { papers: &papers, vault: &TestVault, pages: 3 };
         let mut report = Report::default();
         import_documents(&importer, &tools, &old, &folders(), &documents, &mut report).await?;
         assert_eq!((report.documents, report.numbers_painted, report.waiting_for_staff), (2, 1, 0));
@@ -604,33 +615,55 @@ fn document(kind: &str, key: &str) -> OldDocument {
     }
 }
 
-/// The tax office as an imported certificate asks it: number, opening date and 대표 alone.
+/// The tax office as an imported certificate asks it: number, opening date and 대표, and a corporation's its number.
 struct ImportedRegistry;
 
 #[async_trait]
 impl BusinessRegistry for ImportedRegistry {
     async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
         let asked_only_three = asked.trade_name.is_empty() && asked.address.is_empty();
-        Ok(
-            if asked_only_three
-                && asked.business_no == "9999900001"
-                && asked.start_date.to_string() == "2020-01-01"
-                && asked.name == "홍길동"
-            {
-                Registered::Open
-            } else {
-                Registered::NoMatch
-            },
-        )
+        let whose = match asked.business_no {
+            "9999900001" => asked.corp_no.is_empty() && asked.name == "홍길동",
+            HEAD => asked.corp_no == CORPORATION && asked.name == "홍길동",
+            BRANCH => asked.corp_no == CORPORATION,
+            BRANCH_2 | MOVED => asked.corp_no == CORPORATION && asked.name == "김철수",
+            _ => false,
+        };
+        let found = asked_only_three && whose && asked.start_date.to_string() == "2020-01-01";
+        Ok(match (found, asked.business_no) {
+            (true, MOVED) => Registered::Merged,
+            (true, _) => Registered::Open,
+            (false, _) => Registered::NoMatch,
+        })
     }
 }
 
-/// Certificates of one business, read in this order: the misread ones first, while the membership is still the import's.
+/// What an old business is checked with: `standing` says how a number stands.
+fn checks(standing: &TestTaxOffice) -> Checks<'_> {
+    Checks {
+        standing,
+        registry: &ImportedRegistry,
+        vault: &TestVault,
+    }
+}
+
+/// The old business `number` of old user `n`, who verified as `name`, its 대표.
+fn old_business(n: u128, number: &str, name: &str) -> OldBusiness {
+    OldBusiness {
+        user_id: Uuid::from_u128(n),
+        business_no: Some(number.to_owned()),
+        representative_name: Some(name.to_owned()),
+        verified_name: Some(name.to_owned()),
+        held: true,
+    }
+}
+
+/// Certificates of one business, kept in this order: the newest, which are looked at first, are misread.
 fn imported_certificates() -> Vec<Sheet> {
     [
-        (900, "2020 년 01 월 01 일", "다 른 대 표"),
+        (900, "2020 년 01 월 01 일", "홍 길 동"),
         (901, "2021 년 01 월 01 일", "홍 길 동"),
-        (902, "2020 년 01 월 01 일", "홍 길 동"),
+        (902, "2020 년 01 월 01 일", "다 른 대 표"),
     ]
     .map(|(width, opened, named)| {
         let (named, opened) = (
@@ -664,24 +697,6 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
             &members,
         )
         .await?;
-        let offices = OldOffices {
-            brokers: Vec::new(),
-            businesses: vec![OldBusiness {
-                user_id: Uuid::from_u128(1),
-                business_no: Some("9999900001".to_owned()),
-                representative_name: Some("홍길동".to_owned()),
-                verified_name: Some("홍길동".to_owned()),
-                held: true,
-            }],
-        };
-        import::import_offices(
-            &importer,
-            &TestRoster,
-            &TestTaxOffice::default(),
-            &offices,
-            &mut Report::default(),
-        )
-        .await?;
         let sheets = imported_certificates();
         // And one the reader refuses.
         let blank = Sheet::new(903, &[]);
@@ -700,7 +715,6 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
         let tools = Tools {
             papers: &papers,
             vault: &TestVault,
-            registry: &ImportedRegistry,
             pages: 3,
         };
         let mut all = Report::default();
@@ -719,6 +733,19 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
             1,
             "staff paint what the reader refused"
         );
+        let offices = OldOffices {
+            brokers: Vec::new(),
+            businesses: vec![old_business(1, "9999900001", "홍길동")],
+        };
+        let tax_office = TestTaxOffice::default();
+        import::import_offices(
+            &importer,
+            &TestRoster,
+            checks(&tax_office),
+            &offices,
+            &mut all,
+        )
+        .await?;
         let report = all.certificates;
         assert_eq!(
             (
@@ -733,7 +760,6 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
         assert_eq!(
             report.not_verified,
             BTreeMap::from([
-                ("no_number".to_owned(), 1),
                 ("not_the_representative".to_owned(), 1),
                 ("tax_office_02".to_owned(), 1),
             ])
@@ -749,6 +775,115 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
         .fetch_all(&admin)
         .await?;
         assert_eq!(reasons, [None, None, None, Some("refused".to_owned())]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_old_corporations_numbers_are_one_business_and_a_branchs_own_manager_joins_none(
+) -> TestResult {
+    run_in_production_database("member_import_corporation", |admin| async move {
+        let importer = login(&admin, "foundation_member_import").await?;
+        let members = [
+            person(1, true, Some("one@example.com"), 1, 9),
+            person(2, true, Some("two@example.com"), 2, 9),
+        ];
+        let (directory, ledger) = (TestDirectory::default(), MemoryLedger::default());
+        import::import(&importer, &TestVault, &directory, &ledger, &members).await?;
+        let mut files = BTreeMap::new();
+        let (mut sheets, mut documents) = (Vec::new(), Vec::new());
+        for (n, number, name, width) in [
+            (1, HEAD, "홍길동", 910),
+            (1, BRANCH, "홍길동", 911),
+            (2, BRANCH_2, "김철수", 912),
+            (2, BRANCH, "김철수", 913),
+            (2, MOVED, "김철수", 914),
+        ] {
+            let number = format!(
+                "등록번호 : {}-{}-{}",
+                &number[..3],
+                &number[3..5],
+                &number[5..]
+            );
+            let sheet = Sheet::new(
+                width,
+                &[
+                    "사업자등록증",
+                    &number,
+                    "법인명(단체명) : 합성 상회",
+                    &format!("대표자 : {name}"),
+                    "개업연월일 : 2020년 01월 01일",
+                    "법인등록번호 : 110111-1234569",
+                ],
+            );
+            let key = format!("business-registration/{width}.jpg");
+            files.insert(key.clone(), sheet.photo()?);
+            sheets.push(sheet);
+            documents.push(OldDocument {
+                user_id: Uuid::from_u128(n),
+                ..document("BUSINESS_REGISTRATION", &format!("documents/{key}"))
+            });
+        }
+        let papers = papers(Arc::new(MemoryPapers::default()), Arc::new(Reads(sheets)));
+        let tools = Tools {
+            papers: &papers,
+            vault: &TestVault,
+            pages: 3,
+        };
+        let files = TestOldFiles(files);
+        let mut report = Report::default();
+        import_documents(
+            &importer,
+            &tools,
+            &files,
+            &folders(),
+            &documents,
+            &mut report,
+        )
+        .await?;
+        // The head office is put first whatever the old order was.
+        let offices = OldOffices {
+            brokers: Vec::new(),
+            businesses: vec![
+                old_business(2, BRANCH_2, "김철수"),
+                // Once the branch is the head office's, whichever of the two is looked at first.
+                old_business(2, BRANCH, "김철수"),
+                old_business(1, BRANCH, "홍길동"),
+                old_business(1, HEAD, "홍길동"),
+                // The tax office's record of it names who was its 대표, not who is.
+                old_business(2, MOVED, "김철수"),
+            ],
+        };
+        let tax_office = TestTaxOffice::default();
+        for made in [2, 0] {
+            let mut report = Report::default();
+            import::import_offices(
+                &importer,
+                &TestRoster,
+                checks(&tax_office),
+                &offices,
+                &mut report,
+            )
+            .await?;
+            assert_eq!(report.businesses, made, "{report:?}");
+            assert_eq!(report.skipped.get("business:company_of_another"), Some(&3));
+            let moved = BTreeMap::from([("head_office_number".to_owned(), 1)]);
+            assert_eq!(report.certificates.not_verified, moved);
+        }
+        let held: Vec<(String, Vec<String>, i64)> = sqlx::query_as(
+            "SELECT o.corporate_registration_number, \
+                    (SELECT array_agg(w.registration_number ORDER BY 1) FROM member.workplace w \
+                      WHERE w.organization_id = o.organization_id), \
+                    (SELECT count(*) FROM member.membership_current m \
+                      WHERE m.organization_id = o.organization_id AND m.verified_through = 'nts') \
+             FROM member.organization o WHERE o.kind = 'business'",
+        )
+        .fetch_all(&admin)
+        .await?;
+        let numbers = vec![HEAD.to_owned(), BRANCH.to_owned()];
+        assert_eq!(held, [(CORPORATION.to_owned(), numbers, 1)]);
         Ok(())
     })
     .await
@@ -927,21 +1062,13 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
                 registration_no: Some("99999-0000-00001".to_owned()),
                 verified_name: Some("홍길동".to_owned()),
             }],
-            businesses: vec![OldBusiness {
-                user_id: Uuid::from_u128(2),
-                business_no: Some("9999900001".to_owned()),
-                representative_name: Some("홍길동".to_owned()),
-                verified_name: Some("홍길동".to_owned()),
-                held: true,
-            }],
+            businesses: vec![old_business(2, "9999900001", "홍길동")],
         };
-        import::import_offices(&importer, &TestRoster, &TestTaxOffice::default(), &offices, &mut Report::default()).await?;
+        let tax_office = TestTaxOffice::default();
+        import::import_offices(&importer, &TestRoster, checks(&tax_office), &offices, &mut Report::default()).await?;
         // The roster holds member 1's office open and another here closed; the tax office, a business here closed.
         let closed = organization(&pool, Kind::Business, "9999900002").await?;
-        sqlx::query("INSERT INTO member.nts_standing (organization_id, standing) VALUES ($1, 'closed')")
-            .bind(closed)
-            .execute(&pool)
-            .await?;
+        tax_office_says(&pool, closed, "closed").await?;
         organization(&pool, Kind::Brokerage, "99999-0000-00002").await?;
         let roster = load(&pool).await?;
         roster_office(&pool, roster, "99999-0000-00001", "영업중").await?;

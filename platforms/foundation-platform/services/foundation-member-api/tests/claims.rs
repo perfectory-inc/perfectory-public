@@ -9,31 +9,12 @@ use foundation_disposable_database::{run_in_production_database, TestResult};
 use foundation_member_api::{membership::Role, nts::Registered, organization::Kind};
 use serde_json::{json, Value};
 use shared::{
+    claims::{business, decide, holders, id, person, placed, told, with, CLAIMS, ONE, OTHER},
     rows::{self, SIGUNGU},
     service::{marked, member, verified, Rig, TaxOffice},
 };
 use sqlx::PgPool;
 use uuid::Uuid;
-
-const ONE: &str = "합성 대표";
-const OTHER: &str = "합성 둘째";
-const CLAIMS: &str = "/v1/me/claims";
-
-/// A claim to the business `number` whose 대표 is `name`, with the certificate's other values as the tax office has them.
-fn business(number: &str, name: &str) -> Value {
-    json!({
-        "kind": "business", "registration_number": number, "opened_on": "2020-01-01", "representative_name": name,
-        "trade_name": "합성 상회", "address": "예시도 예시시 예시로 99, 3층 301호",
-    })
-}
-
-/// `claim` with `fields` in place of its own.
-fn with(mut claim: Value, fields: &[(&str, Value)]) -> Value {
-    for (name, value) in fields {
-        claim[*name] = value.clone();
-    }
-    claim
-}
 
 /// A claim's number, state, its reason, what met it and its 주업태.
 type Decided = (
@@ -43,29 +24,6 @@ type Decided = (
     Option<String>,
     Option<String>,
 );
-
-/// The claim in an answer: its state and what its member is to do next.
-fn told(answer: &(u16, Value)) -> (u16, &str, &str) {
-    let word = |name: &str| answer.1[name].as_str().unwrap_or_default();
-    (answer.0, word("state"), word("next_step"))
-}
-
-fn id(answer: &Value, name: &str) -> TestResult<Uuid> {
-    Ok(answer[name].as_str().ok_or("no id")?.parse()?)
-}
-
-/// The lane places the claim `claim` made at `place_id`, or cannot place it.
-async fn placed(pool: &PgPool, claim: &Value, place_id: Option<&str>) -> TestResult {
-    sqlx::query(
-        "UPDATE member.claim SET placed_at = now(), place_id = $2, \
-                unresolved_reason = CASE WHEN $2 IS NULL THEN 'unresolved' END WHERE claim_id = $1",
-    )
-    .bind(id(claim, "claim_id")?)
-    .bind(place_id)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
 
 /// An open roster office at `place-of-office`, 3층 301호, its 대표 [`ONE`].
 async fn roster_office(pool: &PgPool) -> TestResult {
@@ -81,24 +39,6 @@ async fn roster_office(pool: &PgPool) -> TestResult {
     .execute(pool)
     .await?;
     Ok(())
-}
-
-/// A member who signs in as `sub` and verified as `name`: their token and id.
-async fn person(rig: &Rig, sub: &str, name: &str) -> TestResult<(String, Uuid)> {
-    let member_id = member(&rig.admin, sub, name).await?;
-    verified(&rig.admin, member_id, Some(name)).await?;
-    Ok((rig.member(sub)?, member_id))
-}
-
-/// The members of the business `number` now, in order of id.
-async fn holders(pool: &PgPool, number: &str) -> TestResult<Vec<Uuid>> {
-    Ok(sqlx::query_scalar(
-        "SELECT m.member_id FROM member.membership_current m JOIN member.organization o USING (organization_id) \
-         WHERE o.registration_number = $1 ORDER BY 1",
-    )
-    .bind(number)
-    .fetch_all(pool)
-    .await?)
 }
 
 /// What `member_id` was told of a business taken over: by whom each was proved.
@@ -352,19 +292,6 @@ async fn a_broker_office_is_found_by_its_sector_or_in_its_building_and_staff_see
         Ok(())
     })
     .await
-}
-
-/// `path`'s claim as staff see it now, decided as `decision` says.
-async fn decide(
-    rig: &Rig,
-    staff: &str,
-    path: &str,
-    mut decision: Value,
-) -> TestResult<(u16, Value)> {
-    let (_, seen) = rig.get(staff, path).await?;
-    decision["fingerprint"] = seen["fingerprint"].clone();
-    decision["note"] = json!("합성 메모");
-    rig.post(staff, path, decision).await
 }
 
 #[tokio::test]

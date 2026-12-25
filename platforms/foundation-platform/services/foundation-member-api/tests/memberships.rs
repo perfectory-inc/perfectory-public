@@ -542,7 +542,7 @@ async fn the_listing_service_hears_a_members_place_and_how_the_organization_stan
             );
         }
         let kept: Vec<String> =
-            sqlx::query_scalar("SELECT standing FROM member.nts_standing ORDER BY checked_at").fetch_all(&rig.admin).await?;
+            sqlx::query_scalar("SELECT standing FROM member.workplace_standing ORDER BY checked_at").fetch_all(&rig.admin).await?;
         assert_eq!(kept, ["open", "paused", "closed", "open"], "a line each time it changed");
         // An office stands as the roster has it, and one who is not in an organization has no place there.
         roster(&rig.admin).await?;

@@ -2067,6 +2067,7 @@ export interface components {
         };
         /** @description 나의 신청 하나. */
         Claim: {
+            being_checked: null | components["schemas"]["ClaimBeingChecked"];
             /**
              * Format: uuid
              * @description 신청 id.
@@ -2097,6 +2098,11 @@ export interface components {
             /** @description 상태. */
             state: components["schemas"]["ClaimState"];
         };
+        /**
+         * @description 직원이 확인하고 있는 것. 회원에게 보인다.
+         * @enum {string}
+         */
+        ClaimBeingChecked: "authority" | "papers" | "address" | "certificate";
         /** @description 신청이 움직인 한 번. */
         ClaimDecision: {
             /**
@@ -2132,7 +2138,7 @@ export interface components {
          * @description 신청이 직원을 기다리는 까닭. 직원에게만 보인다.
          * @enum {string}
          */
-        ClaimWaitReason: "other_representative" | "co_representative" | "delegated" | "address_unchecked" | "named_in_building" | "unconfirmed";
+        ClaimWaitReason: "other_representative" | "co_representative" | "delegated" | "address_unchecked" | "named_in_building" | "head_office" | "unconfirmed";
         /** @description 같은 조직에 있는 사람 하나. */
         Colleague: {
             /**
@@ -3501,7 +3507,7 @@ export interface components {
              * @description 올린 사업자등록증의 서류 id. 직접 적었으면 뺀다.
              */
             certificate_id?: string | null;
-            /** @description 법인등록번호 13자리. 개인사업자면 뺀다. */
+            /** @description 법인등록번호 13자리. 영리법인의 번호(가운데 두 자리 81·85·86·87·88)면 있어야 한다. 개인사업자의 번호면 보지 않는다. */
             corporate_registration_number?: string | null;
             delegated?: null | components["schemas"]["Delegation"];
             /** @description 첫 종목. */
@@ -3733,8 +3739,10 @@ export interface components {
             /** @description 이번에 읽음이 된 알림 수. */
             marked: number;
         };
-        /** @description 조직 하나. */
+        /** @description 조직 하나. 사업자는 개인사업자 한 사람이나 법인 하나이고, 사업장이 여럿일 수 있다. */
         Organization: {
+            /** @description 법인의 법인등록번호 13자리. 국세청이 맞다고 한 것만 있고, 그 밖에는 null. */
+            corporate_registration_number: string | null;
             /** @description 갈래. */
             kind: components["schemas"]["OrganizationKind"];
             /** @description 중개사무소는 명부의 상호, 사업자는 국세청이 맞다고 한 상호. 모르면 null. */
@@ -3744,12 +3752,14 @@ export interface components {
              * @description 조직 id.
              */
             organization_id: string;
-            /** @description 중개사무소 등록번호 또는 사업자등록번호 10자리. */
-            registration_number: string;
+            /** @description 중개사무소 등록번호. 사업자는 null 이고, 번호는 `workplaces` 에 있다. */
+            registration_number: string | null;
             /** @description 중개사무소의 시군구 코드(5자리). 사업자는 null. */
             sigungu_code: string | null;
-            /** @description 영업 상태. */
+            /** @description 영업 상태. 사업자는 사업장 하나라도 열려 있으면 열려 있다. */
             standing: components["schemas"]["OrganizationStanding"];
+            /** @description 사업자의 사업장들, 먼저 들어온 것부터. 중개사무소는 비어 있다. */
+            workplaces: components["schemas"]["Workplace"][];
         };
         /**
          * @description 조직의 갈래.
@@ -4441,11 +4451,12 @@ export interface components {
             document_ids: string[];
             /** @description 지금 본 모습의 지문. 결정에 그대로 보낸다. 그 사이 바뀌었으면 409. */
             fingerprint: string;
+            joins: null | components["schemas"]["Organization"];
             /** @description 신청한 회원의 이름. 회원 정보에 이름이 없으면 null. */
             member_name: string | null;
             /** @description 받지 않을 때 고를 수 있는 까닭. 기다리는 신청이 아니면 비어 있다. */
             refusal_choices: components["schemas"]["RefusalChoice"][];
-            /** @description 지금 이 조직의 대표들과, 국세청에 다시 물은 답. */
+            /** @description 지금 이 사업자의 대표들과, 국세청에 다시 물은 답. */
             representatives: components["schemas"]["EarlierRepresentative"][];
             roster_office: null | components["schemas"]["RosterOffice"];
         };
@@ -4915,7 +4926,7 @@ export interface components {
          * @description 앞 대표가 여전히 대표인지 국세청에 다시 물은 답.
          * @enum {string}
          */
-        StillRepresents: "yes" | "no" | "no_answer" | "cannot_ask";
+        StillRepresents: "yes" | "no" | "no_answer" | "cannot_ask" | "not_at_head_office";
         /** @description 회원의 지금 정지. */
         Suspension: {
             rule: null | components["schemas"]["SuspensionRule"];
@@ -5016,6 +5027,20 @@ export interface components {
          * @enum {string}
          */
         VisitStep: "proposed" | "agreed" | "cancelled";
+        /** @description 사업자의 사업장 하나. 사업자등록번호마다 하나다. */
+        Workplace: {
+            /** @description 사업자등록번호 10자리. */
+            registration_number: string;
+            /** @description 영업 상태. */
+            standing: components["schemas"]["WorkplaceStanding"];
+            /** @description 상호. 모르면 null. */
+            trade_name: string | null;
+        };
+        /**
+         * @description 사업장의 영업 상태. 국세청의 마지막 말이다.
+         * @enum {string}
+         */
+        WorkplaceStanding: "open" | "paused" | "closed" | "merged";
     };
     responses: never;
     parameters: never;
@@ -5490,7 +5515,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 본문의 값이 모양에 맞지 않거나, 서류가 이 회원의 것이 아니다. */
+            /** @description code: corporate_number_missing 법인의 번호인데 법인등록번호가 없다. 그 밖에는 본문의 값이 모양에 맞지 않거나, 서류가 이 회원의 것이 아니다. */
             422: {
                 headers: {
                     [name: string]: unknown;

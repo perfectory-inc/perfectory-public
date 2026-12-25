@@ -289,12 +289,14 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
 {
     run_in_production_database("member_title_deed", |admin| async move {
         let name = "합성 대표";
-        let rig = Rig::with(admin, TaxOffice::of(&[name])).await?;
+        let office = TaxOffice::of(&[]);
+        office.holds("9998100001", "1101111234569", &[name]);
+        let rig = Rig::with(admin, office).await?;
         let staff = rig.staff("staff-1")?;
         let owner = member(&rig.admin, "sub-1", name).await?;
         verified(&rig.admin, owner, Some(name)).await?;
         let claim = json!({
-            "kind": "business", "registration_number": "9999900001", "opened_on": "2020-01-01",
+            "kind": "business", "registration_number": "9998100001", "opened_on": "2020-01-01",
             "representative_name": name, "trade_name": "합성 상호", "address": "예시도 예시시 예시로 99",
             "corporate_registration_number": "110111-1234569",
         });

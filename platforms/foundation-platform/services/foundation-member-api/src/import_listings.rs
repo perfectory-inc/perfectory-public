@@ -12,7 +12,10 @@ use catalog_domain::real_estate_broker::number_key;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::import::{business_digits, OldMember};
+use crate::{
+    import::{business_digits, OldMember},
+    organization::store::of_workplace,
+};
 
 /// Who an old listing was written by and for, by the old ids.
 pub struct OldListing {
@@ -162,12 +165,10 @@ fn brokerage(offices: &[(Uuid, String)], registration_no: Option<&str>) -> Optio
 }
 
 async fn business(pool: &PgPool, business_no: Option<&str>) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar(
-        "SELECT organization_id FROM member.organization WHERE kind = 'business' AND registration_number = $1",
-    )
-    .bind(business_no.and_then(business_digits))
-    .fetch_optional(pool)
-    .await
+    match business_no.and_then(business_digits) {
+        Some(number) => of_workplace(&mut *pool.acquire().await?, &number).await,
+        None => Ok(None),
+    }
 }
 
 /// Whether this office or business may not list now: a listing of one is shown to no one.

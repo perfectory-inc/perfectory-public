@@ -210,13 +210,16 @@ pub trait BusinessStatus: Send + Sync {
         Ok(found)
     }
 
-    /// [`Self::status`] for a member who waits on it (their listing): asked within [`LISTING_WAITS_WITHIN`], else an
+    /// [`Self::statuses`] for a member who waits on it (their listing): asked within [`LISTING_WAITS_WITHIN`], else an
     /// error the caller answers from the standing last kept.
     ///
     /// # Errors
     /// The record could not be asked in time, or answered what it does not document.
-    async fn status_now(&self, business_no: &str) -> anyhow::Result<Registered> {
-        self.status(business_no).await
+    async fn statuses_now(
+        &self,
+        numbers: &[String],
+    ) -> anyhow::Result<BTreeMap<String, Registered>> {
+        self.statuses(numbers).await
     }
 }
 
@@ -259,15 +262,20 @@ impl BusinessStatus for NtsRegistry {
         standings(&self.ask(NTS_STATUS_URL, &body, ANSWER_WITHIN).await?)
     }
 
-    async fn status_now(&self, business_no: &str) -> anyhow::Result<Registered> {
-        let body = json!({ "b_no": [business_no] });
+    async fn statuses_now(
+        &self,
+        numbers: &[String],
+    ) -> anyhow::Result<BTreeMap<String, Registered>> {
+        anyhow::ensure!(
+            numbers.len() <= STATUS_BATCH,
+            "more numbers than one call takes"
+        );
+        let body = json!({ "b_no": numbers });
         standings(
             &self
                 .ask(NTS_STATUS_URL, &body, LISTING_WAITS_WITHIN)
                 .await?,
-        )?
-        .remove(business_no)
-        .context("the tax office answered nothing of the number")
+        )
     }
 }
 
