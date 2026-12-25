@@ -15,8 +15,8 @@
 //! regions a run takes (`missing_regions`, `advance_groups`).
 //!
 //! Every row names the rules of its chain of ids (`id_rules_version`): the stage reads and writes
-//! only [`ID_RULES_VERSION`]'s rows, and a reader of the registry takes one chain
-//! ([`read_rules_version`]), never both.
+//! only [`ID_RULES_VERSION`]'s rows, and so does every reader of the registry. The rows of rules
+//! before it stay in the table and nothing reads them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,9 +48,6 @@ pub const LINEAGE_RUN_TABLE: lakehouse_domain::TableName =
 /// ([`crate::parcel_lineage_stage::current_lineage`]) and its stewards' decisions alone, along the four
 /// official relations (`step.sql`'s `carry`). A chain reads only its own rows.
 pub const ID_RULES_VERSION: &str = "parcel-identity.v2";
-/// The chain before [`ID_RULES_VERSION`]: readers take it until the new chain has caught up
-/// ([`read_rules_version`]), and an id only it registered is redirected (`step.sql`'s `earlier`).
-pub const EARLIER_ID_RULES_VERSION: &str = "parcel-identity.v1";
 
 const STEP_SQL: &str = include_str!("parcel_registry_stage/step.sql");
 const LINEAGE_COLUMNS: &str =
@@ -157,6 +154,16 @@ pub fn unregistered_sidos(
         .context("DuckDB failed to read the regions an edition is not registered in")
 }
 
+/// Whether the registry holds `edition` whole ([`unregistered_sidos`]).
+fn holds_whole(
+    connection: &duckdb::Connection,
+    registry: &str,
+    boundaries: &str,
+    edition: &str,
+) -> anyhow::Result<bool> {
+    Ok(unregistered_sidos(connection, registry, boundaries, edition)?.is_empty())
+}
+
 /// Which edition is served, and why each later one is not.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Served {
@@ -166,9 +173,11 @@ pub struct Served {
     pub passed_over: Vec<(String, String)>,
 }
 
-/// The newest edition the registry holds whole and that lost no region's places.
+/// The newest edition the registry holds whole, by its present rules ([`ID_RULES_VERSION`]), and that
+/// lost no region's places.
 ///
-/// From `from` (the oldest edition when none) each later edition is held against the last one that
+/// From `from` (the oldest edition when none, or when the registry does not hold `from` whole: an
+/// edition no reader may start from) each later edition is held against the last one that
 /// passed: per 시도 of that one, its places that are still current as of the later edition and whose
 /// parcel the later edition lacks. A renumbered parcel's place is under its new number by then and a
 /// merged or closed one is no longer current, so neither counts; a 시도 past `max_loss` of its
@@ -185,7 +194,15 @@ pub fn served(
     max_loss: f64,
 ) -> anyhow::Result<Served> {
     connection.execute_batch(step("macros")?)?;
+    let registry = &format!(
+        "(SELECT * FROM {registry} WHERE id_rules_version = {})",
+        literal(ID_RULES_VERSION)
+    );
     let editions = editions(connection, boundaries)?;
+    let from = match from {
+        Some(from) if !holds_whole(connection, registry, boundaries, from)? => None,
+        from => from,
+    };
     let mut found = Served::default();
     for edition in editions
         .iter()
@@ -323,63 +340,6 @@ fn registry_source(
         with_contract_columns(stage.connection(), contract, &pinned)?,
         literal(rules)
     ))
-}
-
-/// The chain readers take once [`ID_RULES_VERSION`] has caught up (2026-12-09
-/// addendum).
-///
-/// [`ID_RULES_VERSION`] since its first runs registered 202606 in every 시도 (2026-12-10 and 11): each
-/// kept every id the earlier chain held there (`earlier_kept` 39,861,511 in all, `earlier_redirected` 0).
-pub const READ_ID_RULES_VERSION: &str = ID_RULES_VERSION;
-
-/// The chain a reader of the registry as of an edition takes.
-///
-/// [`READ_ID_RULES_VERSION`] once [`ID_RULES_VERSION`] has caught
-/// up ([`caught_up`]); the earlier chain until then, so a reader never mixes the two. `registry` is the table as a relation, `through`
-/// the edition's snapshot id and the ones before it.
-///
-/// # Errors
-/// `DuckDB` fails the read.
-pub fn read_rules_version(
-    connection: &duckdb::Connection,
-    registry: &str,
-    through: &[String],
-) -> anyhow::Result<&'static str> {
-    Ok(if caught_up(connection, registry, through)? {
-        READ_ID_RULES_VERSION
-    } else {
-        EARLIER_ID_RULES_VERSION
-    })
-}
-
-/// Whether [`ID_RULES_VERSION`] has registered, in every 시도 [`EARLIER_ID_RULES_VERSION`] holds, the
-/// same edition or a later one, among `through`.
-fn caught_up(
-    connection: &duckdb::Connection,
-    registry: &str,
-    through: &[String],
-) -> anyhow::Result<bool> {
-    let through = through
-        .iter()
-        .map(|id| literal(id))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let (now, earlier) = (literal(ID_RULES_VERSION), literal(EARLIER_ID_RULES_VERSION));
-    let (held, behind): (i64, i64) = connection
-        .query_row(
-            &format!(
-                "WITH newest AS (SELECT id_rules_version AS rules, substr(pnu, 1, 2) AS sido, \
-                   max(to_snapshot_id) AS newest FROM {registry} \
-                   WHERE to_snapshot_id IN ({through}) AND id_rules_version IN ({now}, {earlier}) GROUP BY 1, 2) \
-                 SELECT count(*) FILTER (WHERE o.rules = {now}), \
-                        count(*) FILTER (WHERE o.rules = {earlier} AND (n.newest IS NULL OR n.newest < o.newest)) \
-                 FROM newest o LEFT JOIN newest n ON n.rules = {now} AND n.sido = o.sido"
-            ),
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .context("DuckDB failed to read which chain of the registry has caught up")?;
-    Ok(held > 0 && behind == 0)
 }
 
 /// The edition's parcels at `pin` (`silver.parcel_boundary`).
@@ -847,9 +807,7 @@ pub struct Step {
     /// The edition's parcels in the region.
     pub snapshot_parcels: u64,
     /// The changelog counts of the step (`kept`, `carried`, `issued`, `retired`, `missing`,
-    /// `redirected`), and `earlier_kept` and `earlier_redirected`: the ids the earlier chain holds
-    /// current that this chain holds too, and the others, redirected (step `earlier`); after a lineage
-    /// is read, `lineage_predecessors_unregistered`: its official predecessors the registry has no
+    /// `redirected`); after a lineage is read, `lineage_predecessors_unregistered`: its official predecessors the registry has no
     /// row of (step `carry`).
     pub counts: BTreeMap<String, u64>,
     /// The run's id: the same inputs give the same id.
@@ -1002,21 +960,12 @@ pub fn build_step(
         );
         Mode::Advance
     };
-    let (lineage_runs, mut counts) = if mode == Mode::Bootstrap {
+    let (lineage_runs, counts) = if mode == Mode::Bootstrap {
         run_step(stage, "bootstrap", &request.to_date)?;
         (Vec::new(), BTreeMap::new())
     } else {
         carried_step(stage, pins, request, mode)?
     };
-    run_step(stage, "earlier", &request.to_date)?;
-    counts.insert(
-        "earlier_redirected".to_owned(),
-        count(stage, "registry_earlier_redirects")?,
-    );
-    counts.insert(
-        "earlier_kept".to_owned(),
-        count(stage, "registry_earlier_kept")?,
-    );
     run_step(stage, "check", &request.to_date)?;
     let problems = text_rows(stage, PROBLEMS)?;
     if !problems.is_empty() {
@@ -1057,8 +1006,7 @@ struct RegionRead {
     holds_snapshot: bool,
 }
 
-/// `registry_region`, `registry_earlier` (the earlier chain's rows) and `registry_after` of the
-/// request's region.
+/// `registry_region` and `registry_after` of the request's region.
 fn read_inputs(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
@@ -1080,12 +1028,9 @@ fn read_inputs(
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE registry_region AS SELECT {REGISTRY_ROW}, to_snapshot_id FROM {} \
              WHERE to_snapshot_id IN ({through_list}) AND {region};
-             CREATE OR REPLACE TEMP TABLE registry_earlier AS SELECT {REGISTRY_ROW} FROM {} \
-             WHERE to_snapshot_id IN ({through_list}) AND {region};
              CREATE OR REPLACE TEMP TABLE registry_after AS SELECT DISTINCT pnu FROM {} \
              WHERE {};",
             registry_source(stage, contract, pins.registry, ID_RULES_VERSION)?,
-            registry_source(stage, contract, pins.registry, EARLIER_ID_RULES_VERSION)?,
             boundaries(pins.boundaries, &request.to_snapshot)?,
             sido_ranges(&request.to_sido)?,
             region = sido_ranges(region)?,
