@@ -3,11 +3,10 @@
 use chrono::{DateTime, Utc};
 use collection_domain::{
     BronzeObject, CollectionError, IngestionRun, IngestionRunStatus, IngestionTrigger,
-    SchemaObservedType, SchemaProfile, SnapshotBasis, SnapshotGranularity, SourceAuthKind,
-    SourceCatalogEntry, SourcePayloadFormat,
+    SnapshotBasis, SnapshotGranularity, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
 };
 use foundation_shared_kernel::ids::{
-    BronzeObjectId, IngestionRunId, SchemaProfileId, SourceCatalogId, SourceRecordId,
+    BronzeObjectId, IngestionRunId, SourceCatalogId, SourceRecordId,
 };
 use foundation_shared_kernel::ObjectKey;
 use sqlx::postgres::PgRow;
@@ -195,58 +194,6 @@ pub fn row_to_bronze_object(row: &PgRow) -> Result<BronzeObject, CollectionError
         created_at: row
             .try_get::<DateTime<Utc>, _>("created_at")
             .map_err(|error| map_sqlx(&error))?,
-    })
-}
-
-pub fn row_to_schema_profile(row: &PgRow) -> Result<SchemaProfile, CollectionError> {
-    let observed_type_raw: String = row
-        .try_get("observed_type")
-        .map_err(|error| map_sqlx(&error))?;
-    let observed_type = SchemaObservedType::from_wire(&observed_type_raw)
-        .map_err(|e| CollectionError::Infrastructure(e.to_string()))?;
-    Ok(SchemaProfile {
-        id: SchemaProfileId::new(
-            row.try_get::<Uuid, _>("id")
-                .map_err(|error| map_sqlx(&error))?,
-        ),
-        source_catalog_id: SourceCatalogId::new(
-            row.try_get::<Uuid, _>("source_catalog_id")
-                .map_err(|error| map_sqlx(&error))?,
-        ),
-        ingestion_run_id: IngestionRunId::new(
-            row.try_get::<Uuid, _>("ingestion_run_id")
-                .map_err(|error| map_sqlx(&error))?,
-        ),
-        field_path: row
-            .try_get("field_path")
-            .map_err(|error| map_sqlx(&error))?,
-        observed_type,
-        nonnull_count: i64_to_u64_named(
-            "nonnull_count",
-            row.try_get("nonnull_count")
-                .map_err(|error| map_sqlx(&error))?,
-        )?,
-        null_count: i64_to_u64_named(
-            "null_count",
-            row.try_get("null_count")
-                .map_err(|error| map_sqlx(&error))?,
-        )?,
-        sample_values: row
-            .try_get("sample_values")
-            .map_err(|error| map_sqlx(&error))?,
-        candidate_key_score: row
-            .try_get("candidate_key_score")
-            .map_err(|error| map_sqlx(&error))?,
-        profiled_at: row
-            .try_get::<DateTime<Utc>, _>("profiled_at")
-            .map_err(|error| map_sqlx(&error))?,
-        created_at: row
-            .try_get::<DateTime<Utc>, _>("created_at")
-            .map_err(|error| map_sqlx(&error))?,
-        updated_at: row
-            .try_get::<DateTime<Utc>, _>("updated_at")
-            .map_err(|error| map_sqlx(&error))?,
-        version: row.try_get("version").map_err(|error| map_sqlx(&error))?,
     })
 }
 

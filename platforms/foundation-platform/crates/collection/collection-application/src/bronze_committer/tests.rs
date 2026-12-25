@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use chrono::{NaiveDate, Utc};
 use collection_domain::{
-    BronzeObject, CollectionError, IngestionRun, SchemaProfile, SnapshotBasis, SnapshotGranularity,
+    BronzeObject, CollectionError, IngestionRun, SnapshotBasis, SnapshotGranularity,
     SourceCatalogEntry,
 };
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
@@ -16,11 +16,6 @@ use std::collections::BTreeMap;
 use super::{
     BronzeCommitError, BronzeCommitter, BronzePayload, BronzeRawObjectWriter, BronzeStorageError,
     BronzeWriteMode, BronzeWriteOutcome, BronzeWriteRequest, PlannedBronzeObject,
-    PublicDataPageCommitInput,
-};
-use crate::ilis_industrial_complex_bronze_plan::{
-    plan_ilis_industrial_complex_bronze_page, IlisIndustrialComplexBronzePagePlanInput,
-    IlisIndustrialComplexPageRequest,
 };
 use crate::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
 
@@ -235,13 +230,6 @@ impl BronzeIngestUnitOfWork for RecordingUow {
         }
         lock(&self.recorded).push(object.clone());
         Ok(object.clone())
-    }
-
-    async fn upsert_schema_profile(
-        &self,
-        profile: &SchemaProfile,
-    ) -> Result<SchemaProfile, CollectionError> {
-        Ok(profile.clone())
     }
 }
 
@@ -516,215 +504,5 @@ async fn commit_already_exists_without_row_fails_loud_when_object_sha_missing() 
 
     assert!(matches!(error, BronzeCommitError::ChecksumConflict { .. }));
     assert!(uow.recorded().is_empty());
-    Ok(())
-}
-
-/// An invalid raw identity fails at the compile step before any storage write or record.
-#[tokio::test]
-async fn commit_public_data_page_rejects_invalid_identity_before_write() -> TestResult {
-    let run_id = IngestionRunId::new(Uuid::new_v4());
-    let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
-    let collected_at = Utc::now();
-    let payload = serde_json::json!({ "response": { "body": { "items": { "item": [] } } } });
-    let raw_payload = serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec());
-
-    let writer = RecordingWriter::default();
-    let uow = RecordingUow::default();
-    let committer = BronzeCommitter::new();
-
-    let error = committer
-        .commit_public_data_page(
-            &writer,
-            &uow,
-            PublicDataPageCommitInput {
-                source_slug: "industrylandorkr__industrial_complex",
-                ingest_date: collected_at.date_naive(),
-                ingestion_run_id: run_id,
-                request: IlisIndustrialComplexPageRequest {
-                    page_no: 0,
-                    ..sample_page_input().0
-                },
-                raw_payload,
-                payload,
-                source_catalog_id,
-                collected_at,
-                content_type: "application/json".to_owned(),
-                cache_control: "no-store, max-age=0".to_owned(),
-            },
-        )
-        .await
-        .err()
-        .ok_or_else(|| anyhow::anyhow!("expected compile failure"))?;
-
-    assert!(matches!(error, BronzeCommitError::Plan { .. }));
-    assert!(writer.writes().is_empty());
-    assert!(uow.recorded().is_empty());
-    Ok(())
-}
-
-fn sample_page_input() -> (IlisIndustrialComplexPageRequest, Vec<u8>, serde_json::Value) {
-    let payload = serde_json::json!({ "list": [{ "irsttNo": "999001", "danjiNm": "가상단지" }] });
-    let raw_payload = serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec());
-    let request = IlisIndustrialComplexPageRequest {
-        operation: "danjiList".to_owned(),
-        partition_name: "scope".to_owned(),
-        partition_value: "national".to_owned(),
-        page_no: 1,
-        page_size: 1000,
-        logical_items_pointer: "/list".to_owned(),
-        candidate_key_field_suffixes: vec!["irsttNo".to_owned()],
-    };
-    (request, raw_payload, payload)
-}
-
-/// The committer compiles the SAME object key as the standalone plan, writes the raw bytes once with
-/// `CreateOnly` and the `sha256` metadata, and records a row with the plan's identity.
-#[tokio::test]
-async fn commit_public_data_page_compiles_same_key_and_records_matching_row() -> TestResult {
-    let run_id = IngestionRunId::new(Uuid::new_v4());
-    let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
-    let collected_at = Utc::now();
-    let ingest_date = collected_at.date_naive();
-    let (request, raw_payload, payload) = sample_page_input();
-
-    // Reference: the object identity the standalone plan would have produced.
-    let expected_plan =
-        plan_ilis_industrial_complex_bronze_page(IlisIndustrialComplexBronzePagePlanInput {
-            source_slug: "industrylandorkr__industrial_complex",
-            ingest_date,
-            ingestion_run_id: run_id,
-            request: request.clone(),
-            raw_payload: raw_payload.clone(),
-            payload: payload.clone(),
-        })
-        .map_err(|error| anyhow::anyhow!("reference plan failed: {error}"))?;
-
-    let writer = RecordingWriter::default();
-    let uow = RecordingUow::default();
-    let committer = BronzeCommitter::new();
-
-    let outcome = committer
-        .commit_public_data_page(
-            &writer,
-            &uow,
-            PublicDataPageCommitInput {
-                source_slug: "industrylandorkr__industrial_complex",
-                ingest_date,
-                ingestion_run_id: run_id,
-                request,
-                raw_payload: raw_payload.clone(),
-                payload,
-                source_catalog_id,
-                collected_at,
-                content_type: "application/json".to_owned(),
-                cache_control: "no-store, max-age=0".to_owned(),
-            },
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("commit failed: {error}"))?;
-
-    // Same object key + checksum as the standalone plan.
-    assert_eq!(outcome.object_key, expected_plan.object_key.as_str());
-    assert_eq!(outcome.checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(outcome.plan.object_key, expected_plan.object_key);
-    assert_eq!(outcome.plan.dedupe_key, expected_plan.dedupe_key);
-
-    // Storage received the raw bytes at the compiled key, CreateOnly + sha256 stamped.
-    let recorded_writes = writer.writes();
-    assert_eq!(recorded_writes.len(), 1);
-    assert_eq!(recorded_writes[0].key, expected_plan.object_key.as_str());
-    assert_eq!(recorded_writes[0].body, raw_payload);
-    assert_eq!(recorded_writes[0].write_mode, BronzeWriteMode::CreateOnly);
-    assert_eq!(
-        recorded_writes[0].sha256.as_deref(),
-        Some(expected_plan.checksum_sha256.as_str())
-    );
-
-    // The recorded bronze_object row carries the plan-derived identity + the record context.
-    let recorded = uow.recorded();
-    assert_eq!(recorded.len(), 1);
-    let row = &recorded[0];
-    assert_eq!(row.object_key.as_str(), expected_plan.object_key.as_str());
-    assert_eq!(row.checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(row.dedupe_key, expected_plan.dedupe_key);
-    assert_eq!(
-        row.source_partition_key.as_deref(),
-        Some(expected_plan.source_partition_key.as_str())
-    );
-    assert_eq!(row.size_bytes, expected_plan.size_bytes);
-    assert_eq!(
-        row.logical_record_count,
-        Some(expected_plan.logical_record_count)
-    );
-    assert_eq!(row.source_catalog_id, source_catalog_id);
-    assert_eq!(row.ingestion_run_id, run_id);
-    assert_eq!(row.id, outcome.bronze_object_id);
-    Ok(())
-}
-
-/// The object is already stored with a matching `x-amz-meta-sha256` (a prior run wrote it) but no
-/// `bronze_object` row exists (that run's record failed): the missing row is recorded.
-#[tokio::test]
-async fn commit_public_data_page_recovers_when_object_exists_but_row_missing() -> TestResult {
-    let run_id = IngestionRunId::new(Uuid::new_v4());
-    let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
-    let collected_at = Utc::now();
-    let ingest_date = collected_at.date_naive();
-    let (request, raw_payload, payload) = sample_page_input();
-
-    // Compile the same plan first so the fake storage can be pre-seeded with the EXACT object key
-    // and checksum, simulating a prior run's R2 write whose DB record then failed.
-    let expected_plan =
-        plan_ilis_industrial_complex_bronze_page(IlisIndustrialComplexBronzePagePlanInput {
-            source_slug: "industrylandorkr__industrial_complex",
-            ingest_date,
-            ingestion_run_id: run_id,
-            request: request.clone(),
-            raw_payload: raw_payload.clone(),
-            payload: payload.clone(),
-        })
-        .map_err(|error| anyhow::anyhow!("reference plan failed: {error}"))?;
-
-    // Object already present with matching checksum, but NO bronze_object row recorded yet.
-    let writer = RecordingWriter::with_existing(
-        expected_plan.object_key.as_str(),
-        Some(&expected_plan.checksum_sha256),
-    );
-    let uow = RecordingUow::default();
-    let committer = BronzeCommitter::new();
-
-    let outcome = committer
-        .commit_public_data_page(
-            &writer,
-            &uow,
-            PublicDataPageCommitInput {
-                source_slug: "industrylandorkr__industrial_complex",
-                ingest_date,
-                ingestion_run_id: run_id,
-                request,
-                raw_payload,
-                payload,
-                source_catalog_id,
-                collected_at,
-                content_type: "application/json".to_owned(),
-                cache_control: "no-store, max-age=0".to_owned(),
-            },
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("recovery commit failed: {error}"))?;
-
-    assert_eq!(outcome.object_key, expected_plan.object_key.as_str());
-    assert_eq!(outcome.checksum_sha256, expected_plan.checksum_sha256);
-
-    // No fresh write (the object already existed), but the missing row was recovered.
-    assert!(writer.writes().is_empty());
-    let recorded = uow.recorded();
-    assert_eq!(recorded.len(), 1);
-    assert_eq!(
-        recorded[0].object_key.as_str(),
-        expected_plan.object_key.as_str()
-    );
-    assert_eq!(recorded[0].checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(recorded[0].id, outcome.bronze_object_id);
     Ok(())
 }

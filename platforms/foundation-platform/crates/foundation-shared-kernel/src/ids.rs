@@ -65,7 +65,6 @@ id_newtype!(SourceRecordId, "Catalog source record identifier.");
 id_newtype!(SourceCatalogId, "Catalog Bronze source catalog identifier.");
 id_newtype!(IngestionRunId, "Catalog Bronze ingestion run identifier.");
 id_newtype!(BronzeObjectId, "Catalog Bronze object metadata identifier.");
-id_newtype!(SchemaProfileId, "Catalog Bronze schema profile identifier.");
 id_newtype!(FileAssetId, "Catalog file asset identifier.");
 id_newtype!(
     VectorTileManifestId,

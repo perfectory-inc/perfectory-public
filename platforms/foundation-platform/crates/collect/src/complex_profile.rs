@@ -11,12 +11,16 @@
 //! being the next one somebody forgets. The Bronze object itself is untouched; it stays the bytes
 //! the provider sent.
 
-use std::{collections::BTreeMap, io::Cursor};
+use std::{
+    collections::BTreeMap,
+    io::{Cursor, Read, Seek},
+};
 
 use anyhow::{bail, Context as _};
 use calamine::{open_workbook_from_rs, Data, Reader, Xlsx};
 use foundation_shared_kernel::provider_text::{decode_provider_html_text, entity_references};
 use lakehouse_application::IndustrialComplexBronzeSourceRecord;
+use zip::ZipArchive;
 
 const HEADER_SNAPSHOT_PERIOD: &str = "sta_ym";
 const HEADER_COMPLEX_CODE: &str = "krihs_irstt_code";
@@ -93,11 +97,11 @@ const OPTIONAL_HEADERS: &[&str] = &[
 /// One decoded worksheet: its rows, what the header row did not have, and what the unescaping
 /// could not resolve.
 #[derive(Debug)]
-pub(crate) struct DecodedProfileSheet {
+pub struct DecodedProfileSheet {
     /// Decoded source records in sheet order.
-    pub(crate) records: Vec<IndustrialComplexBronzeSourceRecord>,
+    pub records: Vec<IndustrialComplexBronzeSourceRecord>,
     /// [`OPTIONAL_HEADERS`] the worksheet did not carry, in contract order.
-    pub(crate) absent_optional_headers: Vec<&'static str>,
+    pub absent_optional_headers: Vec<&'static str>,
     /// Entity-shaped tokens still present after one unescaping pass, and how many cells carry each.
     ///
     /// Two things land here and both are worth seeing. A reference outside the shared table is one
@@ -105,11 +109,48 @@ pub(crate) struct DecodedProfileSheet {
     /// occurs four times in the `202506` snapshot — decodes once to `&ldquo;` and stops there,
     /// because decoding a decode's output is what turns `&amp;lt;` into `<`. Neither is dropped and
     /// neither is guessed at; the export summary carries this map so the operator sees them.
-    pub(crate) residual_entity_references: BTreeMap<String, u64>,
+    pub residual_entity_references: BTreeMap<String, u64>,
+}
+
+/// Reads the profile out of the zip Bronze holds, which holds one workbook.
+///
+/// # Errors
+/// It is no such zip, or the workbook does not decode.
+pub fn read_profile(
+    zip: impl Read + Seek,
+    sheet_name: Option<&str>,
+    max_rows: Option<usize>,
+) -> anyhow::Result<DecodedProfileSheet> {
+    let mut archive = ZipArchive::new(zip).context("the profile is no zip")?;
+    let mut workbooks = Vec::new();
+    for index in 0..archive.len() {
+        let entry = archive
+            .by_index_raw(index)
+            .with_context(|| format!("failed to inspect zip entry {index}"))?;
+        let name = entry
+            .name()
+            .with_context(|| format!("failed to decode the name of zip entry {index}"))?;
+        if !entry.is_dir() && name.to_ascii_lowercase().ends_with(".xlsx") {
+            workbooks.push(index);
+        }
+    }
+    let [workbook] = workbooks.as_slice() else {
+        bail!(
+            "the profile's zip must contain one .xlsx entry, found {}",
+            workbooks.len()
+        );
+    };
+    let mut bytes = Vec::new();
+    archive
+        .by_index(*workbook)
+        .with_context(|| format!("failed to open zip entry {workbook}"))?
+        .read_to_end(&mut bytes)
+        .context("failed to read the workbook out of the profile's zip")?;
+    decode_profile_rows(bytes, sheet_name, max_rows)
 }
 
 /// Decodes the profile worksheet into source records.
-pub(super) fn decode_profile_rows(
+fn decode_profile_rows(
     workbook_bytes: Vec<u8>,
     sheet_name: Option<&str>,
     max_rows: Option<usize>,
@@ -311,8 +352,8 @@ fn format_float(value: f64) -> String {
     value.to_string()
 }
 
-#[cfg(test)]
-pub(super) mod tests_support {
+#[cfg(any(test, feature = "test-fixtures"))]
+pub mod tests_support {
     use std::io::Write as _;
 
     use zip::{write::SimpleFileOptions, ZipWriter};
@@ -321,9 +362,7 @@ pub(super) mod tests_support {
     ///
     /// Cells that parse as a number are written as numeric cells and everything else as an inline
     /// string, so the decoder is exercised against both `Data::Float` and `Data::String`.
-    pub(in crate::industrial_complex_bronze_raw_jsonl_export) fn build_profile_workbook(
-        rows: &[&[&str]],
-    ) -> anyhow::Result<Vec<u8>> {
+    pub fn build_profile_workbook(rows: &[&[&str]]) -> anyhow::Result<Vec<u8>> {
         let mut sheet = String::from(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#,
         );

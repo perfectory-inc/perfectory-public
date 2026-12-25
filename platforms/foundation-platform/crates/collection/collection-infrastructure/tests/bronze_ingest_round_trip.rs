@@ -7,15 +7,12 @@ use collection_application::ports::{
     BronzeIngestRepository, BronzeIngestUnitOfWork, CompleteIngestionRunCommand,
 };
 use collection_domain::{
-    BronzeObject, IngestionRun, IngestionRunStatus, IngestionTrigger, SchemaObservedType,
-    SchemaProfile, SnapshotBasis, SnapshotGranularity, SourceAuthKind, SourceCatalogEntry,
-    SourcePayloadFormat,
+    BronzeObject, IngestionRun, IngestionRunStatus, IngestionTrigger, SnapshotBasis,
+    SnapshotGranularity, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
 };
 use collection_infrastructure::{PgBronzeIngestRepository, PgBronzeIngestUnitOfWork};
 use foundation_disposable_database::shared_login;
-use foundation_shared_kernel::ids::{
-    BronzeObjectId, IngestionRunId, SchemaProfileId, SourceCatalogId,
-};
+use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
 use foundation_shared_kernel::ObjectKey;
 use serde_json::json;
 use sqlx::PgPool;
@@ -30,7 +27,7 @@ async fn pool() -> PgPool {
 #[tokio::test]
 #[ignore = "live:postgres: requires local docker stack"]
 #[allow(clippy::too_many_lines)]
-async fn bronze_ingest_round_trip_preserves_source_run_object_batch_and_schema_profile() {
+async fn bronze_ingest_round_trip_preserves_source_run_object_batch() {
     let pool = pool().await;
     let repo = PgBronzeIngestRepository::new(pool.clone());
     let uow = PgBronzeIngestUnitOfWork::new(pool.clone());
@@ -75,31 +72,6 @@ async fn bronze_ingest_round_trip_preserves_source_run_object_batch_and_schema_p
     assert_eq!(corrected_duplicate.id, raw.id);
     assert_eq!(corrected_duplicate.logical_record_count, Some(4));
     assert_eq!(corrected_duplicate.request_params["metadataRevision"], 2);
-
-    let first_profile = uow
-        .upsert_schema_profile(&BronzeFixture::schema_profile(
-            source.id,
-            run.id,
-            "items[].pnu",
-            SchemaObservedType::String,
-            3,
-            0,
-        ))
-        .await
-        .expect("upsert first schema profile");
-    let second_profile = uow
-        .upsert_schema_profile(&BronzeFixture::schema_profile(
-            source.id,
-            run.id,
-            "items[].area",
-            SchemaObservedType::Number,
-            2,
-            1,
-        ))
-        .await
-        .expect("upsert second schema profile");
-    assert_eq!(first_profile.field_path, "items[].pnu");
-    assert_eq!(second_profile.observed_type, SchemaObservedType::Number);
 
     let completed = uow
         .complete_ingestion_run(CompleteIngestionRunCommand {
@@ -167,14 +139,6 @@ async fn bronze_ingest_round_trip_preserves_source_run_object_batch_and_schema_p
         fixture.bronze_object_key.as_str()
     );
     assert_eq!(bronze_objects[0].logical_record_count, Some(4));
-
-    let profiles = repo
-        .list_schema_profiles_by_run(run.id)
-        .await
-        .expect("list schema profiles");
-    assert_eq!(profiles.len(), 2);
-    assert_eq!(profiles[0].field_path, "items[].area");
-    assert_eq!(profiles[1].field_path, "items[].pnu");
 
     cleanup(&pool, source.id).await;
 }
@@ -508,32 +472,6 @@ impl BronzeFixture {
             created_at: Utc::now(),
         }
     }
-
-    fn schema_profile(
-        source_catalog_id: SourceCatalogId,
-        ingestion_run_id: IngestionRunId,
-        field_path: &str,
-        observed_type: SchemaObservedType,
-        nonnull_count: u64,
-        null_count: u64,
-    ) -> SchemaProfile {
-        let now = Utc::now();
-        SchemaProfile {
-            id: SchemaProfileId::new(Uuid::now_v7()),
-            source_catalog_id,
-            ingestion_run_id,
-            field_path: field_path.to_owned(),
-            observed_type,
-            nonnull_count,
-            null_count,
-            sample_values: json!(["sample"]),
-            candidate_key_score: 0.8,
-            profiled_at: now,
-            created_at: now,
-            updated_at: now,
-            version: 1,
-        }
-    }
 }
 
 /// The first collection is not lost: the registry row it occupied is kept, whole.
@@ -627,11 +565,6 @@ async fn assert_one_current_row_per_key(
 }
 
 async fn cleanup(pool: &PgPool, source_catalog_id: SourceCatalogId) {
-    sqlx::query("DELETE FROM catalog.schema_profile WHERE source_catalog_id = $1")
-        .bind(source_catalog_id.as_uuid())
-        .execute(pool)
-        .await
-        .expect("cleanup schema profile");
     sqlx::query("DELETE FROM catalog.bronze_object WHERE source_catalog_id = $1")
         .bind(source_catalog_id.as_uuid())
         .execute(pool)

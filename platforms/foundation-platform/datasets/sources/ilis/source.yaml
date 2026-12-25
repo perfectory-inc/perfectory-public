@@ -1,0 +1,35 @@
+# 산업입지정보시스템의 산업단지: 단지 목록과 고시 목록은 요청 하나에 전부 받고, 브이월드 산업단지 프로필에 있으나 목록에 없는
+# 단지만 상세를 하나씩 묻는다.
+provider: industryland.or.kr
+base_url: https://www.industryland.or.kr
+user_agent: "foundation-platform-industrial-complex-address-source/1.0 (+https://github.com/perfectory)"
+request_timeout_seconds: 180
+datasets:
+  industrial_complex_list:
+    name_ko: ILIS 산업단지 목록
+    institution_ko: 국토교통부
+    mode:
+      rows:
+        path: /il/danji/list.do
+        operation: danjiList
+        rows_at: /result/dataList
+        asked: { once: { page_rows: 2000 } }
+  industrial_complex_notice:
+    name_ko: ILIS 산업단지 고시 목록
+    institution_ko: 국토교통부
+    mode:
+      rows:
+        path: /il/danref/list.do
+        operation: danrefList
+        rows_at: /result/dataList
+        asked: { once: { page_rows: 20000 } }
+  industrial_complex_detail:
+    name_ko: ILIS 산업단지 상세
+    institution_ko: 국토교통부
+    mode:
+      rows:
+        path: /il/danji/det/info.do
+        operation: danjiDetInfo
+        rows_at: /result/data
+        # 2026-08-16 실측: 프로필 1,442곳 가운데 4곳. 이보다 많으면 단지가 빠진 것이 아니라 목록이 잘못 온 것이다.
+        asked: { each_lacking: { lacked_by: industrial_complex_list, at_most: 50 } }

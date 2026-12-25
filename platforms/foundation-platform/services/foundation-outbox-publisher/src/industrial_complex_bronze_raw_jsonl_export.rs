@@ -13,22 +13,21 @@ use foundation_shared_kernel::settings;
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Read as _, Write as _},
+    io::Write as _,
     path::{Path, PathBuf},
 };
 
 mod address_source;
-mod profile_workbook_decoder;
 
 use anyhow::{bail, Context};
 use chrono::Utc;
+use collect::complex_profile::{read_profile, DecodedProfileSheet};
 use lakehouse_application::{
     industrial_complex_bronze_raw_row_to_jsonl, industrial_complex_labels_measured_for,
     normalize_industrial_complex_bronze_raw_rows, IndustrialComplexBronzeRawRow,
     IndustrialComplexBronzeRawRowsInput, INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD,
 };
 use lakehouse_domain::BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL;
-use zip::ZipArchive;
 
 const DEFAULT_SOURCE_SLUG: &str = "vworldkr__industrial_complex_profile";
 const BRONZE_ROOT_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_BRONZE_RAW_JSONL_BRONZE_ROOT";
@@ -80,7 +79,7 @@ struct BronzeRawJsonlExportReport {
     ///
     /// A reference outside the shared table, or one the provider escaped twice. Non-empty is not a
     /// failure and it is not a shrug either: this is where an operator reads what the export could
-    /// not state the meaning of. See [`profile_workbook_decoder::DecodedProfileSheet`].
+    /// not state the meaning of. See [`DecodedProfileSheet`].
     residual_entity_references: BTreeMap<String, u64>,
 }
 
@@ -332,64 +331,15 @@ pub(crate) fn decode_profile_rows_from_bronze_zip(
     object_path: &Path,
     sheet_name: Option<&str>,
     max_rows: Option<usize>,
-) -> anyhow::Result<profile_workbook_decoder::DecodedProfileSheet> {
-    let workbook_bytes = read_single_workbook_entry(object_path)?;
-    profile_workbook_decoder::decode_profile_rows(workbook_bytes, sheet_name, max_rows)
-        .with_context(|| {
-            format!(
-                "failed to decode industrial-complex profile {}",
-                object_path.display()
-            )
-        })
-}
-
-/// Reads the single workbook entry out of the Bronze zip.
-fn read_single_workbook_entry(object_path: &Path) -> anyhow::Result<Vec<u8>> {
-    let file = fs::File::open(object_path).with_context(|| {
+) -> anyhow::Result<DecodedProfileSheet> {
+    let file = fs::File::open(object_path)
+        .with_context(|| format!("failed to open {}", object_path.display()))?;
+    read_profile(file, sheet_name, max_rows).with_context(|| {
         format!(
-            "failed to open industrial-complex profile Bronze zip {}",
+            "failed to decode industrial-complex profile {}",
             object_path.display()
         )
-    })?;
-    let mut archive = ZipArchive::new(file).with_context(|| {
-        format!(
-            "failed to read industrial-complex profile Bronze zip {}",
-            object_path.display()
-        )
-    })?;
-
-    let mut workbook_indexes = Vec::new();
-    for index in 0..archive.len() {
-        let entry = archive
-            .by_index_raw(index)
-            .with_context(|| format!("failed to inspect zip entry {index}"))?;
-        if entry.is_dir() {
-            continue;
-        }
-        if entry
-            .name()
-            .with_context(|| format!("failed to decode the name of zip entry {index}"))?
-            .to_ascii_lowercase()
-            .ends_with(".xlsx")
-        {
-            workbook_indexes.push(index);
-        }
-    }
-    let [workbook_index] = workbook_indexes.as_slice() else {
-        bail!(
-            "industrial-complex profile Bronze zip must contain one .xlsx entry, found {}",
-            workbook_indexes.len()
-        );
-    };
-
-    let mut entry = archive
-        .by_index(*workbook_index)
-        .with_context(|| format!("failed to open zip entry {workbook_index}"))?;
-    let mut bytes = Vec::new();
-    entry
-        .read_to_end(&mut bytes)
-        .context("failed to read the profile workbook out of the Bronze zip")?;
-    Ok(bytes)
+    })
 }
 
 /// Writes the JSONL export, refusing to replace an earlier one.
@@ -620,7 +570,7 @@ mod tests {
     }
 
     fn write_profile_zip(path: &Path, rows: &[&[&str]]) -> anyhow::Result<()> {
-        let workbook = profile_workbook_decoder::tests_support::build_profile_workbook(rows)?;
+        let workbook = collect::complex_profile::tests_support::build_profile_workbook(rows)?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }

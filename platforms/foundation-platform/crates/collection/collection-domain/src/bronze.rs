@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use foundation_shared_kernel::ids::{
-    BronzeObjectId, IngestionRunId, SchemaProfileId, SourceCatalogId, SourceRecordId,
+    BronzeObjectId, IngestionRunId, SourceCatalogId, SourceRecordId,
 };
 use foundation_shared_kernel::{ObjectKey, ObjectKeyError};
 use serde::{Deserialize, Serialize};
@@ -223,66 +223,6 @@ pub enum ParseIngestionRunStatusError {
     Unknown(String),
 }
 
-/// Observed JSON-like field type in a sampled source payload.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum SchemaObservedType {
-    /// Null value.
-    Null,
-    /// Boolean value.
-    Boolean,
-    /// Numeric value.
-    Number,
-    /// String value.
-    String,
-    /// Object value.
-    Object,
-    /// Array value.
-    Array,
-    /// Multiple incompatible values were observed for the same field path.
-    Mixed,
-}
-
-impl SchemaObservedType {
-    /// Returns the stable wire value stored in `PostgreSQL`.
-    #[must_use]
-    pub const fn wire_name(self) -> &'static str {
-        match self {
-            Self::Null => "null",
-            Self::Boolean => "boolean",
-            Self::Number => "number",
-            Self::String => "string",
-            Self::Object => "object",
-            Self::Array => "array",
-            Self::Mixed => "mixed",
-        }
-    }
-
-    /// Parses a stable wire value into an observed schema type.
-    ///
-    /// # Errors
-    /// Returns `ParseSchemaObservedTypeError::Unknown` for unsupported wire values.
-    pub fn from_wire(raw: &str) -> Result<Self, ParseSchemaObservedTypeError> {
-        match raw {
-            "null" => Ok(Self::Null),
-            "boolean" => Ok(Self::Boolean),
-            "number" => Ok(Self::Number),
-            "string" => Ok(Self::String),
-            "object" => Ok(Self::Object),
-            "array" => Ok(Self::Array),
-            "mixed" => Ok(Self::Mixed),
-            other => Err(ParseSchemaObservedTypeError::Unknown(other.to_owned())),
-        }
-    }
-}
-
-/// Error returned while parsing observed schema types.
-#[derive(Debug, Error)]
-pub enum ParseSchemaObservedTypeError {
-    /// Unsupported wire value.
-    #[error("unknown SchemaObservedType wire value: {0:?}")]
-    Unknown(String),
-}
-
 /// Registered source dataset that foundation-platform can collect into Bronze storage.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SourceCatalogEntry {
@@ -489,37 +429,6 @@ pub enum BronzeSnapshotMetadataError {
     /// Unknown snapshot basis.
     #[error("invalid Bronze snapshot basis: {0}")]
     InvalidBasis(String),
-}
-
-/// Observed schema information for one source field path in an ingestion run.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct SchemaProfile {
-    /// Stable foundation-platform schema profile identifier.
-    pub id: SchemaProfileId,
-    /// Source catalog entry whose payloads were profiled.
-    pub source_catalog_id: SourceCatalogId,
-    /// Ingestion run that produced the profile sample.
-    pub ingestion_run_id: IngestionRunId,
-    /// Field path observed in the source payload.
-    pub field_path: String,
-    /// Observed value type for this field path.
-    pub observed_type: SchemaObservedType,
-    /// Number of sampled records with non-null values.
-    pub nonnull_count: u64,
-    /// Number of sampled records with null or absent values.
-    pub null_count: u64,
-    /// Small JSON array of representative sample values.
-    pub sample_values: JsonValue,
-    /// Heuristic score from 0.0 to 1.0 indicating likely key usefulness.
-    pub candidate_key_score: f64,
-    /// UTC timestamp when this profile was produced.
-    pub profiled_at: DateTime<Utc>,
-    /// UTC timestamp when the profile row was created.
-    pub created_at: DateTime<Utc>,
-    /// UTC timestamp when the profile row was last updated.
-    pub updated_at: DateTime<Utc>,
-    /// Monotonic version used for optimistic concurrency and audit.
-    pub version: i64,
 }
 
 /// Inputs required to build a canonical Bronze object key.

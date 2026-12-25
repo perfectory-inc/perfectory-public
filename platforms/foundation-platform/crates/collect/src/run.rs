@@ -26,7 +26,7 @@ use crate::{
     mode::releases::{distinct, newest_first, receive, Catalogue, Spool},
     seen::Seen,
     source::Source,
-    sources::{self, code_go_kr, Make},
+    sources::{self, code_go_kr, ilis, Make},
     spec::{Dataset, Spec},
 };
 
@@ -76,6 +76,12 @@ pub async fn run() -> anyhow::Result<()> {
             Make::Regions(make) => {
                 let regions = regions.as_ref().context("the regions were read")?;
                 collect(&make(&spec, dataset, regions)?, &http, &mut out).await
+            }
+            Make::Codes(make) => {
+                match ilis::codes(&pool, &ledger, storage.as_ref(), &spec, dataset, at).await {
+                    Ok(codes) => collect(&make(dataset, codes)?, &http, &mut out).await,
+                    Err(error) => vec![("plan".to_owned(), error)],
+                }
             }
             Make::Catalogue(make) => {
                 match every_release(make(&spec)?.as_ref(), dataset, &mut out).await {
