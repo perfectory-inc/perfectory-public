@@ -1,8 +1,8 @@
 //! Generates the traffic/auth policy artifacts from the registry SSOT.
 //!
 //! Reads `contracts/traffic-auth-policy-registry.v1.json` (hand-edited
-//! SSOT) and writes the five generated policy files. The `.rs` output is
-//! emitted verbatim; the two `.ts` and two `.json` outputs are emitted and then
+//! SSOT) and writes the four generated policy files. The `.rs` output is
+//! emitted verbatim; the `.ts` and two `.json` outputs are emitted and then
 //! formatted with the repo's Biome so the committed artifacts reproduce
 //! byte-for-byte.
 //!
@@ -65,17 +65,10 @@ fn run() -> Result<(), String> {
     )?;
 
     // Phase 2: web route policy TS.
-    let web_policy_ts = render_web_route_policy_ts(&registry)?;
+    let web_policy_ts = render_web_route_policy_ts(&registry);
     write_file(
         &root.join("apps/web/lib/policies/traffic-auth-policy.generated.ts"),
         &web_policy_ts,
-    )?;
-
-    // Phase 3: API proxy client TS.
-    let api_client_ts = render_api_proxy_client_ts(&registry)?;
-    write_file(
-        &root.join("apps/web/lib/api/api-proxy-client.generated.ts"),
-        &api_client_ts,
     )?;
 
     // Phase 5: provider-neutral edge projection JSON.
@@ -96,7 +89,6 @@ fn run() -> Result<(), String> {
     run_biome_format(
         &root,
         &[
-            "apps/web/lib/api/api-proxy-client.generated.ts",
             "apps/web/lib/policies/traffic-auth-policy.generated.ts",
             "infra/security/aws-wafv2-edge-policy.generated.json",
             "infra/security/traffic-auth-edge-policy.generated.json",
@@ -269,7 +261,7 @@ fn render_traffic_auth_policy_rs(registry: &Registry) -> Result<String, String> 
 // Phase 2: web route policy TS
 // ----------------------------------------------------------------------------
 
-fn render_web_route_policy_ts(registry: &Registry) -> Result<String, String> {
+fn render_web_route_policy_ts(registry: &Registry) -> String {
     let mut lines: Vec<String> = Vec::new();
     push_ts_header(&mut lines);
     lines.push("export type GeneratedAuthRateRoutePolicy = {".to_string());
@@ -407,160 +399,7 @@ fn render_web_route_policy_ts(registry: &Registry) -> Result<String, String> {
         lines.push("  },".to_string());
     }
     lines.push("];".to_string());
-    lines.push(String::new());
-    lines.push("export type GeneratedApiProxyRoutePolicy = {".to_string());
-    lines.push("  readonly kind: \"exact\" | \"prefix\" | \"template\";".to_string());
-    lines.push("  readonly targetPath: string;".to_string());
-    lines.push(
-        "  readonly methods: readonly (\"GET\" | \"POST\" | \"PUT\" | \"PATCH\" | \"DELETE\")[];"
-            .to_string(),
-    );
-    lines.push(
-        "  readonly exposureClass: \"public_derived\" | \"authenticated_user\" | \"privileged\";"
-            .to_string(),
-    );
-    lines.push("  readonly requiredRoles: readonly string[];".to_string());
-    lines.push("  readonly rate?: {".to_string());
-    lines.push("    readonly keyPrefix: string;".to_string());
-    lines.push("    readonly keyStrategy: \"session_sub\";".to_string());
-    lines.push("    readonly limit: number;".to_string());
-    lines.push("    readonly windowSec: number;".to_string());
-    lines.push("    readonly problemType: string;".to_string());
-    lines.push("  };".to_string());
-    lines.push("};".to_string());
-    lines.push(String::new());
-    lines.push(
-        "export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoutePolicy[] = ["
-            .to_string(),
-    );
-    for route in &registry.api_proxy_route_policies {
-        let kind = transform::escape_double_quoted(&route.target_path_kind);
-        let target_path = transform::escape_double_quoted(&route.target_path);
-        let methods = transform::string_array_to_ts(&route.methods);
-        let exposure_class = transform::escape_double_quoted(&route.exposure_class);
-        let required_roles =
-            transform::string_array_to_ts(&route.required_roles.clone().unwrap_or_default());
-        lines.push("  {".to_string());
-        lines.push(format!("    kind: \"{kind}\","));
-        lines.push(format!("    targetPath: \"{target_path}\","));
-        lines.push(format!("    methods: {methods},"));
-        lines.push(format!("    exposureClass: \"{exposure_class}\","));
-        lines.push(format!("    requiredRoles: {required_roles},"));
-        if let Some(rate_profile_id) = &route.rate_profile {
-            let rate_profile = find_rate_profile(&registry.route_rate_profiles, rate_profile_id)?;
-            let key_prefix = transform::escape_double_quoted(&rate_profile.key_prefix);
-            let key_strategy = transform::escape_double_quoted(&rate_profile.key_strategy);
-            let limit = rate_profile.limit;
-            let window_sec = rate_profile.window_seconds;
-            let problem_type = transform::escape_double_quoted(&rate_profile.problem_type);
-            lines.push("    rate: {".to_string());
-            lines.push(format!("      keyPrefix: \"{key_prefix}\","));
-            lines.push(format!("      keyStrategy: \"{key_strategy}\","));
-            lines.push(format!("      limit: {limit},"));
-            lines.push(format!("      windowSec: {window_sec},"));
-            lines.push(format!("      problemType: \"{problem_type}\","));
-            lines.push("    },".to_string());
-        }
-        lines.push("  },".to_string());
-    }
-    lines.push("];".to_string());
-    Ok(join_lines(&lines))
-}
-
-// ----------------------------------------------------------------------------
-// Phase 3: API proxy client TS
-// ----------------------------------------------------------------------------
-
-fn render_api_proxy_client_ts(registry: &Registry) -> Result<String, String> {
-    let mut lines: Vec<String> = Vec::new();
-    push_ts_header(&mut lines);
-    lines.push("import type { Options as KyOptions } from \"ky\";".to_string());
-    lines.push("import { api } from \"@/lib/api\";".to_string());
-    lines.push(String::new());
-    lines.push(
-        "export type ApiProxyRequestOptions = Omit<KyOptions, \"prefixUrl\" | \"method\">;"
-            .to_string(),
-    );
-    lines.push(
-        "export type ApiProxyJsonRequestOptions = Omit<KyOptions, \"prefixUrl\" | \"method\" | \"body\" | \"json\"> & {"
-            .to_string(),
-    );
-    lines.push("  readonly json?: unknown;".to_string());
-    lines.push("};".to_string());
-    lines.push(String::new());
-    lines.push("function encodePathParam(value: string): string {".to_string());
-    lines.push("  return encodeURIComponent(value);".to_string());
-    lines.push("}".to_string());
-    lines.push(String::new());
-    lines.push(
-        "function toJsonRequestOptions(options?: ApiProxyJsonRequestOptions): KyOptions | undefined {"
-            .to_string(),
-    );
-    lines.push("  if (options === undefined) {".to_string());
-    lines.push("    return undefined;".to_string());
-    lines.push("  }".to_string());
-    lines.push("  const { json, ...rest } = options;".to_string());
-    lines.push("  if (json === undefined) {".to_string());
-    lines.push("    return rest;".to_string());
-    lines.push("  }".to_string());
-    lines.push("  return { ...rest, json };".to_string());
-    lines.push("}".to_string());
-    lines.push(String::new());
-    lines.push("export const API_PROXY_CLIENT_OPERATIONS = {".to_string());
-    for route in &registry.api_proxy_route_policies {
-        let operation_name = transform::policy_id_to_operation_name(&route.id)?;
-        let target_path = transform::escape_double_quoted(&route.target_path);
-        let methods = transform::string_array_to_ts(&route.methods);
-        let source_policy_id = transform::escape_double_quoted(&route.id);
-        lines.push(format!("  {operation_name}: {{"));
-        lines.push(format!("    sourcePolicyId: \"{source_policy_id}\","));
-        lines.push(format!("    targetPath: \"{target_path}\","));
-        lines.push(format!("    methods: {methods},"));
-        lines.push("  },".to_string());
-    }
-    lines.push("} as const;".to_string());
-    lines.push(String::new());
-    lines.push("export const apiProxyClient = {".to_string());
-    for route in &registry.api_proxy_route_policies {
-        let operation_name = transform::policy_id_to_operation_name(&route.id)?;
-        let target_path = &route.target_path;
-        let params = transform::api_proxy_path_parameter_names(target_path)?;
-        let params_type = transform::api_proxy_params_type(&params);
-        let path_expression = transform::api_proxy_target_path_to_ts_expression(target_path)?;
-        lines.push(format!("  {operation_name}: {{"));
-        for method_value in &route.methods {
-            let method = method_value.as_str();
-            let method_name = transform::request_method_name(method)?;
-            if method == "GET" || method == "DELETE" {
-                let signature = if params.is_empty() {
-                    "options?: ApiProxyRequestOptions".to_string()
-                } else {
-                    format!("params: {params_type}, options?: ApiProxyRequestOptions")
-                };
-                lines.push(format!(
-                    "    {method_name}: ({signature}) => api.{method_name}({path_expression}, options),"
-                ));
-                lines.push(format!(
-                    "    {method_name}Json: <T>({signature}) => api.{method_name}({path_expression}, options).json<T>(),"
-                ));
-            } else {
-                let signature = if params.is_empty() {
-                    "options?: ApiProxyJsonRequestOptions".to_string()
-                } else {
-                    format!("params: {params_type}, options?: ApiProxyJsonRequestOptions")
-                };
-                lines.push(format!(
-                    "    {method_name}: ({signature}) => api.{method_name}({path_expression}, toJsonRequestOptions(options)),"
-                ));
-                lines.push(format!(
-                    "    {method_name}Json: <T>({signature}) => api.{method_name}({path_expression}, toJsonRequestOptions(options)).json<T>(),"
-                ));
-            }
-        }
-        lines.push("  },".to_string());
-    }
-    lines.push("} as const;".to_string());
-    Ok(join_lines(&lines))
+    join_lines(&lines)
 }
 
 // ----------------------------------------------------------------------------

@@ -110,7 +110,7 @@ const requiredZitadelIdentifier = z
     message: "must be configured explicitly in production",
   });
 
-// The Gongzzang API, which only the server calls (the browser goes through /api/proxy): in the same task, so a
+// The Gongzzang API, which only the server calls: in the same task, so a
 // loopback http URL is right in production too.
 const gongzzangApiUrl = isProduction ? requiredUrl : requiredUrl.default("http://localhost:8080");
 // Outside production a manifest of this machine is taken over http.
