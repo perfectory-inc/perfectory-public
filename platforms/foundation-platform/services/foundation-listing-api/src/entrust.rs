@@ -158,13 +158,11 @@ pub(crate) async fn entrust(
     if listing.version != version {
         return Err(Reason::VersionChanged.into());
     }
-    let holds: bool = sqlx::query_scalar(
-        "SELECT $1 <= today AND today <= $2 FROM (SELECT (now() AT TIME ZONE 'Asia/Seoul')::date AS today) t",
-    )
-    .bind(new.contract_starts_on)
-    .bind(new.contract_ends_on)
-    .fetch_one(&mut *tx)
-    .await?;
+    let holds: bool = sqlx::query_scalar("SELECT listing.today() BETWEEN $1 AND $2")
+        .bind(new.contract_starts_on)
+        .bind(new.contract_ends_on)
+        .fetch_one(&mut *tx)
+        .await?;
     if !holds {
         return Err(Reason::BadContract.into());
     }

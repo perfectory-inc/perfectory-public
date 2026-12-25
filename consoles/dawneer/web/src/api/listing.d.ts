@@ -235,6 +235,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/listings/{listing_id}/still-offered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 공개된 매물을 아직 내놓고 있다고 답한다. 답이 없어 안 보이던 매물은 바로 다시 보인다. 묻기 전에 답해도 된다. */
+        post: operations["listingStillOffered"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/listings/{listing_id}/submit": {
         parameters: {
             query?: never;
@@ -314,6 +331,23 @@ export interface paths {
         put?: never;
         /** 매물의 담당을 같은 사무소나 사업자의 다른 사람에게 넘긴다. 대표만 한다. 모두 넘기거나 하나도 넘기지 않는다. 매물의 내용, 공개, 심사는 그대로다. */
         post: operations["handOverListings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/still-offered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 사무소의 공개된 매물 여럿을 아직 내놓고 있다고 한 번에 답한다. 다음에 물을 날이 모두 같아진다. 꼭 있어야 하는 항목이 빠진 매물은 답을 받지 않고 무엇이 빠졌는지 돌려준다. */
+        post: operations["listingsStillOffered"];
         delete?: never;
         options?: never;
         head?: never;
@@ -421,6 +455,33 @@ export interface components {
             code: string;
             /** @description 사람에게 보이는 말. */
             detail: string;
+        };
+        /** @description 여럿에 답한 뒤. */
+        AllAnswered: {
+            /** @description 답을 받은 매물의 수. */
+            answered: number;
+            /**
+             * Format: date
+             * @description 다음에 물을 날.
+             */
+            ask_next_on: string;
+            /** @description 꼭 있어야 하는 항목이 빠져 답을 받지 못한 매물들. */
+            unfinished: components["schemas"]["Unfinished"][];
+        };
+        /** @description 사무소의 매물 여럿에 한 번에 답하기. */
+        AllStillOffered: {
+            /** @description 답할 매물들. 보내지 않으면 이 사무소의 공개된 매물 모두. */
+            listing_ids?: string[] | null;
+        };
+        /** @description 답을 받은 뒤. */
+        Answered: {
+            /**
+             * Format: date
+             * @description 다음에 물을 날.
+             */
+            ask_next_on: string;
+            /** @description 직거래 매매 매물이면, 의뢰를 받는 중개법인의 담당자가 통화한 매수자 가운데 조건이 맞는 분이 있나. 누구인지, 몇 분인지는 말하지 않는다. 다른 매물은 null. */
+            buyer_matched: boolean | null;
         };
         /** @description 매물의 면적 (㎡). 모르면 null. */
         Area: {
@@ -675,7 +736,7 @@ export interface components {
          * @description 공개한 매물이 지금 보이지 않는 까닭.
          * @enum {string}
          */
-        Hidden: "organization_paused" | "organization_closed" | "nobody_acting" | "contract_over";
+        Hidden: "organization_paused" | "organization_closed" | "nobody_acting" | "contract_over" | "unanswered";
         HoistCrane: {
             /** @description 정격 하중 (톤). */
             capacity_ton?: number;
@@ -939,6 +1000,11 @@ export interface components {
         } & (unknown & unknown & unknown & unknown & unknown);
         /** @description 매물이 지금 어디까지 왔나. */
         ListingState: {
+            /**
+             * Format: date-time
+             * @description 아직 내놓고 있는지 물은 때. 답을 기다리는 동안만.
+             */
+            asked_at: string | null;
             /** @description 부른 회원이 고칠 수 있나. 맡긴 매물은 맡긴 동안 읽기만 한다. 직원에게는 늘 거짓이다. */
             can_edit: boolean;
             closed_reason: null | components["schemas"]["ClosedReason"];
@@ -946,6 +1012,8 @@ export interface components {
             co_brokerage: boolean;
             contract: null | components["schemas"]["ContractTerm"];
             hidden: null | components["schemas"]["Hidden"];
+            /** @description 물은 지 15일이 지나도록 답이 없다. 45일이 지나면 안 보일 수 있다. */
+            needs_answer: boolean;
             /**
              * Format: uuid
              * @description 올린 사무소나 사업자. 옛 공짱에서 온 매물은 없을 수 있다.
@@ -1424,11 +1492,29 @@ export interface components {
              */
             unit_id?: string;
         };
+        /** @description 네, 아직 내놓고 있어요. */
+        StillOffered: {
+            /**
+             * Format: date
+             * @description 다음에 물을 날. 내일부터 90일 뒤까지. 보내지 않으면 30일 뒤.
+             */
+            ask_next_on?: string | null;
+        };
         /**
          * @description 돌려보낸 매물에서 고칠 곳.
          * @enum {string}
          */
         ToMend: "address" | "offered" | "price" | "photos" | "description" | "papers";
+        /** @description 먼저 채워야 하는 매물. */
+        Unfinished: {
+            /**
+             * Format: uuid
+             * @description 매물.
+             */
+            listing_id: string;
+            /** @description 빠졌거나 맞지 않는 항목들. */
+            violations: components["schemas"]["Violation"][];
+        };
         /** @description ㎡당 값: 매매가나 월세를 면적으로 나눈 것. ㎡당 값의 차례가 이것으로 선다. */
         UnitPrice: {
             /** @description 무엇으로 나눴나: 땅을 같이 파는 매매와 토지는 `land`, 임대·호실·일부와 땅을 뺀 건물은 `floor`. */
@@ -2005,6 +2091,42 @@ export interface operations {
             };
         };
     };
+    listingStillOffered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 매물. */
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StillOffered"];
+            };
+        };
+        responses: {
+            /** @description 답을 받았다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Answered"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     submitListing: {
         parameters: {
             query?: never;
@@ -2167,6 +2289,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HandedOver"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listingsStillOffered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 부른 회원의 중개사무소. */
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllStillOffered"];
+            };
+        };
+        responses: {
+            /** @description 답을 받았다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllAnswered"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */

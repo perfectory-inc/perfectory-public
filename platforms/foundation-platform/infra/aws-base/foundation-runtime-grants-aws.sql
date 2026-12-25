@@ -61,6 +61,10 @@ GRANT SELECT ON TABLE member.may_entrust TO foundation_listing;
 GRANT SELECT, INSERT ON TABLE listing.proposal TO foundation_listing;
 GRANT SELECT ON TABLE member.office_lead TO foundation_listing;
 GRANT SELECT (organization_id) ON TABLE member.deal_brokerage TO foundation_listing;
+-- That a listing is offered still, as its lister said, and what the buyers whom the brokerage's agent spoke with look for:
+-- not who they are.
+GRANT INSERT ON TABLE listing.validity_answer TO foundation_listing;
+GRANT SELECT ON TABLE member.buyer_wants TO foundation_listing;
 -- The photo uploads a member asked for, counted over a day (x-listing.photo_upload).
 GRANT SELECT, INSERT ON TABLE listing.photo_upload TO foundation_listing;
 -- Its events were the catalog's outbox's until the listing service had its own: what it held there goes.
@@ -128,12 +132,12 @@ REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
 -- Whose a listing is, what a review said of it, what a decision on a report did, what may be sent to a member who asked for
 -- help buying, whom a member may write to about one, what a conversation says of one, whose number an agent may be given for one, and
 -- which its owner takes no brokerage for, who has been in charge of one, who may have one sold, which the brokerage has,
--- until when, and has no more, and which offices proposed: thirteen views the listing schema makes for it, and no listing itself.
+-- until when, and has no more, which offices proposed, and which are asked whether they stand: fourteen views the listing schema makes for it, and no listing itself.
 GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase;
 GRANT SELECT ON TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer,
     listing.contactable, listing.spoken_of, listing.seller_to_call, listing.direct_only,
     listing.put_in_charge, listing.to_entrust, listing.entrusted, listing.entrust_news,
-    listing.proposed TO foundation_member;
+    listing.proposed, listing.validity_news TO foundation_member;
 GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member;
 GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
 -- Its read audit: one event per answer that returns a person's values, written to its own
@@ -233,6 +237,7 @@ GRANT USAGE ON SCHEMA member TO foundation_listing_holder;
 GRANT SELECT ON TABLE member.organization_ending TO foundation_listing_holder;
 GRANT SELECT (organization_id, member_id, role, joined_at) ON TABLE member.membership_current TO foundation_listing_holder;
 GRANT SELECT ON TABLE listing.entrusted, listing.contract_over TO foundation_listing_holder;
+GRANT SELECT, INSERT ON TABLE listing.validity_notice TO foundation_listing_holder;
 GRANT EXECUTE ON FUNCTION
     listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)

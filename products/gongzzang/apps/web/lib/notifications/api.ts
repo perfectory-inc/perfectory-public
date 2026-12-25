@@ -30,6 +30,8 @@ export const NOTIFICATION_KINDS = [
   "deal_lead_new",
   "deal_proposed",
   "deal_proposal_sent",
+  "listing_asked",
+  "listing_lapsed",
   "conversation_message",
   "other",
 ] as const;
@@ -58,6 +60,7 @@ export const NotificationDetailSchema = z
       .catch(undefined),
     reason: z.string().optional().catch(undefined),
     until: z.string().datetime({ offset: true }).optional().catch(undefined),
+    count: z.number().int().positive().optional().catch(undefined),
     verified_by: z.enum(["nts", "staff", "roster"]).optional().catch(undefined),
   })
   .catch({});
