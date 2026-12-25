@@ -164,6 +164,15 @@ RUNS_QUERY = """query Runs($filter: RunsFilter, $limit: Int) {
     ... on PythonError { message }
   }
 }"""
+# Whether a run recorded its asset: one held for its new code succeeds having asked nothing (lanes.py `held`).
+RECORDED_QUERY = """query Recorded($run: ID!) {
+  runOrError(runId: $run) {
+    __typename
+    ... on Run { assetMaterializations { timestamp } }
+    ... on RunNotFoundError { message }
+    ... on PythonError { message }
+  }
+}"""
 QUERY_WAIT_SECONDS = 600
 DONE = ("Complete", "Failed", "Cancelled", "Timeout", "Unknown")
 LOAD_CONTRACT = PLATFORM_ROOT / "config" / "load-test.contract.json"
@@ -465,6 +474,13 @@ def runs_of(context, run_filter, limit, url=None):
     if runs.get("__typename") != "Runs":
         raise Unfinished(f"the Dagster webserver answered {runs.get('__typename')}: {runs.get('message') or data.get('errors')}")
     return runs["results"]
+
+
+def recorded(context, run_id, url):
+    run = graphql(context, RECORDED_QUERY, {"run": run_id}, url).get("runOrError") or {}
+    if run.get("__typename") != "Run":
+        raise Unfinished(f"the Dagster webserver answered {run.get('__typename')} of run {run_id}: {run.get('message')}")
+    return bool(run["assetMaterializations"])
 
 
 # The assets with their own stale causes (Dagster's: CODE is "has a new code version" against the latest materialization)
@@ -797,13 +813,15 @@ def launch_run(args, context):
                                if job in node["jobNames"] and node.get("opVersion")}))
     if entry["scope"] == "whole" and back is None:  # a rollback follows its dry run the same day
         # Contract checks.launch.whole_per_day: the runs that succeeded under the job's code version spend its day (a
-        # job with none: every run that succeeded); those that failed, under any version, are retried, a few.
+        # job with none: every run that succeeded); those that failed, under any version, are retried, a few. One held
+        # for its new code built nothing, so the approved run after it is the day's first.
         limit = launch["whole_per_day"]
         allowed = limit["rehearsed" if job == f"{lane}_rehearsal" else "succeeded"]  # a rehearsal commits nothing
         today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY], "updatedAfter": context.now() - DAY_SECONDS},
                         allowed + limit["failed"] + 1, url)
         succeeded = [run["runId"] for run in today if run["status"] == "SUCCESS"
-                     and (not version or {"key": CODE_VERSION_TAG, "value": version} in run["tags"])]
+                     and (not version or {"key": CODE_VERSION_TAG, "value": version} in run["tags"]
+                          and recorded(context, run["runId"], url))]
         failed = [run["runId"] for run in today if run["status"] in FAILED_STATUSES]
         if len(succeeded) >= allowed:
             raise Refused(f"{job} succeeded here in the last day under its code version ({', '.join(succeeded)}): a "
