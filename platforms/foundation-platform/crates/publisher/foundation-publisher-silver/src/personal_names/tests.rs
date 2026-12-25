@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::{name_mask, NameMask, SOURCE_CONTRACT};
+use super::{name_mask, NameMask, CONTRACT};
 
 #[test]
 fn the_mask_is_the_spark_jobs() -> anyhow::Result<()> {
@@ -22,9 +22,8 @@ fn the_mask_is_the_spark_jobs() -> anyhow::Result<()> {
 #[test]
 fn rules_that_are_not_the_contracts_shape_or_mask_no_column_are_refused() -> anyhow::Result<()> {
     assert!(NameMask::new(&json!({"name_syllables": [2]})).is_err());
-    let source: serde_json::Value = serde_json::from_str(SOURCE_CONTRACT)?;
-    let rules = &source["personal_names"];
-    assert!(NameMask::new(rules).is_ok());
+    let rules: serde_json::Value = serde_json::from_str(CONTRACT)?;
+    assert!(NameMask::new(&rules).is_ok());
     for columns in [
         json!(null),
         json!({"silver.court_auction_survey": "lease_text"}),

@@ -105,7 +105,7 @@ schema:
       - type: "text"
         description: "(court_office_code, case_no, round_seq, source_snapshot_id, source_line_number) unique"
       - type: "text"
-        description: "free text masked by courtauction-go-kr.contract.json personal_names"
+        description: "free text masked by personal-names.contract.json"
       - type: "library"
         metric: "duplicateValues"
         arguments:

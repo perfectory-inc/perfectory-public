@@ -22,14 +22,13 @@ use foundation_publisher_silver::{
         export_fold_inputs, plan_facts, plan_text, relation, stage_run_rows, ATTACHMENT_TABLE,
         COMPLEX_FACTS, DETAIL_TABLE, FACT, FACT_OUTCOME, TEXT_OUTCOME, TEXT_PAGE,
     },
-    onbid_silver_stage::write,
     process_memory,
     row_account_count::staged_account,
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Map, Value};
 
-use crate::silver_load_lane::{contract, head, locked, seconds};
+use crate::silver_load_lane::{contract, head, locked, pass_file_name, seconds};
 use foundation_shared_kernel::settings;
 
 const STEP_ENV: &str = "FOUNDATION_PLATFORM_INTELLIGENCE_DOCUMENTS_STEP";
@@ -164,7 +163,11 @@ impl Lakehouse {
                     .committer
                     .table_shape(table_contract.table_name)
                     .await?;
-                let staged = write(&*locked(&self.stage)?, &shape, table, "id_run_rows", run_id)?;
+                let staged = locked(&self.stage)?.write(
+                    &shape,
+                    "SELECT * FROM id_run_rows",
+                    &pass_file_name(table, &[run_id.to_owned()]),
+                )?;
                 // What the run's rows become: each one read, and the head's current rows of their keys.
                 let account = {
                     let guard = locked(&self.stage)?;
@@ -174,7 +177,7 @@ impl Lakehouse {
                     staged_account(
                         guard.connection(),
                         table_contract,
-                        staged.as_slice(),
+                        std::slice::from_ref(&staged),
                         at_head.as_deref(),
                     )?
                 };
@@ -183,7 +186,7 @@ impl Lakehouse {
                     &self.committer,
                     &self.catalog,
                     table_contract.table_name,
-                    staged.as_ref(),
+                    Some(&staged),
                     run_id,
                     expected_head,
                     &account,

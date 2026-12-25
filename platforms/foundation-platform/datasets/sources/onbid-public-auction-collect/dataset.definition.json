@@ -141,7 +141,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/source.yaml",
         "run-onbid-public-auction-silver",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs",
+        "platforms/foundation-platform/datasets/silver/onbid-item-list/dataset.yaml",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "source_slugs": [
@@ -157,7 +157,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/source.yaml",
         "run-onbid-public-auction-silver",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/onbid-item-photo/dataset.yaml"
       ],
       "source_slugs": [
         "datagokr__onbid_real_estate_item_detail"
@@ -172,7 +172,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/source.yaml",
         "run-onbid-public-auction-silver",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/onbid-item-bid-result/dataset.yaml"
       ],
       "source_slugs": [
         "datagokr__onbid_item_bid_result"
@@ -187,7 +187,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/source.yaml",
         "run-onbid-public-auction-silver",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/onbid-announcement/dataset.yaml"
       ],
       "source_slugs": [
         "datagokr__onbid_announcement"
@@ -202,7 +202,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/source.yaml",
         "run-onbid-public-auction-silver",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/onbid-announcement-bid-result/dataset.yaml"
       ],
       "source_slugs": [
         "datagokr__onbid_announcement_bid_result"
@@ -217,7 +217,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/source.yaml",
         "run-onbid-public-auction-silver",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/onbid-announcement-detail/dataset.yaml"
       ],
       "source_slugs": [
         "datagokr__onbid_announcement_detail"
@@ -232,7 +232,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/source.yaml",
         "run-onbid-public-auction-silver",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/onbid-item-detail/dataset.yaml"
       ],
       "source_slugs": [
         "datagokr__onbid_real_estate_item_detail"
@@ -247,7 +247,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/source.yaml",
         "run-onbid-public-auction-silver",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/onbid-item-bid-info/dataset.yaml"
       ],
       "source_slugs": [
         "datagokr__onbid_item_bid_info"

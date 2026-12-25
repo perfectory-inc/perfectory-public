@@ -22,7 +22,6 @@ use super::{
     Keep, PlannedObject, Role, StagedTable, PLAN_SCHEMA, ROLES,
 };
 use crate::duckdb_parquet_stage::{contract_table, sql_path, DuckDbParquetStage};
-use crate::onbid_silver_stage::write;
 use crate::silver_load_pass::PassRows;
 
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
@@ -155,14 +154,11 @@ fn the_staged_rows_are_the_rows_the_spark_job_built(role: Role) -> anyhow::Resul
             assert_eq!(expected, "", "{}", table.table);
             continue;
         }
-        let file = write(
-            &stage,
+        let file = stage.write(
             &shape(table.table)?,
-            table.table,
-            &table.staged,
-            OBJECT_KEY,
-        )?
-        .context("rows to stage")?;
+            &format!("SELECT * FROM {}", table.staged),
+            role.name(),
+        )?;
         assert_eq!(
             lines(&stage, table.table, &file.local_path)?,
             expected.lines().map(str::to_owned).collect::<Vec<_>>(),

@@ -39,7 +39,8 @@ rules:
       include:
         - /platforms/foundation-platform/crates/collect/src/bronze.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs
+        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/dataset_object.rs
+        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/dataset_object_load.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/silver_load_plan.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/silver_load_objects.rs
