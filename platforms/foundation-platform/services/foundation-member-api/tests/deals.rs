@@ -574,6 +574,10 @@ async fn a_consent_taken_back_ends_every_request_and_closes_what_was_sent() -> T
         let deals = Deals::new(admin).await?;
         let theirs = (deals.brokerage, "brokerage");
         let hidden = out(&deals.rig.admin, theirs, "private", ("factory", 1)).await?;
+        let ended = deals.ask().await?;
+        let end = format!("{MINE}/{ended}/end");
+        assert_eq!(ask(&deals.rig.app, Method::POST, &end, &deals.theirs, None).await?.0, 200);
+        assert_eq!(deals.staff(ended).await?["note"], "합성 부탁");
         let (first, second) = (deals.ask().await?, deals.ask().await?);
         assert_eq!(deals.send(first, hidden).await?.0, 200);
         assert!(deals.opens(hidden).await?);
@@ -593,7 +597,9 @@ async fn a_consent_taken_back_ends_every_request_and_closes_what_was_sent() -> T
         );
         // Suspended, they read what is theirs and ask for nothing.
         deals.consent(true).await?;
-        assert_eq!(deals.staff(first).await?["note"], Value::Null, "agreeing anew opens nothing of before");
+        for request_id in [first, ended] {
+            assert_eq!(deals.staff(request_id).await?["note"], Value::Null, "agreeing anew opens nothing of before");
+        }
         let third = deals.ask().await?;
         sqlx::query(
             "INSERT INTO member.member_suspension (member_id, version, suspended, suspended_until, rule, staff_subject, reason) \
