@@ -1,3 +1,5 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { test as base, expect, type Page } from "@playwright/test";
 
@@ -15,7 +17,24 @@ export function watchPolicy(page: Page, refused: string[]): void {
   });
 }
 
-export const test = base.extend<{ policy: undefined }>({
+/** What Playwright says when WebKit's network process has died under a page. */
+const BROWSER_DIED = "WebKit encountered an internal error";
+
+export const test = base.extend<{ policy: undefined; secondTry: undefined }>({
+  // WebKit on Linux sometimes dies as a page is left ("This is a WebKit bug" in its log, on Playwright 1.63 and 1.66
+  // alike). Where a config allows a second try, that failure alone gets it; any other fails its second try too.
+  secondTry: [
+    async ({}, use, info) => {
+      const died = join(info.project.outputDir, `${info.testId}.browser-died`);
+      if (info.retry > 0 && !existsSync(died)) throw new Error("the first try failed on its own, not by the browser's death");
+      await use(undefined);
+      if (info.errors.some((error) => error.message?.includes(BROWSER_DIED))) {
+        mkdirSync(info.project.outputDir, { recursive: true });
+        writeFileSync(died, "");
+      }
+    },
+    { auto: true },
+  ],
   policy: [
     async ({ page }, use) => {
       const refused: string[] = [];

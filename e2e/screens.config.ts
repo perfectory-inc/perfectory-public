@@ -9,6 +9,8 @@ const config: PlaywrightTestConfig = {
   testMatch: "screens.spec.ts",
   testIgnore: [],
   timeout: 60_000,
+  // For the browser's own death alone (people.ts, secondTry).
+  retries: 1,
   use: { ...stack.use, baseURL: web, proxy: { server: "http://127.0.0.1:9", bypass: "127.0.0.1" } },
   projects: [
     { name: "chrome", use: devices["Desktop Chrome"] },
