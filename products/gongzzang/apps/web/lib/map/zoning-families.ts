@@ -22,9 +22,8 @@ export const ZONING_FAMILIES = [
 export type ZoningFamilyKey = (typeof ZONING_FAMILIES)[number]["key"];
 
 /**
- * Layers a family names but the tiles do not carry yet: files over 500 MB that only the RAON lane
- * fetches, and that lane has not run. A family with only such layers is not offered; the others say which one is
- * not on the map yet.
+ * Layers a family names but the published tiles do not carry yet. A family with only such layers is
+ * not offered; the others say which one is not on the map yet.
  *
  * A cross-area guard compares this list with `pending_regions` in
  * `platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json`
