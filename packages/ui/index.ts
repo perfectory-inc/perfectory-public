@@ -8,7 +8,12 @@ export { Asset, type AssetProps } from "./parts/Asset";
 export { Badge, type BadgeColor } from "./parts/Badge";
 export { BottomSheet, type BottomSheetProps } from "./parts/BottomSheet";
 export { Button, type ButtonProps } from "./parts/Button";
-export { type ChatBubble, ChatBubbles, type ChatBubblesProps } from "./parts/ChatBubbles";
+export {
+  type ChatBubble,
+  ChatBubbles,
+  type ChatBubblesProps,
+  type ChatPhoto,
+} from "./parts/ChatBubbles";
 export { Checkbox, type CheckboxProps } from "./parts/Checkbox";
 export { Chip, ChipGroup, type ChipGroupProps, type ChipProps } from "./parts/Chip";
 export { ConfirmDialog, type ConfirmDialogProps } from "./parts/ConfirmDialog";
@@ -33,6 +38,7 @@ export type { PanelQuestion } from "./parts/PanelAsk";
 export type { PanelCard } from "./parts/PanelBody";
 export { PanelSection, type PanelSectionProps } from "./parts/PanelSection";
 export { PhotoUpload, type PhotoUploadProps } from "./parts/PhotoUpload";
+export { PhotoViewer, type PhotoViewerProps } from "./parts/PhotoViewer";
 export { Popover, type PopoverProps } from "./parts/Popover";
 export { PressCard, type PressCardProps } from "./parts/PressCard";
 export { RadioCards, type RadioCardsProps } from "./parts/RadioCards";

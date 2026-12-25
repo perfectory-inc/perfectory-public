@@ -145,6 +145,14 @@
     display: none;
   }
 
+  .viewer__one {
+    padding: 0;
+  }
+
+  .viewer__go {
+    display: none;
+  }
+
   .popover.popover__in--wide {
     width: var(--trigger-width);
   }

@@ -43,6 +43,7 @@
 @import "./parts/accordion.css";
 @import "./parts/count.css";
 @import "./parts/chat-bubbles.css";
+@import "./parts/photo-viewer.css";
 @import "./parts/tab-bar.css";
 @import "./parts/bottom-sheet.css";
 @import "./web/base.css";
