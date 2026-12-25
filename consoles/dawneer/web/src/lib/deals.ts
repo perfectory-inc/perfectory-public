@@ -252,7 +252,10 @@ const REASON: Record<string, string> = {
 /** What the listing service refuses an act on a listing for: the version is the listing's, not the request's. */
 export const LISTING_REASON: Record<string, string> = {
   version_changed: "그 사이에 매물이 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 누르세요.",
-  not_published: "지금 나와 있는 매물만 맡을 수 있습니다. 매도자가 고치는 중이거나 검토를 기다리면 그 일을 먼저 끝내 달라고 하세요.",
+  not_published: "공개된 적이 없거나 끝낸 매물입니다. 매도자가 매물을 공개한 뒤에 맡을 수 있습니다.",
+  in_review: "직원이 이 매물을 검토하고 있습니다. 검토가 끝나면 맡을 수 있습니다.",
+  being_changed: "매도자가 고치던 내용이 남아 있습니다. 마저 저장하거나 지워 달라고 하세요.",
+  sent_back: "직원이 돌려보낸 매물입니다. 매도자가 고칠 곳을 고친 뒤에 맡을 수 있습니다.",
   request_ended: "끝났거나 회원이 다시 동의해야 하는 의뢰입니다.",
   not_the_sellers: "의뢰한 회원이 지금 이 매물을 담당하지 않습니다. 매물의 담당이 바뀌었는지 회원에게 확인하세요.",
   bad_contract: "시작하는 날은 오늘이나 그 전, 끝나는 날은 오늘이나 그 뒤여야 합니다.",
