@@ -148,6 +148,12 @@ pub enum Reason {
     DealEnded,
     /// Not a listing sent for the request, or one that may not be sent now.
     NotOffered,
+    /// The listing is not out, so no brokerage takes it over yet.
+    NotPublished,
+    /// Another request, of someone else, sells the listing already.
+    AlreadyEntrusted,
+    /// Not what may be done to a request that stands so.
+    WrongStage,
     /// The member did not leave the listing to the brokerage.
     NotAsked,
     /// Who lists it takes nothing from the brokerage, only from buyers themselves.
@@ -433,6 +439,21 @@ impl Reason {
             Self::NoSuchDeal => (MISSING, "no_such_request", "그런 요청이 없습니다."),
             Self::DealEnded => (CONFLICT, "request_ended", "이미 끝난 요청입니다."),
             Self::NotOffered => (CONFLICT, "not_offered", "지금은 볼 수 없는 매물입니다."),
+            Self::NotPublished => (
+                CONFLICT,
+                "not_published",
+                "공개된 매물만 맡길 수 있습니다. 공개된 뒤에 다시 맡겨 주세요.",
+            ),
+            Self::AlreadyEntrusted => (
+                CONFLICT,
+                "already_entrusted",
+                "다른 의뢰로 이미 맡긴 매물입니다.",
+            ),
+            Self::WrongStage => (
+                CONFLICT,
+                "wrong_stage",
+                "의뢰의 지금 상태에서는 할 수 없는 일입니다.",
+            ),
             Self::NotAsked => (
                 CONFLICT,
                 "not_asked",

@@ -89,12 +89,13 @@ fn row(reader: Reader<'_>) -> String {
                 SELECT coalesce(w.left_at, CASE WHEN NOT v.active THEN v.recorded_at END) AS left_at, v.role \
                   FROM member.membership_version v JOIN member.member w USING (member_id) \
                  WHERE v.organization_id = o.organization_id AND v.member_id = CASE s.side \
-                     WHEN 'seeker' THEN (SELECT a.member_id FROM listing.put_in_charge a WHERE a.listing_id = c.listing_id) \
+                     WHEN 'seeker' THEN (SELECT a.member_id FROM listing.put_in_charge a \
+                         WHERE a.listing_id = c.listing_id AND a.organization_id = o.organization_id) \
                      ELSE c.seeker_member_id END \
                  ORDER BY v.version DESC LIMIT 1) p \
               WHERE p.left_at > c.created_at AND (g.kind = 'business' OR p.role <> 'assistant')), \
                 CASE s.side WHEN 'seeker' THEN (SELECT a.given_at FROM listing.put_in_charge a \
-                    WHERE a.listing_id = c.listing_id AND a.given_at > c.created_at) END) AS other_changed_at, \
+                    WHERE a.listing_id = c.listing_id AND a.organization_id = o.organization_id AND a.given_at > c.created_at) END) AS other_changed_at, \
             CASE s.side WHEN 'seeker' THEN c.holder_read ELSE c.seeker_read END AS other_read, \
             (SELECT count(*) FROM member.conversation_message m WHERE m.conversation_id = c.conversation_id AND m.side <> s.side \
                 AND m.number > CASE s.side WHEN 'seeker' THEN c.seeker_read ELSE c.holder_read END) AS unread, \
@@ -400,7 +401,8 @@ pub async fn tell_other_side(tx: &mut PgConnection, row: &Row) -> sqlx::Result<(
          FROM member.conversation c CROSS JOIN LATERAL ( \
              SELECT CASE $2 WHEN 'seeker' THEN c.holder_organization_id ELSE c.seeker_organization_id END AS organization_id, \
                     CASE $2 WHEN 'seeker' THEN c.holder_member_id ELSE c.seeker_member_id END AS member_id, \
-                    CASE $2 WHEN 'seeker' THEN (SELECT l.owner_member_id FROM listing.listing_of l WHERE l.listing_id = c.listing_id) \
+                    CASE $2 WHEN 'seeker' THEN (SELECT a.member_id FROM listing.put_in_charge a \
+                                WHERE a.listing_id = c.listing_id AND a.organization_id = c.holder_organization_id) \
                             ELSE c.seeker_member_id END AS answers) o \
          CROSS JOIN LATERAL ( \
              SELECT o.member_id WHERE o.organization_id IS NULL \
@@ -531,7 +533,8 @@ pub async fn contact(
     .await
 }
 
-/// The conversation `member_id`'s side began about `listing_id`: their business's now, or their own.
+/// The conversation `member_id`'s side, their business's now or their own, began about `listing_id` with who has it now
+/// (`contact`), for one with who had it before is another; the last begun, when they may not open it now.
 ///
 /// # Errors
 /// The store cannot be read.
@@ -539,14 +542,17 @@ pub async fn begun(
     reads: &mut PgConnection,
     member_id: Uuid,
     listing_id: Uuid,
+    contact: Option<&Contact>,
 ) -> sqlx::Result<Option<Uuid>> {
     let business = super::alias::business_of(reads, member_id).await?;
     sqlx::query_scalar(
         "SELECT conversation_id FROM member.conversation \
-         WHERE listing_id = $1 AND for_request_id IS NULL AND coalesce(seeker_organization_id, seeker_member_id) = $2",
+         WHERE listing_id = $1 AND for_request_id IS NULL AND coalesce(seeker_organization_id, seeker_member_id) = $2 \
+           AND ($3::uuid IS NULL OR coalesce(holder_organization_id, holder_member_id) = $3) ORDER BY created_at DESC LIMIT 1",
     )
     .bind(listing_id)
     .bind(business.unwrap_or(member_id))
+    .bind(contact.and_then(|contact| contact.holder_organization_id.or(contact.holder_member_id)))
     .fetch_optional(reads)
     .await
 }

@@ -1,7 +1,7 @@
-//! A member's request that the platform's brokerage find them a place to buy, and what its agent does with it.
+//! A member's request that the platform's brokerage find them a place to buy, or sell theirs, and what its agent does with it.
 //!
-//! The agent takes it, calls, sends listings and ends it. A listing sent opens to that member alone while the request is open
-//! (`member.shown_listing`, which the listing service reads).
+//! The agent takes it, calls and ends it. A buyer is sent listings, each of which opens to that member alone while the
+//! request is open (`member.shown_listing`, which the listing service reads); a seller names what they sell, one a request.
 
 pub mod http;
 pub mod rules;
@@ -9,6 +9,7 @@ pub mod seller;
 pub mod staff;
 pub mod store;
 
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -16,7 +17,7 @@ use uuid::Uuid;
 /// The action whose consents a request asks (`x-member.consents`).
 pub const ACTION: &str = "deal_request";
 
-/// 무엇에 쓸 곳을 찾나.
+/// 무엇을 하려고 하는 의뢰인가. 앞의 넷은 사는 의뢰, 뒤의 둘은 파는 의뢰다.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 #[schema(as = DealPurpose)]
@@ -30,9 +31,36 @@ pub enum Purpose {
     Development,
     /// 아직 모르겠음.
     Undecided,
+    /// 그냥 팔기.
+    Plain,
+    /// 팔고 월세로 더 쓰기.
+    Leaseback,
 }
 
-/// 찾는 매물의 분류.
+/// 사는 의뢰인가 파는 의뢰인가.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[schema(as = DealSide)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    /// 산다: 공장 찾기 도움받기.
+    Buy,
+    /// 판다: 중개 맡기기.
+    Sell,
+}
+
+impl Purpose {
+    /// Which side a request for it is of (the store's `member.deal_request.side`).
+    #[must_use]
+    pub const fn side(self) -> Side {
+        match self {
+            Self::OwnUse | Self::RentalIncome | Self::Development | Self::Undecided => Side::Buy,
+            Self::Plain | Self::Leaseback => Side::Sell,
+        }
+    }
+}
+
+/// 매물의 분류.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
 #[schema(as = DealCategory)]
 #[serde(rename_all = "snake_case")]
@@ -45,7 +73,7 @@ pub enum Category {
     Land,
 }
 
-/// 찾는 조건. 적지 않은 것은 묻지 않는다.
+/// 조건. 적지 않은 것은 묻지 않는다. 사는 의뢰는 지역부터 건물 면적까지, 파는 의뢰는 `site`, `leaseback`, `complex` 만 적는다.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, ToSchema)]
 #[schema(as = DealConditions)]
 #[serde(default, deny_unknown_fields)]
@@ -74,6 +102,72 @@ pub struct Conditions {
     /// 가장 넓은 건물 면적 (㎡).
     #[schema(minimum = 0)]
     pub building_area_max_m2: Option<f64>,
+    /// 올린 매물 없이 맡기는 곳. 파는 의뢰에 `listing_id` 가 없으면 꼭 적고, 있으면 적지 않는다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site: Option<Site>,
+    /// 팔고 월세로 더 쓰는 조건. `purpose` 가 `leaseback` 일 때만.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leaseback: Option<Leaseback>,
+    /// 산업단지. 파는 의뢰에만.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub complex: Option<Complex>,
+}
+
+/// 올린 매물 없이 맡기는 곳.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, ToSchema)]
+#[schema(as = DealSite)]
+#[serde(deny_unknown_fields)]
+pub struct Site {
+    /// 필지의 장소 id 들, 맨 앞이 대표.
+    #[schema(min_items = 1, max_items = 100)]
+    pub place_ids: Vec<String>,
+    /// 대표 주소.
+    #[schema(min_length = 1, max_length = 200)]
+    pub address: String,
+    /// 분류.
+    pub category: Category,
+    /// 바라는 매매가 (원). 정하지 않았으면 비운다.
+    #[schema(minimum = 0)]
+    pub price_krw: Option<i64>,
+}
+
+/// 팔고 월세로 더 쓰는 조건. 정하지 않은 것은 비운다.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[schema(as = DealLeaseback)]
+#[serde(default, deny_unknown_fields)]
+pub struct Leaseback {
+    /// 나갈 날.
+    pub leave_on: Option<NaiveDate>,
+    /// 바라는 보증금 (원).
+    #[schema(minimum = 0)]
+    pub deposit_krw: Option<i64>,
+    /// 바라는 월세 (원).
+    #[schema(minimum = 0)]
+    pub monthly_rent_krw: Option<i64>,
+}
+
+/// 파는 곳과 산업단지.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[schema(as = DealComplex)]
+#[serde(deny_unknown_fields)]
+pub struct Complex {
+    /// 산업단지 안인가.
+    pub inside: Inside,
+    /// 공장설립 완료신고를 한 날. 안일 때만.
+    pub completed_on: Option<NaiveDate>,
+}
+
+/// 산업단지 안인가.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[schema(as = DealComplexInside)]
+#[serde(rename_all = "snake_case")]
+pub enum Inside {
+    /// 안이다.
+    Yes,
+    /// 밖이다.
+    No,
+    /// 모른다.
+    Unknown,
 }
 
 /// 의뢰가 지금 어디까지 왔나.
@@ -84,8 +178,10 @@ pub struct Conditions {
 pub enum Status {
     /// 접수됨. 아직 맡은 담당자가 없다.
     Received,
-    /// 담당자가 찾는 중.
+    /// 담당자가 맡음: 살 곳이나 살 사람을 찾는 중.
     Working,
+    /// 계약함: 매매 계약을 하고 잔금을 기다린다.
+    Settling,
     /// 끝남. 다시 열리지 않는다.
     Ended,
 }

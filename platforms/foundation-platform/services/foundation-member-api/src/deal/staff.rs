@@ -16,7 +16,7 @@ use super::{
     http::{key, named, opened, sealed},
     rules,
     store::{self, DealCandidate, DealMatch, Listed, OtherDealRequest, StaffDealRow, Step},
-    Actor, Again, Card, Conditions, EndReason, HandledBy, Purpose, Said, Status, Words,
+    Actor, Again, Card, Conditions, EndReason, HandledBy, Purpose, Said, Side, Status, Words,
 };
 use crate::{
     refusal::Reason,
@@ -37,7 +37,10 @@ pub(crate) struct StaffDealQuery {
     /// 이 상태인 것. 없으면 끝나지 않은 것 모두.
     #[param(inline)]
     status: Option<Status>,
-    /// 이 시군구(5자리)에서 찾는 것. 어디든 좋다는 의뢰도 들어간다.
+    /// 사는 의뢰만, 또는 파는 의뢰만. 없으면 모두.
+    #[param(inline)]
+    side: Option<Side>,
+    /// 이 시군구(5자리)에서 찾거나 파는 것. 어디든 좋다는 의뢰와 어디인지 아직 모르는 의뢰도 들어간다.
     region: Option<String>,
     /// 누가 맡은 것. 없으면 모두.
     #[param(inline)]
@@ -86,10 +89,18 @@ pub struct StaffDealRequest {
     /// 회원이 다시 동의해야 이어지는 의뢰면 그 까닭. 그동안 회원이 한 말과 메모와 연락처는 닫히고, 매물을 보낼 수 없다.
     #[schema(required = true)]
     pub must_agree_again: Option<Again>,
-    /// 무엇에 쓸 곳인가.
+    /// 사는 의뢰인가 파는 의뢰인가.
+    pub side: Side,
+    /// 무엇을 하려고 하는 의뢰인가.
     pub purpose: Purpose,
     /// 조건.
     pub conditions: Conditions,
+    /// 파는 매물. 사는 의뢰거나 아직 올린 매물이 없으면 null.
+    #[schema(required = true)]
+    pub listing_id: Option<Uuid>,
+    /// 파는 매물의 카드. 지금 나와 있지 않으면 null.
+    #[schema(required = true)]
+    pub listing: Option<Card>,
     /// 회원이 담당자에게 한 말. 회원이 다시 동의해야 하거나(`must_agree_again`) 동의를 거두었으면 null.
     #[schema(required = true)]
     pub note: Option<String>,
@@ -106,6 +117,9 @@ pub struct StaffDealRequest {
     /// 다음에 연락할 날.
     #[schema(required = true)]
     pub next_contact_on: Option<NaiveDate>,
+    /// 잔금을 치를 날. 계약했을 때만(`settling`).
+    #[schema(required = true)]
+    pub settle_on: Option<NaiveDate>,
     /// 같은 회원의 다른 열린 의뢰들. 같은 담당자가 맡는다.
     pub other_requests: Vec<OtherDealRequest>,
     /// 보낸 매물과 회원이 중개를 맡긴 매물들, 새것부터.
@@ -150,9 +164,9 @@ pub struct StaffDealListing {
 // No `Debug`: a memo may name a person.
 #[derive(Serialize, ToSchema)]
 pub struct DealStep {
-    /// 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`).
+    /// 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, listed 맡은 곳을 매물로 올림, contracted 매수자와 중개 계약함(`detail.starts_on`, `detail.ends_on`), `sale_signed` 매매 계약함(`detail.signed_on`, `detail.settle_on`), `sale_broken` 매매 계약이 깨짐, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`).
     #[schema(
-        pattern = "^(asked|changed|assigned|called|sent|unsent|answered|next_contact|memo|agreed|ended)$"
+        pattern = "^(asked|changed|assigned|called|sent|unsent|answered|seller_refused|listed|contracted|sale_signed|sale_broken|next_contact|memo|agreed|ended)$"
     )]
     pub kind: String,
     /// 누가: `member`, `system`, 아니면 직원의 id(`assigned_to` 와 같은 값).
@@ -209,6 +223,29 @@ pub enum DealWork {
         /// 매물.
         listing_id: Uuid,
     },
+    /// 주소로 맡긴 곳을 중개법인의 매물로 올렸다. 파는 의뢰만. 다시 적으면 새 매물이 맞다.
+    Listed {
+        /// 올린 매물.
+        listing_id: Uuid,
+    },
+    /// 매수자와 중개 계약서를 썼다. 사는 의뢰만. 매도자의 계약은 매물에 적는다.
+    Contracted {
+        /// 시작일.
+        starts_on: NaiveDate,
+        /// 끝나는 날.
+        ends_on: NaiveDate,
+    },
+    /// 매매 계약을 했다. 의뢰는 잔금을 기다린다(`settling`). 다시 적으면 새 날짜가 맞다.
+    SaleSigned {
+        /// 계약한 매물: 이 의뢰에 보낸 매물이나, 파는 의뢰의 매물.
+        listing_id: Uuid,
+        /// 계약한 날.
+        signed_on: NaiveDate,
+        /// 잔금을 치를 날.
+        settle_on: NaiveDate,
+    },
+    /// 매매 계약이 깨졌다. 다시 찾는 중이 된다.
+    SaleBroken {},
     /// 다음에 연락할 날을 적는다.
     NextContact {
         /// 내일부터의 날. null 이면 지운다.
@@ -272,6 +309,7 @@ pub(crate) async fn list(
 ) -> Answer<Json<Page<StaffDealRow>>> {
     let listed = Listed {
         status: which.status,
+        side: which.side,
         region: which.region.as_deref(),
         assigned_to: which.assigned.map(|assigned| match assigned {
             Assigned::Me => Some(&*caller.staff_id),
@@ -296,6 +334,10 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
         .await?
         .ok_or(Reason::NoSuchDeal)?;
     let sent = store::sent(&mut reads, request_id, false).await?;
+    let listing = match row.listing_id {
+        Some(listing_id) => store::offered(&mut reads, listing_id).await?,
+        None => None,
+    };
     let steps = store::steps(&mut reads, request_id, MOST_STEPS).await?;
     let other_requests = store::others(&mut reads, row.member_id, request_id).await?;
     let disclosed = row.disclosed();
@@ -348,14 +390,18 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
         member_id: row.member_id,
         suspended: row.suspended,
         must_agree_again: row.must_agree_again(),
+        side: row.purpose.side(),
         purpose: row.purpose,
         note,
         conditions: row.conditions.0,
+        listing_id: row.listing_id,
+        listing,
         status: row.status,
         end_reason: row.end_reason,
         fee_percent: row.fee_percent,
         assigned_to: row.assigned_to,
         next_contact_on: row.next_contact_on,
+        settle_on: row.settle_on,
         other_requests,
         listings: sent
             .into_iter()
@@ -461,6 +507,14 @@ pub(crate) async fn contact(
     Ok(Json(contact))
 }
 
+/// Whether `row` looks for a place to buy: a seller is sent nothing.
+fn buyers(row: &store::Row) -> Result<(), Reason> {
+    match row.purpose.side() {
+        Side::Buy => Ok(()),
+        Side::Sell => Err(Reason::ValuesInvalid),
+    }
+}
+
 /// 이 의뢰에 보낼 수 있는 매매 매물들, 새것부터: 중개법인이 맡은 매물(비공개 포함)과 직거래 매물(비공개 제외).
 #[utoipa::path(
     get,
@@ -470,6 +524,7 @@ pub(crate) async fn contact(
     responses(
         (status = 200, description = "한 쪽.", body = Page<DealCandidate>),
         (status = 404, description = "그런 의뢰가 없다."),
+        (status = 422, description = "파는 의뢰다."),
     )
 )]
 pub(crate) async fn candidates(
@@ -481,9 +536,11 @@ pub(crate) async fn candidates(
 ) -> Answer<Json<Page<DealCandidate>>> {
     let after = page.after()?;
     let mut reads = state.pool.acquire().await?;
-    store::one(&mut reads, request_id)
-        .await?
-        .ok_or(Reason::NoSuchDeal)?;
+    buyers(
+        &store::one(&mut reads, request_id)
+            .await?
+            .ok_or(Reason::NoSuchDeal)?,
+    )?;
     let rows = store::candidates(
         &mut reads,
         request_id,
@@ -511,6 +568,7 @@ pub(crate) async fn candidates(
         (status = 403, description = "회원이 아직 다시 동의하지 않았다(`consent_required`: 까닭은 의뢰의 `must_agree_again`)."),
         (status = 404, description = "그런 의뢰가 없다."),
         (status = 409, description = "끝난 의뢰거나(`request_ended`), 지금 보낼 수 없는 매물이거나(`not_offered`), 정지된 회원이다(`member_suspended`)."),
+        (status = 422, description = "파는 의뢰다."),
     )
 )]
 pub(crate) async fn send(
@@ -529,6 +587,7 @@ pub(crate) async fn send(
         if !row.open() {
             return Err(Reason::DealEnded.into());
         }
+        buyers(&row)?;
         if row.must_agree_again().is_some() {
             return Err(Reason::ConsentRequired.into());
         }
@@ -552,7 +611,7 @@ pub(crate) async fn send(
     Ok(Json(whole(&state, &caller.staff_id, request_id).await?))
 }
 
-/// 담당자가 한 일을 적는다: 맡음, 전화, 거둠, 다음에 연락할 날, 메모, 끝냄.
+/// 담당자가 한 일을 적는다: 맡음, 전화, 거둠, 올림, 중개 계약, 매매 계약과 깨짐, 다음에 연락할 날, 메모, 끝냄.
 #[utoipa::path(
     post,
     path = "/v1/staff/deal-requests/{request_id}/steps",
@@ -567,9 +626,9 @@ pub(crate) async fn send(
         (status = 200, description = "적은 뒤의 의뢰.", body = StaffDealRequest),
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 404, description = "그런 의뢰가 없다."),
-        (status = 409, description = "끝난 의뢰거나(`request_ended`), 보낸 매물이 아니거나(`not_offered`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`)."),
+        (status = 409, description = "끝난 의뢰거나(`request_ended`), 보낸 매물이나 이 의뢰의 매물이나 중개법인의 매물이 아니거나(`not_offered`), 다른 의뢰가 파는 매물이거나(`already_entrusted`), 맡지 않은 의뢰의 매매 계약이거나 하지 않은 계약이 깨졌다고 했거나(`wrong_stage`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`)."),
         (status = 412, description = "그 사이 의뢰가 바뀌었다(`version_changed`)."),
-        (status = 422, description = "메모나 날이 맞지 않다."),
+        (status = 422, description = "메모나 날이 맞지 않거나, 사는 의뢰와 파는 의뢰를 바꾸어 적었다."),
         (status = 428, description = "`If-Match` 가 없다."),
     )
 )]
@@ -622,7 +681,48 @@ pub(crate) async fn step(
     Ok(Json(whole(&state, &caller.staff_id, request_id).await?))
 }
 
+/// Whether `listing_id`, which its agent listed, may be what the request `row` sells: the brokerage's own, and no other's.
+async fn may_list(tx: &mut sqlx::PgConnection, row: &store::Row, listing_id: Uuid) -> Answer<()> {
+    if row.conditions.site.is_none() {
+        return Err(Reason::ValuesInvalid.into());
+    }
+    let sold_by = store::sold_by(tx, listing_id).await?;
+    if sold_by.is_some_and(|(request_id, _)| request_id != row.request_id) {
+        return Err(Reason::AlreadyEntrusted.into());
+    }
+    match store::offered(tx, listing_id).await? {
+        Some(card) if card.handled_by == HandledBy::PlatformBrokerage => Ok(()),
+        _ => Err(Reason::NotOffered.into()),
+    }
+}
+
+/// Whether a sale of `listing_id` may be signed for `row`, on `signed_on` with its balance due `settle_on`.
+async fn may_sign(
+    tx: &mut sqlx::PgConnection,
+    row: &store::Row,
+    listing_id: Uuid,
+    (signed_on, settle_on): (NaiveDate, NaiveDate),
+) -> Answer<()> {
+    if row.status == Status::Received {
+        return Err(Reason::WrongStage.into());
+    }
+    if settle_on < signed_on || store::to_come(tx, signed_on).await? {
+        return Err(Reason::ValuesInvalid.into());
+    }
+    let of_it = match row.purpose.side() {
+        Side::Buy => store::is_sent(tx, row.request_id, listing_id).await?,
+        Side::Sell => row.listing_id == Some(listing_id),
+    };
+    if of_it {
+        Ok(())
+    } else {
+        Err(Reason::NotOffered.into())
+    }
+}
+
 /// Does `what`, asked with `key`, to the open request `row`, for the staff member `agent`.
+// One arm a kind of work: splitting it would only scatter them.
+#[allow(clippy::too_many_lines)]
 async fn take(
     tx: &mut sqlx::PgConnection,
     row: &store::Row,
@@ -665,6 +765,47 @@ async fn take(
                 ..step("unsent")
             };
             store::record(tx, request_id, &unsent).await?;
+        }
+        DealWork::Listed { listing_id } => {
+            may_list(tx, row, listing_id).await?;
+            store::listed(tx, request_id, listing_id).await?;
+            let listed = Step {
+                listing_id: Some(listing_id),
+                ..step("listed")
+            };
+            store::record(tx, request_id, &listed).await?;
+        }
+        DealWork::Contracted { starts_on, ends_on } => {
+            buyers(row)?;
+            if ends_on < starts_on {
+                return Err(Reason::ValuesInvalid.into());
+            }
+            let contracted = Step {
+                detail: json!({ "starts_on": starts_on, "ends_on": ends_on }),
+                ..step("contracted")
+            };
+            store::record(tx, request_id, &contracted).await?;
+        }
+        DealWork::SaleSigned {
+            listing_id,
+            signed_on,
+            settle_on,
+        } => {
+            may_sign(tx, row, listing_id, (signed_on, settle_on)).await?;
+            store::settle(tx, request_id, Some(settle_on)).await?;
+            let signed = Step {
+                listing_id: Some(listing_id),
+                detail: json!({ "signed_on": signed_on, "settle_on": settle_on }),
+                ..step("sale_signed")
+            };
+            store::record(tx, request_id, &signed).await?;
+        }
+        DealWork::SaleBroken {} => {
+            if row.status != Status::Settling {
+                return Err(Reason::WrongStage.into());
+            }
+            store::settle(tx, request_id, None).await?;
+            store::record(tx, request_id, &step("sale_broken")).await?;
         }
         DealWork::NextContact { on } => {
             if let Some(day) = on {
