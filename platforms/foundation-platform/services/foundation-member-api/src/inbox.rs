@@ -11,19 +11,21 @@ use std::time::Duration;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
-use crate::{contract, conversation, refusal::Reason, Answer, AppState, Queries};
+use crate::{contract, conversation, deal, refusal::Reason, Answer, AppState, Queries};
 
 /// An interest of `member.interest i`, in the contract's shape.
 const INTEREST: &str =
     "jsonb_build_object('target_kind', i.target_kind, 'target_id', i.target_id, 'since', i.since)";
 
 /// What the lists and the badge look back over: a notification is a year's news, and one of a conversation is theirs only
-/// while they are of a side of it. The brokerage's are told of what their agents read as staff.
+/// while they are of a side of it, one of an office's lead while they are of that office. The brokerage's are told of what their agents read as staff.
 const NOTIFIED_WITHIN: &str = "n.recorded_at > now() - interval '365 days' AND CASE WHEN n.kind = 'conversation_message' \
      THEN EXISTS (SELECT FROM member.conversation c WHERE c.conversation_id = n.target_id::uuid \
          AND (c.holder_member_id = n.member_id OR (c.seeker_organization_id IS NULL AND c.seeker_member_id = n.member_id) \
               OR EXISTS (SELECT FROM member.membership_current m WHERE m.member_id = n.member_id \
-                          AND m.organization_id IN (c.seeker_organization_id, c.holder_organization_id)))) ELSE true END";
+                          AND m.organization_id IN (c.seeker_organization_id, c.holder_organization_id)))) \
+     WHEN n.target_kind = 'deal_lead' THEN EXISTS (SELECT FROM member.deal_lead d JOIN member.membership_current m USING (organization_id) \
+         WHERE d.lead_id = n.target_id::uuid AND m.member_id = n.member_id) ELSE true END";
 
 /// The badge counts no further: past 99 it reads "99+".
 pub const UNREAD_COUNT_CAP: i64 = 1000;
@@ -120,10 +122,26 @@ const TELL_ENTRUSTED: &str = concat!(
     " ON CONFLICT DO NOTHING"
 );
 
+/// Tells everyone in the brokerage that an office proposed a listing for a request it still has, once while they have not
+/// read it.
+const TELL_PROPOSED: &str = concat!(
+    "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
+     SELECT DISTINCT ON (m.member_id, d.request_id) md5(e.lead_id || ':' || e.listing_id || ':' || m.member_id)::uuid, m.member_id, \
+         'deal_proposed', 'deal_request', d.request_id::text \
+     FROM listing.proposed e JOIN member.deal_lead d USING (lead_id) JOIN member.deal_request r USING (request_id) \
+     JOIN member.deal_notice n ON n.version = r.notice_version JOIN member.deal_brokerage b ON b.organization_id = n.organization_id \
+     JOIN member.membership_current m ON m.organization_id = b.organization_id \
+     WHERE r.status <> 'ended' AND NOT EXISTS (SELECT FROM member.notification had WHERE had.member_id = m.member_id \
+         AND had.kind = 'deal_proposed' AND had.target_id = d.request_id::text AND had.read_at IS NULL) AND ",
+    since_the_last_look!(),
+    " ORDER BY m.member_id, d.request_id, e.lead_id, e.listing_id ON CONFLICT DO NOTHING"
+);
+
 /// How many seconds the oldest news not told yet has waited.
 const WAITING: &str = "SELECT extract(epoch FROM now() - min(e.at))::bigint FROM ( \
      SELECT written_tx, recorded_at AS at FROM listing.review_news UNION ALL \
      SELECT written_tx, recorded_at FROM listing.entrust_news UNION ALL \
+     SELECT written_tx, proposed_at FROM listing.proposed UNION ALL \
      SELECT written_tx, decided_at FROM listing.report_news) e \
      WHERE e.written_tx >= (SELECT read_to FROM member.listing_news)";
 
@@ -314,8 +332,8 @@ impl Queries {
 
 /// Tells whom the news of listings since the last look concerns, and moves the cursor past it; how many were told.
 ///
-/// The reviews ([`TELL_REVIEWED`]), the decisions on reports ([`TELL_DECIDED_REPORTS`]), and what the brokerage took or
-/// gave back ([`TELL_ENTRUSTED`]).
+/// The reviews ([`TELL_REVIEWED`]), the decisions on reports ([`TELL_DECIDED_REPORTS`]), what the brokerage took or gave
+/// back ([`TELL_ENTRUSTED`]), and what offices proposed to it ([`TELL_PROPOSED`]).
 ///
 /// # Errors
 /// The store cannot be read or written: the next look reads the same news. Or the cursor is another server's: one the
@@ -329,7 +347,12 @@ pub async fn tell_listing_news(pool: &PgPool) -> sqlx::Result<u64> {
         ));
     }
     let mut told = 0;
-    for tell in [TELL_REVIEWED, TELL_DECIDED_REPORTS, TELL_ENTRUSTED] {
+    for tell in [
+        TELL_REVIEWED,
+        TELL_DECIDED_REPORTS,
+        TELL_ENTRUSTED,
+        TELL_PROPOSED,
+    ] {
         let done = sqlx::query(tell).bind(&ended).execute(&mut *tx).await?;
         told += done.rows_affected();
     }
@@ -509,19 +532,22 @@ pub async fn notifications(
     ))
 }
 
-/// 안 읽은 알림 수와, 연락에서 기다리는 것의 수 (배지 둘).
+/// 안 읽은 알림 수, 연락에서 기다리는 것의 수, 사무소가 받은 새 의뢰의 수 (배지 셋).
 #[utoipa::path(
     get,
     path = "/v1/me/notifications/unread",
     operation_id = "unreadNotifications",
     responses(
-        (status = 200, description = "두 수.", body = contract::UnreadNotifications),
+        (status = 200, description = "세 수.", body = contract::UnreadNotifications),
     )
 )]
 pub async fn unread(State(state): State<AppState>, caller: Caller<Member>) -> Answer {
     let count = state.queries.unread(&state.pool, caller.member_id).await?;
     let contacts = conversation::store::waiting(&state.pool, caller.member_id).await?;
-    Ok(Json(json!({ "count": count, "contacts": contacts })))
+    let leads = deal::office::unread(&state.pool, caller.member_id).await?;
+    Ok(Json(
+        json!({ "count": count, "contacts": contacts, "deal_leads": leads }),
+    ))
 }
 
 /// 알림 하나를 읽음으로. 이미 읽었어도 같은 답.

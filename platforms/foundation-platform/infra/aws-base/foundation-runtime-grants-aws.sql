@@ -56,6 +56,11 @@ GRANT SELECT (organization_id, standing) ON TABLE member.organization_standing T
 GRANT SELECT (member_id, listing_id) ON TABLE member.shown_listing TO foundation_listing;
 -- Which request has the brokerage sell a listing now.
 GRANT SELECT ON TABLE member.may_entrust TO foundation_listing;
+-- What an office proposes for a buyer it was told of: whether that lead is its own and open, and which office is the
+-- brokerage that tells them. Not whose the lead is.
+GRANT SELECT, INSERT ON TABLE listing.proposal TO foundation_listing;
+GRANT SELECT ON TABLE member.office_lead TO foundation_listing;
+GRANT SELECT (organization_id) ON TABLE member.deal_brokerage TO foundation_listing;
 -- The photo uploads a member asked for, counted over a day (x-listing.photo_upload).
 GRANT SELECT, INSERT ON TABLE listing.photo_upload TO foundation_listing;
 -- Its events were the catalog's outbox's until the listing service had its own: what it held there goes.
@@ -108,6 +113,8 @@ GRANT INSERT ON TABLE member.deal_request, member.deal_request_step, member.deal
 GRANT UPDATE (version, purpose, conditions, listing_id, status, end_reason, assigned_to, next_contact_on, settle_on, worked_at, ended_at,
     notice_version, terms_id) ON TABLE member.deal_request TO foundation_member;
 GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at, by_member) ON TABLE member.deal_offer TO foundation_member;
+-- Where each office works, a version each time it says so, and which offices an agent told of a request.
+GRANT INSERT ON TABLE member.activity_area_version, member.deal_lead TO foundation_member;
 -- For which listings an agent was given the owner's number, and which businesses want no more from the brokerage.
 GRANT INSERT ON TABLE member.seller_look, member.brokerage_refusal TO foundation_member;
 -- A conversation as it stands now, its messages, which are only added to, and what a member is called in one.
@@ -120,12 +127,13 @@ GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
 -- Whose a listing is, what a review said of it, what a decision on a report did, what may be sent to a member who asked for
 -- help buying, whom a member may write to about one, what a conversation says of one, whose number an agent may be given for one, and
--- which its owner takes no brokerage for, who has been in charge of one, who may have one sold, and which the brokerage has,
--- until when, and has no more: twelve views the listing schema makes for it, and no listing itself.
+-- which its owner takes no brokerage for, who has been in charge of one, who may have one sold, which the brokerage has,
+-- until when, and has no more, and which offices proposed: thirteen views the listing schema makes for it, and no listing itself.
 GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase;
 GRANT SELECT ON TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer,
     listing.contactable, listing.spoken_of, listing.seller_to_call, listing.direct_only,
-    listing.put_in_charge, listing.to_entrust, listing.entrusted, listing.entrust_news TO foundation_member;
+    listing.put_in_charge, listing.to_entrust, listing.entrusted, listing.entrust_news,
+    listing.proposed TO foundation_member;
 GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member;
 GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
 -- Its read audit: one event per answer that returns a person's values, written to its own

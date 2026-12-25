@@ -101,6 +101,8 @@ pub struct DealRequest {
     /// 다시 동의해야 이어지는 의뢰면 그 까닭. 그때까지 담당자는 연락하거나 매물을 보낼 수 없다.
     #[schema(required = true)]
     pub must_agree_again: Option<Again>,
+    /// 담당자가 이름과 연락처를 빼고 알린 지역 중개사무소의 수.
+    pub offices_told: i64,
     /// 담당자와의 대화(`GET /v1/me/conversations/{conversation_id}`). 의뢰와 함께 열린다.
     pub conversation_id: Uuid,
     /// 아직 보지 않은 받은 매물 수.
@@ -163,6 +165,7 @@ impl From<&store::Row> for DealRequest {
             end_reason: row.end_reason,
             fee_percent: row.fee_percent,
             must_agree_again: row.must_agree_again(),
+            offices_told: row.offices_told,
             conversation_id: row.conversation_id,
             new_listings: row.new_listings,
             created_at: row.created_at,

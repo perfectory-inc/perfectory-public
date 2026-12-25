@@ -520,6 +520,11 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         // Close by, a parcel's point tells the price of the newest there.
         let near = stage.get(As::Guest, "/v1/listings/tiles/14/13977/6426").await?;
         assert!(says(&near.bytes, b"land") && says(&near.bytes, &100_f64.to_le_bytes()));
+        // That offices share one with the platform's brokerage is told to no one who asks by it, nor by the map.
+        assert!(!says(&near.bytes, b"co_brokerage"));
+        let shared = in_a_query(&compare("=", "co_brokerage", json!(true)));
+        let refused = stage.get(As::Guest, &format!("/v1/listings?filter={shared}")).await?;
+        assert_eq!(refused.refused(), (400, "bad_filter"));
         let filter = in_a_query(&compare("<=", "sale_price_krw", json!(100)));
         let one = stage.get(As::Guest, &format!("/v1/listings/tiles/5/27/12?filter={filter}")).await?;
         assert!(named(&one.bytes, cheap) && !named(&one.bytes, dear));

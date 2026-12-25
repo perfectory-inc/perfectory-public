@@ -50,6 +50,8 @@ pub struct Listing {
     pub published_at: Option<DateTime<Utc>>,
     /// When a person last changed it.
     pub updated_at: DateTime<Utc>,
+    /// Whether its office agreed to sell it together with the platform's brokerage ([`Self::shared`]).
+    pub co_brokerage: bool,
 }
 
 /// What of `fields` says which land and which floor a listing offers: the values read of them hold while it stays. What
@@ -99,7 +101,23 @@ impl Listing {
             contract: contract.id.clone(),
             published_at: None,
             updated_at: Utc::now(),
+            co_brokerage: false,
         }
+    }
+
+    /// Whether it is sold together with the platform's brokerage: agreed to, and an office's that others may see. One made
+    /// private is written as agreed to no more.
+    #[must_use]
+    pub fn shared(&self) -> bool {
+        self.co_brokerage
+            && matches!(self.way(), Way::Brokered)
+            && matches!(self.visibility(), Some("public" | "verified_business"))
+    }
+
+    /// Who may see it while it is out.
+    #[must_use]
+    pub fn visibility(&self) -> Option<&str> {
+        self.standing.get("visibility").and_then(Value::as_str)
     }
 
     /// Who sells it.
@@ -220,6 +238,7 @@ struct Row {
     contract: String,
     published_at: Option<DateTime<Utc>>,
     updated_at: DateTime<Utc>,
+    co_brokerage: bool,
 }
 
 /// The listing `listing_id` as it is now.
@@ -230,7 +249,7 @@ pub async fn load(reads: &mut PgConnection, listing_id: Uuid) -> anyhow::Result<
     let row: Option<Row> = sqlx::query_as(
         "SELECT l.listing_id, l.version, l.publication, l.closed_reason, l.revision, l.published_version, \
                 l.revision_version, l.organization_id, l.organization_kind, l.owner_member_id, v.body, \
-                l.body AS standing, v.contract, l.published_at, l.updated_at \
+                l.body AS standing, v.contract, l.published_at, l.updated_at, l.co_brokerage \
            FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) WHERE l.listing_id = $1",
     )
     .bind(listing_id)
@@ -259,6 +278,7 @@ pub async fn load(reads: &mut PgConnection, listing_id: Uuid) -> anyhow::Result<
             contract: row.contract,
             published_at: row.published_at,
             updated_at: row.updated_at,
+            co_brokerage: row.co_brokerage,
         })
     })
     .transpose()
@@ -318,8 +338,8 @@ pub async fn commit_in(
     sqlx::query(
         "INSERT INTO listing.listing_version (listing_id, version, publication, revision, closed_reason, \
              organization_id, organization_kind, owner_member_id, contract, body, published_at, updated_at, written_by, \
-             written_as, action) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+             written_as, action, co_brokerage) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
     )
     .bind(now.listing_id)
     .bind(now.version)
@@ -336,6 +356,7 @@ pub async fn commit_in(
     .bind(write.member)
     .bind(write.written_as)
     .bind(write.action)
+    .bind(now.shared())
     .execute(&mut *tx)
     .await?;
     let first = |name: &str| {
@@ -348,15 +369,15 @@ pub async fn commit_in(
     let written = sqlx::query(if before.is_none() {
         "INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, revision_version, \
              closed_reason, organization_id, organization_kind, owner_member_id, visibility, place_id, pnu, \
-             unresolved_reason, filterable, body, published_at, updated_at, idempotency_key) \
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19 WHERE NOT $20"
+             unresolved_reason, filterable, body, published_at, updated_at, idempotency_key, co_brokerage) \
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $21 WHERE NOT $20"
     } else {
         // The point and today's number are its first place's, and the values its land's: of another they are read again.
         "UPDATE listing.listing SET version = $2, publication = $3, revision = $4, published_version = $5, \
              revision_version = $6, closed_reason = $7, organization_id = $8, organization_kind = $9, \
              owner_member_id = $10, visibility = $11, place_id = $12, pnu = CASE WHEN $20 THEN pnu ELSE $13 END, unresolved_reason = $14, \
              filterable = $15, body = $16, published_at = $17, updated_at = $18, \
-             idempotency_key = coalesce(idempotency_key, $19), \
+             idempotency_key = coalesce(idempotency_key, $19), co_brokerage = $21, \
              point = CASE WHEN place_id = $12 THEN point END, address = CASE WHEN place_id = $12 THEN address END, \
              enclosing_complex_id = CASE WHEN place_id = $12 THEN enclosing_complex_id END, \
              zone_name = CASE WHEN place_id = $12 THEN zone_name END, \
@@ -380,7 +401,7 @@ pub async fn commit_in(
     .bind(now.organization_id())
     .bind(organization_kind)
     .bind(now.owner)
-    .bind(now.standing.get("visibility").and_then(Value::as_str))
+    .bind(now.visibility())
     .bind(first("place_id"))
     .bind(first("pnu"))
     .bind(first("place_unresolved_reason"))
@@ -390,6 +411,7 @@ pub async fn commit_in(
     .bind(now.updated_at)
     .bind(key)
     .bind(same_land)
+    .bind(now.shared())
     .execute(&mut *tx)
     .await?;
     ensure!(
@@ -438,6 +460,57 @@ async fn tell(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agreeing_to_share_moves_nothing_a_review_waits_with() {
+        let says = |price: i64, visibility: &str| -> Fields {
+            [
+                ("sale_price_krw".to_owned(), json!(price)),
+                ("visibility".to_owned(), json!(visibility)),
+            ]
+            .into_iter()
+            .collect()
+        };
+        let listing = |kind, visibility| Listing {
+            listing_id: Uuid::nil(),
+            version: 3,
+            state: State {
+                publication: Publication::Published,
+                revision: Revision::InReview,
+                published_version: Some(2),
+                revision_version: Some(3),
+            },
+            organization: Some(Organization {
+                organization_id: Uuid::nil(),
+                kind,
+            }),
+            owner: None,
+            body: says(2, visibility),
+            standing: says(1, visibility),
+            contract: String::new(),
+            published_at: None,
+            updated_at: Utc::now(),
+            co_brokerage: true,
+        };
+        let before = listing(OrganizationKind::Brokerage, "public");
+        let next = before.next(
+            (before.state.publication, before.state.revision),
+            before.body.clone(),
+        );
+        assert_eq!(
+            (next.standing, next.body, next.state.published_version),
+            (before.standing, before.body, Some(2))
+        );
+        assert_eq!(next.updated_at, before.updated_at);
+        for (kind, visibility, shared) in [
+            (OrganizationKind::Brokerage, "public", true),
+            (OrganizationKind::Brokerage, "verified_business", true),
+            (OrganizationKind::Brokerage, "private", false),
+            (OrganizationKind::Business, "public", false),
+        ] {
+            assert_eq!(listing(kind, visibility).shared(), shared, "{visibility}");
+        }
+    }
 
     #[test]
     fn what_is_read_of_the_land_holds_until_another_land_or_floor_is_offered() {

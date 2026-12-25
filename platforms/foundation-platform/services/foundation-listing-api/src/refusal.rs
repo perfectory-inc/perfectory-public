@@ -73,6 +73,20 @@ pub enum Reason {
     NotTheSellers,
     /// A contract that ends before it starts, starts after today or is over already.
     BadContract,
+    /// Only an office shares a listing with the platform's brokerage.
+    NotAnOffices,
+    /// The platform's brokerage has the listing itself.
+    TheBrokerages,
+    /// A listing no one else may see is shared with no one.
+    KeptPrivate,
+    /// The listing is not out.
+    NotShown,
+    /// A buyer is proposed what is for sale.
+    NotForSale,
+    /// The listing's office was told of no such buyer.
+    NoSuchLead,
+    /// The buyer looks no more.
+    LeadOver,
     /// The upload was not put, or is gone.
     NoSuchUpload,
     /// The upload is not what its PUT signed.
@@ -228,6 +242,41 @@ impl Reason {
                 S::UNPROCESSABLE_ENTITY,
                 "bad_contract",
                 "계약의 시작일은 오늘이나 그 전, 끝나는 날은 오늘이나 그 뒤여야 합니다.",
+            ),
+            Self::NotAnOffices => (
+                S::CONFLICT,
+                "not_an_offices",
+                "공동중개는 중개사무소의 매물만 할 수 있습니다.",
+            ),
+            Self::TheBrokerages => (
+                S::CONFLICT,
+                "the_brokerages",
+                "공동중개의 상대인 중개법인이 맡은 매물입니다.",
+            ),
+            Self::KeptPrivate => (
+                S::CONFLICT,
+                "kept_private",
+                "비공개 매물은 공동중개할 수 없습니다. 공개 범위를 바꾼 뒤에 다시 해 주세요.",
+            ),
+            Self::NotShown => (
+                S::CONFLICT,
+                "not_published",
+                "공개된 매물만 할 수 있습니다. 매물을 공개한 뒤에 다시 해 주세요.",
+            ),
+            Self::NotForSale => (
+                S::CONFLICT,
+                "not_for_sale",
+                "살 곳을 찾는 분입니다. 매매 매물을 골라 주세요.",
+            ),
+            Self::NoSuchLead => (
+                S::NOT_FOUND,
+                "no_such_lead",
+                "이 매물의 사무소가 받은 의뢰가 아닙니다.",
+            ),
+            Self::LeadOver => (
+                S::CONFLICT,
+                "request_ended",
+                "끝난 의뢰입니다. 제안을 받지 않습니다.",
             ),
             Self::NoSuchUpload => (
                 S::NOT_FOUND,
