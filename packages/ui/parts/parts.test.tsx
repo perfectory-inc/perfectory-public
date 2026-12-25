@@ -1183,6 +1183,19 @@ test("다른 판으로 바뀌면 앞 판은 옅어지는 동안만 눌리지 않
   await waitFor(() => expect(screen.queryByText("나의 내용")).toBeNull());
 });
 
+test("머리가 글이 아닌 판도 화면 낭독기가 찾아갈 제목이 있다", () => {
+  render(
+    <Panel
+      open
+      label="매물과 산업단지"
+      title={<SegmentedControl label="볼 것" items={KINDS} value="a" onChange={noop} />}
+    >
+      글
+    </Panel>,
+  );
+  expect(screen.getByRole("heading", { level: 2, name: "매물과 산업단지" })).toBeTruthy();
+});
+
 test("이미 닫힌 판이 화면에서 빠져도 자리에 남지 않는다", async () => {
   const Closed = ({ on }: { on: boolean }) => (
     <AnimatePresence>

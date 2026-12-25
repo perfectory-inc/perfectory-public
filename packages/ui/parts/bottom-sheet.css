@@ -1,6 +1,8 @@
 /* 화면을 막는 창. */
+/* 끌어 올려도 바닥이 비지 않게 `Sheet` 가 화면 하나만큼의 안쪽 여백을 붙인다. 그 여백은 높이에 들지 않는다. */
 .sheet-window {
   display: flex;
+  box-sizing: content-box;
   width: 100%;
   max-height: calc(100% - 48px);
   flex-direction: column;

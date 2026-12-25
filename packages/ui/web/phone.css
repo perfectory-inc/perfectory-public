@@ -32,6 +32,11 @@
   visibility: hidden;
 }
 
+.bottom-sheet > [slot="snap"] {
+  /* 멈추는 자리는 높이 1px 이다. 화면이 바깥 여백을 0 으로 지워도 자리마다 1px 씩 밀리지 않는다. */
+  margin-bottom: -1px;
+}
+
 .bottom-sheet::part(sheet) {
   cursor: auto;
   box-shadow: var(--shadow-popover);
