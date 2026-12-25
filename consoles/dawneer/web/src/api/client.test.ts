@@ -89,6 +89,12 @@ describe("DawneerClient", () => {
     await expect(refused).rejects.toMatchObject({ status: 409, message: "the evidence changed since it was read" });
   });
 
+  it("sends a reason written on several lines as the one line the identity service takes", async () => {
+    const { fetchImpl, calls } = recording(200, {});
+    await new DawneerClient(SESSION, fetchImpl).renameStaff("1", "보기", " 잘못 적음\n다시 확인함 ");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ name: "보기", reason: "잘못 적음 다시 확인함" });
+  });
+
   it("shows what a problem says, and each thing that did not fit", async () => {
     const problem = { code: "terms_invalid", detail: "약관의 모양이 아닙니다.", violations: [{ field: "title", detail: "제목이 없습니다." }] };
     const refused = new DawneerClient(SESSION, recording(422, problem).fetchImpl).claim(ITEM);

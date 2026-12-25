@@ -309,7 +309,11 @@ const IDENTITY_ROUTES: &[(Method, &[Segment])] = &[
     (Method::POST, &[Literal("staff-accounts")]),
     (
         Method::PUT,
-        &[Literal("staff-accounts"), AccountId, Literal("roles")],
+        &[
+            Literal("staff-accounts"),
+            AccountId,
+            OneOf(&["name", "roles"]),
+        ],
     ),
     (
         Method::POST,
@@ -352,7 +356,7 @@ pub fn identity_allowed(method: &Method, path: &str) -> bool {
 }
 
 fn is_account_id(value: &str) -> bool {
-    (1..=20).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())
+    (1..=40).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn is_lane_id(value: &str) -> bool {
@@ -623,7 +627,13 @@ mod tests {
         assert!(identity_allowed(&Method::GET, "staff-names"));
         assert!(identity_allowed(&Method::GET, "staff-accounts"));
         assert!(identity_allowed(&Method::POST, "staff-accounts"));
-        assert!(identity_allowed(&Method::PUT, "staff-accounts/123/roles"));
+        // The number the identity API gives a new account is longer than the login server's own.
+        for path in [
+            "staff-accounts/123/roles",
+            "staff-accounts/8123456789012345678901234567/name",
+        ] {
+            assert!(identity_allowed(&Method::PUT, path), "{path}");
+        }
         for action in ["deactivate", "password-link"] {
             assert!(identity_allowed(
                 &Method::POST,

@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { ApiError, type DawneerClient, type StaffAccount } from "../api/client";
+import { ApiError, type DawneerClient, type StaffAccount, type StaffInvited } from "../api/client";
 import { undone } from "../lib/staffAccounts";
 import { StaffPage } from "./StaffPage";
 
@@ -21,7 +21,7 @@ const account = (n: number, more: Partial<StaffAccount> = {}): StaffAccount => (
   email: `staff${n}@example.com`,
   state: "active",
   roles: [],
-  revision: 7,
+  revision: "on:Operator",
   last_admin: false,
   ...more,
 });
@@ -52,7 +52,7 @@ it("changes a role only with a reason, on the revision that was seen, keeping th
   expect(setStaffRoles).not.toHaveBeenCalled();
   await user.type(dialog().getByRole("textbox", { name: "이유" }), "새로 맡음");
   await user.click(dialog().getByRole("button", { name: "권한 주기" }));
-  expect(setStaffRoles).toHaveBeenCalledExactlyOnceWith("1", { roles: ["Operator", "Admin"], revision: 7, reason: "새로 맡음" });
+  expect(setStaffRoles).toHaveBeenCalledExactlyOnceWith("1", { roles: ["Operator", "Admin"], revision: "on:Operator", reason: "새로 맡음" });
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(staffAccounts).toHaveBeenCalledTimes(2);
 });
@@ -108,6 +108,29 @@ it("starts a let-go person's invitation with no role, and says so when no link i
   expect(inviteStaff).toHaveBeenCalledWith({ name: "보기 3", email: "staff3@example.com", roles: [], reason: "돌아옴" });
 });
 
+it("gives a person another name, once it is another", async () => {
+  const renameStaff = vi.fn(async () => account(2, { name: "보기 둘" }));
+  const { user } = show([account(2)], { renameStaff });
+  await user.click((await row("보기 2")).getByRole("button", { name: "이름 고치기" }));
+  await user.type(dialog().getByRole("textbox", { name: "이유" }), "잘못 적음");
+  await user.click(dialog().getByRole("button", { name: "이름 고치기" }));
+  expect(renameStaff).not.toHaveBeenCalled();
+  const name = dialog().getByRole("textbox", { name: "이름" });
+  await user.clear(name);
+  await user.type(name, "보기 둘");
+  await user.click(dialog().getByRole("button", { name: "이름 고치기" }));
+  expect(renameStaff).toHaveBeenCalledExactlyOnceWith("2", "보기 둘", "잘못 적음");
+});
+
+it("says who may make a link when an administrator may not", async () => {
+  const staffPasswordLink = vi.fn().mockRejectedValue(new ApiError(403, "x"));
+  const { user } = show([account(2)], { staffPasswordLink });
+  await user.click((await row("보기 2")).getByRole("button", { name: "비밀번호 다시 정하기" }));
+  await user.type(dialog().getByRole("textbox", { name: "이유" }), "잊음");
+  await user.click(dialog().getByRole("button", { name: "비밀번호 다시 정하기" }));
+  expect((await dialog().findByRole("alert")).textContent).toContain("데이터를 고치는 권한도 있는 직원");
+});
+
 it("tells a let-go that may be half done from a refusal", async () => {
   const deactivateStaff = vi
     .fn()
@@ -123,12 +146,17 @@ it("tells a let-go that may be half done from a refusal", async () => {
 });
 
 it("names every step an invitation left undone", () => {
-  expect(undone({ account: "done", console_access: "done", roles: "done" })).toBeNull();
-  expect(undone({ account: "failed", console_access: "failed", roles: "failed" })).toEqual({
+  const invited = (steps: StaffInvited["steps"], state: StaffAccount["state"] = "invited", invite_link: string | null = null) =>
+    undone({ account: account(1, { state }), steps, invite_link });
+  const done = { account: "done", console_access: "done", roles: "done" } as const;
+  expect(invited(done, "invited", "https://example.com/invite/1")).toBeNull();
+  expect(invited(done, "active")).toBeNull();
+  expect(invited(done)?.title).toBe("초대 링크를 만들지 못했습니다");
+  expect(invited({ account: "failed", console_access: "failed", roles: "failed" })).toEqual({
     title: "계정을 만들지 못했습니다",
     rest: "다시 누르면 안 된 것만 합니다.",
   });
-  expect(undone({ account: "done", console_access: "failed", roles: "failed" })).toEqual({
+  expect(invited({ account: "done", console_access: "failed", roles: "failed" })).toEqual({
     title: "더니어에 접속할 권한과 고른 권한을 주지 못했습니다",
     rest: "계정은 됐습니다. 다시 누르면 안 된 것만 합니다.",
   });
