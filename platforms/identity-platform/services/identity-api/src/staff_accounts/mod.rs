@@ -22,12 +22,15 @@ pub(crate) use ledger::Actor;
 pub use zitadel::StaffDirectorySettings;
 
 use account::{is_admin, last_admin, last_master, Account, Rights, ADMIN};
+pub use ledger::StaffAuditEvent;
 use ledger::{Entry, Ledger, Outcome};
 use zitadel::{Directory, Failure};
 
 /// How long Zitadel takes a link's code (its defaults, `SecretGenerators.InviteCode` and `PasswordVerificationCode`).
 const INVITE_LASTS: TimeDelta = TimeDelta::hours(72);
 const PASSWORD_LINK_LASTS: TimeDelta = TimeDelta::hours(1);
+/// The most rows of the record one call answers.
+const PAGE: i64 = 500;
 
 /// A role a staff member may hold and what the console calls it.
 #[derive(Debug, Clone, Deserialize, serde::Serialize, utoipa::ToSchema)]
@@ -177,6 +180,18 @@ impl StaffAccounts {
     /// The roles a staff member may hold.
     pub(crate) fn roles(&self) -> &[StaffRole] {
         &self.roles
+    }
+
+    /// A page of the record from `since` on, and whether there is more after it.
+    pub(crate) async fn told_since(
+        &self,
+        since: DateTime<Utc>,
+    ) -> sqlx::Result<(Vec<StaffAuditEvent>, bool)> {
+        let mut rows = self.ledger.since(since, PAGE + 1).await?;
+        let page = usize::try_from(PAGE).unwrap_or(usize::MAX);
+        let more = rows.len() > page;
+        rows.truncate(page);
+        Ok((rows, more))
     }
 
     /// Everybody of the staff, for a working administrator.

@@ -998,10 +998,14 @@ pub struct AuditAppend {
     pub actor_kind: String,
     /// The staff account, for a staff actor.
     pub actor_staff_id: Option<Uuid>,
+    /// The actor's number at the login server, where the source knows it.
+    pub actor_subject: Option<String>,
     /// What it changed: its kind.
     pub object_type: String,
     /// What it changed: its id.
     pub object_id: String,
+    /// The changed keys before.
+    pub before: Option<serde_json::Value>,
     /// The changed keys after, or an execution's arguments.
     pub after: Option<serde_json::Value>,
     /// Why.

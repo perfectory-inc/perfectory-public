@@ -278,10 +278,21 @@ done
 if grep -q failed <<<"$staff_rows"; then exit 1; fi
 told="$(old_members -d identity <<<"SELECT count(*) FROM identity.audit_event told WHERE told::text ~ 'code=|example\.test'")"
 [[ "$told" == 0 ]]
-if compose logs identity-api | grep -E 'code=|differ'; then exit 1; fi
+if compose logs identity-api | grep -E 'code=|"level":"ERROR"'; then exit 1; fi
+# The audit chain takes the record when foundation-api starts and every hour: whole, and each row as it is.
+record="$(old_members -d identity <<<"SELECT md5(string_agg(concat_ws('|', event_id, action, actor_staff_id, actor_subject, object_id, before, after, reason, result, change_id), E'\n' ORDER BY event_id)) FROM identity.audit_event")"
+compose restart foundation-api
+soon() { for _ in {1..45}; do if "$@"; then return; fi; sleep 2; done; return 1; }
+chained() {
+  local rows
+  rows="$(old_members -d foundation <<<"SELECT md5(string_agg(concat_ws('|', event_id, action, actor_staff_id, actor_subject, object_id, before, after, reason, result, change_id), E'\n' ORDER BY event_id)) FROM audit.event WHERE source = 'identity'")"
+  [[ "$rows" == "$record" ]]
+}
+soon chained
 # The members' passwords are looked at a minute after the member service starts, and what the login server answers is read.
+looked() { compose logs member-api | grep "passwords held against the audit"; }
+soon looked
 if compose logs member-api | grep "set past the member service"; then exit 1; fi
-compose logs member-api | grep "passwords held against the audit"
 # A run of the configuration after it leaves the rights the console gave.
 rights() { at "$ISSUER_HOST" /zitadel.authorization.v2.AuthorizationService/ListAuthorizations --header "Authorization: Bearer $TF_VAR_admin_token" --json '{}' |
   jq -c '[.authorizations[] | [.user.id, .project.id, .state, ([.roles[]?.key] | sort)]] | sort'; }

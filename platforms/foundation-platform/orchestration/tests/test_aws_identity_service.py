@@ -140,7 +140,8 @@ class IdentityOnAws(unittest.TestCase):
         readers = sorted(address for address, value in blocks() if address.startswith("data.aws_iam_policy_document.")
                          and "aws_ssm_parameter.identity_staff_rights" in json.dumps(value))
         self.assertEqual(readers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.staff_execution"])
-        self.assertEqual(statements("data.aws_iam_policy_document.staff_execution")["InjectTheStaffRights"]["resources"], [parameter])
+        audit = "${aws_ssm_parameter.identity_audit_reader.arn}"
+        self.assertEqual(statements("data.aws_iam_policy_document.staff_execution")["InjectTheStaffRights"]["resources"], [parameter, audit])
 
     def test_access_admits_only_its_zitadel_client(self) -> None:
         zitadel = aws_stack.STACK.parent / "identity-zitadel"

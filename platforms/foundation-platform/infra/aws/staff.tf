@@ -88,6 +88,21 @@ resource "aws_iam_role_policy_attachment" "staff_execution" {
   }
 }
 
+# What foundation-api reads identity-api's record of staff rights with, over the task's loopback, for the audit chain. The
+# staff task's execution role alone reads it, for both.
+ephemeral "aws_secretsmanager_random_password" "identity_audit_reader" {
+  password_length     = 48
+  exclude_punctuation = true
+}
+
+resource "aws_ssm_parameter" "identity_audit_reader" {
+  name             = "/${local.project}/identity-audit-reader"
+  description      = "The secret foundation-api sends identity-api for its record of staff rights; minted by the stack."
+  type             = "SecureString"
+  value_wo         = ephemeral.aws_secretsmanager_random_password.identity_audit_reader.random_password
+  value_wo_version = 1
+}
+
 data "aws_iam_policy_document" "staff_execution" {
   statement {
     sid       = "InjectItsSecrets"
@@ -97,7 +112,7 @@ data "aws_iam_policy_document" "staff_execution" {
   statement {
     sid       = "InjectTheStaffRights"
     actions   = ["ssm:GetParameters"]
-    resources = [aws_ssm_parameter.identity_staff_rights.arn]
+    resources = [aws_ssm_parameter.identity_staff_rights.arn, aws_ssm_parameter.identity_audit_reader.arn]
   }
 }
 
@@ -177,6 +192,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.identity_database.arn}:api::" },
         { name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
         { name = "IDENTITY_STAFF_DIRECTORY", valueFrom = aws_ssm_parameter.identity_staff_rights.arn },
+        { name = "IDENTITY_AUDIT_READER", valueFrom = aws_ssm_parameter.identity_audit_reader.arn },
       ]
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = merge(local.health_check, { command = local.health_commands["identity-api"], startPeriod = 30 })
@@ -206,6 +222,7 @@ resource "aws_ecs_task_definition" "staff" {
       secrets = concat([
         { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_staff.arn}:password::" },
         { name = "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
+        { name = "IDENTITY_AUDIT_READER", valueFrom = aws_ssm_parameter.identity_audit_reader.arn },
         ], local.staff_cutover ? [
         { name = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn },
       ] : [])
@@ -248,12 +265,12 @@ resource "aws_ecs_task_definition" "staff" {
     {
       # The console tunnel's second connector (infra/identity-edge routes console.perfectory.io to 127.0.0.1:3120, where this
       # task's Dawneer listens as the host's did); healthy only while a connection to the edge is registered.
-      name             = "cloudflared"
-      image            = local.identity_images.cloudflared
-      essential        = true
-      command          = ["tunnel", "--no-autoupdate", "run"]
-      environment      = local.tunnel_environment
-      secrets          = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel.arn }]
+      name        = "cloudflared"
+      image       = local.identity_images.cloudflared
+      essential   = true
+      command     = ["tunnel", "--no-autoupdate", "run"]
+      environment = local.tunnel_environment
+      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel.arn }]
       # After the console it serves, which starts once the API is healthy: so ECS stops the tunnel first, then the console.
       dependsOn        = [{ containerName = "console", condition = "START" }]
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })

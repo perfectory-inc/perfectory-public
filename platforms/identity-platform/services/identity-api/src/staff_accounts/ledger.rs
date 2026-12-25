@@ -4,9 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use serde::Serialize;
 use serde_json::{json, Value};
 use sqlx::{PgPool, Postgres, Transaction};
 use tokio::sync::{Mutex, OwnedMutexGuard};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::account::Rights;
@@ -54,6 +56,30 @@ pub enum Recorded {
     },
     /// The account left the staff organization, and that was told once.
     Gone,
+}
+
+/// One row of the record, in the words of the platform's audit events. A person is a number here.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, ToSchema)]
+pub struct StaffAuditEvent {
+    event_id: Uuid,
+    occurred_at: DateTime<Utc>,
+    action: String,
+    operation: String,
+    /// `staff` or `system`.
+    actor_kind: String,
+    actor_staff_id: Option<Uuid>,
+    actor_subject: Option<String>,
+    object_type: String,
+    object_id: String,
+    #[schema(value_type = Option<Object>)]
+    before: Option<Value>,
+    #[schema(value_type = Option<Object>)]
+    after: Option<Value>,
+    reason: Option<String>,
+    /// `requested`, `succeeded` or `failed`.
+    result: String,
+    error: Option<String>,
+    change_id: Uuid,
 }
 
 /// The record's table and the staff's own rows.
@@ -149,6 +175,25 @@ impl Ledger {
              WHERE action = 'staff.password_link' AND result = 'requested' AND occurred_at >= $1",
         )
         .bind(since)
+        .fetch_all(&self.pool)
+        .await
+    }
+
+    /// The rows of `since` and after it, the oldest first, at most `limit`.
+    pub async fn since(
+        &self,
+        since: DateTime<Utc>,
+        limit: i64,
+    ) -> sqlx::Result<Vec<StaffAuditEvent>> {
+        sqlx::query_as(
+            "SELECT event_id, occurred_at, action, operation, actor_kind, actor_staff_id, actor_subject, object_type,
+                    object_id, before, after, reason, result, error, change_id
+             FROM identity.audit_event
+             WHERE occurred_at >= $1
+             ORDER BY occurred_at, event_id LIMIT $2",
+        )
+        .bind(since)
+        .bind(limit)
         .fetch_all(&self.pool)
         .await
     }

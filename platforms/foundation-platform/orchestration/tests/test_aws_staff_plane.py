@@ -56,6 +56,9 @@ class StaffPlaneOnAws(unittest.TestCase):
         self.assertEqual(body("local.staff_identity_api"), "http://127.0.0.1:${local.identity_service.api_port}")
         self.assertIn('{ name = "IDENTITY_API_BIND_ADDR", value = "127.0.0.1:${local.identity_service.api_port}" }', container("identity"))
         self.assertIn('{ containerName = "identity", condition = "HEALTHY" }', container("api"))
+        # The record of staff rights goes into the audit chain with one secret both hold.
+        for name in ("identity", "api"):
+            self.assertIn('{ name = "IDENTITY_AUDIT_READER", valueFrom = aws_ssm_parameter.identity_audit_reader.arn }', container(name))
         self.assertIn("aws_secretsmanager_secret.identity_database.arn", json.dumps(body("data.aws_iam_policy_document.staff_execution")))
 
     def test_the_console_s_client_is_a_top_level_key_of_the_identity_results(self) -> None:

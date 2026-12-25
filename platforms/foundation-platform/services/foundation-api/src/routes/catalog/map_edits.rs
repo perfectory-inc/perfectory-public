@@ -77,11 +77,13 @@ impl EditShape {
             operation: if delete { "remove" } else { "modify" }.to_owned(),
             actor_kind: "staff".to_owned(),
             actor_staff_id: Some(principal.principal_id),
+            actor_subject: None,
             object_type: "map_feature".to_owned(),
             object_id: format!("{}/{}", self.unit, self.feature_id)
                 .chars()
                 .take(300)
                 .collect(),
+            before: None,
             after: Some(after),
             reason: None,
             applied_via: Some(("api".to_owned(), self.idempotency_key.clone())),

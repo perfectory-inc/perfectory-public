@@ -12,6 +12,7 @@ mod identity_http_client;
 use foundation_identity_token as identity_token_verifier;
 mod map_edit_http_store;
 mod routes;
+mod staff_rights_audit;
 mod state;
 mod traffic;
 
@@ -61,6 +62,15 @@ pub async fn run() -> anyhow::Result<()> {
     let traffic = traffic::TrafficConfig::from_env()?;
     let state = Arc::new(state::AppState::bootstrap(traffic).await?);
     let app = routes::router_with_traffic(state.clone(), traffic);
+    if let Some(secret) = environment::lookup(staff_rights_audit::READER_ENV) {
+        let identity = environment::lookup("IDENTITY_API_BASE_URL").unwrap_or_default();
+        let rights = staff_rights_audit::StaffRightsAudit::new(
+            &identity,
+            secret,
+            state.audit_events.clone(),
+        )?;
+        tokio::spawn(rights.run());
+    }
 
     let addr = bind_addr_from_env()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;

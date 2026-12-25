@@ -33,6 +33,7 @@ thiserror = { workspace = true }
 staff-identity-application = { workspace = true }
 staff-identity-domain = { workspace = true }
 staff-identity-infrastructure = { workspace = true }
+subtle = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

@@ -16,7 +16,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use chrono::{Duration, TimeZone, Utc};
 use identity_api::staff_accounts::StaffAccounts;
-use identity_api::state::{AppState, ReadinessProbe, StaffAdministration};
+use identity_api::state::{AppState, AuditReader, ReadinessProbe, StaffAdministration};
 use identity_api::{openapi_document, router};
 use identity_contracts::{
     PolicyDecisionResponse, PrincipalId, ResourceAction, StaffExternalAccountResponse,
@@ -88,6 +88,11 @@ async fn protected_routes_require_a_well_formed_bearer_header() -> Result<(), Bo
             None,
         ),
         (Method::GET, "/identity/v1/staff-names?ids=7", None),
+        (
+            Method::GET,
+            "/identity/v1/staff-audit-events?since=2027-01-01T00:00:00Z",
+            None,
+        ),
     ] {
         for authorization in [
             None,
@@ -559,6 +564,7 @@ fn openapi_declares_header_bearer_security_without_credential_request_fields(
             "/identity/v1/staff-accounts/{user_id}/name",
             "/identity/v1/staff-accounts/{user_id}/password-link",
             "/identity/v1/staff-accounts/{user_id}/roles",
+            "/identity/v1/staff-audit-events",
             "/identity/v1/staff-names",
             "/identity/v1/staff/sessions/revoke",
             "/identity/v1/staff/sessions/verify",
@@ -663,6 +669,34 @@ async fn only_a_working_administrator_reads_or_changes_staff_accounts() -> Resul
 }
 
 #[tokio::test]
+async fn the_record_of_rights_is_for_the_audit_chain_alone() -> Result<(), Box<dyn Error>> {
+    let app = test_harness(true).app;
+    let record = "/identity/v1/staff-audit-events";
+    for (uri, authorization, status) in [
+        (
+            format!("{record}?since=2027-01-01T00:00:00Z"),
+            bearer(Some("staff"), "staff-user"),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            record.to_owned(),
+            format!("Bearer {AUDIT_READER}"),
+            StatusCode::BAD_REQUEST,
+        ),
+        // It is let in, and the record does not answer here.
+        (
+            format!("{record}?since=2027-01-01T00:00:00Z"),
+            format!("Bearer {AUDIT_READER}"),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+    ] {
+        let answer = send(&app, Method::GET, &uri, Some(authorization), None, &[]).await?;
+        assert_eq!(answer.status, status, "{uri}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn staff_names_are_for_anybody_of_the_staff() -> Result<(), Box<dyn Error>> {
     let zitadel = login_server().await;
     let app = harness(true, true, staff_accounts(&zitadel.uri())).app;
@@ -707,6 +741,15 @@ fn test_harness_with_readiness(database_ready: bool, issuer_ready: bool) -> Harn
         issuer_ready,
         staff_accounts("http://identity.invalid"),
     )
+}
+
+const AUDIT_READER: &str = "synthetic-audit-reader-of-the-tests";
+
+fn audit_reader() -> AuditReader {
+    match AuditReader::new(AUDIT_READER.to_owned()) {
+        Ok(reader) => reader,
+        Err(error) => unreachable!("a synthetic audit reader: {error}"),
+    }
 }
 
 /// Staff accounts over the Zitadel at `url`, and a record nobody answers for.
@@ -766,6 +809,7 @@ fn harness(
             assign_staff_role: assign,
             link_external_account: link,
             staff_accounts,
+            audit_reader: audit_reader(),
         },
         EvaluateAccess::new(),
         Arc::new(FakeServiceVerifier {
@@ -817,6 +861,7 @@ fn real_verifier_harness(issuer: &str) -> Harness {
             assign_staff_role: assign,
             link_external_account: link,
             staff_accounts: staff_accounts("http://identity.invalid"),
+            audit_reader: audit_reader(),
         },
         EvaluateAccess::new(),
         service_verifier,

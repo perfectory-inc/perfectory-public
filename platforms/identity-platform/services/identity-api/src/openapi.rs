@@ -11,8 +11,9 @@ use crate::routes::staff_accounts::{
     PasswordLinkResponse, RenameStaffRequest, StaffAccount, StaffAccounts, StaffChangeReason,
     StaffName, StaffNames, StepResult,
 };
+use crate::routes::staff_audit::StaffAuditEvents;
 use crate::routes::{HealthResponse, ReadinessResponse};
-use crate::staff_accounts::{StaffRole, StaffState};
+use crate::staff_accounts::{StaffAuditEvent, StaffRole, StaffState};
 use identity_contracts::{
     AssignStaffRoleRequest, ExternalAccountChange, PolicyDecisionRequest, PolicyDecisionResponse,
     PrincipalId, ResourceAction, StaffExternalAccountRequest, StaffExternalAccountResponse,
@@ -41,7 +42,8 @@ use identity_contracts::{
         crate::routes::staff_accounts::rename,
         crate::routes::staff_accounts::deactivate,
         crate::routes::staff_accounts::password_link,
-        crate::routes::staff_accounts::names
+        crate::routes::staff_accounts::names,
+        crate::routes::staff_audit::since
     ),
     components(schemas(
         ApiErrorResponse,
@@ -61,6 +63,8 @@ use identity_contracts::{
         ResourceAction,
         StaffAccount,
         StaffAccounts,
+        StaffAuditEvent,
+        StaffAuditEvents,
         StaffChangeReason,
         StaffExternalAccountRequest,
         StaffExternalAccountResponse,

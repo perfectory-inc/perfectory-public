@@ -651,6 +651,73 @@
         ]
       }
     },
+    "/identity/v1/staff-audit-events": {
+      "get": {
+        "tags": [
+          "crate::routes::staff_audit"
+        ],
+        "operationId": "since",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "path",
+            "description": "Rows of this moment and after it, the oldest first.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rows of the record. Its one reader is the audit chain's importer, by its own secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffAuditEvents"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No moment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not the chain's importer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Opaque internal failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/identity/v1/staff-names": {
       "get": {
         "tags": [
@@ -1414,6 +1481,112 @@
             "items": {
               "$ref": "#/components/schemas/StaffRole"
             }
+          }
+        }
+      },
+      "StaffAuditEvent": {
+        "type": "object",
+        "description": "One row of the record, in the words of the platform's audit events. A person is a number here.",
+        "required": [
+          "event_id",
+          "occurred_at",
+          "action",
+          "operation",
+          "actor_kind",
+          "object_type",
+          "object_id",
+          "result",
+          "change_id"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor_kind": {
+            "type": "string",
+            "description": "`staff` or `system`."
+          },
+          "actor_staff_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "actor_subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "after": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "change_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "object_id": {
+            "type": "string"
+          },
+          "object_type": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "type": "string",
+            "description": "`requested`, `succeeded` or `failed`."
+          }
+        }
+      },
+      "StaffAuditEvents": {
+        "type": "object",
+        "description": "Rows of the record, the oldest first. A whole page is followed by another from its last row's time on.",
+        "required": [
+          "items",
+          "more"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaffAuditEvent"
+            }
+          },
+          "more": {
+            "type": "boolean",
+            "description": "Whether there are rows after these."
           }
         }
       },

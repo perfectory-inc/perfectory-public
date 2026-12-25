@@ -173,6 +173,7 @@ services:
       IDENTITY_API_AUDIENCE: ${PROJECT_ID:-}
       IDENTITY_ZITADEL_INTERNAL_URL: http://zitadel:8080
       IDENTITY_STAFF_DIRECTORY: ${STAFF_RIGHTS:?run.sh sets it}
+      IDENTITY_AUDIT_READER: ${SECRET:?run.sh sets it}
       # Production's first staff member came by the ledger's move; an empty ledger takes its first one from here.
       IDENTITY_BOOTSTRAP_ADMIN_ZITADEL_SUBJECT: ${OWNER_SUBJECT:-}
       IDENTITY_BOOTSTRAP_ADMIN_EMAIL: ${STAFF_LOGIN}
@@ -188,6 +189,7 @@ services:
       FOUNDATION_PLATFORM_API_BIND_ADDR: 127.0.0.1:8080
       FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS: "4"
       IDENTITY_API_BASE_URL: http://127.0.0.1:18082
+      IDENTITY_AUDIT_READER: ${SECRET:?run.sh sets it}
       ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
       FOUNDATION_PLATFORM_ZITADEL_AUDIENCE: ${PROJECT_ID:-}
       FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL: https://${API_HOST}

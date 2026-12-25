@@ -15,10 +15,10 @@ use sqlx::PgPool;
 
 use crate::zitadel::Api;
 
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+const DAY: Duration = Duration::from_hours(24);
 /// How soon after the start the first look is, and how soon one that failed is made again.
 const SOON: Duration = Duration::from_secs(60);
-const AGAIN: Duration = Duration::from_secs(10 * 60);
+const AGAIN: Duration = Duration::from_mins(10);
 /// The looks that fail in a row before that is told: the login server is away for minutes when it is deployed.
 const FAILURES: u32 = 3;
 /// How far back a look goes: over the last one, so that a restart leaves no gap.

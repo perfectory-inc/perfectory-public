@@ -24,6 +24,7 @@ use staff_identity_application::{RevokeStaffSession, VerifyStaffSession};
 use staff_identity_infrastructure::{
     PgStaffRepository, PgStaffSessionUnitOfWork, ZitadelOidcVerifier,
 };
+use subtle::ConstantTimeEq;
 
 /// Readiness boundary used by production and explicit test states.
 #[async_trait]
@@ -42,6 +43,26 @@ pub trait ReadinessProbe: Send + Sync {
     }
 }
 
+/// The one caller that reads the record of staff rights: the platform's audit chain, by the secret both hold.
+pub struct AuditReader(String);
+
+impl AuditReader {
+    /// The reader who sends `secret`.
+    ///
+    /// # Errors
+    /// The secret is too short to be one.
+    pub fn new(secret: String) -> anyhow::Result<Self> {
+        if secret.len() < 32 {
+            bail!("IDENTITY_AUDIT_READER must be at least 32 characters");
+        }
+        Ok(Self(secret))
+    }
+
+    pub(crate) fn admits(&self, sent: &str) -> bool {
+        self.0.as_bytes().ct_eq(sent.as_bytes()).into()
+    }
+}
+
 /// The use cases that change what a staff member holds: rights, data roles and external-account links.
 pub struct StaffAdministration {
     /// Grants a role to a staff member.
@@ -50,6 +71,8 @@ pub struct StaffAdministration {
     pub link_external_account: Arc<LinkStaffExternalAccount>,
     /// Lets staff in and out and gives them their rights.
     pub staff_accounts: Arc<StaffAccounts>,
+    /// Who reads the record of it.
+    pub audit_reader: AuditReader,
 }
 
 /// Immutable application composition shared by all Identity routes.
@@ -59,6 +82,7 @@ pub struct AppState {
     pub(crate) assign_staff_role: Arc<AssignStaffRole>,
     pub(crate) link_external_account: Arc<LinkStaffExternalAccount>,
     pub(crate) staff_accounts: Arc<StaffAccounts>,
+    pub(crate) audit_reader: AuditReader,
     pub(crate) evaluate_access: EvaluateAccess,
     pub(crate) service_credential_verifier: Arc<dyn ServiceCredentialVerifier>,
     pub(crate) authorize_service_call: Arc<AuthorizeServiceCall>,
@@ -84,6 +108,7 @@ impl AppState {
             assign_staff_role: staff_administration.assign_staff_role,
             link_external_account: staff_administration.link_external_account,
             staff_accounts: staff_administration.staff_accounts,
+            audit_reader: staff_administration.audit_reader,
             evaluate_access,
             service_credential_verifier,
             authorize_service_call,
@@ -169,6 +194,7 @@ impl AppState {
                 assign_staff_role,
                 link_external_account,
                 staff_accounts,
+                audit_reader: config.audit_reader,
             },
             EvaluateAccess::new(),
             service_credential_verifier,
@@ -272,6 +298,7 @@ pub struct ProductionConfig {
     audience: String,
     zitadel_internal_url: String,
     staff_directory: StaffDirectorySettings,
+    audit_reader: AuditReader,
     bootstrap_admin: Option<BootstrapAdminConfig>,
 }
 
@@ -303,6 +330,10 @@ impl ProductionConfig {
         // Its cause could quote the token, so it is not kept.
         let staff_directory = serde_json::from_str(&staff_directory)
             .map_err(|_| anyhow::anyhow!("IDENTITY_STAFF_DIRECTORY is invalid"))?;
+        let audit_reader = AuditReader::new(required_value(
+            "IDENTITY_AUDIT_READER",
+            lookup("IDENTITY_AUDIT_READER"),
+        )?)?;
         let bootstrap_admin = bootstrap_from_lookup(&lookup)?;
         Ok(Self {
             database_url,
@@ -310,6 +341,7 @@ impl ProductionConfig {
             audience,
             zitadel_internal_url,
             staff_directory,
+            audit_reader,
             bootstrap_admin,
         })
     }
@@ -370,10 +402,22 @@ fn bootstrap_from_lookup(
 mod tests {
     use std::collections::HashMap;
 
-    use super::ProductionConfig;
+    use super::{AuditReader, ProductionConfig};
 
     const STAFF_DIRECTORY: &str = r#"{"token": "synthetic", "user": "1", "organization": "2",
         "access_project": "3", "access_role": "staff", "login_pages": "4"}"#;
+    const AUDIT_READER: &str = "synthetic-audit-reader-of-the-tests";
+
+    #[test]
+    fn the_audit_reader_is_who_sends_the_whole_secret() -> anyhow::Result<()> {
+        assert!(AuditReader::new("short".to_owned()).is_err());
+        let reader = AuditReader::new(AUDIT_READER.to_owned())?;
+        assert!(reader.admits(AUDIT_READER));
+        for sent in ["", "synthetic", "synthetic-audit-reader-of-the-testS"] {
+            assert!(!reader.admits(sent), "{sent}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn production_config_requires_final_identity_wiring_names() {
@@ -434,6 +478,7 @@ mod tests {
                 "http://identity.invalid:8080",
             ),
             ("IDENTITY_STAFF_DIRECTORY", STAFF_DIRECTORY),
+            ("IDENTITY_AUDIT_READER", AUDIT_READER),
         ]);
         let without_bootstrap =
             ProductionConfig::from_lookup(|name| base.get(name).map(ToString::to_string));
@@ -473,6 +518,7 @@ mod tests {
                     "http://identity.invalid:8080",
                 ),
                 ("IDENTITY_STAFF_DIRECTORY", STAFF_DIRECTORY),
+                ("IDENTITY_AUDIT_READER", AUDIT_READER),
             ]);
 
             assert!(
@@ -495,6 +541,7 @@ mod tests {
                     "http://identity.invalid:8080",
                 ),
                 ("IDENTITY_STAFF_DIRECTORY", STAFF_DIRECTORY),
+                ("IDENTITY_AUDIT_READER", AUDIT_READER),
             ]);
 
             assert!(

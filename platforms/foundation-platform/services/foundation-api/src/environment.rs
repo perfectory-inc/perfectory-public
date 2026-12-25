@@ -27,6 +27,7 @@ pub const NAMES: &[&str] = &[
     foundation_shared_kernel::settings::names::RUNTIME_ENV,
     foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
     "IDENTITY_API_BASE_URL",
+    crate::staff_rights_audit::READER_ENV,
     "ZITADEL_ISSUER_URL",
 ];
 
