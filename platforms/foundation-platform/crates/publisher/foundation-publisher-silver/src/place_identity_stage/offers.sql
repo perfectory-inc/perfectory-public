@@ -10,10 +10,17 @@
 
 -- The address macros are `address.sql`'s; it runs first.
 
+-- '가나시 다라구마바로 7' is a road of that 구. Only a 구 the 시 has is cut off: a road's own name may hold 구.
+CREATE OR REPLACE MACRO place_gu_split(t) AS
+  CASE WHEN regexp_matches(t, '시 [가-힣]{1,3}구[가-힣][^ ]*(?:로|길) ') THEN
+    regexp_replace(t, (SELECT '(' || string_agg(DISTINCT sigungu, '|') || ')([가-힣])' FROM place_regions
+                       WHERE contains(sigungu, ' ')), '\1 \2')
+  ELSE t END;
+
 -- address_words: the words before any parenthesis, comma or 외, with 산 split from a glued lot and a
 -- 시 split from its 구.
 CREATE OR REPLACE MACRO place_address_words(a) AS
-  flatten(list_transform(place_words(place_road_joined(place_mountain_split(place_head(a)))),
+  flatten(list_transform(place_words(place_gu_split(place_road_joined(place_mountain_split(place_head(place_number_joined(a)))))),
                          lambda w: place_city_pieces(w, place_city_cuts(w))));
 
 CREATE OR REPLACE TEMP TABLE place_words_of AS
