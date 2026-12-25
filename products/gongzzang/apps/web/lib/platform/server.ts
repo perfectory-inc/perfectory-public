@@ -9,6 +9,7 @@ import { streamOf } from "./body";
 
 /** Where the server calls each platform service. */
 export const SERVICE_ORIGIN: Record<Service, string> = {
+  listing: env.FOUNDATION_PLATFORM_LISTING_API_URL,
   member: env.FOUNDATION_PLATFORM_MEMBER_API_URL,
 };
 

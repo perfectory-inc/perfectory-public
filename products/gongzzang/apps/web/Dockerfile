@@ -13,7 +13,7 @@ COPY packages/platform/package.json /repo/packages/platform/
 RUN corepack enable && pnpm install --frozen-lockfile --filter "@gongzzang/web..."
 COPY products/gongzzang/tsconfig.base.json /repo/products/gongzzang/
 # What packages/platform is generated from, which the build does first.
-COPY platforms/foundation-platform/generated/openapi/member.v1.json /repo/platforms/foundation-platform/generated/openapi/
+COPY platforms/foundation-platform/generated/openapi/*.v1.json /repo/platforms/foundation-platform/generated/openapi/
 COPY packages/platform /repo/packages/platform
 COPY products/gongzzang/packages /repo/products/gongzzang/packages
 COPY products/gongzzang/apps/web /repo/products/gongzzang/apps/web

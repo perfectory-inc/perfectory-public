@@ -28,10 +28,12 @@ const JSON_LIMIT = MB;
 const FILE_LIMIT = 10 * MB;
 const RATE = {
   read: { key: "api-proxy:authenticated-read", limit: 1200 },
+  // Apart from the reads: a map dragged about may not use up what the panels ask with.
+  tile: { key: "api-proxy:map-tile-read", limit: 720 },
   write: { key: "api-proxy:privileged-write", limit: 300 },
 };
 
-const PASSED_IN = ["accept", "content-type", "if-match"];
+const PASSED_IN = ["accept", "content-type", "idempotency-key", "if-match"];
 const PASSED_BACK = ["content-type", "content-disposition", "etag", "retry-after", "x-request-id"];
 
 /** The answer is data, never a page: nothing in it may run, load or be framed. */
@@ -84,6 +86,11 @@ function refusalOf(error: unknown): Refusal {
 
 const reads = (req: NextRequest) => req.method === "GET";
 
+const rateOf = (req: NextRequest, operationId: string) => {
+  if (!reads(req)) return RATE.write;
+  return operationId === "listingTile" ? RATE.tile : RATE.read;
+};
+
 /** The operation asked for and who asks, once the table, the origin, the session and the rate all let it by. */
 async function admit(req: NextRequest, pathname: string) {
   const operation = OPERATIONS.find(
@@ -94,7 +101,7 @@ async function admit(req: NextRequest, pathname: string) {
   if (!reads(req) && req.headers.get("origin") !== siteOrigin()) throw new Refused("other-origin");
   const who = await sessionOf(req.cookies.get(SID_COOKIE_NAME)?.value);
   if (!who && operation.signedIn) throw new Refused("session-required");
-  const { key, limit } = reads(req) ? RATE.read : RATE.write;
+  const { key, limit } = rateOf(req, operation.operationId);
   const subject = who?.session.sub ?? clientAddress(req.headers);
   const { allowed } = await checkRate(`${key}:${subject}`, limit, 60, req.headers);
   if (!allowed) throw new Refused("too-many-requests");

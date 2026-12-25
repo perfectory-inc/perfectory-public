@@ -7,7 +7,7 @@ import { createClient } from "@hey-api/openapi-ts";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 
 /** The services a web calls as its member; each is a folder here and an entry of package.json `exports`. */
-const SERVICES = ["member"];
+const SERVICES = ["listing", "member"];
 const document = (service) =>
   `../../platforms/foundation-platform/generated/openapi/${service}.v1.json`;
 

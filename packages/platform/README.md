@@ -6,8 +6,8 @@ package, write it first.
 
 | Import | What it is |
 |---|---|
-| `@perfectory/platform/member` | the member service's functions and types (`myStanding()`) |
-| `@perfectory/platform/member/query` | the same for TanStack Query (`myStandingOptions()`, `takeInterestMutation()`) |
+| `@perfectory/platform/member`, `…/listing` | that service's functions and types (`myStanding()`) |
+| `@perfectory/platform/member/query`, `…/listing/query` | the same for TanStack Query (`myStandingOptions()`, `takeInterestMutation()`) |
 | `@perfectory/platform` | `PlatformError` (every refusal is thrown as one), `clientFor` (a server's client) |
 | `@perfectory/platform/relay` | what a web's relay passes on: the operations a member's token, or anyone, may call |
 
