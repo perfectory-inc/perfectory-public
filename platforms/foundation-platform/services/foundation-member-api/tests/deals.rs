@@ -12,7 +12,7 @@ use foundation_member_api::{
 };
 use serde_json::{json, Value};
 use shared::{
-    rows,
+    rows::{self, out},
     service::{ask, code, member, verified, written, Rig},
     MemoryLedger,
 };
@@ -239,11 +239,11 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
         let deals = Deals::new(admin).await?;
         let store = &deals.rig.admin;
         let theirs = (deals.brokerage, "brokerage");
-        let hidden = rows::out(store, theirs, "private", ("factory", 900_000_000)).await?;
-        let dear = rows::out(store, theirs, "public", ("factory", 1_100_000_000)).await?;
+        let hidden = out(store, theirs, "private", ("factory", 900_000_000)).await?;
+        let dear = out(store, theirs, "public", ("factory", 1_100_000_000)).await?;
         let direct = (rows::business(store, "9999900001", "sub-owner").await?, "business");
-        let owners = rows::out(store, direct, "public", ("factory", 800_000_000)).await?;
-        let secret = rows::out(store, direct, "private", ("factory", 800_000_000)).await?;
+        let owners = out(store, direct, "public", ("factory", 800_000_000)).await?;
+        let secret = out(store, direct, "private", ("factory", 800_000_000)).await?;
 
         let request_id = deals.ask().await?;
         assert_eq!(deals.told("sub-buyer").await?, ["deal_request_received"]);
@@ -513,7 +513,7 @@ async fn a_consent_taken_back_ends_every_request_and_closes_what_was_sent() -> T
     run_in_production_database("deal_consent", |admin| async move {
         let deals = Deals::new(admin).await?;
         let theirs = (deals.brokerage, "brokerage");
-        let hidden = rows::out(&deals.rig.admin, theirs, "private", ("factory", 1)).await?;
+        let hidden = out(&deals.rig.admin, theirs, "private", ("factory", 1)).await?;
         let ended = deals.ask().await?;
         let end = format!("{MINE}/{ended}/end");
         assert_eq!(ask(&deals.rig.app, Method::POST, &end, &deals.theirs, None).await?.0, 200);
@@ -564,7 +564,7 @@ async fn an_open_request_goes_on_under_new_terms_and_a_new_one_asks_them_first()
     run_in_production_database("deal_new_terms", |admin| async move {
         let deals = Deals::new(admin).await?;
         let theirs = (deals.brokerage, "brokerage");
-        let hidden = rows::out(&deals.rig.admin, theirs, "private", ("factory", 1)).await?;
+        let hidden = out(&deals.rig.admin, theirs, "private", ("factory", 1)).await?;
         let request_id = deals.ask().await?;
         // Its text alone is new.
         deals
@@ -626,7 +626,7 @@ async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> 
         let other = rows::organization(store, Kind::Brokerage, "99999-2099-00002").await?;
         let broker = member(store, "sub-next-broker", "합성 다음 중개사").await?;
         rows::place(store, other, broker, Role::Representative, "roster").await?;
-        let hidden = rows::out(store, (other, "brokerage"), "private", ("factory", 1)).await?;
+        let hidden = out(store, (other, "brokerage"), "private", ("factory", 1)).await?;
         // While the terms in force do not list it, no one agrees to them for it.
         rows::fee(store, 2, (other, "recipient-b")).await?;
         for refused in [
@@ -804,17 +804,17 @@ async fn a_card_says_its_hoists_and_the_agent_what_else_is_on_the_parcel() -> Te
         rows::place(store, rival, broker, Role::Representative, "roster").await?;
         let ours = (deals.brokerage, "brokerage");
         let direct = (rows::business(store, "9999900001", "sub-owner").await?, "business");
-        let hidden = rows::out(store, ours, "private", ("factory", 1)).await?;
-        let owners = rows::out(store, direct, "public", ("factory", 1)).await?;
-        let rivals = rows::out(store, (rival, "brokerage"), "public", ("factory", 1)).await?;
-        let locked = rows::out(
+        let hidden = out(store, ours, "private", ("factory", 1)).await?;
+        let owners = out(store, direct, "public", ("factory", 1)).await?;
+        let rivals = out(store, (rival, "brokerage"), "public", ("factory", 1)).await?;
+        let locked = out(
             store,
             (rival, "brokerage"),
             "verified_business",
             ("factory", 1),
         )
         .await?;
-        let elsewhere = rows::out(store, ours, "public", ("factory", 1)).await?;
+        let elsewhere = out(store, ours, "public", ("factory", 1)).await?;
         let hoist = |ton: f64| json!({ "lifting_type": "hoist", "capacity_ton": ton });
         let spaces = json!([
             { "facilities": { "hoist_cranes": [hoist(2.8), hoist(10.0)] } },
@@ -946,7 +946,7 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         assert_eq!(listed("?mine=true").await?.1["items"][0]["conversation_id"], id);
 
         // What is written about a listing of the brokerage's own is the agents' too.
-        let own = rows::out(store, (deals.brokerage, "brokerage"), "public", ("factory", 1)).await?;
+        let own = out(store, (deals.brokerage, "brokerage"), "public", ("factory", 1)).await?;
         let new = json!({ "listing_id": own, "text": "합성 매물 물음" });
         let write = (Method::POST, "/v1/me/conversations", None, Some(Uuid::now_v7()));
         assert_eq!(written(&deals.rig, &deals.theirs, write, &new).await?.0, 200);
