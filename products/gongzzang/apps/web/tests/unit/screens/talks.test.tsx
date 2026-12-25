@@ -28,7 +28,12 @@ const T = words.talks;
 const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
   conversation_id: "c1",
   for_a_buyer: false,
-  last_message: { mine: false, photos: 0, sent_at: "2026-12-24T01:00:00Z", text: "합성: 아직 있어요" },
+  last_message: {
+    mine: false,
+    photos: 0,
+    sent_at: "2026-12-24T01:00:00Z",
+    text: "합성: 아직 있어요",
+  },
   listing: {
     listing_id: "one",
     address: "가람시 다다동 12-3",
