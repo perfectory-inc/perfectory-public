@@ -65,9 +65,35 @@ export async function signIn(
   await page.waitForURL((url) => url.pathname === returnTo);
 }
 
+/** What sticks out of the side of the screen, unless it is in a row that scrolls sideways. */
+const outside = () => {
+  const width = document.documentElement.clientWidth;
+  const scrolls = (inner: Element) => {
+    for (let at = inner.parentElement; at; at = at.parentElement)
+      if (/auto|scroll/.test(getComputedStyle(at).overflowX) && at.getBoundingClientRect().right <= width + 1) return true;
+    return false;
+  };
+  return [...document.body.querySelectorAll("*")]
+    .filter((one) => {
+      const { left, right, width: wide } = one.getBoundingClientRect();
+      if (wide <= 1 || (left >= -1 && right <= width + 1)) return false;
+      return one.checkVisibility({ visibilityProperty: true }) && !one.closest("[inert], [aria-hidden=true]") && !scrolls(one);
+    })
+    .map((one) => `${one.tagName.toLowerCase()} ${one.textContent?.trim().slice(0, 40)}`);
+};
+
+/** A panel on its way in is half see-through and off to one side: what counts is where it stops. */
+const still = async () => {
+  const ending = document.getAnimations().filter((one) => one.effect?.getComputedTiming().endTime !== Infinity);
+  await Promise.allSettled(ending.map((one) => one.finished));
+};
+
+/** What every screen owes everyone: axe finds nothing, and nothing is cut off at the side. */
 export async function accessible(page: Page): Promise<void> {
+  await page.evaluate(still);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations).toEqual([]);
+  expect(await page.evaluate(outside), "what the side of the screen cuts off").toEqual([]);
 }
 
 /**
