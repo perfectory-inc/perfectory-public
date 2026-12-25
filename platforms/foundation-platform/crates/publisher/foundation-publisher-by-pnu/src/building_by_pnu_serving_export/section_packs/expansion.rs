@@ -255,6 +255,7 @@ pub(super) fn content(bytes: &[u8]) -> anyhow::Result<JsonValue> {
         serde_json::from_slice(bytes).context("a document is not JSON")?;
     if let Some(fields) = document.as_object_mut() {
         fields.remove("schema_version");
+        fields.remove("schema_revision");
         fields.remove("source");
     }
     foundation_publisher_core::json_values::canonical(&mut document);
@@ -270,7 +271,8 @@ mod tests {
     fn content_sets_the_stamp_and_source_aside_and_reads_null_as_absent() -> anyhow::Result<()> {
         let served = br#"{"schema_version":"doc.v1","pnu":"9999900000100000000",
             "source":{"table":"gold.x","iceberg_snapshot_id":"1"},"price":{"amount":1}}"#;
-        let rendered = br#"{"schema_version":"doc.v2","pnu":"9999900000100000000",
+        let rendered =
+            br#"{"schema_version":"doc.v2","schema_revision":3,"pnu":"9999900000100000000",
             "source":{"table":"gold.x","iceberg_snapshot_id":"2"},
             "price":{"amount":1,"note":null},"legal_dong":null}"#;
         assert!(same_content(served, rendered)?);

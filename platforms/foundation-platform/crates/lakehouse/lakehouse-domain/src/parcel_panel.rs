@@ -34,6 +34,13 @@ const GOLD_PARCEL_PANEL_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: true,
     },
+    // Every other line the 토지이용계획 holds of the parcel, 접함 included. Null when it holds none
+    // of the parcel at all, which is not the same as an empty list.
+    LakehouseColumn {
+        name: "regulations_json",
+        logical_type: "string",
+        required: false,
+    },
     LakehouseColumn {
         name: "price_json",
         logical_type: "string",

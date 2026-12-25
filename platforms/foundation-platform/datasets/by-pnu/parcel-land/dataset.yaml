@@ -7,7 +7,7 @@ reads:
     table: gold.place_id_registry
   zonings:
     table: silver.land_use_plan
-    columns: [inclusion_code, zone_code, zone_name]
+    columns: [inclusion_code, zone_code, zone_name, remark]
   zone_anchors:
     table: silver.land_use_zone_code
     columns: [ucode, parent_ucode]
