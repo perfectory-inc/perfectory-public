@@ -34,6 +34,10 @@ use crate::{
     },
 };
 
+mod follow;
+
+pub use follow::Followed;
+
 /// The version of the rows this module shapes: raise it in the change that changes a row here.
 pub const CODE_VERSION: &str = "1";
 
@@ -355,12 +359,7 @@ impl ObjectDataset {
             "{object_key:?} of the run {source_snapshot_id:?} cannot stamp a row"
         );
         let connection = stage.connection();
-        connection
-            .execute_batch(&readers())
-            .context("the readers of a JSON value and of an address")?;
-        for function in &self.functions {
-            connection.execute_batch(function)?;
-        }
+        self.functions_made(connection)?;
         let typed = self
             .fields
             .iter()
@@ -414,32 +413,55 @@ impl ObjectDataset {
         stage: &DuckDbParquetStage,
         objects: &[(&Self, LandedObject<'_>)],
     ) -> anyhow::Result<()> {
+        Self::ask_of(stage, || {
+            for (folder, object) in objects {
+                if folder.names_a_parcel() {
+                    folder.shaped(stage, object)?;
+                    folder.checked(stage.connection(), object.object_key)?;
+                    folder.tell(stage.connection())?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Puts what `tell` adds to `object_tells` where the resolver reads what it is asked about.
+    fn ask_of(
+        stage: &DuckDbParquetStage,
+        tell: impl FnOnce() -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
         let connection = stage.connection();
         connection.execute_batch(
             "CREATE OR REPLACE TEMP TABLE object_tells (pnu VARCHAR, address VARCHAR);",
         )?;
-        for (folder, object) in objects {
-            if !folder.names_a_parcel() {
-                continue;
-            }
-            folder.shaped(stage, object)?;
-            folder.checked(connection, object.object_key)?;
-            let code = if folder.told(connection)? {
-                CODE
-            } else {
-                "NULL"
-            };
-            connection.execute_batch(&format!(
-                "INSERT INTO object_tells \
-                 SELECT DISTINCT CAST({code} AS VARCHAR), coalesce(unnest({ADDRESSES}), '') FROM document; \
-                 DROP TABLE document; DROP TABLE {ROWS};"
-            ))?;
-        }
+        tell()?;
         connection.execute_batch(
             "CREATE OR REPLACE TEMP TABLE place_rows AS SELECT row_number() OVER () AS _row, pnu, address FROM object_tells; \
              DROP TABLE object_tells;",
         )?;
         place_identity_stage::offers(stage)
+    }
+
+    /// Adds what [`ROWS`] tell of their parcels to `object_tells`.
+    fn tell(&self, connection: &Connection) -> anyhow::Result<()> {
+        let code = if self.told(connection)? { CODE } else { "NULL" };
+        connection.execute_batch(&format!(
+            "INSERT INTO object_tells \
+             SELECT DISTINCT CAST({code} AS VARCHAR), coalesce(unnest({ADDRESSES}), '') FROM document; \
+             DROP TABLE document;"
+        ))?;
+        Ok(())
+    }
+
+    /// Makes the functions the folder's SQL may call.
+    fn functions_made(&self, connection: &Connection) -> anyhow::Result<()> {
+        connection
+            .execute_batch(&readers())
+            .context("the readers of a JSON value and of an address")?;
+        for function in &self.functions {
+            connection.execute_batch(function)?;
+        }
+        Ok(())
     }
 
     /// Leaves [`CHANGES`]: of [`ROWS`], as [`Self::read`] left them of `object`, what the table does not hold.

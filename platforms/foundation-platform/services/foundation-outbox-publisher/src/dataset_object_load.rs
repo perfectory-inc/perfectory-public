@@ -5,10 +5,12 @@
 //! rows (`ObjectDataset::read`) are compared with the table's as the pass shows them to it (the head, and what the
 //! objects before it added), oldest run first, and each table commits once, recording every object of the pass even
 //! when it holds no row. A folder that names a `parcel` has its rows put on the served parcels, which are read once a
-//! pass, cut to those its objects ask about.
+//! pass, cut to those its objects ask about. After its objects such a table follows the 법정동 code changes: when their
+//! snapshot is not the one its commits last recorded, the rows a change can move are put on their parcels again
+//! (`ObjectDataset::follow`), and the pass records the snapshot even when none moved.
 
 use std::{
-    collections::BTreeMap,
+    collections::{btree_map::Entry, BTreeMap},
     path::Path,
     sync::Mutex,
     time::{Duration, Instant},
@@ -16,9 +18,11 @@ use std::{
 
 use anyhow::{ensure, Context};
 use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+    lakehouse_catalog::{contract_table, CatalogSettings},
+    lakehouse_data_commit::LakehouseDataCommitter,
 };
 use foundation_publisher_silver::{
+    data_go_kr_file_data_stage::{follow_record, last_followed, PlaceInputs},
     dataset_folders,
     dataset_object::{LandedObject, ObjectDataset, CHANGES},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
@@ -111,7 +115,8 @@ impl ObjectLane {
                 })
                 .collect(),
             work: Path::new(&settings::required(self.output)?).join("plans"),
-            always_load: false,
+            // A table on parcels follows the 법정동 code changes, which start the lane as its new Bronze does.
+            always_load: folders.values().any(|folder| folder.names_a_parcel()),
         };
         // A pass that loaded objects changed the tables (their commits record them).
         crate::silver_load_lane::run_passes(&lane, |plan_root, _| {
@@ -150,17 +155,14 @@ fn folder_of(folders: &Folders, object: &PlannedObject) -> anyhow::Result<&'stat
 }
 
 /// Reads the parcels the rows of `objects` ask about; what it read and from where, for the summary.
-async fn read_parcels(
-    catalog: &IcebergRestCatalog,
-    stage: &Mutex<DuckDbParquetStage>,
+fn read_parcels(
+    stage: &DuckDbParquetStage,
+    pins: &PlacePins,
     objects: &[(&ObjectDataset, LandedObject<'_>)],
 ) -> anyhow::Result<Value> {
     let started = Instant::now();
-    let pins = PlacePins::pin(catalog, served_edition(catalog).await?).await?;
-    let stage = &*locked(stage)?;
-    place_identity_stage::load_reference(stage, &pins)?;
     ObjectDataset::ask(stage, objects)?;
-    let read = place_identity_stage::read_served(stage, &pins, contract(TITLE_TABLE.as_str())?)?;
+    let read = place_identity_stage::read_served(stage, pins, contract(TITLE_TABLE.as_str())?)?;
     Ok(json!({
         "asked": read.asked, "held": read.held, "seconds": seconds(started),
         "pins": {
@@ -168,6 +170,52 @@ async fn read_parcels(
             "parcels": pins.parcels, "titles": pins.titles, "served": pins.served_snapshot_id,
         },
     }))
+}
+
+/// The tables on parcels whose parcels were last found at another snapshot of the code changes than `now`, and at which;
+/// a table no pass has loaded is none of them.
+async fn follows_due(
+    catalog: &IcebergRestCatalog,
+    folders: &Folders,
+    now: i64,
+) -> anyhow::Result<Vec<(&'static ObjectDataset, Option<i64>)>> {
+    let mut due = Vec::new();
+    for (table, folder) in folders {
+        if !folder.names_a_parcel() {
+            continue;
+        }
+        let Some(recorded) = catalog
+            .load_ingested_batch_objects(contract_table(table)?)
+            .await?
+        else {
+            continue;
+        };
+        let before = last_followed(recorded.iter().map(String::as_str));
+        if before != Some(now) {
+            due.push((*folder, before));
+        }
+    }
+    Ok(due)
+}
+
+/// Each table's pass, by its name.
+type Passes = BTreeMap<&'static str, TablePass>;
+
+/// The pass of `folder`'s table, opened by the first who asks for it.
+async fn pass_of<'a>(
+    passes: &'a mut Passes,
+    catalog: &IcebergRestCatalog,
+    committer: &LakehouseDataCommitter,
+    stage: &Mutex<DuckDbParquetStage>,
+    folder: &ObjectDataset,
+) -> anyhow::Result<&'a mut TablePass> {
+    let contract = folder.contract();
+    Ok(match passes.entry(contract.table_name.as_str()) {
+        Entry::Occupied(open) => open.into_mut(),
+        Entry::Vacant(absent) => {
+            absent.insert(TablePass::open(catalog, Some(committer), stage, contract, true).await?)
+        }
+    })
 }
 
 /// Loads every object the plans under `plan_root` fetched, commits each table once, and prints the summary line;
@@ -202,12 +250,26 @@ async fn load(
         plan_root,
         &LakehouseRead::from_env()?,
     )?);
-    let parcels = if objects.iter().any(|(folder, _)| folder.names_a_parcel()) {
-        read_parcels(&catalog, &stage, &objects).await?
+    // Every table a pass puts on parcels is found at one set of pins.
+    let pins = if folders.values().any(|folder| folder.names_a_parcel()) {
+        Some(PlacePins::pin(&catalog, served_edition(&catalog).await?).await?)
     } else {
-        Value::Null
+        None
     };
-    let mut passes = BTreeMap::new();
+    let mut due = Vec::new();
+    let mut parcels = Value::Null;
+    if let Some(pins) = &pins {
+        due = follows_due(&catalog, folders, pins.code_changes).await?;
+        let asked = objects.iter().any(|(folder, _)| folder.names_a_parcel());
+        let stage = &*locked(&stage)?;
+        if asked || !due.is_empty() {
+            place_identity_stage::load_reference(stage, pins)?;
+        }
+        if asked {
+            parcels = read_parcels(stage, pins, &objects)?;
+        }
+    }
+    let mut passes = Passes::new();
     let mut loaded = Vec::with_capacity(objects.len());
     let mut deferred = 0_u64;
     for (folder, object) in &objects {
@@ -218,13 +280,7 @@ async fn load(
         }
         let at = Instant::now();
         let table = folder.contract().table_name.as_str();
-        let pass = match passes.entry(table) {
-            std::collections::btree_map::Entry::Occupied(open) => open.into_mut(),
-            std::collections::btree_map::Entry::Vacant(absent) => absent.insert(
-                TablePass::open(&catalog, Some(&committer), &stage, folder.contract(), true)
-                    .await?,
-            ),
-        };
+        let pass = pass_of(&mut passes, &catalog, &committer, &stage, folder).await?;
         let (read, changes) = {
             let stage = &*locked(&stage)?;
             let read = folder.read(stage, object)?;
@@ -240,16 +296,42 @@ async fn load(
             "changes": changes.rows, "removed": changes.removed, "appended": appended, "seconds": seconds(at),
         }));
     }
+    let mut follows = Vec::with_capacity(due.len());
+    if let Some(pins) = &pins {
+        let places = PlaceInputs {
+            pins,
+            title_contract: contract(TITLE_TABLE.as_str())?,
+        };
+        for (folder, before) in due {
+            let at = Instant::now();
+            let pass = pass_of(&mut passes, &catalog, &committer, &stage, folder).await?;
+            let followed = folder.follow(
+                &*locked(&stage)?,
+                places,
+                before,
+                pass.current(),
+                ingested_at,
+            )?;
+            // Recorded even with no row moved, so the next follow starts from this snapshot.
+            let record = follow_record(pins.code_changes, ingested_at);
+            let appended = pass.add(&stage, &[record], Some(CHANGES))?;
+            follows.push(json!({
+                "table": folder.contract().table_name.as_str(), "from": before, "to": pins.code_changes,
+                "prefixes": followed.prefixes, "checked": followed.checked, "moved": followed.moved,
+                "appended": appended, "seconds": seconds(at),
+            }));
+        }
+    }
     // Each table's one commit of the pass; each folder's plan is decided from its own table.
     for pass in passes.into_values() {
         pass.commit(&committer, &stage).await?;
     }
     drop(stage);
-    let changed = !loaded.is_empty();
+    let changed = !(loaded.is_empty() && follows.is_empty());
     println!(
         "{name}-summary-json {}",
         json!({
-            "objects": loaded, "deferred": deferred, "parcels": parcels, "seconds": seconds(started),
+            "objects": loaded, "deferred": deferred, "parcels": parcels, "follows": follows, "seconds": seconds(started),
             // The job's memory is set from this: the most its cgroup held this run.
             "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
         })

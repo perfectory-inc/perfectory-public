@@ -433,3 +433,83 @@ fn an_object_read_again_changes_nothing() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+/// The items of [`CHANGES`] and where each stands now.
+fn moved(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<String>> {
+    Ok(stage
+        .connection()
+        .prepare(&format!(
+            "SELECT concat_ws(' ', cltr_mng_no, pnu, pnu_basis) FROM {CHANGES} ORDER BY 1"
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// 합성도 가상시 다라동 (9999910200) became 가나동 (9999910100). Only the rows of the two and those on no parcel are asked
+/// about, only those that stand elsewhere now are appended, and of them nothing but the parcel and the load's instant
+/// differs.
+#[test]
+fn the_rows_a_code_change_moves_are_appended_with_only_their_parcel_changed() -> anyhow::Result<()>
+{
+    let folder = placed(
+        "",
+        "SELECT cltr_mng_no, pbct_cdtn_no, ltno_pnu_raw AS code, [item_name] AS addresses FROM rows",
+        "removed_when: whole.sql\n",
+    )?;
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let connection = stage.connection();
+    load_reference(&stage)?;
+    connection.execute_batch(&format!(
+        "INSERT INTO place_code_changes VALUES \
+           ('pair', '9999910200', '9999910100', 'eupmyeondong', '2099-01-01', 'derived:x');
+         {};
+         CREATE TEMP TABLE file_prefixes AS SELECT unnest(['9999910100', '9999910200']) AS prefix;",
+        place_identity_stage::reference_sql()?
+    ))?;
+    contract_table(
+        connection,
+        folder.contract(),
+        "head_rows",
+        "SELECT *, 1 AS pbct_cdtn_no, 7 AS source_line_number, '20990101T000000Z' AS source_snapshot_id, \
+                'the object of ' || cltr_mng_no AS source_record_id, to_timestamp(0) AS ingested_at_utc \
+         FROM (VALUES \
+           ('a', '9999910200100070000', '합성', '9999910200100070000', 'legal_dong_code', NULL, NULL), \
+           ('b', NULL, '합성도 가상시 가나동 8', NULL, NULL, 'parcel_absent', NULL), \
+           ('c', '9999910100100070000', '합성', '9999920100100010000', 'legal_dong_code', NULL, NULL), \
+           ('d', NULL, '회원권', NULL, NULL, 'no_source_code', NULL), \
+           ('e', NULL, '합성도 가상시 가나동 8', NULL, NULL, NULL, 'removed') \
+         ) t(cltr_mng_no, ltno_pnu_raw, item_name, pnu, pnu_basis, pnu_unresolved_reason, row_state)",
+    )?;
+    let at = DateTime::from_timestamp(86_400, 0).context("an instant")?;
+    let follow = |prefixes_known: bool| -> anyhow::Result<(u64, u64)> {
+        let checked = folder.ask_again(&stage, "head_rows", prefixes_known, at)?;
+        connection.execute_batch(
+            "CREATE OR REPLACE TEMP TABLE place_parcels AS \
+             SELECT pnu FROM place_asked WHERE starts_with(pnu, '9999910100');",
+        )?;
+        Ok((checked, folder.moved(&stage, "head_rows")?))
+    };
+    assert_eq!(follow(true)?, (3, 2));
+    let expected = [
+        "a 9999910100100070000 legal_dong_code_superseded",
+        "b 9999910100100080000 jibun_address",
+    ];
+    assert_eq!(moved(&stage)?, expected);
+    let (other, stamped): (i64, i64) = connection.query_row(
+        &format!(
+            "SELECT (SELECT count(*) FROM (SELECT * EXCLUDE (pnu, pnu_basis, pnu_unresolved_reason, ingested_at_utc) FROM {CHANGES} \
+                                           EXCEPT ALL \
+                                           SELECT * EXCLUDE (pnu, pnu_basis, pnu_unresolved_reason, ingested_at_utc) FROM head_rows)), \
+                    (SELECT count(*) FROM {CHANGES} WHERE ingested_at_utc = to_timestamp(86400))"
+        ),
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!((other, stamped), (0, 2));
+
+    // The changes since the last follow are unknown: every current row is asked about.
+    assert_eq!(follow(false)?, (4, 3));
+    assert_eq!(moved(&stage)?.len(), 3);
+    Ok(())
+}
