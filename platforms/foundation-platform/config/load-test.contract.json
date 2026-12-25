@@ -209,7 +209,7 @@
       "service": "gongzzang_app",
       "kind": "gongzzang",
       "app_from": "gongzzang_app.client_result",
-      "member_page": "/profile",
+      "member_page": "/me",
       "member_read": "/api/proxy/me/notifications",
       "member_list": "/api/proxy/listings?page_size=1",
       "member_photos": "/api/proxy/listings/photos",
