@@ -655,7 +655,11 @@ async fn relay(
     if let Some(address) = address(&headers) {
         request = request.header(STAFF_ADDRESS, address);
     }
-    for name in [header::CONTENT_TYPE.as_str(), "idempotency-key"] {
+    for name in [
+        header::CONTENT_TYPE.as_str(),
+        header::IF_MATCH.as_str(),
+        "idempotency-key",
+    ] {
         if let Some(value) = headers.get(name) {
             request = request.header(name, value.clone());
         }
