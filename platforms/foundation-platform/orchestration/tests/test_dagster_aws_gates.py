@@ -23,18 +23,16 @@ except ImportError:  # pragma: no cover - the CI image has it
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[4]
 PUBLISHER = REPOSITORY / "platforms" / "foundation-platform" / "services" / "foundation-outbox-publisher" / "src"
-# A versions build reports the verdict of the gate a national check of it is bounded by (the check's `bound`).
-NATIONAL_CHECKS = PUBLISHER / "kind_versions_build" / "checks.rs"
 
 
 def reports(source, gate):
     """Whether `source` reports `gate` to Dagster, by the gate's id written out or as a constant of the file: Rust's
-    `gate_verdict` or a national check bounded by it (NATIONAL_CHECKS reports that one), or a module a command starts
-    as its child handing the verdict over (`relay_verdict`, which the command takes as its own: child_of_the_run)."""
+    `gate_verdict`, or a module a command starts as its child handing the verdict over (`relay_verdict`, which the
+    command takes as its own: child_of_the_run)."""
     text = source.read_text(encoding="utf-8")
     names = {f'"{gate}"', *re.findall(r"const (\w+): &(?:'static )?str = \"" + re.escape(gate) + '";', text),
              *re.findall(r"^(\w+) = \"" + re.escape(gate) + '"$', text, re.MULTILINE)}
-    given = [*re.findall(r"gate_verdict\(\s*([\w\"]+)", text), *re.findall(r"bound: Some\(\s*([\w\"]+)\s*\)", text),
+    given = [*re.findall(r"gate_verdict\(\s*([\w\"]+)", text),
              *re.findall(r"relay_verdict\(\s*([\w\"]+)", text)]
     return any(name in names for name in given)
 
@@ -256,8 +254,6 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         builds = (PUBLISHER / "kind_versions_build.rs").read_text(encoding="utf-8")
         passes = (PUBLISHER / "silver_load_lane.rs").read_text(encoding="utf-8")
         roster = command_source(findings.ROSTER_COMMAND).read_text(encoding="utf-8")
-        self.assertRegex(NATIONAL_CHECKS.read_text(encoding="utf-8"),
-                         r"if let Some\(gate\) = check\.bound \{[^}]*gate_verdict\(\s*gate,")
         declared, unreported = set(), set()
         for definition in module.defs.assets:
             job_id = getattr(getattr(definition, "node_def", None), "name", None)

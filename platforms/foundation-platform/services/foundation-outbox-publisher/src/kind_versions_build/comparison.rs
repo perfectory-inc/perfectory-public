@@ -28,9 +28,6 @@ pub(super) struct Comparison {
     /// What a document lists, of a lane whose folder files rows under other parcels than its stage does: what only
     /// the stage lists is counted.
     listed: Option<Listed>,
-    /// Of a lane whose rows need not all stand on a parcel: the spool of them and the column of their key. Each side
-    /// counts the nation's keys it gives a parcel and, where its spool keeps them, those it gives none.
-    keyed: Option<(&'static str, &'static str)>,
 }
 
 /// The entries of a document, as SQL.
@@ -69,18 +66,7 @@ struct Placed {
     ceiling: u32,
 }
 
-static COMPARISONS: [Comparison; 3] = [
-    Comparison {
-        job: "build-unit-price-versions",
-        folder: "by-pnu/unit-price",
-        held: "json_array_length(units_json)",
-        placed: None,
-        listed: Some(Listed {
-            entries: "json_extract(units_json, '$[*]')",
-            key: "entry->>'id'",
-        }),
-        keyed: Some(("prices", "mgm_bldrgst_pk")),
-    },
+static COMPARISONS: [Comparison; 2] = [
     Comparison {
         job: "build-parcel-public-auction-versions",
         folder: "by-pnu/public-auction",
@@ -97,7 +83,6 @@ static COMPARISONS: [Comparison; 3] = [
             entries: "json_extract(public_auction_json, '$.rounds[*]')",
             key: "[entry->>'cltr_mng_no', entry->>'pbct_cdtn_no']",
         }),
-        keyed: None,
     },
     Comparison {
         job: "build-parcel-court-auction-versions",
@@ -120,7 +105,6 @@ static COMPARISONS: [Comparison; 3] = [
             key: "[CAST(json_exists(entry, '$.photos') AS VARCHAR), entry->>'court_office_code', entry->>'case_no', \
                entry->>'property_seq', entry->>'item_seq']",
         }),
-        keyed: None,
     },
 ];
 
@@ -176,7 +160,6 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
         snapshot: &snapshot,
         stamp: &chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
         held: comparison.held,
-        keyed: comparison.keyed,
         // One limit for both, under what the first side leaves the second: a session's own is what is free when it opens.
         memory: DuckDbParquetStage::open(work)?.memory_limit_bytes()? / 4 * 3,
     };
@@ -246,7 +229,6 @@ struct SideInput<'a> {
     snapshot: &'a str,
     stamp: &'a str,
     held: &'static str,
-    keyed: Option<(&'static str, &'static str)>,
     memory: u64,
 }
 
@@ -316,10 +298,6 @@ fn build_side(
     let read_seconds = at.elapsed().as_secs_f64();
     // Before the 시도 is loaded, every byte read came from the lakehouse.
     let lakehouse_bytes = measured(connection)?.bytes_read;
-    let keys = input
-        .keyed
-        .map(|(rows, key)| keys_placed(connection, dir.path(), rows, key))
-        .transpose()?;
     if let Some((placed, listed)) = placed {
         leave_causes(
             connection,
@@ -363,7 +341,7 @@ fn build_side(
     );
     Ok(
         json!({"sidos": sidos, "documents": documents, "records_held": records,
-               "cut": placed.map(|_| cut), "keys": keys,
+               "cut": placed.map(|_| cut),
                "input_rows": loaded, "served_parcels": spooled.served_parcels,
                "seconds": seconds, "read_seconds": read_seconds,
                "read_millis": spooled.read_millis, "lakehouse_bytes_read": lakehouse_bytes,
@@ -371,26 +349,6 @@ fn build_side(
                "duckdb_peak_spill_bytes": peaks.spill_bytes,
                "duckdb_memory_limit_bytes": duck.memory_limit_bytes()?}),
     )
-}
-
-/// How many of the `key`s the spool `rows` under `dir` holds stand on a parcel, and how many on none.
-fn keys_placed(
-    connection: &Connection,
-    dir: &Path,
-    rows: &str,
-    key: &str,
-) -> anyhow::Result<Value> {
-    let files = foundation_publisher_silver::duckdb_parquet_stage::sql_path(
-        &dir.join(rows).join("*").join("*.parquet"),
-    )?;
-    Ok(connection.query_row(
-        &format!(
-            "SELECT count(DISTINCT {key}) FILTER (pnu IS NOT NULL), count(DISTINCT {key}) FILTER (pnu IS NULL) \
-             FROM read_parquet('{files}', hive_partitioning = false)"
-        ),
-        [],
-        |row| Ok(json!({"on_a_parcel": row.get::<_, i64>(0)?, "on_none": row.get::<_, i64>(1)?})),
-    )?)
 }
 
 /// What the documents' ceiling cuts.
@@ -720,37 +678,6 @@ mod tests {
                 assert!(served.contains(&read), "{job}: {read}");
             }
         }
-        Ok(())
-    }
-
-    /// Two buildings of one parcel are two rows, and only the one that differs is named; a price no parcel holds is
-    /// counted apart.
-    #[test]
-    fn a_table_of_more_than_one_row_a_parcel_is_compared_row_by_row() -> anyhow::Result<()> {
-        let connection = Connection::open_in_memory()?;
-        connection.execute_batch(
-            "CREATE TABLE stage_rows AS FROM (VALUES ('9', 'a', '1'), ('9', 'b', '2')) v(pnu, building_id, units_json); \
-             CREATE TABLE folder_rows AS FROM (VALUES ('9', 'a', '1'), ('9', 'b', '3')) v(pnu, building_id, units_json);",
-        )?;
-        let key = contract("gold.unit_official_price")?
-            .current_row_latest()
-            .context("a row key")?
-            .key;
-        assert_eq!(
-            first_differences(&connection, key, &["pnu", "building_id", "units_json"])?,
-            [json!({"key": ["9", "b"], "columns": ["units_json"]})]
-        );
-        let dir = tempfile::tempdir()?;
-        foundation_publisher_silver::kind_versions_stage::spool_by_sido(
-            &connection,
-            "SELECT * FROM (VALUES ('99', 'u1'), ('99', 'u1'), (NULL, 'u2')) v(pnu, unit)",
-            &foundation_publisher_silver::duckdb_parquet_stage::sql_path(dir.path())?,
-            "prices",
-        )?;
-        assert_eq!(
-            keys_placed(&connection, dir.path(), "prices", "unit")?,
-            json!({"on_a_parcel": 1, "on_none": 1})
-        );
         Ok(())
     }
 

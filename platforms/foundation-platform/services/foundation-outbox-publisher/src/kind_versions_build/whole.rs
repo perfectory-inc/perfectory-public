@@ -188,6 +188,7 @@ pub(super) async fn run(
                 .filter(|base| code_change::moved(Some(&base.code_version), &code))
                 .map(|_| format!("the code version moved to {code}")))
         },
+        || versions::advanced(connection, &commit),
     )?;
 
     // Commit.

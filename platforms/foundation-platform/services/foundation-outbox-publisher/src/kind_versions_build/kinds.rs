@@ -209,11 +209,6 @@ pub(crate) const REAL_TRANSACTION_BUILD: KindBuild = KindBuild {
     },
 };
 
-/// The 호 공시가격: the price table's current rows, every commit recording
-/// the newest vintage's composition among them (the stage's `batch_input`), the registers pinned to the building Gold's build once the lane is no shadow
-/// (`pins_from`), and a build that shrinks the price histories of more of the current units than
-/// the contract allows refused before anything is appended (`national_checks`). Committed whole: that
-/// check judges every 시도 together.
 /// The parcel nearby kind: the nearest facilities, the store count and the highway
 /// list of each served parcel. A commit that only the stores moved records why (the stage's
 /// `change_explanation`). Committed whole: the explanation judges every 시도's diff.
@@ -259,10 +254,7 @@ pub(crate) const UNIT_PRICE_BUILD: KindBuild = KindBuild {
     lane: Serves::Table("gold.unit_official_price"),
     replaced: "gold.unit_price",
     job: "build-unit-price-versions",
-    partitioning: Partitioning::Sido {
-        stage: &UNIT_PRICE,
-        per_sido_commits: false,
-    },
+    partitioning: Partitioning::FolderAtOnce("by-pnu/unit-price"),
 };
 
 /// Lane 9: the 경매 items in progress and sale results, built as
