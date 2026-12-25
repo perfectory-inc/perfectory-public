@@ -343,6 +343,32 @@ pub async fn out(
     Ok(listing_id)
 }
 
+/// Gives `listing_id` to `owner` to answer for, in the organization `to` of that kind when it is another's now.
+pub async fn pass(
+    pool: &PgPool,
+    listing_id: Uuid,
+    to: Option<(Uuid, &str)>,
+    owner: Uuid,
+) -> TestResult {
+    let (organization, kind) = to.unzip();
+    sqlx::query(
+        "WITH now AS (UPDATE listing.listing SET version = version + 1, owner_member_id = $2, \
+                 organization_id = coalesce($3, organization_id), organization_kind = coalesce($4, organization_kind) \
+             WHERE listing_id = $1 RETURNING *) \
+         INSERT INTO listing.listing_version (listing_id, version, publication, revision, organization_id, \
+             organization_kind, owner_member_id, contract, body, updated_at) \
+         SELECT listing_id, version, publication, revision, organization_id, organization_kind, owner_member_id, \
+             'synthetic', body, now() FROM now",
+    )
+    .bind(listing_id)
+    .bind(owner)
+    .bind(organization)
+    .bind(kind)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// The business `number`, open, the member `sub` acting for it.
 pub async fn business(pool: &PgPool, number: &str, sub: &str) -> TestResult<Uuid> {
     let business = organization(pool, Kind::Business, number).await?;
