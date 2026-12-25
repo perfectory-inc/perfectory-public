@@ -132,6 +132,8 @@ pub enum Reason {
     PapersNotReplaceable,
     /// No such claim.
     NoSuchClaim,
+    /// No such brokerage.
+    NoSuchBrokerage,
     /// The claim does not wait for staff.
     ClaimNotWaiting,
     /// What staff saw changed since.
@@ -359,6 +361,11 @@ impl Reason {
                 "서류를 바꿔 낼 수 있는 신청이 아닙니다.",
             ),
             Self::NoSuchClaim => (MISSING, "no_such_claim", "그런 신청이 없습니다."),
+            Self::NoSuchBrokerage => (
+                MISSING,
+                "no_such_brokerage",
+                "그런 중개사무소가 없습니다.",
+            ),
             Self::ClaimNotWaiting => (
                 CONFLICT,
                 "not_waiting",

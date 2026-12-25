@@ -49,6 +49,30 @@ async fn roster_says(pool: &PgPool, status: &str) -> TestResult {
     rows::roster_office(pool, load, OFFICE, status).await
 }
 
+/// The next load has [`OFFICE`] at `road_address` with `phone_number`.
+async fn roster_gives(
+    pool: &PgPool,
+    road_address: Option<&str>,
+    phone_number: Option<&str>,
+) -> TestResult {
+    let load = rows::load(pool).await?;
+    sqlx::query(
+        "WITH before AS (UPDATE member.real_estate_broker_office SET retired_by_load_id = $1 WHERE retired_by_load_id IS NULL) \
+         INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key, office_name, \
+             status_code, status_name, representative_name, jibun_address, road_address, phone_number, loaded_by_load_id) \
+         VALUES ($2, $3, replace($3, '-', ''), '합성 중개사무소', '1', '영업중', $4, '합성시 합성동 1', $5, $6, $1)",
+    )
+    .bind(load)
+    .bind(SIGUNGU)
+    .bind(OFFICE)
+    .bind(HEAD)
+    .bind(road_address)
+    .bind(phone_number)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// A claim to the office `number` by the 대표's `name`.
 fn office(number: &str, name: &str) -> Value {
     json!({ "kind": "brokerage", "registration_number": number, "representative_name": name })
@@ -452,6 +476,43 @@ async fn the_listing_service_hears_a_members_place_and_how_the_organization_stan
         assert_eq!(rig.get(LISTING_SECRET, &of(first, brokerage)).await?.0, 404);
         rows::end(&rig.admin, brokerage, assistant).await?;
         assert_eq!(rig.get(LISTING_SECRET, &of(assistant, brokerage)).await?.0, 404);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn anyone_reads_what_an_advertisement_says_of_a_brokerage_and_nothing_of_a_business(
+) -> TestResult {
+    run_in_production_database("member_brokerage_notice", |admin| async move {
+        let rig = Rig::new(admin, |_| {}).await?;
+        roster_gives(&rig.admin, None, Some("02-000-0000")).await?;
+        let of = |organization: Uuid| format!("/v1/organizations/{organization}/notice");
+        let brokerage = of(rows::organization(&rig.admin, Kind::Brokerage, OFFICE).await?);
+        let mut notice = json!({
+            "name": "합성 중개사무소", "registration_number": OFFICE, "representative_name": HEAD,
+            "address": "합성시 합성동 1", "phone": "02-000-0000",
+        });
+        assert_eq!(rig.get("", &brokerage).await?, (200, notice.clone()));
+        // The next load has a new address and no telephone: the row now is what is read, not the one before it.
+        roster_gives(&rig.admin, Some("합성시 합성로 2"), None).await?;
+        notice["address"] = json!("합성시 합성로 2");
+        notice["phone"] = Value::Null;
+        assert_eq!(rig.get("", &brokerage).await?, (200, notice.clone()));
+        // A load that leaves the office out takes none of it away but its name, which its standing says.
+        let load = rows::load(&rig.admin).await?;
+        sqlx::query(
+            "UPDATE member.real_estate_broker_office SET retired_by_load_id = $1 WHERE retired_by_load_id IS NULL",
+        )
+        .bind(load)
+        .execute(&rig.admin)
+        .await?;
+        assert_eq!(rig.get("", &brokerage).await?.1["address"], notice["address"]);
+        let business = rows::organization(&rig.admin, Kind::Business, "9999900001").await?;
+        for nobody in [business, Uuid::now_v7()] {
+            assert_eq!(refused(&rig.get("", &of(nobody)).await?), (404, "no_such_brokerage"));
+        }
         Ok(())
     })
     .await

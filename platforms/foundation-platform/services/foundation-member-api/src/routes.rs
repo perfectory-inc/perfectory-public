@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     access, account, claim, consent, contract, document, enumerated, erasure, identity, inbox,
-    inquiry, me, membership, schema, sign_in, staff, suspension, AppState,
+    inquiry, me, membership, organization, schema, sign_in, staff, suspension, AppState,
 };
 
 /// The product's API, which signs members in on its own screens.
@@ -150,6 +150,10 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(
             public("가입 화면이 회원이 되기 전에 읽는다"),
             routes!(consent::action_terms),
+        )
+        .route(
+            public("중개 매물의 광고에 법으로 있어야 하는 사무소의 표시다"),
+            routes!(organization::notice::read),
         )
         // Staff.
         .route(staff_doors.any, routes!(staff::session))

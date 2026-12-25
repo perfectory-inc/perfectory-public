@@ -419,6 +419,23 @@ export interface paths {
         patch: operations["setMemberRole"];
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 중개사무소의 법정 표시: 중개 매물의 광고에 같이 보인다. */
+        get: operations["organizationNotice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sign-in/identity": {
         parameters: {
             query?: never;
@@ -1002,6 +1019,19 @@ export interface components {
             fingerprint: string;
             /** @description 확인한 서류와 방법. 개인정보는 적지 않는다. */
             note: string;
+        };
+        /** @description 중개사무소의 법정 표시. 중개사 명부에서 읽고, 명부가 비워 둔 칸은 null. */
+        BrokerageNotice: {
+            /** @description 소재지. 도로명주소, 없으면 지번주소. */
+            address: string | null;
+            /** @description 상호. */
+            name: string | null;
+            /** @description 전화번호. */
+            phone: string | null;
+            /** @description 개설등록번호. */
+            registration_number: string;
+            /** @description 대표자 이름. */
+            representative_name: string | null;
         };
         /** @description 사업자등록증에서 읽은 값. 신청 칸을 채우는 데 쓴다. */
         CertificateReading: {
@@ -3623,6 +3653,44 @@ export interface operations {
             };
             /** @description 줄 수 없는 역할이다. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    organizationNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 명부가 지금 말하는 그 사무소. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerageNotice"];
+                };
+            };
+            /** @description 그런 중개사무소가 없다(`no_such_brokerage`). 사업자도 이것이다. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

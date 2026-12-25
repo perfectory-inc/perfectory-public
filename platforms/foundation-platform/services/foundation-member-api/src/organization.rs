@@ -1,5 +1,6 @@
 //! An organization: a 중개사무소 or a 사업자, which a member lists for.
 
+pub mod notice;
 pub mod store;
 
 use serde::{Deserialize, Serialize};
