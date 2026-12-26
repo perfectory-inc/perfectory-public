@@ -68,11 +68,11 @@ export function landPriceOf(deals: TownDeals | undefined) {
   return last && { town, price: formatPricePerPyeong(last.value * 10_000) };
 }
 
-/** 용도지역을 고르지 않았을 때 보일 묶음: 물은 땅의 것, 그 묶음의 거래가 없거나 모르면 거래가 가장 많은 것. */
-function homeOf({ zone, zones }: TownDeals): ZoneGroup | "all" {
+/** 용도지역을 고르지 않았을 때 보일 묶음: 지도에서 누른 값이나 물은 땅의 것, 그 묶음의 거래가 없거나 모르면 거래가 가장 많은 것. */
+function homeOf({ zone, zones }: TownDeals, pressed = zone): ZoneGroup | "all" {
   const known = zones.groups.filter((group) => group.zone !== "other");
   const most = [...known].sort((one, other) => other.deal_count - one.deal_count)[0];
-  return (known.find((group) => group.zone === zone) ?? most ?? zones.groups[0])?.zone ?? "all";
+  return (known.find((group) => group.zone === pressed) ?? most ?? zones.groups[0])?.zone ?? "all";
 }
 
 /** 단지 안과 동 전체 가운데 고른 곳의 거래. 안의 것을 모르면 고를 수 없어 `place` 가 없어요. */
@@ -102,8 +102,11 @@ export function useTown(
   first: DealKind,
   {
     landUse,
+    zone: pressed,
     enabled = true,
   }: {
+    /** 지도에 적힌 토지 값의 용도지역. */
+    readonly zone?: ZoneGroup | null | undefined;
     /** 필지에 적힌 용도지역. */
     readonly landUse?: string | undefined;
     readonly enabled?: boolean;
@@ -114,7 +117,10 @@ export function useTown(
   const of = ofWhere(where);
   const near = of === "complex" ? { zone: "industrial" as const } : { land_use: landUse };
   const start = useTownDeals(where, { kind, ...(kind === "land" && near) }, enabled);
-  const zone = kind === "land" && start.data ? (chosen ?? homeOf(start.data)) : undefined;
+  const zone =
+    kind === "land" && start.data
+      ? (chosen ?? homeOf(start.data, pressed ?? undefined))
+      : undefined;
   const same = zone === undefined || zone === (start.data?.zone ?? "all");
   const other = useTownDeals(where, { kind, zone: zone === "all" ? undefined : zone }, !same);
   const read = same ? start : other;
