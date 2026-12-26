@@ -551,6 +551,19 @@ describe("industrial-complex boundary click", () => {
     }
   });
 
+  it("hears a press on a parcel in every zoom it is drawn at", () => {
+    const opened: string[] = [];
+    const far = foundationVectorFillLayerId("parcels", 14);
+    const mb = clickableMapbox({ existingLayerIds: [far] });
+    registerParcelClick(mb, (pnu) => opened.push(pnu));
+    for (const id of ["parcels-fill", far])
+      mb.handlers.get(id)?.({
+        point: { x: 1, y: 2 },
+        features: [{ properties: { pnu: "9999900501107370000" } }],
+      });
+    expect(opened).toHaveLength(2);
+  });
+
   it("still opens when only the nationwide admin tint is under the cursor", () => {
     // `admin-fill` is drawn above `complex-fill` and covers the whole country. Treating it as a
     // more specific answer would make the boundary unclickable everywhere.
