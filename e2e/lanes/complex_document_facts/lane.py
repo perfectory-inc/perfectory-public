@@ -6,15 +6,15 @@ import pathlib
 
 NOTICES = pathlib.Path(__file__).parent / "objects" / "media" / "display" / "sha256"
 AT = "2026-12-01T00:00:00Z"
-# The land-use table and the industries, the table alone, and neither. Printed by LibreOffice from pages made up for this.
+# The land-use table and the page of the industries, the table alone, and neither. Printed by LibreOffice from pages made up for this.
 AREA_AND_INDUSTRIES, AREA, NEITHER = (
     next(NOTICES.glob(f"{digest}*.pdf")) for digest in ("2a3e3d43", "d7d455fb", "2233c692"))
 
 ENVIRONMENT = {"MAX_COMPLEXES": "50"}
 RUNS = [
-    {"summary": {"owed": 52, "read": 50, "outcomes": {"no_table": 1, "read": 49}, "industries": {"not_stated": 2, "read": 48}},
+    {"summary": {"owed": 52, "read": 50, "outcomes": {"no_table": 1, "read": 49}, "industry_pages": 48},
      "rows": {"gold.industrial_complex_document_fact": 50}},
-    {"summary": {"owed": 2, "read": 2, "outcomes": {"read": 2}, "industries": {"read": 2}},
+    {"summary": {"owed": 2, "read": 2, "outcomes": {"read": 2}, "industry_pages": 2},
      "rows": {"gold.industrial_complex_document_fact": 52}},
     {"summary": {"owed": 0, "read": 0}, "rows": {"gold.industrial_complex_document_fact": 52}},
 ]
