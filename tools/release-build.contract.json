@@ -3,10 +3,8 @@
   "purpose": "Single source of truth for the CPU and memory the release admission gives each container it starts while it builds a release. scripts/deploy/foundation-release-admission.py reads it.",
   "builders": {
     "publisher": {
-      "cpus": 2,
-      "cargo_build_jobs": 2,
-      "memory_limit": "22g",
-      "memory_reason": "Measured on ai-server on 2026-10-03 for release 451ee512, same image, CPU quota and job count: anonymous memory peaked at 17,914,359,808 bytes (16.7GiB), 19.9GiB with page cache, and the build took 2,590 s. Most of it is the bundled DuckDB C++ build (libduckdb-sys). 22g is the anonymous peak x1.3. The 4g set before thrashed for an hour without finishing."
+      "cargo_build_jobs": 4,
+      "reason": "GitHub's standard runner has four cores. Measured there on 2026-12-27 after one changed line: 382 s with 4 jobs against 517 s with 2 (a leaf crate), 484 s against 869 s (a crate most others use); a build from nothing, the bundled DuckDB included, passed with 4 jobs in 27 min against 50."
     },
     "tippecanoe": {
       "cpus": 2,
