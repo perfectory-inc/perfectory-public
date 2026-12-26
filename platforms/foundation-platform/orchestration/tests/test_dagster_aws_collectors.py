@@ -1079,17 +1079,23 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertEqual([step for step, _ in calls], ["judged", "published"], table)
         self.assertEqual(self.shown(instance), ({"11"}, {result.run_id}))
 
-    def test_a_load_that_left_a_file_out_publishes_the_rest_and_ends_failed(self):
-        # Coordinator 2026-12-22: one bad file stopped every file of its lane.
-        module, collect_lane = load()
+    def loaded_with(self, found):
+        """(the run of a load whose summary reports `found`, its contract step's calls, its instance)."""
+        module, _ = load()
         instance = dagster.DagsterInstance.ephemeral()
         result = ran("changed", committed=self.tables())
-        summary = {module.findings.SUMMARY_KEY: {"to_see": {"a_file": ["not loaded"]}}}
+        summary = {module.findings.SUMMARY_KEY: found}
         said = [dagster.MaterializeResult(asset_key=each.asset_key, metadata={
             **each.metadata, "summary": dagster.MetadataValue.json(summary)}) for each in result["report"].record.get_results()]
         record = mock.Mock(get_results=lambda **_named: said)
         result["report"] = result["report"]._replace(record=record, summary=summary)
         run, _, calls = ran_through_its_contract(self.LOAD, lambda *a, **k: result, instance=instance)
+        return run, calls, instance
+
+    def test_a_load_that_left_a_file_out_publishes_the_rest_and_ends_failed(self):
+        # Coordinator 2026-12-22: one bad file stopped every file of its lane.
+        module, _ = load()
+        run, calls, instance = self.loaded_with({"to_see": {"a_file": ["not loaded"]}, "late": {}})
         self.assertFalse(run.success)
         self.assertEqual([step for step, _ in calls], ["judged", "published"])
         self.assertEqual(self.shown(instance), ({"7"}, {run.run_id}))
@@ -1097,6 +1103,20 @@ class TheContractHoldsTheLoad(unittest.TestCase):
                  if event.event_type_value == "ASSET_CHECK_EVALUATION"
                  and event.asset_check_evaluation_data.check_name == module.findings.LOAD_CLEAN]
         self.assertEqual([(each.passed, each.metadata["names"].value) for each in clean], [(False, "a_file")])
+
+    def test_a_load_that_only_came_late_ends_well_and_says_so(self):
+        # Coordinator 2026-12-26: late since before the pause began is no doing of the pause.
+        module, _ = load()
+        late = {"a_source": {"objects": 1, "since": "2099-01-01T00:00:00Z"}}
+        since = datetime.datetime(2099, 1, 1, tzinfo=datetime.UTC).timestamp()
+        for pause, passed in ((None, False), ((since + 1, "paused"), False), ((since, "paused"), True)):
+            with mock.patch.object(module.data_status, "pause", return_value=pause):
+                run, calls, _ = self.loaded_with({"to_see": {}, "late": late})
+            self.assertTrue(run.success)
+            self.assertEqual([step for step, _ in calls], ["judged", "published"])
+            [on_time] = [each for each in run.get_asset_check_evaluations()
+                         if each.check_name == module.findings.LOAD_ON_TIME]
+            self.assertEqual((on_time.passed, on_time.severity.value), (passed, "WARN"))
 
     def test_a_table_s_row_account_is_this_run_s_commits_of_it(self):
         # W121g, coordinator 2026-12-16: the rows check holds a table to what this run's commits said became of the

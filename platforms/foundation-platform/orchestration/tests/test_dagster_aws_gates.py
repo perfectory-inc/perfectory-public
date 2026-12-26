@@ -286,6 +286,9 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                 elif spec.name == findings.LOAD_CLEAN and lane["command"] in findings.LOAD_COMMANDS \
                         and '"to_see": found' in passes:
                     continue
+                elif spec.name == findings.LOAD_ON_TIME and lane["command"] in findings.LOAD_COMMANDS \
+                        and '"late": late' in passes:
+                    continue
                 elif spec.name == findings.LOAD_CLEAN and lane["command"] == findings.ROSTER_COMMAND \
                         and '"to_see": missing_offices(' in roster:
                     continue

@@ -18,6 +18,7 @@ use std::{
 };
 
 use anyhow::Context;
+use chrono::{DateTime, Utc};
 use foundation_publisher_core::code_change::{self, recorded_as};
 use foundation_publisher_core::lakehouse_data_commit::{
     AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, RowAccount, Unit,
@@ -481,13 +482,8 @@ impl From<bool> for Pass {
     }
 }
 
-/// What the run found that a person must see, by name: its held objects, what its passes saw, and the objects that
-/// waited past their window (a held one is named by its own reason only).
-fn to_see(
-    held: &Held,
-    seen: Vec<(String, String)>,
-    late: &BTreeSet<String>,
-) -> BTreeMap<String, Vec<String>> {
+/// What the run found that a person must see, by name: its held objects and what its passes saw.
+fn to_see(held: &Held, seen: Vec<(String, String)>) -> BTreeMap<String, Vec<String>> {
     let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (object, reason) in held {
         found
@@ -498,12 +494,37 @@ fn to_see(
     for (name, why) in seen {
         found.entry(name).or_default().push(why);
     }
-    for object in late.iter().filter(|object| !held.contains_key(*object)) {
-        found.entry("late".to_owned()).or_default().push(format!(
-            "{object}: waited more than its window unloaded while the table was there; loaded now"
-        ));
-    }
     found
+}
+
+/// The objects of one source that waited past their window before this run loaded them.
+#[derive(Debug, Eq, PartialEq, serde::Serialize)]
+struct LateSource {
+    objects: usize,
+    /// When the first of their windows ran out.
+    since: DateTime<Utc>,
+}
+
+/// What the run loaded late, by source: a count and the first window's end, since a lane stopped for weeks owes
+/// thousands of objects. A held object is not loaded, so not late: `to_see` names it.
+fn loaded_late(
+    held: &Held,
+    late: &BTreeMap<String, DateTime<Utc>>,
+) -> anyhow::Result<BTreeMap<String, LateSource>> {
+    let mut found: BTreeMap<String, LateSource> = BTreeMap::new();
+    for (object, since) in late
+        .iter()
+        .filter(|(object, _)| !held.contains_key(*object))
+    {
+        let source = crate::silver_load_objects::source_of(object)?;
+        let entry = found.entry(source.to_owned()).or_insert(LateSource {
+            objects: 0,
+            since: *since,
+        });
+        entry.objects += 1;
+        entry.since = entry.since.min(*since);
+    }
+    Ok(found)
 }
 
 /// The lane's command: `load(work, held)` after each plan, in passes until nothing is owed, then the outcome line
@@ -513,7 +534,8 @@ fn to_see(
 /// edition of its table among them, still load. What a person must see ([`to_see`]) goes out with the outcome
 /// (`findings.to_see`), whose blocking check `load_clean` (`orchestration/foundation_dagster/findings.py`) fails the
 /// run once the tables it did load are recorded: a run that ended on an error instead recorded none of them, so
-/// what reads them never started.
+/// what reads them never started. What it loaded late ([`loaded_late`]) goes out apart (`findings.late`): it is loaded,
+/// so its check `load_on_time` warns and fails nothing.
 ///
 /// # Errors
 /// As the plan and the load; a pass whose plan owes the very objects the pass before loaded (their commits did not
@@ -525,7 +547,7 @@ where
 {
     let (mut passes, mut loaded, mut changed) = (0_usize, 0_usize, false);
     let mut previous: Option<Vec<String>> = None;
-    let (mut held, mut seen, mut late) = (Held::new(), Vec::new(), BTreeSet::new());
+    let (mut held, mut seen, mut late) = (Held::new(), Vec::new(), BTreeMap::new());
     loop {
         clear(&lane.work)?;
         let left_out = held.keys().cloned().collect::<BTreeSet<_>>();
@@ -575,15 +597,22 @@ where
         held.len(),
         late.len()
     );
-    let found = to_see(&held, seen, &late);
+    let found = to_see(&held, seen);
+    let late = loaded_late(&held, &late)?;
     for (name, reasons) in &found {
         for why in reasons {
             eprintln!("{}: {name}: {why}", lane.name);
         }
     }
+    for (source, waited) in &late {
+        eprintln!(
+            "{}: {source}: {} object(s) waited past their window, the first since {}; loaded now",
+            lane.name, waited.objects, waited.since
+        );
+    }
     foundation_publisher_core::pipes::outcome(
         if changed { "changed" } else { "unchanged" },
-        Some(&serde_json::json!({"findings": {"to_see": found}})),
+        Some(&serde_json::json!({"findings": {"to_see": found, "late": late}})),
     );
     Ok(())
 }

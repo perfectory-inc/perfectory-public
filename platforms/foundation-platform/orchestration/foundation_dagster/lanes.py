@@ -91,6 +91,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import instigators  # noqa: E402
 from foundation_dagster import contract_judge  # noqa: E402
 from foundation_dagster import contract_rules  # noqa: E402
+from foundation_dagster import data_status  # noqa: E402
 from foundation_dagster import edition_lane  # noqa: E402
 from foundation_dagster import findings  # noqa: E402
 from foundation_dagster import maintenance  # noqa: E402
@@ -1378,11 +1379,11 @@ def contract_definitions(job_id, lane, platform, declaration):
         # (changed_in), which no reader reads until this step publishes it. Dagster's retry of a run whose worker died
         # here runs this step alone, on the candidates of the run before: the group's (root).
         root = context.run.root_run_id or context.run.run_id
-        # What the load step said of the objects it owed is this step's to fail the run with (findings.load_specs).
+        # What the load step said of the objects it owed is this step's to judge (findings.load_specs).
         load = context.instance.get_latest_materialization_event(load_key)
-        clean = findings.load_results(load_key, load_summary(load)) \
+        said = findings.load_results(load_key, load_summary(load), data_status.pause(platform)) \
             if load is not None and (load.run_id == context.run.run_id or changed_in(load, root)) else []
-        if any(not check.passed for check in clean):
+        if any(not check.passed and check.severity == AssetCheckSeverity.ERROR for check in said):
             # The same file is refused again minutes later; the tables that loaded are published below.
             context.log.warning(f"{job_id}: not every object loaded clean; this run ends failed and is not retried")
             collect_lane.no_run_retry(context)
@@ -1393,7 +1394,7 @@ def contract_definitions(job_id, lane, platform, declaration):
                  if changed_in(event := context.instance.get_latest_materialization_event(table_key(table)), root)}
         if not loads:
             context.log.info(f"{job_id}: no table changed in this run; its contract checks are skipped")
-            yield from in_selection(clean, context)
+            yield from in_selection(said, context)
             return
         parameters = boto3.client("ssm", region_name=platform["region"])
         accounts = row_accounts(context.instance, tables, root)
@@ -1440,7 +1441,7 @@ def contract_definitions(job_id, lane, platform, declaration):
         told = {alerts.REFUSED_CANDIDATE: MetadataValue.json(refusals)} if refusals else {}
         yield from in_selection([*(AssetCheckResult(
             asset_key=table_key(table), check_name=check, passed=passed, severity=AssetCheckSeverity(severity),
-            metadata={**metadata, **told}) for table, check, passed, severity, metadata in judged), *clean], context,
+            metadata={**metadata, **told}) for table, check, passed, severity, metadata in judged), *said], context,
             unjudged="the contract step gave no verdict of it")
         # A table the lane rebuilds was judged on its rebuild's branch (collect_lane.contract_checks): published when
         # none of the run's blocking checks refused, `main` left as it is otherwise.
