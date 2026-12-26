@@ -126,6 +126,9 @@ pub struct Release<'a> {
     pub changes: bool,
     /// What a removed row of changes that leaves its key out names the row it ends by (`spoken_for`).
     pub named_by: &'a [&'a str],
+    /// The whole release the changes are laid on before anything is compared ([`laid`]): the two are then one whole
+    /// release under the changes' identity. Without it the changes are compared with `main` alone.
+    pub laid_on: Option<&'a Release<'a>>,
 }
 
 /// What a compare append needs of the table it appends to: a lane's contract says it
@@ -408,6 +411,30 @@ fn spoken_for(
     ))
 }
 
+/// `copied`, changes, laid on the whole release `base`: every row of `base` but those the changes speak for, and the
+/// rows the changes leave standing, all of the release `identity`. The rows of `base` they end stay in `spoken_for`.
+fn laid(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    rule: &CompareRule,
+    named_by: &[&str],
+    (copied, identity): (&str, &str),
+    base: &str,
+) -> anyhow::Result<String> {
+    let (standing, ended) = spoken_for(stage, contract, rule, named_by, copied, base)?;
+    let same = rule
+        .key
+        .iter()
+        .map(|key| format!("b.{key} IS NOT DISTINCT FROM e.{key}"))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    Ok(format!(
+        "(SELECT * REPLACE ({} AS source_snapshot_id) FROM (SELECT b.* FROM {base} b ANTI JOIN {ended} e ON {same} \
+         UNION ALL SELECT * FROM {standing}))",
+        literal(identity)
+    ))
+}
+
 /// The rows of `relation` a release that holds `value` of `column` alone speaks for.
 fn within(relation: &str, column: &str, value: &str) -> String {
     format!(
@@ -583,6 +610,30 @@ pub async fn append_release(
         "the release copy of {table} changed after it was made"
     );
 
+    let copied = match release.laid_on {
+        Some(base) => {
+            let (copy, _) = release_copy(&stage, table_contract, base, &copies.join("base"))?;
+            let whole = release_relation(&copy)?;
+            report.release_rows += check_release(
+                &stage,
+                table_contract,
+                &whole,
+                base.identity,
+                base.expected_rows,
+            )?;
+            laid(
+                &stage,
+                table_contract,
+                &rule,
+                release.named_by,
+                (&copied, release.identity),
+                &whole,
+            )?
+        }
+        None => copied,
+    };
+    let changes = release.changes && release.laid_on.is_none();
+
     let main = match &head_rows {
         Some(rows) => with_contract_columns(stage.connection(), table_contract, rows.relation())?,
         // A table with no snapshot holds no row: every key of the release is new.
@@ -600,7 +651,7 @@ pub async fn append_release(
         }
         _ => main,
     };
-    let (copied, main) = if release.changes {
+    let (copied, main) = if changes {
         spoken_for(
             &stage,
             table_contract,
@@ -625,7 +676,7 @@ pub async fn append_release(
         .edition_column
         .map(|column| {
             // Changes may leave no row standing to read it from.
-            if release.changes && column == "source_snapshot_id" {
+            if changes && column == "source_snapshot_id" {
                 return Ok(release.identity.to_owned());
             }
             one_value(&stage, table_contract, &copied, column)
@@ -852,7 +903,7 @@ pub async fn append_release(
             .read_all(&read)
             .dropped_all(Reason::NEWER_EDITION_HELD, &read);
         account
-    } else if scope.is_some() || release.changes {
+    } else if scope.is_some() || changes {
         release_account(
             stage.connection(),
             table_contract,
@@ -886,6 +937,12 @@ pub async fn append_release(
         )?
     };
     let mut account = account;
+    if release.laid_on.is_some() {
+        let ended = rows_by_group(stage.connection(), "spoken_for", &account)?;
+        account
+            .read_all(&ended)
+            .dropped_all(Reason::DUPLICATE_KEY, &ended);
+    }
     account
         .unkept(release.unkept)
         .read_all(&folded)
@@ -949,8 +1006,8 @@ mod tests {
     use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 
     use super::{
-        fits, main_copy, newer_editions, one_value, release_copy, spoken_for, staged_name, within,
-        Release, COPY_MARKER,
+        fits, laid, main_copy, newer_editions, one_value, release_copy, spoken_for, staged_name,
+        within, Release, COPY_MARKER,
     };
     use crate::{
         duckdb_parquet_stage::DuckDbParquetStage,
@@ -1072,6 +1129,107 @@ mod tests {
         assert_eq!(newer("2098", "p:20980531")?, ["p:20981231"]);
         // A file of two years says for neither which lots it lacks.
         assert!(one_value(&stage, contract, "main_rows", scope).is_err());
+        Ok(())
+    }
+
+    /// A vintage, the changes after it, then both again under new code: every row is the new code's afterwards, whether a
+    /// change named it or not, and a change or a row the new code refuses leaves nothing of the old code's behind.
+    #[test]
+    fn a_table_its_changes_were_laid_on_is_made_again_whole_by_new_code() -> anyhow::Result<()> {
+        const VINTAGE: &str = "synthetic:20990101";
+        const CHANGED: &str = "synthetic:20990101n20990105n00005";
+        let work = tempfile::tempdir()?;
+        let stage = DuckDbParquetStage::open(work.path())?;
+        let (contract, rule) = fits("silver.juso_road_address", &["road_name".to_owned()])?;
+        let removal = crate::silver_changes::removal_column(contract).context("keeps markers")?;
+        let table = |name: &str, identity: &str, rows: &str| {
+            stage.connection().execute_batch(&format!(
+                "CREATE TABLE {name} AS SELECT road_address_management_no, 'p' AS pnu, '99999' AS sigungu_code, \
+                 '9999901' AS road_code, road_name, false AS underground, \
+                 CAST(1 AS INTEGER) AS building_main_no, CAST(0 AS INTEGER) AS building_sub_no, \
+                 'r' AS source_record_id, '{identity}' AS source_snapshot_id, \
+                 TIMESTAMPTZ '2099-01-01 00:00:00+00' AS ingested_at_utc, {removal} \
+                 FROM (VALUES {rows}) t(road_address_management_no, road_name, {removal})"
+            ))
+        };
+        table(
+            "old_vintage",
+            VINTAGE,
+            "('a', 'old', NULL), ('b', 'old', NULL), ('c', 'old', NULL), ('e', 'old', NULL), ('f', 'old', NULL)",
+        )?;
+        table(
+            "old_changes",
+            CHANGED,
+            "('b', 'old, changed', NULL), ('c', '-', 'removed'), ('d', 'old, changed', NULL), \
+             ('e', 'old, changed', NULL), ('f', 'old, changed', NULL)",
+        )?;
+        table(
+            "new_vintage",
+            VINTAGE,
+            "('a', 'new', NULL), ('b', 'new', NULL), ('c', 'new', NULL), ('e', 'new', NULL)",
+        )?;
+        table(
+            "new_changes",
+            CHANGED,
+            "('b', 'new, changed', NULL), ('c', '-', 'removed'), ('d', 'new, changed', NULL)",
+        )?;
+        stage
+            .connection()
+            .execute_batch("CREATE TABLE history AS SELECT * FROM old_vintage WITH NO DATA")?;
+        let current = contract
+            .current_row_latest()
+            .context("a newest row per key")?
+            .current_rows_sql(
+                "history",
+                &["road_address_management_no", "road_name"],
+                "TRUE",
+            );
+        let append = |release: &str, main: &str, identity: &str, run: i64| -> anyhow::Result<()> {
+            let newer = newer_editions(
+                &stage,
+                contract,
+                "history",
+                ("source_snapshot_id", identity),
+                &std::collections::BTreeSet::new(),
+            )?;
+            anyhow::ensure!(newer.is_empty(), "{identity} is older than {newer:?}");
+            let stamp = Stamp {
+                source_snapshot_id: identity,
+                edition: Some(identity),
+                run_at: chrono::DateTime::from_timestamp(run, 0).context("an instant")?,
+            };
+            compare_bucket(&stage, contract, &rule, release, main, "TRUE", stamp)?;
+            Ok(stage
+                .connection()
+                .execute_batch("INSERT INTO history SELECT * FROM rc_changes")?)
+        };
+        append("old_vintage", "history", VINTAGE, 1)?;
+        let (standing, spoken) =
+            spoken_for(&stage, contract, &rule, &[], "old_changes", "history")?;
+        append(&standing, &spoken, CHANGED, 2)?;
+        let release = laid(
+            &stage,
+            contract,
+            &rule,
+            &[],
+            ("new_changes", CHANGED),
+            "new_vintage",
+        )?;
+        assert_eq!(
+            one_value(&stage, contract, &release, "source_snapshot_id")?,
+            CHANGED
+        );
+        append(&release, "history", CHANGED, 3)?;
+        let now = stage
+            .connection()
+            .prepare(&format!("SELECT * FROM ({current}) ORDER BY 1"))?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<Vec<(String, String)>, _>>()?;
+        let is = now.iter().map(|(key, name)| format!("{key}: {name}"));
+        assert_eq!(
+            is.collect::<Vec<_>>(),
+            ["a: new", "b: new, changed", "d: new, changed", "e: new"]
+        );
         Ok(())
     }
 
@@ -1231,6 +1389,7 @@ mod tests {
             rebuild: None,
             changes: false,
             named_by: &[],
+            laid_on: None,
         };
         let directory = work.join("release-copy");
         write("e1")?;

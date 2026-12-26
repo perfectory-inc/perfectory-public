@@ -1158,6 +1158,37 @@ fn the_daily_changes_a_table_lacks_are_read_in_order_through_any_day_not_before_
     Ok(())
 }
 
+/// A national file of every 시도 is named by its month, and its days of changes after it, however many files they are.
+#[test]
+fn the_months_national_file_and_its_days_are_named_in_order() -> anyhow::Result<()> {
+    let contract = Lane::named("juso-road-address").contract()?;
+    let rule = contract.land.as_ref().context("a land rule")?;
+    let slug = rule.changes_source.as_deref().context("daily changes")?;
+    let days = [
+        ledger(slug, "ffff", 1, None)?,
+        ledger(slug, "0000", 2, None)?,
+    ];
+    let releases = land::change_releases("20991130", &days, &BTreeSet::new(), None)?;
+    let newest = releases.last().context("a release of both days")?;
+    assert_eq!(newest.objects.len(), 2);
+    let named = newest.source_snapshot_id(rule)?;
+    let label = &rule.snapshot_label;
+    assert_eq!(named, format!("{label}:20991130n20991202n00002"));
+    let month = land::LandRelease {
+        vintage: "20991130".to_owned(),
+        objects: vec![(
+            "national".to_owned(),
+            ledger(&rule.source, "ffff", 9, None)?,
+        )],
+        skipped_incomplete: Vec::new(),
+        superseded: Vec::new(),
+        changes: Vec::new(),
+    };
+    assert!(month.source_snapshot_id(rule)? < named);
+    assert!(named < format!("{label}:20991231"));
+    Ok(())
+}
+
 #[test]
 fn an_export_summary_says_its_rows_or_that_the_handoff_was_there() -> anyhow::Result<()> {
     let id = "vworldkr-land-individual-price:20991231";
