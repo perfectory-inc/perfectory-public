@@ -35,7 +35,7 @@ use crate::silver_load_lane::{contract, head};
 /// The versions of the reader's rules, one for each of [`KINDS`] (`document_text/area_table.py` with
 /// `area_run.py`, and `facts.py`): raised with them, it reads every complex again, once the
 /// intelligence contract's hand check names it (`stated_kinds`).
-pub(crate) const CODE_VERSION: &str = "land-use-area.v3+invited-industry.v1";
+pub(crate) const CODE_VERSION: &str = "land-use-area.v3+invited-industry.v2";
 /// What is read of a complex, by its name in the contract and in the document.
 const KINDS: [&str; 2] = ["land_use_area", "invited_industry"];
 
