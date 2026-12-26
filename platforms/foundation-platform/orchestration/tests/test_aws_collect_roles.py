@@ -99,17 +99,20 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         self.assertNotIn("aws_lambda_function.r2_vend.arn", references(body("data.aws_iam_policy_document.lane")),
                          "the unqualified function would serve any lane")
 
-    def test_a_lane_reads_one_database_role_the_runtime_s_unless_it_publishes(self) -> None:
+    def test_a_lane_reads_one_database_role_the_runtime_s_unless_the_contract_names_its_own(self) -> None:
         # W135: the tile lanes connect as the publisher, which alone may write the
         # publication revisions, and so do the map-edit folds, which read the publication ledger for the
-        # release each edit was saved over; every other lane as the runtime role. The choice is the contract's lane
-        # `database`.
-        chosen = aws_stack.stack()["locals"]["lane_database_secret"]
-        self.assertIn('try(lane.database, "runtime") == "publisher"', chosen)
-        self.assertEqual(sorted(re.findall(r"aws_secretsmanager_secret\.(\w+)\.arn", chosen)),
-                         ["foundation_publisher", "foundation_runtime"])
+        # release each edit was saved over; the two that write members' or listings' tables each as its own; every other
+        # lane as the runtime role. The choice is the contract's lane `database`.
+        local = aws_stack.stack()["locals"]
+        self.assertIn('local.lane_database_secrets[try(lane.database, "runtime")]', local["lane_database_secret"])
+        self.assertEqual({role: re.search(r"aws_secretsmanager_secret\.foundation_(\w+)\.arn", secret).group(1)
+                          for role, secret in local["lane_database_secrets"].items()},
+                         {role: role for role in ("runtime", "publisher", "listing_import", "broker_roster")})
         lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
-        self.assertEqual({lane.get("database", "runtime") for lane in lanes.values()} - {"runtime", "publisher"}, set())
+        self.assertEqual({job_id: lane["database"] for job_id, lane in lanes.items()
+                          if lane.get("database", "publisher") != "publisher"},
+                         {"gongzzang_listing_import": "listing_import", "real_estate_broker_lookup_load": "broker_roster"})
         self.assertEqual({job_id for job_id, lane in lanes.items() if lane.get("database") == "publisher"},
                          {job_id for job_id, lane in lanes.items() if "tiles" in lane or (
                              lane["command"] == "run-map-edit-fold" and lane["environment"]["STEP"] == "ledger")})

@@ -129,7 +129,7 @@ def secrets_for(*placed):
     foundation = CONTRACT["database"]["foundation"]
     values = {foundation[f"{role}_secret"]: json.dumps({"username": role, "password": "p@ss", "host": "h", "port": 5432,
                                                         "dbname": "foundation"})
-              for role in ("runtime", "publisher")}
+              for role in ("runtime", "publisher", "listing_import", "broker_roster")}
     for name in placed:
         values[f"{CONTRACT['tags']['project']}/source/{CONTRACT['collect']['source_secrets'][name]}"] = "a-key"
     return Secrets(values)

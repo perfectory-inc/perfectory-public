@@ -83,8 +83,14 @@ locals {
   basin_on        = contains(["live", "retiring"], try(jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.r2_data_catalog.status, "retired"))
   basin_parameter = "/${local.lakekeeper_name}/basin/served_tables"
   # The database role each lane's runs connect as (the contract's lane `database`, collect_lane.database_url): the
-  # runtime role, or the publisher for a lane that publishes tile releases.
-  lane_database_secret = { for id, lane in local.collect.lanes : id => try(lane.database, "runtime") == "publisher" ? data.aws_secretsmanager_secret.foundation_publisher.arn : data.aws_secretsmanager_secret.foundation_runtime.arn }
+  # runtime role, the publisher for a lane that publishes tile releases, or the lane's own.
+  lane_database_secrets = {
+    runtime        = data.aws_secretsmanager_secret.foundation_runtime.arn
+    publisher      = data.aws_secretsmanager_secret.foundation_publisher.arn
+    listing_import = data.aws_secretsmanager_secret.foundation_listing_import.arn
+    broker_roster  = data.aws_secretsmanager_secret.foundation_broker_roster.arn
+  }
+  lane_database_secret = { for id, lane in local.collect.lanes : id => local.lane_database_secrets[try(lane.database, "runtime")] }
   # Source key slots, each with the lanes whose commands read it (contract collect.source_secrets).
   source_secrets = { for name, slot in local.collect.source_secrets : name => {
     slot  = slot

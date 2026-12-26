@@ -266,6 +266,26 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_listing_holder;
 
+-- The old Gongzzang listings' import (one-off: 옛 공짱 매물 이전 완료): a listing's version and the row that says what it is now.
+GRANT USAGE ON SCHEMA listing TO foundation_listing_import;
+GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_import;
+GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing TO foundation_listing_import;
+
+-- The broker roster's load: it reads the current rows, retires a changed office's and appends the new, notes a district a
+-- file leaves much of out, and says once where an address a claim or a paper gives is, reading the address alone.
+GRANT USAGE ON SCHEMA member TO foundation_broker_roster;
+GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member,
+    member.real_estate_broker_lookup_load TO foundation_broker_roster;
+GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_broker_roster;
+GRANT SELECT, INSERT ON TABLE member.roster_gap TO foundation_broker_roster;
+GRANT SELECT (claim_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)
+    ON TABLE member.claim TO foundation_broker_roster;
+GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)
+    ON TABLE member.document_reading TO foundation_broker_roster;
+
+-- The by-parcel bake asks which parcel each listing out or under review stands on, and reads no listing.
+GRANT SELECT ON TABLE listing.parcel_number TO foundation_api;
+
 -- The monthly restore check logs in to the restored copy as the instance's master login and reads the canary member's
 -- sealed contact through member.canary_contact() (SECURITY DEFINER, the canary's row alone), nothing else of the store.
 GRANT USAGE ON SCHEMA member TO platform_admin;
@@ -282,3 +302,16 @@ REVOKE EXECUTE ON FUNCTION
 REVOKE USAGE ON SCHEMA audit FROM foundation_listing, foundation_listing_eraser, foundation_member,
     foundation_member_erase, foundation_member_import;
 GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audit_importer;
+
+-- 권한을 확인하는 조회.
+\pset format unaligned
+SELECT 'member' AS kind, member::regrole, roleid::regrole AS of, inherit_option, set_option FROM pg_auth_members ORDER BY 2, 3;
+SELECT 'right' AS kind, on_what, name, grantee::regrole, string_agg(DISTINCT privilege_type, ',' ORDER BY privilege_type) AS held
+FROM (SELECT 'table' AS on_what, c.oid::regclass::text AS name, a.* FROM pg_class c, aclexplode(c.relacl) a
+          WHERE c.relnamespace::regnamespace::text IN ('catalog', 'listing', 'member')
+      UNION ALL SELECT 'column', c.oid::regclass || '.' || t.attname, a.* FROM pg_class c JOIN pg_attribute t ON t.attrelid = c.oid, aclexplode(t.attacl) a
+          WHERE c.relnamespace::regnamespace::text IN ('catalog', 'listing', 'member')
+      UNION ALL SELECT 'schema', n.nspname, a.* FROM pg_namespace n, aclexplode(n.nspacl) a
+          WHERE n.nspname IN ('catalog', 'listing', 'member')) held
+WHERE grantee <> 0 AND grantee <> 'foundation_migrator'::regrole
+GROUP BY on_what, name, grantee ORDER BY grantee::regrole::text, on_what, name;

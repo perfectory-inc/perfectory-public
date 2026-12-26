@@ -196,16 +196,15 @@ fn contract_of(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
         .with_context(|| format!("no lakehouse contract for {table}"))
 }
 
+pub(crate) const LISTED_NUMBERS: &str = "SELECT listing_id::text, pnu FROM listing.parcel_number";
+
 /// The listings on sale or under review, each with its number.
 async fn listed_numbers() -> anyhow::Result<Vec<(String, String)>> {
     let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
-    sqlx::query_as(
-        "SELECT listing_id::text, body #>> '{parcels,0,pnu}' FROM listing.listing \
-         WHERE (publication = 'published' OR revision = 'in_review') AND body #>> '{parcels,0,pnu}' IS NOT NULL",
-    )
-    .fetch_all(&pool)
-    .await
-    .context("cannot read the numbers listings stand on")
+    sqlx::query_as(LISTED_NUMBERS)
+        .fetch_all(&pool)
+        .await
+        .context("cannot read the numbers listings stand on")
 }
 
 /// Compares the bundle the environment names and writes what it found to `SUMMARY`.

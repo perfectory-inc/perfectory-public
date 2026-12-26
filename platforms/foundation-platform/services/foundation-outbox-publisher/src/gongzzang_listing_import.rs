@@ -772,6 +772,51 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+    async fn a_listing_is_written_twice_and_read_back_by_the_imports_own_login(
+    ) -> foundation_disposable_database::TestResult {
+        use foundation_disposable_database::{login, run_in_production_database};
+        run_in_production_database("listing_import", |admin| async move {
+            let pool = login(&admin, "foundation_listing_import").await?;
+            let contract = Contract::load()?;
+            let old = Import::declared()?
+                .to_contract(old())?
+                .context("published")?;
+            let write = Write {
+                action: "import",
+                actor: None,
+                member: None,
+                written_as: "system",
+                reason: None,
+                beside: None,
+            };
+            for version in 1..=2 {
+                assert!(!a_members(&pool, old.listing_id).await?);
+                let mut tx = pool.begin().await?;
+                let before = load_to_write(&mut tx, old.listing_id).await?;
+                let fields = as_written(old.fields.clone(), before.as_ref()).await;
+                let now = listed(&old, fields.clone(), before.as_ref(), &contract);
+                commit_in(&mut tx, &contract, before.as_ref(), &now, None, &write).await?;
+                tx.commit().await?;
+                let served = load(&mut *pool.acquire().await?, old.listing_id)
+                    .await?
+                    .context("written")?;
+                assert_eq!((served.version, served.standing), (version, fields));
+            }
+            let stands_on: Vec<(String, String)> =
+                sqlx::query_as(crate::parcel_number_gate::LISTED_NUMBERS)
+                    .fetch_all(&login(&admin, "foundation_api").await?)
+                    .await?;
+            assert_eq!(
+                stands_on,
+                [(old.listing_id.to_string(), "9999910100100010000".to_owned())]
+            );
+            Ok(())
+        })
+        .await
+    }
+
     #[test]
     fn served_and_written_differ_by_field() {
         let said = |tag: &str| Fields::from_iter([("tags".to_owned(), json!([tag]))]);
