@@ -17,7 +17,7 @@ command holds no pool and no loop over editions (W144: the land lanes' regions p
 A code change of the lane (code_change.py) goes the same way: under the owner's approval the editions step is given the
 new code version, so it lists what that version owes, those export again and the tables commit them. The approved plan
 asks for the three in turn (approved_rebuilds.stages) and a hand run launches them one by one (prod_check launch-run). A
-handoff and an export's record are the code version's that made them (silver_refresh lane.rs `under`, export_version):
+handoff and an export's record are the code version's that made them (silver_refresh lane.rs `under`, lanes.lane_code_version):
 neither an export nor a commit takes another version's, though it lives a week in the work store.
 """
 
@@ -117,7 +117,7 @@ def exported(instance, job_id, version):
 
 
 def commit_environment(instance, job_id, lane, version):
-    """The lane run's step: `commit` of the editions exported at `version` (export_version), for a lane by edition;
+    """The lane run's step: `commit` of the editions exported at `version` (lanes.lane_code_version), for a lane by edition;
     nothing for another lane."""
     if not by_edition(lane):
         return {}
@@ -128,25 +128,16 @@ def export_condition():
     """A new partition exports (on_missing); a failed one again when its editions are listed again (the lane's inputs
     changed), never on a clock: a passing failure was retried in its run (step_failure), and one that would meet the
     same stop must not run every quarter hour (W145). A change of the exports' code version (a declared rebuild of the
-    lane's table, export_version) exports nothing by itself: every edition again is a national run, which a person
+    lane's table, lanes.lane_code_version) exports nothing by itself: every edition again is a national run, which a person
     starts with the owner's approval (owner 2026-12-17, definitions.APPROVED_TAG)."""
     retry = (AutomationCondition.execution_failed() & AutomationCondition.any_deps_updated()
              & ~AutomationCondition.in_progress()).with_label("failed_and_listed_again")
     return (AutomationCondition.on_missing() | retry).with_label("new_or_failed_listed_again")
 
 
-def export_version(tables, rebuilds, code_version):
-    """The exports' code version: the lane's own, which names the handoffs its command writes and reads
-    (collect_lane.CODE_VERSION_ENV), and the declared rebuilds of its tables (collect_lane.rebuilds), so a table made
-    again, empty, has every edition exported again for its replay. Its change alone exports nothing
-    (export_condition)."""
-    return digest(["editions", code_version, *sorted(filter(None, (rebuilds.get(table) for table in tables)))])
-
-
-def definitions(job_id, lane, platform, job_list, deps, versions, rebuild, started, launcher, retry_policy):
+def definitions(job_id, lane, platform, job_list, deps, version, rebuild, started, launcher, retry_policy):
     """The editions and exports assets of lane `job_id`, their automation sensor and their jobs, in their order. `deps` are the lane's
-    inputs; `versions` (editions, exports) their code versions: the editions' is its tables' (a table made again lists
-    every edition again), the exports' export_version; `rebuild(context)` the environment of the code version an
+    inputs; `version` their code version, its tables' (lanes.lane_code_version); `rebuild(context)` the environment of the code version an
     approved run rebuilds under ({} for any other); `started` the editions' condition (definitions.start_condition);
     `launcher(context, key)` the Pipes launcher of a step (definitions.pipes_launcher), `retry_policy` every lane
     step's."""
@@ -169,7 +160,7 @@ def definitions(job_id, lane, platform, job_list, deps, versions, rebuild, start
             # run as a collector's does, unless it would meet the same stop (collect_lane.retried_in_run, W145).
             raise collect_lane.step_failure(context, job_id, key.path[-1], error, load=False) from None
 
-    @asset(key=owed_key, group_name=group, deps=deps, code_version=versions[0], retry_policy=retry_policy,
+    @asset(key=owed_key, group_name=group, deps=deps, code_version=version, retry_policy=retry_policy,
            automation_condition=started, kinds={"iceberg"},
            description=f"The editions {job_id}'s table lacks, oldest first: each a partition of its exports.")
     def editions(context):
@@ -185,7 +176,7 @@ def definitions(job_id, lane, platform, job_list, deps, versions, rebuild, start
         return MaterializeResult(data_version=DataVersion(digest(owed)),
                                  metadata={EDITIONS: owed, "added": added, "outcome": answer["outcome"]})
 
-    @asset(key=export_key, group_name=group, partitions_def=parts, deps=[owed_key], code_version=versions[1],
+    @asset(key=export_key, group_name=group, partitions_def=parts, deps=[owed_key], code_version=version,
            retry_policy=retry_policy, automation_condition=export_condition(), kinds={"parquet"},
            description=f"One edition of {job_id} exported to the work store, in its own task.")
     def exports(context):

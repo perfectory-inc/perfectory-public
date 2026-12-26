@@ -73,7 +73,7 @@ def jobs(job_id, lane, instance, alone):
 
     if edition_lane.by_edition(lane) and not alone:
         yield edition_lane.stage_job(job_id, edition_lane.EDITIONS), None
-        version = lanes.export_version(job_id, lane, collect_lane.lakekeeper_declaration())
+        version = lanes.lane_code_version(job_id, lane, collect_lane.lakekeeper_declaration())
         for edition in edition_lane.unexported(instance, job_id, version):
             yield edition_lane.stage_job(job_id, edition_lane.EXPORTS), edition
     yield lanes.lane_job_name(job_id), None

@@ -72,7 +72,7 @@ class ALaneByEdition(unittest.TestCase):
 
     def test_a_commit_takes_only_the_owed_editions_exported_at_the_exports_version(self):
         instance = dagster.DagsterInstance.ephemeral()
-        version = self.module.export_version(JOB_ID, self.lane, self.declaration)
+        version = self.module.lane_code_version(JOB_ID, self.lane, self.declaration)
         tag = self.edition_lane.CODE_VERSION_TAG
         owed = ["20990101", "20990201", "20990301"]
         instance.report_runless_asset_event(dagster.AssetMaterialization(
@@ -124,12 +124,16 @@ class ALaneByEdition(unittest.TestCase):
     def test_a_rebuild_moves_the_exports_version_and_exports_nothing_by_itself(self):
         # Owner 2026-12-17: every edition again is a national run, which a person starts with the approval.
         self.assertEqual(self.edition_lane.export_condition().get_label(), "new_or_failed_listed_again")
-        tables = ["silver.land_use_plan"]
-        before = self.edition_lane.export_version(tables, {}, "v1")
-        self.assertEqual(before, self.edition_lane.export_version(tables, {"silver.other": "r1"}, "v1"))
-        self.assertNotEqual(before, self.edition_lane.export_version(tables, {"silver.land_use_plan": "r1"}, "v1"))
+        def version(rebuilds, code):
+            with mock.patch.object(self.collect_lane, "rebuilds", return_value=rebuilds), \
+                    mock.patch.object(self.collect_lane.code_versions, "of", return_value=code):
+                return self.module.lane_code_version(JOB_ID, self.lane, self.declaration)
+
+        before = version({}, "v1")
+        self.assertEqual(before, version({"silver.other": "r1"}, "v1"))
+        self.assertNotEqual(before, version({self.declaration["lanes"][JOB_ID]["write"][0]: "r1"}, "v1"))
         # Nor is what one code version exported another's: a commit waits for the edition's export under its own.
-        self.assertNotEqual(before, self.edition_lane.export_version(tables, {}, "v2"))
+        self.assertNotEqual(before, version({}, "v2"))
 
     def run_step(self, key, summary, partition=None, instance=None, rebuild=None):
         """Materializes the lane's `key` with the command's report `summary`; the environment it ran with."""
@@ -143,7 +147,7 @@ class ALaneByEdition(unittest.TestCase):
             return launch
 
         assets, _, _ = self.edition_lane.definitions(
-            JOB_ID, self.lane, CONTRACT, None, [], (None, None), lambda context: rebuild or {},
+            JOB_ID, self.lane, CONTRACT, None, [], None, lambda context: rebuild or {},
             dagster.AutomationCondition.eager(), launcher, None)
         if partition is not None:
             instance.add_dynamic_partitions(f"{JOB_ID}_editions", [partition])
