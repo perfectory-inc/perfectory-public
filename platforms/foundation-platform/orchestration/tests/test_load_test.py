@@ -168,7 +168,7 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         # The first member signs in twice, with a sign-out between.
         self.assertEqual(gongzzang["setup_requests"],
                          1 + gongzzang["setup_sign_in_requests"] * (members + 1) + gongzzang["setup_sign_out_requests"]
-                         + gongzzang["setup_listing_requests"])
+                         + gongzzang["setup_listing_requests"] + gongzzang["setup_talk_requests"])
         # The refusal the run looks for is the listing service's own word for it.
         listing_api = (PLATFORM / "services" / "foundation-listing-api" / "src" / "refusal.rs").read_text(encoding="utf-8")
         self.assertIn(f'"{gongzzang["new_listing_refusal"]}"', listing_api)

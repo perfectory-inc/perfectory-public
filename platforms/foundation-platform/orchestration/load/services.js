@@ -52,6 +52,10 @@ const PHOTO = encoding.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAA
 const STANDING = "/api/platform/v1/me/standing";
 // A business nobody represents.
 const NO_BUSINESS = "00000000-0000-7000-8000-000000000000";
+// A conversation nobody has.
+const NO_TALK = NO_BUSINESS;
+// What a load member keeps to send again, the same each run.
+const KEPT = JSON.stringify({ texts: ["합성 회원이 자주 쓰는 말"] });
 
 const stageEnds = endsOf(scenario);
 const stepOk = new Rate("step_ok");
@@ -181,6 +185,7 @@ export function setup() {
     signOutMember(signInMember(first, answers));
     data.sessions = gongzzang.members.map((member) => signInMember(member, answers));
     listAsMember(data.sessions[0]);
+    talkAsMember(data.sessions[0]);
   }
   data.started_ms = Date.now();
   return data;
@@ -328,6 +333,24 @@ function listAsMember(cookies) {
     headers, jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: "setup new listing" }, responseCallback: http.expectedStatuses(403),
   });
   if (refused.status !== 403 || JSON.parse(refused.body).code !== flow.new_listing_refusal) throw new Error("a new listing answered " + refused.status + ", not that its member has no seat in the business");
+}
+
+// What a member's conversations stand on, with nobody written to: the words kept to send again are read back as kept, the
+// conversations are listed and searched, and one nobody has is not found.
+function talkAsMember(cookies) {
+  const headers = Object.assign({ "Content-Type": "application/json", Cookie: cookies, Origin: gongzzang.site }, siteHeaders);
+  const jar = new http.CookieJar();
+  const kept = gongzzang.site + flow.member_saved_replies;
+  const talks = gongzzang.site + flow.member_talks;
+  signInStep("PUT", kept, KEPT, headers, jar, "setup saved replies");
+  const read = signInStep("GET", kept, null, headers, jar, "setup saved replies read").body;
+  if (JSON.stringify(JSON.parse(read)) !== KEPT) throw new Error("the saved replies do not read as they were kept");
+  signInStep("GET", talks, null, headers, jar, "setup conversations");
+  signInStep("GET", talks + "?q=" + encodeURIComponent("합성"), null, headers, jar, "setup conversations found");
+  const none = http.get(talks + "/" + NO_TALK, {
+    headers, jar, redirects: 0, tags: { kind: "setup", name: "setup no conversation" }, responseCallback: http.expectedStatuses(404),
+  });
+  if (none.status !== 404) throw new Error("a conversation nobody has answered " + none.status + ", not 404");
 }
 
 export function member_read() {
