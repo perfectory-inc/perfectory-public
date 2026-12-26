@@ -184,7 +184,7 @@ it("sets one price large, and says a year's only when it is picked on the chart"
   expect(screen.getByText("364만원 · 건물 3.3㎡당 661만원 · 거래 19건")).toBeVisible();
 });
 
-it("says which zoning the price of a 동's land is of, and what it leaves out", async () => {
+it("opens on the zoning of the price on the map, though another sold more in three years", async () => {
   const land = (zone?: string) => ({ zone, deal_count: 19, whole_price: PRICE, unit_price: NONE });
   vi.stubGlobal("fetch", async (address: URL | string) => {
     const { pathname, searchParams } = new URL(String(address));
@@ -204,14 +204,14 @@ it("says which zoning the price of a 동's land is of, and what it leaves out", 
     const answer = regions("land", 24);
     return Response.json({
       ...answer,
-      regions: answer.regions.map((one) => ({ ...one, zone: "green" })),
+      regions: answer.regions.map((one) => ({ ...one, zone: "industrial" })),
     });
   });
   useMapStore.setState({
     layers: { deals: { kinds: ["land"], per: "total", since: "all" }, zones: [] },
   });
   show(<TownPanel id={TOWN} />);
-  expect(await screen.findByText("녹지지역 땅 3.3㎡당 · 최근 1년 가운데 값")).toBeVisible();
+  expect(await screen.findByText("공업지역 땅 3.3㎡당 · 최근 1년 가운데 값")).toBeVisible();
   expect(screen.getByText(/다른 용도지역과 지분 거래/)).toBeVisible();
 });
 
