@@ -1069,18 +1069,18 @@ fn the_daily_changes_a_table_lacks_are_read_in_order_through_any_day_not_before_
             checksum_sha256: "c".repeat(64),
         })
     };
-    // Landed in any order; the last day of November is the base's own.
+    // Landed in any order; the first is more than two weeks before the vintage, which holds it.
     let mut files = [5, 1, 3, 2]
         .into_iter()
         .map(file)
         .collect::<anyhow::Result<Vec<_>>>()?;
-    files[0].snapshot_date = NaiveDate::from_ymd_opt(2099, 11, 30).context("valid day")?;
-    let read = |held: &[usize]| {
+    files[0].snapshot_date = NaiveDate::from_ymd_opt(2099, 11, 16).context("valid day")?;
+    let on = |vintage: &str, held: &[usize]| -> anyhow::Result<Vec<_>> {
         let ingested = held
             .iter()
-            .map(|index| files[*index].object_key.clone())
+            .map(|index| format!("{}#20991201", files[*index].object_key))
             .collect();
-        land::change_releases("20991201", &files, &ingested, None)
+        Ok(land::change_releases(vintage, &files, &ingested, None)?
             .iter()
             .map(|release| {
                 let day = |file: &LedgerObject| file.snapshot_date.format("%d").to_string();
@@ -1090,26 +1090,43 @@ fn the_daily_changes_a_table_lacks_are_read_in_order_through_any_day_not_before_
                     release.changes.iter().map(day).collect(),
                 )
             })
-            .collect::<Vec<(String, Vec<String>, Vec<String>)>>()
+            .collect::<Vec<(String, Vec<String>, Vec<String>)>>())
     };
+    let read = |held: &[usize]| on("20991201", held);
     let days = |days: &[&str]| days.iter().map(|day| (*day).to_owned()).collect::<Vec<_>>();
     let release = |vintage: &str, lacks: &[&str], reads: &[&str]| {
         (vintage.to_owned(), days(lacks), days(reads))
     };
     assert_eq!(
-        read(&[]),
+        read(&[])?,
         [
-            release("20991201n00001", &["01"], &["01"]),
-            release("20991202n00002", &["01", "02"], &["01", "02"]),
-            release("20991203n00003", &["01", "02", "03"], &["01", "02", "03"]),
+            release("20991201n20991201n00001", &["01"], &["01"]),
+            release("20991201n20991202n00002", &["01", "02"], &["01", "02"]),
+            release(
+                "20991201n20991203n00003",
+                &["01", "02", "03"],
+                &["01", "02", "03"]
+            ),
         ]
     );
     // Day 2 landed after day 3 was loaded: day 3 is read again after it, and only day 2 is newly recorded.
     assert_eq!(
-        read(&[1, 2]),
-        [release("20991203n00003", &["02"], &["02", "03"])]
+        read(&[1, 2])?,
+        [release("20991201n20991203n00003", &["02"], &["02", "03"])]
     );
-    assert!(read(&[1, 2, 3]).is_empty());
+    assert!(read(&[1, 2, 3])?.is_empty());
+    // The next vintage, loaded over them, is after every one of their names, and their days are laid on it again.
+    assert_eq!(
+        on("20991202", &[1, 2, 3])?.last(),
+        Some(&release(
+            "20991202n20991203n00003",
+            &["01", "02", "03"],
+            &["01", "02", "03"]
+        ))
+    );
+    assert!(read(&[])?
+        .iter()
+        .all(|(name, ..)| name.as_str() < "20991202"));
     Ok(())
 }
 

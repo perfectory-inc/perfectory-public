@@ -427,7 +427,7 @@ async fn refresh_land(
                 changes,
                 &ingested,
                 runtime.rebuild.as_deref(),
-            );
+            )?;
             releases.extend(changes_of_step(owed, step));
         }
     }
