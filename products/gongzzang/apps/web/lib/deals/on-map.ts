@@ -136,17 +136,22 @@ type Region = DealRegions["regions"][number];
  * 통째와 호실 가운데 거래가 많은 쪽의 가운데 값. 둘을 섞지 않고, 다섯 건이 안 되면 없다. 토지의 값은 거래가
  * 가장 많은 용도지역 하나의 것이고, 그 이름 없이는 말하지 않는다: 용도지역마다 몇 배씩 다르다.
  */
-export function priceOfRegion(kind: DealKind, { whole_price, unit_price, zone }: Region) {
+export function priceOfRegion(kind: DealKind, region: Region) {
+  const { whole_price, whole_price_by_building, unit_price, zone } = region;
   if (kind === "land" && !zone) return undefined;
   const [most] = [whole_price, unit_price]
     .filter((price) => price.median_10k_krw_per_m2 != null)
     .sort((one, other) => other.deal_count - one.deal_count);
+  const whole = most === whole_price;
+  const built = whole ? whole_price_by_building.median_10k_krw_per_m2 : undefined;
   return (
     most && {
-      sold: most.basis === "building" ? ("unit" as const) : ("whole" as const),
+      sold: whole ? ("whole" as const) : ("unit" as const),
       value: perPyeong(most.median_10k_krw_per_m2 ?? 0),
       count: most.deal_count,
       ...(kind === "land" && zone && { zone }),
+      // 통째로 판 공장·상가는 같은 거래를 건물 넓이로 나눈 값도 함께 말한다.
+      ...(built != null && { byBuilding: perPyeong(built) }),
     }
   );
 }
