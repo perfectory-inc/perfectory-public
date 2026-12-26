@@ -35,7 +35,7 @@ const QUIET: Duration = Duration::from_secs(60);
 const ANSWERS: Duration = Duration::from_secs(10);
 /// How long after the store was lost it is looked for again.
 const LOOKS_AGAIN: Duration = Duration::from_secs(2);
-/// How many screens members have open at once, and one person has; one more is answered `503` and reads every few seconds
+/// How many screens members have open at once, and one person has; one more is answered `429` and reads every few seconds
 /// instead. 2000 took 34 MiB and a file each (a quarter of a CPU, axum 0.8.9).
 const OPEN_AT_ONCE: usize = 2000;
 const OPEN_BY_ONE: usize = 20;
@@ -236,7 +236,7 @@ fn heard(ear: Ear, listening: Listening) -> Sse<impl Stream<Item = Result<Event,
     operation_id = "myStream",
     responses(
         (status = 200, description = "신호들.", body = String, content_type = "text/event-stream"),
-        (status = 503, description = "이어진 화면이 너무 많거나 한 사람이 20개를 열었다(`too_many_screens`). 화면은 5초마다 읽는다."),
+        (status = 429, description = "이어진 화면이 너무 많거나 한 사람이 20개를 열었다(`too_many_screens`). 화면은 5초마다 읽는다."),
     )
 )]
 pub(crate) async fn mine(
@@ -264,7 +264,7 @@ pub(crate) async fn mine(
     operation_id = "staffStream",
     responses(
         (status = 200, description = "신호들.", body = String, content_type = "text/event-stream"),
-        (status = 503, description = "이어진 화면이 너무 많거나 한 사람이 20개를 열었다(`too_many_screens`). 화면은 5초마다 읽는다."),
+        (status = 429, description = "이어진 화면이 너무 많거나 한 사람이 20개를 열었다(`too_many_screens`). 화면은 5초마다 읽는다."),
     )
 )]
 pub(crate) async fn staff(
