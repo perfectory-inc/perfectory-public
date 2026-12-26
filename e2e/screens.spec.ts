@@ -62,6 +62,8 @@ test("화면의 파일을 못 받으면 어느 화면의 무엇인지 서버에 
       return send(to, line);
     };
   });
+  // Naver refuses the key of a test, which is another fault and may be told first: here its program never comes.
+  await page.route("https://oapi.map.naver.com/**", () => {});
   await page.goto("/listings");
   await expect(page.getByRole("heading").first()).toBeVisible();
   // As after a deployment that took this tab's files away.

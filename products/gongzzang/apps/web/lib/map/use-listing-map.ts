@@ -108,7 +108,8 @@ export function followMap(
   };
   // Not before the map first rests: until its drawing arrives it measures twice as wide and as high as it will show.
   const listener = naver.maps.Event.addListener(map, "idle", settled);
-  return () => naver.maps.Event.removeListener(listener);
+  // Naver empties `naver.maps` when it refuses the site.
+  return () => naver.maps?.Event.removeListener(listener);
 }
 
 type Drawing = MapboxGLLike & {
@@ -272,6 +273,7 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
       if (fault !== "map_failed") return;
       // Without a map the list is everywhere's, and a refused one, still there, no longer narrows it.
       for (const clean of cleanups.splice(0)) clean();
+      mapRef.current = null;
       useMapStore.setState({ box: null });
     };
     // The program asks Naver whether this site may use it after the map is made, and calls this when it may not.
