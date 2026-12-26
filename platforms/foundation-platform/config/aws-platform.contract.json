@@ -814,10 +814,13 @@
     },
     "screen_faults": {
       "event": "screen_fault",
-      "kinds": ["page_broken", "map_layers_missing"],
+      "alarms": {
+        "page_broken": ["page_broken"],
+        "map_broken": ["map_layers_missing", "map_failed"]
+      },
       "period_seconds": 300,
       "threshold": 5,
-      "reason": "What broke on a visitor's screen, which their browser alone knows (coordinator 2026-12-26: error.tsx wrote it to the browser's own console and nobody here ever saw one). The Gongzzang web writes one line of JSON a fault in its log, `event` this one and `kind` what broke; infra/aws gongzzang.tf counts the kinds named here, each with an alarm of its own: a page that gave way to the error screen, and a map whose listings, parcels and deals could not be drawn. The other kinds are only written: a map drawn as pictures on a machine without a graphics card is as it should be. Anyone can send such a line, so one alone alarms nobody: `threshold` of them within period_seconds do, to be set again from the counts after launch. At most 0.80 USD a month: two alarms at 0.10, two metrics at 0.30 billed only for the hours in which a line was counted."
+      "reason": "What broke on a visitor's screen, which their browser alone knows (coordinator 2026-12-26: error.tsx wrote it to the browser's own console and nobody here ever saw one). The Gongzzang web writes one line of JSON a fault in its log, `event` this one and `kind` what broke; infra/aws gongzzang.tf counts the kinds of each of `alarms`: a page that gave way to the error screen, and a map that did not come up at all or came up without its listings, parcels and deals. The other kinds are only written: a map drawn as pictures on a machine without a graphics card is as it should be. Anyone can send such a line, so one alone alarms nobody: `threshold` of them within period_seconds do, to be set again from the counts after launch. At most 0.80 USD a month: two alarms at 0.10, two metrics at 0.30 billed only for the hours in which a line was counted."
     },
     "route_reason": "Every alarm reaches Slack one way: CloudWatch's alarm state change event (its delivery to EventBridge is guaranteed, CloudWatch user guide, Alarm events and EventBridge), one EventBridge rule, one Chatbot custom notification with the alarm's name, states and time. No alarm has actions of its own. Its ALARM in CloudWatch's own format reached the topic (2026-12-22 03:38Z and 04:38Z, about 3,500 bytes each, no failed delivery) and never the channel, while every custom notification did: a tile outage was told to nobody. Its OK action would fire on every move into OK, also out of INSUFFICIENT_DATA, which every new or changed alarm starts in (2026-11-27: six near-limit alarms each sent an OK on creation), so only ALARM to OK is told. Chatbot does not render alarm events that come from EventBridge rules as they are (Amazon Q Developer in chat applications admin guide, related services), so the rule writes the notification.",
     "near_limit": {
