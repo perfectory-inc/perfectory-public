@@ -529,6 +529,11 @@ def aws_jobs_checked(root, documents, aws):
             raise DefinitionError(f"{job_id}: dagster_group must be one of {list(DAGSTER_GROUPS)}")
         if job["started_by"] not in STARTED_BY:
             raise DefinitionError(f"{job_id}: started_by must be one of {list(STARTED_BY)}")
+        outcome = job.get("expected_outcome") or {}
+        if job["started_by"] == "inputs" and not (outcome.get("changes_within_hours")
+                                                  or str(outcome.get("no_change_bound_reason") or "").strip()):
+            raise DefinitionError(f"{job_id}: a load states how long it may go unchanged (expected_outcome."
+                                  "changes_within_hours) or why no change is owed (no_change_bound_reason)")
         if job.get("commits", COMMITS_NOTHING) not in AWS_JOB_COMMITS:
             raise DefinitionError(f"{job_id}: an AWS-only job's commits is one of {list(AWS_JOB_COMMITS)} or absent")
         if "disk_max" in job:
