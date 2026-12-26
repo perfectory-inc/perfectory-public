@@ -6,6 +6,11 @@ import { staff } from "../../../../server/staff";
 
 /** The largest body relayed: a decision is a few hundred bytes. */
 const BODY_LIMIT = 64 * 1024;
+/** A photo is handed on as it comes, never held: a few at once would fill this server's memory. The most the member
+ * service takes, and how long one may take to come and be answered. */
+const PHOTO_LIMIT = 10 * 1024 * 1024;
+const PHOTO_WITHIN_MS = 60_000;
+const PHOTO = /^staff\/conversations\/[^/]+\/photos$/;
 const PASSED_IN = ["content-type", "if-match", "idempotency-key"];
 
 /** After these a person is signed out of every browser. Roles need no such thing: each request goes by what they are now. */
@@ -45,8 +50,9 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
   const path = nextUrl.pathname.slice(`/api/${api}/`.length);
   const address = addressOf(method, api, path);
   if (!address) return refuse(404, "콘솔에 없는 주소입니다.");
-  const body = method === "GET" ? null : await bodyOf(request);
-  if (body === undefined) return refuse(413, "보낸 내용이 너무 큽니다.");
+  const photo = method === "POST" && api === "member" && PHOTO.test(path);
+  const body = method === "GET" ? null : photo ? request.body : await bodyOf(request);
+  if (body === undefined || (photo && !(Number(request.headers.get("content-length") ?? Number.NaN) <= PHOTO_LIMIT))) return refuse(413, "보낸 내용이 너무 큽니다.");
 
   // Its connection ends with the browser's.
   const stop = new AbortController();
@@ -57,9 +63,11 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
     }
-    const slow = setTimeout(() => stop.abort(new Error("no answer began in time")), ANSWERS_WITHIN_MS);
+    const slow = setTimeout(() => stop.abort(new Error("no answer began in time")), photo ? PHOTO_WITHIN_MS : ANSWERS_WITHIN_MS);
     try {
-      return await fetch(address + nextUrl.search, { method, headers, body, redirect: "manual", signal: stop.signal });
+      // `duplex`: said by whoever sends a stream; TypeScript's own type does not know it yet.
+      const init: RequestInit & { duplex: "half" } = { method, headers, body, duplex: "half", redirect: "manual", signal: stop.signal };
+      return await fetch(address + nextUrl.search, init);
     } finally {
       clearTimeout(slow);
     }
@@ -73,6 +81,8 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
       await answer.body?.cancel();
       opened = await staff().open(cookie, opened.session.accessToken);
       if (opened.state !== "open") return CLOSED[opened.state]();
+      // It has gone by: the browser sends it again, now with the new token.
+      if (photo) return CLOSED.unavailable();
       answer = await ask(opened.session.accessToken);
     }
     const person = api === "identity" && answer.ok && ENDS_SESSIONS.exec(path)?.[1];

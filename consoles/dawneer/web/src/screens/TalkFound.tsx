@@ -68,7 +68,7 @@ function Around({ client, id, who, found, onBack }: Of & { found: ConversationMe
               page.data.messages,
               page.data.other_read,
               [],
-              String,
+              () => undefined,
               (photo, size) => client.conversationPhoto(id, photo, size),
               { actsOf: () => [], cardOf: () => undefined, who },
             )}

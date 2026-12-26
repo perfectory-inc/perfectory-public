@@ -10,8 +10,8 @@ import { answerPlatform, press, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
-vi.mock("@/lib/data/business", async (original) => ({
-  ...(await original<typeof import("@/lib/data/business")>()),
+vi.mock("@perfectory/ui/photo", async (original) => ({
+  ...(await original<typeof import("@perfectory/ui/photo")>()),
   shrink: async (file: File) => file,
 }));
 const T = words.sell;

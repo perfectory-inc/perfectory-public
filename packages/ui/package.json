@@ -11,6 +11,7 @@
     ".": "./index.ts",
     "./cls": "./cls.ts",
     "./news": "./news.ts",
+    "./photo": "./photo.ts",
     "./styles.css": "./styles.css",
     "./stylelint": "./stylelint.config.mjs",
     "./jsx-runtime": "./jsx-runtime.ts",
@@ -24,6 +25,7 @@
   },
   "dependencies": {
     "@internationalized/date": "^3.12.4",
+    "heic-to": "^1.6.7",
     "motion": "15.0.3",
     "pure-web-bottom-sheet": "1.1.1",
     "react-aria-components": "1.23.0"

@@ -23,14 +23,6 @@ vi.mock("next/navigation", () => ({
   useSelectedLayoutSegments: () => segments,
   useSearchParams: () => new URLSearchParams(search),
 }));
-// 시험의 브라우저는 그림을 열지 못해요.
-vi.mock("@/lib/data/talk-photos", async (actual) => ({
-  ...(await actual<typeof import("@/lib/data/talk-photos")>()),
-  readyPhoto: async (file: File) => {
-    if (!file.type.startsWith("image/")) throw new Error("그림이 아니에요");
-    return { file, src: `blob:${file.name}`, large: `blob:${file.name}`, width: 4, height: 3 };
-  },
-}));
 vi.mock("@/screens/frame/map-board", () => ({
   MapBoard: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -834,6 +826,12 @@ describe("사진", () => {
   });
 
   it("준비가 끝나기 전에 보내도 글과 사진이 함께 가고, 못 여는 파일은 빠져요", async () => {
+    // 시험의 브라우저는 그림을 열지 못해요.
+    vi.stubGlobal("createImageBitmap", async (file: File) => {
+      if (!file.type.startsWith("image/")) throw new Error("그림이 아니에요");
+      return { width: 4, height: 3, close: () => {} };
+    });
+    vi.spyOn(URL, "createObjectURL").mockImplementation((file) => `blob:${(file as File).name}`);
     const onSay = vi.fn();
     show(
       <>
