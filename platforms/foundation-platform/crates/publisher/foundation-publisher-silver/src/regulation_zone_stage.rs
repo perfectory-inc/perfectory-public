@@ -39,7 +39,6 @@ use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 
-use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, spool_by_sido, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE,
     PART_DIGITS, PLACES_SOURCE,
@@ -164,10 +163,6 @@ fn count(connection: &Connection, sql: &str) -> anyhow::Result<u64> {
 /// side (`suffix` empty) [`PIECES`]; returns the read time.
 fn read_zones(connection: &Connection, source: &Source<'_>, suffix: &str) -> anyhow::Result<u64> {
     let zones = contract(ZONE_SOURCE.as_str())?;
-    let latest = zones
-        .current_row_latest()
-        .with_context(|| format!("{ZONE_SOURCE} keeps no versions per key"))?;
-    let read = with_contract_columns(connection, zones, &source.current(ZONE_SOURCE.as_str())?)?;
     let mut columns = vec![
         "layer_code",
         "zone_feature_id",
@@ -191,7 +186,7 @@ fn read_zones(connection: &Connection, source: &Source<'_>, suffix: &str) -> any
     let rows = format!("rz_zone_rows{suffix}");
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE {rows} AS {};",
-        latest.current_rows_sql(&read, &columns, "TRUE")
+        source.current_rows_sql(connection, zones, &columns, "TRUE")?
     ))?;
     let read_millis = elapsed(at);
     connection.execute_batch(&fill(

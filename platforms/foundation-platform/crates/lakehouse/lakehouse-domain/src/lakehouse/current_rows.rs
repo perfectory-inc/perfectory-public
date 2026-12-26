@@ -139,6 +139,21 @@ impl LakehouseTableContract {
             .map(|latest| latest.render(self.current_row_predicate))
     }
 
+    /// A query of the rows of `source`, this table's current table, projecting `columns` among those
+    /// `filter` keeps. Every row of it is current ([`Self::current_table`]), so none is ranked: the
+    /// rule's window holds about 120 bytes a row, 30 GB for the 250 million of
+    /// `silver.land_use_plan__current`, and would keep every one.
+    #[must_use]
+    pub fn current_table_rows_sql(&self, source: &str, columns: &[&str], filter: &str) -> String {
+        let predicate = self
+            .current_row_predicate
+            .map_or_else(String::new, |text| format!(" AND ({text})"));
+        format!(
+            "SELECT {} FROM {source} WHERE ({filter}){predicate}",
+            columns.join(", ")
+        )
+    }
+
     /// A query of the rows of `source` (a table reference, pinned by the caller) as they stood at
     /// `as_of`, projecting `columns`: the contract's current rows among the versions whose first
     /// `newest_first` column (the version's order: a vintage, a commit number) is at or before

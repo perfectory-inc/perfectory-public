@@ -32,7 +32,6 @@ use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
 use crate::auction_placement_stage as placement;
-use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
     CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS, SPOOL_SQL,
@@ -341,11 +340,10 @@ pub(crate) fn load_current(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{table} keeps no versions per key"))?;
-    let read = with_contract_columns(connection, contract, &source.current(table)?)?;
     let columns: Vec<&str> = contract.columns.iter().map(|column| column.name).collect();
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE {into} AS {}",
-        latest.current_rows_sql(&read, &columns, "TRUE")
+        source.current_rows_sql(connection, contract, &columns, "TRUE")?
     ))?;
     if !latest.keep_ties {
         let key = latest.key.join(", ");

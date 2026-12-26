@@ -258,22 +258,23 @@ pub fn load_unresolved(
                 .join(", ")
         )
     };
-    let read = with_contract_columns(connection, contract, &source.current(table)?)?;
-    let current = latest.as_ref().map_or_else(
-        || format!("SELECT * FROM {read}"),
-        |latest| {
-            let mut columns = vec!["pnu", REASON];
-            if has("legal_dong_code") {
-                columns.push("legal_dong_code");
+    let current = if latest.is_some() {
+        let mut columns = vec!["pnu", REASON];
+        if has("legal_dong_code") {
+            columns.push("legal_dong_code");
+        }
+        for column in &key {
+            if !columns.contains(column) {
+                columns.push(column);
             }
-            for column in &key {
-                if !columns.contains(column) {
-                    columns.push(column);
-                }
-            }
-            latest.current_rows_sql(&read, &columns, "TRUE")
-        },
-    );
+        }
+        source.current_rows_sql(connection, contract, &columns, "TRUE")?
+    } else {
+        format!(
+            "SELECT * FROM {}",
+            with_contract_columns(connection, contract, &source.current(table)?)?
+        )
+    };
     let sql = format!(
         "SELECT reason, legal_dong_code, count(*) AS rows, \
            to_json(list_slice(list_sort(list_distinct(list(sample_key))), 1, {SAMPLE_KEYS}))::VARCHAR \
