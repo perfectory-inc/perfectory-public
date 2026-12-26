@@ -40,9 +40,10 @@ const regions = (kind: DealRegions["kind"], placed: number): DealRegions => ({
 const first = useMapStore.getState();
 let left = 0;
 let marked = 24;
+let years: unknown[] = [];
 beforeEach(() => {
   useMapStore.setState({ ...first, dealsOffered: true }, true);
-  [left, marked] = [0, 24];
+  [left, marked, years] = [0, 24, []];
   vi.stubGlobal("fetch", async (address: URL | string) => {
     const { pathname, searchParams } = new URL(String(address));
     if (pathname.endsWith("/regions"))
@@ -65,7 +66,7 @@ beforeEach(() => {
       kind: searchParams.get("kind"),
       as_of: "2099-03-09",
       regions: [{ legal_dong_code: `${TOWN}00`, name: "가상동" }],
-      years: [],
+      years,
       deals: [],
     });
   });
@@ -160,6 +161,27 @@ it("says how many of a 동's deals have no known parcel, starting from the kind 
     screen.getByText("거래 19건으로 냈어요. 호실과 지분 거래, 넓이를 모르는 거래는 뺐어요."),
   ).toBeVisible();
   expect(await screen.findByRole("heading", { name: "가상동 실거래" })).toBeVisible();
+});
+
+it("sets one price large, and says a year's only when it is picked on the chart", async () => {
+  years = [2097, 2098, 2099].map((year) => ({
+    year,
+    deal_count: 9,
+    whole_price: { ...PRICE, median_10k_krw_per_m2: year === 2099 ? 90 : 110 },
+    whole_price_by_building: { basis: "building", deal_count: 9, median_10k_krw_per_m2: 200 },
+    unit_price: { ...NONE, basis: "building" },
+  }));
+  useMapStore.setState({
+    layers: { deals: { kinds: ["factory"], per: "total", since: "all" }, zones: [] },
+  });
+  show(<TownPanel id={TOWN} />);
+  expect(await screen.findByText("땅 3.3㎡당 · 해마다 가운데 값")).toBeVisible();
+  expect(await screen.findByText("331만원")).toBeVisible();
+  expect(screen.getByText("2097년보다 18% 내렸어요")).toBeVisible();
+  expect(screen.queryByText(/298만원/)).toBeNull();
+  fireEvent.change(screen.getByRole("slider"), { target: { value: "1" } });
+  expect(screen.getByText("땅 3.3㎡당 · 2098년 동의 가운데 값")).toBeVisible();
+  expect(screen.getByText("364만원 · 건물 3.3㎡당 661만원 · 거래 19건")).toBeVisible();
 });
 
 it("says which zoning the price of a 동's land is of, and what it leaves out", async () => {
