@@ -5,41 +5,51 @@
 //! are not the ones its row of `gold.industrial_complex_document_fact` was read with; nothing else is kept.
 //! The owed complexes are read a batch at a time by the intelligence platform's reader
 //! (`document_text.area_run`, a child process of this image), which opens a complex's notices
-//! newest first and stops at the first table that proves itself, and each batch is one append, so
+//! newest first and stops at the first table that proves itself. The pages of the table and of the
+//! industries come back as small PDFs of their own, which are what a screen opens: they are stored where
+//! the edge serves from, and the notice itself stays where it is. Each batch is one append, so
 //! a run that was stopped goes on where it was. A complex whose notice did not come keeps its row
 //! and is named to a person (`findings.to_see`); the others are published. How a table stands
 //! against the register is said at the export
 //! (`industrial_complex_gold_profile_export/document_facts.rs`), not here.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
 };
 
-use anyhow::{ensure, Context};
+use anyhow::{bail, ensure, Context};
+use collect::media_store::{store_bytes, Stored};
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
-use foundation_outbox::R2ObjectStorage;
+use foundation_outbox::{ObjectStorageService, R2ObjectStorage};
 use foundation_publisher_core::code_change;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::rows_at,
     intelligence_documents_stage::{media_key, ATTACHMENT_TABLE, COMPLEX_FACTS, DETAIL_TABLE},
 };
-use foundation_shared_kernel::settings;
+use foundation_shared_kernel::{settings, MediaFormat, ObjectKeyPrefix};
 use lakehouse_infrastructure::{IcebergRestCatalog, SnapshotPin};
 use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
+use crate::bronze_object_storage::live_write_bronze_object_storage_from_env;
 use crate::complex_catalog_current;
 use crate::intelligence_documents_load::{media_prefix, Lakehouse};
 use crate::silver_load_lane::{contract, head};
 
-/// The versions of the reader's rules (`document_text/area_table.py` with `area_run.py`, and
-/// `industry_page.py`): raised with them, it reads every complex again. Those of [`KINDS`] come first,
+/// The versions of the reader's rules (`document_text/area_table.py` with `area_run.py`,
+/// `industry_page.py`, and `excerpt.py`): raised with them, it reads every complex again. Those of [`KINDS`] come first,
 /// and are stated once the intelligence contract's hand check names them (`stated_kinds`).
-pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v1";
+pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v1+excerpt.v1";
 /// The values read of a complex, by their name in the contract and in the document.
 const KINDS: [&str; 1] = ["land_use_area"];
 /// Where a complex's 유치업종 are printed: a place to open, which states nothing a hand check admits.
 const INDUSTRY_PAGE: &str = "industry_page";
+/// The pages a kind was read on, cut out of its notice (`excerpt.py`); absent when a page is not to be
+/// shown or does not come out as it was.
+const EXCERPT: &str = "excerpt";
+const EXCERPT_FORMAT: MediaFormat = MediaFormat::Pdf;
+/// Of 2,294 excerpts the largest is 1.5 MB (2026-12-27).
+const EXCERPT_MAX_BYTES: u64 = 32 << 20;
 
 /// The lane's environment prefix (contract collect.command_env_prefixes).
 const PREFIX: &str = "FOUNDATION_PLATFORM_COMPLEX_DOCUMENT_FACTS";
@@ -203,6 +213,38 @@ fn source(file: &Attachment, notices: &HashMap<i64, Row>) -> JsonValue {
     })
 }
 
+/// The excerpts a reader's line names: the industries' and the table's.
+fn excerpts_of(line: &JsonValue) -> BTreeSet<&str> {
+    let ended = line["before"].as_array().and_then(|before| before.last());
+    [Some(line), Some(&line[INDUSTRY_PAGE]), ended]
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part[EXCERPT]["sha256"].as_str())
+        .collect()
+}
+
+/// Stores the excerpts of `lines` where the edge serves media from, each once, before the rows that name them.
+async fn store_excerpts<'a>(
+    lines: impl Iterator<Item = &'a JsonValue>,
+    folder: &Path,
+    prefix: &ObjectKeyPrefix,
+    storage: &dyn ObjectStorageService,
+) -> anyhow::Result<()> {
+    let named: BTreeSet<&str> = lines.flat_map(excerpts_of).collect();
+    for sha256 in named {
+        let path = folder.join(format!("{sha256}.{}", EXCERPT_FORMAT.extension()));
+        let bytes =
+            std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+        match store_bytes(&bytes, prefix, storage, EXCERPT_MAX_BYTES).await? {
+            Stored::New(stored) | Stored::Deduplicated(stored)
+                if stored.sha256 == sha256 && stored.media_format == EXCERPT_FORMAT.extension() => {
+            }
+            _ => bail!("the reader's excerpt {sha256} is not the file it names"),
+        }
+    }
+    Ok(())
+}
+
 /// The row of `gold.industrial_complex_document_fact` a reader's line becomes.
 fn fact_row(
     owed: &Owed,
@@ -251,6 +293,9 @@ fn fact_row(
         land_use["plan"] = table["plan"].clone();
         land_use["total_m2"] = table["total_m2"].clone();
         land_use["replaced_m2"] = table["replaced_m2"].clone();
+        if !table[EXCERPT].is_null() {
+            land_use[EXCERPT] = table[EXCERPT].clone();
+        }
     }
     let read = Row::from_iter([("land_use_area".to_owned(), land_use)]);
     // What no hand check has admitted yet is kept apart: a person checks it there, and no screen reads it.
@@ -274,11 +319,17 @@ fn fact_row(
             "{}: the industries' page has no number",
             owed.code
         );
-        kinds.insert(
-            INDUSTRY_PAGE.to_owned(),
-            json!({ "source": source(file, notices), "page_number": page["page_number"] }),
-        );
+        let mut industries =
+            json!({ "source": source(file, notices), "page_number": page["page_number"] });
+        if !page[EXCERPT].is_null() {
+            industries[EXCERPT] = page[EXCERPT].clone();
+        }
+        kinds.insert(INDUSTRY_PAGE.to_owned(), industries);
     }
+    let excerpts: Vec<JsonValue> = excerpts_of(line)
+        .iter()
+        .map(|sha256| json!({ "sha256": sha256, "media_format": EXCERPT_FORMAT.extension() }))
+        .collect();
     let document = json!({
         "schema": "complex-document-facts.v1",
         "read_with": read_with(
@@ -288,6 +339,8 @@ fn fact_row(
         ),
         "kinds": kinds,
         "unmeasured": unmeasured,
+        // The files of the shared store this row names (`media_reconcile.rs`).
+        "excerpts": excerpts,
     });
     Ok(json!({
         "official_complex_code": owed.code,
@@ -371,13 +424,19 @@ async fn write_plan(prefix: &str, batch: &[Owed], path: &Path) -> anyhow::Result
 }
 
 /// Runs the reader over a plan and returns its lines by complex.
-async fn read(plan: &Path, out: &Path) -> anyhow::Result<HashMap<String, JsonValue>> {
+async fn read(
+    plan: &Path,
+    out: &Path,
+    excerpts: &Path,
+) -> anyhow::Result<HashMap<String, JsonValue>> {
     let jobs = std::thread::available_parallelism()?;
     let status = tokio::process::Command::new(settings::required(&format!("{PREFIX}_PYTHON"))?)
         .args(["-m", "document_text.area_run", "--plan"])
         .arg(plan)
         .arg("--out")
         .arg(out)
+        .arg("--excerpts")
+        .arg(excerpts)
         .args(["--jobs", &jobs.to_string()])
         .env(
             "PYTHONPATH",
@@ -416,6 +475,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let gate = stated_kinds(&extraction);
     let prefix = media_prefix(Path::new(&setting("PLATFORM_DIR")?), &extraction)?;
     let directory = PathBuf::from(setting("WORK_ROOT")?);
+    let excerpts = directory.join("excerpts");
+    let media = live_write_bronze_object_storage_from_env().await?;
+    let media_root = ObjectKeyPrefix::parse(&prefix)?;
     let lakehouse = Lakehouse::open(&directory, &[COMPLEX_FACTS.as_str()]).await?;
 
     let versions = complex_catalog_current::versions_contract()?;
@@ -439,12 +501,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
-    let mut industry_pages = 0_usize;
+    let (mut industry_pages, mut excerpts_named) = (0_usize, 0_usize);
     let mut unreachable: BTreeMap<&str, String> = BTreeMap::new();
     for (number, batch) in owed.chunks(COMPLEXES_PER_BATCH).enumerate() {
         let plan = directory.join(format!("plan-{number}.jsonl"));
         write_plan(&prefix, batch, &plan).await?;
-        let lines = read(&plan, &directory.join(format!("read-{number}.jsonl"))).await?;
+        let read_to = directory.join(format!("read-{number}.jsonl"));
+        let lines = read(&plan, &read_to, &excerpts).await?;
+        store_excerpts(lines.values(), &excerpts, &media_root, media.as_ref()).await?;
+        std::fs::remove_dir_all(&excerpts)?;
         let now = chrono::Utc::now();
         let mut rows = String::new();
         for complex in batch {
@@ -462,6 +527,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             }
             *outcomes.entry(outcome(line)).or_default() += 1;
             industry_pages += usize::from(!line[INDUSTRY_PAGE].is_null());
+            excerpts_named += excerpts_of(line).len();
             let at = now.format("%Y-%m-%dT%H:%M:%SZ").to_string();
             rows.push_str(&fact_row(complex, line, &notices, &gate, &at)?.to_string());
             rows.push('\n');
@@ -480,7 +546,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let read: usize = outcomes.values().sum();
     let mut summary = json!({
         "extractor_version": CODE_VERSION,
-        "owed": all, "read": read, "outcomes": outcomes, "industry_pages": industry_pages,
+        "owed": all, "read": read, "outcomes": outcomes, "industry_pages": industry_pages, "excerpts": excerpts_named,
         "findings": { "to_see": unreachable },
     });
     // A row names the rules it was read with, so a code change that is not theirs owes nothing.
@@ -523,9 +589,12 @@ fn outcome(line: &JsonValue) -> String {
 
 #[cfg(test)]
 mod tests {
+    use foundation_outbox::object_storage::FileObjectStorage;
     use foundation_publisher_silver::{
         duckdb_parquet_stage::DuckDbParquetStage, intelligence_documents_stage::stage_run_rows,
     };
+
+    use foundation_shared_kernel::Sha256Hex;
 
     use super::*;
 
@@ -580,12 +649,15 @@ mod tests {
             "hwp",
         )?;
         assert_eq!(key, format!("media/display/sha256/{}.hwp", "a".repeat(64)));
-        assert!(lanes["complex_document_facts"]["read_prefixes"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(JsonValue::as_str)
-            .any(|prefix| key.starts_with(prefix)));
+        // Its excerpts are stored there too.
+        for may in ["read_prefixes", "write_prefixes"] {
+            assert!(lanes["complex_document_facts"][may]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(JsonValue::as_str)
+                .any(|prefix| key.starts_with(prefix)));
+        }
         Ok(())
     }
 
@@ -633,6 +705,7 @@ mod tests {
         let table = json!({
             "outcome": "newer_plan_other_area", "sha256": "a", "plan": "land_use_plan", "page_number": 3, "total_m2": 1100.0,
             "replaced_m2": [1000.0],
+            "excerpt": {"sha256": "e1", "first_page": 3, "last_page": 4},
             "rows": [{"label": "산업시설용지", "parent": null, "depth": 0, "area_m2": 1100.0, "ratio_pct": 100.0}],
         });
         let mut line = json!({"outcome": "unread", "before": [{"outcome": "scan", "sha256": "c"}, table],
@@ -649,10 +722,14 @@ mod tests {
         assert_eq!(land_use["facts"][0]["page_number"], 3);
         assert_eq!(outcome(&line), "newer_plan_other_area");
         assert!(document["kinds"].get(INDUSTRY_PAGE).is_none());
+        assert_eq!(land_use[EXCERPT]["last_page"], 4);
+        assert_eq!(
+            document["excerpts"],
+            json!([{"sha256": "e1", "media_format": "pdf"}])
+        );
 
         // The page of the industries is its own document's, and no table's hand check holds it back.
-        line[INDUSTRY_PAGE] =
-            json!({"sha256": "c", "media_format": "pdf", "notice_sequence": 8, "page_number": 2});
+        line[INDUSTRY_PAGE] = json!({"sha256": "c", "media_format": "pdf", "notice_sequence": 8, "page_number": 2, "excerpt": null});
         for (admitted, fact_count) in [(gate(&[]), 0), (gate(&KINDS), 1)] {
             let row = fact_row(&owed[0], &line, &notices, &admitted, "t")?;
             assert_eq!(row["fact_count"], fact_count);
@@ -661,9 +738,33 @@ mod tests {
             let page = &document["kinds"][INDUSTRY_PAGE];
             assert_eq!(page["source"]["notice_sequence"], 8);
             assert_eq!(page["page_number"], 2);
+            assert!(page.get(EXCERPT).is_none());
         }
         line[INDUSTRY_PAGE]["sha256"] = json!("z");
         assert!(fact_row(&owed[0], &line, &notices, &[], "t").is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_excerpt_is_stored_where_the_edge_serves_from_once_it_is_the_file_named(
+    ) -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let storage = FileObjectStorage::new(&root.path().join("store"))?;
+        let prefix = ObjectKeyPrefix::parse("media")?;
+        let bytes = b"%PDF-1.7 synthetic";
+        let named = Sha256Hex::of(bytes);
+        let line = json!({ INDUSTRY_PAGE: { EXCERPT: { "sha256": named.as_str() } } });
+        let store = || store_excerpts([&line].into_iter(), root.path(), &prefix, &storage);
+        let path = root.path().join(format!("{}.pdf", named.as_str()));
+        assert!(store().await.is_err(), "the reader left no such file");
+        std::fs::write(&path, b"%PDF-1.7 another")?;
+        assert!(store().await.is_err());
+        std::fs::write(&path, bytes)?;
+        store().await?;
+        store().await?;
+        let key = media_key("media", named.as_str(), "pdf")?;
+        assert_eq!(key, format!("media/display/sha256/{}.pdf", named.as_str()));
+        assert!(storage.read_object_sha256(&key).await?.is_some());
         Ok(())
     }
 

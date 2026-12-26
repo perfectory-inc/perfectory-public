@@ -238,7 +238,7 @@ mod tests {
         let document: JsonValue = serde_json::from_slice(&artifact.body)?;
 
         assert_eq!(document["schema_version"], super::profile_schema()?.0);
-        assert_eq!(document["schema_revision"], 7);
+        assert_eq!(document["schema_revision"], 8);
         assert!(document.get("document_facts").is_none());
         assert_eq!(document["source"]["table"], "gold.complex_catalog");
         // parcel_count 0 and calculated_area_sqm null are the values the Gold table holds today.
@@ -254,8 +254,7 @@ mod tests {
 
     #[test]
     fn a_complex_with_facts_carries_them_under_a_name_of_their_own_fold() -> anyhow::Result<()> {
-        let JsonValue::Object(kinds) =
-            json!({"land_use_area": {"source": {"notice_sequence": 99001}, "facts": []}})
+        let JsonValue::Object(kinds) = json!({"industries": {"notice": {"notice_number": "n"}}})
         else {
             unreachable!()
         };
@@ -279,8 +278,8 @@ mod tests {
         let document: JsonValue = serde_json::from_slice(&first.body)?;
 
         assert_eq!(
-            document["document_facts"]["kinds"]["land_use_area"]["source"]["notice_sequence"],
-            99001
+            document["document_facts"]["kinds"]["industries"]["notice"]["notice_number"],
+            "n"
         );
         assert_eq!(document["document_facts"]["run_id"], "20990101T000000Z");
         assert_eq!(document["attributes"], serde_json::to_value(attributes())?);

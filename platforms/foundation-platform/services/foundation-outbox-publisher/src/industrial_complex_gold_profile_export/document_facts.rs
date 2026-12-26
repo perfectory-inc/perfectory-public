@@ -26,7 +26,7 @@ pub(super) struct DocumentFacts {
     /// Fold run whose row this is: part of the profile's identity, since the facts change apart
     /// from the catalog row.
     pub(super) run_id: String,
-    /// Per fact kind, its source notice attachment and its facts with their pages.
+    /// Per fact kind, what the table's row says of it; what a profile carries once [`for_readers`] shaped it.
     pub(super) kinds: JsonMap<String, JsonValue>,
 }
 
@@ -104,64 +104,93 @@ pub(super) fn content_row(
     content
 }
 
-/// The kind whose table is held to the official register's area.
-const LAND_USE: &str = "land_use_area";
+/// The kinds of a table row (`complex_document_facts_lane.rs`), and the ones a reader is given of them.
+const READ_LAND_USE: &str = "land_use_area";
+const READ_INDUSTRIES: &str = "industry_page";
+const LAND_USE: &str = "land_use";
+const INDUSTRIES: &str = "industries";
 /// The register keeps whole m2.
 const SAME_M2: f64 = 1.0;
+/// The notice's own page at its publisher (산업입지정보시스템), opened without signing in (2026-12-27).
+const NOTICE_PAGE: &str = "https://www.industryland.or.kr/il/danref/det/";
 
-/// `facts` as they stand against the register's own row of the complex, said again at every export,
-/// so what a notice was ahead of becomes the ordinary table once the register caught up.
+/// What a reader is told of the notice a kind was read from: its name, number and date, and its page at
+/// its publisher. The attachment itself stays private, so nothing here says which file it is.
+fn notice(read: &JsonValue) -> JsonValue {
+    let source = &read["source"];
+    json!({
+        "notice_number": source["notice_number"],
+        "notice_title": source["notice_title"],
+        "notice_date": source["notice_date"],
+        "url": source["notice_sequence"].as_i64().map(|sequence| format!("{NOTICE_PAGE}{sequence}")),
+    })
+}
+
+/// The excerpt's file and which pages of the notice it holds, when the reader could cut one.
+fn with_excerpt(mut said: JsonValue, read: &JsonValue) -> JsonValue {
+    if let Some(excerpt) = read.get("excerpt") {
+        said["excerpt"] = excerpt.clone();
+    }
+    said
+}
+
+/// `facts` as a profile carries them: every kind named here, and nothing of a row that is not.
+pub(super) fn for_readers(facts: DocumentFacts, row: &JsonMap<String, JsonValue>) -> DocumentFacts {
+    let mut kinds = JsonMap::new();
+    if let Some(read) = facts.kinds.get(READ_LAND_USE) {
+        kinds.insert(LAND_USE.to_owned(), against_register(read, row));
+    }
+    if let Some(read) = facts.kinds.get(READ_INDUSTRIES) {
+        let said = json!({ "notice": notice(read) });
+        kinds.insert(INDUSTRIES.to_owned(), with_excerpt(said, read));
+    }
+    DocumentFacts { kinds, ..facts }
+}
+
+/// A land use table as it stands against the register's own row of the complex, said again at every
+/// export, so what a notice was ahead of becomes the ordinary table once the register caught up.
 ///
-/// A land use table is stated only when its total is the register's area (`official`), or when it
-/// changes a plan of that very area and its notice is dated after the register's
-/// (`newer_than_official`, with both areas and the register's date). Otherwise it is `unread`: the
-/// notice is named and no figure is.
-pub(super) fn against_register(
-    mut facts: DocumentFacts,
-    row: &JsonMap<String, JsonValue>,
-) -> DocumentFacts {
-    let Some(land_use) = facts
-        .kinds
-        .get_mut(LAND_USE)
-        .and_then(JsonValue::as_object_mut)
-    else {
-        return facts;
-    };
+/// It is stated only when its total is the register's area (`official`), or when it changes a plan of
+/// that very area and its notice is dated after the register's (`newer_than_official`, with both areas
+/// and the register's date). Otherwise it is `unread`: the notice is named, no figure is, and no page.
+fn against_register(read: &JsonValue, row: &JsonMap<String, JsonValue>) -> JsonValue {
     let register = row
         .get("official_area_sqm")
         .and_then(JsonValue::as_str)
         .and_then(|area| area.parse::<f64>().ok())
         .zip(register_date(row));
-    let replaced = land_use.remove("replaced_m2");
-    let total = land_use.get("total_m2").and_then(JsonValue::as_f64);
     let is = |found: f64, area: f64| (found - area).abs() <= SAME_M2;
-    let standing = match (total, &register) {
-        (Some(total), Some((area, _))) if is(total, *area) => "official",
-        (Some(_), Some((area, as_of)))
-            if replaced
-                .iter()
-                .filter_map(JsonValue::as_array)
-                .flatten()
-                .filter_map(JsonValue::as_f64)
-                .any(|before| is(before, *area))
-                && land_use["source"]["notice_date"]
-                    .as_str()
-                    .is_some_and(|date| date > as_of.as_str()) =>
-        {
-            land_use.insert(
-                "register".to_owned(),
-                json!({ "area_m2": area, "as_of": as_of }),
-            );
-            "newer_than_official"
-        }
-        _ => {
-            land_use.remove("total_m2");
-            land_use.insert("facts".to_owned(), json!([]));
-            "unread"
-        }
+    let replaces = |area: f64| {
+        read["replaced_m2"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(JsonValue::as_f64)
+            .any(|before| is(before, area))
     };
-    land_use.insert("standing".to_owned(), json!(standing));
-    facts
+    let dated_after = |as_of: &str| {
+        read["source"]["notice_date"]
+            .as_str()
+            .is_some_and(|date| date > as_of)
+    };
+    let mut said = json!({ "notice": notice(read), "standing": "unread", "rows": [] });
+    match (read["total_m2"].as_f64(), &register) {
+        (Some(total), Some((area, _))) if is(total, *area) => said["standing"] = "official".into(),
+        (Some(_), Some((area, as_of))) if replaces(*area) && dated_after(as_of) => {
+            said["standing"] = "newer_than_official".into();
+            said["register"] = json!({ "area_m2": area, "as_of": as_of });
+        }
+        _ => return said,
+    }
+    said["plan"] = read["plan"].clone();
+    said["total_m2"] = read["total_m2"].clone();
+    said["rows"] = read["facts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|fact| fact["value"].clone())
+        .collect();
+    with_excerpt(said, read)
 }
 
 /// The first day of the month the register's snapshot is of (`<source>-YYYYMM`): the date its rows
@@ -186,7 +215,7 @@ fn text<'a>(row: &'a JsonMap<String, JsonValue>, name: &str) -> anyhow::Result<&
 mod tests {
     use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
-    use super::{against_register, content_row, newest_per_complex};
+    use super::{content_row, for_readers, newest_per_complex};
 
     fn row(code: &str, run_id: &str, kinds: &JsonValue) -> JsonMap<String, JsonValue> {
         let JsonValue::Object(row) = json!({
@@ -257,28 +286,47 @@ mod tests {
         Ok(())
     }
 
+    /// The kinds a reader is given of a row whose register says `area` as of `snapshot`.
+    fn given(kinds: &JsonValue, area: &str, snapshot: &str) -> anyhow::Result<JsonValue> {
+        let held = newest_per_complex(&[row("999990", "20990101T000000Z", kinds)], "t", "7")?;
+        let mut catalog = row("999990", "x", &json!({}));
+        catalog.insert("official_area_sqm".to_owned(), json!(area));
+        catalog.insert("source_snapshot_id".to_owned(), json!(snapshot));
+        Ok(for_readers(held["999990"].clone(), &catalog).kinds.into())
+    }
+
+    fn read() -> JsonValue {
+        let source = json!({
+            "notice_sequence": 99001, "notice_number": "n", "notice_title": "t", "notice_date": "2099-06-19",
+            "sha256": "a".repeat(64), "media_format": "hwp", "file_title": "f",
+        });
+        let excerpt = json!({"sha256": "b".repeat(64), "first_page": 4, "last_page": 5});
+        json!({
+            "land_use_area": {
+                "source": source, "plan": "land_use_plan", "total_m2": 1100.0, "replaced_m2": [1000.4],
+                "facts": [{"value": {"label": "l", "area_m2": 1100.0}, "page_number": 4, "quote": "l 1100.0"}],
+                "excerpt": excerpt,
+            },
+            "industry_page": {"source": source, "page_number": 7, "excerpt": excerpt},
+            "sale_price": {"source": source},
+        })
+    }
+
     #[test]
     fn a_land_use_table_is_stated_only_as_it_stands_against_the_register() -> anyhow::Result<()> {
-        let kinds = json!({"land_use_area": {
-            "source": {"notice_date": "2099-06-19"}, "total_m2": 1100.0, "replaced_m2": [1000.4],
-            "facts": [1],
-        }});
-        let held = newest_per_complex(&[row("999990", "20990101T000000Z", &kinds)], "t", "7")?;
         let seen = |area: &str, snapshot: &str| {
-            let mut catalog = row("999990", "x", &json!({}));
-            catalog.insert("official_area_sqm".to_owned(), json!(area));
-            catalog.insert("source_snapshot_id".to_owned(), json!(snapshot));
-            against_register(held["999990"].clone(), &catalog).kinds["land_use_area"].clone()
+            given(&read(), area, snapshot).map(|kinds| kinds["land_use"].clone())
         };
-        let newer = seen("1000.00", "vworldkr__industrial_complex_profile-209906");
+        let newer = seen("1000.00", "vworldkr__industrial_complex_profile-209906")?;
         assert_eq!(newer["standing"], "newer_than_official");
         assert_eq!(
             newer["register"],
             json!({"area_m2": 1000.0, "as_of": "2099-06-01"})
         );
-        assert_eq!(newer["facts"], json!([1]));
+        assert_eq!(newer["rows"], json!([{"label": "l", "area_m2": 1100.0}]));
+        assert_eq!(newer["excerpt"]["first_page"], 4);
         // The register caught up: the ordinary table, by itself.
-        let caught_up = seen("1100.00", "vworldkr__industrial_complex_profile-210001");
+        let caught_up = seen("1100.00", "vworldkr__industrial_complex_profile-210001")?;
         assert_eq!(caught_up["standing"], "official");
         assert!(caught_up.get("register").is_none());
         // Of a register dated after the notice, of one that does not say its date, or of another area.
@@ -287,11 +335,41 @@ mod tests {
             ("1000.00", "p"),
             ("900.00", "p-209906"),
         ] {
-            let unread = seen(area, snapshot);
+            let unread = seen(area, snapshot)?;
             assert_eq!(unread["standing"], "unread", "{area} {snapshot}");
-            assert_eq!(unread["facts"], json!([]));
-            assert!(unread.get("total_m2").is_none() && unread.get("replaced_m2").is_none());
+            assert_eq!(unread["rows"], json!([]));
+            assert_eq!(unread["notice"]["notice_number"], "n");
+            assert!(unread.get("total_m2").is_none() && unread.get("excerpt").is_none());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_reader_is_given_the_notice_by_name_and_no_file_of_it() -> anyhow::Result<()> {
+        let mut read = read();
+        let kinds = given(&read, "1100.00", "p-210001")?;
+        assert_eq!(
+            kinds["industries"],
+            json!({
+                "notice": {
+                    "notice_number": "n", "notice_title": "t", "notice_date": "2099-06-19",
+                    "url": "https://www.industryland.or.kr/il/danref/det/99001",
+                },
+                "excerpt": {"sha256": "b".repeat(64), "first_page": 4, "last_page": 5},
+            })
+        );
+        assert!(kinds.get("sale_price").is_none());
+        assert!(!kinds.to_string().contains(&"a".repeat(64)));
+        // A page that is not to be shown leaves the notice's name, and the figures read from it.
+        for kind in ["land_use_area", "industry_page"] {
+            read[kind]
+                .as_object_mut()
+                .and_then(|kind| kind.remove("excerpt"));
+        }
+        let kinds = given(&read, "1100.00", "p-210001")?;
+        assert_eq!(kinds["land_use"]["total_m2"], 1100.0);
+        assert!(kinds["land_use"].get("excerpt").is_none());
+        assert!(kinds["industries"].get("excerpt").is_none());
         Ok(())
     }
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -10,7 +11,7 @@ import urllib.error
 from email.message import Message
 from pathlib import Path
 
-from document_text import area_run
+from document_text import area_run, excerpt
 
 TABLE = [["구분", "면적"], ["합계", "1,000"], ["산업시설용지", "600"], ["공공시설용지", "400"]]
 MISPRINTED = [*TABLE[:3], ["공공시설용지", "40"]]
@@ -50,8 +51,10 @@ class AreaRunTest(unittest.TestCase):
                 unittest.mock.patch.object(area_run, "pdf_page_words", side_effect=[text if isinstance(text, Exception) else [text] for text in words]),
                 unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=lambda *_, **__: source.open("rb")),
                 unittest.mock.patch.object(area_run, "signal"),
+                unittest.mock.patch.object(excerpt, "cut", lambda _pdf, first, last, to, *way: to.write_text(f"{first}-{last}{way}")),
+                unittest.mock.patch.object(excerpt, "shows_the_same", lambda *_: True),
             ):
-                return json.loads(json.dumps(area_run.read_complex(plan)))
+                return json.loads(json.dumps(area_run.read_complex(plan, Path(folder))))
 
     def test_the_newest_proven_table_is_read_and_the_search_stops(self) -> None:
         line = self.said(None, PART, TABLE, TABLE)
@@ -100,7 +103,9 @@ class AreaRunTest(unittest.TestCase):
         old = "주요 유치업종\n가구 제조업(C32)"
         line = self.said(None, None, TABLE, TABLE, texts=["", INDUSTRIES, old])
         self.assertEqual((line["outcome"], line["sha256"]), ("read", "2"))
-        self.assertEqual(line["industry_page"], {"sha256": "1", "media_format": "pdf", "notice_sequence": 8, "page_number": 1})
+        cut = {"sha256": hashlib.sha256(b"1-1()").hexdigest(), "first_page": 1, "last_page": 1}
+        self.assertEqual(line["industry_page"], {"sha256": "1", "media_format": "pdf", "notice_sequence": 8, "page_number": 1, "excerpt": cut})
+        self.assertEqual(line["excerpt"], cut)
         self.assertIsNone(self.said(TABLE, TABLE, texts=["", INDUSTRIES])["industry_page"])  # no document is opened for it alone
 
     def test_a_table_that_fails_leaves_the_industries_page(self) -> None:
@@ -118,7 +123,7 @@ class AreaRunTest(unittest.TestCase):
                 unittest.mock.patch.object(area_run.time, "monotonic", lambda clock=clock: next(clock)),
                 unittest.mock.patch.object(area_run, "signal"),
             ):
-                line, seconds = area_run.read_clocked(plan)
+                line, seconds = area_run.read_clocked(plan, Path())
             self.assertEqual(seconds, {"complex": 10.0, "download": 7.0})
             self.assertEqual(line["outcome"], "unreachable")
             self.assertNotIn("seconds", line)
@@ -132,7 +137,7 @@ class AreaRunTest(unittest.TestCase):
             unittest.mock.patch.object(area_run.time, "sleep"),
             unittest.mock.patch.object(area_run, "signal"),
         ):
-            line = area_run.read_complex(plan)
+            line = area_run.read_complex(plan, Path())
         self.assertEqual(line["outcome"], "unreachable")
         self.assertNotIn("address", json.dumps(line))
         return line, asked.call_count

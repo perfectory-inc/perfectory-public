@@ -12,9 +12,9 @@ AREA_AND_INDUSTRIES, AREA, NEITHER = (
 
 ENVIRONMENT = {"MAX_COMPLEXES": "50"}
 RUNS = [
-    {"summary": {"owed": 52, "read": 50, "outcomes": {"no_table": 1, "read": 49}, "industry_pages": 48},
+    {"summary": {"owed": 52, "read": 50, "outcomes": {"no_table": 1, "read": 49}, "industry_pages": 48, "excerpts": 49},
      "rows": {"gold.industrial_complex_document_fact": 50}},
-    {"summary": {"owed": 2, "read": 2, "outcomes": {"read": 2}, "industry_pages": 2},
+    {"summary": {"owed": 2, "read": 2, "outcomes": {"read": 2}, "industry_pages": 2, "excerpts": 2},
      "rows": {"gold.industrial_complex_document_fact": 52}},
     {"summary": {"owed": 0, "read": 0}, "rows": {"gold.industrial_complex_document_fact": 52}},
 ]

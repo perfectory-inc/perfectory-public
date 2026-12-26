@@ -57,9 +57,9 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
   }
   const stage = developmentStageLabel(tValues, of.development_stage);
   const lotSales = lotSalesStatusLabel(tValues, of.lot_sales_status);
-  const plan = of.document_facts?.kinds.land_use_area;
+  const plan = of.document_facts?.kinds.land_use;
   const planTab = plan && isZones(plan) ? "zones" : "plan";
-  const industryPage = of.document_facts?.kinds.industry_page;
+  const industries = of.document_facts?.kinds.industries;
   const words = wordsOf(of).filter(([, said]) => said !== undefined);
   const invited = stated(of.invited_industries_raw);
   const ids = [id, ...(of.part_complex_ids ?? [])];
@@ -68,7 +68,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
     "about" as const,
     "trades" as const,
     plan && ("plan" as const),
-    !!(invited || industryPage) && ("industries" as const),
+    !!(invited || industries) && ("industries" as const),
   ].filter((tab) => typeof tab === "string");
   return (
     <Panel
@@ -130,7 +130,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
           <Plan of={plan} />
         </PanelSection>
       )}
-      <Industries page={industryPage} invited={invited} />
+      <Industries read={industries} invited={invited} />
     </Panel>
   );
 }
@@ -170,16 +170,16 @@ function Facts({
   );
 }
 
-/** 업종이 적힌 고시의 쪽과, 장부에 적힌 업종. 고시의 업종을 옮겨 적지는 않아요: 하나만 빠져도 안 되는 업종으로 읽혀요. */
+/** 고시에서 업종이 적힌 쪽과, 장부에 적힌 업종. 고시의 업종을 옮겨 적지는 않아요: 하나만 빠져도 안 되는 업종으로 읽혀요. */
 function Industries({
-  page,
+  read,
   invited,
 }: {
-  readonly page: Kinds["industry_page"];
+  readonly read: Kinds["industries"];
   readonly invited: string | undefined;
 }) {
   const t = useTranslations("find.complex");
-  if (!invited && !page) return null;
+  if (!invited && !read) return null;
   return (
     <PanelSection id="industries" title={t("tab.industries")}>
       <Stack gap="16" align="start">
@@ -188,12 +188,12 @@ function Industries({
             {invited}
           </Text>
         )}
-        {page && (
+        {read && (
           <Text as="p" typography="body-small">
             {t("industriesInNotice")}
           </Text>
         )}
-        {page && <Original of={{ source: page.source, facts: [page] }} />}
+        {read && <NoticePages of={read} holds="industries" />}
         <Text as="p" typography="caption" color="tertiary">
           {t("askAgency")}
         </Text>
@@ -239,41 +239,65 @@ const wordsOf = (of: ComplexInfo) =>
   ] as const;
 
 type Kinds = ComplexDocumentFacts["kinds"];
-type PlanFacts = NonNullable<Kinds["land_use_area"]>;
+type PlanFacts = NonNullable<Kinds["land_use"]>;
 /** 관리기본계획의 구역이에요. 토지이용계획의 용지와는 나누는 기준이 달라요. */
 const isZones = (of: PlanFacts) => of.plan === "management_plan";
-type Notice = Pick<PlanFacts, "source"> & {
-  readonly facts: readonly { readonly page_number: number }[];
-};
 
 /** 사람이 적은 값이 아니라 고시문에서 기계가 읽은 값이에요. */
-function FromNotice({ of }: { readonly of: Notice }) {
+function FromNotice({ of }: { readonly of: PlanFacts }) {
   const t = useTranslations("find.complex.notice");
-  return <Badge>{t(of.facts.length > 0 ? "extracted" : "unread")}</Badge>;
+  return <Badge>{t(of.rows.length > 0 ? "extracted" : "unread")}</Badge>;
 }
 
-/** 값이 적힌 고시와 쪽. PDF 는 그 쪽에서 열려요. */
-function Original({ of: { source, facts } }: { readonly of: Notice }) {
+/** 값이 적힌 고시의 이름과, 거기서 그 쪽만 떼어 낸 PDF. 앞뒤 조건은 다른 쪽에 있을 수 있어서 고시 전체로 가는 길을 함께 둬요. */
+function NoticePages({
+  of: { notice, excerpt },
+  holds,
+}: {
+  readonly of: Pick<PlanFacts, "notice" | "excerpt">;
+  readonly holds: "industries" | "plan" | "zones";
+}) {
   const t = useTranslations("find.complex.notice");
-  const pages = [...new Set(facts.map((fact) => fact.page_number))].sort((a, b) => a - b);
-  const [first] = pages;
-  const last = pages.at(-1);
-  const at =
-    first !== undefined &&
-    last !== undefined &&
-    (first === last ? t("page", { page: first }) : t("pages", { first, last }));
-  const label = [source.notice_number, dayLabel(source.notice_date ?? ""), at]
+  const number = [notice.notice_number, dayLabel(notice.notice_date ?? "")]
     .filter(Boolean)
     .join(" · ");
-  const page = source.media_format === "pdf" && first !== undefined ? `#page=${first}` : "";
   return (
-    <TextButton
-      size="caption"
-      href={`${mediaFileSrc(parcelMediaStore(), source)}${page}`}
-      newWindow
-    >
-      {t("original", { label })}
-    </TextButton>
+    <Stack gap="8" align="start">
+      <Stack gap="4">
+        {notice.notice_title && (
+          <Text as="p" typography="body-small">
+            {notice.notice_title}
+          </Text>
+        )}
+        <Text as="p" typography="caption" color="secondary">
+          {number || t("notice")}
+        </Text>
+      </Stack>
+      {excerpt && (
+        <>
+          <TextButton
+            size="caption"
+            href={mediaFileSrc(parcelMediaStore(), { ...excerpt, media_format: "pdf" })}
+            newWindow
+          >
+            {t(`excerpt.${holds}`, {
+              pages:
+                excerpt.first_page === excerpt.last_page
+                  ? t("page", { page: excerpt.first_page })
+                  : t("pages", { first: excerpt.first_page, last: excerpt.last_page }),
+            })}
+          </TextButton>
+          <Text as="p" typography="caption" color="tertiary">
+            {t("whole")}
+          </Text>
+        </>
+      )}
+      {notice.url && (
+        <TextButton size="caption" href={notice.url} newWindow>
+          {t("atPublisher")}
+        </TextButton>
+      )}
+    </Stack>
   );
 }
 
@@ -282,29 +306,29 @@ function Plan({ of }: { readonly of: PlanFacts }) {
   return (
     <Stack gap="16" align="start">
       <Ahead of={of} />
-      {of.facts.length > 0 ? (
+      {of.rows.length > 0 ? (
         <Table
           label={t(isZones(of) ? "zones" : "plan")}
-          rows={of.facts}
+          rows={of.rows}
           rowKey={(_, at) => at}
           columns={[
             {
               title: t(isZones(of) ? "zone" : "use"),
               rowHeader: true,
-              cell: ({ value }) => [value.parent, value.label].filter(Boolean).join(" · "),
+              cell: ({ parent, label }) => [parent, label].filter(Boolean).join(" · "),
             },
             {
               title: t("area"),
               align: "end",
               nowrap: true,
-              cell: ({ value }) => formatAreaM2(value.area_m2),
+              cell: ({ area_m2 }) => formatAreaM2(area_m2),
             },
             {
               title: t("ratio"),
               align: "end",
               nowrap: true,
-              cell: ({ value }) =>
-                value.ratio_pct == null ? "" : t("percent", { value: value.ratio_pct }),
+              cell: ({ ratio_pct }) =>
+                ratio_pct == null ? "" : t("percent", { value: ratio_pct }),
             },
           ]}
         />
@@ -318,7 +342,7 @@ function Plan({ of }: { readonly of: PlanFacts }) {
           {t("zonesWhat")}
         </Text>
       )}
-      <Original of={of} />
+      <NoticePages of={of} holds={isZones(of) ? "zones" : "plan"} />
     </Stack>
   );
 }
@@ -327,10 +351,10 @@ function Plan({ of }: { readonly of: PlanFacts }) {
 function Ahead({ of }: { readonly of: PlanFacts }) {
   const t = useTranslations("find.complex.notice");
   if (of.standing !== "newer_than_official" || !of.register || of.total_m2 == null) return null;
-  const date = dayLabel(of.source.notice_date ?? "");
+  const date = dayLabel(of.notice.notice_date ?? "");
   return (
     <Stack gap="12">
-      <Alert>{t("ahead", { notice: of.source.notice_number ?? t("notice"), date })}</Alert>
+      <Alert>{t("ahead", { notice: of.notice.notice_number ?? t("notice"), date })}</Alert>
       <InfoList
         look="lines"
         rows={[

@@ -98,40 +98,39 @@ describe("the complex panel", () => {
 
 describe("what a complex's notices state", () => {
   const SHA = "a".repeat(64);
-  const source = (media_format: string) => ({
-    notice_sequence: 99001,
+  const AT_PUBLISHER = "https://notices.example.test/99001";
+  const notice = {
+    notice_title: "합성 산업단지계획 변경 고시",
     notice_number: "합성시 고시 제2099-1호",
     notice_date: "2099-01-01",
+    url: AT_PUBLISHER,
+  };
+  const excerpt = (first_page: number, last_page: number) => ({
     sha256: SHA,
-    media_format,
+    first_page,
+    last_page,
   });
-  const fact = (value: Record<string, unknown>, page_number: number) => ({
-    value,
-    page_number,
-    quote: "합성 인용",
-    method: "rule",
-    page_method: "text_layer",
-    check: "table_total",
-  });
-  const facts = (media_format = "pdf") => ({
+  const facts = () => ({
     table: "gold.industrial_complex_document_fact",
     iceberg_snapshot_id: "999990000000000001",
     run_id: "20991231T000000Z",
     kinds: {
-      land_use_area: {
+      land_use: {
         standing: "official",
         total_m2: 125801.5,
-        source: source(media_format),
-        facts: [
-          fact({ label: "산업시설용지", area_m2: 123456, ratio_pct: 61.5 }, 4),
-          fact({ label: "도로", parent: "공공시설용지", area_m2: 2345.5, ratio_pct: null }, 5),
+        notice,
+        rows: [
+          { label: "산업시설용지", area_m2: 123456, ratio_pct: 61.5 },
+          { label: "도로", parent: "공공시설용지", area_m2: 2345.5, ratio_pct: null },
         ],
+        excerpt: excerpt(4, 5),
       },
-      industry_page: { source: source(media_format), page_number: 7 },
+      industries: { notice, excerpt: excerpt(7, 7) },
     },
   });
+  const PAGES = `https://catalog.example.test/media/display/sha256/${SHA}.pdf`;
 
-  it("labels what the notices state as read by machine and opens the PDF at the page it was read on", () => {
+  it("labels what the notices state as read by machine and opens the pages it stands on", () => {
     show(complexInfo({ document_facts: facts() }));
     const plan = within(part("토지이용계획"));
     expect(plan.getByText("고시문에서 자동으로 읽음")).toBeVisible();
@@ -140,42 +139,39 @@ describe("what a complex's notices state", () => {
     expect(plan.getByText("123,456㎡")).toBeVisible();
     expect(plan.getByText("61.5%")).toBeVisible();
     expect(
-      plan.getByRole("link", { name: /^원문 합성시 고시 제2099-1호 · 2099\.01\.01 · 4–5쪽/ }),
-    ).toHaveAttribute(
+      plan.getByRole("link", { name: /^고시 원문 가운데 토지이용계획이 적힌 쪽 · 4–5쪽/ }),
+    ).toHaveAttribute("href", PAGES);
+    const industries = within(part("업종"));
+    expect(
+      industries.getByRole("link", { name: /^고시 원문 가운데 업종이 적힌 쪽 · 7쪽/ }),
+    ).toHaveAttribute("href", PAGES);
+    expect(industries.getByText("합성 산업단지계획 변경 고시")).toBeVisible();
+    expect(industries.getByText("합성시 고시 제2099-1호 · 2099.01.01")).toBeVisible();
+    expect(industries.getByText(/전체는 원문에서 확인하세요/)).toBeVisible();
+    expect(industries.getByRole("link", { name: /고시 전체 보기/ })).toHaveAttribute(
       "href",
-      `https://catalog.example.test/media/display/sha256/${SHA}.pdf#page=4`,
-    );
-    expect(within(part("업종")).getByRole("link", { name: /· 7쪽/ })).toHaveAttribute(
-      "href",
-      `https://catalog.example.test/media/display/sha256/${SHA}.pdf#page=7`,
+      AT_PUBLISHER,
     );
   });
 
   it("says the zones of a management plan are not the lots of a land use plan", () => {
     const zones = facts();
-    Object.assign(zones.kinds.land_use_area, {
+    Object.assign(zones.kinds.land_use, {
       plan: "management_plan",
-      facts: [fact({ label: "산업시설구역", area_m2: 125801.5, ratio_pct: 100 }, 4)],
+      rows: [{ label: "산업시설구역", area_m2: 125801.5, ratio_pct: 100 }],
     });
     show(complexInfo({ document_facts: zones }));
     const said = within(part("용도별 구역"));
     expect(said.getByRole("columnheader", { name: "구역" })).toBeVisible();
     expect(said.getByText("산업시설구역")).toBeVisible();
     expect(said.getByText(/^관리기본계획의 구역이에요/)).toBeVisible();
+    expect(said.getByRole("link", { name: /용도별 구역이 적힌 쪽/ })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "토지이용계획" })).toBeNull();
-  });
-
-  it("opens an HWP notice whole, naming its page", () => {
-    show(complexInfo({ document_facts: facts("hwp") }));
-    expect(within(part("업종")).getByRole("link", { name: /· 7쪽/ })).toHaveAttribute(
-      "href",
-      `https://catalog.example.test/media/display/sha256/${SHA}.hwp`,
-    );
   });
 
   it("names both total areas while a notice is ahead of the official register", () => {
     const ahead = facts();
-    Object.assign(ahead.kinds.land_use_area, {
+    Object.assign(ahead.kinds.land_use, {
       standing: "newer_than_official",
       register: { area_m2: 120000, as_of: "2098-06-01" },
     });
@@ -188,22 +184,21 @@ describe("what a complex's notices state", () => {
     expect(textContent).toContain("공식 장부의 전체 면적 (2098.06.01)120,000㎡");
   });
 
-  it("says a notice whose table was not proven is unread and opens it", () => {
-    const { source } = facts().kinds.land_use_area;
+  it("names the notice of a table it could not read, or of a page not shown, and opens no page of it", () => {
     show(
       complexInfo({
         document_facts: {
           ...facts(),
-          kinds: { land_use_area: { standing: "unread", source, facts: [] } },
+          kinds: { land_use: { standing: "unread", notice, rows: [] }, industries: { notice } },
         },
       }),
     );
-    const plan = within(part("토지이용계획"));
-    expect(plan.getByText("못 읽음")).toBeVisible();
-    expect(plan.getByRole("link")).toHaveAttribute(
-      "href",
-      `https://catalog.example.test/media/display/sha256/${SHA}.pdf`,
-    );
+    expect(within(part("토지이용계획")).getByText("못 읽음")).toBeVisible();
+    for (const name of ["토지이용계획", "업종"]) {
+      const said = within(part(name));
+      expect(said.getByText("합성시 고시 제2099-1호 · 2099.01.01")).toBeVisible();
+      expect(said.getByRole("link")).toHaveAttribute("href", AT_PUBLISHER);
+    }
   });
 
   it("shows nothing for a complex with no admitted facts", () => {
