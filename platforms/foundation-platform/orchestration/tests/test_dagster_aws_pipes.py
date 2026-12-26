@@ -16,7 +16,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from fake_aws import fake_boto3
+from fake_aws import fake_boto3, fake_module
 
 try:
     import dagster
@@ -505,7 +505,7 @@ class InATaskOfItsOwn(unittest.TestCase):
             fake, task = pathlib.Path(scratch) / "publisher.py", pathlib.Path(scratch) / "own_task.py"
             fake.write_text(PIPES_PUBLISHER, encoding="utf-8")
             task.write_text(OWN_TASK, encoding="utf-8")
-            with mock.patch.dict(sys.modules, {"dagster_aws.pipes": pipes}), \
+            with fake_module("dagster_aws.pipes", pipes), \
                     mock.patch.object(collect_lane, "child_task_kwargs", return_value={}):
                 result, _, calls = collectors().ran_through_its_contract(self.JOB, None, instance=instance)
         return result, calls, instance, started, module
