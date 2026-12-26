@@ -5,10 +5,10 @@ import { Alert, Asset, type AssetProps, Button, Stack, Text, TextButton } from "
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { usePostPage } from "@/lib/http/post-page";
+import { useLogOut } from "@/lib/auth/log-out";
 import { identityRefusal } from "@/lib/members/identity";
 import { useRefusal } from "@/lib/members/use-refusal";
-import { API, ROUTES } from "@/lib/routes";
+import { ROUTES } from "@/lib/routes";
 
 /** 화면의 제목과 그 아래 한마디. */
 export function Head({
@@ -56,9 +56,9 @@ export function LookAround({ soft }: { readonly soft?: boolean }): React.ReactEl
 /** 답하지 않고 나가는 길. 로그아웃하면 지도가 열려요. */
 export function LogOut({ children }: { readonly children?: string }): React.ReactElement {
   const t = useTranslations("gate");
-  const { post } = usePostPage();
+  const { logOut } = useLogOut();
   return (
-    <TextButton size="body-small" color="neutral" onPress={() => post(API.auth.logout)}>
+    <TextButton size="body-small" color="neutral" onPress={() => logOut()}>
       {children ?? t("logOut")}
     </TextButton>
   );
@@ -94,16 +94,11 @@ export function Failure({
 /** 이 로그인이 이미 있던 회원에 이어졌어요. 다시 로그인하면 그 회원으로 들어가 `next` 로 가요. */
 export function Linked({ next }: { readonly next: string }): React.ReactElement {
   const t = useTranslations("gate.linked");
-  const { sending, post } = usePostPage();
+  const { sending, logOut } = useLogOut();
   return (
     <>
       <Head title={t("title")} description={t("what")} asset={{ icon: "person", color: "grey" }} />
-      <Button
-        block
-        size="l"
-        loading={sending}
-        onPress={() => post(API.auth.logout, { returnTo: next })}
-      >
+      <Button block size="l" loading={sending} onPress={() => logOut(next)}>
         {t("again")}
       </Button>
     </>

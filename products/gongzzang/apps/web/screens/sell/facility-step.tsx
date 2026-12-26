@@ -42,7 +42,7 @@ const written = (options: Options) => Object.keys(options).length;
 /** 내놓는 것마다의 시설. 꼭 적어야 하는 것은 없어요. */
 export function FacilityStep({ answers, change }: Asked): React.ReactElement {
   const { places, category } = answers;
-  const addresses = useAddresses(places.map(({ pnu }) => pnu));
+  const addresses = useAddresses(places);
   const asked = places.map((place) => ({
     place,
     // 땅의 전기·가스·물은 토지일 때와, 이미 적은 것이 있을 때 물어요.

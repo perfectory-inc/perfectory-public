@@ -46,7 +46,7 @@ const SHOWN = 30;
 /** 일부만 내놓을 때 그 자리: 대장에 적힌 건물과 층과 호. 주소가 여럿이면 주소마다 골라요. */
 export function PartStep({ answers, change }: Asked): React.ReactElement {
   const { places } = answers;
-  const addresses = useAddresses(places.map(({ pnu }) => pnu));
+  const addresses = useAddresses(places);
   return (
     <Stack gap="24">
       {places.map((place, at) => {

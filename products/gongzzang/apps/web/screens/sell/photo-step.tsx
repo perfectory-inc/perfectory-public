@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { PhotoUpload, Stack, Text } from "@perfectory/ui";
+import { Alert, PhotoUpload, Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { Asked } from "./steps";
 import type { Uploads } from "./uploads";
@@ -18,6 +18,7 @@ export function PhotoStep({
   const { photos } = answers;
   return (
     <Stack gap="12">
+      {uploads.lost && <Alert>{t("lost")}</Alert>}
       <PhotoUpload
         photos={[
           ...photos.map(({ key, src }) => ({ id: key, src: src || BLANK_IMAGE })),

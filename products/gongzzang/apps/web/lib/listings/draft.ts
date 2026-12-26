@@ -23,6 +23,8 @@ export interface Draft {
   readonly sent?: { readonly what: string; readonly key: string } | undefined;
   /** 서버가 칸을 거절해 화면을 새로 고쳤어요. */
   readonly renewed?: boolean;
+  /** 올라가는 중인 사진의 수. 창이 닫히면 그 사진들은 남지 않아요. */
+  readonly uploading?: number;
   /** 창을 닫아도 남는 것이면 마지막으로 적은 때. */
   readonly at?: number;
 }
@@ -61,6 +63,7 @@ const kept = z.object({
   fixing: z.boolean().catch(false),
   sent: z.object({ what: z.string(), key: z.string() }).optional().catch(undefined),
   renewed: z.boolean().catch(false),
+  uploading: z.number().catch(0),
   at: z.number().catch(0),
 });
 

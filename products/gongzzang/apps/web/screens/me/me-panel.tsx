@@ -24,10 +24,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { signOutEverywhere } from "@/lib/auth/account";
-import { usePostPage } from "@/lib/http/post-page";
+import { useLogOut } from "@/lib/auth/log-out";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { phoneText } from "@/lib/members/phone-text";
-import { API, ROUTES } from "@/lib/routes";
+import { ROUTES } from "@/lib/routes";
 import { HeldNote } from "../frame/held";
 import { useMembership } from "../frame/member";
 import { Failure } from "../gate/pieces";
@@ -180,7 +180,7 @@ function Settings({
 /** 로그아웃, 모든 기기에서 로그아웃, 탈퇴. */
 function Ways(): React.ReactElement {
   const t = useTranslations("me.out");
-  const { post } = usePostPage();
+  const { logOut } = useLogOut();
   const [asking, setAsking] = useState(false);
   const everywhere = useMutation({
     mutationFn: signOutEverywhere,
@@ -188,7 +188,7 @@ function Ways(): React.ReactElement {
   });
   return (
     <Stack row wrap gap="16">
-      <TextButton size="body-small" color="neutral" onPress={() => post(API.auth.logout)}>
+      <TextButton size="body-small" color="neutral" onPress={() => logOut()}>
         {t("here")}
       </TextButton>
       <TextButton size="body-small" color="neutral" onPress={() => setAsking(true)}>

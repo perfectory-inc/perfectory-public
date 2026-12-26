@@ -35,8 +35,8 @@ export function EditStep({
     step: first,
     fixing: true,
   }));
-  const { draft, answers, change, go, register } = writing;
-  const uploads = useUploads(change);
+  const { draft, answers, go, register } = writing;
+  const uploads = useUploads(writing);
   const { step } = draft;
   const out = () => {
     writing.forget();

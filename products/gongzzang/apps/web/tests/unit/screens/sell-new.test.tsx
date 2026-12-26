@@ -54,6 +54,7 @@ const LAND = {
 const MADE = { listing: { listing_id: "made", version: 1 } };
 
 let memberships: unknown[];
+let unread: boolean;
 let offered: unknown[];
 let restricted: Record<string, string>;
 let make: () => Response;
@@ -66,6 +67,10 @@ const restriction = (call: string) => {
   return Response.json({ restricted_until: restricted[organization] ?? null });
 };
 
+/** 동네 이름을 못 읽는 날. */
+const noDong = (call: string) =>
+  unread && call.includes("regions:lookup") ? refusal(503, "unavailable") : undefined;
+
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
@@ -73,6 +78,7 @@ beforeEach(() => {
   search = "";
   memberships = [membership("business")];
   offered = [];
+  unread = false;
   restricted = {};
   make = () => Response.json(MADE, { status: 201 });
   keys = [];
@@ -87,7 +93,7 @@ beforeEach(() => {
     }
     if (call.startsWith("POST /listings?")) return make();
     if (call === "POST /listings/made/publish") return Response.json(MADE);
-    return restriction(call) ?? landAnswer(call);
+    return restriction(call) ?? noDong(call) ?? landAnswer(call);
   });
   // 열쇠는 머리글에 실려요.
   const answered = globalThis.fetch;
@@ -162,6 +168,36 @@ describe("적다가 창을 닫았을 때", () => {
     expect(await asked(T.left.title)).toBeTruthy();
     press(T.left.go);
     expect(await asked(T.step.check)).toBeTruthy();
+  });
+
+  it("올라가던 사진은 남지 않았다고, 다시 고를 때까지 말해요", async () => {
+    const step = { ...LAND, step: "photo", uploading: 2, at: Date.now() };
+    localStorage.setItem(NEW_DRAFT, JSON.stringify(step));
+    begin();
+    expect(await screen.findByText(T.photo.lost)).toBeTruthy();
+    press(T.left.go);
+    await asked(T.step.photo);
+    expect(screen.getByText(T.photo.lost)).toBeTruthy();
+    upload.mockResolvedValue("a");
+    fireEvent.change(document.querySelector('input[type="file"]') as Element, {
+      target: { files: [new File(["a"], "a.jpg", { type: "image/jpeg" })] },
+    });
+    await screen.findByRole("button", { name: /^대표 사진/ });
+    expect(screen.queryByText(T.photo.lost)).toBeNull();
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(NEW_DRAFT) ?? "{}").uploading).toBe(0),
+    );
+  });
+
+  it("동네 이름을 못 읽어도 고를 때의 주소로 말해요", async () => {
+    unread = true;
+    const [place] = LAND.answers.places;
+    const places = [{ ...place, label: "합성시 가상동 12-3" }];
+    const left = { ...LAND, answers: { ...LAND.answers, places }, at: Date.now() };
+    localStorage.setItem(NEW_DRAFT, JSON.stringify(left));
+    begin();
+    await asked(T.left.title);
+    expect(await screen.findByText("합성시 가상동 12-3")).toBeTruthy();
   });
 
   it("처음부터 새로 올리면 적던 것이 없어져요", async () => {

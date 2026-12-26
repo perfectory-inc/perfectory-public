@@ -29,7 +29,7 @@ function Question({ from }: { from: Partial<Answers> }) {
       title=""
       step={writing.draft.step}
       writing={writing}
-      uploads={{ waiting: [], add: () => {} }}
+      uploads={{ waiting: [], lost: false, add: () => {} }}
       onSubmit={() => {
         next += 1;
       }}

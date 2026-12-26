@@ -4,6 +4,7 @@ import ky from "ky";
 import type { components } from "@/lib/api/foundation-member.generated";
 import type { Started } from "@/lib/members/identity";
 import { API } from "@/lib/routes";
+import { forgetWritten } from "./log-out";
 
 /** 본인인증한 사람의 이메일(없으면 null)과, 둘을 정할 때 내는 증거. */
 export type Account = components["schemas"]["Account"];
@@ -30,5 +31,8 @@ export const leave = (): Promise<string> => endedAt(API.auth.withdraw);
 /** 모든 기기에서 로그아웃해요. */
 export const signOutEverywhere = (): Promise<string> => endedAt(API.auth.logoutEverywhere);
 
-const endedAt = async (path: string): Promise<string> =>
-  (await ky.post(path).json<{ url: string }>()).url;
+async function endedAt(path: string): Promise<string> {
+  const { url } = await ky.post(path).json<{ url: string }>();
+  forgetWritten();
+  return url;
+}

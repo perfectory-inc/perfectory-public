@@ -8,7 +8,7 @@ import { shrink } from "@/lib/data/business";
 import { uploadPhoto } from "@/lib/listings/photos";
 import type { Photo } from "@/lib/listings/schema";
 import { withoutHeic } from "@/lib/media/heic";
-import type { Change } from "./writing";
+import type { Writing } from "./writing";
 
 /** 이 창에 남기는 작은 그림의 긴 변. 새로 고쳐도 어떤 사진인지 알아봐요. */
 const PREVIEW_PX = 320;
@@ -24,11 +24,13 @@ const dataUrlOf = (blob: Blob): Promise<string> =>
 export interface Uploads {
   /** 올라가는 중인 사진들, 고른 차례대로. */
   readonly waiting: readonly { readonly id: string; readonly src: string }[];
+  /** 올라가던 중에 창이 닫혀 남지 않은 사진이 있어요. 다시 고르면 없어져요. */
+  readonly lost: boolean;
   readonly add: (files: readonly File[]) => void;
 }
 
 /** 고른 사진을 한 장씩 올려요. 다음 물음으로 가도 이어서 올라가요. */
-export function useUploads(change: Change): Uploads {
+export function useUploads({ draft, change, uploading }: Writing): Uploads {
   const t = useTranslations("sell.photo");
   const [waiting, setWaiting] = useState<Uploads["waiting"]>([]);
   const line = useRef(Promise.resolve());
@@ -52,12 +54,15 @@ export function useUploads(change: Change): Uploads {
       toast(t("failedOf", { name: picked.name, why }), { done: false });
     }
     setWaiting((now) => now.filter((photo) => photo.id !== id));
+    uploading((now) => now - 1);
   };
   return {
     waiting,
+    lost: (draft.uploading ?? 0) > waiting.length,
     add: (files) => {
       const added = files.map((file) => ({ id: crypto.randomUUID(), file }));
       setWaiting((now) => [...now, ...added.map(({ id }) => ({ id, src: "" }))]);
+      uploading(() => waiting.length + added.length);
       for (const { id, file } of added) line.current = line.current.then(() => one(id, file));
     },
   };

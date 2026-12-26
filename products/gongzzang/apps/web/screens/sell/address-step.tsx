@@ -18,7 +18,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect } from "react";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
-import { dongQuery, parcelAddress, parcelQuery } from "@/lib/api/parcels";
+import { parcelQuery } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { countedIn, type Land, type Lot, landOf } from "@/lib/listings/land";
 import { keepsLand, newPlace, type Place } from "@/lib/listings/schema";
@@ -183,11 +183,9 @@ function Chosen({
   readonly onRemove: () => void;
 }) {
   const t = useTranslations("sell.address");
-  const mountain = useTranslations("panels.parcel.summary")("mountain");
   const parcel = useQuery(parcelQuery(pnu));
-  const dong = useQuery(dongQuery(pnu)).data ?? undefined;
   const ledger = parcel.data?.characteristics;
-  const address = dong || !label ? parcelAddress(pnu, dong, mountain) : label;
+  const [address = ""] = useAddresses([{ pnu, label }]);
   const land = landAt(ledger?.area_m2);
   const loading = parcel.isPending || sites?.isPending;
   const alone = area(land.named_m2);

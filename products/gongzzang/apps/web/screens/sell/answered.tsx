@@ -115,7 +115,7 @@ function useSaid(answers: Answers): Said {
   const words = useTranslations("listings");
   const { category, deal_type, places, photos, description, visibility } = answers;
   const scope = answers.scope === "unsaid" ? null : answers.scope;
-  const addresses = useAddresses(places.map(({ pnu }) => pnu));
+  const addresses = useAddresses(places);
   const spaces = places.flatMap((place) => place.spaces ?? [{ pnu: place.pnu }]);
   const land = useListingLand({
     parcels: places.map(({ pnu }) => ({ pnu })),

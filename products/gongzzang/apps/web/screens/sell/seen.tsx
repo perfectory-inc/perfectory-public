@@ -17,7 +17,7 @@ export function Seen({
   readonly method: Listing["transaction_method"];
 }): React.ReactElement {
   const cardOf = useListingCard();
-  const [address = ""] = useAddresses(answers.places.slice(0, 1).map(({ pnu }) => pnu));
+  const [address = ""] = useAddresses(answers.places.slice(0, 1));
   // 값을 매기는 것은 서비스라, 판과 때는 카드가 읽지 않는 빈 것이에요.
   const listing = {
     ...createListingBody(answers),

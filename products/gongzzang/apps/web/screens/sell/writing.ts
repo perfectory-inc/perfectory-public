@@ -25,6 +25,7 @@ export interface Writing {
     /** 못 읽은 대장 없이 이어 적어요: 건물은 이름 없이 하나로 적혀요. */
     readonly without: () => void;
   };
+  readonly uploading: (count: (now: number) => number) => void;
   readonly remember: (sent: Draft["sent"]) => void;
   readonly forget: () => void;
   readonly renew: () => void;
@@ -85,6 +86,7 @@ export function useWriting(name: string, start: () => Draft, lasts = false): Wri
           places: answers.places.map((place) => filled(place, scope, NO_REGISTER)),
         })),
     },
+    uploading: (count) => setDraft((now) => ({ ...now, uploading: count(now.uploading ?? 0) })),
     remember: (sent) => setDraft((now) => ({ ...now, sent })),
     forget,
     renew,

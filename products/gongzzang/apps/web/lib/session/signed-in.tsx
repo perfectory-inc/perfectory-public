@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import { useForgetTogether } from "@/lib/auth/log-out";
 
 const SignedIn = createContext(false);
 
@@ -16,6 +17,7 @@ export function SignedInProvider({
   readonly children: React.ReactNode;
 }): React.ReactElement {
   if (typeof window !== "undefined") signedIn = value;
+  useForgetTogether();
   return <SignedIn.Provider value={value}>{children}</SignedIn.Provider>;
 }
 

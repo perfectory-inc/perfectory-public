@@ -3,7 +3,7 @@
 
 import type { Membership, Organization } from "@perfectory/platform/member";
 import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
-import { Button, Checkbox, Panel, PanelSection, Skeleton, toast } from "@perfectory/ui";
+import { Alert, Button, Checkbox, Panel, PanelSection, Skeleton, toast } from "@perfectory/ui";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import dynamic from "next/dynamic";
@@ -47,7 +47,7 @@ const CheckStep = dynamic(() => import("./check-step").then((loaded) => loaded.C
 export const newDraft = (memberId: string) => `gongzzang:listing:new:${memberId}`;
 
 /** 적던 매물이 어느 것인지 알아보는 답. */
-const TELLING: ReadonlySet<Step> = new Set(["kind", "address", "price"]);
+const TELLING: ReadonlySet<Step> = new Set(["kind", "address", "price", "photo"]);
 
 /** 매물 올리기(`/listings/new`). 소속이 곧 올릴 자격이라 먼저 소속을 읽어요. */
 export function NewListing(): React.ReactElement {
@@ -243,6 +243,7 @@ function Begin(lists: Lists) {
       >
         <PanelSection look="question" title={t("left.title")} description={t("left.what")}>
           <Answered answers={left.answers} only={(step) => TELLING.has(step)} />
+          {!!left.uploading && <Alert>{t("photo.lost")}</Alert>}
         </PanelSection>
       </Panel>
     </AskingBoard>
@@ -254,7 +255,7 @@ function Steps({ name, listers, first, start }: Lists & { readonly start: Draft 
   const way = useSellOut();
   const writing = useWriting(name, () => start, true);
   const { draft, answers, go, register } = writing;
-  const uploads = useUploads(writing.change);
+  const uploads = useUploads(writing);
   const [chosen, setChosen] = useState<string>();
   const lister = listers.find((each) => each.organization_id === chosen) ?? first;
   const { step, fixing } = draft;

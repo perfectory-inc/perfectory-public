@@ -3,8 +3,8 @@
 
 import { Button, Stack, TextButton } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import { usePostPage } from "@/lib/http/post-page";
-import { API, ROUTES } from "@/lib/routes";
+import { useLogOut } from "@/lib/auth/log-out";
+import { ROUTES } from "@/lib/routes";
 import { Inquiry } from "../inquiry";
 import { Head, LookAround } from "./pieces";
 
@@ -24,12 +24,12 @@ export function Busy({ to }: { readonly to: string }): React.ReactElement {
 
 export function Forbidden(): React.ReactElement {
   const t = useTranslations("gate.forbidden");
-  const { post } = usePostPage();
+  const { logOut } = useLogOut();
   return (
     <>
       <Head title={t("title")} description={t("what")} asset={{ icon: "lock", color: "grey" }} />
       <LookAround />
-      <TextButton size="body-small" color="neutral" onPress={() => post(API.auth.logout)}>
+      <TextButton size="body-small" color="neutral" onPress={() => logOut()}>
         {t("other")}
       </TextButton>
     </>
