@@ -17,6 +17,7 @@ export type NameHit = components["schemas"]["NameHit"] & { register?: FactoryReg
 export type LotHit = components["schemas"]["LotHit"];
 export type Place = components["schemas"]["Place"];
 export type BuildingSites = components["schemas"]["BuildingSites"];
+export type Nearby = components["schemas"]["Nearby"];
 export type TownDeals = components["schemas"]["DealsResponse"];
 /** What was sold: a factory or a warehouse, land alone, or a shop, an office or another building for business. */
 export type DealKind = TownDeals["kind"];
@@ -67,6 +68,17 @@ export async function fetchBuildingSites(
 ): Promise<BuildingSites> {
   const { place_id } = await fetchParcelPlace(pnu, signal);
   return readPlace(`/${encodeURIComponent(place_id)}/building-sites`, signal);
+}
+
+/** What is near the parcel `pnu`; with `reach_m`, the stores within that many metres alone. */
+export async function fetchNearby(
+  pnu: string,
+  reach_m?: number,
+  signal?: AbortSignal,
+): Promise<Nearby> {
+  const { place_id } = await fetchParcelPlace(pnu, signal);
+  const reach = reach_m === undefined ? "" : `?store_reach_m=${reach_m}`;
+  return readPlace(`/${encodeURIComponent(place_id)}/nearby${reach}`, signal);
 }
 
 /** How many complexes one question may name. */
