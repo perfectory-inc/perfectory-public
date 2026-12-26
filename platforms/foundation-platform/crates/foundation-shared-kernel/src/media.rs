@@ -124,7 +124,7 @@ impl MediaFormat {
         )
     }
 
-    /// Whether a photo of this format is stored as received in the served store (`<prefix>/sha256/`,
+    /// Whether a photo of this format is stored as received in the served store (`<prefix>/display/sha256/`,
     /// which the edge serves and every screen reads). A raster no screen reads (BMP,
     /// TIFF) is kept as received under [`source_key`] and stands there as its lossless PNG display
     /// master, so no reader downstream ever meets it.
