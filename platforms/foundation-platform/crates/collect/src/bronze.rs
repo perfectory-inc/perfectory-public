@@ -129,6 +129,16 @@ impl<'a> Bronze<'a> {
         self.landed
     }
 
+    /// When the newest object Bronze holds of the source was collected, by this run or any before it, a failed one too.
+    #[must_use]
+    pub fn last_landed_at(&self) -> Option<DateTime<Utc>> {
+        if self.landed > 0 {
+            Some(self.at)
+        } else {
+            self.seen.last_landed_at()
+        }
+    }
+
     /// Whether the edition the provider calls `id` was received before.
     #[must_use]
     pub fn holds(&self, id: &str) -> bool {

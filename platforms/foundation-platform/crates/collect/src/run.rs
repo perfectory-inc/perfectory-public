@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use anyhow::{bail, Context as _};
-use chrono::Utc;
+use chrono::{DateTime, SecondsFormat, Utc};
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::{
@@ -12,6 +12,7 @@ use foundation_publisher_core::{
     public_data_control_support::bronze_force_refetch_enabled,
 };
 use foundation_shared_kernel::settings;
+use serde_json::json;
 use sqlx::PgPool;
 
 use crate::{
@@ -48,6 +49,7 @@ pub async fn run() -> anyhow::Result<()> {
     let storage = live_write_bronze_object_storage_from_env().await?;
     let http = Http::new(&spec, &spec.base_url)?;
     let at = Utc::now();
+    let mut held = Held::default();
     if let Make::Feed(make) = kind {
         let feed = make(&spec)?;
         let mut outs = Vec::new();
@@ -57,7 +59,8 @@ pub async fn run() -> anyhow::Result<()> {
             outs.push((dataset.windows()?, out));
         }
         let failed = windows::walk(feed.as_ref(), spec.windows()?, &http, &mut outs).await;
-        return end(outs.iter().map(|(_, out)| out.landed()).sum(), failed);
+        outs.iter().for_each(|(_, out)| held.add(out));
+        return end(&held, failed);
     }
     if matches!(kind, Make::Site) {
         return screens(&spec, &datasets, &pool, &ledger, storage.as_ref(), at).await;
@@ -70,7 +73,7 @@ pub async fn run() -> anyhow::Result<()> {
         Some(_) => Some(live_write_bronze_streaming_object_storage_from_env().await?),
         None => None,
     };
-    let (mut landed, mut failed) = (0, Vec::new());
+    let mut failed = Vec::new();
     for dataset in datasets {
         let seen = seen_of(&pool, &spec, dataset, storage.as_ref(), kind).await?;
         let mut out = Bronze::new(&spec, dataset, seen, &ledger, storage.as_ref(), at);
@@ -97,7 +100,7 @@ pub async fn run() -> anyhow::Result<()> {
                 };
                 let board = kind.board(dataset, at)?;
                 let walked = walk(board.as_ref(), posts, &http, &mut out, kept.as_mut()).await;
-                landed += kept.map_or(0, |kept| kept.landed());
+                kept.iter().for_each(|kept| held.add(kept));
                 match walked {
                     Err(error) if waits_for_the_owner(&error) => return Ok(()),
                     Err(error) => vec![("posts".to_owned(), error)],
@@ -142,9 +145,9 @@ pub async fn run() -> anyhow::Result<()> {
                 .into_iter()
                 .map(|(what, error)| (format!("{} {what}", dataset.slug), error)),
         );
-        landed += out.landed();
+        held.add(&out);
     }
-    end(landed, failed)
+    end(&held, failed)
 }
 
 /// Collects a site asked as its own screens ask it, on browser sessions.
@@ -177,7 +180,9 @@ async fn screens(
         outs.all.insert(dataset.slug.clone(), out);
     }
     failed.extend(court_auction::collect(spec, &sessions, &mut outs, at, Utc::now).await);
-    end(outs.all.values().map(Bronze::landed).sum(), failed)
+    let mut held = Held::default();
+    outs.all.values().for_each(|out| held.add(out));
+    end(&held, failed)
 }
 
 #[cfg(not(unix))]
@@ -193,11 +198,39 @@ async fn screens(
     bail!("{} is asked from Linux only (BoringSSL)", spec.provider)
 }
 
-/// Ends the run: with what it landed, or as failed.
-fn end(landed: usize, failed: Failed) -> anyhow::Result<()> {
+/// What Bronze holds of a run's sources as the run leaves them.
+#[derive(Default)]
+struct Held {
+    /// How many objects this run added.
+    landed: usize,
+    /// When the newest object was collected, by whichever run.
+    last: Option<DateTime<Utc>>,
+}
+
+impl Held {
+    fn add(&mut self, out: &Bronze<'_>) {
+        self.landed += out.landed();
+        self.last = self.last.max(out.last_landed_at());
+    }
+
+    /// The report the lane's data version is read from (`foundation_dagster/lanes.py`): what landed in a run that then
+    /// failed is new to the loads at the next run that ends well, whether or not that one lands anything. To the
+    /// microsecond, as the ledger keeps it.
+    fn summary(&self) -> Option<serde_json::Value> {
+        self.last
+            .map(|at| json!({"last_landed_at": at.to_rfc3339_opts(SecondsFormat::Micros, true)}))
+    }
+}
+
+/// Ends the run: with what Bronze holds after it, or as failed.
+fn end(held: &Held, failed: Failed) -> anyhow::Result<()> {
     let left = ended(failed)?;
-    let word = if landed == 0 { "unchanged" } else { "changed" };
-    pipes::outcome_warned(word, None, left.as_deref());
+    let word = if held.landed == 0 {
+        "unchanged"
+    } else {
+        "changed"
+    };
+    pipes::outcome_warned(word, held.summary().as_ref(), left.as_deref());
     Ok(())
 }
 
@@ -327,19 +360,4 @@ pub async fn collect(sources: &[Box<dyn Source>], http: &Http, out: &mut Bronze<
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_run_whose_provider_s_day_is_spent_ends_well_and_any_other_failure_fails_it() {
-        let spent = || {
-            let error = anyhow::Error::new(Stopped("the day's quota is spent".to_owned()));
-            ("a 209901".to_owned(), error.context("asked"))
-        };
-        assert!(ended(Vec::new()).is_ok_and(|left| left.is_none()));
-        let left = ended(vec![spent(), spent()]).ok().flatten();
-        assert!(left.is_some_and(|left| left.contains("2 did not land: a 209901")));
-        let other = ("b 209901".to_owned(), anyhow::anyhow!("refused"));
-        assert!(ended(vec![spent(), other]).is_err());
-    }
-}
+mod tests;

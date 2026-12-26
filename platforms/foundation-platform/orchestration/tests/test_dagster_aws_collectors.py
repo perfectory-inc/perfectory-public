@@ -865,6 +865,48 @@ class TheConditionStartsIt(unittest.TestCase):
         # New tables start at once; then only what the run did not reach; then nothing; a waiting or failed run: nothing.
         self.assertEqual(asked, [set(keys), set(rest), set(), set()])
 
+    def test_what_a_failed_collection_landed_starts_the_load_at_the_next_that_ends_well(self):
+        module, collect_lane = load()
+        job, key = "pension_workplace_collect", dagster.AssetKey(["iceberg", "silver", "x_table"])
+        collection = next(each for each in module.defs.assets if getattr(each, "op", None) and each.op.name == job)
+
+        @dagster.asset(key=key, deps=[dagster.AssetKey(["collect", job])],
+                       automation_condition=module.start_condition({"started_by": "inputs"}))
+        def table():
+            pass
+
+        instance, state = dagster.DagsterInstance.ephemeral(), {}
+
+        def collects(outcome, landed_at=None):
+            def collect(*args, **kwargs):
+                if outcome == "failed":
+                    raise collect_lane.RunFailed("one of two files failed", collect_lane.Report(outcome=None, summary=None))
+                return {"outcome": outcome, "state_read": None, "state_written": None, "seconds": 1.0,
+                        "report": collect_lane.Report(outcome=outcome, summary={"last_landed_at": landed_at})}
+
+            with mock.patch.object(collect_lane, "collect", collect), fake_boto3():
+                return dagster.materialize([collection], instance=instance, raise_on_error=False).success
+
+        def asked():
+            result = dagster.evaluate_automation_conditions(
+                defs=dagster.Definitions(assets=[dagster.AssetSpec(["collect", job]), table]), instance=instance,
+                cursor=state.get("cursor"), asset_selection=dagster.AssetSelection.assets(key))
+            state["cursor"] = result.cursor
+            if result.total_requested:
+                self.assertTrue(dagster.materialize([dagster.AssetSpec(["collect", job]), table], instance=instance,
+                                                    selection=[key]).success)
+            return result.total_requested
+
+        first, second = "2099-01-01T00:00:00.000000Z", "2099-01-02T00:00:00.000000Z"
+        self.assertTrue(collects("changed", first))
+        self.assertEqual([asked(), asked()], [1, 0])
+        self.assertTrue(collects("unchanged", first))
+        self.assertEqual(asked(), 0, "nothing landed since")
+        self.assertFalse(collects("failed"))
+        self.assertEqual(asked(), 0, "a failed run gives no version")
+        self.assertTrue(collects("unchanged", second), "the next lands nothing: Bronze holds what the failed one landed")
+        self.assertEqual([asked(), asked()], [1, 0])
+
     def test_a_code_change_while_a_run_of_the_old_code_is_in_progress_starts_the_load_once_that_run_ends(self):
         # W129, 2026-12-10 (coordinator, W134): the ownership load's run of 15:35-15:56Z was in progress when its code
         # changed; code_version_changed() was true on that one tick only, the run's materialization handled it, and the
