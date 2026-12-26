@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it. And
-# beside it the way of each lane of lanes/ through them (lanes/run.py).
+# One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it.
+# Then the way of each lane of lanes/ through them (lanes/run.py). Not beside it: a container that starts changes the
+# host's network, and Chrome drops the requests it has open (ERR_NETWORK_CHANGED).
 #   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, identity, identity-config, console,
 #                                gongzzang-web, matching and documents (scripts/deploy/aws-images-build.py writes it)
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
@@ -121,15 +122,6 @@ kms = boto3.client("kms", **at)
 for alias, spec, usage in (("$CONTACT_KEY", "SYMMETRIC_DEFAULT", "ENCRYPT_DECRYPT"), ("$LOOKUP_KEY", "HMAC_256", "GENERATE_VERIFY_MAC")):
     kms.create_alias(AliasName=alias, TargetKeyId=kms.create_key(KeySpec=spec, KeyUsage=usage)["KeyMetadata"]["KeyId"])
 PY
-
-# The lanes go their way while the member goes theirs.
-lanes() {
-  jq -ers '(.[0].images | .postgres, .authz, .issuer, .catalog), (.[1] | .matching, .documents | select(contains("@")))' \
-    "$platform/config/lakekeeper-canary.contract.json" "$images" | xargs bash "$root/scripts/ci/docker-pull.sh"
-  (cd "$here/lanes" && dirname -- */lane.py) | xargs python3 "$here/lanes/run.py" "$images" "$RUN"
-}
-lanes >"$RUN/lanes.log" 2>&1 &
-lanes=$!
 
 echo "== sign-in"
 once zitadel-init
@@ -364,6 +356,11 @@ standing 02 '.businesses_paused == 1 and .business_ended == 0' "published 0"
 standing 01 '.businesses_changed == 1 and .listings_closed == 0' "published 1"
 standing 03 '.business_ended == 1 and .listings_closed == 1' "closed 0"
 echo "== the lanes"
-wait "$lanes" || { cat "$RUN/lanes.log"; exit 1; }
+lanes() {
+  jq -ers '(.[0].images | .postgres, .authz, .issuer, .catalog), (.[1] | .matching, .documents | select(contains("@")))' \
+    "$platform/config/lakekeeper-canary.contract.json" "$images" | xargs bash "$root/scripts/ci/docker-pull.sh"
+  (cd "$here/lanes" && dirname -- */lane.py) | xargs python3 "$here/lanes/run.py" "$images" "$RUN"
+}
+lanes >"$RUN/lanes.log" 2>&1 || { cat "$RUN/lanes.log"; exit 1; }
 grep '^lanes: ' "$RUN/lanes.log"
 compose down --volumes --timeout 1
