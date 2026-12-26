@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
+use foundation_publisher_core::acceptance_gates;
 use lakehouse_domain::{LakehouseTableContract, SILVER_LAND_FOREST_LEDGER};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -49,6 +50,8 @@ pub const LINEAGE_RUN_TABLE: lakehouse_domain::TableName =
 /// official relations (`step.sql`'s `carry`). A chain reads only its own rows.
 pub const ID_RULES_VERSION: &str = "parcel-identity.v2";
 
+/// The share of one 시군구's places an edition may lose, and the fewest lost that judge it.
+const SIGUNGU_LOSS_GATE: &str = "parcel_edition_sigungu_loss";
 const STEP_SQL: &str = include_str!("parcel_registry_stage/step.sql");
 const LINEAGE_COLUMNS: &str =
     "predecessor_pnu, successor_pnu, relation, grade, evidence_kind, evidence_ref, \
@@ -181,11 +184,11 @@ pub struct Served {
 /// passed: per 시도 of that one, its places that are still current as of the later edition and whose
 /// parcel the later edition lacks. A renumbered parcel's place is under its new number by then and a
 /// merged or closed one is no longer current, so neither counts; a 시도 past `max_loss` of its
-/// parcels passes the edition over (202610 lacked 92,336 parcels of 48, 0.2% of the country).
+/// parcels passes the edition over (202610 lacked 92,336 parcels of 48, 0.2% of the country), and so
+/// does a 시군구 past [`SIGUNGU_LOSS_GATE`].
 ///
 /// # Errors
 /// `DuckDB` fails a read, or no edition is registered whole.
-#[allow(clippy::cast_precision_loss)] // parcel counts far below 2^52
 pub fn served(
     connection: &duckdb::Connection,
     registry: &str,
@@ -229,11 +232,7 @@ pub fn served(
                 &through,
             )?
         };
-        let past = lost
-            .iter()
-            .filter(|(_, missing, held)| *missing as f64 > max_loss * *held as f64)
-            .map(|(sido, missing, held)| format!("시도 {sido} lacks {missing} of {held} places"))
-            .collect::<Vec<_>>();
+        let past = past_limits(&lost, max_loss)?;
         if past.is_empty() {
             found = Served {
                 edition: edition.clone(),
@@ -251,7 +250,35 @@ pub fn served(
     Ok(found)
 }
 
-/// `(시도, places lost, parcels held)` of each 시도 of `held` with a place current as of `edition`
+/// Why an edition that lost `lost` ([`lost_places`]) is not served: each 시도 past `max_loss` of its parcels, and
+/// each 시군구 past [`SIGUNGU_LOSS_GATE`], a broken file a large 시도 hides.
+#[allow(clippy::cast_precision_loss)] // parcel counts far below 2^52
+fn past_limits(lost: &[(String, i64, i64)], max_loss: f64) -> anyhow::Result<Vec<String>> {
+    let share = acceptance_gates::threshold(SIGUNGU_LOSS_GATE, "lost_share")?;
+    let fewest = acceptance_gates::argument(SIGUNGU_LOSS_GATE, "min_lost_parcels")?;
+    let mut sidos = BTreeMap::<&str, (i64, i64)>::new();
+    for (sigungu, missing, held) in lost {
+        let sido = sidos.entry(&sigungu[..2]).or_default();
+        *sido = (sido.0 + missing, sido.1 + held);
+    }
+    let reason = |region: &str, code: &str, missing: i64, held: i64| {
+        format!("{region} {code} lacks {missing} of {held} places")
+    };
+    Ok(sidos
+        .iter()
+        .filter(|(_, (missing, held))| *missing as f64 > max_loss * *held as f64)
+        .map(|(sido, (missing, held))| reason("시도", sido, *missing, *held))
+        .chain(
+            lost.iter()
+                .filter(|(_, missing, held)| {
+                    *missing as f64 > fewest && !share.admits(*missing as f64 / *held as f64)
+                })
+                .map(|(sigungu, missing, held)| reason("시군구", sigungu, *missing, *held)),
+        )
+        .collect())
+}
+
+/// `(시군구, places lost, parcels held)` of each 시군구 of `held`, a place lost being one current as of `edition`
 /// (`through` it) whose parcel `edition` lacks.
 fn lost_places(
     connection: &duckdb::Connection,
@@ -277,11 +304,11 @@ fn lost_places(
     ))?;
     connection
         .prepare(&format!(
-            "WITH held AS (SELECT substr(pnu, 1, 2) AS sido, count(DISTINCT pnu) AS n FROM {boundaries} \
+            "WITH held AS (SELECT substr(pnu, 1, 5) AS sigungu, count(DISTINCT pnu) AS n FROM {boundaries} \
                WHERE source_snapshot_id = {held} AND pnu IS NOT NULL GROUP BY 1), \
-             lost AS (SELECT substr(pnu, 1, 2) AS sido, count(*) AS n \
+             lost AS (SELECT substr(pnu, 1, 5) AS sigungu, count(*) AS n \
                FROM registry_current_ids('edition_gone_rows') GROUP BY 1) \
-             SELECT sido, lost.n, held.n FROM lost JOIN held USING (sido) ORDER BY sido"
+             SELECT sigungu, coalesce(lost.n, 0), held.n FROM held LEFT JOIN lost USING (sigungu) ORDER BY sigungu"
         ))?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<Result<Vec<_>, _>>()
