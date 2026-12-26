@@ -341,6 +341,86 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         [text] = self.texts()
         self.assertIn("x_load", text)
 
+    def late_lane(self, checks=()):
+        """A lane whose asset is late (its incident open) and says `state["says"]` when it fails, or fails the `checks` in
+        `state["bad"]`."""
+        from dagster import AssetCheckResult, AssetCheckSpec, AssetKey, Definitions, MaterializeResult, asset
+        from dagster._core.definitions.freshness import FreshnessState
+
+        key, state = AssetKey(["collect", "x_collect"]), {"says": None, "bad": set()}
+
+        @asset(key=key, check_specs=[AssetCheckSpec(name, asset=key) for name in checks])
+        def table():
+            if state["says"]:
+                raise RuntimeError(state["says"])
+            yield MaterializeResult()
+            yield from (AssetCheckResult(check_name=name, passed=name not in state["bad"]) for name in checks)
+
+        repository = Definitions(assets=[table]).get_repository_def()
+        self.launch(table, "x_collect")
+        cursor = self.tick(repository)
+        self.change(key, FreshnessState.FAIL, FreshnessState.PASS, 1.0)
+        cursor = self.tick(repository, cursor)
+        self.assertEqual(len(self.topic.messages), 1)
+
+        def run_and_tick(cursor, **tags):
+            run, before = self.launch(table, "x_collect", **tags), len(self.topic.messages)
+            return self.tick(repository, cursor), run.run_id, self.texts()[before:]
+
+        return state, cursor, run_and_tick
+
+    def test_an_open_incident_buries_no_failure_of_another_cause(self):
+        state, cursor, run_and_tick = self.late_lane()
+        state["says"] = "file 11 of run 0a1b did not land"
+        cursor, run, sent = run_and_tick(cursor)
+        self.assertEqual(len(sent), 1, "late is no failure")
+        self.assertIn(run, sent[0])
+        self.assertNotIn("did not land", sent[0])
+        state["says"] = "file 12 of run 9f8e did not land"
+        cursor, _, sent = run_and_tick(cursor)
+        self.assertEqual(sent, [], "the same cause with other numbers is told once")
+        state["says"] = "the catalog refused the token"
+        cursor, run, sent = run_and_tick(cursor)
+        self.assertEqual(len(sent), 1)
+        self.assertIn(run, sent[0])
+        state["says"] = "file 13 of run 77aa did not land"
+        cursor, _, sent = run_and_tick(cursor)
+        self.assertEqual(sent, [], "a cause told in this incident is told once")
+        state["says"] = None
+        cursor, _, sent = run_and_tick(cursor)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("정상: ", sent[0])
+        state["says"] = "file 14 of run 88bb did not land"
+        self.assertEqual(len(run_and_tick(cursor)[2]), 1, "a new incident tells it again")
+
+    def test_a_run_a_person_launched_tells_every_failure_and_no_success(self):
+        state, cursor, run_and_tick = self.late_lane()
+        by_hand = {self.alerts.collect_lane.LAUNCHED_BY["key"]: self.alerts.collect_lane.LAUNCHED_BY["value"]}
+        state["says"] = "the same answer"
+        for _ in range(2):
+            cursor, run, sent = run_and_tick(cursor, **by_hand)
+            self.assertEqual(len(sent), 1)
+            self.assertIn(run, sent[0])
+            self.assertIn("started by hand", sent[0])
+        cursor, _, sent = run_and_tick(cursor, **by_hand, **{self.alerts.WILL_RETRY_TAG: "true"})
+        self.assertEqual(sent, [], "the retry says how it ended")
+        state["says"] = None
+        cursor, _, sent = run_and_tick(cursor, **by_hand)
+        self.assertEqual(len(sent), 1, "it ends the incident")
+        self.assertEqual(run_and_tick(cursor, **by_hand)[2], [])
+
+    def test_an_open_incident_buries_no_check_that_newly_fails(self):
+        one, two = sorted(self.alerts.findings.CHECKS)[:2]
+        state, cursor, run_and_tick = self.late_lane([one, two])
+        state["bad"] = {one}
+        cursor, _, sent = run_and_tick(cursor)
+        self.assertIn(f"check `{one}`", sent[-1])
+        state["bad"] = {one, two}
+        cursor, _, sent = run_and_tick(cursor)
+        self.assertEqual(len(sent), 1, "the one that failed already is quiet")
+        self.assertIn(f"check `{two}`", sent[0])
+        self.assertEqual(run_and_tick(cursor)[2], [])
+
     def test_a_load_behind_its_inputs_for_a_day_is_its_lanes_incident_until_it_caught_up(self):
         from dagster import DataVersion, Definitions, MaterializeResult, asset
         from dagster._core.test_utils import freeze_time

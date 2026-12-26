@@ -31,10 +31,14 @@ that is not fresh:
   and only the log said so (2026-12-25). A tick that fails whole is CloudWatch's (contract alarms sensor_ticks_failing).
 
 The incident is named by its lane (the run's `perfectory-platform/lane`; for an asset, the lane of the run that last
-materialized it), else the run's assets, else its job. A lane with an open incident sends nothing more until a run of it
-succeeds (or the stale asset is fresh again), which sends one "recovered" line. The open incidents, the last run status
-change, the freshness states and the findings checks' evaluations already looked at are the sensor's cursor (Dagster's
-own state; no ledger of ours).
+materialized it), else the run's assets, else its job. An open incident keeps quiet what follows from it and nothing
+else: a lane that is late, behind or already failing still says a failure of another cause (`cause`), a findings check
+that newly fails, and every failure of a run a person launched, whom nothing else tells (2026-12-26: a hand-started run
+failed under an incident already open and was found 50 minutes later). A person's success is not sent: some twenty a day
+would bury the alarms. A run of the lane that succeeds (or the stale asset fresh again) sends one "recovered" line. The
+open incidents, the causes told, the last run status change, the freshness states and the findings checks' evaluations
+already looked at are the sensor's cursor (Dagster's own state; no ledger of ours); a tick that sends nothing names the
+open ones in its skip line.
 
 Beside it, the check alarm: an asset check that failed and that no run failure reports, its asset and check (the one
 shared route of every lane's checks, coordinator 2026-12-09, W135). A blocking check's failure fails its run, which the
@@ -53,8 +57,10 @@ The message is Chatbot's custom notification (docs: "Custom notifications", sche
 """
 
 import datetime
+import hashlib
 import json
 import os
+import re
 
 from dagster import (AssetCheckKey, AssetKey, DagsterEventType, DagsterRunStatus, DefaultSensorStatus, Definitions,
                      DynamicPartitionsDefinition, RunsFilter, SensorEvaluationContext, SkipReason, StaticPartitionsDefinition,
@@ -306,10 +312,30 @@ def failed_streak(instance, run):
     return count
 
 
+def by_hand(run):
+    """Whether a person launched `run`."""
+    return run.tags.get(collect_lane.LAUNCHED_BY["key"]) == collect_lane.LAUNCHED_BY["value"]
+
+
+def cause(instance, run):
+    """What tells one failure of a lane from another: a digest of the steps that failed and what each said, without the
+    words that hold a digit (ids, times, counts, which differ from run to run); of a run that ended in no step, Dagster's
+    reason. A digest, for the cursor carries no error text either."""
+    said = []
+    for record in instance.all_logs(run.run_id, of_type=DagsterEventType.STEP_FAILURE):
+        error = record.dagster_event.event_specific_data.error
+        while error is not None and error.cause is not None:
+            error = error.cause
+        said.append(f"{record.dagster_event.step_key} {re.sub(r'[^ ]*[0-9][^ ]*', '', error.message if error else '')}")
+    return hashlib.sha256("\n".join(sorted(said) or [run.tags.get("dagster/failure_reason", "")]).encode()).hexdigest()[:12]
+
+
 def incident(instance, run):
     """Why the failed `run` is an incident, or None when something starts it again by itself."""
     if run.tags.get(WILL_RETRY_TAG) == "true":
         return None
+    if by_hand(run):
+        return "started by hand, failed"
     lane = lane_of(run.tags.get(collect_lane.LANE_TAG, ""))
     if lane is None or not collect_lane.started_by_inputs(lane):
         return "failed"
@@ -402,6 +428,8 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
         return SkipReason("started at the newest run status change; nothing sent")
     state = json.loads(context.cursor)
     opened, sent = state["open"], 0
+    # {lane: the run last told and the causes told} of the lanes whose failure was told and no run succeeded since.
+    failures = state.setdefault("failures", {})
     started = get_current_timestamp()
     if "failed" not in state:
         # A sensor starting over (or from before it kept them) sent nothing of what had failed: it still failed.
@@ -421,15 +449,22 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
         name = run_name(instance, run)
         if kind == DagsterEventType.RUN_SUCCESS:
             state["failed"].pop(name, None)
+            told = failures.pop(name, None) is not None
             if name in opened and not str(opened[name]).startswith(OWN_END):
                 del opened[name]
+                told = True
+            if told:
                 sent += publish(lane_recovered(name, f"run `{run_id}` succeeded"))
             continue
         why, blocked = incident(instance, run), collect_lane.BLOCKED_TAG in run.tags
-        if why is not None:
-            state["failed"][name] = run_id
-        if why is not None and name not in opened:
-            opened[name] = run_id
+        if why is None:
+            continue
+        state["failed"][name] = run_id
+        of = cause(instance, run)
+        told = failures.setdefault(name, {"run": run_id, "causes": []})
+        if of not in told["causes"] or by_hand(run):
+            told["run"], told["causes"] = run_id, sorted({*told["causes"], of})
+            opened.setdefault(name, run_id)
             why = "the source refused the collector, which asked it nothing more" if blocked else why
             sent += publish(lane_failed(name, run_id, why + refused(instance, run), blocked))
     platform = collect_lane.contract()
@@ -462,8 +497,17 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
     sent += judge_unwritten(state, started)
     context.update_cursor(json.dumps(state, sort_keys=True))
     if not sent:
-        return SkipReason(f"{len(changes)} run status change(s), {len(opened)} open incident(s), nothing new")
+        return SkipReason(f"{len(changes)} run status change(s), {len(opened)} open incident(s), nothing new: "
+                          + ", ".join(f"{name} ({'failed' if name in failures else kind_of(why)})"
+                                      for name, why in sorted(opened.items())))
     return None
+
+
+def kind_of(why):
+    """What opened an incident, by its value in the cursor: a check, behind, drift, a stale asset (its key), else a run (its
+    id)."""
+    prefix = next((each for each in OWN_END if str(why).startswith(each)), None)
+    return prefix.rstrip(":") if prefix else "stale" if "/" in str(why) else "run"
 
 
 def failed_lanes(instance):
@@ -550,8 +594,9 @@ def finding_checks(asset_graph):
 
 def judge_findings(instance, asset_graph, state):
     """The lanes' findings checks newly evaluated since the cursor (`state["checks"]`, a storage id per check): a failure
-    opens the lane's incident unless one is open, the same check passing again ends it; one that names (NAMES) something
-    it had not is sent though an incident is open (its run's failure opened it, or an earlier name). A cursor without them (the
+    opens the lane's incident unless one is open, the same check passing again ends it. An open incident keeps quiet only
+    a check that already failed or that failed the run just told; one that names (NAMES) something it had not is sent
+    whatever is open. A cursor without them (the
     sensor's first tick, or one from before them) starts at their newest evaluations and sends nothing. Answers how
     many it sent."""
     keys = finding_checks(asset_graph)
@@ -578,13 +623,14 @@ def judge_findings(instance, asset_graph, state):
             continue
         name = asset_lane(instance, key.asset_key)
         names, new = new_names(metadata, told.pop(check, []))
-        state["check_failed"].pop(check, None)
+        newly = state["check_failed"].pop(check, None) is None
         state["named_by"].pop(check, None)
         if not passed:
             state["check_failed"][check] = name
         if not passed and names:
             told[check], state["named_by"][check] = names, [run_id, names]
-        if not passed and (name not in opened or new):
+        run_told = run_id in (opened.get(name), state.get("failures", {}).get(name, {}).get("run"))
+        if not passed and (name not in opened or new or (newly and not run_told)):
             opened.setdefault(name, CHECK_INCIDENT + check)
             sent += publish(lane_check_failed(name, key.name, run_id, new))
         elif passed and opened.get(name) == CHECK_INCIDENT + check:
