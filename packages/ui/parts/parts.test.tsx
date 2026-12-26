@@ -39,6 +39,7 @@ import {
   Menu,
   MultilineTextField,
   Panel,
+  PanelName,
   PanelSection,
   PhotoUpload,
   Popover,
@@ -1337,6 +1338,33 @@ test("글만 긴 판은 글자판으로 굴릴 수 있고, 누를 것이 있거�
   rerender(long(<a href="/deals">모두 보기</a>));
   fireEvent.scroll(box);
   expect(box.hasAttribute("tabindex")).toBe(false);
+});
+
+test("Panel 의 머리는 이름이 위로 굴러 나가 있는 동안 제목 대신 그 이름을 보인다", () => {
+  const { container } = render(
+    <Panel title="필지">
+      <PanelSection>
+        <PanelName>가상동 1</PanelName>
+      </PanelSection>
+    </Panel>,
+  );
+  const [box, name] = [".scroll__box", "[data-panel-name]"].map((at) =>
+    container.querySelector(at),
+  );
+  const head = container.querySelector(".panel__name");
+  let bottom = 60;
+  vi.spyOn(name as Element, "getBoundingClientRect").mockImplementation(
+    () => ({ bottom }) as DOMRect,
+  );
+  vi.spyOn(box as Element, "getBoundingClientRect").mockReturnValue({ top: 56 } as DOMRect);
+  fireEvent.scroll(box as Element);
+  expect(head?.textContent).toBe("필지");
+  bottom = 40;
+  fireEvent.scroll(box as Element);
+  expect(head?.textContent).toBe("가상동 1");
+  bottom = 60;
+  fireEvent.scroll(box as Element);
+  expect(head?.textContent).toBe("필지");
 });
 
 test("ChatBubbles 는 위 끝에서 지난 글을 한 번만 부르고, 글이 붙으면 다시 부르고, 못 부르면 단추를 준다", async () => {
