@@ -242,7 +242,9 @@ export function DealsChart(of: ChartOf): React.ReactElement | null {
   const named = useTranslations("find.zones");
   const { town, zone } = of;
   const [first, ...rest] = drawnOf(town);
-  const whole = zone && zoneSays(t, { zone, name: named(zone) }, town.zones);
+  // 판이 이미 값을 말했으면 최근 세 해를 합친 값을 하나 더 세우지 않는다.
+  const whole =
+    zone && !of.small ? zoneSays(t, { zone, name: named(zone) }, town.zones) : undefined;
   if (first) return <Drawn {...of} drawn={[first, ...rest]} whole={whole} />;
   if (whole) return <Readout basis="land" said={whole} />;
   return town.years.length > 0 ? <Quiet>{t("tooFew", { place: placeOf(town) })}</Quiet> : null;
@@ -253,7 +255,7 @@ type ChartOf = {
   readonly own?: OwnPrices | undefined;
   /** 토지에서 고른 용도지역. 해를 고르기 전에는 최근 세 해를 합친 값을 말한다. */
   readonly zone?: ZoneGroup | undefined;
-  /** 판이 이미 다른 값을 크게 말했다: 두 값이 다투지 않게 그래프의 값은 작게 적는다. */
+  /** 판이 이미 값을 크게 말했다: 그래프는 값을 또 세우지 않고, 고른 해의 것만 한 줄로 적는다. */
   readonly small?: boolean;
 };
 
@@ -303,7 +305,15 @@ function Drawn({
         onPeriod={turn(setPeriod)}
       />
       <Means of={kind === "land" ? "soil" : basis} basis={basis} official={official.length > 1} />
-      {said && <Readout basis={basis} said={said} note={cautionOf(t, kind, basis)} small={small} />}
+      {said && (
+        <Says
+          small={small}
+          basis={basis}
+          said={said}
+          note={cautionOf(t, kind, basis)}
+          picked={picked !== undefined}
+        />
+      )}
       {table ? (
         <YearTable from={from} to={to} {...seen} />
       ) : (
@@ -391,24 +401,25 @@ function Choices({
 
 const priceOf = (t: T, { price, few }: Said) => price ?? t("few", { count: few });
 
-function Readout({
-  basis,
-  said,
-  note,
-  small = false,
-}: {
-  basis: Basis;
-  said: Said;
-  note?: string | false;
-  small?: boolean | undefined;
-}) {
+interface Saying {
+  readonly basis: Basis;
+  readonly said: Said;
+  readonly note?: string | false;
+  /** 고른 해나 점의 것인지. */
+  readonly picked?: boolean;
+}
+
+const Says = ({ small, ...of }: Saying & { readonly small?: boolean | undefined }) =>
+  small ? <Lines {...of} /> : <Readout {...of} />;
+
+function Readout({ basis, said, note }: Saying) {
   const t = useTranslations("find.dealsChart");
   return (
     <Stack gap="4">
       <Text typography="body-small" color="secondary">
         {t("per", { basis, title: said.title })}
       </Text>
-      <Text typography={small ? "body" : "headline"} strong={small}>
+      <Text typography="headline">
         {said.price === undefined ? priceOf(t, said) : t("price", { price: said.price })}
       </Text>
       {said.byBuilding && (
@@ -418,6 +429,27 @@ function Readout({
       )}
       <Text typography="caption" color="tertiary">
         {said.notes.filter(Boolean).join(" · ")}
+      </Text>
+      {note && <Quiet>{note}</Quiet>}
+    </Stack>
+  );
+}
+
+/** 큰 값 없이 두 줄: 무엇의 선인지와 오르내림, 해를 고르면 그해의 값. 줄 수가 같아 고르는 동안 그래프가 밀리지 않는다. */
+function Lines({ basis, said, note, picked }: Saying) {
+  const t = useTranslations("find.dealsChart");
+  const notes = said.notes.filter(Boolean);
+  const value = [
+    said.price === undefined ? priceOf(t, said) : t("price", { price: said.price }),
+    said.byBuilding && t("byBuilding", { price: said.byBuilding }),
+  ];
+  return (
+    <Stack gap="4">
+      <Text typography="body-small" color="secondary">
+        {t("per", { basis, title: picked ? said.title : t("yearlyMiddle") })}
+      </Text>
+      <Text typography="body-small">
+        {[...(picked ? value : []), ...notes].filter(Boolean).join(" · ") || t("pickYear")}
       </Text>
       {note && <Quiet>{note}</Quiet>}
     </Stack>

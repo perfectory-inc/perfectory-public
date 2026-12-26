@@ -173,7 +173,7 @@
       },
       "zone": "용도지역",
       "everyZone": "모두",
-      "zoneCount": "{zone} · {count, number}건",
+      "zoneCount": "{zone} · 최근 3년 {count, number}건",
       "place": "어디의 거래",
       "places": {
         "inside": "단지 안",
@@ -232,6 +232,8 @@
       "count": "거래 수",
       "price": "{price}원",
       "byBuilding": "건물 3.3㎡당 {price}원",
+      "yearlyMiddle": "해마다 가운데 값",
+      "pickYear": "그래프에서 해를 고르면 그해 값을 볼 수 있어요.",
       "middleIn": "{year}년 {place, select, inside {단지 안} other {동의}} 가운데 값",
       "officialIn": "{year}년 이 땅의 공시지가",
       "ownOn": "이 땅의 거래 · {day}",
