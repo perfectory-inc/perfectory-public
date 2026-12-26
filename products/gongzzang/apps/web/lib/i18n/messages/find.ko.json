@@ -618,7 +618,7 @@
       "lastYear": "최근 1년 거래 {count, number}건",
       "days": "{from}부터 {to}까지",
       "placed": "지도에 찍은 거래 {count, number}건",
-      "unknown": "이 동에서 위치를 모르는 거래 {count, number}건",
+      "unknown": "위치를 모르는 거래 {count, number}건",
       "why": "지번이 가려져 있어 어느 땅인지 하나로 정하지 못했어요. 그래서 지도에는 찍지 않았어요.",
       "per": "{sold, select, unit {호실의 건물} other {땅}} 3.3㎡당 · 최근 1년 가운데 값",
       "perZone": "{zone} 땅 3.3㎡당 · 최근 1년 가운데 값",

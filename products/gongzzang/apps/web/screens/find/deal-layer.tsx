@@ -7,7 +7,6 @@ import {
   DEAL_KINDS,
   type DealSpot,
   type DealWords,
-  hasVillages,
   parcelSpots,
   regionSpots,
 } from "@/lib/deals/on-map";
@@ -22,7 +21,6 @@ import {
   drawDeals,
   fillDeals,
   levelAt,
-  PARCEL_ZOOM,
   type PressedDeal,
   squaresIn,
   whenStill,
@@ -145,8 +143,6 @@ export default function DealLayer({ map, mapbox }: DrawnMap): null {
       if (level === "parcel" && picking) picking.onPick(id);
       else if (level === "parcel") open({ kind: "parcel", id, view: "summary" });
       else if (level === "sigungu") closer(at, DONG_ZOOM);
-      else if (hasVillages(regions[0]?.regions.find(({ code }) => code === id)?.name))
-        closer(at, PARCEL_ZOOM);
       else open({ kind: "town", id, view: "summary" });
     };
     const pressed = ({ point }: { point?: unknown }) => {
@@ -155,7 +151,7 @@ export default function DealLayer({ map, mapbox }: DrawnMap): null {
     };
     (mapbox as Bridge).on("click", pressed);
     return () => (mapbox as Bridge).off("click", pressed);
-  }, [map, mapbox, open, regions]);
+  }, [map, mapbox, open]);
   return null;
 }
 
