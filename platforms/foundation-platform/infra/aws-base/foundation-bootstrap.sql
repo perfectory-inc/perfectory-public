@@ -26,6 +26,8 @@
 \getenv member_import_password MEMBER_IMPORT_PASSWORD
 \getenv listing_eraser_password LISTING_ERASER_PASSWORD
 \getenv listing_holder_password LISTING_HOLDER_PASSWORD
+\getenv listing_import_password LISTING_IMPORT_PASSWORD
+\getenv broker_roster_password BROKER_ROSTER_PASSWORD
 
 SELECT format('CREATE DATABASE %I', :'db_name')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db_name') \gexec
@@ -122,6 +124,20 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_listing_holde
 ALTER ROLE foundation_listing_holder WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
 SELECT pg_temp.set_password('foundation_listing_holder', $1) \bind :listing_holder_password \g
 
+-- The old Gongzzang listings' import's login (contract database.foundation.listing_import_username): writes listings
+-- (foundation-runtime-grants-aws.sql), no membership of any other role.
+SELECT 'CREATE ROLE foundation_listing_import'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_listing_import') \gexec
+ALTER ROLE foundation_listing_import WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_listing_import', $1) \bind :listing_import_password \g
+
+-- The broker roster's load (contract database.foundation.broker_roster_username): writes the member service's copy of the
+-- roster and where a given address is (foundation-runtime-grants-aws.sql), no membership of any other role.
+SELECT 'CREATE ROLE foundation_broker_roster'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_broker_roster') \gexec
+ALTER ROLE foundation_broker_roster WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_broker_roster', $1) \bind :broker_roster_password \g
+
 -- The staff console's session login (contract staff.session_username, W130): it owns only its sessions' table below,
 -- so the console never migrates.
 SELECT 'CREATE ROLE dawneer_session'
@@ -141,7 +157,7 @@ GRANT dawneer_session TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 -- migrations and the runtime make temporary tables (20261015090000 does), so TEMPORARY too.
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db_name" FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE :"db_name" TO foundation_migrator, foundation_api, foundation_audit_importer,
-    foundation_publisher, foundation_staff;
+    foundation_publisher, foundation_staff, foundation_broker_roster;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_operator_requests;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_listing;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_member;
@@ -149,6 +165,7 @@ GRANT CONNECT ON DATABASE :"db_name" TO foundation_member_erase;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_member_import;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_listing_eraser;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_listing_holder;
+GRANT CONNECT ON DATABASE :"db_name" TO foundation_listing_import;
 GRANT CONNECT ON DATABASE :"db_name" TO dawneer_session;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO foundation_migrator;
