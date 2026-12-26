@@ -15,11 +15,12 @@ import { answerPlatform, press, refusal, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 let search = "";
+let segments: string[] = [];
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   usePathname: () => "/me/contact",
   useParams: () => ({}),
-  useSelectedLayoutSegments: () => [],
+  useSelectedLayoutSegments: () => segments,
   useSearchParams: () => new URLSearchParams(search),
 }));
 // 시험의 브라우저는 그림을 열지 못해요.
@@ -33,6 +34,18 @@ vi.mock("@/lib/data/talk-photos", async (actual) => ({
 vi.mock("@/screens/frame/map-board", () => ({
   MapBoard: ({ children }: { children: React.ReactNode }) => children,
 }));
+
+/** 신호를 보내는 서버 대신. */
+class News extends EventTarget {
+  static opened: News[] = [];
+  constructor(readonly url: string) {
+    super();
+    News.opened.push(this);
+  }
+  close() {}
+  tell = (type: string, data: object = {}) =>
+    act(() => this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) })));
+}
 
 const T = words.talks;
 const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
@@ -112,6 +125,8 @@ const listing = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  News.opened = [];
+  vi.stubGlobal("EventSource", News);
   search = "";
   talk = talkOf();
   talks = [talk];
@@ -306,6 +321,58 @@ describe("대화", () => {
     open();
     expect(await screen.findByText(new RegExp(words))).toBeTruthy();
     expect(screen.queryByText(T.talk.changedNote)).toBeNull();
+  });
+});
+
+describe("신호", () => {
+  const SAID = "GET /me/conversations/c1/messages?after=2";
+  const LIST = "GET /me/conversations";
+  const hear = async () => {
+    show(
+      <SignedInProvider signedIn>
+        <Contact>
+          <Talk id="c1" />
+        </Contact>
+      </SignedInProvider>,
+    );
+    await screen.findByRole("button", { name: "합성 중개, 합성: 아직 있어요" });
+    await field();
+    // 읽었다고 알린 뒤의 다시 읽기까지 끝나요.
+    await waitFor(() => expect(sent(LIST)).toHaveLength(2));
+    expect(News.opened.map(({ url }) => url)).toEqual(["/api/platform/v1/me/stream"]);
+    return News.opened[0] as News;
+  };
+  beforeEach(() => {
+    segments = ["c1"];
+  });
+  afterEach(() => {
+    segments = [];
+    vi.useRealTimers();
+  });
+
+  it("바뀐 대화의 신호가 오면 목록과 그 대화만 바로 다시 읽어요", async () => {
+    const news = await hear();
+    page = { ...page, messages: [said(3, "합성: 방금 온 글")] };
+    news.tell("conversation", { conversation_id: "other" });
+    await waitFor(() => expect(sent(LIST)).toHaveLength(3));
+    expect(sent(SAID)).toHaveLength(0);
+    news.tell("conversation", { conversation_id: "c1" });
+    expect(await screen.findByText("합성: 방금 온 글")).toBeTruthy();
+    expect(sent(SAID)).toHaveLength(1);
+  });
+
+  it("듣는 동안에는 몇 초마다 묻지 않고, 못 듣게 되면 다시 그렇게 물어요", async () => {
+    const news = await hear();
+    vi.useFakeTimers();
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    news.tell("again");
+    await pass(0);
+    expect(sent(SAID)).toHaveLength(1);
+    await pass(20_000);
+    expect(sent(SAID)).toHaveLength(1);
+    news.tell("error");
+    await pass(20_000);
+    expect(sent(SAID).length).toBeGreaterThan(3);
   });
 });
 

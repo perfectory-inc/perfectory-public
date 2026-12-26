@@ -1,6 +1,6 @@
 "use client";
 
-import { PlatformError } from "@perfectory/platform";
+import { PlatformError, RELAY_BASE } from "@perfectory/platform";
 import {
   blockConversation,
   type Conversation,
@@ -22,6 +22,7 @@ import {
   unsendMessage,
 } from "@perfectory/platform/member";
 import { unreadNotificationsQueryKey } from "@perfectory/platform/member/query";
+import { useConversationNews } from "@perfectory/ui/news";
 import {
   keepPreviousData,
   type QueryClient,
@@ -32,18 +33,32 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 import { forgetStale, type ReadyPhoto, uploadPhotos } from "./talk-photos";
 
 /** 열어 둔 대화와 목록을 다시 묻는 간격. 가려진 창에서는 묻지 않아요. */
 const TALK_MS = 5_000;
 const TALKS_MS = 30_000;
+/** 신호를 듣는 동안의 간격. 끊긴 줄 모르는 연결이 있어서 아주 안 묻지는 않아요. */
+const HEARD_MS = 60_000;
+
+/** 대화가 바뀌었다는 신호를 지금 듣고 있는지. */
+export const TalksHeard = createContext(false);
 
 export const TALKS_KEY = ["talks"] as const;
 export const talkKey = (id: string) => ["talk", id] as const;
 export const saidKey = (id: string) => ["talk", id, "said"] as const;
 const sayKey = (id: string) => ["talk", id, "say"] as const;
 const at = (conversation_id: string) => ({ path: { conversation_id } });
+
+/** 대화가 바뀌었다는 신호를 듣고 바로 다시 읽어요. 듣고 있는지를 답해요. */
+export function useTalkNews(): boolean {
+  const client = useQueryClient();
+  return useConversationNews(`${RELAY_BASE}/v1/me/stream`, (id) => {
+    for (const queryKey of [TALKS_KEY, id ? saidKey(id) : ["talk"], unreadNotificationsQueryKey()])
+      void client.invalidateQueries({ queryKey });
+  });
+}
 
 /** 나와 내 소속의 대화들, 마지막 글이 새것부터 한 쪽씩. `q` 를 주면 상대 이름, 매물 주소, 의뢰 번호로 찾아요. */
 export const useTalks = (enabled = true, q = "") =>
@@ -57,7 +72,7 @@ export const useTalks = (enabled = true, q = "") =>
     placeholderData: keepPreviousData,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_page_token,
-    refetchInterval: TALKS_MS,
+    refetchInterval: useContext(TalksHeard) ? HEARD_MS : TALKS_MS,
     refetchOnWindowFocus: true,
     enabled,
   });
@@ -124,7 +139,6 @@ export const saidQuery = (id: string) =>
       const now = client.getQueryData<ConversationMessages>(saidKey(id)) ?? had;
       return withoutUnsent({ ...page, more: now.more, messages: joined(now.messages, fresh) });
     },
-    refetchInterval: TALK_MS,
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
@@ -199,7 +213,8 @@ const withoutUnsent = (page: ConversationMessages): ConversationMessages => {
 /** 대화의 글을 읽고, 쓰고, 읽은 것을 알려요. 못 보낸 글은 다른 화면에 다녀와도 남아 있어요. */
 export function useSaid(id: string) {
   const client = useQueryClient();
-  const read = useQuery(saidQuery(id));
+  const refetchInterval = useContext(TalksHeard) ? HEARD_MS : TALK_MS;
+  const read = useQuery({ ...saidQuery(id), refetchInterval });
   const earlier = useMutation({ mutationFn: () => readEarlier(client, id) });
   const reach = useMutation({ mutationFn: (number: number) => readBackTo(client, id, number) });
   const say = useMutation({
