@@ -76,8 +76,8 @@
         "silver-legal-dong-code-to-silver-housing-permit-basis-outline"
       ],
       "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, a gap that is accepted, so no change is owed here meanwhile. Before the move: 1104 h (building HUB files are released monthly (expected_cadence monthly, 1080 h, in the endpoint catalog) plus one daily fallback; this lane has not run yet, so its first change is its first load.)"
+        "changes_within_hours": 912,
+        "basis": "the provider's list, 24 monthly editions to 2026-12; the longest wait was 35 days, plus three days to collect and load."
       }
     }
   ]
