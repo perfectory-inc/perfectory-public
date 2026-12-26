@@ -124,6 +124,25 @@ class AServicesErrorLineIsTold(unittest.TestCase):
         self.assertIn("each.key", alarm["alarm_name"], "the channel shows the name alone")
 
 
+class AVisitorsBrokenScreenIsTold(unittest.TestCase):
+    # 2026-12-26: the error screen wrote to the visitor's own console, so nobody here ever saw one.
+    def test_each_kind_alarms_by_itself_and_not_on_one_line_anyone_could_send(self):
+        declared = aws_stack.contract()["alarms"]["screen_faults"]
+        self.assertEqual(declared["kinds"], ["page_broken", "map_layers_missing"])
+        self.assertGreater(declared["threshold"], 1)
+        filtered = body("aws_cloudwatch_log_metric_filter.screen_faults")
+        self.assertEqual((filtered["for_each"], filtered["log_group_name"]),
+                         ("${toset(local.screen_faults.kinds)}", "${aws_cloudwatch_log_group.gongzzang.name}"))
+        self.assertEqual(filtered["pattern"].replace("\\", ""),
+                         '{ $.event = "${local.screen_faults.event}" && $.kind = "${each.key}" }')
+        alarm = body("aws_cloudwatch_metric_alarm.screen_faults")
+        self.assertEqual((alarm["for_each"], alarm["statistic"], alarm["threshold"], alarm["comparison_operator"],
+                          alarm["treat_missing_data"]),
+                         ("${toset(local.screen_faults.kinds)}", "Sum", "${local.screen_faults.threshold}",
+                          "GreaterThanOrEqualToThreshold", "notBreaching"))
+        self.assertIn("each.key", alarm["alarm_name"], "the channel shows the name alone")
+
+
 class BothDatabasesAlarmOnWhatOnlyAPersonRaises(unittest.TestCase):
     # RDS grows the disk alone; CPU, credits and latency wait for a class change, so both databases alarm on one list.
     def test_both_stacks_alarm_on_every_signal_of_the_contract_s_one_list(self):
