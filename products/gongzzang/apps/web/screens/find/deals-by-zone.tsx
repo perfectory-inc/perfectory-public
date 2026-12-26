@@ -56,7 +56,7 @@ export function DealsByZone({
           <Quiet>{t("differ")}</Quiet>
           <Quiet>{t("zoneFrom", { from: dayLabel(zones.from), to: dayLabel(zones.to) })}</Quiet>
           <List>
-            {zones.groups.map(({ zone, deal_count, land_price: price }) => (
+            {zones.groups.map(({ zone, deal_count, whole_price: price }) => (
               <ListRow
                 key={zone}
                 title={named(zone)}

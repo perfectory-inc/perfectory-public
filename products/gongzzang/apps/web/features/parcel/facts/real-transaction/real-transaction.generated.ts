@@ -17,6 +17,7 @@ export const ParcelRealTransactionByPnuSchema = z.object({
       deal_amount_10k_krw: z.number().int().nullish(),
       deposit_10k_krw: z.number().int().nullish(),
       monthly_rent_10k_krw: z.number().int().nullish(),
+      building_type: z.string().nullish(),
       building_area_m2: z.number().nullish(),
       building_area_kind: z.string().nullish(),
       land_area_m2: z.number().nullish(),

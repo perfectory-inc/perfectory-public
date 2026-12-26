@@ -47,8 +47,8 @@ describe("the parcel panel", () => {
     years: [2095, 2096, 2097, 2098].map((year) => ({
       year,
       deal_count: 9,
-      land_price: { deal_count: 9, median_10k_krw_per_m2: 50 },
-      building_price: { deal_count: 9, median_10k_krw_per_m2: 100 },
+      whole_price: { deal_count: 9, median_10k_krw_per_m2: 50 },
+      unit_price: { deal_count: 9, median_10k_krw_per_m2: 100 },
     })),
     zones: { from: "2096-01-01", to: "2098-12-31", groups: [] },
     deals: [
@@ -63,6 +63,7 @@ describe("the parcel panel", () => {
         deal_date: "2098-02-01",
         deal_amount_10k_krw: 52300,
         building_area_m2: 500,
+        building_type: "집합",
       },
     ],
     transactions_omitted: 0,
@@ -74,7 +75,7 @@ describe("the parcel panel", () => {
       url.includes("/v1/deals") ? Response.json(TOWN) : new Response(null, { status: 404 }),
     );
     expect(await screen.findByText("건물 3.3㎡당 346만")).toBeVisible();
-    expect(await screen.findByRole("radio", { name: "건물 기준" })).toBeChecked();
+    expect(await screen.findByRole("radio", { name: "호실" })).toBeChecked();
     expect(document.querySelectorAll(".line-chart__dot")).toHaveLength(1);
     // The parcel's 공시지가 is of land alone: it has no place beside a building's price.
     expect(screen.queryByText("이 땅의 공시지가")).toBeNull();
@@ -90,7 +91,12 @@ describe("the parcel panel", () => {
       ...own,
       transactions: [
         { ...deal, cancelled: true, deal_amount_10k_krw: 156_900 },
-        { ...deal, place_identity_grade: "inferred_same_main_lot_group", land_area_m2: 330.5 },
+        {
+          ...deal,
+          place_identity_grade: "inferred_same_main_lot_group",
+          land_area_m2: 330.5,
+          building_type: "일반",
+        },
         deal,
         deal,
       ],
@@ -183,7 +189,7 @@ describe("the parcel panel", () => {
     const group = (zone: string, deal_count: number, median_10k_krw_per_m2: number) => ({
       zone,
       deal_count,
-      land_price: { deal_count, median_10k_krw_per_m2 },
+      whole_price: { deal_count, median_10k_krw_per_m2 },
     });
     const groups = [group("industrial", 6, 400), group("green", 90, 40)];
     const asked: string[] = [];
@@ -217,9 +223,9 @@ describe("the parcel panel", () => {
           {
             zone: "planned_management",
             deal_count: 7,
-            land_price: { deal_count: 6, median_10k_krw_per_m2: 40 },
+            whole_price: { deal_count: 6, median_10k_krw_per_m2: 40 },
           },
-          { zone: "green", deal_count: 3, land_price: { deal_count: 1 } },
+          { zone: "green", deal_count: 3, whole_price: { deal_count: 1 } },
         ],
       },
     };

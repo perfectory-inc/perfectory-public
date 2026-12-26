@@ -362,6 +362,10 @@
               "required": false
             },
             {
+              "path": "real_transaction.transactions[].building_type",
+              "required": false
+            },
+            {
               "path": "real_transaction.transactions[].share_dealing_type",
               "required": false
             },
