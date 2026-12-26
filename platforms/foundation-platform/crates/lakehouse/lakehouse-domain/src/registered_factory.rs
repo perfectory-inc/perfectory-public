@@ -11,7 +11,11 @@ use crate::lakehouse::{
     LakehouseWriteDistribution,
 };
 
-const fn column(name: &'static str, logical_type: &'static str, required: bool) -> LakehouseColumn {
+pub const fn column(
+    name: &'static str,
+    logical_type: &'static str,
+    required: bool,
+) -> LakehouseColumn {
     LakehouseColumn {
         name,
         logical_type,
@@ -43,35 +47,47 @@ const SILVER_REGISTERED_FACTORY_COLUMNS: &[LakehouseColumn] = &[
     column("ingested_at_utc", "timestamp", true),
 ];
 
+/// A table of a provider file's whole editions whose rows are placed by their address: every row of every edition,
+/// with the PNU its address resolved to.
+pub const fn placed_editions(
+    table_name: &'static str,
+    columns: &'static [LakehouseColumn],
+) -> LakehouseTableContract {
+    LakehouseTableContract {
+        table_name: crate::TableName::new(table_name),
+        layer: LakehouseLayer::Silver,
+        physical_format: LakehousePhysicalFormat::Parquet,
+        serving_role: LakehouseServingRole::Canonical,
+        current_row_predicate: None,
+        row_versions: LakehouseRowVersions::Editions {
+            edition_column: "source_snapshot_id",
+            // The edition id is the provider's 기준일 (`YYYYMMDD`); a reload of one 기준일 outranks its
+            // earlier load, and an older 기준일 loaded later never does.
+            newest_first: &["source_snapshot_id", "ingested_at_utc"],
+            per: &[],
+            read: LakehouseEditionRead::Newest,
+        },
+        columns,
+        partition_spec: &[],
+        sort_order: &["pnu", "source_line_number"],
+        write_distribution: LakehouseWriteDistribution::Hash,
+        quality_gates: &[
+            "append_only",
+            "a reader takes the rows of the newest source_snapshot_id",
+            "pnu is set exactly when pnu_basis is set and pnu_unresolved_reason is not",
+            "(source_record_id, source_line_number) unique",
+        ],
+        // One provider file (one Bronze zip) is one load.
+        load: LakehouseLoadUnit::Object {
+            column: "source_record_id",
+            object_prefix: None,
+            object_suffix_separator: None,
+        },
+    }
+}
+
 /// Every row of every edition of the registered-factory file, with the PNU its address resolved to.
-pub const SILVER_REGISTERED_FACTORY: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.registered_factory"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    row_versions: LakehouseRowVersions::Editions {
-        edition_column: "source_snapshot_id",
-        // The edition id is the provider's 기준일 (`YYYYMMDD`); a reload of one 기준일 outranks its
-        // earlier load, and an older 기준일 loaded later never does.
-        newest_first: &["source_snapshot_id", "ingested_at_utc"],
-        per: &[],
-        read: LakehouseEditionRead::Newest,
-    },
-    columns: SILVER_REGISTERED_FACTORY_COLUMNS,
-    partition_spec: &[],
-    sort_order: &["pnu", "source_line_number"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "append_only",
-        "a reader takes the rows of the newest source_snapshot_id",
-        "pnu is set exactly when pnu_basis is set and pnu_unresolved_reason is not",
-        "(source_record_id, source_line_number) unique",
-    ],
-    // One provider file (one Bronze zip) is one load.
-    load: LakehouseLoadUnit::Object {
-        column: "source_record_id",
-        object_prefix: None,
-        object_suffix_separator: None,
-    },
-};
+pub const SILVER_REGISTERED_FACTORY: LakehouseTableContract = placed_editions(
+    "silver.registered_factory",
+    SILVER_REGISTERED_FACTORY_COLUMNS,
+);

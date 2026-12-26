@@ -78,7 +78,7 @@
           "$ref": "#/bronze_objects/key_pattern"
         }
       },
-      "recorded_without_rows": "\\.xlsx$",
+      "left_in_bronze": "\\.xlsx$",
       "format": "zip",
       "member": {
         "name_pattern": {

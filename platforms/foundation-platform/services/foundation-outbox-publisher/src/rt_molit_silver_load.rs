@@ -181,6 +181,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             slugs,
             window_days,
             max_objects,
+            left_in_bronze: None,
         }],
         work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("plans"),
         always_load: false,

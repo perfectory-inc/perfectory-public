@@ -46,7 +46,53 @@ pub fn decode(bytes: &[u8], encoding: &str) -> anyhow::Result<String> {
     }
 }
 
+/// `bytes` read in `encoding`: a codec's name, or a list of them of which the first that reads every byte is taken (a
+/// zip whose members differ).
+fn decode_in(bytes: &[u8], encoding: &Value) -> anyhow::Result<String> {
+    let Some(names) = encoding.as_array() else {
+        return decode(bytes, text(encoding, "encoding")?);
+    };
+    names
+        .iter()
+        .find_map(|name| decode(bytes, name.as_str()?).ok())
+        .with_context(|| format!("the bytes are text in none of {encoding}"))
+}
+
+/// How a CSV part of a file is laid out.
+struct CsvLayout {
+    header: Vec<String>,
+    /// The columns an edition may leave out.
+    optional: Vec<String>,
+    /// A row shorter than the header reads as empty cells.
+    short_as_empty: bool,
+    /// The column a provider writes a comma in without quoting it (`unquoted_comma_in`): a row one cell too long is
+    /// joined again there.
+    comma_at: Option<usize>,
+}
+
 impl FileEntry {
+    fn csv_layout(&self) -> anyhow::Result<CsvLayout> {
+        let header = self.header()?;
+        let comma_at = match self.spec()?.get("unquoted_comma_in") {
+            None => None,
+            Some(name) => {
+                let name = text(name, "unquoted_comma_in")?;
+                Some(
+                    header
+                        .iter()
+                        .position(|title| title == name)
+                        .with_context(|| format!("{}: the header has no {name}", self.slug))?,
+                )
+            }
+        };
+        Ok(CsvLayout {
+            optional: self.optional_header()?,
+            short_as_empty: self.short_rows_read_as_empty()?,
+            comma_at,
+            header,
+        })
+    }
+
     /// The header columns an edition may come without (`optional_header`: no table column, screen or calculation
     /// reads them); its rows then hold an empty cell there.
     fn optional_header(&self) -> anyhow::Result<Vec<String>> {
@@ -117,27 +163,35 @@ pub fn newest_period_rows(
 }
 
 /// One data part, `text` decoded, read by `DuckDB`'s CSV reader (`provider_csv`): refused unless its
-/// header is `header` exactly, but for `optional` columns it may leave out, and every row has its
-/// width (or less, when `short_as_empty`: the missing cells are then empty). A row's cell of a
-/// column left out is empty. A row's line number is its record's place in the part (the
+/// header is the layout's exactly, but for `optional` columns it may leave out and one column without a
+/// title at its end, and every row has its width (or less, when `short_as_empty`: the missing cells are
+/// then empty). A row's cell of a column left out is empty; a cell under no title is refused unless
+/// blank. A row's line number is its record's place in the part (the
 /// header is record 1); a row of blank cells is left out and still counted.
 fn push_csv(
     stage: &DuckDbParquetStage,
     sink: &mut RowSink<'_>,
     text: &str,
-    (header, optional): (&[String], &[String]),
+    layout: &CsvLayout,
     name: &str,
-    short_as_empty: bool,
 ) -> anyhow::Result<()> {
+    let CsvLayout {
+        header, optional, ..
+    } = layout;
     let part = provider_csv::stage_text(stage.directory(), text)?;
     // The appender holds the stage's connection; the records stream on a second one.
     let reader = clone_engine(stage.connection())?;
     let mut header_read = false;
     let mut left_out = Vec::new();
-    // One cell more than the header: a longer row then shows as one.
-    provider_csv::for_each_record(&reader, &part, b',', header.len() + 1, |record, mut row| {
+    let mut untitled = false;
+    // Two cells more than the header: a column without a title, and a longer row then shows as one.
+    provider_csv::for_each_record(&reader, &part, b',', header.len() + 2, |record, mut row| {
         if record == 1 {
-            let found = row.iter().map(|cell| py_strip(cell)).collect::<Vec<_>>();
+            let mut found = row.iter().map(|cell| py_strip(cell)).collect::<Vec<_>>();
+            untitled = found.len() > 1 && found.last() == Some(&"");
+            if untitled {
+                found.pop();
+            }
             left_out = (0..header.len())
                 .filter(|&at| {
                     optional.contains(&header[at]) && !found.contains(&header[at].as_str())
@@ -167,8 +221,16 @@ fn push_csv(
             return Ok(());
         }
         let width = header.len() - left_out.len();
+        if row.len() == width + 1 {
+            if untitled && row.last().is_some_and(|cell| py_strip(cell).is_empty()) {
+                row.pop();
+            } else if let Some(at) = layout.comma_at {
+                let rest = row.remove(at + 1);
+                row[at] = format!("{},{rest}", row[at]);
+            }
+        }
         ensure!(
-            row.len() == width || (short_as_empty && row.len() < width),
+            row.len() == width || (layout.short_as_empty && row.len() < width),
             "{name}: row {record} does not have the header's {width} cells"
         );
         row.resize(width, String::new());
@@ -333,9 +395,7 @@ pub fn read_file(
     file: &FileEntry,
     path: &Path,
 ) -> anyhow::Result<FileRows> {
-    let header = file.header()?;
-    let optional = file.optional_header()?;
-    let short_as_empty = file.short_rows_read_as_empty()?;
+    let layout = file.csv_layout()?;
     let connection = stage.connection();
     connection.execute_batch(
         "CREATE OR REPLACE TEMP TABLE file_rows (_row BIGINT NOT NULL, source_line_number INTEGER NOT NULL, cells VARCHAR NOT NULL)",
@@ -344,28 +404,22 @@ pub fn read_file(
         appender: connection.appender("file_rows")?,
         rows: 0,
         blank: 0,
+        before: 0,
+        last: 0,
     };
     let slug = &file.slug;
     match file.format()? {
         "standard_pages" => {
-            push_pages(&mut sink, path, &header).with_context(|| slug.clone())?;
+            push_pages(&mut sink, path, &layout.header).with_context(|| slug.clone())?;
         }
         "csv" => {
             let encoding = text(&file.entry["encoding"], "encoding")?;
             let text = decode(&std::fs::read(path)?, encoding).with_context(|| slug.clone())?;
-            push_csv(
-                stage,
-                &mut sink,
-                &text,
-                (&header, &optional),
-                slug,
-                short_as_empty,
-            )?;
+            push_csv(stage, &mut sink, &text, &layout, slug)?;
         }
         "zip" => {
             let member = &file.entry["member"];
             let pattern = text(&member["name_pattern"], "member.name_pattern")?;
-            let encoding = text(&member["encoding"], "member.encoding")?;
             let every = member["every_match"].as_bool().unwrap_or(false);
             let only = member["only_member"].as_bool().unwrap_or(false);
             let pattern = regex::Regex::new(pattern)?;
@@ -384,19 +438,16 @@ pub fn read_file(
                 found += 1;
                 let mut bytes = Vec::new();
                 entry.read_to_end(&mut bytes)?;
-                let text = decode(&bytes, encoding).with_context(|| format!("{slug} {name}"))?;
+                let text = decode_in(&bytes, &member["encoding"])
+                    .with_context(|| format!("{slug} {name}"))?;
                 drop(bytes);
                 let part = format!("{slug} {name}");
+                sink.before = sink.last;
                 match file.split_by()? {
-                    Some(delimiter) => push_split(&mut sink, &text, &header, &delimiter, &part)?,
-                    None => push_csv(
-                        stage,
-                        &mut sink,
-                        &text,
-                        (&header, &optional),
-                        &part,
-                        short_as_empty,
-                    )?,
+                    Some(delimiter) => {
+                        push_split(&mut sink, &text, &layout.header, &delimiter, &part)?;
+                    }
+                    None => push_csv(stage, &mut sink, &text, &layout, &part)?,
                 }
                 connection.execute_batch(&format!(
                     "CREATE OR REPLACE TEMP MACRO member_name() AS {}; \

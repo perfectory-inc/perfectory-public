@@ -51,6 +51,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             slugs: vec![CODE_GO_KR_TABLE_SOURCE.to_owned()],
             window_days,
             max_objects,
+            left_in_bronze: None,
         }],
         work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("plan"),
         always_load: false,

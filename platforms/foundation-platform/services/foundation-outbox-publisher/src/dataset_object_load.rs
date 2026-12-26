@@ -146,6 +146,7 @@ impl ObjectLane {
                     slugs: vec![folder.source().to_owned()],
                     window_days,
                     max_objects,
+                    left_in_bronze: None,
                 })
                 .collect(),
             work: Path::new(&settings::required(self.output)?).join("plans"),

@@ -434,6 +434,8 @@ pub(crate) struct PlanSource {
     pub(crate) slugs: Vec<String>,
     pub(crate) window_days: i64,
     pub(crate) max_objects: usize,
+    /// The keys of the sources' objects no load takes, as a regular expression.
+    pub(crate) left_in_bronze: Option<String>,
 }
 
 /// One lane's plan: its tables (`PlanSource`), its work directory, and whether its load runs when nothing is owed.
@@ -544,6 +546,7 @@ where
                     max_objects: source.max_objects,
                     output_dir: &output_dir,
                     held: &left_out,
+                    left_in_bronze: source.left_in_bronze.as_deref(),
                 })
                 .await?;
             owed += planned.owed;

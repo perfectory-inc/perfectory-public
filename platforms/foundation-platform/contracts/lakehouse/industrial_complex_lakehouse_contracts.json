@@ -11058,6 +11058,124 @@
         "object_suffix_separator": null
       }
     },
+    "silver.employment_insurance_workplace": {
+      "table_name": "silver.employment_insurance_workplace",
+      "physical_format": "Parquet",
+      "serving_role": "Canonical",
+      "current_row_predicate": null,
+      "current_row_latest": null,
+      "current_rows_sql": null,
+      "row_versions": {
+        "kind": "editions",
+        "edition_column": "source_snapshot_id",
+        "newest_first": [
+          "source_snapshot_id",
+          "ingested_at_utc"
+        ],
+        "per": [],
+        "read": "newest"
+      },
+      "columns": [
+        {
+          "name": "company_name",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "workplace_address_raw",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "industry_code",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "employment_worker_count",
+          "logical_type": "int",
+          "required": false
+        },
+        {
+          "name": "accident_worker_count",
+          "logical_type": "int",
+          "required": false
+        },
+        {
+          "name": "business_first_line",
+          "logical_type": "int",
+          "required": false
+        },
+        {
+          "name": "pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "pnu_basis",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "pnu_unresolved_reason",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "register_pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "pnu_candidate_count",
+          "logical_type": "int",
+          "required": false
+        },
+        {
+          "name": "legal_dong_code",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "source_record_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_line_number",
+          "logical_type": "int",
+          "required": true
+        },
+        {
+          "name": "source_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "ingested_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "pnu",
+        "source_line_number"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "append_only",
+        "a reader takes the rows of the newest source_snapshot_id",
+        "pnu is set exactly when pnu_basis is set and pnu_unresolved_reason is not",
+        "(source_record_id, source_line_number) unique"
+      ],
+      "load": {
+        "unit": "object",
+        "column": "source_record_id",
+        "object_prefix": null,
+        "object_suffix_separator": null
+      }
+    },
     "silver.court_auction_item": {
       "table_name": "silver.court_auction_item",
       "physical_format": "Parquet",
