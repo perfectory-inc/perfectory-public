@@ -337,14 +337,15 @@ const COURT_AUCTION_NEWEST_PER_KEY: [TableName; 15] = [
 ];
 
 /// Tables appended per run whose newest row per key is current: an ILIS notice read and its
-/// attachments, an industrial land sale notice read and its attachments, and a complex's
-/// panel facts per fold run.
+/// attachments, an industrial land sale notice read and its attachments, a complex's
+/// panel facts per fold run, and what a check said of a sale's paper.
 const APPENDED_PER_RUN: &[TableName] = &[
     SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL.table_name,
     SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT.table_name,
     lakehouse_domain::SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT.table_name,
     lakehouse_domain::SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT.table_name,
     GOLD_COMPLEX_DOCUMENT_FACTS.table_name,
+    lakehouse_domain::SILVER_MEDIA_PAPER_CHECK.table_name,
 ];
 
 #[test]

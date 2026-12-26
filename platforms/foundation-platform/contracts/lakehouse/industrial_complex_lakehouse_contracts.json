@@ -20545,6 +20545,83 @@
       },
       "current_table": "gold.industrial_complex_document_fact__current"
     },
+    "silver.media_paper_check": {
+      "table_name": "silver.media_paper_check",
+      "physical_format": "Parquet",
+      "serving_role": "Canonical",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "sha256"
+        ],
+        "newest_first": [
+          "checked_at_utc",
+          "run_id"
+        ],
+        "removal_column": null,
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY sha256 ORDER BY checked_at_utc DESC NULLS LAST, run_id DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1",
+      "row_versions": {
+        "kind": "latest_per_key"
+      },
+      "columns": [
+        {
+          "name": "sha256",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "media_format",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "outcome",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "page_count",
+          "logical_type": "int",
+          "required": true
+        },
+        {
+          "name": "scan_count",
+          "logical_type": "int",
+          "required": true
+        },
+        {
+          "name": "checker_version",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "checked_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "run_id",
+          "logical_type": "string",
+          "required": true
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "sha256"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "append_only",
+        "(sha256, run_id) unique"
+      ],
+      "load": {
+        "unit": "run",
+        "column": "run_id"
+      },
+      "current_table": "silver.media_paper_check__current"
+    },
     "silver.building_permit_district_zone": {
       "table_name": "silver.building_permit_district_zone",
       "physical_format": "Parquet",
