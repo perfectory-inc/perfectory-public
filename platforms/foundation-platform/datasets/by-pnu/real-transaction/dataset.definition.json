@@ -394,6 +394,10 @@
               "required": false
             },
             {
+              "path": "real_transaction.transactions[].place_candidate_count",
+              "required": false
+            },
+            {
               "path": "real_transaction.transactions_omitted",
               "required": true
             },

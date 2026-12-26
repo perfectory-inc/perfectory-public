@@ -130,11 +130,19 @@ describe("a parcel's deals", () => {
         place_identity_grade: "inferred_score",
         place_tier: "candidate",
         place_accuracy: 0.4571,
+        place_candidate_count: 7,
+      },
+      {
+        ...masked,
+        place_identity_grade: "inferred_score",
+        place_tier: "candidate",
+        place_candidate_count: 1,
       },
     ]);
     expect(screen.getByText("이 땅의 거래 0건")).toBeVisible();
     expect(screen.getByText("이 땅으로 이어진 실거래가 없어요")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: /이 땅일 수도 있는 거래 2건/ }));
+    fireEvent.click(screen.getByRole("button", { name: /이 땅일 수도 있는 거래 3건/ }));
+    expect(screen.getByText("후보 7곳 중 하나")).toBeVisible();
     expect(screen.getAllByText("후보")).toHaveLength(2);
     // The accuracy is of the likeliest candidate, which may be another parcel.
     expect(screen.queryByText(/정확도/)).toBeNull();
