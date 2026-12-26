@@ -17,6 +17,10 @@ export type YearPrice = {
 };
 type Town = Pick<TownDeals, "years">;
 
+/** 건물의 한 호실만 판 거래인지. */
+export const isUnit = ({ building_type }: Pick<TownDeals["deals"][number], "building_type">) =>
+  building_type === "집합";
+
 /**
  * 건물이 땅의 몇 배를 넘으면 견주지 않는다. 공장 68건을 견주어 보니 2배가 넘는 것도 땅으로 나누면 가운데 값의 10% 안팎이고
  * 건물로 나누면 절반이 됐다. 3배를 넘는 둘만 크게 튀었다(2026-12).
@@ -61,6 +65,15 @@ export const countsOf = ({ years }: Town, basis: Basis): { at: number; value: nu
   years
     .map((year) => ({ at: year.year, value: priceIn(year, basis).deal_count }))
     .filter(({ value }) => value > 0);
+
+const total = (of: { value: number }[]) => of.reduce((sum, { value }) => sum + value, 0);
+/** 건물 넓이를 아는 거래 가운데 호실이 얼마나 되는지, 절반이 안 되면 없다. 원천은 땅 넓이를 호실에만 비워 준다. */
+export function unitsOf(town: Town): "all" | "most" | undefined {
+  const all = total(countsOf(town, "building"));
+  const whole = total(countsOf(town, "land"));
+  if (all === 0 || whole * 2 > all) return undefined;
+  return whole === 0 ? "all" : "most";
+}
 
 /** 1㎡당 만원. 넓이나 값을 모르면 없다. */
 export function perM2(

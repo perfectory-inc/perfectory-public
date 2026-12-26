@@ -17,7 +17,15 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Dated, Quiet } from "@/features/parcel/fact";
-import { insideOf, type Place, placeOf, pricesOf, townsOf, wholeOf } from "@/lib/deals/per-area";
+import {
+  insideOf,
+  isUnit,
+  type Place,
+  placeOf,
+  pricesOf,
+  townsOf,
+  wholeOf,
+} from "@/lib/deals/per-area";
 import { useAgainst } from "@/lib/deals/use-against";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import {
@@ -356,7 +364,9 @@ function Recent({ of }: { readonly of: TownDeals }) {
             deal.land_use,
           ],
           against: against(deal),
-          marks: deal.share_dealing_type ? [deal.share_dealing_type] : [],
+          marks: [isUnit(deal) && t("unit"), deal.share_dealing_type].filter(
+            (mark) => typeof mark === "string",
+          ),
         }))}
       />
       {!all && deals.length > DEALS && (
