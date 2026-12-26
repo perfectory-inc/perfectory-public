@@ -25,6 +25,7 @@ describe("what is near a parcel", () => {
         located: true,
         nearest: [
           { kind: "airport", name: "공항", distance_m: 12_345 },
+          { kind: "railway_station", name: "먼역", distance_m: 14_200 },
           { kind: "subway_station", name: "역", detail: "1호선", distance_m: 850 },
         ],
         stores:
@@ -37,16 +38,14 @@ describe("what is near a parcel", () => {
         highway_access_points: GATES,
       });
     });
-    await expect
-      .poll(() => folds().at(-1))
-      .toEqual(["주변", "도시철도역 850m · 고속도로 출입시설 21곳"]);
+    await expect.poll(() => folds().at(-1)).toEqual(["주변", "역 850m · 고속도로 출입시설 21곳"]);
     expect(asked.some((url) => url.endsWith(`/v1/places:lookup?pnu=${PNU}`))).toBe(true);
     expect(screen.getByText("공항 · 12.3km")).toBeTruthy();
     expect(screen.getByText("역 · 1호선 · 850m")).toBeTruthy();
     expect(screen.getByText("반경 500m 상가 42곳")).toBeTruthy();
     expect([on("경부선"), on("영동선")]).toEqual(["가JCT · 나IC", "가JCT"]);
     expect(screen.getByText("3곳만 보임 · 전체 21곳")).toBeTruthy();
-    expect(screen.queryByText("철도역")).toBeNull();
+    expect(screen.queryByText("대학")).toBeNull();
 
     unfold("주변");
     fireEvent.click(screen.getByRole("radio", { name: "1km" }));
