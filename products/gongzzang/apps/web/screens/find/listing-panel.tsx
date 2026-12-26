@@ -52,7 +52,7 @@ import { sawListing } from "@/stores/recent";
 import { useContacting } from "../deals/contacting";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Heart } from "./heart";
-import { Deals, dealsOf, Folds, Lost, useFolded } from "./land-facts";
+import { Deals, Folds, Lost, useFolded } from "./land-facts";
 import { lotOf, useListingCard, usePer } from "./listing-card";
 import {
   useDealRows,
@@ -128,13 +128,12 @@ function Sheet({
   const addresses = useListingAddresses(view);
   const { button, note, ask } = useContacting(view, office.data);
   useSeen(view);
-  const traded = dealsOf(trades.data, parcel.data);
   const kind = words(kindOf(listing));
   const tabs = [
     "deal" as const,
     things.length > 0 && ("facility" as const),
     "place" as const,
-    traded && ("trades" as const),
+    trades.data !== undefined && !parcel.isPending && ("trades" as const),
     parcel.data && ("land" as const),
   ].filter((tab) => typeof tab === "string");
   return (
@@ -184,7 +183,12 @@ function Sheet({
       )}
       <About of={listing} />
       <Where listing={listing} addresses={addresses} complex={place?.enclosing_complex_id} />
-      <Deals id="trades" pnu={pnu} read={trades.data} land={parcel.data} />
+      <Deals
+        id="trades"
+        pnu={pnu}
+        read={trades.data}
+        land={parcel.isPending ? undefined : (parcel.data ?? null)}
+      />
       <Lost reads={[{ fact: realTransaction, read: trades }, ...folded]} />
       {parcel.data && (
         <PanelSection id="land" title={t("tab.land")} side={<RecordOf view={view} />}>

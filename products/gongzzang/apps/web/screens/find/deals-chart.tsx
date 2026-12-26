@@ -14,11 +14,12 @@ import {
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Quiet, UNSAID } from "@/features/parcel/fact";
-import type { Deal } from "@/features/parcel/facts/real-transaction/real-transaction";
+import { type Deal, kindOf } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { dayLabel } from "@/features/parcel/provider-values";
 import type { ParcelDocument } from "@/lib/api/parcels";
 import {
   type Basis,
+  countsOf,
   OPENED,
   percentOver,
   perM2,
@@ -27,7 +28,7 @@ import {
   yearOf,
 } from "@/lib/deals/per-area";
 import { formatPricePerPyeong } from "@/lib/listings/format";
-import type { FactoryDeals } from "@/lib/search/data-api";
+import type { DealKind, TownDeals, ZoneGroup } from "@/lib/search/data-api";
 
 /** 해가 이보다 적으면 선이 말해 주는 것이 없다. */
 const YEARS = 3;
@@ -35,7 +36,7 @@ const PERIODS = ["5", "10", "all"] as const;
 type Period = (typeof PERIODS)[number];
 type T = ReturnType<typeof useTranslations<"find.dealsChart">>;
 
-/** 이 땅의 것: 견줄 수 있는 거래와 해마다의 공시지가. */
+/** 이 땅의 것: 이 땅의 거래와 해마다의 공시지가. */
 export type OwnPrices = {
   readonly deals: readonly Deal[];
   readonly official: ParcelDocument["price"];
@@ -81,11 +82,19 @@ function dotsOf(deals: readonly Deal[], basis: Basis): Dot[] {
   return [...dots.values()];
 }
 
-type Said = { readonly title: string; readonly price: string; readonly notes: (string | false)[] };
+type Said = {
+  readonly title: string;
+  readonly notes: (string | false)[];
+  /** 값 없이 거래 수만 있는 해는 `few`. */
+} & (
+  | { readonly price: string; readonly few?: never }
+  | { readonly price?: never; readonly few: number }
+);
 type Shown = {
   readonly line: YearPrice[];
   readonly dots: Dot[];
   readonly official: Point[];
+  readonly counts: Point[];
 };
 
 /** 그 해나 점, 고르지 않았으면 마지막 해가 말하는 것. */
@@ -100,7 +109,6 @@ function readout(t: T, picked: ChartPick | undefined, shown: Shown): Said | unde
     price: say(last.value),
     notes: [
       since(t, shown.line),
-      last.faint && t("few", { count: last.count }),
       last.at === new Date().getFullYear() && t("going", { year: last.at }),
     ],
   };
@@ -117,26 +125,42 @@ function dotSays(t: T, { day, value, prices }: Dot): Said {
   };
 }
 
-function yearSays(t: T, at: number, { line, official }: Shown): Said | undefined {
-  const year = line.find((one) => one.at === at);
+function yearSays(t: T, at: number, { line, official, counts }: Shown): Said | undefined {
+  const middle = line.find((one) => one.at === at);
   const stated = official.find((one) => one.at === at);
-  if (!year)
-    return stated && { title: t("officialIn", { year: at }), price: say(stated.value), notes: [] };
-  const { value, count, faint } = year;
-  return {
-    title: t("middleIn", { year: at }),
-    price: say(value),
-    notes: [
-      faint ? t("few", { count }) : t("deals", { count }),
-      stated !== undefined && t("officialThen", { price: say(stated.value) }),
-    ],
-  };
+  const count = counts.find((one) => one.at === at)?.value;
+  const then = stated !== undefined && t("officialThen", { price: say(stated.value) });
+  if (middle) {
+    return {
+      title: t("middleIn", { year: at }),
+      price: say(middle.value),
+      notes: [t("deals", { count: count ?? 0 }), then],
+    };
+  }
+  if (count) return { title: t("middleIn", { year: at }), few: count, notes: [then] };
+  return stated && { title: t("officialIn", { year: at }), price: say(stated.value), notes: [] };
 }
 
-/** 보이는 동안 얼마나 올랐는지. 거래가 적어 튄 해에서는 재지 않는다. */
+/** 고른 용도지역의 최근 세 해를 합친 값. 동 하나의 한 해에는 다섯 건도 안 될 때가 많다. */
+function zoneSays(
+  t: T,
+  { zone, name }: { zone: ZoneGroup; name: string },
+  { from, to, groups }: TownDeals["zones"],
+): Said | undefined {
+  const priced = groups.find((group) => group.zone === zone)?.land_price;
+  if (!priced) return undefined;
+  const { median_10k_krw_per_m2: middle, deal_count: count } = priced;
+  const title = t("zoneIn", { zone: name });
+  const days = { from: dayLabel(from), to: dayLabel(to) };
+  return middle == null
+    ? { title, few: count, notes: [t("zoneFrom", { ...days, count: 0 })] }
+    : { title, price: say(middle), notes: [t("zoneFrom", { ...days, count })] };
+}
+
+/** 보이는 동안 얼마나 올랐는지. */
 function since(t: T, line: YearPrice[]): string | false {
-  const [first, last] = [line.find(({ faint }) => !faint), line.at(-1)];
-  if (!first || !last || last.faint || first === last) return false;
+  const [first, last] = [line[0], line.at(-1)];
+  if (!first || !last || first === last) return false;
   const percent = percentOver(last.value, first.value);
   return t("since", {
     year: first.at,
@@ -146,41 +170,72 @@ function since(t: T, line: YearPrice[]): string | false {
 }
 
 /** 그릴 수 있는 것. 땅으로도 건물로도 해가 모자라면 비어 있다. */
-export const drawnOf = (town: Pick<FactoryDeals, "years">): Basis[] =>
+const drawnOf = (town: Pick<TownDeals, "years">): Basis[] =>
   (["land", "building"] as const).filter((basis) => pricesOf(town, basis).length >= YEARS);
 
+/** 호실처럼 땅 넓이가 없는 거래뿐이면 건물 기준이다. 땅 기준으로 열면 이 땅의 점이 하나도 없다. 상가는 거의 호실이다. */
+function firstBasis(kind: DealKind, own: readonly Deal[]): Basis {
+  const units = own.length > 0 ? dotsOf(own, "land").length === 0 : kind === "commercial";
+  return units ? "building" : "land";
+}
+
+/** 고른 기간에 드는 것과 그 처음과 끝. 거래가 없던 해도 공개된 첫 해부터 0건으로 보인다. */
+function within(all: Shown, period: Period) {
+  const ats = [...all.counts, ...all.official, ...all.dots].map(({ at }) => Math.ceil(at - 0.5));
+  const [first, to] = [Math.min(OPENED, ...ats), Math.max(...ats)];
+  const from = period === "all" ? first : Math.max(first, to - Number(period) + 1);
+  const shown = <One extends Point>(of: readonly One[]) => of.filter(({ at }) => at >= from - 0.5);
+  const seen: Shown = {
+    line: shown(all.line),
+    dots: shown(all.dots),
+    official: shown(all.official),
+    counts: shown(all.counts),
+  };
+  return { from, to, long: to - first >= Number(PERIODS[0]), seen };
+}
+
 /** 동의 가운데 값이 해마다 어떻게 움직였는지, 그 위에 이 땅의 거래와 공시지가. 눈금은 늘 3.3㎡당 값 하나다. */
-export function DealsChart({
+export function DealsChart(of: ChartOf): React.ReactElement | null {
+  const t = useTranslations("find.dealsChart");
+  const named = useTranslations("find.zones");
+  const { town, zone } = of;
+  const [first, ...rest] = drawnOf(town);
+  const whole = zone && zoneSays(t, { zone, name: named(zone) }, town.zones);
+  if (first) return <Drawn {...of} drawn={[first, ...rest]} whole={whole} />;
+  return whole ? <Readout basis="land" said={whole} /> : null;
+}
+
+type ChartOf = {
+  readonly town: TownDeals;
+  readonly own?: OwnPrices | undefined;
+  /** 토지에서 고른 용도지역. 해를 고르기 전에는 최근 세 해를 합친 값을 말한다. */
+  readonly zone?: ZoneGroup | undefined;
+};
+
+function Drawn({
   town,
   own,
-}: {
-  readonly town: FactoryDeals;
-  readonly own?: OwnPrices | undefined;
-}): React.ReactElement | null {
+  drawn,
+  whole,
+}: ChartOf & { readonly drawn: [Basis, ...Basis[]]; readonly whole: Said | undefined }) {
   const t = useTranslations("find.dealsChart");
-  const drawn = drawnOf(town);
-  // 호실처럼 땅 넓이가 없는 거래뿐이면 처음부터 건물 기준으로 본다. 땅 기준으로 열면 이 땅의 점이 하나도 없다.
-  const unitsOnly = own?.deals.length && dotsOf(own.deals, "land").length === 0;
-  const [chosen, setBasis] = useState<Basis>(unitsOnly ? "building" : "land");
+  const { kind } = town;
+  const sold = own?.deals.filter((deal) => kindOf(deal) === kind) ?? [];
+  const [chosen, setBasis] = useState(() => firstBasis(kind, sold));
   const [period, setPeriod] = useState<Period>("all");
   const [picked, setPicked] = useState<ChartPick>();
   const [table, setTable] = useState(false);
   const basis = drawn.includes(chosen) ? chosen : drawn[0];
-  if (!basis) return null;
 
   const all = {
     line: pricesOf(town, basis),
-    dots: dotsOf(own?.deals ?? [], basis),
+    dots: dotsOf(sold, basis),
     official: basis === "land" ? officialOf(own?.official) : [],
+    counts: countsOf(town, basis),
   };
-  const ats = [...all.line, ...all.official, ...all.dots].map(({ at }) => Math.ceil(at - 0.5));
-  // 거래가 없던 해도 공개된 첫 해부터 0건으로 보인다.
-  const [first, to] = [Math.min(OPENED, ...ats), Math.max(...ats)];
-  const long = to - first >= Number(PERIODS[0]);
-  const from = period === "all" ? first : Math.max(first, to - Number(period) + 1);
-  const shown = <One extends Point>(of: One[]) => of.filter(({ at }) => at >= from - 0.5);
-  const [line, dots, official] = [shown(all.line), shown(all.dots), shown(all.official)];
-  const said = readout(t, picked, { line, dots, official });
+  const { from, to, long, seen } = within(all, period);
+  const { line, dots, official, counts } = seen;
+  const said = picked || !whole ? readout(t, picked, seen) : whole;
   const turn = <Value,>(set: (value: Value) => void) => {
     return (value: Value) => {
       setPicked(undefined);
@@ -196,32 +251,25 @@ export function DealsChart({
         onBasis={turn(setBasis)}
         onPeriod={turn(setPeriod)}
       />
-      <Stack gap="4">
-        <Quiet>{t("means", { basis })}</Quiet>
-        {basis === "land" && <Quiet>{t("landOnly")}</Quiet>}
-        {official.length > 1 && <Quiet>{t("officialMeans")}</Quiet>}
-      </Stack>
-      {said && <Readout basis={basis} said={said} />}
+      <Means of={kind === "land" ? "soil" : basis} basis={basis} official={official.length > 1} />
+      {said && <Readout basis={basis} said={said} note={kind === "commercial" && t("floors")} />}
       {table ? (
-        <YearTable from={from} to={to} line={line} official={official} />
+        <YearTable from={from} to={to} {...seen} />
       ) : (
         <LineChart
-          label={t("label", { basis })}
+          label={t("label", { kind, basis })}
           from={from}
           to={to}
           line={{ name: t("middle"), of: drawnAt(line) }}
           dots={{ name: t("own"), of: drawnAt(dots) }}
           // 한 해뿐이면 선이 되지 않는다. 그 해를 고르면 글로 말한다.
           beside={{ name: t("official"), of: official.length > 1 ? drawnAt(official) : [] }}
-          bars={{
-            name: t("count"),
-            of: line.map(({ at, count }) => ({ at, value: count })),
-          }}
+          bars={{ name: t("count"), of: counts }}
           picked={picked}
           onPick={setPicked}
           say={(at) => {
-            const of = readout(t, { at }, { line, dots, official });
-            return of ? [of.title, of.price, ...of.notes].filter(Boolean).join(", ") : "";
+            const of = readout(t, { at }, seen);
+            return of ? [of.title, priceOf(t, of), ...of.notes].filter(Boolean).join(", ") : "";
           }}
           tick={(value) => say(value / PER)}
         />
@@ -229,6 +277,18 @@ export function DealsChart({
       <TextButton size="caption" color="neutral" underline onPress={() => setTable(!table)}>
         {t(table ? "asChart" : "asTable")}
       </TextButton>
+    </Stack>
+  );
+}
+
+/** 무엇을 무엇으로 나눈 값이고 무엇을 뺐는지. */
+function Means({ of, basis, official }: { of: Basis | "soil"; basis: Basis; official: boolean }) {
+  const t = useTranslations("find.dealsChart");
+  return (
+    <Stack gap="4">
+      <Quiet>{t("means", { of })}</Quiet>
+      <Quiet>{t("counted", { basis })}</Quiet>
+      {official && <Quiet>{t("officialMeans")}</Quiet>}
     </Stack>
   );
 }
@@ -271,17 +331,22 @@ function Choices({
   );
 }
 
-function Readout({ basis, said }: { basis: Basis; said: Said }) {
+const priceOf = (t: T, { price, few }: Said) => price ?? t("few", { count: few });
+
+function Readout({ basis, said, note }: { basis: Basis; said: Said; note?: string | false }) {
   const t = useTranslations("find.dealsChart");
   return (
     <Stack gap="4">
       <Text typography="body-small" color="secondary">
         {t("per", { basis, title: said.title })}
       </Text>
-      <Text typography="headline">{t("price", { price: said.price })}</Text>
+      <Text typography="headline">
+        {said.price === undefined ? priceOf(t, said) : t("price", { price: said.price })}
+      </Text>
       <Text typography="caption" color="tertiary">
         {said.notes.filter(Boolean).join(" · ")}
       </Text>
+      {note && <Quiet>{note}</Quiet>}
     </Stack>
   );
 }
@@ -291,12 +356,8 @@ function YearTable({
   to,
   line,
   official,
-}: {
-  from: number;
-  to: number;
-  line: YearPrice[];
-  official: Point[];
-}) {
+  counts,
+}: Shown & { readonly from: number; readonly to: number }) {
   const t = useTranslations("find.dealsChart");
   const years = Array.from({ length: to - from + 1 }, (_, order) => to - order);
   const priceIn = (of: Point[], year: number) => {
@@ -320,7 +381,7 @@ function YearTable({
             cell: (year) =>
               year < OPENED
                 ? UNSAID
-                : t("times", { count: line.find(({ at }) => at === year)?.count ?? 0 }),
+                : t("times", { count: counts.find(({ at }) => at === year)?.value ?? 0 }),
           },
           ...(official.length > 0
             ? [

@@ -1,50 +1,72 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { Panel, PanelSection, Stack, Text } from "@perfectory/ui";
+import { Panel, PanelSection, Skeleton, Stack, Text } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Quiet } from "@/features/parcel/fact";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { MaybeDeals, OwnDeals } from "@/features/parcel/facts/real-transaction/deals";
-import { splitDeals } from "@/features/parcel/facts/real-transaction/real-transaction";
-import { parcelQuery } from "@/lib/api/parcels";
+import {
+  type RealTransaction,
+  splitDeals,
+} from "@/features/parcel/facts/real-transaction/real-transaction";
+import { type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
-import { DealsChart, drawnOf } from "./deals-chart";
-import { FactoryDealsOf, useFactoryDeals } from "./factory-deals";
-import { ownPrices } from "./land-facts";
+import { firstKind, landUseOf, ownPrices } from "./land-facts";
+import { TownChart, TownDealsOf, TownPicks, useTown } from "./town-deals";
 
-/** 이 땅의 실거래와, 같은 동의 공장·창고 실거래 모두. */
+/** 이 땅의 실거래와, 같은 동의 실거래 모두. */
 export default function TradesPanel({ id: pnu }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("find.trades");
   const way = usePanelWay();
   const read = useQuery(realTransaction.query(pnu));
-  const land = useQuery(parcelQuery(pnu)).data;
-  const town = useFactoryDeals({ pnu }).data;
-  if (!read.data) {
+  const land = useQuery(parcelQuery(pnu));
+  if (!read.data || land.isPending) {
     return (
       <WaitingPanel
         title={t("title")}
         way={way}
-        read={waitOn(read)}
+        read={waitOn(read.data ? land : read)}
         none={{ title: t("none"), what: t("noneWhat") }}
       />
     );
   }
-  const { data } = read;
-  const deals = splitDeals(data);
   return (
     <Panel title={t("title")} {...way}>
-      {town && drawnOf(town).length > 0 && (
-        <PanelSection>
-          <DealsChart town={town} own={ownPrices(data, land)} />
-        </PanelSection>
-      )}
-      <PanelSection title={t("own", { count: deals.count, cancelled: deals.cancelled })}>
+      <Trades pnu={pnu} data={read.data} land={land.data} />
+    </Panel>
+  );
+}
+
+/** 위에서 고른 종류가 그래프와, 맨 아래 동의 거래를 같이 바꿔요. */
+function Trades({
+  pnu,
+  data,
+  land,
+}: {
+  readonly pnu: string;
+  readonly data: RealTransaction;
+  readonly land: ParcelDocument | null | undefined;
+}) {
+  const t = useTranslations("find.trades");
+  const town = useTown({ pnu }, firstKind(data, land), { landUse: landUseOf(land) });
+  const { data: traded, isPending } = town.read;
+  const { own, count, cancelled } = splitDeals(data);
+  return (
+    <>
+      <PanelSection>
+        <Stack gap="24">
+          <TownPicks town={town} />
+          {isPending && <Skeleton size="block" />}
+          <TownChart town={town} own={ownPrices(data, land)} />
+        </Stack>
+      </PanelSection>
+      <PanelSection title={t("own", { count, cancelled })}>
         <Stack gap="16">
-          {deals.own.length > 0 ? (
-            <OwnDeals data={data} town={town} />
+          {own.length > 0 ? (
+            <OwnDeals data={data} town={traded} />
           ) : (
             <Text as="p" typography="body-small" color="tertiary">
               {t("none")}
@@ -53,10 +75,10 @@ export default function TradesPanel({ id: pnu }: { readonly id: string }): React
           <MaybeDeals data={data} />
         </Stack>
       </PanelSection>
-      <FactoryDealsOf where={{ pnu }} chart={false} />
+      <TownDealsOf town={town} picked />
       <PanelSection>
         <Quiet>{t("notice")}</Quiet>
       </PanelSection>
-    </Panel>
+    </>
   );
 }

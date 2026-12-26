@@ -17,7 +17,11 @@ export type NameHit = components["schemas"]["NameHit"] & { register?: FactoryReg
 export type LotHit = components["schemas"]["LotHit"];
 export type Place = components["schemas"]["Place"];
 export type BuildingSites = components["schemas"]["BuildingSites"];
-export type FactoryDeals = components["schemas"]["FactoryDealsResponse"];
+export type TownDeals = components["schemas"]["DealsResponse"];
+/** What was sold: a factory or a warehouse, land alone, or a shop, an office or another building for business. */
+export type DealKind = TownDeals["kind"];
+/** The zonings that are priced alike, as one. */
+export type ZoneGroup = TownDeals["zones"]["groups"][number]["zone"];
 
 /** Whether the data API runs (the platform contract's task count): until it does, nothing asks it. */
 export const DATA_API_SERVING: boolean = platformHosts.serving.data_api;
@@ -71,16 +75,25 @@ const COMPLEXES_ASKED = 100;
 /** Where deals are asked of: the 법정동 these complexes stand in, or the one this parcel is in. */
 export type DealsWhere = { readonly complexes: readonly string[] } | { readonly pnu: string };
 
-/** What factories and warehouses sold for in whole 법정동: not in the complexes, or on the parcel, alone. */
-export async function fetchFactoryDeals(
+/** Which deals are asked for. The zoning is of land: `zone`, or the parcel's own words for it, which the server groups. */
+export type DealsAsked = {
+  readonly kind: DealKind;
+  readonly zone?: ZoneGroup | undefined;
+  readonly land_use?: string | undefined;
+};
+
+/** What one kind sold for in whole 법정동: not in the complexes, or on the parcel, alone. */
+export async function fetchTownDeals(
   where: DealsWhere,
+  asked: DealsAsked,
   signal?: AbortSignal,
-): Promise<FactoryDeals> {
-  const url = new URL(`${base()}/v1/factory-deals`);
+): Promise<TownDeals> {
+  const url = new URL(`${base()}/v1/deals`);
+  for (const [name, value] of Object.entries(asked)) if (value) url.searchParams.set(name, value);
   if ("pnu" in where) url.searchParams.set("legal_dong_code", where.pnu.slice(0, 10));
   else url.searchParams.set("complex_ids", where.complexes.slice(0, COMPLEXES_ASKED).join(","));
   const response = await fetch(url, { signal, headers: { accept: "application/json" } });
-  if (!response.ok) throw new Error(`factory deals failed: ${response.status}`);
+  if (!response.ok) throw new Error(`deals failed: ${response.status}`);
   return response.json();
 }
 
