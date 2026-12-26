@@ -275,113 +275,6 @@ async fn the_factories_are_points_in_the_order_of_their_industries() -> Outcome 
     Ok(())
 }
 
-#[tokio::test]
-async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome {
-    let copied = "CREATE TABLE complex_regions AS SELECT * FROM (VALUES \
-           ('c1', '9999910001', false, true), ('c2', '9999910000', false, false), ('c3', '9999940000', true, false)) \
-           AS t(complex_id, code, partial, drawn);";
-    let deals = "CREATE TABLE factory_deals AS SELECT code, CAST(deal_date AS DATE) AS deal_date, deal_amount_10k_krw, \
-             land_area_m2, building_area_m2, building_type, '공장' AS building_use, '일반공업' AS land_use, \
-             2001 AS build_year, NULL::VARCHAR AS floor, '9*' AS jibun_raw, NULL::VARCHAR AS share_dealing_type \
-           FROM (VALUES \
-             ('9999910000', '2098-05-01', 1000::BIGINT, 100::DOUBLE, 50::DOUBLE, '일반'), \
-             ('9999910000', '2099-02-01', 3000, 100, 50, '일반'), \
-             ('9999910001', '2099-03-01', 5000, 100, 100, '일반'), \
-             ('9999910001', '2099-04-01', 900, NULL, 10, '집합'), \
-             ('9999950000', '2099-05-01', 7000, 100, 50, '일반')) \
-           AS t(code, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type);";
-    let (_, dir) = state_with(copied)?;
-    duckdb::Connection::open(dir.path().join("deals.duckdb"))?.execute_batch(deals)?;
-    let app = router(AppState::open(&settings_of(&dir, None))?);
-    let (status, _, both) = get(&app, "/v1/factory-deals?complex_ids=c1,c2").await?;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        both["regions"],
-        serde_json::json!([
-            {"legal_dong_code": "9999910001", "name": "가리", "full_name": "가상도 가상시 가동 가리",
-             "chosen_by": "boundary"},
-            {"legal_dong_code": "9999910000", "name": "가동", "full_name": "가상도 가상시 가동",
-             "chosen_by": "official_source"}
-        ])
-    );
-    assert_eq!(
-        both["years"],
-        serde_json::json!([
-            {"year": 2098, "deal_count": 1, "land_deal_count": 1,
-             "land_price_per_m2_10k_krw": 10.0, "building_price_per_m2_10k_krw": 20.0},
-            {"year": 2099, "deal_count": 3, "land_deal_count": 2,
-             "land_price_per_m2_10k_krw": 40.0, "building_price_per_m2_10k_krw": 60.0}
-        ])
-    );
-    let dates: Vec<&str> = both["recent"]
-        .as_array()
-        .ok_or("no deals")?
-        .iter()
-        .filter_map(|deal| deal["deal_date"].as_str())
-        .collect();
-    assert_eq!(
-        dates,
-        ["2099-04-01", "2099-03-01", "2099-02-01", "2098-05-01"]
-    );
-    let (_, _, one) = get(&app, "/v1/factory-deals?complex_ids=c1").await?;
-    assert_eq!(one["recent"].as_array().map(Vec::len), Some(2));
-    let (_, _, whole) = get(&app, "/v1/factory-deals?complex_ids=c2").await?;
-    assert_eq!(whole["years"], both["years"], "a 읍 is all its 리");
-    // The same figures asked for by the 법정동 itself.
-    for (code, of_complex) in [("9999910001", &one), ("9999910000", &whole)] {
-        let uri = format!("/v1/factory-deals?legal_dong_code={code}");
-        let (_, _, by_code) = get(&app, &uri).await?;
-        assert_eq!(by_code["regions"][0]["chosen_by"], "request");
-        for part in ["years", "recent"] {
-            assert_eq!(by_code[part], of_complex[part]);
-        }
-    }
-    // Its 법정동 is known and no deal was reported there, which is not a 법정동 nobody knows.
-    let (_, _, no_deal) = get(&app, "/v1/factory-deals?complex_ids=c3").await?;
-    assert_eq!(no_deal["regions"].as_array().map(Vec::len), Some(1));
-    // The copy says so, or one of those asked for has no 법정동.
-    assert_eq!(
-        [&one, &both].map(|answer| &answer["regions_partial"]),
-        [false, false]
-    );
-    assert_eq!(no_deal["regions_partial"], true);
-    let (_, _, some) = get(&app, "/v1/factory-deals?complex_ids=c1,none").await?;
-    assert_eq!(
-        (&some["regions"], &some["regions_partial"]),
-        (&one["regions"], &true.into())
-    );
-    assert_eq!(no_deal["years"], serde_json::json!([]));
-    let nothing =
-        serde_json::json!({"regions": [], "regions_partial": false, "years": [], "recent": []});
-    let (_, _, unknown) = get(&app, "/v1/factory-deals?complex_ids=none").await?;
-    assert_eq!(unknown, nothing);
-    let (_, _, no_such_dong) = get(&app, "/v1/factory-deals?legal_dong_code=9999960000").await?;
-    assert_eq!(no_such_dong, nothing);
-    let too_many = format!("complex_ids={}", vec!["c"; 101].join(","));
-    for wrong in [
-        "",
-        "complex_ids=",
-        "complex_ids=c1,,c2",
-        &too_many,
-        "legal_dong_code=99999",
-        "legal_dong_code=999991000x",
-        "complex_ids=c1&legal_dong_code=9999910001",
-    ] {
-        let uri = format!("/v1/factory-deals?{wrong}");
-        assert_eq!(get(&app, &uri).await?.0, StatusCode::BAD_REQUEST, "{uri}");
-    }
-    // Before the deals' lane has run once.
-    let (before, _dir) = service_with(copied)?;
-    let (status, _, none_yet) = get(&before, "/v1/factory-deals?complex_ids=c1").await?;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(none_yet["regions"], one["regions"]);
-    assert_eq!(
-        (&none_yet["years"], &none_yet["recent"]),
-        (&nothing["years"], &nothing["recent"])
-    );
-    Ok(())
-}
-
 /// Leaves the deals of `parts` (a name, the rows of its table) in the service's directory `dir`, as the init does.
 fn write_deals(dir: &std::path::Path, parts: &[(&str, &str)]) -> Outcome {
     let dir = dir.join("deals-by-year");
@@ -445,6 +338,67 @@ fn placed_sql(rows: &str) -> String {
                                              'lon': s[3]::DOUBLE, 'official': s[4] = 1}}) AS spots \
          FROM (VALUES {rows}) AS t(kind, price, candidates, spots);"
     )
+}
+
+#[tokio::test]
+async fn the_dongs_a_complex_stands_in_say_how_they_are_known() -> Outcome {
+    let (_, dir) = state_with(
+        "CREATE TABLE complex_regions AS SELECT * FROM (VALUES \
+           ('c1', '9999910001', false, true), ('c2', '9999910000', false, false), ('c3', '9999940000', true, false)) \
+           AS t(complex_id, code, partial, drawn);",
+    )?;
+    write_deals(
+        dir.path(),
+        &[
+            ("commercial-2099", "('9999910001', '2099-01-01', 7, NULL, 1, '9*')"),
+            ("land-2099", "('9999910001', '2099-01-01', 9, 1, NULL, '9*')"),
+            (
+                "factory-2099",
+                "('9999910000', '2099-02-01', 3, 1, 1, '9*'), ('9999910001', '2099-03-01', 5, 1, 1, '9*'), \
+                 ('9999950000', '2099-05-01', 8, 1, 1, '9*')",
+            ),
+        ],
+    )?;
+    let app = router(AppState::open(&settings_of(&dir, None))?);
+    let ask = async |asked: &str| -> Result<serde_json::Value, Box<dyn Error>> {
+        let (status, _, answer) = get(&app, &format!("/v1/deals?kind=factory&{asked}")).await?;
+        assert_eq!(status, StatusCode::OK, "{asked}");
+        Ok(answer)
+    };
+    let both = ask("complex_ids=c1,c2").await?;
+    assert_eq!(
+        both["regions"],
+        serde_json::json!([
+            {"legal_dong_code": "9999910001", "name": "가리", "full_name": "가상도 가상시 가동 가리",
+             "chosen_by": "boundary"},
+            {"legal_dong_code": "9999910000", "name": "가동", "full_name": "가상도 가상시 가동",
+             "chosen_by": "official_source"}
+        ])
+    );
+    let one = ask("complex_ids=c1").await?;
+    let whole = ask("complex_ids=c2").await?;
+    assert_eq!(one["years"][0]["deal_count"], 1);
+    assert_eq!(whole["years"][0]["deal_count"], 2);
+    assert_eq!(whole["years"], both["years"], "a 읍 is all its 리");
+    // Its 법정동 is known and no deal was reported there, which is not a 법정동 nobody knows.
+    let no_deal = ask("complex_ids=c3").await?;
+    assert_eq!(no_deal["regions"].as_array().map(Vec::len), Some(1));
+    assert_eq!(no_deal["years"], serde_json::json!([]));
+    // The copy says so, or one of those asked for has no 법정동.
+    let some = ask("complex_ids=c1,none").await?;
+    assert_eq!(some["regions"], one["regions"]);
+    assert_eq!(
+        [&one, &both, &no_deal, &some].map(|answer| &answer["regions_partial"]),
+        [false, false, true, true]
+    );
+    for nowhere in ["complex_ids=none", "legal_dong_code=9999960000"] {
+        let answer = ask(nowhere).await?;
+        assert_eq!(answer["regions_partial"], false, "{nowhere}");
+        for part in ["regions", "years", "deals"] {
+            assert_eq!(answer[part], serde_json::json!([]), "{nowhere}");
+        }
+    }
+    Ok(())
 }
 
 /// c1 lies about 127.1235 and c2 about 127.1237, side by side.
@@ -839,11 +793,17 @@ async fn a_square_of_the_map_lists_its_deals_by_parcel() -> Outcome {
 async fn a_question_of_deals_that_is_not_one_is_refused() -> Outcome {
     let (_, dir) = state_with("")?;
     let app = router(AppState::open(&settings_of(&dir, None))?);
+    let too_many = format!("kind=land&complex_ids={}", vec!["c"; 101].join(","));
     for wrong in [
         "legal_dong_code=9999910000",
         "kind=apartment&legal_dong_code=9999910000",
         "kind=land",
+        "kind=land&complex_ids=",
+        "kind=land&complex_ids=c1,,c2",
+        &too_many,
+        "kind=land&complex_ids=c1&legal_dong_code=9999910001",
         "kind=land&legal_dong_code=99999",
+        "kind=land&legal_dong_code=999991000x",
         "kind=land&legal_dong_code=9999910000&year=x",
         "kind=land&legal_dong_code=9999910000&zone=x",
         "kind=land&legal_dong_code=9999910000&zone=industrial&land_use=%EA%B3%B5%EC%97%85",
@@ -1456,13 +1416,10 @@ async fn ask_again(
 /// it.
 #[tokio::test]
 async fn an_answer_held_is_unchanged_until_a_copy_is_a_new_one() -> Outcome {
-    let uri = "/v1/factory-deals?complex_ids=c1";
-    let (_, dir) = state_with(
-        "CREATE TABLE complex_regions AS SELECT * FROM (VALUES ('c1', '9999910001')) AS t(complex_id, code);",
-    )?;
-    let (parcels, deals, nearby) = (
+    let uri = "/v1/regions";
+    let (_, dir) = state_with("")?;
+    let (parcels, nearby) = (
         dir.path().join("parcels.duckdb"),
-        dir.path().join("deals.duckdb"),
         dir.path().join("nearby.duckdb"),
     );
     let app = || -> Result<Router, Box<dyn Error>> {
@@ -1479,19 +1436,13 @@ async fn an_answer_held_is_unchanged_until_a_copy_is_a_new_one() -> Outcome {
     write_record(&parcels, "parcels-1")?;
     let (status, mut held) = ask_again(&app()?, uri, &by_body).await?;
     assert_eq!(status, StatusCode::OK);
-    duckdb::Connection::open(&deals)?.execute_batch(
-        "CREATE TABLE factory_deals AS SELECT '9999910001' AS code, DATE '2099-01-01' AS deal_date, \
-           1::BIGINT AS deal_amount_10k_krw, NULL::DOUBLE AS land_area_m2, NULL::DOUBLE AS building_area_m2, \
-           NULL::VARCHAR AS jibun_raw, NULL::VARCHAR AS building_type, NULL::VARCHAR AS building_use, \
-           NULL::VARCHAR AS land_use, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, \
-           NULL::VARCHAR AS share_dealing_type;",
-    )?;
+    let deal = "('9999910001', '2099-01-01', 1, 1, NULL, '9*')";
     for (copy, sha256) in [
-        (&deals, "deals-1"),
-        (&deals, "deals-2"),
-        (&parcels, "parcels-2"),
-        (&nearby, "nearby-1"),
-        (&nearby, "nearby-2"),
+        (None, "land-2098"),
+        (None, "land-2099"),
+        (Some(&parcels), "parcels-2"),
+        (Some(&nearby), "nearby-1"),
+        (Some(&nearby), "nearby-2"),
     ] {
         if sha256 == "nearby-1" {
             duckdb::Connection::open(&nearby)?.execute_batch(
@@ -1500,7 +1451,13 @@ async fn an_answer_held_is_unchanged_until_a_copy_is_a_new_one() -> Outcome {
                  CREATE TABLE nearby_highway_access_points (sigungu VARCHAR);",
             )?;
         }
-        write_record(copy, sha256)?;
+        if let Some(copy) = copy {
+            write_record(copy, sha256)?;
+        } else {
+            let _ = std::fs::remove_dir_all(dir.path().join("deals-by-year"));
+            let kinds = ["commercial-2099", "factory-2099", sha256];
+            write_deals(dir.path(), &kinds.map(|part| (part, deal)))?;
+        }
         let (status, tag) = ask_again(&app()?, uri, &held).await?;
         assert_eq!(status, StatusCode::OK, "{sha256} is a new copy");
         assert_ne!(tag, held);
