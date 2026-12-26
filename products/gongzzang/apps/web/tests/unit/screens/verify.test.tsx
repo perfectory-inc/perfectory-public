@@ -219,6 +219,20 @@ it("등록증 그대로 냈는데 국세청이 다르다고 하면 고치라고 
   expect(screen.getByText(T.differs.same.noInquiry)).toBeTruthy();
 });
 
+it("본점 번호로 합쳐진 번호는 어느 번호인지 말해요", async () => {
+  answer = () => Response.json(claimed("refused", "claim_head_office"));
+  await toPerson();
+  await pick(T.who.self);
+  press(T.who.submit);
+  expect(await screen.findByText(/사업자번호\(\d{3}-\d{2}-\d{5}\)는 국세청에서/)).toBeTruthy();
+  cleanup();
+
+  // 나중에 다시 열면 번호를 모르니 빈 괄호를 그리지 않아요.
+  claims = [claimed("refused", "claim_head_office")];
+  show(<Verify more={false} />);
+  expect(await screen.findByText(/사업자번호는 국세청에서/)).toBeTruthy();
+});
+
 it("상호만 다르면 그 칸만 열고, 고치면 바로 다시 내요", async () => {
   answer = () =>
     Response.json(claimed("refused", "check_values", { differing_fields: ["trade_name"] }));

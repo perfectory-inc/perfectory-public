@@ -7,7 +7,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Children, type ReactNode } from "react";
-import type { BusinessValues } from "@/lib/data/business";
+import { type BusinessValues, formatBusinessNo } from "@/lib/data/business";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { ROUTES } from "@/lib/routes";
 import { Failure } from "../gate/pieces";
@@ -129,6 +129,7 @@ function Waits({ claim, onGo }: Pick<AnswerProps, "claim" | "onGo">): React.Reac
 /** 받지 않은 인증: 다음에 할 일 하나를 큰 단추로, 잘못 적었을 때의 길을 그 아래에. */
 function Next({
   claim,
+  values,
   step,
   fresh,
   again,
@@ -158,11 +159,17 @@ function Next({
   };
   const failed = identity.error ?? again.error;
   const { icon, grey, to } = NEXT[step];
+  // 전에 낸 인증은 번호를 알지 못해요: 방금 적은 것만 있어요.
+  const number = fresh && formatBusinessNo(values.registration_number.replace(/\D/g, ""));
+  const what =
+    step === "claim_head_office"
+      ? t("claim_head_office.what", { number: number || "none" })
+      : t(`${step}.what`);
   const way = wayOf(to, brokerage, Boolean(inquiry));
   return (
     <Told
       title={t(`${step}.title`)}
-      what={t(`${step}.what`)}
+      what={what}
       asset={{ icon, color: grey ? "grey" : "red" }}
       ask={identity.ask}
       note={failed ? <Failure of={failed} fallback={t("failed")} /> : undefined}

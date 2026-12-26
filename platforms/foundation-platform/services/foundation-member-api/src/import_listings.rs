@@ -4,7 +4,8 @@
 //! office by id: the author is the member the import made for that id, or merged it into, and the office the one its
 //! registration number names here. Nothing is matched by a name or a phone. The database appends the version
 //! (`listing.old_listing_gets_its_owner`); this role holds nothing else of a listing. A listing its new owner's or
-//! office's standing would hide is left as it is and counted by why.
+//! office's standing would hide is left as it is and counted by why. One of a member the import left out of the business
+//! its number names here is theirs alone: that business is others'.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,7 +14,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    import::{business_digits, OldMember},
+    import::{business_digits, LeftOut, OldMember},
     organization::store::of_workplace,
 };
 
@@ -46,6 +47,10 @@ pub struct Owners {
     pub not_linked: BTreeMap<String, u64>,
     /// Listings of the store whose old manager is another user than their author.
     pub other_manager: u64,
+    /// Listings of the store whose author was left out of a business that is others', whatever became of the listing.
+    pub company_of_another: u64,
+    /// Their authors.
+    pub company_of_another_authors: u64,
 }
 
 type OldListingRow = (
@@ -96,6 +101,7 @@ pub async fn read_listings(source: &PgPool) -> sqlx::Result<Vec<OldListing>> {
 pub async fn import_listings(
     pool: &PgPool,
     members: &[OldMember],
+    left_out: &LeftOut,
     listings: &[OldListing],
 ) -> anyhow::Result<Owners> {
     let accounts: BTreeMap<Uuid, Uuid> =
@@ -114,10 +120,17 @@ pub async fn import_listings(
             .fetch_all(pool)
             .await?;
     let mut owners = Owners::default();
+    let mut left_out_authors = BTreeSet::new();
     for old in listings {
         let member = old.author.and_then(|author| accounts.get(&author).copied());
         let brokerage = brokerage(&offices, old.registration_no.as_deref());
-        let business = business(pool, old.business_no.as_deref()).await?;
+        let not_theirs = member.and_then(|member| left_out.get(&member));
+        let business = match old.business_no.as_deref().and_then(business_digits) {
+            Some(number) if !not_theirs.is_some_and(|numbers| numbers.contains(&number)) => {
+                of_workplace(&mut *pool.acquire().await?, &number).await?
+            }
+            _ => None,
+        };
         let stopped = member.is_some() && stopped(pool, brokerage, business).await?;
         // Asked with no member, the store still says whether it holds the listing, and appends nothing.
         let answer: String =
@@ -130,6 +143,10 @@ pub async fn import_listings(
                 .await?;
         if answer != "not_held" && old.manager.is_some() && old.manager != old.author {
             owners.other_manager += 1;
+        }
+        if answer != "not_held" && not_theirs.is_some() {
+            owners.company_of_another += 1;
+            left_out_authors.extend(member);
         }
         let why = match answer.as_str() {
             "linked" => {
@@ -151,6 +168,7 @@ pub async fn import_listings(
         };
         *owners.not_linked.entry(why.to_owned()).or_default() += 1;
     }
+    owners.company_of_another_authors = left_out_authors.len() as u64;
     Ok(owners)
 }
 
@@ -162,13 +180,6 @@ fn brokerage(offices: &[(Uuid, String)], registration_no: Option<&str>) -> Optio
         .filter(|(_, held)| number_key(held).as_ref() == Some(&key));
     let (id, _) = found.next()?;
     found.next().is_none().then_some(*id)
-}
-
-async fn business(pool: &PgPool, business_no: Option<&str>) -> sqlx::Result<Option<Uuid>> {
-    match business_no.and_then(business_digits) {
-        Some(number) => of_workplace(&mut *pool.acquire().await?, &number).await,
-        None => Ok(None),
-    }
 }
 
 /// Whether this office or business may not list now: a listing of one is shown to no one.

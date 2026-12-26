@@ -29,7 +29,7 @@ use foundation_member_api::{
     canary,
     erasure::{come_back, Step},
     identity::{self, Recorded},
-    import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
+    import::{self, Directory, LeftOut, OldBroker, OldBusiness, OldMember, OldOffices, Report},
     import_businesses::Checks,
     import_documents::{
         self, import_documents, DocumentFolders, ImportedReading, OldDocument, OldFiles, Tools,
@@ -43,9 +43,9 @@ use foundation_member_api::{
 };
 use serde_json::json;
 use shared::{
-    papers,
+    claims, papers,
     rows::{load, organization, publish, roster_office, tax_office_says, third_party},
-    service::{person as verified_person, NoLogins},
+    service::{person as verified_person, NoLogins, Rig, TaxOffice},
     MemoryLedger, MemoryPapers, Reads, Sheet,
 };
 use sqlx::PgPool;
@@ -146,6 +146,7 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
         no_ci: 0,
         brokerages: 0,
         businesses: 0,
+        company_of_another: 0,
         documents: 0,
         numbers_painted: 0,
         waiting_for_staff: 0,
@@ -163,6 +164,8 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
             office_not_here: 0,
             not_linked: BTreeMap::new(),
             other_manager: 0,
+            company_of_another: 0,
+            company_of_another_authors: 0,
         },
     }
 }
@@ -782,13 +785,18 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// One corporation's papers, then its businesses, then who was left out of it.
+#[allow(clippy::too_many_lines)]
 async fn an_old_corporations_numbers_are_one_business_and_a_branchs_own_manager_joins_none(
 ) -> TestResult {
     run_in_production_database("member_import_corporation", |admin| async move {
         let importer = login(&admin, "foundation_member_import").await?;
         let members = [
             person(1, true, Some("one@example.com"), 1, 9),
-            person(2, true, Some("two@example.com"), 2, 9),
+            OldMember {
+                name: Some("김철수".to_owned()),
+                ..person(2, true, Some("two@example.com"), 2, 9)
+            },
         ];
         let (directory, ledger) = (TestDirectory::default(), MemoryLedger::default());
         import::import(&importer, &TestVault, &directory, &ledger, &members).await?;
@@ -857,9 +865,10 @@ async fn an_old_corporations_numbers_are_one_business_and_a_branchs_own_manager_
             ],
         };
         let tax_office = TestTaxOffice::default();
+        let mut left_out = LeftOut::new();
         for made in [2, 0] {
             let mut report = Report::default();
-            import::import_offices(
+            left_out = import::import_offices(
                 &importer,
                 &TestRoster,
                 checks(&tax_office),
@@ -869,6 +878,7 @@ async fn an_old_corporations_numbers_are_one_business_and_a_branchs_own_manager_
             .await?;
             assert_eq!(report.businesses, made, "{report:?}");
             assert_eq!(report.skipped.get("business:company_of_another"), Some(&3));
+            assert_eq!(report.company_of_another, 1, "one person of three numbers");
             let moved = BTreeMap::from([("head_office_number".to_owned(), 1)]);
             assert_eq!(report.certificates.not_verified, moved);
         }
@@ -884,9 +894,93 @@ async fn an_old_corporations_numbers_are_one_business_and_a_branchs_own_manager_
         .await?;
         let numbers = vec![HEAD.to_owned(), BRANCH.to_owned()];
         assert_eq!(held, [(CORPORATION.to_owned(), numbers, 1)]);
-        Ok(())
+        a_listing_of_who_was_left_out_is_theirs_alone(&admin, &importer, &members, &left_out)
+            .await?;
+        who_was_left_out_claims_as_anyone_does(admin).await
     })
     .await
+}
+
+/// Old user 2, left out of the corporation, wrote one listing under a branch it has here and one the store does not hold.
+async fn a_listing_of_who_was_left_out_is_theirs_alone(
+    admin: &PgPool,
+    importer: &PgPool,
+    members: &[OldMember],
+    left_out: &LeftOut,
+) -> TestResult {
+    let listings = [101, 102].map(|n| OldListing {
+        listing_id: Uuid::from_u128(n),
+        author: Some(Uuid::from_u128(2)),
+        manager: Some(Uuid::from_u128(2)),
+        office: true,
+        registration_no: None,
+        business_no: Some(BRANCH.to_owned()),
+    });
+    an_old_listing(admin, listings[0].listing_id).await?;
+    let owners = import_listings(importer, members, left_out, &listings).await?;
+    assert_eq!(
+        (owners.linked, owners.with_office, owners.office_not_here),
+        (1, 0, 1)
+    );
+    assert_eq!(
+        (owners.company_of_another, owners.company_of_another_authors),
+        (1, 1)
+    );
+    let organization: Option<Uuid> =
+        sqlx::query_scalar("SELECT organization_id FROM listing.listing WHERE listing_id = $1")
+            .bind(listings[0].listing_id)
+            .fetch_one(admin)
+            .await?;
+    assert_eq!(organization, None);
+    Ok(())
+}
+
+/// They sign in with no verification again and claim their branch: staff look at who is not the head office's 대표, and
+/// let them in the business that is here.
+async fn who_was_left_out_claims_as_anyone_does(admin: PgPool) -> TestResult {
+    let office = TaxOffice::of(&[]);
+    office.holds(HEAD, CORPORATION, &["홍길동"]);
+    office.holds(BRANCH_2, CORPORATION, &["김철수"]);
+    let rig = Rig::with(admin, office).await?;
+    let (member_id, sub): (Uuid, String) = sqlx::query_as(
+        "SELECT m.member_id, m.zitadel_sub FROM member.member m JOIN member.gongzzang_import i USING (member_id) \
+         WHERE i.gongzzang_user_id = $1",
+    )
+    .bind(Uuid::from_u128(2))
+    .fetch_one(&rig.admin)
+    .await?;
+    let claim = claims::with(
+        claims::business(BRANCH_2, "김철수"),
+        &[("corporate_registration_number", json!(CORPORATION))],
+    );
+    let made = rig.post(&rig.member(&sub)?, claims::CLAIMS, claim).await?;
+    assert_eq!(claims::told(&made), (200, "checking", ""), "{}", made.1);
+    claims::placed(&rig.admin, &made.1, None).await?;
+    assert_eq!(rig.decide().await?, 1);
+    let path = format!("/v1/staff/claims/{}", claims::id(&made.1, "claim_id")?);
+    let approve = json!({ "decision": "approve", "end_earlier_representatives": false });
+    let answer = claims::decide(&rig, &rig.staff("staff-1")?, &path, approve).await?;
+    assert_eq!(claims::told(&answer).1, "joined", "{}", answer.1);
+    let holders = claims::holders(&rig.admin, HEAD).await?;
+    assert_eq!(holders.len(), 2, "beside who the import put there");
+    assert!(holders.contains(&member_id));
+    Ok(())
+}
+
+/// A listing as the old public API's import left it: published, with no owner.
+async fn an_old_listing(pool: &PgPool, listing_id: Uuid) -> TestResult {
+    sqlx::query(
+        "WITH written AS (INSERT INTO listing.listing_version \
+             (listing_id, version, publication, revision, published_at, updated_at, contract, body) \
+             VALUES ($1, 1, 'published', 'none', now(), now(), 'c', '{\"visibility\": \"public\"}')) \
+         INSERT INTO listing.listing \
+             (listing_id, version, publication, revision, published_version, published_at, updated_at, filterable, body) \
+         VALUES ($1, 1, 'published', 'none', 1, now(), now(), '{}', '{\"visibility\": \"public\"}')",
+    )
+    .bind(listing_id)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -1097,20 +1191,11 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
             old(9, Some(1), None, None),
         ];
         for listing in &listings[..9] {
-            sqlx::query(
-                "WITH written AS (INSERT INTO listing.listing_version \
-                     (listing_id, version, publication, revision, published_at, updated_at, contract, body) \
-                     VALUES ($1, 1, 'published', 'none', now(), now(), 'c', '{\"visibility\": \"public\"}')) \
-                 INSERT INTO listing.listing \
-                     (listing_id, version, publication, revision, published_version, published_at, updated_at, filterable, body) \
-                 VALUES ($1, 1, 'published', 'none', 1, now(), now(), '{}', '{\"visibility\": \"public\"}')",
-            )
-            .bind(listing.listing_id)
-            .execute(&pool)
-            .await?;
+            an_old_listing(&pool, listing.listing_id).await?;
         }
         let why = |counts: &[(&str, u64)]| counts.iter().map(|(why, n)| ((*why).to_owned(), *n)).collect();
-        let owners = import_listings(&importer, &members, &listings).await?;
+        let left_out = LeftOut::new();
+        let owners = import_listings(&importer, &members, &left_out, &listings).await?;
         assert_eq!(
             owners,
             Owners {
@@ -1125,6 +1210,8 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
                     ("office_stopped", 2),
                 ]),
                 other_manager: 1,
+                company_of_another: 0,
+                company_of_another_authors: 0,
             }
         );
         let owned: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
@@ -1143,7 +1230,7 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
             [theirs(1, 1, true, false), theirs(2, 1, false, false), theirs(3, 2, false, true), theirs(4, 3, false, false)]
         );
 
-        let again = import_listings(&importer, &members, &listings).await?;
+        let again = import_listings(&importer, &members, &left_out, &listings).await?;
         assert_eq!((again.linked, again.not_linked.get("already_owned")), (0, Some(&4)), "a second run finds them owned");
 
         // An account merged into a member gives the import no right to write that member.

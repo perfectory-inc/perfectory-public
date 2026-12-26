@@ -13,7 +13,7 @@ export function useBusiness() {
   const claims = useQuery({
     ...myClaimsOptions(),
     refetchInterval: ({ state }) =>
-      // 명부에 오르기를 기다리는 사무소는 하루 이틀 걸리고, 되면 알림으로 말해요.
+      // 명부에 오르기를 기다리는 사무소는 며칠이 걸릴 수 있고, 되면 알림으로 말해요.
       state.data?.some((claim) => claim.state === "checking" && claim.kind === "business")
         ? CHECKING_REFETCH_MS
         : false,

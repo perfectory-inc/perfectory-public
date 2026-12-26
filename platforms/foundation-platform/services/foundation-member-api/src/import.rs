@@ -32,7 +32,7 @@ use crate::{
     contact::SealedContact,
     erasure::{self, ErasureLedger},
     identity::SealedRecord,
-    import_businesses::{business_office, Checks},
+    import_businesses::{business_office, Checks, COMPANY_OF_ANOTHER},
     import_documents::READER_DOWN,
     import_logins::{OldLogin, Password},
     membership::Role,
@@ -177,6 +177,8 @@ pub struct Report {
     pub brokerages: u64,
     /// Business memberships of 대표 this run added, by the tax office's standing.
     pub businesses: u64,
+    /// People not put in a business that is others' already (`skipped` counts the businesses): they claim it themselves.
+    pub company_of_another: u64,
     /// Old document files this run kept, their numbers painted over.
     pub documents: u64,
     /// Of them, those that showed a whole resident registration number.
@@ -995,6 +997,9 @@ pub(crate) fn skip(report: &mut Report, why: &str) {
     *report.skipped.entry(why.to_owned()).or_default() += 1;
 }
 
+/// The members not put in a business that is others', and its numbers they had.
+pub type LeftOut = BTreeMap<Uuid, BTreeSet<String>>;
+
 /// Puts the members the import made, and who have not left, in their old offices without verifying again.
 ///
 /// Owner 2026-12-21: a broker where the roster finds the name their old identity verification returned under the old
@@ -1005,6 +1010,8 @@ pub(crate) fn skip(report: &mut Report, why: &str) {
 /// left to staff. A member already active there is left as they are; anyone else is counted skipped by why, and
 /// verifies as a new member does.
 ///
+/// Returns whom it left out of a business of others', and by which numbers: their listings are not that business's.
+///
 /// # Errors
 /// The roster or the store cannot be read or written.
 pub async fn import_offices(
@@ -1013,7 +1020,7 @@ pub async fn import_offices(
     checks: Checks<'_>,
     offices: &OldOffices,
     report: &mut Report,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<LeftOut> {
     let made = made_members(pool).await?;
     let left = left_members(pool).await?;
     // Who was both a broker and a business owner is left to staff: which place is theirs is a judgement.
@@ -1055,6 +1062,7 @@ pub async fn import_offices(
         let number = old.business_no.as_deref().and_then(business_digits);
         !number.is_some_and(|number| is_head_office(&number))
     });
+    let mut left_out = LeftOut::new();
     for old in businesses {
         if let Some(member_id) = member(&old.user_id, report, "business") {
             let put = match representative(old) {
@@ -1066,11 +1074,18 @@ pub async fn import_offices(
             };
             match put {
                 Ok(()) => report.businesses += 1,
-                Err(why) => skip(report, why),
+                Err(why) => {
+                    if why == COMPANY_OF_ANOTHER {
+                        let number = old.business_no.as_deref().and_then(business_digits);
+                        left_out.entry(member_id).or_default().extend(number);
+                    }
+                    skip(report, why);
+                }
             }
         }
     }
-    Ok(())
+    report.company_of_another = left_out.len() as u64;
+    Ok(left_out)
 }
 
 /// Puts `member_id` in the office where the roster finds `broker`, or why not.
@@ -1242,8 +1257,9 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
         registry: &registry,
         vault: &vault,
     };
-    import_offices(&pool, &roster, checks, &offices, &mut report).await?;
-    report.listings = crate::import_listings::import_listings(&pool, &members, &listings).await?;
+    let left_out = import_offices(&pool, &roster, checks, &offices, &mut report).await?;
+    report.listings =
+        crate::import_listings::import_listings(&pool, &members, &left_out, &listings).await?;
     Ok(report)
 }
 

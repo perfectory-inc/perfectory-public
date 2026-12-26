@@ -19,6 +19,9 @@ use crate::{
     vault::Vault,
 };
 
+/// Why who is in no business of others' was not put in this one.
+pub(crate) const COMPANY_OF_ANOTHER: &str = "business:company_of_another";
+
 /// What an old business is checked with.
 #[derive(Clone, Copy)]
 pub struct Checks<'a> {
@@ -148,7 +151,7 @@ async fn put(
             && (new_here
                 || (branch || moved) && other_head_office(tx, organization_id, business_no).await?)
         {
-            return Ok(Err("business:company_of_another"));
+            return Ok(Err(COMPANY_OF_ANOTHER));
         }
         organization::store::add_workplace(tx, organization_id, business_no).await?;
         if theirs {
