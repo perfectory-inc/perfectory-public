@@ -15,7 +15,7 @@
     "signer_workflow": ".github/workflows/foundation-release-build.yml",
     "source_ref": "refs/heads/main",
     "record_tag": "<commit>-aws-images",
-    "mirrors": ["postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.23.2", "ghcr.io/zitadel/zitadel-login:v4.23.2", "cloudflare/cloudflared:2026.12.2", "public.ecr.aws/aws-cli/aws-cli:2.44.8", "getmeili/meilisearch:v1.60.1"],
+    "mirrors": ["postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.23.2", "ghcr.io/zitadel/zitadel-login:v4.23.2", "cloudflare/cloudflared:2026.12.2", "public.ecr.aws/aws-cli/aws-cli:2.44.8", "getmeili/meilisearch:v1.60.2"],
     "mirror_tag": "mirror-<repository>-<tag>",
     "reason": "Where the images AWS runs come from: the release package on GHCR, by digest. The release workflow's aws-images job writes one record per commit (aws-images.json: every image's digest), attests it with the images and publishes it under record_tag. An apply takes one commit: scripts/deploy/aws-release-images.py reads its record and verifies the record and every image it names against this repository, this workflow, this ref and that commit (gh attestation verify) before it writes a digest; infra/aws refuses an image outside this repository. mirrors: images of the version contract (tools/technology-versions.contract.json container_images) that AWS runs although we do not build them, psql's postgres; the same job copies each by its pinned digest into this repository (skopeo --all --preserve-digests, under mirror_tag), so a task pulls it from here by the same digest and never from Docker Hub."
   },
@@ -3686,7 +3686,7 @@
       "security_group": "perfectory-platform-data-api",
       "log_group": "/perfectory-platform/data-api"
     },
-    "engine_image": "getmeili/meilisearch:v1.60.1",
+    "engine_image": "getmeili/meilisearch:v1.60.2",
     "index_lane": "search_name_index_sync",
     "file_lanes": { "deals": "factory_deals_sync", "deals-by-year": "deals_sync", "nearby": "nearby_facilities_sync" },
     "copy_prefix": "serving/data-api/",
