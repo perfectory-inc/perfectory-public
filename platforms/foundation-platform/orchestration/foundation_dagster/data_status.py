@@ -145,24 +145,28 @@ def pause(platform):
             f"{said(automation['paused_from'])}부터 멈춰 두었습니다. 다시 켤 날은 아직 정하지 않았습니다.")
 
 
+def of_the_pause(lane, since, paused):
+    """Whether contract lane `lane` is late since `since` only because of the pause. What keeps the platform itself does
+    not wait with the data (instigators.lane_status)."""
+    return paused is not None and not lane.get("management") and since >= paused[0]
+
+
 def lane_states(facts, lanes, paused):
     """{lane: (state, why)}. `facts`: `failed` {lane: run id}, `check_failed` {check: lane}, `stale` {lane: since},
     `behind` {lane: since, of those a day behind}, `held` {lane: why a rollback holds it, a person's words}, `unread` the loads not judged yet."""
-    states, everything = {}, paused
+    states = {}
     for name, lane in lanes.items():
-        # What keeps the platform itself does not wait with the data (instigators.lane_status).
-        paused = None if lane.get("management") else everything
         load = bool(slugs(lane, "read_prefixes")) and collect_lane.started_by_inputs(lane)
         why = COLLECT_FAILED if slugs(lane, "write_prefixes") else LOAD_FAILED if load else STEP_FAILED
         late = [(facts["stale"].get(name), UNCHECKED), (facts["behind"].get(name), BEHIND)]
-        late = [text for since, text in late if since is not None and (paused is None or since < paused[0])]
+        late = [text for since, text in late if since is not None and not of_the_pause(lane, since, paused)]
         if name in facts["failed"] or name in facts["check_failed"].values():
             states[name] = FAILED, why
         elif name in facts["held"]:
             states[name] = PAUSED, facts["held"][name]
         elif late:
             states[name] = LATE, late[0]
-        elif paused is not None:
+        elif paused is not None and not lane.get("management"):
             states[name] = PAUSED, paused[1]
         elif lane.get("paused"):
             states[name] = PAUSED, "멈춰 두었습니다."

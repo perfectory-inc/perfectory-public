@@ -319,6 +319,28 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.tick(repository, cursor)
         self.assertIn("정상: ", self.texts()[-1])
 
+    def test_a_lane_stale_because_of_the_pause_is_sent_only_when_the_pause_ends_and_it_is_stale_still(self):
+        from dagster import AssetKey, Definitions
+        from dagster._core.definitions.freshness import FreshnessState
+
+        table, state = self.lane_asset("x_load")
+        state["fails"] = False
+        repository = Definitions(assets=[table]).get_repository_def()
+        self.launch(table, "x_load")
+        cursor = self.tick(repository)
+        self.change(AssetKey("x_load"), FreshnessState.FAIL, FreshnessState.PASS, 5.0)
+        for began, sent in ((1.0, 0), (9.0, 1)):  # stale since 5: under a pause of 1, before one of 9
+            with mock.patch.object(self.alerts.data_status, "pause", return_value=(began, "")):
+                self.tick(repository, cursor)
+            self.assertEqual(len(self.topic.messages), sent)
+        self.topic.messages.clear()
+        with mock.patch.object(self.alerts.data_status, "pause", return_value=(1.0, "")):
+            cursor = self.tick(repository, cursor)
+        for _ in range(2):  # the pause ended: sent once
+            cursor = self.tick(repository, cursor)
+        [text] = self.texts()
+        self.assertIn("x_load", text)
+
     def test_a_load_behind_its_inputs_for_a_day_is_its_lanes_incident_until_it_caught_up(self):
         from dagster import DataVersion, Definitions, MaterializeResult, asset
         from dagster._core.test_utils import freeze_time
