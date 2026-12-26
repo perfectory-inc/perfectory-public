@@ -20,7 +20,7 @@ use foundation_publisher_silver::duckdb_parquet_stage::{
 };
 use foundation_publisher_silver::kind_versions_stage::AppendedColumns;
 use foundation_publisher_silver::row_account_count::rows_by_group;
-use lakehouse_domain::{LakehouseTableContract, GOLD_VERSIONS_PNU_PARTITION};
+use lakehouse_domain::{LakehouseError, LakehouseTableContract, GOLD_VERSIONS_PNU_PARTITION};
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -1329,8 +1329,12 @@ pub(crate) struct Planned {
     pub shadow: Option<Shadow>,
 }
 
+/// What an input that is not ready is said to be.
+pub(crate) const NOT_LOADED: &str =
+    "is not loaded yet: it holds no rows, or its rebuild is not published";
+
 /// [`Planned`] of `versions` whose lane serves `served`. An input the build reads holds no
-/// snapshot yet (its load's first commit comes first): the run waits for it rather than fails
+/// row yet, or is being rebuilt (its own load comes first): the run waits for it rather than fails
 /// (`kind_versions_build::run`). A table born empty
 /// (`lakehouse_domain::lakehouse::BORN_EMPTY_TABLES`) is no such input: it is read empty.
 #[derive(Debug)]
@@ -1338,7 +1342,7 @@ pub(crate) struct InputNotReady(pub(crate) String);
 
 impl std::fmt::Display for InputNotReady {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} holds no rows yet", self.0)
+        write!(f, "{} {NOT_LOADED}", self.0)
     }
 }
 
@@ -1364,24 +1368,23 @@ pub(crate) async fn planned_inputs(
         .filter(|input| !pins.contains_key(*input))
         .collect();
     for input in unpinned {
-        let history = catalog
-            .load_main_snapshot_history(
-                foundation_publisher_core::lakehouse_catalog::contract_table(input)?,
-            )
-            .await?;
-        // Pinned where its rows last changed: a compaction moves no pin (data_head).
-        match history
-            .as_deref()
-            .and_then(lakehouse_infrastructure::data_head)
+        let pin = match catalog
+            .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(input)?)
+            .await
         {
-            Some(head) => {
-                pins.insert(input.to_owned(), head.snapshot_id);
+            Err(LakehouseError::InputRebuilding { .. }) => {
+                return Err(anyhow::Error::new(InputNotReady(input.to_owned())))
+            }
+            pin => pin?,
+        };
+        match pin {
+            Some(Some(head)) => {
+                pins.insert(input.to_owned(), head);
             }
             // A table born empty that holds no row holds no event yet: it is read empty and
             // pinned from its first commit, which moves the build then.
-            None if history.is_some()
-                && lakehouse_domain::lakehouse::BORN_EMPTY_TABLES.contains(&input) => {}
-            None => return Err(anyhow::Error::new(InputNotReady(input.to_owned()))),
+            Some(None) if lakehouse_domain::lakehouse::BORN_EMPTY_TABLES.contains(&input) => {}
+            _ => return Err(anyhow::Error::new(InputNotReady(input.to_owned()))),
         }
     }
     Ok(Planned { pins, shadow })

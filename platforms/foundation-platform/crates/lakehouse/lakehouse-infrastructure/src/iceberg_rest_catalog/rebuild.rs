@@ -49,6 +49,15 @@ pub fn rebuild_branch(id: &str) -> String {
     format!("rebuild-{id}")
 }
 
+/// The branch of a rebuild of the table that is started and not published ([`rebuild_branch`]).
+pub(super) fn started(metadata: &IcebergTableMetadata) -> Option<&str> {
+    metadata
+        .refs
+        .keys()
+        .map(String::as_str)
+        .find(|name| name.starts_with("rebuild-"))
+}
+
 /// The run's declared rebuilds as a setting (`foundation_shared_kernel::settings`).
 #[derive(clap::Args, Clone, Debug, Default, Eq, PartialEq)]
 pub struct RebuildBranchesSetting {

@@ -185,6 +185,9 @@ impl From<LakehouseError> for ApiError {
             LakehouseError::Persistence(message) | LakehouseError::Upstream(message) => {
                 Self::Internal(message)
             }
+            rebuilding @ LakehouseError::InputRebuilding { .. } => {
+                Self::Internal(rebuilding.to_string())
+            }
         }
     }
 }
