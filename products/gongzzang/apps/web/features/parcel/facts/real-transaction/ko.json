@@ -4,7 +4,7 @@
   "inferred": "위치 추정",
   "inferredAccuracy": "위치 추정 · 정확도 {percent}%",
   "inferredNote": "위치 추정은 지번 일부가 가려진 거래예요. 신고된 면적과 용도, 거래일 등을 견줘 이 땅의 거래일 수 있는 것을 보여 드려요.",
-  "candidate": "후보",
+  "candidate": "{count, plural, =1 {후보} other {후보 #곳 중 하나}}",
   "maybe": "이 땅일 수도 있는 거래 {count, number}건",
   "maybeWhy": "지번이 가려져 있어 어느 땅인지 하나로 정하지 못했어요.",
   "landUnmeasured": "토지 거래는 얼마나 맞는지 아직 재지 못했어요.",
