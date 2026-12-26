@@ -61,7 +61,8 @@ artifact, where a worker reads them with gh.
   asked not to wait, for privacy_erasure alone (privacy.py run_config). `rows` ({table: [rows before, rows now]}) accepts,
   for this run alone, that those tables of the lane go from the one count to the other, as the alarm of the refused load
   says them: their rows check passes at exactly these counts and refuses any other (collect_lane.ACCEPTED_ROWS_TAG), and
-  no other check takes such a word. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
+  no other check takes such a word. `tables` names what contract_check judges as it stands, writing no row
+  (contract_check.py). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
   or going is refused. Its mutations are a launch (LAUNCH_MUTATION; no national run of a 시도 lane) and, before one of a
   provider file, that file's partition (ADD_PARTITION_MUTATION).
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
@@ -149,7 +150,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, by_pnu_rollback, database_load, lanes_unproven, log_groups, privacy, refetch, release_read, run_usage, secret_reads, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, refetch, release_read, run_usage, secret_reads, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -827,7 +828,8 @@ def launch_run(args, context):
         raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing, or to bake one "
                       "(prefix), which publishes nothing: a bake starts by its inputs")
     try:
-        back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args)
+        back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args) \
+            | contract_check.run_config(lane, args)
     except ValueError as error:
         raise Refused(str(error)) from None
     jobs = {name: f"{lane}_{name}" for name in entry.get("jobs", ["job"])}
@@ -1533,7 +1535,7 @@ CHECKS = {
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
-                                "prefix", "release", "last_release", "erase_now", "ordered_by", "rows")),
+                                "prefix", "release", "last_release", "erase_now", "ordered_by", "rows", "tables")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),

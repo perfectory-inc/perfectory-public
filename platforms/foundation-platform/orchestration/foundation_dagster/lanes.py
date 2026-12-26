@@ -103,7 +103,7 @@ from foundation_dagster import event_log_cleanup  # noqa: E402
 from foundation_dagster import member_standing  # noqa: E402
 from foundation_dagster import privacy  # noqa: E402
 from foundation_dagster import approved_rebuilds  # noqa: E402
-from foundation_dagster import by_pnu_rollback, refetch, rehearsal_lane  # noqa: E402
+from foundation_dagster import by_pnu_rollback, contract_check, refetch, rehearsal_lane  # noqa: E402
 from foundation_dagster import restored_database  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_delivery  # noqa: E402
@@ -1552,7 +1552,8 @@ def definitions():
     # The console's run-now requests start the lane jobs here (operator_requests.py).
     sensors.extend(operator_requests.sensors(jobs, platform))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
-                             jobs=[*jobs, *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher),
+                             jobs=[*jobs, contract_check.contract_check_job(platform, latest_evaluations),
+                                   *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher),
                                    *by_pnu_rollback.jobs(lanes, platform, job_list, pipes_launcher,
                                                          lambda job_id: AssetCheckKey(asset_key(job_id), READY))])
     # Each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day

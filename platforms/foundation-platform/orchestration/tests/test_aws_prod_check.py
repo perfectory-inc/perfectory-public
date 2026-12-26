@@ -770,7 +770,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                    for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job",
                                                 "event_log_cleanup_job", "lakehouse_maintenance_job", "privacy_erasure_job",
                                                 "member_standing_job", "member_standing_rehearsal", "source_delivery_job",
-                                                *jobs)],
+                                                "contract_check_job", *jobs)],
                           "assetNodes": [{"jobNames": ["legal_dong_code_current_job"], "opVersion": version},
                                          {"jobNames": ["other_job"], "opVersion": "other"}]}
                          for n in range(holders)]
@@ -1262,7 +1262,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(set(entry) - {"jobs"}, {"scope", "block", "max_cost_usd", "approved"}, job)
             self.assertEqual(entry["scope"], "whole", job)
             self.assertLessEqual(entry["max_cost_usd"], 0.1, job)
-            code, _, sent = self.launch({"lane": job, "reason": "count"})
+            code, _, sent = self.launch({"lane": job, "reason": "count",
+                                         **({"tables": ["gold.search_name"]} if job == "contract_check" else {})})
             self.assertEqual(code, 0, job)
             params = sent[-1]["variables"]["params"]
             self.assertEqual(params["selector"]["jobName"], f"{job}_job")
@@ -1278,6 +1279,11 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, _, sent = self.launch({"lane": "privacy_erasure", **order}, platform=json.loads(json.dumps(CONTRACT)))
         self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]),
                          (0, {"ops": {"privacy__erasure": {"config": order}}}))
+        code, _, sent = self.launch({"lane": "contract_check", "reason": "as they stand", "tables": ["gold.search_name"]})
+        self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]),
+                         (0, {"ops": {"contract_check_judge": {"config": {"tables": ["gold.search_name"]}}}}))
+        code, _, _ = self.launch({"lane": "contract_check", "reason": "no table named"})
+        self.assertEqual(code, prod_check.REFUSED)
         code, _, _ = self.launch({"lane": "event_log_cleanup", "reason": "count", "refetch": True})
         self.assertEqual(code, prod_check.REFUSED)
 
