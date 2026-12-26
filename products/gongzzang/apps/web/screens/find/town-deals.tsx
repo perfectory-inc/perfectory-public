@@ -199,8 +199,9 @@ function Inside({
 }): React.ReactElement | null {
   const t = useTranslations("find.townDeals.inside");
   if (!inside) return null;
-  // 구역으로 나뉜 단지는 자신의 경계가 없는 것이 보통이에요.
-  const undrawn = inside.undrawn_complex_ids.filter((id) => id !== ids[0]).length;
+  // 단지 자신의 경계가 있으면 경계 없는 구역의 땅도 그 안에서 세었을 수 있어, 구역만으로 셌을 때만 말해요.
+  const none = inside.undrawn_complex_ids;
+  const undrawn = ids[0] && none.includes(ids[0]) ? none.length - 1 : 0;
   const left = [
     ["boundaryOnly", inside.boundary_only_count],
     ["unknown", inside.unknown_place_count],

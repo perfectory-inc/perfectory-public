@@ -219,7 +219,7 @@ describe("the parcel panel", () => {
             deal_count: 7,
             land_price: { deal_count: 6, median_10k_krw_per_m2: 40 },
           },
-          { zone: "green", deal_count: 2, land_price: { deal_count: 2 } },
+          { zone: "green", deal_count: 3, land_price: { deal_count: 1 } },
         ],
       },
     };
@@ -232,7 +232,7 @@ describe("the parcel panel", () => {
       const query = new URL(url).searchParams;
       asked.push(url);
       if (query.get("kind") !== "land") {
-        return Response.json({ ...TOWN, kind: "commercial", years: [], deals: [] });
+        return Response.json({ ...TOWN, kind: "commercial" });
       }
       // The parcel's zoning is asked for by its own words, and the answer says which group they are of.
       const zone = query.has("land_use") ? "other_management" : query.get("zone");
@@ -244,6 +244,13 @@ describe("the parcel panel", () => {
     // None of its zoning sold in the last three years: the one that sold most.
     expect(await screen.findByText("땅 3.3㎡당 · 계획관리지역, 최근 3년")).toBeVisible();
     expect(screen.getByText("132만원")).toBeVisible();
+    expect(
+      screen.getByText(/ · 7건 중 지분 거래와 넓이를 모르는 거래를 뺀 6건으로 냈어요$/),
+    ).toBeVisible();
+    // The dot is the last year's own middle, not the three years' the large figure says.
+    expect(
+      screen.getByText(/^파란 점은 2098년 거래의 가운데 값 .*만원이에요\. 위의 132만원은/),
+    ).toBeVisible();
     expect(asked.at(-1)).toContain("kind=land&zone=planned_management");
 
     fireEvent.click(screen.getByRole("button", { name: /용도지역/ }));
@@ -252,13 +259,16 @@ describe("the parcel panel", () => {
     expect(asked.at(-1)).toMatch(/kind=land&legal_dong_code=/);
     expect(document.querySelector(".line-chart__plot")).toBeNull();
     expect(screen.queryByText("132만원")).toBeNull();
-    expect(screen.getByText("2건뿐이라 값을 내지 않았어요")).toBeVisible();
+    expect(
+      screen.getByText("3건 중 지분 거래와 넓이를 모르는 거래를 빼면 1건뿐이라 값을 내지 않았어요"),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /계획관리지역.*3.3㎡당 132만원.*7건/ }));
     expect(await screen.findByText("땅 3.3㎡당 · 계획관리지역, 최근 3년")).toBeVisible();
 
     // Another kind has no zoning to choose.
     fireEvent.click(screen.getByRole("radio", { name: "상가·업무" }));
-    expect(await screen.findByText("신고된 상가나 업무시설 거래가 없어요")).toBeVisible();
+    expect(await screen.findByText("층과 쓰임에 따라 값이 많이 달라요.")).toBeVisible();
+    expect(screen.queryByText(/올랐어요|내렸어요/)).toBeNull();
     expect(screen.queryByRole("button", { name: /용도지역/ })).toBeNull();
     expect(asked.at(-1)).toMatch(/\/v1\/deals\?kind=commercial&legal_dong_code=/);
   });

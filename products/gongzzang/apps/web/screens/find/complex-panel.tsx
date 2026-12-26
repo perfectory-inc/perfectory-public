@@ -7,6 +7,7 @@ import {
   Badge,
   InfoList,
   Panel,
+  PanelName,
   PanelSection,
   SectionTabs,
   Stack,
@@ -87,9 +88,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
                 {of.address_text}
               </Text>
             )}
-            <Text as="h2" typography="title">
-              {of.name}
-            </Text>
+            <PanelName>{of.name}</PanelName>
           </Stack>
           {(stage || lotSales) && (
             <Stack row gap="8" wrap>

@@ -54,9 +54,7 @@ export function DealsByZone({
             {t("byZone")}
           </Text>
           <Quiet>{t("differ")}</Quiet>
-          <Quiet>
-            {t("zoneFrom", { from: dayLabel(zones.from), to: dayLabel(zones.to), count: 0 })}
-          </Quiet>
+          <Quiet>{t("zoneFrom", { from: dayLabel(zones.from), to: dayLabel(zones.to) })}</Quiet>
           <List>
             {zones.groups.map(({ zone, deal_count, land_price: price }) => (
               <ListRow
@@ -64,7 +62,11 @@ export function DealsByZone({
                 title={named(zone)}
                 note={
                   price.median_10k_krw_per_m2 == null
-                    ? t("few", { count: price.deal_count })
+                    ? t("fewOf", {
+                        all: deal_count,
+                        left: deal_count - price.deal_count,
+                        count: price.deal_count,
+                      })
                     : t("perPyeong", {
                         price: formatPricePerPyeong(price.median_10k_krw_per_m2 * 10_000),
                       })

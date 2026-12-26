@@ -8,6 +8,7 @@ import {
   Button,
   InfoList,
   Panel,
+  PanelName,
   PanelSection,
   Select,
   Stack,
@@ -91,9 +92,7 @@ function About({ of, address }: { readonly of: Building; readonly address: strin
             <Text typography="body-small" color="secondary">
               {address}
             </Text>
-            <Text as="h2" typography="title">
-              {of.name.trim() || of.purpose || t("title")}
-            </Text>
+            <PanelName>{of.name.trim() || of.purpose || t("title")}</PanelName>
           </Stack>
           <InfoList
             look="cells"
