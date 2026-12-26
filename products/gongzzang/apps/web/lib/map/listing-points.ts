@@ -1,17 +1,21 @@
+import { LINE, type MapImage } from "@/lib/map/lettering";
 import {
   COUNT_IMAGE_PREFIX,
   HAS_TAG,
   LISTING_DOT_IMAGE,
   LISTING_DOT_ON_IMAGE,
+  LISTING_PLATE_IMAGE,
+  LISTING_PLATE_ON_IMAGE,
   LISTING_TAIL_IMAGE,
   LISTING_TAIL_ON_IMAGE,
   listingImage,
   MANY,
   SHADOW,
+  TAG_PADS,
   TAIL,
   type TagFacts,
   type TagWords,
-  tagImage,
+  tagText,
 } from "@/lib/map/listing-images";
 import type { MapboxGLLike } from "@/lib/map/listing-map-runtime";
 
@@ -79,21 +83,30 @@ const DOT_LAYER = {
 };
 /**
  * What one listing is and asks, beside its dot. Under the dots in the drawing, so every dot has its place first. It is
- * an image in the place of a text (`text-field`: {@link measureTags}), since only a text tries another side when the
+ * images in the place of a text's letters (`text-field`: {@link measureTags}), since only a text tries another side when the
  * first is taken.
  */
 const TAG_LAYER = {
   type: "symbol",
   filter: HAS_TAG,
   layout: {
-    "text-size": 16,
+    "icon-image": LISTING_PLATE_IMAGE,
+    "icon-text-fit": "both",
+    "icon-padding": 0,
+    "text-size": LINE,
+    "text-line-height": 1,
+    "text-max-width": 99,
+    "text-justify": "left",
     "text-padding": 0,
     "text-variable-anchor": SIDES,
     // Clear of its own dot too, which has its place first; the tail reaches down to it.
-    "text-offset": [TAG_GAP / 16, TAG_GAP / 16 + TEXT_RISE],
+    "text-offset": [
+      (TAG_GAP + TAG_PADS.side) / LINE,
+      (TAG_GAP + TAG_PADS.bottom) / LINE + TEXT_RISE,
+    ],
     [FIRST]: 3e9,
   },
-  paint: { "text-opacity": ["case", OPENED, 0, 1] },
+  paint: { "text-opacity": ["case", OPENED, 0, 1], "icon-opacity": ["case", OPENED, 0, 1] },
 };
 /** The tail of a tag that is drawn, its tip where the listing is. It asks no room of its own. */
 const tailOf = (side: Side) => ({
@@ -148,6 +161,9 @@ const OPENED_LAYERS = [
     layout: {
       ...TAG_LAYER.layout,
       "text-variable-anchor": SIDES.slice(0, 1),
+      "icon-image": LISTING_PLATE_ON_IMAGE,
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
       "text-allow-overlap": true,
       "text-ignore-placement": true,
     },
@@ -179,7 +195,7 @@ export const LISTING_PRESS_LAYER_IDS = [
 type ImageBridge = {
   on?: (event: string, handler: (e: { id: string }) => void) => void;
   hasImage?: (id: string) => boolean;
-  addImage?: (id: string, image: ImageData, options: { pixelRatio: number }) => void;
+  addImage?: (id: string, image: ImageData, options: Omit<MapImage, "image">) => void;
 };
 
 /** Draws the listings of the tiles at `tilesUrl`, in place of the ones drawn before, under the opened one. */
@@ -194,8 +210,10 @@ export function drawListings(mb: MapboxGLLike, tilesUrl: string, words: TagWords
   const images = mb as unknown as ImageBridge;
   images.on?.("styleimagemissing", ({ id }) => {
     if (images.hasImage?.(id)) return;
-    const made = listingImage(id, words);
-    if (made) images.addImage?.(id, made.image, { pixelRatio: made.pixelRatio });
+    const made = listingImage(id);
+    if (!made) return;
+    const { image, ...options } = made;
+    images.addImage?.(id, image, options);
   });
   mb.addSource?.(LISTING_POINT_SOURCE_ID, {
     type: "vector",
@@ -207,7 +225,7 @@ export function drawListings(mb: MapboxGLLike, tilesUrl: string, words: TagWords
   for (const layer of TILE_LAYERS) mb.addLayer?.(layer);
   mb.addSource?.(LISTING_OPENED_SOURCE_ID, LISTING_OPENED_SOURCE);
   for (const layer of OPENED_LAYERS) mb.addLayer?.(layer);
-  measureTags(mb, false);
+  measureTags(mb, words, false);
   followTags(mb);
 }
 
@@ -267,12 +285,12 @@ function followTags(mb: MapboxGLLike): void {
 }
 
 /** Writes the areas of the tags in 평, or in ㎡. */
-export function measureTags(mb: MapboxGLLike, pyeong: boolean): void {
+export function measureTags(mb: MapboxGLLike, words: TagWords, pyeong: boolean): void {
   for (const id of TAG_LAYER_IDS) {
     if (!mb.getLayer?.(id)) continue;
-    const image = ["format", ["image", tagImage(id === OPENED_TAG_LAYER_ID, pyeong)], {}];
+    const text = tagText(words, id === OPENED_TAG_LAYER_ID, pyeong);
     // Unchecked: the check asks for the letters Naver's style does not have, and an image needs none.
-    mb.setLayoutProperty?.(id, "text-field", image, { validate: false });
+    mb.setLayoutProperty?.(id, "text-field", text, { validate: false });
   }
 }
 
