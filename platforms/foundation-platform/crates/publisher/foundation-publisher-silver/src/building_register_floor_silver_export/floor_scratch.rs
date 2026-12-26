@@ -96,7 +96,7 @@ impl FloorScratch {
         let initialized = scratch.connection()?.execute_batch(
             "CREATE TABLE title_observations (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), pk VARCHAR NOT NULL, above_ground BIGINT, below_ground BIGINT);
              CREATE TABLE title_counts (pk VARCHAR NOT NULL, above_ground BIGINT, below_ground BIGINT);
-             CREATE TABLE source_rows (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), pk VARCHAR NOT NULL, code VARCHAR NOT NULL, kind VARCHAR NOT NULL, number VARCHAR NOT NULL, label VARCHAR, source_line_number BIGINT NOT NULL CHECK(source_line_number>0), input_bytes BIGINT NOT NULL CHECK(input_bytes>0));
+             CREATE TABLE source_rows (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), pk VARCHAR NOT NULL, code VARCHAR NOT NULL, kind VARCHAR NOT NULL, number VARCHAR NOT NULL, label VARCHAR, facts VARCHAR NOT NULL, source_line_number BIGINT NOT NULL CHECK(source_line_number>0), input_bytes BIGINT NOT NULL CHECK(input_bytes>0));
              CREATE TABLE resolved_rows (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), row_json BLOB NOT NULL, row_bytes BIGINT NOT NULL CHECK(row_bytes>0));"
         );
         if let Err(error) = initialized {
@@ -254,6 +254,7 @@ impl FloorScratch {
                     row.floor_type_name_raw,
                     row.floor_number_raw,
                     row.floor_label_raw,
+                    serde_json::to_string(&row.facts)?,
                     i64::try_from(number)?,
                     i64::try_from(bytes)?
                 ],
@@ -281,7 +282,7 @@ impl FloorScratch {
         );
         let mut query = resources.reader.prepare(
             "SELECT s.ordinal, s.pk, s.code, s.kind, s.number, s.label, s.source_line_number, s.input_bytes,
-                    t.pk, t.above_ground, t.below_ground
+                    t.pk, t.above_ground, t.below_ground, s.facts
              FROM source_rows s LEFT JOIN title_counts t ON s.pk = t.pk ORDER BY s.pk, s.ordinal")?;
         let _ = query.stream_arrow([])?;
         let mut output = Batch::new(&resources.writer, "resolved_rows")?;
@@ -343,6 +344,7 @@ impl FloorScratch {
                     floor_type_name_raw: arrow_row::text(&batch, 3, index)?.to_owned(),
                     floor_number_raw: arrow_row::text(&batch, 4, index)?.to_owned(),
                     floor_label_raw: arrow_row::optional_text(&batch, 5, index)?.map(str::to_owned),
+                    facts: serde_json::from_str(arrow_row::text(&batch, 11, index)?)?,
                     source_line_number: Some(u64::try_from(arrow_row::integer(&batch, 6, index)?)?),
                 });
             }
@@ -425,6 +427,7 @@ fn accounted_source_bytes(row: &BuildingRegisterFloorSourceRow) -> anyhow::Resul
         &row.floor_type_code_raw,
         &row.floor_type_name_raw,
         &row.floor_number_raw,
+        &serde_json::to_string(&row.facts)?,
     ] {
         bytes = bytes
             .checked_add(part.len())

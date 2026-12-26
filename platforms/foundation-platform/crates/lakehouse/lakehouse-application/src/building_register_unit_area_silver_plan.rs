@@ -341,7 +341,8 @@ fn area_kind_code_name_mismatch(area_kind_code_raw: &str, area_kind_name_raw: &s
 }
 
 /// Parses the raw 면적 text into a non-negative finite ㎡ value.
-fn parse_area_m2(area_m2_raw: &str) -> Option<f64> {
+#[must_use]
+pub fn parse_area_m2(area_m2_raw: &str) -> Option<f64> {
     area_m2_raw
         .parse::<f64>()
         .ok()

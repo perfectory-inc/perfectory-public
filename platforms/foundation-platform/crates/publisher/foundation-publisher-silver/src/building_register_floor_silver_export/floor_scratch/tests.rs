@@ -46,7 +46,7 @@ fn zip(path: &Path, text: &str) -> anyhow::Result<()> {
 }
 
 fn floor_line(pk: &str) -> String {
-    let mut fields = vec![String::new(); 22];
+    let mut fields = vec![String::new(); 33];
     fields[0] = pk.to_owned();
     fields[18] = "20".to_owned();
     fields[19] = "지상".to_owned();
@@ -104,7 +104,7 @@ fn interleaved_rows_preserve_exact_export_bytes() -> anyhow::Result<()> {
     for pass in 0..3 {
         for building in 0..BUILDINGS {
             let pk = format!("building-{building:04}");
-            let mut fields = vec![String::new(); 22];
+            let mut fields = vec![String::new(); 33];
             fields[0] = pk.clone();
             match pass {
                 0 => {
@@ -397,7 +397,7 @@ fn single_record_budget_rejects_before_stage_write() -> anyhow::Result<()> {
 fn silver_row_byte_budget_rejects_before_resolved_stage_write() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let path = root.path().join("floor.zip");
-    let mut fields = vec![String::new(); 22];
+    let mut fields = vec![String::new(); 33];
     fields[0] = "building-a".to_owned();
     fields[18] = "10".to_owned();
     fields[19] = "지하".to_owned();

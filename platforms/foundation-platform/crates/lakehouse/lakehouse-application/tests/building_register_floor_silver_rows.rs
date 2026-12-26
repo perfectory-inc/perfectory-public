@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use lakehouse_application::{
     build_building_register_floor_silver_handoff, normalize_building_register_floor_silver_rows,
     parse_building_register_floor_source_row_from_hub_bulk_text_line,
-    parse_building_register_floor_source_rows_from_public_data_json,
+    parse_building_register_floor_source_rows_from_public_data_json, BuildingRegisterFloorFacts,
     BuildingRegisterFloorSilverRowsInput, BuildingRegisterFloorSourceRow,
 };
 use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
@@ -222,9 +222,20 @@ fn parses_hub_bulk_floor_overview_text_line_into_silver_source_row() -> TestResu
         2,
     )?;
 
-    assert_eq!(
-        row,
-        floor_source_row(
+    let said = |value: &str| Some(value.to_owned());
+    let expected = BuildingRegisterFloorSourceRow {
+        facts: BuildingRegisterFloorFacts {
+            structure_code_raw: said("11"),
+            structure_name_raw: said("벽돌구조"),
+            structure_detail_raw: said("합성구조"),
+            usage_code_raw: said("01001"),
+            usage_name_raw: said("단독주택"),
+            usage_detail_raw: said("주택"),
+            area_m2_raw: said("1.00"),
+            area_excluded_raw: None,
+            main_or_annex_name_raw: said("주건축물"),
+        },
+        ..floor_source_row(
             "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip",
             "SYNTHETIC-FLOOR-0001",
             "10",
@@ -233,7 +244,22 @@ fn parses_hub_bulk_floor_overview_text_line_into_silver_source_row() -> TestResu
             Some("지하층"),
             Some(2),
         )
-    );
+    };
+    assert_eq!(row, expected);
+
+    // The use and its area are columns of the Silver row itself.
+    let rows =
+        normalize_building_register_floor_silver_rows(&BuildingRegisterFloorSilverRowsInput {
+            records: &[row],
+            source_snapshot_id: "hubgokr-building-register-floor-overview-20260620",
+            bronze_object_key,
+            valid_from_utc: parse_utc(FIXTURE_VALID_FROM_UTC)?,
+            ingested_at_utc: parse_utc(FIXTURE_INGESTED_AT_UTC)?,
+        })?;
+    let line = serde_json::to_value(&rows[0])?;
+    assert_eq!(line["usage_detail_raw"], "주택");
+    assert_eq!(line["area_m2"], 1.0);
+    assert!(line["area_excluded_raw"].is_null());
     Ok(())
 }
 
@@ -312,6 +338,7 @@ fn floor_row(
         floor_type_name_raw: floor_type_name_raw.to_owned(),
         floor_number_raw: floor_number_raw.to_owned(),
         floor_label_raw: floor_label_raw.map(str::to_owned),
+        facts: BuildingRegisterFloorFacts::default(),
         source_line_number: Some(fixture_line_number(source_record_id)),
     }
 }
@@ -332,6 +359,7 @@ fn floor_source_row(
         floor_type_name_raw: floor_type_name_raw.to_owned(),
         floor_number_raw: floor_number_raw.to_owned(),
         floor_label_raw: floor_label_raw.map(str::to_owned),
+        facts: BuildingRegisterFloorFacts::default(),
         source_line_number,
     }
 }

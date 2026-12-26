@@ -1,6 +1,9 @@
 //! hub.go.kr bulk TXT source-row parsing for building-register floor Silver normalization.
 
-use super::{BuildingRegisterFloorSilverPlanError, BuildingRegisterFloorSourceRow};
+use super::{
+    BuildingRegisterFloorFacts, BuildingRegisterFloorSilverPlanError,
+    BuildingRegisterFloorSourceRow,
+};
 use crate::silver_quality::validate_lineage_part;
 
 const MGM_BLDRGST_PK_INDEX: usize = 0;
@@ -8,7 +11,8 @@ const FLOOR_TYPE_CODE_INDEX: usize = 18;
 const FLOOR_TYPE_NAME_INDEX: usize = 19;
 const FLOOR_NUMBER_INDEX: usize = 20;
 const FLOOR_LABEL_INDEX: usize = 21;
-const MIN_FIELD_COUNT: usize = FLOOR_LABEL_INDEX + 1;
+/// Up to 면적제외여부, the last of [`BuildingRegisterFloorFacts`].
+const MIN_FIELD_COUNT: usize = 32;
 
 /// Parses one hub.go.kr building-register floor-overview TXT line into a Silver source row.
 ///
@@ -49,6 +53,7 @@ pub fn parse_building_register_floor_source_row_from_hub_bulk_text_line(
         floor_type_name_raw: raw_field(&fields, FLOOR_TYPE_NAME_INDEX),
         floor_number_raw: raw_field(&fields, FLOOR_NUMBER_INDEX),
         floor_label_raw: optional_field(&fields, FLOOR_LABEL_INDEX),
+        facts: BuildingRegisterFloorFacts::read(|column, _| Ok(optional_field(&fields, column)))?,
         source_line_number: Some(one_based_line_number),
     })
 }

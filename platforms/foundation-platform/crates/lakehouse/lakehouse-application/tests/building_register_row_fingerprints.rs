@@ -238,7 +238,7 @@ fn title() -> anyhow::Result<String> {
 
 fn floor() -> anyhow::Result<String> {
     let (records, mut out) = parsed(
-        30,
+        33,
         parse_building_register_floor_source_row_from_hub_bulk_text_line,
     );
     let (valid_from_utc, ingested_at_utc) = stamps()?;
@@ -276,7 +276,7 @@ fn the_registers_write_the_rows_they_wrote() -> anyhow::Result<()> {
             ("unit", "588 rows, 14 refusals, 6b75cce3a4219d65939d8bb9be85917c51b454782271d243868e99cca0965130".to_owned()),
             ("unit area", "1176 rows, 14 refusals, 67d712d4c865ba7d9001fc2a3a62ed50f1a9edc1b719ee3a0b69b8a21e61e0e9".to_owned()),
             ("title", "588 rows, 14 refusals, 4597b582ec1526a0174a8a4d62c9f15a45de95d942eed03581550f523ed640ee".to_owned()),
-            ("floor", "589 rows, 14 refusals, 670dfa9689b7a45638404f44446fb6ecf92d3811c047faafc4f11a434a261c12".to_owned()),
+            ("floor", "589 rows, 14 refusals, 8e2c9ecd8181c21976b6dcc9cd39fc0380ae92881ee32f2b97b43b725458d76f".to_owned()),
         ]
     );
     Ok(())

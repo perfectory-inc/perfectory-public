@@ -35,6 +35,56 @@ pub(super) const SILVER_BUILDING_REGISTER_FLOORS_COLUMNS: &[LakehouseColumn] = &
         required: false,
     },
     LakehouseColumn {
+        name: "structure_code_raw",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "structure_name_raw",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "structure_detail_raw",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "usage_code_raw",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "usage_name_raw",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "usage_detail_raw",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "area_m2",
+        logical_type: "double",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "area_m2_raw",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "area_excluded_raw",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "main_or_annex_name_raw",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
         name: "floor_kind",
         logical_type: "string",
         required: true,
