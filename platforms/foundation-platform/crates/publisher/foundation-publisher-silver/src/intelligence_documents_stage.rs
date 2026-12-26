@@ -430,8 +430,8 @@ pub fn plan_facts(
 /// `run_id`, in the table's columns and types; returns how many rows (0 for a file not there).
 ///
 /// `columns` are the intelligence contract's columns of the output, then `run_id`: every line's
-/// keys must be exactly the contract's, in order, so a newer image cannot write what the table
-/// does not hold.
+/// keys must be exactly the contract's, in any order (they are read by name), so a newer image
+/// cannot write what the table does not hold.
 ///
 /// # Errors
 /// The image writes other columns than the table holds, a line has other keys, an instant is not
@@ -460,7 +460,7 @@ pub fn stage_run_rows(
     let unlike: i64 = stage.connection().query_row(
         &format!(
             "SELECT count(*) FROM id_run_lines WHERE length(trim(line)) > 0 \
-             AND json_keys(line) IS DISTINCT FROM [{declared}]"
+             AND list_sort(json_keys(line)) IS DISTINCT FROM list_sort([{declared}])"
         ),
         [],
         |row| row.get(0),
