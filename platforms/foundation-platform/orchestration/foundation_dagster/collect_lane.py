@@ -884,9 +884,10 @@ def client_parameters(catalog_name, principal):
 def catalog_client(parameters, job_id, declaration=None, catalog=None):
     """{env name: value} of the lane's Lakekeeper client, read by `parameters` (an SSM client) in one GetParameters,
     or {} for a lane that holds no grant: the publisher is then in Lakekeeper mode (lakehouse_catalog::CatalogSettings).
-    NotReady names the fields that are not there yet (an apply that has not written them)."""
+    NotReady names the fields that are not there yet (an apply that has not written them). `job_id` may be the checks'
+    reader principal (contract checks.catalog_principal), which selects every declared table."""
     declaration = declaration or lakekeeper_declaration()
-    if job_id not in declaration["lanes"]:
+    if job_id not in declaration["lanes"] and job_id != contract()["checks"]["catalog_principal"]:
         return {}
     catalog = catalog or json.loads(LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
     names = client_parameters(catalog["name"], job_id)
@@ -1247,7 +1248,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
 
 
 def contract_checks(job_id, tables, parameters_client, latest, program=None, accounts=None, candidates=NO_TABLES,
-                    accepted=None, settings=None):
+                    accepted=None, settings=None, principal=None):
     """[(table, check, passed, severity, metadata)] of the data contracts of `tables` (the Lakekeeper tables lane
     `job_id` writes): contract_judge's verdicts, read through the lane's catalog client by the publisher's
     `lakehouse-query`. `latest` gives each check's newest evaluation, so a table whose snapshot and rules are those of
@@ -1255,18 +1256,20 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     rows they read (lanes.row_accounts), which the rows check holds each table to. `candidates` (candidate_setting):
     the tables are judged where the run left them, before a reader sees them. `accepted`: the row counts the run's
     launcher accepted (accepted_rows). `settings`: the load's, as settle_candidates takes them, for a candidate's rows
-    are chosen on the lane's disk as its current table will take them."""
+    are chosen on the lane's disk as its current table will take them. `principal`: read as this catalog client, not the
+    lane's, each table as readers read it (contract_check.py)."""
     from foundation_dagster import contract_judge  # reads YAML, which the image's code-versions stage has not
 
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
-    client = run_catalog_client(parameters_client, job_id)
+    client = run_catalog_client(parameters_client, principal or job_id)
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
     argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]
     found = []
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-checks-") as work:
         # A table the lane rebuilds is judged on its branch, before it is published (publish_rebuilds).
         env = unblank({**os.environ, **client, env_name("LAKEHOUSE_QUERY_WORK"): work,
-                       ALLOWED_TABLES_ENV: tables_setting(job_id), REBUILD_BRANCHES_ENV: rebuild_setting(job_id),
+                       ALLOWED_TABLES_ENV: tables_setting(job_id),
+                       REBUILD_BRANCHES_ENV: NO_TABLES if principal else rebuild_setting(job_id),
                        CANDIDATE_BRANCHES_ENV: candidates, **disk_environment(job_id), **(settings or {})})
 
         def run(lines, arguments):
