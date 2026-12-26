@@ -235,7 +235,7 @@ class InTheCodeLocation(unittest.TestCase):
         module, collect_lane = collectors.load(contract=approving)
         edition_lane, plan_tag = module.edition_lane, module.approved_rebuilds.PLAN_TAG
         lane = collect_lane.contract()["collect"]["lanes"][job_id]
-        exports_at = module.export_version(job_id, lane, collect_lane.lakekeeper_declaration())
+        exports_at = module.lane_code_version(job_id, lane, collect_lane.lakekeeper_declaration())
         ask = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR)
         instance = dagster.DagsterInstance.ephemeral()
 

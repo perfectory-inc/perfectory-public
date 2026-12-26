@@ -712,24 +712,23 @@ def lane_inputs(job_id, lane, platform, job_list, granted):
     return deps, reads
 
 
-def lane_code_version(lane, tables):
-    """One version of a lane's tables (collect_lane.asset_code_version of each): a lane by edition's editions run again
-    when any changes, a declared rebuild included, so a table made again lists every edition again."""
-    return edition_lane.digest([collect_lane.asset_code_version(lane, each) for each in tables])
+def lane_code_version(job_id, lane, declaration):
+    """One version of a lane's tables (collect_lane.asset_code_version of each): that of a lane by edition's editions and
+    exports, so a table made again, empty, lists every edition again and none is committed from an export made before."""
+    return edition_lane.digest([collect_lane.asset_code_version(lane, each)
+                                for each in lane_keys(job_id, lane, declaration)])
 
 
-def export_version(job_id, lane, declaration):
-    """The code version of a lane's exports by edition (edition_lane.export_version)."""
-    tables = [".".join(each.path[1:]) for each in lane_keys(job_id, lane, declaration) if each.path[0] == "iceberg"]
-    return edition_lane.export_version(tables, collect_lane.rebuilds(), collect_lane.code_version(lane))
+def settled_versions(instance, lane, keys, partition=None):
+    """[(its code version now, the one it last settled under)] of each asset of `keys`: what code_change judges."""
+    return [(collect_lane.asset_code_version(lane, each), settled_code_version(instance, each, partition)) for each in keys]
 
 
 def edition_rebuild(job_id, lane, platform, tables):
     """`rebuild(context)` of edition_lane.definitions: what the lane's own run is given (code_change.environment) once
     the owner approved it. Without the approval the editions step lists what is new, as every day."""
     def rebuild(context):
-        versions = [(collect_lane.asset_code_version(lane, each), settled_code_version(context.instance, each))
-                    for each in tables]
+        versions = settled_versions(context.instance, lane, tables)
         approved = code_change.approval(platform, job_id, context.run.tags, versions)
         return code_change.environment(lane, versions) if approved else {}
     return rebuild
@@ -844,8 +843,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         launch = pipes_launcher(context, platform, key, done)
         partition, probe_sido = sido_partitions.run_partition(context), platform["collect"]["probe"]["sido"]
         def versions_in(part):
-            return [(collect_lane.asset_code_version(lane, each), settled_code_version(context.instance, each, part))
-                    for each in keys if each in context.selected_asset_keys]
+            return settled_versions(context.instance, lane, [each for each in keys if each in context.selected_asset_keys], part)
         versions = versions_in(partition)
         approved = code_change.approval(platform, job_id, context.run.tags, versions)
         hold = code_change.held(lane, bool(approved), versions)
@@ -888,7 +886,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                      **selected_tables_environment(lane, keys, context.selected_asset_keys),
                      # A lane by edition commits the editions Dagster recorded exported (edition_lane.py).
                      **edition_lane.commit_environment(context.instance, job_id, lane,
-                                                       export_version(job_id, lane, granted))}
+                                                       lane_code_version(job_id, lane, granted))}
             extra[collect_lane.CANDIDATE_BRANCHES_ENV] = candidates
             extra.update(sido_partitions.environment(lane, partition, config.sido))
             extra.update(probed or code_environment(context.instance, key, versions, partition))
@@ -1543,7 +1541,7 @@ def definitions():
             tables = lane_keys(job_id, lane, declaration)
             edition_assets, edition_sensor, edition_jobs = edition_lane.definitions(
                 job_id, lane, platform, job_list, lane_inputs(job_id, lane, platform, job_list, declaration)[0],
-                (lane_code_version(lane, tables), export_version(job_id, lane, declaration)),
+                lane_code_version(job_id, lane, declaration),
                 edition_rebuild(job_id, lane, platform, tables), start_condition(lane),
                 lambda context, key: pipes_launcher(context, platform, key, COLLECTED, checks=False),
                 step_retry_policy(platform))
@@ -1557,7 +1555,7 @@ def definitions():
         if edition_lane.by_edition(lane):
             steps[job_id] = (*edition_jobs, job)
             parted[job_id] = functools.partial(edition_lane.unexported, job_id=job_id,
-                                               version=export_version(job_id, lane, declaration))
+                                               version=lane_code_version(job_id, lane, declaration))
         if collect_lane.started_by_inputs(lane):
             loads[job_id] = job
         if "files" in lane:
