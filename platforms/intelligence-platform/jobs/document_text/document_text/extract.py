@@ -15,6 +15,7 @@ The tools run as child processes with their own timeouts so that one bad file en
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
@@ -54,15 +55,29 @@ def classify(page_count: int, ocr_pages: int, char_count: int) -> str:
     return "partial_ocr"
 
 
-def pdf_page_texts(path: Path) -> list[str]:
+def pdf_page_texts(path: Path, only: set[int] | None = None) -> list[str]:
+    """Each page's text in lines as they are seen; of the pages numbered in `only`, others empty."""
     import pdfplumber  # the image's pinned dependency; unit tests never reach here
 
     with pdfplumber.open(path) as pdf:
         texts = []
-        for page in pdf.pages:
-            texts.append(page.extract_text() or "")
+        for number, page in enumerate(pdf.pages, start=1):
+            texts.append((page.extract_text() or "") if only is None or number in only else "")
             page.flush_cache()  # keeps one page's objects in memory, not the document's
         return texts
+
+
+def pdf_page_words(path: Path) -> list[str]:
+    """Each page's words in the order the file holds them, some seventy times sooner than `pdf_page_texts`:
+    enough to say what a page speaks of, not to read its lines."""
+    import pypdfium2  # pdfplumber's own dependency
+
+    words = []
+    with pypdfium2.PdfDocument(path) as pdf:
+        for number in range(len(pdf)):
+            with contextlib.closing(pdf[number]) as page, contextlib.closing(page.get_textpage()) as text:
+                words.append(text.get_text_range().replace("\r\n", "\n"))
+    return words
 
 
 def rasterize_pages(src: Path, dst: Path, pages: list[int], dpi: int, timeout: int) -> None:

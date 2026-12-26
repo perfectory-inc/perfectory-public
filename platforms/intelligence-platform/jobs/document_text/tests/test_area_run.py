@@ -46,7 +46,8 @@ class AreaRunTest(unittest.TestCase):
             words = [*texts, *["고시문의 글자는 스무 자가 넘는다. 그림으로 된 쪽이 아니다."] * (len(grids) - len(texts))]
             with (
                 unittest.mock.patch.object(area_run, "page_tables", pages),
-                unittest.mock.patch.object(area_run, "pdf_page_texts", side_effect=[text if isinstance(text, Exception) else [text] for text in words]),
+                unittest.mock.patch.object(area_run, "pdf_page_texts", lambda _pdf, _only: [""]),
+                unittest.mock.patch.object(area_run, "pdf_page_words", side_effect=[text if isinstance(text, Exception) else [text] for text in words]),
                 unittest.mock.patch.object(area_run, "invited_industry_facts", listing),
                 unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=lambda *_, **__: source.open("rb")),
                 unittest.mock.patch.object(area_run, "signal"),
@@ -95,6 +96,19 @@ class AreaRunTest(unittest.TestCase):
 
     def test_the_other_attachments_of_that_notice_are_still_read(self) -> None:
         self.assertEqual(self.said(MISPRINTED, TABLE, TABLE, notices=[9, 9, 8])["sha256"], "1")
+
+    def test_only_the_pages_that_speak_of_industries_are_read_in_lines(self) -> None:
+        asked: list[set[int]] = []
+
+        def lines(_pdf, only):
+            asked.append(only)
+            return ["줄" if page in only else "" for page in (1, 2, 3, 4)]
+
+        with unittest.mock.patch.object(area_run, "pdf_page_texts", lines):
+            words = ["도면", "주요 유치 업종", "표가 이어진다", "토지조서"]
+            self.assertEqual(area_run.industry_texts(Path("x.pdf"), words), ["도면", "줄", "줄", "토지조서"])
+            self.assertEqual(area_run.industry_texts(Path("x.pdf"), words[:1]), words[:1])
+        self.assertEqual(asked, [{2, 3}])
 
     def test_the_industries_are_the_newest_documents_that_lists_any(self) -> None:
         old = "주요 유치업종\n가구 제조업(C32)"
