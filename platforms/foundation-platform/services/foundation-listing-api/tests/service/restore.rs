@@ -13,7 +13,11 @@ fn restore() -> Value {
 }
 
 fn decided(report: Uuid, decision: &str, days: Option<i64>) -> Value {
-    let reasons: &[&str] = if days.is_some() { &["other"] } else { &[] };
+    let reasons: &[&str] = if days.is_some() {
+        &["wrong_price"]
+    } else {
+        &[]
+    };
     json!({ "action": "decide_report", "report_id": report, "decision": decision, "days": days, "reasons": reasons })
 }
 

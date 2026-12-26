@@ -39,8 +39,8 @@ export const restrictionQuery = (organization_id: string) =>
     queryKey: ["posting-restriction", organization_id],
     queryFn: async ({ signal }) => {
       const { data } = await postingRestriction({ path: { organization_id }, signal });
-      const { restricted_until: until, reasons } = data;
-      return until === null ? null : { until, reasons };
+      const { restricted_until: until, reasons, told } = data;
+      return until === null ? null : { until, reasons, told };
     },
   });
 

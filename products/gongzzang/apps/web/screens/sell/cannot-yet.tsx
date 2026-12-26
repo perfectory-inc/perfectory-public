@@ -7,7 +7,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { reportedAs } from "@/lib/listings/report";
+import { heldFor } from "@/lib/listings/report";
 import { ROUTES } from "@/lib/routes";
 import { Inquiry } from "../inquiry";
 import { useSellOut } from "../me/way-out";
@@ -29,7 +29,13 @@ export function CannotYet({
   held,
 }: {
   readonly memberships: readonly Membership[];
-  readonly held: { readonly until: string; readonly reasons: readonly string[] } | undefined;
+  readonly held:
+    | {
+        readonly until: string;
+        readonly reasons: readonly string[];
+        readonly told: readonly string[];
+      }
+    | undefined;
 }): React.ReactElement {
   const t = useTranslations("sell");
   const why = held ? "restricted" : whyOf(memberships);
@@ -37,7 +43,7 @@ export function CannotYet({
   const [now] = useState(Date.now);
   const router = useRouter();
   const way = useSellOut();
-  const reasons = reportedAs(held?.reasons ?? []);
+  const reasons = held ? heldFor(held.reasons, held.told) : "";
   return (
     <Panel title={t("title")} {...way}>
       <PanelSection

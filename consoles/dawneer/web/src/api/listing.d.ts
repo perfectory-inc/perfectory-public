@@ -599,6 +599,8 @@ export interface components {
              * @description 올리기를 막은 끝 날. 막았을 때만.
              */
             restrict_until: string | null;
+            /** @description 올리기를 막으며 직원이 회원에게 적은 이유, 적은 그대로. 적지 않았으면 null. */
+            told: string | null;
             undone: null | components["schemas"]["TakenBack"];
         };
         /** @description 결정. */
@@ -638,6 +640,8 @@ export interface components {
              * @description 신고.
              */
             report_id: string;
+            /** @description 회원에게 보일 이유. 알림과 막힌 화면에 그대로 실린다. 까닭에 `other` 가 있으면 꼭, 그때만 적는다. */
+            told?: string | null;
         } | {
             /** @enum {string} */
             action: "restore";
@@ -1318,6 +1322,8 @@ export interface components {
              * @description 막힘이 끝나는 때. 막히지 않았으면 null.
              */
             restricted_until: string | null;
+            /** @description 직원이 회원에게 적은 이유, 적은 그대로. 까닭에 `other` 가 있으면 있다. 없으면 빈 배열. */
+            told: string[];
         };
         /** @description An answer that is not the one asked for. */
         Problem: {

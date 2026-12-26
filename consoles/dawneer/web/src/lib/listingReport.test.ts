@@ -12,14 +12,17 @@ const reported = state({ publication: "closed", closed_reason: "reported" });
 
 describe("a report's decision", () => {
   it("sends days and what for only with a restriction, and no blank note", () => {
-    expect(decisionRequest("seen", REPORT, "dismiss", " ", 30, ["other"])).toEqual({
+    expect(decisionRequest("seen", REPORT, "dismiss", " ", 30, ["other"], "사진이 다른 곳입니다")).toEqual({
       fingerprint: "seen",
       note: null,
       decision: { action: "decide_report", report_id: REPORT, decision: "dismiss", days: null },
     });
-    expect(decisionRequest("seen", REPORT, "restrict", " 반복 ", 30, ["wrong_price"])).toMatchObject({
+    expect(decisionRequest("seen", REPORT, "restrict", " 반복 ", 30, ["wrong_price"], "적다 만 글")).toMatchObject({
       note: "반복",
-      decision: { decision: "restrict", days: 30, reasons: ["wrong_price"] },
+      decision: { decision: "restrict", days: 30, reasons: ["wrong_price"], told: null },
+    });
+    expect(decisionRequest("seen", REPORT, "restrict", "반복", 30, ["other"], " 사진이 다른 곳입니다 ")).toMatchObject({
+      decision: { reasons: ["other"], told: "사진이 다른 곳입니다" },
     });
   });
 
@@ -38,7 +41,7 @@ describe("a report's decision", () => {
     expect(removedText(removed)).toBe("신고: 기타");
     expect(removedText({ reason: "같은 매물이 둘입니다", report_reason: null })).toBe("같은 매물이 둘입니다");
     expect(removedText({ ...removed, report_reason: null })).toBe("적힌 이유가 없습니다.");
-    const decided = { decision: "take_down", note: "", restrict_until: null, reasons: null, decided_by: "1", decided_at: "", undone: null };
+    const decided = { decision: "take_down", note: "", restrict_until: null, reasons: null, told: null, decided_by: "1", decided_at: "", undone: null };
     expect(decidedText(decided)).toBe("매물 내림");
     expect(decidedText({ ...decided, undone: { reason: "잘못 봄", undone_by: "1", undone_at: "" } })).toBe("매물 내림 (거둠)");
   });

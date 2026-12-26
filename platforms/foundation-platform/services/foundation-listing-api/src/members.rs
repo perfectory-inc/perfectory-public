@@ -144,8 +144,8 @@ pub async fn facts(
     })
 }
 
-/// What staff restrict that lister for now, each reason once: what the notifications of it say, and nothing of who
-/// reported or how many did.
+/// What staff restrict that lister for now, and what they wrote them of it, each once: what the notifications of it say,
+/// and nothing of who reported or how many did.
 ///
 /// # Errors
 /// The store refuses the read.
@@ -154,16 +154,18 @@ pub async fn restricted_for(
     organization: Uuid,
     owner: Option<Uuid>,
     writer: Uuid,
-) -> sqlx::Result<Vec<String>> {
-    sqlx::query_scalar(concat!(
-        "SELECT DISTINCT unnest(reasons) AS reason ",
+) -> sqlx::Result<(Vec<String>, Vec<String>)> {
+    sqlx::query_as(concat!(
+        "SELECT ARRAY(SELECT DISTINCT unnest(reasons) AS reason ",
         held_now!(),
-        " ORDER BY reason"
+        " ORDER BY reason), ARRAY(SELECT DISTINCT told ",
+        held_now!(),
+        " AND told IS NOT NULL ORDER BY told)"
     ))
     .bind(organization)
     .bind(owner)
     .bind(writer)
-    .fetch_all(reads)
+    .fetch_one(reads)
     .await
 }
 

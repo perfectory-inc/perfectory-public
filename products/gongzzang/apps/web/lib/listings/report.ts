@@ -23,6 +23,12 @@ export const reportReasonOf = (code: string | null | undefined) =>
 export const reportedAs = (codes: readonly (string | null | undefined)[]): string =>
   codes.flatMap((code) => (code === "other" ? [] : (reportReasonOf(code)?.label ?? []))).join(", ");
 
+/** What staff held someone for: the reasons they picked, then what they wrote for `other`. */
+export const heldFor = (
+  codes: readonly (string | null | undefined)[],
+  told: readonly (string | undefined)[],
+): string => [reportedAs(codes), ...told].filter(Boolean).join(", ");
+
 /** The memo's limit, the contract's `memo_max_chars`. */
 export const REPORT_MEMO_MAX = vocabulary.memo_max_chars;
 

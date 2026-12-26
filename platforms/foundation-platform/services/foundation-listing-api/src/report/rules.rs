@@ -2,6 +2,9 @@
 
 use serde::Deserialize;
 
+/// The reason that names nothing its lister could put right: staff who restrict for it write them why.
+pub const OTHER: &str = "other";
+
 /// What a decision does beyond being recorded.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -81,7 +84,7 @@ impl Reporting {
 mod tests {
     use anyhow::Context as _;
 
-    use super::{Effect, Reporting};
+    use super::{Effect, Reporting, OTHER};
 
     #[test]
     fn a_decision_takes_its_days_and_no_other() -> anyhow::Result<()> {
@@ -97,6 +100,7 @@ mod tests {
         assert_eq!(effect("burn", None), None);
         let reason = report.reasons.first().context("no reasons")?;
         assert!(report.has_reason(&reason.code) && !report.has_reason("none of them"));
+        assert!(report.has_reason(OTHER));
         Ok(())
     }
 }

@@ -147,16 +147,31 @@ it("restricts for what staff found: what was reported until they change it, and 
   } as unknown as ListingCase);
   await userEvent.click(await screen.findByRole("button", { name: "올리기 제한" }));
   const dialog = within(screen.getByRole("alertdialog"));
-  await userEvent.type(dialog.getByRole("textbox"), "전화해 봄");
+  await userEvent.type(dialog.getByRole("textbox", { name: /직원끼리만/ }), "전화해 봄");
+  // What was reported names nothing to put right: its lister is written why, or nothing is sent.
+  const told = dialog.getByRole("textbox", { name: "회원에게 보일 이유" });
+  await userEvent.type(told, "  ");
+  await userEvent.click(dialog.getByRole("button", { name: "올리기 제한" }));
+  expect(decide).not.toHaveBeenCalled();
+  await userEvent.type(told, "사진이 다른 곳입니다");
   await userEvent.click(dialog.getByRole("checkbox", { name: "기타", checked: true }));
+  expect(dialog.queryByRole("textbox", { name: "회원에게 보일 이유" })).toBeNull();
   await userEvent.click(dialog.getByRole("button", { name: "올리기 제한" }));
   expect(dialog.getByText("이유를 하나는 골라 주세요.")).toBeTruthy();
   expect(decide).not.toHaveBeenCalled();
   await userEvent.click(dialog.getByRole("checkbox", { name: "가격이 달라요" }));
+  await userEvent.click(dialog.getByRole("checkbox", { name: "기타" }));
   await userEvent.click(dialog.getByRole("button", { name: "올리기 제한" }));
   expect(decide).toHaveBeenCalledExactlyOnceWith("l1", {
     fingerprint: "seen",
     note: "전화해 봄",
-    decision: { action: "decide_report", report_id: "r4", decision: "restrict", days: 7, reasons: ["wrong_price"] },
+    decision: {
+      action: "decide_report",
+      report_id: "r4",
+      decision: "restrict",
+      days: 7,
+      reasons: ["wrong_price", "other"],
+      told: "사진이 다른 곳입니다",
+    },
   });
 });

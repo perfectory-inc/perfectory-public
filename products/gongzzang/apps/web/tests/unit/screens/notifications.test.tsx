@@ -71,8 +71,14 @@ describe("a notification", () => {
     ["posting_restricted", { until: "2099-01-01T00:00:00+00:00" }, "2099년 1월 1일까지", null],
     [
       "posting_restricted",
-      { until: "2099-01-01T00:00:00+00:00", reasons: ["wrong_price", "wrong_location", "other"] },
-      "막은 이유: 가격이 달라요, 위치가 달라요. 2099년 1월 1일까지",
+      { until: "2099-01-01T00:00:00+00:00", reasons: ["wrong_price", "wrong_location"] },
+      "막은 이유: 가격이 달라요, 위치가 달라요",
+      null,
+    ],
+    [
+      "posting_restricted",
+      { until: "2099-01-01T00:00:00+00:00", reasons: ["other"], told: "사진이 다른 곳입니다" },
+      "막은 이유: 사진이 다른 곳입니다",
       null,
     ],
     ["business_taken_over", { verified_by: "nts" }, "국세청 확인으로", null],

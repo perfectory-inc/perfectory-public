@@ -3699,7 +3699,7 @@ export interface components {
                 reasons?: string[];
                 /** @description 반려: 앞서 승인된 판이 지금도 공개되어 있나. 돌아온 매물(중개법인에서, 또는 직원이 내린 것을 거두어): 지금 공개되어 있나. 아니면 심사를 기다리거나(in_review), 내려진 채다. */
                 still_shown?: boolean;
-                /** @description 반려·직원의 내림: 직원이 회원에게 적은 까닭, 적은 그대로. 매물에도 같은 글이 있다. */
+                /** @description 반려·직원의 내림·게시 제한: 직원이 회원에게 적은 까닭, 적은 그대로. 반려와 내림은 매물에도 같은 글이 있다. */
                 told?: string;
                 /**
                  * Format: date-time
