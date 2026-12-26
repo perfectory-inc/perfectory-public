@@ -33,6 +33,13 @@ const TAG_GAP = TAIL.height - SHADOW - 1;
 /** The engine seats a text by its letters: this much, in its letters' height, is the image's way back. */
 const TEXT_RISE = 7 / 24;
 
+/**
+ * Naver's own layout property: the higher takes its place on the map first, whatever the order of the layers. The names
+ * of its shops and apartments have up to some 10^8, and left without one, our tags give way to them. From 10^10 a symbol
+ * also hides those that may overlap.
+ */
+const FIRST = "symbol-placement-priority";
+
 const TOUCH_LAYER = {
   type: "circle",
   paint: { "circle-radius": ["step", ["get", "count"], 22, MANY, 24], "circle-opacity": 0 },
@@ -66,6 +73,7 @@ const DOT_LAYER = {
     // Room around a dot, so that a tag beside it is not read as its own. The tail reaches over it.
     "icon-padding": 5,
     "symbol-sort-key": ["get", "count"],
+    [FIRST]: 4e9,
   },
   paint: { "icon-opacity": ["case", ["==", TAGGED, ""], 1, 0] },
 };
@@ -83,6 +91,7 @@ const TAG_LAYER = {
     "text-variable-anchor": SIDES,
     // Clear of its own dot too, which has its place first; the tail reaches down to it.
     "text-offset": [TAG_GAP / 16, TAG_GAP / 16 + TEXT_RISE],
+    [FIRST]: 3e9,
   },
   paint: { "text-opacity": ["case", OPENED, 0, 1] },
 };
