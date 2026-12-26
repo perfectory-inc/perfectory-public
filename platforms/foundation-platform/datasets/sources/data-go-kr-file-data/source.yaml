@@ -113,8 +113,6 @@ datasets:
         request_timeout_seconds: 900
         # 파일 안에 연도 칸이 없다.
         year_in_title: true
-        # 가장 오래된 판부터 한 번에 하나다. 첫 판의 칸을 읽어 본 뒤에 늘린다.
-        past_per_run: 1
   elevator_installation:
     name_ko: 한국승강기안전공단_승강기 설치 현황
     institution_ko: 한국승강기안전공단
