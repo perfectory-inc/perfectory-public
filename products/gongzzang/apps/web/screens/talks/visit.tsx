@@ -175,9 +175,7 @@ export function useVisits(
     };
   };
 
-  // 의뢰 담당자의 화면에는 아직 약속이 없어서, 거기에는 먼저 잡지 않아요.
-  const starts = open && talk.listing !== null && !talk.for_a_buyer;
-  const more: NonNullable<MenuProps["items"]> = starts
+  const more: NonNullable<MenuProps["items"]> = open
     ? [
         {
           label: t("title"),
