@@ -35,4 +35,15 @@ pub enum LakehouseError {
     /// An upstream adapter failed.
     #[error("lakehouse upstream error: {0}")]
     Upstream(String),
+
+    /// A declared rebuild of an input table is not published: `main` still holds the rows it replaces.
+    #[error(
+        "{table} is being rebuilt on branch {branch}: its own lane loads and publishes that first"
+    )]
+    InputRebuilding {
+        /// The table.
+        table: String,
+        /// The rebuild's branch.
+        branch: String,
+    },
 }

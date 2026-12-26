@@ -4,10 +4,10 @@ use serde_json::{json, Value};
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
-use super::super::{lineage, IcebergTableMetadata};
+use super::super::{data_head, lineage, main_history, IcebergTableMetadata};
 use super::{
-    onto_branch, publication, stale_copies, start_body, view_branch, RebuildBranches, RebuildStart,
-    REBUILD_BRANCH_KEEPS,
+    onto_branch, publication, stale_copies, start_body, started, view_branch, RebuildBranches,
+    RebuildStart, REBUILD_BRANCH_KEEPS,
 };
 
 const OLD: i64 = 11;
@@ -236,6 +236,35 @@ fn an_audited_branch_is_published_as_main_in_one_commit() -> Outcome {
     );
     assert_eq!(publication.published.editions, 2);
     assert_eq!(publication.published.removed_copies, 2);
+    Ok(())
+}
+
+#[test]
+fn readers_wait_for_the_branch_and_go_on_with_its_rows_once_it_is_published() -> Outcome {
+    let mut metadata = table(None)?;
+    assert_eq!(started(&metadata), Some("rebuild-r1"));
+    let publication = publication(
+        lakehouse_domain::TableName::fixture("silver.t"),
+        &metadata,
+        "rebuild-r1",
+    )?
+    .ok_or("a branch")?;
+    // The refs as the catalog holds them after that one commit.
+    for update in publication.body["updates"].as_array().ok_or("updates")? {
+        let name = update["ref-name"].as_str().unwrap_or_default().to_owned();
+        if update["action"] == "set-snapshot-ref" {
+            metadata
+                .refs
+                .insert(name, serde_json::from_value(update.clone())?);
+        } else if update["action"] == "remove-snapshot-ref" {
+            metadata.refs.remove(&name);
+        }
+    }
+    assert_eq!(started(&metadata), None);
+    assert_eq!(
+        data_head(&main_history(&metadata)).map(|head| head.snapshot_id),
+        Some(LOADED)
+    );
     Ok(())
 }
 

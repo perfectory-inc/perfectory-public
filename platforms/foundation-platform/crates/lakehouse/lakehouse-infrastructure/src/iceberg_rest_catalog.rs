@@ -172,6 +172,19 @@ impl IcebergSnapshotSummary {
     }
 }
 
+/// `main`'s head and its ancestors, newest first; when none of them moves a pin, then the snapshot
+/// [`ROWS_TAG`] keeps and its ancestors.
+fn main_history(metadata: &IcebergTableMetadata) -> Vec<IcebergSnapshotSummary> {
+    let mut history = summaries(metadata, main_head(metadata));
+    if !history.is_empty() && !history.iter().any(IcebergSnapshotSummary::moves_pin) {
+        let kept = metadata.refs.get(ROWS_TAG).map(|tag| tag.snapshot_id);
+        if !history.iter().any(|held| Some(held.snapshot_id) == kept) {
+            history.extend(summaries(metadata, kept));
+        }
+    }
+    history
+}
+
 /// The tag the maintenance job keeps on the newest snapshot that moved a pin, before it expires
 /// anything (`spark_maintenance.py` `rows_tag`): the head's rows are still found under it once every
 /// commit since the last change is older than the retention window.
@@ -669,17 +682,10 @@ impl IcebergRestCatalog {
         &self,
         table_name: lakehouse_domain::TableName,
     ) -> Result<Option<Vec<IcebergSnapshotSummary>>, LakehouseError> {
-        Ok(self.load_table_response(table_name).await?.map(|payload| {
-            let metadata = &payload.metadata;
-            let mut history = summaries(metadata, main_head(metadata));
-            if !history.is_empty() && !history.iter().any(IcebergSnapshotSummary::moves_pin) {
-                let kept = metadata.refs.get(ROWS_TAG).map(|tag| tag.snapshot_id);
-                if !history.iter().any(|held| Some(held.snapshot_id) == kept) {
-                    history.extend(summaries(metadata, kept));
-                }
-            }
-            history
-        }))
+        Ok(self
+            .load_table_response(table_name)
+            .await?
+            .map(|payload| main_history(&payload.metadata)))
     }
 
     /// The snapshot a reader pins `table_name` to as an input.
@@ -689,15 +695,28 @@ impl IcebergRestCatalog {
     ///
     /// # Errors
     ///
-    /// Returns `LakehouseError` when the catalog cannot be reached.
+    /// Returns `LakehouseError` when the catalog cannot be reached, and
+    /// [`LakehouseError::InputRebuilding`] while a rebuild of the table another run writes is not
+    /// published: `main` still holds the rows the rebuild replaces.
     pub async fn load_input_pin(
         &self,
         table_name: lakehouse_domain::TableName,
     ) -> Result<Option<Option<i64>>, LakehouseError> {
-        Ok(self
-            .load_main_snapshot_history(table_name)
-            .await?
-            .map(|history| data_head(&history).map(|snapshot| snapshot.snapshot_id)))
+        let Some(payload) = self.load_table_response(table_name).await? else {
+            return Ok(None);
+        };
+        let metadata = &payload.metadata;
+        if self.rebuilds.branch_of(table_name.as_str()).is_none() {
+            if let Some(branch) = rebuild::started(metadata) {
+                return Err(LakehouseError::InputRebuilding {
+                    table: table_name.to_string(),
+                    branch: branch.to_owned(),
+                });
+            }
+        }
+        Ok(Some(
+            data_head(&main_history(metadata)).map(|snapshot| snapshot.snapshot_id),
+        ))
     }
 
     /// The snapshot of `parent`'s current table that holds `parent`'s current rows at

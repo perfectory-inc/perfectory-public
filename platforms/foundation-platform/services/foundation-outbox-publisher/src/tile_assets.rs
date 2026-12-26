@@ -127,14 +127,17 @@ fn remove(work: &PathBuf) {
 /// current rows' count and digest sum for the zones.
 async fn head() -> anyhow::Result<Head> {
     let table = foundation_publisher_core::lakehouse_catalog::contract_table(served_table()?)?;
-    let history = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
-        .await?
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    // Refuses a table whose rebuild is not published.
+    catalog.load_input_pin(table).await?;
+    let history = catalog
         .load_main_snapshot_history(table)
         .await?
         .with_context(|| format!("{table} is not in the catalog"))?;
-    // Where its rows last changed: a compaction moves no tile input (data_head).
+    // Where its rows last changed: a compaction moves no tile input (data_head). Out of the history
+    // the versions are read from, so that both are of one moment.
     let snapshot = lakehouse_infrastructure::data_head(&history)
-        .with_context(|| format!("{table} holds no snapshot"))?
+        .with_context(|| format!("{table} holds no rows"))?
         .snapshot_id;
     let unit = setting("UNIT")?;
     let versions = if unit == zoning_handoff_export::UNIT {

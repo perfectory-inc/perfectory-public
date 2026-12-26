@@ -1404,6 +1404,40 @@ fn appends(commits: &[(i64, Option<i64>, u32, bool)]) -> Vec<serde_json::Value> 
         .collect()
 }
 
+#[tokio::test]
+async fn an_input_is_not_read_while_its_rebuild_is_not_published() -> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    mount_catalog_config(&server, "prefix").await;
+    Mock::given(method("GET"))
+        .and(path("/v1/prefix/namespaces/silver/tables/synthetic_codes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "metadata-location": "r2://bucket/silver/synthetic_codes/metadata/1.json",
+            "metadata": {
+                "current-snapshot-id": 1,
+                "refs": {"main": {"snapshot-id": 1, "type": "branch"},
+                         "rebuild-2099-synthetic": {"snapshot-id": 2, "type": "branch"}},
+                "snapshots": appends(&[(1, None, 10, false), (2, Some(1), 0, false)])
+            }
+        })))
+        .mount(&server)
+        .await;
+    let catalog = IcebergRestCatalog::new(config(&server))?;
+    let table = lakehouse_domain::TableName::fixture("silver.synthetic_codes");
+    let refused = catalog.load_input_pin(table).await;
+    assert!(
+        matches!(
+            &refused,
+            Err(lakehouse_domain::LakehouseError::InputRebuilding { table, branch })
+                if table == "silver.synthetic_codes" && branch == "rebuild-2099-synthetic"
+        ),
+        "{refused:?}"
+    );
+    // What serves the table meanwhile reads `main`'s rows as before.
+    let history = catalog.load_main_snapshot_history(table).await?;
+    assert_eq!(history.map(|history| history.len()), Some(1));
+    Ok(())
+}
+
 /// The pin of a table that holds `commits` at `head`, with the maintenance tag at `tagged`.
 async fn pin_of(
     commits: &[(i64, Option<i64>, u32, bool)],
