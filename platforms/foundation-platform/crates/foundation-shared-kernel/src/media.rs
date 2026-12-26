@@ -325,11 +325,10 @@ pub fn document_key(
     ))
 }
 
-/// The key of a received file no screen reads: `<prefix>/received/sha256/<hash>.<ext>`.
+/// The key of a file kept as received, which the edge does not serve: `<prefix>/received/sha256/<hash>.<ext>`.
 ///
-/// Kept byte for byte and write-once like every stored file, but outside `<prefix>/display/`, the
-/// served store the edge reads and the media reconciler lists: what stands for it there is its
-/// display master.
+/// A notice's attachment, or a raster no screen reads, whose display master stands for it in
+/// `<prefix>/display/`. Kept byte for byte and write-once like every stored file.
 ///
 /// # Errors
 /// Returns [`ObjectKeyError`] when the composed key is not a valid object key.
