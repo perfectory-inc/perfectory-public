@@ -1407,6 +1407,10 @@ def standing_verdicts(context, job_id, tables, parameters):
     try:
         found = collect_lane.contract_checks(job_id, tables, parameters, latest, settings={
             **collect_lane.engine_log_environment(), collect_lane.REBUILD_BRANCHES_ENV: collect_lane.NO_TABLES})
+    except collect_lane.NotReady as waiting:
+        # The load said it already: this lane's catalog client is not there yet.
+        context.log.info(f"{job_id}: its tables are not judged: {waiting}")
+        return []
     except contract_judge.NotCounted as error:
         raise collect_lane.deterministic_failure(context, f"{job_id} contract: {error}") from None
     before = latest([(table, check) for table, check, *_ in found])
