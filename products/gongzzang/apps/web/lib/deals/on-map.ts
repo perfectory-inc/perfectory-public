@@ -26,6 +26,8 @@ export interface DealWords {
   readonly count: (count: number) => string;
   /** 토지의 값이 어느 용도지역의 것인지. */
   readonly zone: (zone: ZoneGroup) => string;
+  /** 통째로 판 것의 3.3㎡당 값이 무엇으로 나눈 것인지. */
+  readonly land: string;
   readonly perArea: string;
   readonly lastYear: string;
   readonly guessed: string;
@@ -79,7 +81,10 @@ function tagOf(
   const price = (per === "area" ? deals.price_10k_krw_per_m2 : deals.amount_10k_krw)[deal] ?? 0;
   const month = joined(day.slice(2, 7).replace("-", "."), guessed === true && words.guessed);
   return {
-    what: joined(kinds.length > 1 && kind && words.kind(kind), sold && words.sold(sold)),
+    what: joined(
+      kinds.length > 1 && kind && words.kind(kind),
+      sold && (words.sold(sold) || (per === "area" && words.land)),
+    ),
     value: per === "area" ? perPyeong(price) : formatPriceShort(price * 10_000),
     below: count > 1 ? `${month} · ${words.count(count)}` : month,
     guessed: guessed === true,
@@ -161,7 +166,11 @@ export function regionSpots(answers: readonly DealRegions[], words: DealWords): 
   const line = ([of, region]: [DealKind, Region], kind = "") => {
     const price = priceOfRegion(of, region);
     return {
-      what: joined(kind, price && (price.zone ? words.zone(price.zone) : words.sold(price.sold))),
+      what: joined(
+        kind,
+        price?.zone && words.zone(price.zone),
+        price && (words.sold(price.sold) || words.land),
+      ),
       value: price?.value,
       count: words.count(price?.zone ? price.count : region.deal_count),
     };

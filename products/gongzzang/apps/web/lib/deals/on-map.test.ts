@@ -14,6 +14,7 @@ const WORDS: DealWords = {
   sold: (sold) => ({ whole: "", unit: "호실", share: "지분", unknown: "모름" })[sold],
   count: (count) => `${count}건`,
   zone: (zone) => (zone === "planned_management" ? "계획관리" : zone),
+  land: "땅",
   perArea: "3.3㎡당",
   lastYear: "최근 1년",
   guessed: "추정",
@@ -56,7 +57,7 @@ describe("the prices of parcels", () => {
   it("passes over a deal with no price for its area, and says a worked-out place is one", () => {
     expect(near({ per: "area" })[1]).toEqual([
       ONE,
-      expect.objectContaining({ what: "", below: "90.01 추정 · 2건", guessed: true, age: 1 }),
+      expect.objectContaining({ what: "땅", below: "90.01 추정 · 2건", guessed: true, age: 1 }),
     ]);
   });
 
@@ -95,7 +96,7 @@ describe("the prices of regions", () => {
     const few = region("99999006", 3, { whole_price: price(3) });
     const spots = regionSpots([answer("factory", [few, region("99999005", 9)])], WORDS);
     expect(spots.map(({ id, tag }) => [id, tag()])).toEqual([
-      ["99999005", expect.objectContaining({ what: "가상동", below: "3.3㎡당 · 9건" })],
+      ["99999005", expect.objectContaining({ what: "가상동", below: "땅 3.3㎡당 · 9건" })],
       ["99999006", { what: "가상동", value: "3건", below: "최근 1년", age: 0 }],
     ]);
   });
@@ -121,7 +122,7 @@ describe("the prices of regions", () => {
     expect(spot?.tag()).toMatchObject({
       name: "가상동 · 3.3㎡당",
       rows: [
-        ["공장", expect.any(String), "9건"],
+        ["공장 땅", expect.any(String), "9건"],
         ["토지", "", "20건"],
       ],
     });
@@ -130,7 +131,7 @@ describe("the prices of regions", () => {
   it("says the price of land with the one zoning it is of, and counts its deals alone", () => {
     const zoned = { whole_price: price(14, 300), zone: "planned_management" };
     const [spot] = regionSpots([answer("land", [region("99999005", 40, zoned)])], WORDS);
-    expect(spot?.tag()).toMatchObject({ what: "가상동", below: "계획관리 3.3㎡당 · 14건" });
+    expect(spot?.tag()).toMatchObject({ what: "가상동", below: "계획관리 땅 3.3㎡당 · 14건" });
     // Without its zoning a price of land says nothing.
     const [plain] = regionSpots([answer("land", [region("99999005", 40)])], WORDS);
     expect(plain?.tag()).toEqual({ what: "가상동", value: "40건", below: "최근 1년", age: 0 });

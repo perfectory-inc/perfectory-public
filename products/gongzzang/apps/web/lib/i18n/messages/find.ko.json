@@ -590,6 +590,7 @@
       "off": "{name} 끄기",
       "dealsOf": "실거래 {kind, select, many {{count, number}종류} other {{one}}}",
       "failed": "실거래를 불러오지 못했어요 · 다시",
+      "land": "땅",
       "sold": {
         "unit": "호실",
         "share": "지분",
