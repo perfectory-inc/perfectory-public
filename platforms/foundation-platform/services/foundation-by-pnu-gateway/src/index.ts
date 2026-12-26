@@ -21,6 +21,7 @@ import {
   withRetry,
 } from "./packs";
 import { cacheOrigin, LANE, laneOfPath, LANES, lanePacks, OWN, packPolicy, policy, type ServedLane } from "./lane";
+import originals from "./originals.json";
 import { recordsReadableDocuments, subjectOfLane } from "./schemas";
 
 const patchPolicy = connectionContract.by_pnu_serving_patches;
@@ -32,6 +33,8 @@ const pagesPolicy = packPolicy.read_path.request_cpu_budget.pages;
 const mediaPolicy = connectionContract.parcel_media;
 const mediaPath = new RegExp(`^/(?:${mediaPolicy.path_pattern})$`);
 const markedPath = new RegExp(`^/(?:${mediaPolicy.marked.path_pattern})$`);
+/// The collected originals kept in the served folder that the edge does not serve, by the digest of their file name's hash.
+const originalFiles = new Set<string>(originals.files);
 /// The display sizes a listing photo is served at, by the options its address names: each contract width in each format
 /// that reaches it, written as Cloudflare's own transformation URLs write them.
 const photoSizes = new Map<string, RequestInitCfPropertiesImage>(
@@ -485,6 +488,8 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
   if (sized !== null) return sizedPhoto(request, bucket, ctx, url, sized[1] ?? "", sized[2] ?? "");
   if (marked) return photoFile(bucket, url);
   const key = url.pathname.slice(1);
+  // Asked before the edge cache, which may still hold a copy.
+  if (await isOriginal(key)) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   const cacheRequest = new Request(url.toString());
   if (request.method === "GET") {
     const cached = await caches.default.match(cacheRequest);
@@ -502,6 +507,13 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
   const response = new Response(object.body, { status: 200, headers });
   if (request.method === "GET") ctx.waitUntil(caches.default.put(cacheRequest, response.clone()));
   return response;
+}
+
+/// Whether a media key names a collected original (originals.json).
+async function isOriginal(key: string): Promise<boolean> {
+  const hash = key.slice(key.lastIndexOf("/") + 1, key.lastIndexOf("."));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(hash)));
+  return originalFiles.has(Array.from(digest.subarray(0, 6), (byte) => byte.toString(16).padStart(2, "0")).join(""));
 }
 
 /// The version of a listing photo's marker, `null` while no published listing names the photo. R2 gives every write of an

@@ -88,6 +88,20 @@ describe("the parcel edge serves content-addressed media", () => {
 		expect((await get(`media/document/sha256/${HASH}.jpg`)).status).toBe(404);
 	});
 
+	it("does not serve a collected original (originals.json names it by the digest of its hash)", async () => {
+		if (runtime === undefined) throw new Error("Miniflare did not start");
+		const bucket = await runtime.getR2Bucket(BINDING);
+		const original = `media/display/sha256/${"9".repeat(64)}.pdf`;
+		await bucket.put(original, new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
+			httpMetadata: { contentType: "application/pdf" },
+		});
+		for (const method of ["GET", "HEAD"]) {
+			const response = await get(original, { method });
+			expect(response.status).toBe(404);
+			expect(response.headers.get("cache-control")).toBe("no-store");
+		}
+	});
+
 	it("does not serve the old media root", async () => {
 		expect((await get(`onbid/media/sha256/${HASH}.jpg`)).status).toBe(404);
 	});
