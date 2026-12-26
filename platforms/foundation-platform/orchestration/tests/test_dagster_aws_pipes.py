@@ -418,7 +418,7 @@ class TableVersion(unittest.TestCase):
         client = {**{f"/{name}/principal/{self.JOB}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
                   **{f"/{name}/catalog/{field}": plain.CLIENT[field]
                      for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
-        result, _ = self.run_lane("changed", instance=instance, catalog=client, snapshots=snapshots)
+        result, _ = self.run_lane("changed" if snapshots else "unchanged", instance=instance, catalog=client, snapshots=snapshots)
         self.assertTrue(result.success)
         return self.versions(result)[self.KEY]
 
