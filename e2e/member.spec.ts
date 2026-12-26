@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { accessible, setting, signIn, signInForm, test } from "./people.ts";
+import { accessible, call, setting, signIn, signInForm, test } from "./people.ts";
 
 test("회원: 로그인하면 보려던 화면이 열리고, 없는 주소는 없다고 말한다", async ({ page }) => {
   await signIn(page, "/me");
@@ -50,25 +50,16 @@ for (const [who, login] of [
 test("회원: 화면이 쓰는 새 중계로 읽고, 쓰고, 서류를 올린다", async ({ page }) => {
   await signIn(page, "/me");
   const paper = [...(await page.screenshot())];
-  const call = (method: string, path: string, file?: number[]) =>
-    page.evaluate(
-      async ({ method, path, file }) => {
-        const body = file ? new Blob([new Uint8Array(file)], { type: "image/png" }) : null;
-        const answer = await fetch(`/api/platform/v1${path}`, { method, body });
-        const text = await answer.text();
-        return { status: answer.status, json: text ? JSON.parse(text) : null };
-      },
-      { method, path, file },
-    );
-  expect(await call("GET", "/me/standing")).toMatchObject({ status: 200, json: { state: "member" } });
+  const ask = (method: string, path: string, png?: number[]) => call(page, method, path, { png });
+  expect(await ask("GET", "/me/standing")).toMatchObject({ status: 200, json: { state: "member" } });
   const target = "99999000-0000-7000-8000-000000000001";
-  expect((await call("PUT", `/me/interests/parcel/${target}`)).status).toBe(201);
-  expect((await call("PUT", `/me/interests/parcel/${target}`)).status).toBe(200);
-  expect((await call("GET", "/me/interests?target_kind=parcel")).json).toMatchObject([{ target_id: target }]);
-  expect((await call("DELETE", `/me/interests/parcel/${target}`)).status).toBe(204);
-  const kept = await call("POST", "/me/documents?kind=business_certificate", paper);
+  expect((await ask("PUT", `/me/interests/parcel/${target}`)).status).toBe(201);
+  expect((await ask("PUT", `/me/interests/parcel/${target}`)).status).toBe(200);
+  expect((await ask("GET", "/me/interests?target_kind=parcel")).json).toMatchObject([{ target_id: target }]);
+  expect((await ask("DELETE", `/me/interests/parcel/${target}`)).status).toBe(204);
+  const kept = await ask("POST", "/me/documents?kind=business_certificate", paper);
   expect(kept).toMatchObject({ status: 200, json: { kind: "business_certificate" } });
-  expect((await call("GET", `/me/documents/${kept.json.document_id}`)).status).toBe(200);
+  expect((await ask("GET", `/me/documents/${kept.json.document_id}`)).status).toBe(200);
   // What staff alone may ask is not relayed at all.
-  expect((await call("GET", "/members")).status).toBe(404);
+  expect((await ask("GET", "/members")).status).toBe(404);
 });

@@ -65,6 +65,25 @@ export async function signIn(
   await page.waitForURL((url) => url.pathname === returnTo);
 }
 
+/** What the platform answers the member signed in on `page`, asked through the site's own relay as its screens ask. */
+export async function call(page: Page, method: string, path: string, sent: { json?: unknown; png?: number[] } = {}) {
+  return page.evaluate(
+    async ({ method, path, sent }) => {
+      const answer = await fetch(`/api/platform/v1${path}`, {
+        method,
+        ...(sent.json !== undefined && {
+          headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+          body: JSON.stringify(sent.json),
+        }),
+        ...(sent.png && { body: new Blob([new Uint8Array(sent.png)], { type: "image/png" }) }),
+      });
+      const text = await answer.text();
+      return { status: answer.status, json: text ? JSON.parse(text) : null };
+    },
+    { method, path, sent },
+  );
+}
+
 /** What sticks out of the side of the screen, unless it is in a row that scrolls sideways. */
 const outside = () => {
   const width = document.documentElement.clientWidth;
