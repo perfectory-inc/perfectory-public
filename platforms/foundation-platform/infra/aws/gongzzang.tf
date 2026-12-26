@@ -16,9 +16,8 @@ locals {
   # results), and its first redirect URI the web's callback, on the product's public hostname.
   gongzzang_callback = one([for app in jsondecode(file("${local.identity_platform}/config/member-applications.v1.json")).applications :
   app.redirect_uris[0] if app.name == trimsuffix(local.gongzzang.client_result, "_client_id")])
-  # Every generated value, one key each: the two logins' passwords, and the session key that the release before this one
-  # still reads while its last tasks run.
-  gongzzang_generated = ["migrator", "web", "session_secret"]
+  # Every generated value, one key each: the two logins' passwords.
+  gongzzang_generated = ["migrator", "web"]
   gongzzang_secret    = aws_secretsmanager_secret.gongzzang.arn
   gongzzang_placed    = aws_secretsmanager_secret.gongzzang_placed.arn
   gongzzang_db_url    = "postgres://${local.gongzzang_database.logins.web}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.gongzzang_database.name}"
@@ -34,7 +33,7 @@ locals {
 
 resource "aws_secretsmanager_secret" "gongzzang" {
   name        = local.gongzzang_database.secret
-  description = "Gongzzang's database logins' passwords (migrator, web) and the web's session key; generated here."
+  description = "Gongzzang's database logins' passwords (migrator, web); generated here."
 }
 
 ephemeral "aws_secretsmanager_random_password" "gongzzang" {
@@ -229,13 +228,14 @@ resource "aws_ecs_service" "gongzzang" {
 # The database's rollout, one one-off task of three steps in order, each after the one before exited 0 (as the
 # platform's migrate task, infra/aws-base foundation-database.tf):
 #   bootstrap   the master, on `postgres`: the logins, their passwords and the database (gongzzang-bootstrap.sql).
-#   open        the master, on the database: the migrator's CREATE on the schema its tables fill.
+#   open        the master, on the database: the migrator's CREATE on the schema its tables fill, and once, what the
+#               server that is gone left (gongzzang-old-server.sql).
 #   tables      the migrator: the web's tables (packages/web-session/session.sql, products/gongzzang/apps/web/db/limits.sql)
 #               and the web's rights on them.
 locals {
   gongzzang_steps = [
     { name = "bootstrap", user = local.database.master_username, database = "postgres", sql = "${local.role_password_sql}${file("${path.module}/gongzzang-bootstrap.sql")}" },
-    { name = "open", user = local.database.master_username, database = local.gongzzang_database.name, sql = "GRANT USAGE, CREATE ON SCHEMA public TO ${local.gongzzang_database.logins.migrator};" },
+    { name = "open", user = local.database.master_username, database = local.gongzzang_database.name, sql = "GRANT USAGE, CREATE ON SCHEMA public TO ${local.gongzzang_database.logins.migrator};\n${file("${path.module}/gongzzang-old-server.sql")}" },
     { name = "tables", user = local.gongzzang_database.logins.migrator, database = local.gongzzang_database.name, sql = "${file("${path.module}/../../../../packages/web-session/session.sql")}${file("${path.module}/../../../../products/gongzzang/apps/web/db/limits.sql")}${file("${path.module}/gongzzang-grants-aws.sql")}" },
   ]
   gongzzang_logins = { for login, name in local.gongzzang_database.logins : "${upper(login)}_PASSWORD" => login }
