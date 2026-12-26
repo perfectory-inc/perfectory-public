@@ -13,6 +13,7 @@ import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { answerTerms, chosenOf } from "@/lib/data/membership";
 import { BLANK, isSaid, isSpare, type Step, stepAfter, stepsOf } from "@/lib/listings/answers";
+import { type Draft, leftDraft } from "@/lib/listings/draft";
 import {
   actOnListing,
   agreeToShare,
@@ -40,8 +41,11 @@ const CheckStep = dynamic(() => import("./check-step").then((loaded) => loaded.C
   loading: () => <Skeleton size="block" />,
 });
 
-/** 새 매물의 적던 답이 이 창에 남는 이름. */
-export const NEW_DRAFT = "gongzzang:listing:new";
+/** 새 매물의 적던 답이 남는 이름. 같은 컴퓨터를 쓰는 다른 회원에게는 보이지 않아요. */
+export const newDraft = (memberId: string) => `gongzzang:listing:new:${memberId}`;
+
+/** 적던 매물이 어느 것인지 알아보는 답. */
+const TELLING: ReadonlySet<Step> = new Set(["kind", "address", "price"]);
 
 /** 매물 올리기(`/listings/new`). 소속이 곧 올릴 자격이라 먼저 소속을 읽어요. */
 export function NewListing(): React.ReactElement {
@@ -53,6 +57,7 @@ export function NewListing(): React.ReactElement {
     .filter(({ role, organization }) => role !== "assistant" && organization.standing === "open")
     .map(({ organization }) => organization);
   const [first] = listers;
+  const [member] = memberships;
   if (business.loading || business.failed) {
     return (
       <AskingBoard onMap={false}>
@@ -60,13 +65,12 @@ export function NewListing(): React.ReactElement {
       </AskingBoard>
     );
   }
-  if (first) return <Steps listers={listers} first={first} />;
-  const why =
-    memberships.length === 0
-      ? "none"
-      : memberships.every(({ role }) => role === "assistant")
-        ? "assistant"
-        : "paused";
+  if (first && member) {
+    return <Begin name={newDraft(member.member_id)} listers={listers} first={first} />;
+  }
+  const own = memberships.filter(({ role }) => role !== "assistant");
+  const paused = own.some(({ organization }) => organization.standing === "paused");
+  const why = !member ? "none" : own.length === 0 ? "assistant" : paused ? "paused" : "closed";
   return (
     <AskingBoard onMap={false}>
       <CannotYet why={why} />
@@ -75,20 +79,19 @@ export function NewListing(): React.ReactElement {
 }
 
 /** 아직 올릴 수 없는 이유와, 그러면 할 일. */
-function CannotYet({ why }: { readonly why: "none" | "assistant" | "paused" }) {
+function CannotYet({ why }: { readonly why: "none" | "assistant" | "paused" | "closed" }) {
   const t = useTranslations("sell");
   const router = useRouter();
   const way = useSellOut();
   return (
     <Panel title={t("title")} {...way}>
       <PanelSection look="question" title={t(`why.${why}`)} description={t(`why.${why}What`)}>
-        {why === "none" ? (
+        {(why === "none" || why === "closed") && (
           <Button block size="l" onPress={() => router.push(ROUTES.me.business as Route)}>
             {t("why.verify")}
           </Button>
-        ) : (
-          <Inquiry />
         )}
+        {why !== "none" && <Inquiry />}
         {why === "none" && (
           <>
             <ToAgent />
@@ -174,16 +177,55 @@ function wordOf(last: boolean, fixing: boolean, spare: boolean) {
   return spare ? "skip" : "next";
 }
 
-function Steps({
-  listers,
-  first,
-}: {
+interface Lists {
+  readonly name: string;
   readonly listers: readonly Organization[];
   readonly first: Organization;
-}) {
+}
+
+/** 적다가 창을 닫은 매물이 있으면 이어서 올릴지 먼저 물어요. 같은 창에서는 묻지 않고 이어져요. */
+function Begin(lists: Lists) {
+  const { name } = lists;
   const t = useTranslations("sell");
   const way = useSellOut();
-  const writing = useWriting(NEW_DRAFT, () => ({ answers: BLANK, step: "kind", fixing: false }));
+  const [left, setLeft] = useState(() => (sessionStorage.getItem(name) ? null : leftDraft(name)));
+  const [start, setStart] = useState<Draft>({ answers: BLANK, step: "kind", fixing: false });
+  if (!left) return <Steps {...lists} start={start} />;
+  return (
+    <AskingBoard onMap={false}>
+      <Panel
+        title={t("title")}
+        {...way}
+        footer={
+          <>
+            <Button size="l" color="neutral" variant="weak" onPress={() => setLeft(null)}>
+              {t("left.new")}
+            </Button>
+            <Button
+              block
+              size="l"
+              onPress={() => {
+                setStart(left);
+                setLeft(null);
+              }}
+            >
+              {t("left.go")}
+            </Button>
+          </>
+        }
+      >
+        <PanelSection look="question" title={t("left.title")} description={t("left.what")}>
+          <Answered answers={left.answers} only={(step) => TELLING.has(step)} />
+        </PanelSection>
+      </Panel>
+    </AskingBoard>
+  );
+}
+
+function Steps({ name, listers, first, start }: Lists & { readonly start: Draft }) {
+  const t = useTranslations("sell");
+  const way = useSellOut();
+  const writing = useWriting(name, () => start, true);
   const { draft, answers, go, register } = writing;
   const uploads = useUploads(writing.change);
   const [chosen, setChosen] = useState<string>();
