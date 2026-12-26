@@ -21,6 +21,8 @@
 -- A pair by 지번 sets or by a steward is counted, not read (§8). A line read across an inferred 동 pair is
 -- inferred. Splits, merges and every other reason make no row: the history keeps them as the parcel's
 -- events (§5).
+-- A record dated before the window is read in it too when the editions changed the number only now
+-- (`late`): the provider draws a parcel under its old number for months after the record.
 
 CREATE OR REPLACE TEMP TABLE before_pnus AS SELECT pnu FROM before_raw WHERE is_pnu(pnu);
 CREATE OR REPLACE TEMP TABLE after_pnus AS SELECT pnu FROM after_raw WHERE is_pnu(pnu);
@@ -144,13 +146,14 @@ SELECT s.relation, s.old_pnu, s.new_pnu, s.moved_at,
        ELSE 'pair' END AS verdict
 FROM sides s;
 
--- A pair's date and sentence are the new parcel's line: 10 for a conversion, 43 for a number change.
+-- A pair's date and sentence are the new parcel's latest line before the later edition: 10 for a conversion, 43 for a number change.
 CREATE OR REPLACE TEMP TABLE history_links AS
-SELECT v.relation, v.old_pnu, v.new_pnu, min(coalesce(l.moved_at, '')) AS moved_at, min(trim(l.reason)) AS reason
+SELECT v.relation, v.old_pnu, v.new_pnu, max(coalesce(l.moved_at, '')) AS moved_at,
+       max_by(trim(l.reason), (coalesce(l.moved_at, ''), trim(l.reason))) AS reason
 FROM claim_verdicts v JOIN relation_lines l
   ON l.pnu = v.new_pnu AND l.related_pnu = v.old_pnu AND l.parse_status = 'parsed'
  AND l.relation_kind = CASE v.relation WHEN 'jibun_change' THEN 'jibun_change_from' ELSE 'registration_conversion_from' END
-WHERE v.verdict = 'pair'
+WHERE v.verdict = 'pair' AND coalesce(l.moved_at, '') < '{to_date}'
 GROUP BY ALL;
 
 -- The 30527 parcel records (not its 동 rows, which pair 동 codes), judged the same way.
@@ -168,9 +171,10 @@ SELECT r.*, strftime(r.changed_on, '%Y-%m-%d') AS changed_day,
        THEN 'pair' ELSE 'not_one_to_one' END AS verdict
 FROM records r;
 
--- Every link the window's methods make: a predecessor as the earlier snapshot numbers it, a successor
--- as the later one does.
-CREATE OR REPLACE TEMP TABLE spelled AS
+-- Every pair the records and the 동 pairs name: a predecessor as the earlier snapshot numbers it, a
+-- successor as the later one does. `gone`: only the earlier edition holds the old number; `came`: only
+-- the later one holds the new number.
+CREATE OR REPLACE TEMP TABLE placed AS
 WITH across AS (
   -- A line names the other parcel under its own 동's code. Across a 동 pair it is read under the code
   -- that edition held, and only when the parcel as written is not in that edition.
@@ -182,7 +186,6 @@ WITH across AS (
   FROM history_links h
   LEFT JOIN dong_reverse r ON r.new_code = substr(h.old_pnu, 1, 10)
   LEFT JOIN dong_pairs p ON p.old_code = substr(h.new_pnu, 1, 10)
-  WHERE in_window(h.moved_at)
 ), made AS (
   SELECT before_pnu AS predecessor_pnu, after_pnu AS successor_pnu, 'code_change' AS relation, method,
          FALSE AS via_inferred, how AS evidence_ref, effective_date
@@ -196,12 +199,24 @@ WITH across AS (
   FROM across
   UNION ALL
   SELECT old_pnu, new_pnu, 'parcel_number_change', 'parcel_number_change', FALSE, reason_codes, changed_day
-  FROM number_verdicts WHERE verdict = 'pair' AND in_window(changed_day)
+  FROM number_verdicts WHERE verdict = 'pair'
 )
-SELECT made.predecessor_pnu, made.successor_pnu, made.relation, made.method,
-       CASE WHEN made.via_inferred THEN 'inferred' ELSE m.kind END AS kind, m.ord, made.evidence_ref, made.effective_date
-FROM made JOIN link_methods m ON m.method = made.method
-WHERE made.predecessor_pnu <> made.successor_pnu;
+SELECT *, relation <> 'code_change' AND NOT {from_start} AND effective_date <> '' AND effective_date < '{from_date}' AS late,
+       predecessor_pnu IN (SELECT pnu FROM vanished) AND predecessor_pnu NOT IN (SELECT pnu FROM after_pnus) AS gone,
+       successor_pnu IN (SELECT pnu FROM appeared) AND successor_pnu NOT IN (SELECT pnu FROM before_pnus) AS came
+FROM made
+WHERE predecessor_pnu <> successor_pnu;
+
+-- The links: a record of the window as it is, an earlier one when both of its numbers changed here.
+-- A split of either lot beside the record does not unmake it: the ledger hands the whole area from the
+-- old number to the new one, and a lot that is then split keeps its number and its place.
+CREATE OR REPLACE TEMP TABLE spelled AS
+SELECT placed.predecessor_pnu, placed.successor_pnu, placed.relation, placed.method,
+       CASE WHEN placed.via_inferred THEN 'inferred' ELSE m.kind END AS kind, m.ord, placed.evidence_ref,
+       placed.effective_date
+FROM placed JOIN link_methods m ON m.method = placed.method
+WHERE placed.relation = 'code_change' OR in_window(placed.effective_date)
+   OR (placed.late AND placed.gone AND placed.came);
 
 -- One row per pair, under its best method: official before inferred, then the contract's order.
 CREATE OR REPLACE TEMP TABLE candidates AS
@@ -236,6 +251,8 @@ SELECT what, count(*) AS n FROM (
   SELECT relation || '_' || verdict AS what FROM claim_verdicts WHERE verdict <> 'pair' AND in_window(moved_at)
   UNION ALL
   SELECT 'parcel_number_change_not_one_to_one' FROM number_verdicts WHERE verdict <> 'pair' AND in_window(changed_day)
+  UNION ALL
+  SELECT 'late_' || relation || '_at_one_end' FROM placed WHERE late AND gone <> came
   UNION ALL
   SELECT 'ambiguous_' || relation FROM ambiguous
   UNION ALL
