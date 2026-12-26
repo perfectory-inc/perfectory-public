@@ -695,10 +695,9 @@ TILE_PREFIX = re.compile(r"^[A-Za-z0-9]{2,4}$")
 # number and, unless the provider never uses a number again, the day it was uploaded.
 FILES = "files_job"
 RELEASE = re.compile(r"^[0-9A-Za-z]{4,40}(-[0-9]{1,8}-[0-9]{8})?$")
-# Why a person launched the run (launch-run's `reason`), on the run; and that launch-run launched it, which the day's
-# limit on a whole lane counts.
+# Why a person launched the run (launch-run's `reason`), on the run; and that launch-run launched it.
 OPERATOR_REASON_TAG = "perfectory-platform/operator-reason"
-LAUNCHED_BY = {"key": "perfectory-platform/launched-by", "value": "launch-run"}
+LAUNCHED_BY = collect_lane.LAUNCHED_BY
 # The code version of the job a run built (its assets' Dagster code versions): the day's limit on a whole lane counts the
 # runs of one version, so a new version is built the day it lands and the same one not twice.
 CODE_VERSION_TAG = "perfectory-platform/code-version"

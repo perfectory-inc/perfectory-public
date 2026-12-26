@@ -120,6 +120,8 @@ QUIET = ("unchanged", WAITING, "skipped", HELD)
 # Labels of a run (the UI filters by them); the run queue limits by neither.
 KIND_TAG = "perfectory-platform/kind"
 LANE_TAG = "perfectory-platform/lane"
+# A run a person launched (prod_check launch-run): the day's limit on a whole lane counts it, and its failure is always told.
+LAUNCHED_BY = {"key": "perfectory-platform/launched-by", "value": "launch-run"}
 BLOCKED_TAG = "perfectory-platform/blocked"  # a failed run whose provider refused the collector: its alarm says so
 OVERLAP = "overlap"
 # A source with no host copy (owner 2026-11-28, the data.go.kr RTMS lane): AWS only, from empty state at first.
