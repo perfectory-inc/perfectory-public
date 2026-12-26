@@ -12,6 +12,7 @@ mod deal_map;
 mod deal_regions;
 mod deals;
 mod factory_deals;
+mod factory_points;
 pub mod lot;
 mod nearby;
 pub mod places;
@@ -36,8 +37,10 @@ use axum::{
     Router,
 };
 use foundation_outbox::object_storage::{
-    settled_parts, WorkStoreSettings, DEAL_COPY, DEAL_YEARS, NEARBY_COPY, PARCEL_COPY,
+    settled_parts, WorkStoreSettings, DEAL_COPY, DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY,
+    PARCEL_COPY,
 };
+use foundation_publisher_silver::industry_codes::{industry_codes, IndustryCodes};
 use foundation_shared_kernel::settings::non_blank;
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
@@ -55,6 +58,10 @@ pub use deals::{
     ZoneGroup, ZoneGroupDeals,
 };
 pub use factory_deals::{DealYear, FactoryDeal, FactoryDealsResponse};
+pub use factory_points::{
+    FactoryPoints, IndustriesResponse, Industry, IndustryDivision, IndustryRegion,
+    IndustryRegionsResponse, PopularIndustry,
+};
 pub use nearby::{HighwayAccessPoint, HighwayAccessPoints, Nearby, NearestFacility, StoresWithin};
 pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};
 pub use regions::{FoundRegion, Level, Region, RegionLookupResponse, RegionsResponse};
@@ -82,6 +89,7 @@ struct IndexContract {
     deals: DealCopy,
     deals_by_year: DealYears,
     nearby: nearby::NearbyCopy,
+    factory_points: factory_points::FactoryPointTables,
 }
 
 impl IndexContract {
@@ -143,6 +151,7 @@ struct ServingFiles {
     deals: String,
     deals_by_year: String,
     nearby: String,
+    factory_points: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -237,11 +246,14 @@ pub struct AppState {
     deal_years: copy::Copy,
     /// The facilities' copy; none until their lane's first run.
     nearby: copy::Copy,
+    /// The registered factories as points; none until their lane's first run.
+    factory_points: copy::Copy,
     copy_tables: Arc<[String]>,
     first_copy: Arc<Path>,
     first_deals: Arc<Path>,
     first_deal_years: Arc<Path>,
     first_nearby: Arc<Path>,
+    first_factory_points: Arc<Path>,
     release: Option<Arc<str>>,
     parcel_table: Arc<str>,
     road_kind: Arc<str>,
@@ -253,6 +265,8 @@ pub struct AppState {
     placed_table: Arc<str>,
     mapped_table: Arc<str>,
     nearby_tables: Arc<nearby::NearbyCopy>,
+    factory_point_tables: Arc<factory_points::FactoryPointTables>,
+    industries: Arc<IndustryCodes>,
     parcel_unit: Arc<str>,
     parcel_status: Arc<str>,
     places: Arc<PlaceCopy>,
@@ -298,12 +312,7 @@ impl AppState {
             tracing::warn!(path = %parcels_path.display(), "no registry copy: lot numbers, road addresses, places and regions are not answered");
         }
         let deals_path = dir.join(&contract.serving_files.deals);
-        let deals = copy.beside();
-        if deals_path.exists() {
-            deals.serve(&deals_path, &[&contract.deals.table])?;
-        } else {
-            tracing::warn!(path = %deals_path.display(), "no factory deals: none are answered");
-        }
+        let deals = beside(&copy, &deals_path, &[&contract.deals.table])?;
         let deal_years_dir = dir.join(&contract.serving_files.deals_by_year);
         let deal_years = copy.beside();
         let placed_table = contract.deals_by_year.placed.table.into();
@@ -316,12 +325,9 @@ impl AppState {
             tracing::warn!(path = %deal_years_dir.display(), "no deals by year: none are answered");
         }
         let nearby_path = dir.join(&contract.serving_files.nearby);
-        let nearby = copy.beside();
-        if nearby_path.exists() {
-            nearby.serve(&nearby_path, &contract.nearby.tables())?;
-        } else {
-            tracing::warn!(path = %nearby_path.display(), "no facilities: what is near a parcel is not answered");
-        }
+        let nearby = beside(&copy, &nearby_path, &contract.nearby.tables())?;
+        let points_path = dir.join(&contract.serving_files.factory_points);
+        let factory_points = beside(&copy, &points_path, &contract.factory_points.tables())?;
         let connections: ConnectionsContract = serde_json::from_str(CONNECTIONS_CONTRACT)
             .context("config/r2-connections.contract.json has no parcel gateway")?;
         let gateway = connections.parcel_by_pnu_gateway;
@@ -338,11 +344,13 @@ impl AppState {
             deals,
             deal_years,
             nearby,
+            factory_points,
             copy_tables,
             first_copy: parcels_path.into(),
             first_deals: deals_path.into(),
             first_deal_years: deal_years_dir.into(),
             first_nearby: nearby_path.into(),
+            first_factory_points: points_path.into(),
             release: settings.release.as_deref().map(Into::into),
             parcel_table: contract.parcels.table.into(),
             road_kind: contract.roads.kind.into(),
@@ -354,6 +362,8 @@ impl AppState {
             placed_table,
             mapped_table,
             nearby_tables: Arc::new(contract.nearby),
+            factory_point_tables: Arc::new(contract.factory_points),
+            industries: Arc::new(industry_codes()?),
             parcel_unit: contract.parcels.unit.into(),
             parcel_status: contract.parcels.status.into(),
             places: Arc::new(contract.places),
@@ -379,9 +389,9 @@ impl AppState {
         self.copy.serve(path, &tables)
     }
 
-    /// Where newer copies come from: the registry's of the settings' 시도, the deals', the deals' by year and
-    /// the facilities' of every one; `None` when the settings name no work store.
-    fn copy_sources(&self, settings: &DataApiSettings) -> Option<[copy::Source; 4]> {
+    /// Where newer copies come from: the registry's of the settings' 시도, the deals', the deals' by year,
+    /// the facilities' and the factory points' of every one; `None` when the settings name no work store.
+    fn copy_sources(&self, settings: &DataApiSettings) -> Option<[copy::Source; 5]> {
         let mut scope = settings.sido.clone();
         scope.sort();
         scope.dedup();
@@ -413,8 +423,24 @@ impl AppState {
             first: self.first_nearby.to_path_buf(),
             ..deals.clone()
         };
-        Some([registry, deals, deal_years, nearby])
+        let factory_points = copy::Source {
+            kind: FACTORY_POINTS,
+            first: self.first_factory_points.to_path_buf(),
+            ..deals.clone()
+        };
+        Some([registry, deals, deal_years, nearby, factory_points])
     }
+}
+
+/// The file at `path` with its `tables`, served beside `copy`; empty when its lane has written none yet.
+fn beside(copy: &copy::Copy, path: &Path, tables: &[&str]) -> anyhow::Result<copy::Copy> {
+    let file = copy.beside();
+    if path.exists() {
+        file.serve(path, tables)?;
+    } else {
+        tracing::warn!(path = %path.display(), "no such file yet: nothing is answered from it");
+    }
+    Ok(file)
 }
 
 /// Answers "unchanged" to who holds this release's answer from the copies in service, reading none of them.
@@ -440,6 +466,12 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/deals/regions", get(deal_map::deal_regions))
         .route("/v1/deals/cells/14/{x}/{y}", get(deal_map::deal_cell))
         .route("/v1/factory-deals", get(factory_deals::factory_deals))
+        .route("/v1/factories/points", get(factory_points::factory_points))
+        .route("/v1/industries", get(factory_points::industries))
+        .route(
+            "/v1/industries/regions",
+            get(factory_points::industry_regions),
+        )
         .route("/v1/queryables", get(queryables::queryables))
         .route("/v1/regions", get(regions::regions))
         .route("/v1/regions:lookup", get(regions::region_lookup))
@@ -481,6 +513,9 @@ pub fn router(state: AppState) -> Router {
         deal_map::deal_regions,
         deal_map::deal_cell,
         factory_deals::factory_deals,
+        factory_points::factory_points,
+        factory_points::industries,
+        factory_points::industry_regions,
         queryables::queryables,
         regions::regions,
         regions::region_lookup
@@ -521,6 +556,13 @@ pub fn router(state: AppState) -> Router {
         RegionChoice,
         DealYear,
         FactoryDeal,
+        FactoryPoints,
+        Industry,
+        IndustriesResponse,
+        PopularIndustry,
+        IndustryDivision,
+        IndustryRegionsResponse,
+        IndustryRegion,
         RegionsResponse,
         RegionLookupResponse,
         FoundRegion,
@@ -547,7 +589,9 @@ pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the data API listens");
-    if let Some([registry, deals, deal_years, nearby]) = state.copy_sources(settings) {
+    if let Some([registry, deals, deal_years, nearby, factory_points]) =
+        state.copy_sources(settings)
+    {
         tokio::spawn(copy::follow(
             state.copy.clone(),
             registry,
@@ -567,6 +611,15 @@ pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
             state.nearby.clone(),
             nearby,
             state.nearby_tables.tables().map(str::to_owned).to_vec(),
+        ));
+        tokio::spawn(copy::follow(
+            state.factory_points.clone(),
+            factory_points,
+            state
+                .factory_point_tables
+                .tables()
+                .map(str::to_owned)
+                .to_vec(),
         ));
     }
     axum::serve(listener, router(state))

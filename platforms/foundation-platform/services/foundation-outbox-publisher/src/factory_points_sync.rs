@@ -1,0 +1,291 @@
+//! The factory points' file (`sync-factory-points`): every registered factory as a point of its parcel with the industry
+//! it reports, nationwide, a `DuckDB` file of its own in the work store, which the data API answers
+//! `GET /v1/factories/points` and `GET /v1/industries/regions` from.
+//!
+//! Anyone may read what it holds: no company's name, and a size band, not a number of workers. A run writes it when a
+//! table it is written from moved or a code change asks it whole (`factory_points_sync.sql`).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{ensure, Context as _};
+use foundation_outbox::object_storage::FACTORY_POINTS;
+use foundation_publisher_core::code_change;
+use foundation_publisher_silver::duckdb::Connection;
+use foundation_publisher_silver::duckdb_parquet_stage::{
+    table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
+};
+use foundation_publisher_silver::industry_codes::industry_codes;
+use foundation_shared_kernel::settings;
+use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::{
+    gold_versions_support::contract as table_contract,
+    search_name_index_sync::{
+        beside_the_last, copy_pin, index_contract, serving_store, IndexContract, WORK_ENV,
+    },
+};
+
+const POINTS_SQL: &str = include_str!("factory_points_sync.sql");
+
+/// What the file's record says about it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct PointsAbout {
+    /// The points it holds.
+    pub points: usize,
+    /// The registered factories it is written from.
+    factories: usize,
+    /// Those of them no industry of the table is reported for, and those at no point.
+    unknown_industry: usize,
+    unplaced: usize,
+    /// The snapshots it is written from, by table.
+    heads: BTreeMap<String, i64>,
+}
+
+/// The tables it is written from.
+fn inputs(contract: &IndexContract) -> [&str; 4] {
+    [
+        &contract.factory_points.factories,
+        &contract.factory_points.parcels,
+        &contract.parcels.markers,
+        &contract.regions.codes,
+    ]
+}
+
+/// Writes the file when it is behind its tables.
+///
+/// # Errors
+/// A setting is missing, the lakehouse or the work store refuses, or the file would hold no point or fewer factories
+/// than the last one allows.
+pub async fn run() -> anyhow::Result<()> {
+    let contract = index_contract()?;
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let mut heads = BTreeMap::new();
+    for table in inputs(&contract) {
+        heads.insert(
+            table.to_owned(),
+            copy_pin(&catalog, table, "factory points").await?,
+        );
+    }
+    let store = serving_store::<PointsAbout>(&[], FACTORY_POINTS).await?;
+    let last = store.record().await?;
+    if !code_change::whole(code_change::rebuild()?.as_deref())
+        && last.as_ref().is_some_and(|last| last.about.heads == heads)
+    {
+        println!("factory-points {}", json!({"heads": heads, "copy": null}));
+        foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"heads": heads})));
+        return Ok(());
+    }
+    let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
+    let path = work.join(&contract.serving_files.factory_points);
+    let about = {
+        let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
+        let connection = duck.connection();
+        let pinned = |table: &str| -> anyhow::Result<String> {
+            let head = heads
+                .get(table)
+                .with_context(|| format!("{table} is not pinned"))?;
+            let at = table_at(table, lakehouse_infrastructure::SnapshotPin::head(*head))?;
+            with_contract_columns(connection, table_contract(table)?, &at)
+        };
+        write_file(connection, &contract, &pinned, heads.clone(), &path)?
+    };
+    let beside = beside_the_last(&[(
+        "factories",
+        contract.factory_points.factories.as_str(),
+        about.factories,
+        last.as_ref().map(|last| last.about.factories),
+    )])?;
+    let key = store.publish(&path, about.clone(), last.as_ref()).await?;
+    let summary = json!({"about": about, "beside_the_last": beside, "copy": key});
+    println!("factory-points {summary}");
+    foundation_publisher_core::pipes::outcome("changed", Some(&summary));
+    Ok(())
+}
+
+/// The file at `path`, each of [`inputs`] read through the reference `source` gives, `heads` their snapshots.
+///
+/// # Errors
+/// An input is not of its contract's shape, or no factory stands at a point.
+pub fn write_file(
+    connection: &Connection,
+    contract: &IndexContract,
+    source: &dyn Fn(&str) -> anyhow::Result<String>,
+    heads: BTreeMap<String, i64>,
+    path: &Path,
+) -> anyhow::Result<PointsAbout> {
+    let copy = &contract.factory_points;
+    let current = |table: &str, columns: &str, filter: &str| -> anyhow::Result<String> {
+        Ok(table_contract(table)?
+            .current_rows_sql_template()
+            .with_context(|| format!("{table} keeps no versions per key"))?
+            .replace(CURRENT_ROWS_COLUMNS, columns)
+            .replace(CURRENT_ROWS_SOURCE, &source(table)?)
+            .replace(CURRENT_ROWS_FILTER, filter))
+    };
+    let known = industry_codes()?
+        .of_length(5)
+        .map(|(code, _)| format!("('{code}')"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let _ = std::fs::remove_file(path);
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE point_industries AS SELECT * FROM (VALUES {known}) AS t(code); \
+         CREATE OR REPLACE TEMP TABLE point_codes AS \
+           WITH moved AS (SELECT code, current_code FROM {codes} WHERE status = '{in_force}') \
+           SELECT * FROM moved UNION SELECT current_code, current_code FROM moved; \
+         ATTACH '{path}' AS points_file;",
+        codes = source(&contract.regions.codes)?,
+        in_force = contract.regions.current_status,
+        path = path.to_string_lossy().replace('\'', "''"),
+    ))?;
+    let sql = [
+        (
+            "@factories@",
+            current(
+                &copy.factories,
+                "place_id, legal_dong_code, in_complex, factory_count, worker_count, industry_codes_json",
+                "TRUE",
+            )?,
+        ),
+        ("@parcels@", current(&copy.parcels, "pnu, place_id", "TRUE")?),
+        (
+            "@points@",
+            current(
+                &contract.parcels.markers,
+                "pnu, marker_lat, marker_lon",
+                "pnu IN (SELECT held FROM point_held)",
+            )?,
+        ),
+        ("@points_table@", copy.points_table.clone()),
+        ("@regions_table@", copy.regions_table.clone()),
+    ]
+    .iter()
+    .fold(POINTS_SQL.to_owned(), |sql, (name, value)| {
+        sql.replace(name, value)
+    });
+    connection
+        .execute_batch(&sql)
+        .context("the factory points were not written")?;
+    let counted: [i64; 4] = connection.query_row(
+        &format!(
+            "SELECT (SELECT count(*) FROM points_file.{}), coalesce(sum(factory_count), 0)::BIGINT, \
+               coalesce(sum(factory_count) FILTER (len(industries) = 0), 0)::BIGINT, \
+               coalesce(sum(factory_count) FILTER (pnu IS NULL), 0)::BIGINT FROM point_factories",
+            copy.points_table
+        ),
+        [],
+        |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?]),
+    )?;
+    connection.execute_batch(
+        "DETACH points_file; DROP TABLE point_factories; DROP TABLE point_held; DROP TABLE point_parcels;",
+    )?;
+    ensure!(counted[0] > 0, "no registered factory stands at a point");
+    let [points, factories, unknown_industry, unplaced] = counted.map(usize::try_from);
+    Ok(PointsAbout {
+        points: points?,
+        factories: factories?,
+        unknown_industry: unknown_industry?,
+        unplaced: unplaced?,
+        heads,
+    })
+}
+
+#[cfg(test)]
+pub mod tests {
+    use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
+
+    use super::*;
+
+    /// Each of the file's inputs, empty, in `connection`, and the name it is read by.
+    pub fn empty_inputs(
+        connection: &Connection,
+        contract: &IndexContract,
+    ) -> anyhow::Result<BTreeMap<String, String>> {
+        inputs(contract)
+            .into_iter()
+            .map(|table| {
+                let name = format!("points_{}", table.replace('.', "_"));
+                create_contract_table(connection, table_contract(table)?, &name)?;
+                Ok((table.to_owned(), name))
+            })
+            .collect()
+    }
+
+    /// `rows` of the file, as one text a row.
+    fn rows(path: &Path, sql: &str) -> anyhow::Result<Vec<String>> {
+        Ok(Connection::open(path)?
+            .prepare(sql)?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?)
+    }
+
+    #[test]
+    fn a_factory_is_a_point_of_its_parcel_under_each_industry_it_reports() -> anyhow::Result<()> {
+        let contract = index_contract()?;
+        let connection = Connection::open_in_memory()?;
+        let names = empty_inputs(&connection, &contract)?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("points.duckdb");
+        let source = |table: &str| Ok(names[table].clone());
+        let write = || write_file(&connection, &contract, &source, BTreeMap::new(), &path);
+        assert!(write().is_err(), "a file without a point");
+        // 9999920100 became 9999910100: p2's marker stands under the number it was drawn with. p3 has none.
+        connection.execute_batch(&format!(
+            "INSERT INTO {parcels} BY NAME SELECT *, 1 AS version_seq FROM (VALUES \
+               ('9999910100100010000', 'p1'), ('9999910100100020000', 'p2'), ('9999910100100030000', 'p3')) \
+               AS t(pnu, place_id); \
+             INSERT INTO {markers} BY NAME SELECT *, 36.1235 AS marker_lat, 1 AS version_seq FROM (VALUES \
+               ('9999910100100010000', 127.1231), ('9999920100100020000', 127.1232), \
+               ('9999910100100090000', 127.1239)) AS t(pnu, marker_lon); \
+             INSERT INTO {codes} BY NAME SELECT * FROM (VALUES ('9999920100', '9999910100', 'current')) \
+               AS t(code, current_code, status); \
+             INSERT INTO {factories} BY NAME SELECT *, 1 AS version_seq FROM (VALUES \
+               ('a', 'p1', '9999910100', true, 1, '[\"25922\"]', 9), \
+               ('b', 'p1', '9999910100', true, 2, '[\"25922\"]', 3), \
+               ('c', 'p2', '9999910100', false, 1, '[\"25922\",\"29293\"]', 300), \
+               ('d', 'p1', '9999910100', true, 1, '[\"41999\"]', NULL), \
+               ('e', 'p3', '9999910100', false, 1, '[\"29293\"]', 10), \
+               ('f', NULL, '9999900000', false, 1, '[]', NULL), \
+               ('g', NULL, NULL, false, 1, '[]', NULL)) \
+               AS t(factory_id, place_id, legal_dong_code, in_complex, factory_count, industry_codes_json, worker_count);",
+            parcels = names[&contract.factory_points.parcels],
+            markers = names[&contract.parcels.markers],
+            codes = names[&contract.regions.codes],
+            factories = names[&contract.factory_points.factories],
+        ))?;
+        let about = write()?;
+        assert_eq!(
+            (
+                about.points,
+                about.factories,
+                about.unknown_industry,
+                about.unplaced
+            ),
+            (4, 8, 3, 3)
+        );
+        assert_eq!(
+            rows(
+                &path,
+                "SELECT concat_ws(' ', coalesce(industry, '-'), pnu, lon, size, in_complex, factories) FROM factory_points"
+            )?,
+            [
+                // A code the table does not hold is no industry.
+                "- 9999910100100010000 127.1231 0 true 1",
+                "25922 9999910100100010000 127.1231 1 true 3",
+                "25922 9999910100100020000 127.1232 4 false 1",
+                "29293 9999910100100020000 127.1232 4 false 1",
+            ]
+        );
+        assert_eq!(
+            rows(
+                &path,
+                "SELECT concat_ws(' ', coalesce(code, '-'), unknown_industry, unplaced) FROM factory_regions"
+            )?,
+            ["9999900000 1 1", "9999910100 1 1", "- 1 1"]
+        );
+        Ok(())
+    }
+}

@@ -121,6 +121,7 @@ customProperties:
       - "silver.commercial_district"
       - "silver.court_auction_item"
       - "silver.court_auction_sale_result"
+      - "silver.employment_insurance_workplace"
       - "silver.onbid_real_estate_item"
       - "silver.parcel_lineage"
       - "silver.port"

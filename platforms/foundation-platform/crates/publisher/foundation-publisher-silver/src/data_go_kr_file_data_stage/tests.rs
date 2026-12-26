@@ -933,6 +933,8 @@ fn an_insurance_edition_reads_its_three_members_as_one_file() -> anyhow::Result<
                 "사업장관리번호" => "99999999990",
                 "고용보험 상시근로자수" => "12",
                 "고용보험 업종코드(제11차)" => code,
+                // Filled, as in the file: a joined row is told from one of the untitled column by its last cell.
+                "고용보험 업종명(제11차)" => "가상업",
                 _ => "",
             })
             .collect::<Vec<_>>()

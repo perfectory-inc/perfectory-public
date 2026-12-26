@@ -3,7 +3,7 @@
 //! for the regions, which the lane read from that same engine.
 //!
 //! The deals' and the facilities' files are their own lanes' (`factory_deals_sync`, `deals_sync`,
-//! `nearby_facilities_sync`); a task starts without one until its lane's first run.
+//! `nearby_facilities_sync`, `factory_points_sync`); a task starts without one until its lane's first run.
 //!
 //! It takes the lane's files and writes none, and reads nothing of the lakehouse. A scope with no file yet (a new one)
 //! is answered from the one written last under another, until the lane's first run writes its own, and an engine
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{ensure, Context as _};
 use foundation_outbox::object_storage::{
     names_snapshot, settle_parts, write_record, ServingFileKind, DEAL_COPY, DEAL_YEARS,
-    NEARBY_COPY, PARCEL_COPY,
+    FACTORY_POINTS, NEARBY_COPY, PARCEL_COPY,
 };
 use foundation_shared_kernel::settings;
 use hmac::{Hmac, Mac as _};
@@ -26,6 +26,7 @@ use sha2::Sha256;
 use crate::{
     deals_sync::YearAbout,
     factory_deals_sync::DealsAbout,
+    factory_points_sync::PointsAbout,
     nearby_facilities_sync::NearbyAbout,
     search_name_index_sync::{
         index_contract, run_scope, serving_store, CopyAbout, NamesAbout, ENGINE_IMAGE_ENV, KEY_ENV,
@@ -96,6 +97,7 @@ pub async fn run() -> anyhow::Result<()> {
     let deals = take_file::<DealsAbout>(DEAL_COPY, &dir.join(&files.deals)).await?;
     let deals_by_year = take_deals(&dir.join(&files.deals_by_year)).await?;
     let nearby = take_file::<NearbyAbout>(NEARBY_COPY, &dir.join(&files.nearby)).await?;
+    let points = take_file::<PointsAbout>(FACTORY_POINTS, &dir.join(&files.factory_points)).await?;
 
     let kind = names_snapshot(&settings::required(ENGINE_IMAGE_ENV)?)?;
     let snapshots = serving_store::<NamesAbout>(&scope, kind).await?;
@@ -120,7 +122,8 @@ pub async fn run() -> anyhow::Result<()> {
     println!(
         "search-serving {}",
         json!({"copy": copy.key, "parcels": copy.about.parcels, "snapshot": names.key, "names": names.about.names, "scope": scope,
-               "deals": deals.map(|deals| deals.deals), "deals_by_year": deals_by_year, "nearby": nearby.map(|nearby| nearby.rows)})
+               "deals": deals.map(|deals| deals.deals), "deals_by_year": deals_by_year, "nearby": nearby.map(|nearby| nearby.rows),
+               "factory_points": points.map(|points| points.points)})
     );
     Ok(())
 }

@@ -45,6 +45,7 @@ export const PLACE_SOURCE_LABEL: Record<string, string> = {
   "silver.court_auction_item": "법원경매 물건",
   "silver.court_auction_sale_result": "법원경매 매각 결과",
   "silver.elevator_installation": "승강기",
+  "silver.employment_insurance_workplace": "고용·산재보험 사업장",
   "silver.knowledge_industry_center": "지식산업센터",
   "silver.onbid_real_estate_item": "공매 물건",
   "silver.port": "항만",

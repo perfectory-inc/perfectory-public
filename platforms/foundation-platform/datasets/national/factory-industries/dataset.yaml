@@ -1,0 +1,31 @@
+# 등록공장마다 신고된 업종. 등록부에는 업종이 없어, 고용·산재보험에 신고한 같은 회사의 것을 붙인다.
+table: gold.factory_industry
+key: [factory_id]
+split: whole
+reads:
+  factories:
+    table: silver.registered_factory
+    columns: [company_name, complex_name, factory_address_raw, pnu]
+  # 공장이 선 필지의 장소 번호.
+  place_ids:
+    table: gold.parcel_factory
+    columns: [pnu, place_id]
+  workplaces:
+    table: silver.employment_insurance_workplace
+    columns:
+      - company_name
+      - workplace_address_raw
+      - industry_code
+      - employment_worker_count
+      - accident_worker_count
+      - business_first_line
+      - source_line_number
+      - pnu
+  dongs:
+    table: silver.legal_dong_code
+    columns: [region_cd, full_name, status]
+  # 옛 코드마다 지금 쓰는 코드 하나.
+  dong_moves:
+    table: silver.legal_dong_code_current
+    columns: [code, current_code]
+sql: document.sql

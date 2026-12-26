@@ -5,10 +5,10 @@ kind: "DataContract"
 id: "silver.employment_insurance_workplace"
 name: "고용·산재보험 가입 사업장"
 version: "1.0.0"
-status: "draft"
+status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "근로복지공단 고용·산재보험 가입 현황(15002150), 판마다 사업장 한 곳이 한 행. 한국표준산업분류 11차 업종과 상시근로자수가 있다. 사업장주소를 address_pnu 로 PNU 에 잇는다. 판을 통째로 쌓고 읽는 쪽은 가장 새 기준일을 읽는다. 사업자등록번호와 사업장관리번호는 두지 않고, 같은 사업자의 행끼리만 알 수 있게 한다. 읽는 소비자가 아직 없어 contract_only 다."
+  purpose: "근로복지공단 고용·산재보험 가입 현황(15002150), 판마다 사업장 한 곳이 한 행. 한국표준산업분류 11차 업종과 상시근로자수가 있다. 사업장주소를 address_pnu 로 PNU 에 잇는다. 판을 통째로 쌓고 읽는 쪽은 가장 새 기준일을 읽는다. 사업자등록번호와 사업장관리번호는 두지 않고, 같은 사업자의 행끼리만 알 수 있게 한다."
 team:
   name: "foundation-platform"
 servers:
@@ -110,7 +110,7 @@ customProperties:
   - property: "pipelineGraphNode"
     value: "silver-employment-insurance-workplace"
   - property: "declaredStatus"
-    value: "contract_only"
+    value: "implemented"
   - property: "servingRole"
     value: "Canonical"
   - property: "physicalFormat"

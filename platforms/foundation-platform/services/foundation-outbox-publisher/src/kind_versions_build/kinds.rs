@@ -238,6 +238,16 @@ pub(crate) const SEARCH_NAME_BUILD: KindBuild = KindBuild {
     partitioning: Partitioning::Folder("national/search-names"),
 };
 
+/// The industry each registered factory reports: one partition, keyed by the factory. The factories' map file reads
+/// its current rows; nothing is replaced, so no takeover compares it.
+pub(crate) const FACTORY_INDUSTRY_BUILD: KindBuild = KindBuild {
+    table: "gold.factory_industry",
+    lane: Serves::Table("gold.factory_industry"),
+    replaced: "gold.factory_industry",
+    job: "build-factory-industry-versions",
+    partitioning: Partitioning::Folder("national/factory-industries"),
+};
+
 /// The parcels' marker points, of the same rows as the served parcel boundaries. It is a table and
 /// a lane of its own, so building it writes nothing the boundaries' readers follow.
 pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
@@ -252,7 +262,7 @@ pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
 };
 
 /// Every lane the driver builds, by its command (`describe-checks` answers for them).
-pub(crate) const KIND_BUILDS: [&KindBuild; 21] = [
+pub(crate) const KIND_BUILDS: [&KindBuild; 22] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
@@ -273,5 +283,6 @@ pub(crate) const KIND_BUILDS: [&KindBuild; 21] = [
     &ADMINISTRATIVE_BOUNDARY_BUILD,
     &COMPLEX_BOUNDARY_BUILD,
     &SEARCH_NAME_BUILD,
+    &FACTORY_INDUSTRY_BUILD,
     &PARCEL_MARKER_BUILD,
 ];

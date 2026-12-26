@@ -78,6 +78,8 @@ LANE_COMMANDS = {
     "sync-deals": {},
     # The facilities' file reads its tables through the catalog and writes the work store: no database work.
     "sync-nearby-facilities": {},
+    # The factory points' file reads its tables through the catalog and writes the work store: no database work.
+    "sync-factory-points": {},
     "reconcile-media": {},
     # The customer photo copy lists and copies objects, R2 to S3: no database work.
     "copy-customer-photos": {},

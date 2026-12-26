@@ -81,6 +81,7 @@ use foundation_publisher_by_pnu::by_pnu_serving_state;
 use foundation_publisher_core::by_pnu_gateway_contract;
 mod by_pnu_bake_lane;
 mod factory_deals_sync;
+mod factory_points_sync;
 mod gold_documents_check;
 mod gold_versions_change_set;
 mod gold_versions_commit;
@@ -300,6 +301,8 @@ enum Command {
     SyncDeals,
     #[command(name = "sync-nearby-facilities")]
     SyncNearbyFacilities,
+    #[command(name = "sync-factory-points")]
+    SyncFactoryPoints,
     #[command(name = "init-search-serving")]
     InitSearchServing,
     #[command(name = "build-unit-official-price-versions")]
@@ -680,6 +683,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::SyncFactoryDeals => Box::pin(factory_deals_sync::run()),
         Command::SyncDeals => Box::pin(deals_sync::run()),
         Command::SyncNearbyFacilities => Box::pin(nearby_facilities_sync::run()),
+        Command::SyncFactoryPoints => Box::pin(factory_points_sync::run()),
         Command::InitSearchServing => Box::pin(search_serving_init::run()),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())

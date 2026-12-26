@@ -1,0 +1,160 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "factory-industry",
+  "aws_jobs": [
+    {
+      "id": "gold_factory_industry_versions_build",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The industry each registered factory reports (publisher build-factory-industry-versions through run-gold-versions): gold.factory_industry, one row a company at a place. The register names no industry, so a factory takes the one its company reports to the employment and accident insurance at the same parcel or road number, or in the same 시군구 when the name there is one business's and is one business's in the country or shares the 읍면동 or road; industry_basis says which, and a factory no workplace is found for has none. DuckDB inside the publisher builds the whole table in one pass and appends the factories whose digest moved and a removal marker for one that left, one commit.",
+      "pipeline_graph_edges": [
+        "silver-registered-factory-to-gold-factory-industry",
+        "gold-parcel-factory-to-gold-factory-industry",
+        "silver-employment-insurance-workplace-to-gold-factory-industry",
+        "silver-legal-dong-code-to-gold-factory-industry",
+        "silver-legal-dong-code-current-to-gold-factory-industry"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
+      }
+    },
+    {
+      "id": "factory_points_sync",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The registered factories as points, for GET /v1/factories/points and GET /v1/industries/regions: the publisher's sync-factory-points writes how many factories of each reported industry and size band stand on each parcel, at its marker point, and how many of each 법정동 report no industry or stand at no point, into one DuckDB file in the work store when one of its tables moved; the data API's running tasks take it by themselves.",
+      "pipeline_graph_edges": [
+        "gold-factory-industry-to-factory-point-file",
+        "gold-parcel-factory-to-factory-point-file",
+        "gold-parcel-marker-to-factory-point-file",
+        "silver-legal-dong-code-current-to-factory-point-file"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "gold-factory-industry",
+      "type": "gold_table",
+      "title": "공장의 신고된 업종(판을 쌓는 표)",
+      "description": "등록공장(한 자리의 한 회사)마다 고용·산재보험에 신고된 표준산업분류 11차 업종과 상시근로자수 한 줄. 이름이 같은 남남을 붙이지 않도록 같은 자리이거나, 그 시군구에 사업자가 하나뿐인 이름만 붙이고 무엇으로 붙였는지 함께 적는다. 생산품으로 짐작하지 않는다. 필지를 못 찾은 공장도 시군구까지 적어, 지도에 놓지 못한 수를 셀 수 있다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/datasets/national/factory-industries/document.sql",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "factory-point-file",
+      "type": "serving_surface",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "title": "공장 점 파일(데이터 API)",
+      "description": "등록공장을 필지의 점으로 모은 DuckDB 파일 하나. 필지·업종·크기 묶음마다 몇 곳인지, 법정동마다 업종을 모르는 공장과 지도에 놓지 못한 공장이 몇 곳인지. 회사 이름과 사람 수는 없다.",
+      "evidence_refs": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/factory_points_sync.rs",
+        "platforms/foundation-platform/services/foundation-data-api/src/factory_points.rs"
+      ],
+      "surface_kind": "api"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-registered-factory",
+      "to": "gold-factory-industry",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/national/factory-industries/document.sql"
+      ],
+      "description": "공장의 이름, 주소, 필지, 단지 이름. 가장 새 판의 줄만 읽는다."
+    },
+    {
+      "from": "gold-parcel-factory",
+      "to": "gold-factory-industry",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/national/factory-industries/document.sql"
+      ],
+      "description": "공장이 선 필지의 장소 번호."
+    },
+    {
+      "from": "silver-employment-insurance-workplace",
+      "to": "gold-factory-industry",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/national/factory-industries/document.sql"
+      ],
+      "description": "신고된 업종과 상시근로자수. 가장 새 판의 줄만 읽는다."
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "gold-factory-industry",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/national/factory-industries/document.sql"
+      ],
+      "description": "필지를 못 찾은 줄의 주소에서 시군구를 읽는다."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "gold-factory-industry",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/national/factory-industries/document.sql"
+      ],
+      "description": "옛 법정동 코드를 지금 쓰는 코드로 바꾼다."
+    },
+    {
+      "from": "gold-factory-industry",
+      "to": "factory-point-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/factory_points_sync.rs"
+      ],
+      "description": "공장마다의 신고된 업종, 사람 수, 단지 안인지. 회사 이름은 싣지 않고 사람 수는 네 묶음으로만 싣는다."
+    },
+    {
+      "from": "gold-parcel-factory",
+      "to": "factory-point-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/factory_points_sync.rs"
+      ],
+      "description": "장소 번호가 지금 가리키는 필지 번호."
+    },
+    {
+      "from": "gold-parcel-marker",
+      "to": "factory-point-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/factory_points_sync.rs"
+      ],
+      "description": "필지의 점."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "factory-point-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/factory_points_sync.rs"
+      ],
+      "description": "옛 법정동 코드로 적힌 점을 지금 쓰는 코드로 잇는다."
+    }
+  ]
+}

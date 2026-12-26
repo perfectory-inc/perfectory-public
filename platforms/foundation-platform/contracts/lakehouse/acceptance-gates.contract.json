@@ -117,6 +117,7 @@
         "tables": [
           "gold.administrative_boundary",
           "gold.building_profile",
+          "gold.factory_industry",
           "gold.industrial_complex_boundary",
           "gold.industrial_complex_profile",
           "gold.parcel_boundary",
@@ -177,6 +178,7 @@
         "tables": [
           "gold.administrative_boundary",
           "gold.building_profile",
+          "gold.factory_industry",
           "gold.industrial_complex_boundary",
           "gold.industrial_complex_profile",
           "gold.parcel_boundary",

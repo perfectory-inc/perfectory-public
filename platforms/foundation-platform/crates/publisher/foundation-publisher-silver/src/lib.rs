@@ -111,6 +111,7 @@ pub mod dataset_object;
 /// A dataset folder (`dataset.yaml` and its SQL) as a stage of the parcel kinds' driver.
 pub mod dataset_stage;
 pub mod dataset_whole;
+pub mod industry_codes;
 pub mod intelligence_documents_stage;
 /// The build of one 시도 in parts held by their rows, for every such kind.
 pub mod kind_versions_parts;

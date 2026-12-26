@@ -39,12 +39,13 @@ const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
 /// pass. The industrial-complex catalog: 1,442 rows, about 0.6 MB (2026-11-22). The served
 /// administrative boundaries: one row per 읍면동, about 3,600. The served
 /// complex boundaries: one row per complex, about 1,300 (addendum 6). The names text search serves:
-/// a few hundred thousand, built whole.
+/// a few hundred thousand, built whole. The factories' industries: one row a factory, about 220,000.
 const UNPARTITIONED: &[&str] = &[
     "gold.complex_catalog",
     "gold.administrative_boundary_served",
     "gold.industrial_complex_boundary_served",
     "gold.search_name",
+    "gold.factory_industry",
 ];
 /// The digest of a row's content a commit diffs by: a key is appended when it moved.
 pub const GOLD_VERSIONS_DIGEST_COLUMN: &str = "row_digest";
@@ -243,7 +244,8 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
 /// that one reader; the release's numbers are read by the parcel lane's index bake alone. The industrial-complex catalog is read whole by the canonical load and the
 /// profile and edge exports. The served administrative and
 /// complex boundaries are read by their tile bakes and the map-edit fold lane. The search names are read by the search index's sync alone. The places' filter
-/// attributes are read by the place list and count, and the parcels' marker points by the listings' map.
+/// attributes are read by the place list and count, the parcels' marker points by the listings' map, and the
+/// factories' industries by their file's sync.
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED,
     &crate::parcel_panel::GOLD_PARCEL_PANEL,
@@ -257,6 +259,7 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_ADMINISTRATIVE_BOUNDARY_SERVED,
     &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED,
     &crate::search_name::GOLD_SEARCH_NAME,
+    &crate::factory_industry::GOLD_FACTORY_INDUSTRY,
     &crate::parcel_marker::GOLD_PARCEL_MARKER,
 ];
 
