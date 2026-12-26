@@ -8,7 +8,9 @@
 //!   are the rule over their rows in the current table and in those files, which is the rule over
 //!   their whole history (every older version is outranked by a current row or by a removal). The
 //!   current table drops those keys' rows and takes the new ones.
-//! - Its first build, or a commit it missed: every key, from the parent's rows at the head, one part
+//! - A published candidate, or commits it missed that only appended: the same, their rows read from
+//!   the files their batches name (`duckdb_parquet_stage::appended_rows`).
+//! - Its first build, or any other commit it missed: every key, from the parent's rows at the head, one part
 //!   of the key at a time when they are too many to rank at once (as `kind_versions_stage::regional` chooses the 용도지역 rows: the rule over
 //!   a whole table spilled past its ceiling), then the same replacement. The history is read from
 //!   the lakehouse once, onto the stage's disk split by the first part; each part is split again
@@ -25,11 +27,11 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
-use foundation_publisher_core::lakehouse_data_commit::CurrentRows;
+use foundation_publisher_core::lakehouse_data_commit::{Appended, CurrentRows};
 use lakehouse_domain::{ComputedCurrentTable, LakehouseCurrentRowLatest, LakehouseTableContract};
 
 use crate::duckdb_parquet_stage::{
-    in_any_order, table_at, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
+    appended_rows, in_any_order, table_at, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
 };
 
 /// The leading characters of the key's first column a first build splits a history too large to rank
@@ -56,13 +58,13 @@ impl CurrentRows for DuckDbCurrentRows {
         parent: &LakehouseTableContract,
         current: &LakehouseTableContract,
         head: i64,
-        appended: Option<&[PathBuf]>,
+        appended: Option<&Appended>,
         history_bytes: Option<u64>,
     ) -> anyhow::Result<()> {
         let (parent, current) = (*parent, *current);
-        let appended = appended.map(<[PathBuf]>::to_vec);
+        let appended = appended.cloned();
         tokio::task::spawn_blocking(move || {
-            follow(&parent, &current, head, appended.as_deref(), history_bytes)
+            follow(&parent, &current, head, appended.as_ref(), history_bytes)
         })
         .await?
     }
@@ -207,7 +209,7 @@ fn follow(
     parent: &LakehouseTableContract,
     current: &LakehouseTableContract,
     head: i64,
-    appended: Option<&[PathBuf]>,
+    appended: Option<&Appended>,
     history_bytes: Option<u64>,
 ) -> anyhow::Result<()> {
     let latest = parent
@@ -220,17 +222,33 @@ fn follow(
     let connection = stage.connection();
     let columns: Vec<&str> = parent.columns.iter().map(|column| column.name).collect();
     let target = format!("{LAKEHOUSE_CATALOG}.{}", current.table_name);
-    let followed = if let Some(files) = appended {
-        let files = parquet_list(files)?;
+    let projection = columns.join(", ");
+    let added = match appended {
+        Some(Appended::Files(files)) => Some(format!("read_parquet({})", parquet_list(files)?)),
+        Some(Appended::Commits { batches, rows }) => {
+            let head = lakehouse_infrastructure::SnapshotPin::head(head);
+            let added = appended_rows(parent.table_name.as_str(), head, batches)?;
+            connection.execute_batch(&format!(
+                "CREATE TEMP TABLE foundation_appended AS SELECT {projection} FROM {added};"
+            ))?;
+            let read: i64 =
+                connection.query_row("SELECT count(*) FROM foundation_appended", [], |row| {
+                    row.get(0)
+                })?;
+            // Fewer when a compaction since took the rows into other files: every key then.
+            (u64::try_from(read)? == *rows).then(|| "foundation_appended".to_owned())
+        }
+        None => None,
+    };
+    let followed = if let Some(added) = added {
         let keys = latest.key.join(", ");
-        let projection = columns.join(", ");
         connection.execute_batch(&format!(
-                "CREATE TEMP TABLE foundation_touched AS SELECT DISTINCT {keys} FROM read_parquet({files}); \
+                "CREATE TEMP TABLE foundation_touched AS SELECT DISTINCT {keys} FROM {added}; \
                  CREATE TEMP TABLE foundation_next AS {};",
                 latest.current_rows_sql(
                     &format!(
                         "(SELECT {projection} FROM {target} WHERE ({keys}) IN (SELECT {keys} FROM foundation_touched) \
-                         UNION ALL SELECT {projection} FROM read_parquet({files}))"
+                         UNION ALL SELECT {projection} FROM {added})"
                     ),
                     &columns,
                     "TRUE"

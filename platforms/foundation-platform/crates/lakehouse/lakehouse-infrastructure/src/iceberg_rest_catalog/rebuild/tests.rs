@@ -292,7 +292,7 @@ fn main_may_have_been_compacted_but_not_appended_to_since_the_start() -> Outcome
     .err()
     .ok_or("main took rows")?;
     assert!(
-        refused.to_string().contains("after the rebuild started"),
+        refused.to_string().contains("after the branch started"),
         "{refused}"
     );
     Ok(())

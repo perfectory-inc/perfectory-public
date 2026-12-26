@@ -8,9 +8,10 @@
 //! [`IcebergRestCatalog`], built as a lane builds it, its own calls carrying the catalog session's
 //! authorization) then do to one `_smoke` table what a lane does: create it, append (once through
 //! the catalog's commit of several tables), make and remove a tag, remove a branch `main` has left
-//! behind, publish a load branch. Last, the same append with a wrong static key, which must fail: a key
-//! set beside a vending catalog wins over the vended one (iceberg-catalog-rest 0.11 `load_table`),
-//! the trap a lane's static key would set.
+//! behind, publish a load branch. The same append with a wrong static key must fail: a key set beside a
+//! vending catalog wins over the vended one (iceberg-catalog-rest 0.11 `load_table`), the trap a lane's
+//! static key would set. Last, what a lane that checks before it publishes does to two tables, one of
+//! them new: append to a branch the append itself makes, and publish both in one commit.
 //!
 //! Each printed line is one JSON check. No token, secret or credential is printed. A failed check
 //! fails the command.
@@ -27,7 +28,7 @@ use anyhow::{bail, ensure, Context};
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema};
 use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings,
+    lakehouse_catalog::{contract_table, CatalogSettings},
     lakehouse_data_commit::{
         row_account::WHOLE, AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount,
         StagedFile, Unit,
@@ -38,9 +39,11 @@ use foundation_shared_kernel::settings;
 use lakehouse_domain::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
+    TableName,
 };
 use lakehouse_infrastructure::{
-    IcebergRestCatalog, LakehouseCatalogClient, LakehouseCatalogConfig, LakehouseCatalogProvider,
+    iceberg_rest_catalog::CandidateBranches, IcebergRestCatalog, LakehouseCatalogClient,
+    LakehouseCatalogConfig, LakehouseCatalogProvider,
 };
 use parquet::arrow::{ArrowWriter, PARQUET_FIELD_ID_META_KEY};
 use serde_json::{json, Value};
@@ -198,7 +201,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let mut checks = Checks::default();
     let run_id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let staging = tempfile::tempdir()?;
-    let table = foundation_publisher_core::lakehouse_catalog::contract_table(&settings.table)?;
+    let table = contract_table(&settings.table)?;
 
     let committer = match lakehouse_rest_catalog::open(settings.vended()).await {
         Ok(catalog) => LakehouseDataCommitter::new(catalog),
@@ -212,10 +215,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         }
     };
     let created = committer
-        .create_table_if_absent_named(
-            &SMOKE,
-            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
-        )
+        .create_table_if_absent_named(&SMOKE, contract_table(&table)?)
         .await;
     checks.record(
         "create the table (or find it)",
@@ -226,7 +226,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let first = append(
         &committer,
         staging.path(),
-        foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+        contract_table(&table)?,
         &format!("t8-{run_id}-1"),
         0,
         None,
@@ -257,23 +257,13 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     .rest_catalog()
     .await?;
 
-    let tagged = rest
-        .create_tag(
-            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
-            TAG,
-            first,
-        )
-        .await;
+    let tagged = rest.create_tag(contract_table(&table)?, TAG, first).await;
     checks.record(
         "create_tag",
         tagged.is_ok(),
         json!(tagged.as_ref().map_err(ToString::to_string)),
     );
-    let refs = refs_of(
-        &rest,
-        foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
-    )
-    .await?;
+    let refs = refs_of(&rest, contract_table(&table)?).await?;
     checks.record(
         "the tag names the first snapshot",
         refs.get(TAG) == Some(&(first, "tag".to_owned())),
@@ -281,11 +271,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     );
 
     let made = rest
-        .create_branch(
-            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
-            STALE_BRANCH,
-            first,
-        )
+        .create_branch(contract_table(&table)?, STALE_BRANCH, first)
         .await;
     checks.record(
         "create_branch",
@@ -295,7 +281,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let second = append(
         &committer,
         staging.path(),
-        foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+        contract_table(&table)?,
         &format!("t8-{run_id}-2"),
         ROWS,
         Some((&rest, first)),
@@ -309,10 +295,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         bail!("failed checks: {:?}", checks.failed);
     };
     let removed = rest
-        .remove_stale_branch(
-            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
-            STALE_BRANCH,
-        )
+        .remove_stale_branch(contract_table(&table)?, STALE_BRANCH)
         .await;
     checks.record(
         "remove_stale_branch removes a branch main has left",
@@ -321,11 +304,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     );
 
     let made = rest
-        .create_branch(
-            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
-            LOAD_BRANCH,
-            second,
-        )
+        .create_branch(contract_table(&table)?, LOAD_BRANCH, second)
         .await;
     checks.record(
         "create_branch: a load branch",
@@ -333,33 +312,20 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         json!(made.as_ref().map_err(ToString::to_string)),
     );
     let published = rest
-        .publish_branch(
-            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
-            LOAD_BRANCH,
-        )
+        .publish_branch(contract_table(&table)?, LOAD_BRANCH)
         .await;
     checks.record(
         "publish_branch",
         matches!(published, Ok(head) if head == second),
         json!(published.as_ref().map_err(ToString::to_string)),
     );
-    let untagged = rest
-        .remove_tag(
-            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
-            TAG,
-            first,
-        )
-        .await;
+    let untagged = rest.remove_tag(contract_table(&table)?, TAG, first).await;
     checks.record(
         "remove_tag",
         untagged.is_ok(),
         json!(untagged.as_ref().map_err(ToString::to_string)),
     );
-    let refs = refs_of(
-        &rest,
-        foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
-    )
-    .await?;
+    let refs = refs_of(&rest, contract_table(&table)?).await?;
     checks.record(
         "main is the second snapshot and only main is left",
         refs.len() == 1 && refs.get("main") == Some(&(second, "branch".to_owned())),
@@ -373,7 +339,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         Ok(catalog) => append(
             &LakehouseDataCommitter::new(catalog),
             staging.path(),
-            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
+            contract_table(&table)?,
             &format!("t8-{run_id}-3"),
             2 * ROWS,
             None,
@@ -394,12 +360,79 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         json!(refs),
     );
 
+    candidates(&settings, &mut checks, &rest, staging.path(), table, run_id).await?;
+
     println!("{}", json!({"note": "done", "failed": checks.failed}));
     ensure!(
         checks.failed.is_empty(),
         "failed checks: {:?}",
         checks.failed
     );
+    Ok(())
+}
+
+/// Two tables' candidates (`IcebergRestCatalog::publish_candidates`): `table`, which has a `main`, and
+/// one made here, which has none until it is published.
+async fn candidates(
+    settings: &Settings,
+    checks: &mut Checks,
+    rest: &IcebergRestCatalog,
+    staging: &Path,
+    table: TableName,
+    run_id: u128,
+) -> anyhow::Result<()> {
+    let main = refs_of(rest, table).await?.remove("main");
+    let new = contract_table(&format!("silver.t{run_id}_smoke"))?;
+    let branch = format!("candidate-{run_id}");
+    // `rest` reads each table as its readers do, `writer` as the run that writes the candidates.
+    let writer = rest
+        .clone()
+        .with_candidates(CandidateBranches::parse(Some(&format!(
+            "{table}={branch},{new}={branch}"
+        )))?);
+    let committer = LakehouseDataCommitter::with_candidates(
+        lakehouse_rest_catalog::open(settings.vended()).await?,
+        writer.clone(),
+    );
+    committer.create_table_if_absent_named(&SMOKE, new).await?;
+    let batch = format!("t8-{run_id}-candidate");
+    let mut heads = Vec::new();
+    for (of, name) in [
+        (table, "append to a candidate the append makes"),
+        (new, "append to the candidate of a table without a main"),
+    ] {
+        let appended = append(&committer, staging, of, &batch, 3 * ROWS, None).await;
+        let Some(head) = checks_snapshot(checks, name, appended) else {
+            bail!("failed checks: {:?}", checks.failed);
+        };
+        heads.push((of, (head, "branch".to_owned())));
+    }
+    let (old_refs, new_refs) = (refs_of(rest, table).await?, refs_of(rest, new).await?);
+    checks.record(
+        "the candidates are on their branch and no main moved",
+        old_refs.get("main") == main.as_ref()
+            && !new_refs.contains_key("main")
+            && old_refs.get(&branch) == Some(&heads[0].1)
+            && new_refs.get(&branch) == Some(&heads[1].1),
+        json!([old_refs, new_refs]),
+    );
+    let published = writer.publish_candidates().await;
+    checks.record(
+        "publish_candidates: both tables in one commit",
+        matches!(&published, Ok(tables) if tables.len() == 2),
+        json!(published
+            .as_ref()
+            .map(Vec::len)
+            .map_err(ToString::to_string)),
+    );
+    for (of, head) in heads {
+        let refs = refs_of(rest, of).await?;
+        checks.record(
+            "the published candidate is main and its branch is gone",
+            refs.len() == 1 && refs.get("main") == Some(&head),
+            json!(refs),
+        );
+    }
     Ok(())
 }
 
@@ -439,7 +472,7 @@ fn checks_snapshot(
 async fn append(
     committer: &LakehouseDataCommitter,
     staging: &Path,
-    table: lakehouse_domain::TableName,
+    table: TableName,
     batch: &str,
     start: i64,
     together: Option<(&IcebergRestCatalog, i64)>,
@@ -498,7 +531,7 @@ async fn append(
 /// The table's refs: name to (snapshot, kind).
 async fn refs_of(
     rest: &IcebergRestCatalog,
-    table: lakehouse_domain::TableName,
+    table: TableName,
 ) -> anyhow::Result<BTreeMap<String, (i64, String)>> {
     let refs = rest
         .load_snapshot_refs(table)

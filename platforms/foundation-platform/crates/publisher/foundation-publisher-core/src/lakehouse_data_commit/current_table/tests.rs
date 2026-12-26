@@ -29,13 +29,16 @@ impl CurrentRows for Asked {
         _: &LakehouseTableContract,
         _: &LakehouseTableContract,
         _: i64,
-        appended: Option<&[PathBuf]>,
+        appended: Option<&Appended>,
         _: Option<u64>,
     ) -> anyhow::Result<()> {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(appended.map(<[PathBuf]>::len));
+            .push(appended.map(|appended| match appended {
+                Appended::Files(files) => files.len(),
+                Appended::Commits { batches, .. } => batches.len(),
+            }));
         Ok(())
     }
 
@@ -141,5 +144,66 @@ async fn a_current_table_is_built_once_and_a_commit_of_no_row_only_marks_it() ->
             after = Some(head);
         }
     }
+    Ok(())
+}
+
+/// A published candidate, or commits a current table missed: their batches are what it follows,
+/// unless one did more than append.
+#[test]
+fn the_commits_since_are_followed_by_the_batches_they_appended() -> anyhow::Result<()> {
+    use iceberg::spec::{
+        Snapshot, SnapshotReference, SnapshotRetention, Summary, TableMetadataBuilder,
+    };
+
+    let (schema, partition, sort_order) =
+        super::super::contract_layout(&lakehouse_domain::GOLD_PLACE_ID_REGISTRY)?;
+    let creation = iceberg::TableCreation::builder()
+        .name("fixture".to_owned())
+        .location("memory://fixture/table".to_owned())
+        .schema(schema)
+        .partition_spec(partition)
+        .sort_order(sort_order)
+        .build();
+    let mut metadata = TableMetadataBuilder::from_table_creation(creation)?;
+    let now = chrono::Utc::now().timestamp_millis();
+    let commits = [
+        (1, Operation::Append, Some("a"), 5),
+        (2, Operation::Append, Some("b"), 3),
+        (3, Operation::Replace, None, 0),
+        (4, Operation::Append, Some("c"), 4),
+        (5, Operation::Overwrite, None, 1),
+    ];
+    for (id, operation, batch, added) in commits {
+        let mut told = HashMap::from([("added-records".to_owned(), added.to_string())]);
+        if let Some(batch) = batch {
+            told.insert(INGEST_BATCH_TOKEN_KEY.to_owned(), batch.to_owned());
+        }
+        let snapshot = Snapshot::builder()
+            .with_snapshot_id(id)
+            .with_parent_snapshot_id((id > 1).then(|| id - 1))
+            .with_sequence_number(id)
+            .with_timestamp_ms(now + id)
+            .with_manifest_list(format!("memory://fixture/table/metadata/snap-{id}.avro"))
+            .with_summary(Summary {
+                operation,
+                additional_properties: told,
+            })
+            .with_schema_id(0)
+            .build();
+        metadata = metadata.add_snapshot(snapshot)?.set_ref(
+            "main",
+            SnapshotReference::new(id, SnapshotRetention::branch(None, None, None)),
+        )?;
+    }
+    let metadata = metadata.build()?.metadata;
+    assert_eq!(
+        appended_since(&metadata, 4, 1),
+        Some(Appended::Commits {
+            batches: vec!["c".to_owned(), "b".to_owned()],
+            rows: 7
+        })
+    );
+    assert_eq!(appended_since(&metadata, 5, 1), None, "it removed rows");
+    assert_eq!(appended_since(&metadata, 2, 4), None, "not its ancestor");
     Ok(())
 }

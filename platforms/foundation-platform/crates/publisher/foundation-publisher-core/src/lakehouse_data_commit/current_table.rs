@@ -10,8 +10,36 @@ use iceberg::{
 use lakehouse_domain::{ComputedCurrentTable, LakehouseTableContract};
 pub use lakehouse_domain::{CURRENT_OF_PROPERTY, CURRENT_SNAPSHOT_PROPERTY};
 
-use super::{row_account, LakehouseDataCommitter, RowAccount, StagedFile, Unit};
+use super::{
+    row_account, LakehouseDataCommitter, RowAccount, StagedFile, Unit, INGEST_BATCH_TOKEN_KEY,
+};
 use crate::partition_states::{PartitionStates, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY};
+
+/// The rows a table gained since the snapshot its current table stands at: only their keys are chosen
+/// again.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Appended {
+    /// The files of the one commit since, still on the disk of the run that staged them.
+    Files(Vec<PathBuf>),
+    /// The commits since, read from the table: their batches' tokens, which name their files
+    /// (`batch_file_ending`), and the rows they say they added.
+    Commits {
+        /// The tokens.
+        batches: Vec<String>,
+        /// The rows.
+        rows: u64,
+    },
+}
+
+impl Appended {
+    /// Whether no key changed.
+    fn is_empty(&self) -> bool {
+        match self {
+            Self::Files(files) => files.is_empty(),
+            Self::Commits { rows, .. } => *rows == 0,
+        }
+    }
+}
 
 /// What keeps a versioned table's current table (`<table>__current`) at
 /// its parent's head. Called after every append to a table that keeps one: the core has no SQL
@@ -21,10 +49,12 @@ use crate::partition_states::{PartitionStates, PARTITION_STATE_PROPERTY, VERSION
 pub trait CurrentRows: Send + Sync {
     /// Brings `current` to the rows `parent`'s rule picks at snapshot `head`.
     ///
-    /// `appended` names the local files of the rows `head` added when the current table stands at
-    /// `head`'s parent: only their keys are chosen again. `None` when it stands anywhere else (its
-    /// first build, or a commit it missed): every key is, from the history copied to the keeper's
-    /// disk, whose size `history_bytes` is (the snapshot's `total-files-size`, when it records one).
+    /// `appended` is the rows added since the snapshot the current table stands at: only their keys
+    /// are chosen again. `None` when they are not known (its first build, or a commit since that did
+    /// more than append): every key is, from the history copied to the keeper's disk, whose size
+    /// `history_bytes` is (the snapshot's `total-files-size`, when it records one). Every key too
+    /// when the table no longer holds the rows `appended` counts (a compaction since took them into
+    /// other files).
     ///
     /// # Errors
     /// When the tables cannot be read, the history does not fit the keeper's disk, or the current
@@ -34,7 +64,7 @@ pub trait CurrentRows: Send + Sync {
         parent: &LakehouseTableContract,
         current: &LakehouseTableContract,
         head: i64,
-        appended: Option<&[PathBuf]>,
+        appended: Option<&Appended>,
         history_bytes: Option<u64>,
     ) -> anyhow::Result<()>;
 
@@ -146,8 +176,10 @@ impl LakehouseDataCommitter {
         if let Some(current) = contract.current_table() {
             let head = match head {
                 Some(head) => Ok(Some(head)),
+                // A candidate's rows are followed once it is published: until then the current table
+                // stands at what readers read.
                 None => self
-                    .load(contract.table_name)
+                    .load_published(contract.table_name)
                     .await
                     .map(|table| table.metadata().current_snapshot_id()),
             };
@@ -230,8 +262,10 @@ impl LakehouseDataCommitter {
     /// `head` ([`CURRENT_OF_PROPERTY`]).
     ///
     /// Nothing when it stands at rows `head` holds unchanged; only the keys of `appended` when it
-    /// stands at `after`'s rows (the snapshot `head` was appended on), and the mark alone when that
-    /// commit appended nothing (one that records what the rows were built from); every key otherwise.
+    /// stands at `after`'s rows (the snapshot `head` was appended on), and those of the commits
+    /// since when it stands further back and they only appended ([`appended_since`]: a published
+    /// candidate, or commits it missed); the mark alone when they appended nothing (a commit that
+    /// records what the rows were built from); every key otherwise.
     /// A table never built is built when the parent's history at `head` holds at most the maintenance
     /// contract's `current_table_first_fill.max_history_rows`, a larger one only in a run the owner
     /// approved ([`FIRST_BUILD_ENV`]): its first build ranks the whole history. Of a parent that
@@ -253,7 +287,7 @@ impl LakehouseDataCommitter {
             .properties()
             .get(CURRENT_OF_PROPERTY)
             .and_then(|value| value.parse::<i64>().ok());
-        let history = self.load(parent.table_name).await?;
+        let history = self.load_published(parent.table_name).await?;
         if stands_at.is_none() {
             if part_way(history.metadata(), head)? {
                 println!(
@@ -291,10 +325,14 @@ impl LakehouseDataCommitter {
         if rows_of(Some(head)) {
             return Ok(());
         }
-        let only = rows_of(after).then_some(appended);
+        let only = if rows_of(after) {
+            Some(Appended::Files(appended.to_vec()))
+        } else {
+            stands_at.and_then(|stands_at| appended_since(history.metadata(), head, stands_at))
+        };
         // Every key again for a commit of no row wrote the whole table back out (7 GB of the parcel
         // boundaries for each 시도 whose content stood).
-        if only.is_none_or(|files| !files.is_empty()) {
+        if !only.as_ref().is_some_and(Appended::is_empty) {
             let history_bytes = history
                 .metadata()
                 .snapshot_by_id(head)
@@ -306,7 +344,7 @@ impl LakehouseDataCommitter {
                 })
                 .and_then(|bytes| bytes.parse::<u64>().ok());
             keeper
-                .follow(parent, current, head, only, history_bytes)
+                .follow(parent, current, head, only.as_ref(), history_bytes)
                 .await?;
         }
         let table = self.load(name).await?;
@@ -386,6 +424,28 @@ fn part_way(metadata: &TableMetadata, head: i64) -> anyhow::Result<bool> {
             .and_then(|parent| metadata.snapshot_by_id(parent));
     }
     Ok(false)
+}
+
+/// The commits after `stands_at`'s rows up to `head`, when each only appended a batch it records;
+/// `None` when one did anything else, or `head` does not descend from `stands_at`.
+fn appended_since(metadata: &TableMetadata, head: i64, stands_at: i64) -> Option<Appended> {
+    let (mut batches, mut rows) = (Vec::new(), 0);
+    let mut at = metadata.snapshot_by_id(head)?;
+    while !same_rows(metadata, at.snapshot_id(), stands_at) {
+        let summary = &at.summary().additional_properties;
+        match at.summary().operation {
+            Operation::Replace => {}
+            Operation::Append => {
+                batches.push(summary.get(INGEST_BATCH_TOKEN_KEY)?.clone());
+                rows += summary
+                    .get("added-records")
+                    .map_or(Some(0), |added| added.parse().ok())?;
+            }
+            _ => return None,
+        }
+        at = metadata.snapshot_by_id(at.parent_snapshot_id()?)?;
+    }
+    Some(Appended::Commits { batches, rows })
 }
 
 /// Whether a table holds the same rows at snapshot `from` as at its ancestor `to`: every snapshot

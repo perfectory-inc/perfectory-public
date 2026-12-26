@@ -414,7 +414,8 @@ impl IcebergRestCatalog {
     }
 
     /// Commits `changes`, one of each table, as one: the catalog makes every table's new snapshot
-    /// current or none (the REST spec's `POST .../transactions/commit`). Not retried, as
+    /// current or none (the REST spec's `POST .../transactions/commit`). The change of a table this
+    /// run writes a candidate of goes to its branch (`candidate.rs`). Not retried, as
     /// [`Self::commit_table`]: after a lost answer the tables say whether it landed.
     ///
     /// # Errors
@@ -422,16 +423,28 @@ impl IcebergRestCatalog {
     /// Returns `LakehouseError` when the run may not touch a table, one is a rebuild this run writes
     /// (its commits go to the rebuild's branch), a requirement no longer holds or the catalog refuses.
     pub async fn commit_tables(&self, changes: Vec<TableChange>) -> Result<(), LakehouseError> {
-        let mut names = Vec::with_capacity(changes.len());
-        let mut table_changes = Vec::with_capacity(changes.len());
+        let mut placed = Vec::with_capacity(changes.len());
         for change in changes {
-            self.allowed.check(change.table.as_str())?;
             if self.rebuilds.branch_of(change.table.as_str()).is_some() {
                 return Err(LakehouseError::InvalidContract(format!(
                     "{} is a rebuild this run writes: its commits go to the rebuild's branch, one table at a time",
                     change.table
                 )));
             }
+            placed.push(self.for_candidate(change).await?);
+        }
+        self.send_changes(placed).await
+    }
+
+    /// The commit of [`Self::commit_tables`], each change on the branch it names.
+    pub(super) async fn send_changes(
+        &self,
+        changes: Vec<TableChange>,
+    ) -> Result<(), LakehouseError> {
+        let mut names = Vec::with_capacity(changes.len());
+        let mut table_changes = Vec::with_capacity(changes.len());
+        for change in changes {
+            self.allowed.check(change.table.as_str())?;
             let (namespace, name) = parse_table_name(change.table.as_str())?;
             table_changes.push(json!({
                 "identifier": {"namespace": namespace, "name": name},

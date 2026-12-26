@@ -51,6 +51,7 @@ foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
 lakehouse-domain = { workspace = true, features = ["fixtures"] }
+tempfile = { workspace = true }
 wiremock = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]

@@ -5,11 +5,16 @@
 //! neutral `LakehouseCatalog` port.
 
 mod allowed_tables;
+mod candidate;
 mod commits;
 mod rebuild;
 mod table_source;
 
 pub use allowed_tables::{AllowedTables, AllowedTablesSetting, ALLOWED_TABLES_ENV, NO_TABLES};
+pub use candidate::{
+    held_properties, Candidate, CandidateBranches, CandidateBranchesSetting, CandidateCommit,
+    CandidatePublished, CurrentRowsAt, CANDIDATE_BRANCHES_ENV,
+};
 pub use commits::{Reshape, TableChange};
 pub use rebuild::{
     onto_branch, rebuild_branch, stale_durable_copies, RebuildBranches, RebuildBranchesSetting,
@@ -274,6 +279,8 @@ pub struct IcebergRestCatalog {
     allowed: AllowedTables,
     /// The declared rebuilds this run writes, each table's branch seen as its `main` (`rebuild.rs`).
     rebuilds: RebuildBranches,
+    /// The candidates this run writes, each table's branch seen as its `main` (`candidate.rs`).
+    candidates: CandidateBranches,
 }
 
 impl IcebergRestCatalog {
@@ -305,6 +312,7 @@ impl IcebergRestCatalog {
             source: None,
             allowed: AllowedTables::from_env()?,
             rebuilds: RebuildBranches::from_env()?,
+            candidates: CandidateBranches::from_env()?,
         })
     }
 
@@ -960,17 +968,23 @@ impl IcebergRestCatalog {
         }))
     }
 
-    /// The table as this run sees it: as stored, but for a table whose declared rebuild this run writes,
-    /// whose rebuild branch is its `main` (`rebuild.rs`).
+    /// The table as this run sees it: as stored, but for a table whose declared rebuild or candidate
+    /// this run writes, whose branch is its `main` (`rebuild.rs`, `candidate.rs`).
     async fn load_table_response(
         &self,
         table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LoadTableResponse>, LakehouseError> {
         let mut loaded = self.load_table_as_stored(table_name).await?;
-        if let (Some(payload), Some(branch)) =
-            (&mut loaded, self.rebuilds.branch_of(table_name.as_str()))
-        {
-            rebuild::view_branch(&mut payload.metadata, branch);
+        if let Some(payload) = &mut loaded {
+            let metadata = &mut payload.metadata;
+            let candidate = self.candidate_of(table_name.as_str(), |branch| {
+                branch_head(metadata, branch).is_some()
+            });
+            if let Some(branch) = candidate {
+                candidate::view_candidate(metadata, branch);
+            } else if let Some(branch) = self.rebuilds.branch_of(table_name.as_str()) {
+                rebuild::view_branch(metadata, branch);
+            }
         }
         Ok(loaded)
     }
@@ -1265,6 +1279,8 @@ fn main_head(metadata: &IcebergTableMetadata) -> Option<i64> {
             serde_json::Value::String(value) => value.parse().ok(),
             _ => None,
         })
+        // How a catalog may write that a table has none.
+        .filter(|head| *head != -1)
 }
 
 /// The snapshot branch `branch` names, if `branch` is a branch.
