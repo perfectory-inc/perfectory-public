@@ -26,7 +26,7 @@ BOTH = re.compile(r"변경(?!이?전)|전[·,및/]*후")
 NOT_LAND_USE = re.compile(r"업종|현황(?:[(\s]|$)|코드|CODE|건폐율|용적률|지목|필지수|공급(?:계획|대상|방법|가격)|처분|분양계획")
 OTHER_ROW = re.compile(r"^(?:전|답|임야|[유무]상공급.*)$")  # a table of 지목, or of lots to sell
 NAME = re.compile(r"^(?=.*[가-힣A-Z])(?!.*및$)(?!.*(?:소계|\ufffd|용지[가-힣])).{1,30}$")  # longer is a cell whose group could not be told from it
-OUTSIDE = re.compile(r"^(?:지구|구역|단지)외")
+OUTSIDE = re.compile(r"^(?:지구|구역|단지)[외밖]")
 UNFINISHED = re.compile(r"(?:및|,|·)$")
 NOT_COUNTED = re.compile(r"제외|중복")
 MARKED = re.compile(r"(?<=\.\d)\d\)$")  # 1,234.51): the figure 1,234.5 and its note 1)
@@ -276,7 +276,7 @@ def groups_hold(nodes: list[Node], total: float) -> bool:
 def listed(nodes: list[Node], parent: str | None, depth: int, shares: bool) -> list[Row]:
     out = []
     for node in nodes:
-        if node.value and node.kids and not node.lines:  # a group of no name: its rows are the table's own
+        if node.value and node.kids and not node.name:  # a group of no name: its rows are the table's own
             out.extend(listed(node.kids, parent, depth, shares))
         elif node.value:  # a '-' row, or the notes under a table, has nothing to show
             out.append(Row(node.name, parent, depth, node.value, node.ratio if shares else None))
@@ -337,7 +337,9 @@ def read_from(grid: Grid, at: int) -> AreaTable | None:
             if ratio is not None and all(node.ratio is not None or not node.value for node in top[:2]):
                 # A row with an area and no share of the whole is outside it: the 진입도로 under a table.
                 top = [node for node in top if node.ratio is not None or node.kids or not node.value]
-            top = [node for node in top if not OUTSIDE.search(node.name)]
+            # A named row that is 100 % and not the 합계 is another whole, the 진입도로 outside the complex; one of
+            # no name is the 합계 of a second table, which may be the plan that replaces this one.
+            top = [node for node in top if not OUTSIDE.search(node.name) and not (node.name and node.ratio == 100.0 and node.value != target)]
             while len(around := [node for node in top if node.value or node.kids]) == 1 and around[0].kids and around[0].value in (None, target):
                 top = around[0].kids  # one cell around every row (산업단지) is the table's side title
             if steps == "none":
