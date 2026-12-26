@@ -17,8 +17,9 @@ import duckdb
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from foundation_dagster import contract_judge  # noqa: E402
+from foundation_dagster import contract_judge, contract_rules  # noqa: E402
 
+DATA_CONTRACTS = pathlib.Path(__file__).resolve().parents[2] / "generated" / "data-contracts"
 TABLE = "silver.example"
 CHANGES = "silver.legal_dong_code_change"
 
@@ -38,6 +39,28 @@ KEYED = {"type": "library", "metric": "duplicateValues", "arguments": {"properti
 ROWS = {"type": "custom", "engine": "foundation", "implementation": {"check": "rows_by_sido", "property": "sido_code"}}
 PLACED = {"type": "custom", "engine": "foundation",
           "implementation": {"check": "resolution", "identity": "place_id", "estimated": "method_kind", "group": "source"}}
+
+
+class EveryContractsRules(unittest.TestCase):
+    def test_every_table_level_rule_runs_on_a_table_of_its_contract_s_columns(self):
+        """A rule is first judged in production when its table is first loaded: here every one runs before that, on its
+        contract's own columns, and refuses two rows of one key."""
+        types = {"string": "VARCHAR", "int": "INTEGER", "long": "BIGINT", "timestamp": "TIMESTAMPTZ",
+                 "array<string>": "VARCHAR[]", "binary": "BLOB"}
+        con = duckdb.connect()
+        for table, ruled in contract_rules.contracts(DATA_CONTRACTS).items():
+            columns = ", ".join(f'"{name}" {types.get(kind, kind)}' for name, kind, *_ in contract_rules.columns(ruled))
+            con.execute(f"CREATE OR REPLACE TABLE t ({columns})")
+            for rows, keys in ((0, 0), (2, 1)):
+                con.execute(f"INSERT INTO t BY NAME SELECT NULL AS \"{contract_rules.columns(ruled)[0][0]}\" FROM range({rows})")
+                for check, spec in contract_rules.health_rules(ruled["schema"][0]).items():
+                    sql = contract_judge.health_sql(check, spec, contract_judge.current_rows_of(ruled))
+                    found = con.execute(sql.format(current="t", source="t")).fetchall()
+                    with self.subTest(table=table, check=check, rows=rows):
+                        if check == contract_rules.KEY_UNIQUE:
+                            self.assertEqual(found[0][:2], (keys, rows))
+                        else:
+                            self.assertEqual(sum(row[1] for row in found), rows)
 
 
 class TheTableChecks(unittest.TestCase):
