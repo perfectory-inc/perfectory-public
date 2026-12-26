@@ -379,6 +379,10 @@ class ATableStateLane(unittest.TestCase):
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI"], CLIENT["catalog_uri"])
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SECRET"], CLIENT["client_secret"])
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SCOPE"], CLIENT["scope"])
+        # The checks' reader principal, which a contract check by hand reads as, is no lane and has one.
+        reader = collect_lane.contract()["checks"]["catalog_principal"]
+        held = {name.replace(f"/{TABLE_LANE}/", f"/{reader}/"): value for name, value in values.items()}
+        self.assertEqual(collect_lane.catalog_client(Parameters(held), reader, DECLARATION, CATALOG), env)
         # A lane the declaration grants nothing holds no client, so the publisher stays on its own catalog.
         self.assertEqual(collect_lane.catalog_client(Parameters({}), "pension_workplace_collect", DECLARATION, CATALOG), {})
         # A field not there yet (an apply that has not written it) asks nothing and names it, never its value.

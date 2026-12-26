@@ -872,6 +872,11 @@
     "size": "small",
     "reason": "whether every source still delivers: an asset of the AWS code location downstream of every collector here (orchestration/foundation_dagster/source_delivery.py), started when one's data version changes. Its run runs the publisher's read-source-delivery with no object storage, which reads the Bronze ledger's newest object of each source, and the check sources_delivered warns, naming them, when a collected source is past its published release. Its role, under the run path, reads the database role's secret and nothing else; size is a collect size class."
   },
+  "contract_check": {
+    "role": "contract-check",
+    "size": "xlarge",
+    "reason": "The data contract checks of named tables as they stand, by hand (orchestration/foundation_dagster/contract_check.py): a lane's contract step judges only what its run changed, so rows a run published unjudged stay so until they change. Its role, under the run path, reads the client of checks.catalog_principal alone, which writes nothing; size is a collect size class, the one the largest table's own lane runs in."
+  },
   "staff": {
     "service": {"name": "perfectory-platform-staff", "size": {"cpu": 256, "memory": 512}, "api_port": 8080, "console_port": 3120, "log_prefix": "staff", "log_group": "/perfectory-platform/staff"},
     "serving": true,
@@ -3630,6 +3635,8 @@
     },
     "launch": {
       "jobs": {
+        "contract_check": {"scope": "whole", "block": "contract_check", "max_cost_usd": 0.1,
+          "approved": "coordinator 2026-12-27: named tables judged by their data contracts as they stand, writing no row; first the four Gold tables published without their checks between 2026-12-18 and 12-24, before the national run"},
         "source_delivery": {"scope": "whole", "block": "source_delivery", "max_cost_usd": 0.05,
           "approved": "coordinator 2026-12-26: one run after its deployment, while automation is paused, shows that sources_delivered is judged in production"},
         "event_log_cleanup": {"scope": "whole", "block": "dagster.event_log_cleanup", "max_cost_usd": 0.1,
