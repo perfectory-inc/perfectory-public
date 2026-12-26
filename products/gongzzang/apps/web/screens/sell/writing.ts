@@ -41,8 +41,8 @@ function filled(place: Place, scope: Answers["scope"], register: BuildingsRespon
   return { ...place, spaces: offeredAt(pnu, scope, { keys, divided }, before) };
 }
 
-export function useWriting(name: string, start: () => Draft): Writing {
-  const { draft, setDraft, forget, renew } = useDraft(name, start);
+export function useWriting(name: string, start: () => Draft, lasts = false): Writing {
+  const { draft, setDraft, forget, renew } = useDraft(name, start, lasts);
   const { places, scope } = draft.answers;
   const waits = isUnread(draft.answers);
   const reads = useQueries({

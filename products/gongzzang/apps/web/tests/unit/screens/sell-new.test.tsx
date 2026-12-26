@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BLANK } from "@/lib/listings/answers";
-import { NEW_DRAFT, NewListing } from "@/screens/sell/new-listing";
+import { NewListing, newDraft } from "@/screens/sell/new-listing";
 import { ADDRESS, landAnswer, membership, PNU } from "../../selling";
 import { answerPlatform, press, refusal, show, words } from "../../show";
 
@@ -28,6 +28,7 @@ vi.mock("@/lib/data/business", async (original) => ({
 }));
 
 const T = words.sell;
+const NEW_DRAFT = newDraft("m");
 const TERMS = {
   terms_id: "t-1",
   title: "합성 제3자 제공",
@@ -61,6 +62,7 @@ let sent: ReturnType<typeof answerPlatform>;
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
+  localStorage.clear();
   search = "";
   memberships = [membership("business")];
   offered = [];
@@ -112,12 +114,48 @@ describe("올릴 수 없을 때", () => {
 
   it.each([
     [membership("brokerage", { role: "assistant" }), T.why.assistant],
-    [membership("brokerage", { standing: "suspended" }), T.why.paused],
+    [membership("brokerage", { standing: "paused" }), T.why.paused],
+    [membership("business", { standing: "closed" }), T.why.closed],
   ])("%# 이유를 말하고 물음은 보이지 않아요", async (office, why) => {
     memberships = [office];
     begin();
     expect(await asked(why)).toBeTruthy();
     expect(screen.queryByRole("button", { name: T.go.next })).toBeNull();
+  });
+});
+
+describe("적다가 창을 닫았을 때", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const closed = (days: number, of = NEW_DRAFT) =>
+    localStorage.setItem(of, JSON.stringify({ ...LAND, at: Date.now() - days * DAY }));
+
+  it("이어서 올릴지 묻고, 적던 물음에서 이어져요", async () => {
+    closed(1);
+    begin();
+    expect(await asked(T.left.title)).toBeTruthy();
+    press(T.left.go);
+    expect(await asked(T.step.check)).toBeTruthy();
+  });
+
+  it("처음부터 새로 올리면 적던 것이 없어져요", async () => {
+    closed(1);
+    const first = begin();
+    await asked(T.left.title);
+    press(T.left.new);
+    await asked(T.step.kind);
+    first.unmount();
+    sessionStorage.clear();
+    begin();
+    expect(await asked(T.step.kind)).toBeTruthy();
+  });
+
+  it.each([
+    ["오래된 것", 8, NEW_DRAFT],
+    ["다른 회원의 것", 1, newDraft("other")],
+  ])("%s은 묻지 않아요", async (_, days, of) => {
+    closed(days, of);
+    begin();
+    expect(await asked(T.step.kind)).toBeTruthy();
   });
 });
 
@@ -190,6 +228,7 @@ describe("묻는 차례", () => {
     expect(sent("POST /me/consents")).toEqual([{ terms_id: "t-1", given: true }]);
     // 올린 답은 다음 매물에 남지 않아요.
     expect(sessionStorage.getItem(NEW_DRAFT)).toBeNull();
+    expect(localStorage.getItem(NEW_DRAFT)).toBeNull();
   });
 
   it("적은 줄을 누르면 그 물음만 고치고 돌아와요", async () => {

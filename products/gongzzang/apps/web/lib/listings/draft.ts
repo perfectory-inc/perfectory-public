@@ -23,6 +23,8 @@ export interface Draft {
   readonly sent?: { readonly what: string; readonly key: string } | undefined;
   /** 서버가 칸을 거절해 화면을 새로 고쳤어요. */
   readonly renewed?: boolean;
+  /** 창을 닫아도 남는 것이면 마지막으로 적은 때. */
+  readonly at?: number;
 }
 
 const spaces = z.array(z.looseObject({ pnu: z.string() }));
@@ -59,6 +61,7 @@ const kept = z.object({
   fixing: z.boolean().catch(false),
   sent: z.object({ what: z.string(), key: z.string() }).optional().catch(undefined),
   renewed: z.boolean().catch(false),
+  at: z.number().catch(0),
 });
 
 /** 남은 글을 답으로. 물음은 아직 답하지 않은 첫 물음을 넘지 않아요. */
@@ -83,25 +86,35 @@ export function readDraft(text: string | null): Draft | null {
   return { ...read.data, answers, step };
 }
 
-function keep(name: string, draft: Draft): void {
+/** 창을 닫은 뒤에 적던 답이 이 브라우저에 남는 동안. */
+const LEFT_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** 적다가 창을 닫은 답. 오래됐거나 아무것도 답하지 않았으면 없어요. */
+export function leftDraft(name: string): Draft | null {
+  const draft = readDraft(localStorage.getItem(name));
+  return draft?.answers.category && Date.now() - (draft.at ?? 0) < LEFT_MS ? draft : null;
+}
+
+function keep(name: string, draft: Draft, storage = sessionStorage): void {
   try {
-    sessionStorage.setItem(name, JSON.stringify(draft));
+    storage.setItem(name, JSON.stringify(draft));
   } catch {
     // 사진의 작은 그림이 많아 넘치면 그림 없이 남겨요: 올린 사진은 저장소에 있어요.
     const photos = draft.answers.photos.map(({ key }) => ({ key, src: "" }));
     try {
       const without = { ...draft, answers: { ...draft.answers, photos } };
-      sessionStorage.setItem(name, JSON.stringify(without));
+      storage.setItem(name, JSON.stringify(without));
     } catch {
-      sessionStorage.removeItem(name);
+      storage.removeItem(name);
     }
   }
 }
 
-/** `name` 으로 이 창에 남는 답. 처음이면 `start` 예요. */
+/** `name` 으로 이 창에 남는 답. 처음이면 `start` 예요. `lasts` 면 창을 닫아도 남아요(`leftDraft`). */
 export function useDraft(
   name: string,
   start: () => Draft,
+  lasts = false,
 ): {
   readonly draft: Draft;
   readonly setDraft: Dispatch<SetStateAction<Draft>>;
@@ -113,14 +126,17 @@ export function useDraft(
   // 보낸 뒤에 늦게 그려져도 다시 남기지 않아요: 다음 매물에 이 답이 나와요.
   const gone = useRef(false);
   useEffect(() => {
-    if (!gone.current) keep(name, draft);
-  }, [name, draft]);
+    if (gone.current) return;
+    keep(name, draft);
+    if (lasts) keep(name, { ...draft, at: Date.now() }, localStorage);
+  }, [name, draft, lasts]);
   return {
     draft,
     setDraft,
     forget: () => {
       gone.current = true;
       sessionStorage.removeItem(name);
+      localStorage.removeItem(name);
     },
     renew: () => {
       keep(name, { ...draft, renewed: true });
