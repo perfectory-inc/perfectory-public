@@ -22,6 +22,7 @@ from repository_drift import (  # noqa: E402
     RULESETS,
     Unreadable,
     could_not_start,
+    map_name_gone,
     red_updates,
     renovate_silent,
     ruleset_drift,
@@ -170,6 +171,18 @@ class RedUpdatesTest(unittest.TestCase):
                                      NOW), [])
 
 
+class MapNameTest(unittest.TestCase):
+    def test_a_program_that_sets_the_name_is_no_finding(self) -> None:
+        self.assertEqual(map_name_gone("window.naver.maps;this._mapbox=a"), [])
+
+    def test_a_program_without_it_is_a_finding(self) -> None:
+        self.assertIn("no longer sets `_mapbox`", map_name_gone("window.naver.maps;this._m=a;this._mapboxed(1)")[0])
+
+    def test_an_answer_that_is_not_the_program_is_unreadable(self) -> None:
+        with self.assertRaises(Unreadable):
+            map_name_gone("<html>busy</html>")
+
+
 class ReportTest(unittest.TestCase):
     """The job's verdict, which ci_alert.py carries to Slack (issues are off, 2026-11-21)."""
 
@@ -207,6 +220,11 @@ class ReportTest(unittest.TestCase):
 
 
 class CheckTest(unittest.TestCase):
+    def setUp(self) -> None:
+        program = mock.patch.object(drift, "read_map_program", lambda: "naver;this._mapbox=a")
+        program.start()
+        self.addCleanup(program.stop)
+
     def test_one_unreadable_signal_keeps_the_others(self) -> None:
         rulesets = [live(policy) for policy in policies()]
         rulesets[0]["enforcement"] = "evaluate"

@@ -36,6 +36,9 @@ checks the part of `verify` that token can see, and the symptom of the part it c
 5. Renovate's ready pull requests that stay red. It merges them itself once green, so nobody opens them: on
    2026-12-22 the cargo patches had been red since 2026-11-22 and the lockfile maintenance since 2026-12-06.
    So do the green ones only a person merges: base images waited five weeks in one (2026-11-22 to 12-25).
+6. The name inside Naver's map program that our map layers hang on (products/gongzzang listing-map-runtime.ts). Naver
+   gives no version to pin, so a new program reaches the visitors by itself: without the name every listing, parcel and
+   deal is gone from the map, and nothing fails.
 
 Each signal is read on its own: one that cannot be read is reported as unreadable and the others still
 count. Only when nothing could be read is there no verdict: the job fails without a count, and the
@@ -51,6 +54,7 @@ import json
 import os
 import subprocess
 import sys
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -75,6 +79,9 @@ START_HOURS = 48
 # Renovate refreshes its branches every Monday: a week is one refresh that did not help.
 RED_DAYS = 7
 WAIT_DAYS = 14
+# What maps.js loads for its `gl` submodule, asked for without our key.
+MAP_PROGRAM = "https://oapi.map.naver.com/openapi/v3/maps-gl.js"
+MAP_NAME = "_mapbox"
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -180,6 +187,24 @@ def red_updates(pulls: list[dict], now: datetime) -> list[str]:
     return found
 
 
+def map_name_gone(program: str) -> list[str]:
+    """A finding when the map program no longer sets MAP_NAME. It shows a name gone, not one that means something else."""
+    if "naver" not in program:
+        raise Unreadable(f"{MAP_PROGRAM} answered something else")
+    if f"{MAP_NAME}=" in program:
+        return []
+    return [f"Naver's map program no longer sets `{MAP_NAME}`: the site's map has lost its listings, parcels and deals "
+            f"(products/gongzzang/apps/web/lib/map/listing-map-runtime.ts waitForMapbox, {MAP_PROGRAM})"]
+
+
+def read_map_program() -> str:
+    try:
+        with urllib.request.urlopen(MAP_PROGRAM, timeout=60) as answer:
+            return answer.read().decode("utf-8", "replace")
+    except OSError as error:
+        raise Unreadable(f"{MAP_PROGRAM}: {error}") from error
+
+
 def gh(*args: str) -> str:
     try:
         # check=False: the status is read below and raised as Unreadable with gh's own message.
@@ -243,10 +268,13 @@ def check(summary: Path, now: datetime) -> int:
     signal("red updates", lambda: red_updates(read_json(
         "pr", "list", "--repo", repo, "--state", "open", "--author", "app/renovate", "--limit", "30",
         "--json", "number,title,isDraft,createdAt,body,statusCheckRollup"), now))
+    # Of GitHub's own signals: Naver answering says nothing of the repository.
+    nothing_read = len(unreadable) == len(signals)
+    signal("Naver's map program", lambda: map_name_gone(read_map_program()))
 
     lines = [f"- {line}" for line in found] + [f"- could not read {line}" for line in unreadable]
     summary.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
-    result = "failure" if found else ("unreadable" if len(unreadable) == len(signals) else "success")
+    result = "failure" if found else ("unreadable" if nothing_read else "success")
     summary.with_suffix(".result").write_text(result + "\n", encoding="utf-8")
     for line in unreadable:
         print(f"::warning title=repository-drift::could not read {line}")
