@@ -94,6 +94,12 @@ impl Opened {
         Ok(connection)
     }
 
+    /// Its `table` as a read of another kind's copy names it: every copy is on the one engine. The reader holds this copy
+    /// to its end, or the engine lets go of it.
+    pub fn table(&self, table: &str) -> String {
+        format!("{}.{table}", self.name)
+    }
+
     /// Runs `read` on a connection of its own off the request thread, holding `turn` until it has really ended. The
     /// read ends with its asker: dropping this future (the router's time limit, a closed connection) stops it.
     pub async fn read<T: Send + 'static>(
