@@ -1242,6 +1242,14 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(code == 0, launched, before)
             self.assertEqual(prod_check.LAUNCH_MUTATION in [payload["query"] for payload in sent], launched, before)
 
+    def test_a_lane_whose_whole_is_several_runs_has_them_in_a_day(self):
+        job, allowed = "complex_document_facts_job", CHECKS["launch"]["lanes"]["complex_document_facts"]["per_day"]["succeeded"]
+        for before, launched in ((allowed - 1, True), (allowed, False)):
+            today = [{"runId": f"r{n}", "jobName": job, "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0,
+                      "tags": [{"key": prod_check.CODE_VERSION_TAG, "value": "v2"}]} for n in range(before)]
+            code, _, _ = self.launch({"lane": "complex_document_facts", "reason": "the next 360"}, today=today, jobs=[job])
+            self.assertEqual(code == 0, launched, before)
+
     def test_an_entry_s_job_launches_that_job_of_the_lane(self):
         platform = json.loads(json.dumps(CONTRACT))
         platform["checks"]["launch"]["lanes"]["legal_dong_code_current"]["jobs"] = ["address", "manifest"]
@@ -1280,7 +1288,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 self.assertEqual(CONTRACT["collect"]["lanes"][lane]["command"], "run-gold-versions", lane)
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
-                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs"}, lane)
+                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs", "per_day"}, lane)
                 # Other jobs of the lane: a tile lane's address and the one manifest (tile_lane.py, tile_manifest.py), a
                 # versions build's rehearsal (rehearsal_lane.py), alone or beside its own job.
                 if "jobs" in entry:

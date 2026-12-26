@@ -910,7 +910,7 @@ def launch_run(args, context):
         # Contract checks.launch.whole_per_day: the runs that succeeded under the job's code version spend its day (a
         # job with none: every run that succeeded); those that failed, under any version, are retried, a few. One held
         # for its new code built nothing, so the approved run after it is the day's first.
-        limit = launch["whole_per_day"]
+        limit = launch["whole_per_day"] | entry.get("per_day", {})
         allowed = limit["rehearsed" if job == f"{lane}_rehearsal" else "succeeded"]  # a rehearsal commits nothing
         today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY, *one_edition],
                                   "updatedAfter": context.now() - DAY_SECONDS},
