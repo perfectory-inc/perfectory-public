@@ -362,7 +362,7 @@ fn read_served_from(
         .replace(
             "{filter}",
             &format!(
-                "building_management_no IN (SELECT building_management_no FROM {road_addresses} \
+                "road_address_management_no IN (SELECT road_address_management_no FROM {road_addresses} \
                  WHERE road_name IN (SELECT road_name FROM place_roads))"
             ),
         );
