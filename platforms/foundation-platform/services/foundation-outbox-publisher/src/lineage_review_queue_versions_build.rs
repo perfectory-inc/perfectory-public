@@ -102,15 +102,15 @@ const BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
         AS row_digest \
     FROM kept;";
 
-/// The head of every input of the queue (`lineage_review_queue_stage::inputs`), or `None` while the
-/// lineage does not exist yet (nothing to review). A place reference source that does not exist yet
-/// has no unresolved rows, and neither has one the run's job does not name: a
+/// The head of every input of the queue (`lineage_review_queue_stage::inputs`), or the first that holds
+/// no row: the queue waits for its load, since a queue built without a source drops the source's
+/// items from the stewards' list. A source the run's job does not name is not read: a
 /// table whose contract carries a `pnu` and its reason before its load has a lane (`contract_only`).
 /// Every source with a lane feeds the queue in the pipeline graph
 /// (`every_source_with_a_lane_feeds_the_queue_in_the_pipeline_graph`).
 async fn input_heads(
     catalog: &IcebergRestCatalog,
-) -> anyhow::Result<Option<BTreeMap<String, i64>>> {
+) -> anyhow::Result<Result<BTreeMap<String, i64>, &'static str>> {
     let named = lakehouse_infrastructure::AllowedTables::from_env()?;
     let mut heads = BTreeMap::new();
     for input in queue::inputs() {
@@ -121,15 +121,12 @@ async fn input_heads(
             .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(input)?)
             .await?
             .flatten();
-        match head {
-            Some(head) => {
-                heads.insert(input.to_owned(), head);
-            }
-            None if input == LINEAGE_SOURCE => return Ok(None),
-            None => {}
-        }
+        let Some(head) = head else {
+            return Ok(Err(input));
+        };
+        heads.insert(input.to_owned(), head);
     }
-    Ok(Some(heads))
+    Ok(Ok(heads))
 }
 
 /// Writes the queue's current rows (`current`, a query over the queue's columns) into `dir`, one
@@ -282,16 +279,19 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let base = versions::base(&history)?;
     let head = history.first().map(|snapshot| snapshot.snapshot_id);
     let handoff_dir = settings::one(HANDOFF_DIR_ENV)?.map(PathBuf::from);
-    let Some(pins) = input_heads(&catalog).await? else {
-        write_summary(
-            &summary_path,
-            &json!({
-                "job": JOB, "engine": "duckdb", "table": TABLE, "outcome": "waiting",
-                "waiting_for": LINEAGE_SOURCE, "seconds": started.elapsed().as_secs_f64(),
-            }),
-        )?;
-        println!("gold-versions {TABLE} waiting: {LINEAGE_SOURCE} does not exist yet");
-        return Ok(());
+    let pins = match input_heads(&catalog).await? {
+        Ok(pins) => pins,
+        Err(input) => {
+            write_summary(
+                &summary_path,
+                &json!({
+                    "job": JOB, "engine": "duckdb", "table": TABLE, "outcome": "waiting",
+                    "waiting_for": input, "seconds": started.elapsed().as_secs_f64(),
+                }),
+            )?;
+            println!("gold-versions {TABLE} waiting: {input} holds no rows yet");
+            return Ok(());
+        }
     };
     let currents = match crate::gold_versions_commit::current_pins(&catalog, &pins).await? {
         Ok(currents) => currents,

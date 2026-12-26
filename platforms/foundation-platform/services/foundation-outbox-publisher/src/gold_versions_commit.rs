@@ -1338,7 +1338,7 @@ pub(crate) struct InputNotReady(pub(crate) String);
 
 impl std::fmt::Display for InputNotReady {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} holds no snapshot yet", self.0)
+        write!(f, "{} holds no rows yet", self.0)
     }
 }
 
@@ -1377,7 +1377,7 @@ pub(crate) async fn planned_inputs(
             Some(head) => {
                 pins.insert(input.to_owned(), head.snapshot_id);
             }
-            // A table born empty that holds no snapshot holds no event yet: it is read empty and
+            // A table born empty that holds no row holds no event yet: it is read empty and
             // pinned from its first commit, which moves the build then.
             None if history.is_some()
                 && lakehouse_domain::lakehouse::BORN_EMPTY_TABLES.contains(&input) => {}

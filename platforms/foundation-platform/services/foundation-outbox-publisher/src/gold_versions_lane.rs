@@ -39,10 +39,10 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     publisher(&build, &[(SUMMARY_ENV, summary_path.clone().into())])?;
     let summary = read_json(&summary_path)?;
     if summary["outcome"] == "waiting" {
-        // An input holds no snapshot yet: not ready, as a Silver load whose input has not loaded.
+        // An input holds no rows yet: not ready, as a Silver load whose input has not loaded.
         let input = summary["waiting_for"].as_str().unwrap_or("an input");
         println!("gold-versions-lane {build} waiting for {input}");
-        pipes::not_ready(&format!("{input} holds no snapshot yet"));
+        pipes::not_ready(&format!("{input} holds no rows yet"));
         pipes::outcome("waiting", Some(&summary));
         return Ok(());
     }
