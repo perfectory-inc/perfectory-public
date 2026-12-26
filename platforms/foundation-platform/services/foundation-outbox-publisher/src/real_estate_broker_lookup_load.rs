@@ -946,8 +946,11 @@ mod tests {
     #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
     async fn a_district_a_cut_file_left_out_is_named_until_its_offices_are_back(
     ) -> foundation_disposable_database::TestResult {
-        foundation_disposable_database::run_in_disposable_database("roster_gap", |pool| async move {
-            sqlx::migrate!("../../migrations").run(&pool).await?;
+        foundation_disposable_database::run_in_production_database("roster_gap", |admin| async move {
+            let pool = foundation_disposable_database::login(&admin, "foundation_broker_roster").await?;
+            sqlx::query("SELECT setval(pg_get_serial_sequence('member.real_estate_broker_lookup_load', 'id'), 3)")
+                .execute(&admin)
+                .await?;
             sqlx::raw_sql(
                 "INSERT INTO member.real_estate_broker_lookup_load
                      (id, office_snapshot_id, member_snapshot_id, office_watermark, member_watermark,
@@ -985,6 +988,25 @@ mod tests {
             .execute(&mut *conn)
             .await?;
             assert!(missing_offices(&mut conn).await?.is_empty());
+
+            let read = Pinned {
+                contract: industrial_complex_lakehouse_contract_by_table_name(BRIDGE_SOURCE.as_str())
+                    .context("contract")?,
+                snapshot_id: 1,
+            };
+            let (office_lines, _) = office_copy_lines(&[&office("예시")]);
+            let load = Load {
+                office: &read,
+                member: &read,
+                office_watermark: "2099-01-02 00:00:00",
+                member_watermark: "2099-01-02 00:00:00",
+                changed: &[&("99009".to_owned(), "99001-1".to_owned())],
+                office_lines: &office_lines,
+                member_lines: &[],
+                completes: true,
+                after: 3,
+            };
+            assert_eq!(write_load(&mut conn, &load).await?.1, 1);
             Ok(())
         })
         .await

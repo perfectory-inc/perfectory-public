@@ -25,6 +25,8 @@ WITHOUT = {
     "foundation_member_import": LOADS,
     "foundation_listing_eraser": LOADS,
     "foundation_listing_holder": LOADS,
+    "foundation_listing_import": LOADS,
+    "foundation_broker_roster": LOADS,
     "foundation_migrator": MIGRATES,
     "gongzzang_migrator": MIGRATES,
     "identity_migrator": MIGRATES,
