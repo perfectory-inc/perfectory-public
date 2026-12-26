@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "토지소유 AL_D161 CSV 의 필지·공유인(집합건물이면 호)마다 소유구분·거주지구분·국가기관구분·소유권변동원인·변동일자·공유인수를 쌓는다. 사람 이름은 원천에 없다. 판이 오면 바뀐 필지의 행만 덧붙인다."
+  purpose: "토지소유(월) AL_D401 CSV 의 필지·공유인(집합건물이면 호)마다 소유구분·국가기관구분·소유권변동원인·변동일자·공유인수를 쌓는다. 사람 이름은 원천에 없다. 판이 오면 바뀐 필지의 행만 덧붙인다."
 team:
   name: "foundation-platform"
 servers:
@@ -78,14 +78,6 @@ schema:
         logicalType: "string"
         required: false
       - name: "ownership_kind_name"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "residence_kind_code"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "residence_kind_name"
         physicalType: "string"
         logicalType: "string"
         required: false
@@ -165,8 +157,6 @@ schema:
             - "base_year_month"
             - "ownership_kind_code"
             - "ownership_kind_name"
-            - "residence_kind_code"
-            - "residence_kind_name"
             - "state_agency_kind_code"
             - "state_agency_kind_name"
             - "ownership_change_reason_code"

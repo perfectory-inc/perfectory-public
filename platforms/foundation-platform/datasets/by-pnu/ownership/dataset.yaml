@@ -12,8 +12,6 @@ reads:
       - co_owner_serial_no
       - ownership_kind_code
       - ownership_kind_name
-      - residence_kind_code
-      - residence_kind_name
       - state_agency_kind_code
       - state_agency_kind_name
       - ownership_change_reason_code

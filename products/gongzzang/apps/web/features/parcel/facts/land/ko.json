@@ -21,7 +21,6 @@
   "ownerKinds": "소유구분",
   "ownerCount": "공유인",
   "latestChange": "최근 소유권변동",
-  "residence": "소유자 거주지",
   "unitOwners": "집합건물 호 소유",
   "unitOwnerCount": "{count}건",
   "moves": "토지 이동(변동) 사유",
