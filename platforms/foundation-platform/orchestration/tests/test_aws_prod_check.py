@@ -995,9 +995,30 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, _, sent = self.launch(args, jobs=(job,), added="UnauthorizedError")
         self.assertEqual((code, sent[-1]["query"]), (prod_check.FAILED, prod_check.ADD_PARTITION_MUTATION))
         for refused in ({"release": f"{release},x"}, {"release": 7}, {"job": "job"}, {"approved": True}, {"sido": "36"},
-                        {"lane": "building_hub_bulk_sweep"}):
+                        {"lane": "juso_electronic_map"}):
             code, _, sent = self.launch({**args, **refused}, jobs=(job,))
             self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
+
+    def test_the_files_a_plan_added_are_received_in_one_run_once_approved(self):
+        lane, first, last = "building_hub_bulk_sweep", "OPN209912200000000001", "OPN209912200000000055"
+        job = f"{lane}_files_job"
+        args = {"lane": lane, "job": "files_job", "release": first, "last_release": last, "reason": "the month's files"}
+        platform = json.loads(json.dumps(CONTRACT))
+        files = platform["checks"]["launch"]["files"]
+        files["range"].pop("approved", None)
+        code, _, sent = self.launch(args, jobs=(job,), platform=platform)
+        self.assertEqual((code, sent), (prod_check.REFUSED, []))
+        files["range"]["approved"] = "owner 2099-01-01"
+        code, _, sent = self.launch(args, jobs=(job,), platform=platform)
+        self.assertEqual(code, 0)
+        self.assertNotIn(prod_check.ADD_PARTITION_MUTATION, [each["query"] for each in sent])
+        tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
+        self.assertEqual([tags[key] for key in prod_check.PARTITION_RANGE_TAGS], [first, last])
+        self.assertNotIn(prod_check.PARTITION_TAG, tags)
+        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.collect_lane.run_seconds(
+            platform, lane, files["range"]["max_cost_usd"])))
+        code, _, sent = self.launch({**args, "last_release": "OPN 55"}, jobs=(job,), platform=platform)
+        self.assertEqual((code, sent), (prod_check.REFUSED, []))
 
     def test_the_launch_check_launches_a_verifying_lane_for_its_one_sido_once_approved(self):
         # Coordinator 2026-12-19: after January's builds and bakes every verifying lane runs once for one 시도

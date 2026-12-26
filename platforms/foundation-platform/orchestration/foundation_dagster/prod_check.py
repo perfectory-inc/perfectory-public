@@ -54,7 +54,8 @@ artifact, where a worker reads them with gh.
   bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again (by_pnu_rollback.py:
   `to`, and `dry_run`, true by default). `job` prefixes, of any tile
   lane, bakes the one `prefix` it names (checks.launch.prefixes). `job` files_job, of a collect lane by provider file,
-  receives the one `release` it names (checks.launch.files), no plan before it. `erase_now` and `ordered_by` name members who left and
+  receives the one `release` it names (checks.launch.files), no plan before it, or with `last_release` the files its plan
+  added from the one to the other, once checks.launch.files.range names their approval. `erase_now` and `ordered_by` name members who left and
   asked not to wait, for privacy_erasure alone (privacy.py run_config). `rows` ({table: [rows before, rows now]}) accepts,
   for this run alone, that those tables of the lane go from the one count to the other, as the alarm of the refused load
   says them: their rows check passes at exactly these counts and refuses any other (collect_lane.ACCEPTED_ROWS_TAG), and
@@ -704,6 +705,9 @@ LAUNCHED_BY = {"key": "perfectory-platform/launched-by", "value": "launch-run"}
 CODE_VERSION_TAG = "perfectory-platform/code-version"
 # Dagster's tag of the partition a run builds (dagster._core.storage.tags.PARTITION_NAME_TAG); this file imports no dagster.
 PARTITION_TAG = "dagster/partition"
+# Dagster's tags of the partitions one run builds, the first and the last in the order they were added (the same module's
+# ASSET_PARTITION_RANGE_START_TAG and _END_TAG).
+PARTITION_RANGE_TAGS = ("dagster/asset_partition_range_start", "dagster/asset_partition_range_end")
 GOING = ["QUEUED", "NOT_STARTED", "STARTING", "STARTED"]
 FAILED_STATUSES = ("FAILURE", "CANCELED")
 DAY_SECONDS = 86400
@@ -745,14 +749,20 @@ def file_entry(lane, args, platform):
     launch."""
     launch = platform["checks"]["launch"]["files"]
     if args.get("job") != FILES or lane not in launch["lanes"]:
-        if "release" in args:
+        if "release" in args or "last_release" in args:
             raise Refused(f"release is of {launch['lanes']} (job {FILES})")
         return None
     if not isinstance(args.get("release"), str) or not RELEASE.match(args["release"]):
         raise Refused("release is one provider file's: its number and the day it was uploaded")
-    if not set(args) <= {"lane", "job", "release", "reason"}:
-        raise Refused(f"job {FILES} takes lane, release and reason")
-    return {"scope": "file", "jobs": [FILES], "max_cost_usd": launch["max_cost_usd"]}
+    if not set(args) <= {"lane", "job", "release", "last_release", "reason"}:
+        raise Refused(f"job {FILES} takes lane, release, last_release and reason")
+    if "last_release" not in args:
+        return {"scope": "file", "jobs": [FILES], "max_cost_usd": launch["max_cost_usd"]}
+    if not isinstance(args["last_release"], str) or not RELEASE.match(args["last_release"]):
+        raise Refused("last_release is the last provider file's, as release is the first's")
+    if not launch["range"].get("approved"):
+        raise Refused("receiving a plan's files waits for its approval (contract checks.launch.files.range)")
+    return {"scope": "files", "jobs": [FILES], "max_cost_usd": launch["range"]["max_cost_usd"]}
 
 
 def accepted_counts(args, lane):
@@ -859,6 +869,8 @@ def launch_run(args, context):
         tags[PARTITION_TAG] = args["prefix"]
     elif entry["scope"] == "file":
         tags[PARTITION_TAG] = args["release"]
+    elif entry["scope"] == "files":
+        tags |= dict(zip(PARTITION_RANGE_TAGS, (args["release"], args["last_release"]), strict=True))
     if "max_cost_usd" in entry:
         # The approved cost (every whole lane's, a partition lane's when given) is a ceiling on its run's time, and a
         # retry would spend it again.
@@ -1500,7 +1512,7 @@ CHECKS = {
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "to", "dry_run",
-                                "prefix", "release", "erase_now", "ordered_by", "rows")),
+                                "prefix", "release", "last_release", "erase_now", "ordered_by", "rows")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),
