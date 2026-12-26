@@ -49,6 +49,8 @@ pub struct DealsParams {
     pub year: Option<i32>,
     /// The zoning `years` and `deals` are of; without it, every one. `zones` is of every one either way.
     pub zone: Option<ZoneGroup>,
+    /// The zoning as a parcel's document words it, for the `zone` it is of: one of the two, not both.
+    pub land_use: Option<String>,
 }
 
 /// What was sold.
@@ -89,13 +91,13 @@ pub struct DealsResponse {
     /// The complexes are in more than `regions`: the official words name another town, or a part of theirs, and no 법정동
     /// of it. False with no `regions`.
     pub regions_partial: bool,
-    /// By year, the oldest first; a year without a deal is left out, and the last is still going on. Of `zone` alone when
-    /// asked for.
+    /// The zoning `years` and `deals` are of, as asked for by `zone` or `land_use`; none when they are of every one.
+    pub zone: Option<ZoneGroup>,
+    /// By year, the oldest first; a year without a deal is left out, and the last is still going on.
     pub years: Vec<YearDeals>,
     /// The last three years by the land's zoning, whichever `zone` is asked for.
     pub zones: ZoneDeals,
-    /// The deals of the year asked for, at most 1,000, or the newest 20: the newest first. Of `zone` alone when asked
-    /// for.
+    /// The deals of the year asked for, at most 1,000, or the newest 20: the newest first.
     pub deals: Vec<Deal>,
 }
 
@@ -185,7 +187,15 @@ impl ZoneGroup {
             .unwrap_or(Self::WORDS.len())
     }
 
-    /// The [`Self::place`] of a deal's group, as SQL over its `land_use`.
+    /// The group of a zoning worded `land_use`.
+    fn of(land_use: &str) -> Self {
+        Self::WORDS
+            .iter()
+            .find(|(_, words)| words.iter().any(|word| land_use.contains(word)))
+            .map_or(Self::Other, |(zone, _)| *zone)
+    }
+
+    /// The [`Self::place`] of a deal's [`Self::of`], as SQL over its `land_use`.
     fn sql() -> String {
         let of_group = Self::WORDS.iter().enumerate().map(|(at, (_, words))| {
             let has = words
@@ -237,7 +247,8 @@ pub struct Deal {
 /// What land, shops and offices, or factories sold for in one 법정동 or in those industrial complexes stand in.
 ///
 /// # Errors
-/// No kind, neither or both places asked for, no id, too many, or not a code (400), or the copy did not answer (503).
+/// No kind, neither or both places asked for, no id, too many, not a code, or a zoning asked for twice (400), or the
+/// copy did not answer (503).
 #[utoipa::path(
     get,
     path = "/v1/deals",
@@ -245,7 +256,7 @@ pub struct Deal {
     params(DealsParams),
     responses(
         (status = 200, description = "The deals of the 법정동; no `regions` when it is not known, no `years` when no deal was reported", body = DealsResponse),
-        (status = 400, description = "Not a kind with one of 1 to 100 complex ids separated by commas and a 10-digit legal-dong code"),
+        (status = 400, description = "Not a kind with one of 1 to 100 complex ids separated by commas and a 10-digit legal-dong code, or both a zone and a land_use"),
         (status = 503, description = "The registry copy is missing or did not answer")
     )
 )]
@@ -255,7 +266,16 @@ pub async fn deals(
 ) -> Result<Json<DealsResponse>, Refusal> {
     let Query(params) =
         params.map_err(|refused| Refusal(StatusCode::BAD_REQUEST, refused.body_text()))?;
-    let (kind, year, zone) = (params.kind, params.year, params.zone);
+    let (kind, year) = (params.kind, params.year);
+    let zone = match (params.zone, params.land_use) {
+        (Some(_), Some(_)) => {
+            return Err(Refusal(
+                StatusCode::BAD_REQUEST,
+                "ask by zone or by land_use, not both".to_owned(),
+            ))
+        }
+        (zone, land_use) => zone.or_else(|| land_use.as_deref().map(ZoneGroup::of)),
+    };
     let asked = asked_for(params.complex_ids, params.legal_dong_code)?;
     let (regions, regions_partial) = asked.regions(&state).await?;
     let found = if regions.is_empty() || state.deal_years.now().is_none() {
@@ -287,6 +307,7 @@ pub async fn deals(
         kind,
         regions,
         regions_partial,
+        zone,
         years: found.years,
         zones: found.zones,
         deals: found.deals,
@@ -547,6 +568,11 @@ mod tests {
             .iter()
             .map(|(zone, _)| format!("('9999910101', '2099-06-30', 100, 10, '{zone}', NULL)"))
             .collect();
+        // A parcel's words and a deal's are read by the one rule.
+        for (land_use, zone) in zones {
+            assert_eq!(ZoneGroup::of(land_use), zone, "{land_use}");
+        }
+        assert_eq!(ZoneGroup::of("미지정"), ZoneGroup::Other);
         rows.extend([
             "('9999910101', '2096-07-01', 100, 10, NULL, NULL)".to_owned(),
             "('9999910101', '2096-06-30', 100, 10, '일반공업지역', NULL)".to_owned(),
