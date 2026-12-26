@@ -26,17 +26,7 @@ pub(super) fn write(
     [parcels, roads]: [&str; 2],
     into: &str,
 ) -> anyhow::Result<()> {
-    let shapes_now = newest_rows(
-        &copy.shapes,
-        &source(&copy.shapes)?,
-        &["complex_id", "geometry_wkb", "geometry_srid"],
-    )?;
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE complex_shapes AS \
-           SELECT complex_id, CAST(ST_AsWKB(ST_Transform(ST_GeomFromWKB(geometry_wkb), \
-             'EPSG:' || CAST(geometry_srid AS VARCHAR), 'EPSG:4326', true)) AS BLOB) AS wkb \
-           FROM ({shapes_now});"
-    ))?;
+    shapes_into(connection, copy, &source(&copy.shapes)?)?;
     let shapes = connection
         .prepare("SELECT complex_id, wkb FROM complex_shapes")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -92,6 +82,26 @@ pub(super) fn write(
         ],
     )?;
     connection.execute_batch("DROP TABLE complex_shapes; DROP TABLE complex_inside;")?;
+    Ok(())
+}
+
+/// Leaves `complex_shapes` (`complex_id`, `wkb`): the current boundaries, read from `source`, in WGS 84.
+pub fn shapes_into(
+    connection: &Connection,
+    copy: &ComplexCopy,
+    source: &str,
+) -> anyhow::Result<()> {
+    let shapes_now = newest_rows(
+        &copy.shapes,
+        source,
+        &["complex_id", "geometry_wkb", "geometry_srid"],
+    )?;
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE complex_shapes AS \
+           SELECT complex_id, CAST(ST_AsWKB(ST_Transform(ST_GeomFromWKB(geometry_wkb), \
+             'EPSG:' || CAST(geometry_srid AS VARCHAR), 'EPSG:4326', true)) AS BLOB) AS wkb \
+           FROM ({shapes_now});"
+    ))?;
     Ok(())
 }
 

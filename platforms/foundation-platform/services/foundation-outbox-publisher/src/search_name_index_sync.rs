@@ -88,7 +88,7 @@ pub struct IndexContract {
     places: PlaceCopy,
     pub regions: RegionCopy,
     roads: RoadCopy,
-    complexes: ComplexCopy,
+    pub complexes: ComplexCopy,
     pub deals: DealCopy,
     pub deals_by_year: DealYears,
     pub nearby: NearbyCopy,
@@ -149,8 +149,8 @@ struct RoadCopy {
 /// The complexes' boundary table, the tables that say where each is (its address, the names of the 법정동, the factories
 /// registered in it), and the copy's tables of its edges and of its 법정동.
 #[derive(Debug, Deserialize)]
-struct ComplexCopy {
-    shapes: String,
+pub struct ComplexCopy {
+    pub shapes: String,
     profiles: String,
     dongs: String,
     factories: String,
@@ -172,6 +172,17 @@ pub struct DealCopy {
 pub struct DealYears {
     pub source: String,
     pub kinds: std::collections::BTreeMap<String, String>,
+    pub placed: PlacedDeals,
+}
+
+/// The part of the deals' files that holds the deals on parcels inside a complex, its table's name too, and what it is
+/// read from (`deals_sync::placed`).
+#[derive(Debug, Deserialize)]
+pub struct PlacedDeals {
+    pub table: String,
+    pub documents: String,
+    pub zonings: String,
+    pub official_zone_codes: Vec<String>,
 }
 
 /// The tables of the facilities' file (`nearby_facilities_sync`).
@@ -1462,6 +1473,6 @@ pub async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-mod complexes;
+pub mod complexes;
 #[cfg(test)]
 mod tests;

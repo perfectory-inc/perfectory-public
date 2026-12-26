@@ -6,6 +6,7 @@
 //! volume (`config/search-index.contract.json`'s `serving_files`).
 
 mod building_sites;
+mod complex_deals;
 mod copy;
 mod deal_regions;
 mod deals;
@@ -43,6 +44,7 @@ use tower_http::timeout::TimeoutLayer;
 use utoipa::OpenApi;
 
 pub use building_sites::{BuildingSite, BuildingSites, SiteLot};
+pub use complex_deals::InsideDeals;
 pub use deal_regions::{DealRegion, RegionChoice};
 pub use deals::{
     AreaPrice, Deal, DealKind, DealsResponse, YearDeals, ZoneDeals, ZoneGroup, ZoneGroupDeals,
@@ -109,6 +111,13 @@ struct DealCopy {
 #[derive(Debug, Deserialize)]
 struct DealYears {
     kinds: std::collections::BTreeMap<String, String>,
+    placed: PlacedDeals,
+}
+
+/// The part of those files that holds the deals on parcels inside a complex.
+#[derive(Debug, Deserialize)]
+struct PlacedDeals {
+    table: String,
 }
 
 /// The roads the index names and the copy's table of their building numbers.
@@ -234,6 +243,7 @@ pub struct AppState {
     complex_region_table: Arc<str>,
     deal_table: Arc<str>,
     deal_kinds: Arc<[String]>,
+    placed_table: Arc<str>,
     nearby_tables: Arc<nearby::NearbyCopy>,
     parcel_unit: Arc<str>,
     parcel_status: Arc<str>,
@@ -288,6 +298,7 @@ impl AppState {
         }
         let deal_years_dir = dir.join(&contract.serving_files.deals_by_year);
         let deal_years = copy.beside();
+        let placed_table = contract.deals_by_year.placed.table.into();
         let deal_kinds: Arc<[String]> = contract.deals_by_year.kinds.into_keys().collect();
         if let Some(record) = settled_parts::<serde_json::Value>(&deal_years_dir) {
             let kinds: Vec<&str> = deal_kinds.iter().map(String::as_str).collect();
@@ -331,6 +342,7 @@ impl AppState {
             complex_region_table: contract.complexes.regions_table.into(),
             deal_table: contract.deals.table.into(),
             deal_kinds,
+            placed_table,
             nearby_tables: Arc::new(contract.nearby),
             parcel_unit: contract.parcels.unit.into(),
             parcel_status: contract.parcels.status.into(),
@@ -474,6 +486,7 @@ pub fn router(state: AppState) -> Router {
         HighwayAccessPoints,
         HighwayAccessPoint,
         DealsResponse,
+        InsideDeals,
         DealKind,
         YearDeals,
         AreaPrice,

@@ -3,7 +3,8 @@
 //! copy when asked.
 //!
 //! Every standing deal of the 법정동 counts once, whether or not its parcel is known: the source masks most lot numbers,
-//! and a screen of the parcels' own deals leaves those out.
+//! and a screen of the parcels' own deals leaves those out. What was sold inside the complexes themselves is told beside
+//! it (`complex_deals`).
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
+    complex_deals::{inside, InsideDeals},
     deal_regions::{asked_for, codes_under, DealRegion},
     places::{with, with_copy},
     search::Refusal,
@@ -47,7 +49,7 @@ pub struct DealsParams {
     pub legal_dong_code: Option<String>,
     /// The year whose contracts `deals` lists; without it, the newest ones.
     pub year: Option<i32>,
-    /// The zoning `years` and `deals` are of; without it, every one. `zones` is of every one either way.
+    /// The zoning `years`, `deals` and `inside` are of; without it, every one. `zones` is of every one either way.
     pub zone: Option<ZoneGroup>,
     /// The zoning as a parcel's document words it, for the `zone` it is of: one of the two, not both.
     pub land_use: Option<String>,
@@ -76,8 +78,8 @@ impl DealKind {
     }
 }
 
-/// The deals of the 법정동, the cancelled ones left out. They are the 법정동's and not a complex's or a parcel's: the
-/// source masks a deal's lot number.
+/// The deals of the 법정동, the cancelled ones left out. They are the 법정동's and not a complex's or a parcel's, but
+/// for `inside`: the source masks a deal's lot number.
 ///
 /// No `regions`: neither a boundary nor an official source we hold says which 법정동 the complexes are in, or the code
 /// asked for is none, now or before. `regions` and no `years`: no deal was reported there.
@@ -91,7 +93,7 @@ pub struct DealsResponse {
     /// The complexes are in more than `regions`: the official words name another town, or a part of theirs, and no 법정동
     /// of it. False with no `regions`.
     pub regions_partial: bool,
-    /// The zoning `years` and `deals` are of, as asked for by `zone` or `land_use`; none when they are of every one.
+    /// The zoning `years`, `deals` and `inside` are of, as asked for by `zone` or `land_use`; none when they are of every one.
     pub zone: Option<ZoneGroup>,
     /// By year, the oldest first; a year without a deal is left out, and the last is still going on.
     pub years: Vec<YearDeals>,
@@ -99,6 +101,9 @@ pub struct DealsResponse {
     pub zones: ZoneDeals,
     /// The deals of the year asked for, at most 1,000, or the newest 20: the newest first.
     pub deals: Vec<Deal>,
+    /// The deals inside the complexes themselves. None for a 법정동, or when no complex asked for has a boundary; none
+    /// too until the parcels' deals have been gathered once.
+    pub inside: Option<InsideDeals>,
 }
 
 /// The deals of one year.
@@ -195,8 +200,18 @@ impl ZoneGroup {
             .map_or(Self::Other, |(zone, _)| *zone)
     }
 
+    /// Whether a deal is of `zone`, as SQL over its `zone` ([`Self::sql`]); every deal is without one.
+    #[must_use]
+    pub fn kept(zone: Option<Self>) -> String {
+        zone.map_or_else(
+            || "true".to_owned(),
+            |zone| format!("zone = {}", zone.place()),
+        )
+    }
+
     /// The [`Self::place`] of a deal's [`Self::of`], as SQL over its `land_use`.
-    fn sql() -> String {
+    #[must_use]
+    pub fn sql() -> String {
         let of_group = Self::WORDS.iter().enumerate().map(|(at, (_, words))| {
             let has = words
                 .iter()
@@ -276,6 +291,7 @@ pub async fn deals(
         }
         (zone, land_use) => zone.or_else(|| land_use.as_deref().map(ZoneGroup::of)),
     };
+    let complex_ids = params.complex_ids.clone();
     let asked = asked_for(params.complex_ids, params.legal_dong_code)?;
     let (regions, regions_partial) = asked.regions(&state).await?;
     let found = if regions.is_empty() || state.deal_years.now().is_none() {
@@ -303,6 +319,22 @@ pub async fn deals(
         })
         .await?
     };
+    let inside = match (complex_ids, state.copy.now()) {
+        (Some(ids), Some(registry)) if state.deal_years.now().is_some() => {
+            with(&state, &state.deal_years, move |state, connection| {
+                let edges = registry.table(&state.complex_table);
+                inside(
+                    connection,
+                    [&state.placed_table, &edges],
+                    kind.table(),
+                    &ids,
+                    (year, zone),
+                )
+            })
+            .await?
+        }
+        _ => None,
+    };
     Ok(Json(DealsResponse {
         kind,
         regions,
@@ -311,6 +343,7 @@ pub async fn deals(
         years: found.years,
         zones: found.zones,
         deals: found.deals,
+        inside,
     }))
 }
 
@@ -383,10 +416,7 @@ fn find(
         .map(|(reported, code)| format!("('{reported}', '{code}')"))
         .collect::<Vec<_>>()
         .join(", ");
-    let of_zone = zone.map_or_else(
-        || "true".to_owned(),
-        |zone| format!("zone = {}", zone.place()),
-    );
+    let of_zone = ZoneGroup::kept(zone);
     // Read from the files once, for the three questions.
     connection.execute_batch(&format!(
         "CREATE TEMP TABLE asked AS \
@@ -394,7 +424,16 @@ fn find(
            FROM {table} d JOIN (VALUES {codes}) c(reported, code) ON d.legal_dong_code = c.reported;",
         ZoneGroup::sql()
     ))?;
-    let years = connection
+    Ok(Found {
+        years: years_of(connection, &of_zone)?,
+        zones: zones_of(connection, today)?,
+        deals: deals_of(connection, year, &of_zone)?,
+    })
+}
+
+/// The `asked` deals `of_zone` keeps, by year.
+pub fn years_of(connection: &duckdb::Connection, of_zone: &str) -> anyhow::Result<Vec<YearDeals>> {
+    Ok(connection
         .prepare(&format!(
             "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), {}, {} FROM asked \
              WHERE {of_zone} GROUP BY y ORDER BY y",
@@ -409,12 +448,7 @@ fn find(
                 building_price: area_price(row, 4)?,
             })
         })?
-        .collect::<Result<_, _>>()?;
-    Ok(Found {
-        years,
-        zones: zones_of(connection, today)?,
-        deals: deals_of(connection, year, &of_zone)?,
-    })
+        .collect::<Result<_, _>>()?)
 }
 
 /// The `asked` deals of the last [`ZONE_YEARS`] years to the day `today`, by zoning.
@@ -448,7 +482,7 @@ fn zones_of(connection: &duckdb::Connection, today: u64) -> anyhow::Result<ZoneD
 }
 
 /// The `asked` deals `of_zone` keeps, those of `year` or the newest ones.
-fn deals_of(
+pub fn deals_of(
     connection: &duckdb::Connection,
     year: Option<i32>,
     of_zone: &str,

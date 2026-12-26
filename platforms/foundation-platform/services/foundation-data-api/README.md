@@ -11,5 +11,5 @@ API 플랫폼 도메인 1(공개 데이터)의 서비스입니다. 첫 경로는
 
 - 계약: [`generated/openapi/data.v1.json`](../../generated/openapi/data.v1.json) — `cargo run -p foundation-data-api --bin export-data-openapi -- generated/openapi/data.v1.json`
 - 돌아가는 곳: 검색 작업 하나(Meilisearch·cloudflared 와 같은 작업, 루프백에서만 듣는다)
-- 읽는 것: 같은 작업의 init 이 남긴 검색 전용 키, 지역을 부르는 말(엔진의 동의어 그대로: 줄임말과 옛 이름), 등록부·지역 사본과 공장 실거래 파일, 종류와 계약 해마다 하나씩인 실거래 파일들, 주변 시설 파일(`config/search-index.contract.json` 의 `serving_files`·`parcels`·`places`·`regions`·`complexes`·`deals`·`deals_by_year`·`nearby`). 돌아가는 동안에도 작업 저장소의 기록을 5분마다 물어 새 사본이 있으면 받아 바꿉니다(`copy.rs`, 재배포 없음, 돌던 질의는 옛 사본에서 끝남). 현재 행은 사본을 만들 때 표 계약의 규칙이 정하고, 서비스는 정하지 않습니다.
+- 읽는 것: 같은 작업의 init 이 남긴 검색 전용 키, 지역을 부르는 말(엔진의 동의어 그대로: 줄임말과 옛 이름), 등록부·지역 사본과 공장 실거래 파일, 종류와 계약 해마다 하나씩인 실거래 파일들과 단지 경계가 품는 필지의 거래 파일 하나, 주변 시설 파일(`config/search-index.contract.json` 의 `serving_files`·`parcels`·`places`·`regions`·`complexes`·`deals`·`deals_by_year`·`nearby`). 돌아가는 동안에도 작업 저장소의 기록을 5분마다 물어 새 사본이 있으면 받아 바꿉니다(`copy.rs`, 재배포 없음, 돌던 질의는 옛 사본에서 끝남). 현재 행은 사본을 만들 때 표 계약의 규칙이 정하고, 서비스는 정하지 않습니다.
 - 헬스: `/healthz`
