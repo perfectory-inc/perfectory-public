@@ -326,6 +326,16 @@ it("문의할 주소가 아직 없으면 문의하기를 그리지 않아요", a
   expect(screen.getAllByRole("button", { name: T.answer.to.close })).toHaveLength(2);
 });
 
+it("이 화면이 아직 모르는 답이 와도 할 일이 있어요", async () => {
+  claims = [claimed("refused", "brand_new")];
+  show(<Verify more={false} />, { inquiry: "help@example.invalid" });
+  expect(await screen.findByText(T.answer.contact_us.title)).toBeTruthy();
+  cleanup();
+  claims = [claimed("waiting", null, { being_checked: "brand_new" })];
+  show(<Verify more={false} />);
+  expect(await screen.findByText(T.answer.waiting.title)).toBeTruthy();
+});
+
 it("맞지 않았던 서류는 그 자리에서 그것만 다시 보내요", async () => {
   const claim_id = "c";
   claims = [claimed("refused", "replace_seal_certificate", { claim_id })];
