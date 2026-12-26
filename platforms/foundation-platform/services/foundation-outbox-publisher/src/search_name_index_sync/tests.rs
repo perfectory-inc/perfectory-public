@@ -594,6 +594,7 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
         land.kinds["land"]
     ))?;
     crate::deals_sync::tests::write_years(&connection, land, &deals, dir.path())?;
+    crate::deals_sync::tests::write_mapped(&connection, &contract, &deals, &source, dir.path())?;
     crate::deals_sync::tests::write_no_placed(&connection, &contract, &at("placed"))?;
     let refused = crate::nearby_facilities_sync::FacilityFile {
         connection: &connection,
@@ -639,6 +640,14 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             "land: legal_dong_code VARCHAR, deal_date DATE, deal_amount_10k_krw BIGINT, land_area_m2 DOUBLE, \
              building_area_m2 DOUBLE, building_type VARCHAR, building_use VARCHAR, land_use VARCHAR, jimok VARCHAR, \
              build_year INTEGER, floor VARCHAR, jibun_raw VARCHAR, share_dealing_type VARCHAR",
+        ),
+        (
+            DEAL_YEARS,
+            "mapped-land-2099.duckdb",
+            "deals-by-year",
+            "mapped: kind VARCHAR, pnu VARCHAR, legal_dong_code VARCHAR, deal_date DATE, deal_amount_10k_krw BIGINT, \
+             land_area_m2 DOUBLE, building_area_m2 DOUBLE, building_type VARCHAR, share_dealing_type VARCHAR, lat DOUBLE, lon DOUBLE, \
+             x INTEGER, y INTEGER",
         ),
         (
             DEAL_YEARS,

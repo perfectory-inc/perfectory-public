@@ -48,7 +48,7 @@
       "id": "deals_sync",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The deals the data API answers (GET /v1/deals): the publisher's sync-deals writes every standing land, commercial and factory deal into a DuckDB file for each kind and contract year in the work store, the years whose rows moved alone, when silver.real_transaction or the 법정동 code table moved (the codes only count the deals no 법정동 in force holds, so a day they alone moved writes no year); one more file, placed, holds the deals the parcels' documents list on parcels inside an industrial complex and is written when the documents, the zoning lines, the complexes' boundaries, the marker points or the code table moved; the data API's running tasks take them by themselves.",
+      "description": "The deals the data API answers (GET /v1/deals and the map's /v1/deals/regions and /v1/deals/cells): the publisher's sync-deals writes every standing land, commercial and factory deal into a DuckDB file for each kind and contract year in the work store, the years whose rows moved alone, when silver.real_transaction or the 법정동 code table moved (the codes only count the deals no 법정동 in force holds, so a day they alone moved writes no year); one more file, placed, holds the deals the parcels' documents list on parcels inside an industrial complex and is written when the documents, the zoning lines, the complexes' boundaries, the marker points or the code table moved; and a file for each kind and year with whole lot numbers, mapped, holds those deals at their parcels' marker points (GET /v1/deals/cells) and is written when its year, the marker points or the code table moved; the data API's running tasks take them by themselves.",
       "pipeline_graph_edges": [
         "silver-real-transaction-to-deal-year-files",
         "silver-legal-dong-code-current-to-deal-year-files",
@@ -111,10 +111,11 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "토지·상가·공장 실거래 파일(데이터 API)",
-      "description": "해제되지 않은 토지, 상업·업무, 공장·창고 실거래를 종류와 계약 해마다 DuckDB 파일 하나로 둔다. 필지를 찾지 못한 거래도 한 번씩 담는다. 신고나 해제가 바뀐 해만 다시 짓고, GET /v1/deals 가 읽는다. 산업단지 안 필지의 거래는 있을 수 있는 필지와 함께 파일 하나에 따로 모은다.",
+      "description": "해제되지 않은 토지, 상업·업무, 공장·창고 실거래를 종류와 계약 해마다 DuckDB 파일 하나로 둔다. 필지를 찾지 못한 거래도 한 번씩 담는다. 신고나 해제가 바뀐 해만 다시 짓고, GET /v1/deals 가 읽는다. 산업단지 안 필지의 거래는 있을 수 있는 필지와 함께 파일 하나에 따로 모은다. 원천이 지번을 다 준 거래는 필지의 점과 함께 해마다 파일 하나에 더 담고, 지도가 GET /v1/deals/cells 로 읽는다.",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync.rs",
-        "platforms/foundation-platform/services/foundation-data-api/src/deals.rs"
+        "platforms/foundation-platform/services/foundation-data-api/src/deals.rs",
+        "platforms/foundation-platform/services/foundation-data-api/src/deal_map.rs"
       ],
       "surface_kind": "api"
     },
@@ -330,8 +331,11 @@
       "to": "deal-year-files",
       "relation": "feeds",
       "status": "implemented",
-      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/placed.sql"],
-      "description": "필지의 마커 점을 함께 싣는다 — 물은 단지의 경계 안인지 이 점으로 셈한다."
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/placed.sql",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/mapped.sql"
+      ],
+      "description": "필지의 마커 점을 함께 싣는다 — 물은 단지의 경계 안인지 이 점으로 셈하고, 지도는 지번을 다 준 거래를 이 점에 놓는다."
     },
     {
       "from": "silver-real-transaction",
