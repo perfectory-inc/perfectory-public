@@ -10,9 +10,14 @@ const KRW_PARTS = [
   [10_000n, "만"],
 ] as const;
 
+/** 형식을 만드는 값이 적는 값의 수십 배라, 한 번 만든 것을 다시 쓴다. */
+const formats = new Map<string, Intl.NumberFormat>();
 /** 천 단위 쉼표: "1,234,567". */
 export function formatNumber(value: number | bigint, options?: Intl.NumberFormatOptions): string {
-  return new Intl.NumberFormat("ko-KR", options).format(value);
+  const name = JSON.stringify(options) ?? "";
+  const format = formats.get(name) ?? new Intl.NumberFormat("ko-KR", options);
+  formats.set(name, format);
+  return format.format(value);
 }
 
 /** 원 단위까지 그대로: 1조 5,000억원, 3억 4,567만 8,000원, 5,000만원. 100만원 미만은 800,000원. */
