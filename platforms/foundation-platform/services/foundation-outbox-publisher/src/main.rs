@@ -168,7 +168,7 @@ enum Command {
     ReconcileMedia,
     #[command(name = "copy-customer-photos")]
     CopyCustomerPhotos,
-    /// Reads each complex's 용지별 면적 from its newest notices.
+    /// Reads each complex's 용지별 면적 and 유치업종 from its newest notices.
     #[command(name = "run-complex-document-facts")]
     RunComplexDocumentFacts,
     #[command(name = "export-building-register-floor-silver-handoff")]

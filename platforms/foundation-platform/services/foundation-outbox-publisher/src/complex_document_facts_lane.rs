@@ -1,5 +1,5 @@
-//! `run-complex-document-facts`: each complex's 용지별 면적 as its newest notices print it, as the
-//! Dagster lane `complex_document_facts`.
+//! `run-complex-document-facts`: each complex's 용지별 면적 as its newest notices print it, and the 유치업종
+//! the same documents list, as the Dagster lane `complex_document_facts`.
 //!
 //! A complex is owed a read when its newest notice, the register's area of it or the reading rules
 //! are not the ones its row of `gold.industrial_complex_document_fact` was read with; nothing else is kept.
@@ -32,10 +32,12 @@ use crate::complex_catalog_current;
 use crate::intelligence_documents_load::{media_prefix, Lakehouse};
 use crate::silver_load_lane::{contract, head};
 
-/// The version of the reader's rules (`document_text/area_table.py`, `area_run.py`): raised with them,
-/// it reads every complex again, once the intelligence contract's hand check names it
-/// (`passed_gate`).
-pub(crate) const CODE_VERSION: &str = "land-use-area.v1";
+/// The versions of the reader's rules, one for each of [`KINDS`] (`document_text/area_table.py` with
+/// `area_run.py`, and `facts.py`): raised with them, it reads every complex again, once the
+/// intelligence contract's hand check names it (`stated_kinds`).
+pub(crate) const CODE_VERSION: &str = "land-use-area.v1+invited-industry.v1";
+/// What is read of a complex, by its name in the contract and in the document.
+const KINDS: [&str; 2] = ["land_use_area", "invited_industry"];
 
 /// The lane's environment prefix (contract collect.command_env_prefixes).
 const PREFIX: &str = "FOUNDATION_PLATFORM_COMPLEX_DOCUMENT_FACTS";
@@ -75,9 +77,16 @@ fn whole(row: &Row, name: &str) -> Option<i64> {
     value.as_i64().or_else(|| value.as_str()?.parse().ok())
 }
 
-/// What a complex's row was read with: its newest notice, the register's area, the rules.
-fn read_with(newest_notice: i64, official_area_m2: f64) -> JsonValue {
+/// Whether the hand check admits what the rules read of `kind`.
+fn is_stated(gate: &[JsonValue], kind: &str) -> bool {
+    gate.iter().any(|admitted| admitted["fact_kind"] == kind)
+}
+
+/// What a complex's row was read with: its newest notice, the register's area, the rules, and the kinds
+/// it could state.
+fn read_with(newest_notice: i64, official_area_m2: f64, gate: &[JsonValue]) -> JsonValue {
     json!({
+        "stated": KINDS.iter().filter(|kind| is_stated(gate, kind)).collect::<Vec<_>>(),
         "newest_notice_sequence": newest_notice,
         "official_area_m2": official_area_m2,
         "extractor_version": CODE_VERSION,
@@ -85,7 +94,13 @@ fn read_with(newest_notice: i64, official_area_m2: f64) -> JsonValue {
 }
 
 /// The complexes whose row was not read with what is there now.
-fn owed(catalog: &[Row], attachments: &[Row], held: &[Row], formats: &[String]) -> Vec<Owed> {
+fn owed(
+    catalog: &[Row],
+    attachments: &[Row],
+    held: &[Row],
+    formats: &[String],
+    gate: &[JsonValue],
+) -> Vec<Owed> {
     let mut files: HashMap<&str, Vec<Attachment>> = HashMap::new();
     for row in attachments {
         let (Some(code), Some(sha256), Some(format), Some(notice_sequence)) = (
@@ -135,7 +150,7 @@ fn owed(catalog: &[Row], attachments: &[Row], held: &[Row], formats: &[String]) 
             });
             let mut seen = std::collections::HashSet::new();
             attachments.retain(|file| seen.insert(file.sha256.clone()));
-            let now = read_with(attachments[0].notice_sequence, official_area_m2);
+            let now = read_with(attachments[0].notice_sequence, official_area_m2, gate);
             let last = held.get(code).unwrap_or(&JsonValue::Null);
             let owes = code_change::moved(last["extractor_version"].as_str(), CODE_VERSION)
                 || *last != now;
@@ -171,17 +186,29 @@ fn document<'a>(owed: &'a Owed, line: &JsonValue) -> &'a Attachment {
         .unwrap_or(&owed.attachments[0])
 }
 
+/// The notice attachment a kind was read from, as the profile names it.
+fn source(file: &Attachment, notices: &HashMap<i64, Row>) -> JsonValue {
+    let notice = notices.get(&file.notice_sequence);
+    let said = |name: &str| notice.and_then(|row| text(row, name));
+    json!({
+        "notice_sequence": file.notice_sequence,
+        "notice_number": said("notice_number"),
+        "notice_title": said("notice_title"),
+        "notice_date": said("notice_date"),
+        "sha256": file.sha256,
+        "media_format": file.media_format,
+        "file_title": file.file_title,
+    })
+}
+
 /// The row of `gold.industrial_complex_document_fact` a reader's line becomes.
 fn fact_row(
     owed: &Owed,
     line: &JsonValue,
     notices: &HashMap<i64, Row>,
-    gate: &JsonValue,
+    gate: &[JsonValue],
     now: &str,
 ) -> anyhow::Result<JsonValue> {
-    let file = document(owed, line);
-    let notice = notices.get(&file.notice_sequence);
-    let said = |name: &str| notice.and_then(|row| text(row, name));
     // The table itself: the one read, or the newer plan of another area.
     let table = if line["outcome"] == "read" {
         Some(line)
@@ -210,15 +237,7 @@ fn fact_row(
         })
         .unwrap_or_default();
     let mut land_use = json!({
-        "source": {
-            "notice_sequence": file.notice_sequence,
-            "notice_number": said("notice_number"),
-            "notice_title": said("notice_title"),
-            "notice_date": said("notice_date"),
-            "sha256": file.sha256,
-            "media_format": file.media_format,
-            "file_title": file.file_title,
-        },
+        "source": source(document(owed, line), notices),
         "facts": facts,
     });
     if let Some(table) = table {
@@ -230,48 +249,79 @@ fn fact_row(
         land_use["total_m2"] = table["total_m2"].clone();
         land_use["replaced_m2"] = table["replaced_m2"].clone();
     }
+    let mut read = Row::from_iter([("land_use_area".to_owned(), land_use)]);
+    let industries = &line["industries"];
+    if industries["outcome"] == "read" {
+        let file = owed
+            .attachments
+            .iter()
+            .find(|file| industries["sha256"] == file.sha256.as_str())
+            .with_context(|| format!("{}: the industries' document is not its own", owed.code))?;
+        let mut facts = industries["facts"].as_array().cloned().unwrap_or_default();
+        for fact in &mut facts {
+            fact["method"] = "rule".into();
+            fact["page_method"] = "text_layer".into();
+        }
+        read.insert(
+            "invited_industry".to_owned(),
+            json!({ "source": source(file, notices), "facts": facts }),
+        );
+    }
+    // What no hand check has admitted yet is kept apart: a person checks it there, and no screen reads it.
+    let (kinds, unmeasured): (Row, Row) = read
+        .into_iter()
+        .partition(|(kind, _)| is_stated(gate, kind));
+    let fact_count: usize = kinds
+        .values()
+        .filter_map(|kind| kind["facts"].as_array())
+        .map(Vec::len)
+        .sum();
     let document = json!({
         "schema": "complex-document-facts.v1",
         "read_with": read_with(
             owed.attachments[0].notice_sequence,
             owed.official_area_m2,
+            gate,
         ),
-        "kinds": { "land_use_area": land_use },
+        "kinds": kinds,
+        "unmeasured": unmeasured,
     });
     Ok(json!({
         "official_complex_code": owed.code,
         "document_facts_json": document.to_string(),
-        "fact_count": facts.len(),
+        "fact_count": fact_count,
         "fact_extractor_version": CODE_VERSION,
-        "accuracy_gate_json": gate.to_string(),
+        "accuracy_gate_json": JsonValue::from(gate).to_string(),
         "folded_at_utc": now,
     }))
 }
 
-/// The hand check that lets the rules' tables be stated, or why they may not be.
-fn passed_gate(extraction: &JsonValue) -> anyhow::Result<JsonValue> {
+/// The hand checks that admit what the rules read, one of each kind whose check is of this version of
+/// its rule and passes.
+fn stated_kinds(extraction: &JsonValue) -> Vec<JsonValue> {
     let gate = &extraction["outputs"]["document_fact"]["accuracy_gate"];
-    let measured = gate["measured"]
-        .as_array()
-        .and_then(|rows| {
-            rows.iter().find(|row| {
-                row["fact_kind"] == "land_use_area"
+    let number = |value: &JsonValue| value.as_f64().unwrap_or(f64::NAN);
+    KINDS
+        .into_iter()
+        .zip(CODE_VERSION.split('+'))
+        .filter_map(|(kind, version)| {
+            let measured = gate["measured"].as_array()?.iter().find(|row| {
+                row["fact_kind"] == kind
                     && row["method"] == "rule"
                     && row["page_method"] == "text_layer"
+                    && row["extractor_version"] == version
+            })?;
+            let checked = number(&measured["checked"]);
+            (checked >= number(&gate["hand_checked_sample_min"])
+                && number(&measured["correct"]) >= checked * number(&gate["min_precision"]))
+            .then(|| {
+                json!({
+                    "fact_kind": kind, "method": "rule", "page_method": "text_layer",
+                    "checked": measured["checked"], "correct": measured["correct"],
+                })
             })
         })
-        .context("the intelligence contract measured no land_use_area rule")?;
-    let count = |name: &str| measured[name].as_f64().unwrap_or(0.0);
-    ensure!(
-        measured["extractor_version"] == CODE_VERSION
-            && count("checked") >= gate["hand_checked_sample_min"].as_f64().unwrap_or(f64::MAX)
-            && count("correct") >= count("checked") * gate["min_precision"].as_f64().unwrap_or(1.0),
-        "the land use rules' hand check does not pass the gate: {measured}"
-    );
-    Ok(json!([{
-        "fact_kind": "land_use_area", "method": "rule", "page_method": "text_layer",
-        "checked": measured["checked"], "correct": measured["correct"],
-    }]))
+        .collect()
 }
 
 /// A table's current rows at its head; none for a table with no snapshot.
@@ -360,7 +410,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .flatten()
         .filter_map(|format| format.as_str().map(ToOwned::to_owned))
         .collect();
-    let gate = passed_gate(&extraction)?;
+    let gate = stated_kinds(&extraction);
     let prefix = media_prefix(Path::new(&setting("PLATFORM_DIR")?), &extraction)?;
     let directory = PathBuf::from(setting("WORK_ROOT")?);
     let lakehouse = Lakehouse::open(&directory, &[COMPLEX_FACTS.as_str()]).await?;
@@ -379,13 +429,14 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .filter_map(|row| Some((whole(&row, "notice_sequence")?, row)))
         .collect();
     let held = current(&lakehouse.catalog, COMPLEX_FACTS).await?;
-    let mut owed = owed(&catalog, &attachments, &held, &formats);
+    let mut owed = owed(&catalog, &attachments, &held, &formats, &gate);
     let all = owed.len();
     if let Some(limit) = settings::one(&format!("{PREFIX}_MAX_COMPLEXES"))? {
         owed.truncate(limit.parse().context("MAX_COMPLEXES is a whole number")?);
     }
 
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
+    let mut industries: BTreeMap<String, usize> = BTreeMap::new();
     let mut unreachable: BTreeMap<&str, String> = BTreeMap::new();
     for (number, batch) in owed.chunks(COMPLEXES_PER_BATCH).enumerate() {
         let plan = directory.join(format!("plan-{number}.jsonl"));
@@ -407,6 +458,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 continue;
             }
             *outcomes.entry(outcome(line)).or_default() += 1;
+            let listed = line["industries"]["outcome"]
+                .as_str()
+                .with_context(|| format!("the reader said no industries of {}", complex.code))?;
+            *industries.entry(listed.to_owned()).or_default() += 1;
             let at = now.format("%Y-%m-%dT%H:%M:%SZ").to_string();
             rows.push_str(&fact_row(complex, line, &notices, &gate, &at)?.to_string());
             rows.push('\n');
@@ -425,7 +480,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let read: usize = outcomes.values().sum();
     let mut summary = json!({
         "extractor_version": CODE_VERSION,
-        "owed": all, "read": read, "outcomes": outcomes,
+        "owed": all, "read": read, "outcomes": outcomes, "industries": industries,
         "findings": { "to_see": unreachable },
     });
     // A row names the rules it was read with, so a code change that is not theirs owes nothing.
@@ -494,7 +549,15 @@ mod tests {
             &rows(attachments),
             &rows(held),
             &["pdf".to_owned()],
+            &gate(&["land_use_area"]),
         )
+    }
+
+    fn gate(kinds: &[&str]) -> Vec<JsonValue> {
+        kinds
+            .iter()
+            .map(|kind| json!({"fact_kind": kind}))
+            .collect()
     }
 
     #[test]
@@ -540,8 +603,17 @@ mod tests {
         assert_eq!(order, ["c", "a", "b"]);
 
         let line = json!({"outcome": "unread", "before": [{"outcome": "scan", "sha256": "c"}]});
-        let held = fact_row(&first[0], &line, &HashMap::new(), &json!([]), "t")?;
+        let held = fact_row(
+            &first[0],
+            &line,
+            &HashMap::new(),
+            &gate(&["land_use_area"]),
+            "t",
+        )?;
         assert!(planned(&files, &json!([held])).is_empty());
+        // A kind the hand check admits since is stated by reading again.
+        let before = fact_row(&first[0], &line, &HashMap::new(), &[], "t")?;
+        assert_eq!(planned(&files, &json!([before])).len(), 1);
         let newer = json!([file(9, "d", 1), file(8, "b", 9)]);
         assert_eq!(planned(&newer, &json!([held])).len(), 1);
         Ok(())
@@ -559,9 +631,9 @@ mod tests {
             "replaced_m2": [1000.0],
             "rows": [{"label": "산업시설용지", "parent": null, "depth": 0, "area_m2": 1100.0, "ratio_pct": 100.0}],
         });
-        let line =
-            json!({"outcome": "unread", "before": [{"outcome": "scan", "sha256": "c"}, table]});
-        let row = fact_row(&owed[0], &line, &notices, &json!([]), "t")?;
+        let mut line = json!({"outcome": "unread", "before": [{"outcome": "scan", "sha256": "c"}, table],
+                   "industries": {"outcome": "not_stated"}});
+        let row = fact_row(&owed[0], &line, &notices, &gate(&KINDS[..1]), "t")?;
         assert_eq!(row["fact_count"], 1);
         let document: JsonValue =
             serde_json::from_str(row["document_facts_json"].as_str().unwrap_or(""))?;
@@ -571,22 +643,45 @@ mod tests {
         assert_eq!(land_use["replaced_m2"], json!([1000.0]));
         assert_eq!(land_use["facts"][0]["page_number"], 3);
         assert_eq!(outcome(&line), "newer_plan_other_area");
+        assert!(document["kinds"].get("invited_industry").is_none());
+
+        // The industries stand on their own document.
+        line["industries"] = json!({"outcome": "read", "sha256": "c", "facts": [{
+            "value": {"ksic_division": "28"}, "page_number": 2, "quote": "q", "check": "ksic_name",
+        }]});
+        // Until its rule is measured, beside what is stated and not in it.
+        for (admitted, fact_count, place) in [(1, 1, "unmeasured"), (2, 2, "kinds")] {
+            let row = fact_row(&owed[0], &line, &notices, &gate(&KINDS[..admitted]), "t")?;
+            assert_eq!(row["fact_count"], fact_count);
+            let document: JsonValue =
+                serde_json::from_str(row["document_facts_json"].as_str().unwrap_or(""))?;
+            let places = ["kinds", "unmeasured"]
+                .into_iter()
+                .filter(|place| document[place].get("invited_industry").is_some());
+            assert_eq!(places.collect::<Vec<_>>(), [place]);
+            let industries = &document[place]["invited_industry"];
+            assert_eq!(industries["source"]["notice_sequence"], 8);
+            assert_eq!(industries["facts"][0]["page_method"], "text_layer");
+            assert_eq!(document["kinds"]["land_use_area"]["source"]["sha256"], "a");
+        }
         Ok(())
     }
 
     #[test]
-    fn rules_whose_hand_check_is_of_another_version_or_short_state_nothing() {
-        let contract = |version: &str, correct: u64| {
-            json!({
-                "outputs": {"document_fact": {"accuracy_gate": {
-                    "hand_checked_sample_min": 30, "min_precision": 0.98,
-                    "measured": [{"fact_kind": "land_use_area", "method": "rule", "page_method": "text_layer",
-                                  "extractor_version": version, "checked": 30, "correct": correct}],
-                }}},
-            })
-        };
-        assert!(passed_gate(&contract(CODE_VERSION, 30)).is_ok());
-        assert!(passed_gate(&contract(CODE_VERSION, 29)).is_err());
-        assert!(passed_gate(&contract("v0", 30)).is_err());
+    fn rules_whose_hand_check_is_of_another_version_or_short_state_nothing() -> anyhow::Result<()> {
+        let contract: JsonValue = serde_json::from_slice(&std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../intelligence-platform/config/document-extraction.contract.json"),
+        )?)?;
+        assert!(is_stated(&stated_kinds(&contract), "land_use_area"));
+        for (name, value) in [("extractor_version", json!("v0")), ("correct", json!(29))] {
+            let mut contract = contract.clone();
+            contract["outputs"]["document_fact"]["accuracy_gate"]["measured"][0][name] = value;
+            assert!(
+                !is_stated(&stated_kinds(&contract), "land_use_area"),
+                "{name}"
+            );
+        }
+        Ok(())
     }
 }
