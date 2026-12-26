@@ -124,7 +124,6 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | Catalog publish / Foundation | 기준은 dev R2 + local Postgres지만 출시 전 private 설정은 production R2/catalog 공유 | logging/protected smoke | staging R2/Postgres | production R2/Postgres | code path 실행 중, production rollout gate 필요 |
 | Identity / Auth | Zitadel + PostgreSQL + Valkey Compose | mock/protected identity tests | Zitadel deployment/issuer 필요 | Zitadel deployment/issuer 필요 | local IdP 실행, production 배선 미완료 |
 | App cache/session / Gongzzang | Valkey; code env is `REDIS_URL` | test fixture or isolated cache | managed Valkey endpoint | managed Valkey endpoint | runtime version 통일, endpoint만 변경 |
-| Embedding/LLM | developer-owned gateway/Ollama tools | mock/protected lane | provider credentials 필요 | provider/모델/비용 정책 미선정 | 계획·미연결 |
 
 ## 3. 제품·플랫폼 소유권
 

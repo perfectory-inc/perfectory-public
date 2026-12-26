@@ -2,7 +2,6 @@
 *
 !intelligence-platform/config/document-extraction.contract.json
 !intelligence-platform/config/ksic-divisions.json
-!intelligence-platform/config/model-runtime.contract.json
 !intelligence-platform/jobs/document_text/requirements.txt
 !intelligence-platform/jobs/document_text/document_text
 intelligence-platform/jobs/document_text/document_text/**/__pycache__

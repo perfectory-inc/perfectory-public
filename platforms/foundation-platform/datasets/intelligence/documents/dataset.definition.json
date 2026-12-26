@@ -31,7 +31,7 @@
       "id": "intelligence-document-fact",
       "type": "intelligence_table",
       "title": "고시 첨부에서 뽑은 사실",
-      "description": "값 하나와 그 인용 하나: 토지이용계획의 용지별 면적·비율, 유치업종, 지번, 분양가. 규칙이 먼저(method rule), 규칙이 못 닫은 표만 로컬 모델(local_llm, model 기록). 검산을 넘은 값만 쌓는다. 사실 종류마다 손 확인 정밀도가 관문을 넘기 전에는 화면에 싣지 않는다. 첫 run 전이라 아직 흐르지 않는다.",
+      "description": "값 하나와 그 인용 하나: 토지이용계획의 용지별 면적·비율, 유치업종, 지번, 분양가. 읽은 방법은 method 에 적는다. 검산을 넘은 값만 쌓는다. 사실 종류마다 손 확인 정밀도가 관문을 넘기 전에는 화면에 싣지 않는다. 첫 run 전이라 아직 흐르지 않는다.",
       "status": "contract_only",
       "owner": "intelligence-platform",
       "evidence_refs": [
@@ -95,10 +95,9 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs",
-        "platforms/intelligence-platform/jobs/document_text/document_text/fact_run.py"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs"
       ],
-      "description": "쪽 텍스트에서 규칙이 먼저, 규칙이 못 닫은 표만 로컬 모델이 사실을 뽑고, 검산을 넘은 값만 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
+      "description": "쪽 텍스트에서 뽑아 검산을 넘은 사실만 쌓는 자리다. 사실을 뽑는 작업이 없어 흐르지 않는다."
     },
     {
       "from": "intelligence-document-text-page",
@@ -106,10 +105,9 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs",
-        "platforms/intelligence-platform/jobs/document_text/document_text/fact_run.py"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs"
       ],
-      "description": "사실 판마다 문서 하나를 읽은 기록을 사실보다 뒤에 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
+      "description": "사실 판마다 문서 하나를 읽은 기록을 사실보다 뒤에 쌓는 자리다. 사실을 뽑는 작업이 없어 흐르지 않는다."
     },
     {
       "from": "silver-industrial-complex-notice-attachment",

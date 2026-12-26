@@ -18,8 +18,8 @@ import subprocess
 import unittest
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
-# Where the platform's scripts are run from: runbooks and docs, systemd units, scripts.
-SOURCES = ("docs/**/*.md", "*.md", "infra/systemd/*", "scripts/**/*.sh", "scripts/**/*.md")
+# Where the platform's scripts are run from: runbooks and docs, scripts.
+SOURCES = ("docs/**/*.md", "*.md", "scripts/**/*.sh", "scripts/**/*.md")
 SCRIPT = re.compile(r"(?<![\w./-])(?:[^\s\"'`=]*/)?(scripts/[\w./-]+\.sh)\b")
 INTERPRETER = re.compile(r"(?:^|[\s;&|(`\"'])(?:bash|sh|source|\.)\s+[\"']?\S*$")
 INLINE_COMMAND = re.compile(r"`((?:[^\s`]*/)?scripts/[\w./-]+\.sh)\s+[^`]+`")
