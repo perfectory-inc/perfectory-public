@@ -191,11 +191,15 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
                 event.asset_check_evaluation_data
                 for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}
 
-    def test_a_contract_run_that_changed_no_table_skips_its_checks(self):
+    def test_a_contract_run_that_changed_no_table_skips_what_was_counted(self):
         # Coordinator 2026-12-16 (W144): a check that did not run because nothing changed gives no evaluation, so Dagster
-        # records it skipped and the step still succeeds; a WARN is always a finding.
-        module, _, check = self.contract()
-        self.assertEqual(self.evaluations(module, check), {})
+        # records it skipped and the step still succeeds; a WARN is always a finding. So does one of a table whose rows
+        # are held: it was not judged.
+        module, collect_lane, check = self.contract()
+        [key, *_] = check.check_keys
+        held = [(".".join(key.asset_key.path[1:]), key.name, False, "WARN", {module.alerts.NOT_JUDGED: "held"})]
+        with mock.patch.object(collect_lane, "contract_checks", return_value=held):
+            self.assertEqual(self.evaluations(module, check), {})
 
     def test_a_contract_run_that_changed_its_tables_judges_every_check_and_a_verdict_stands(self):
         module, collect_lane, check = self.contract()
