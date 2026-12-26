@@ -89,7 +89,6 @@ pub struct IndexContract {
     pub regions: RegionCopy,
     roads: RoadCopy,
     pub complexes: ComplexCopy,
-    pub deals: DealCopy,
     pub deals_by_year: DealYears,
     pub nearby: NearbyCopy,
     pub factory_points: FactoryPoints,
@@ -102,7 +101,6 @@ pub struct ServingFiles {
     pub search_key: String,
     pub said_names: String,
     pub parcels: String,
-    pub deals: String,
     pub deals_by_year: String,
     pub nearby: String,
     pub factory_points: String,
@@ -158,14 +156,6 @@ pub struct ComplexCopy {
     factories: String,
     table: String,
     regions_table: String,
-}
-
-/// The real transaction table, its data set the deals' file holds, and the file's table (`factory_deals_sync`).
-#[derive(Debug, Deserialize)]
-pub struct DealCopy {
-    pub source: String,
-    pub dataset_slug: String,
-    pub table: String,
 }
 
 /// The real transaction table and the data set of each kind of deal the files hold, the kind its files' table's name too
