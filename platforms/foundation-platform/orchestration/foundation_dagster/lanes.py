@@ -1390,6 +1390,39 @@ def row_accounts(instance, tables, root):
     return found
 
 
+# What tells one evaluation of a check from the next: the rows counted, and the rules they were counted under.
+COUNTED = ("snapshot_id", "rules", "current_rule")
+
+
+def standing_verdicts(context, job_id, tables, parameters):
+    """The contract checks of `tables` as readers read them, for a run of lane `job_id` that changed none: rows published
+    by a run that never reached this step were judged by no one until the table changed again (2026-12-27). Only a verdict
+    of a snapshot or a rule the newest evaluation did not count is given: Dagster records the others as skipped (a check op
+    that is no typed event stream may omit a check; 1.13.27 compute.py logs it, AssetCheckExecutionResolvedStatus.SKIPPED),
+    so a WARN is always a finding, never "not run", and a standing failure fails one run, not each."""
+    latest = latest_evaluations(context.instance)
+    try:
+        found = collect_lane.contract_checks(job_id, tables, parameters, latest, settings={
+            **collect_lane.engine_log_environment(), collect_lane.REBUILD_BRANCHES_ENV: collect_lane.NO_TABLES})
+    except contract_judge.NotCounted as error:
+        raise collect_lane.deterministic_failure(context, f"{job_id} contract: {error}") from None
+    before = latest([(table, check) for table, check, *_ in found])
+
+    def counted(metadata):
+        return [metadata.get(label) for label in COUNTED]
+
+    new = [each for each in found if alerts.NOT_JUDGED not in each[-1]
+           and counted(each[-1]) != counted(before.get(each[:2], (None, {}))[1])]
+    context.log.info(f"{job_id}: no table changed in this run; {len(new)} of its {len(found)} contract checks counted "
+                     "what no run had judged")
+    if any(not passed and severity == "ERROR" for *_, passed, severity, _ in new):
+        # The same rows meet the same rule in a new run.
+        collect_lane.no_run_retry(context)
+    return [AssetCheckResult(asset_key=table_key(table), check_name=check, passed=passed,
+                             severity=AssetCheckSeverity(severity), metadata=metadata)
+            for table, check, passed, severity, metadata in new]
+
+
 def contract_definitions(job_id, lane, platform, declaration):
     """The blocking contract checks of the Lakekeeper tables load lane `job_id` writes, or None for a lane that writes
     none. The region rule is declared only once the 법정동 code tables it reads are on the catalog."""
@@ -1409,15 +1442,14 @@ def contract_definitions(job_id, lane, platform, declaration):
     # The step's retry is every lane's: the publisher's query fails only when a service it calls did not answer.
     @multi_asset_check(name=f"{job_id}_contract", can_subset=True, retry_policy=step_retry_policy(platform), specs=[
         AssetCheckSpec(check, asset=table_key(table), blocking=True,
-                       description=f"{check} of the data contract of {table} (contract_rules.py), after each load.")
+                       description=f"{check} of the data contract of {table} (contract_rules.py), in each run of its lane.")
         for table, check in pairs] + findings.load_specs(load_key, lane["command"]))
     def contract(context):
         import boto3
 
-        # A run that left its tables at their previous data version wrote nothing to judge: the checks are skipped, as
-        # they were when such a run did not materialize. What it did write stands on a candidate of each table
-        # (changed_in), which no reader reads until this step publishes it. Dagster's retry of a run whose worker died
-        # here runs this step alone, on the candidates of the run before: the group's (root).
+        # What a run wrote stands on a candidate of each table (changed_in), which no reader reads until this step
+        # publishes it; one that wrote nothing has what readers read to judge (standing_verdicts). Dagster's retry of a
+        # run whose worker died here runs this step alone, on the candidates of the run before: the group's (root).
         root = context.run.root_run_id or context.run.run_id
         # What the load step said of the objects it owed is this step's to judge (findings.load_specs).
         load = context.instance.get_latest_materialization_event(load_key)
@@ -1427,16 +1459,12 @@ def contract_definitions(job_id, lane, platform, declaration):
             # The same file is refused again minutes later; the tables that loaded are published below.
             context.log.warning(f"{job_id}: not every object loaded clean; this run ends failed and is not retried")
             collect_lane.no_run_retry(context)
-        # Such a run gives no result of them: Dagster records each as skipped (a check op that is no typed event
-        # stream may omit a check; 1.13.27 compute.py logs it, AssetCheckExecutionResolvedStatus.SKIPPED), so a WARN is
-        # always a finding, never "not run" (coordinator 2026-12-16, W144).
         loads = {table: event for table in tables
                  if changed_in(event := context.instance.get_latest_materialization_event(table_key(table)), root)}
-        if not loads:
-            context.log.info(f"{job_id}: no table changed in this run; its contract checks are skipped")
-            yield from in_selection(said, context)
-            return
         parameters = boto3.client("ssm", region_name=platform["region"])
+        if not loads:
+            yield from in_selection([*standing_verdicts(context, job_id, tables, parameters), *said], context)
+            return
         accounts = row_accounts(context.instance, tables, root)
         candidates = collect_lane.candidate_setting(job_id, root, declaration)
         settings = {**approved_first_build(loads.values()), **collect_lane.engine_log_environment()}

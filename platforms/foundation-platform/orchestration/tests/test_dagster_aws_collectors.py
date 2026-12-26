@@ -329,7 +329,7 @@ def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, set
     checks = [definition for definition in module.defs.asset_checks if definition.node_def.name == f"{job_id}_contract"]
     with mock.patch.object(collect_lane, "collect", collect), \
             mock.patch.object(collect_lane, "contract_checks",
-                              lambda job_id, tables, *rest, candidates, settings, **named: judged(tables, candidates, settings)), \
+                              lambda job_id, tables, *rest, candidates=None, settings, **named: judged(tables, candidates, settings)), \
             mock.patch.object(collect_lane, "settle_candidates", settles), fake_boto3():
         job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
         result = job.execute_in_process(instance=instance or dagster.DagsterInstance.ephemeral(), raise_on_error=False,
@@ -1096,9 +1096,9 @@ class TheContractHoldsTheLoad(unittest.TestCase):
                          "the next load is held to the published version")
 
     def test_a_load_that_says_it_changed_and_names_no_table_fails_and_one_that_had_nothing_to_write_says_so(self):
-        for word, success in (("changed", False), ("unchanged", True)):
+        for word, success, judged in (("changed", False, []), ("unchanged", True, [("judged", None)])):
             run, _, calls = ran_through_its_contract(self.LOAD, lambda *a, word=word, **k: ran(word))
-            self.assertEqual((run.success, calls), (success, []), word)
+            self.assertEqual((run.success, calls), (success, judged), word)
 
     def test_a_standing_failure_of_a_table_the_run_did_not_write_holds_back_none_it_did(self):
         module, _ = load()
@@ -1203,16 +1203,23 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertEqual(module.row_accounts(instance, ["silver.mine", "silver.earlier", "silver.never"], "run-1"),
                          {"silver.mine": account, "silver.earlier": {}, "silver.never": {}})
 
-    def test_a_load_that_wrote_nothing_skips_them(self):
-        def never(table):
-            raise AssertionError("no table changed, so nothing is judged")
-
+    def test_a_load_that_wrote_nothing_judges_what_no_run_has(self):
+        # 2026-12-27: a run published rows without its contract step, and no later run judged them until they changed.
         instance = dagster.DagsterInstance.ephemeral()
-        judged = self.run_load("changed", lambda table: (True, "ERROR", {}), instance)
-        result = self.run_load("unchanged", never, instance)
-        self.assertTrue(result.success)
-        self.assertTrue(self.evaluations(judged))
-        self.assertEqual(self.evaluations(result), {})
+
+        def at(snapshot, passed=True):
+            return lambda table: (passed, "ERROR", {"snapshot_id": snapshot, "rules": "r"})
+
+        self.assertTrue(self.evaluations(self.run_load("changed", at("7"), instance)))
+        same = self.run_load("unchanged", at("7"), instance)
+        self.assertEqual((same.success, self.evaluations(same)), (True, {}))
+        self.assertEqual(self.calls, [("judged", None)], "what readers read, and nothing to publish")
+
+        wrong = self.run_load("unchanged", at("8", passed=False), instance)
+        self.assertFalse(wrong.success)
+        self.assertEqual(set(self.evaluations(wrong).values()), {False})
+        # The run that found it is the one that fails.
+        self.assertTrue(self.run_load("unchanged", at("8", passed=False), instance).success)
 
 
 # A fake files command under Dagster Pipes: the step names no check (no extras), and it reports one materialization
