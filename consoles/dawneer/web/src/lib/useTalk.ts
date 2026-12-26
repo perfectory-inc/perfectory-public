@@ -1,3 +1,4 @@
+import { useConversationNews } from "@perfectory/ui/news";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -31,11 +32,14 @@ const takenBack = (messages: ConversationMessage[], numbers: number[]): Conversa
       : message;
   });
 
-/** One conversation as it goes on: only what is new is asked, every 5 seconds while the tab is seen. */
+/** One conversation as it goes on: only what is new is asked, when it changes and, while that is not heard, every 5 seconds. */
 export function useTalk(client: DawneerClient, id: string, acts: boolean) {
   const queries = useQueryClient();
   const key = ["talk", id];
   const held = () => queries.getQueryData<Held>(key);
+  const heard = useConversationNews(client.conversationNews(), (changed) => {
+    if (!changed || changed === id) void talk.refetch();
+  });
   const talk = useQuery({
     queryKey: key,
     queryFn: async (): Promise<Held> => {
@@ -51,7 +55,7 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
         visits: got.visits,
       };
     },
-    refetchInterval: 5_000,
+    refetchInterval: heard ? 60_000 : 5_000,
     // Kept by this screen alone: a person's words are gone when it closes.
     gcTime: 0,
   });
