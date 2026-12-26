@@ -236,11 +236,6 @@ resource "aws_iam_role_policy" "data_api_file_writer" {
   policy   = data.aws_iam_policy_document.data_api_file_writer[each.key].json
 }
 
-moved {
-  from = aws_iam_role_policy.data_api_deals_writer
-  to   = aws_iam_role_policy.data_api_file_writer["deals"]
-}
-
 data "aws_iam_policy_document" "data_api_file_writer" {
   for_each = local.data_api.file_lanes
   statement {

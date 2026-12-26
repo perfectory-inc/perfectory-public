@@ -1,4 +1,4 @@
-use foundation_outbox::object_storage::{DEAL_COPY, DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY};
+use foundation_outbox::object_storage::{DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY};
 use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
 
 use super::*;
@@ -578,14 +578,6 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
     let at = |name: &str| dir.path().join(name);
 
     write_parcel_copy(&connection, &contract, &source, &[], &at("parcels"))?;
-    crate::factory_deals_sync::write_file(
-        &connection,
-        &contract.deals,
-        &source(&contract.deals.source)?,
-        &source(&contract.regions.codes)?,
-        &contract.regions.current_status,
-        &at("deals"),
-    )?;
     let land = &contract.deals_by_year;
     let deals = source(&land.source)?;
     connection.execute_batch(&format!(
@@ -633,14 +625,6 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
              regions: code VARCHAR, name VARCHAR, full_name VARCHAR, lat DOUBLE, lon DOUBLE\n\
              road_addresses: sigungu VARCHAR, road_name VARCHAR, main_no INTEGER, sub_no INTEGER, \
              underground BOOLEAN, pnu VARCHAR, place_id VARCHAR",
-        ),
-        (
-            DEAL_COPY,
-            "deals",
-            "deals",
-            "factory_deals: code VARCHAR, deal_date DATE, deal_amount_10k_krw BIGINT, land_area_m2 DOUBLE, \
-             building_area_m2 DOUBLE, building_type VARCHAR, building_use VARCHAR, land_use VARCHAR, \
-             build_year INTEGER, floor VARCHAR, jibun_raw VARCHAR, share_dealing_type VARCHAR",
         ),
         (
             DEAL_YEARS,
