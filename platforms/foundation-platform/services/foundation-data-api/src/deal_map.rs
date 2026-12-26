@@ -7,7 +7,10 @@
 use std::time::SystemTime;
 
 use axum::{
-    extract::{rejection::QueryRejection, Path, Query, State},
+    extract::{
+        rejection::{PathRejection, QueryRejection},
+        Path, Query, State,
+    },
     http::StatusCode,
     Json,
 };
@@ -267,8 +270,10 @@ pub struct CellDeals {
 )]
 pub async fn deal_cell(
     State(state): State<AppState>,
-    Path(square): Path<(u16, u16)>,
+    square: Result<Path<(u16, u16)>, PathRejection>,
 ) -> Result<Json<DealCell>, Refusal> {
+    let Path(square) =
+        square.map_err(|refused| Refusal(StatusCode::BAD_REQUEST, refused.body_text()))?;
     with(&state, &state.deal_years, move |state, connection| {
         cell(connection, &state.mapped_table, square, OF_A_CELL)
     })

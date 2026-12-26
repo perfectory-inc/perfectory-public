@@ -762,7 +762,7 @@ export interface components {
             version_seq: number;
         };
         /**
-         * @description The area a price is over: the one rule of every price here.
+         * @description The area a price is over.
          * @enum {string}
          */
         PriceBasis: "land" | "building";
