@@ -64,3 +64,37 @@ fn a_key_read_twice_is_refused_and_a_pinned_edition_table_is_not_a_row_set() -> 
     .is_err());
     Ok(())
 }
+
+/// Reading a current table as it is answers what ranking it again answers, ties and all.
+#[test]
+fn a_current_table_reads_as_its_rule_would() -> anyhow::Result<()> {
+    let plan = contract("silver.land_use_plan")?;
+    let connection = Connection::open_in_memory()?;
+    let columns = plan
+        .columns
+        .iter()
+        .map(|column| format!("{} VARCHAR", column.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    connection.execute_batch(&format!(
+        "CREATE TABLE silver_land_use_plan ({columns}); \
+         INSERT INTO silver_land_use_plan (pnu, source_snapshot_id) VALUES \
+           ('9999900000100010000', 'b'), ('9999900000100010000', 'b'), ('9999900000100020000', 'a');"
+    ))?;
+    let count = |sql: &str| -> anyhow::Result<i64> {
+        Ok(
+            connection.query_row(&format!("SELECT count(*) FROM ({sql})"), [], |row| {
+                row.get(0)
+            })?,
+        )
+    };
+    let ranked = Source::Local.current_rows_sql(&connection, plan, &["pnu"], "TRUE")?;
+    let direct = plan.current_table_rows_sql("silver_land_use_plan", &["pnu"], "TRUE");
+    assert!(ranked.contains("OVER (") && !direct.contains("OVER ("));
+    assert_eq!((count(&ranked)?, count(&direct)?), (3, 3));
+    // A table that also keeps rows by a predicate still does.
+    assert!(contract("silver.industrial_complex")?
+        .current_table_rows_sql("t", &["*"], "TRUE")
+        .ends_with("AND (valid_to_utc IS NULL)"));
+    Ok(())
+}

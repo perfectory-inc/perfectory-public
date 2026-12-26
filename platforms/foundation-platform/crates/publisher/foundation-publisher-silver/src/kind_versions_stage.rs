@@ -931,12 +931,11 @@ pub(crate) fn current_rows_query(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{table} keeps no versions per key"))?;
+    if latest.keep_ties {
+        return source.current_rows_sql(connection, contract, columns, filter);
+    }
     let read = with_contract_columns(connection, contract, &source.current(table)?)?;
-    Ok(if latest.keep_ties {
-        latest.current_rows_sql(&read, columns, filter)
-    } else {
-        latest.untied_rows_sql(&read, columns, filter)
-    })
+    Ok(latest.untied_rows_sql(&read, columns, filter))
 }
 
 /// The key columns a row set's spool carries for the tie check (`<column>` as `tie_<n>`).
@@ -1010,26 +1009,29 @@ impl CurrentRule {
         }
     }
 
-    /// The current rows of `read`, projecting `columns`: the contract's one rendering.
+    /// The current rows of `contract`'s table at `source`, projecting `columns`.
     fn query(
         &self,
+        connection: &Connection,
+        source: &Source<'_>,
         contract: &lakehouse_domain::LakehouseTableContract,
-        read: &str,
         columns: &[&str],
     ) -> anyhow::Result<String> {
-        if self.editions {
-            contract
-                .newest_edition_sql(read, columns, "TRUE")
-                .with_context(|| format!("{} has no newest edition", contract.table_name))
-        } else {
-            let latest = contract
-                .current_row_latest()
-                .with_context(|| format!("{} keeps no versions per key", contract.table_name))?;
-            Ok(self.each.map_or_else(
-                || latest.current_rows_sql(read, columns, "TRUE"),
-                |each| latest.rows_of_each_sql(each, read, columns),
-            ))
+        if !self.editions && self.each.is_none() {
+            return source.current_rows_sql(connection, contract, columns, "TRUE");
         }
+        let table = contract.table_name;
+        // A column the table gained after the pinned snapshot reads as NULL there.
+        let read = with_contract_columns(connection, contract, &source.current(table.as_str())?)?;
+        if let Some(each) = self.each {
+            return Ok(contract
+                .current_row_latest()
+                .with_context(|| format!("{table} keeps no versions per key"))?
+                .rows_of_each_sql(each, &read, columns));
+        }
+        contract
+            .newest_edition_sql(&read, columns, "TRUE")
+            .with_context(|| format!("{table} has no newest edition"))
     }
 
     /// `(found, allowed)`: kept rows and their distinct keys, or kept editions and their groups.
@@ -1099,14 +1101,16 @@ fn spool_row_set(
         // editions of one group chosen.
         let rule = CurrentRule::of(contract, set.each)?;
         let pinned = source.current(set.source)?;
-        // A column the table gained after the pinned snapshot reads as NULL there.
-        let read = with_contract_columns(connection, contract, &pinned)?;
         for column in &rule.carried {
             if !projected.contains(column) {
                 projected.push(column);
             }
         }
-        (rule.query(contract, &read, &projected)?, Some(rule), pinned)
+        (
+            rule.query(connection, source, contract, &projected)?,
+            Some(rule),
+            pinned,
+        )
     };
     let ties: &[&str] = match &rule {
         Some(rule) => &rule.carried,

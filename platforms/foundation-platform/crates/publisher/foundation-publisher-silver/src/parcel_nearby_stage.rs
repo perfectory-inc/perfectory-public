@@ -28,7 +28,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Instant;
 
 use anyhow::{ensure, Context};
-use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
+use lakehouse_domain::{
+    industrial_complex_lakehouse_contracts, LakehouseTableContract, CURRENT_ROWS_COLUMNS,
+    CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
+};
 
 use duckdb::Connection;
 
@@ -251,6 +254,34 @@ impl Source<'_> {
         }
         self.of(table)
     }
+
+    /// The current rows of `contract`'s table as SQL text, projecting `columns` among the keys
+    /// `filter` keeps: the rows of its current table as they are, or its rule over a table read
+    /// without one. A column the table gained after the pinned snapshot reads as NULL.
+    ///
+    /// # Errors
+    /// As [`Self::current`], and refuses a table that keeps no versions per key.
+    pub(crate) fn current_rows_sql(
+        &self,
+        connection: &Connection,
+        contract: &LakehouseTableContract,
+        columns: &[&str],
+        filter: &str,
+    ) -> anyhow::Result<String> {
+        let table = contract.table_name.as_str();
+        let rule = contract
+            .current_rows_sql_template()
+            .with_context(|| format!("{table} keeps no versions per key"))?;
+        let read = with_contract_columns(connection, contract, &self.current(table)?)?;
+        Ok(match self {
+            // `current` read the current table: it refuses the history in its place.
+            Self::Pinned { .. } => contract.current_table_rows_sql(&read, columns, filter),
+            Self::Local => rule
+                .replace(CURRENT_ROWS_COLUMNS, &columns.join(", "))
+                .replace(CURRENT_ROWS_FILTER, filter)
+                .replace(CURRENT_ROWS_SOURCE, &read),
+        })
+    }
 }
 
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
@@ -303,8 +334,6 @@ pub(crate) fn current_rows(
         .current_row_latest()
         .with_context(|| format!("{table} keeps no versions per key"))?;
     let pinned = source.current(table)?;
-    // A column the table gained after the pinned snapshot reads as NULL there.
-    let read = with_contract_columns(connection, contract, &pinned)?;
     // The key rides along for the tie check and leaves after it.
     let extra: Vec<&str> = if latest.keep_ties {
         Vec::new()
@@ -323,7 +352,7 @@ pub(crate) fn current_rows(
         .collect();
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE {into} AS {}",
-        latest.current_rows_sql(&read, &projected, "TRUE")
+        source.current_rows_sql(connection, contract, &projected, "TRUE")?
     ))?;
     if !latest.keep_ties {
         let key = latest.key.join(", ");

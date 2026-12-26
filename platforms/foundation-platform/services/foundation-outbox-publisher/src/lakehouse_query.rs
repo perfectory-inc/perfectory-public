@@ -90,9 +90,9 @@ fn query(line: &str) -> anyhow::Result<Option<Query>> {
 }
 
 /// The SQL `DuckDB` runs: `{source}` is the table at `snapshot`, `{table}` the table as it is, and
-/// `{current}` its current rows: the contract's rule over its current table at `current` (its
-/// snapshot that stands at `snapshot`; the rule keeps every row of it), over the table itself when
-/// it has no snapshot yet (no row), and the table when it keeps no versions per key.
+/// `{current}` its current rows: its current table at `current` (its snapshot that stands at
+/// `snapshot`) as it is, every row of it being current; the contract's rule over the table itself
+/// when it has no snapshot yet (no row); and the table when it keeps no versions per key.
 fn statement(query: &Query, snapshot: Option<i64>, current: Option<i64>) -> anyhow::Result<String> {
     let at = source(&query.table, snapshot)?;
     let current_rows = if query.sql.contains(CURRENT) {
@@ -105,26 +105,27 @@ fn statement(query: &Query, snapshot: Option<i64>, current: Option<i64>) -> anyh
         }) {
             None => format!("(SELECT * FROM {at})"),
             Some((kept, template)) => {
-                let read = match (snapshot, current) {
-                    (_, Some(pin)) => foundation_publisher_silver::duckdb_parquet_stage::table_at(
-                        kept.table_name.as_str(),
-                        // The snapshot the current table's last follow left, read this run a
-                        // moment before.
-                        lakehouse_infrastructure::SnapshotPin::head(pin),
-                    )?,
-                    (None, None) => at.clone(),
+                let rows = match (snapshot, current) {
+                    (_, Some(pin)) => kept.current_table_rows_sql(
+                        &foundation_publisher_silver::duckdb_parquet_stage::table_at(
+                            kept.table_name.as_str(),
+                            // The snapshot the current table's last follow left, read this run a
+                            // moment before.
+                            lakehouse_infrastructure::SnapshotPin::head(pin),
+                        )?,
+                        &["*"],
+                        "TRUE",
+                    ),
+                    (None, None) => template
+                        .replace("{columns}", "*")
+                        .replace("{filter}", "TRUE")
+                        .replace(SOURCE, &at),
                     (Some(snapshot), None) => bail!(
                         "{}",
                         unbuilt(kept.table_name.as_str(), &query.table, snapshot)
                     ),
                 };
-                format!(
-                    "({})",
-                    template
-                        .replace("{columns}", "*")
-                        .replace("{filter}", "TRUE")
-                        .replace(SOURCE, &read)
-                )
+                format!("({rows})")
             }
         }
     } else {
@@ -270,7 +271,8 @@ mod tests {
         let read = statement(&asked, Some(42), Some(7))?;
         assert!(
             read.contains("silver.land_use_plan__current AT (VERSION => 7)")
-                && !read.contains("silver.land_use_plan AT"),
+                && !read.contains("silver.land_use_plan AT")
+                && !read.contains("OVER ("),
             "{read}"
         );
         let refused = statement(&asked, Some(42), None)

@@ -120,14 +120,11 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
         catalog: LAKEHOUSE_CATALOG,
         pins: &pins,
     };
-    let served = versions
-        .current_row_latest()
-        .with_context(|| format!("{table} keeps no versions per key"))?
-        .current_rows_sql(
-            &source.current(table.as_str())?,
-            &COLUMNS,
-            &sido_range(&sido)?,
-        );
+    let served = versions.current_table_rows_sql(
+        &source.current(table.as_str())?,
+        &COLUMNS,
+        &sido_range(&sido)?,
+    );
     let (rows, edition, through, silver): (i64, Option<String>, Option<i64>, Option<String>) =
         connection.query_row(
             &format!(

@@ -61,9 +61,13 @@ def key_sql(spec, current):
     """(duplicated keys, their rows, up to SAMPLE of them as text) of `current`."""
     columns = ", ".join(quoted(column) for column in spec["properties"])
     named = " || '|' || ".join(f"coalesce(CAST({quoted(column)} AS VARCHAR), '')" for column in spec["properties"][:4])
+    # Grouped by the key's hash first: a key of every column held whole takes about 150 bytes a row on the task's disk
+    # (20 million rows: 3.0 GB, and none by the hash). Equal keys share a hash, and the keys themselves decide.
+    repeated = (f"(SELECT * FROM {current} WHERE hash({columns}) IN "
+                f"(SELECT hash({columns}) FROM {current} GROUP BY 1 HAVING count(*) > 1))")
     return (f"SELECT count(*) AS keys, coalesce(sum(n), 0) AS rows, "
             f"CAST(to_json(list(k ORDER BY n DESC, k)[1:{SAMPLE}]) AS VARCHAR) AS sample FROM "
-            f"(SELECT {named} AS k, count(*) AS n FROM {current} GROUP BY {columns} HAVING count(*) > 1)")
+            f"(SELECT {named} AS k, count(*) AS n FROM {repeated} GROUP BY {columns} HAVING count(*) > 1)")
 
 
 def resolution_sql(spec, current):

@@ -302,7 +302,7 @@ class TheTableChecks(unittest.TestCase):
         found, queries = self.run_checks(rows, [KEYED, ROWS, PLACED], template=RANKED)
         counted = [sql for table, sql in queries if table != CHANGES and not sql.startswith("DESCRIBE")]
         self.assertEqual(len(counted), 3)
-        self.assertTrue(all("{current}" in sql and "hash(" not in sql for sql in counted))
+        self.assertTrue(all("{current}" in sql and "% " not in sql for sql in counted))
         passed, _, metadata = found["contract_key_unique"]
         self.assertFalse(passed, "the newest version of one key is tied")
         self.assertEqual((metadata["duplicated_keys"], metadata["duplicated_rows"]), (1, 2))

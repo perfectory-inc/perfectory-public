@@ -9,9 +9,8 @@ use std::collections::BTreeMap;
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{
-    LakehouseRowVersions, LakehouseTableContract, CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER,
-    CURRENT_ROWS_SOURCE, GOLD_VERSIONS_DIGEST_COLUMN, GOLD_VERSIONS_REMOVAL_COLUMN,
-    GOLD_VERSION_SEQ_COLUMN,
+    LakehouseRowVersions, LakehouseTableContract, GOLD_VERSIONS_DIGEST_COLUMN,
+    GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
 
 use crate::{
@@ -237,13 +236,10 @@ fn current_rows(
     input: &Input,
 ) -> anyhow::Result<String> {
     let contract = contract(input.table)?;
-    let read = with_contract_columns(connection, contract, &source.current(input.table)?)?;
-    if let Some(template) = contract.current_rows_sql_template() {
-        return Ok(template
-            .replace(CURRENT_ROWS_COLUMNS, &input.columns.join(", "))
-            .replace(CURRENT_ROWS_SOURCE, &read)
-            .replace(CURRENT_ROWS_FILTER, "TRUE"));
+    if contract.current_row_latest().is_some() {
+        return source.current_rows_sql(connection, contract, &input.columns, "TRUE");
     }
+    let read = with_contract_columns(connection, contract, &source.current(input.table)?)?;
     if matches!(contract.row_versions, LakehouseRowVersions::Replaced { .. }) {
         return Ok(format!("SELECT {} FROM {read}", input.columns.join(", ")));
     }

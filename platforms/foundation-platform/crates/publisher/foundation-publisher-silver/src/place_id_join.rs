@@ -13,7 +13,6 @@ use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
 
-use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::parcel_nearby_stage::Source;
 
 /// The version of the rows this module shapes.
@@ -144,12 +143,7 @@ fn current_lines_sql(
     columns: &[&str],
     within: &str,
 ) -> anyhow::Result<String> {
-    let contract = listed(table)?;
-    let latest = contract
-        .current_row_latest()
-        .with_context(|| format!("{table} keeps no versions per key"))?;
-    let read = with_contract_columns(connection, contract, &source.current(table.as_str())?)?;
-    Ok(latest.current_rows_sql(&read, columns, within))
+    source.current_rows_sql(connection, listed(table)?, columns, within)
 }
 
 /// `pnu, place_id, place_unit, place_code_until` of each parcel code of the bridge at `source` among the codes `within`.
