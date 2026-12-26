@@ -70,7 +70,7 @@ beforeEach(() => {
       "GET /me/memberships": memberships,
       "GET /me/claims": [],
       "GET /me/deal-requests": { items: deals, next_page_token: null },
-      "GET /deal-notice": NOTICE,
+      "GET /deal-notice": { notice: NOTICE },
       "GET /listings/one?view=mine": newest,
     }[call];
     if (said) return Response.json(said);

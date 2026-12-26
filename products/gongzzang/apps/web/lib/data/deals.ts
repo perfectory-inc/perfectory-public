@@ -67,14 +67,8 @@ export const dealQuery = (id: string) =>
 export const dealNoticeQuery = (listing_id?: string) =>
   queryOptions({
     queryKey: ["deal-notice", listing_id ?? null],
-    queryFn: async ({ signal }): Promise<DealNotice | null> => {
-      try {
-        return (await dealNotice({ signal, query: listing_id ? { listing_id } : {} })).data;
-      } catch (error) {
-        if (refused(error, 503)) return null;
-        throw error;
-      }
-    },
+    queryFn: async ({ signal }): Promise<DealNotice | null> =>
+      (await dealNotice({ signal, query: listing_id ? { listing_id } : {} })).data.notice,
     staleTime: 60_000,
   });
 

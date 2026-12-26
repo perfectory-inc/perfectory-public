@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   search = "";
   useTold.setState({ deal: null } as never);
-  notice = () => Response.json(NOTICE);
+  notice = () => Response.json({ notice: NOTICE });
   deals = [];
   mine = [];
   required = [];
@@ -156,7 +156,7 @@ describe("공장 찾기 도움받기", () => {
     make = () => refusal(409, "notice_changed");
     see(<Help />);
     await answered();
-    notice = () => Response.json({ ...NOTICE, fee_percent: 0.8, version: 8 });
+    notice = () => Response.json({ notice: { ...NOTICE, fee_percent: 0.8, version: 8 } });
     press(T.flow.send);
     expect(await screen.findByText(T.refused.notice_changed)).toBeTruthy();
     expect((await screen.findAllByText(/매매가의 0.8%/)).length).toBeGreaterThan(0);
@@ -173,7 +173,7 @@ describe("공장 찾기 도움받기", () => {
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/me/contact/deal/r1"));
     cleanup();
     deals = [];
-    notice = () => refusal(503, "deals_unready");
+    notice = () => Response.json({ notice: null });
     see(<Help />);
     expect(await screen.findByText(T.closed.title)).toBeTruthy();
   });
@@ -306,7 +306,7 @@ describe("직거래 매물 하나를 맡기기", () => {
   });
 
   it("파는 분이 중개법인의 연락을 받지 않으면 맡길 수 없고 직접 연락해요", async () => {
-    notice = () => Response.json({ ...NOTICE, direct_only: true } satisfies DealNotice);
+    notice = () => Response.json({ notice: { ...NOTICE, direct_only: true } satisfies DealNotice });
     one();
     fireEvent.click(await screen.findByRole("button", { name: T.entrust.talk }));
     expect(router.push).toHaveBeenLastCalledWith("/me/contact/new?listing=one");
