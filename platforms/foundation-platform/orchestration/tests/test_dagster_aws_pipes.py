@@ -61,17 +61,19 @@ def metadata(entries):
 
 
 def check(name, passed, entries):
-    return message("report_asset_check", {"asset_key": extras["check_asset_key"], "check_name": name,
-                                          "passed": passed, "severity": "ERROR", "metadata": metadata(entries)})
+    # As the publisher: a check its session does not name is not reported.
+    if name in extras:
+        lines.append(message("report_asset_check", {"asset_key": extras["check_asset_key"], "check_name": extras[name],
+                                                    "passed": passed, "severity": "ERROR", "metadata": metadata(entries)}))
 
 
 summary = {"outcome": word, "summary": {"requests": 3}}
 lines = [message("opened", {"extras": {}})]
 if word == "not-ready":
-    lines.append(check(extras["ready_check"], False, {"waits for": "the source's first release"}))
+    check("ready_check", False, {"waits for": "the source's first release"})
     word = "waiting"
 else:
-    lines.append(check(extras["done_check"], word in ("changed", "unchanged", "waiting", "skipped"), summary))
+    check("done_check", word in ("changed", "unchanged", "waiting", "skipped"), summary)
 if word in ("changed", "unchanged", "waiting", "skipped"):
     for key in context["asset_keys"]:
         # What the publisher records of a table it committed (pipes::record): the snapshot that changed its rows.
@@ -436,3 +438,99 @@ class TableVersion(unittest.TestCase):
         self.assertEqual(self.run_table_lane(instance), "101", "a run that committed nothing of it starts nothing")
         self.assertEqual(self.run_table_lane(instance, {self.KEY: "102"}), "101", "its rows wait on a candidate")
         self.assertEqual(self.publish(instance), "102")
+
+
+# A lane's own task as its container runs it: the real task_lane.main under the bootstrap variables Dagster gave it, its
+# collect_lane.collect only launching the publisher above.
+OWN_TASK = """
+import os, sys
+from unittest import mock
+
+sys.modules["boto3"] = mock.MagicMock()
+from foundation_dagster import collect_lane, task_lane
+
+
+def collect(job_id, run_id, *_clients, files, task):
+    report = _clients[-1]([sys.executable, os.environ["FAKE_PUBLISHER"]], {})
+    if report.failed:
+        raise collect_lane.RunFailed(report.failed, report)
+    if report.waiting:
+        raise collect_lane.NotReady(report.waiting, report)
+    return {"outcome": report.outcome, "seconds": 1.0, "state_read": None, "state_written": None, "report": report}
+
+
+collect_lane.collect = collect
+task_lane.main(["task_lane.py", *sys.argv[1:]])
+"""
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
+class InATaskOfItsOwn(unittest.TestCase):
+    """What a command reports from a task of its lane's own (task_lane.py) is the step's result as one launched in the
+    run is: without the snapshot of the table it committed, its contract step judged nothing and published nothing, and
+    the run succeeded with its rows on a branch no reader reads."""
+
+    JOB, TABLE = "complex_document_facts", "gold.industrial_complex_document_fact"
+    KEY = "iceberg/gold/industrial_complex_document_fact"
+
+    def run_lane(self, word, snapshots=None, exit_code=0):
+        import subprocess
+
+        from dagster import PipesEnvContextInjector, PipesTempFileMessageReader, open_pipes_session
+        from dagster._core.pipes.client import PipesClientCompletedInvocation
+
+        started = []
+
+        class Ecs:
+            """Dagster's PipesECSClient, its container a process here."""
+            def __init__(self, **_):
+                pass
+
+            def run(self, *, context, extras, pipes_container_name, run_task_params):
+                [override] = run_task_params["overrides"]["containerOverrides"]
+                started.append(override)
+                with open_pipes_session(context=context, message_reader=PipesTempFileMessageReader(), extras=extras,
+                                        context_injector=PipesEnvContextInjector()) as session:
+                    subprocess.run([sys.executable, str(task), *override["command"][2:]], check=True, env={
+                        **os.environ, "PYTHONPATH": str(AWS.parent), "FAKE_PUBLISHER": str(fake), "FAKE_WORD": word,
+                        "FAKE_EXIT": str(exit_code), "FAKE_SNAPSHOTS": json.dumps(snapshots or {}), "FAKE_PREFIX": "FAKE",
+                        "FAKE_STATE_DIR": scratch, **{each["name"]: each["value"] for each in override["environment"]},
+                        **session.get_bootstrap_env_vars()})
+                return PipesClientCompletedInvocation(session)
+
+        module, collect_lane = collectors().load()
+        pipes = mock.Mock(PipesECSClient=Ecs, PipesCloudWatchMessageReader=mock.Mock())
+        instance = dagster.DagsterInstance.ephemeral()
+        with tempfile.TemporaryDirectory() as scratch:
+            fake, task = pathlib.Path(scratch) / "publisher.py", pathlib.Path(scratch) / "own_task.py"
+            fake.write_text(PIPES_PUBLISHER, encoding="utf-8")
+            task.write_text(OWN_TASK, encoding="utf-8")
+            with mock.patch.dict(sys.modules, {"dagster_aws.pipes": pipes}), \
+                    mock.patch.object(collect_lane, "child_task_kwargs", return_value={}):
+                result, _, calls = collectors().ran_through_its_contract(self.JOB, None, instance=instance)
+        return result, calls, instance, started, module
+
+    def test_the_table_it_committed_is_judged_and_published(self):
+        result, calls, instance, [override], module = self.run_lane("changed", {self.KEY: "101"})
+        self.assertTrue(result.success)
+        candidate = f"{self.TABLE}=candidate-{result.run_id}"
+        self.assertEqual(calls, [("judged", candidate), ("published", candidate)])
+        event = instance.get_latest_materialization_event(module.table_key(self.TABLE))
+        self.assertEqual(module.version_of(event), "101")
+        self.assertIn({"name": "FOUNDATION_PLATFORM_LAKEHOUSE_CANDIDATE_BRANCHES", "value": candidate},
+                      override["environment"])
+
+    def test_a_run_that_committed_nothing_publishes_nothing(self):
+        result, calls, *_ = self.run_lane("unchanged")
+        self.assertTrue(result.success)
+        self.assertEqual(calls, [])
+
+    def test_a_command_not_ready_and_a_failed_one_say_so(self):
+        result, calls, *_ = self.run_lane("not-ready")
+        self.assertFalse({event.asset_check_evaluation_data.passed for event in result.all_events
+                          if event.event_type_value == "ASSET_CHECK_EVALUATION"
+                          and event.asset_check_evaluation_data.check_name == "ready"} - {False})
+        self.assertEqual(calls, [])
+        result, calls, *_ = self.run_lane("changed", {self.KEY: "101"}, exit_code=3)
+        self.assertFalse(result.success)
+        self.assertEqual(calls, [])
