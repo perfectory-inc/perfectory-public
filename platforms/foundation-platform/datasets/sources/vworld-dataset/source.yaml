@@ -91,13 +91,11 @@ datasets:
         service: NA
         pk: "6"
         listed_from: "1990-01-01"
-        # 해마다의 표 파일 하나씩이면 1990년부터 빠지는 해가 없다. 해 중간의 판(2016~2023)은 여러 해를 겹쳐 담아 하나에
-        # 1~10GB 이고, 지도 파일은 같은 값에 필지 모양을 붙인 것이다. 2024년부터는 12-31 판이 없어 그해 끝에 가까운 판을 받는다.
+        # 지난 판은 아직 받지 않는다. 받을 때는 해마다의 표 파일 하나씩이면 1990년부터 빠지는 해가 없다. 해 중간의
+        # 판(2016~2023)은 여러 해를 겹쳐 담아 하나에 1~10GB 이고, 지도 파일은 같은 값에 필지 모양을 붙인 것이다.
         past:
           before: "2025-12-26"
-          only:
-            - "^CSV 전체데이터 [0-9]{4}-12-31$"
-            - "^CSV 전체데이터 (2024-08-02|2025-06-23)$"
+          only: []
   individual_house_price:
     name_ko: VWorld 개별주택가격
     institution_ko: 국토교통부
@@ -106,12 +104,10 @@ datasets:
         service: NA
         pk: "7"
         listed_from: "2005-01-01"
-        # land_individual_price 와 같은 까닭으로 해마다의 표 파일 하나씩.
+        # land_individual_price 와 같다.
         past:
           before: "2025-12-26"
-          only:
-            - "^CSV 전체데이터 [0-9]{4}-12-31$"
-            - "^CSV 전체데이터 (2024-08-02|2025-08-10)$"
+          only: []
   land_forest:
     name_ko: VWorld 임야
     institution_ko: 국토교통부
