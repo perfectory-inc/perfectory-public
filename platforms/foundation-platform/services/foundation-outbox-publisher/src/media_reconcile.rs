@@ -14,21 +14,27 @@
 //!   The run deletes none: `kept_orphans` of them are known and kept (the contract says what they are), and only
 //!   what is past that number, `orphans_new`, fails its check.
 //!
+//! The files the tables of `media.reconcile.received_tables` name are kept as received, under
+//! `<object_prefix>/received/sha256/`, which the edge does not serve. One that store lacks and the served store holds is
+//! copied there, create-only, and the served store's copy stays (`served_copies_left`); one neither holds is missing.
+//!
 //! Every run reads the indexes at their heads (a few hundred thousand keys, one `DuckDB` query each)
 //! and lists the prefix (about one call per thousand objects; the keys are hashes, so the listing
-//! cannot be narrowed). It keeps nothing between runs and writes nothing: the outcome is always
-//! `unchanged`, and the counts are the lane's summary checks.
+//! cannot be narrowed). It keeps nothing between runs and writes those copies alone; the counts are the lane's summary
+//! checks.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Duration, Utc};
 use foundation_outbox::object_storage::{
-    R2InventoryObject, R2InventoryRequest, R2ObjectStorageConfig,
+    CreateOnlyCopyObjectRequest, ObjectStorageStreamingService as _, R2InventoryObject,
+    R2InventoryRequest, R2ObjectStorageConfig, SINGLE_COPY_MAX_BYTES,
 };
 use foundation_outbox::R2ObjectStorage;
 use foundation_publisher_core::code_change;
 use foundation_publisher_core::lakehouse_catalog::contract_table;
+use futures_util::StreamExt as _;
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
@@ -39,11 +45,16 @@ const SAMPLE: usize = 20;
 /// How many orphan keys a run's summary names for each day and extension, to open and tell whose.
 const DAY_SAMPLE: usize = 3;
 
+/// How many files are copied at once: each is one request the store answers without the bytes passing here.
+const AT_ONCE: usize = 16;
+
 /// The store and its indexes, from the collector's contract.
 #[derive(Debug, PartialEq, Eq)]
 struct Store {
     prefix: String,
+    received_prefix: String,
     index_tables: Vec<String>,
+    received_tables: Vec<String>,
     key_list_tables: BTreeMap<String, KeyList>,
     orphan_min_age_hours: i64,
     kept_orphans: usize,
@@ -121,6 +132,7 @@ fn store() -> anyhow::Result<Store> {
     #[derive(Deserialize)]
     struct Reconcile {
         index_tables: Vec<String>,
+        received_tables: Vec<String>,
         #[serde(default)]
         key_list_tables: BTreeMap<String, KeyList>,
         orphan_min_age_hours: i64,
@@ -138,7 +150,12 @@ fn store() -> anyhow::Result<Store> {
             "{}/display/sha256/",
             media.object_prefix.trim_end_matches('/')
         ),
+        received_prefix: format!(
+            "{}/received/sha256/",
+            media.object_prefix.trim_end_matches('/')
+        ),
         index_tables: media.reconcile.index_tables,
+        received_tables: media.reconcile.received_tables,
         key_list_tables: media.reconcile.key_list_tables,
         orphan_min_age_hours: media.reconcile.orphan_min_age_hours,
         kept_orphans: media.reconcile.kept_orphans,
@@ -189,9 +206,9 @@ struct Verdict {
 
 /// The referenced keys the listing lacks, and the listed keys none references that are older than
 /// `cutoff`. An object R2 gives no time for is old enough: nothing says its line is still on its way.
-fn compare(
+fn compare<'a>(
     referenced: &BTreeSet<String>,
-    listed: &[R2InventoryObject],
+    listed: impl IntoIterator<Item = &'a R2InventoryObject>,
     cutoff: DateTime<Utc>,
 ) -> anyhow::Result<Verdict> {
     let mut verdict = Verdict::default();
@@ -240,6 +257,74 @@ fn compare(
     Ok(verdict)
 }
 
+/// The files kept as received that the received store lacks: those the served store holds, to copy, and those neither
+/// holds.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Received {
+    owed: Vec<CreateOnlyCopyObjectRequest>,
+    missing: Vec<String>,
+}
+
+fn received(
+    store: &Store,
+    names: &BTreeSet<String>,
+    held: &[R2InventoryObject],
+    served: &[R2InventoryObject],
+) -> anyhow::Result<Received> {
+    let held: BTreeSet<&str> = held.iter().map(|object| object.key.as_str()).collect();
+    let served: BTreeMap<&str, i64> = served
+        .iter()
+        .map(|object| (object.key.as_str(), object.size_bytes))
+        .collect();
+    let mut found = Received::default();
+    for name in names {
+        let destination_key = format!("{}{name}", store.received_prefix);
+        if held.contains(destination_key.as_str()) {
+            continue;
+        }
+        let source_key = format!("{}{name}", store.prefix);
+        match served.get(source_key.as_str()) {
+            None => found.missing.push(destination_key),
+            Some(size_bytes) => found.owed.push(CreateOnlyCopyObjectRequest {
+                size_bytes: u64::try_from(*size_bytes)
+                    .with_context(|| format!("R2 gave {source_key} no size"))?,
+                source_key,
+                destination_key,
+                single_copy_max_bytes: SINGLE_COPY_MAX_BYTES,
+            }),
+        }
+    }
+    Ok(found)
+}
+
+/// Copies what the received store lacks inside the bucket; the keys that were not copied, which are missing still.
+async fn copy_owed(owed: Vec<CreateOnlyCopyObjectRequest>) -> anyhow::Result<Vec<String>> {
+    if owed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let objects = R2ObjectStorage::from_config(
+        R2ObjectStorageConfig::from_env()
+            .context("the received files are copied with the lane's write pair")?,
+    );
+    let mut copies = futures_util::stream::iter(owed)
+        .map(|request| {
+            let objects = &objects;
+            async move {
+                let key = request.destination_key.clone();
+                (key, objects.copy_object_create_only(request).await)
+            }
+        })
+        .buffered(AT_ONCE);
+    let mut failed = Vec::new();
+    while let Some((key, copied)) = copies.next().await {
+        if let Err(error) = copied {
+            eprintln!("media-reconcile: {key}: {error:#}");
+            failed.push(key);
+        }
+    }
+    Ok(failed)
+}
+
 /// Reads the indexes, lists the store and reports what disagrees.
 ///
 /// # Errors
@@ -251,6 +336,7 @@ pub async fn run() -> anyhow::Result<()> {
     let rebuild = code_change::rebuild()?;
     let reader = LakehouseReader::open(&std::env::temp_dir()).await?;
     let mut referenced = BTreeSet::new();
+    let mut names = BTreeSet::new();
     let mut foreign = 0_usize;
     let mut tables = serde_json::Map::new();
     let lists = store
@@ -260,6 +346,7 @@ pub async fn run() -> anyhow::Result<()> {
     for (table, list) in store
         .index_tables
         .iter()
+        .chain(&store.received_tables)
         .map(|table| (table, None))
         .chain(lists)
     {
@@ -277,6 +364,14 @@ pub async fn run() -> anyhow::Result<()> {
         )?;
         let mut keys = 0_usize;
         match list {
+            None if store.received_tables.contains(table) => reader.each_row(
+                &format!("SELECT DISTINCT sha256, media_format FROM {source}"),
+                |row: IndexRow| {
+                    names.insert(key_of("", &row.sha256, &row.media_format)?);
+                    keys += 1;
+                    Ok(())
+                },
+            ),
             None => reader.each_row(
                 &format!("SELECT DISTINCT sha256, media_format FROM {source}"),
                 |row: IndexRow| {
@@ -313,15 +408,40 @@ pub async fn run() -> anyhow::Result<()> {
         .inventory_audit(R2InventoryRequest::new(Some(&store.prefix), Some(1000))?)
         .await
         .with_context(|| format!("failed to list {}", store.prefix))?;
+    let kept = objects
+        .inventory_audit(R2InventoryRequest::new(
+            Some(&store.received_prefix),
+            Some(1000),
+        )?)
+        .await
+        .with_context(|| format!("failed to list {}", store.received_prefix))?;
+    let Received { owed, missing } = received(&store, &names, kept.objects(), listing.objects())?;
+    let owed_files = owed.len();
+    let failed = copy_owed(owed).await?;
+    let copied = owed_files - failed.len();
+    // A file kept as received that no table shows is no orphan of the served store: its copy there is left as it is.
+    let (left, listed): (Vec<_>, Vec<_>) = listing.objects().iter().partition(|object| {
+        !referenced.contains(&object.key)
+            && object
+                .key
+                .strip_prefix(&store.prefix)
+                .is_some_and(|name| names.contains(name))
+    });
     let cutoff = Utc::now() - Duration::hours(store.orphan_min_age_hours);
-    let verdict = compare(&referenced, listing.objects(), cutoff)?;
+    let mut verdict = compare(&referenced, listed, cutoff)?;
+    verdict.missing.extend(missing);
+    verdict.missing.extend(failed);
     let mut summary = json!({
         "prefix": store.prefix,
         "tables": tables,
         "referenced_keys": referenced.len(),
         "keys_of_other_stores": foreign,
         "listed_objects": listing.objects().len(),
-        "list_requests": listing.list_request_count(),
+        "received_keys": names.len(),
+        "received_objects": kept.objects().len(),
+        "copied": copied,
+        "served_copies_left": left.len(),
+        "list_requests": listing.list_request_count() + kept.list_request_count(),
         "missing": verdict.missing.len(),
         "orphans": verdict.orphans.len(),
         "orphans_new": verdict.orphans.len().saturating_sub(store.kept_orphans),
@@ -337,7 +457,8 @@ pub async fn run() -> anyhow::Result<()> {
         fields.insert(code_change::REBUILT_UNDER.to_owned(), json!(version));
     }
     println!("media-reconcile {summary}");
-    foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
+    let outcome = if copied == 0 { "unchanged" } else { "changed" };
+    foundation_publisher_core::pipes::outcome(outcome, Some(&summary));
     Ok(())
 }
 
@@ -364,6 +485,14 @@ mod tests {
     fn the_store_and_its_indexes_come_from_the_collector_contract() {
         let store = store().unwrap();
         assert_eq!(store.prefix, "media/display/sha256/");
+        assert_eq!(store.received_prefix, "media/received/sha256/");
+        assert_eq!(
+            store.received_tables,
+            [
+                "silver.industrial_complex_notice_attachment",
+                "silver.industrial_land_sale_notice_attachment"
+            ]
+        );
         assert!(store
             .index_tables
             .contains(&"silver.onbid_real_estate_item_photo".to_owned()));
@@ -426,6 +555,34 @@ mod tests {
         let query = attachments.query("t").unwrap();
         assert!(query.contains("json_extract(atch_file_list_json, '$[*]')"));
         assert!(query.contains("AS sha256") && query.contains("AS media_format"));
+    }
+
+    #[test]
+    fn a_received_file_is_copied_once_from_the_served_store_or_missing() {
+        let store = store().unwrap();
+        let name = |c| key_of("", &hash(c), "pdf").unwrap();
+        let names = BTreeSet::from([name('a'), name('b'), name('c')]);
+        let at = |prefix: &str, c| object(&format!("{prefix}{}", name(c)), None);
+        let held = [at(&store.received_prefix, 'a')];
+        let served = [
+            at(&store.prefix, 'a'),
+            at(&store.prefix, 'b'),
+            at(&store.prefix, 'd'),
+        ];
+        let found = received(&store, &names, &held, &served).unwrap();
+        assert_eq!(
+            found.owed,
+            [CreateOnlyCopyObjectRequest {
+                source_key: format!("media/display/sha256/{}", name('b')),
+                destination_key: format!("media/received/sha256/{}", name('b')),
+                size_bytes: 10,
+                single_copy_max_bytes: SINGLE_COPY_MAX_BYTES,
+            }]
+        );
+        assert_eq!(
+            found.missing,
+            [format!("media/received/sha256/{}", name('c'))]
+        );
     }
 
     #[test]

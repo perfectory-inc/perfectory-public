@@ -1518,7 +1518,7 @@
         "reason": "Item 12: the second copy of the customers' listing photos (customer_photos). It lists the photo prefix with the read pair and the copy bucket with the task role, and copies each missing key, so a run that failed is caught up by the next. It starts after the listing versions moved (a photo is confirmed with its version): no run on a day no listing changed. An environment value starting with @ is a pointer collect_lane resolves (the bucket is said once, in customer_photos). small: one photo in memory at a time."
       },
       "media_reconcile": {
-        "$comment": "Coordinator 2026-12-19 (option B): the shared media store (data-go-kr-onbid.contract.json media: <object_prefix>/display/sha256/) against every table that names its keys (media.reconcile.index_tables and key_list_tables), read whole at their heads with the catalog's select and listed with the read pair on the store's prefix. It writes nothing; its findings are its summary checks. small: about 200,000 keys and as many listed objects, a few hundred list calls (R2 class A free tier).",
+        "$comment": "Coordinator 2026-12-19 (option B): the shared media store (data-go-kr-onbid.contract.json media: <object_prefix>/display/sha256/) against every table that names its keys (media.reconcile.index_tables and key_list_tables), read whole at their heads with the catalog's select and listed with the read pair on the store's prefix. A table of media.reconcile.received_tables names files kept as received (<object_prefix>/received/sha256/): one the received store lacks and the display store holds is copied there, create-only, and nothing is deleted (the copy is the store's own, asked with one key pair, so the write scope names both sides). Its findings are its summary checks. small: about 200,000 keys and as many listed objects, a few hundred list calls (R2 class A free tier).",
         "role": "media-reconcile",
         "command": "reconcile-media",
         "size": "small",
@@ -1527,8 +1527,8 @@
         "secrets": [],
         "environment": {},
         "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": ["media/display/"],
+        "write_prefixes": ["media/display/", "media/received/"],
+        "read_prefixes": ["media/display/", "media/received/"],
         "summary_checks": {
           "missing": {"field": "missing", "description": "Every media key a Silver index names is in the store: a missing one is a broken photo or attachment on a page. The run's summary names the first keys (missing_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."},
           "orphans": {"field": "orphans_new", "description": "Every stored media object older than media.reconcile.orphan_min_age_hours is named by an index row, but for the media.reconcile.kept_orphans known ones, which are kept: a new orphan is storage nobody serves, a file whose Bronze line never landed (2026-10-26: a collector stopped at its time limit before its commit). The run's summary names the first keys (orphan_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."}
@@ -3091,7 +3091,7 @@
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=factoryongokr__industrial_land_sale_notice_detail/",
-          "media/display/"
+          "media/received/"
         ]
       },
       "industrial_land_sale_notice_ilis_collect": {
@@ -3108,7 +3108,7 @@
         "write_prefixes": [
           "bronze/source=industrylandorkr__industrial_land_sale_notice_detail/",
           "bronze/source=industrylandorkr__industrial_land_sale_notice_list/",
-          "media/display/"
+          "media/received/"
         ]
       },
       "industrial_land_sale_notice_kicox_collect": {
@@ -3123,7 +3123,7 @@
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=kicoxorkr__industrial_land_sale_notice_detail/",
-          "media/display/"
+          "media/received/"
         ]
       },
       "industrial_land_sale_notice_silver": {
@@ -3157,7 +3157,7 @@
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=industrylandorkr__industrial_complex_notice_detail/",
-          "media/display/"
+          "media/received/"
         ]
       },
       "silver_industrial_complexes": {
@@ -3681,7 +3681,7 @@
         "gongzzang_member_import": { "scope": "whole", "max_cost_usd": 0.15, "approved": "owner 2026-12-19 (coordinator): one run reading the old members' schema (names and estimated rows, no row) before 12-22, the restored databases included, at most 0.15 USD; with backups off (restored_database.py) the copies are up well within the run's 40 minutes" },
         "silver_industrial_complexes": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the Silver load re-derives every complex (65 s for a run of what is new, 2026-12-16), about 0.01 USD" },
         "gold_complex_catalog_versions_build": { "scope": "whole", "jobs": ["job", "rehearsal"], "max_cost_usd": 0.03, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the catalog build of 1,442 complexes, about 0.02 USD at xlarge" },
-        "media_reconcile": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-19: the media store against its indexes (thread 2, option B), a small task reading about 200,000 keys and listing as many objects, under 0.01 USD" },
+        "media_reconcile": { "scope": "whole", "max_cost_usd": 0.2, "approved": "coordinator 2026-12-19: the media store against its indexes (thread 2, option B), a small task reading about 200,000 keys and listing as many objects, under 0.01 USD; coordinator 2026-12-27: its first run copies the notices' attachments to the received store, 22,201 store requests, about 0.12 USD once" },
         "industrial_complex_canonical_load": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): catalog.industrial_complex from the profile (77 s, 2026-12-16), under 0.01 USD" },
         "industrial_land_sale_notice_factoryon_collect": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-22: one small real collection through the one file landing of the merged collectors (land_file, thread 7) before January starts every sensor at once, about 0.001 USD (medium, 3-24 s of work a run)" },
         "industrial_land_sale_notice_silver": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-26: the first load whose tables are published together after their checks (thread 9), and its reads' rows, held three times since 12-16, become one: `rows` with both counts; about 4 minutes" },

@@ -316,7 +316,7 @@ async fn every_file_is_stored_once_and_its_line_says_what_became_of_it() -> anyh
     assert_eq!(files[0]["source_url"], json!(url));
     let sha256 = files[0]["sha256"].as_str().context("a hash")?;
     let storage = FileObjectStorage::new(rig.root.path())?;
-    let stored = format!("media/display/sha256/{sha256}.pdf");
+    let stored = format!("media/received/sha256/{sha256}.pdf");
     assert!(storage.read_object_sha256(&stored).await?.is_some());
 
     // The one whose file did not come is asked the next day, alone.
