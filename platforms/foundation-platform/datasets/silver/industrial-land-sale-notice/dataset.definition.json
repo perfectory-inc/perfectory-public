@@ -121,8 +121,7 @@
       "source_slugs": [
         "factoryongokr__industrial_land_sale_notice_detail",
         "industrylandorkr__industrial_land_sale_notice_detail",
-        "kicoxorkr__industrial_land_sale_notice_detail",
-        "datagokr__korea_land_housing_land_notice_detail"
+        "kicoxorkr__industrial_land_sale_notice_detail"
       ],
       "description": "새로 올라오거나 목록 줄이 바뀐 공고의 상세를 묻고 읽은 기록을 쌓는다."
     },
@@ -141,8 +140,7 @@
       "source_slugs": [
         "factoryongokr__industrial_land_sale_notice_detail",
         "industrylandorkr__industrial_land_sale_notice_detail",
-        "kicoxorkr__industrial_land_sale_notice_detail",
-        "datagokr__korea_land_housing_land_notice_detail"
+        "kicoxorkr__industrial_land_sale_notice_detail"
       ],
       "description": "공고의 첨부를 형식에 상관없이 받아 공용 미디어 저장소에 내용 해시로 한 번만 담고, 색인을 쌓는다."
     }
