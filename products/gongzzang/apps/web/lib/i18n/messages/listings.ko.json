@@ -31,14 +31,6 @@
         "verified_business": "인증 사업자만",
         "private": "비공개"
       },
-      "HasBuilding": {
-        "true": "있음",
-        "false": "없음"
-      },
-      "PriceNegotiable": {
-        "true": "협의 가능",
-        "false": "협의 불가"
-      },
       "TransactionMethod": {
         "direct": "직거래",
         "brokerage": "중개"
@@ -113,8 +105,7 @@
     "card": {
       "leasePrice": "{deposit} / 월 {rent}",
       "negotiable": "협의 가능",
-      "noBuilding": "건물은 적지 않음",
-      "viewOriginal": "원본 사진 보기"
+      "noBuilding": "건물은 적지 않음"
     },
     "fields": {
       "directions": "향",
@@ -170,7 +161,6 @@
       "drive_in_vehicle_type": "드라이브인 차량",
       "power_rate_type": "전기 요금제"
     },
-    "addressPending": "주소를 확인하고 있어요",
     "offered": {
       "ho": "{ho}호",
       "unnamed": "호실",

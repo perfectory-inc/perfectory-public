@@ -1,4 +1,3 @@
-import { PlatformError } from "@perfectory/platform";
 import {
   interestsQueryKey,
   myClaimsOptions,
@@ -18,7 +17,6 @@ import {
   recordIdentity,
   signUp,
   verifyMe,
-  withConsent,
 } from "@/lib/data/membership";
 import { notificationsRead, unreadOptions } from "@/lib/data/notifications";
 import { verifyIdentity } from "@/lib/members/identity";
@@ -121,29 +119,6 @@ describe("membership", () => {
     ];
     await expect(answerTerms(both)).rejects.toMatchObject({ code: "consent_not_current" });
     expect(relay.mock.calls).toEqual([["POST /me/consents", both[0]]]);
-  });
-});
-
-describe("a request that waits for a consent", () => {
-  const required = () => new PlatformError(403, "consent_required", {});
-
-  it("asks the action's versions and is sent once more", async () => {
-    relay.mockImplementation(() => Response.json(terms(version("t", "third_party"))));
-    const request = vi.fn().mockRejectedValueOnce(required()).mockResolvedValueOnce("done");
-    const ask = vi.fn(async () => true);
-    expect(await withConsent("listing_inquiry", request, ask)).toBe("done");
-    expect(calls()).toEqual(["GET /me/consents/actions/listing_inquiry"]);
-    expect(ask).toHaveBeenCalledWith(terms(version("t", "third_party")));
-  });
-
-  it("stays refused when the member does not agree, and asks nothing for another refusal", async () => {
-    relay.mockImplementation(() => Response.json(terms()));
-    const no = async () => false;
-    const refused = withConsent("x", () => Promise.reject(required()), no);
-    await expect(refused).rejects.toMatchObject({ code: "consent_required" });
-    const other = new PlatformError(403, "not_verified", {});
-    await expect(withConsent("x", () => Promise.reject(other), no)).rejects.toBe(other);
-    expect(relay).toHaveBeenCalledTimes(1);
   });
 });
 

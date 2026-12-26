@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EdgeBuildingProfileSchema, EdgeUnitSchema, fetchBuildingProfile } from "./building-edge";
-import { toBuildingUnitsResponse } from "./building-units";
 import { toBuildingsResponse } from "./buildings";
 import { WithheldError } from "./edge-document";
 
@@ -88,9 +87,6 @@ describe("building edge document mappings", () => {
     });
     expect(buildings.unlinked_units).toEqual(profile.unlinked_units);
     expect(buildings.buildings[0]?.floors).toEqual(profile.buildings[0]?.floors);
-    expect(toBuildingUnitsResponse(profile).units).toHaveLength(2);
-    expect(toBuildingUnitsResponse(profile, buildingId).units).toHaveLength(1);
-    expect(toBuildingUnitsResponse(profile, null).units).toEqual(profile.unlinked_units);
     expect(profile).toEqual(before);
   });
 

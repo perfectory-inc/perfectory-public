@@ -235,9 +235,6 @@
       "pbanc_nsq_nm": "공고회차",
       "rltn_pbanc_mng_no": "관련공고관리번호",
       "rltn_pbanc_nm": "관련공고명"
-    },
-    "atch": {
-      "btbd_atch_file_nm": "첨부파일명"
     }
   },
   "sections": {

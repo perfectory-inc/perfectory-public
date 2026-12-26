@@ -122,22 +122,3 @@ export async function answerTerms(
 ): Promise<void> {
   for (const answer of answers) await consent({ body: answer });
 }
-
-/**
- * 동의가 남아 거절된 요청이면 `action` 의 남은 판을 `ask` 로 물어요. 회원이 동의하면(`ask` 가 동의를 남기고 true) 같은
- * 요청을 한 번 다시 보내고, 닫거나 거부하면 처음 거절을 그대로 던져요.
- */
-export async function withConsent<T>(
-  action: string,
-  request: () => Promise<T>,
-  ask: (terms: ConsentAction) => Promise<boolean>,
-): Promise<T> {
-  try {
-    return await request();
-  } catch (error) {
-    if (!(error instanceof PlatformError) || error.code !== "consent_required") throw error;
-    const { data: terms } = await myActionConsentTerms({ path: { action } });
-    if (!(await ask(terms))) throw error;
-    return request();
-  }
-}

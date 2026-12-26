@@ -1,14 +1,14 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { ConsentAction } from "@perfectory/platform/member";
+import type { Account, ConsentAction } from "@perfectory/platform/member";
 import { Alert, Button, Form, Stack, TextButton, TextField } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
-import { type Account, findAccount, setSignIn, startAccountIdentity } from "@/lib/auth/account";
+import { findAccount, setSignIn, startAccountIdentity } from "@/lib/auth/account";
 import { chosenOf } from "@/lib/data/membership";
 import { usePostPage } from "@/lib/http/post-page";
 import { identityToken, verifyIdentity } from "@/lib/members/identity";

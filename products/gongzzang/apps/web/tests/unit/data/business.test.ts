@@ -70,8 +70,12 @@ describe("신청", () => {
 });
 
 it("서류를 낼 때 확인하는 글은 계약의 글과 같아요", () => {
-  const contract = readFileSync("lib/api/foundation-member.generated.ts", "utf8");
-  expect(contract).toContain(`\`${PAPER_STATEMENT}\`: "${messages.organization.paper.statement}"`);
+  const contract = readFileSync(
+    "../../../../platforms/foundation-platform/generated/openapi/member.v1.json",
+    "utf8",
+  );
+  const said = JSON.stringify(`\`${PAPER_STATEMENT}\`: "${messages.organization.paper.statement}"`);
+  expect(contract).toContain(said.slice(1, -1));
 });
 
 describe("초대", () => {
