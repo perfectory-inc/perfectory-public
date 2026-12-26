@@ -11,8 +11,8 @@ import { Stores } from "./stores";
 
 /** The kinds of facility the panel has a word for. */
 const KINDS = ["airport", "railway_station", "subway_station", "school", "university"] as const;
-/** Those the folded row names, the first there is. */
-const GIST = ["railway_station", "subway_station", "airport"] as const;
+/** The stations of either kind: the folded row names the nearer. */
+const STATIONS = ["railway_station", "subway_station"];
 
 const nearestOf = ({ nearest }: Nearby, kind: string) => nearest.find((one) => one.kind === kind);
 
@@ -43,11 +43,14 @@ export const nearby: ParcelFact<Nearby | null> = {
     under: "nearby",
     say(answer, { pnu }, t) {
       if (!answer) return null;
-      const near = GIST.flatMap((kind) => nearestOf(answer, kind) ?? [])[0];
+      const [station] = answer.nearest
+        .filter(({ kind }) => STATIONS.includes(kind))
+        .sort((one, other) => one.distance_m - other.distance_m);
+      const near = station ?? nearestOf(answer, "airport");
       const gates = answer.highway_access_points.total;
       return {
         summary: [
-          near && `${t(near.kind)} ${distanceLabel(near.distance_m)}`,
+          near && `${station?.name || t(near.kind)} ${distanceLabel(near.distance_m)}`,
           gates > 0 && t("highwayShort", { count: gates }),
         ]
           .filter(Boolean)
