@@ -1,9 +1,18 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { Button, Form, List, ListRow, Panel, type PanelProps, PanelSection } from "@perfectory/ui";
+import {
+  Alert,
+  Button,
+  Form,
+  List,
+  ListRow,
+  Panel,
+  type PanelProps,
+  PanelSection,
+} from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { AskingBoard } from "../sell/asking-board";
 
 /** 의뢰에 적는 말의 길이. */
@@ -31,8 +40,36 @@ export type At<Id extends string> = {
   readonly id: Id | typeof CHECK;
   readonly fixing: boolean;
 };
-export const useAt = <Id extends string>(first: Id | typeof CHECK) =>
-  useState<At<Id>>({ id: first, fixing: false });
+
+/** 할 말에 연락처가 있어 남기지 않았다고 말해요. */
+export function Dropped() {
+  return <Alert>{useTranslations("deals.flow.note")("dropped")}</Alert>;
+}
+
+/** 적다가 만 의뢰에 답한 것들. */
+export const SaidSoFar = <Id extends string>({
+  questions,
+  on,
+}: {
+  readonly questions: readonly Question<Id>[];
+  readonly on: At<Id>;
+}): React.ReactElement => {
+  const now = questions.findIndex(({ id }) => id === on.id);
+  const done = on.fixing || now < 0 ? questions : questions.slice(0, now);
+  return (
+    <List>
+      {done.flatMap(({ id, name, said, note }) =>
+        said ? <ListRow key={id} name={name} title={said} {...(note && { note })} /> : [],
+      )}
+    </List>
+  );
+};
+
+/** 이어서 의뢰할지 묻는 말. */
+export function useLeftWords() {
+  const t = useTranslations("deals.flow.left");
+  return { title: t("title"), what: t("what"), go: t("go"), new: t("new") };
+}
 
 /** 적은 답의 목록. 누르면 그 물음으로 돌아가요. */
 function Said<Id extends string>({

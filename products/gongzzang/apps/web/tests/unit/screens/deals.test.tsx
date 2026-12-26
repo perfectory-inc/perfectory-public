@@ -52,6 +52,8 @@ let make: () => Response;
 let sent: ReturnType<typeof answerPlatform>;
 
 beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
   vi.clearAllMocks();
   search = "";
   useTold.setState({ deal: null } as never);
@@ -72,6 +74,7 @@ beforeEach(() => {
       return Response.json({ action: "deal_request", required, offered: [] });
     }
     const said = {
+      "GET /me": { member_id: "m" },
       "GET /me/deal-requests": { items: deals.map((each) => each.request), next_page_token: null },
       "GET /listings/one?view=mine": mine[0],
       "GET /listings/one": held({ category: "factory" }, {}, { state: undefined as never, photos }),
