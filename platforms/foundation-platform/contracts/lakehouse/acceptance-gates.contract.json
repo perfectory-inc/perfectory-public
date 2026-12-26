@@ -499,6 +499,42 @@
       }
     },
     {
+      "id": "parcel_edition_sigungu_loss",
+      "name": "A cadastral edition lacks no large part of one 시군구's parcels",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "error",
+      "description": "Of a 시군구's parcels that have a place in the edition served before, the share whose place the next cadastral edition lacks (a renumbered or merged parcel keeps its place), judged only when more than min_lost_parcels are gone.",
+      "businessImpact": "The edition is passed over with the 시군구 and the parcels gone as the reason, and the next whole one is served, so a broken file never drops a town's parcels.",
+      "authoritativeDefinitions": [
+        {
+          "type": "implementation",
+          "url": "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs"
+        ],
+        "thresholds": {
+          "lost_share": {
+            "measure": "a 시군구's places the edition lacks over its parcels in the edition served before",
+            "mustBeLessOrEqualTo": 0.2,
+            "unit": "share",
+            "reason": "Measured over the 2026-09 to 2026-12 editions, by parcel number: the one broken 시군구 lacked 37.9%, every other of more than a few parcels at most 11.1%, renumbered and merged parcels counted."
+          }
+        },
+        "arguments": {
+          "min_lost_parcels": {
+            "value": 1000,
+            "unit": "parcels",
+            "reason": "A 시군구 code that holds a parcel or two loses all of them when they move; more than a thousand gone is a file, not a move."
+          }
+        }
+      }
+    },
+    {
       "id": "table_key_unique",
       "name": "Each current row of a table is its own key",
       "type": "custom",
