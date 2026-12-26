@@ -3,7 +3,10 @@
 use crate::silver_quality::validate_lineage_part;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
-use super::{BuildingRegisterFloorSilverPlanError, BuildingRegisterFloorSourceRow};
+use super::{
+    BuildingRegisterFloorFacts, BuildingRegisterFloorSilverPlanError,
+    BuildingRegisterFloorSourceRow,
+};
 
 /// Parses data.go.kr building-register floor-overview JSON into Silver source rows.
 ///
@@ -63,6 +66,10 @@ fn parse_public_data_floor_item(
         floor_type_name_raw: required_provider_scalar(record, "flrGbCdNm", one_based_index)?,
         floor_number_raw: required_provider_scalar(record, "flrNo", one_based_index)?,
         floor_label_raw: optional_provider_scalar(record, "flrNoNm", one_based_index)?,
+        facts: BuildingRegisterFloorFacts::read(|_, field| {
+            let value = optional_provider_scalar(record, field, one_based_index)?;
+            Ok(value.filter(|value| !value.trim().is_empty()))
+        })?,
         source_line_number: Some(source_line_number),
     })
 }

@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use thiserror::Error;
 
+use crate::building_register_unit_area_silver_plan::parse_area_m2;
 use crate::silver_quality::{
     column_names, increment_metric, record_required_string_quality, required_quality_metrics,
     validate_lineage_part,
@@ -58,6 +59,49 @@ pub struct BuildingRegisterFloorSilverRowsInput<'a> {
     pub ingested_at_utc: DateTime<Utc>,
 }
 
+/// What a provider row says of its floor beside the floor's place: one use of it, with the area.
+/// Each as the source writes it, and absent when it writes nothing.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BuildingRegisterFloorFacts {
+    /// Structure code.
+    pub structure_code_raw: Option<String>,
+    /// Structure name.
+    pub structure_name_raw: Option<String>,
+    /// Structure in the register's own words (기타구조).
+    pub structure_detail_raw: Option<String>,
+    /// Use code (주용도).
+    pub usage_code_raw: Option<String>,
+    /// Use name.
+    pub usage_name_raw: Option<String>,
+    /// Use in the register's own words (기타용도).
+    pub usage_detail_raw: Option<String>,
+    /// Area of this use on the floor, in ㎡.
+    pub area_m2_raw: Option<String>,
+    /// `1` when the area is left out of the building's total (면적제외여부).
+    pub area_excluded_raw: Option<String>,
+    /// `주건축물` or `부속건축물`.
+    pub main_or_annex_name_raw: Option<String>,
+}
+
+impl BuildingRegisterFloorFacts {
+    /// Every fact read by `field`, which is given its hub column and its `OpenAPI` name.
+    pub(crate) fn read<E>(
+        mut field: impl FnMut(usize, &'static str) -> Result<Option<String>, E>,
+    ) -> Result<Self, E> {
+        Ok(Self {
+            structure_code_raw: field(22, "strctCd")?,
+            structure_name_raw: field(23, "strctCdNm")?,
+            structure_detail_raw: field(24, "etcStrct")?,
+            usage_code_raw: field(25, "mainPurpsCd")?,
+            usage_name_raw: field(26, "mainPurpsCdNm")?,
+            usage_detail_raw: field(27, "etcPurps")?,
+            area_m2_raw: field(28, "area")?,
+            main_or_annex_name_raw: field(30, "mainAtchGbCdNm")?,
+            area_excluded_raw: field(31, "areaExctYn")?,
+        })
+    }
+}
+
 /// Parsed source-side floor fields before deterministic normalization.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BuildingRegisterFloorSourceRow {
@@ -73,12 +117,14 @@ pub struct BuildingRegisterFloorSourceRow {
     pub floor_number_raw: String,
     /// Raw provider floor label when present in the source dataset.
     pub floor_label_raw: Option<String>,
+    /// The row's use of the floor.
+    pub facts: BuildingRegisterFloorFacts,
     /// 1-based source line number inside the Bronze object when available.
     pub source_line_number: Option<u64>,
 }
 
 /// Silver `silver.building_register_floor` row prepared from one source row.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct BuildingRegisterFloorSilverRow {
     /// Stable Silver row id: the row's natural key, not its file position.
     pub floor_row_id: String,
@@ -92,6 +138,11 @@ pub struct BuildingRegisterFloorSilverRow {
     pub floor_number_raw: String,
     /// Raw provider floor label when present in the source dataset.
     pub floor_label_raw: Option<String>,
+    /// The row's use of the floor.
+    #[serde(flatten)]
+    pub facts: BuildingRegisterFloorFacts,
+    /// `area_m2_raw` as a number; none when it is not one.
+    pub area_m2: Option<f64>,
     /// Canonical floor-kind wire value.
     pub floor_kind: String,
     /// Canonical floor number when deterministic normalization accepted one.
@@ -242,7 +293,8 @@ pub fn normalize_building_register_floor_silver_rows_with_title_counts<
 }
 
 /// The provider's 층별개요 rows have no row key: a floor (`mgm_bldrgst_pk`, 층구분, 층번호) holds
-/// one row per use, and Silver keeps the rows apart by occurrence.
+/// one row per use, and Silver keeps the rows apart by occurrence. Two equal rows are two rooms, not
+/// one told twice: the title's total area holds both.
 const fn floor_identity(record: &BuildingRegisterFloorSourceRow) -> [&str; 3] {
     [
         record.mgm_bldrgst_pk.as_str(),
@@ -263,11 +315,15 @@ fn floor_key_occurrences(
                     "floor batch exceeds u32 rows".to_owned(),
                 )
             })?;
+            let facts = &record.facts;
             Ok(NaturalKeyRank::new(
                 &floor_identity(record),
                 &[
                     record.floor_type_name_raw.as_str(),
                     record.floor_label_raw.as_deref().unwrap_or(""),
+                    facts.usage_code_raw.as_deref().unwrap_or(""),
+                    facts.usage_detail_raw.as_deref().unwrap_or(""),
+                    facts.area_m2_raw.as_deref().unwrap_or(""),
                 ],
                 index,
             ))
@@ -342,6 +398,8 @@ fn build_silver_row(
         floor_type_name_raw: record.floor_type_name_raw.clone(),
         floor_number_raw: record.floor_number_raw.clone(),
         floor_label_raw: record.floor_label_raw.clone(),
+        area_m2: record.facts.area_m2_raw.as_deref().and_then(parse_area_m2),
+        facts: record.facts.clone(),
         floor_kind: normalized.kind.wire_name().to_owned(),
         floor_number: normalized.floor_number,
         floor_index: normalized.floor_index,

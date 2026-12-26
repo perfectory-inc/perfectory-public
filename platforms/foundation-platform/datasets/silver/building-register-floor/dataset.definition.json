@@ -24,7 +24,7 @@
       "id": "silver-building-register-floor",
       "type": "silver_table",
       "title": "건물 층별 정보",
-      "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
+      "description": "층 한 줄에 쓰임·구조·면적이 있다. 층 면적을 더할 때는 `area_excluded_raw` 가 `1` 인 줄(면적 제외)을 빼야 표제부 연면적과 맞고, 똑같은 줄 둘은 방 둘이므로 접지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

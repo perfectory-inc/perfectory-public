@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다."
+  purpose: "층 한 줄에 쓰임·구조·면적이 있다. 층 면적을 더할 때는 `area_excluded_raw` 가 `1` 인 줄(면적 제외)을 빼야 표제부 연면적과 맞고, 똑같은 줄 둘은 방 둘이므로 접지 않는다."
 team:
   name: "foundation-platform"
 servers:
@@ -42,6 +42,46 @@ schema:
         logicalType: "string"
         required: false
       - name: "floor_label_raw"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "structure_code_raw"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "structure_name_raw"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "structure_detail_raw"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "usage_code_raw"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "usage_name_raw"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "usage_detail_raw"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "area_m2"
+        physicalType: "double"
+        logicalType: "number"
+        required: false
+      - name: "area_m2_raw"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "area_excluded_raw"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "main_or_annex_name_raw"
         physicalType: "string"
         logicalType: "string"
         required: false
@@ -124,6 +164,16 @@ schema:
             - "floor_type_name_raw"
             - "floor_number_raw"
             - "floor_label_raw"
+            - "structure_code_raw"
+            - "structure_name_raw"
+            - "structure_detail_raw"
+            - "usage_code_raw"
+            - "usage_name_raw"
+            - "usage_detail_raw"
+            - "area_m2"
+            - "area_m2_raw"
+            - "area_excluded_raw"
+            - "main_or_annex_name_raw"
             - "floor_kind"
             - "floor_number"
             - "floor_index"

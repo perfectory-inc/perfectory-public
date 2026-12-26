@@ -300,8 +300,8 @@ async fn contiguous_zip_keeps_full_input_jsonl_bytes_and_sha() -> anyhow::Result
     assert_eq!(
         (actual.len(), format!("{:x}", Sha256::digest(&actual))),
         (
-            2585,
-            "053520ad322fdc195f346fd037d803614d315fbe03e4e77130e0d89acc7914d9".to_owned(),
+            3296,
+            "d5a421c479ed0a4e49ea563589d3adabb66fce8b61330dd6cd38abead34c4466".to_owned(),
         )
     );
     Ok(())
@@ -639,7 +639,7 @@ async fn completed_floor_artifact_is_immutable_and_fresh_failure_cleans_owned_sc
 }
 
 pub(super) fn floor_line(pk: &str, code: &str, kind: &str, number: &str, label: &str) -> String {
-    let mut fields = vec![String::new(); 22];
+    let mut fields = vec![String::new(); 33];
     fields[0] = pk.to_owned();
     fields[18] = code.to_owned();
     fields[19] = kind.to_owned();
