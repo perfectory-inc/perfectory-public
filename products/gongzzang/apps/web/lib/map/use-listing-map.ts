@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import type { Fault } from "@/lib/fault-line";
 import { reportFault } from "@/lib/faults";
 import { type Find, type Spot, ZOOMS } from "@/lib/listings/address";
 import { fetchListing, listingPanelKey, listingTilesUrl } from "@/lib/listings/platform";
@@ -51,7 +52,11 @@ type Box = readonly [west: number, south: number, east: number, north: number];
 function boxOf(map: naver.maps.Map, container: HTMLElement): Box {
   const { left, width, height } = inSight(container);
   const projection = map.getProjection();
-  const at = (x: number, y: number) => projection.fromOffsetToCoord(new naver.maps.Point(x, y));
+  // A map drawn with pictures keeps its offsets from where a drag began: count from the corner it shows now.
+  const shown = map.getBounds() as naver.maps.LatLngBounds;
+  const corner = projection.fromCoordToOffset(new naver.maps.LatLng(shown.north(), shown.west()));
+  const at = (x: number, y: number) =>
+    projection.fromOffsetToCoord(new naver.maps.Point(corner.x + x, corner.y + y));
   const [low, high] = [at(left, height), at(left + width, 0)];
   return [low.x, low.y, high.x, high.y];
 }
@@ -142,7 +147,7 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<naver.maps.Map | null>(null);
   const [drawn, setDrawn] = useState<DrawnMap | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<Fault | null>(null);
   const { stack, open } = usePanelStack();
   const mapbox = drawn?.mapbox ?? null;
   const focus = useMapStore((state) => state.focus);
@@ -246,11 +251,15 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
       // One failure, one report: what still waits for this map must not fail after it.
       cancelled = true;
       console.warn("[ListingMap] the map could not be built", error);
-      reportFault(faultOf(error, container.current), error);
+      const fault = faultOf(error, container.current);
+      reportFault(fault, error);
+      setFailed(fault);
+      useMapStore.setState({ complexes: null });
+      // A map without our layers still moves, and the list goes on following it.
+      if (fault !== "map_failed") return;
       // Without a map the list is everywhere's, and a refused one, still there, no longer narrows it.
       for (const clean of cleanups.splice(0)) clean();
-      useMapStore.setState({ box: null, complexes: null });
-      setFailed(true);
+      useMapStore.setState({ box: null });
     };
     // The program asks Naver whether this site may use it after the map is made, and calls this when it may not.
     Object.assign(window, {

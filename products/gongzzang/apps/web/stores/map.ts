@@ -23,8 +23,8 @@ interface MapState {
   readonly me: { readonly lat: number; readonly lon: number } | null;
   /** 지금 보이는 네모(`서,남,동,북`). 지도를 기다리는 동안은 없고, 지도를 못 그리면 `null`: 전국이에요. */
   readonly box: string | null | undefined;
-  /** 지금 보이는 산업단지의 번호. 지도가 아직 모르면 `null`. */
-  readonly complexes: readonly string[] | null;
+  /** 지금 보이는 산업단지의 번호. 지도가 아직 모르면 없고, 지도에 못 그리면 `null`: 전국이에요. */
+  readonly complexes: readonly string[] | null | undefined;
   /** 휴대폰의 지도에서 고른 매물. 한 번 더 누르면 자세히 봐요. */
   readonly picked: string | null;
   /** 목록에서 마우스를 올린 매물: 지도의 이름표가 도드라져요. */
@@ -45,7 +45,7 @@ export const useMapStore = create<MapState>(() => ({
   spot: null,
   me: null,
   box: undefined,
-  complexes: null,
+  complexes: undefined,
   picked: null,
   pointed: null,
   kept: null,
