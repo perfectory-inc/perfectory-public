@@ -22,8 +22,8 @@ import {
   zoningFamilyPending,
   zoningPendingLayers,
 } from "@/lib/map/zoning-families";
-import { DATA_API_SERVING } from "@/lib/search/data-api";
-import { OnChip, OnRow, Swatch } from "@/parts/ground";
+import { DATA_API_SERVING, type DealKind } from "@/lib/search/data-api";
+import { Held, OnChip, OnRow, Swatch } from "@/parts/ground";
 import { look, type MapLayers, useMapStore } from "@/stores/map";
 
 /** 지도가 그릴 것이 있는 구역들. */
@@ -112,14 +112,15 @@ function NotOnMap() {
   const kindOf = useTranslations("find.townDeals.kinds");
   const { regions, cells } = useDealsOnMap();
   const left = cells.reduce((sum, cell) => sum + cell.left_out_deal_count, 0);
-  return (
-    <>
-      {unplacedKinds(regions).map((kind) => (
-        <Note key={kind}>{t("unplaced", { kind: kindOf(kind) })}</Note>
-      ))}
-      {left > 0 && <Note>{t("leftOut", { count: left })}</Note>}
-    </>
+  const said = (unplaced: readonly DealKind[], count: number) => (
+    <Stack gap="4">
+      {unplaced.length > 0 && (
+        <Note>{t("unplaced", { kinds: unplaced.map((kind) => kindOf(kind)).join(", ") })}</Note>
+      )}
+      {count > 0 && <Note>{t("leftOut", { count })}</Note>}
+    </Stack>
   );
+  return <Held most={said(DEAL_KINDS, 999_999)}>{said(unplacedKinds(regions), left)}</Held>;
 }
 
 function Zones({ on }: { readonly on: MapLayers["zones"] }) {
@@ -161,6 +162,7 @@ export function LayersOn({ children }: { children?: ReactNode }): React.ReactEle
     <OnRow label={t("on")}>
       <DealsOn />
       {children}
+      <DealsFailed />
     </OnRow>
   );
 }
@@ -169,7 +171,6 @@ function DealsOn() {
   const t = useTranslations("find.layers");
   const kindOf = useTranslations("find.townDeals.kinds");
   const { kinds, per, since } = useMapStore((state) => state.layers.deals);
-  const { failed, again } = useDealsOnMap();
   const [first, second] = kinds;
   if (!first) return null;
   const said = [
@@ -179,20 +180,25 @@ function DealsOn() {
   ];
   const name = said.filter(Boolean).join(" ");
   return (
-    <>
-      <OnChip
-        mark={<Swatch />}
-        label={t("off", { name })}
-        onPress={() => look({ deals: { kinds: [], per, since } })}
-      >
-        {name}
-      </OnChip>
-      {failed && (
-        <Button size="s" color="danger" variant="weak" onPress={again}>
-          {t("failed")}
-        </Button>
-      )}
-    </>
+    <OnChip
+      mark={<Swatch />}
+      label={t("off", { name })}
+      onPress={() => look({ deals: { kinds: [], per, since } })}
+    >
+      {name}
+    </OnChip>
+  );
+}
+
+/** 늦게 나타나므로 줄의 끝에 서요: 앞의 단추를 밀지 않아요. */
+function DealsFailed() {
+  const t = useTranslations("find.layers");
+  const { failed, again } = useDealsOnMap();
+  if (!failed) return null;
+  return (
+    <Button size="s" color="danger" variant="weak" onPress={again}>
+      {t("failed")}
+    </Button>
   );
 }
 

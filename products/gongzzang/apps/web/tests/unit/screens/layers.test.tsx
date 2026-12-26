@@ -120,9 +120,7 @@ it("says which deals the map does not show: a kind with no parcel yet, and the o
   show(both);
   press("레이어 고르기, 지도에 겹쳐 보기");
   expect(
-    await screen.findByText(
-      "토지 거래는 지번이 가려져 있어 땅마다 볼 수 없어요. 동마다의 값은 볼 수 있어요.",
-    ),
+    await screen.findByText("토지 거래는 지번이 가려져 있어 동마다의 값만 볼 수 있어요."),
   ).toBeVisible();
   expect(
     await screen.findByText("여기는 거래가 많아 오래된 1,200건은 지도에 나오지 않아요."),
