@@ -174,7 +174,7 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         env = {**ENV, "SIGN_IN_ISSUER": "issuer.invalid", "SIGN_IN_PARAMETER": "/p/identity-sign-in-probe"}
         ssm = SignInParameter({name: {"client_id": "synthetic-client", "redirect_uri": "https://web.invalid/auth/callback"}})
         load = CONTRACT["identity"]["synthetic_members"]["load"]
-        names = [f"{load['username_prefix']}{number}" for number in range(1, load["count"] + 1)]
+        names = [f"{load['username_prefix']}{number}" for number in range(1, self.LOAD["flows"]["gongzzang_member"]["members"] + 1)]
         held = {members: json.dumps({"password": "synthetic-password"}),
                 access: json.dumps({"client_id": "synthetic-access.access", "client_secret": "synthetic-access-secret"})}
         fake, ran = self.k6()
