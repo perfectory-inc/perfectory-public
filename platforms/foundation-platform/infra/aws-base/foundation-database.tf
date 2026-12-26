@@ -273,6 +273,7 @@ resource "aws_secretsmanager_secret_version" "foundation_member_import" {
 # The old Gongzzang listings' import's role (contract database.foundation.listing_import_*): writes listings and
 # nothing else (foundation-runtime-grants-aws.sql).
 resource "aws_secretsmanager_secret" "foundation_listing_import" {
+  provider    = aws.shared
   name        = local.foundation.listing_import_secret
   description = "The foundation database's listing import role (writes the old Gongzzang's listings only)."
 }
@@ -298,6 +299,7 @@ resource "aws_secretsmanager_secret_version" "foundation_listing_import" {
 # The broker roster's load (contract database.foundation.broker_roster_*): writes the member service's copy of the
 # roster and where a given address is (foundation-runtime-grants-aws.sql).
 resource "aws_secretsmanager_secret" "foundation_broker_roster" {
+  provider    = aws.shared
   name        = local.foundation.broker_roster_secret
   description = "The foundation database's broker roster role (writes the member service's copy of the broker roster only)."
 }

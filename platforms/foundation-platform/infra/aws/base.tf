@@ -58,6 +58,10 @@ data "aws_secretsmanager_secret" "dagster_database" {
   name = local.database.app_secret
 }
 
+data "aws_secretsmanager_secret" "foundation_broker_roster" {
+  name = local.foundation.broker_roster_secret
+}
+
 data "aws_secretsmanager_secret" "foundation_erasure" {
   name = local.foundation.erasure_secret
 }
@@ -68,6 +72,10 @@ data "aws_secretsmanager_secret" "foundation_listing" {
 
 data "aws_secretsmanager_secret" "foundation_listing_holder" {
   name = local.foundation.listing_holder_secret
+}
+
+data "aws_secretsmanager_secret" "foundation_listing_import" {
+  name = local.foundation.listing_import_secret
 }
 
 data "aws_secretsmanager_secret" "foundation_member" {

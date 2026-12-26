@@ -2026,6 +2026,7 @@
         "size": "medium",
         "handover": "none",
         "state": "table",
+        "database": "broker_roster",
         "secrets": [],
         "environment": {},
         "work_dirs": [
@@ -2041,6 +2042,7 @@
         "size": "small",
         "handover": "none",
         "state": "table",
+        "database": "listing_import",
         "secrets": [],
         "environment": {},
         "work_dirs": [],
