@@ -46,7 +46,7 @@ export function OwnDeals({
     <Stack gap="16">
       {town?.kind === "factory" &&
         shown.some((deal) => kindOf(deal) === "factory" && deal.land_area_m2) && (
-          <Quiet>{note("note")}</Quiet>
+          <Quiet>{note("note", { place: "town" })}</Quiet>
         )}
       <Dated
         of={shown.map((deal) => ({

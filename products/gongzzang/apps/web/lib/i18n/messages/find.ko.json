@@ -164,6 +164,7 @@
     "townDeals": {
       "title": "근처 {kind, select, factory {공장} land {토지} other {상가·업무}} 실거래",
       "titleOf": "{places} {kind, select, factory {공장} land {토지} other {상가·업무}} 실거래",
+      "titleInside": "이 단지 안 {kind, select, factory {공장} land {토지} other {상가·업무}} 실거래",
       "kind": "무엇의 거래",
       "kinds": {
         "factory": "공장·창고",
@@ -173,6 +174,18 @@
       "zone": "용도지역",
       "everyZone": "모두",
       "zoneCount": "{zone} · {count, number}건",
+      "place": "어디의 거래",
+      "places": {
+        "inside": "단지 안",
+        "town": "동 전체"
+      },
+      "inside": {
+        "count": "이 단지 안 거래 {count, number}건",
+        "guessed": "지번이 가려진 거래는 넓이와 용도 등으로 자리를 추정했어요.",
+        "boundaryOnly": "지도에서는 단지 안으로 보이지만 정부 기록이 없는 거래 {count, number}건",
+        "unknown": "자리를 알 수 없는 거래 {count, number}건은 뺐어요",
+        "undrawn": "지도에 경계가 없는 구역 {count, number}곳의 거래는 들어 있지 않아요"
+      },
       "not": "{of, select, parcel {같은 동의 거래예요. 이 땅의 거래만은 아니에요.} other {단지가 걸친 동의 거래예요. 단지 밖 거래도 들어 있어요.}}",
       "partial": "단지가 걸친 곳 가운데 동을 확인하지 못한 곳이 더 있어요.",
       "many": "{one} 등 {count, number}{kind, select, dong {개 동} other {곳}}",
@@ -183,13 +196,13 @@
       "floor": "{floor}층",
       "more": "최근 거래 {count, number}건 모두 보기",
       "unknown": "{of, select, parcel {이 땅이} other {이 단지가}} 있는 동을 아직 확인하지 못했어요",
-      "none": "신고된 {kind, select, factory {공장이나 창고} land {토지} other {상가나 업무시설}} 거래가 없어요",
+      "none": "{place, select, inside {이 단지 안에서 신고된} other {신고된}} {kind, select, factory {공장이나 창고} land {토지} other {상가나 업무시설}} 거래가 없어요",
       "failed": "실거래를 불러오지 못했어요",
       "again": "다시 불러오기"
     },
     "against": {
-      "price": "{basis, select, land {땅} other {건물}} 3.3㎡당 {price}{way, select, up { · 동보다 {percent}% 높아요} down { · 동보다 {percent}% 낮아요} near { · 동의 가운데 값과 비슷해요} other {}}",
-      "note": "땅 넓이를 아는 거래만, 거래한 그해 동의 가운데 값과 견줬어요."
+      "price": "{basis, select, land {땅} other {건물}} 3.3㎡당 {price}{way, select, up { · {place, select, inside {단지} other {동}}보다 {percent}% 높아요} down { · {place, select, inside {단지} other {동}}보다 {percent}% 낮아요} near { · {place, select, inside {단지 안} other {동의}} 가운데 값과 비슷해요} other {}}",
+      "note": "땅 넓이를 아는 거래만, 거래한 그해 {place, select, inside {단지 안} other {동의}} 가운데 값과 견줬어요."
     },
     "dealsChart": {
       "basis": "무엇으로 나눈 값인지",
@@ -208,13 +221,13 @@
       "period": "기간",
       "periods": { "5": "5년", "10": "10년", "all": "전체" },
       "label": "{kind, select, factory {공장·창고} land {토지} other {상가·업무}}의 {basis, select, land {땅} other {건물}} 3.3㎡당 가운데 값, 해마다",
-      "middle": "동의 가운데 값",
+      "middle": "{place, select, inside {단지 안} other {동의}} 가운데 값",
       "own": "이 땅의 거래",
       "official": "이 땅의 공시지가",
       "officialShort": "공시지가",
       "count": "거래 수",
       "price": "{price}원",
-      "middleIn": "{year}년 동의 가운데 값",
+      "middleIn": "{year}년 {place, select, inside {단지 안} other {동의}} 가운데 값",
       "officialIn": "{year}년 이 땅의 공시지가",
       "ownOn": "이 땅의 거래 · {day}",
       "sold": "{price}에 거래",
@@ -222,6 +235,7 @@
       "since": "{year}년{way, select, up {보다 {percent, number}% 올랐어요} down {보다 {percent, number}% 내렸어요} other {과 같아요}}",
       "deals": "거래 {count, number}건",
       "few": "{count, plural, =0 {지분만 판 거래뿐이라} other {#건뿐이라}} 값을 내지 않았어요",
+      "tooFew": "{place, select, inside {단지 안} other {동의}} 거래가 적어 해마다의 가운데 값은 내지 않았어요.",
       "zoneIn": "{zone}, 최근 3년",
       "zoneFrom": "{from}부터 {to}까지{count, plural, =0 {} other { 팔린 #건}}",
       "going": "{year}년은 아직 바뀔 수 있어요",
@@ -281,6 +295,7 @@
       "areaOf": "지정면적 {area}",
       "landPrice": "근처 공장 실거래",
       "landPriceOf": "{town} 공장 실거래",
+      "landPriceInside": "단지 안 공장 실거래",
       "perPyeong": "땅 3.3㎡당 {price}",
       "listings": {
         "title": "단지 안 매물",

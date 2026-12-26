@@ -6,13 +6,13 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Quiet } from "@/features/parcel/fact";
 import { dayLabel } from "@/features/parcel/provider-values";
-import { OPENED } from "@/lib/deals/per-area";
+import { OPENED, placeOf } from "@/lib/deals/per-area";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import type { TownDeals, ZoneGroup } from "@/lib/search/data-api";
 
 /** 용도지역을 모두 볼 때. 공업지역과 녹지는 값이 열 배쯤 달라, 섞은 값 대신 거래 수와 묶음마다의 값을 보인다. */
 export function DealsByZone({
-  town: { years, zones },
+  town: { years, zones, inside },
   onZone,
 }: {
   readonly town: TownDeals;
@@ -35,7 +35,7 @@ export function DealsByZone({
           label={t("yearly")}
           from={Math.min(OPENED, first.year)}
           to={last.year}
-          line={{ name: t("middle"), of: [] }}
+          line={{ name: t("middle", { place: placeOf({ inside }) }), of: [] }}
           bars={{
             name: t("count"),
             of: years.map(({ year, deal_count }) => ({ at: year, value: deal_count })),
@@ -46,6 +46,8 @@ export function DealsByZone({
           tick={String}
         />
       </Stack>
+      {/* 단지 안의 것은 묶음마다의 값이 없어, 하나를 고르라고만 해요. */}
+      {inside && <Quiet>{t("differ")}</Quiet>}
       {zones.groups.length > 0 && (
         <Stack gap="8">
           <Text as="h3" typography="body" strong>

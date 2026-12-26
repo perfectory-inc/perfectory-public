@@ -34,6 +34,18 @@ export function townsOf({ regions }: Pick<TownDeals, "regions">) {
   return { names, kind, many: names.length > NAMED } as const;
 }
 
+/** 단지 안의 거래만 센 것으로 바꾼 답. 용도지역마다의 값은 동의 것이라 비운다. 서버가 안의 것을 모르면 없다. */
+export function insideOf(deals: TownDeals): TownDeals | undefined {
+  const { inside, zones } = deals;
+  if (!inside) return undefined;
+  return { ...deals, years: inside.years, deals: inside.deals, zones: { ...zones, groups: [] } };
+}
+/** 동 전체의 답. 이것과 `insideOf` 를 지난 답은 `inside` 가 있는지로 어디의 것인지 말한다. */
+export const wholeOf = (deals: TownDeals): TownDeals => ({ ...deals, inside: null });
+export type Place = "inside" | "town";
+export const placeOf = ({ inside }: Pick<TownDeals, "inside">): Place =>
+  inside ? "inside" : "town";
+
 const priceIn = (year: Town["years"][number], basis: Basis) =>
   basis === "land" ? year.land_price : year.building_price;
 

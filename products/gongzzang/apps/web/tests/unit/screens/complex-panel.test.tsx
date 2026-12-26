@@ -287,6 +287,74 @@ describe("what factories near a complex sold for", () => {
     expect(deals.getByText("지분")).toBeVisible();
   });
 
+  const yearly = (first: number) =>
+    [2096, 2097, 2098, 2099].map((year, at) => ({
+      year,
+      deal_count: 9,
+      land_price: { deal_count: 9, median_10k_krw_per_m2: first * (at + 1) },
+      building_price: { deal_count: 0 },
+    }));
+  const deal = (deal_date: string) => ({
+    legal_dong_code: "9999900501",
+    deal_date,
+    deal_amount_10k_krw: 100_000,
+    land_area_m2: 1000,
+    share_dealing_type: null,
+  });
+  const inside = {
+    deal_count: 36,
+    years: yearly(100),
+    deals: [deal("2099-03-02")],
+    boundary_only_count: 4,
+    unknown_place_count: 1200,
+    undrawn_complex_ids: [COMPLEX_ID, "part-3"],
+  };
+  const both = {
+    kind: "factory",
+    regions: [region],
+    years: yearly(200),
+    deals: [deal("2099-05-06")],
+    zones: { groups: [] },
+  };
+
+  it("leads with what sold inside the complex, says what that leaves out, and turns to the whole 동", async () => {
+    answer({ ...both, inside });
+    show(complexInfo({ part_complex_ids: ["part-2", "part-3"] }));
+    const deals = within(
+      (await screen.findByRole("heading", { name: "이 단지 안 공장 실거래" })).closest(
+        "section",
+      ) as HTMLElement,
+    );
+    expect(screen.getByText("단지 안 공장 실거래")).toBeVisible();
+    expect(deals.getByText("이 단지 안 거래 36건")).toBeVisible();
+    expect(
+      deals.getByText("지도에서는 단지 안으로 보이지만 정부 기록이 없는 거래 4건"),
+    ).toBeVisible();
+    expect(deals.getByText("자리를 알 수 없는 거래 1,200건은 뺐어요")).toBeVisible();
+    // The complex itself has no boundary where its parts do.
+    expect(deals.getByText("지도에 경계가 없는 구역 1곳의 거래는 들어 있지 않아요")).toBeVisible();
+    expect(deals.getByText("땅 3.3㎡당 · 2099년 단지 안 가운데 값")).toBeVisible();
+    expect(deals.getByText("1,322만원")).toBeVisible();
+    expect(deals.getByText("2099.03.02")).toBeVisible();
+    expect(deals.getByText(/· 단지보다 75% 낮아요/)).toBeVisible();
+
+    fireEvent.click(deals.getByRole("radio", { name: "동 전체" }));
+    expect(screen.getByRole("heading", { name: "가상동 공장 실거래" })).toBeVisible();
+    expect(deals.getByText("단지가 걸친 동의 거래예요. 단지 밖 거래도 들어 있어요.")).toBeVisible();
+    expect(deals.queryByText("이 단지 안 거래 36건")).toBeNull();
+    expect(deals.getByText("2,645만원")).toBeVisible();
+    expect(deals.getByText("2099.05.06")).toBeVisible();
+  });
+
+  it("opens on the 동 where nothing is known to have sold inside, and can still be asked", async () => {
+    answer({ ...both, inside: { ...inside, deal_count: 0, years: [], deals: [] } });
+    show(complexInfo());
+    expect(await screen.findByRole("heading", { name: "가상동 공장 실거래" })).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: "단지 안" }));
+    expect(screen.getByText("이 단지 안 거래 0건")).toBeVisible();
+    expect(screen.getByText("이 단지 안에서 신고된 공장이나 창고 거래가 없어요")).toBeVisible();
+  });
+
   it("shortens the names of many 동 and says them all when asked", async () => {
     const names = ["가상동", "나상동", "다상동", "라상동"];
     answer({
@@ -309,6 +377,16 @@ describe("what factories near a complex sold for", () => {
     ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "동 이름 모두 보기" }));
     expect(screen.getByText(names.join(" · "))).toBeVisible();
+  });
+
+  it("says why no price is drawn where too little sold", async () => {
+    const few = { year: 2099, deal_count: 2, land_price: { deal_count: 2 } };
+    const years = [{ ...few, building_price: { deal_count: 2 } }];
+    answer({ ...both, inside: { ...inside, deal_count: 2, years } });
+    show(complexInfo());
+    expect(
+      await screen.findByText("단지 안 거래가 적어 해마다의 가운데 값은 내지 않았어요."),
+    ).toBeVisible();
   });
 
   it("tells a complex whose 동 is not known from one where nothing sold", async () => {

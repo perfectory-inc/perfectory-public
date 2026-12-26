@@ -17,7 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Dated, Quiet } from "@/features/parcel/fact";
-import { pricesOf, townsOf } from "@/lib/deals/per-area";
+import { insideOf, type Place, placeOf, pricesOf, townsOf, wholeOf } from "@/lib/deals/per-area";
 import { useAgainst } from "@/lib/deals/use-against";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import {
@@ -33,6 +33,9 @@ import { DealsChart, type OwnPrices } from "./deals-chart";
 
 /** 처음에 보이는 거래. */
 const DEALS = 3;
+/** 단지 안의 값이 동의 값보다 이만큼 넘게 묵었으면 판의 머리에 쓰지 않아요. */
+const STALE_YEARS = 2;
+const PLACES = ["inside", "town"] as const satisfies readonly Place[];
 const KINDS = ["factory", "land", "commercial"] as const satisfies readonly DealKind[];
 
 /** 단지가 걸친 동이나 필지가 있는 동의 실거래 한 가지. 단지 머리의 값과 「실거래」가 같은 답을 봐요. */
@@ -44,9 +47,14 @@ export const useTownDeals = (where: DealsWhere, asked: DealsAsked, enabled = tru
     enabled,
   });
 
-/** 가운데 값이 있는 가장 새 해의 공장 실거래, 땅 기준: 어느 동의 것인지와 3.3㎡당 값. */
+/** 가운데 값이 있는 가장 새 해의 공장 실거래, 땅 기준: 단지 안의 것인지 어느 동의 것인지와 3.3㎡당 값. */
 export function landPriceOf(deals: TownDeals | undefined) {
   const last = deals && pricesOf(deals, "land").at(-1);
+  const within = deals && insideOf(deals);
+  const own = within && pricesOf(within, "land").at(-1);
+  if (own && own.at >= (last?.at ?? own.at) - STALE_YEARS) {
+    return { inside: true, price: formatPricePerPyeong(own.value * 10_000) };
+  }
   // 여러 동에 걸치면 어느 하나의 이름을 붙이지 않아요.
   const town = deals?.regions.length === 1 ? townsOf(deals).names[0] : undefined;
   return last && { town, price: formatPricePerPyeong(last.value * 10_000) };
@@ -57,6 +65,21 @@ function homeOf({ zone, zones }: TownDeals): ZoneGroup | "all" {
   const known = zones.groups.filter((group) => group.zone !== "other");
   const most = [...known].sort((one, other) => other.deal_count - one.deal_count)[0];
   return (known.find((group) => group.zone === zone) ?? most ?? zones.groups[0])?.zone ?? "all";
+}
+
+/** 단지 안과 동 전체 가운데 고른 곳의 거래. 안의 것을 모르면 고를 수 없어 `place` 가 없어요. */
+function usePlace(deals: TownDeals | undefined) {
+  const [chosen, setPlace] = useState<Place>();
+  const inside = deals && insideOf(deals);
+  if (!inside) return { data: deals && wholeOf(deals), setPlace };
+  // 단지 안에서 팔린 것이 없으면 동의 것부터 보여요.
+  const place = chosen ?? (inside.inside?.deal_count ? "inside" : "town");
+  return {
+    data: place === "inside" ? inside : wholeOf(deals),
+    place,
+    setPlace,
+    inside: inside.inside,
+  };
 }
 
 /** 고른 거래의 종류와 용도지역, 그 답. 그래프와 목록이 같은 것을 보게 한 곳에서 골라요. */
@@ -80,8 +103,10 @@ export function useTown(
   const zone = kind === "land" && start.data ? (chosen ?? homeOf(start.data)) : undefined;
   const same = zone === undefined || zone === (start.data?.zone ?? "all");
   const other = useTownDeals(where, { kind, zone: zone === "all" ? undefined : zone }, !same);
+  const read = same ? start : other;
   return {
     of,
+    ids: "pnu" in where ? [] : where.complexes,
     kind,
     setKind: (next: DealKind) => {
       setZone(undefined);
@@ -90,14 +115,16 @@ export function useTown(
     zone,
     setZone,
     zones: start.data?.zones,
-    read: same ? start : other,
+    read,
+    ...usePlace(read.data),
   };
 }
 export type TownRead = ReturnType<typeof useTown>;
 
 type T = ReturnType<typeof useTranslations<"find.townDeals">>;
-/** 어느 동의 거래인지 이름으로 말해요. 단지의 거래로 읽히지 않게요. */
+/** 단지 안의 거래인지, 아니면 어느 동의 거래인지 이름으로 말해요. */
 function titleOf(t: T, kind: DealKind, deals: TownDeals | undefined): string {
+  if (deals?.inside) return t("titleInside", { kind });
   const { names, kind: named, many } = townsOf(deals ?? { regions: [] });
   const [one] = names;
   if (!one) return t("title", { kind });
@@ -139,7 +166,10 @@ export function TownPicks({ town }: { readonly town: TownRead }): React.ReactEle
           value={zone === "all" ? undefined : zone}
           options={zones.groups.map((group) => ({
             value: group.zone,
-            label: t("zoneCount", { zone: named(group.zone), count: group.deal_count }),
+            // 수는 동 전체의 것이라 단지 안을 볼 때는 적지 않아요.
+            label: town.data?.inside
+              ? named(group.zone)
+              : t("zoneCount", { zone: named(group.zone), count: group.deal_count }),
           }))}
           onChange={(next) => town.setZone(next ?? "all")}
         />
@@ -150,18 +180,78 @@ export function TownPicks({ town }: { readonly town: TownRead }): React.ReactEle
 
 /** 고른 것의 그래프. 용도지역을 모두 보면 값이 섞이므로 값은 묶음마다 말해요. */
 export function TownChart({
-  town: { kind, zone, setZone, read },
+  town: { kind, zone, setZone, data },
   own,
 }: {
   readonly town: TownRead;
   readonly own: OwnPrices | undefined;
 }): React.ReactElement | null {
-  if (!read.data) return null;
-  if (zone === "all") return <DealsByZone town={read.data} onZone={setZone} />;
-  return <DealsChart key={`${kind} ${zone}`} town={read.data} own={own} zone={zone} />;
+  if (!data) return null;
+  if (zone === "all") return <DealsByZone key={placeOf(data)} town={data} onZone={setZone} />;
+  return <DealsChart key={`${kind} ${zone} ${placeOf(data)}`} town={data} own={own} zone={zone} />;
 }
 
-/** 그 동의 실거래. 지번이 가려진 거래가 많아 단지나 필지의 것만 고를 수는 없어요. */
+/** 단지 안의 거래가 몇 건이고, 무엇을 거기에 세지 않았는지. */
+function Inside({
+  town: { inside, ids },
+}: {
+  readonly town: Pick<TownRead, "inside" | "ids">;
+}): React.ReactElement | null {
+  const t = useTranslations("find.townDeals.inside");
+  if (!inside) return null;
+  // 구역으로 나뉜 단지는 자신의 경계가 없는 것이 보통이에요.
+  const undrawn = inside.undrawn_complex_ids.filter((id) => id !== ids[0]).length;
+  const left = [
+    ["boundaryOnly", inside.boundary_only_count],
+    ["unknown", inside.unknown_place_count],
+    ["undrawn", undrawn],
+  ] as const;
+  return (
+    <Stack gap="4">
+      <Text as="p" typography="body" strong>
+        {t("count", { count: inside.deal_count })}
+      </Text>
+      <Quiet>{t("guessed")}</Quiet>
+      {left.map(([key, count]) => count > 0 && <Quiet key={key}>{t(key, { count })}</Quiet>)}
+    </Stack>
+  );
+}
+
+/** 단지 안과 동 전체 가운데 무엇을 볼지와, 보고 있는 것이 어디의 거래인지. */
+function Where({ town }: { readonly town: TownRead }): React.ReactElement {
+  const t = useTranslations("find.townDeals");
+  const { of, place, data } = town;
+  return (
+    <>
+      {place && (
+        <Stack align="start">
+          <SegmentedControl
+            label={t("place")}
+            value={place}
+            items={PLACES.map((value) => ({ value, label: t(`places.${value}`) }))}
+            onChange={town.setPlace}
+          />
+        </Stack>
+      )}
+      {place === "inside" ? (
+        <Inside town={town} />
+      ) : (
+        data &&
+        data.years.length > 0 && (
+          <Stack gap="4">
+            <Text as="p" typography="body-small" color="secondary">
+              {t("not", { of })}
+            </Text>
+            {data.regions_partial && <Quiet>{t("partial")}</Quiet>}
+            <Towns of={data} />
+          </Stack>
+        )
+      )}
+    </>
+  );
+}
+
+/** 단지 안이나 그 동의 실거래. 지번이 가려진 거래가 많아 필지의 것만 고를 수는 없어요. */
 export function TownDealsOf({
   id,
   town,
@@ -177,10 +267,9 @@ export function TownDealsOf({
   readonly picked?: boolean;
 }): React.ReactElement {
   const t = useTranslations("find.townDeals");
-  const { of, kind, zone, read } = town;
-  const traded = read.data?.years.length ? read.data : undefined;
+  const { of, kind, zone, read, data } = town;
   return (
-    <PanelSection {...(id && { id })} title={titleOf(t, kind, read.data)}>
+    <PanelSection {...(id && { id })} title={titleOf(t, kind, data)}>
       <Stack gap="24">
         {!picked && <TownPicks town={town} />}
         {read.isPending ? (
@@ -195,29 +284,29 @@ export function TownDealsOf({
               </Button>
             }
           />
-        ) : traded ? (
-          <>
-            <Stack gap="4">
-              <Text as="p" typography="body-small" color="secondary">
-                {t("not", { of })}
-              </Text>
-              {traded.regions_partial && <Quiet>{t("partial")}</Quiet>}
-              <Towns of={traded} />
-            </Stack>
-            {!picked && <TownChart town={town} own={own} />}
-            <Recent key={`${kind} ${zone} list`} of={traded} />
-          </>
         ) : (
-          <Text as="p" typography="body-small" color="tertiary">
-            {read.data?.regions.length ? t("none", { kind }) : t("unknown", { of })}
-          </Text>
+          <>
+            <Where town={town} />
+            {data?.years.length ? (
+              <>
+                {!picked && <TownChart town={town} own={own} />}
+                <Recent key={`${kind} ${zone} ${placeOf(data)} list`} of={data} />
+              </>
+            ) : (
+              <Text as="p" typography="body-small" color="tertiary">
+                {data?.inside || data?.regions.length
+                  ? t("none", { kind, place: placeOf(data) })
+                  : t("unknown", { of })}
+              </Text>
+            )}
+          </>
         )}
       </Stack>
     </PanelSection>
   );
 }
 
-/** 그 동에서 요즘 팔린 것과, 공장이나 창고면 그해 가운데 값과 얼마나 다른지. */
+/** 거기서 요즘 팔린 것과, 공장이나 창고면 그해 가운데 값과 얼마나 다른지. */
 function Recent({ of }: { readonly of: TownDeals }) {
   const { kind, regions, deals } = of;
   const t = useTranslations("find.townDeals");
@@ -232,7 +321,7 @@ function Recent({ of }: { readonly of: TownDeals }) {
         <Text as="h3" typography="body" strong>
           {t("recent")}
         </Text>
-        {compared && <Quiet>{note("note")}</Quiet>}
+        {compared && <Quiet>{note("note", { place: placeOf(of) })}</Quiet>}
       </Stack>
       <Dated
         of={deals.slice(0, all ? undefined : DEALS).map((deal) => ({
