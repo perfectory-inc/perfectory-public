@@ -146,8 +146,8 @@ pub(crate) async fn mine(
     request_body = NewBrokerageContact,
     responses(
         (status = 200, description = "고친 뒤.", body = BrokerageContact),
+        (status = 409, description = "아직 의뢰를 받는 중개법인이 없다(`deals_unready`)."),
         (status = 422, description = "영업 중인 사업자에 소속되지 않았다."),
-        (status = 503, description = "아직 의뢰를 받는 중개법인이 없다(`deals_unready`)."),
     )
 )]
 pub(crate) async fn change(

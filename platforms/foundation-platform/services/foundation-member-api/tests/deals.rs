@@ -371,13 +371,16 @@ async fn a_request_is_taken_from_who_can_be_called_and_agreed_on_the_fee_they_re
         let early = member(&admin, "sub-early", "합성 이른이").await?;
         let early_token = bare.member("sub-early")?;
         let unready = asks(&bare, &early_token, Uuid::now_v7()).await?;
-        assert_eq!(code(&unready), (503, "deals_unready"));
+        assert_eq!(code(&unready), (409, "deals_unready"));
+        let closed = json!({ "notice": null });
+        assert_eq!(bare.get("", "/v1/deal-notice").await?, (200, closed));
 
         let deals = Deals::new(admin).await?;
         let rig = &deals.rig;
         // Each rig takes only its own issuer's tokens.
         let early_token = rig.member("sub-early")?;
-        let (status, notice) = rig.get("", "/v1/deal-notice").await?;
+        let (status, now) = rig.get("", "/v1/deal-notice").await?;
+        let notice = &now["notice"];
         assert_eq!(
             (status, &notice["version"], &notice["fee_percent"]),
             (200, &json!(1), &json!(0.5))
@@ -443,8 +446,8 @@ async fn a_request_is_taken_from_who_can_be_called_and_agreed_on_the_fee_they_re
             .await?;
         rows::roster_office(&rig.admin, load, OFFICE, "휴업").await?;
         assert_eq!(
-            code(&rig.get("", "/v1/deal-notice").await?),
-            (503, "deals_unready")
+            rig.get("", "/v1/deal-notice").await?,
+            (200, json!({ "notice": null }))
         );
         Ok(())
     })
@@ -820,12 +823,14 @@ async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> 
         let hidden = out(store, (other, "brokerage"), "private", ("factory", 1)).await?;
         // While the terms in force do not list it, no one agrees to them for it.
         rows::fee(store, 2, (other, "recipient-b")).await?;
-        for refused in [
+        assert_eq!(
             deals.rig.get("", "/v1/deal-notice").await?,
-            asks(&deals.rig, &deals.theirs, Uuid::now_v7()).await?,
-        ] {
-            assert_eq!(code(&refused), (503, "deals_unready"));
-        }
+            (200, json!({ "notice": null }))
+        );
+        assert_eq!(
+            code(&asks(&deals.rig, &deals.theirs, Uuid::now_v7()).await?),
+            (409, "deals_unready")
+        );
         let next = json!({ "recipient_id": "recipient-b" });
         deals
             .publish("third-party-next", "2001-01-02", &next)

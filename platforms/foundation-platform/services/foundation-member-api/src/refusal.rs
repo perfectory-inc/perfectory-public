@@ -471,7 +471,7 @@ impl Reason {
                 "앞 대표를 끝내는 까닭을 골라 주세요.",
             ),
             Self::DealsUnready => (
-                StatusCode::SERVICE_UNAVAILABLE,
+                CONFLICT,
                 "deals_unready",
                 "아직 준비하고 있습니다. 준비되면 여기에서 신청할 수 있습니다.",
             ),

@@ -921,7 +921,7 @@ async fn an_owner_who_wants_none_from_the_brokerage_hears_from_buyers_alone() ->
             json!({ "brokerage": "합성 중개사무소", "refused": false })
         );
         assert_eq!(
-            direct.rig.get(buyer, &of_it).await?.1["direct_only"],
+            direct.rig.get(buyer, &of_it).await?.1["notice"]["direct_only"],
             json!(false)
         );
 
@@ -991,7 +991,7 @@ async fn an_owner_who_wants_none_from_the_brokerage_hears_from_buyers_alone() ->
 
         // No other listing of theirs may be left, which the screen knows before; a buyer still writes to them.
         assert_eq!(
-            direct.rig.get(buyer, &of_it).await?.1["direct_only"],
+            direct.rig.get(buyer, &of_it).await?.1["notice"]["direct_only"],
             json!(true)
         );
         let other = listed(store, direct.firm, direct.seller_id).await?;

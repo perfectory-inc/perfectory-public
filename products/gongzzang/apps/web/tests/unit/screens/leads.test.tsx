@@ -58,7 +58,7 @@ beforeEach(() => {
     const said = {
       "GET /me/memberships": memberships(),
       "GET /me/claims": [],
-      "GET /deal-notice": NOTICE,
+      "GET /deal-notice": { notice: NOTICE },
       [`GET ${OFFICE}/activity-areas`]: areas,
       [`PUT ${OFFICE}/activity-areas`]: { ...(body as object), version: areas.version + 1 },
       "GET /listings?view=organization": { items: listings, next_page_token: null },
