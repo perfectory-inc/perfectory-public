@@ -1,7 +1,7 @@
 import { formatPriceShort } from "@perfectory/korean";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import type { DealTag, PriceTag } from "@/lib/map/deal-images";
-import type { DealCell, DealKind, DealRegions } from "@/lib/search/data-api";
+import type { DealCell, DealKind, DealRegions, ZoneGroup } from "@/lib/search/data-api";
 
 /** 고를 수 있는 실거래의 종류. */
 export const DEAL_KINDS = ["factory", "land", "commercial"] as const satisfies readonly DealKind[];
@@ -24,6 +24,8 @@ export interface DealWords {
   /** 무엇을 팔았는지. 통째로 판 것은 말하지 않는다. */
   readonly sold: (sold: DealCell["deals"]["sold"][number]) => string;
   readonly count: (count: number) => string;
+  /** 토지의 값이 어느 용도지역의 것인지. */
+  readonly zone: (zone: ZoneGroup) => string;
   readonly perArea: string;
   readonly lastYear: string;
   readonly guessed: string;
@@ -126,11 +128,11 @@ export function parcelSpots(
 
 type Region = DealRegions["regions"][number];
 /**
- * 통째와 호실 가운데 거래가 많은 쪽의 가운데 값. 둘을 섞지 않고, 다섯 건이 안 되면 없다. 토지는 답이 용도지역을 섞은
- * 값뿐이라 말하지 않는다: 용도지역마다 몇 배씩 다르다.
+ * 통째와 호실 가운데 거래가 많은 쪽의 가운데 값. 둘을 섞지 않고, 다섯 건이 안 되면 없다. 토지의 값은 거래가
+ * 가장 많은 용도지역 하나의 것이고, 그 이름 없이는 말하지 않는다: 용도지역마다 몇 배씩 다르다.
  */
-export function priceOfRegion(kind: DealKind, { whole_price, unit_price }: Region) {
-  if (kind === "land") return undefined;
+export function priceOfRegion(kind: DealKind, { whole_price, unit_price, zone }: Region) {
+  if (kind === "land" && !zone) return undefined;
   const [most] = [whole_price, unit_price]
     .filter((price) => price.median_10k_krw_per_m2 != null)
     .sort((one, other) => other.deal_count - one.deal_count);
@@ -139,6 +141,7 @@ export function priceOfRegion(kind: DealKind, { whole_price, unit_price }: Regio
       sold: most.basis === "building" ? ("unit" as const) : ("whole" as const),
       value: perPyeong(most.median_10k_krw_per_m2 ?? 0),
       count: most.deal_count,
+      ...(kind === "land" && zone && { zone }),
     }
   );
 }
@@ -158,9 +161,9 @@ export function regionSpots(answers: readonly DealRegions[], words: DealWords): 
   const line = ([of, region]: [DealKind, Region], kind = "") => {
     const price = priceOfRegion(of, region);
     return {
-      what: joined(kind, price !== undefined && words.sold(price.sold)),
+      what: joined(kind, price && (price.zone ? words.zone(price.zone) : words.sold(price.sold))),
       value: price?.value,
-      count: words.count(region.deal_count),
+      count: words.count(price?.zone ? price.count : region.deal_count),
     };
   };
   const tagOfRegion = ({ place: { name }, of }: { place: Region; of: [DealKind, Region][] }) => {

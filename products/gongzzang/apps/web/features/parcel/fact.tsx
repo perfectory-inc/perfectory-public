@@ -145,14 +145,14 @@ export function Dated({
     day: string;
     value: string;
     notes: (string | null | false | undefined)[];
-    /** How it compares with the others of its kind. */
-    against?: string | undefined;
+    /** What it is for its area, and how that compares with the others of its kind: a line each. */
+    against?: readonly string[] | undefined;
     marks?: string[];
   }[];
 }) {
   return (
     <Stack as="ul">
-      {of.map(({ day, value, notes, against, marks = [] }, at) => (
+      {of.map(({ day, value, notes, against = [], marks = [] }, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: two may share a day and a value; their order is their identity.
         <Stack key={at} as="li">
           {/* One list a row: a list tells its rows apart by name, and here two names can be one day. */}
@@ -167,11 +167,11 @@ export function Dated({
                   <Text typography="caption" color="tertiary">
                     {notes.filter(Boolean).join(" · ")}
                   </Text>
-                  {against && (
-                    <Text typography="caption" color="secondary">
-                      {against}
+                  {against.map((line) => (
+                    <Text key={line} typography="caption" color="secondary">
+                      {line}
                     </Text>
-                  )}
+                  ))}
                   {marks.length > 0 && (
                     <Stack row wrap gap="4">
                       {marks.map((mark) => (

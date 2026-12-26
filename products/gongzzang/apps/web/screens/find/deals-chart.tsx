@@ -48,6 +48,7 @@ type Dot = Point & {
   readonly day: string;
   /** 지분만 판 것. */
   readonly share: boolean;
+  readonly byBuilding?: number | undefined;
   readonly prices: readonly number[];
 };
 
@@ -73,7 +74,7 @@ function officialOf(price: ParcelDocument["price"]): Point[] {
 function dotsOf(deals: readonly Deal[], kind: DealKind, basis: Basis): Dot[] {
   const dots = new Map<string, Dot>();
   for (const deal of deals) {
-    const { sold, basis: own, value } = pricedOf(deal, kind);
+    const { sold, basis: own, value, byBuilding } = pricedOf(deal, kind);
     const [day, amount] = [deal.deal_date, deal.deal_amount_10k_krw];
     if (own !== basis || value === undefined || !day || amount == null) continue;
     const [, month = 1, date = 1] = day.split("-").map(Number);
@@ -84,6 +85,7 @@ function dotsOf(deals: readonly Deal[], kind: DealKind, basis: Basis): Dot[] {
       value,
       day,
       share: sold === "share",
+      byBuilding,
       prices: [...(dots.get(key)?.prices ?? []), amount * 10_000],
     });
   }
@@ -93,6 +95,8 @@ function dotsOf(deals: readonly Deal[], kind: DealKind, basis: Basis): Dot[] {
 type Said = {
   readonly title: string;
   readonly notes: (string | false)[];
+  /** 같은 거래를 건물 넓이로 나눈 값. */
+  readonly byBuilding?: string | undefined;
   /** 값 없이 거래 수만 있는 해는 `few`. */
 } & (
   | { readonly price: string; readonly few?: never }
@@ -103,6 +107,8 @@ type Shown = {
   /** 가운데 값이 어디의 것인지. */
   readonly place: Place;
   readonly line: YearPrice[];
+  /** 통째로 판 건물을 땅으로 나눈 값의 선일 때, 같은 거래를 건물로 나눈 값. */
+  readonly byBuilding: YearPrice[];
   readonly dots: Dot[];
   readonly official: Point[];
   readonly counts: Point[];
@@ -118,6 +124,7 @@ function readout(t: T, picked: ChartPick | undefined, shown: Shown): Said | unde
   return {
     title: t("middleIn", { year: last.at, place: shown.place }),
     price: say(last.value),
+    byBuilding: byBuildingIn(shown, last.at),
     notes: [
       // 층과 쓰임이 다른 것들의 가운데 값이라, 해마다 팔린 것이 달라 오르내린다.
       shown.kind !== "commercial" && since(t, shown.line),
@@ -126,10 +133,16 @@ function readout(t: T, picked: ChartPick | undefined, shown: Shown): Said | unde
   };
 }
 
-function dotSays(t: T, { day, value, share, prices }: Dot): Said {
+const byBuildingIn = ({ byBuilding }: Pick<Shown, "byBuilding">, year: number) => {
+  const one = byBuilding.find(({ at }) => at === year);
+  return one && say(one.value);
+};
+
+function dotSays(t: T, { day, value, share, prices, byBuilding }: Dot): Said {
   return {
     title: t("ownOn", { day: dayLabel(day) }),
     price: say(value),
+    byBuilding: byBuilding === undefined ? undefined : say(byBuilding),
     notes: [
       t("sold", { price: formatPrice(prices[0] ?? 0) }),
       prices.length > 1 && t("same", { count: prices.length }),
@@ -138,7 +151,8 @@ function dotSays(t: T, { day, value, share, prices }: Dot): Said {
   };
 }
 
-function yearSays(t: T, at: number, { place, line, official, counts }: Shown): Said | undefined {
+function yearSays(t: T, at: number, shown: Shown): Said | undefined {
+  const { place, line, official, counts } = shown;
   const middle = line.find((one) => one.at === at);
   const stated = official.find((one) => one.at === at);
   const count = counts.find((one) => one.at === at)?.value;
@@ -147,6 +161,7 @@ function yearSays(t: T, at: number, { place, line, official, counts }: Shown): S
     return {
       title: t("middleIn", { year: at, place }),
       price: say(middle.value),
+      byBuilding: byBuildingIn(shown, at),
       notes: [t("deals", { count: count ?? 0 }), then],
     };
   }
@@ -213,6 +228,7 @@ function within(all: Shown, period: Period) {
     kind: all.kind,
     place: all.place,
     line: shown(all.line),
+    byBuilding: all.byBuilding,
     dots: shown(all.dots),
     official: shown(all.official),
     counts: shown(all.counts),
@@ -262,6 +278,7 @@ function Drawn({
     kind,
     place,
     line: pricesOf(town, basis),
+    byBuilding: basis === "land" ? pricesOf(town, "whole") : [],
     dots: dotsOf(sold, kind, basis),
     official: basis === "land" ? officialOf(own?.official) : [],
     counts: countsOf(town, basis),
@@ -303,7 +320,9 @@ function Drawn({
           onPick={setPicked}
           say={(at) => {
             const of = readout(t, { at }, seen);
-            return of ? [of.title, priceOf(t, of), ...of.notes].filter(Boolean).join(", ") : "";
+            if (!of) return "";
+            const also = of.byBuilding && t("byBuilding", { price: of.byBuilding });
+            return [of.title, priceOf(t, of), also, ...of.notes].filter(Boolean).join(", ");
           }}
           tick={(value) => say(value / PER)}
         />
@@ -392,6 +411,11 @@ function Readout({
       <Text typography={small ? "body" : "headline"} strong={small}>
         {said.price === undefined ? priceOf(t, said) : t("price", { price: said.price })}
       </Text>
+      {said.byBuilding && (
+        <Text typography="body-small" color="secondary">
+          {t("byBuilding", { price: said.byBuilding })}
+        </Text>
+      )}
       <Text typography="caption" color="tertiary">
         {said.notes.filter(Boolean).join(" · ")}
       </Text>
