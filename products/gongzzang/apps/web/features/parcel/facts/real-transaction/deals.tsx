@@ -6,16 +6,16 @@ import { Accordion, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
 import { useAgainst } from "@/lib/deals/use-against";
-import type { FactoryDeals } from "@/lib/search/data-api";
+import type { TownDeals } from "@/lib/search/data-api";
 import { Dated, Quiet, UNSAID } from "../../fact";
 import { dayLabel } from "../../provider-values";
 import {
   accuracyPercent,
   type Deal,
-  isFactorySale,
   isInferred,
   isLandSale,
   isSettled,
+  kindOf,
   lotOfPnu,
   type RealTransaction,
   splitDeals,
@@ -32,24 +32,26 @@ export function OwnDeals({
 }: {
   data: RealTransaction;
   only?: number;
-  /** The factories and warehouses of its 법정동, once read. */
-  town?: Pick<FactoryDeals, "years"> | undefined;
+  /** One kind of deal in its 법정동, once read: what its own of that kind are compared with. */
+  town?: Pick<TownDeals, "kind" | "years"> | undefined;
 }) {
   const t = useTranslations("parcel.realTransaction");
   const note = useTranslations("find.against");
-  const against = useAgainst(town);
+  const compared = useAgainst(town);
+  const alone = useAgainst(undefined);
   const shown = splitDeals(data).own.slice(0, only);
   const inferred = shown.filter((deal) => isInferred(deal.place_identity_grade));
   const all = only === undefined;
   return (
     <Stack gap="16">
-      {town && shown.some((deal) => isFactorySale(deal) && deal.land_area_m2) && (
-        <Quiet>{note("note")}</Quiet>
-      )}
+      {town?.kind === "factory" &&
+        shown.some((deal) => kindOf(deal) === "factory" && deal.land_area_m2) && (
+          <Quiet>{note("note")}</Quiet>
+        )}
       <Dated
         of={shown.map((deal) => ({
           ...dealRow(t, deal),
-          against: isFactorySale(deal) ? against(deal) : undefined,
+          against: kindOf(deal) && (kindOf(deal) === town?.kind ? compared : alone)(deal),
         }))}
       />
       {inferred.length > 0 && <Quiet>{t("inferredNote")}</Quiet>}

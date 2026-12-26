@@ -9,14 +9,15 @@ import { FACTS } from "@/features/parcel/facts";
 import { MaybeDeals, OwnDeals } from "@/features/parcel/facts/real-transaction/deals";
 import {
   INDUSTRIAL_LAND,
-  isFactorySale,
+  kindOf,
   type RealTransaction,
   splitDeals,
 } from "@/features/parcel/facts/real-transaction/real-transaction";
-import type { ParcelDocument } from "@/lib/api/parcels";
+import { mainZoning, type ParcelDocument } from "@/lib/api/parcels";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
-import { DealsChart, type OwnPrices } from "./deals-chart";
-import { FactoryDealsOf, useFactoryDeals } from "./factory-deals";
+import type { DealKind } from "@/lib/search/data-api";
+import type { OwnPrices } from "./deals-chart";
+import { TownChart, TownDealsOf, useTown } from "./town-deals";
 
 /** 공공 기록이 땅 하나를 두고 말하는 것. 필지 판과, 그 땅에 나온 매물의 판이 같이 보여요. */
 
@@ -62,78 +63,90 @@ export function Lost({
   );
 }
 
-/** 무엇의 실거래를 보일지. 이 땅의 거래를 아직 못 읽었거나 보일 것이 없으면 없어요. */
-export function dealsOf(
-  read: RealTransaction | null | undefined,
-  land: ParcelDocument | null | undefined,
-): "own" | "town" | "maybe" | undefined {
-  if (read === undefined) return undefined;
-  const deals = read && splitDeals(read);
-  if (deals?.own.length) return "own";
-  if (INDUSTRIAL_LAND.has(land?.characteristics?.land_category ?? "")) return "town";
-  return deals?.maybe.length ? "maybe" : undefined;
-}
-
 /** 그래프에 놓을 이 땅의 것. 이 땅의 거래로 정해진 것만 점으로 찍어요. */
 export const ownPrices = (
   read: RealTransaction | null | undefined,
   land: ParcelDocument | null | undefined,
-): OwnPrices => ({
-  deals: read ? splitDeals(read).own.filter(isFactorySale) : [],
-  official: land?.price,
-});
+): OwnPrices => ({ deals: read ? splitDeals(read).own : [], official: land?.price });
 
-/** 이 땅의 거래가 먼저이고, 없으면 같은 동의 공장·창고 거래예요. */
-export function Deals({
-  id,
-  pnu,
-  read,
-  land,
-}: {
+const soldAs = (read: RealTransaction) =>
+  splitDeals(read).own.flatMap((deal) => kindOf(deal) ?? [])[0];
+
+/** 이 땅의 동에서 먼저 보일 거래: 이 땅에서 마지막에 팔린 것과 같은 종류, 없으면 지목을 따라 공장이나 토지. */
+export function firstKind(
+  read: RealTransaction | null | undefined,
+  land: ParcelDocument | null | undefined,
+): DealKind {
+  const industrial = INDUSTRIAL_LAND.has(land?.characteristics?.land_category ?? "");
+  return (read && soldAs(read)) ?? (industrial ? "factory" : "land");
+}
+
+/** 필지에 적힌 용도지역의 이름. */
+export const landUseOf = (land: ParcelDocument | null | undefined): string | undefined =>
+  (land && mainZoning(land))?.zone_name;
+
+type DealsProps = {
   /** 판의 위에 붙은 탭이 찾아오는 이름. */
   readonly id?: string;
   readonly pnu: string;
-  readonly read: RealTransaction | null | undefined;
-  readonly land: ParcelDocument | null | undefined;
+  readonly read: RealTransaction | null;
+  readonly land: ParcelDocument | null;
+};
+
+/** 이 땅의 거래가 먼저이고, 없으면 같은 동의 거래예요. 땅과 그 거래를 다 읽어야 무엇을 먼저 보일지 알아요. */
+export function Deals({
+  read,
+  land,
+  ...of
+}: Pick<DealsProps, "id" | "pnu"> & {
+  readonly [Of in "read" | "land"]: DealsProps[Of] | undefined;
 }) {
+  if (read === undefined || land === undefined) return null;
+  return read && splitDeals(read).own.length > 0 ? (
+    <OwnFirst {...of} read={read} land={land} />
+  ) : (
+    <TownOnly {...of} read={read} land={land} />
+  );
+}
+
+function TownOnly({ id, pnu, read, land }: DealsProps) {
+  const town = useTown({ pnu }, firstKind(read, land), { landUse: landUseOf(land) });
+  return (
+    <>
+      <TownDealsOf id={id} town={town} own={ownPrices(read, land)} />
+      {read && splitDeals(read).maybe.length > 0 && (
+        <PanelSection>
+          <MaybeDeals data={read} />
+        </PanelSection>
+      )}
+    </>
+  );
+}
+
+function OwnFirst({ id, pnu, read, land }: DealsProps & { readonly read: RealTransaction }) {
   const t = useTranslations("find.parcel");
   const { push } = usePanelStack();
-  const of = dealsOf(read, land);
-  const own = ownPrices(read, land);
-  // 공장이나 창고를 판 적이 있는 땅만 동의 공장과 견줘요.
-  const { data: town } = useFactoryDeals({ pnu }, of === "own" && own.deals.length > 0);
-  const deals = read && splitDeals(read);
-  const maybe = read && <MaybeDeals data={read} />;
-  if (of === "town") {
-    return (
-      <>
-        <FactoryDealsOf id={id} where={{ pnu }} own={own} />
-        {deals && deals.maybe.length > 0 && <PanelSection>{maybe}</PanelSection>}
-      </>
-    );
-  }
-  if (!of || !read || !deals) return null;
-  if (of === "maybe") {
-    return (
-      <PanelSection {...(id && { id })} title={t("deals")}>
-        {maybe}
-      </PanelSection>
-    );
-  }
+  const { count, cancelled } = splitDeals(read);
+  // 집이나 전월세만 있는 땅은 견줄 것이 없어요.
+  const kind = soldAs(read);
+  const town = useTown({ pnu }, kind ?? "land", {
+    landUse: landUseOf(land),
+    enabled: kind !== undefined,
+  });
   return (
     <PanelSection
       {...(id && { id })}
       title={t("deals")}
       side={
         <Text typography="caption" color="tertiary">
-          {t("dealsHere", { count: deals.count, cancelled: deals.cancelled })}
+          {t("dealsHere", { count, cancelled })}
         </Text>
       }
     >
       <Stack gap="16">
-        {town && <DealsChart town={town} own={own} />}
-        <OwnDeals data={read} only={DEALS} town={town} />
-        {maybe}
+        {town.zone !== "all" && <TownChart town={town} own={ownPrices(read, land)} />}
+        <OwnDeals data={read} only={DEALS} town={town.read.data} />
+        <MaybeDeals data={read} />
         <Button
           block
           color="neutral"
