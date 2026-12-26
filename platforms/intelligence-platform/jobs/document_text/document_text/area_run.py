@@ -7,7 +7,7 @@ A plan line is one complex: its code, its official area and its attachments, new
 each with the address its bytes are fetched from. An output line is one complex: `read` with the
 table and where it stands, `unread` with what its documents were, or `unreachable` when one of them
 did not download, which says nothing of the complex. Its `industries` are read by the rule of facts.py
-from the text the table is searched in, before the search, so neither takes the other with it; no
+from its lines, before the table is searched, so neither takes the other with it; no
 document is opened for them alone, and `older_unopened` says that one was left. A complex already in the
 output is not read again, so a stopped run goes on where it was.
 
@@ -37,7 +37,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .area_table import LAND_USE, ZONES, ZONES_TITLE, AreaTable, Grid, compact, page_grids, says_the_whole, standing_tables, upright, whole_complex
-from .extract import convert_to_pdf, pdf_page_texts, visible_chars
+from .extract import convert_to_pdf, pdf_page_texts, pdf_page_words, visible_chars
 from .facts import invited_industry_facts, load_ksic
 from .pages import assemble
 
@@ -52,6 +52,8 @@ NEWER_PLAN = ("newer_plan_unread", "newer_plan_other_area")
 SPEAKS_OF = {LAND_USE: re.compile(r"토지이용"), ZONES: re.compile(r"(?:산업|지원|공공)(?:시설|용지|시설용지)?구역|관리할.{0,12}면적|용도별구[역획]")}
 PLAN = {LAND_USE: "land_use_plan", ZONES: "management_plan"}
 TITLE = re.compile(r"토지이용계획(?:및용도별구[역획])?|" + ZONES_TITLE.pattern)
+# The pages whose lines are read for the 유치업종, each with the page after it.
+INDUSTRIES = re.compile(r"업종|표준산업분류|제조업")
 KSIC = load_ksic()
 
 
@@ -87,6 +89,13 @@ def page_tables(pdf: Path, texts: list[str], rows: re.Pattern[str] = LAND_USE) -
 def changes(table: AreaTable, official: float) -> bool:
     """Whether the table is of a plan that changes the one of the official area."""
     return any(abs(total - official) <= 1.0 for total in table.replaced)
+
+
+def industry_texts(pdf: Path, words: list[str]) -> list[str]:
+    """The pages with the lines of those that speak of industries; most of a notice is its drawings and lots."""
+    speaks = [number for number, page in enumerate(words, start=1) if INDUSTRIES.search(re.sub(r"\s", "", page))]
+    lines = pdf_page_texts(pdf, {page for number in speaks for page in (number, number + 1)}) if speaks else words
+    return [line or page for line, page in zip(lines, words, strict=True)]
 
 
 def read_industries(texts: list[str]) -> dict:
@@ -183,8 +192,8 @@ def read_complex(plan: dict) -> dict:
                 download(attachment["url"], source)
                 signal.alarm(DOCUMENT_SECONDS)
                 pdf = source if attachment["media_format"] == "pdf" else convert_to_pdf(source, Path(scratch), DOCUMENT_SECONDS // 2)
-                texts = pdf_page_texts(pdf)
-                listed = {**note, **read_industries(texts)}
+                texts = pdf_page_words(pdf)
+                listed = {**note, **read_industries(industry_texts(pdf, texts))}
                 found = read_table(pdf, texts, plan["official_area_m2"])
                 if zones is None and found["outcome"] not in ("read", *NEWER_PLAN):
                     of_zones = read_table(pdf, texts, plan["official_area_m2"], ZONES)
