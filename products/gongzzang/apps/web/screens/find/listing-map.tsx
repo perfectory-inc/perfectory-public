@@ -5,7 +5,8 @@ import { Alert, Button, Result, useNarrow } from "@perfectory/ui";
 import { ErrorBoundary } from "@suspensive/react";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { reportFault } from "@/lib/faults";
 import { useFind } from "@/lib/listings/use-find";
 import { inSight } from "@/lib/map/bring-to-sight";
 import { useListingMap } from "@/lib/map/use-listing-map";
@@ -29,7 +30,58 @@ type Props = {
 /** 지도와 그 위의 것들. 못 그린 지도는 「다시 불러오기」로, 그림을 잃은 지도는 저절로 새 자리에 새로 그려요. */
 export default function ListingMap(props: Props): React.ReactElement {
   const [attempt, setAttempt] = useState(0);
-  return <OneMap key={attempt} {...props} again={() => setAttempt(attempt + 1)} />;
+  const again = () => setAttempt(attempt + 1);
+  return (
+    <ErrorBoundary
+      key={attempt}
+      fallback={<NoMap again={again}>{props.children}</NoMap>}
+      onError={(error) => {
+        reportFault("map_failed", error);
+        // 지도가 없으면 목록은 온 나라의 것이에요.
+        useMapStore.setState({ box: null, complexes: null });
+      }}
+    >
+      <OneMap {...props} again={again} />
+    </ErrorBoundary>
+  );
+}
+
+/** 판들이 가린 왼쪽의 폭. 판들은 주소와 함께 바뀌고, 지도 위의 것들은 판이 남긴 자리에 서요. */
+function useLeft(container: RefObject<HTMLDivElement | null>): number {
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (container.current) setLeft(inSight(container.current).left);
+  });
+  return left;
+}
+
+/** 그리다 멈춘 지도의 자리. 목록과 판들은 그대로 있어요. */
+function NoMap({ again, children }: { readonly again: () => void; readonly children: ReactNode }) {
+  const container = useRef<HTMLDivElement>(null);
+  return (
+    <Ground map={container} left={useLeft(container)}>
+      {children}
+      <Failed again={again} />
+    </Ground>
+  );
+}
+
+function Failed({ again }: { readonly again: () => void }) {
+  const t = useTranslations("find.map");
+  return (
+    <OnGround>
+      <Result
+        failed
+        title={t("failed")}
+        description={t("failedWhat")}
+        action={
+          <Button color="neutral" variant="weak" onPress={again}>
+            {t("again")}
+          </Button>
+        }
+      />
+    </OnGround>
+  );
 }
 
 function OneMap({
@@ -57,13 +109,8 @@ function OneMap({
       else open({ kind: "listing", id, view: "summary" });
     },
   });
-  // 판들은 주소와 함께 바뀌고, 지도 위의 것들은 판이 남긴 자리에 서요.
-  const [left, setLeft] = useState(0);
-  useEffect(() => {
-    if (container.current) setLeft(inSight(container.current).left);
-  });
   return (
-    <Ground map={container} left={left}>
+    <Ground map={container} left={useLeft(container)}>
       {children}
       {drawn && (
         <LayersOn>
@@ -78,20 +125,7 @@ function OneMap({
           <Alert title={t("weak")}>{t(narrow ? "weakWhatPhone" : "weakWhat")}</Alert>
         </UnderChips>
       )}
-      {failed && failed !== "map_raster_fallback" && (
-        <OnGround>
-          <Result
-            failed
-            title={t("failed")}
-            description={t("failedWhat")}
-            action={
-              <Button color="neutral" variant="weak" onPress={again}>
-                {t("again")}
-              </Button>
-            }
-          />
-        </OnGround>
-      )}
+      {failed && failed !== "map_raster_fallback" && <Failed again={again} />}
     </Ground>
   );
 }

@@ -38,6 +38,8 @@ export type MapboxGLLike = {
   getCanvas?: () => HTMLCanvasElement | null;
   on?: (event: string, layer: string, handler: (e: unknown) => void) => void;
   isStyleLoaded?: () => boolean;
+  /** The style the map draws by. Unlike `isStyleLoaded`, its own mark does not wait for the tiles in sight. */
+  readonly style?: { readonly _loaded?: boolean };
   once?: (event: string, handler: () => void) => void;
   project?: (at: unknown) => { x: number; y: number };
   setFilter?: (layerId: string, filter: unknown[] | null) => void;
@@ -74,7 +76,7 @@ export async function setupMapboxRuntime(
   onComplexClick: (lakehouseComplexId: string) => void,
 ): Promise<void> {
   cleanups.push(dropDrags(map.getElement()));
-  const mb = await waitForMapbox(map);
+  const mb = await waitForMapbox(map, isCancelled);
   if (isCancelled()) return;
   if (process.env.NODE_ENV !== "production") {
     (window as unknown as Record<string, unknown>).__listingMb = mb;
@@ -134,12 +136,25 @@ export async function setupMapboxRuntime(
   onMapboxReady(mb);
 }
 
-async function waitForMapbox(naverMap: naver.maps.Map): Promise<MapboxGLLike> {
-  for (let i = 0; i < MAPBOX_MAX_ATTEMPTS; i++) {
-    const mb = (naverMap as unknown as { _mapbox?: MapboxGLLike })._mapbox;
-    if (mb && typeof mb.addSource === "function") return mb;
+/**
+ * Whether `ready` came true, or the map is no longer wanted, in the time a map has. A browser draws nothing in a hidden
+ * tab, and the map does not go on without drawing: that time does not count.
+ */
+async function comes(ready: () => boolean, isCancelled: () => boolean): Promise<boolean> {
+  for (let i = 0; i < MAPBOX_MAX_ATTEMPTS; i = document.hidden ? 0 : i + 1) {
+    if (isCancelled() || ready()) return true;
     await new Promise((r) => setTimeout(r, MAPBOX_POLL_INTERVAL_MS));
   }
+  return false;
+}
+
+async function waitForMapbox(
+  naverMap: naver.maps.Map,
+  isCancelled: () => boolean,
+): Promise<MapboxGLLike> {
+  const map = naverMap as unknown as { _mapbox: MapboxGLLike };
+  if (await comes(() => typeof map._mapbox?.addSource === "function", isCancelled))
+    return map._mapbox;
   throw new LayersMissing(`mapbox-gl instance polling timeout (${MAPBOX_POLL_TIMEOUT_MS / 1000}s)`);
 }
 
@@ -153,10 +168,9 @@ export function faultOf(error: unknown, container: HTMLElement | null): Fault {
 }
 
 async function waitForMapboxStyle(mb: MapboxGLLike, isCancelled: () => boolean): Promise<void> {
-  for (let i = 0; i < MAPBOX_MAX_ATTEMPTS && !mb.isStyleLoaded?.(); i++) {
-    await new Promise((r) => setTimeout(r, MAPBOX_POLL_INTERVAL_MS));
-    if (isCancelled()) return;
-  }
+  if (await comes(() => mb.isStyleLoaded?.() ?? false, isCancelled)) return;
+  // Tiles still on their way do not matter. Without its style a map throws at whatever is put on it.
+  if (mb.style?._loaded === false) throw new LayersMissing("the map's style did not load");
 }
 
 /**
