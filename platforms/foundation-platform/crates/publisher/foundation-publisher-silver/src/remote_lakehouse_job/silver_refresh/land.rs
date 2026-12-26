@@ -484,6 +484,33 @@ fn vintage_release(
     }))
 }
 
+/// The daily change files among `measured`: every object of a source that holds nothing else, dated by its ledger day,
+/// or in the lane's own source the ZIPs of a change member, dated by its name.
+pub(in crate::remote_lakehouse_job) fn change_files(
+    rule: &LandRule,
+    export: &str,
+    measured: Vec<MeasuredObject>,
+) -> anyhow::Result<Vec<LedgerObject>> {
+    let apart = rule.changes_source.as_ref() != Some(&rule.source);
+    let export = crate::land_use_silver_export::export_command(export)
+        .context("a land lane runs a land export")?;
+    Ok(measured
+        .into_iter()
+        .filter_map(|file| {
+            if apart {
+                return Some(file.object);
+            }
+            let Reading::Zip(members) = &file.reading else {
+                return None;
+            };
+            Some(LedgerObject {
+                snapshot_date: export.change_day(members)?,
+                ..file.object
+            })
+        })
+        .collect())
+}
+
 /// How far before a vintage's own day its changes are read from. A vintage is put up some days after the last change
 /// in it (that of 2026-11-07 ends on 2026-11-04), and a change it already holds changes nothing when it is laid again.
 const CHANGES_LEAD: chrono::Days = chrono::Days::new(14);
@@ -1138,6 +1165,8 @@ pub(in crate::remote_lakehouse_job) async fn load(
             unkept,
             rebuild: runtime.rebuild.as_deref(),
             changes: !release.changes.is_empty(),
+            named_by: crate::land_use_silver_export::export_command(&contract.export)
+                .map_or(&[], |export| export.named_by()),
         },
         &evidence_name,
         Vec::new(),

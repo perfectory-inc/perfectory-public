@@ -130,7 +130,15 @@ pub const SILVER_LAND_RIGHT_REGISTRATION: LakehouseTableContract = LakehouseTabl
     // A release appends only the rows of its changed keys and a removal marker per vanished
     // key; a key's version is every row of its newest release.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-        key: &["pnu", "right_serial_no"],
+        // The serial number alone is not one right's: a unit is told by its 동, 층, 호 and 실, blank ones as well.
+        key: &[
+            "pnu",
+            "right_serial_no",
+            "dong_name",
+            "floor_name",
+            "ho_name",
+            "room_name",
+        ],
         // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
@@ -145,6 +153,7 @@ pub const SILVER_LAND_RIGHT_REGISTRATION: LakehouseTableContract = LakehouseTabl
     load: LakehouseLoadUnit::Object {
         column: "source_record_id",
         object_prefix: None,
-        object_suffix_separator: None,
+        // The kind of the change that first named the row since the last full file.
+        object_suffix_separator: Some("#"),
     },
 };
