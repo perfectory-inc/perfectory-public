@@ -111,7 +111,7 @@ https://api.cloudflare.com {
 	respond `{"success":true,"errors":[],"messages":[],"result":{"accessKeyId":"e2e","secretAccessKey":"e2e","sessionToken":"e2e"}}`
 }
 
-https://kms.{$REGION}.amazonaws.com, https://secretsmanager.{$REGION}.amazonaws.com, https://ssm.{$REGION}.amazonaws.com, https://sqs.{$REGION}.amazonaws.com, https://s3.{$REGION}.amazonaws.com, https://{$MEMBER_KEYS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$LEDGER_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$MEMBER_PAPERS_BUCKET}.s3.{$REGION}.amazonaws.com {
+https://kms.{$REGION}.amazonaws.com, https://secretsmanager.{$REGION}.amazonaws.com, https://ssm.{$REGION}.amazonaws.com, https://sqs.{$REGION}.amazonaws.com, https://s3.{$REGION}.amazonaws.com, https://{$MEMBER_KEYS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$LEDGER_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$MEMBER_PAPERS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$WORK_BUCKET}.s3.{$REGION}.amazonaws.com {
 	import tls
 	reverse_proxy aws:5000
 }
