@@ -2964,6 +2964,20 @@
           "bronze/source=jusogokr__road_width/"
         ]
       },
+      "juso_public_file_collect": {
+        "role": "collect-juso-public-file",
+        "command": "collect",
+        "beat": {"every": "day"},
+        "size": "medium",
+        "handover": "none",
+        "state": "ledger",
+        "secrets": [],
+        "environment": {"SOURCE": "juso-public-file", "DATASETS": "road_address_korean_full"},
+        "work_dirs": [],
+        "write_prefixes": [
+          "bronze/source=jusogokr__road_address_korean_full/"
+        ]
+      },
       "legal_dong_code_changes": {
         "role": "collect-code-go-kr-legal-dong",
         "command": "collect",
@@ -3672,6 +3686,7 @@
         "industrial_complex_notice_collect": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-26: one real collection of the new collect engine before the automations of every collector start at once; it takes only what the source has published since the last run, about 0.001 USD" },
         "industrial_complex_address_source_collect": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-26: one real collection of the new collect engine before the automations of every collector start at once; it takes only what the source has published since the last run, about 0.001 USD" },
         "juso_electronic_map": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-26: one collection after its deployment, whose first ask tells whether our key opens the road address changes (100001); it asks from 2026-10-01 for them and the five zone files, and the days since the last run for the others" },
+        "juso_public_file_collect": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-26: the newest whole file of the road addresses and their other lots (92 MB, public) once after its deployment, for the table of the lots" },
         "data_go_kr_file_data": { "scope": "whole", "max_cost_usd": 0.10, "approved": "coordinator 2026-12-26: about 28 minutes; its last whole run took 16.0 of the 16.8 that 0.06 allowed (2026-12-20), and there is more of the standard land price to read since" },
         "parcel_number_change_history_silver": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last run failed (2026-12-16) with no run since" },
         "industrial_complex_notice_silver": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last run failed (2026-12-16) with no run since" },

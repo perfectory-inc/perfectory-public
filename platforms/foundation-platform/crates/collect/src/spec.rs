@@ -179,6 +179,8 @@ pub struct Releases {
     pub pk: String,
     /// The first day to list from, for a dataset whose page shows only its latest files unless asked.
     pub listed_from: Option<String>,
+    /// The one format received of a dataset the provider gives in more than one, as its list names it.
+    pub format: Option<String>,
     /// Which of its past files are received; without it, every listed one.
     pub past: Option<Past>,
 }

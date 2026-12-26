@@ -1,0 +1,58 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "source-juso-public-file",
+  "aws_jobs": [
+    {
+      "id": "juso_public_file_collect",
+      "dagster_group": "collect",
+      "started_by": "schedule",
+      "description": "The public whole files of 주소기반산업지원서비스 (business.juso.go.kr, no login and no key), as datasets/sources/juso-public-file/source.yaml names them: 도로명주소 한글 전체분, one national zip a month with every road address and the other lots of each. A run asks the list of the year's months, takes the newest one whose file is out, and lands it byte for byte in Bronze (jusogokr__road_address_korean_full) when Bronze lacks that month. The earlier months are not asked: the daily changes (jusogokr__road_address_korean) are laid on the newest.",
+      "pipeline_graph_edges": [
+        "juso-public-file-collection-to-source-juso-public-file"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": 1104,
+        "basis": "the provider puts out one whole file a month (expected_cadence monthly, 1080 h, in the endpoint catalog; its list of 2026 has every month from January to November) plus one daily turn."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "juso-public-file-collection",
+      "type": "serving_surface",
+      "title": "도로명주소 한글 전체분 받기",
+      "description": "주소기반산업지원서비스가 누구에게나 내주는 도로명주소 한글 전체분(전국 한 파일, 도로명주소와 그 주소에 딸린 지번)을 날마다 살펴, 새 달의 파일이 나오면 Bronze(jusogokr__road_address_korean_full)에 그대로 남긴다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/datasets/sources/juso-public-file/source.yaml"
+      ],
+      "surface_kind": "scheduler"
+    },
+    {
+      "id": "source-juso-public-file",
+      "type": "source_group",
+      "title": "도로명주소 한글 전체분",
+      "description": "도로명주소와 그 주소에 딸린 지번의 달마다 전체본. 날마다의 변동(jusogokr__road_address_korean)을 이 위에 얹는다. 표로 읽는 Silver 가 아직 없어 planned 다.",
+      "status": "planned",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/datasets/sources/juso-public-file/source.yaml"
+      ],
+      "endpoint_catalog_group": "juso_public_file",
+      "unmapped_status": "collected_only"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "juso-public-file-collection",
+      "to": "source-juso-public-file",
+      "relation": "schedules",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/sources/juso-public-file/source.yaml"
+      ]
+    }
+  ]
+}
