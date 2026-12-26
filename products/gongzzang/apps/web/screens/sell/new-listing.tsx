@@ -1,10 +1,10 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { Organization } from "@perfectory/platform/member";
+import type { Membership, Organization } from "@perfectory/platform/member";
 import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
 import { Button, Checkbox, Panel, PanelSection, Skeleton, toast } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -19,6 +19,7 @@ import {
   agreeToShare,
   createListing,
   MY_LISTINGS_KEY,
+  restrictionQuery,
 } from "@/lib/listings/mutations";
 import type { Listing } from "@/lib/listings/platform";
 import { createListingBody } from "@/lib/listings/schema";
@@ -28,6 +29,7 @@ import { WaitingPanel } from "../frame/waiting-panel";
 import { Inquiry } from "../inquiry";
 import { useBusiness } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
+import { useDay } from "../notifications/when";
 import { Answered } from "./answered";
 import { Asking } from "./asking";
 import { AskingBoard } from "./asking-board";
@@ -50,12 +52,9 @@ const TELLING: ReadonlySet<Step> = new Set(["kind", "address", "price"]);
 /** 매물 올리기(`/listings/new`). 소속이 곧 올릴 자격이라 먼저 소속을 읽어요. */
 export function NewListing(): React.ReactElement {
   const t = useTranslations("sell");
-  const business = useBusiness();
+  const { business, listers, until } = useListers();
   const way = useSellOut();
   const { memberships } = business;
-  const listers = memberships
-    .filter(({ role, organization }) => role !== "assistant" && organization.standing === "open")
-    .map(({ organization }) => organization);
   const [first] = listers;
   const [member] = memberships;
   if (business.loading || business.failed) {
@@ -68,24 +67,52 @@ export function NewListing(): React.ReactElement {
   if (first && member) {
     return <Begin name={newDraft(member.member_id)} listers={listers} first={first} />;
   }
-  const own = memberships.filter(({ role }) => role !== "assistant");
-  const paused = own.some(({ organization }) => organization.standing === "paused");
-  const why = !member ? "none" : own.length === 0 ? "assistant" : paused ? "paused" : "closed";
   return (
     <AskingBoard onMap={false}>
-      <CannotYet why={why} />
+      <CannotYet why={until ? "restricted" : whyOf(memberships)} until={until} />
     </AskingBoard>
   );
 }
 
+/** 이 회원이 지금 매물을 올릴 수 있는 곳들. 신고로 모두 막혔으면 `until` 에 처음 풀려요. */
+function useListers() {
+  const business = useBusiness();
+  const open = business.memberships
+    .filter(({ role, organization }) => role !== "assistant" && organization.standing === "open")
+    .map(({ organization }) => organization);
+  const reads = useQueries({
+    queries: open.map(({ organization_id }) => restrictionQuery(organization_id)),
+  });
+  // 못 읽었으면 그대로 물어요: 막혀 있으면 올릴 때 서버가 거절해요.
+  const listers = open.filter((_, at) => !reads[at]?.data);
+  const [until] = listers.length > 0 ? [] : reads.flatMap(({ data }) => data ?? []).sort();
+  const loading = business.loading || reads.some(({ isPending }) => isPending);
+  return { business: { ...business, loading }, listers, until };
+}
+
+type Why = "none" | "assistant" | "paused" | "closed" | "restricted";
+
+function whyOf(memberships: readonly Membership[]): Why {
+  if (memberships.length === 0) return "none";
+  const own = memberships.filter(({ role }) => role !== "assistant");
+  if (own.length === 0) return "assistant";
+  return own.some(({ organization }) => organization.standing === "paused") ? "paused" : "closed";
+}
+
 /** 아직 올릴 수 없는 이유와, 그러면 할 일. */
-function CannotYet({ why }: { readonly why: "none" | "assistant" | "paused" | "closed" }) {
+function CannotYet({ why, until }: { readonly why: Why; readonly until: string | undefined }) {
   const t = useTranslations("sell");
+  const dayText = useDay();
+  const [now] = useState(Date.now);
   const router = useRouter();
   const way = useSellOut();
   return (
     <Panel title={t("title")} {...way}>
-      <PanelSection look="question" title={t(`why.${why}`)} description={t(`why.${why}What`)}>
+      <PanelSection
+        look="question"
+        title={t(`why.${why}`, { day: until ? dayText(until, now) : "" })}
+        description={t(`why.${why}What`)}
+      >
         {(why === "none" || why === "closed") && (
           <Button block size="l" onPress={() => router.push(ROUTES.me.business as Route)}>
             {t("why.verify")}
