@@ -139,20 +139,13 @@ fn read_current(page: &str) -> anyhow::Result<String> {
     Ok(key)
 }
 
-/// The keys of the earlier editions a dataset page lists, oldest registered first. A list with none, or an edition
-/// without its key or day, is refused: the page is not the list.
+/// The keys of the earlier editions a dataset page lists, oldest first: the page's order turned around, since the
+/// portal registered many old editions years later, in any order. A list with none, or an edition without its key, is
+/// refused: the page is not the list.
 fn read_earlier(list: &str) -> anyhow::Result<Vec<String>> {
     let page = Html::parse_document(list);
-    let (row, link, cell) = (
-        selector("tr")?,
-        selector("a.openFileDetailPopup")?,
-        selector("td")?,
-    );
-    let mut editions = Vec::new();
-    for tr in page.select(&row) {
-        let Some(anchor) = tr.select(&link).next() else {
-            continue;
-        };
+    let mut editions: Vec<String> = Vec::new();
+    for anchor in page.select(&selector("tr a.openFileDetailPopup")?) {
         let key = anchor
             .value()
             .attr("data-public-pk")
@@ -163,22 +156,16 @@ fn read_earlier(list: &str) -> anyhow::Result<Vec<String>> {
             is_edition_key(&key),
             "the list of earlier editions names an unexpected key {key:?}"
         );
-        let registered = tr
-            .select(&cell)
-            .nth(1)
-            .map(|td| td.text().collect::<String>())
-            .unwrap_or_default();
-        let registered = NaiveDate::parse_from_str(registered.trim(), "%Y-%m-%d")
-            .with_context(|| format!("the edition {key} names no registration day"))?;
-        editions.push((registered, key));
+        if !editions.contains(&key) {
+            editions.push(key);
+        }
     }
     ensure!(
         !editions.is_empty(),
         "the list of earlier editions names none"
     );
-    editions.sort_unstable();
-    editions.dedup_by(|a, b| a.1 == b.1);
-    Ok(editions.into_iter().map(|(_, key)| key).collect())
+    editions.reverse();
+    Ok(editions)
 }
 
 /// The file and the 데이터 기준일자 a metadata answer names.
@@ -197,7 +184,7 @@ fn read_edition(answer: &str) -> anyhow::Result<Edition> {
             NaiveDate::parse_from_str(day, "%m/%d/%Y")
                 .with_context(|| format!("the file metadata names an unexpected day {day:?}"))
         })
-        .transpose()?;
+        .transpose();
     Ok(Edition {
         file: file.to_owned(),
         base_day,
