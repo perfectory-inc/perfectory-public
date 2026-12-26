@@ -8,16 +8,20 @@ from unittest import mock
 
 
 @contextlib.contextmanager
-def fake_boto3():
-    """boto3 as a mock while a step runs, and only it put back after: mock.patch.dict(sys.modules) would also drop each
-    module the step imported first, and Dagster imports some lazily, whose serdes classes refuse a second import
+def fake_module(name, stand_in):
+    """Module `name` as `stand_in` while a step runs, and only it put back after: mock.patch.dict(sys.modules) would also
+    drop each module the step imported first, and Dagster imports some lazily, whose serdes classes refuse a second import
     ("Multiple deserializers registered"): which test failed then hung on the order the runner gave them."""
-    before = sys.modules.get("boto3")
-    sys.modules["boto3"] = mock.MagicMock()
+    before = sys.modules.get(name)
+    sys.modules[name] = stand_in
     try:
         yield
     finally:
         if before is None:
-            sys.modules.pop("boto3", None)
+            sys.modules.pop(name, None)
         else:
-            sys.modules["boto3"] = before
+            sys.modules[name] = before
+
+
+def fake_boto3():
+    return fake_module("boto3", mock.MagicMock())
