@@ -11,6 +11,13 @@ windows:
   # 한 번에 물을 수 있는 날 수의 끝.
   days: 10
 datasets:
+  # 도로명주소의 변동(주소마다 한 줄과 관련 지번)이다. 달마다 내는 전체본(202610)에 이 자료를 날짜 순서로 얹으므로 그 달부터 받는다.
+  road_address_korean:
+    name_ko: 도로명주소 한글 변동
+    institution_ko: 행정안전부
+    published: daily
+    mode:
+      windows: { operation: juso_road_address_korean, code: "100001", change: D, first_day: "2026-10-01" }
   building:
     name_ko: 도로명주소 건물 도형
     institution_ko: 행정안전부
@@ -48,34 +55,34 @@ datasets:
     mode:
       windows: { operation: juso_road_width, code: "300003", change: D }
   # 구역은 달마다 낸다. 날마다(D)로 물으면 모든 날이 "없음"이다. 한 달 치는 그달이 지난 뒤에 만들어지므로 62일이 지날 때까지는
-  # 빈 날을 다시 묻는다.
+  # 빈 날을 다시 묻는다. 그보다 앞의 달은 아직 받지 않는다: first_day 를 앞으로 당기면 거기서부터 다시 묻는다.
   basic_area:
     name_ko: 국가기초구역
     institution_ko: 행정안전부
     published: monthly
     mode:
-      windows: { operation: juso_basic_area, code: "300006", change: M, settles_in_days: 62 }
+      windows: { operation: juso_basic_area, code: "300006", change: M, settles_in_days: 62, first_day: "2026-10-01" }
   legal_sido:
     name_ko: 법정구역 시도
     institution_ko: 행정안전부
     published: monthly
     mode:
-      windows: { operation: juso_legal_sido, code: "300006", change: M, settles_in_days: 62 }
+      windows: { operation: juso_legal_sido, code: "300006", change: M, settles_in_days: 62, first_day: "2026-10-01" }
   legal_sigungu:
     name_ko: 법정구역 시군구
     institution_ko: 행정안전부
     published: monthly
     mode:
-      windows: { operation: juso_legal_sigungu, code: "300006", change: M, settles_in_days: 62 }
+      windows: { operation: juso_legal_sigungu, code: "300006", change: M, settles_in_days: 62, first_day: "2026-10-01" }
   legal_emd:
     name_ko: 법정구역 읍면동
     institution_ko: 행정안전부
     published: monthly
     mode:
-      windows: { operation: juso_legal_emd, code: "300006", change: M, settles_in_days: 62 }
+      windows: { operation: juso_legal_emd, code: "300006", change: M, settles_in_days: 62, first_day: "2026-10-01" }
   legal_ri:
     name_ko: 법정구역 리
     institution_ko: 행정안전부
     published: monthly
     mode:
-      windows: { operation: juso_legal_ri, code: "300006", change: M, settles_in_days: 62 }
+      windows: { operation: juso_legal_ri, code: "300006", change: M, settles_in_days: 62, first_day: "2026-10-01" }

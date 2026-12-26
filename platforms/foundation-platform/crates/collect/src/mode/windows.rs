@@ -81,7 +81,7 @@ async fn every_window(
     let last = kst_date(at) - Days::new(1);
     let settled = last - Days::new(asked.settles_in_days);
     let mut from = last + Days::new(1);
-    for (_, out) in outs.iter() {
+    for (asked, out) in outs.iter() {
         from = from.min(first_owed(feed, rules, asked, out)?);
     }
     while from <= last {
@@ -90,7 +90,7 @@ async fn every_window(
             .ask(asked, from, to, http)
             .await
             .with_context(|| format!("the days {from} to {to}"))?;
-        for (_, out) in outs.iter_mut() {
+        for (asked, out) in outs.iter_mut() {
             for file in &files {
                 out.given(file).await?;
             }
@@ -105,9 +105,11 @@ async fn every_window(
     Ok(())
 }
 
-/// The item that keeps the last day asked. A provider asked for another kind of change is asked from the first day again.
+/// The item that keeps the last day asked. A provider asked for another kind of change, or from another first day, is
+/// asked from the first day again.
 fn asked_until(asked: &Windows) -> String {
-    format!("asked-until-{}", asked.change)
+    let first = asked.first_day.map(|day| format!("-from-{day}"));
+    format!("asked-until-{}{}", asked.change, first.unwrap_or_default())
 }
 
 /// The first day `out` was not asked for. Without the note of it, it is told by the newest file Bronze holds: the windows
@@ -123,6 +125,9 @@ fn first_owed(
             .parse()
             .with_context(|| format!("asked until {day:?}"))?;
         return Ok(day + Days::new(1));
+    }
+    if let Some(day) = asked.first_day {
+        return Ok(day);
     }
     let newest = out
         .seen
