@@ -143,15 +143,18 @@ export function priceOfRegion(kind: DealKind, region: Region) {
     .filter((price) => price.median_10k_krw_per_m2 != null)
     .sort((one, other) => other.deal_count - one.deal_count);
   const whole = most === whole_price;
-  const built = whole ? whole_price_by_building.median_10k_krw_per_m2 : undefined;
+  const { median_10k_krw_per_m2: built, deal_count: from } = whole_price_by_building;
   return (
     most && {
       sold: whole ? ("whole" as const) : ("unit" as const),
       value: perPyeong(most.median_10k_krw_per_m2 ?? 0),
       count: most.deal_count,
       ...(kind === "land" && zone && { zone }),
-      // 통째로 판 공장·상가는 같은 거래를 건물 넓이로 나눈 값도 함께 말한다.
-      ...(built != null && { byBuilding: perPyeong(built) }),
+      // 통째로 판 공장·상가는 건물 넓이로 나눈 값도 함께 말한다. 건수는 땅의 것과 다를 때만.
+      ...(whole &&
+        built != null && {
+          byBuilding: { price: perPyeong(built), count: from === most.deal_count ? 0 : from },
+        }),
     }
   );
 }

@@ -64,7 +64,10 @@ export const pricesOf = ({ years }: Town, of: keyof typeof PRICES): YearPrice[] 
   });
 
 /** 해마다 값을 낼 수 있는 거래의 수. 없던 해는 빠진다. */
-export const countsOf = ({ years }: Town, basis: Basis): { at: number; value: number }[] =>
+export const countsOf = (
+  { years }: Town,
+  basis: keyof typeof PRICES,
+): { at: number; value: number }[] =>
   years
     .map((year) => ({ at: year.year, value: year[PRICES[basis]].deal_count }))
     .filter(({ value }) => value > 0);
