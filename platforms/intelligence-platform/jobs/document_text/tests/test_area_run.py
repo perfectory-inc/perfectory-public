@@ -15,12 +15,14 @@ from document_text import area_run
 TABLE = [["구분", "면적"], ["합계", "1,000"], ["산업시설용지", "600"], ["공공시설용지", "400"]]
 MISPRINTED = [*TABLE[:3], ["공공시설용지", "40"]]
 PART = [["구분", "면적"], ["합계", "400"], ["산업시설용지", "300"], ["공공시설용지", "100"]]
+INDUSTRIES = "주요 유치업종\n전기장비 제조업(C28)"
 ENLARGED = [["구분", "기정", "변경"], ["합계", "1,000", "1,100"], ["산업시설용지", "600", "700"], ["공공시설용지", "400", "400"]]
 
 
 class AreaRunTest(unittest.TestCase):
-    def said(self, *grids, notices=(9, 8, 7, 6)) -> dict:
-        """What a complex of 1,000 m2 becomes when its notices, newest first, hold these grids."""
+    def said(self, *grids, notices=(9, 8, 7, 6), texts=(), listing=area_run.invited_industry_facts) -> dict:
+        """What a complex of 1,000 m2 becomes when its notices, newest first, hold these grids
+        and these page texts (an error for one that cannot be read)."""
         plan = {
             "official_complex_code": "999990",
             "official_area_m2": 1000.0,
@@ -29,9 +31,12 @@ class AreaRunTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "source"
             source.write_bytes(b"")
-            pages = [([[(1, [grid] if grid else [])]], 1, 0) for grid in grids]
+            pages = [grid if isinstance(grid, Exception) else [[(1, [grid] if grid else [])]] for grid in grids]
+            words = [*texts, *["고시문의 글자는 스무 자가 넘는다. 그림으로 된 쪽이 아니다."] * (len(grids) - len(texts))]
             with (
                 unittest.mock.patch.object(area_run, "page_tables", side_effect=pages),
+                unittest.mock.patch.object(area_run, "pdf_page_texts", side_effect=[text if isinstance(text, Exception) else [text] for text in words]),
+                unittest.mock.patch.object(area_run, "invited_industry_facts", listing),
                 unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=lambda *_, **__: source.open("rb")),
                 unittest.mock.patch.object(area_run, "signal"),
             ):
@@ -54,6 +59,38 @@ class AreaRunTest(unittest.TestCase):
 
     def test_the_other_attachments_of_that_notice_are_still_read(self) -> None:
         self.assertEqual(self.said(MISPRINTED, TABLE, TABLE, notices=[9, 9, 8])["sha256"], "1")
+
+    def test_the_industries_are_the_newest_documents_that_lists_any(self) -> None:
+        old = "주요 유치업종\n가구 제조업(C32)"
+        line = self.said(None, None, TABLE, TABLE, texts=["", INDUSTRIES, old])
+        self.assertEqual((line["outcome"], line["sha256"]), ("read", "2"))
+        listed = line["industries"]
+        self.assertEqual((listed["outcome"], listed["sha256"], listed["notice_sequence"]), ("read", "1", 8))
+        self.assertEqual([(fact["value"]["ksic_division"], fact["page_number"], fact["quote"], fact["check"]) for fact in listed["facts"]],
+                         [("28", 1, "전기장비 제조업(C28)", "ksic_name")])
+
+    def test_neither_the_table_nor_the_industries_take_the_other_with_them(self) -> None:
+        for lost in (ValueError(), area_run.TooSlow()):
+            line = self.said(lost, texts=[INDUSTRIES])
+            self.assertEqual((line["outcome"], line["industries"]["outcome"]), ("unread", "read"))
+
+        def broken(*_: object) -> list:
+            raise ValueError
+
+        line = self.said(TABLE, listing=broken)
+        self.assertEqual((line["outcome"], line["industries"]["outcome"]), ("read", "failed"))
+
+    def test_industries_that_are_not_found_say_why(self) -> None:
+        for grids, texts, why in (
+            ((TABLE, TABLE), (), "older_unopened"),  # the table was found first, and no document is opened for them alone
+            ((MISPRINTED, TABLE), (), "older_unopened"),
+            ((None, TABLE), (), "not_stated"),
+            ((None, TABLE), ("",), "scan"),
+            ((TABLE,), (area_run.TooSlow(),), "too_slow"),
+            ((TABLE,), (ValueError(),), "failed"),
+        ):
+            with self.subTest(why=why):
+                self.assertEqual(self.said(*grids, texts=texts)["industries"]["outcome"], why)
 
     def unreachable(self, error: OSError) -> tuple[dict, int]:
         """The line of a complex whose notice's download ends with `error`, and how often it was asked."""

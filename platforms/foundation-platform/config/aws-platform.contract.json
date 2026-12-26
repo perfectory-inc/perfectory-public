@@ -1715,7 +1715,7 @@
         }
       },
       "complex_document_facts": {
-        "$comment": "The 용지별 면적 of each industrial complex as its newest notices print it (complex_document_facts_lane.rs): it reads the notices' attachments of the complexes whose newest notice, register area or reading rules moved, and appends a row a complex to gold.industrial_complex_document_fact, a batch at a time. Its run is a task of its own, because no lane image may carry the reader (Python's PDF reader and LibreOffice with the HWP filter, Dockerfile.aws-documents).",
+        "$comment": "The 용지별 면적 of each industrial complex as its newest notices print it, and the 유치업종 the same documents list (complex_document_facts_lane.rs): it reads the notices' attachments of the complexes whose newest notice, register area or reading rules moved, and appends a row a complex to gold.industrial_complex_document_fact, a batch at a time. Its run is a task of its own, because no lane image may carry the reader (Python's PDF reader and LibreOffice with the HWP filter, Dockerfile.aws-documents).",
         "role": "complex-document-facts",
         "command": "run-complex-document-facts",
         "size": "small",

@@ -69,7 +69,7 @@
         "measured": [
           {"fact_kind": "land_use_area", "method": "rule", "page_method": "text_layer", "extractor_version": "land-use-area.v1", "checked": 30, "correct": 30, "measured_on": "2026-12-23",
            "note": "고시문의 토지이용계획 표를 단지마다 하나 읽는 규칙(jobs/document_text/area_table.py). 한 건은 표 하나이고, 모든 줄의 이름·면적·구성비·상하위를 쪽 그림과 대조해 전부 맞아야 맞은 것으로 센다. 표본은 전국 1,405 단지를 읽은 결과에서 전에 본 적 없는, 묶음 이름이 있는 표 30 개다. 그 뒤 비율을 옛 계획 열에서 고르던 것을 고쳤는데 전국에서 표 3 개의 비율만 바뀌었고(표본에는 없다) 3 개도 대조해 맞는다. 쪽을 넘는 표는 전국 19 개를 모두 따로 대조했다: 1 개가 틀려 규칙을 고쳤고 고친 뒤 19 개가 모두 맞는다. 규칙을 고치면 새 표본으로 다시 잰다."},
-          {"fact_kind": "invited_industry", "method": "rule", "page_method": "text_layer", "checked": 30, "correct": 30, "measured_on": "2026-11-11"},
+          {"fact_kind": "invited_industry", "method": "rule", "page_method": "text_layer", "extractor_version": "document-fact.v1", "checked": 30, "correct": 30, "measured_on": "2026-11-11"},
           {"fact_kind": "parcel_lot", "method": "rule", "page_method": "text_layer", "checked": 30, "correct": 30, "measured_on": "2026-11-11"}
         ]
       }
