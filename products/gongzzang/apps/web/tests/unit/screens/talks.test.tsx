@@ -547,14 +547,19 @@ describe("방문 약속", () => {
     expect(screen.queryByRole("button", { name: V.agree })).toBeNull();
   });
 
-  it("의뢰의 대화와 읽기만 하는 분에게는 약속을 잡는 단추가 없어요", async () => {
-    talk = talkOf({ for_a_buyer: true });
+  it.each([
+    ["우리 매물에 온 중개법인의 연락", { for_a_buyer: true }],
+    ["맡긴 의뢰의 대화", { listing: null }],
+  ])("중개법인에게도 만나자고 해요: %s", async (_, of) => {
+    talk = talkOf(of);
     open();
     await field();
     press("더 보내기");
-    await screen.findByRole("menuitem", { name: T.phone.menu });
-    expect(screen.queryByRole("menuitem", { name: V.title })).toBeNull();
-    cleanup();
+    fireEvent.click(await screen.findByRole("menuitem", { name: V.title }));
+    expect(await screen.findByRole("dialog", { name: V.ask.title })).toBeTruthy();
+  });
+
+  it("읽기만 하는 분에게는 약속에 답하는 단추가 없어요", async () => {
     talk = talkOf({ read_only: true });
     page = { ...page, read_only: true, messages: [visited(1, "proposed", false)] };
     open();
