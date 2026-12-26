@@ -14,9 +14,10 @@
 //! - [`whole`]: an output that records no code version (a bake's generation, a tile set) is made
 //!   whole again while the version is given.
 //!
-//! A run given the version that owed something commits, so its outcome is a change. One that
-//! reports `unchanged` did not follow the code change, and Dagster settles nothing of it
-//! (`code_change.py` NOT_REBUILT): the lane stays on the owner's list of code-changed lanes.
+//! A run given the version that owed something commits. One that reports `unchanged` says that what
+//! the version owes is done ([`settled`]: the same rows came of it, or an earlier run did it), or
+//! Dagster settles nothing of it (`code_change.py` NOT_REBUILT): the lane stays on the owner's list
+//! of code-changed lanes.
 
 use std::collections::BTreeSet;
 
@@ -30,6 +31,16 @@ pub const COMMIT_SUMMARY: &str = "foundation.derivation";
 /// publish an operator gates). Dagster settles such a run; one that wrote nothing without it did
 /// not read the version (`code_change.outcome`, `not_rebuilt`).
 pub const REBUILT_UNDER: &str = "rebuilt_under";
+
+/// `summary`, naming the version it finished ([`REBUILT_UNDER`]) for a run under `rebuild` that leaves
+/// nothing the version owes.
+#[must_use]
+pub fn settled(mut summary: serde_json::Value, rebuild: Option<&str>) -> serde_json::Value {
+    if let Some(version) = rebuild {
+        summary[REBUILT_UNDER] = version.into();
+    }
+    summary
+}
 
 /// The rebuild setting (a setting is a clap argument).
 #[derive(clap::Args, Clone, Debug, Default)]
@@ -143,6 +154,16 @@ mod tests {
         assert!(!moved(Some(V1), V1));
         assert!(whole(Some(V1)));
         assert!(!whole(None));
+    }
+
+    #[test]
+    fn a_settled_run_names_the_version_it_was_given_and_only_that() {
+        let summary = serde_json::json!({"line": "x"});
+        assert_eq!(settled(summary.clone(), None), summary);
+        assert_eq!(
+            settled(summary, Some(V1)),
+            serde_json::json!({"line": "x", REBUILT_UNDER: V1})
+        );
     }
 
     #[test]

@@ -613,9 +613,15 @@ where
             lane.name, waited.objects, waited.since
         );
     }
+    // The passes ended with nothing owed under the run's code version but what is held.
+    let rebuilt = code_change::rebuild()?.filter(|_| held.is_empty());
+    let summary = code_change::settled(
+        json!({"findings": {"to_see": found, "late": late}}),
+        rebuilt.as_deref(),
+    );
     foundation_publisher_core::pipes::outcome(
         if changed { "changed" } else { "unchanged" },
-        Some(&serde_json::json!({"findings": {"to_see": found, "late": late}})),
+        Some(&summary),
     );
     Ok(())
 }

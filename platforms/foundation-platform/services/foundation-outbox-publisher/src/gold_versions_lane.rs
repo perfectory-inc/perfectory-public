@@ -13,7 +13,7 @@
 use std::path::PathBuf;
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::pipes;
+use foundation_publisher_core::{code_change, pipes};
 use serde_json::Value;
 
 use crate::{
@@ -51,7 +51,15 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     }
     let word = outcome_word(&summary)?;
     println!("gold-versions-lane {build} {}", summary_line(&summary));
-    pipes::outcome(word, Some(&with_findings(summary)));
+    // `unchanged`: what the build would make is at the run's code version already. A rehearsal left the table as it was.
+    let rebuilt = code_change::rebuild()?.filter(|_| summary["outcome"] == "unchanged");
+    pipes::outcome(
+        word,
+        Some(&code_change::settled(
+            with_findings(summary),
+            rebuilt.as_deref(),
+        )),
+    );
     Ok(())
 }
 

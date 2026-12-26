@@ -112,8 +112,7 @@ pub(super) async fn run() -> anyhow::Result<()> {
         return run_land(lane, &mut lookup, plan).await;
     }
     let line = run_lane(lane, &mut lookup, plan).await?.0;
-    finish(&line, plan, serde_json::json!({ "line": line }));
-    Ok(())
+    finish(&line, plan, serde_json::json!({ "line": line }))
 }
 
 /// Prints the run's line. A run's outcome (not a plan's) is also the job's, reported as every lane reports it
@@ -121,11 +120,12 @@ pub(super) async fn run() -> anyhow::Result<()> {
 /// and its tables' materializations.
 /// `summary` holds the line and what else the run reports: a family run's `tables`, the tables it finished (a run that
 /// stopped at its time limit names only the members it ran, so Dagster materializes those and asks for the others
-/// again, definitions.py, W121g); a land step's editions, export or commits (edition_lane.py).
-fn finish(line: &str, plan: bool, summary: serde_json::Value) {
+/// again, definitions.py, W121g); a land step's editions, export or commits (edition_lane.py). A run whose newest
+/// release the table holds under its code version already says so (`code_change::settled`).
+fn finish(line: &str, plan: bool, mut summary: serde_json::Value) -> anyhow::Result<()> {
     if plan {
         println!("{}", as_plan(line));
-        return;
+        return Ok(());
     }
     println!("{line}");
     let word = if line.contains(" outcome=changed ") {
@@ -133,7 +133,11 @@ fn finish(line: &str, plan: bool, summary: serde_json::Value) {
     } else {
         "unchanged"
     };
+    if line.contains(" reason=already_loaded ") {
+        summary = code_change::settled(summary, code_change::rebuild()?.as_deref());
+    }
     foundation_publisher_core::pipes::outcome(word, Some(&summary));
+    Ok(())
 }
 
 /// The family lanes of `selected` (comma-separated tables), all of them when nothing is selected.
@@ -166,6 +170,7 @@ async fn run_family(
     ensure!(!lanes.is_empty(), "the HUB lane family has no lanes");
     let mut changed = Vec::new();
     let mut finished = Vec::new();
+    let mut settled = true;
     let mut resumes = None;
     for lane in lanes {
         // A lane that would start too late to end inside the unit waits for the next run: a
@@ -183,7 +188,7 @@ async fn run_family(
             family_lane_line(&if plan { as_plan(&line) } else { line })
         );
         match decision {
-            Decision::Unchanged(_) => {}
+            Decision::Unchanged(reason) => settled &= reason == "already_loaded",
             Decision::ExportAndLoad | Decision::LoadOnly => changed.push(lane.id()),
         }
         finished.push(lane.table());
@@ -201,9 +206,11 @@ async fn run_family(
     finish(
         &line,
         plan,
-        serde_json::json!({ "line": line, "tables": finished }),
-    );
-    Ok(())
+        code_change::settled(
+            serde_json::json!({ "line": line, "tables": finished }),
+            code_change::rebuild()?.filter(|_| settled).as_deref(),
+        ),
+    )
 }
 
 /// A family lane's own outcome, renamed so only the family's line is the run's outcome.
@@ -377,8 +384,7 @@ async fn run_land(
     let measured = land::read_measured(&pool, &rule.source).await;
     pool.close().await;
     let (line, summary) = refresh_land(&contract, rule, &measured?, &runtime, plan, &step).await?;
-    finish(&line, plan, summary);
-    Ok(())
+    finish(&line, plan, summary)
 }
 
 /// A land lane's step after its ledger read: its line and its summary.

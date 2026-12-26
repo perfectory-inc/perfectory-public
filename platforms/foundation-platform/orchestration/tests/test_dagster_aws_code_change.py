@@ -7,6 +7,7 @@ from unittest import mock
 
 import test_dagster_aws_collectors as base
 from fake_aws import fake_boto3
+from foundation_dagster import prod_check
 
 
 @unittest.skipIf(base.dagster is None, "Dagster is not installed here")
@@ -54,6 +55,7 @@ class ACodeChange(unittest.TestCase):
         national = run({module.APPROVED_TAG: "cost estimate approved"})
         self.assertTrue(national.success)
         self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {national.run_id})
+        self.assertEqual(prod_check.UNSETTLING_LABELS, (module.sido_partitions.ONE_SIDO, module.alerts.CANDIDATE))
 
     def test_the_approved_plan_s_run_may_fill_a_large_table_first_and_still_waits_under_new_code(self):
         # A load whose own code stands is asked for by the plan alone: nothing else hands it the owner's approval.
