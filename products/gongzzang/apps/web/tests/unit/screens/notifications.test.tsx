@@ -71,8 +71,8 @@ describe("a notification", () => {
     ["posting_restricted", { until: "2099-01-01T00:00:00+00:00" }, "2099년 1월 1일까지", null],
     [
       "posting_restricted",
-      { until: "2099-01-01T00:00:00+00:00", reason: "wrong_price" },
-      "신고 사유: 가격이 달라요. 2099년 1월 1일까지",
+      { until: "2099-01-01T00:00:00+00:00", reasons: ["wrong_price", "wrong_location", "other"] },
+      "막은 이유: 가격이 달라요, 위치가 달라요. 2099년 1월 1일까지",
       null,
     ],
     ["business_taken_over", { verified_by: "nts" }, "국세청 확인으로", null],
@@ -131,6 +131,13 @@ describe("a notification", () => {
     expect(said("business_taken_over")).not.toContain("국세청");
     expect(said("listing_warned", { reason: "a_new_reason" })).toContain("매물 내용을 확인");
     expect(said("listing_report_decided", { outcome: "a_new_outcome" })).toContain("고마워요");
+    // 그때의 까닭은 신고한 사람이 고른 것이라 막은 이유가 아니에요.
+    const before = said("posting_restricted", {
+      until: "2099-01-01T00:00:00+00:00",
+      reason: "wrong_price",
+    });
+    expect(before).toContain("2099년 1월 1일까지");
+    expect(before).not.toContain("이유");
     expect(said("a_new_kind")).toBe(`${T.said.unknown}|`);
   });
 

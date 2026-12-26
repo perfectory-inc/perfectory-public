@@ -144,8 +144,8 @@ pub async fn facts(
     })
 }
 
-/// The reasons of the reports whose decisions restrict that lister now, each once: what the notifications of them say,
-/// and nothing of who reported or how many did.
+/// What staff restrict that lister for now, each reason once: what the notifications of it say, and nothing of who
+/// reported or how many did.
 ///
 /// # Errors
 /// The store refuses the read.
@@ -156,9 +156,9 @@ pub async fn restricted_for(
     writer: Uuid,
 ) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar(concat!(
-        "SELECT DISTINCT reason FROM listing.listing_report WHERE report_id IN (SELECT report_id ",
+        "SELECT DISTINCT unnest(reasons) AS reason ",
         held_now!(),
-        ") ORDER BY reason"
+        " ORDER BY reason"
     ))
     .bind(organization)
     .bind(owner)

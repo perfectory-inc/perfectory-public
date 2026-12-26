@@ -126,6 +126,9 @@ pub struct Decided {
     /// 올리기를 막은 끝 날. 막았을 때만.
     #[schema(required = true)]
     pub restrict_until: Option<DateTime<Utc>>,
+    /// 올리기를 막으며 직원이 고른, 회원에게 보이는 까닭의 코드. 막지 않았거나 직원이 고르기 전의 결정이면 null.
+    #[schema(required = true)]
+    pub reasons: Option<Vec<String>>,
     /// 결정한 직원의 로그인 번호.
     pub decided_by: String,
     /// 결정한 때.
@@ -157,6 +160,7 @@ struct ReportRow {
     decision: Option<String>,
     note: Option<String>,
     restrict_until: Option<DateTime<Utc>>,
+    reasons: Option<Vec<String>>,
     decided_by: Option<String>,
     decided_at: Option<DateTime<Utc>>,
     undone_reason: Option<String>,
@@ -189,6 +193,7 @@ impl From<ReportRow> for Report {
                     decision,
                     note: row.note,
                     restrict_until: row.restrict_until,
+                    reasons: row.reasons,
                     decided_by,
                     decided_at,
                     undone,
@@ -202,7 +207,7 @@ impl From<ReportRow> for Report {
 const REPORT: &str = "SELECT r.report_id, r.listing_id, r.listing_version, r.reporter_member_id, r.owner_member_id, \
      r.organization_id, r.reason, r.memo, r.reported_at, \
      (SELECT count(*) FROM listing.listing_report o WHERE o.listing_id = r.listing_id) AS reports_of_listing, \
-     d.decision, d.note, d.restrict_until, d.decided_by, d.decided_at, \
+     d.decision, d.note, d.restrict_until, d.reasons, d.decided_by, d.decided_at, \
      u.reason AS undone_reason, u.undone_by, u.undone_at \
      FROM listing.listing_report r LEFT JOIN listing.listing_report_decision d USING (report_id) \
      LEFT JOIN listing.listing_report_undone u USING (report_id) ";
@@ -597,6 +602,9 @@ pub enum Decision {
         decision: String,
         /// 올리기를 막는 날수. 막는 결정에만.
         days: Option<i64>,
+        /// 회원에게 보이는 까닭의 코드(매물 계약의 `x-listing.report.reasons`). 막는 결정에만, 하나 이상. 신고한 사람이 고른 것이 아니라 직원이 확인한 것을 적는다.
+        #[serde(default)]
+        reasons: BTreeSet<String>,
     },
     /// 직원이 내린 매물을 내리기 바로 앞의 모습으로 돌려놓는다. 심사를 다시 받지 않는다. 그사이 중개 계약이 끝났고 파는 곳이 바뀌었으면 심사를 거쳐 보인다. 이 매물의 신고로 건 올리기 제한도 함께 풀린다.
     Restore {
@@ -699,7 +707,12 @@ pub async fn decide(
             report_id,
             decision,
             days,
-        } => deciding.report(*report_id, decision, *days).await?,
+            reasons,
+        } => {
+            deciding
+                .report(*report_id, decision, *days, reasons)
+                .await?;
+        }
         Decision::Restore { reason } => {
             let reason = trimmed(Some(reason))?
                 .ok_or(Reason::BadDecision("되돌리는 까닭을 적어 주세요."))?;
@@ -845,16 +858,28 @@ impl Deciding<'_> {
     }
 
     /// The one decision of `report_id`: with one that takes the listing down, what is out of it ends.
-    async fn report(&mut self, report_id: Uuid, name: &str, days: Option<i64>) -> Answer<()> {
-        let decision = self
-            .state
-            .contract
-            .report
+    async fn report(
+        &mut self,
+        report_id: Uuid,
+        name: &str,
+        days: Option<i64>,
+        reasons: &BTreeSet<String>,
+    ) -> Answer<()> {
+        let rules = &self.state.contract.report;
+        let decision = rules
             .decision(name, days)
             .ok_or(Reason::BadReport("결정이나 막는 날수가 맞지 않습니다."))?;
         if decision.effect != Effect::None && self.note.is_none() {
             return Err(Reason::BadDecision("이 결정에는 메모가 있어야 합니다.").into());
         }
+        let restricts = decision.effect == Effect::RestrictPosting;
+        if restricts == reasons.is_empty() || !reasons.iter().all(|code| rules.has_reason(code)) {
+            return Err(Reason::BadDecision(
+                "회원에게 보이는 까닭은 올리기를 막을 때만, 신고 사유에서 하나 이상 골라 주세요.",
+            )
+            .into());
+        }
+        let reasons = restricts.then(|| Vec::from_iter(reasons));
         let filed = self
             .case
             .reports
@@ -875,7 +900,7 @@ impl Deciding<'_> {
         // The key lets no report have two.
         sqlx::query(
             "INSERT INTO listing.listing_report_decision (report_id, decision, note, restrict_until, decided_by, \
-                 listing_closed) VALUES ($1, $2, $3, $4, $5, $6)",
+                 listing_closed, reasons) VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(report_id)
         .bind(&decision.decision)
@@ -883,6 +908,7 @@ impl Deciding<'_> {
         .bind(until)
         .bind(self.staff)
         .bind(closed)
+        .bind(&reasons)
         .execute(&mut *self.tx)
         .await?;
         audit_object(
@@ -892,7 +918,7 @@ impl Deciding<'_> {
             Actor::Staff(self.staff),
             &report_id.to_string(),
             Some(&json!({ "decision": null })),
-            &json!({ "decision": decision.decision, "restrict_until": until, "listing_closed": closed }),
+            &json!({ "decision": decision.decision, "restrict_until": until, "listing_closed": closed, "reasons": reasons }),
             self.note,
         )
         .await?;

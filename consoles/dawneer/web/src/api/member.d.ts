@@ -3693,8 +3693,10 @@ export interface components {
                  * @enum {unknown}
                  */
                 outcome?: "taken_down" | "already_down" | "no_problem" | "acted";
-                /** @description 내림·경고·게시 제한: 신고의 까닭(매물 계약 x-listing.report.reasons 의 code). 신고한 사람은 싣지 않는다. */
+                /** @description 내림·경고: 신고의 까닭(매물 계약 x-listing.report.reasons 의 code). 직원이 게시 제한의 까닭을 고르기 전의 게시 제한 알림에도 있다. 신고한 사람은 싣지 않는다. */
                 reason?: string;
+                /** @description 게시 제한: 직원이 확인해 고른 까닭(reason 과 같은 code), 하나 이상. */
+                reasons?: string[];
                 /** @description 반려: 앞서 승인된 판이 지금도 공개되어 있나. 돌아온 매물(중개법인에서, 또는 직원이 내린 것을 거두어): 지금 공개되어 있나. 아니면 심사를 기다리거나(in_review), 내려진 채다. */
                 still_shown?: boolean;
                 /** @description 반려·직원의 내림: 직원이 회원에게 적은 까닭, 적은 그대로. 매물에도 같은 글이 있다. */

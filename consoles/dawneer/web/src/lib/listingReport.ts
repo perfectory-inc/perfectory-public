@@ -7,6 +7,9 @@ import vocabulary from "./listing-report.json";
 export type ReportDecision = "dismiss" | "take_down" | "warn" | "restrict";
 type Restrict = (typeof vocabulary.decisions)[number] & { days?: number[] };
 
+/** What a report may be for, and staff may restrict for, in the contract's order. */
+export const REPORT_REASONS = vocabulary.reasons;
+
 /** A report's reason, in the contract's words. */
 export const reasonText = (code: string): string =>
   vocabulary.reasons.find((reason) => reason.code === code)?.label ?? code;
@@ -40,18 +43,25 @@ export const removedText = ({ reason, report_reason }: Pick<NonNullable<ListingS
 export const RESTRICT_DAYS = ((vocabulary.decisions as Restrict[]).find((decision) => decision.decision === "restrict")
   ?.days ?? []) as readonly number[];
 
-/** A decision's request on the case seen as `fingerprint`: a note unless it dismisses, and days only when it restricts. */
+/** A decision's request on the case seen as `fingerprint`: a note unless it dismisses, and days, and what for,
+ * only when it restricts. */
 export function decisionRequest(
   fingerprint: string,
   reportId: string,
   decision: ReportDecision,
   note: string,
   days: number,
+  reasons: string[],
 ): ListingDecision {
   return {
     fingerprint,
     note: note.trim() || null,
-    decision: { action: "decide_report", report_id: reportId, decision, days: decision === "restrict" ? days : null },
+    decision: {
+      action: "decide_report",
+      report_id: reportId,
+      decision,
+      ...(decision === "restrict" ? { days, reasons } : { days: null }),
+    },
   };
 }
 
@@ -78,7 +88,7 @@ export function decisionEffects(decision: ReportDecision, days: number, state: L
   const told = {
     take_down: "매물이 내려갔다",
     warn: "경고를 받았다",
-    restrict: "새 매물 올리기가 제한됐다",
+    restrict: "고른 이유로 새 매물 올리기가 제한됐다",
   }[decision];
   return [what, `신고한 회원에게 처리됐다는 알림이, 매물을 올린 회원에게 ${told}는 알림이 갑니다.`, once];
 }

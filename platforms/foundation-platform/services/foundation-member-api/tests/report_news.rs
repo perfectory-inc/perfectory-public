@@ -70,8 +70,9 @@ async fn report_decided(
     sqlx::query(
         "WITH report AS (INSERT INTO listing.listing_report (report_id, listing_id, listing_version, reporter_member_id, \
                  owner_member_id, organization_id, reason) VALUES ($1, $2, 1, $3, $4, $5, 'wrong_price')) \
-         INSERT INTO listing.listing_report_decision (report_id, decision, listing_closed, restrict_until, decided_by) \
-         VALUES ($1, $6, $7, CASE WHEN $6 = 'restrict' THEN '2099-01-01T00:00:00Z'::timestamptz END, 'staff')",
+         INSERT INTO listing.listing_report_decision (report_id, decision, listing_closed, restrict_until, reasons, decided_by) \
+         VALUES ($1, $6, $7, CASE WHEN $6 = 'restrict' THEN '2099-01-01T00:00:00Z'::timestamptz END, \
+             CASE WHEN $6 = 'restrict' THEN ARRAY['already_traded', 'wrong_details'] END, 'staff')",
     )
     .bind(Uuid::now_v7())
     .bind(id(name))
@@ -153,7 +154,10 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
             heard[id("warn").to_string()],
             json!({"reason": "wrong_price", "category": "warehouse", "address": "가동리 603"})
         );
-        assert!(heard[id("restrict").to_string()]["until"].as_str().is_some_and(|until| until.starts_with("2099-01-01")));
+        // A restriction says what staff found, not what was reported.
+        let restricted = &heard[id("restrict").to_string()];
+        assert!(restricted["until"].as_str().is_some_and(|until| until.starts_with("2099-01-01")));
+        assert_eq!((&restricted["reasons"], restricted.get("reason")), (&json!(["already_traded", "wrong_details"]), None));
 
         // A take-down that found the listing closed already took nothing down: only its reporter hears of it.
         // One reported at one land and moved to another since: neither land's address is told of it.

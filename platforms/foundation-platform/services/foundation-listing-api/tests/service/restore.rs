@@ -13,7 +13,8 @@ fn restore() -> Value {
 }
 
 fn decided(report: Uuid, decision: &str, days: Option<i64>) -> Value {
-    json!({ "action": "decide_report", "report_id": report, "decision": decision, "days": days })
+    let reasons: &[&str] = if days.is_some() { &["other"] } else { &[] };
+    json!({ "action": "decide_report", "report_id": report, "decision": decision, "days": days, "reasons": reasons })
 }
 
 /// What `who` reads of `listing`, but its version and when it was last written.
