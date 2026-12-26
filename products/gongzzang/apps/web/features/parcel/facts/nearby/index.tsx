@@ -1,78 +1,82 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { fetchNearby, type Nearby } from "@/lib/search/data-api";
 import { type ParcelFact, Rows } from "../../fact";
 import text from "./ko.json";
-import { distanceLabel, fetchNearby, NEAREST, type Nearby } from "./nearby";
+import { Stores } from "./stores";
+
+/** The kinds of facility the panel has a word for. */
+const KINDS = ["airport", "railway_station", "subway_station", "school", "university"] as const;
+/** Those the folded row names, the first there is. */
+const GIST = ["railway_station", "subway_station", "airport"] as const;
+
+const nearestOf = ({ nearest }: Nearby, kind: string) => nearest.find((one) => one.kind === kind);
+
+/** A distance in the panel's words: metres below 1 km, else km to one decimal. */
+const distanceLabel = (metres: number): string =>
+  metres < 1000 ? `${metres}m` : `${(metres / 1000).toFixed(1)}km`;
 
 export const nearby: ParcelFact<Nearby | null> = {
   id: "nearby",
   text,
   query: (pnu) => ({
     queryKey: ["panel", "parcel", "nearby", pnu],
-    queryFn: ({ signal }) => fetchNearby(pnu, signal),
-    // Computed in Gold from the facility files (the school file monthly, the others yearly or irregularly)
-    // and the quarterly 상가 file.
+    queryFn: ({ signal }) => fetchNearby(pnu, undefined, signal),
+    // The facility files change monthly at the most.
     staleTime: 60 * 60_000,
   }),
   fold: {
     under: "nearby",
-    say(answer, _parcel, t) {
+    say(answer, { pnu }, t) {
       if (!answer) return null;
-      const near = (["railway_station", "subway_station", "airport"] as const).find(
-        (key) => answer[key],
-      );
-      const gates = answer.highway_access_points?.total ?? 0;
+      const near = GIST.flatMap((kind) => nearestOf(answer, kind) ?? [])[0];
+      const gates = answer.highway_access_points.total;
       return {
         summary: [
-          near && `${t(near)} ${distanceLabel(answer[near]?.distance_m ?? 0)}`,
+          near && `${t(near.kind)} ${distanceLabel(near.distance_m)}`,
           gates > 0 && t("highwayShort", { count: gates }),
         ]
           .filter(Boolean)
           .join(" · "),
-        content: <NearbySection nearby={answer} />,
+        content: <NearbySection pnu={pnu} nearby={answer} />,
       };
     },
   },
 };
 
 /**
- * 주변 from the nearby lane: the nearest 공항·철도역·도시철도역·초중등학교·대학 in the
- * providers' words with the distance from the parcel's centroid, the 상가 around it and the 고속도로
- * 출입시설 of its 시군구. An entry the files have nothing for is not shown.
+ * The nearest facility of each kind in the providers' words with its distance, the 고속도로 출입시설 of the parcel's 시군구 and
+ * the 상가 around it. A kind the files have nothing of is not shown; a parcel whose point is not known says so, since nothing
+ * shown would read as nothing near.
  */
-function NearbySection({ nearby }: { nearby: Nearby }) {
+function NearbySection({ pnu, nearby }: { pnu: string; nearby: Nearby }) {
   const t = useTranslations("parcel.nearby");
-  const rows: [string, ReactNode][] = NEAREST.flatMap((key) => {
-    const point = nearby[key];
+  const rows: [string, ReactNode][] = KINDS.flatMap((kind): [string, ReactNode][] => {
+    const point = nearestOf(nearby, kind);
     if (!point) return [];
-    const detail =
-      "route_name" in point
-        ? point.route_name
-        : "school_level" in point
-          ? point.school_level
-          : "school_kind" in point
-            ? point.school_kind
-            : null;
-    const name = [point.name, detail].filter(Boolean).join(" · ") || t("unnamed");
-    return [
-      [t(key), t("point", { name, distance: distanceLabel(point.distance_m) })] as [
-        string,
-        ReactNode,
-      ],
-    ];
+    const name = [point.name, point.detail].filter(Boolean).join(" · ") || t("unnamed");
+    return [[t(kind), t("point", { name, distance: distanceLabel(point.distance_m) })]];
   });
-  rows.push([t("stores"), t("storeCount", { count: nearby.commercial_store_count })]);
-  const access = nearby.highway_access_points;
-  if (access && access.records.length > 0) {
+  const { total, records } = nearby.highway_access_points;
+  if (records.length > 0) {
     rows.push([
-      t("highway", { count: access.total }),
-      access.records
-        .map((r) => [r.route_name, r.facility_name].filter(Boolean).join(" "))
-        .join(" · "),
+      t("highway", { count: total }),
+      records.map((r) => [r.route_name, r.facility_name].filter(Boolean).join(" ")).join(" · "),
     ]);
   }
-  return <Rows rows={rows} />;
+  return (
+    <Stack gap="24">
+      {!nearby.located && (
+        <Text as="p" typography="body-small" color="tertiary">
+          {t("notLocated")}
+        </Text>
+      )}
+      {rows.length > 0 && <Rows rows={rows} />}
+      {nearby.stores.length > 0 && <Stores pnu={pnu} around={nearby.stores} />}
+    </Stack>
+  );
 }
