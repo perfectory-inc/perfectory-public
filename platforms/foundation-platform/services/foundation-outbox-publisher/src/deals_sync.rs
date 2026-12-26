@@ -5,6 +5,11 @@
 //! and keeps the others' files as they are; the record puts them in service together, and a running data API task takes
 //! them by itself. A deal lies under the 법정동 code its report was given: the data API reads it under the one in force,
 //! so a code's change writes nothing here. No deal is left out for its parcel: whether one was found is not looked at.
+//!
+//! One more part, [`placed`], holds the deals on parcels inside the industrial complexes, and is written again when one
+//! of the tables it is read from moved.
+
+mod placed;
 
 use std::{
     collections::BTreeMap,
@@ -30,12 +35,9 @@ use crate::{
     },
 };
 
-/// The rows a file is written from. The table only grows, so a year nothing was added to says the same again.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct Rows {
-    count: i64,
-    newest_us: i64,
-}
+/// What a file is written from: of a year, how many rows its table holds and when the newest came (the table only grows,
+/// so a year nothing was added to says the same again); of the placed deals, each table's snapshot.
+type ReadFrom = BTreeMap<String, i64>;
 
 /// What the record says about one kind's year.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -47,7 +49,7 @@ pub struct YearAbout {
     /// The deals it holds that no 법정동 in force counts: reported under a code that was divided among several, and which
     /// of them the lot is in is not known. As of the day it was written.
     no_dong_in_force: usize,
-    from: Rows,
+    from: ReadFrom,
 }
 
 /// One kind's contract year in the source.
@@ -55,7 +57,7 @@ struct KindYear {
     kind: String,
     dataset_slug: String,
     year: String,
-    from: Rows,
+    from: ReadFrom,
 }
 
 impl KindYear {
@@ -75,7 +77,12 @@ pub async fn run() -> anyhow::Result<()> {
     let copy = &contract.deals_by_year;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let head = copy_pin(&catalog, &copy.source, "deals").await?;
-    let codes_head = copy_pin(&catalog, &contract.regions.codes, "region moves").await?;
+    let mut placed_from = ReadFrom::new();
+    for table in placed::inputs(&contract) {
+        let head = copy_pin(&catalog, table, "the deals inside complexes").await?;
+        placed_from.insert(table.to_owned(), head);
+    }
+    let codes_head = placed_from[&contract.regions.codes];
     let store = serving_store::<YearAbout>(&[], DEAL_YEARS).await?;
     let last = store.parts().await?;
     let whole = code_change::whole(code_change::rebuild()?.as_deref());
@@ -103,6 +110,24 @@ pub async fn run() -> anyhow::Result<()> {
             }
             let path = work.join(format!("{part}.duckdb"));
             let about = write_file(connection, copy, &source, &in_force, year, &path)?;
+            if about.deals > 0 {
+                moved.push((part, path, about));
+            }
+        }
+        let part = copy.placed.table.clone();
+        let held = last.as_ref().and_then(|last| last.parts.get(&part));
+        if let Some(held) = held.filter(|held| !whole && held.about.from == placed_from) {
+            kept.insert(part, held.clone());
+        } else {
+            let path = work.join(format!("{part}.duckdb"));
+            let source = |table: &str| pinned(table, placed_from[table]);
+            let about =
+                placed::write_file(connection, &contract, &source, placed_from.clone(), &path)?;
+            // The documents, the boundaries and the points each keep to their rows; this only tells a broken reading.
+            ensure!(
+                about.deals > 0 || held.is_none(),
+                "no deal is inside a complex: the last file serves"
+            );
             if about.deals > 0 {
                 moved.push((part, path, about));
             }
@@ -175,10 +200,10 @@ fn years(connection: &Connection, copy: &DealYears, source: &str) -> anyhow::Res
                 kind: kind.clone(),
                 dataset_slug: dataset_slug.clone(),
                 year: row.get(0)?,
-                from: Rows {
-                    count: row.get(1)?,
-                    newest_us: row.get(2)?,
-                },
+                from: ReadFrom::from([
+                    ("count".to_owned(), row.get(1)?),
+                    ("newest_us".to_owned(), row.get(2)?),
+                ]),
             })
         })?;
         for year in rows {
@@ -287,6 +312,19 @@ pub mod tests {
             .collect()
     }
 
+    /// The file of the deals inside complexes at `path`, written from empty tables: refused, and its table there.
+    pub fn write_no_placed(
+        connection: &Connection,
+        contract: &crate::search_name_index_sync::IndexContract,
+        path: &Path,
+    ) -> anyhow::Result<()> {
+        let names = placed::tests::empty_inputs(connection, contract)?;
+        let source = |table: &str| Ok(names[table].clone());
+        let written = placed::write_file(connection, contract, &source, ReadFrom::new(), path);
+        ensure!(written.is_err(), "no parcel lies in a complex");
+        Ok(())
+    }
+
     /// The source's table as `deals`, with rows of `land` and `factory`.
     fn source(connection: &Connection, copy: &DealYears) -> anyhow::Result<()> {
         create_contract_table(connection, table_contract(&copy.source)?, "deals")?;
@@ -373,7 +411,7 @@ pub mod tests {
         let copy = index_contract()?.deals_by_year;
         let connection = Connection::open_in_memory()?;
         source(&connection, &copy)?;
-        let state = || -> anyhow::Result<BTreeMap<String, Rows>> {
+        let state = || -> anyhow::Result<BTreeMap<String, ReadFrom>> {
             Ok(years(&connection, &copy, "deals")?
                 .into_iter()
                 .map(|year| (year.part(), year.from))

@@ -343,15 +343,20 @@ pub(crate) fn holds_column(
 /// Whether the copy has `table`: the service is deployed before the lane writes a copy with a new one.
 pub(crate) fn holds(connection: &duckdb::Connection, table: &str) -> anyhow::Result<bool> {
     Ok(connection.query_row(
-        "SELECT count(*) = 1 FROM duckdb_tables() WHERE database_name = current_database() AND table_name = ?",
+        "SELECT count(*) = 1 FROM information_schema.tables WHERE table_catalog = current_database() AND table_name = ?",
         [table],
         |row| row.get(0),
     )?)
 }
 
-/// The one complex the point `(lon, lat)` lies in, by the even-odd rule over the boundaries' edges: a line east from
+/// Whether a line east from the point `lon`, `lat` crosses an edge of the boundaries' table, as SQL: by the even-odd rule
 /// it crosses the boundary it is inside of an odd number of times. An edge holds its south end and not its north, so a
 /// point on the line two complexes share is never in both.
+pub(crate) fn crosses(lon: &str, lat: &str) -> String {
+    format!("y1 <= {lat} AND y2 > {lat} AND x1 + ({lat} - y1) / (y2 - y1) * (x2 - x1) > {lon}")
+}
+
+/// The one complex the point `(lon, lat)` lies in ([`crosses`]).
 fn complex_of(
     connection: &duckdb::Connection,
     state: &AppState,
@@ -363,9 +368,9 @@ fn complex_of(
     let mut inside = connection
         .prepare(&format!(
             "SELECT complex_id FROM {} \
-             WHERE y1 <= ?2 AND y2 > ?2 AND x1 + (?2 - y1) / (y2 - y1) * (x2 - x1) > ?1 \
-             GROUP BY complex_id HAVING count(*) % 2 = 1 LIMIT 2",
-            state.complex_table
+             WHERE {} GROUP BY complex_id HAVING count(*) % 2 = 1 LIMIT 2",
+            state.complex_table,
+            crosses("?1", "?2")
         ))?
         .query_map(duckdb::params![lon, lat], |row| row.get(0))?
         .collect::<Result<Vec<String>, _>>()?;

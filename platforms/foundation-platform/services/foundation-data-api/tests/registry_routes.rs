@@ -312,15 +312,14 @@ fn write_deals(dir: &std::path::Path, parts: &[(&str, &str)]) -> Outcome {
     std::fs::create_dir_all(&dir)?;
     let mut record = serde_json::Map::new();
     for (part, rows) in parts {
-        let table = part.split_once('-').ok_or("no kind")?.0;
-        duckdb::Connection::open(dir.join(format!("{part}.part")))?.execute_batch(&format!(
-            "CREATE TABLE {table} AS SELECT code AS legal_dong_code, CAST(sold AS DATE) AS deal_date, \
-                price::BIGINT AS deal_amount_10k_krw, area::DOUBLE AS land_area_m2, floor_area::DOUBLE AS building_area_m2, \
-                NULL::VARCHAR AS building_type, NULL::VARCHAR AS building_use, '계획관리지역' AS land_use, \
-                NULL::VARCHAR AS jimok, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, jibun::VARCHAR AS jibun_raw, \
-                NULL::VARCHAR AS share_dealing_type \
-             FROM (VALUES {rows}) AS t(code, sold, price, area, floor_area, jibun);"
-        ))?;
+        let table = part.split_once('-').map_or(*part, |(table, _)| table);
+        let connection = duckdb::Connection::open(dir.join(format!("{part}.part")))?;
+        let sql = if table == "placed" {
+            placed_sql(rows)
+        } else {
+            year_sql(table, rows)
+        };
+        connection.execute_batch(&sql)?;
         let file = serde_json::json!({"key": part, "sha256": part, "bytes": 1, "previous": null});
         record.insert((*part).to_owned(), file);
     }
@@ -328,6 +327,128 @@ fn write_deals(dir: &std::path::Path, parts: &[(&str, &str)]) -> Outcome {
         dir.join("parts.json"),
         serde_json::json!({ "parts": record }).to_string(),
     )?;
+    Ok(())
+}
+
+/// The deals of one kind and year.
+fn year_sql(table: &str, rows: &str) -> String {
+    format!(
+        "CREATE TABLE {table} AS SELECT code AS legal_dong_code, CAST(sold AS DATE) AS deal_date, \
+                price::BIGINT AS deal_amount_10k_krw, area::DOUBLE AS land_area_m2, floor_area::DOUBLE AS building_area_m2, \
+                NULL::VARCHAR AS building_type, NULL::VARCHAR AS building_use, '계획관리지역' AS land_use, \
+                NULL::VARCHAR AS jimok, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, jibun::VARCHAR AS jibun_raw, \
+                NULL::VARCHAR AS share_dealing_type \
+             FROM (VALUES {rows}) AS t(code, sold, price, area, floor_area, jibun);"
+    )
+}
+
+/// The deals on parcels inside a complex: a kind, a price, how many places it may have been, and the parcels of those in a
+/// complex as (the place, its parcels, the longitude, whether the government's record says 산업단지).
+fn placed_sql(rows: &str) -> String {
+    format!(
+        "CREATE TABLE placed AS SELECT kind, '9999910001' AS legal_dong_code, DATE '2099-01-01' + price::INTEGER AS deal_date, \
+            price::BIGINT AS deal_amount_10k_krw, 1::DOUBLE AS land_area_m2, NULL::DOUBLE AS building_area_m2, \
+            NULL::VARCHAR AS building_type, NULL::VARCHAR AS building_use, NULL::VARCHAR AS land_use, \
+            NULL::VARCHAR AS jimok, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, '9*' AS jibun_raw, \
+            NULL::VARCHAR AS share_dealing_type, candidates::INTEGER AS candidates, \
+            list_transform(spots, lambda s: {{'candidate': s[1]::INTEGER, 'lots': s[2]::INTEGER, 'lat': 36.1235::DOUBLE, \
+                                             'lon': s[3]::DOUBLE, 'official': s[4] = 1}}) AS spots \
+         FROM (VALUES {rows}) AS t(kind, price, candidates, spots);"
+    )
+}
+
+/// c1 lies about 127.1235 and c2 about 127.1237, side by side.
+#[tokio::test]
+async fn a_deal_is_inside_a_complex_when_every_parcel_it_may_be_on_is() -> Outcome {
+    let (_, dir) = state_with(
+        "CREATE TABLE complex_regions AS SELECT * FROM (VALUES ('c1', '9999910001', false, true)) \
+           AS t(complex_id, code, partial, drawn);",
+    )?;
+    let year = (
+        "land-2099",
+        "('9999910001', '2099-01-01', 2, 1, NULL, '9*')",
+    );
+    let years = |parts: &[(&str, &str)]| {
+        let kinds = [
+            (
+                "commercial-2099",
+                "('9999910001', '2099-01-01', 7, NULL, 1, '9*')",
+            ),
+            (
+                "factory-2099",
+                "('9999910001', '2099-01-01', 8, 1, 1, '9*')",
+            ),
+            year,
+        ];
+        write_deals(dir.path(), &[&kinds[..], parts].concat())
+    };
+    years(&[])?;
+    let before = router(AppState::open(&settings_of(&dir, None))?);
+    let (status, _, not_yet) = get(&before, "/v1/deals?kind=land&complex_ids=c1").await?;
+    assert_eq!(status, StatusCode::OK, "before the part is written");
+    assert_eq!(not_yet["inside"], serde_json::Value::Null);
+
+    std::fs::remove_dir_all(dir.path().join("deals-by-year"))?;
+    years(&[(
+        "placed",
+        "('land', 10, 1, [[1, 1, 127.1235, 1]]), \
+         ('land', 20, 2, [[1, 1, 127.1235, 1], [2, 1, 127.12351, 1]]), \
+         ('land', 30, 2, [[1, 1, 127.1235, 1], [2, 1, 127.1237, 1]]), \
+         ('land', 40, 1, [[1, 1, 127.12352, 0]]), \
+         ('land', 50, 1, [[1, 2, 127.1235, 1]]), \
+         ('land', 60, 3, [[1, 1, 127.1235, 1], [2, 1, 127.12351, 1]]), \
+         ('land', 70, 1, [[1, 1, 127.1237, 1]]), \
+         ('land', 80, NULL, [[1, 1, 127.1235, 1]]), \
+         ('factory', 90, 1, [[1, 1, 127.1235, 1]])",
+    )])?;
+    let app = router(AppState::open(&settings_of(&dir, None))?);
+    for (asked, prices, boundary_only, unknown, undrawn) in [
+        // Of 30 one parcel is in the next complex, of 50 the other parcel and of 60 the third place are in none, and
+        // where 80 may be is not known.
+        ("land&complex_ids=c1", vec![20, 10], 1, 4, vec![]),
+        (
+            "land&complex_ids=c1,c2,c9",
+            vec![70, 30, 20, 10],
+            1,
+            3,
+            vec!["c9"],
+        ),
+        ("factory&complex_ids=c1", vec![90], 0, 0, vec![]),
+    ] {
+        let (_, _, answer) = get(&app, &format!("/v1/deals?kind={asked}")).await?;
+        let inside = &answer["inside"];
+        let listed: Vec<i64> = inside["deals"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|deal| deal["deal_amount_10k_krw"].as_i64())
+            .collect();
+        assert_eq!(listed, prices, "{asked}");
+        assert_eq!(
+            [
+                &inside["deal_count"],
+                &inside["years"][0]["deal_count"],
+                &inside["boundary_only_count"],
+                &inside["unknown_place_count"],
+            ],
+            [prices.len(), prices.len(), boundary_only, unknown],
+            "{asked}"
+        );
+        assert_eq!(
+            inside["undrawn_complex_ids"],
+            serde_json::json!(undrawn),
+            "{asked}"
+        );
+    }
+    let (_, _, answer) = get(&app, "/v1/deals?kind=land&complex_ids=c1&zone=other").await?;
+    assert_eq!(answer["inside"]["deal_count"], 2, "none names a zoning");
+    let (_, _, answer) = get(&app, "/v1/deals?kind=land&complex_ids=c1&zone=industrial").await?;
+    assert_eq!(answer["inside"]["deal_count"], 0);
+    assert_eq!(answer["inside"]["unknown_place_count"], 0);
+    for no_boundary in ["complex_ids=c9", "legal_dong_code=9999910001"] {
+        let (_, _, answer) = get(&app, &format!("/v1/deals?kind=land&{no_boundary}")).await?;
+        assert_eq!(answer["inside"], serde_json::Value::Null, "{no_boundary}");
+    }
     Ok(())
 }
 
