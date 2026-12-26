@@ -52,7 +52,7 @@ RUN cargo chef prepare --recipe-path /src/recipe.json
 
 FROM chef AS rust-builder
 # The release admission passes the job count from tools/release-build.contract.json.
-ARG CARGO_BUILD_JOBS=2
+ARG CARGO_BUILD_JOBS=4
 ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 COPY --from=planner /src/recipe.json /src/recipe.json
 RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
