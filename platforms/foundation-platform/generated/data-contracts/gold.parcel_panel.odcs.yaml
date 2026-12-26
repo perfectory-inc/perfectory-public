@@ -77,6 +77,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "road_addresses_json"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "place_id"
         physicalType: "string"
         logicalType: "string"

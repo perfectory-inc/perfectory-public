@@ -31,6 +31,7 @@ use foundation_publisher_collection::bronze_object_members;
 use foundation_publisher_collection::bronze_object_storage;
 use foundation_publisher_silver::building_register_floor_silver_export;
 use foundation_publisher_silver::hub_provider_release;
+use foundation_publisher_silver::juso_road_address_silver_export as juso;
 mod bronze_ledger_objects;
 mod building_register_title_silver_export;
 mod building_register_unit_area_silver_export;
@@ -237,6 +238,9 @@ enum Command {
     ExportLandUseZoneAreaSilverHandoff,
     #[command(name = "export-juso-road-address-silver-handoff")]
     ExportJusoRoadAddressSilverHandoff,
+    /// Exports the further lots of the road addresses, from the same files.
+    #[command(name = "export-juso-related-lot-silver-handoff")]
+    ExportJusoRelatedLotSilverHandoff,
     #[command(name = "export-land-individual-price-silver-handoff")]
     ExportLandIndividualPriceSilverHandoff,
     #[command(name = "export-land-characteristic-silver-handoff")]
@@ -631,9 +635,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportLandUseZoneAreaSilverHandoff => {
             Box::pin(foundation_publisher_silver::land_use_zone_area_silver_export::run())
         }
-        Command::ExportJusoRoadAddressSilverHandoff => {
-            Box::pin(foundation_publisher_silver::juso_road_address_silver_export::run())
-        }
+        Command::ExportJusoRoadAddressSilverHandoff => Box::pin(juso::run(&juso::ROAD_ADDRESS)),
+        Command::ExportJusoRelatedLotSilverHandoff => Box::pin(juso::run(&juso::RELATED_LOT)),
         Command::ExportLandRightRegistrationSilverHandoff => {
             Box::pin(land_use_silver_export::run_land_right_registration())
         }

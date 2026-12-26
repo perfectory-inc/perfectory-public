@@ -411,14 +411,17 @@ async fn refresh_land(
         println!("silver-refresh lane={lane} refused_object={refused}");
     }
     let catalog = lakehouse_catalog().await?;
-    let sido = match rule.completeness {
-        land::Completeness::Sido => Some(land::read_sido_calendar(&catalog).await?),
-        land::Completeness::National | land::Completeness::Listed => None,
+    let sido = if rule.completeness == land::Completeness::Sido || rule.reads_every_member {
+        Some(land::read_sido_calendar(&catalog).await?)
+    } else {
+        None
     };
     // Every complete release, oldest first, as the hub lanes' (`run_lane`): each newer than the newest the table holds
     // loads, one commit each, so a rebuilt table replays the ledger's history; an older one decides
     // `newer_release_loaded` and reads nothing.
-    let mut releases = land::select_all(rule, &candidates.found, sido.as_ref())?;
+    // The 시도 inside a national object are told by its export, not by which objects there are.
+    let regions = sido.as_ref().filter(|_| !rule.reads_every_member);
+    let mut releases = land::select_all(rule, &candidates.found, regions)?;
     if let Some(newest) = releases.last() {
         for skipped in &newest.skipped_incomplete {
             println!("silver-refresh lane={lane} skipped_incomplete_release={skipped}");
@@ -485,7 +488,7 @@ async fn refresh_land(
                 })?;
             log_release(lane, release);
             let identity = release.source_snapshot_id(rule)?;
-            let handoffs = land::export_edition(contract, rule, release, runtime)?;
+            let handoffs = land::export_edition(contract, rule, release, runtime, sido.as_ref())?;
             let rows: Option<u64> = handoffs.iter().map(|(_, rows, _)| *rows).sum();
             // What the regions read and rejected, by reason: Dagster keeps it on the export and gives it to the
             // commit with the rows (edition_lane.exported), for the release's row account.

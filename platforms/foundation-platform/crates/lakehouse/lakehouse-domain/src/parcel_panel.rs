@@ -96,6 +96,13 @@ const GOLD_PARCEL_PANEL_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
+    // The 도로명주소 that stand on the parcel, by its 대표지번 or a 관련지번, as a JSON list; empty
+    // when none does. Nullable so the column reaches the production table without a backfill.
+    LakehouseColumn {
+        name: "road_addresses_json",
+        logical_type: "string",
+        required: false,
+    },
     // The parcel's place, decided once at the build by the one resolver (`place_id_join`): the by-PNU bake keys its packs by it. Null for a PNU the
     // bridge does not place.
     LakehouseColumn {

@@ -38,9 +38,17 @@ fn the_documents_commit_pins_the_numbers_they_are_found_by() -> anyhow::Result<(
     Ok(())
 }
 
+const ROAD_ADDRESS_TABLES: &str = "\
+CREATE OR REPLACE TABLE silver_juso_road_address (pnu VARCHAR, road_address_management_no VARCHAR, \
+  road_name VARCHAR, underground BOOLEAN, building_main_no INTEGER, building_sub_no INTEGER, \
+  source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR); \
+CREATE OR REPLACE TABLE silver_juso_related_lot (pnu VARCHAR, road_address_management_no VARCHAR, \
+  source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR);";
+
 /// Every input of the document, as local tables (`Source::Local`), with `extra` statements after.
 fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
     let places = crate::place_id_join::test_places(&[P1, P2, P3, P4], &[UNSERVED]);
+    connection.execute_batch(ROAD_ADDRESS_TABLES)?;
     connection.execute_batch(&format!(
         r"
 {places}
@@ -272,6 +280,48 @@ fn every_section_is_folded_as_the_spark_job_folds_it() -> anyhow::Result<()> {
         p3["legal_dong_json"],
         json!({"name": "합성시 새동", "lowest_name": null})
     );
+    Ok(())
+}
+
+/// A parcel names the addresses it is the 대표지번 of, then those it is a further lot of: one of both ways once, one
+/// whose address is gone not at all, and one written under its old number too.
+#[test]
+fn a_parcel_names_every_road_address_on_it() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    let addresses = format!(
+        "INSERT INTO silver_juso_road_address VALUES \
+           ('{P1}', 'a', '가상로', false, 12, 3, 's1', TIMESTAMP '2099-01-01', NULL), \
+           ('{P2}', 'b', '나상로', true, 7, 0, 's1', TIMESTAMP '2099-01-01', NULL), \
+           ('{P2}', 'c', '없앤로', false, 1, 0, 's1', TIMESTAMP '2099-01-01', NULL), \
+           ('{P2}', 'c', '없앤로', false, 1, 0, 's2', TIMESTAMP '2099-02-01', 'removed'); \
+         INSERT INTO silver_juso_related_lot VALUES \
+           ('{P1}', 'a', 's1', TIMESTAMP '2099-01-01', NULL), \
+           ('{P1}', 'b', 's1', TIMESTAMP '2099-01-01', NULL), \
+           ('{P1}', 'c', 's1', TIMESTAMP '2099-01-01', NULL), \
+           ('{OLD_CODE_PNU}', 'a', 's1', TIMESTAMP '2099-01-01', NULL);"
+    );
+    load(&connection, &addresses)?;
+    let rows = build_all(&connection)?;
+    let address = |road, underground, main, sub, representative| {
+        json!({"road_name": road, "underground": underground, "building_main_no": main,
+               "building_sub_no": sub, "representative_lot": representative})
+    };
+    assert_eq!(
+        rows[P1]["road_addresses_json"],
+        json!([
+            address("가상로", false, 12, 3, true),
+            address("나상로", true, 7, 0, false)
+        ])
+    );
+    assert_eq!(
+        rows[P2]["road_addresses_json"],
+        json!([address("나상로", true, 7, 0, true)])
+    );
+    assert_eq!(
+        rows[P3]["road_addresses_json"],
+        json!([address("가상로", false, 12, 3, false)])
+    );
+    assert_eq!(rows[P4]["road_addresses_json"], json!([]));
     Ok(())
 }
 

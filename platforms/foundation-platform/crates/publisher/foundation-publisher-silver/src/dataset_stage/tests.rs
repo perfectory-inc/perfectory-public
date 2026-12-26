@@ -107,6 +107,7 @@ fn a_lookup_is_refused_without_a_key_the_parcels_rows_hold_or_under_a_taken_name
     let files = [
         ("document.sql", "SELECT 1"),
         ("legal_dongs.sql", "SELECT 1"),
+        ("road_addresses.sql", "SELECT 1"),
         ("zone_anchors.sql", "SELECT 1"),
     ];
     for (from, to) in [

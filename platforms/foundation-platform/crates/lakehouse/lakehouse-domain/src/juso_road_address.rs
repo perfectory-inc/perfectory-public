@@ -1,6 +1,7 @@
-//! The road addresses of juso.go.kr: one row per address, with the parcel its lot number names. The
-//! rows start from the 주소정보 전자지도 base (`TL_SPBD_BULD`, its road name from `TL_SPRD_MANAGE` of the
-//! same 시도) and follow the daily changes of 도로명주소 한글 (`TH_SGCO_RNADR_MST`). The official source of 도로명주소 to parcel: search reads it for a road and a building number.
+//! 도로명주소 한글 of juso.go.kr, a month's national file and the daily changes after it: one row per road address with
+//! its 대표지번 (`rnaddrkor_*`, `TH_SGCO_RNADR_MST`), and one row per 관련지번, a further lot of an address
+//! (`jibun_rnaddrkor_*`, `TH_SGCO_RNADR_LNBR`). The official source of 도로명주소 to parcel: search reads it for a road
+//! and a building number.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -17,19 +18,17 @@ const fn column(name: &'static str, logical_type: &'static str, required: bool) 
 }
 
 const SILVER_JUSO_ROAD_ADDRESS_COLUMNS: &[LakehouseColumn] = &[
-    // `SIG_CD` `EMD_CD` `LI_CD`, the 산 digit (`MNTN_YN` 0 → 1, 1 → 2) and the lot number `LNBR_MNNM`
-    // `LNBR_SLNO`, each four digits: the parcel the address stands on, as its source wrote it.
+    // The 법정동 code, the 산 digit (0 → 1, 1 → 2) and the lot number, 본번 and 부번 in four digits each: the parcel the
+    // address stands on, as its source wrote it.
     column("pnu", "string", true),
-    // 도로명관리번호, 26 digits: `SIG_CD` `EMD_CD` `RN_CD` `BULD_SE_CD`, then `BULD_MNNM` and `BULD_SLNO` in five
-    // digits each. The base writes no such number, but its parts; the daily changes write it. The buildings of an
-    // address (10,684,580 of 6,414,625, the 202610 base) all name one lot.
+    // 도로명관리번호, 26 digits: the 시군구 (5) and 읍면동 (3) codes, the road's code (7), 지하 (1), and the building's 본번
+    // and 부번 in five digits each.
     column("road_address_management_no", "string", true),
     column("sigungu_code", "string", true),
-    // `RN_CD`: the road's 7-digit code within its 시군구.
+    // The road's 7-digit code within its 시군구.
     column("road_code", "string", true),
-    // `RN` of the road section with the building's `SIG_CD` and `RN_CD`.
     column("road_name", "string", true),
-    // `BULD_SE_CD` 1: the address is 지하 (`가나대로 지하 12`).
+    // The address is 지하 (`가나대로 지하 12`).
     column("underground", "boolean", true),
     column("building_main_no", "int", true),
     column("building_sub_no", "int", true),
@@ -71,4 +70,31 @@ pub const SILVER_JUSO_ROAD_ADDRESS: LakehouseTableContract = LakehouseTableContr
         // The 이동사유 of the change that first named the address.
         object_suffix_separator: Some("#"),
     },
+};
+
+const SILVER_JUSO_RELATED_LOT_COLUMNS: &[LakehouseColumn] = &[
+    // The further lot, written as an address's `pnu` is.
+    column("pnu", "string", true),
+    column("road_address_management_no", "string", true),
+    column("sigungu_code", "string", true),
+    column("source_record_id", "string", true),
+    column("source_snapshot_id", "string", true),
+    column("ingested_at_utc", "timestamp", true),
+    // `removed` on a removal marker; null on every row the source holds.
+    column("row_state", "string", false),
+];
+
+/// Every further lot of a road address; its first lot is the address's own (`silver.juso_road_address`).
+pub const SILVER_JUSO_RELATED_LOT: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("silver.juso_related_lot"),
+    row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
+        key: &["road_address_management_no", "pnu"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
+        removal_column: Some("row_state"),
+        not_content: &[],
+        keep_ties: false,
+    }),
+    columns: SILVER_JUSO_RELATED_LOT_COLUMNS,
+    quality_gates: &["pnu_not_null", "road_address_management_no_not_null"],
+    ..SILVER_JUSO_ROAD_ADDRESS
 };
