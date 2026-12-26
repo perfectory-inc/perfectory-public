@@ -290,7 +290,9 @@ locals {
   load           = local.contract.checks.load
   load_scenarios = jsondecode(file("${path.module}/../../config/load-test.contract.json")).scenarios
   load_instances = { for name, scenario in local.load_scenarios : name => scenario.instances }
-  load_via_nat   = sort([for name, scenario in local.load_scenarios : name if lookup(scenario, "egress", "public") == "nat"])
+  # A scenario's own size, or the check's.
+  load_sizes   = { for name, scenario in local.load_scenarios : name => lookup(scenario, "size", local.contract.checks.names[local.contract.checks.load.name]) }
+  load_via_nat = sort([for name, scenario in local.load_scenarios : name if lookup(scenario, "egress", "public") == "nat"])
 }
 
 # What a load test leaves beside its log lines (checks.load.results): kept expire_days, then gone. No bucket policy (the
@@ -584,6 +586,8 @@ resource "aws_sfn_state_machine" "check" {
                   }
                 }
                 Overrides = {
+                  Cpu    = "{% $string($lookup(${jsonencode(local.load_sizes)}, $parse($states.input.args).scenario).cpu) %}"
+                  Memory = "{% $string($lookup(${jsonencode(local.load_sizes)}, $parse($states.input.args).scenario).memory) %}"
                   ContainerOverrides = [{
                     Name    = local.contract.checks.container
                     Command = "{% ['${local.contract.checks.load.name}', $string($merge([$parse($states.input.args), {'instance': $states.input.instance, 'instances': $states.input.instances, 'start_at': $states.input.start_at, 'run': $states.input.run}]))] %}"

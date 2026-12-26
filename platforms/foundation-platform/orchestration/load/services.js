@@ -19,7 +19,7 @@ import encoding from "k6/encoding";
 import exec from "k6/execution";
 import http from "k6/http";
 import { Counter, Rate, Trend } from "k6/metrics";
-import { group } from "k6";
+import { group, sleep } from "k6";
 import { stageEnds as endsOf, stageNow } from "./stages.js";
 
 const load = JSON.parse(open("../../config/load-test.contract.json"));
@@ -45,10 +45,13 @@ const gongzzang = JSON.parse(__ENV.GONGZZANG_LOAD || "null");
 // Every site request: the site's Access service token (Cloudflare Access's service token headers) and its load token.
 const siteHeaders = gongzzang === null ? {} : { "CF-Access-Client-Id": gongzzang.access.client_id, "CF-Access-Client-Secret": gongzzang.access.client_secret };
 const siteToken = JSON.parse(__ENV.LOAD_TOKENS || "{}").gongzzang_app;
-if (siteToken) siteHeaders[connections.visitor_rate_limit.load_token_header] = siteToken;
+// The screens' flow stands under the site's limits as its members do.
+if (siteToken && scenario.flow !== "gongzzang_stream") siteHeaders[connections.visitor_rate_limit.load_token_header] = siteToken;
 
 // One grey pixel, the same file each run: the photo store keeps one under its bytes' key.
 const PHOTO = encoding.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==");
+// What a member is signed in with, whichever flow signs them in.
+const signedIn = load.flows.gongzzang_member;
 const STANDING = "/api/platform/v1/me/standing";
 // A business nobody represents.
 const NO_BUSINESS = "00000000-0000-7000-8000-000000000000";
@@ -61,6 +64,10 @@ const stageEnds = endsOf(scenario);
 const stepOk = new Rate("step_ok");
 const vusActive = new Trend("vus_active");
 const looksStarted = new Counter("looks_started");
+const streamRefused = new Rate("stream_refused");
+const streamCut = new Rate("stream_cut");
+// From a screen's connecting to its reads answered.
+const caughtUp = new Trend("caught_up_ms");
 
 // The SLO and the abort, from the contract alone; per stage, each request kind's latency and failures and each step's
 // wall time, so the summary reads stage by stage (k6 sums a tag only for a sub-metric a threshold declares).
@@ -69,7 +76,18 @@ const thresholds = {
   ["http_req_duration{kind:" + kind + "}"]: ["p(95)<" + slo.p95_ms, "p(99)<" + slo.p99_ms],
   ["http_req_failed{kind:" + kind + "}"]: ["rate<" + load.slo.error_rate],
 };
+if (scenario.flow === "gongzzang_stream") {
+  const stop = { abortOnFail: true, delayAbortEval: flow.abort_after };
+  thresholds.stream_refused = [Object.assign({ threshold: "rate<" + flow.refused_rate }, stop)];
+  thresholds.stream_cut = ["rate<" + flow.cut_rate, Object.assign({ threshold: "rate<" + flow.abort_cut_rate }, stop)];
+  thresholds["http_req_duration{kind:" + kind + "}"].push(Object.assign({ threshold: "p(95)<" + flow.abort_p95_ms }, stop));
+}
 for (const [stage] of stageEnds.entries()) {
+  if (scenario.flow === "gongzzang_stream") {
+    thresholds["stream_refused{stage:" + stage + "}"] = ["rate>=0"];
+    thresholds["stream_cut{stage:" + stage + "}"] = ["rate>=0"];
+    thresholds["caught_up_ms{stage:" + stage + "}"] = ["max>=0"];
+  }
   thresholds["http_req_duration{kind:" + kind + ",stage:" + stage + "}"] = ["max>=0"];
   thresholds["http_req_failed{kind:" + kind + ",stage:" + stage + "}"] = ["rate>=0"];
   for (const name of Object.values(flow.steps)) {
@@ -81,10 +99,12 @@ for (const [stage] of stageEnds.entries()) {
 }
 
 const shape = Object.assign({}, scenario, { exec: scenario.flow });
-for (const own of ["round", "instances", "flow", "budget_requests", "egress"]) delete shape[own];
+for (const own of ["round", "instances", "flow", "budget_requests", "size", "beside", "egress"]) delete shape[own];
+const scenarios = { [SCENARIO]: shape };
+if (scenario.beside) scenarios.beside = Object.assign({ exec: "beside_the_talk" }, scenario.beside);
 
 export const options = {
-  scenarios: { [SCENARIO]: shape },
+  scenarios,
   thresholds,
   setupTimeout: "5m",
   summaryTrendStats: ["avg", "min", "med", "p(90)", "p(95)", "p(99)", "max"],
@@ -178,8 +198,7 @@ export function setup() {
   if (scenario.flow === "login_page" && !(signIn && signIn.issuer && signIn.client_id && signIn.redirect_uri)) throw new Error("SIGN_IN_APP names no app");
   if (scenario.flow === "gongzzang_member") {
     if (!(gongzzang && gongzzang.members.length > 0)) throw new Error("GONGZZANG_LOAD names no load member");
-    const terms = read(api + "/v1/terms", apiHeaders, "setup terms");
-    const answers = terms.filter((each) => flow.required_terms.indexOf(each.kind) >= 0).map((each) => ({ terms_id: each.terms_id, given: true }));
+    const answers = requiredTerms();
     // One member signs in and out first, so the sign-ins the looks use hold that member's second.
     const [first] = gongzzang.members;
     signOutMember(signInMember(first, answers));
@@ -187,8 +206,20 @@ export function setup() {
     listAsMember(data.sessions[0]);
     talkAsMember(data.sessions[0]);
   }
+  if (scenario.flow === "gongzzang_stream") {
+    if (!(gongzzang && gongzzang.members.length > 0)) throw new Error("GONGZZANG_LOAD names no load member");
+    const answers = requiredTerms();
+    data.sessions = gongzzang.members.map((member) => signInMember(member, answers));
+    hearsAtOnce(data.sessions[0]);
+  }
   data.started_ms = Date.now();
   return data;
+}
+
+// The answers to the current terms every member must have given.
+function requiredTerms() {
+  const terms = read(api + "/v1/terms", apiHeaders, "setup terms");
+  return terms.filter((each) => signedIn.required_terms.indexOf(each.kind) >= 0).map((each) => ({ terms_id: each.terms_id, given: true }));
 }
 
 // One setup request of the sign-in, its body read: a redirect is an answer here.
@@ -219,7 +250,7 @@ function signInMember(member, answers) {
   // The site asks this first of whoever signs in, and at that first look a load member becomes a member.
   signInStep("GET", gongzzang.site + STANDING, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup standing");
   for (const answer of answers) signInStep("POST", gongzzang.site + "/api/platform/v1/me/consents", JSON.stringify(answer), answered, jar, "setup consent");
-  const list = signInStep("GET", gongzzang.site + flow.member_list, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup member list");
+  const list = signInStep("GET", gongzzang.site + signedIn.member_list, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup member list");
   if (!(JSON.parse(list.body).items.length > 0)) throw new Error("a signed-in member's list holds no listing");
   return cookies;
 }
@@ -366,12 +397,52 @@ export function gongzzang_member(data) {
   step(flow.steps.reads, [request(gongzzang.site + flow.member_read, Object.assign({}, headers, { Accept: "application/json" }), "member read")]);
 }
 
+function asMember(data) {
+  return Object.assign({ Accept: "application/json", Cookie: data.sessions[exec.vu.idInTest % data.sessions.length] }, siteHeaders);
+}
+
+function openStream(headers, timeout) {
+  return ["GET", gongzzang.site + flow.member_stream, null, {
+    headers: Object.assign({}, headers, { Accept: "text/event-stream" }),
+    tags: { kind: "stream", name: "conversation stream" }, responseType: "text", redirects: 0, timeout, responseCallback: http.expectedStatuses(200),
+  }];
+}
+
+// One stream given up after first_look, whose status is then none: what had come by then came as it was sent.
+function hearsAtOnce(cookies) {
+  const [method, url, body, params] = openStream(Object.assign({ Cookie: cookies }, siteHeaders), flow.first_look);
+  const heard = http.request(method, url, body, Object.assign(params, { tags: { kind: "setup", name: "setup first news" }, responseCallback: null }));
+  if (!/^event: ?again$/m.test(heard.body || "") || !/^:/m.test(heard.body)) throw new Error("the stream's first news and sign of life did not come within " + flow.first_look + " (" + (heard.status || heard.error_code) + ")");
+}
+
+// One screen's connection: the stream, and what the screen reads each time it connects.
+export function gongzzang_stream(data) {
+  begin();
+  const headers = asMember(data);
+  const talks = gongzzang.site + signedIn.member_talks;
+  const [heard, ...reads] = http.batch([
+    openStream(headers, flow.stream_timeout), request(talks, headers, "conversations"), request(talks + "/" + NO_TALK, headers, "conversation"),
+  ]);
+  caughtUp.add(Math.max(...reads.map(({ timings }) => timings.blocked + timings.connecting + timings.tls_handshaking + timings.duration)));
+  const refused = heard.status === 429;
+  streamRefused.add(refused);
+  if (!refused) streamCut.add(heard.status !== 200 || heard.timings.duration < flow.whole_seconds * 1000);
+  // A refused screen reads now and then instead (EventSource does not try again); an ended stream is opened again.
+  sleep(refused ? flow.stream_seconds : flow.again_after_seconds);
+}
+
+export function beside_the_talk(data) {
+  begin();
+  const headers = asMember(data);
+  step(flow.steps.beside, flow.member_reads.map((path) => request(gongzzang.site + path, headers, path)));
+}
+
 export function handleSummary(data) {
   const metrics = {};
   let held = true;
   for (const [name, metric] of Object.entries(data.metrics)) {
     metrics[name] = { type: metric.type, values: metric.values, thresholds: metric.thresholds };
-    if (name.startsWith("http_req_") && metric.thresholds) {
+    if (/^(http_req|stream)_/.test(name) && metric.thresholds) {
       for (const verdict of Object.values(metric.thresholds)) held = held && verdict.ok;
     }
   }

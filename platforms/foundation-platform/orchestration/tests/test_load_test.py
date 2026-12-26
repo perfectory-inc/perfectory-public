@@ -31,7 +31,15 @@ def seconds(text):
 
 
 def planned_iterations(scenario):
-    """The iterations an arrival-rate scenario starts: its rate over its time (k6 ramps linearly within a stage)."""
+    """The iterations a scenario starts: an arrival rate over its time (k6 ramps linearly within a stage), or the most a
+    screen's opens anew, at once and each time its stream ends; and those of the scenario beside it."""
+    if scenario["executor"] == "ramping-vus":
+        screens, total = scenario["startVUs"], float(scenario["startVUs"])
+        lasts = LOAD["flows"][scenario["flow"]]["stream_seconds"]
+        for stage in scenario["stages"]:
+            total += max(0, stage["target"] - screens) + max(screens, stage["target"]) * seconds(stage["duration"]) / lasts
+            screens = stage["target"]
+        return total + (planned_iterations(scenario["beside"]) if "beside" in scenario else 0)
     unit = seconds(scenario["timeUnit"])
     if scenario["executor"] == "constant-arrival-rate":
         return scenario["rate"] * seconds(scenario["duration"]) / unit
@@ -65,13 +73,13 @@ class ThePlanFitsTheCap(unittest.TestCase):
             self.assertGreaterEqual(scenario["instances"], 1, name)
         # Each round's scenarios within that round's request budget (round 1 the cost block, the others cost_round_N).
         rounds = {scenario.get("round", 1) for scenario in LOAD["scenarios"].values()}
-        self.assertEqual(rounds, {1, 2, 3})
+        self.assertEqual(rounds, {1, 2, 3, 4})
         for round_number in rounds:
             budgets = sum(scenario["budget_requests"] for scenario in LOAD["scenarios"].values() if scenario.get("round", 1) == round_number)
             self.assertLessEqual(budgets, cost_of(round_number)["request_budget"], round_number)
 
     def test_the_worst_case_with_no_free_tier_fits_the_cap(self):
-        for round_number in (1, 2, 3):
+        for round_number in (1, 2, 3, 4):
             cost = cost_of(round_number)
             worst = cost["request_budget"] / 1_000_000 * cost["worst_case_usd_per_million_requests"] + cost["aws_usd_estimate"]
             self.assertLessEqual(worst, cost["cap_usd"], round_number)
@@ -162,7 +170,7 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
 
     def test_the_signed_in_gongzzang_flow_signs_in_each_load_member_and_answers_the_required_terms(self):
         gongzzang = LOAD["flows"]["gongzzang_member"]
-        members = PLATFORM_CONTRACT["identity"]["synthetic_members"]["load"]["count"]
+        members = gongzzang["members"]
         # The start, the authorize, the form, the callback, the standing and the list, and one consent for each required kind.
         self.assertEqual(gongzzang["setup_sign_in_requests"], 6 + len(gongzzang["required_terms"]))
         # The first member signs in twice, with a sign-out between.
@@ -177,6 +185,28 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         self.assertTrue(set(gongzzang["required_terms"]) < set(kinds))
         self.assertIn("GONGZZANG_LOAD", SCRIPTS["services.js"])
         self.assertIn(gongzzang["service"], LOAD["watch"]["services"])
+
+    def test_the_screens_flow_holds_no_more_streams_a_member_than_the_service_opens_for_one_and_stands_under_the_site_s_limits(self):
+        flow, signed_in = LOAD["flows"]["gongzzang_stream"], LOAD["flows"]["gongzzang_member"]
+        made = PLATFORM_CONTRACT["identity"]["synthetic_members"]["load"]["count"]
+        self.assertLessEqual(max(flow["members"], signed_in["members"]), made)
+        # The terms, each member's sign-in and the first look at the stream.
+        self.assertEqual(flow["setup_requests"], 1 + signed_in["setup_sign_in_requests"] * flow["members"] + 1)
+        # The stream and the two reads of a screen that connects.
+        self.assertEqual((flow["max_requests_per_iteration"], len(flow["member_reads"])), (3, 3))
+        live = (PLATFORM / "services" / "foundation-member-api" / "src" / "live.rs").read_text(encoding="utf-8")
+        by_one = int(re.search(r"OPEN_BY_ONE: usize = (\d+);", live)[1])
+        self.assertIn(f"LASTS: Duration = Duration::from_secs({flow['stream_seconds']});", live)
+        self.assertLess(flow["whole_seconds"], flow["stream_seconds"])
+        self.assertLess(flow["stream_seconds"], seconds(flow["stream_timeout"]))
+        for name, scenario in LOAD["scenarios"].items():
+            if scenario["flow"] == "gongzzang_stream":
+                # A virtual user's member is its number's: the ones beside may take any numbers among the screens'.
+                users = max(stage["target"] for stage in scenario["stages"]) + scenario.get("beside", {}).get("maxVUs", 0)
+                self.assertLessEqual(math.ceil(users / flow["members"]), by_one, name)
+                if "beside" in scenario:
+                    self.assertEqual(seconds(scenario["beside"]["duration"]), sum(seconds(stage["duration"]) for stage in scenario["stages"]), name)
+        self.assertIn('if (siteToken && scenario.flow !== "gongzzang_stream")', SCRIPTS["services.js"])
 
     def test_the_slo_names_each_kind_the_flows_ask(self):
         self.assertEqual({kind for kind, slo in LOAD["slo"]["kinds"].items() if "script" not in slo}, {"tile", "panel"})

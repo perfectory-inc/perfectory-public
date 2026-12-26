@@ -203,6 +203,7 @@
       "service": "gongzzang_app",
       "kind": "gongzzang",
       "app_from": "gongzzang_app.client_result",
+      "members": 10,
       "member_page": "/me",
       "member_read": "/api/platform/v1/me/notifications",
       "member_list": "/api/platform/v1/listings?page_size=1",
@@ -226,7 +227,37 @@
         "page": "gongzzang member page",
         "reads": "gongzzang member reads"
       },
-      "reason": "Round 3 (coordinator 2026-12-21): the Gongzzang site signed in, as a member walks it. The setup signs each load member (aws-platform identity.synthetic_members.load, made in code alone) in as a member signs in: the site's own sign-in start (its state cookie), the issuer's authorize, the site's login form with the member's name and password (the member service checks them), and the site's callback, which sets the session cookie (setup_sign_in_requests each); then asks the member's standing, the first look that makes a load member a member, then consents to the current terms of the required kinds (required_terms), one request a kind as the site sends them (one read of the terms through the API edge for all), and reads the listings as that member (member_list), which must hold one: on 2026-12-22 every signed-in member's token was refused and the site showed no listing while every health check passed. The first member then lists as far as a load member can (setup_listing_requests): one photo put in the store and confirmed, the same file each run, and one new listing, which must be refused because the member has no seat in the business (new_listing_refusal, the answer's code; no load member has one), so the way from the site through the listing service to the member service is walked and no listing is written. The first member then reads what talking to another member stands on (setup_talk_requests), as nobody is written to: the words they keep to send again are kept, the same words each run, and read back (member_saved_replies), their conversations are listed and searched (member_talks), and a conversation nobody has answers 404. Before those sign-ins the first member signs in and out once more (setup_sign_out_requests): the site's sign-out ends the issuer's session too, which then sends the browser back to the site, and the cookie as it was opens the member's standing at the site's relay before and is answered 401 after. gongzzang_smoke is that setup and a few looks; gongzzang_long keeps those sessions for eight minutes at one look in two seconds, past the access token's five minutes, so a session that is not renewed answers 401 to member_read. Every site request carries the site's Access service token (gongzzang_app.load_access_secret: the site is behind Access until launch) and the site's load token (checks.load.load_tokens.gongzzang_app), so neither Access nor a rate limit counts the run. A look is the member's own page (member_page, rendered on the server: the member service's id read, the terms and the API) and one read through the site's relay (member_read), with one member's session per virtual user."
+      "reason": "Round 3 (coordinator 2026-12-21): the Gongzzang site signed in, as a member walks it. The setup signs the first `members` load members (aws-platform identity.synthetic_members.load, made in code alone; a deploy ends with this setup, so it signs in no more than it needs) in as a member signs in: the site's own sign-in start (its state cookie), the issuer's authorize, the site's login form with the member's name and password (the member service checks them), and the site's callback, which sets the session cookie (setup_sign_in_requests each); then asks the member's standing, the first look that makes a load member a member, then consents to the current terms of the required kinds (required_terms), one request a kind as the site sends them (one read of the terms through the API edge for all), and reads the listings as that member (member_list), which must hold one: on 2026-12-22 every signed-in member's token was refused and the site showed no listing while every health check passed. The first member then lists as far as a load member can (setup_listing_requests): one photo put in the store and confirmed, the same file each run, and one new listing, which must be refused because the member has no seat in the business (new_listing_refusal, the answer's code; no load member has one), so the way from the site through the listing service to the member service is walked and no listing is written. The first member then reads what talking to another member stands on (setup_talk_requests), as nobody is written to: the words they keep to send again are kept, the same words each run, and read back (member_saved_replies), their conversations are listed and searched (member_talks), and a conversation nobody has answers 404. Before those sign-ins the first member signs in and out once more (setup_sign_out_requests): the site's sign-out ends the issuer's session too, which then sends the browser back to the site, and the cookie as it was opens the member's standing at the site's relay before and is answered 401 after. gongzzang_smoke is that setup and a few looks; gongzzang_long keeps those sessions for eight minutes at one look in two seconds, past the access token's five minutes, so a session that is not renewed answers 401 to member_read. Every site request carries the site's Access service token (gongzzang_app.load_access_secret: the site is behind Access until launch) and the site's load token (checks.load.load_tokens.gongzzang_app), so neither Access nor a rate limit counts the run. A look is the member's own page (member_page, rendered on the server: the member service's id read, the terms and the API) and one read through the site's relay (member_read), with one member's session per virtual user."
+    },
+    "gongzzang_stream": {
+      "script": "services.js",
+      "service": "gongzzang_app",
+      "kind": "gongzzang_talk",
+      "app_from": "gongzzang_app.client_result",
+      "members": 30,
+      "member_stream": "/api/platform/v1/me/stream",
+      "member_reads": [
+        "/api/platform/v1/me/standing",
+        "/api/platform/v1/me/notifications",
+        "/api/platform/v1/me/conversations"
+      ],
+      "first_look": "20s",
+      "stream_timeout": "330s",
+      "stream_seconds": 300,
+      "whole_seconds": 295,
+      "again_after_seconds": 3,
+      "refused_rate": 0.01,
+      "cut_rate": 0.01,
+      "abort_cut_rate": 0.05,
+      "abort_p95_ms": 1000,
+      "abort_after": "60s",
+      "setup_requests": 242,
+      "max_requests_per_iteration": 3,
+      "mean_requests_per_iteration": 3,
+      "steps": {
+        "beside": "gongzzang reads beside the talk"
+      },
+      "reason": "Round 4: the conversations open on many screens at once, through the site and the edge in front of it. A virtual user is one screen: it opens the stream that tells it a conversation changed (member_stream), reads its conversations and one conversation as a screen does each time it connects, holds the stream until the member service ends it (stream_seconds) and opens the next after again_after_seconds. k6 hands over an answer when it ends, so the setup first opens one for first_look and gives it up: what had come by then must hold the first news and a sign of life, or something in front holds the stream back and no screen is opened. A stream shorter than whole_seconds was cut. `beside` is a scenario of other members' reads (member_reads, together) while the screens are open: its answers are the kind's SLO. The site's load token is not sent: the site counts a signed-in member by the member, not by the address, so the run stands under the same limits as everyone (a member has `members` in the run's screens, under the 20 the member service lets one person open). Nobody is written to, so how soon news arrives is not measured here: it is in CI."
     }
   },
   "slo": {
@@ -306,6 +337,15 @@
         "p99_ms": 3000,
         "expected_statuses": [
           200
+        ]
+      },
+      "gongzzang_talk": {
+        "script": "services.js",
+        "p95_ms": 300,
+        "p99_ms": 1000,
+        "expected_statuses": [
+          200,
+          404
         ]
       }
     },
@@ -994,9 +1034,109 @@
           "duration": "60s"
         }
       ]
+    },
+    "gongzzang_stream_one": {
+      "round": 4,
+      "instances": 1,
+      "flow": "gongzzang_stream",
+      "size": {
+        "cpu": 1024,
+        "memory": 8192
+      },
+      "budget_requests": 260,
+      "executor": "ramping-vus",
+      "startVUs": 1,
+      "gracefulRampDown": "0s",
+      "gracefulStop": "0s",
+      "stages": [
+        {
+          "target": 1,
+          "duration": "360s"
+        }
+      ]
+    },
+    "gongzzang_stream_steps": {
+      "round": 4,
+      "instances": 1,
+      "flow": "gongzzang_stream",
+      "size": {
+        "cpu": 1024,
+        "memory": 8192
+      },
+      "budget_requests": 3000,
+      "executor": "ramping-vus",
+      "startVUs": 0,
+      "gracefulRampDown": "0s",
+      "gracefulStop": "0s",
+      "stages": [
+        {
+          "target": 100,
+          "duration": "60s"
+        },
+        {
+          "target": 100,
+          "duration": "360s"
+        },
+        {
+          "target": 300,
+          "duration": "60s"
+        },
+        {
+          "target": 300,
+          "duration": "360s"
+        }
+      ]
+    },
+    "gongzzang_stream_full": {
+      "round": 4,
+      "instances": 1,
+      "flow": "gongzzang_stream",
+      "size": {
+        "cpu": 1024,
+        "memory": 8192
+      },
+      "budget_requests": 16000,
+      "executor": "ramping-vus",
+      "startVUs": 0,
+      "gracefulRampDown": "0s",
+      "gracefulStop": "0s",
+      "stages": [
+        {
+          "target": 500,
+          "duration": "60s"
+        },
+        {
+          "target": 500,
+          "duration": "660s"
+        },
+        {
+          "target": 0,
+          "duration": "5s"
+        },
+        {
+          "target": 0,
+          "duration": "30s"
+        },
+        {
+          "target": 500,
+          "duration": "5s"
+        },
+        {
+          "target": 500,
+          "duration": "360s"
+        }
+      ],
+      "beside": {
+        "executor": "constant-arrival-rate",
+        "rate": 2,
+        "timeUnit": "1s",
+        "duration": "1120s",
+        "preAllocatedVUs": 10,
+        "maxVUs": 20
+      }
     }
   },
-  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay. spread_cold is the packs' cold read on keys over every 시도 and lane: one instance, three looks a second for five minutes. Round 2 (round 2; config/aws-platform scaling cpu_target_reason): one step ramp a service, the listing API, the data API and the Lakekeeper catalog, each looks a second doubling from 5 to 160 every 70 s (10 s up, a minute held). Each step is shorter than target tracking's scale-out (three one-minute points over target, then a task's start), so a step's service CPU is the running tasks' own; the stage where the kind's SLO first fails is the break, the stage before it is C, and the next doubling's CPU rise is the headroom. The runner prints each stage's window; the service's CPU and running task count over those windows come from metric-stats after the run, and a stage where the count grew is not read. identity_steps is the login's step ramp (slice B), as the other services'; its egress nat sends it out through the NAT instance's fixed address (aws-platform network.egress.address) instead of a public address of its own, so the issuer's login rate limit can exempt that address for the run (aws-platform identity.rate_limit_reason): a token grant's answer is about 1 KB, some 30 MB over the ramp, nothing beside the NAT's baseline.",
+  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay. spread_cold is the packs' cold read on keys over every 시도 and lane: one instance, three looks a second for five minutes. Round 2 (round 2; config/aws-platform scaling cpu_target_reason): one step ramp a service, the listing API, the data API and the Lakekeeper catalog, each looks a second doubling from 5 to 160 every 70 s (10 s up, a minute held). Each step is shorter than target tracking's scale-out (three one-minute points over target, then a task's start), so a step's service CPU is the running tasks' own; the stage where the kind's SLO first fails is the break, the stage before it is C, and the next doubling's CPU rise is the headroom. The runner prints each stage's window; the service's CPU and running task count over those windows come from metric-stats after the run, and a stage where the count grew is not read. identity_steps is the login's step ramp (slice B), as the other services'; its egress nat sends it out through the NAT instance's fixed address (aws-platform network.egress.address) instead of a public address of its own, so the issuer's login rate limit can exempt that address for the run (aws-platform identity.rate_limit_reason): a token grant's answer is about 1 KB, some 30 MB over the ramp, nothing beside the NAT's baseline. Round 4 opens the conversations' streams on screens: one, then 100 and 300, then 500, which all go and come back within 5 s as they do when the site restarts, with other members' reads beside them. Each is its own run, so the services' memory after one is read before the next. size is the load task's for that scenario alone: a screen waits, so it needs memory and little CPU.",
   "cost": {
     "cap_usd": 10,
     "request_budget": 1900000,
@@ -1069,5 +1209,12 @@
     "worst_case_usd_per_million_requests": 1.5,
     "aws_usd_estimate": 1.0,
     "reason": "Round 3, run with rounds 1 and 2 at one start after the freeze (orca-coord load-test-launch-plan.md: 25 USD worst for the three, 3 to 5 expected). request_budget is the most round 3's scenarios together may send. Its worst case per million requests, as round 2's: the API edge Worker's requests and CPU 0.40 and the answers' transfer out, written 1.5 (the login's go through the NAT instance, which bills no GB). The AWS part: the load task's hour and the services' scale-out while a step holds them over their target, about 1 USD. Computed, not measured."
+  },
+  "cost_round_4": {
+    "cap_usd": 0.12,
+    "request_budget": 19260,
+    "worst_case_usd_per_million_requests": 1.5,
+    "aws_usd_estimate": 0.08,
+    "reason": "The load task's hour, 1 vCPU and 8 GB ARM in Seoul with its public address: about 0.075 USD for the three runs' 58 minutes. The requests as round 3's. Computed, not measured."
   }
 }
