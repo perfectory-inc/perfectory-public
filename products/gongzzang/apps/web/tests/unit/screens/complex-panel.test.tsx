@@ -205,7 +205,7 @@ describe("the listings in a complex", () => {
       if (url.includes("/listings/count"))
         return Response.json({ count, more: false, locked_count: 0 });
       if (url.includes("/listings")) return Response.json({ items, next_page_token: null });
-      return Response.json({ regions: [], years: [], recent: [] });
+      return Response.json({ regions: [], years: [], deals: [] });
     });
     vi.stubGlobal("fetch", asked);
     return () => asked.mock.calls.map(([address]) => decodeURIComponent(String(address)));
@@ -245,14 +245,15 @@ describe("what factories near a complex sold for", () => {
 
   it("asks for every part of the complex, and says whose deals they are", async () => {
     const asked = answer({
+      kind: "factory",
       regions: [region, { legal_dong_code: "9999900502", name: "나상동" }],
       years: [2096, 2097, 2098, 2099].map((year) => ({
         year,
         deal_count: 9,
-        land_deal_count: 9,
-        land_price_per_m2_10k_krw: 100 * (year - 2095),
+        land_price: { deal_count: 9, median_10k_krw_per_m2: 100 * (year - 2095) },
+        building_price: { deal_count: 0 },
       })),
-      recent: [
+      deals: [
         {
           legal_dong_code: "9999900501",
           deal_date: "2099-03-02",
@@ -265,7 +266,9 @@ describe("what factories near a complex sold for", () => {
       ],
     });
     show(complexInfo({ part_complex_ids: ["part-2"] }));
-    expect(await screen.findByText("단지 밖 거래도 들어 있어요.")).toBeVisible();
+    expect(
+      await screen.findByText("단지가 걸친 동의 거래예요. 단지 밖 거래도 들어 있어요."),
+    ).toBeVisible();
     const deals = within(part("가상동·나상동 공장 실거래"));
     expect(asked.mock.calls[0]?.[0].searchParams.get("complex_ids")).toBe(`${COMPLEX_ID},part-2`);
     expect(deals.getByText("1,322만원")).toBeVisible();
@@ -288,25 +291,36 @@ describe("what factories near a complex sold for", () => {
     const names = ["가상동", "나상동", "다상동", "라상동"];
     answer({
       regions: names.map((name, at) => ({ legal_dong_code: `999990050${at + 1}`, name })),
-      years: [{ year: 2099, deal_count: 1, land_deal_count: 0 }],
-      recent: [],
+      years: [
+        {
+          year: 2099,
+          deal_count: 1,
+          land_price: { deal_count: 0 },
+          building_price: { deal_count: 1 },
+        },
+      ],
+      regions_partial: true,
+      deals: [],
     });
     show(complexInfo());
     expect(await screen.findByText("가상동 등 4개 동 공장 실거래")).toBeVisible();
+    expect(
+      screen.getByText("단지가 걸친 곳 가운데 동을 확인하지 못한 곳이 더 있어요."),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "동 이름 모두 보기" }));
     expect(screen.getByText(names.join(" · "))).toBeVisible();
   });
 
   it("tells a complex whose 동 is not known from one where nothing sold", async () => {
-    answer({ regions: [], years: [], recent: [] });
+    answer({ regions: [], years: [], deals: [] });
     show(complexInfo());
     expect(await screen.findByText("이 단지가 있는 동을 아직 확인하지 못했어요")).toBeVisible();
   });
 
   it("says nothing sold only where the 동 is known", async () => {
-    answer({ regions: [region], years: [], recent: [] });
+    answer({ regions: [region], years: [], deals: [] });
     show(complexInfo());
-    expect(await screen.findByText("신고된 공장 거래가 없어요")).toBeVisible();
+    expect(await screen.findByText("신고된 공장이나 창고 거래가 없어요")).toBeVisible();
   });
 });
 

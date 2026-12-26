@@ -54,6 +54,8 @@ const PANELS = {
 
 type Fetcher = (url: string) => Promise<Response>;
 const MISSING: Fetcher = async () => new Response(null, { status: 404 });
+/** A 법정동 where nothing sold: what a test that says nothing of the deals is answered. */
+const NOTHING_SOLD = { regions: [], years: [], zones: { groups: [] }, deals: [] };
 
 /**
  * One panel, open on `id`, with each fact of the parcel already answered: with `answers[<fact>]`, else with nothing. A fact answered
@@ -66,9 +68,13 @@ export function renderFound(
   { data = parcel(), fetcher = MISSING }: { data?: ParcelDocument; fetcher?: Fetcher } = {},
 ): void {
   const One = PANELS[panel];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL) =>
-    fetcher(String(input instanceof Request ? input.url : input)),
-  );
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const answer = await fetcher(url);
+    return answer.status === 404 && url.includes("/v1/deals")
+      ? Response.json(NOTHING_SOLD)
+      : answer;
+  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const unknown = Object.keys(answers).filter((id) => !FACTS.some((fact) => fact.id === id));
   if (unknown.length > 0) throw new Error(`the panel has no fact ${unknown.join(", ")}`);

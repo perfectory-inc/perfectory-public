@@ -29,8 +29,10 @@ describe("the parcel panel", () => {
 
   it("says what it could not read by name, and reads that again when asked", async () => {
     let broken = true;
-    renderParcel(parcel(), { courtAuction: undefined, factories: undefined }, async () =>
-      broken ? new Response(null, { status: 503 }) : new Response(null, { status: 404 }),
+    renderParcel(parcel(), { courtAuction: undefined, factories: undefined }, async (url) =>
+      broken && !url.includes("/v1/deals")
+        ? new Response(null, { status: 503 })
+        : new Response(null, { status: 404 }),
     );
     expect(await screen.findByText("경매 · 등록공장")).toBeVisible();
     broken = false;
@@ -39,16 +41,17 @@ describe("the parcel panel", () => {
   });
 
   const TOWN = {
+    kind: "factory",
     regions: [{ legal_dong_code: PNU.slice(0, 10), name: "가람시 새벽면" }],
     regions_partial: false,
     years: [2095, 2096, 2097, 2098].map((year) => ({
       year,
       deal_count: 9,
-      land_deal_count: 9,
-      land_price_per_m2_10k_krw: 50,
-      building_price_per_m2_10k_krw: 100,
+      land_price: { deal_count: 9, median_10k_krw_per_m2: 50 },
+      building_price: { deal_count: 9, median_10k_krw_per_m2: 100 },
     })),
-    recent: [
+    zones: { from: "2096-01-01", to: "2098-12-31", groups: [] },
+    deals: [
       { deal_date: "2097-03-02", deal_amount_10k_krw: 8000, legal_dong_code: PNU.slice(0, 10) },
     ],
   };
@@ -68,7 +71,7 @@ describe("the parcel panel", () => {
 
   it("sets the parcel's own deals on its 법정동's years, by the building and uncompared when they give no land, and opens them all", async () => {
     renderParcel(factory, { realTransaction: own }, async (url) =>
-      url.includes("/v1/factory-deals") ? Response.json(TOWN) : new Response(null, { status: 404 }),
+      url.includes("/v1/deals") ? Response.json(TOWN) : new Response(null, { status: 404 }),
     );
     expect(await screen.findByText("건물 3.3㎡당 346만")).toBeVisible();
     expect(await screen.findByRole("radio", { name: "건물 기준" })).toBeChecked();
@@ -94,7 +97,7 @@ describe("the parcel panel", () => {
       transactionTotal: 4,
     };
     renderParcel(factory, { realTransaction: read }, async (url) =>
-      url.includes("/v1/factory-deals") ? Response.json(TOWN) : new Response(null, { status: 404 }),
+      url.includes("/v1/deals") ? Response.json(TOWN) : new Response(null, { status: 404 }),
     );
     expect(await screen.findByText("이 땅의 거래 2건 · 해제 1건")).toBeVisible();
     expect(screen.getByRole("button", { name: /이 땅일 수도 있는 거래 1건/ })).toBeVisible();
@@ -118,7 +121,7 @@ describe("the parcel panel", () => {
     town.years.splice(1, 1);
     town.years.push({ ...TOWN.years[0], year: 2010 } as (typeof TOWN.years)[number]);
     renderParcel(land, {}, async (url) =>
-      url.includes("/v1/factory-deals") ? Response.json(town) : new Response(null, { status: 404 }),
+      url.includes("/v1/deals") ? Response.json(town) : new Response(null, { status: 404 }),
     );
     expect(await screen.findByText(/공시지가는 땅만의 값이에요/)).toBeVisible();
     press("표로 보기");
@@ -137,7 +140,7 @@ describe("the parcel panel", () => {
   it("says a year without a deal had none, from the first year the deals are open", async () => {
     const town = { ...TOWN, years: TOWN.years.map((one, at) => ({ ...one, year: 2008 + at })) };
     renderParcel(factory, {}, async (url) =>
-      url.includes("/v1/factory-deals") ? Response.json(town) : new Response(null, { status: 404 }),
+      url.includes("/v1/deals") ? Response.json(town) : new Response(null, { status: 404 }),
     );
     fireEvent.click(await screen.findByRole("button", { name: "표로 보기" }));
     const counts = screen
@@ -158,28 +161,105 @@ describe("the parcel panel", () => {
       return new Response(null, { status: 404 });
     });
     expect(screen.getByText("5억 2,300만")).toBeVisible();
-    expect(asked.filter((url) => url.includes("factory-deals"))).toEqual([]);
+    expect(asked.filter((url) => url.includes("/v1/deals"))).toEqual([]);
   });
 
   it("shows a factory's or a warehouse's 법정동 when it has no deal of its own", async () => {
     const asked: string[] = [];
     renderParcel(factory, {}, async (url) => {
       asked.push(url);
-      return url.includes("/v1/factory-deals")
-        ? Response.json(TOWN)
-        : new Response(null, { status: 404 });
+      return url.includes("/v1/deals") ? Response.json(TOWN) : new Response(null, { status: 404 });
     });
     expect(await screen.findByText("8,000만")).toBeVisible();
-    expect(
-      screen.getByText("같은 동의 공장과 창고 거래예요. 이 땅의 거래만은 아니에요."),
-    ).toBeVisible();
-    expect(asked.filter((url) => url.includes("factory-deals"))).toEqual([
-      expect.stringMatching(new RegExp(`/v1/factory-deals\\?legal_dong_code=${PNU.slice(0, 10)}$`)),
+    expect(screen.getByText("같은 동의 거래예요. 이 땅의 거래만은 아니에요.")).toBeVisible();
+    expect(asked.filter((url) => url.includes("/v1/deals"))).toEqual([
+      expect.stringMatching(
+        new RegExp(`/v1/deals\\?kind=factory&legal_dong_code=${PNU.slice(0, 10)}$`),
+      ),
     ]);
   });
 
-  it("says nothing of its 법정동 on other land", () => {
-    renderParcel(parcel({ characteristics: { land_category: "대" } }));
-    expect(screen.queryByText("근처 공장 실거래")).toBeNull();
+  it("begins with the parcel's own zoning when it sold, not with the one that sold most", async () => {
+    const group = (zone: string, deal_count: number, median_10k_krw_per_m2: number) => ({
+      zone,
+      deal_count,
+      land_price: { deal_count, median_10k_krw_per_m2 },
+    });
+    const groups = [group("industrial", 6, 400), group("green", 90, 40)];
+    const asked: string[] = [];
+    const field = parcel({
+      characteristics: { land_category: "전" },
+      zonings: [{ zone_code: "UQA220", zone_name: "일반공업지역", inclusion_code: "1" }],
+    });
+    renderParcel(field, {}, async (url) => {
+      if (!url.includes("/v1/deals")) return new Response(null, { status: 404 });
+      asked.push(url);
+      return Response.json({
+        ...TOWN,
+        kind: "land",
+        zone: "industrial",
+        zones: { ...TOWN.zones, groups },
+      });
+    });
+    expect(await screen.findByText("땅 3.3㎡당 · 공업지역, 최근 3년")).toBeVisible();
+    expect(asked).toHaveLength(1);
+  });
+
+  it("shows other land the land sold in its 법정동 in its own zoning, no price of every zoning at once, and shops when asked", async () => {
+    const asked: string[] = [];
+    const land = {
+      ...TOWN,
+      kind: "land",
+      zones: {
+        from: "2096-01-01",
+        to: "2098-12-31",
+        groups: [
+          {
+            zone: "planned_management",
+            deal_count: 7,
+            land_price: { deal_count: 6, median_10k_krw_per_m2: 40 },
+          },
+          { zone: "green", deal_count: 2, land_price: { deal_count: 2 } },
+        ],
+      },
+    };
+    const field = parcel({
+      characteristics: { land_category: "전" },
+      zonings: [{ zone_code: "UQB300", zone_name: "보전관리지역", inclusion_code: "1" }],
+    });
+    renderParcel(field, {}, async (url) => {
+      if (!url.includes("/v1/deals")) return new Response(null, { status: 404 });
+      const query = new URL(url).searchParams;
+      asked.push(url);
+      if (query.get("kind") !== "land") {
+        return Response.json({ ...TOWN, kind: "commercial", years: [], deals: [] });
+      }
+      // The parcel's zoning is asked for by its own words, and the answer says which group they are of.
+      const zone = query.has("land_use") ? "other_management" : query.get("zone");
+      return Response.json({ ...land, zone });
+    });
+    expect(await screen.findByRole("heading", { name: "새벽면 토지 실거래" })).toBeVisible();
+    expect(screen.getByRole("radio", { name: "토지" })).toBeChecked();
+    expect(asked[0]).toContain(`land_use=${encodeURIComponent("보전관리지역")}`);
+    // None of its zoning sold in the last three years: the one that sold most.
+    expect(await screen.findByText("땅 3.3㎡당 · 계획관리지역, 최근 3년")).toBeVisible();
+    expect(screen.getByText("132만원")).toBeVisible();
+    expect(asked.at(-1)).toContain("kind=land&zone=planned_management");
+
+    fireEvent.click(screen.getByRole("button", { name: /용도지역/ }));
+    fireEvent.click(screen.getByRole("option", { name: "모두" }));
+    expect(await screen.findByText("2098년 거래 9건")).toBeVisible();
+    expect(asked.at(-1)).toMatch(/kind=land&legal_dong_code=/);
+    expect(document.querySelector(".line-chart__plot")).toBeNull();
+    expect(screen.queryByText("132만원")).toBeNull();
+    expect(screen.getByText("2건뿐이라 값을 내지 않았어요")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /계획관리지역.*3.3㎡당 132만원.*7건/ }));
+    expect(await screen.findByText("땅 3.3㎡당 · 계획관리지역, 최근 3년")).toBeVisible();
+
+    // Another kind has no zoning to choose.
+    fireEvent.click(screen.getByRole("radio", { name: "상가·업무" }));
+    expect(await screen.findByText("신고된 상가나 업무시설 거래가 없어요")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /용도지역/ })).toBeNull();
+    expect(asked.at(-1)).toMatch(/\/v1\/deals\?kind=commercial&legal_dong_code=/);
   });
 });

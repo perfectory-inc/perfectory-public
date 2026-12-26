@@ -49,7 +49,7 @@ describe("a parcel's court auctions", () => {
     renderParcel(
       parcel(),
       { courtAuction: undefined },
-      async () => new Response(null, { status: 503 }),
+      async (url) => new Response(null, { status: url.includes("/v1/deals") ? 404 : 503 }),
     );
     expect(await screen.findByText("불러오지 못한 것이 있어요")).toBeVisible();
     expect(screen.getByText("경매")).toBeVisible();

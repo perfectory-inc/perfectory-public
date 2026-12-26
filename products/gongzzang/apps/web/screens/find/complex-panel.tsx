@@ -33,9 +33,9 @@ import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { useMapStore } from "@/stores/map";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { ComplexListings, useComplexListingCount } from "./complex-listings";
-import { FactoryDealsOf, landPriceOf, useFactoryDeals } from "./factory-deals";
 import { Heart } from "./heart";
 import { ShareButton } from "./share";
+import { landPriceOf, TownDealsOf, useTown, useTownDeals } from "./town-deals";
 
 /** 산업단지 하나. 원천이 말하지 않은 칸은 줄도 없어요. 조성률 0% 는 아직 시작하지 않았다는 답이에요. */
 export default function ComplexPanel({ id }: { readonly id: string }): React.ReactElement {
@@ -124,7 +124,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
           ))}
         </Stack>
       </PanelSection>
-      <FactoryDealsOf id="trades" where={{ complexes: ids }} />
+      <Trades ids={ids} />
       {plan && (
         <PanelSection id="plan" title={t("tab.plan")} side={<FromNotice of={plan} />}>
           <Plan of={plan} />
@@ -133,6 +133,10 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
       <Industries of={industries} invited={invited} />
     </Panel>
   );
+}
+
+function Trades({ ids }: { readonly ids: readonly string[] }) {
+  return <TownDealsOf id="trades" town={useTown({ complexes: ids }, "factory")} />;
 }
 
 /** 머리의 세 칸: 근처 공장의 땅값, 넓이, 나온 매물. */
@@ -145,7 +149,7 @@ function Facts({
 }) {
   const t = useTranslations("find.complex");
   const pyeong = useMapStore((state) => state.pyeong);
-  const deals = useFactoryDeals({ complexes: ids });
+  const deals = useTownDeals({ complexes: ids }, { kind: "factory" });
   const land = landPriceOf(deals.data);
   const unknown = deals.isPending ? "waiting" : deals.isLoadingError ? "lost" : "unsaid";
   const count = useComplexListingCount(ids);

@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { against, pricesOf, townsOf } from "./per-area";
+import { against, countsOf, pricesOf, townsOf } from "./per-area";
 
-const year = (year: number, deal_count: number, land_deal_count: number) => ({
+const year = (year: number, land: number, median: number | null = 100) => ({
   year,
-  deal_count,
-  land_deal_count,
-  land_price_per_m2_10k_krw: 100,
-  building_price_per_m2_10k_krw: 200,
+  deal_count: 20,
+  land_price: { deal_count: land, median_10k_krw_per_m2: median },
+  building_price: { deal_count: 20, median_10k_krw_per_m2: 200 },
 });
-const town = { years: [year(2097, 20, 4), year(2098, 20, 10)] };
+const town = { kind: "factory" as const, years: [year(2097, 4, null), year(2098, 10)] };
 const sold = (deal_amount_10k_krw: number, land_area_m2: number | null, building: number) => ({
   deal_date: "2098-03-02",
   deal_amount_10k_krw,
@@ -17,12 +16,22 @@ const sold = (deal_amount_10k_krw: number, land_area_m2: number | null, building
 });
 
 describe("the price of an area", () => {
-  it("marks the years whose middle a few deals could move, by the deals that give the area", () => {
-    expect(pricesOf(town, "land").map(({ at, faint }) => [at, faint])).toEqual([
-      [2097, true],
-      [2098, false],
+  it("gives no middle of a year of a few deals, and still counts them by the area they give", () => {
+    expect(pricesOf(town, "land")).toEqual([{ at: 2098, value: 100 }]);
+    expect(countsOf(town, "land")).toEqual([
+      { at: 2097, value: 4 },
+      { at: 2098, value: 10 },
     ]);
-    expect(pricesOf(town, "building").some(({ faint }) => faint)).toBe(false);
+    expect(pricesOf(town, "building")).toHaveLength(2);
+    expect(countsOf({ years: [year(2097, 0)] }, "land")).toEqual([]);
+  });
+
+  it("compares neither land nor a shop: a road or a floor makes them several times apart", () => {
+    for (const kind of ["land", "commercial"] as const)
+      expect(against(sold(12_000, 100, 80), { ...town, kind })).toEqual({
+        basis: "land",
+        value: 120,
+      });
   });
 
   it("compares a deal by its land, and a unit without land with nothing", () => {
