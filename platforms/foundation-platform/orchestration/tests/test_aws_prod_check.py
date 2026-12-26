@@ -920,6 +920,14 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         for tags, code in (([tag], 0), ([], prod_check.REFUSED)):
             today = [{"runId": "r7", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0, "tags": tags}]
             self.assertEqual(self.launch({"lane": lane, "reason": "x"}, today=today, jobs=(f"{lane}_job",))[0], code)
+        # Counts have a number of their own, so they never fill the page of runs a real one is looked for in.
+        limit = CHECKS["launch"]["whole_per_day"]
+        counts = [dict(today[0], tags=[tag])] * limit["counted"]
+        for given, code in ((True, prod_check.REFUSED), (False, 0)):
+            got, _, sent = self.launch({"lane": lane, "reason": "x", "count_only": given}, today=counts, jobs=(f"{lane}_job",))
+            self.assertEqual(got, code)
+            asked = [payload["variables"]["limit"] for payload in sent if "tags" in payload["variables"].get("filter", {})]
+            self.assertEqual(asked, [limit["succeeded"] + limit["failed"] + limit["counted"] + 1])
         for name, given, tagged in ((lane, True, [True]), (lane, False, [False]), (lane, "1", []), ("legal_dong_code_current", True, [])):
             code, _, sent = self.launch({"lane": name, "reason": "x", "count_only": given}, jobs=(f"{lane}_job",))
             self.assertEqual(code, 0 if tagged else prod_check.REFUSED)
@@ -1119,7 +1127,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         going, _, today, launch = sent
         self.assertEqual(today["variables"]["filter"], {"pipelineName": "legal_dong_code_current_job",
                                                         "tags": [prod_check.LAUNCHED_BY], "updatedAfter": 1_000_000.0 - 86400})
-        self.assertEqual(today["variables"]["limit"], 5)
+        self.assertEqual(today["variables"]["limit"], 8)
         tags = {tag["key"]: tag["value"] for tag in launch["variables"]["params"]["executionMetadata"]["tags"]}
         # 0.01 USD at the small size (0.25 vCPU, 1 GB) on-demand: about 45 minutes.
         self.assertEqual(tags["dagster/max_runtime"], "2686")
