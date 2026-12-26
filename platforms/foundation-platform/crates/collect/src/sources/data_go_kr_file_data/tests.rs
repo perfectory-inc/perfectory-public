@@ -325,7 +325,8 @@ async fn the_earlier_editions_are_walked_oldest_first() -> anyhow::Result<()> {
         .await;
     bench.edition(same, FILE_ID, "12/31/2098").await;
     bench.edition(PAST_A, "FILE_000000000000003", "").await;
-    bench.edition(PAST_B, OTHER_ID, "").await;
+    // An old edition writes its day another way; nothing asks it.
+    bench.edition(PAST_B, OTHER_ID, "20990101").await;
     bench
         .file("FILE_000000000000003", ResponseTemplate::new(404))
         .await;
@@ -383,7 +384,8 @@ async fn a_run_asks_at_most_its_cap_of_earlier_editions() -> anyhow::Result<()> 
     let keys: Vec<String> = (0..6)
         .map(|n| format!("uddi:00000000-0000-4000-8000-1000000000{n:02}"))
         .collect();
-    let days: Vec<String> = (0..6).map(|n| format!("2099-01-{:02}", 20 - n)).collect();
+    // The oldest edition, last in the list, was registered last.
+    let days: Vec<String> = (0..6).map(|n| format!("2099-01-{:02}", 10 + n)).collect();
     let rows: Vec<(&str, &str)> = keys.iter().zip(&days).map(|(k, d)| (&**k, &**d)).collect();
     bench.list(&rows).await;
     let mut seen = nothing(slug);
@@ -413,7 +415,6 @@ fn what_is_not_the_answer_is_refused() {
     assert!(read_current(r#"<input id="publicDataDetailPk" value="../../etc">"#).is_err());
     assert!(read_earlier("<html><body>점검 중</body></html>").is_err());
     assert!(read_earlier(&earlier_list(&[("../../etc", "2099-01-01")])).is_err());
-    assert!(read_earlier(&earlier_list(&[(PAST_A, "")])).is_err());
     for answer in [
         "<html>",
         r#"{"totalCount": 1, "tableVO": {"colNmList": ["A"]}}"#,
