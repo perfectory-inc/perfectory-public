@@ -1191,7 +1191,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                     held = CONTRACT["collect"]["lanes"][lane]
                     self.assertTrue(entry["jobs"], lane)
                     self.assertLessEqual(set(entry["jobs"]), {"address", "manifest"} if "tiles" in held else {"job", "rehearsal"}, lane)
-                    self.assertTrue("tiles" in held or held["command"] == "run-gold-versions", lane)
+                    self.assertTrue("tiles" in held or held["command"] in ("run-gold-versions", "import-gongzzang-listings"), lane)
                 self.assertGreater(entry["max_cost_usd"], 0, lane)
                 self.assertTrue(entry["approved"].strip(), lane)
                 self.assertGreater(prod_check.whole_run_seconds(lane, entry, CONTRACT), 60, lane)

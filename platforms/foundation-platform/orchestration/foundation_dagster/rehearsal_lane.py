@@ -1,5 +1,6 @@
 """A versions build's rehearsal: `<lane>_rehearsal` runs the lane's build with its keys, size and pool, every row built,
 checked and compared with the table's head, and nothing committed (the publisher's kind_versions_build REHEARSAL_ENV).
+The old listings' import has one, too: each listing written, read back and taken back (gongzzang_listing_import.rs).
 
 It is an op's job and no run of the lane's assets: a materialization would take the moved inputs and the new code
 version as handled, and the lane would not build them. The lanes that have one are those the contract launches it of
