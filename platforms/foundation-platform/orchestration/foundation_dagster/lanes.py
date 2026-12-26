@@ -599,6 +599,11 @@ def run_under_pipes(context, argv, env, extras, termination_timeout):
     return session, process.returncode
 
 
+def check_names(key, done):
+    """The extras that name the checks of asset `key` a command reports (foundation_publisher_core::pipes)."""
+    return {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done}
+
+
 def pipes_launcher(context, platform, key, done, checks=True):
     """The launcher collect_lane.collect runs a lane's command with: a Dagster Pipes session (W119c, run_under_pipes).
 
@@ -610,7 +615,7 @@ def pipes_launcher(context, platform, key, done, checks=True):
     own verdict (step_results)."""
     termination_timeout = platform["dagster"]["pipes"]["termination_timeout_seconds"]
     # A step without checks (a lane's files) names none, so the command reports none.
-    extras = {"check_asset_key": key.to_escaped_user_string(), "ready_check": READY, "done_check": done} if checks else {}
+    extras = check_names(key, done) if checks else {}
 
     def launch(argv, env):
         invocation, code = run_under_pipes(context, argv, env, extras, termination_timeout)
@@ -877,7 +882,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             if "task" in lane:
                 # The lane's whole command runs in its own task (W135: the tile bakes' tools are only in the tiles
                 # image), which reports back to this run through Pipes (task_lane.py).
-                result = task_lane.run(context, job_id, lane, platform, extra)
+                result = task_lane.run(context, job_id, lane, platform, extra, check_names(key, done))
             else:
                 # A lane that reads snapshots restored for this run alone gets their addresses; the restored copies are
                 # deleted when the run ends, however it ends (restored_database.py).

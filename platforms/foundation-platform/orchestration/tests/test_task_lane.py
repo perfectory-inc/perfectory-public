@@ -265,11 +265,16 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
                        metadata={"outcome": {"raw_value": "changed", "type": "__infer__"},
                                  "summary": {"raw_value": {"files": {}}, "type": "__infer__"}}),
                message("closed", exception=None)]
-        self.assertEqual(task_lane.report_of(ran, 0), collect_lane.Report(outcome="changed", summary={"files": {}}))
-        self.assertEqual(task_lane.report_of([], 1).failed, "the command exited 1")
+        self.assertEqual(task_lane.report_of(ran, 0, {}), collect_lane.Report(outcome="changed", summary={"files": {}}))
+        self.assertEqual(task_lane.report_of([], 1, {}).failed, "the command exited 1")
         # How it exited goes back to the run, which decides from it whether the step runs again (retried_in_run).
-        self.assertEqual(task_lane.report_of([], 65).code, 65)
-        self.assertIsNone(task_lane.report_of(ran, 0).code)
+        self.assertEqual(task_lane.report_of([], 65, {}).code, 65)
+        self.assertIsNone(task_lane.report_of(ran, 0, {}).code)
+
+    def test_a_gate_that_only_shows_is_no_input_the_command_waits_for(self):
+        ran = [message("report_asset_check", asset_key="iceberg/gold/x", check_name="a_gate", passed=False, severity="WARN",
+                       metadata={})]
+        self.assertIsNone(task_lane.report_of(ran, 0, {"ready_check": "ready", "done_check": "loaded"}).waiting)
 
     def test_the_command_runs_under_a_session_of_its_own(self):
         seen = {}
@@ -285,10 +290,13 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
 
         check_message = message("report_asset_materialization", asset_key="collect/x", data_version=None,
                                 metadata={"outcome": {"raw_value": "unchanged", "type": "__infer__"}})
+        pipes = mock.Mock(asset_keys=["collect/x"], extras={"ready_check": "ready"})
         report = task_lane.session_launch(["publisher", "collect"], {"A": "1", task_lane.MESSAGES_ENV: "outer"},
-                                          ["collect/x"], run=run)
+                                          pipes, run=run)
         self.assertEqual(report.outcome, "unchanged")
-        self.assertEqual(seen["context"], {"asset_keys": ["collect/x"], "extras": {}})
+        self.assertEqual(seen["context"], {"asset_keys": ["collect/x"], "extras": {"ready_check": "ready"}})
+        pipes.report_asset_materialization.assert_called_once_with(
+            asset_key="collect/x", metadata=check_message["params"]["metadata"], data_version=None)
         self.assertEqual(seen["argv"], ["publisher", "collect"])
 
     def test_the_command_gets_the_task_s_own_environment_under_the_lane_s(self):
@@ -304,7 +312,8 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PATH": "/usr/local/bin:/usr/bin", "BATCH_ENTRYPOINT_X": "/app/batch",
                                           "A": "task"}):
             task_lane.session_launch(["foundation-outbox-publisher", "collect"],
-                                     {"A": "lane", task_lane.MESSAGES_ENV: "outer"}, ["collect/x"], run=run)
+                                     {"A": "lane", task_lane.MESSAGES_ENV: "outer"},
+                                     mock.Mock(asset_keys=["collect/x"], extras={}), run=run)
         self.assertEqual(seen["PATH"], "/usr/local/bin:/usr/bin")
         self.assertEqual(seen["BATCH_ENTRYPOINT_X"], "/app/batch")
         self.assertEqual(seen["A"], "lane", "the lane's variables over the task's")
