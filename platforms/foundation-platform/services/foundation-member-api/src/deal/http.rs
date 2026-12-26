@@ -273,47 +273,55 @@ pub(crate) struct NoticeQuery {
     listing_id: Option<Uuid>,
 }
 
+/// 의뢰를 지금 받는가.
+#[derive(Serialize, ToSchema)]
+pub struct DealNoticeNow {
+    /// 지금 요율과 중개법인. 아직 의뢰를 받지 않으면 null: 요율, 중개법인, 정보를 넘기는 약관 가운데 정해지지 않은 것이 있거나, 약관의 받는 자에 그 중개법인이 없다.
+    #[schema(required = true)]
+    pub notice: Option<DealNotice>,
+}
+
 /// 의뢰하기 전에 보이는 것: 요율과 의뢰를 받는 중개법인의 법정 표시. 화면은 신청 칸보다 먼저 이것을 읽는다.
 #[utoipa::path(
     get,
     path = "/v1/deal-notice",
     operation_id = "dealNotice",
     params(NoticeQuery),
-    responses(
-        (status = 200, description = "지금 요율과 중개법인.", body = DealNotice),
-        (status = 503, description = "아직 의뢰를 받지 않는다(`deals_unready`): 요율, 중개법인, 정보를 넘기는 약관 가운데 정해지지 않은 것이 있거나, 약관의 받는 자에 그 중개법인이 없다."),
-    )
+    responses((status = 200, description = "지금 요율과 중개법인. 아직 의뢰를 받지 않으면 null.", body = DealNoticeNow))
 )]
 pub(crate) async fn notice(
     State(state): State<AppState>,
     Query(NoticeQuery { listing_id }): Query<NoticeQuery>,
-) -> Answer<Json<DealNotice>> {
+) -> Answer<Json<DealNoticeNow>> {
     let mut reads = state.pool.acquire().await?;
-    let notice = store::notice(&mut reads, listing_id)
-        .await?
-        .ok_or(Reason::DealsUnready)?;
-    unconsented(&state, &mut reads, None).await?;
-    Ok(Json(notice))
+    let notice = if unconsented(&state, &mut reads, None).await?.is_some() {
+        store::notice(&mut reads, listing_id).await?
+    } else {
+        None
+    };
+    Ok(Json(DealNoticeNow { notice }))
 }
 
-/// Whether the terms a request asks are published, or it is refused, and whether `member_id` (with none, anyone) has some
-/// of them left to consent to.
+/// Whether `member_id` (with none, anyone) has some of the terms a request asks left to consent to; none while those are
+/// not published.
 async fn unconsented(
     state: &AppState,
     reads: &mut sqlx::PgConnection,
     member_id: Option<Uuid>,
-) -> Answer<bool> {
+) -> Answer<Option<bool>> {
     let terms = state
         .queries
         .action_terms(reads, ACTION, member_id)
         .await?
         .context("x-member.consents has no deal_request")?;
     if terms["published"] != true {
-        return Err(Reason::DealsUnready.into());
+        return Ok(None);
     }
-    Ok(terms["required"]
-        .as_array()
-        .is_none_or(|required| !required.is_empty()))
+    Ok(Some(
+        terms["required"]
+            .as_array()
+            .is_none_or(|required| !required.is_empty()),
+    ))
 }
 
 /// The notice in force, whose version `member_id` names and whose terms they agreed to: refused while anything is left.
@@ -324,7 +332,9 @@ async fn agreed(
     notice_version: i32,
 ) -> Answer<DealNotice> {
     let notice = store::notice(tx, None).await?.ok_or(Reason::DealsUnready)?;
-    let left = unconsented(state, tx, Some(member_id)).await?;
+    let left = unconsented(state, tx, Some(member_id))
+        .await?
+        .ok_or(Reason::DealsUnready)?;
     if !store::callable(tx, member_id).await? {
         return Err(Reason::NotVerified.into());
     }
@@ -468,9 +478,8 @@ async fn begun(
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "본인인증을 하지 않았거나 휴대폰 번호가 없다(`not_verified`), 정보를 넘기는 데 동의하지 않았다(`consent_required`: 남은 약관은 `GET /v1/me/consents/actions/deal_request`)."),
         (status = 404, description = "맡기려는 매물이 지금 볼 수 있는 매물이 아니거나, 파는 의뢰인데 내가 맡길 수 있는 매물이 아니다(`no_such_listing`)."),
-        (status = 409, description = "파는 의뢰인데 아직 공개되지 않은 매물이거나(`not_published`), 같은 사업자의 다른 분이 이미 맡겼다(`already_entrusted`). 요율이나 문구가 바뀌었거나(`notice_changed`: `GET /v1/deal-notice` 를 다시 읽어 보인다), 나의 매물이거나(`own_listing`), 파는 매물이 아니다(`not_offered`)."),
+        (status = 409, description = "파는 의뢰인데 아직 공개되지 않은 매물이거나(`not_published`), 같은 사업자의 다른 분이 이미 맡겼다(`already_entrusted`). 요율이나 문구가 바뀌었거나(`notice_changed`: `GET /v1/deal-notice` 를 다시 읽어 보인다), 나의 매물이거나(`own_listing`), 파는 매물이 아니다(`not_offered`). 아직 의뢰를 받지 않는다(`deals_unready`)."),
         (status = 422, description = "조건이 맞지 않거나, 파는 의뢰에 `listing_id` 와 `conditions.site` 가운데 하나가 아니거나, 직거래가 아닌 매물의 중개를 맡겼다."),
-        (status = 503, description = "아직 의뢰를 받지 않는다(`deals_unready`)."),
     )
 )]
 pub(crate) async fn ask(
@@ -636,8 +645,7 @@ pub(crate) async fn change(
         (status = 200, description = "이어지는 의뢰.", body = DealRequestDetail),
         (status = 403, description = "정보를 넘기는 지금 약관에 동의하지 않았다(`consent_required`: 남은 약관은 `GET /v1/me/consents/actions/deal_request`), 휴대폰 번호가 없다(`not_verified`)."),
         (status = 404, description = "나의 의뢰가 아니다."),
-        (status = 409, description = "끝난 의뢰거나(`request_ended`), 요율이나 중개법인이 또 바뀌었다(`notice_changed`). `GET /v1/deal-notice` 를 다시 읽어 보인다."),
-        (status = 503, description = "아직 의뢰를 받지 않는다(`deals_unready`)."),
+        (status = 409, description = "끝난 의뢰거나(`request_ended`), 요율이나 중개법인이 또 바뀌었다(`notice_changed`). `GET /v1/deal-notice` 를 다시 읽어 보인다. 아직 의뢰를 받지 않는다(`deals_unready`)."),
     )
 )]
 pub(crate) async fn agree(
@@ -717,9 +725,8 @@ pub(crate) async fn see(
         (status = 200, description = "답한 뒤의 의뢰.", body = DealRequestDetail),
         (status = 403, description = "중개를 맡기는데 정보를 넘기는 지금 약관에 동의하지 않았거나(`consent_required`) 휴대폰 번호가 없다(`not_verified`)."),
         (status = 404, description = "나의 의뢰가 아니거나, 중개를 맡기는데 이제 볼 수 없는 매물이다(`no_such_listing`)."),
-        (status = 409, description = "끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이거나(`not_offered`), 중개를 맡기는데 파는 분이 직접 연락만 받거나(`direct_only`) 요율이나 문구가 바뀌었다(`notice_changed`)."),
+        (status = 409, description = "끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이거나(`not_offered`), 중개를 맡기는데 파는 분이 직접 연락만 받거나(`direct_only`) 요율이나 문구가 바뀌었거나(`notice_changed`) 아직 의뢰를 받지 않는다(`deals_unready`)."),
         (status = 422, description = "직거래 매물에는 보러 가겠다고 답할 수 없고, 직거래 매물의 중개만 맡길 수 있다. 중개를 맡기면서 `notice_version` 이 없다. `direct` 를 보냈다."),
-        (status = 503, description = "중개를 맡기는데 아직 의뢰를 받지 않는다(`deals_unready`)."),
     )
 )]
 pub(crate) async fn answer(
