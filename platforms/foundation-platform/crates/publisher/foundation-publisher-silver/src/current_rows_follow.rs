@@ -10,12 +10,10 @@
 //!   current table drops those keys' rows and takes the new ones.
 //! - A published candidate, or commits it missed that only appended: the same, their rows read from
 //!   the files their batches name (`duckdb_parquet_stage::appended_rows`).
-//! - Its first build, or any other commit it missed: every key, from the parent's rows at the head, one part
-//!   of the key at a time when they are too many to rank at once (as `kind_versions_stage::regional` chooses the 용도지역 rows: the rule over
-//!   a whole table spilled past its ceiling), then the same replacement. The history is read from
-//!   the lakehouse once, onto the stage's disk split by the first part; each part is split again
-//!   from there (2026-12-18: a read of the whole history per 시도 read 17 times what the table holds,
-//!   through the NAT, about 21 USD for the first fills of January).
+//! - Its first build, or any other commit it missed: every key, from the parent's rows at the head,
+//!   then the same replacement.
+//!
+//! Rows too many to rank at once are chosen one part of the key at a time (`chosen_rows`).
 //!
 //! The run's lane writes both tables, one run at a time (its Dagster pool), so the
 //! current table has one writer.
@@ -28,20 +26,13 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
 use foundation_publisher_core::lakehouse_data_commit::{Answer, Appended, CurrentRows, TableShape};
-use lakehouse_domain::{ComputedCurrentTable, LakehouseCurrentRowLatest, LakehouseTableContract};
+use lakehouse_domain::{ComputedCurrentTable, LakehouseTableContract};
 
+use crate::chosen_rows::{count, sql_path, ChosenRows, ROWS_AT_ONCE};
 use crate::duckdb_parquet_stage::{
-    appended_rows, create_contract_table, in_any_order, table_at, DuckDbParquetStage,
-    LakehouseRead, LAKEHOUSE_CATALOG,
+    appended_rows, create_contract_table, table_at, DuckDbParquetStage, LakehouseRead,
+    LAKEHOUSE_CATALOG,
 };
-
-/// The leading characters of the key's first column a first build splits a history too large to rank
-/// at once by, then each of those still too large (a 시도, then a 시군구 of a PNU key).
-const PARTS: [usize; 2] = [2, 5];
-
-/// The most rows a first build ranks at once: 58.6 million rows of 52 columns took more than 20 GiB of
-/// memory and spill together, so these take about a third of an xlarge task's `DuckDB` memory.
-const ROWS_AT_ONCE: u64 = 4_000_000;
 
 /// How many times the history's own size a first build needs free on the stage's disk: its rows
 /// copied once, one part of them copied again to split it further, and the answer, which grows as the
@@ -251,80 +242,55 @@ fn follow(
     let connection = stage.connection();
     let columns: Vec<&str> = parent.columns.iter().map(|column| column.name).collect();
     let target = format!("{LAKEHOUSE_CATALOG}.{}", current.table_name);
-    let projection = columns.join(", ");
+    let history = table_at(
+        parent.table_name.as_str(),
+        lakehouse_infrastructure::SnapshotPin::head(head),
+    )?;
     let added = match appended {
         Some(Appended::Files(files)) => Some(format!("read_parquet({})", parquet_list(files)?)),
         Some(Appended::Commits { batches, rows }) => {
             let head = lakehouse_infrastructure::SnapshotPin::head(head);
             let added = appended_rows(parent.table_name.as_str(), head, batches)?;
-            connection.execute_batch(&format!(
-                "CREATE TEMP TABLE foundation_appended AS SELECT {projection} FROM {added};"
-            ))?;
-            let read: i64 =
-                connection.query_row("SELECT count(*) FROM foundation_appended", [], |row| {
-                    row.get(0)
-                })?;
             // Fewer when a compaction since took the rows into other files: every key then.
-            (u64::try_from(read)? == *rows).then(|| "foundation_appended".to_owned())
+            (count(connection, &added)? == *rows).then_some(added)
         }
         None => None,
     };
-    let followed = if let Some(added) = added {
-        let keys = latest.key.join(", ");
-        connection.execute_batch(&format!(
-                "CREATE TEMP TABLE foundation_touched AS SELECT DISTINCT {keys} FROM {added}; \
-                 CREATE TEMP TABLE foundation_next AS {};",
-                latest.current_rows_sql(
-                    &format!(
-                        "(SELECT {projection} FROM {target} WHERE ({keys}) IN (SELECT {keys} FROM foundation_touched) \
-                         UNION ALL SELECT {projection} FROM {added})"
-                    ),
-                    &columns,
-                    "TRUE"
-                )
-            ))?;
-        replace(
-            connection,
-            &target,
-            &format!("WHERE ({keys}) IN (SELECT {keys} FROM foundation_touched)"),
-            &columns,
-        )
+    let (stands, added) = if let Some(added) = &added {
+        (Some(target.as_str()), added)
     } else {
-        let history = table_at(
-            parent.table_name.as_str(),
-            lakehouse_infrastructure::SnapshotPin::head(head),
-        )?;
         ensure_room(stage.directory(), history_bytes)?;
-        build_all(
-            connection,
-            latest,
-            &history,
-            &columns,
-            stage.directory(),
-            ROWS_AT_ONCE,
-        )?;
-        replace(connection, &target, "", &columns)
+        (None, &history)
     };
+    let chosen = ChosenRows::choose(
+        connection,
+        &latest,
+        &columns,
+        (stands, added),
+        stage.directory(),
+        ROWS_AT_ONCE,
+    )?;
+    let followed = replace(connection, &target, &chosen, &columns);
     followed.with_context(|| format!("{target} did not follow {} at {head}", parent.table_name))
 }
 
-/// Replaces the rows of `target` that `filter` keeps with `foundation_next`'s, in one transaction,
+/// Replaces the rows of `target` that `chosen` took the place of with its own, in one transaction,
 /// then reads them back: their count and content digest must be the rule's answer's (the shadow's
 /// comparison), and the run's log line says both.
 fn replace(
     connection: &Connection,
     target: &str,
-    filter: &str,
+    chosen: &ChosenRows,
     columns: &[&str],
 ) -> anyhow::Result<()> {
-    let projection = columns.join(", ");
+    let (projection, next, filter) = (columns.join(", "), chosen.next(), chosen.replaced());
     connection.execute_batch(&format!(
         "BEGIN TRANSACTION; \
          DELETE FROM {target} {filter}; \
-         INSERT INTO {target} ({projection}) SELECT {projection} FROM foundation_next; \
+         INSERT INTO {target} ({projection}) SELECT {projection} FROM {next}; \
          COMMIT;"
     ))?;
-    let expected = digest(connection, "foundation_next", columns)?;
+    let expected = digest(connection, next, columns)?;
     let found = digest(connection, &format!("{target} {filter}"), columns)?;
     tracing::info!(
         "current-table-follow table={target} rows={} digest={} found_rows={} found_digest={}",
@@ -362,155 +328,6 @@ fn ensure_room(dir: &Path, history_bytes: Option<u64>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Leaves the view `foundation_next`, the current rows of every key of `history`, chosen by
-/// [`FirstBuild::choose`] and kept as compressed files: a table would hold all of them uncompressed.
-fn build_all(
-    connection: &Connection,
-    latest: LakehouseCurrentRowLatest,
-    history: &str,
-    columns: &[&str],
-    dir: &Path,
-    at_once: u64,
-) -> anyhow::Result<()> {
-    let next = fresh(dir.join("foundation_next"))?;
-    std::fs::create_dir(&next)?;
-    let build = FirstBuild {
-        connection,
-        latest,
-        columns,
-        dir,
-        next: &next,
-        at_once,
-    };
-    build.choose(history, "all", Some(&PARTS))?;
-    connection.execute_batch(&format!(
-        "CREATE TEMP VIEW foundation_next AS SELECT {} FROM \
-         read_parquet('{}/*.parquet', hive_partitioning = false)",
-        columns.join(", "),
-        sql_path(&next)?
-    ))?;
-    Ok(())
-}
-
-/// What a first build ([`build_all`]) chooses with.
-struct FirstBuild<'a> {
-    connection: &'a Connection,
-    latest: LakehouseCurrentRowLatest,
-    columns: &'a [&'a str],
-    /// The stage's directory, for the copies.
-    dir: &'a Path,
-    /// Where the answer's files are kept.
-    next: &'a Path,
-    /// [`ROWS_AT_ONCE`].
-    at_once: u64,
-}
-
-impl FirstBuild<'_> {
-    /// Keeps the current rows of `rows` (a relation holding every version of its keys) as files named
-    /// from `name`. More rows than are ranked at once are copied to the disk once, split by the first
-    /// of `leading` that divides them, and chosen split by split, each removed once it is; where no
-    /// leading characters divide them, by the hash of the whole key: every
-    /// `silver.real_transaction` key starts with the same ones, and its 58.6 million rows ranked
-    /// at once filled the 15 GiB the task could spill (2026-12-22). `None` is a split of that hash,
-    /// which nothing divides further.
-    fn choose(&self, rows: &str, name: &str, leading: Option<&[usize]>) -> anyhow::Result<()> {
-        let held: i64 =
-            self.connection
-                .query_row(&format!("SELECT count(*) FROM {rows}"), [], |row| {
-                    row.get(0)
-                })?;
-        let pieces = u64::try_from(held)?.div_ceil(self.at_once);
-        let Some(leading) = leading.filter(|_| pieces > 1) else {
-            return self.copy(
-                &self.latest.current_rows_sql(rows, self.columns, "TRUE"),
-                &self.next.join(format!("{name}.parquet")),
-                "",
-            );
-        };
-        let first = self.latest.key.first().context("the rule names no key")?;
-        let mut part = format!("hash({}) % {pieces}", self.latest.key.join(", "));
-        let mut then = None;
-        for (at, length) in leading.iter().enumerate() {
-            let characters = format!("substr(CAST({first} AS VARCHAR), 1, {length})");
-            if self.connection.query_row(
-                &format!("SELECT min({characters}) < max({characters}) FROM {rows}"),
-                [],
-                |row| row.get(0),
-            )? {
-                part = characters;
-                then = Some(&leading[at + 1..]);
-                break;
-            }
-        }
-        let split = fresh(self.dir.join(format!("foundation_split_{name}")))?;
-        self.copy(
-            &format!(
-                "SELECT {}, {part} AS foundation_part FROM {rows}",
-                self.columns.join(", ")
-            ),
-            &split,
-            ", PARTITION_BY (foundation_part)",
-        )?;
-        for piece in part_names(&split)? {
-            self.choose(
-                &parquet_of(&split, &piece)?,
-                &format!("{name}.{piece}"),
-                then,
-            )?;
-            std::fs::remove_dir_all(split.join(&piece))?;
-        }
-        std::fs::remove_dir_all(&split)?;
-        Ok(())
-    }
-
-    /// Writes the rows of `query` to `to` as compressed Parquet.
-    fn copy(&self, query: &str, to: &Path, partition: &str) -> anyhow::Result<()> {
-        let to = sql_path(to)?;
-        in_any_order(self.connection, || {
-            self.connection
-                .execute_batch(&format!(
-                    "COPY ({query}) TO '{to}' (FORMAT parquet, COMPRESSION zstd{partition})"
-                ))
-                .with_context(|| format!("copying rows to {to}"))
-        })
-    }
-}
-
-/// `path`, emptied when a run before left it.
-fn fresh(path: PathBuf) -> anyhow::Result<PathBuf> {
-    if path.exists() {
-        std::fs::remove_dir_all(&path)?;
-    }
-    Ok(path)
-}
-
-/// The partition directories a split wrote under `dir`, in order.
-fn part_names(dir: &Path) -> anyhow::Result<Vec<String>> {
-    let mut names = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let name = entry?.file_name();
-        let name = name
-            .to_str()
-            .context("a split directory is not UTF-8")?
-            .to_owned();
-        ensure!(
-            !name.contains('\''),
-            "the split directory {name:?} holds a quote"
-        );
-        names.push(name);
-    }
-    names.sort();
-    Ok(names)
-}
-
-/// The rows of one partition directory of a split, without its partition column.
-fn parquet_of(dir: &Path, name: &str) -> anyhow::Result<String> {
-    Ok(format!(
-        "read_parquet('{}/{name}/*.parquet', hive_partitioning = false)",
-        sql_path(dir)?
-    ))
-}
-
 /// `files` as a `DuckDB` list of paths.
 fn parquet_list(files: &[PathBuf]) -> anyhow::Result<String> {
     ensure!(!files.is_empty(), "a commit with no files touched no key");
@@ -524,75 +341,9 @@ fn parquet_list(files: &[PathBuf]) -> anyhow::Result<String> {
     ))
 }
 
-/// `path` as `DuckDB` reads it: forward slashes, no quote.
-fn sql_path(path: &Path) -> anyhow::Result<String> {
-    let text = path
-        .to_str()
-        .context("a path is not UTF-8")?
-        .replace('\\', "/");
-    ensure!(!text.contains('\''), "the path {text:?} holds a quote");
-    Ok(text)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A first build picks, part by part from the copied history, what the rule picks over the
-    /// whole history at once.
-    #[test]
-    fn a_first_build_from_the_copied_history_picks_what_the_rule_picks() -> anyhow::Result<()> {
-        // Keys of two parts at the first cut (`aa`, `ab`) and several at the second; not PNUs, so
-        // the reserved range's one 시도 does not hide a part.
-        let latest = LakehouseCurrentRowLatest {
-            key: &["code"],
-            newest_first: &["seq"],
-            removal_column: Some("marker"),
-            not_content: &[],
-            keep_ties: false,
-        };
-        let columns = ["code", "seq", "marker", "value"];
-        let connection = Connection::open_in_memory()?;
-        connection.execute_batch(
-            "CREATE TABLE history (code VARCHAR, seq BIGINT, marker VARCHAR, value VARCHAR); \
-             INSERT INTO history VALUES \
-               ('aa101', 1, NULL, 'old'), ('aa101', 2, NULL, 'new'), ('aa102', 1, NULL, 'kept'), \
-               ('ab201', 1, NULL, 'gone'), ('ab201', 2, 'removed', NULL), \
-               ('ab301', 3, NULL, 'other part');",
-        )?;
-        let dir = tempfile::tempdir()?;
-        let whole = latest.current_rows_sql("history", &columns, "TRUE");
-        // A split past the most rows ranked at once is split by the key's hash, to the same answer.
-        for at_once in [1, ROWS_AT_ONCE] {
-            connection.execute_batch("DROP VIEW IF EXISTS foundation_next")?;
-            build_all(
-                &connection,
-                latest,
-                "history",
-                &columns,
-                dir.path(),
-                at_once,
-            )?;
-            assert_eq!(
-                digest(&connection, "foundation_next", &columns)?,
-                digest(&connection, &format!("({whole})"), &columns)?
-            );
-        }
-        let values: Vec<String> = connection
-            .prepare("SELECT value FROM foundation_next ORDER BY code")?
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        assert_eq!(values, ["new", "kept", "other part"]);
-        let left = std::fs::read_dir(dir.path())?
-            .map(|entry| Ok(entry?.file_name()))
-            .collect::<std::io::Result<Vec<_>>>()?;
-        assert_eq!(
-            left,
-            ["foundation_next"],
-            "the copies are removed, the answer is read from its files"
-        );
-        Ok(())
-    }
 
     #[test]
     fn a_history_the_disk_cannot_hold_twice_is_refused() -> anyhow::Result<()> {

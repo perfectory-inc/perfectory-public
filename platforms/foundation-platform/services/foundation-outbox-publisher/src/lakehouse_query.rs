@@ -27,8 +27,9 @@ use std::io::BufRead as _;
 use std::path::Path;
 
 use anyhow::{bail, Context};
-use foundation_publisher_silver::duckdb_parquet_stage::current_rows_at;
-use lakehouse_infrastructure::iceberg_rest_catalog::CurrentRowsAt;
+use foundation_publisher_core::lakehouse_data_commit::{FirstBuildWaits, LakehouseDataCommitter};
+use foundation_publisher_silver::silver_load_pass::{HeadRows, HeadRowsAt};
+use lakehouse_domain::LakehouseTableContract;
 use serde::{Deserialize, Serialize};
 
 use crate::answers_file::{Answers, AnswersFile};
@@ -93,34 +94,29 @@ fn query(line: &str) -> anyhow::Result<Option<Query>> {
 }
 
 /// The SQL `DuckDB` runs: `{source}` is the table at `snapshot`, `{table}` the table as it is, and
-/// `{current}` its current rows: its current table where it stands at `snapshot` (`current`), with
-/// what a candidate made of it, as it is, every row of it being current; the contract's rule over
-/// the table itself when it has no snapshot yet (no row); and the table when it keeps no versions
-/// per key.
+/// `{current}` its current rows: the relation `current`, those of its current table with what a
+/// candidate made of it, as it is, every row of it being current; the contract's rule over the table
+/// itself when it has no snapshot yet (no row); and the table when it keeps no versions per key.
 fn statement(
     query: &Query,
     snapshot: Option<i64>,
-    current: Option<&CurrentRowsAt>,
+    current: Option<&str>,
 ) -> anyhow::Result<String> {
     let at = source(&query.table, snapshot)?;
     let current_rows = if query.sql.contains(CURRENT) {
         let contract =
             lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&query.table);
         match contract.and_then(|contract| {
-            Some((
-                contract,
-                contract.current_table()?,
-                contract.current_rows_sql_template()?,
-            ))
+            contract
+                .current_table()
+                .zip(contract.current_rows_sql_template())
         }) {
             None => format!("(SELECT * FROM {at})"),
-            Some((contract, kept, template)) => {
+            Some((kept, template)) => {
                 let rows = match (snapshot, current) {
-                    (Some(snapshot), Some(current)) => kept.current_table_rows_sql(
-                        &current_rows_at(contract, snapshot, current)?,
-                        &["*"],
-                        "TRUE",
-                    ),
+                    (Some(_), Some(current)) => {
+                        kept.current_table_rows_sql(current, &["*"], "TRUE")
+                    }
                     (None, _) => template
                         .replace("{columns}", "*")
                         .replace("{filter}", "TRUE")
@@ -149,6 +145,50 @@ fn unbuilt(kept: &str, table: &str, snapshot: i64) -> String {
     format!("current-table-unbuilt {kept} (table {table} snapshot {snapshot})")
 }
 
+/// A versioned table's current rows at a snapshot, or why nothing is read in their place.
+enum Current {
+    Rows(HeadRows),
+    Held(String),
+}
+
+/// The current rows of `contract`'s table at `snapshot`. At a candidate whose table has no current
+/// table yet they are chosen from the whole table, as its first build will: held while that waits for
+/// the last 시도, which chooses them all.
+///
+/// # Errors
+/// The catalog or the rows cannot be read, or the first build needs an approval the run does not
+/// carry: nothing judged those rows, so they are not published.
+async fn current_rows(
+    reader: &LakehouseReader,
+    contract: &'static LakehouseTableContract,
+    snapshot: i64,
+) -> anyhow::Result<Current> {
+    let table = contract.table_name.as_str();
+    let why = || {
+        let kept = contract
+            .current_table()
+            .map(|kept| kept.table_name.as_str());
+        unbuilt(kept.unwrap_or(table), table, snapshot)
+    };
+    let Some(at) = reader.current_rows(contract, snapshot).await? else {
+        return Ok(Current::Held(why()));
+    };
+    if at.current.is_none() {
+        let committer = LakehouseDataCommitter::from_env().await?;
+        match committer.first_build_waits(contract, snapshot).await? {
+            None => {}
+            Some(FirstBuildWaits::PartWay) => return Ok(Current::Held(why())),
+            Some(waits) => bail!("{} {waits}", why()),
+        }
+    }
+    let at = HeadRowsAt {
+        contract,
+        head: snapshot,
+        at: Some(at),
+    };
+    Ok(Current::Rows(reader.with_stage(|stage| at.open(stage))?))
+}
+
 pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
     // Every line first: the lock on stdin is not held across a catalog call.
     let mut queries = Vec::new();
@@ -158,6 +198,7 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
     }
     let mut answers = Answers::open(&file)?;
     let reader = LakehouseReader::open(Path::new(&settings::required(WORK_ENV)?)).await?;
+    let mut opened: Option<(String, i64, HeadRows)> = None;
     for asked in queries {
         let mut answer = Answer {
             table: asked.table.clone(),
@@ -178,26 +219,29 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
                 Err(error) => answer.error = Some(format!("{error:#}")),
             },
         }
-        // The current table read for `{current}`, where it stands at the snapshot answered.
-        let mut current = None;
+        // The rows read for `{current}` at the snapshot answered: a table's queries read one opening.
         if let (true, Some(snapshot), Some(contract)) = (
             asked.sql.contains(CURRENT) && !answer.absent && answer.error.is_none(),
             answer.snapshot_id,
-            lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&asked.table),
+            lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&asked.table)
+                .filter(|contract| contract.current_table().is_some()),
         ) {
-            match (
-                reader.current_rows(contract, snapshot).await,
-                contract.current_table(),
-            ) {
-                (Ok(None), Some(kept)) => {
-                    answer.held = Some(unbuilt(kept.table_name.as_str(), &asked.table, snapshot));
+            if !opened
+                .as_ref()
+                .is_some_and(|(table, at, _)| *table == asked.table && *at == snapshot)
+            {
+                // A candidate's rows chosen on the disk go before the next table's are.
+                opened = None;
+                match current_rows(&reader, contract, snapshot).await {
+                    Ok(Current::Rows(rows)) => opened = Some((asked.table.clone(), snapshot, rows)),
+                    Ok(Current::Held(why)) => answer.held = Some(why),
+                    Err(error) => answer.error = Some(format!("{error:#}")),
                 }
-                (Ok(at), _) => current = at,
-                (Err(error), _) => answer.error = Some(format!("{error:#}")),
             }
         }
         if !answer.absent && answer.error.is_none() && answer.held.is_none() {
-            match statement(&asked, answer.snapshot_id, current.as_ref())
+            let current = opened.as_ref().map(|(_, _, rows)| rows.relation());
+            match statement(&asked, answer.snapshot_id, current)
                 .and_then(|sql| reader.json_rows(&sql))
             {
                 Ok(rows) => answer.rows = rows,
@@ -211,7 +255,7 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{query, statement, Answer, CurrentRowsAt, Query};
+    use super::{query, statement, Answer, Query};
 
     #[test]
     fn a_line_is_one_table_and_a_query_that_reads_it() -> anyhow::Result<()> {
@@ -273,31 +317,9 @@ mod tests {
             sql: "SELECT count(*) AS n FROM {current}".to_owned(),
             snapshot_id: None,
         };
-        let kept = CurrentRowsAt {
-            current: Some(7),
-            batches: Vec::new(),
-        };
-        let read = statement(&asked, Some(42), Some(&kept))?;
+        let read = statement(&asked, Some(42), Some("the_rows_opened"))?;
         assert!(
-            read.contains("silver.land_use_plan__current AT (VERSION => 7)")
-                && !read.contains("silver.land_use_plan AT")
-                && !read.contains("OVER ("),
-            "{read}"
-        );
-        // At a candidate: the current table of the snapshot it was made on, and only the files the
-        // candidate's batches name, ranked once.
-        let candidate = CurrentRowsAt {
-            batches: vec!["0123456789abcdef0123".to_owned()],
-            ..kept
-        };
-        let read = statement(&asked, Some(42), Some(&candidate))?;
-        assert!(
-            read.contains("silver.land_use_plan__current AT (VERSION => 7)")
-                && read.contains(
-                    "silver.land_use_plan AT (VERSION => 42) \
-                     WHERE ends_with(filename, '-0123456789abcdef.parquet')"
-                )
-                && read.matches("OVER (").count() == 1,
+            read.contains("FROM the_rows_opened") && !read.contains("OVER ("),
             "{read}"
         );
         let refused = statement(&asked, Some(42), None)

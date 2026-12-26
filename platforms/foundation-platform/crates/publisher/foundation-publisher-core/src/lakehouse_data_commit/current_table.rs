@@ -352,6 +352,20 @@ impl LakehouseDataCommitter {
         Ok(())
     }
 
+    /// Why the current table of `contract`, never built, is not built from its table at `head` by this
+    /// run ([`FirstBuildWaits`]); `None` when it is. A check of a candidate that would be its first
+    /// rows asks it too: what the run would not build it does not rank either.
+    ///
+    /// # Errors
+    /// When the table cannot be read, or records its 시도 states in no known way.
+    pub async fn first_build_waits(
+        &self,
+        contract: &LakehouseTableContract,
+        head: i64,
+    ) -> anyhow::Result<Option<FirstBuildWaits>> {
+        first_build_waits(self.load(contract.table_name).await?.metadata(), head)
+    }
+
     /// Brings `current` to `parent`'s snapshot `head` ([`CurrentRows::follow`]), then marks it with
     /// `head` ([`CURRENT_OF_PROPERTY`]).
     ///
@@ -383,31 +397,11 @@ impl LakehouseDataCommitter {
             .and_then(|value| value.parse::<i64>().ok());
         let history = self.load_published(parent.table_name).await?;
         if stands_at.is_none() {
-            if part_way(history.metadata(), head)? {
-                println!(
-                    "current-table-unbuilt table={name} parent={} head={head} (some 시도 stand at another code version or edition: built once, after the last)",
-                    parent.table_name,
-                );
-                return Ok(());
-            }
-            let rows = history
-                .metadata()
-                .snapshot_by_id(head)
-                .and_then(|snapshot| {
-                    snapshot
-                        .summary()
-                        .additional_properties
-                        .get("total-records")
-                })
-                .and_then(|rows| rows.parse::<u64>().ok());
-            let approved = foundation_shared_kernel::settings::one(FIRST_BUILD_ENV)?.is_some();
-            if !lakehouse_infrastructure::may_first_fill(rows, approved)? {
+            if let Some(waits) = first_build_waits(history.metadata(), head)? {
                 // Its readers and writer are held until it is built (`load_current_pin`).
                 println!(
-                    "current-table-unbuilt table={name} parent={} head={head} history_rows={} (over {} rows a first build needs {FIRST_BUILD_ENV})",
+                    "current-table-unbuilt table={name} parent={} head={head} {waits}",
                     parent.table_name,
-                    rows.map_or_else(|| "unrecorded".to_owned(), |rows| rows.to_string()),
-                    lakehouse_infrastructure::first_fill_max_history_rows()?,
                 );
                 return Ok(());
             }
@@ -494,6 +488,53 @@ pub(super) fn row_snapshots(metadata: &TableMetadata) -> Vec<i64> {
             .and_then(|parent| metadata.snapshot_by_id(parent));
     }
     held
+}
+
+/// Why a current table never built is not built yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstBuildWaits {
+    /// Its parent commits a 시도 at a time and the last of them has not landed ([`part_way`]).
+    PartWay,
+    /// The history is over the first-fill ceiling and the run carries no approval
+    /// ([`FIRST_BUILD_ENV`]): its rows, when the snapshot records them.
+    Approval(Option<u64>),
+}
+
+impl std::fmt::Display for FirstBuildWaits {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PartWay => formatter.write_str(
+                "(some 시도 stand at another code version or edition: built once, after the last)",
+            ),
+            Self::Approval(rows) => write!(
+                formatter,
+                "history_rows={} (over the first-fill ceiling a first build needs {FIRST_BUILD_ENV})",
+                rows.map_or_else(|| "unrecorded".to_owned(), |rows| rows.to_string()),
+            ),
+        }
+    }
+}
+
+/// [`LakehouseDataCommitter::first_build_waits`] of a parent of `metadata`.
+fn first_build_waits(
+    metadata: &TableMetadata,
+    head: i64,
+) -> anyhow::Result<Option<FirstBuildWaits>> {
+    if part_way(metadata, head)? {
+        return Ok(Some(FirstBuildWaits::PartWay));
+    }
+    let rows = metadata
+        .snapshot_by_id(head)
+        .and_then(|snapshot| {
+            snapshot
+                .summary()
+                .additional_properties
+                .get("total-records")
+        })
+        .and_then(|rows| rows.parse::<u64>().ok());
+    let approved = foundation_shared_kernel::settings::one(FIRST_BUILD_ENV)?.is_some();
+    Ok((!lakehouse_infrastructure::may_first_fill(rows, approved)?)
+        .then_some(FirstBuildWaits::Approval(rows)))
 }
 
 /// Whether the newest commit at `head` or before it left some 시도 at another code version or served

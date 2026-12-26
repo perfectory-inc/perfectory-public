@@ -33,7 +33,7 @@ mod together;
 use column_type::iceberg_type;
 pub use current_table::{
     register_current_rows, Answer, Appended, Computed, CurrentRows, CurrentTableUnbuilt,
-    COMPUTED_FROM_PROPERTY, CURRENT_OF_PROPERTY,
+    FirstBuildWaits, COMPUTED_FROM_PROPERTY, CURRENT_OF_PROPERTY,
 };
 use head_snapshot::snapshot_on_head;
 pub use head_snapshot::{forget_start, reshape_start};

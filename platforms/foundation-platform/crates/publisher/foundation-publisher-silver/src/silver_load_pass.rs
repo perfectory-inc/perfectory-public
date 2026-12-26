@@ -15,10 +15,13 @@ use foundation_publisher_core::lakehouse_data_commit::{
     CurrentTableUnbuilt, StagedFile, TableShape,
 };
 use lakehouse_domain::LakehouseTableContract;
-use lakehouse_infrastructure::{IcebergRestCatalog, SnapshotPin};
+use lakehouse_infrastructure::{
+    iceberg_rest_catalog::CurrentRowsAt, IcebergRestCatalog, SnapshotPin,
+};
 
+use crate::chosen_rows::{ChosenRows, ROWS_AT_ONCE};
 use crate::duckdb_parquet_stage::{
-    create_contract_table, current_rows_at, table_at, with_contract_columns, DuckDbParquetStage,
+    appended_rows, create_contract_table, table_at, with_contract_columns, DuckDbParquetStage,
     STAGED_FILE_BYTES,
 };
 
@@ -26,7 +29,7 @@ use crate::duckdb_parquet_stage::{
 ///
 /// A pass or a release compare reads its current table's where it keeps one, never the rule over
 /// its history; the table's own otherwise. At a candidate this run wrote, the rows it added are in
-/// them. Pinned relations (`duckdb_parquet_stage::table_at`).
+/// them. They are found here and opened on the stage that reads them ([`HeadRowsAt::open`]).
 ///
 /// The writer brings the current table to the head first (`LakehouseDataCommitter::follow_current_of`),
 /// which builds one never built when its history is small, so from its first run on it reads only the
@@ -37,20 +40,101 @@ use crate::duckdb_parquet_stage::{
 /// over the first-fill ceiling, held for the owner's approved run); the catalog cannot be read.
 pub async fn rows_at_head(
     catalog: &IcebergRestCatalog,
-    contract: &LakehouseTableContract,
+    contract: &'static LakehouseTableContract,
     head: i64,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<HeadRowsAt> {
     let table = contract.table_name;
-    let Some(current) = contract.current_table() else {
-        return table_at(table.as_str(), SnapshotPin::head(head));
+    let at = match contract.current_table() {
+        None => None,
+        Some(current) => Some(catalog.load_current_rows(contract, head).await?.ok_or_else(|| {
+            CurrentTableUnbuilt(format!(
+                "{} stands at no snapshot of {table}'s head {head}, and its history is not read in its place",
+                current.table_name
+            ))
+        })?),
     };
-    let name = current.table_name;
-    let at = catalog.load_current_rows(contract, head).await?.ok_or_else(|| {
-        CurrentTableUnbuilt(format!(
-            "{name} stands at no snapshot of {table}'s head {head}, and its history is not read in its place"
-        ))
-    })?;
-    current_rows_at(contract, head, &at)
+    Ok(HeadRowsAt { contract, head, at })
+}
+
+/// Where `contract`'s rows stand at its snapshot `head`: `at`, or in the table itself when it keeps
+/// no current table.
+pub struct HeadRowsAt {
+    /// The table.
+    pub contract: &'static LakehouseTableContract,
+    /// Its snapshot.
+    pub head: i64,
+    /// Where its current rows stand.
+    pub at: Option<CurrentRowsAt>,
+}
+
+/// A table's rows at a snapshot: a relation of the stage that opened them, for as long as this lives.
+pub struct HeadRows {
+    relation: String,
+    _chosen: Option<ChosenRows>,
+}
+
+impl HeadRows {
+    /// The relation.
+    #[must_use]
+    pub fn relation(&self) -> &str {
+        &self.relation
+    }
+}
+
+impl HeadRowsAt {
+    /// Opens the rows on `stage`: the pinned relation itself, or, at a candidate, what following it
+    /// will make of the current table, chosen once on the stage's disk.
+    ///
+    /// # Errors
+    /// The table is outside the run's list, or `DuckDB` cannot read or choose its rows.
+    pub fn open(&self, stage: &DuckDbParquetStage) -> anyhow::Result<HeadRows> {
+        let (table, head) = (
+            self.contract.table_name.as_str(),
+            SnapshotPin::head(self.head),
+        );
+        let (Some(at), Some(kept), Some(latest)) = (
+            &self.at,
+            self.contract.current_table(),
+            self.contract.current_row_latest(),
+        ) else {
+            return Ok(HeadRows {
+                relation: table_at(table, head)?,
+                _chosen: None,
+            });
+        };
+        let published = at
+            .current
+            .map(|current| table_at(kept.table_name.as_str(), SnapshotPin::head(current)))
+            .transpose()?;
+        let added = match &published {
+            Some(published) if at.batches.is_empty() => {
+                return Ok(HeadRows {
+                    relation: published.clone(),
+                    _chosen: None,
+                })
+            }
+            Some(_) => appended_rows(table, head, &at.batches)?,
+            None => table_at(table, head)?,
+        };
+        let columns: Vec<&str> = self
+            .contract
+            .columns
+            .iter()
+            .map(|column| column.name)
+            .collect();
+        let chosen = ChosenRows::choose(
+            stage.connection(),
+            &latest,
+            &columns,
+            (published.as_deref(), &added),
+            stage.directory(),
+            ROWS_AT_ONCE,
+        )?;
+        Ok(HeadRows {
+            relation: chosen.all(&columns, published.as_deref()),
+            _chosen: Some(chosen),
+        })
+    }
 }
 
 /// The stage tables of one table's pass: its head's rows, the rows the pass adds, and the relation

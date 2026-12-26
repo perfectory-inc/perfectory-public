@@ -1242,14 +1242,15 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
 
 
 def contract_checks(job_id, tables, parameters_client, latest, program=None, accounts=None, candidates=NO_TABLES,
-                    accepted=None):
+                    accepted=None, settings=None):
     """[(table, check, passed, severity, metadata)] of the data contracts of `tables` (the Lakekeeper tables lane
     `job_id` writes): contract_judge's verdicts, read through the lane's catalog client by the publisher's
     `lakehouse-query`. `latest` gives each check's newest evaluation, so a table whose snapshot and rules are those of
     its last count is not counted again. `accounts(table)` gives what the run's commits of a table said became of the
     rows they read (lanes.row_accounts), which the rows check holds each table to. `candidates` (candidate_setting):
     the tables are judged where the run left them, before a reader sees them. `accepted`: the row counts the run's
-    launcher accepted (accepted_rows)."""
+    launcher accepted (accepted_rows). `settings`: the load's, as settle_candidates takes them, for a candidate's rows
+    are chosen on the lane's disk as its current table will take them."""
     from foundation_dagster import contract_judge  # reads YAML, which the image's code-versions stage has not
 
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
@@ -1261,12 +1262,13 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
         # A table the lane rebuilds is judged on its branch, before it is published (publish_rebuilds).
         env = unblank({**os.environ, **client, env_name("LAKEHOUSE_QUERY_WORK"): work,
                        ALLOWED_TABLES_ENV: tables_setting(job_id), REBUILD_BRANCHES_ENV: rebuild_setting(job_id),
-                       CANDIDATE_BRANCHES_ENV: candidates})
+                       CANDIDATE_BRANCHES_ENV: candidates, **disk_environment(job_id), **(settings or {})})
 
         def run(lines, arguments):
             # Its stdout and stderr are its log, the step's log as they are; the answers are in the file it is given.
+            # A candidate of a whole country takes as long to choose as the run may take (its time limit).
             subprocess.run([*argv, *arguments], input="".join(f"{line}\n" for line in lines), text=True, check=True,
-                           timeout=1500, env=env)
+                           env=env)
 
         def read(queries):
             return contract_judge.lakehouse(queries, run)
