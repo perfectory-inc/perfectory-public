@@ -7,7 +7,7 @@
       "id": "silver-land-ownership",
       "type": "silver_table",
       "title": "필지별 토지소유",
-      "description": "토지소유 AL_D161 CSV 의 필지·공유인(집합건물이면 호)마다 소유구분·거주지구분·국가기관구분·소유권변동원인·변동일자·공유인수를 쌓는다. 사람 이름은 원천에 없다. 판이 오면 바뀐 필지의 행만 덧붙인다.",
+      "description": "토지소유(월) AL_D401 CSV 의 필지·공유인(집합건물이면 호)마다 소유구분·국가기관구분·소유권변동원인·변동일자·공유인수를 쌓는다. 사람 이름은 원천에 없다. 판이 오면 바뀐 필지의 행만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -30,7 +30,7 @@
       "source_slugs": [
         "vworldkr__land_ownership"
       ],
-      "description": "D161 CSV만 연결한다. 같은 원천의 D160 도형은 Bronze에 남는다. 지목·면적·공시지가는 토지특성·개별공시지가가 가지므로 버린다.",
+      "description": "달마다 나오는 D401 CSV만 연결한다. 한 해에 두어 번 나오던 D161 과 도형(D160·D400)은 Bronze에 남는다. 지목·면적·공시지가는 토지특성·개별공시지가가 가지므로 버린다.",
       "pnu_resolution": "the PNU as the provider's file gives it, kept as given at Silver; parcels since merged, split or recoded reach their place through the one place-id bridge at the Gold that reads them, not resolved once at load"
     },
     {
@@ -60,15 +60,15 @@
       "dagster_group": "silver",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Silver refresh of the 토지소유 lane `land-ownership` : pick the newest vintage whose AL_D161 objects cover every 시도 the lane contract requires, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_ownership already records it or a newer one (`unchanged`), export each object, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed parcels' rows and a removal marker per vanished parcel (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "description": "Silver refresh of the 토지소유 lane `land-ownership` : pick the newest vintage whose AL_D401 objects cover every 시도 the lane contract requires, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_ownership already records it or a newer one (`unchanged`), export each object, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed parcels' rows and a removal marker per vanished parcel (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-land-ownership",
         "silver-legal-dong-code-to-silver-land-ownership",
         "silver-legal-dong-code-change-to-silver-land-ownership"
       ],
       "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in contracts/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
+        "changes_within_hours": 1032,
+        "basis": "the provider's list, 2026-01 to 2026-12; the longest wait was 40 days, plus three days to collect and load."
       }
     }
   ]

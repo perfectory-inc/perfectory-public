@@ -3,7 +3,7 @@
 //! Seven lanes share this module: the D155 per-parcel land-use plan attribute CSV (`silver.land_use_plan`), the LMIS zone code table
 //! (`silver.land_use_zone_code`), and the D151 per-parcel official land price CSV (`silver.land_individual_price`), plus the named
 //! AL_D195 CSV (`silver.land_characteristic`) and AL_D003 forest ledger CSV (`silver.land_forest_ledger`), and the AL_D157 event
-//! timeline and AL_D006 land rights, and the AL_D161 land ownership (`silver.land_ownership`), and the AL_D171 register of brokerage
+//! timeline and AL_D006 land rights, and the AL_D401 land ownership (`silver.land_ownership`), and the AL_D171 register of brokerage
 //! offices (`silver.real_estate_broker_office`) and the AL_D172 roster of their people (`silver.real_estate_broker_member`). Either
 //! end may be a local path or an R2 object key; an R2 source is read by ranged request. The member is made UTF-8 by `encoding_rs` into
 //! the stage's directory (`provider_csv`, W126), and `DuckDB` maps its records onto the contract in one `SELECT` on every thread the
@@ -415,7 +415,7 @@ const LAND_RIGHT_LANE: Lane = Lane {
     delimiter: Some(b'|'),
 };
 
-// The full AL_D161 CSV; the AL_D160 SHP/DBF siblings stay in Bronze.
+// The monthly AL_D401 CSV; the AL_D400 SHP/DBF siblings and the yearly AL_D161 stay in Bronze.
 // One row per co-owner of the parcel, and per unit of a collective building standing on it. The
 // file names no person; 지목·토지면적·공시지가 are dropped because 토지특성 and 개별공시지가 own them.
 const LAND_OWNERSHIP_LANE: Lane = Lane {
@@ -441,8 +441,6 @@ const LAND_OWNERSHIP_LANE: Lane = Lane {
         "공시지가",
         "소유구분코드",
         "소유구분",
-        "거주지구분코드",
-        "거주지구분",
         "국가기관구분코드",
         "국가기관구분",
         "소유권변동원인코드",
@@ -472,8 +470,6 @@ const LAND_OWNERSHIP_LANE: Lane = Lane {
         None, // 공시지가: 개별공시지가 owns the price.
         Some("ownership_kind_code"),
         Some("ownership_kind_name"),
-        Some("residence_kind_code"),
-        Some("residence_kind_name"),
         Some("state_agency_kind_code"),
         Some("state_agency_kind_name"),
         Some("ownership_change_reason_code"),
@@ -483,7 +479,7 @@ const LAND_OWNERSHIP_LANE: Lane = Lane {
         Some("data_reference_date"),
         Some("source_sigungu_code"),
     ],
-    member_matches: |name| name.starts_with("AL_D161_") && name.ends_with(".csv"),
+    member_matches: |name| name.starts_with("AL_D401_") && name.ends_with(".csv"),
     pnu_position: Some(0),
     positive_area: false,
     delimiter: None,

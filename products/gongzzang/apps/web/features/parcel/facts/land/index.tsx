@@ -53,9 +53,8 @@ function characteristicRows(
 
 /**
  * 소유 from the 토지소유 lane: the parcel's own owners counted by 소유구분, how many
- * co-owners, the newest change, where the owners live relative to the land, and for a collective
- * building on it how many unit owners of each 소유구분. Every value is the provider's word; a field
- * the source leaves out is "-" or not shown.
+ * co-owners, the newest change, and for a collective building on it how many unit owners of each
+ * 소유구분. Every value is the provider's word; a field the source leaves out is "-" or not shown.
  */
 function OwnershipGroup({ ownership }: { ownership: Ownership }) {
   const t = useTranslations("parcel.land");
@@ -63,9 +62,6 @@ function OwnershipGroup({ ownership }: { ownership: Ownership }) {
     .map(([kind, count]) => (count > 1 ? `${kind ?? UNSAID} ${count}` : (kind ?? UNSAID)))
     .join(" · ");
   const latest = latestChange(ownership);
-  const residences = [
-    ...new Set(ownership.owners.map((o) => o.residence_kind_name).filter((r): r is string => !!r)),
-  ];
   const units = ownership.unit_owner_kinds
     .map((k) => `${k.ownership_kind_name ?? UNSAID} ${k.count.toLocaleString("ko-KR")}`)
     .join(" · ");
@@ -79,7 +75,6 @@ function OwnershipGroup({ ownership }: { ownership: Ownership }) {
         ? `${dayLabel(latest.ownership_changed_on ?? "")} ${latest.ownership_change_reason ?? ""}`.trim()
         : UNSAID,
     ]);
-    rows.push([t("residence"), residences.length > 0 ? residences.join(" · ") : UNSAID]);
   }
   if (ownership.unit_owner_total > 0) {
     rows.push([

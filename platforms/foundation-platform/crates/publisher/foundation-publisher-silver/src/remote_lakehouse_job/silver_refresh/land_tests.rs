@@ -802,7 +802,10 @@ fn members(lane: Lane) -> (&'static str, &'static [&'static str]) {
         "land-characteristic" => ("AL_D195_97_20991231.csv", &["AL_D194_97110_20991231.shp"]),
         "land-forest-ledger" => ("AL_D003_97_20991231.csv", &["CH_D003_97_20991231.csv"]),
         "land-individual-price" => ("AL_D151_97_20991231.csv", &["AL_D150_97_20991231.dbf"]),
-        "land-ownership" => ("AL_D161_97_20991231.csv", &["AL_D160_97_20991231.dbf"]),
+        "land-ownership" => (
+            "AL_D401_97_20991231.csv",
+            &["AL_D161_97_20991231.csv", "AL_D400_97_20991231.dbf"],
+        ),
         "land-right-registration" => ("AL_D006_97_20991231.csv", &["CH_D006_97_20991231.csv"]),
         "land-transfer-history" => ("AL_D157_97_20991231.csv", &["CH_D157_97_20991231.csv"]),
         "land-use-plan" => ("AL_D155_97_20991231.csv", &["AL_D154_97_20991231.shp"]),

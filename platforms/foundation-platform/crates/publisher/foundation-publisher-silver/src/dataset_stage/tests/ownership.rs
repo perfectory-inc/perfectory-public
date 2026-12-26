@@ -48,7 +48,7 @@ fn text(value: Option<&str>) -> String {
 impl Row {
     fn values(&self) -> String {
         format!(
-            "('{pnu}', {serial}, '202610', {code}, {name}, '1', '거주', NULL, NULL, '03', '매매', \
+            "('{pnu}', {serial}, '202610', {code}, {name}, NULL, NULL, '03', '매매', \
              '{changed}', {count}, '20261001', '{co_owner}', 'r-{co_owner}', '{release}', \
              TIMESTAMP '{ingested}', {state}, {times})",
             pnu = self.pnu,
@@ -96,7 +96,7 @@ fn load(connection: &Connection, rows: &[Row]) -> anyhow::Result<()> {
            ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x'); \
          CREATE OR REPLACE TABLE silver_land_ownership (pnu VARCHAR, collective_building_serial_no VARCHAR, \
            base_year_month VARCHAR, ownership_kind_code VARCHAR, ownership_kind_name VARCHAR, \
-           residence_kind_code VARCHAR, residence_kind_name VARCHAR, state_agency_kind_code VARCHAR, \
+           state_agency_kind_code VARCHAR, \
            state_agency_kind_name VARCHAR, ownership_change_reason_code VARCHAR, \
            ownership_change_reason VARCHAR, ownership_changed_on VARCHAR, co_owner_count INTEGER, \
            data_reference_date VARCHAR, co_owner_serial_no VARCHAR, source_record_id VARCHAR, \
@@ -179,7 +179,7 @@ fn owner(co_owner: &str, kind_code: Option<&str>, changed_on: &str, count: i32) 
     let code = kind_code.map_or_else(|| "null".to_owned(), |code| format!("\"{code}\""));
     format!(
         "{{\"co_owner_serial_no\":\"{co_owner}\",\"ownership_kind_code\":{code},\
-         \"ownership_kind_name\":\"개인\",\"residence_kind_code\":\"1\",\"residence_kind_name\":\"거주\",\
+         \"ownership_kind_name\":\"개인\",\
          \"state_agency_kind_code\":null,\"state_agency_kind_name\":null,\
          \"ownership_change_reason_code\":\"03\",\"ownership_change_reason\":\"매매\",\
          \"ownership_changed_on\":\"{changed_on}\",\"co_owner_count\":{count}}}"
@@ -456,7 +456,6 @@ fn the_largest_sigungu_builds_inside_a_gibibyte() -> anyhow::Result<()> {
              '202610' AS base_year_month, '20261001' AS data_reference_date, \
              lpad(CAST(owner AS VARCHAR), 6, '0') AS co_owner_serial_no, \
              '01' AS ownership_kind_code, '개인' AS ownership_kind_name, \
-             '1' AS residence_kind_code, '거주' AS residence_kind_name, \
              CAST(NULL AS VARCHAR) AS state_agency_kind_code, \
              CAST(NULL AS VARCHAR) AS state_agency_kind_name, \
              '03' AS ownership_change_reason_code, '매매' AS ownership_change_reason, \

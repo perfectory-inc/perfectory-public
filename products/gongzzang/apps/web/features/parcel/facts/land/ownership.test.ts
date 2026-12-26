@@ -12,8 +12,6 @@ const owner = (serial: string, kind: string, changed: string | null) => ({
   co_owner_serial_no: serial,
   ownership_kind_code: kind === "법인" ? "06" : "01",
   ownership_kind_name: kind,
-  residence_kind_code: "ZZ",
-  residence_kind_name: "구분없음",
   state_agency_kind_code: "ZZ",
   state_agency_kind_name: "구분없음",
   ownership_change_reason_code: "03",
@@ -23,7 +21,7 @@ const owner = (serial: string, kind: string, changed: string | null) => ({
 });
 const document = () => ({
   schema_version: "foundation-platform.parcel_ownership_by_pnu.v1",
-  schema_revision: 1,
+  schema_revision: 2,
   pnu,
   source: { table: "gold.parcel_ownership", iceberg_snapshot_id: "999990000000000001" },
   ownership: {

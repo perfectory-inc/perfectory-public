@@ -14,7 +14,6 @@ export const ParcelOwnershipByPnuSchema = z.object({
     owners: z.array(z.object({
       co_owner_serial_no: z.string(),
       ownership_kind_name: z.string().nullish(),
-      residence_kind_name: z.string().nullish(),
       ownership_change_reason: z.string().nullish(),
       ownership_changed_on: z.string().nullish(),
     })),

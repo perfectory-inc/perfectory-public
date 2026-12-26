@@ -1,10 +1,10 @@
 use super::*;
 
-const HEADER: &str = "고유번호,법정동코드,법정동명,대장구분코드,대장구분명,지번,집합건물일련번호,건물동명,건물층명,건물호명,건물실명,공유인일련번호,기준연월,지목코드,지목,토지면적,공시지가,소유구분코드,소유구분,거주지구분코드,거주지구분,국가기관구분코드,국가기관구분,소유권변동원인코드,소유권변동원인,소유권변동일자,공유인수,데이터기준일자,원천시도시군구코드";
+const HEADER: &str = "고유번호,법정동코드,법정동명,대장구분코드,대장구분명,지번,집합건물일련번호,건물동명,건물층명,건물호명,건물실명,공유인일련번호,기준연월,지목코드,지목,토지면적,공시지가,소유구분코드,소유구분,국가기관구분코드,국가기관구분,소유권변동원인코드,소유권변동원인,소유권변동일자,공유인수,데이터기준일자,원천시도시군구코드";
 // Synthetic only (root rule: no real PNU or address in a fixture): a parcel owned by a company,
 // then a unit of a collective building on it owned by a person.
-const LAND_ROW: &str = "9999938029104450003,9999938029,가상도 가상군 가상리,1,토지대장,445-3,0000,,,,,000001,2024-12,09,공장용지,1650.0,812000,03,법인,03,읍면동내,ZZ,구분없음,03,소유권이전,2019-11-26,1,2025-08-26,99999";
-const UNIT_ROW: &str = "9999938029104450003,9999938029,가상도 가상군 가상리,1,토지대장,445-3,0012, 110 ,2,204,0000,000003,2024-12,09,공장용지,40.40,812000,01,개인,04,시군구외,ZZ,구분없음,03,소유권이전,2024-09-13,2,2025-08-26,99999";
+const LAND_ROW: &str = "9999938029104450003,9999938029,가상도 가상군 가상리,1,토지대장,445-3,0000,,,,,000001,2024-12,09,공장용지,1650.0,812000,03,법인,ZZ,구분없음,03,소유권이전,2019-11-26,1,2025-08-26,99999";
+const UNIT_ROW: &str = "9999938029104450003,9999938029,가상도 가상군 가상리,1,토지대장,445-3,0012, 110 ,2,204,0000,000003,2024-12,09,공장용지,40.40,812000,01,개인,ZZ,구분없음,03,소유권이전,2024-09-13,2,2025-08-26,99999";
 
 async fn export_csv(
     header: &str,
@@ -45,7 +45,7 @@ async fn ownership_rows_keep_owner_facts_and_drop_the_facts_other_lanes_own() ->
     let (report, body) = export_csv(
         HEADER,
         &format!("{LAND_ROW}\n{UNIT_ROW}\n{negative}"),
-        "AL_D161_99_20250831.csv",
+        "AL_D401_99_20991201.csv",
     )
     .await?;
     assert_eq!(report.output_row_count, 2);
@@ -64,7 +64,6 @@ async fn ownership_rows_keep_owner_facts_and_drop_the_facts_other_lanes_own() ->
         ("base_year_month", "2024-12"),
         ("ownership_kind_code", "03"),
         ("ownership_kind_name", "법인"),
-        ("residence_kind_name", "읍면동내"),
         ("state_agency_kind_code", "ZZ"),
         ("ownership_change_reason", "소유권이전"),
         ("ownership_changed_on", "2019-11-26"),
@@ -107,12 +106,12 @@ async fn ownership_export_refuses_header_drift_and_the_shape_sibling() {
         HEADER.replace("공유인일련번호", "일련번호"),
         HEADER.replace("소유구분코드,소유구분", "소유구분,소유구분코드"),
     ] {
-        let error = export_csv(&header, LAND_ROW, "AL_D161_99_20250831.csv")
+        let error = export_csv(&header, LAND_ROW, "AL_D401_99_20991201.csv")
             .await
             .expect_err("header drift");
         assert!(error.to_string().contains("header"), "{error}");
     }
-    let error = export_csv(HEADER, LAND_ROW, "AL_D160_99_20251103.dbf")
+    let error = export_csv(HEADER, LAND_ROW, "AL_D400_99_20991201.dbf")
         .await
         .expect_err("the shape sibling is not this lane's member");
     assert!(error.to_string().contains("no member"), "{error}");

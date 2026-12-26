@@ -1,4 +1,4 @@
-//! Named `AL_D161` CSV attributes: one row per co-owner of a parcel, and per unit of a collective
+//! Named `AL_D401` CSV attributes: one row per co-owner of a parcel, and per unit of a collective
 //! building on it. The file names no person; land category, area and price stay
 //! with the lanes that own them (토지특성, 개별공시지가).
 
@@ -32,8 +32,6 @@ const SILVER_LAND_OWNERSHIP_COLUMNS: &[LakehouseColumn] = &[
     text("base_year_month", false),
     text("ownership_kind_code", false),
     text("ownership_kind_name", false),
-    text("residence_kind_code", false),
-    text("residence_kind_name", false),
     text("state_agency_kind_code", false),
     text("state_agency_kind_name", false),
     text("ownership_change_reason_code", false),
