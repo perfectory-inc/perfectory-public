@@ -22,6 +22,7 @@ import {
   restrictionQuery,
 } from "@/lib/listings/mutations";
 import type { Listing } from "@/lib/listings/platform";
+import { reportedAs } from "@/lib/listings/report";
 import { createListingBody } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
 import { useFirmName } from "../deals/terms";
@@ -52,7 +53,7 @@ const TELLING: ReadonlySet<Step> = new Set(["kind", "address", "price", "photo"]
 /** 매물 올리기(`/listings/new`). 소속이 곧 올릴 자격이라 먼저 소속을 읽어요. */
 export function NewListing(): React.ReactElement {
   const t = useTranslations("sell");
-  const { business, listers, until } = useListers();
+  const { business, listers, held } = useListers();
   const way = useSellOut();
   const { memberships } = business;
   const [first] = listers;
@@ -69,12 +70,12 @@ export function NewListing(): React.ReactElement {
   }
   return (
     <AskingBoard onMap={false}>
-      <CannotYet why={until ? "restricted" : whyOf(memberships)} until={until} />
+      <CannotYet why={held ? "restricted" : whyOf(memberships)} held={held} />
     </AskingBoard>
   );
 }
 
-/** 이 회원이 지금 매물을 올릴 수 있는 곳들. 신고로 모두 막혔으면 `until` 에 처음 풀려요. */
+/** 이 회원이 지금 매물을 올릴 수 있는 곳들. 신고로 모두 막혔으면 `held` 가 가장 먼저 풀리는 것이에요. */
 function useListers() {
   const business = useBusiness();
   const open = business.memberships
@@ -85,9 +86,14 @@ function useListers() {
   });
   // 못 읽었으면 그대로 물어요: 막혀 있으면 올릴 때 서버가 거절해요.
   const listers = open.filter((_, at) => !reads[at]?.data);
-  const [until] = listers.length > 0 ? [] : reads.flatMap(({ data }) => data ?? []).sort();
+  const [held] =
+    listers.length > 0
+      ? []
+      : reads
+          .flatMap(({ data }) => data ?? [])
+          .sort((one, other) => one.until.localeCompare(other.until));
   const loading = business.loading || reads.some(({ isPending }) => isPending);
-  return { business: { ...business, loading }, listers, until };
+  return { business: { ...business, loading }, listers, held };
 }
 
 type Why = "none" | "assistant" | "paused" | "closed" | "restricted";
@@ -100,18 +106,25 @@ function whyOf(memberships: readonly Membership[]): Why {
 }
 
 /** 아직 올릴 수 없는 이유와, 그러면 할 일. */
-function CannotYet({ why, until }: { readonly why: Why; readonly until: string | undefined }) {
+function CannotYet({
+  why,
+  held,
+}: {
+  readonly why: Why;
+  readonly held: { readonly until: string; readonly reasons: readonly string[] } | undefined;
+}) {
   const t = useTranslations("sell");
   const dayText = useDay();
   const [now] = useState(Date.now);
   const router = useRouter();
   const way = useSellOut();
+  const reasons = reportedAs(held?.reasons ?? []);
   return (
     <Panel title={t("title")} {...way}>
       <PanelSection
         look="question"
-        title={t(`why.${why}`, { day: until ? dayText(until, now) : "" })}
-        description={t(`why.${why}What`)}
+        title={t(`why.${why}`, { day: held ? dayText(held.until, now) : "" })}
+        description={reasons ? t("why.restrictedFor", { reasons }) : t(`why.${why}What`)}
       >
         {(why === "none" || why === "closed") && (
           <Button block size="l" onPress={() => router.push(ROUTES.me.business as Route)}>

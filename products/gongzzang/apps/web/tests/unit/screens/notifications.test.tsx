@@ -69,6 +69,12 @@ describe("a notification", () => {
     ["listing_taken_down", { reason: "wrong_price" }, "신고 사유: 가격이 달라요", EDIT],
     ["listing_warned", { reason: "wrong_price" }, "금액을 확인해 주세요", EDIT],
     ["posting_restricted", { until: "2099-01-01T00:00:00+00:00" }, "2099년 1월 1일까지", null],
+    [
+      "posting_restricted",
+      { until: "2099-01-01T00:00:00+00:00", reason: "wrong_price" },
+      "신고 사유: 가격이 달라요. 2099년 1월 1일까지",
+      null,
+    ],
     ["business_taken_over", { verified_by: "nts" }, "국세청 확인으로", null],
     ["business_taken_over", { verified_by: "staff" }, "직원이 그분의 서류를 확인했어요", null],
     ["business_number_merged", null, "본점 사업자등록증으로", "/me/business?more"],

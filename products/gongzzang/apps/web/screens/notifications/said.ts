@@ -5,7 +5,7 @@ import type { IconName } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { formatDay } from "@/lib/data/business";
 import { useInquiryAddress } from "@/lib/inquiry";
-import { reportReasonOf } from "@/lib/listings/report";
+import { reportedAs, reportReasonOf } from "@/lib/listings/report";
 import { ROUTES } from "@/lib/routes";
 
 type Kind = Notification["kind"];
@@ -45,7 +45,8 @@ const ICONS: Record<Kind, IconName> = {
   visit_in_an_hour: "calendar",
 };
 
-const reasonOf = ({ reason }: Detail) => reportReasonOf(reason);
+/** 신고 사유를 말하는 낱말. 「기타」는 말해도 고칠 것을 알 수 없어서 비어요. */
+const reasonOf = ({ reason }: Detail) => reportedAs([reason]);
 
 /** 정해진 것에 따라 글이 갈리는 종류와, 어느 글인지. 없으면 `plain`. */
 const CASES: Partial<Record<Kind, (detail: Detail) => string | false | undefined>> = {
@@ -53,13 +54,13 @@ const CASES: Partial<Record<Kind, (detail: Detail) => string | false | undefined
   listing_rejected: ({ still_shown }) => still_shown && "stillShown",
   listing_report_decided: ({ outcome }) => outcome,
   listing_taken_down: (detail) => reasonOf(detail) && "why",
-  listing_warned: (detail) => reasonOf(detail)?.code,
+  listing_warned: ({ reason }) => reportReasonOf(reason)?.code,
   listing_removed: ({ told }) => told && "told",
   listing_given_back: returned,
   listing_restored: returned,
   listing_asked: ({ count }) => count !== undefined && "many",
   listing_lapsed: ({ count }) => count !== undefined && "many",
-  posting_restricted: ({ until }) => until && "until",
+  posting_restricted: (detail) => detail.until && (reasonOf(detail) ? "why" : "until"),
 };
 
 /** 돌아온 매물이 지금 보이는지, 아니면 무엇을 기다리는지. */
@@ -87,7 +88,7 @@ export function useSaid(): (one: Notification) => {
   const noteOf = (kind: Kind, detail: Detail) => {
     const said = `${kind}.${caseOf(kind, detail)}`;
     const note = t(t.has(said) ? said : `${kind}.plain`, {
-      reason: reasonOf(detail)?.label ?? "",
+      reason: reasonOf(detail),
       until: detail.until ? formatDay(detail.until) : "",
       told: detail.told ?? "",
       count: detail.count ?? 0,

@@ -56,7 +56,7 @@ const MADE = { listing: { listing_id: "made", version: 1 } };
 let memberships: unknown[];
 let unread: boolean;
 let offered: unknown[];
-let restricted: Record<string, string>;
+let restricted: Record<string, { restricted_until: string; reasons: string[] }>;
 let make: () => Response;
 let keys: (string | null)[];
 let sent: ReturnType<typeof answerPlatform>;
@@ -64,7 +64,7 @@ let sent: ReturnType<typeof answerPlatform>;
 const restriction = (call: string) => {
   const [, organization] = /^GET \/organizations\/(.+)\/posting-restriction$/.exec(call) ?? [];
   if (!organization) return undefined;
-  return Response.json({ restricted_until: restricted[organization] ?? null });
+  return Response.json(restricted[organization] ?? { restricted_until: null, reasons: [] });
 };
 
 /** 동네 이름을 못 읽는 날. */
@@ -139,12 +139,24 @@ describe("올릴 수 없을 때", () => {
 });
 
 describe("신고로 막혔을 때", () => {
-  const until = "2099-01-10T00:00:00Z";
+  const until = { restricted_until: "2099-01-10T00:00:00Z", reasons: ["fake_listing", "other"] };
   it("묻기 전에 언제까지인지 말해요", async () => {
     restricted = { business: until };
     begin();
     expect(await screen.findByText(/^2099년 1월 10일까지/)).toBeTruthy();
+    expect(screen.getByText(/신고 사유: 없는 매물·미끼 매물\. 그날/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: T.why.verify })).toBeNull();
+  });
+
+  it("가장 먼저 풀리는 곳을 말하고, 「기타」는 사유로 말하지 않아요", async () => {
+    memberships = [membership("brokerage"), membership("business")];
+    restricted = {
+      brokerage: { restricted_until: "2099-03-01T00:00:00Z", reasons: ["wrong_price"] },
+      business: { ...until, reasons: ["other"] },
+    };
+    begin();
+    expect(await screen.findByText(/^2099년 1월 10일까지/)).toBeTruthy();
+    expect(screen.getByText(T.why.restrictedWhat)).toBeTruthy();
   });
 
   it("막히지 않은 곳이 있으면 그곳으로 물어요", async () => {

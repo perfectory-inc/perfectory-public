@@ -19,6 +19,10 @@ export const REPORT_REASONS = vocabulary.reasons as readonly {
 export const reportReasonOf = (code: string | null | undefined) =>
   REPORT_REASONS.find((each) => each.code === code);
 
+/** What was reported, in the form's words. `other` names nothing its lister could put right, so it is left out. */
+export const reportedAs = (codes: readonly (string | null | undefined)[]): string =>
+  codes.flatMap((code) => (code === "other" ? [] : (reportReasonOf(code)?.label ?? []))).join(", ");
+
 /** The memo's limit, the contract's `memo_max_chars`. */
 export const REPORT_MEMO_MAX = vocabulary.memo_max_chars;
 

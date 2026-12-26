@@ -23,7 +23,7 @@ import { firstLacking, type Step } from "@/lib/listings/answers";
 import type { MemberAction, MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
-import { reportReasonOf } from "@/lib/listings/report";
+import { reportedAs } from "@/lib/listings/report";
 import { type Answers, answersOf } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
 import { Split } from "@/parts/card";
@@ -394,7 +394,7 @@ function Removed({
   readonly of: Removal;
 }) {
   const t = useTranslations("sell.manage");
-  const why = reportReasonOf(of.report_reason)?.label;
+  const why = reportedAs([of.report_reason]);
   // 주소만으로는 같은 자리의 다른 매물과 헷갈려서 번호도 함께 보내요.
   const which = [address, `(${listing.listing_id})`].filter(Boolean).join(" ");
   return (

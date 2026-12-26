@@ -33,12 +33,15 @@ export interface MyListings {
   readonly next_page_token: string | null;
 }
 
-/** Until when a report keeps the caller from listing for `organization_id`; null when nothing does. */
+/** Until when reports keep the caller from listing for `organization_id`, and what they were for; null when nothing does. */
 export const restrictionQuery = (organization_id: string) =>
   queryOptions({
     queryKey: ["posting-restriction", organization_id],
-    queryFn: async ({ signal }) =>
-      (await postingRestriction({ path: { organization_id }, signal })).data.restricted_until,
+    queryFn: async ({ signal }) => {
+      const { data } = await postingRestriction({ path: { organization_id }, signal });
+      const { restricted_until: until, reasons } = data;
+      return until === null ? null : { until, reasons };
+    },
   });
 
 /** Whose listings a member's list reads: their own, or their offices' and businesses'. */
