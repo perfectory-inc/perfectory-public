@@ -895,6 +895,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                             platform, lane, copies, context.log.info,
                             boto3.client("secretsmanager", region_name=platform["region"]),
                             boto3.client("stepfunctions", region_name=platform["region"]))
+            refuse_unsaid(job_id, result, keys, context.retry_number > 0 or context.run.parent_run_id is not None)
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
             # A lane whose command ran and said it waits is materialized at its unchanged version, as every run whose
@@ -1071,7 +1072,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             *unfetched, *summary_results(result["report"].summary),
             *found,
             *sido_partitions.results(key, result["report"].summary, parts)],
-            facts, version, facts_of=waits.get), context,
+            # A table the command reported says what the run was, as one it did not: `settled` reads the word and the 시도.
+            facts, version, facts_of=lambda each: {**metadata, **waits.get(each, {})}), context,
             unjudged=f"the run reported no verdict of it ({word}); a table's first version is "
                                                "judged against nothing")
         context.log.info(f"{job_id}: {word}")
@@ -1314,6 +1316,17 @@ def reported_heads(report):
         result.asset_key: str(result.metadata[SNAPSHOT_ID].value)
         for result in invocation.get_results(implicit_materializations=False)
         if isinstance(result, MaterializeResult) and SNAPSHOT_ID in (result.metadata or {})}
+
+
+def refuse_unsaid(job_id, result, keys, wrote_before):
+    """Fails a load that says it changed its tables and names none it committed: its contract step would judge and
+    publish nothing, and the run would end well. One that had nothing to write says so (`unchanged`). After a failed
+    attempt (`wrote_before`) the commit may be that one's, which said nothing (candidate_facts gives every table to the
+    contract step then). A rule's stop: the same command says the same again."""
+    if result["outcome"] == collect_lane.MATERIALIZES and any(each.path[0] == "iceberg" for each in keys) \
+            and not wrote_before and not reported_heads(result["report"]):
+        raise collect_lane.RunFailed(f"{job_id} says it changed its tables and names none it committed: none would be "
+                                     "judged or published", result["report"]._replace(outcome=collect_lane.STOPPED))
 
 
 def changed_in(event, root):
