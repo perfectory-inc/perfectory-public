@@ -1,6 +1,11 @@
 //! A versioned table's current table follows each append (SSOT item 2).
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{
+    any::Any,
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::Arc,
+};
 
 use anyhow::Context;
 use iceberg::{
@@ -11,7 +16,8 @@ use lakehouse_domain::{ComputedCurrentTable, LakehouseTableContract};
 pub use lakehouse_domain::{CURRENT_OF_PROPERTY, CURRENT_SNAPSHOT_PROPERTY};
 
 use super::{
-    row_account, LakehouseDataCommitter, RowAccount, StagedFile, Unit, INGEST_BATCH_TOKEN_KEY,
+    commit_line, row_account, AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount,
+    StagedFile, TableShape, Unit, INGEST_BATCH_TOKEN_KEY,
 };
 use crate::partition_states::{PartitionStates, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY};
 
@@ -68,20 +74,31 @@ pub trait CurrentRows: Send + Sync {
         history_bytes: Option<u64>,
     ) -> anyhow::Result<()>;
 
-    /// Replaces `computed`'s rows with its batch's answer over its inputs at `pins` and `today`
-    /// (nothing is written when the table holds the answer already), and gives the answer's rows per
-    /// group (`group`, the SQL of a row's group, [`RowAccount::group_sql`]): the table's rows either
-    /// way.
+    /// `computed`'s batch over its inputs at `pins` and `today`: its answer, staged in `shape` unless
+    /// the table's snapshot `held` holds the same rows. `group` is the SQL of a row's group
+    /// ([`RowAccount::group_sql`]).
     ///
     /// # Errors
-    /// When the inputs cannot be read, the batch fails, or the table cannot be written.
+    /// When the inputs cannot be read, the batch fails, or its rows cannot be staged.
     async fn compute(
         &self,
         computed: &ComputedCurrentTable,
         pins: &[(String, i64)],
         today: &str,
         group: &str,
-    ) -> anyhow::Result<BTreeMap<String, u64>>;
+        shape: &TableShape,
+        held: Option<i64>,
+    ) -> anyhow::Result<Answer>;
+}
+
+/// What [`CurrentRows::compute`] answers.
+pub struct Answer {
+    /// Its rows per group: the table's rows either way.
+    pub rows: BTreeMap<String, u64>,
+    /// Its staged file, none when it holds no row; `None` when the table holds the answer already.
+    pub files: Option<Vec<StagedFile>>,
+    /// What keeps the file on the disk until it is committed.
+    pub stage: Box<dyn Any + Send>,
 }
 
 /// The owner's approval of a national run (Dagster's `perfectory-platform/approved-national` tag,
@@ -237,25 +254,102 @@ impl LakehouseDataCommitter {
         if !whole && table.metadata().properties().get(COMPUTED_FROM_PROPERTY) == Some(&mark) {
             return Ok(Computed::Unchanged);
         }
-        let from = row_snapshots(table.metadata());
+        let held = table.metadata().current_snapshot_id();
+        let shape = self.table_shape(name).await?;
         let mut account = RowAccount::replacing_all_of(Unit::Rows, computed.contract);
         let answer = keeper
-            .compute(computed, &pins, &today, &account.group_sql())
+            .compute(computed, &pins, &today, &account.group_sql(), &shape, held)
             .await?;
+        account.read_all(&answer.rows);
+        if let Some(files) = &answer.files {
+            self.replace_rows(computed.contract, held, files, &account, mark)
+                .await?;
+            return Ok(Computed::Changed);
+        }
         // A batch that found its answer held still says the table is its answer, so the check
         // judges the rows it stands at rather than expecting none.
-        row_account::record(name.as_str(), account.read_all(&answer), from)?;
-        let table = self.load(name).await?;
+        row_account::record(name.as_str(), &account, row_snapshots(table.metadata()))?;
         record_rows_head(name.as_str(), table.metadata());
+        // A candidate starts with a commit of rows. With none the rows are the published ones, which
+        // their checks passed, and so is what they were computed from.
+        let catalog = if held.is_some_and(|held| self.is_candidate(&table, held)) {
+            &self.catalog
+        } else {
+            &self.published
+        };
         let transaction = Transaction::new(&table);
         transaction
             .update_table_properties()
             .set(COMPUTED_FROM_PROPERTY.to_owned(), mark)
             .apply(transaction)?
-            .commit(self.catalog.as_ref())
+            .commit(catalog.as_ref())
             .await
             .with_context(|| format!("failed to mark {name} with what it was computed from"))?;
         Ok(Computed::Changed)
+    }
+
+    /// Makes `files` every row of `contract`'s table, which stands at `held`, computed from `mark`
+    /// ([`COMPUTED_FROM_PROPERTY`]).
+    ///
+    /// iceberg-rust 0.11 has no commit that replaces rows, so the files are appended and then every
+    /// other file is dropped (`forget_start`): on the run's candidate, for between the two a reader
+    /// of `main` would read both. The mark is of the last commit, so a run cut between them computes
+    /// again.
+    async fn replace_rows(
+        &self,
+        contract: &LakehouseTableContract,
+        held: Option<i64>,
+        files: &[StagedFile],
+        account: &RowAccount,
+        mark: String,
+    ) -> anyhow::Result<()> {
+        let name = contract.table_name;
+        let rest = self
+            .rest
+            .as_ref()
+            .filter(|rest| rest.candidate_branches().branch_of(name.as_str()).is_some())
+            .with_context(|| {
+                format!("{name} is replaced on its run's candidate, and it has none")
+            })?;
+        let batch = [format!("computed-{}", uuid::Uuid::new_v4())];
+        let append = DataAppend {
+            table_name: name,
+            contract,
+            files,
+            batch: &batch,
+            already_ingested: &BTreeSet::new(),
+            summary: BTreeMap::new(),
+            account,
+        };
+        if held.is_none() {
+            let mark = BTreeMap::from([(COMPUTED_FROM_PROPERTY.to_owned(), mark)]);
+            self.append_at_head_recording(append, held, mark).await?;
+            return Ok(());
+        }
+        let AppendOutcome::Appended { added_records, .. } =
+            self.append_at_head(append, held).await?
+        else {
+            anyhow::bail!("{name} already records the new batch {batch:?}");
+        };
+        let only_these = self
+            .forget_start(name, true, added_records)
+            .await?
+            .with_context(|| format!("{name} has no snapshot after the append"))?;
+        let mut change = only_these.change(name);
+        change.updates.push(serde_json::json!({
+            "action": "set-properties", "updates": {COMPUTED_FROM_PROPERTY: mark}
+        }));
+        rest.commit_to_candidate(change)
+            .await
+            .with_context(|| format!("failed to drop the rows {name} held before"))?;
+        let table = self.load(name).await?;
+        let snapshot = table
+            .metadata()
+            .snapshot_by_id(only_these.start.snapshot_id)
+            .with_context(|| format!("{name} does not hold the rows just computed"))?;
+        // The append reported the rows of both versions.
+        commit_line::report(name.as_str(), snapshot, added_records);
+        Ok(())
     }
 
     /// Brings `current` to `parent`'s snapshot `head` ([`CurrentRows::follow`]), then marks it with

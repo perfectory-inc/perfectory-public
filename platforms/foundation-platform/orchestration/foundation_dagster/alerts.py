@@ -45,7 +45,8 @@ per check, the storage id of the last evaluation already looked at, and the chec
 
 The topic's rule (coordinator 2026-11-26, infra/aws-base/chatbot.tf): Chatbot may store and process a
 notification in a Region outside ap-northeast-2, so a message carries names and ids only, never an error
-text, a log line or a row. A run's failure message can quote the source's answer or a run's last log lines
+text, a log line or a row; a load its contract refused says which rule of which table and the counts (`refused`),
+which are our own words. A run's failure message can quote the source's answer or a run's last log lines
 (dagster-aws quotes them), so it is not sent: the run id leads to it in Dagster.
 The message is Chatbot's custom notification (docs: "Custom notifications", schema version 1.0).
 """
@@ -90,6 +91,14 @@ NOT_JUDGED = "not run"
 # The metadata key of what a check of many things found bad, by name (", " between them): one that joins while the
 # check already fails is sent too.
 NAMES = findings.NAMES
+# The metadata key of a load's materialization whose rows stand on a candidate branch, with the run group that wrote it
+# (lanes.candidate_facts): no reader reads them, so it settles nothing. Its contract step records the load again without
+# it once they are published.
+CANDIDATE = "perfectory-platform/candidate"
+# The metadata key of every evaluation of a run whose contract step refused its candidates: the rows it judged never were a
+# table's. Its value is why, a line a rule (contract_judge.refusal: names and counts, no row).
+REFUSED_CANDIDATE = "perfectory-platform/refused-candidate"
+REFUSALS_TOLD = 5
 # How many run status changes a tick reads at most, of each kind.
 CHANGES_PER_TICK = 500
 # How long a tick of the incident sensor spends judging before it saves where it got to. The daemon gives a sensor's tick
@@ -267,6 +276,17 @@ def asked_again(instance, run):
     return bool(planned(instance, run) - done)
 
 
+def refused(instance, run):
+    """Which rules refused what the failed `run` loaded, for its alarm: the first REFUSALS_TOLD of its contract step's
+    lines (REFUSED_CANDIDATE), "" of a run that failed otherwise."""
+    for record in instance.all_logs(run.run_id, of_type=DagsterEventType.ASSET_CHECK_EVALUATION):
+        entry = (record.dagster_event.event_specific_data.metadata or {}).get(REFUSED_CANDIDATE)
+        if entry is not None:
+            more = len(entry.value) - REFUSALS_TOLD
+            return " · not published: " + "; ".join(entry.value[:REFUSALS_TOLD]) + (f"; +{more} more" if more > 0 else "")
+    return ""
+
+
 def failed_streak(instance, run):
     """How many runs of the lane failed in a row up to `run`, newest first (a success ends the streak; a cancel
     neither ends nor counts)."""
@@ -326,7 +346,7 @@ def asset_lane(instance, key):
 def settled(instance, key, partition=None):
     """The newest materialization record of `key` whose run did not wait (outcome collect_lane.WAITING, or HELD for a
     current table not built yet), did not leave its new code version unread (code_change.NOT_REBUILT) and covered the
-    whole table (not one 시도: sido_partitions.ONE_SIDO), None without one: what the asset last settled. A run that waits for an input materializes the asset at its unchanged data version
+    whole table (not one 시도: sido_partitions.ONE_SIDO) and whose rows readers read (not CANDIDATE), None without one: what the asset last settled. A run that waits for an input materializes the asset at its unchanged data version
     (definitions.collector; Dagster Pipes wants every selected asset of a step that opened a session), and Dagster then
     takes it as the asset's latest, with the code version and input versions of a run that read nothing (coordinator
     2026-12-10, W129). Whatever asks what a lane last did, not when it last ran, reads this one: the re-derive
@@ -341,7 +361,8 @@ def settles(record, partition):
     metadata = record.asset_materialization.metadata or {}
     outcome = metadata.get("outcome")
     return ((outcome is None or outcome.value not in (collect_lane.WAITING, collect_lane.HELD, code_change.NOT_REBUILT))
-            and sido_partitions.ONE_SIDO not in metadata and record.partition_key == partition)
+            and sido_partitions.ONE_SIDO not in metadata and CANDIDATE not in metadata
+            and record.partition_key == partition)
 
 
 def settled_in(instance, key, partition):
@@ -405,7 +426,7 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
             state["failed"][name] = run_id
         if why is not None and name not in opened:
             opened[name] = run_id
-            sent += publish(lane_failed(name, run_id, why))
+            sent += publish(lane_failed(name, run_id, why + refused(instance, run)))
     for key, record in sorted(freshness.items(), key=lambda item: item[0].to_user_string()):
         asset, at = key.to_user_string(), record.updated_at.timestamp()
         if at <= state["seen"].get(asset, float("-inf")):

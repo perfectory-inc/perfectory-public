@@ -1162,6 +1162,48 @@ class ADeclaredRebuild(unittest.TestCase):
                 collect_lane.publish_rebuilds("writer", None, program="publisher", run=refused)
             self.assertIn("it holds no row", str(raised.exception))
 
+    def test_a_load_writes_a_candidate_of_each_table_it_is_judged_on(self):
+        lanes = collect_lane.contract()["collect"]["lanes"]
+        load = "gold_parcel_ownership_versions_build"
+        self.assertEqual(collect_lane.candidate_setting(load, "run-1"), "gold.parcel_ownership=candidate-run-1",
+                         "its current table follows once that is published")
+        written = collect_lane.lakekeeper_declaration()["lanes"]
+        for job_id, lane in lanes.items():
+            judged = collect_lane.judged_tables(job_id, lane)
+            self.assertEqual(set(written.get(job_id, {}).get("write", [])) if collect_lane.started_by_inputs(lane) else set(),
+                             {name for table in judged for name in (table, f"{table}__current")
+                              if name in written[job_id]["write"]}, job_id)
+        collector = next(job_id for job_id, lane in lanes.items() if not collect_lane.started_by_inputs(lane))
+        self.assertEqual(collect_lane.candidate_setting(collector, "run-1"), collect_lane.NO_TABLES)
+
+    def test_the_candidates_are_published_or_discarded_as_the_contract_says(self):
+        seen = []
+
+        def run(argv, **kwargs):
+            seen.append((argv[1], kwargs["env"][collect_lane.CANDIDATE_BRANCHES_ENV], kwargs["timeout"],
+                         kwargs["env"].get(collect_lane.DISK_MAX_ENV), kwargs["env"].get("APPROVED")))
+            return types.SimpleNamespace(returncode=0, stdout='a log line\n{"published": {"table": "silver.x", "head": 7}}\n',
+                                         stderr="")
+
+        def refused(_argv, **_kwargs):
+            return types.SimpleNamespace(returncode=1, stdout="", stderr="main moved")
+
+        def settle(candidates, passed, run):
+            return collect_lane.settle_candidates("writer", candidates, passed, None, {"APPROVED": "ok"}, program="publisher",
+                                                  run=run)
+
+        with mock.patch.object(collect_lane, "lakekeeper_declaration", return_value=self.DECLARATION), \
+                mock.patch.object(collect_lane, "disk_environment", return_value={collect_lane.DISK_MAX_ENV: "8"}), \
+                mock.patch.object(collect_lane, "catalog_client", return_value={}):
+            self.assertEqual(settle("silver.x=candidate-r", True, run), [{"published": {"table": "silver.x", "head": 7}}])
+            settle("silver.x=candidate-r", False, run)
+            self.assertEqual(settle(collect_lane.NO_TABLES, True, refused), [], "no table to settle")
+            with self.assertRaisesRegex(collect_lane.RunFailed, "main moved"):
+                settle("silver.x=candidate-r", True, refused)
+        # The publish builds the current tables, a first build as long as the run may take.
+        self.assertEqual(seen, [("lakehouse-candidate-publish", "silver.x=candidate-r", None, "8", "ok"),
+                                ("lakehouse-candidate-discard", "silver.x=candidate-r", 900, None, None)])
+
     def test_its_id_gives_the_table_s_asset_a_new_code_version(self):
         lane = collect_lane.contract()["collect"]["lanes"]["gold_parcel_ownership_versions_build"]
         version = collect_lane.code_version(lane)

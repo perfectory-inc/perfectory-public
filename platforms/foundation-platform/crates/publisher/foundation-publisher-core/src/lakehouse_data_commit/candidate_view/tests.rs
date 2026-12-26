@@ -7,6 +7,7 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
+use anyhow::Context;
 use iceberg::{
     io::LocalFsStorageFactory,
     spec::{TableMetadata, TableMetadataBuilder},
@@ -22,12 +23,16 @@ use wiremock::{matchers::any, Mock, MockServer, Request, Respond, ResponseTempla
 
 use super::*;
 use crate::lakehouse_data_commit::{
-    contract_layout, AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, Unit,
+    contract_layout, Answer, AppendOutcome, Appended, Computed, CurrentRows, DataAppend,
+    LakehouseDataCommitter, RowAccount, StagedFile, TableShape, Unit, COMPUTED_FROM_PROPERTY,
 };
 
 const REGISTRY: &LakehouseTableContract = &lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
 const BRIDGE: &LakehouseTableContract = &lakehouse_domain::GOLD_PLACE_ID_BRIDGE;
 const MARK: &str = "foundation.mark";
+/// What [`CURRENT`] is computed from.
+const CHANGES: &LakehouseTableContract = &lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE;
+const CURRENT: &LakehouseTableContract = &lakehouse_domain::SILVER_LEGAL_DONG_CODE_CURRENT;
 
 /// The catalog's tables by name, served as Iceberg's REST specification says.
 #[derive(Clone, Default)]
@@ -151,7 +156,7 @@ impl Lake {
     async fn open() -> anyhow::Result<Self> {
         let warehouse = tempfile::tempdir()?;
         let served = Served::default();
-        for contract in [REGISTRY, BRIDGE] {
+        for contract in [REGISTRY, BRIDGE, CHANGES, CURRENT] {
             served.create(contract, warehouse.path())?;
         }
         let server = MockServer::start().await;
@@ -166,7 +171,7 @@ impl Lake {
         })
     }
 
-    /// A run that writes candidates of both tables as `candidate-<run>`, or `None` for one that writes
+    /// A run that writes candidates of its tables as `candidate-<run>`, or `None` for one that writes
     /// `main`.
     async fn run(
         &self,
@@ -182,7 +187,7 @@ impl Lake {
                 .await?,
         );
         let candidates = run.map(|run| {
-            [REGISTRY, BRIDGE]
+            [REGISTRY, BRIDGE, CURRENT]
                 .map(|contract| format!("{}=candidate-{run}", contract.table_name))
                 .join(",")
         });
@@ -341,5 +346,147 @@ async fn several_tables_appended_as_one_land_on_their_candidates() -> anyhow::Re
         assert_eq!(lake.served.head(contract, "main"), None);
         assert!(lake.served.head(contract, "candidate-1").is_some());
     }
+    Ok(())
+}
+
+/// A keeper whose batch answers these codes, `None` for the ones the table holds already.
+struct Codes(Option<&'static [&'static str]>);
+
+#[async_trait::async_trait]
+impl CurrentRows for Codes {
+    async fn follow(
+        &self,
+        _: &LakehouseTableContract,
+        _: &LakehouseTableContract,
+        _: i64,
+        _: Option<&Appended>,
+        _: Option<u64>,
+    ) -> anyhow::Result<()> {
+        anyhow::bail!("a computed table follows no other")
+    }
+
+    async fn compute(
+        &self,
+        _: &lakehouse_domain::ComputedCurrentTable,
+        _: &[(String, i64)],
+        _: &str,
+        _: &str,
+        _: &TableShape,
+        _: Option<i64>,
+    ) -> anyhow::Result<Answer> {
+        let stage = tempfile::tempdir()?;
+        let files = match self.0 {
+            Some(codes) => Some(vec![staged(stage.path(), codes)?]),
+            None => None,
+        };
+        Ok(Answer {
+            rows: BTreeMap::new(),
+            files,
+            stage: Box::new(stage),
+        })
+    }
+}
+
+/// A row of [`CURRENT`] for each of `codes`, as a stage writes them.
+fn staged(directory: &Path, codes: &[&str]) -> anyhow::Result<StagedFile> {
+    use parquet::{
+        column::writer::ColumnWriter, data_type::ByteArray, file::writer::SerializedFileWriter,
+        schema::parser::parse_message_type,
+    };
+
+    let schema = parse_message_type(
+        "message staged { required binary code (UTF8) = 1; optional binary level (UTF8) = 2; \
+         optional binary current_code (UTF8) = 3; required binary status (UTF8) = 4; \
+         required int64 hops = 5; optional binary last_hop_effective (UTF8) = 6; }",
+    )?;
+    let local_path = directory.join("computed.parquet");
+    let mut file = SerializedFileWriter::new(
+        std::fs::File::create(&local_path)?,
+        Arc::new(schema),
+        Arc::default(),
+    )?;
+    let mut rows = file.next_row_group()?;
+    let texts: Vec<ByteArray> = codes.iter().map(|code| ByteArray::from(*code)).collect();
+    let present = vec![1; codes.len()];
+    while let Some(mut column) = rows.next_column()? {
+        match column.untyped() {
+            ColumnWriter::ByteArrayColumnWriter(texts_of) => {
+                texts_of.write_batch(&texts, Some(&present), None)?
+            }
+            ColumnWriter::Int64ColumnWriter(hops) => {
+                hops.write_batch(&vec![0; codes.len()], None, None)?
+            }
+            _ => anyhow::bail!("a column of another type"),
+        };
+        column.close()?;
+    }
+    rows.close()?;
+    file.close()?;
+    Ok(StagedFile {
+        local_path,
+        name: "computed".to_owned(),
+    })
+}
+
+#[tokio::test]
+async fn a_computed_table_takes_its_new_rows_whole_once_its_candidate_is_published(
+) -> anyhow::Result<()> {
+    let computed = lakehouse_domain::COMPUTED_CURRENT_TABLES
+        .iter()
+        .find(|computed| computed.contract.table_name == CURRENT.table_name)
+        .context("the codes are computed")?;
+    let lake = Lake::open().await?;
+    let (writer, _) = lake.run(None).await?;
+    let rows = |branch: &str| {
+        let head = lake.served.tables()[CURRENT.table_name.as_str()]
+            .snapshot_for_ref(branch)?
+            .clone();
+        head.summary()
+            .additional_properties
+            .get("total-records")
+            .cloned()
+    };
+    let mark = || {
+        lake.served
+            .properties(CURRENT)
+            .get(COMPUTED_FROM_PROPERTY)
+            .cloned()
+    };
+
+    let mut changes = append(&writer, CHANGES, "first", None).await?;
+    let keeper = Codes(Some(&["9999900000"]));
+    let refused = writer.compute_current(&keeper, computed, false);
+    assert!(refused.await.is_err(), "no candidate to replace them on");
+    assert_eq!(lake.served.head(CURRENT, "main"), None);
+
+    let answers: [(&str, &'static [&'static str]); 2] = [
+        ("1", &["9999900000", "9999910000"]),
+        ("2", &["9999900000", "9999910000", "9999920000"]),
+    ];
+    for (run, codes) in answers {
+        let (before, marked) = (rows("main"), mark());
+        let (committer, rest) = lake.run(Some(run)).await?;
+        let keeper = Codes(Some(codes));
+        let done = committer.compute_current(&keeper, computed, false);
+        assert_eq!(done.await?, Computed::Changed);
+        let again = committer.compute_current(&keeper, computed, false);
+        assert_eq!(again.await?, Computed::Unchanged, "asked again in the run");
+        assert_eq!((rows("main"), mark()), (before, marked.clone()));
+        assert_eq!(rest.publish_candidates().await?.len(), 1);
+        assert_eq!(rows("main"), Some(codes.len().to_string()));
+        assert_ne!(mark(), marked);
+        changes = append(&writer, CHANGES, &format!("after-{run}"), Some(changes)).await?;
+    }
+
+    // The same rows from newer inputs: nothing to check, so nothing to publish.
+    let (head, marked) = (lake.served.head(CURRENT, "main"), mark());
+    let (committer, rest) = lake.run(Some("3")).await?;
+    let same = committer
+        .compute_current(&Codes(None), computed, false)
+        .await?;
+    assert_eq!(same, Computed::Changed);
+    assert!(rest.publish_candidates().await?.is_empty());
+    assert_eq!(lake.served.head(CURRENT, "main"), head);
+    assert_ne!(mark(), marked);
     Ok(())
 }

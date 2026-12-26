@@ -27,11 +27,12 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
-use foundation_publisher_core::lakehouse_data_commit::{Appended, CurrentRows};
+use foundation_publisher_core::lakehouse_data_commit::{Answer, Appended, CurrentRows, TableShape};
 use lakehouse_domain::{ComputedCurrentTable, LakehouseCurrentRowLatest, LakehouseTableContract};
 
 use crate::duckdb_parquet_stage::{
-    appended_rows, in_any_order, table_at, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
+    appended_rows, create_contract_table, in_any_order, table_at, DuckDbParquetStage,
+    LakehouseRead, LAKEHOUSE_CATALOG,
 };
 
 /// The leading characters of the key's first column a first build splits a history too large to rank
@@ -75,10 +76,18 @@ impl CurrentRows for DuckDbCurrentRows {
         pins: &[(String, i64)],
         today: &str,
         group: &str,
-    ) -> anyhow::Result<BTreeMap<String, u64>> {
-        let (computed, pins, today, group) =
-            (*computed, pins.to_vec(), today.to_owned(), group.to_owned());
-        tokio::task::spawn_blocking(move || compute(&computed, &pins, &today, &group)).await?
+        shape: &TableShape,
+        held: Option<i64>,
+    ) -> anyhow::Result<Answer> {
+        let (computed, pins, today, group, shape) = (
+            *computed,
+            pins.to_vec(),
+            today.to_owned(),
+            group.to_owned(),
+            shape.clone(),
+        );
+        tokio::task::spawn_blocking(move || compute(&computed, &pins, &today, &group, &shape, held))
+            .await?
     }
 }
 
@@ -96,14 +105,16 @@ fn compute_batch(name: &str) -> anyhow::Result<String> {
 }
 
 /// [`CurrentRows::compute`]: the batch over its inputs read at `pins` and `today`, then its result
-/// replaces the table's rows unless the table holds them already; the answer's rows per `group`.
+/// staged unless the table holds it already at `held`.
 #[allow(clippy::literal_string_with_formatting_args)] // `{today}` and `{<input>}` are the batch's own placeholders.
 fn compute(
     computed: &ComputedCurrentTable,
     pins: &[(String, i64)],
     today: &str,
     group: &str,
-) -> anyhow::Result<BTreeMap<String, u64>> {
+    shape: &TableShape,
+    held: Option<i64>,
+) -> anyhow::Result<Answer> {
     ensure!(
         today.len() == 8 && today.bytes().all(|byte| byte.is_ascii_digit()),
         "the day {today:?} is not YYYYMMDD"
@@ -120,48 +131,66 @@ fn compute(
             "{input} was not pinned"
         );
     }
-    let stage = DuckDbParquetStage::open_keeping_current_tables(
+    let stage = DuckDbParquetStage::open_reading_lakehouse(
         &std::env::temp_dir(),
         &LakehouseRead::from_env()?,
     )?;
     let connection = stage.connection();
+    let table = computed.contract.table_name;
     let columns: Vec<&str> = computed
         .contract
         .columns
         .iter()
         .map(|column| column.name)
         .collect();
-    let target = format!("{LAKEHOUSE_CATALOG}.{}", computed.contract.table_name);
+    let projection = columns.join(", ");
     connection.execute_batch(&batch)?;
+    create_contract_table(connection, computed.contract, "foundation_next")?;
     connection.execute_batch(&format!(
-        "CREATE TEMP TABLE foundation_next AS SELECT {} FROM {};",
-        columns.join(", "),
+        "INSERT INTO foundation_next ({projection}) SELECT {projection} FROM {};",
         computed.result
     ))?;
     // An answer the table already holds is not written again: a reader pins the table's snapshot,
     // and a new snapshot of the same rows (each day the answer did not change) would rebuild every
     // reader (SSOT item 1: the place-id release rebuilds both units when its pin moves).
-    let answer = rows_by_group(connection, "foundation_next", group)?;
+    let rows = rows_by_group(connection, "foundation_next", group)?;
     if let Some(column) = computed.counted_by {
         let counts = rows_by_group(
             connection,
             "foundation_next",
             &format!("{group} || ' ' || {column}"),
         )?;
-        tracing::info!("current-table-count table={target} {counts:?}");
+        tracing::info!("current-table-count table={table} {counts:?}");
     }
-    let held = digest(connection, &target, &columns)?;
-    if held == digest(connection, "foundation_next", &columns)? {
-        tracing::info!(
-            "current-table-compute table={target} rows={} digest={} unchanged",
-            held.0,
-            held.1
+    let answer = digest(connection, "foundation_next", &columns)?;
+    let unchanged = match held {
+        Some(held) => {
+            let held = lakehouse_infrastructure::SnapshotPin::head(held);
+            digest(connection, &table_at(table.as_str(), held)?, &columns)? == answer
+        }
+        None => false,
+    };
+    tracing::info!(
+        "current-table-compute table={table} rows={} digest={} unchanged={unchanged}",
+        answer.0,
+        answer.1
+    );
+    let files = if unchanged {
+        None
+    } else if answer.0 == 0 {
+        Some(Vec::new())
+    } else {
+        let query = format!(
+            "SELECT * FROM foundation_next ORDER BY {}",
+            computed.contract.sort_order.join(", ")
         );
-        return Ok(answer);
-    }
-    replace(connection, &target, "", &columns)
-        .with_context(|| format!("{target} was not computed from {pins:?} as of {today}"))?;
-    Ok(answer)
+        Some(vec![stage.write(shape, &query, "computed")?])
+    };
+    Ok(Answer {
+        rows,
+        files,
+        stage: Box::new(stage),
+    })
 }
 
 /// The rows of `relation` per `group` (the SQL of a row's group).

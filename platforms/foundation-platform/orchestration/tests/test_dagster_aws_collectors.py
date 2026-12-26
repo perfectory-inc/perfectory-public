@@ -284,6 +284,48 @@ def ran(word, state_read=None, state_written=None, committed=(), snapshot="7"):
             "report": collect_lane.Report(outcome=word, record=Committed(committed, snapshot) if committed else None)}
 
 
+def passes(table):
+    return True, "ERROR", {}
+
+
+def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, settled=None, step_retry=ONE_ATTEMPT, tags=None):
+    """A run of load `job_id` as its job runs it, the load step and then the contract step. `verdict(table)`: (passed,
+    severity, findings) of each rule of a table, as contract_checks reports every rule of each table it judges.
+    `settled(passed)`: what the publisher answers when the contract step settles the run's candidates
+    (collect_lane.settle_candidates; by default it does as asked). The result, every verdict reported, and the calls in
+    their order, the approval of a first build before the publish it goes with."""
+    module, collect_lane = load(step_retry=step_retry)
+    from foundation_dagster import contract_rules
+
+    rules = contract_rules.contract_rules(collect_lane.CONTRACTS)
+    region = collect_lane.region_rule_here(collect_lane.lakekeeper_declaration())
+    reported, calls = [], []
+
+    def judged(tables, candidates):
+        calls.append(("judged", candidates))
+        reported[:] = [(table, check, *verdict(table)) for table in tables for check in rules[table]
+                       if region or check != contract_rules.REGION_CODES_PAIRED]
+        return list(reported)
+
+    def settles(_job_id, candidates, passed, _parameters, settings):
+        if module.FIRST_BUILD_ENV in settings:
+            calls.append(("first build", settings[module.FIRST_BUILD_ENV]))
+        calls.append(("published" if passed else "discarded", candidates))
+        return settled(passed) if settled else []
+
+    definitions = [definition for definition in module.defs.assets
+                   if getattr(definition, "node_def", None) and definition.node_def.name == job_id]
+    checks = [definition for definition in module.defs.asset_checks if definition.node_def.name == f"{job_id}_contract"]
+    with mock.patch.object(collect_lane, "collect", collect), \
+            mock.patch.object(collect_lane, "contract_checks",
+                              lambda job_id, tables, *rest, candidates, **named: judged(tables, candidates)), \
+            mock.patch.object(collect_lane, "settle_candidates", settles), fake_boto3():
+        job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
+        result = job.execute_in_process(instance=instance or dagster.DagsterInstance.ephemeral(), raise_on_error=False,
+                                        tags=tags)
+    return result, reported, calls
+
+
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class WhatARunReports(unittest.TestCase):
     JOB = "onbid_public_auction_collect"
@@ -422,14 +464,15 @@ class WhatARunReports(unittest.TestCase):
         self.assertEqual(set(self.versions(first).values()), {collect_lane.WAITING},
                          "no version yet: the waiting one, which names no run that wrote")
         self.assertEqual({module.alerts.settled(instance, each) for each in keys}, {None})
-        tables = collect_lane.lakekeeper_declaration()["lanes"][self.JOB]["write"]
-        wrote, _ = self.run_lane(lambda *a, **k: ran("changed", committed=tables), instance)
+        tables = collect_lane.judged_tables(self.JOB, collect_lane.contract()["collect"]["lanes"][self.JOB])
+        wrote, *_ = ran_through_its_contract(self.JOB, lambda *a, **k: ran("changed", committed=tables), instance=instance)
         result, _ = self.run_lane(waits, instance)
         self.assertTrue(result.success)
         self.assertFalse(self.checks(result)["ready"])
-        self.assertEqual(set(self.versions(result).values()), {"7"}, "nothing downstream starts")
+        self.assertEqual({self.versions(result)[module.table_key(table).to_user_string()] for table in tables}, {"7"},
+                         "nothing downstream starts")
         self.assertEqual({module.alerts.settled(instance, each).run_id for each in keys}, {wrote.run_id})
-        written = {each: instance.fetch_materializations(each, limit=2).records[-1] for each in keys}
+        written = {each: module.alerts.settled(instance, each) for each in keys}
         self.assertEqual({each: module.settled_code_version(instance, each) for each in keys},
                          {each: record.asset_materialization.tags.get("dagster/code_version")
                           for each, record in written.items()})
@@ -456,9 +499,7 @@ class WhatARunReports(unittest.TestCase):
         # Not cut off by a time limit: a waiting load is asked again by the waiting cron, not by cut_off (W121g).
         self.assertEqual(self.checks(result),
                          {"ready": False, "loaded": False, "within_time_limit": True, "not_stopped": True,
-                          "within_retry_budget": True, "load_clean": False})
-        clean = next(each for each in result.get_asset_check_evaluations() if each.check_name == "load_clean")
-        self.assertIn("not run", clean.metadata)  # a waiting load read nothing: no alarm
+                          "within_retry_budget": True})
         self.assertEqual(self.materialized(result), set())
 
     def test_a_failed_load_records_whether_a_rule_stopped_it(self):
@@ -915,29 +956,15 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertTrue(wanted)
         self.assertEqual(declared, wanted)
 
-    def run_load(self, word, verdict, instance=None):
-        """`verdict(table)`: (passed, severity, findings) of each rule of the table, as contract_checks reports every
-        rule of each table it judges."""
-        module, collect_lane = load()
-        from foundation_dagster import contract_rules
+    def tables(self):
+        """The tables the load commits: a current table follows its parent once that is published."""
+        _, collect_lane = load()
+        return collect_lane.judged_tables(self.LOAD, collect_lane.contract()["collect"]["lanes"][self.LOAD])
 
-        rules = contract_rules.contract_rules(collect_lane.CONTRACTS)
-        region = collect_lane.region_rule_here(collect_lane.lakekeeper_declaration())
-        self.reported = []
-
-        def judged(tables):
-            self.reported = [(table, check, *verdict(table)) for table in tables for check in rules[table]
-                             if region or check != contract_rules.REGION_CODES_PAIRED]
-            return self.reported
-
-        definitions = [definition for definition in module.defs.assets
-                       if getattr(definition, "node_def", None) and definition.node_def.name == self.LOAD]
-        checks = [definition for definition in module.defs.asset_checks if definition.node_def.name == f"{self.LOAD}_contract"]
-        tables = collect_lane.lakekeeper_declaration()["lanes"][self.LOAD]["write"]
-        result = ran(word, committed=tables if word == "changed" else ())
-        with mock.patch.object(collect_lane, "collect", lambda *a, **k: result),                 mock.patch.object(collect_lane, "contract_checks", lambda job_id, tables, *rest, **named: judged(tables)),                 fake_boto3():
-            job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
-            return job.execute_in_process(instance=instance or dagster.DagsterInstance.ephemeral(), raise_on_error=False)
+    def run_load(self, word, verdict, instance=None, snapshot="7", **named):
+        result = ran(word, committed=self.tables() if word == "changed" else (), snapshot=snapshot)
+        run, self.reported, self.calls = ran_through_its_contract(self.LOAD, lambda *a, **k: result, verdict, instance, **named)
+        return run
 
     def evaluations(self, result):
         return {(event.asset_check_evaluation_data.asset_key.to_user_string(), event.asset_check_evaluation_data.check_name):
@@ -957,6 +984,118 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertIn(False, self.evaluations(result).values())
 
+    def shown(self, instance):
+        """What Dagster shows of the load's tables: the data version of each, and the run that last settled it."""
+        module, _ = load()
+        keys = [module.table_key(table) for table in self.tables()]
+        return ({module.version_of(instance.get_latest_materialization_event(key)) for key in keys},
+                {getattr(module.alerts.settled(instance, key), "run_id", None) for key in keys})
+
+    def test_the_rows_are_judged_on_the_run_s_candidates_and_take_their_version_once_published(self):
+        module, _ = load()
+        instance = dagster.DagsterInstance.ephemeral()
+        result = self.run_load("changed", passes, instance)
+        candidates = ",".join(f"{table}=candidate-{result.run_id}" for table in self.tables())
+        self.assertEqual(self.calls, [("judged", candidates), ("published", candidates)])
+        self.assertEqual(self.shown(instance), ({"7"}, {result.run_id}))
+        # Before the publish the tables stood at no version a reader could have read, and the second record holds what
+        # the load was built from: its code version and its inputs' versions.
+        for table in self.tables():
+            published, loaded = (record.asset_materialization
+                                 for record in instance.fetch_materializations(module.table_key(table), limit=5).records)
+            self.assertIn(module.alerts.CANDIDATE, loaded.metadata)
+            self.assertNotEqual(loaded.tags["dagster/data_version"], "7")
+            without = {name: {key: value for key, value in each.items() if key != "dagster/data_version"}
+                       for name, each in (("loaded", loaded.tags), ("published", published.tags))}
+            self.assertTrue(without["loaded"]["dagster/code_version"])
+            self.assertEqual(without["published"], without["loaded"])
+
+    def test_a_refused_load_is_discarded_whole_and_nothing_reads_or_compares_with_it(self):
+        module, _ = load()
+        instance = dagster.DagsterInstance.ephemeral()
+        first = self.run_load("changed", lambda table: (True, "ERROR", {"rows": 100}), instance)
+        for snapshot in ("8", "9"):
+            refused = self.run_load("changed", lambda table: (not table.endswith("attempt"), "ERROR", {"rows": 3}), instance,
+                                    snapshot)
+            self.assertFalse(refused.success)
+            self.assertEqual([step for step, _ in self.calls], ["judged", "discarded"])
+            self.assertEqual(self.shown(instance), ({"7"}, {first.run_id}))
+        # The run's alarm says which rule of which table held it back.
+        told = module.alerts.refused(instance, instance.get_run_by_id(refused.run_id))
+        self.assertRegex(told, r"^ · not published: silver\.\w+attempt contract_\w+: ")
+        self.assertEqual(module.alerts.refused(instance, instance.get_run_by_id(first.run_id)), "")
+        pairs = [(table, "contract_rows_by_sido") for table in self.tables()]
+        self.assertEqual(module.latest_evaluations(instance)(pairs), {pair: (True, {"rows": 100}) for pair in pairs},
+                         "the next load is held to the published version")
+
+    def test_a_standing_failure_of_a_table_the_run_did_not_write_holds_back_none_it_did(self):
+        module, _ = load()
+        instance = dagster.DagsterInstance.ephemeral()
+        wrote, left = self.tables()[:1], self.tables()[1]
+        run, _, calls = ran_through_its_contract(
+            self.LOAD, lambda *a, **k: ran("changed", committed=wrote), lambda table: (table != left, "ERROR", {}), instance)
+        self.assertFalse(run.success)
+        self.assertEqual([step for step, _ in calls], ["judged", "published"])
+        self.assertEqual(module.version_of(instance.get_latest_materialization_event(module.table_key(wrote[0]))), "7")
+
+    def test_an_approved_run_may_build_its_current_tables_where_it_publishes(self):
+        _, collect_lane = load()
+        self.assertTrue(self.run_load("changed", passes, tags={collect_lane.APPROVED_TAG: "ok"}).success)
+        self.assertIn(("first build", "ok"), self.calls)
+
+    def test_a_publish_that_met_a_passing_failure_is_asked_again_and_a_warning_holds_nothing(self):
+        _, collect_lane = load(step_retry=RETRY_AT_ONCE)
+        instance, answers = dagster.DagsterInstance.ephemeral(), []
+
+        def once_more(passed):
+            answers.append(passed)
+            if len(answers) == 1:
+                raise collect_lane.RunFailed("lakehouse-candidate-publish failed with code 1")
+            return []  # the first attempt's commit landed, so this one has nothing left to publish
+
+        result = self.run_load("changed", lambda table: (False, "WARN", {}), instance, settled=once_more,
+                               step_retry=RETRY_AT_ONCE)
+        self.assertTrue(result.success)
+        self.assertEqual(answers, [True, True])
+        self.assertEqual(self.shown(instance), ({"7"}, {result.run_id}))
+
+    def test_what_a_failed_attempt_left_on_the_candidates_is_judged_when_the_next_has_nothing_to_add(self):
+        _, collect_lane = load(step_retry=RETRY_AT_ONCE)
+        instance, attempts = dagster.DagsterInstance.ephemeral(), []
+
+        def cut_after_its_commit(*_args, **_kwargs):
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise collect_lane.RunFailed("the catalog did not answer")
+            return ran("unchanged")
+
+        table = self.tables()[0]
+        result, _, calls = ran_through_its_contract(
+            self.LOAD, cut_after_its_commit, instance=instance, step_retry=RETRY_AT_ONCE,
+            settled=lambda passed: [{"published": {"table": each, "head": 11}} for each in self.tables()])
+        self.assertTrue(result.success)
+        self.assertEqual([step for step, _ in calls], ["judged", "published"], table)
+        self.assertEqual(self.shown(instance), ({"11"}, {result.run_id}))
+
+    def test_a_load_that_left_a_file_out_publishes_the_rest_and_ends_failed(self):
+        # Coordinator 2026-12-22: one bad file stopped every file of its lane.
+        module, collect_lane = load()
+        instance = dagster.DagsterInstance.ephemeral()
+        result = ran("changed", committed=self.tables())
+        summary = {module.findings.SUMMARY_KEY: {"to_see": {"a_file": ["not loaded"]}}}
+        said = [dagster.MaterializeResult(asset_key=each.asset_key, metadata={
+            **each.metadata, "summary": dagster.MetadataValue.json(summary)}) for each in result["report"].record.get_results()]
+        record = mock.Mock(get_results=lambda **_named: said)
+        result["report"] = result["report"]._replace(record=record, summary=summary)
+        run, _, calls = ran_through_its_contract(self.LOAD, lambda *a, **k: result, instance=instance)
+        self.assertFalse(run.success)
+        self.assertEqual([step for step, _ in calls], ["judged", "published"])
+        self.assertEqual(self.shown(instance), ({"7"}, {run.run_id}))
+        clean = [event.asset_check_evaluation_data for event in run.all_events
+                 if event.event_type_value == "ASSET_CHECK_EVALUATION"
+                 and event.asset_check_evaluation_data.check_name == module.findings.LOAD_CLEAN]
+        self.assertEqual([(each.passed, each.metadata["names"].value) for each in clean], [(False, "a_file")])
+
     def test_a_table_s_row_account_is_this_run_s_commits_of_it(self):
         # W121g, coordinator 2026-12-16: the rows check holds a table to what this run's commits said became of the
         # rows they read (the shared commit's row_account on its materialization); a table the run did not commit,
@@ -964,8 +1103,9 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         module, _ = load()
         account = {"unit": "rows", "property": "pnu", "whole": False, "from_empty": False,
                    "groups": {"99": {"read": 3, "dropped": {"unresolved_pnu": 1}, "replaced": 0}}}
-        events = {module.table_key(table): mock.Mock(run_id=run, asset_materialization=dagster.AssetMaterialization(
-            asset_key=module.table_key(table), metadata={module.ROW_ACCOUNT: account, module.SNAPSHOT_ID: "5"}))
+        events = {module.table_key(table): mock.Mock(asset_materialization=dagster.AssetMaterialization(
+            asset_key=module.table_key(table),
+            metadata={module.ROW_ACCOUNT: account, module.SNAPSHOT_ID: "5", module.alerts.CANDIDATE: run}))
             for table, run in (("silver.mine", "run-1"), ("silver.earlier", "run-0"))}
         instance = mock.Mock(get_latest_materialization_event=events.get)
         self.assertEqual(module.row_accounts(instance, ["silver.mine", "silver.earlier", "silver.never"], "run-1"),

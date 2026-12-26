@@ -318,6 +318,32 @@ def rebuild_setting(job_id, declaration=None):
     return ",".join(f"{table}={branch}" for table, branch in rebuild_branches(job_id, declaration).items()) or NO_TABLES
 
 
+# The candidates a load's run writes, as `<table>=<branch>` pairs (lakehouse-infrastructure candidate.rs
+# CANDIDATE_BRANCHES_ENV): its rows stand on each branch until its contract step has judged them, and become every
+# table's `main` in one commit, or none does (settle_candidates).
+CANDIDATE_BRANCHES_ENV = env_name("LAKEHOUSE_CANDIDATE_BRANCHES")
+
+
+def judged_tables(job_id, lane, declaration=None):
+    """The tables lane `job_id` writes that its contract step judges: those of a load with a data contract (a current
+    table, <table>__current, has none: its parent's is judged)."""
+    if not started_by_inputs(lane):
+        return []
+    from foundation_dagster import contract_rules  # reads YAML, which the image's code-versions stage has not
+
+    rules = contract_rules.contract_rules(CONTRACTS)
+    return [table for table in (declaration or lakekeeper_declaration())["lanes"].get(job_id, {}).get("write", [])
+            if table in rules]
+
+
+def candidate_setting(job_id, root_run_id, declaration=None):
+    """The value of CANDIDATE_BRANCHES_ENV for a run of lane `job_id`: a branch of each table its contract step judges,
+    named by the first run of its group (`root_run_id`), so Dagster's retry of a run whose worker died goes on where it
+    stopped and any other run starts from `main`."""
+    return ",".join(f"{table}=candidate-{root_run_id}" for table in judged_tables(
+        job_id, contract()["collect"]["lanes"][job_id], declaration)) or NO_TABLES
+
+
 def asset_code_version(lane, key):
     """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's and, for a table, its declared rebuild's (code_version). The asset's spec and the judgment of a rebuild
     (code_change.environment) both take it from here, so the version a run materializes under is the one the next run
@@ -1215,12 +1241,15 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
     return {"outcome": word, "state_read": read_key, "state_written": written, "seconds": seconds, "report": report}
 
 
-def contract_checks(job_id, tables, parameters_client, latest, program=None, accounts=None):
+def contract_checks(job_id, tables, parameters_client, latest, program=None, accounts=None, candidates=NO_TABLES,
+                    accepted=None):
     """[(table, check, passed, severity, metadata)] of the data contracts of `tables` (the Lakekeeper tables lane
     `job_id` writes): contract_judge's verdicts, read through the lane's catalog client by the publisher's
     `lakehouse-query`. `latest` gives each check's newest evaluation, so a table whose snapshot and rules are those of
     its last count is not counted again. `accounts(table)` gives what the run's commits of a table said became of the
-    rows they read (lanes.row_accounts), which the rows check holds each table to."""
+    rows they read (lanes.row_accounts), which the rows check holds each table to. `candidates` (candidate_setting):
+    the tables are judged where the run left them, before a reader sees them. `accepted`: the row counts the run's
+    launcher accepted (accepted_rows)."""
     from foundation_dagster import contract_judge  # reads YAML, which the image's code-versions stage has not
 
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
@@ -1231,7 +1260,8 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-checks-") as work:
         # A table the lane rebuilds is judged on its branch, before it is published (publish_rebuilds).
         env = unblank({**os.environ, **client, env_name("LAKEHOUSE_QUERY_WORK"): work,
-                       ALLOWED_TABLES_ENV: tables_setting(job_id), REBUILD_BRANCHES_ENV: rebuild_setting(job_id)})
+                       ALLOWED_TABLES_ENV: tables_setting(job_id), REBUILD_BRANCHES_ENV: rebuild_setting(job_id),
+                       CANDIDATE_BRANCHES_ENV: candidates})
 
         def run(lines, arguments):
             # Its stdout and stderr are its log, the step's log as they are; the answers are in the file it is given.
@@ -1247,7 +1277,7 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
         contract_judge.check_contracts(paths, read, latest, publish)
         if region_rule_here():
             contract_judge.check_region_codes(paths, read, latest, publish)
-        contract_judge.check_table_health(paths, read, latest, publish, accounts)
+        contract_judge.check_table_health(paths, read, latest, publish, accounts, accepted)
     return found
 
 
@@ -1256,21 +1286,54 @@ def publish_rebuilds(job_id, parameters_client, program=None, run=subprocess.run
     audited and made the table's `main` in one commit): one JSON record a table,
     [] for a lane that rebuilds nothing. Its contract step calls it once the contract passed on the branches. RunFailed
     when the command refused (an audit: `main` and the branch stay as they are, for the lane's next run)."""
-    if not rebuild_branches(job_id):
+    return branch_command(PUBLISH_REBUILDS, job_id, parameters_client, {}, program, run) if rebuild_branches(job_id) else []
+
+
+def settle_candidates(job_id, candidates, passed, parameters_client, settings=None, program=None, run=subprocess.run):
+    """What becomes of the candidates a run of lane `job_id` wrote (`candidates`, candidate_setting), once its contract
+    step judged them: with `passed`, every one is its table's `main` in one commit and the current tables follow
+    (`lakehouse-candidate-publish`, which a retry may ask again), built under the load's `settings` and its disk (a first
+    build of one takes as long as the run may); otherwise their branches are removed and readers read what they read.
+    The command's JSON records; RunFailed when it refused, every `main` as it was unless a record says
+    otherwise."""
+    if candidates == NO_TABLES:
         return []
+    named = {CANDIDATE_BRANCHES_ENV: candidates}
+    if not passed:
+        return branch_command(DISCARD_CANDIDATES, job_id, parameters_client, named, program, run)
+    return branch_command(PUBLISH_CANDIDATES, job_id, parameters_client,
+                          {**named, **disk_environment(job_id), **(settings or {})}, program, run, timeout=None)
+
+
+def branch_command(name, job_id, parameters_client, settings, program, run, timeout=900):
+    """The JSON records of the publisher's command `name`, run as lane `job_id`'s catalog client on its tables; its log
+    is the step's."""
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
-    argv = [*program, PUBLISH_REBUILDS] if isinstance(program, (list, tuple)) else [program, PUBLISH_REBUILDS]
+    argv = [*program, name] if isinstance(program, (list, tuple)) else [program, name]
     env = unblank({**os.environ, **run_catalog_client(parameters_client, job_id), ALLOWED_TABLES_ENV: tables_setting(job_id),
-                   REBUILD_BRANCHES_ENV: rebuild_setting(job_id)})
-    done = run(argv, capture_output=True, text=True, check=False, timeout=900, env=env)
+                   REBUILD_BRANCHES_ENV: rebuild_setting(job_id), **settings})
+    done = run(argv, capture_output=True, text=True, check=False, timeout=timeout, env=env)
     if done.returncode != 0:
-        raise RunFailed(f"{PUBLISH_REBUILDS} failed with code {done.returncode}: "
+        raise RunFailed(f"{name} failed with code {done.returncode}: "
                         f"{redact((done.stdout or '') + (done.stderr or ''))[-2000:]}")
+    print(redact(done.stderr or ""), end="", file=sys.stderr)
     return [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
 
 
-# The publisher command that publishes a lane's declared rebuilds (lakehouse_rebuild_publish.rs).
+# The publisher command that publishes a lane's declared rebuilds (lakehouse_rebuild_publish.rs), and those that settle
+# a run's candidates (lakehouse_candidate.rs).
 PUBLISH_REBUILDS = "lakehouse-rebuild-publish"
+PUBLISH_CANDIDATES, DISCARD_CANDIDATES = "lakehouse-candidate-publish", "lakehouse-candidate-discard"
+
+# The row counts a person accepted for this one run (launch-run's `rows`), a tag of the run: {table: [the published
+# version's rows, the new version's]} as JSON. The rows check of a table passes for exactly those two counts; the key and
+# column checks take no such word.
+ACCEPTED_ROWS_TAG = "perfectory-platform/accepted-rows"
+
+
+def accepted_rows(tags):
+    """{table: [rows before, rows now]} of a run's tags; {} without the tag."""
+    return json.loads(tags.get(ACCEPTED_ROWS_TAG, "{}"))
 
 
 def region_rule_here(declaration=None):

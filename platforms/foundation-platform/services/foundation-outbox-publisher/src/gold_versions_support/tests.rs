@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use foundation_publisher_core::lakehouse_data_commit::{
-    register_current_rows, Appended, CurrentRows,
+    register_current_rows, Answer, Appended, CurrentRows, TableShape,
 };
 use lakehouse_domain::{ComputedCurrentTable, CURRENT_OF_PROPERTY};
 
@@ -30,7 +30,9 @@ impl CurrentRows for WritesNothing {
         _: &[(String, i64)],
         _: &str,
         _: &str,
-    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        _: &TableShape,
+        _: Option<i64>,
+    ) -> anyhow::Result<Answer> {
         anyhow::bail!("no computed table is followed")
     }
 }
