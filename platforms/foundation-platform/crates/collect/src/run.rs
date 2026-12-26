@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::{bail, Context as _};
+use anyhow::{bail, ensure, Context as _};
 use chrono::{DateTime, SecondsFormat, Utc};
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
@@ -43,6 +43,11 @@ use crate::{
 pub async fn run() -> anyhow::Result<()> {
     let (spec, kind) = sources::named(&settings::required("FOUNDATION_PLATFORM_COLLECT_SOURCE")?)?;
     let datasets = spec.selected(&settings::required("FOUNDATION_PLATFORM_COLLECT_DATASETS")?)?;
+    let count_only = settings::one_switch("FOUNDATION_PLATFORM_COLLECT_COUNT_ONLY")? == Some(true);
+    if count_only {
+        let boards = datasets.iter().all(|it| matches!(it.mode, Mode::Posts(_)));
+        ensure!(boards, "only the posts of a board are counted unread");
+    }
     live_write_target_preflight().context("the collection may not write to this target")?;
     let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
     let ledger = PgBronzeIngestUnitOfWork::new(pool.clone());
@@ -73,10 +78,16 @@ pub async fn run() -> anyhow::Result<()> {
         Some(_) => Some(live_write_bronze_streaming_object_storage_from_env().await?),
         None => None,
     };
-    let mut failed = Vec::new();
+    let (mut failed, mut counted) = (Vec::new(), Vec::new());
     for dataset in datasets {
         let seen = seen_of(&pool, &spec, dataset, storage.as_ref(), kind).await?;
         let mut out = Bronze::new(&spec, dataset, seen, &ledger, storage.as_ref(), at);
+        if let (true, Mode::Posts(posts)) = (count_only, &dataset.mode) {
+            let board = kind.board(dataset, at)?;
+            let owed = posts::count(board.as_ref(), posts, &http, &out).await?;
+            counted.push(format!("{owed} of {}", dataset.slug));
+            continue;
+        }
         out.media = streaming.as_deref().map(|stream| MediaStore {
             head: storage.as_ref(),
             stream,
@@ -146,6 +157,13 @@ pub async fn run() -> anyhow::Result<()> {
                 .map(|(what, error)| (format!("{} {what}", dataset.slug), error)),
         );
         held.add(&out);
+    }
+    if count_only {
+        // It received nothing, so it must not read as a collection.
+        let counted = counted.join(", ");
+        pipes::not_ready(&format!("a run that reads the posts it counted: {counted}"));
+        pipes::outcome("waiting", None);
+        return Ok(());
     }
     end(&held, failed)
 }

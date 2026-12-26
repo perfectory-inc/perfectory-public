@@ -56,6 +56,20 @@ impl Rig {
         self.walk(board.as_ref(), at).await
     }
 
+    /// How many posts the next walk would read.
+    async fn count(&mut self, board: &dyn Board, at: DateTime<Utc>) -> anyhow::Result<usize> {
+        let dataset = &self.spec.datasets[self.slug];
+        let http = Http::new(&self.spec, &self.spec.base_url)?;
+        let storage = FileObjectStorage::new(self.root.path())?;
+        let ledger = RecordingLedger::default();
+        let seen = std::mem::replace(&mut self.seen, Seen::nothing(""));
+        let out = Bronze::new(&self.spec, dataset, seen, &ledger, &storage, at);
+        let owed = count(board, dataset.posts()?, &http, &out).await;
+        self.seen = out.seen;
+        assert!(ledger.objects()?.is_empty(), "a count lands nothing");
+        owed
+    }
+
     async fn walk(
         &mut self,
         board: &dyn Board,
@@ -174,8 +188,10 @@ async fn a_list_is_read_to_the_first_page_that_owes_nothing_once_every_post_is_k
         broken: vec!["2"],
         ..Memory::default()
     };
+    assert_eq!(rig.count(&board, day(1)?).await?, 5);
     let (walked, lines) = rig.walk(&board, day(1)?).await?;
     walked?;
+    assert_eq!(rig.count(&board, day(1)?).await?, 0, "all were read");
     assert_eq!(
         ids(&lines),
         ["5", "4", "3", "2", "1"],
@@ -190,6 +206,7 @@ async fn a_list_is_read_to_the_first_page_that_owes_nothing_once_every_post_is_k
     board.broken.clear();
     board.pages.insert(0, vec!["7", "6"]);
     board.total = Some(7);
+    assert_eq!(rig.count(&board, day(2)?).await?, 2);
     board.walked = std::sync::Mutex::default();
     let (walked, lines) = rig.walk(&board, day(2)?).await?;
     walked?;
