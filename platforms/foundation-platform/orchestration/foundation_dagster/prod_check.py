@@ -49,7 +49,8 @@ artifact, where a worker reads them with gh.
   writing nothing (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). A verifying lane checks.launch.lanes
   does not name is launched as a whole run for the January launch check (checks.acceptance: its 시도 alone, at its cost)
   once the acceptance names the owner's approval. `refetch` true downloads again the files the lane's ledger holds
-  (refetch.py), for a lane whose command reads that switch alone. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
+  (refetch.py), for a lane whose command reads that switch alone. `count_only` true asks a board's list alone, for a
+  collector of posts: the run says how many it would read, reads none, and does not spend the day. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
   bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again (by_pnu_rollback.py:
   `to`, and `dry_run`, true by default). `job` prefixes, of any tile
@@ -805,11 +806,16 @@ def launch_run(args, context):
     again = args.get("refetch", False)
     if not isinstance(again, bool):
         raise Refused("refetch is true or false")
+    count_only = args.get("count_only", False)
+    if not isinstance(count_only, bool):
+        raise Refused("count_only is true or false")
     collector = context.contract["collect"]["lanes"].get(lane, {})
     rows = accepted_counts(args, lane)
     command = collector.get("command")
     if again and not refetch.reads(collector):
         raise Refused(f"refetch is for a lane that collects the source {refetch.SOURCE}")
+    if count_only and command != "collect":
+        raise Refused(f"count_only is for a lane that collects posts; {lane} does not collect")
     if command == collect_lane.BAKE_COMMAND and verify is None and back is None:
         raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a bake "
                       "starts by its inputs")
@@ -847,6 +853,7 @@ def launch_run(args, context):
         today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY], "updatedAfter": context.now() - DAY_SECONDS},
                         allowed + limit["failed"] + 1, url)
         succeeded = [run["runId"] for run in today if run["status"] == "SUCCESS"
+                     and {"key": collect_lane.COUNT_ONLY_TAG, "value": "1"} not in run["tags"]
                      and (not version or {"key": CODE_VERSION_TAG, "value": version} in run["tags"]
                           and recorded(context, run["runId"], url))]
         failed = [run["runId"] for run in today if run["status"] in FAILED_STATUSES]
@@ -881,6 +888,8 @@ def launch_run(args, context):
         tags[collect_lane.VERIFY_SIDO_TAG] = verify
     if again:
         tags[refetch.TAG] = "1"
+    if count_only:
+        tags[collect_lane.COUNT_ONLY_TAG] = "1"
     if rows:
         tags[collect_lane.ACCEPTED_ROWS_TAG] = json.dumps(rows, sort_keys=True)
     repository = {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"]}
@@ -1510,7 +1519,7 @@ CHECKS = {
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
-    "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "to", "dry_run",
+    "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
                                 "prefix", "release", "last_release", "erase_now", "ordered_by", "rows")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),

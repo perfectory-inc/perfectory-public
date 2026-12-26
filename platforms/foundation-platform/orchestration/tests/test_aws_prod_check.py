@@ -913,6 +913,19 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual([{"key": prod_check.refetch.TAG, "value": "1"} in payload["variables"]["params"]["executionMetadata"]["tags"]
                               for payload in sent if payload["query"] == prod_check.LAUNCH_MUTATION], tagged)
 
+    def test_a_count_reads_no_post_and_does_not_spend_the_day(self):
+        lane, tag = "industrial_land_sale_notice_kicox_collect", {"key": prod_check.collect_lane.COUNT_ONLY_TAG, "value": "1"}
+        self.assertEqual(prod_check.collect_lane.attended_environment(prod_check.collect_lane.contract()["collect"]["lanes"][lane], {tag["key"]: "1"}),
+                         {"FOUNDATION_PLATFORM_COLLECT_COUNT_ONLY": "1"})
+        for tags, code in (([tag], 0), ([], prod_check.REFUSED)):
+            today = [{"runId": "r7", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0, "tags": tags}]
+            self.assertEqual(self.launch({"lane": lane, "reason": "x"}, today=today, jobs=(f"{lane}_job",))[0], code)
+        for name, given, tagged in ((lane, True, [True]), (lane, False, [False]), (lane, "1", []), ("legal_dong_code_current", True, [])):
+            code, _, sent = self.launch({"lane": name, "reason": "x", "count_only": given}, jobs=(f"{lane}_job",))
+            self.assertEqual(code, 0 if tagged else prod_check.REFUSED)
+            self.assertEqual([tag in payload["variables"]["params"]["executionMetadata"]["tags"]
+                              for payload in sent if payload["query"] == prod_check.LAUNCH_MUTATION], tagged)
+
     def test_a_bake_is_launched_here_only_to_verify(self):
         # A bake starts by its inputs: a launch of it here must name the 시도 it verifies.
         platform = json.loads(json.dumps(CONTRACT))

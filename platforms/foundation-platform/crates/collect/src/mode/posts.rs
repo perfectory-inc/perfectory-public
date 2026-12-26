@@ -225,25 +225,40 @@ pub async fn walk(
     out: &mut Bronze<'_>,
     lists: Option<&mut Bronze<'_>>,
 ) -> anyhow::Result<()> {
+    let files = Files {
+        http,
+        store: out.media.context("source.yaml says no media")?,
+        prefix: onbid::media_prefix()?,
+    };
     let mut writer = out.lines_as_they_come()?;
-    let walked = pages(board, posts, http, out, lists, &mut writer).await;
+    let into = Some((&files, &mut writer));
+    let walked = pages(board, posts, http, out, lists, into).await;
     out.came(&writer.finish().await?);
-    walked
+    walked.map(|_| ())
 }
 
+/// How many posts [`walk`] would read now: the same pages of the list are asked, no post is, and nothing lands.
+///
+/// # Errors
+/// A page of the list does not come.
+pub async fn count(
+    board: &dyn Board,
+    posts: &Posts,
+    http: &Http,
+    out: &Bronze<'_>,
+) -> anyhow::Result<usize> {
+    pages(board, posts, http, out, None, None).await
+}
+
+/// Walks the list and reads each owed post `into` its files and lines, when given. Answers how many were owed.
 async fn pages(
     board: &dyn Board,
     posts: &Posts,
     http: &Http,
     out: &Bronze<'_>,
     mut lists: Option<&mut Bronze<'_>>,
-    writer: &mut LineWriter<'_>,
-) -> anyhow::Result<()> {
-    let files = Files {
-        http,
-        store: out.media.context("source.yaml says no media")?,
-        prefix: onbid::media_prefix()?,
-    };
+    mut into: Option<(&Files<'_>, &mut LineWriter<'_>)>,
+) -> anyhow::Result<usize> {
     let mut known: BTreeSet<String> = out
         .seen
         .items()
@@ -270,7 +285,10 @@ async fn pages(
             }
             owes = true;
             known.insert(listed.id.clone());
-            let read = read(board, listed, &print, http, &files).await?;
+            let Some((files, writer)) = into.as_mut() else {
+                continue;
+            };
+            let read = read(board, listed, &print, http, files).await?;
             let why = read.error.clone();
             let lost = read.outcome == Outcome::Failed;
             let line = serde_json::to_string(&board.line(read))?;
@@ -292,7 +310,7 @@ async fn pages(
         failed == 0 || failed < asked.len(),
         "none of the {failed} posts asked was read"
     );
-    Ok(())
+    Ok(asked.len())
 }
 
 /// Reads one post and stores its files.
