@@ -1696,7 +1696,7 @@
           "READER_DIR": "/opt/intelligence/jobs/document_text",
           "EXTRACTION": "/opt/intelligence/config/document-extraction.contract.json",
           "PLATFORM_DIR": "/opt/foundation-platform/current",
-          "MAX_COMPLEXES": "60"
+          "MAX_COMPLEXES": "20"
         },
         "work_dirs": ["WORK_ROOT"],
         "write_prefixes": [],
@@ -1709,7 +1709,7 @@
           "cpu_architecture": "ARM64",
           "architecture_reason": "Graviton, as every AWS task: the documents image is built for linux/arm64 (Dockerfile.aws-documents), and every wheel and package of the reader has that architecture.",
           "cpu": 4096,
-          "cpu_reason": "4 vCPU and 8 GiB: one reader process a core. MAX_COMPLEXES holds the first run to 60 complexes, about 20 minutes; it goes once that run is checked. The whole backlog is every complex, about 27 core-hours measured on the ai-server (1,405 complexes, 6,717 attachments, 11.5 GB, 2026-12-23), so about 7 hours; a day after it reads only the complexes with a new notice.",
+          "cpu_reason": "4 vCPU and 8 GiB: one reader process a core. MAX_COMPLEXES holds the first run to 20 complexes, 6 to 12 minutes; it goes once that run is checked. A run that is cut short publishes no row (its rows stand on a candidate until its checks), so what one run reads has to end well inside its time. The whole backlog is every complex, about 27 core-hours measured on the ai-server (1,405 complexes, 6,717 attachments, 11.5 GB, 2026-12-23), so about 7 hours; a day after it reads only the complexes with a new notice.",
           "memory": 8192
         }
       },
@@ -3627,7 +3627,7 @@
         "registered_factory": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last runs failed (2026-12-16, 11 times); the file loads lost their fixed row floors since" },
         "silver_refresh_building_register_sub_parcel": { "scope": "whole", "max_cost_usd": 0.06, "approved": "coordinator 2026-12-23: the first build of a current table past the rows ranked at once (7.4 million, thread 4), before January fills 116 of them: its time, peak memory and disk; at most 0.10 USD with what it sends to R2 (at most 0.27 GB, 0.034 USD), once, after the national search run" },
         "silver_refresh_building_energy_monthly_electricity": { "scope": "whole", "max_cost_usd": 0.04, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last runs failed (2026-12-16); the refresh now also reads the editions the catalog recorded" },
-        "complex_document_facts": { "scope": "whole", "max_cost_usd": 0.007, "approved": "coordinator 2026-12-18 standing (a small whole lane at most 0.10 USD): the first real read of the notices' land use tables, 60 complexes (MAX_COMPLEXES). The ceiling is a time, at the price of the lane's small size: 0.007 is about 31 minutes, which its own task (4 vCPU, 8 GiB) makes about 0.10 USD" },
+        "complex_document_facts": { "scope": "whole", "max_cost_usd": 0.007, "approved": "coordinator 2026-12-18 standing (a small whole lane at most 0.10 USD): the first real read of the notices' land use tables, 20 complexes (MAX_COMPLEXES), 0.02 to 0.04 USD. The ceiling is a time, at the price of the lane's small size: 0.007 is about 31 minutes, which its own task (4 vCPU, 8 GiB) makes about 0.10 USD" },
         "data_go_kr_file_data_collect": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-22: one small real collection of the household counts (at most 0.10 USD) to see the portal's edition of 11-30 arrive now that each run reads the file's number from its page (thread 7); the lane asks for its 14 files together, about 0.01 USD (medium)" },
         "pension_workplace_collect": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-23: one small real collection beside data_go_kr_file_data_collect, to see that the workplaces of the national pension, stopped at October's edition by the same cause, take the portal's edition of 11-23 (thread 7); about 0.01 USD (medium)" },
         "data_go_kr_file_data": { "scope": "whole", "max_cost_usd": 0.06, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last run failed (2026-12-16) and its 법정동 follow rule changed since" },
