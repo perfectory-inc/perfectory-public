@@ -24,6 +24,8 @@ const PUBLIC_PATHS = [
   // An invite opens for anyone: it says a brokerage calls before it asks for a sign-in.
   INVITE_PATH_PREFIX,
   AUTH_PATH_PREFIX,
+  // A screen breaks for a guest as well.
+  API.faults,
   "/fonts",
   "/robots.txt",
   "/sitemap.xml",
@@ -31,7 +33,7 @@ const PUBLIC_PATHS = [
 ];
 
 /** A minute's requests from one address: far above what an office behind one address does by hand. */
-const PER_MINUTE = { page: 1200, auth: 300, newPassword: 30 } as const;
+const PER_MINUTE = { page: 1200, auth: 300, newPassword: 30, faults: 300 } as const;
 
 /** The page anyone browses that `pathname` is under, if any. */
 function publicPage(pathname: string): string | undefined {
@@ -59,6 +61,13 @@ function rateOf(req: NextRequest): { key: string; limit: number; type: string } 
       key: `${path}:${clientAddress(req.headers)}`,
       limit: path === API.auth.passwordNew ? PER_MINUTE.newPassword : PER_MINUTE.auth,
       type: "auth/too-many-requests",
+    };
+  }
+  if (pathname === API.faults) {
+    return {
+      key: `${API.faults}:${clientAddress(req.headers)}`,
+      limit: PER_MINUTE.faults,
+      type: "faults/too-many-requests",
     };
   }
   const page = publicPage(pathname);

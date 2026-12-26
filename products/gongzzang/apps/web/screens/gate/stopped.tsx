@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { Button, Stack, TextButton } from "@perfectory/ui";
+import { Button, Stack, Text, TextButton } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { useLogOut } from "@/lib/auth/log-out";
 import { ROUTES } from "@/lib/routes";
@@ -47,11 +47,24 @@ export function Missing(): React.ReactElement {
 }
 
 /** 화면이 열리다 멈췄어요. 서비스가 답하지 않아 물을 것을 읽지 못한 화면도 같은 말을 해요. */
-export function Broken({ onRetry }: { readonly onRetry: () => void }): React.ReactElement {
+export function Broken({
+  onRetry,
+  number,
+}: {
+  readonly onRetry: () => void;
+  /** 문의할 때 말할 번호예요. */
+  readonly number: string | undefined;
+}): React.ReactElement {
   const t = useTranslations("gate.broken");
+  const shown = number && t("number", { number });
   return (
     <>
       <Head title={t("title")} description={t("what")} asset={{ icon: "warning", color: "grey" }} />
+      {shown && (
+        <Text as="p" typography="body-small" color="tertiary">
+          {shown}
+        </Text>
+      )}
       <Button block size="l" onPress={onRetry}>
         {t("again")}
       </Button>
@@ -59,7 +72,7 @@ export function Broken({ onRetry }: { readonly onRetry: () => void }): React.Rea
         <TextButton size="body-small" color="neutral" href={ROUTES.listings.index}>
           {t("home")}
         </TextButton>
-        <Inquiry />
+        <Inquiry {...(shown && { subject: shown })} />
       </Stack>
     </>
   );

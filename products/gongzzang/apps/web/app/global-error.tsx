@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
-
+import { useFault } from "@/lib/faults";
 // Every page loads this file: the whole of ko.json would come with it.
 import text from "@/lib/i18n/messages/error.ko.json";
 
@@ -12,10 +11,7 @@ export default function GlobalError({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
-  useEffect(() => {
-    console.error(error);
-  }, [error]);
-
+  const number = useFault(error);
   const title = text.errorPage.title;
 
   return (
@@ -42,6 +38,11 @@ export default function GlobalError({
           <p style={{ color: "#525252", lineHeight: 1.6, margin: 0 }}>
             {text.errorPage.description}
           </p>
+          {number && (
+            <p style={{ color: "#525252", fontSize: "14px", margin: 0 }}>
+              {`${text.errorPage.number} ${number}`}
+            </p>
+          )}
           <button
             onClick={retry}
             style={{

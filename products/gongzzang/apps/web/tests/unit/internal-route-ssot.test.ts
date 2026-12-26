@@ -16,7 +16,7 @@ const SCAN_ENTRIES = [
 ];
 
 const INTERNAL_ROUTE_LITERAL =
-  /^\/(?:listings|login|me|forbidden|invite|api\/auth|api\/proxy|foundation-platform\/events)(?:\/|$|\?)/;
+  /^\/(?:listings|login|me|forbidden|invite|api\/auth|api\/proxy|api\/faults|foundation-platform\/events)(?:\/|$|\?)/;
 const ROUTE_SSOT_FILE = "lib/routes.ts";
 
 function collectSourceFiles(path: string): string[] {

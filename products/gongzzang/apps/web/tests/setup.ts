@@ -26,3 +26,6 @@ afterEach(() => {
   const words = missing.splice(0);
   if (words.length > 0) throw new Error(words.join("\n"));
 });
+
+// A screen that stands in for a broken one tells the server (lib/faults.ts): no server is here.
+if (typeof window !== "undefined") navigator.sendBeacon = () => true;
