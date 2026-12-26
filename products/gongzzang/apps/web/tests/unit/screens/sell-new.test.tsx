@@ -55,9 +55,16 @@ const MADE = { listing: { listing_id: "made", version: 1 } };
 
 let memberships: unknown[];
 let offered: unknown[];
+let restricted: Record<string, string>;
 let make: () => Response;
 let keys: (string | null)[];
 let sent: ReturnType<typeof answerPlatform>;
+
+const restriction = (call: string) => {
+  const [, organization] = /^GET \/organizations\/(.+)\/posting-restriction$/.exec(call) ?? [];
+  if (!organization) return undefined;
+  return Response.json({ restricted_until: restricted[organization] ?? null });
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -66,6 +73,7 @@ beforeEach(() => {
   search = "";
   memberships = [membership("business")];
   offered = [];
+  restricted = {};
   make = () => Response.json(MADE, { status: 201 });
   keys = [];
   sent = answerPlatform((call) => {
@@ -79,7 +87,7 @@ beforeEach(() => {
     }
     if (call.startsWith("POST /listings?")) return make();
     if (call === "POST /listings/made/publish") return Response.json(MADE);
-    return landAnswer(call);
+    return restriction(call) ?? landAnswer(call);
   });
   // 열쇠는 머리글에 실려요.
   const answered = globalThis.fetch;
@@ -121,6 +129,25 @@ describe("올릴 수 없을 때", () => {
     begin();
     expect(await asked(why)).toBeTruthy();
     expect(screen.queryByRole("button", { name: T.go.next })).toBeNull();
+  });
+});
+
+describe("신고로 막혔을 때", () => {
+  const until = "2099-01-10T00:00:00Z";
+  it("묻기 전에 언제까지인지 말해요", async () => {
+    restricted = { business: until };
+    begin();
+    expect(await screen.findByText(/^2099년 1월 10일까지/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: T.why.verify })).toBeNull();
+  });
+
+  it("막히지 않은 곳이 있으면 그곳으로 물어요", async () => {
+    memberships = [membership("brokerage"), membership("business")];
+    restricted = { brokerage: until };
+    begin(LAND);
+    expect(await asked(T.step.check)).toBeTruthy();
+    press(T.go.submit);
+    await waitFor(() => expect(posts()).toHaveLength(1));
   });
 });
 

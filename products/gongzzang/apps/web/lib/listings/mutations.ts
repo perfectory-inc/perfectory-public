@@ -11,12 +11,14 @@ import {
   editListing as edit,
   type ListingState,
   listingStillOffered,
+  postingRestriction,
   publishListing,
   listing as readListing,
   listings as readListings,
   submitListing,
   withdrawListing,
 } from "@perfectory/platform/listing";
+import { queryOptions } from "@tanstack/react-query";
 import type { Listing, ListingView } from "@/lib/listings/platform";
 import { createListingBody, editListingBody, type SaidAnswers } from "@/lib/listings/schema";
 
@@ -30,6 +32,14 @@ export interface MyListings {
   readonly items: readonly MyListing[];
   readonly next_page_token: string | null;
 }
+
+/** Until when a report keeps the caller from listing for `organization_id`; null when nothing does. */
+export const restrictionQuery = (organization_id: string) =>
+  queryOptions({
+    queryKey: ["posting-restriction", organization_id],
+    queryFn: async ({ signal }) =>
+      (await postingRestriction({ path: { organization_id }, signal })).data.restricted_until,
+  });
 
 /** Whose listings a member's list reads: their own, or their offices' and businesses'. */
 export type MyListingsScope = "own" | "office";
