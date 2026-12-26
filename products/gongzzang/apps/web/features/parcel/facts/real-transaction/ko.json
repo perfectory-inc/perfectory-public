@@ -1,5 +1,6 @@
 {
   "name": "실거래",
+  "unit": "호실",
   "cancelled": "해제 {date}",
   "inferred": "위치 추정",
   "inferredAccuracy": "위치 추정 · 정확도 {percent}%",
