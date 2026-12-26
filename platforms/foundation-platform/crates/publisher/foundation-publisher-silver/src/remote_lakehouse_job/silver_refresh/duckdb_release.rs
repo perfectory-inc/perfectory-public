@@ -124,6 +124,8 @@ pub struct Release<'a> {
     /// The rows are changes: they speak for the keys they name alone, a row marked in the table's removal column
     /// ends its key, and a release of no row (days on which nothing changed) is recorded.
     pub changes: bool,
+    /// What a removed row of changes that leaves its key out names the row it ends by (`spoken_for`).
+    pub named_by: &'a [&'a str],
 }
 
 /// What a compare append needs of the table it appends to: a lane's contract says it
@@ -349,26 +351,49 @@ fn newer_editions(
 
 /// Both sides of a release of changes: the rows it leaves standing, and of `main` the keys it names, read once. A key
 /// it marks removed is then one `main` holds and the release does not, as in the compare of a whole release.
+///
+/// A row marked removed that leaves its key out names the rows it ends by `named_by` instead: those `main` holds under
+/// other keys than the release's own.
 fn spoken_for(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
     rule: &CompareRule,
+    named_by: &[&str],
     copied: &str,
     main: &str,
 ) -> anyhow::Result<(String, String)> {
     let removal = crate::silver_changes::removal_column(contract)
         .with_context(|| format!("{} marks no key removed", contract.table_name))?;
+    let same = |columns: &[&str]| {
+        columns
+            .iter()
+            .map(|column| format!("m.{column} IS NOT DISTINCT FROM c.{column}"))
+            .collect::<Vec<_>>()
+            .join(" AND ")
+    };
+    let by_key = same(&rule.key);
+    let mut speaks = format!("SELECT m.* FROM {main} m SEMI JOIN {copied} c ON {by_key}");
+    let keyless = format!(
+        "{removal} IS NOT NULL AND {} = '{}'",
+        rule.key[0],
+        crate::land_use_silver_export::KEY_NOT_GIVEN
+    );
+    if !named_by.is_empty() {
+        speaks.push_str(&format!(
+            " UNION ALL SELECT m.* FROM {main} m SEMI JOIN (SELECT * FROM {copied} WHERE {keyless}) c ON {} \
+             WHERE NOT EXISTS (SELECT 1 FROM {copied} c WHERE {by_key})",
+            same(named_by)
+        ));
+    }
     stage.connection().execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE spoken_for AS SELECT m.* FROM {main} m SEMI JOIN {copied} c USING ({})",
-        rule.key.join(", ")
+        "CREATE OR REPLACE TEMP TABLE spoken_for AS {speaks}"
     ))?;
     // A provider that changes a key it never gave is seen here: its row is new all the same, and counted.
     let unheld: String = stage.connection().query_row(
         &format!(
             "SELECT coalesce(string_agg(how || '=' || keys, ' ' ORDER BY how), '-') FROM (\
              SELECT regexp_extract(source_record_id, '#([^#]*)$', 1) AS how, count(*) AS keys \
-             FROM {copied} c ANTI JOIN {main} m USING ({}) GROUP BY how)",
-            rule.key.join(", ")
+             FROM {copied} c ANTI JOIN spoken_for m ON {by_key} WHERE NOT ({keyless}) GROUP BY how)"
         ),
         [],
         |row| row.get(0),
@@ -576,7 +601,14 @@ pub async fn append_release(
         _ => main,
     };
     let (copied, main) = if release.changes {
-        spoken_for(&stage, table_contract, &rule, &copied, &main)?
+        spoken_for(
+            &stage,
+            table_contract,
+            &rule,
+            release.named_by,
+            &copied,
+            &main,
+        )?
     } else {
         (copied, main)
     };
@@ -1065,7 +1097,7 @@ mod tests {
             row("a_base", "('99a', 'p1', NULL), ('99b', 'p2', NULL), ('99c', 'p3', NULL), ('99d', 'p4', NULL)"),
             row("b_changes", "('99a', 'p9', NULL), ('99b', 'p2', NULL), ('99c', '-', 'removed'), ('99x', '-', 'removed'), ('99e', 'p5', NULL)"),
         ))?;
-        let (release, main) = spoken_for(&stage, contract, &rule, "b_changes", "a_base")?;
+        let (release, main) = spoken_for(&stage, contract, &rule, &[], "b_changes", "a_base")?;
         let found = compare_bucket(
             &stage,
             contract,
@@ -1090,6 +1122,19 @@ mod tests {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         assert_eq!(ended, ("99c".to_owned(), "p3".to_owned()));
+
+        // An ending that names its row by another column ends the row held under that name, not one the release gives.
+        stage.connection().execute_batch(&row(
+            "c_changes",
+            "('-', 'p4', 'removed'), ('-', 'p1', 'removed'), ('99a', 'p1', NULL), ('-', 'p0', 'removed')",
+        ))?;
+        spoken_for(&stage, contract, &rule, &["pnu"], "c_changes", "a_base")?;
+        let spoken: String = stage.connection().query_row(
+            "SELECT string_agg(road_address_management_no, ' ' ORDER BY road_address_management_no) FROM spoken_for",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(spoken, "99a 99d");
         Ok(())
     }
 
@@ -1185,6 +1230,7 @@ mod tests {
             unkept: &[],
             rebuild: None,
             changes: false,
+            named_by: &[],
         };
         let directory = work.join("release-copy");
         write("e1")?;

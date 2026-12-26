@@ -56,7 +56,7 @@ fn history(rows: &[HistoryRow]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "SELECT * FROM (VALUES {values}) AS t(pnu, transfer_history_seq, reason_code, reason, \
+        "SELECT *, transfer_history_seq AS parcel_history_seq FROM (VALUES {values}) AS t(pnu, transfer_history_seq, reason_code, reason, \
          moved_at, source_snapshot_id, ingested_at_utc, row_state, source_record_id)"
     )
 }

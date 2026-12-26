@@ -315,6 +315,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
                 unkept: &[],
                 rebuild: rebuild.as_deref(),
                 changes: false,
+                named_by: &[],
             },
         )
         .await?;

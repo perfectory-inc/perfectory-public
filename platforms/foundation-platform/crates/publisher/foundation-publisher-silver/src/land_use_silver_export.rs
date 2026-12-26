@@ -71,6 +71,8 @@ struct Lane {
     positive_area: bool,
     /// Defaults to comma; provider-specific separators only change field boundaries.
     delimiter: Option<u8>,
+    /// The provider's daily change files, for a lane that lays them on its full ones.
+    changes: Option<land_changes::Changes>,
 }
 
 const PLAN_LANE: Lane = Lane {
@@ -114,6 +116,7 @@ const PLAN_LANE: Lane = Lane {
     pnu_position: Some(0),
     positive_area: true,
     delimiter: None,
+    changes: None,
 };
 
 const ZONE_CODE_LANE: Lane = Lane {
@@ -161,6 +164,7 @@ const ZONE_CODE_LANE: Lane = Lane {
     pnu_position: None,
     positive_area: true,
     delimiter: None,
+    changes: None,
 };
 
 /// The D151 prefix also carries D150 shapefiles. Their prices are the same years' D151 files'.
@@ -201,6 +205,7 @@ const PRICE_LANE: Lane = Lane {
     pnu_position: Some(0),
     positive_area: true,
     delimiter: None,
+    changes: None,
 };
 
 // AL_D194 SHP siblings stay in Bronze; only the named AL_D195 CSV is ingested.
@@ -267,9 +272,9 @@ const LAND_CHARACTERISTIC_LANE: Lane = Lane {
     pnu_position: Some(0),
     positive_area: true,
     delimiter: None,
+    changes: None,
 };
 
-// CH_D003 change feeds stay in Bronze; this lane reads the full AL_D003 CSV.
 const LAND_FOREST_LANE: Lane = Lane {
     env_prefix: "FOUNDATION_PLATFORM_LAND_FOREST",
     contract: &SILVER_LAND_FOREST_LEDGER,
@@ -313,9 +318,14 @@ const LAND_FOREST_LANE: Lane = Lane {
     pnu_position: Some(0),
     positive_area: true,
     delimiter: None,
+    changes: Some(land_changes::Changes {
+        member_prefix: "CH_D003_",
+        renamed: Some(("지목명", "지목")),
+        ended_when: "false",
+        named_by: &[],
+    }),
 };
 
-// Full event history only; CH_D157 is a change feed, not this lane.
 const LAND_TRANSFER_LANE: Lane = Lane {
     env_prefix: "FOUNDATION_PLATFORM_LAND_TRANSFER",
     contract: &SILVER_LAND_TRANSFER_HISTORY,
@@ -363,9 +373,15 @@ const LAND_TRANSFER_LANE: Lane = Lane {
     pnu_position: Some(0),
     positive_area: false,
     delimiter: None,
+    changes: Some(land_changes::Changes {
+        member_prefix: "CH_D157_",
+        renamed: None,
+        ended_when: "false",
+        // The provider ends an event by its own number, without the parcel.
+        named_by: &["source_sigungu_code", "transfer_history_seq"],
+    }),
 };
 
-// Full registered rights only; CH_D006 is a change feed.
 const LAND_RIGHT_LANE: Lane = Lane {
     env_prefix: "FOUNDATION_PLATFORM_LAND_RIGHT",
     contract: &SILVER_LAND_RIGHT_REGISTRATION,
@@ -413,6 +429,13 @@ const LAND_RIGHT_LANE: Lane = Lane {
     pnu_position: Some(0),
     positive_area: false,
     delimiter: Some(b'|'),
+    changes: Some(land_changes::Changes {
+        member_prefix: "CH_D006_",
+        renamed: None,
+        // The full files hold the rights in force: not a closed one, nor one of a closed ledger.
+        ended_when: "closure_kind_code <> '0' OR ledger_kind_code = '8'",
+        named_by: &[],
+    }),
 };
 
 // The monthly AL_D401 CSV; the AL_D400 SHP/DBF siblings and the yearly AL_D161 stay in Bronze.
@@ -483,6 +506,7 @@ const LAND_OWNERSHIP_LANE: Lane = Lane {
     pnu_position: Some(0),
     positive_area: false,
     delimiter: None,
+    changes: None,
 };
 
 /// Exports every parcel's owner rows through the shared handoff transport.
@@ -549,6 +573,10 @@ pub async fn run_price() -> anyhow::Result<()> {
     run_lane(&PRICE_LANE).await
 }
 
+#[path = "land_changes.rs"]
+mod land_changes;
+pub use land_changes::KEY_NOT_GIVEN;
+
 // The 부동산중개업 lanes live beside this file; they are lanes of this module.
 #[path = "real_estate_broker_lanes.rs"]
 mod real_estate_broker_lanes;
@@ -565,9 +593,25 @@ pub struct ExportCommand {
     /// What its handoff is named with: the format it writes, which the lane's contract states.
     pub handoff_suffix: &'static str,
     member_matches: fn(&str) -> bool,
+    changes: Option<&'static land_changes::Changes>,
 }
 
 impl ExportCommand {
+    /// Whether the lane's own source holds daily change files the export reads.
+    pub const fn reads_changes(&self) -> bool {
+        self.changes.is_some()
+    }
+
+    /// What a change that ends a row without its key names the row by.
+    pub fn named_by(&self) -> &'static [&'static str] {
+        self.changes.map_or(&[], |changes| changes.named_by)
+    }
+
+    /// The day a ZIP of these members changes, when it is one of the lane's daily change files.
+    pub fn change_day(&self, members: &[String]) -> Option<chrono::NaiveDate> {
+        self.changes.and_then(|changes| changes.day(members))
+    }
+
     /// Whether the export would convert a ZIP member of this name.
     pub fn converts_member(&self, name: &str) -> bool {
         (self.member_matches)(name)
@@ -597,6 +641,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
                     .as_str(),
                 handoff_suffix: crate::land_use_zone_area_silver_export::HANDOFF_SUFFIX,
                 member_matches: crate::land_use_zone_area_silver_export::converts_member,
+                changes: None,
             })
         }
         // The juso base is two shapefile layers' attributes, joined: its own export, same
@@ -609,6 +654,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
                     .as_str(),
                 handoff_suffix: crate::juso_road_address_silver_export::HANDOFF_SUFFIX,
                 member_matches: crate::juso_road_address_silver_export::converts_member,
+                changes: None,
             })
         }
         _ => return None,
@@ -618,11 +664,12 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         table: lane.contract.table_name.as_str(),
         handoff_suffix: HANDOFF_SUFFIX,
         member_matches: lane.member_matches,
+        changes: lane.changes.as_ref(),
     })
 }
 
 async fn run_lane(lane: &'static Lane) -> anyhow::Result<()> {
-    let config = ExportConfig::from_env(lane)?;
+    let (config, changes) = ExportConfig::from_env(lane)?;
 
     // The handoff lives in the work store (W140): the run that wrote it reads it back, inside AWS.
     let work = match &config.output {
@@ -645,7 +692,11 @@ async fn run_lane(lane: &'static Lane) -> anyhow::Result<()> {
         }
     }
 
-    let report = export_handoff(&config, lane, work.as_ref()).await?;
+    let report = if changes.is_empty() {
+        export_handoff(&config, lane, work.as_ref()).await?
+    } else {
+        export_changes(&config, changes, lane, work.as_ref()).await?
+    };
     tracing::info!(
         input_row_count = report.input_row_count,
         output_row_count = report.output_row_count,
@@ -669,13 +720,16 @@ struct ExportConfig {
 }
 
 impl ExportConfig {
-    fn from_env(lane: &Lane) -> anyhow::Result<Self> {
+    /// The run's configuration, and the daily change files it reads instead of one full file, oldest first; the last
+    /// of them is then its `input`.
+    fn from_env(lane: &Lane) -> anyhow::Result<(Self, Vec<InputSource>)> {
         let prefix = lane.env_prefix;
         let name = |suffix: &str| format!("{prefix}_{suffix}");
         let given = settings::load_args(
             [
                 "INPUT_PATH",
                 "INPUT_OBJECT_KEY",
+                "CHANGE_OBJECT_KEYS",
                 "OUTPUT_PATH",
                 "OUTPUT_OBJECT_KEY",
                 "SOURCE_SNAPSHOT_ID",
@@ -683,30 +737,77 @@ impl ExportConfig {
             ]
             .map(|suffix| setting(&name(suffix))),
         )?;
-        let input = one_of_path_or_key(&given, &name("INPUT_PATH"), &name("INPUT_OBJECT_KEY"))?;
+        let changes: Vec<InputSource> = given
+            .optional(&name("CHANGE_OBJECT_KEYS"))
+            .map(|keys| {
+                keys.lines()
+                    .map(|key| InputSource::R2Object(key.to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let input = match changes.last() {
+            Some(last) => last.clone(),
+            None => {
+                match one_of_path_or_key(&given, &name("INPUT_PATH"), &name("INPUT_OBJECT_KEY"))? {
+                    PathOrKey::Path(path) => InputSource::LocalPath(path),
+                    PathOrKey::Key(key) => InputSource::R2Object(key),
+                }
+            }
+        };
         let output = one_of_path_or_key(&given, &name("OUTPUT_PATH"), &name("OUTPUT_OBJECT_KEY"))?;
-        Ok(Self {
-            input: match input {
-                PathOrKey::Path(path) => InputSource::LocalPath(path),
-                PathOrKey::Key(key) => InputSource::R2Object(key),
-            },
+        let config = Self {
+            input,
             output: match output {
                 PathOrKey::Path(path) => OutputSink::LocalPath(path),
                 PathOrKey::Key(key) => OutputSink::R2Object(key),
             },
             summary_path: given.optional(&name("SUMMARY_PATH")).map(PathBuf::from),
             source_snapshot_id: given.required(&name("SOURCE_SNAPSHOT_ID"))?,
-        })
+        };
+        Ok((config, changes))
     }
 
     /// Derived, never passed: the key this run opened is the identity the
     /// re-run guard compares.
     fn source_record_id(&self) -> String {
-        match &self.input {
-            InputSource::R2Object(key) => key.clone(),
-            InputSource::LocalPath(path) => path.display().to_string(),
-        }
+        record_id(&self.input)
     }
+}
+
+fn record_id(input: &InputSource) -> String {
+    match input {
+        InputSource::R2Object(key) => key.clone(),
+        InputSource::LocalPath(path) => path.display().to_string(),
+    }
+}
+
+/// [`export_handoff`] over a lane's daily change files.
+async fn export_changes(
+    config: &ExportConfig,
+    changes: Vec<InputSource>,
+    lane: &'static Lane,
+    work: Option<&R2ObjectStorage>,
+) -> anyhow::Result<ExportReport> {
+    refuse_existing_outputs(&config.output, config.summary_path.as_deref())?;
+    let reader = if changes.iter().any(InputSource::is_r2) {
+        Some(bronze_reader()?)
+    } else {
+        None
+    };
+    let mut sources = Vec::with_capacity(changes.len());
+    for input in &changes {
+        sources.push((record_id(input), open_source(input, reader.as_ref()).await?));
+    }
+    let sink = open_sink(&config.output, work).await?;
+    let owned = config.clone();
+    let report =
+        tokio::task::spawn_blocking(move || land_changes::convert(sources, sink, &owned, lane))
+            .await
+            .context("failed to join the land changes conversion")??;
+    if let Some(summary_path) = &config.summary_path {
+        write_summary(summary_path, config, lane, &report)?;
+    }
+    Ok(report)
 }
 
 async fn export_handoff(
@@ -732,7 +833,7 @@ async fn export_handoff(
         .context("failed to join the land-use Silver handoff conversion")?
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct ExportReport {
     dataset_name: String,
     input_row_count: u64,
@@ -746,7 +847,7 @@ struct ExportReport {
 
 fn convert(
     source: SeekableSource,
-    mut sink: HandoffSink,
+    sink: HandoffSink,
     config: &ExportConfig,
     lane: &'static Lane,
 ) -> anyhow::Result<ExportReport> {
@@ -756,52 +857,26 @@ fn convert(
         "a land-use handoff is Parquet ({HANDOFF_SUFFIX}), not {}",
         config.output.describe()
     );
-    let mut archive =
-        zip::ZipArchive::new(source).context("failed to open the land-use ZIP archive")?;
-    let member_index = select_member(&mut archive, lane)?;
-    let dataset_name = archive
-        .by_index(member_index)
-        .context("failed to reopen the selected ZIP member")?
-        .name()
-        .context("failed to decode the selected ZIP member name")?
-        .into_owned();
-
     // The member, made UTF-8 by `encoding_rs` (`provider_csv` says why not `DuckDB`'s encodings
     // extension), is the one file the export lands on the stage's disk; `DuckDB` reads it on
     // every thread the engine has (W138).
     let stage = DuckDbParquetStage::open(&std::env::temp_dir())?;
     let member_utf8 = stage.directory().join("member.csv");
-    {
-        let mut member = archive
-            .by_index(member_index)
-            .context("failed to open the selected ZIP member")?;
-        let mut file = std::io::BufWriter::new(
-            fs::File::create(&member_utf8).context("failed to make the UTF-8 member")?,
-        );
-        provider_csv::transcode_lossy(&mut member, encoding_rs::EUC_KR, &mut file)?;
-        file.flush().context("failed to write the UTF-8 member")?;
-    }
+    let dataset_name = member_as_utf8(
+        &stage,
+        source,
+        &member_utf8,
+        lane.member_matches,
+        lane.expected_header,
+        lane,
+    )?;
     let transcode_milliseconds = started.elapsed().as_millis();
 
-    let delimiter = lane.delimiter.unwrap_or(b',');
-    let header =
-        provider_csv::first_record(stage.connection(), &member_utf8, delimiter, READ_WIDTH)?
-            .context("the CSV member is empty")?;
-    if header != lane.expected_header {
-        bail!(
-            "the CSV header is not the layout this lane maps (table {}): got {:?}",
-            lane.contract.table_name,
-            header
-        );
-    }
     let handoff = stage.directory().join("handoff.parquet");
     let mapped = map_member(&stage, &member_utf8, &handoff, config, lane)?;
     fs::remove_file(&member_utf8).context("failed to remove the UTF-8 member")?;
-    let mut written = fs::File::open(&handoff).context("failed to open the Parquet handoff")?;
-    std::io::copy(&mut written, &mut sink).context("failed to write the Parquet handoff")?;
-    drop(written);
+    let output_bytes = write_handoff(&handoff, sink)?;
     drop(stage);
-    let output_bytes = sink.finish()?;
 
     let report = ExportReport {
         dataset_name,
@@ -819,8 +894,56 @@ fn convert(
     Ok(report)
 }
 
+/// Writes the one member of the ZIP that `matches` to `path` as UTF-8, refused unless its header is `header`; its name.
+fn member_as_utf8(
+    stage: &DuckDbParquetStage,
+    source: SeekableSource,
+    path: &Path,
+    matches: impl Fn(&str) -> bool,
+    expected_header: &[&str],
+    lane: &Lane,
+) -> anyhow::Result<String> {
+    let mut archive =
+        zip::ZipArchive::new(source).context("failed to open the land-use ZIP archive")?;
+    let member_index = select_member(&mut archive, matches, lane)?;
+    let mut member = archive
+        .by_index(member_index)
+        .context("failed to open the selected ZIP member")?;
+    let name = member
+        .name()
+        .context("failed to decode the selected ZIP member name")?
+        .into_owned();
+    let mut file =
+        std::io::BufWriter::new(fs::File::create(path).context("failed to make the UTF-8 member")?);
+    provider_csv::transcode_lossy(&mut member, encoding_rs::EUC_KR, &mut file)?;
+    file.flush().context("failed to write the UTF-8 member")?;
+    let header = provider_csv::first_record(
+        stage.connection(),
+        path,
+        lane.delimiter.unwrap_or(b','),
+        READ_WIDTH,
+    )?
+    .context("the CSV member is empty")?;
+    if header != expected_header {
+        bail!(
+            "the CSV header is not the layout this lane maps (table {}): got {:?}",
+            lane.contract.table_name,
+            header
+        );
+    }
+    Ok(name)
+}
+
+/// Copies the finished handoff out of the stage; its bytes.
+fn write_handoff(handoff: &Path, mut sink: HandoffSink) -> anyhow::Result<u64> {
+    let mut written = fs::File::open(handoff).context("failed to open the Parquet handoff")?;
+    std::io::copy(&mut written, &mut sink).context("failed to write the Parquet handoff")?;
+    sink.finish()
+}
+
 fn select_member(
     archive: &mut zip::ZipArchive<SeekableSource>,
+    matches_member: impl Fn(&str) -> bool,
     lane: &Lane,
 ) -> anyhow::Result<usize> {
     let mut matches = Vec::new();
@@ -831,7 +954,7 @@ fn select_member(
             .name()
             .with_context(|| format!("failed to decode the name of ZIP member {index}"))?
             .into_owned();
-        if (lane.member_matches)(&name) {
+        if matches_member(&name) {
             matches.push((index, name));
         }
     }
@@ -872,7 +995,14 @@ fn map_member(
         lane.delimiter.unwrap_or(b','),
         READ_WIDTH,
     )?;
-    let select = mapping_select(lane, &records, config, &ingested_at_utc)?;
+    let select = mapping_select(
+        lane,
+        &records,
+        &config.source_record_id(),
+        &config.source_snapshot_id,
+        &ingested_at_utc,
+        "",
+    )?;
     let mapped = handoff.with_extension("mapped.parquet");
     let connection = stage.connection();
     connection
@@ -946,11 +1076,14 @@ fn trimmed(position: usize) -> String {
 /// onto the lane's contract: its columns, the lineage columns, and [`REASON`], the first reason
 /// it is refused for, in the order the record-at-a-time export checked them: a cell `encoding_rs`
 /// could not decode (U+FFFD), a record of another width, the PNU, then each column in CSV order.
+/// `carried` are columns of `records` the rows keep beside them (`, name…`).
 fn mapping_select(
     lane: &Lane,
     records: &str,
-    config: &ExportConfig,
+    source_record_id: &str,
+    source_snapshot_id: &str,
     ingested_at_utc: &str,
+    carried: &str,
 ) -> anyhow::Result<String> {
     let all: Vec<String> = (0..READ_WIDTH).map(cell).collect();
     let mut reasons = vec![
@@ -1067,12 +1200,12 @@ fn mapping_select(
         .collect::<Vec<_>>();
     Ok(format!(
         "SELECT coalesce({reasons}) AS {REASON}, {values}, {record} AS source_record_id, \
-         {snapshot} AS source_snapshot_id, TIMESTAMP '{ingested_at_utc}' AS ingested_at_utc \
+         {snapshot} AS source_snapshot_id, TIMESTAMP '{ingested_at_utc}' AS ingested_at_utc{carried} \
          FROM (SELECT *, {trims}{comma}{READ_WIDTH} - ({width}) AS width FROM {records})",
         reasons = reasons.join(", "),
         values = values.join(", "),
-        record = literal(&config.source_record_id()),
-        snapshot = literal(&config.source_snapshot_id),
+        record = literal(source_record_id),
+        snapshot = literal(source_snapshot_id),
         trims = trims.join(", "),
         comma = if trims.is_empty() { "" } else { ", " },
     ))
@@ -1422,7 +1555,14 @@ mod tests {
             .join(", ");
         let records =
             format!("(SELECT {cells} FROM (VALUES ('01'), ('1'), ('07'), ('13'), ('')) v(month))");
-        let mapped = mapping_select(&PRICE_LANE, &records, &config, "2099-01-01")?;
+        let mapped = mapping_select(
+            &PRICE_LANE,
+            &records,
+            &config.source_record_id(),
+            &config.source_snapshot_id,
+            "2099-01-01",
+            "",
+        )?;
         let root = tempfile::tempdir()?;
         let stage = DuckDbParquetStage::open(root.path())?;
         let found: String = stage.connection().query_row(

@@ -465,7 +465,8 @@ struct Block {
     /// Land lanes: the ZIP member the export reads, with its region and vintage as named groups.
     #[serde(default)]
     member_name: Option<String>,
-    /// Land lanes: the Bronze source of the daily changes read after the newest vintage.
+    /// Land lanes: the Bronze source of the daily changes read after the newest vintage; the lane's own when the
+    /// provider puts both up together.
     #[serde(default)]
     changes_source: Option<String>,
     /// Land lanes: what makes a vintage a release.
@@ -637,7 +638,15 @@ impl LaneContract {
             // VWorld's land files, and the juso base (one zip per 시도, read the same way).
             checked_slug(&source, "vworldkr__").or_else(|_| checked_slug(&source, "jusogokr__"))?;
             if let Some(changes) = &block.changes_source {
-                checked_slug(changes, "jusogokr__")?;
+                if *changes == source {
+                    ensure!(
+                        export.reads_changes(),
+                        "{} reads no daily changes",
+                        block.export
+                    );
+                } else {
+                    checked_slug(changes, "jusogokr__")?;
+                }
             }
             let completeness = block
                 .completeness

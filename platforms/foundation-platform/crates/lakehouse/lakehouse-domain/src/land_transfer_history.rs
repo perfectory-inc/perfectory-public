@@ -132,7 +132,8 @@ pub const SILVER_LAND_TRANSFER_HISTORY: LakehouseTableContract = LakehouseTableC
     // key. The source repeats a key within a release, so a key's version is every row of its
     // newest release: ordered by the release, all ties current.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-        key: &["pnu", "transfer_history_seq"],
+        // 토지이력순번 orders a parcel's events; 토지이동이력순번 is the event's own number over the 시군구.
+        key: &["pnu", "parcel_history_seq"],
         // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
@@ -147,7 +148,8 @@ pub const SILVER_LAND_TRANSFER_HISTORY: LakehouseTableContract = LakehouseTableC
     load: LakehouseLoadUnit::Object {
         column: "source_record_id",
         object_prefix: None,
-        object_suffix_separator: None,
+        // The kind of the change that first named the row since the last full file.
+        object_suffix_separator: Some("#"),
     },
 };
 

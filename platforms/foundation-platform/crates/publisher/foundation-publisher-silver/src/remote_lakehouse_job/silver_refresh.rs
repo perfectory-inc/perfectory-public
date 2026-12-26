@@ -380,7 +380,7 @@ async fn run_land(
         None => Ok(Vec::new()),
     };
     pool.close().await;
-    let changes: Vec<_> = changes?.into_iter().map(|file| file.object).collect();
+    let changes = land::change_files(rule, &contract.export, changes?)?;
     let (line, summary) =
         refresh_land(&contract, rule, &measured?, &changes, &runtime, plan, &step).await?;
     finish(&line, plan, summary);
@@ -783,6 +783,7 @@ async fn refresh_run(
             unkept: &unkept,
             rebuild: runtime.rebuild.as_deref(),
             changes: false,
+            named_by: &[],
         },
         &identity,
         Vec::new(),
@@ -1118,6 +1119,7 @@ async fn refresh_parts(
             unkept: &unkept,
             rebuild: runtime.rebuild.as_deref(),
             changes: false,
+            named_by: &[],
         },
         &evidence_name,
         Vec::new(),

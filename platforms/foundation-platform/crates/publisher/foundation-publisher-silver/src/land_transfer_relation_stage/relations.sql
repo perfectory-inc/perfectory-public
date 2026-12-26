@@ -19,15 +19,16 @@
 -- empty. The keys are read first in their narrow columns, then the versions of those keys; each
 -- read streams the pinned table and holds only what it keeps.
 CREATE OR REPLACE TEMP TABLE relation_keys AS
-SELECT DISTINCT pnu, transfer_history_seq FROM {history}
+SELECT DISTINCT pnu, parcel_history_seq FROM {history}
 WHERE reason_code IN ('10', '11', '43');
 
 -- Every version of each key that holds a line in any version: the newest row is chosen among all
 -- of them, so a line a later version replaced by another reason is not current.
 CREATE OR REPLACE TEMP TABLE relation_history_keys AS
-SELECT pnu, transfer_history_seq, reason_code, reason, moved_at, source_snapshot_id,
+SELECT h.pnu, h.parcel_history_seq, transfer_history_seq, reason_code, reason, moved_at, source_snapshot_id,
        ingested_at_utc, {history_removal}
-FROM {history} SEMI JOIN relation_keys USING (pnu, transfer_history_seq);
+FROM {history} h SEMI JOIN relation_keys k
+  ON h.pnu = k.pnu AND h.parcel_history_seq IS NOT DISTINCT FROM k.parcel_history_seq;
 
 CREATE OR REPLACE TEMP TABLE relation_read AS
 SELECT pnu, transfer_history_seq, reason_code, reason, moved_at,
