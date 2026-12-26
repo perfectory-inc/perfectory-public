@@ -19,8 +19,8 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     deals::{
-        area_price, as_of, days, named, price_of, priced, AreaPrice, DealKind, PriceBasis,
-        SoldPart, ZoneGroup,
+        area_price, as_of, days, named, price_of, priced, whole_by_building, AreaPrice, DealKind,
+        PriceBasis, SoldPart, ZoneGroup,
     },
     places::with,
     regions::Level,
@@ -85,6 +85,8 @@ pub struct RegionDeals {
     /// The zoning `whole_price` is of: the one with the most of them, for land of two zonings has no price in common. None
     /// but for land, and when no deal names a zoning.
     pub zone: Option<ZoneGroup>,
+    /// What sold whole, over its building's area; of no deal of land.
+    pub whole_price_by_building: AreaPrice,
     /// What sold by the unit, over the unit's own area.
     pub unit_price: AreaPrice,
     /// How many of them `/v1/deals/cells` has on a parcel.
@@ -188,20 +190,23 @@ fn by_region(
     };
     answer.regions = connection
         .prepare(&format!(
-            "WITH of_year AS (SELECT {code} AS code, {zone} AS zone, sold, price_10k_krw_per_m2 \
+            "WITH of_year AS (SELECT {code} AS code, {zone} AS zone, sold, price_10k_krw_per_m2, \
+                                     deal_amount_10k_krw, building_area_m2, share_dealing_type \
                               FROM (SELECT *, {} FROM {deals}) d {of_year}), \
-                  sold(code, deals, units, unit_price) AS (SELECT code, count(*), {} FROM of_year GROUP BY 1), \
+                  sold(code, deals, units, unit_price, built, built_price) AS ( \
+                    SELECT code, count(*), {}, {} FROM of_year GROUP BY 1), \
                   whole(code, zone, deals, price) AS ( \
                     SELECT code, zone, {} FROM of_year WHERE zone IS DISTINCT FROM {} GROUP BY 1, 2), \
                   most AS (SELECT * FROM whole WHERE deals > 0 \
                            QUALIFY row_number() OVER (PARTITION BY code ORDER BY deals DESC, zone) = 1), \
                   placed AS (SELECT {code} AS code, count(*) AS deals FROM {mapped} d {of_year} AND d.kind = '{deals}' GROUP BY 1) \
              SELECT s.code, r.name, r.lat, r.lon, s.deals, coalesce(w.deals, 0), w.price, w.zone, s.units, s.unit_price, \
-                    coalesce(p.deals, 0) \
+                    coalesce(p.deals, 0), s.built, s.built_price \
              FROM sold s JOIN {regions} r ON r.code = rpad(s.code, 10, '0') LEFT JOIN placed p ON p.code = s.code \
              LEFT JOIN most w ON w.code = s.code ORDER BY s.code",
             priced(&format!("'{deals}' = 'land'")),
             price_of("unit"),
+            whole_by_building(),
             price_of("whole"),
             ZoneGroup::Other.place()
         ))?
@@ -216,6 +221,7 @@ fn by_region(
                 zone: row.get::<_, Option<usize>>(7)?.map(ZoneGroup::at),
                 unit_price: area_price(row, 8, PriceBasis::Building)?,
                 placed_deal_count: row.get(10)?,
+                whole_price_by_building: area_price(row, 11, PriceBasis::Building)?,
             })
         })?
         .collect::<Result<_, _>>()?;

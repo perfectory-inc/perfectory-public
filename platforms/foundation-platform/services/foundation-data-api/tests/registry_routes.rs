@@ -658,6 +658,7 @@ async fn the_map_has_every_regions_last_year_from_afar() -> Outcome {
         serde_json::json!([{
             "code": "99999100", "name": "가동", "lat": null, "lon": null, "deal_count": 5,
             "whole_price": {"basis": "land", "deal_count": 5, "median_10k_krw_per_m2": 300.0}, "zone": null,
+            "whole_price_by_building": {"basis": "building", "deal_count": 5, "median_10k_krw_per_m2": 30.0},
             "unit_price": {"basis": "building", "deal_count": 0, "median_10k_krw_per_m2": null}, "placed_deal_count": 3
         }]),
         "its 리 and the code that became it count, the masked lots too; not the deal of over a year before the newest"
@@ -665,12 +666,17 @@ async fn the_map_has_every_regions_last_year_from_afar() -> Outcome {
     let (_, _, shops) = get(&app, "/v1/deals/regions?kind=commercial&level=legal_dong").await?;
     let shops = &shops["regions"][0];
     assert_eq!(
-        (&shops["whole_price"]["deal_count"], &shops["unit_price"]),
         (
+            &shops["whole_price"]["deal_count"],
+            &shops["whole_price_by_building"]["deal_count"],
+            &shops["unit_price"]
+        ),
+        (
+            &0.into(),
             &0.into(),
             &serde_json::json!({"basis": "building", "deal_count": 5, "median_10k_krw_per_m2": 30.0})
         ),
-        "a unit's price is not one of the land"
+        "a unit's price is not one of the land, nor of a building sold whole"
     );
     let (_, _, cities) = get(&app, "/v1/deals/regions?kind=factory&level=sigungu").await?;
     let city = &cities["regions"][0];
