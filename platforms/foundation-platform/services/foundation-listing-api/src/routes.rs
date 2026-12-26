@@ -52,6 +52,7 @@ fn api(contract: &Contract) -> Api<AppState> {
         .route_within(ASKS_OTHERS, Member, routes!(write::edit))
         .route_within(ASKS_OTHERS, Member, routes!(write::submit))
         .route_within(ASKS_OTHERS, Member, routes!(write::publish))
+        .route(Member, routes!(write::restriction))
         .route(Member, routes!(write::withdraw))
         .route(Member, routes!(write::discard))
         .route(Member, routes!(write::close))

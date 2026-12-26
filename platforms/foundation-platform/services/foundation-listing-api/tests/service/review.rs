@@ -280,7 +280,24 @@ async fn a_report_waits_for_one_decision_and_a_restriction_holds_the_whole_busin
         ] {
             assert_eq!(stage.decide(listing, &wrong, note).await?.refused(), (422, code), "{wrong}");
         }
+        // Whoever lists for the business reads until when they may not, before they fill anything in; no one else does.
+        let restriction = format!("/v1/organizations/{firm}/posting-restriction");
+        let free = stage.get(As::Member(partner), &restriction).await?.ok()?;
+        assert_eq!(free, json!({ "restricted_until": null }));
         let held = stage.decide(listing, &decision("restrict", Some(7)), Some("반복 위반")).await?.ok()?;
+        let until = &held["facts"]["restricted_until"];
+        assert!(until.is_string());
+        for member in [owner, partner] {
+            let now = stage.get(As::Member(member), &restriction).await?.ok()?;
+            assert_eq!(&now["restricted_until"], until);
+        }
+        assert_eq!(stage.get(As::Member(reporter), &restriction).await?.refused(), (403, "not_their_organization"));
+        // It is the owner's own too: another business they list for is held, and its other people are not.
+        let second = stage.business(&[owner, reporter]).await?;
+        let theirs = format!("/v1/organizations/{second}/posting-restriction");
+        for (member, held) in [(owner, until), (reporter, &Value::Null)] {
+            assert_eq!(&stage.get(As::Member(member), &theirs).await?.ok()?["restricted_until"], held);
+        }
         assert_eq!(held["facts"]["restrictions"].as_array().map(Vec::len), Some(1));
         assert!(stage.sees(As::Guest, listing).await?);
         // Neither the owner nor the business's other representative puts anything out, nor a reviewer for them.

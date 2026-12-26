@@ -320,6 +320,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/posting-restriction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 부른 회원이 이 사무소나 사업자의 매물을 신고 때문에 언제까지 못 올리나. 새 매물이 `posting_restricted` 로 거절되는 것과 같은 규칙이다. 거기 속한 회원만 본다. */
+        get: operations["postingRestriction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/still-offered": {
         parameters: {
             query?: never;
@@ -1288,6 +1305,14 @@ export interface components {
             /** @description PUT 할 주소. */
             url: string;
         };
+        /** @description 신고로 매물 올리기가 막혔나. */
+        PostingRestriction: {
+            /**
+             * Format: date-time
+             * @description 막힘이 끝나는 때. 막히지 않았으면 null.
+             */
+            restricted_until: string | null;
+        };
         /** @description An answer that is not the one asked for. */
         Problem: {
             /** @description What went wrong, one word a program tells it by. It does not change; `detail` may. */
@@ -2232,6 +2257,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HandedOver"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    postingRestriction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 사무소나 사업자. */
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 막힘이 끝나는 때. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostingRestriction"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
