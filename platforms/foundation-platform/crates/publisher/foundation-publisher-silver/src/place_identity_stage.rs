@@ -153,17 +153,17 @@ pub async fn input_pin(
         .with_context(|| format!("{table} does not exist"))
 }
 
-/// [`input_pin`], refusing a table with no snapshot to place rows by.
+/// [`input_pin`], refusing a table that holds no row to place others by.
 ///
 /// # Errors
-/// As [`input_pin`], and a table with no snapshot.
+/// As [`input_pin`], and a table that holds no row.
 pub async fn pinned(
     catalog: &lakehouse_infrastructure::IcebergRestCatalog,
     table: lakehouse_domain::TableName,
 ) -> anyhow::Result<i64> {
     input_pin(catalog, table)
         .await?
-        .with_context(|| format!("{table} has no snapshot to place rows by"))
+        .with_context(|| format!("{table} holds no rows to place rows by"))
 }
 
 fn source(table: &str, snapshot: i64) -> anyhow::Result<String> {

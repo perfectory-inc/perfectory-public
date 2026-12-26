@@ -139,6 +139,13 @@ impl IcebergSnapshotSummary {
         self.summary.get("operation").map(String::as_str) != Some(COMPACTION_OPERATION)
     }
 
+    /// Whether the table is known to hold no row at the commit. One whose summary counts nothing is
+    /// taken to hold some.
+    #[must_use]
+    pub fn holds_no_row(&self) -> bool {
+        self.summary.get("total-records").map(String::as_str) == Some("0")
+    }
+
     /// Whether a reader pinned before the commit reads something else after it: neither a compaction
     /// nor an append that added and removed nothing. A load that read a batch again and found every row held records the
     /// batch so, and one such commit on `silver.legal_dong_code` built every parcel's document again
@@ -183,13 +190,16 @@ pub const COMPACTION_OPERATION: &str = "replace";
 /// starts no rebuild (W129 2026-12-15: compacting `silver.parcel_lineage` moved the real
 /// transaction build's pin, and its retry built 시도 11 again for 70 minutes with no row changed).
 /// When the metadata holds no commit that moves a pin (it expired), the oldest held, which a later
-/// compaction does not move either. `None` for an empty history.
+/// compaction does not move either. `None` for an empty history, and for a head that holds no row
+/// ([`IcebergSnapshotSummary::holds_no_row`]): a reader waits for that table's load, as for one never
+/// loaded, rather than build what it writes without it.
 #[must_use]
 pub fn data_head(history: &[IcebergSnapshotSummary]) -> Option<&IcebergSnapshotSummary> {
     history
         .iter()
         .find(|snapshot| snapshot.moves_pin())
         .or_else(|| history.last())
+        .filter(|head| !head.holds_no_row())
 }
 
 /// Whether snapshots `a` and `b` of `history` (a `main` lineage, newest first) hold the same rows.
@@ -675,7 +685,7 @@ impl IcebergRestCatalog {
     /// The snapshot a reader pins `table_name` to as an input.
     ///
     /// [`data_head`] of its `main` lineage. `Ok(None)` when the table does not exist,
-    /// `Ok(Some(None))` when it holds no snapshot.
+    /// `Ok(Some(None))` when it holds no snapshot or no row.
     ///
     /// # Errors
     ///

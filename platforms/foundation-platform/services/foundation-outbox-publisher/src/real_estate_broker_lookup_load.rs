@@ -35,7 +35,7 @@
 //! It runs as the AWS lane `real_estate_broker_lookup_load` and writes
 //! the roster in the AWS ledger, which it fills from Silver by its own first load: the roster is not the
 //! record, the Silver tables are. Its result is the run's outcome (`changed`, `unchanged`, or `waiting`
-//! while a broker Silver table holds no snapshot yet) with the load's counts as its summary.
+//! while a broker Silver table holds no rows yet) with the load's counts as its summary.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -195,14 +195,15 @@ fn watermark_micros(watermark: &str) -> anyhow::Result<i64> {
         .map(|at| at.and_utc().timestamp_micros())
 }
 
-/// `main`'s head of the contract's table, from the catalog's own history (no engine); `None` while
-/// the table holds no snapshot yet (its lane has not loaded a release).
+/// The snapshot the contract's table is read at, from the catalog's own history (no engine); `None`
+/// while the table holds no row yet (its lane has not loaded a release).
 async fn pin(
     reader: &LakehouseReader,
     contract: &'static LakehouseTableContract,
 ) -> anyhow::Result<Option<Pinned>> {
     let snapshot_id = reader
-        .main_snapshot(contract.table_name)
+        .catalog()
+        .load_input_pin(contract.table_name)
         .await?
         .with_context(|| format!("{} does not exist", contract.table_name))?;
     Ok(snapshot_id.map(|snapshot_id| Pinned {
@@ -492,7 +493,7 @@ pub async fn run() -> anyhow::Result<()> {
     ) else {
         foundation_publisher_core::pipes::outcome(
             "waiting",
-            Some(&json!({"reason": "a broker Silver table holds no snapshot yet"})),
+            Some(&json!({"reason": "a broker Silver table holds no rows yet"})),
         );
         return Ok(());
     };

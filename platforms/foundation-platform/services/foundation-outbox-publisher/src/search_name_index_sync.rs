@@ -305,7 +305,7 @@ pub async fn copy_pin(
         .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(table)?)
         .await?
         .with_context(|| format!("{table} does not exist"))?
-        .with_context(|| format!("{table} holds no snapshot to copy {what} from"))
+        .with_context(|| format!("{table} holds no rows to copy {what} from"))
 }
 
 /// What the sync index remembers: the table's commit the index holds, over which 시도.
@@ -1176,7 +1176,7 @@ pub struct Filled {
     pub version_seq: i64,
 }
 
-/// The table's snapshot a run reads, or `None` when it holds none yet.
+/// The table's snapshot a run reads, or `None` when it holds no row yet.
 ///
 /// # Errors
 /// The table does not exist or the catalog does not answer.
@@ -1325,11 +1325,11 @@ pub async fn run() -> anyhow::Result<()> {
     let scope = run_scope()?;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let Some(head) = table_head(&catalog, &contract).await? else {
-        println!(
-            "search-sync {} holds no snapshot yet: nothing to index",
+        foundation_publisher_core::pipes::not_ready(&format!(
+            "{} holds no rows yet",
             contract.table
-        );
-        foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"head": null})));
+        ));
+        foundation_publisher_core::pipes::outcome("waiting", Some(&json!({"head": null})));
         return Ok(());
     };
     // A run under a code change builds both files whole: neither records a code version (code_change::whole).

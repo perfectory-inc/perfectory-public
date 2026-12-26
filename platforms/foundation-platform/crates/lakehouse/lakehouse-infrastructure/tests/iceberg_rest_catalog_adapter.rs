@@ -1320,6 +1320,29 @@ fn an_input_is_pinned_where_its_rows_last_changed_not_at_a_compaction() {
 }
 
 #[test]
+fn an_input_that_holds_no_row_is_not_ready_whatever_it_held_before() {
+    let holding = |id: i64, operation: &str, rows: &str| {
+        let mut commit = snapshot(id, operation);
+        commit
+            .summary
+            .insert("total-records".to_owned(), rows.to_owned());
+        commit
+    };
+    let pinned = |history: &[lakehouse_infrastructure::IcebergSnapshotSummary]| {
+        lakehouse_infrastructure::data_head(history).map(|snapshot| snapshot.snapshot_id)
+    };
+    let loaded = holding(1, "append", "10");
+    let emptied = holding(2, "delete", "0");
+    assert_eq!(pinned(std::slice::from_ref(&loaded)), Some(1));
+    // The rows before it are not read in its place.
+    assert_eq!(pinned(&[emptied.clone(), loaded.clone()]), None);
+    assert_eq!(
+        pinned(&[holding(3, "append", "4"), emptied, loaded]),
+        Some(3)
+    );
+}
+
+#[test]
 fn only_an_append_known_to_change_nothing_moves_no_pin() {
     let moves = |operation: &str, more: &[(&str, &str)]| {
         let mut commit = snapshot(1, operation);
