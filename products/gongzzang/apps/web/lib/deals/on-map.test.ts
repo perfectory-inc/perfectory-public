@@ -80,6 +80,7 @@ const region = (code: string, deals: number, changes = {}) => ({
   deal_count: deals,
   placed_deal_count: 1,
   whole_price: price(deals, 300),
+  whole_price_by_building: { ...price(0), basis: "building" as const },
   unit_price: { ...price(0), basis: "building" as const },
   ...changes,
 });
