@@ -94,8 +94,8 @@ export function followMap(
     useMapStore.setState({ spot });
     if (addressed.current && !(before.me && near(spot, before.me))) changeFind({ spot });
   };
+  // Not before the map first rests: until its drawing arrives it measures twice as wide and as high as it will show.
   const listener = naver.maps.Event.addListener(map, "idle", settled);
-  settled();
   return () => naver.maps.Event.removeListener(listener);
 }
 

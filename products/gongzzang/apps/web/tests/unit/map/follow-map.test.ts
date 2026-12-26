@@ -9,7 +9,7 @@ let settle = () => {};
 const at = { x: 127.123, y: 36.123 };
 beforeEach(() => {
   vi.clearAllMocks();
-  useMapStore.setState({ me: null, spot: null });
+  useMapStore.setState({ me: null, spot: null, box: undefined });
   vi.stubGlobal("naver", {
     maps: {
       Point: class {},
@@ -48,4 +48,10 @@ it("keeps where the visitor stands out of the address, which people send to each
   settle();
   expect(changeFind).not.toHaveBeenCalled();
   expect(useMapStore.getState().spot).toMatchObject({ lon: 127.1238 });
+});
+
+it("asks for the listings in sight once the map rests, not before", () => {
+  expect(useMapStore.getState().box).toBeUndefined();
+  settle();
+  expect(useMapStore.getState().box).toBe("127.1230,36.1230,127.1230,36.1230");
 });
