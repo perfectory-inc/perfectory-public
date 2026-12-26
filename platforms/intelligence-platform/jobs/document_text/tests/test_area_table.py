@@ -137,6 +137,25 @@ class AreaTableTest(unittest.TestCase):
         grid = HEAD + [["조성면적", *FLAT[1][1:]], *FLAT[2:], ["진 입 도 로", None, "70.0", "-", "B=15m"]]
         self.assertEqual(shown(grid), shown(FLAT))
 
+    def test_what_is_a_whole_of_its_own_under_the_table_is_not_counted(self) -> None:
+        for outside in (["진입도로", None, "50.0", "100.0", ""], ["구역밖\n준용사업", "도로", "50.0", "-", ""]):
+            self.assertEqual(shown(FLAT + [outside]), shown(FLAT))
+
+    def test_a_second_plan_under_the_first_in_one_grid_does_not_leave_the_old_one_to_be_read(self) -> None:
+        new = [["합 계", None, "1,010.0", "100.0", ""], ["산업시설용지", None, "610.0", "60.4", ""], *FLAT[3:]]
+        self.assertNotEqual(getattr(read(FLAT + new), "total", None), 1000.0)
+
+    def test_the_rows_of_a_nameless_group_inside_another_stand_in_that_one(self) -> None:
+        grid = FLAT[:3] + [
+            ["공공시설용지\n도로\n소계\n공원\n녹지", None, None, "400.0", "40.0"],
+            [None, "도로", None, "300.0", "30.0"],
+            [None, "소계\n공원\n녹지", None, "100.0", "10.0"],
+            [None, None, "공원", "60.0", "6.0"],
+            [None, None, "녹지", "40.0", "4.0"],
+        ]
+        grid[:3] = [[row[0], None, *row[1:4]] for row in grid[:3]]
+        self.assertEqual(shown(grid)[2:], [("공공시설용지", "도로", 300.0, 30.0), ("공공시설용지", "공원", 60.0, 6.0), ("공공시설용지", "녹지", 40.0, 4.0)])
+
     def test_a_printed_share_that_disagrees_is_left_out_and_the_areas_stay(self) -> None:
         grid = FLAT[:-1] + [[None, "주차장", "100.0", "19.0", ""]]
         self.assertEqual({row[3] for row in shown(grid)}, {None})
