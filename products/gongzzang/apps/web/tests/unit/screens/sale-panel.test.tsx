@@ -298,6 +298,7 @@ describe("what Onbid sells", () => {
       usbd_nft: 2,
       eltr_grpr_use_yn: "Y",
       collb_bid_psbl_yn: "N",
+      onbid_pbanc_no: 1,
       item: {
         cltr_mng_no: "X-0001",
         detail: {
@@ -310,6 +311,8 @@ describe("what Onbid sells", () => {
               sha256: sha("e"),
               media_format: "pdf",
             },
+            { apsl_evl_org_nm: "합성 다른 법인", sha256: null, media_format: "pdf" },
+            { apsl_evl_org_nm: "합성 금액만", apsl_evl_amt: "100000000" },
           ],
         },
         history: [{ pbct_nsq: "001", pbct_stat_nm: "유찰", valid_bidder_count: 0 }],
@@ -322,6 +325,7 @@ describe("what Onbid sells", () => {
         anncm_al_cont: "합성 공고문",
         atch_file_list: [
           { btbd_atch_file_nm: "공고문.pdf", sha256: sha("9"), media_format: "pdf" },
+          { btbd_atch_file_nm: "합성 서류.pdf", sha256: null },
         ],
       },
     });
@@ -341,6 +345,12 @@ describe("what Onbid sells", () => {
     unfold("공고");
     expect(screen.getByText("합성 공고문")).toBeVisible();
     expect(screen.getByRole("link", { name: /공고문\.pdf/ })).toBeVisible();
+    // A paper we do not open: its name, and the announcement that has it.
+    expect(screen.getByText("합성 서류.pdf")).toBeVisible();
+    expect(screen.queryByRole("link", { name: /합성 서류/ })).toBeNull();
+    expect(screen.getByText("감정평가서 · 합성 다른 법인")).toBeVisible();
+    expect(screen.getAllByText("온비드 공고에서 확인하세요 · 1")).toHaveLength(2);
+    expect(screen.queryByText("감정평가서 · 합성 금액만")).toBeNull();
     // The map of where it is comes after the photos.
     expect(screen.getByRole("button", { name: /크게 보기/ })).toBeVisible();
   });

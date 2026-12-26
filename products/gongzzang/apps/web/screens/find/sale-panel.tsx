@@ -179,11 +179,20 @@ function Sheet({
       {details.papers.length > 0 && (
         <PanelSection title={t("papers")}>
           <Stack gap="12" align="start">
-            {details.papers.map(({ name, href }) => (
-              <TextButton key={href} size="body-small" href={href} newWindow>
-                {name}
-              </TextButton>
-            ))}
+            {details.papers.map(({ name, href, note }) =>
+              href ? (
+                <TextButton key={href} size="body-small" href={href} newWindow>
+                  {name}
+                </TextButton>
+              ) : (
+                <Stack key={name} gap="4">
+                  <Text typography="body-small">{name}</Text>
+                  <Text typography="caption" color="tertiary">
+                    {note}
+                  </Text>
+                </Stack>
+              ),
+            )}
           </Stack>
         </PanelSection>
       )}
