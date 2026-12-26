@@ -44,6 +44,8 @@ locals {
     # {table: id}: a declared table not made under its id is made again, empty, for its lane to load;
     # dev declares none.
     rebuild = try(local.reconciler.rebuild, {})
+    # {table: {old: new}}: the columns it renames, their field ids kept.
+    renamed = try(local.reconciler.renamed, {})
     # The namespaces whose declared tables Lakekeeper protects from a drop (W142b).
     protected_namespaces = try(local.reconciler.protected_namespaces, [])
     # The tables no longer declared that it drops with their files.

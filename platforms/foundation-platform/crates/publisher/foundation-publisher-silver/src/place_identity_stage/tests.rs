@@ -10,7 +10,7 @@ use super::{offers, read_served_from, ParcelsRead, PLACE_SQL, TITLE_TABLE};
 use crate::duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL};
 
 /// The columns of `silver.juso_road_address` the stage reads.
-const OFFICIAL_COLUMNS: &str = "(pnu VARCHAR, building_management_no VARCHAR, road_name VARCHAR, underground BOOLEAN, \
+const OFFICIAL_COLUMNS: &str = "(pnu VARCHAR, road_address_management_no VARCHAR, road_name VARCHAR, underground BOOLEAN, \
      building_main_no INTEGER, building_sub_no INTEGER, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMPTZ, \
      row_state VARCHAR)";
 

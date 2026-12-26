@@ -73,6 +73,8 @@ pub(in crate::remote_lakehouse_job) enum Completeness {
 pub(in crate::remote_lakehouse_job) struct LandRule {
     /// The one Bronze source slug the lane reads.
     pub source: String,
+    /// The Bronze source of the daily changes, one file a day, read after the newest vintage ([`change_releases`]).
+    pub changes_source: Option<String>,
     /// The member the export reads; for 시도 lanes, with the named groups `region` and `vintage`
     /// (a 시도 lane whose member names no vintage takes the object's ledger snapshot date, as a
     /// national lane does: the juso base names its 시도 folder only).
@@ -289,6 +291,9 @@ pub(in crate::remote_lakehouse_job) struct LandRelease {
     /// Regions of the release left out because the provider filed their 시도 again under another
     /// code and updated that later ([`SidoCalendar::restated`]), for the log.
     pub superseded: Vec<String>,
+    /// A release of daily changes: every file it reads, oldest first, of which `objects` are the ones the table lacks.
+    /// Empty for a vintage.
+    pub changes: Vec<LedgerObject>,
 }
 
 impl LandRelease {
@@ -313,6 +318,24 @@ impl LandRelease {
                 format!("{}:{stem}", rule.snapshot_label)
             }
         })
+    }
+
+    /// Where the release's exports leave its handoffs: one an object, or one for the changes together. The changes'
+    /// key says the first day read too: a table made again reads the same days from further back.
+    fn handoff_keys(&self, rule: &LandRule) -> anyhow::Result<Vec<String>> {
+        if let Some(first) = self.changes.first() {
+            return Ok(vec![format!(
+                "{}/{}/changes-{}{}",
+                rule.handoff_prefix,
+                self.vintage,
+                first.snapshot_date.format("%Y%m%d"),
+                rule.handoff_suffix
+            )]);
+        }
+        self.objects
+            .iter()
+            .map(|(_, object)| rule.handoff_key(&self.vintage, object))
+            .collect()
     }
 
     /// The Bronze keys the release loads, which the table's ingest record names once loaded.
@@ -448,7 +471,54 @@ fn vintage_release(
         objects,
         skipped_incomplete: Vec::new(),
         superseded,
+        changes: Vec::new(),
     }))
+}
+
+/// The daily changes the table lacks since `vintage`, as the releases they could be read as: one for each day they
+/// could be read through, oldest first. A release's name is its last day and how many files there are up to it, which
+/// orders it after every release read before it.
+///
+/// Its files are read from the oldest one the table lacks to that last day, so a day that landed late is followed by
+/// the later days again, and no release ends before a day the table holds.
+pub(in crate::remote_lakehouse_job) fn change_releases(
+    vintage: &str,
+    files: &[LedgerObject],
+    ingested: &BTreeSet<String>,
+    rebuild: Option<&str>,
+) -> Vec<LandRelease> {
+    let day = |file: &LedgerObject| file.snapshot_date.format("%Y%m%d").to_string();
+    let mut files: Vec<&LedgerObject> = files
+        .iter()
+        .filter(|file| day(file).as_str() >= vintage)
+        .collect();
+    files.sort_by_key(|file| (file.snapshot_date, &file.object_key));
+    let held = |file: &LedgerObject| super::loaded(ingested, &file.object_key, rebuild);
+    let Some(first) = files.iter().position(|file| !held(file)) else {
+        return Vec::new();
+    };
+    let newest_held = files.iter().rposition(|file| held(file)).unwrap_or(0);
+    (first.max(newest_held)..files.len())
+        .filter(|last| {
+            files
+                .get(last + 1)
+                .is_none_or(|next| next.snapshot_date > files[*last].snapshot_date)
+        })
+        .map(|last| {
+            let read = &files[first..=last];
+            LandRelease {
+                vintage: format!("{}n{:05}", day(files[last]), last + 1),
+                objects: read
+                    .iter()
+                    .filter(|file| !held(file))
+                    .map(|file| ("changes".to_owned(), (*file).clone()))
+                    .collect(),
+                skipped_incomplete: Vec::new(),
+                superseded: Vec::new(),
+                changes: read.iter().map(|file| (*file).clone()).collect(),
+            }
+        })
+        .collect()
 }
 
 /// The last day the provider updated an object of a vintage, when it gave every one a day: the prices
@@ -837,13 +907,13 @@ pub(in crate::remote_lakehouse_job) fn decide(
 /// The environment of one object's export (`land_use_silver_export`'s `<prefix>_*` names).
 pub(in crate::remote_lakehouse_job) fn export_environment(
     env_prefix: &str,
-    object: &LedgerObject,
+    (input, keys): (&str, String),
     handoff_key: &str,
     source_snapshot_id: &str,
     summary_path: &Path,
 ) -> Vec<(String, String)> {
     [
-        ("INPUT_OBJECT_KEY", object.object_key.clone()),
+        (input, keys),
         ("OUTPUT_OBJECT_KEY", handoff_key.to_owned()),
         ("SOURCE_SNAPSHOT_ID", source_snapshot_id.to_owned()),
         ("SUMMARY_PATH", summary_path.to_string_lossy().into_owned()),
@@ -954,20 +1024,40 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
     let lane = contract.lane.id();
     runtime.reset_work()?;
     let work = runtime.work();
-    let mut handoffs = Vec::with_capacity(release.objects.len());
-    let mut evidence = Vec::with_capacity(release.objects.len());
-    for (region, object) in &release.objects {
-        let handoff = rule.handoff_key(&release.vintage, object)?;
+    // What each handoff is made of: an object of a region, or the changes' files, one key a line.
+    let exports: Vec<(&str, (&str, String))> = if release.changes.is_empty() {
+        release
+            .objects
+            .iter()
+            .map(|(region, object)| {
+                (
+                    region.as_str(),
+                    ("INPUT_OBJECT_KEY", object.object_key.clone()),
+                )
+            })
+            .collect()
+    } else {
+        let keys: Vec<&str> = release
+            .changes
+            .iter()
+            .map(|file| file.object_key.as_str())
+            .collect();
+        vec![("changes", ("CHANGE_OBJECT_KEYS", keys.join("\n")))]
+    };
+    let mut handoffs = Vec::with_capacity(exports.len());
+    let mut evidence = Vec::with_capacity(exports.len());
+    for ((region, input), handoff) in exports.into_iter().zip(release.handoff_keys(rule)?) {
         let name = format!("export-summary-{region}.json");
         let summary = work.join(&name);
         println!(
             "silver-refresh lane={lane} release={} region={region}: exporting {} to {handoff}",
-            release.vintage, object.object_key
+            release.vintage,
+            input.1.replace('\n', " ")
         );
         execute::export(
             runtime,
             contract,
-            &export_environment(env_prefix, object, &handoff, &identity, &summary),
+            &export_environment(env_prefix, input, &handoff, &identity, &summary),
         )?;
         let raw = std::fs::read_to_string(&summary)
             .with_context(|| format!("the export left no {}", summary.display()))?;
@@ -1005,10 +1095,10 @@ pub(in crate::remote_lakehouse_job) async fn load(
     let work_store = WorkStoreSettings::from_env()?;
     let evidence_name = format!("{}-{}", contract.lane.id(), release.vintage);
     let urls: Vec<String> = release
-        .objects
+        .handoff_keys(rule)?
         .iter()
-        .map(|(_, object)| Ok(work_store.url(&rule.handoff_key(&release.vintage, object)?)))
-        .collect::<anyhow::Result<_>>()?;
+        .map(|key| work_store.url(key))
+        .collect();
     let objects = super::recorded(&release.object_keys(), runtime);
     let release_rows = super::append_on_duckdb(
         contract,
@@ -1022,6 +1112,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
             work_store: Some(&work_store),
             unkept,
             rebuild: runtime.rebuild.as_deref(),
+            changes: !release.changes.is_empty(),
         },
         &evidence_name,
         Vec::new(),
