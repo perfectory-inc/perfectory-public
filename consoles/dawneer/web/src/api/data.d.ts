@@ -14,7 +14,8 @@ export interface paths {
         /**
          * What land, shops and offices, or factories sold for in one 법정동 or in those industrial complexes stand in.
          * @description # Errors
-         *     No kind, neither or both places asked for, no id, too many, or not a code (400), or the copy did not answer (503).
+         *     No kind, neither or both places asked for, no id, too many, not a code, or a zoning asked for twice (400), or the
+         *     copy did not answer (503).
          */
         get: operations["deals"];
         put?: never;
@@ -359,10 +360,7 @@ export interface components {
          *     asked for is none, now or before. `regions` and no `years`: no deal was reported there.
          */
         DealsResponse: {
-            /**
-             * @description The deals of the year asked for, at most 1,000, or the newest 20: the newest first. Of `zone` alone when asked
-             *     for.
-             */
+            /** @description The deals of the year asked for, at most 1,000, or the newest 20: the newest first. */
             deals: components["schemas"]["Deal"][];
             /** @description The kind asked for. */
             kind: components["schemas"]["DealKind"];
@@ -376,11 +374,9 @@ export interface components {
              *     of it. False with no `regions`.
              */
             regions_partial: boolean;
-            /**
-             * @description By year, the oldest first; a year without a deal is left out, and the last is still going on. Of `zone` alone when
-             *     asked for.
-             */
+            /** @description By year, the oldest first; a year without a deal is left out, and the last is still going on. */
             years: components["schemas"]["YearDeals"][];
+            zone?: null | components["schemas"]["ZoneGroup"];
             /** @description The last three years by the land's zoning, whichever `zone` is asked for. */
             zones: components["schemas"]["ZoneDeals"];
         };
@@ -776,6 +772,8 @@ export interface operations {
                 year?: number;
                 /** @description The zoning `years` and `deals` are of; without it, every one. `zones` is of every one either way. */
                 zone?: components["schemas"]["ZoneGroup"];
+                /** @description The zoning as a parcel's document words it, for the `zone` it is of: one of the two, not both. */
+                land_use?: string;
             };
             header?: never;
             path?: never;
@@ -792,7 +790,7 @@ export interface operations {
                     "application/json": components["schemas"]["DealsResponse"];
                 };
             };
-            /** @description Not a kind with one of 1 to 100 complex ids separated by commas and a 10-digit legal-dong code */
+            /** @description Not a kind with one of 1 to 100 complex ids separated by commas and a 10-digit legal-dong code, or both a zone and a land_use */
             400: {
                 headers: {
                     [name: string]: unknown;
