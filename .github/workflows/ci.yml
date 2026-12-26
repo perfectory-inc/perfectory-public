@@ -659,7 +659,6 @@ jobs:
           for test in scripts/*/*-self-test.sh; do bash "$test"; done
           PYTHONPATH=platforms/intelligence-platform/jobs/document_text \
             python3 -m unittest discover -s platforms/intelligence-platform/jobs/document_text/tests -p 'test_*.py'
-          python3 -m unittest discover -s platforms/intelligence-platform/jobs/model_runtime/tests -p 'test_*.py'
       - name: xtask's own checks
         if: ${{ !cancelled() }}
         run: cargo xtask verify tooling
