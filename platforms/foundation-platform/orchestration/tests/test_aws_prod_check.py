@@ -1346,6 +1346,27 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(row["usd_estimate"], round(10 * prod_check.collect_lane.hourly_usd(CONTRACT, lane), 2))
         self.assertGreater(row["usd_estimate"], 2)
 
+    def test_a_run_that_settled_nothing_does_not_hide_a_code_change(self):
+        def record(version, **facts):
+            return {"tags": [{"key": "dagster/code_version", "value": version}],
+                    "metadataEntries": [{"label": label, "text": text} for label, text in facts.items()]}
+
+        def unsettled(*events, **node):
+            return prod_check.unsettled({"opVersion": "new", "assetMaterializations": list(events), **node})
+
+        sido, candidate = ({label: "x"} for label in prod_check.UNSETTLING_LABELS)
+        old, new = record("old", outcome="changed"), record("new", outcome="changed")
+        self.assertFalse(unsettled())
+        self.assertFalse(unsettled(new, old))
+        for facts in ({"outcome": "not_rebuilt"}, {"outcome": "waiting"}, {"outcome": "held"}, sido, candidate):
+            with self.subTest(facts=facts):
+                self.assertTrue(unsettled(record("new", **facts), old), "the table is still the old code's")
+                self.assertFalse(unsettled(record("new", **facts), new), "built under it before")
+                self.assertTrue(unsettled(record("new", **facts), new, partitionKeys=["11", "36"]), "another 시도's")
+        waits = record("new", outcome="waiting")
+        self.assertFalse(unsettled(waits), "never built: its first run reads everything")
+        self.assertTrue(unsettled(*[waits] * prod_check.STALE_RECORDS), "what was built is past the page")
+
     def test_code_changed_lanes_lists_each_lane_stale_for_its_own_code_with_a_national_run_s_price(self):
         # Owner 2026-12-17: the January list, each lane a code change holds, priced from its newest successful run.
         lanes = CONTRACT["collect"]["lanes"]
