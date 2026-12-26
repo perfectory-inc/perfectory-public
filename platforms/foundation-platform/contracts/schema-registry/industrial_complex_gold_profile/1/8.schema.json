@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.industrial_complex_gold_profile major 1 revision 6",
-  "description": "One industrial complex's Gold profile (gold.complex_catalog's row, verbatim in attributes), written create-only at gold/industrial-complex/profiles/<artifact_id>.json and served immutable on the parcel edge. Decimals (official_area_sqm, calculated_area_sqm, development_progress_percent) are exact decimal text. A field that is not required may be absent or null. Revision 2 adds the optional document_facts; revision 4 says in it how the notice stands against the official register; revision 5 adds attributes.lon and attributes.lat; revision 6 says in document_facts which plan the areas are of.",
+  "title": "foundation-platform.industrial_complex_gold_profile major 1 revision 8",
+  "description": "One industrial complex's Gold profile (gold.complex_catalog's row, verbatim in attributes), written create-only at gold/industrial-complex/profiles/<artifact_id>.json and served immutable on the parcel edge. Decimals (official_area_sqm, calculated_area_sqm, development_progress_percent) are exact decimal text. A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -275,7 +275,7 @@
     },
     "document_facts": {
       "type": "object",
-      "description": "What the complex's notice attachments state, read by the intelligence platform and admitted by foundation (gold.complex_document_facts): only the fact kinds whose hand-checked precision passed the gate, each from the newest notice that states it, with the page it was read on; and the page that prints its 유치업종, which names no industry. Absent when no admitted fact was read.",
+      "description": "What the complex's notices state, read by the intelligence platform and admitted by foundation (gold.industrial_complex_document_fact): each kind from the newest notice that states it, with the pages it stands on. Absent when nothing was read.",
       "properties": {
         "table": {
           "type": "string"
@@ -289,16 +289,14 @@
         "kinds": {
           "type": "object",
           "properties": {
-            "land_use_area": {
+            "land_use": {
               "type": "object",
+              "description": "The 용지별 면적 of the complex.",
               "properties": {
-                "source": {
+                "notice": {
                   "type": "object",
-                  "description": "The notice attachment the facts were read from: the newest notice stating this kind.",
+                  "description": "The newest notice that states this kind, by its name; the file it was read from is not published.",
                   "properties": {
-                    "notice_sequence": {
-                      "type": "integer"
-                    },
                     "notice_number": {
                       "type": [
                         "string",
@@ -318,25 +316,14 @@
                       ],
                       "description": "ISO date."
                     },
-                    "sha256": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{64}$"
-                    },
-                    "media_format": {
-                      "type": "string"
-                    },
-                    "file_title": {
+                    "url": {
                       "type": [
                         "string",
                         "null"
-                      ]
+                      ],
+                      "description": "The notice's page at its publisher, which holds the whole of it."
                     }
-                  },
-                  "required": [
-                    "notice_sequence",
-                    "sha256",
-                    "media_format"
-                  ]
+                  }
                 },
                 "standing": {
                   "type": "string",
@@ -346,7 +333,7 @@
                     "newer_than_official",
                     "unread"
                   ],
-                  "description": "How the notice's table stands against the official register's area, said again at every export. official: its total is that area. newer_than_official: it changes a plan of that area, and the notice is dated after the register (register names both). unread: no table of the notice could be proven, so there are no facts, only the notice."
+                  "description": "How the notice's table stands against the official register's area, said again at every export. official: its total is that area. newer_than_official: it changes a plan of that area, and the notice is dated after the register (register names both). unread: no table of the notice could be proven, so there are no rows, only the notice."
                 },
                 "plan": {
                   "type": "string",
@@ -378,110 +365,73 @@
                     "as_of"
                   ]
                 },
-                "facts": {
+                "rows": {
                   "type": "array",
                   "items": {
                     "type": "object",
                     "properties": {
-                      "value": {
-                        "type": "object",
-                        "properties": {
-                          "category": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "label": {
-                            "type": "string"
-                          },
-                          "parent": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "area_m2": {
-                            "type": "number"
-                          },
-                          "ratio_pct": {
-                            "type": [
-                              "number",
-                              "null"
-                            ]
-                          },
-                          "table_total_m2": {
-                            "type": [
-                              "number",
-                              "null"
-                            ]
-                          },
-                          "column": {
-                            "type": "integer"
-                          },
-                          "columns": {
-                            "type": "integer"
-                          }
-                        },
-                        "required": [
-                          "label",
-                          "area_m2"
-                        ]
-                      },
-                      "page_number": {
-                        "type": "integer",
-                        "description": "1-based page of the attachment (of its printed PDF for HWP/HWPX)."
-                      },
-                      "quote": {
-                        "type": "string",
-                        "description": "The words of the page it is read from; of a table, the row's label and figure."
-                      },
-                      "method": {
-                        "type": "string",
-                        "x-open-enum": true,
-                        "enum": [
-                          "rule",
-                          "local_llm"
-                        ]
-                      },
-                      "page_method": {
-                        "type": "string",
-                        "x-open-enum": true,
-                        "enum": [
-                          "text_layer",
-                          "ocr"
-                        ]
-                      },
-                      "check": {
+                      "label": {
                         "type": "string"
+                      },
+                      "parent": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "area_m2": {
+                        "type": "number"
+                      },
+                      "ratio_pct": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
-                      "value",
-                      "page_number",
-                      "quote",
-                      "method",
-                      "page_method",
-                      "check"
+                      "label",
+                      "area_m2"
                     ]
                   }
+                },
+                "excerpt": {
+                  "type": "object",
+                  "description": "The pages of the notice it stands on, as a PDF of their own in the media store (display/sha256/<sha256>.pdf). Absent when a page is not shown, or could not be cut out as it was.",
+                  "properties": {
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "first_page": {
+                      "type": "integer",
+                      "description": "1-based page of the notice (of its printed PDF for HWP/HWPX)."
+                    },
+                    "last_page": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "sha256",
+                    "first_page",
+                    "last_page"
+                  ]
                 }
               },
               "required": [
-                "source",
-                "facts"
+                "notice",
+                "standing",
+                "rows"
               ]
             },
-            "sale_price": {
+            "industries": {
               "type": "object",
+              "description": "Where the 유치업종 of the complex are printed. No industry is read from it.",
               "properties": {
-                "source": {
+                "notice": {
                   "type": "object",
-                  "description": "The notice attachment the facts were read from: the newest notice stating this kind.",
+                  "description": "The newest notice that states this kind, by its name; the file it was read from is not published.",
                   "properties": {
-                    "notice_sequence": {
-                      "type": "integer"
-                    },
                     "notice_number": {
                       "type": [
                         "string",
@@ -501,154 +451,40 @@
                       ],
                       "description": "ISO date."
                     },
-                    "sha256": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{64}$"
-                    },
-                    "media_format": {
-                      "type": "string"
-                    },
-                    "file_title": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "notice_sequence",
-                    "sha256",
-                    "media_format"
-                  ]
-                },
-                "facts": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "value": {
-                        "type": "object",
-                        "properties": {
-                          "label": {
-                            "type": "string"
-                          },
-                          "won_per_unit": {
-                            "type": "number"
-                          },
-                          "per": {
-                            "type": "string"
-                          },
-                          "as_written": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "label",
-                          "won_per_unit",
-                          "per"
-                        ]
-                      },
-                      "page_number": {
-                        "type": "integer",
-                        "description": "1-based page of the attachment (of its printed PDF for HWP/HWPX)."
-                      },
-                      "quote": {
-                        "type": "string"
-                      },
-                      "method": {
-                        "type": "string",
-                        "x-open-enum": true,
-                        "enum": [
-                          "rule",
-                          "local_llm"
-                        ]
-                      },
-                      "page_method": {
-                        "type": "string",
-                        "x-open-enum": true,
-                        "enum": [
-                          "text_layer",
-                          "ocr"
-                        ]
-                      },
-                      "check": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "value",
-                      "page_number",
-                      "quote",
-                      "method",
-                      "page_method",
-                      "check"
-                    ]
-                  }
-                }
-              },
-              "required": [
-                "source",
-                "facts"
-              ]
-            },
-            "industry_page": {
-              "type": "object",
-              "description": "The page of a notice that prints which industries the complex takes: a place to open it at. No industry is read from it.",
-              "properties": {
-                "source": {
-                  "type": "object",
-                  "description": "The newest notice attachment, of those opened, that prints them.",
-                  "properties": {
-                    "notice_sequence": {
-                      "type": "integer"
-                    },
-                    "notice_number": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "notice_title": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "notice_date": {
+                    "url": {
                       "type": [
                         "string",
                         "null"
                       ],
-                      "description": "ISO date."
-                    },
+                      "description": "The notice's page at its publisher, which holds the whole of it."
+                    }
+                  }
+                },
+                "excerpt": {
+                  "type": "object",
+                  "description": "The pages of the notice it stands on, as a PDF of their own in the media store (display/sha256/<sha256>.pdf). Absent when a page is not shown, or could not be cut out as it was.",
+                  "properties": {
                     "sha256": {
                       "type": "string",
                       "pattern": "^[0-9a-f]{64}$"
                     },
-                    "media_format": {
-                      "type": "string"
+                    "first_page": {
+                      "type": "integer",
+                      "description": "1-based page of the notice (of its printed PDF for HWP/HWPX)."
                     },
-                    "file_title": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                    "last_page": {
+                      "type": "integer"
                     }
                   },
                   "required": [
-                    "notice_sequence",
                     "sha256",
-                    "media_format"
+                    "first_page",
+                    "last_page"
                   ]
-                },
-                "page_number": {
-                  "type": "integer",
-                  "description": "1-based page of the attachment (of its printed PDF for HWP/HWPX)."
                 }
               },
               "required": [
-                "source",
-                "page_number"
+                "notice"
               ]
             }
           }

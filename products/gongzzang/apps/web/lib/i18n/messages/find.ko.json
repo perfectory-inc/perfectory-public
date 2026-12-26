@@ -306,7 +306,13 @@
         "percent": "{value}%",
         "page": "{page}쪽",
         "pages": "{first}–{last}쪽",
-        "original": "원문 {label}"
+        "excerpt": {
+          "industries": "고시 원문 가운데 업종이 적힌 쪽 · {pages}",
+          "plan": "고시 원문 가운데 토지이용계획이 적힌 쪽 · {pages}",
+          "zones": "고시 원문 가운데 용도별 구역이 적힌 쪽 · {pages}"
+        },
+        "whole": "앞뒤 조건이 다른 쪽에 있을 수 있어요. 전체는 원문에서 확인하세요.",
+        "atPublisher": "산업입지정보시스템에서 고시 전체 보기"
       },
       "areaOf": "지정면적 {area}",
       "landPrice": "근처 공장 실거래",

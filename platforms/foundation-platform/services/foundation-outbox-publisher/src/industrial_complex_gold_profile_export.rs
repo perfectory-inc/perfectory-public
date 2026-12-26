@@ -503,7 +503,7 @@ fn facts_of(
     row.get("official_complex_code")
         .and_then(JsonValue::as_str)
         .and_then(|code| facts.get(code))
-        .map(|facts| document_facts::against_register(facts.clone(), row))
+        .map(|facts| document_facts::for_readers(facts.clone(), row))
 }
 
 fn required_row_string(row: &JsonMap<String, JsonValue>, name: &str) -> anyhow::Result<String> {

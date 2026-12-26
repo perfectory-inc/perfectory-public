@@ -33,38 +33,44 @@ export const IndustrialComplexGoldProfileSchema = z.object({
   }),
   document_facts: z.object({
     kinds: z.object({
-      land_use_area: z.object({
-        source: z.object({
+      land_use: z.object({
+        notice: z.object({
           notice_number: z.string().nullish(),
+          notice_title: z.string().nullish(),
           notice_date: z.string().nullish(),
-          sha256: z.string().regex(/^[0-9a-f]{64}$/),
-          media_format: z.string(),
+          url: z.string().nullish(),
         }),
-        standing: z.string().nullish(),
+        standing: z.string(),
         plan: z.string().nullish(),
         total_m2: z.number().nullish(),
         register: z.object({
           area_m2: z.number(),
           as_of: z.string(),
         }).nullish(),
-        facts: z.array(z.object({
-          value: z.object({
-            label: z.string(),
-            parent: z.string().nullish(),
-            area_m2: z.number(),
-            ratio_pct: z.number().nullish(),
-          }),
-          page_number: z.number().int(),
+        rows: z.array(z.object({
+          label: z.string(),
+          parent: z.string().nullish(),
+          area_m2: z.number(),
+          ratio_pct: z.number().nullish(),
         })),
-      }).nullish(),
-      industry_page: z.object({
-        source: z.object({
-          notice_number: z.string().nullish(),
-          notice_date: z.string().nullish(),
+        excerpt: z.object({
           sha256: z.string().regex(/^[0-9a-f]{64}$/),
-          media_format: z.string(),
+          first_page: z.number().int(),
+          last_page: z.number().int(),
+        }).nullish(),
+      }).nullish(),
+      industries: z.object({
+        notice: z.object({
+          notice_number: z.string().nullish(),
+          notice_title: z.string().nullish(),
+          notice_date: z.string().nullish(),
+          url: z.string().nullish(),
         }),
-        page_number: z.number().int(),
+        excerpt: z.object({
+          sha256: z.string().regex(/^[0-9a-f]{64}$/),
+          first_page: z.number().int(),
+          last_page: z.number().int(),
+        }).nullish(),
       }).nullish(),
     }),
   }).nullish(),
