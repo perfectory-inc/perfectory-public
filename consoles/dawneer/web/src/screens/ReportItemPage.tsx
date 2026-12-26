@@ -1,6 +1,6 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatNumber, formatTime } from "@perfectory/korean";
-import { Badge, Card, Checkbox, Grid, InfoList, SegmentedControl, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
+import { Badge, Card, Checkbox, Grid, InfoList, MultilineTextField, SegmentedControl, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -13,6 +13,7 @@ import {
   decisionOutcome,
   decisionRequest,
   decidedText,
+  OTHER,
   REPORT_REASONS,
   reasonText,
   type ReportDecision,
@@ -58,6 +59,7 @@ export function ReportItemPage({ client, listingId, reportId }: {
   const [days, setDays] = useState(RESTRICT_DAYS[0] ?? 7);
   // What staff restrict for: what the report says until they change it.
   const [changed, setChanged] = useState<string[] | null>(null);
+  const [told, setTold] = useState("");
   const [outcome, setOutcome] = useState<string | null>(null);
 
   const back = (
@@ -255,7 +257,7 @@ export function ReportItemPage({ client, listingId, reportId }: {
                     memoOptional={decision === "dismiss"}
                     danger={decision === "take_down" || decision === "restrict"}
                     onConfirm={(note) =>
-                      decide(decisionRequest(fingerprint, reportId, decision, note, days, reasons), (next) =>
+                      decide(decisionRequest(fingerprint, reportId, decision, note, days, reasons, told), (next) =>
                         decisionOutcome(decision, state, next.listing?.state ?? undefined),
                       )
                     }
@@ -288,6 +290,16 @@ export function ReportItemPage({ client, listingId, reportId }: {
                             />
                           ))}
                         </Stack>
+                        {reasons.includes(OTHER) && (
+                          <MultilineTextField
+                            label="회원에게 보일 이유"
+                            help="적은 그대로 보입니다. 개인정보와 신고한 사람을 알 수 있는 말은 쓰지 마세요."
+                            required
+                            maxLength={2000}
+                            value={told}
+                            onChange={setTold}
+                          />
+                        )}
                       </Stack>
                     )}
                   </ConfirmAction>
@@ -318,7 +330,10 @@ function Decided({ client, decision }: { client: DawneerClient; decision: Decisi
       rows={[
         ["결정", decidedText(decision)],
         decision.restrict_until && ["제한이 끝나는 때", formatTime(decision.restrict_until)],
-        decision.reasons && ["매도자가 읽는 이유", decision.reasons.map(reasonText).join(", ")],
+        decision.reasons && [
+          "매도자가 읽는 이유",
+          [...decision.reasons.map(reasonText), decision.told].filter(Boolean).join(", "),
+        ],
         ["결정한 때", formatTime(decision.decided_at)],
         ["결정한 직원", <Text key="staff" title={decision.decided_by}>{staffName(decision.decided_by)}</Text>],
         ["처리한 이유", decision.note],

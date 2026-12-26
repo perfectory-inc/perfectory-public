@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { formatDay } from "@/lib/data/business";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useInquiryAddress } from "@/lib/inquiry";
-import { reportedAs, reportReasonOf } from "@/lib/listings/report";
+import { heldFor, reportReasonOf } from "@/lib/listings/report";
 import { ROUTES } from "@/lib/routes";
 
 type Kind = Notification["kind"];
@@ -47,7 +47,8 @@ const ICONS: Record<Kind, IconName> = {
 };
 
 /** 신고 사유를 말하는 낱말. 「기타」는 말해도 고칠 것을 알 수 없어서 비어요. */
-const reasonOf = ({ reason, reasons }: Detail) => reportedAs(reasons ?? [reason]);
+const reasonOf = ({ reason, reasons, told }: Detail) =>
+  heldFor(reasons ?? [reason], reasons ? [told] : []);
 
 /** 정해진 것에 따라 글이 갈리는 종류와, 어느 글인지. 없으면 `plain`. */
 const CASES: Partial<Record<Kind, (detail: Detail) => string | false | undefined>> = {
@@ -62,8 +63,8 @@ const CASES: Partial<Record<Kind, (detail: Detail) => string | false | undefined
   listing_asked: ({ count }) => count !== undefined && "many",
   listing_lapsed: ({ count }) => count !== undefined && "many",
   // `reason` 만 있는 옛 알림은 신고한 사람이 고른 것이라 막은 이유로 말하지 않아요.
-  posting_restricted: ({ until, reasons }) =>
-    until && (reportedAs(reasons ?? []) ? "why" : "until"),
+  posting_restricted: (detail) =>
+    detail.until && (detail.reasons && reasonOf(detail) ? "why" : "until"),
 };
 
 /** 돌아온 매물이 지금 보이는지, 아니면 무엇을 기다리는지. */

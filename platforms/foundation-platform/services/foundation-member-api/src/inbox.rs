@@ -91,9 +91,9 @@ const TELL_DECIDED_REPORTS: &str = concat!(
          UNION ALL SELECT md5(e.report_id || ':owner')::uuid, holder.member_id, \
              CASE e.decision WHEN 'take_down' THEN CASE WHEN e.listing_closed THEN 'listing_taken_down' END WHEN 'warn' THEN 'listing_warned' \
                  WHEN 'restrict' THEN 'posting_restricted' END, CASE e.decision WHEN 'restrict' \
-                 THEN jsonb_build_object('reasons', e.reasons, 'until', e.restrict_until) ELSE jsonb_build_object('reason', e.reason) END \
+                 THEN jsonb_build_object('reasons', e.reasons, 'told', e.told, 'until', e.restrict_until) ELSE jsonb_build_object('reason', e.reason) END \
          UNION ALL SELECT md5(e.report_id || ':' || held.member_id)::uuid, held.member_id, 'posting_restricted', \
-             jsonb_build_object('reasons', e.reasons, 'until', e.restrict_until) \
+             jsonb_build_object('reasons', e.reasons, 'told', e.told, 'until', e.restrict_until) \
              FROM member.membership_current held \
              WHERE held.organization_id = e.organization_id AND e.decision = 'restrict' \
              AND held.member_id IS DISTINCT FROM holder.member_id \

@@ -7,6 +7,9 @@ import vocabulary from "./listing-report.json";
 export type ReportDecision = "dismiss" | "take_down" | "warn" | "restrict";
 type Restrict = (typeof vocabulary.decisions)[number] & { days?: number[] };
 
+/** The reason that names nothing its lister could put right: who restricts for it writes them why. */
+export const OTHER = "other";
+
 /** What a report may be for, and staff may restrict for, in the contract's order. */
 export const REPORT_REASONS = vocabulary.reasons;
 
@@ -44,7 +47,7 @@ export const RESTRICT_DAYS = ((vocabulary.decisions as Restrict[]).find((decisio
   ?.days ?? []) as readonly number[];
 
 /** A decision's request on the case seen as `fingerprint`: a note unless it dismisses, and days, and what for,
- * only when it restricts. */
+ * only when it restricts; what its lister reads, only for `other`. */
 export function decisionRequest(
   fingerprint: string,
   reportId: string,
@@ -52,6 +55,7 @@ export function decisionRequest(
   note: string,
   days: number,
   reasons: string[],
+  told: string,
 ): ListingDecision {
   return {
     fingerprint,
@@ -60,7 +64,7 @@ export function decisionRequest(
       action: "decide_report",
       report_id: reportId,
       decision,
-      ...(decision === "restrict" ? { days, reasons } : { days: null }),
+      ...(decision === "restrict" ? { days, reasons, told: reasons.includes(OTHER) ? told.trim() : null } : { days: null }),
     },
   };
 }

@@ -185,7 +185,7 @@
             "outcome": { "description": "신고자가 듣는 결과: 매물을 내림, 이미 내려가 있었음, 문제를 찾지 못함, 올린 쪽에 조치함.", "enum": ["taken_down", "already_down", "no_problem", "acted"] },
             "reason": { "description": "내림·경고: 신고의 까닭(매물 계약 x-listing.report.reasons 의 code). 직원이 게시 제한의 까닭을 고르기 전의 게시 제한 알림에도 있다. 신고한 사람은 싣지 않는다.", "type": "string" },
             "reasons": { "description": "게시 제한: 직원이 확인해 고른 까닭(reason 과 같은 code), 하나 이상.", "type": "array", "items": { "type": "string" } },
-            "told": { "description": "반려·직원의 내림: 직원이 회원에게 적은 까닭, 적은 그대로. 매물에도 같은 글이 있다.", "type": "string" },
+            "told": { "description": "반려·직원의 내림·게시 제한: 직원이 회원에게 적은 까닭, 적은 그대로. 반려와 내림은 매물에도 같은 글이 있다.", "type": "string" },
             "until": { "description": "게시 제한이 끝나는 때.", "type": "string", "format": "date-time" },
             "count": { "description": "사무소에 묻거나 알린 매물의 수. 매물 하나의 알림에는 없다.", "type": "integer", "minimum": 1 },
             "verified_by": { "description": "무엇으로 확인됐나: 국세청(nts), 직원의 서류 확인(staff), 중개사 명부(roster: 명부에 오르기를 기다리던 중개사무소의 신청). 직원이 정한 신청의 알림에는 없다.", "enum": ["nts", "staff", "roster"] }

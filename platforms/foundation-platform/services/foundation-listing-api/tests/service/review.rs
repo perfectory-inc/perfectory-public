@@ -234,6 +234,12 @@ async fn a_report_takes_a_listing_down_whatever_it_waits_for() -> TestResult {
     .await
 }
 
+/// `decision` with what its lister reads.
+fn told_why(mut decision: Value, told: &str) -> Value {
+    decision["told"] = json!(told);
+    decision
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_report_waits_for_one_decision_and_a_restriction_holds_the_whole_business() -> TestResult
@@ -271,6 +277,7 @@ async fn a_report_waits_for_one_decision_and_a_restriction_holds_the_whole_busin
             json!({ "action": "decide_report", "report_id": report, "decision": name, "days": days, "reasons": reasons })
         };
         let unsaid = json!({ "action": "decide_report", "report_id": report, "decision": "restrict", "days": 7 });
+        let with_words = |reasons: &[&str], told: &str| told_why(decision("restrict", Some(7), reasons), told);
         let long = "가".repeat(2001);
         for (wrong, note, code) in [
             (decision("take_down", None, &[]), None, "bad_decision"),
@@ -282,6 +289,11 @@ async fn a_report_waits_for_one_decision_and_a_restriction_holds_the_whole_busin
             (unsaid, Some("반복"), "bad_decision"),
             (decision("restrict", Some(7), &["wrong_price", "nope"]), Some("반복"), "bad_decision"),
             (decision("take_down", None, &["wrong_price"]), Some("반복"), "bad_decision"),
+            // For what the reasons do not name, they write it, and for nothing else.
+            (decision("restrict", Some(7), &["wrong_price", "other"]), Some("반복"), "bad_decision"),
+            (with_words(&["other"], " \n\u{3000}"), Some("반복"), "bad_decision"),
+            (with_words(&["other"], &long), Some("반복"), "bad_decision"),
+            (with_words(&["wrong_price"], "사진이 다른 곳입니다"), Some("반복"), "bad_decision"),
         ] {
             assert_eq!(stage.decide(listing, &wrong, note).await?.refused(), (422, code), "{wrong}");
         }
@@ -289,16 +301,20 @@ async fn a_report_waits_for_one_decision_and_a_restriction_holds_the_whole_busin
         // and nothing of the report; no one else reads it.
         let restriction = format!("/v1/organizations/{firm}/posting-restriction");
         let free = stage.get(As::Member(partner), &restriction).await?.ok()?;
-        assert_eq!(free, json!({ "restricted_until": null, "reasons": [] }));
-        let found = ["wrong_price", "already_traded", "wrong_price"];
-        let held = stage.decide(listing, &decision("restrict", Some(7), &found), Some("반복 위반")).await?.ok()?;
+        assert_eq!(free, json!({ "restricted_until": null, "reasons": [], "told": [] }));
+        let found = with_words(&["wrong_price", "other", "wrong_price"], " 사진이 다른 곳입니다 ");
+        let held = stage.decide(listing, &found, Some("반복 위반")).await?.ok()?;
         let until = &held["facts"]["restricted_until"];
         assert!(until.is_string());
-        let said = json!(["already_traded", "wrong_price"]);
-        assert_eq!(held["reports"][0]["decision"]["reasons"], said);
+        let said = json!(["other", "wrong_price"]);
+        let decided = &held["reports"][0]["decision"];
+        assert_eq!(
+            (&decided["reasons"], &decided["told"], &decided["note"]),
+            (&said, &json!("사진이 다른 곳입니다"), &json!("반복 위반"))
+        );
         for member in [owner, partner] {
             let now = stage.get(As::Member(member), &restriction).await?.ok()?;
-            assert_eq!(now, json!({ "restricted_until": until, "reasons": said }));
+            assert_eq!(now, json!({ "restricted_until": until, "reasons": said, "told": ["사진이 다른 곳입니다"] }));
         }
         // One from before staff said what for is for what its report said.
         sqlx::query("UPDATE listing.listing_report_decision SET reasons = NULL").execute(&stage.admin).await?;

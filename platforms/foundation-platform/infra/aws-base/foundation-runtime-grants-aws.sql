@@ -45,7 +45,7 @@ GRANT SELECT ON TABLE listing.removal_record TO foundation_listing;
 -- A member's report of a listing and a reviewer's one decision on it, appended and never rewritten (x-listing.report).
 -- One staff took back is one more row.
 GRANT SELECT, INSERT ON TABLE listing.listing_report, listing.listing_report_decision, listing.listing_report_undone TO foundation_listing;
-GRANT SELECT ON TABLE listing.posting_restriction TO foundation_listing;
+GRANT SELECT ON TABLE listing.posting_restriction, listing.restriction_reason TO foundation_listing;
 -- The contract under which the platform's brokerage sells an owner's listing, only added to, and what is read of it.
 GRANT SELECT, INSERT ON TABLE listing.entrustment TO foundation_listing;
 GRANT SELECT ON TABLE listing.entrusted, listing.entrusted_by TO foundation_listing;

@@ -33,7 +33,7 @@ use crate::{
     ownership::{self, Owner},
     photo, place,
     refusal::Reason,
-    report::rules::Effect,
+    report::rules::{Effect, OTHER},
     restore::{self, Before, RemovalRecord, Restored, TakenBack},
     visible, Answer, AppState,
 };
@@ -129,6 +129,9 @@ pub struct Decided {
     /// 올리기를 막으며 직원이 고른, 회원에게 보이는 까닭의 코드. 막지 않았거나 직원이 고르기 전의 결정이면 null.
     #[schema(required = true)]
     pub reasons: Option<Vec<String>>,
+    /// 올리기를 막으며 직원이 회원에게 적은 이유, 적은 그대로. 적지 않았으면 null.
+    #[schema(required = true)]
+    pub told: Option<String>,
     /// 결정한 직원의 로그인 번호.
     pub decided_by: String,
     /// 결정한 때.
@@ -161,6 +164,7 @@ struct ReportRow {
     note: Option<String>,
     restrict_until: Option<DateTime<Utc>>,
     reasons: Option<Vec<String>>,
+    told: Option<String>,
     decided_by: Option<String>,
     decided_at: Option<DateTime<Utc>>,
     undone_reason: Option<String>,
@@ -194,6 +198,7 @@ impl From<ReportRow> for Report {
                     note: row.note,
                     restrict_until: row.restrict_until,
                     reasons: row.reasons,
+                    told: row.told,
                     decided_by,
                     decided_at,
                     undone,
@@ -208,6 +213,7 @@ const REPORT: &str = "SELECT r.report_id, r.listing_id, r.listing_version, r.rep
      r.organization_id, r.reason, r.memo, r.reported_at, \
      (SELECT count(*) FROM listing.listing_report o WHERE o.listing_id = r.listing_id) AS reports_of_listing, \
      d.decision, d.note, d.restrict_until, d.reasons, d.decided_by, d.decided_at, \
+     (SELECT t.told FROM listing.restriction_reason t WHERE t.report_id = r.report_id::text) AS told, \
      u.reason AS undone_reason, u.undone_by, u.undone_at \
      FROM listing.listing_report r LEFT JOIN listing.listing_report_decision d USING (report_id) \
      LEFT JOIN listing.listing_report_undone u USING (report_id) ";
@@ -605,6 +611,9 @@ pub enum Decision {
         /// 회원에게 보이는 까닭의 코드(매물 계약의 `x-listing.report.reasons`). 막는 결정에만, 하나 이상. 신고한 사람이 고른 것이 아니라 직원이 확인한 것을 적는다.
         #[serde(default)]
         reasons: BTreeSet<String>,
+        /// 회원에게 보일 이유. 알림과 막힌 화면에 그대로 실린다. 까닭에 `other` 가 있으면 꼭, 그때만 적는다.
+        #[schema(max_length = 2000)]
+        told: Option<String>,
     },
     /// 직원이 내린 매물을 내리기 바로 앞의 모습으로 돌려놓는다. 심사를 다시 받지 않는다. 그사이 중개 계약이 끝났고 파는 곳이 바뀌었으면 심사를 거쳐 보인다. 이 매물의 신고로 건 올리기 제한도 함께 풀린다.
     Restore {
@@ -708,9 +717,11 @@ pub async fn decide(
             decision,
             days,
             reasons,
+            told,
         } => {
+            let told = trimmed(told.as_deref())?;
             deciding
-                .report(*report_id, decision, *days, reasons)
+                .report(*report_id, decision, *days, reasons, told)
                 .await?;
         }
         Decision::Restore { reason } => {
@@ -864,6 +875,7 @@ impl Deciding<'_> {
         name: &str,
         days: Option<i64>,
         reasons: &BTreeSet<String>,
+        told: Option<&str>,
     ) -> Answer<()> {
         let rules = &self.state.contract.report;
         let decision = rules
@@ -876,6 +888,12 @@ impl Deciding<'_> {
         if restricts == reasons.is_empty() || !reasons.iter().all(|code| rules.has_reason(code)) {
             return Err(Reason::BadDecision(
                 "회원에게 보이는 까닭은 올리기를 막을 때만, 신고 사유에서 하나 이상 골라 주세요.",
+            )
+            .into());
+        }
+        if reasons.contains(OTHER) != told.is_some() {
+            return Err(Reason::BadDecision(
+                "「기타」로 막을 때는 회원에게 보일 이유를 꼭 적고, 다른 때는 적지 않습니다.",
             )
             .into());
         }
@@ -911,6 +929,12 @@ impl Deciding<'_> {
         .bind(&reasons)
         .execute(&mut *self.tx)
         .await?;
+        let mut after = json!({ "decision": decision.decision, "restrict_until": until, "listing_closed": closed, "reasons": reasons });
+        // What its lister reads is the event's reason, as of a listing staff took down, and the note goes beside it.
+        if told.is_some() {
+            after["told_lister"] = json!(true);
+            after["note"] = json!(self.note);
+        }
         audit_object(
             self.tx,
             "listing_report",
@@ -918,8 +942,8 @@ impl Deciding<'_> {
             Actor::Staff(self.staff),
             &report_id.to_string(),
             Some(&json!({ "decision": null })),
-            &json!({ "decision": decision.decision, "restrict_until": until, "listing_closed": closed, "reasons": reasons }),
-            self.note,
+            &after,
+            told.or(self.note),
         )
         .await?;
         Ok(())
