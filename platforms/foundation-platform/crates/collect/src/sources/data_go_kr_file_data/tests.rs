@@ -434,8 +434,14 @@ async fn a_file_without_its_year_takes_it_from_the_title() -> anyhow::Result<()>
         |title: &str| earlier_list(&[(PAST_A, "2099-01-01")]).replace("합성 파일_20990101", title);
 
     let read = bench(list("합성 파일(2098)")).await?;
-    let (_, landed, failed) = read.run(slug, nothing(slug)).await?;
+    let mut held = nothing(slug);
+    let dataset = &read.spec.datasets[slug];
+    held.note(&dataset.edition_id(FILE_ID), "held", Utc::now())
+        .await?;
+    let (seen, landed, failed) = read.run(slug, held).await?;
     assert_eq!((landed, failed), (2, Vec::new()));
+    let (_, landed, failed) = read.run(slug, seen).await?;
+    assert_eq!((landed, failed), (0, Vec::new()));
     let kept: Vec<_> = read
         .ledger
         .objects()?
