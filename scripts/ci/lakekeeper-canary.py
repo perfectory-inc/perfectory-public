@@ -326,15 +326,24 @@ def up(commit: str, run: str) -> int:
     n = names(run)
     s = run_secrets(c)
     mask(list(secret_values(s).values()))
-    images = c["images"]
     state = {"run": run, "names": n, "secrets": s, "image": code_location_image(commit)}
     save_state(state)
     docker("network", "create", n["network"])
+    r2_parts()
+    stand(c, n, s, state["image"], declaration(c, run), os.environ[R2_ENV])
+    return 0
 
+
+def stand(c: dict, n: dict, s: dict, image: str, declared_lake: dict, r2_credential: str, trust: tuple = ()) -> None:
+    """The databases, OpenFGA, the issuer and the catalog of a run on the network it names, and in the catalog what the
+    reconciler of the release's `image` makes of `declared_lake`. `trust`: docker's arguments that give a container
+    another certificate authority (e2e/lanes/run.py, whose R2 is a stand-in's); none for the canary."""
+    images = c["images"]
     network = ["--network", n["network"]]
     docker("run", "-d", "--name", n["postgres"], *network, "--network-alias", "postgres",
            *env_args({"POSTGRES_PASSWORD": s["master"]}), images["postgres"], env=with_env({"POSTGRES_PASSWORD": s["master"]}))
-    wait_until("postgres", lambda: subprocess.run(["docker", "exec", n["postgres"], "pg_isready", "-U", "postgres"],
+    # By its address: the server its image starts first, to initialise itself, answers on the socket alone and stops.
+    wait_until("postgres", lambda: subprocess.run(["docker", "exec", n["postgres"], "pg_isready", "-U", "postgres", "-h", "127.0.0.1"],
                                                   capture_output=True, check=False).returncode == 0)
     # The stack's own bootstrap SQL makes the two logins and databases, as on RDS.
     bootstrap = {"PGUSER": "postgres", "PGDATABASE": "postgres", "CATALOG_USER": "lakekeeper", "CATALOG_DB": "lakekeeper",
@@ -363,27 +372,25 @@ def up(commit: str, run: str) -> int:
     settings = catalog_settings(c, s)
     docker("run", "--rm", *network, *env_args(settings), images["catalog"], "migrate", env=with_env(settings), quiet=True)
     port = c["catalog"]["port"]
-    docker("run", "-d", "--name", n["catalog"], *network, "--network-alias", "catalog", "-p", f"127.0.0.1::{port}",
+    docker("run", "-d", "--name", n["catalog"], *network, *trust, "--network-alias", "catalog", "-p", f"127.0.0.1::{port}",
            *env_args(settings), images["catalog"], "serve", env=with_env(settings), quiet=True)
     catalog_host = published(n["catalog"], port)
     wait_until("catalog", lambda: http_ok(f"http://{catalog_host}/health"))
 
-    _, _, _ = r2_parts()
     operator = c["identity"]["operator"]
     reconcile = {
         "LAKEHOUSE_RECONCILE_CATALOG_URL": catalog_url(c),
         "LAKEHOUSE_RECONCILE_TOKEN_URI": f"{issuer_url(c)}/token",
         "LAKEHOUSE_RECONCILE_SCOPE": c["identity"]["scope"],
         # Gzipped and base64, as the apply hands it (infra/aws-lakekeeper reconciler.tf base64gzip).
-        "LAKEHOUSE_RECONCILE_DECLARATION": base64.b64encode(gzip.compress(json.dumps(declaration(c, run)).encode())).decode(),
+        "LAKEHOUSE_RECONCILE_DECLARATION": base64.b64encode(gzip.compress(json.dumps(declared_lake).encode())).decode(),
         "LAKEHOUSE_RECONCILE_CLIENT_ID": client_id(operator),
         "LAKEHOUSE_RECONCILE_CLIENT_SECRET": s["clients"][operator],
-        "LAKEHOUSE_RECONCILE_R2_CREDENTIAL": os.environ[R2_ENV],
+        "LAKEHOUSE_RECONCILE_R2_CREDENTIAL": r2_credential,
     }
-    docker("run", "--rm", *network, "--entrypoint", PUBLISHER, *env_args(reconcile), state["image"],
+    docker("run", "--rm", *network, *trust, "--entrypoint", PUBLISHER, *env_args(reconcile), image,
            "reconcile-lakehouse-catalog", env=with_env(reconcile), quiet=True)
     print("lakekeeper-canary: the reconciler made the warehouse and the operator", flush=True)
-    return 0
 
 
 # --- a step ----------------------------------------------------------------------------------------------

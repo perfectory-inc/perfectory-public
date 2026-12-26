@@ -87,13 +87,31 @@ https://e2e.r2.cloudflarestorage.com {
 	}
 }
 
-# The R2 credential vendor (a Lambda): the listing API's photo keys.
-https://lambda.{$REGION}.amazonaws.com {
+# R2 by the bucket's own host name: the catalog's. Before it takes a warehouse the catalog tries a table's key outside the
+# table, and R2 refuses that write.
+https://{$R2_BUCKET}.e2e.r2.cloudflarestorage.com {
 	import tls
-	respond `{"account_id":"e2e","bucket":"{$R2_BUCKET}","writer":{"access_key_id":"e2e","secret_access_key":"e2e","session_token":"e2e","expiration":"2099-01-01T00:00:00Z"}}`
+	@outside path */forbidden-write-test
+	respond @outside `<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>` 403
+	reverse_proxy aws:5000 {
+		header_up Host {$R2_BUCKET}.s3.amazonaws.com
+	}
 }
 
-https://kms.{$REGION}.amazonaws.com, https://secretsmanager.{$REGION}.amazonaws.com, https://sqs.{$REGION}.amazonaws.com, https://s3.{$REGION}.amazonaws.com, https://{$MEMBER_KEYS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$LEDGER_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$MEMBER_PAPERS_BUCKET}.s3.{$REGION}.amazonaws.com {
+# The R2 credential vendor (a Lambda): the listing API's photo keys, and a lane's to write and to read.
+https://lambda.{$REGION}.amazonaws.com {
+	import tls
+	respond `{"account_id":"e2e","bucket":"{$R2_BUCKET}","writer":{"access_key_id":"e2e","secret_access_key":"e2e","session_token":"e2e","expiration":"2099-01-01T00:00:00Z"},"reader":{"access_key_id":"e2e","secret_access_key":"e2e","session_token":"e2e","expiration":"2099-01-01T00:00:00Z"}}`
+}
+
+# The keys the catalog asks Cloudflare for, a table's own, before it hands them to a lane.
+https://api.cloudflare.com {
+	import tls
+	header Content-Type application/json
+	respond `{"success":true,"errors":[],"messages":[],"result":{"accessKeyId":"e2e","secretAccessKey":"e2e","sessionToken":"e2e"}}`
+}
+
+https://kms.{$REGION}.amazonaws.com, https://secretsmanager.{$REGION}.amazonaws.com, https://ssm.{$REGION}.amazonaws.com, https://sqs.{$REGION}.amazonaws.com, https://s3.{$REGION}.amazonaws.com, https://{$MEMBER_KEYS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$LEDGER_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$MEMBER_PAPERS_BUCKET}.s3.{$REGION}.amazonaws.com {
 	import tls
 	reverse_proxy aws:5000
 }

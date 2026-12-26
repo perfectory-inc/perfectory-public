@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it.
-#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, identity, identity-config, console
-#                                and gongzzang-web (scripts/deploy/aws-images-build.py writes it)
+# One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it. And
+# beside it the way of each lane of lanes/ through them (lanes/run.py).
+#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, identity, identity-config, console,
+#                                gongzzang-web, matching and documents (scripts/deploy/aws-images-build.py writes it)
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"
@@ -62,12 +63,12 @@ once() { compose run --rm "$@"; }
 sql() { compose exec -T db psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 -U "$1" -d "$2" "${@:3}" >/dev/null; }
 
 echo "== certificates"
-names="DNS:$ISSUER_HOST,DNS:$API_HOST,DNS:$WEB_HOST,DNS:$CONSOLE_HOST,DNS:*.r2.cloudflarestorage.com,DNS:api.odcloud.kr"
+names="DNS:$ISSUER_HOST,DNS:$API_HOST,DNS:$WEB_HOST,DNS:$CONSOLE_HOST,DNS:*.r2.cloudflarestorage.com,DNS:*.e2e.r2.cloudflarestorage.com,DNS:api.cloudflare.com,DNS:api.odcloud.kr"
 names+=",DNS:*.$REGION.amazonaws.com,DNS:*.s3.$REGION.amazonaws.com"
-openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=e2e -keyout "$RUN/ca.key" -out "$RUN/ca.pem" 2>/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=e2e -addext keyUsage=critical,keyCertSign -keyout "$RUN/ca.key" -out "$RUN/ca.pem" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj /CN=edge -keyout "$RUN/edge.key" -out "$RUN/edge.csr" 2>/dev/null
 openssl x509 -req -in "$RUN/edge.csr" -CA "$RUN/ca.pem" -CAkey "$RUN/ca.key" -CAcreateserial -days 2 \
-  -extfile <(printf 'subjectAltName=%s' "$names") -out "$RUN/edge.pem" 2>/dev/null
+  -extfile <(printf 'subjectAltName=%s\nauthorityKeyIdentifier=keyid' "$names") -out "$RUN/edge.pem" 2>/dev/null
 chmod 644 "$RUN"/*.pem "$RUN/edge.key"; chmod 755 "$RUN"
 
 # What the tax office says of the one business: its status code, none for a number it does not know.
@@ -120,6 +121,15 @@ kms = boto3.client("kms", **at)
 for alias, spec, usage in (("$CONTACT_KEY", "SYMMETRIC_DEFAULT", "ENCRYPT_DECRYPT"), ("$LOOKUP_KEY", "HMAC_256", "GENERATE_VERIFY_MAC")):
     kms.create_alias(AliasName=alias, TargetKeyId=kms.create_key(KeySpec=spec, KeyUsage=usage)["KeyMetadata"]["KeyId"])
 PY
+
+# The lanes go their way while the member goes theirs.
+lanes() {
+  jq -ers '(.[0].images | .postgres, .authz, .issuer, .catalog), (.[1] | .matching, .documents | select(contains("@")))' \
+    "$platform/config/lakekeeper-canary.contract.json" "$images" | xargs bash "$root/scripts/ci/docker-pull.sh"
+  (cd "$here/lanes" && dirname -- */lane.py) | xargs python3 "$here/lanes/run.py" "$images" "$RUN"
+}
+lanes >"$RUN/lanes.log" 2>&1 &
+lanes=$!
 
 echo "== sign-in"
 once zitadel-init
@@ -353,4 +363,7 @@ standing "" '.businesses_asked == 1 and .businesses_unknown == 1 and .business_e
 standing 02 '.businesses_paused == 1 and .business_ended == 0' "published 0"
 standing 01 '.businesses_changed == 1 and .listings_closed == 0' "published 1"
 standing 03 '.business_ended == 1 and .listings_closed == 1' "closed 0"
+echo "== the lanes"
+wait "$lanes" || { cat "$RUN/lanes.log"; exit 1; }
+grep '^lanes: ' "$RUN/lanes.log"
 compose down --volumes --timeout 1
