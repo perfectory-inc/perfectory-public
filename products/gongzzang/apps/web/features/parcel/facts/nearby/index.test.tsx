@@ -3,7 +3,15 @@ import { describe, expect, it } from "vitest";
 import { folds, PNU, parcel, renderParcel, unfold } from "@/tests/parcel-panel";
 import { press } from "@/tests/show";
 
-const GATES = { total: 1, records: [{ route_name: "경부선", facility_name: "가IC" }] };
+const GATES = {
+  total: 21,
+  records: [
+    { route_name: "경부선", facility_name: "가JCT" },
+    { route_name: "경부선", facility_name: "나IC" },
+    { route_name: "영동선", facility_name: "가JCT" },
+  ],
+};
+const on = (route: string) => screen.getByText(route).nextElementSibling?.textContent;
 
 describe("what is near a parcel", () => {
   it("asks it of the parcel's place, and leaves out what the files lack", async () => {
@@ -31,12 +39,13 @@ describe("what is near a parcel", () => {
     });
     await expect
       .poll(() => folds().at(-1))
-      .toEqual(["주변", "도시철도역 850m · 고속도로 출입시설 1곳"]);
+      .toEqual(["주변", "도시철도역 850m · 고속도로 출입시설 21곳"]);
     expect(asked.some((url) => url.endsWith(`/v1/places:lookup?pnu=${PNU}`))).toBe(true);
     expect(screen.getByText("공항 · 12.3km")).toBeTruthy();
     expect(screen.getByText("역 · 1호선 · 850m")).toBeTruthy();
     expect(screen.getByText("반경 500m 상가 42곳")).toBeTruthy();
-    expect(screen.getByText("경부선 가IC")).toBeTruthy();
+    expect([on("경부선"), on("영동선")]).toEqual(["가JCT · 나IC", "가JCT"]);
+    expect(screen.getByText("3곳만 보임 · 전체 21곳")).toBeTruthy();
     expect(screen.queryByText("철도역")).toBeNull();
 
     unfold("주변");
@@ -65,7 +74,7 @@ describe("what is near a parcel", () => {
       nearby: { located: false, nearest: [], stores: [], highway_access_points: GATES },
     });
     expect(screen.getByText("이 땅의 위치를 아직 몰라 거리를 잴 수 없어요")).toBeTruthy();
-    expect(screen.getByText("경부선 가IC")).toBeTruthy();
+    expect([on("경부선"), on("영동선")]).toEqual(["가JCT · 나IC", "가JCT"]);
     expect(screen.queryByText("주변 상가")).toBeNull();
   });
 
