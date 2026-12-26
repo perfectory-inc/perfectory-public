@@ -8,7 +8,8 @@ import { changeFind } from "@/lib/listings/use-find";
 import { bringToSight, fitToSight, inSight } from "@/lib/map/bring-to-sight";
 import { dotsOf } from "@/lib/map/dots-of";
 import { foundationVectorUnitLayerIds, markOpened } from "@/lib/map/foundation-vector-fill-layers";
-import { LISTING_FONT, type TagWords, tagLetters } from "@/lib/map/listing-images";
+import { LETTER_FONT } from "@/lib/map/lettering";
+import { type TagWords, tagLetters } from "@/lib/map/listing-images";
 import {
   type MapboxGLLike,
   rebuildWhenLost,
@@ -172,7 +173,7 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
   const keeps = kept !== null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the kept ones' layers are made with the first of them.
   useEffect(() => {
-    if (mapbox) measureTags(mapbox, pyeong);
+    if (mapbox) measureTags(mapbox, now.current.words, pyeong);
   }, [mapbox, pyeong, keeps]);
   // Once, when all of it is read: from then on the map is the visitor's to move.
   const fitted = useRef(false);
@@ -252,7 +253,7 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
     });
 
     const build = async () => {
-      const letters = document.fonts.load(`12px ${LISTING_FONT}`, tagLetters(now.current.words));
+      const letters = document.fonts.load(`12px ${LETTER_FONT}`, tagLetters(now.current.words));
       const program = await loadNaverMaps(mapKey);
       const box = container.current;
       if (cancelled || !box) return;
