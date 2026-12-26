@@ -1,6 +1,6 @@
 # The Gongzzang web as the platform account runs it: Next's standalone server. CI builds it into the signed release
 # with the other AWS images (scripts/deploy/aws-images-build.py), after scripts/ci/generate-declared.sh wrote the
-# web's generated files (lib/platform-hosts.json, lib/listings/listing-filters.json, lib/listings/listing-report.json). One image serves every
+# web's generated files (lib/platform-hosts.json, lib/deals/deal-filters.json, lib/listings/listing-filters.json, lib/listings/listing-report.json). One image serves every
 # environment: what differs between them is read at run time (lib/env.ts), never inlined at build. The context is the
 # repository root, where the webs' one lock is; Dockerfile.dockerignore keeps the rest of the repository out.
 FROM node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f AS builder

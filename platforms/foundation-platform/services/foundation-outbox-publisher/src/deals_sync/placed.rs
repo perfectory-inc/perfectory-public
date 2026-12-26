@@ -34,8 +34,49 @@ pub(super) fn inputs(contract: &IndexContract) -> [&str; 5] {
     ]
 }
 
+/// `placed_codes`: every 법정동 code a parcel may stand under and the one in force.
+pub(super) fn codes_into(
+    connection: &Connection,
+    contract: &IndexContract,
+    source: &dyn Fn(&str) -> anyhow::Result<String>,
+) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE placed_codes AS \
+           WITH moved AS (SELECT code, current_code FROM {codes} WHERE status = '{in_force}') \
+           SELECT * FROM moved UNION SELECT current_code, current_code FROM moved;",
+        codes = source(&contract.regions.codes)?,
+        in_force = contract.regions.current_status,
+    ))?;
+    Ok(())
+}
+
+/// Every number the rows of `parcels` may stand under (`held`), as SQL: a table not built since a code moved holds the
+/// former one.
+pub(super) fn held(parcels: &str) -> String {
+    format!(
+        "SELECT coalesce(c.code, left(p.pnu, 10)) || substr(p.pnu, 11) AS held, p.pnu \
+         FROM {parcels} p LEFT JOIN placed_codes c ON c.current_code = left(p.pnu, 10)"
+    )
+}
+
+/// The marker point (`at`) of each parcel of `points`, by its number under the code in force, as SQL: one that stands
+/// under it before one a former code left.
+pub(super) fn located(points: &str) -> String {
+    format!(
+        "SELECT coalesce(c.current_code, left(p.pnu, 10)) || substr(p.pnu, 11) AS pnu, \
+                arg_min({{'lat': round(marker_lat, 6), 'lon': round(marker_lon, 6)}}, \
+                        c.current_code IS DISTINCT FROM left(p.pnu, 10)) AS at \
+         FROM ({points}) p LEFT JOIN placed_codes c ON c.code = left(p.pnu, 10) GROUP BY 1"
+    )
+}
+
 /// The current rows of `table`, read from `source`, for the parcels `filter` keeps.
-fn current(table: &str, source: &str, columns: &str, filter: &str) -> anyhow::Result<String> {
+pub(super) fn current(
+    table: &str,
+    source: &str,
+    columns: &str,
+    filter: &str,
+) -> anyhow::Result<String> {
     Ok(table_contract(table)?
         .current_rows_sql_template()
         .with_context(|| format!("{table} keeps no versions per key"))?
@@ -71,16 +112,12 @@ pub(super) fn write_file(
         .join(", ");
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE placed_kinds AS SELECT * FROM (VALUES {kinds}) AS t(dataset_slug, kind); \
-         CREATE OR REPLACE TEMP TABLE placed_codes AS \
-           WITH moved AS (SELECT code, current_code FROM {codes} WHERE status = '{in_force}') \
-           SELECT * FROM moved UNION SELECT current_code, current_code FROM moved; \
          ATTACH '{path}' AS deal_part (ROW_GROUP_SIZE 16384);",
-        codes = source(&contract.regions.codes)?,
-        in_force = contract.regions.current_status,
         path = path.to_string_lossy().replace('\'', "''"),
     ))?;
+    codes_into(connection, contract, source)?;
     let every_point = source(&contract.parcels.markers)?;
-    let held = "pnu IN (SELECT held FROM placed_held)";
+    let of_held = "pnu IN (SELECT held FROM placed_held)";
     let points = current(
         &contract.parcels.markers,
         &every_point,
@@ -91,13 +128,13 @@ pub(super) fn write_file(
         &placed.documents,
         &source(&placed.documents)?,
         "pnu, real_transaction_json",
-        held,
+        of_held,
     )?;
     let zonings = current(
         &placed.zonings,
         &source(&placed.zonings)?,
         "pnu, inclusion_code, zone_code",
-        held,
+        of_held,
     )?;
     let official = placed
         .official_zone_codes
@@ -109,7 +146,8 @@ pub(super) fn write_file(
     let sql = [
         ("@target@", target.as_str()),
         ("@every_point@", &every_point),
-        ("@points@", &points),
+        ("@located@", &located(&points)),
+        ("@held@", &held("placed_parcels")),
         ("@documents@", &documents),
         ("@zonings@", &zonings),
         ("@official@", &official),

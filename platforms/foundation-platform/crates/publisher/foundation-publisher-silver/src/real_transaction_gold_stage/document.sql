@@ -3,16 +3,16 @@
 -- says so in an empty document (it had one before: all of them leaving at once is what the row loss gate
 -- refuses). Any other parcel without a deal has no document.
 --
--- Inputs: `placed` (real_transaction_placement_stage: every deal, its PNU or NULL),
+-- Inputs: `priced` (every deal of real_transaction_placement_stage's `placed`, its PNU or NULL, with its price),
 -- `factory_lots(pnu)` and `place_ids(pnu, place_id)`. The stage fills the document bound less its envelope, a deal's JSON
--- object over `placed`'s columns and the digest of every content column (`row_digest_sql`).
+-- object over `priced`'s columns and the digest of every content column (`row_digest_sql`).
 --
 -- The JSON is text built field by field: every key, a missing value null, a double as `json_double`
 -- writes it. `DuckDB`'s own `to_json` is used for strings and string lists only. The bound counts
 -- characters, as `length` does.
 CREATE OR REPLACE TABLE gold_rows AS
 WITH own AS (
-  SELECT pnu, row_id, deal_date, {transaction} AS _entry FROM placed WHERE pnu IS NOT NULL
+  SELECT pnu, row_id, deal_date, {transaction} AS _entry FROM priced WHERE pnu IS NOT NULL
 ),
 -- Past the document bound the oldest deals are left out: a deal is kept while the characters of
 -- the newest ones up to it fit.

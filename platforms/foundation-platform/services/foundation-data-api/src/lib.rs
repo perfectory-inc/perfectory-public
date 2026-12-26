@@ -8,6 +8,7 @@
 mod building_sites;
 mod complex_deals;
 mod copy;
+mod deal_map;
 mod deal_regions;
 mod deals;
 mod factory_deals;
@@ -45,9 +46,13 @@ use utoipa::OpenApi;
 
 pub use building_sites::{BuildingSite, BuildingSites, SiteLot};
 pub use complex_deals::InsideDeals;
+pub use deal_map::{
+    CellDeals, DealCell, DealParcels, DealRegionLevel, DealRegionsResponse, RegionDeals,
+};
 pub use deal_regions::{DealRegion, RegionChoice};
 pub use deals::{
-    AreaPrice, Deal, DealKind, DealsResponse, YearDeals, ZoneDeals, ZoneGroup, ZoneGroupDeals,
+    AreaPrice, Deal, DealKind, DealsResponse, PriceBasis, SoldPart, YearDeals, ZoneDeals,
+    ZoneGroup, ZoneGroupDeals,
 };
 pub use factory_deals::{DealYear, FactoryDeal, FactoryDealsResponse};
 pub use nearby::{HighwayAccessPoint, HighwayAccessPoints, Nearby, NearestFacility, StoresWithin};
@@ -111,6 +116,8 @@ struct DealCopy {
 #[derive(Debug, Deserialize)]
 struct DealYears {
     kinds: std::collections::BTreeMap<String, String>,
+    /// The table of the deals on their parcels.
+    mapped: String,
     placed: PlacedDeals,
 }
 
@@ -244,6 +251,7 @@ pub struct AppState {
     deal_table: Arc<str>,
     deal_kinds: Arc<[String]>,
     placed_table: Arc<str>,
+    mapped_table: Arc<str>,
     nearby_tables: Arc<nearby::NearbyCopy>,
     parcel_unit: Arc<str>,
     parcel_status: Arc<str>,
@@ -299,6 +307,7 @@ impl AppState {
         let deal_years_dir = dir.join(&contract.serving_files.deals_by_year);
         let deal_years = copy.beside();
         let placed_table = contract.deals_by_year.placed.table.into();
+        let mapped_table = contract.deals_by_year.mapped.into();
         let deal_kinds: Arc<[String]> = contract.deals_by_year.kinds.into_keys().collect();
         if let Some(record) = settled_parts::<serde_json::Value>(&deal_years_dir) {
             let kinds: Vec<&str> = deal_kinds.iter().map(String::as_str).collect();
@@ -343,6 +352,7 @@ impl AppState {
             deal_table: contract.deals.table.into(),
             deal_kinds,
             placed_table,
+            mapped_table,
             nearby_tables: Arc::new(contract.nearby),
             parcel_unit: contract.parcels.unit.into(),
             parcel_status: contract.parcels.status.into(),
@@ -427,6 +437,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/places/{place_id}/nearby", get(nearby::nearby))
         .route("/v1/places:lookup", get(places::lookup))
         .route("/v1/deals", get(deals::deals))
+        .route("/v1/deals/regions", get(deal_map::deal_regions))
+        .route("/v1/deals/cells/14/{x}/{y}", get(deal_map::deal_cell))
         .route("/v1/factory-deals", get(factory_deals::factory_deals))
         .route("/v1/queryables", get(queryables::queryables))
         .route("/v1/regions", get(regions::regions))
@@ -466,6 +478,8 @@ pub fn router(state: AppState) -> Router {
         building_sites::building_sites,
         nearby::nearby,
         deals::deals,
+        deal_map::deal_regions,
+        deal_map::deal_cell,
         factory_deals::factory_deals,
         queryables::queryables,
         regions::regions,
@@ -494,6 +508,14 @@ pub fn router(state: AppState) -> Router {
         ZoneGroupDeals,
         ZoneGroup,
         Deal,
+        DealRegionsResponse,
+        DealRegionLevel,
+        RegionDeals,
+        DealCell,
+        DealParcels,
+        CellDeals,
+        PriceBasis,
+        SoldPart,
         FactoryDealsResponse,
         DealRegion,
         RegionChoice,

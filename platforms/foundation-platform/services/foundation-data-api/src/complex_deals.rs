@@ -8,7 +8,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
-    deals::{deals_of, years_of, Deal, YearDeals, ZoneGroup},
+    deals::{deals_of, priced, years_of, Deal, YearDeals, ZoneGroup},
     places::{crosses, holds},
 };
 
@@ -91,8 +91,9 @@ pub fn inside(
          CREATE OR REPLACE TEMP TABLE of_kind AS \
            SELECT s.*, t.within, t.official FROM standing s JOIN touching t ON t.deal = s.deal \
            WHERE s.kind = '{kind}' AND {of_zone}; \
-         CREATE OR REPLACE TEMP TABLE asked AS SELECT * FROM of_kind WHERE within AND official;",
+         CREATE OR REPLACE TEMP TABLE asked AS SELECT *, {priced} FROM of_kind WHERE within AND official;",
         zone_of = ZoneGroup::sql(),
+        priced = priced(&format!("'{kind}' = 'land'")),
         of_zone = ZoneGroup::kept(zone),
         crossing = crosses("p.lon", "p.lat"),
     ))?;
