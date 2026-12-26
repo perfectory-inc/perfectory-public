@@ -623,6 +623,16 @@ fn complex_document_facts_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Which papers of the open sales may be shown, the lane media_paper_check.
+#[test]
+fn media_paper_check_command_is_explicit() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command(["foundation-outbox-publisher", "check-media-papers"])?,
+        Command::CheckMediaPapers
+    );
+    Ok(())
+}
+
 #[test]
 fn every_silver_refresh_lane_exports_through_a_publisher_command() -> anyhow::Result<()> {
     let exports = crate::remote_lakehouse_job::silver_refresh_export_commands()?;

@@ -126,9 +126,21 @@ impl Lakehouse {
     }
 
     /// `table` at the snapshot its `main` is at now (no row for a table with no snapshot).
-    async fn at_head(&self, table: lakehouse_domain::TableName) -> anyhow::Result<String> {
+    pub(crate) async fn at_head(
+        &self,
+        table: lakehouse_domain::TableName,
+    ) -> anyhow::Result<String> {
         let head = head(&self.catalog, table).await?;
         relation(&*locked(&self.stage)?, contract(table.as_str())?, head)
+    }
+
+    /// The rows `sql` answers.
+    pub(crate) fn rows<T: serde::de::DeserializeOwned>(&self, sql: &str) -> anyhow::Result<Vec<T>> {
+        locked(&self.stage)?
+            .json_rows(sql)?
+            .iter()
+            .map(|row| serde_json::from_str(row).context("DuckDB wrote a row of another shape"))
+            .collect()
     }
 
     /// Appends the run's file of each `(table, output, file)` in order; returns the summary's tables.

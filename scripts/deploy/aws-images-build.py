@@ -511,11 +511,12 @@ import json, subprocess, sys
 sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
 import boto3, dagster_pipes
 from foundation_dagster import collect_lane, task_lane
-lane = collect_lane.contract()["collect"]["lanes"]["complex_document_facts"]
-assert lane["task"]["python"] == lane["environment"]["PYTHON"] == sys.executable, sys.executable
-json.load(open(lane["environment"]["EXTRACTION"]))
-subprocess.run([sys.executable, "-m", "document_text.area_run", "--help"], capture_output=True, check=True,
-               env={"PATH": "/usr/bin", "PYTHONPATH": lane["environment"]["READER_DIR"]})
+for name, reader in (("complex_document_facts", "area_run"), ("media_paper_check", "paper_check")):
+    lane = collect_lane.contract()["collect"]["lanes"][name]
+    assert lane["task"]["python"] == lane["environment"]["PYTHON"] == sys.executable, sys.executable
+    json.load(open(lane["environment"]["EXTRACTION"]))
+    subprocess.run([sys.executable, "-m", f"document_text.{reader}", "--help"], capture_output=True, check=True,
+                   env={"PATH": "/usr/bin", "PYTHONPATH": lane["environment"]["READER_DIR"]})
 assert "H2Orestart" in subprocess.run(["unopkg", "list", "--shared"], capture_output=True, text=True, check=True).stdout
 subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
 print("aws-images: the documents task holds the reader, the publisher and the lane runner", boto3.__version__)
