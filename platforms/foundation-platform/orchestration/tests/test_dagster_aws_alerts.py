@@ -287,6 +287,40 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         [text] = self.texts()
         self.assertIn("lane `x_manual`", text)
 
+    def test_a_run_of_no_lane_ends_its_incident_once_other_runs_made_its_assets(self):
+        from dagster import Definitions, materialize
+
+        (one, first), (two, second) = self.lane_asset("x_one"), self.lane_asset("x_two")
+        both = Definitions(assets=[one, two]).get_repository_def()
+        cursor = self.tick(both)
+        materialize([one, two], instance=self.instance, raise_on_error=False)
+        cursor = self.tick(both, cursor)
+        self.assertIn("lane `x_one +1`", self.texts()[0])
+        first["fails"] = second["fails"] = False
+        self.launch(one, "x_collect")
+        cursor = self.tick(both, cursor)
+        self.assertEqual(len(self.topic.messages), 1, "one of the two is still not made")
+        self.tick(Definitions(assets=[one]).get_repository_def(), cursor)
+        self.assertEqual(len(self.topic.messages), 1, "judged when a run succeeds, not every minute")
+        self.launch(two, "x_load")
+        cursor = self.tick(both, cursor)
+        self.assertEqual(len(self.topic.messages), 2)
+        self.assertIn("lane `x_one +1`", self.texts()[1])
+        self.assertIn("정상: ", self.texts()[1])
+
+    def test_a_run_of_no_lane_ends_its_incident_once_its_assets_are_no_longer_defined(self):
+        from dagster import Definitions, materialize
+
+        (gone, _), (left, state) = self.lane_asset("x_gone"), self.lane_asset("x_left")
+        cursor = self.tick(Definitions(assets=[gone, left]).get_repository_def())
+        materialize([gone], instance=self.instance, raise_on_error=False)
+        cursor = self.tick(Definitions(assets=[gone, left]).get_repository_def(), cursor)
+        state["fails"] = False
+        self.launch(left, "x_load")
+        self.tick(Definitions(assets=[left]).get_repository_def(), cursor)
+        self.assertEqual(len(self.topic.messages), 2)
+        self.assertIn("lane `x_gone`", self.texts()[1])
+
     def change(self, key, new, previous, at):
         from dagster._core.definitions.freshness import FreshnessStateChange
 
