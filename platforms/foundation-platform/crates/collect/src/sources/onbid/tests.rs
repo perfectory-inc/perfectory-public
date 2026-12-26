@@ -49,10 +49,10 @@ impl Provider {
                 return ResponseTemplate::new(503)
             }
             "dnldFile.do" => {
-                let side = if get("downloadImageKind") == "THNL_NM" {
-                    100
-                } else {
-                    300
+                let side = match get("downloadImageKind") {
+                    "THNL_NM" => 100,
+                    "PAPER" => 200,
+                    _ => 300,
                 };
                 return ResponseTemplate::new(200).set_body_bytes(png(side));
             }
@@ -71,6 +71,7 @@ impl Provider {
             "getRlstDtlInf2" => vec![json!({
                 "cltrMngNo": get("cltrMngNo"),
                 "potoUrlList": [{"urlAdr": file(get("cltrMngNo"), "THNL_NM")}],
+                "apslEvlClgList": [{"urlAdr": file("appraisal", "PAPER")}],
                 "lmapUrlAdrList": match get("cltrMngNo") {
                     "E-1" => format!("{}|https://elsewhere.test/map.png", file("map", "MAP")),
                     _ => file("map", "MAP"),
@@ -276,6 +277,13 @@ async fn the_answers_name_their_files_by_hash_and_never_the_key() -> anyhow::Res
         let bytes = storage.read_object_bytes(&key).await?;
         assert_eq!(file["size_bytes"], bytes.len());
     }
+    // A paper is kept where nothing is served from, whatever its format.
+    let paper = item["apslEvlClgList"][0]["sha256"]
+        .as_str()
+        .context("appraisal")?;
+    let at = |store: &str| format!("media/{store}/sha256/{paper}.png");
+    assert!(storage.read_object_bytes(&at("received")).await.is_ok());
+    assert!(storage.read_object_bytes(&at("display")).await.is_err());
     Ok(())
 }
 
