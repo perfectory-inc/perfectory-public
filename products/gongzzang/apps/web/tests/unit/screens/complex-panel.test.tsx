@@ -357,6 +357,13 @@ describe("what factories near a complex sold for", () => {
     expect(screen.getByText("이 단지 안에서 신고된 공장이나 창고 거래가 없어요")).toBeVisible();
   });
 
+  it("does not say an undrawn part is left out where the complex's own boundary may hold it", async () => {
+    answer({ ...both, inside: { ...inside, undrawn_complex_ids: ["part-3"] } });
+    show(complexInfo({ part_complex_ids: ["part-2", "part-3"] }));
+    expect(await screen.findByText("이 단지 안 거래 36건")).toBeVisible();
+    expect(screen.queryByText(/경계가 없는 구역/)).toBeNull();
+  });
+
   it("shortens the names of many 동 and says them all when asked", async () => {
     const names = ["가상동", "나상동", "다상동", "라상동"];
     answer({

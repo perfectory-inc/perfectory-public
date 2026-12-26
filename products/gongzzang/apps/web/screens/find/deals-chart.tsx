@@ -93,6 +93,7 @@ type Said = {
   | { readonly price?: never; readonly few: number }
 );
 type Shown = {
+  readonly kind: DealKind;
   /** 가운데 값이 어디의 것인지. */
   readonly place: Place;
   readonly line: YearPrice[];
@@ -112,7 +113,8 @@ function readout(t: T, picked: ChartPick | undefined, shown: Shown): Said | unde
     title: t("middleIn", { year: last.at, place: shown.place }),
     price: say(last.value),
     notes: [
-      since(t, shown.line),
+      // 층과 쓰임이 다른 것들의 가운데 값이라, 해마다 팔린 것이 달라 오르내린다.
+      shown.kind !== "commercial" && since(t, shown.line),
       last.at === new Date().getFullYear() && t("going", { year: last.at }),
     ],
   };
@@ -151,14 +153,19 @@ function zoneSays(
   { zone, name }: { zone: ZoneGroup; name: string },
   { from, to, groups }: TownDeals["zones"],
 ): Said | undefined {
-  const priced = groups.find((group) => group.zone === zone)?.land_price;
-  if (!priced) return undefined;
-  const { median_10k_krw_per_m2: middle, deal_count: count } = priced;
+  const sold = groups.find((group) => group.zone === zone);
+  if (!sold) return undefined;
+  const { median_10k_krw_per_m2: middle, deal_count: count } = sold.land_price;
   const title = t("zoneIn", { zone: name });
-  const days = { from: dayLabel(from), to: dayLabel(to) };
+  const days = t("zoneFrom", { from: dayLabel(from), to: dayLabel(to) });
+  const left = sold.deal_count - count;
   return middle == null
-    ? { title, few: count, notes: [t("zoneFrom", { ...days, count: 0 })] }
-    : { title, price: say(middle), notes: [t("zoneFrom", { ...days, count })] };
+    ? { title, few: count, notes: [days, left > 0 && t("left", { all: sold.deal_count, left })] }
+    : {
+        title,
+        price: say(middle),
+        notes: [days, t("used", { all: sold.deal_count, left, count })],
+      };
 }
 
 /** 보이는 동안 얼마나 올랐는지. */
@@ -190,6 +197,7 @@ function within(all: Shown, period: Period) {
   const from = period === "all" ? first : Math.max(first, to - Number(period) + 1);
   const shown = <One extends Point>(of: readonly One[]) => of.filter(({ at }) => at >= from - 0.5);
   const seen: Shown = {
+    kind: all.kind,
     place: all.place,
     line: shown(all.line),
     dots: shown(all.dots),
@@ -235,6 +243,7 @@ function Drawn({
 
   const place = placeOf(town);
   const all = {
+    kind,
     place,
     line: pricesOf(town, basis),
     dots: dotsOf(sold, basis),
@@ -243,6 +252,7 @@ function Drawn({
   };
   const { from, to, long, seen } = within(all, period);
   const { line, dots, official, counts } = seen;
+  const end = line.at(-1);
   const said = picked || !whole ? readout(t, picked, seen) : whole;
   const turn = <Value,>(set: (value: Value) => void) => {
     return (value: Value) => {
@@ -281,6 +291,11 @@ function Drawn({
           }}
           tick={(value) => say(value / PER)}
         />
+      )}
+      {!table && !picked && whole && end && (
+        <Quiet>
+          {t("dotAt", { year: end.at, price: say(end.value), whole: whole.price ?? "none" })}
+        </Quiet>
       )}
       <TextButton size="caption" color="neutral" underline onPress={() => setTable(!table)}>
         {t(table ? "asChart" : "asTable")}

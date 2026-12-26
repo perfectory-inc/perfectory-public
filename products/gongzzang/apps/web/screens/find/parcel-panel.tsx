@@ -5,6 +5,7 @@ import { formatAreaM2 } from "@perfectory/korean";
 import {
   InfoList,
   Panel,
+  PanelName,
   PanelSection,
   Skeleton,
   Stack,
@@ -139,9 +140,7 @@ function Head({
             {region}
           </Text>
         )}
-        <Text as="h2" typography="title">
-          {lowest ? `${lowest} ${jibun}` : jibun}
-        </Text>
+        <PanelName>{lowest ? `${lowest} ${jibun}` : jibun}</PanelName>
         {complex && around && (
           <TextButton
             size="body-small"
