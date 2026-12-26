@@ -275,7 +275,7 @@
     },
     "document_facts": {
       "type": "object",
-      "description": "What the complex's notice attachments state, read by the intelligence platform and admitted by foundation (gold.complex_document_facts): only the fact kinds whose hand-checked precision passed the gate, each from the newest notice that states it, with the page it was read on. Absent when no admitted fact was read.",
+      "description": "What the complex's notice attachments state, read by the intelligence platform and admitted by foundation (gold.complex_document_facts): only the fact kinds whose hand-checked precision passed the gate, each from the newest notice that states it, with the page it was read on; and the page that prints its 유치업종, which names no industry. Absent when no admitted fact was read.",
       "properties": {
         "table": {
           "type": "string"
@@ -472,127 +472,6 @@
                 "facts"
               ]
             },
-            "invited_industry": {
-              "type": "object",
-              "properties": {
-                "source": {
-                  "type": "object",
-                  "description": "The notice attachment the facts were read from: the newest notice stating this kind.",
-                  "properties": {
-                    "notice_sequence": {
-                      "type": "integer"
-                    },
-                    "notice_number": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "notice_title": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "notice_date": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "ISO date."
-                    },
-                    "sha256": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{64}$"
-                    },
-                    "media_format": {
-                      "type": "string"
-                    },
-                    "file_title": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "notice_sequence",
-                    "sha256",
-                    "media_format"
-                  ]
-                },
-                "facts": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "value": {
-                        "type": "object",
-                        "properties": {
-                          "ksic_division": {
-                            "type": "string"
-                          },
-                          "ksic_section": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "name_as_written": {
-                            "type": "string"
-                          },
-                          "ksic_name": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "ksic_division",
-                          "ksic_name"
-                        ]
-                      },
-                      "page_number": {
-                        "type": "integer",
-                        "description": "1-based page of the attachment (of its printed PDF for HWP/HWPX)."
-                      },
-                      "quote": {
-                        "type": "string"
-                      },
-                      "method": {
-                        "type": "string",
-                        "x-open-enum": true,
-                        "enum": [
-                          "rule",
-                          "local_llm"
-                        ]
-                      },
-                      "page_method": {
-                        "type": "string",
-                        "x-open-enum": true,
-                        "enum": [
-                          "text_layer",
-                          "ocr"
-                        ]
-                      },
-                      "check": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "value",
-                      "page_number",
-                      "quote",
-                      "method",
-                      "page_method",
-                      "check"
-                    ]
-                  }
-                }
-              },
-              "required": [
-                "source",
-                "facts"
-              ]
-            },
             "sale_price": {
               "type": "object",
               "properties": {
@@ -710,6 +589,66 @@
               "required": [
                 "source",
                 "facts"
+              ]
+            },
+            "industry_page": {
+              "type": "object",
+              "description": "The page of a notice that prints which industries the complex takes: a place to open it at. No industry is read from it.",
+              "properties": {
+                "source": {
+                  "type": "object",
+                  "description": "The newest notice attachment, of those opened, that prints them.",
+                  "properties": {
+                    "notice_sequence": {
+                      "type": "integer"
+                    },
+                    "notice_number": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notice_title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notice_date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "ISO date."
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "media_format": {
+                      "type": "string"
+                    },
+                    "file_title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "notice_sequence",
+                    "sha256",
+                    "media_format"
+                  ]
+                },
+                "page_number": {
+                  "type": "integer",
+                  "description": "1-based page of the attachment (of its printed PDF for HWP/HWPX)."
+                }
+              },
+              "required": [
+                "source",
+                "page_number"
               ]
             }
           }
