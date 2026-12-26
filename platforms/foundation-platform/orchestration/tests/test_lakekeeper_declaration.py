@@ -50,6 +50,7 @@ def documents(marked=True):
         {"id": "x_collect", "dagster_group": "collect", "description": "a collector", "started_by": "schedule",
          "pipeline_graph_edges": [edge["id"] for edge in edges]},
         {"id": "x_silver", "dagster_group": "silver", "description": "a load", "started_by": "inputs",
+         "expected_outcome": {"changes_within_hours": 24, "basis": "daily"},
          "pipeline_graph_edges": [edges[0]["id"], edges[1]["id"]]},
     ]
     return {declared.GRAPH: {"nodes": nodes, "edges": edges}, declared.JOBS: {"aws_jobs": jobs},
@@ -202,6 +203,16 @@ class AnAwsOnlyJob(unittest.TestCase):
             handoff["collect"]["lanes"]["x_check"]["handover"] = "handoff"
             with self.assertRaises(declared.DefinitionError):
                 declared.aws_jobs_checked(root, with_check(), handoff)
+
+    def test_a_load_states_how_long_it_may_go_unchanged_or_why_no_change_is_owed(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = pathlib.Path(scratch)
+            for outcome in ({"changes_within_hours": 912, "basis": "monthly"},
+                            {"changes_within_hours": None, "no_change_bound_reason": "a one-off"}):
+                declared.aws_jobs_checked(root, with_check(started_by="inputs", expected_outcome=outcome), AWS_ONLY)
+            for outcome in (None, {}, {"changes_within_hours": None}, {"no_change_bound_reason": " "}):
+                with self.assertRaises(declared.DefinitionError, msg=str(outcome)):
+                    declared.aws_jobs_checked(root, with_check(started_by="inputs", expected_outcome=outcome), AWS_ONLY)
 
     def test_a_lane_with_no_host_copy_has_an_aws_only_job(self):
         with tempfile.TemporaryDirectory() as scratch:
