@@ -7,7 +7,7 @@
 //! creates a table (G3).
 //!
 //! A table name is `<namespace>.<entity>[_<qualifier>…][__<role>]`: a namespace the registry declares,
-//! lowercase snake_case words, no storage, version, date, environment or test word, a singular last
+//! lowercase `snake_case` words, no storage, version, date, environment or test word, a singular last
 //! word, and as its only suffix a generated companion role (`__changes`). A table may keep an old name
 //! only while the rename work list holds it; its component's switch PR deletes the entry.
 
