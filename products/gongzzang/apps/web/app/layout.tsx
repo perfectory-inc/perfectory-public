@@ -38,7 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const messages = await getMessages();
 
   return (
-    <html lang={locale}>
+    <html lang={locale} data-release={env.WEB_RELEASE}>
       <head>
         {/* The data is fetched with CORS and no credentials, which uses the anonymous connection
             pool: a hint without crossOrigin would open a connection the fetch cannot reuse. */}

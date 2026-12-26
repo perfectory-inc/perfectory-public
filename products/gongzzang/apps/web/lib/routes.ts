@@ -123,6 +123,8 @@ export const API = {
     /** 로그인할 이메일과 비밀번호 정하기. */
     passwordNew: "/api/auth/sign-in/password/new",
   },
+  /** 화면에서 난 고장을 브라우저가 알려요 (`lib/faults.ts`). */
+  faults: "/api/faults",
 } as const;
 
 /** Auth prefix — proxy.ts 의 internal-only path 분류용. */

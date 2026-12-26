@@ -5,6 +5,7 @@ import { Button, Panel, PanelSection, Result, Skeleton } from "@perfectory/ui";
 import { ErrorBoundary } from "@suspensive/react";
 import { useTranslations } from "next-intl";
 import { type ComponentType, lazy, Suspense } from "react";
+import { reportFault } from "@/lib/faults";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 
@@ -47,7 +48,11 @@ export function Opened({ entry }: { readonly entry: PanelStackEntry }): React.Re
   const view = `${entry.kind}.${entry.view}` as View;
   const One = PANELS[view];
   return (
-    <ErrorBoundary key={`${view}:${entry.id}`} fallback={<Broken />}>
+    <ErrorBoundary
+      key={`${view}:${entry.id}`}
+      fallback={<Broken />}
+      onError={(error) => reportFault("page_broken", error)}
+    >
       <Suspense fallback={<Reading />}>
         <One id={entry.id} />
       </Suspense>

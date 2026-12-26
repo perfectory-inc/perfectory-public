@@ -50,3 +50,29 @@ test("패널: 주소 그대로 열리고, 뒤로 가기·새로 고침·닫기�
   await expect(panel("필지")).toHaveCount(0);
   expect(stack(page)).toBeNull();
 });
+
+test("화면의 파일을 못 받으면 어느 화면의 무엇인지 서버에 알린다", async ({ page }) => {
+  // Playwright does not show what a beacon carries in WebKit, so the page keeps it.
+  const lines: string[] = [];
+  await page.exposeFunction("kept", (line: string) => lines.push(line));
+  await page.addInitScript(() => {
+    const send = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = (to, line) => {
+      (window as unknown as { kept: (line: unknown) => void }).kept(line);
+      return send(to, line);
+    };
+  });
+  await page.goto("/listings");
+  await expect(page.getByRole("heading").first()).toBeVisible();
+  // As after a deployment that took this tab's files away.
+  await page.route("**/_next/static/chunks/**", (route) => route.abort());
+  const told = page.waitForRequest("**/api/faults");
+  await page.evaluate((opened) => history.pushState(null, "", `/listings?p=${opened}`), parcel);
+  await told;
+  await expect.poll(() => lines.length).toBeGreaterThan(0);
+  const line = JSON.parse(lines[0] ?? "");
+  expect(line).toMatchObject({ screen: "/listings", number: expect.stringMatching(/^\d{8}$/) });
+  expect(["page_broken", "uncaught"]).toContain(line.kind);
+  expect(line.at).toMatch(/^chunks\/.+\.js:\d+:\d+$/);
+  expect(lines.join()).not.toContain(parcel);
+});

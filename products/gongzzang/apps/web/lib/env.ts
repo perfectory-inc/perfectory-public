@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SHAPE } from "./fault-line";
 import platformHosts from "./platform-hosts.json";
 import { env as publicEnv } from "./public-env";
 
@@ -118,6 +119,8 @@ const ServerEnvSchema = z.object({
   // Where customers' mail is received (the platform contract's member_api.inquiry.address), absent until it is: the
   // pages show no way to ask before that (screens/inquiry.tsx).
   INQUIRY_ADDRESS: z.preprocess((value) => value || undefined, z.email().optional()),
+  // Which web image this is, as the first digits of its digest (infra/aws gongzzang.tf): a screen's fault names it.
+  WEB_RELEASE: z.string().regex(SHAPE.release).optional(),
   // Our load test's token (the platform's gongzzang_app.load_token_source): a request carrying it skips the rate
   // limits (lib/ratelimit.ts). Absent, nothing is skipped.
   GONGZZANG_LOAD_TOKEN: z.string().min(1).optional(),
@@ -137,6 +140,7 @@ const parsed = ServerEnvSchema.safeParse({
   ZITADEL_REDIRECT_URI: process.env.ZITADEL_REDIRECT_URI,
   DATABASE_URL: process.env.DATABASE_URL,
   DB_POOL_MAX: process.env.DB_POOL_MAX,
+  WEB_RELEASE: process.env.WEB_RELEASE,
   GONGZZANG_LOAD_TOKEN: process.env.GONGZZANG_LOAD_TOKEN,
 });
 

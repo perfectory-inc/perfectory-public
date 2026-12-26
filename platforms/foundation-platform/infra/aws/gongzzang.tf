@@ -161,6 +161,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "DB_POOL_MAX", value = tostring(local.contract.database.connection_budget.clients.gongzzang_web.per_task) },
         { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
         { name = "ZITADEL_REDIRECT_URI", value = local.gongzzang_callback },
+        # Which image it is, so a screen's fault in the log names its release (apps/web lib/fault-line.ts).
+        { name = "WEB_RELEASE", value = substr(split("@sha256:", var.gongzzang_web_image)[1], 0, 12) },
         # Shown to customers only while their mail is received (inquiries.tf).
         { name = "INQUIRY_ADDRESS", value = local.inquiry_receiving ? local.inquiry.address : "" },
       ]
