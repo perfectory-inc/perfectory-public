@@ -339,6 +339,24 @@ pub async fn store_spooled(
     store_spooled_at(spooled, &key, store).await
 }
 
+/// Stores a spooled attachment as received under `<prefix>/received/sha256/<hex>.<ext>`, whatever its format, as
+/// [`store_spooled`] stores a served file: what a provider attached is kept, and the edge serves nothing of it.
+///
+/// # Errors
+/// The store refused the HEAD or the write (retried by a later run).
+pub async fn store_spooled_received(
+    spooled: &Spooled,
+    prefix: &ObjectKeyPrefix,
+    store: MediaStore<'_>,
+) -> anyhow::Result<Stored> {
+    if spooled.oversize {
+        return Ok(Stored::Oversize);
+    }
+    let key = source_key(prefix, &spooled.sha256, spooled.format)
+        .context("media source key is invalid")?;
+    store_spooled_at(spooled, &key, store).await
+}
+
 /// Stores a spooled court document under `<prefix>/document/sha256/<hex>.pdf`, as
 /// [`store_spooled`] stores a served file: an over-cap file, or a file that is not a PDF, is not stored.
 ///
