@@ -353,8 +353,8 @@ export interface components {
             year: number;
         };
         /**
-         * @description The deals of the 법정동, the cancelled ones left out. They are the 법정동's and not a complex's or a parcel's: the
-         *     source masks a deal's lot number.
+         * @description The deals of the 법정동, the cancelled ones left out. They are the 법정동's and not a complex's or a parcel's, but
+         *     for `inside`: the source masks a deal's lot number.
          *
          *     No `regions`: neither a boundary nor an official source we hold says which 법정동 the complexes are in, or the code
          *     asked for is none, now or before. `regions` and no `years`: no deal was reported there.
@@ -362,6 +362,7 @@ export interface components {
         DealsResponse: {
             /** @description The deals of the year asked for, at most 1,000, or the newest 20: the newest first. */
             deals: components["schemas"]["Deal"][];
+            inside?: null | components["schemas"]["InsideDeals"];
             /** @description The kind asked for. */
             kind: components["schemas"]["DealKind"];
             /**
@@ -470,6 +471,35 @@ export interface components {
             records: components["schemas"]["HighwayAccessPoint"][];
             /** @description How many there are. */
             total: number;
+        };
+        /**
+         * @description The deals inside the complexes, the cancelled ones left out, each once.
+         *
+         *     A deal's parcel is worked out from its masked lot number, its area and its building, and one it may be on outside the
+         *     complexes leaves it out. One no parcel fits is in no count here, only in those of the 법정동.
+         */
+        InsideDeals: {
+            /**
+             * Format: int64
+             * @description How many more the boundary alone takes in: no government record says their parcels are. In no figure above.
+             */
+            boundary_only_count: number;
+            /**
+             * Format: int64
+             * @description How many are on parcels the government's record (토지이용계획) says are industrial complex land: every year's.
+             */
+            deal_count: number;
+            /** @description Those of the year asked for, at most 1,000, or the newest 20: the newest first. */
+            deals: components["schemas"]["Deal"][];
+            /** @description Those of the complexes asked for that have no boundary: nothing here is of them. */
+            undrawn_complex_ids: string[];
+            /**
+             * Format: int64
+             * @description How many more may be inside: some of the parcels each may be on are. In no figure above.
+             */
+            unknown_place_count: number;
+            /** @description Those by year, the oldest first; a year without one is left out. */
+            years: components["schemas"]["YearDeals"][];
         };
         /** @description A parcel a lot number or a road address names. */
         LotHit: {
@@ -770,7 +800,7 @@ export interface operations {
                 legal_dong_code?: string;
                 /** @description The year whose contracts `deals` lists; without it, the newest ones. */
                 year?: number;
-                /** @description The zoning `years` and `deals` are of; without it, every one. `zones` is of every one either way. */
+                /** @description The zoning `years`, `deals` and `inside` are of; without it, every one. `zones` is of every one either way. */
                 zone?: components["schemas"]["ZoneGroup"];
                 /** @description The zoning as a parcel's document words it, for the `zone` it is of: one of the two, not both. */
                 land_use?: string;
