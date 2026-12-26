@@ -9,9 +9,6 @@ import { PHOTOS_MAX, type ReadyPhoto, readyPhoto } from "@/lib/data/talk-photos"
 /** 회원 서비스가 받는 가장 긴 글. */
 export const TEXT_MAX = 5000;
 
-/** 신고를 다루는 직원 화면이 배포되기 전에는 사진을 받지 않아요. */
-export const PHOTOS_OPEN: boolean = false;
-
 type Picked = { readonly id: string; readonly ready?: ReadyPhoto };
 
 /** 고른 사진들. 줄이는 동안에도 자리가 보이고, 열리지 않는 것은 빠져요. */
@@ -57,13 +54,11 @@ type Quote = { readonly who: string; readonly text: string; readonly onRemove: (
 /** 글을 쓰고 사진을 붙여 보내는 칸. `more` 는 글 말고 보낼 것들이고, `quote` 는 답하는 글이에요. 사진을 아직 줄이는 중이면 다 줄인 뒤에 저절로 가요. */
 export function Write({
   onSay,
-  photos: open = PHOTOS_OPEN,
   more = [],
   quote,
   ref,
 }: {
   readonly onSay: (text: string, photos: readonly ReadyPhoto[]) => void;
-  readonly photos?: boolean;
   readonly more?: NonNullable<MenuProps["items"]>;
   readonly quote?: Quote | undefined;
   readonly ref?: Ref<Writing>;
@@ -112,14 +107,12 @@ export function Write({
       more={more}
       quote={quote}
       box={box}
-      {...(open && {
-        photos: {
-          picked: picked.map(({ id, ready }) => ({ id, src: ready?.src })),
-          onPick,
-          onRemove,
-          note: t("write.note"),
-        },
-      })}
+      photos={{
+        picked: picked.map(({ id, ready }) => ({ id, src: ready?.src })),
+        onPick,
+        onRemove,
+        note: t("write.note"),
+      }}
     />
   );
 }
