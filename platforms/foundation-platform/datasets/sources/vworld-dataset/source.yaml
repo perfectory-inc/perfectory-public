@@ -104,9 +104,9 @@ datasets:
         service: NA
         pk: "7"
         listed_from: "2005-01-01"
-        # land_individual_price 와 같다.
+        # 아직 어느 판도 받지 않는다. 지난 판을 고르는 법은 land_individual_price 와 같다.
         past:
-          before: "2025-12-26"
+          before: "9999-12-31"
           only: []
   land_forest:
     name_ko: VWorld 임야
