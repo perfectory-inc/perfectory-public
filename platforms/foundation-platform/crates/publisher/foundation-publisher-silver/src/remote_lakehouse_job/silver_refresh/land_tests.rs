@@ -37,6 +37,7 @@ const LAND_LANES: [&str; 12] = [
 fn rule() -> LandRule {
     LandRule {
         source: PRICE.to_owned(),
+        changes_source: None,
         member_name: r"^AL_D151_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\.csv$".to_owned(),
         completeness: Completeness::Sido,
         listed_regions: Vec::new(),
@@ -49,6 +50,7 @@ fn rule() -> LandRule {
 fn zone_rule() -> LandRule {
     LandRule {
         source: ZONE.to_owned(),
+        changes_source: None,
         member_name: r"^LART_LMISZONE\.csv$".to_owned(),
         completeness: Completeness::National,
         listed_regions: Vec::new(),
@@ -175,6 +177,7 @@ fn a_sido_member_without_its_vintage_takes_the_ledger_date_under_a_nested_key() 
     const JUSO: &str = "jusogokr__electronic_map_base";
     let rule = LandRule {
         source: JUSO.to_owned(),
+        changes_source: None,
         member_name: r"^(?P<region>[0-9]{2})000/TL_SPBD_BULD\.shp$".to_owned(),
         completeness: Completeness::Sido,
         listed_regions: Vec::new(),
@@ -1033,7 +1036,7 @@ fn each_object_is_exported_to_its_own_handoff_under_the_release_id() -> anyhow::
     };
     let env: std::collections::BTreeMap<String, String> = land::export_environment(
         env_prefix,
-        &object,
+        ("INPUT_OBJECT_KEY", object.object_key.clone()),
         &handoff,
         "vworldkr-land-individual-price:20991231",
         Path::new("/w/export-summary-97.json"),
@@ -1053,6 +1056,63 @@ fn each_object_is_exported_to_its_own_handoff_under_the_release_id() -> anyhow::
         "vworldkr-land-individual-price:20991231"
     );
     assert_eq!(env.len(), 4);
+    Ok(())
+}
+
+#[test]
+fn the_daily_changes_a_table_lacks_are_read_in_order_through_any_day_not_before_one_it_holds(
+) -> anyhow::Result<()> {
+    let file = |day: u32| -> anyhow::Result<LedgerObject> {
+        Ok(LedgerObject {
+            slug: "jusogokr__road_address_korean".to_owned(),
+            object_key: format!("bronze/source=jusogokr__road_address_korean/{day:02}.zip"),
+            snapshot_date: NaiveDate::from_ymd_opt(2099, 12, day).context("valid day")?,
+            provider_updated_at: None,
+            size_bytes: 1,
+            checksum_sha256: "c".repeat(64),
+        })
+    };
+    // Landed in any order; the last day of November is the base's own.
+    let mut files = [5, 1, 3, 2]
+        .into_iter()
+        .map(file)
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    files[0].snapshot_date = NaiveDate::from_ymd_opt(2099, 11, 30).context("valid day")?;
+    let read = |held: &[usize]| {
+        let ingested = held
+            .iter()
+            .map(|index| files[*index].object_key.clone())
+            .collect();
+        land::change_releases("20991201", &files, &ingested, None)
+            .iter()
+            .map(|release| {
+                let day = |file: &LedgerObject| file.snapshot_date.format("%d").to_string();
+                (
+                    release.vintage.clone(),
+                    release.objects.iter().map(|(_, file)| day(file)).collect(),
+                    release.changes.iter().map(day).collect(),
+                )
+            })
+            .collect::<Vec<(String, Vec<String>, Vec<String>)>>()
+    };
+    let days = |days: &[&str]| days.iter().map(|day| (*day).to_owned()).collect::<Vec<_>>();
+    let release = |vintage: &str, lacks: &[&str], reads: &[&str]| {
+        (vintage.to_owned(), days(lacks), days(reads))
+    };
+    assert_eq!(
+        read(&[]),
+        [
+            release("20991201n00001", &["01"], &["01"]),
+            release("20991202n00002", &["01", "02"], &["01", "02"]),
+            release("20991203n00003", &["01", "02", "03"], &["01", "02", "03"]),
+        ]
+    );
+    // Day 2 landed after day 3 was loaded: day 3 is read again after it, and only day 2 is newly recorded.
+    assert_eq!(
+        read(&[1, 2]),
+        [release("20991203n00003", &["02"], &["02", "03"])]
+    );
+    assert!(read(&[1, 2, 3]).is_empty());
     Ok(())
 }
 
@@ -1292,7 +1352,7 @@ fn a_geometry_tolerance_is_measured_bounded_and_over_the_tables_geometry() -> an
 
 #[test]
 fn a_sido_lane_compares_by_the_pnus_sido_and_a_national_lane_in_one_piece() -> anyhow::Result<()> {
-    // A 시도 lane's buckets are the PNU's 시도, its first two digits.
+    // A 시도 lane's buckets are the 시도, the first two digits of its PNU or its 도로명관리번호.
     for lane in Lane::all() {
         let contract = lane.contract()?;
         let Some(rule) = &contract.land else {
@@ -1304,7 +1364,14 @@ fn a_sido_lane_compares_by_the_pnus_sido_and_a_national_lane_in_one_piece() -> a
                 .context("a comparing lane's table keeps versions")?;
         let expected = match rule.completeness {
             Completeness::Sido => {
-                assert_eq!(latest.key.first(), Some(&"pnu"), "{}", lane.id());
+                assert!(
+                    matches!(
+                        latest.key.first(),
+                        Some(&("pnu" | "road_address_management_no"))
+                    ),
+                    "{}",
+                    lane.id()
+                );
                 2
             }
             Completeness::National => 0,

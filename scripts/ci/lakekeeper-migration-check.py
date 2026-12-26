@@ -12,7 +12,8 @@ The reconciler takes a step in two ways (services/foundation-outbox-publisher/sr
 it adds the optional primitive columns the contract declares, each at its declared place (the live columns keep their
 order), it makes optional a required column the contract has optional (2026-12-11 addendum 4, Iceberg's
 makeColumnOptional), it removes an optional column the contract dropped that no partition spec or sort order reads
-(Iceberg's deleteColumn: the column's field id is never given again), and it starts the rebuild of a table whose rebuild id (config/lakekeeper-prod.contract.json
+(Iceberg's deleteColumn: the column's field id is never given again), it renames the columns reconciler.renamed names
+(renameColumn: the field id stays), and it starts the rebuild of a table whose rebuild id (config/lakekeeper-prod.contract.json
 reconciler.rebuild) changed. A change of the rule a declared table's rows pile up under (the rows written
 under one rule are not rows of another; #2204 turned an editions table into a latest-per-key one) must change the
 table's rebuild id in the same change.
@@ -142,7 +143,7 @@ def readers(root: Path, column: str) -> list[str]:
 
 def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, declared: set[str],
              migrated: set[str], held: set[str] | None = None, published: set[str] | None = None,
-             read=None) -> list[str]:
+             read=None, renamed: dict | None = None) -> list[str]:
     """What the next apply could not do: each declared table's change of columns that is not appended optional
     columns, rebuild or not, and each column it removes that something still reads (`read`, readers(): the files
     that name a column; None: every removed column is read); each change of its rows' rule without a changed rebuild id; and each rebuild of an
@@ -163,7 +164,12 @@ def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, dec
                          "with the table's data contract")
     for table in sorted(judged & base.keys() & head.keys()):
         before, after = columns(base[table]), columns(head[table])
-        if before != after and not appended(before, after, pinned(base[table])):
+        held = {column[0] for column in before}
+        renames = {old: new for old, new in (renamed or {}).get(table.removesuffix("__current"), {}).items()
+                   if new not in held}
+        before = [(renames.get(column[0], column[0]), *column[1:]) for column in before]
+        layout = {renames.get(name, name) for name in pinned(base[table])}
+        if before != after and not appended(before, after, layout):
             found.append(f"{table}: columns {before} become {after}: the reconciler only adds optional primitive "
                          "columns, makes required ones optional and removes optional ones no partition or sort field "
                          "reads, the live ones kept in their order, and a rebuild keeps the table's schema, since it "
@@ -259,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     found = refusals(base_contracts, head, base_catalog.get("reconciler", {}).get("rebuild", {}),
                      head_catalog["reconciler"].get("rebuild", {}), declared,
                      set(head_catalog.get("migrated_state", {}).get("tables", {})), held_at(args.root, base), published,
-                     lambda column: readers(args.root, column))
+                     lambda column: readers(args.root, column), head_catalog["reconciler"].get("renamed"))
     for line in found:
         print(f"lakekeeper-migration-check: {line}")
     print(f"lakekeeper-migration-check: {len(declared)} declared tables judged against {base[:9]}: "

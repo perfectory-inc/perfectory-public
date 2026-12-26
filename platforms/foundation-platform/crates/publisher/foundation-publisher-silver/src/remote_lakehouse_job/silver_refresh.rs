@@ -43,7 +43,7 @@ mod tests;
 
 use execute::Runtime;
 use lane::{ExportKind, Lane, LaneContract};
-use release::Release;
+use release::{LedgerObject, Release};
 
 /// The publisher command every lane's contract names as its export. The executable owns the
 /// command parser, so it checks that each one is a command the release can start.
@@ -375,8 +375,14 @@ async fn run_land(
     .await
     .context("cannot connect to the Bronze ledger")?;
     let measured = land::read_measured(&pool, &rule.source).await;
+    let changes = match &rule.changes_source {
+        Some(source) => land::read_measured(&pool, source).await,
+        None => Ok(Vec::new()),
+    };
     pool.close().await;
-    let (line, summary) = refresh_land(&contract, rule, &measured?, &runtime, plan, &step).await?;
+    let changes: Vec<_> = changes?.into_iter().map(|file| file.object).collect();
+    let (line, summary) =
+        refresh_land(&contract, rule, &measured?, &changes, &runtime, plan, &step).await?;
     finish(&line, plan, summary);
     Ok(())
 }
@@ -386,6 +392,7 @@ async fn refresh_land(
     contract: &LaneContract,
     rule: &land::LandRule,
     measured: &[land::MeasuredObject],
+    changes: &[LedgerObject],
     runtime: &Runtime,
     plan: bool,
     step: &LandStep,
@@ -405,10 +412,23 @@ async fn refresh_land(
     // Every complete release, oldest first, as the hub lanes' (`run_lane`): each newer than the newest the table holds
     // loads, one commit each, so a rebuilt table replays the ledger's history; an older one decides
     // `newer_release_loaded` and reads nothing.
-    let releases = land::select_all(rule, &candidates.found, sido.as_ref())?;
+    let mut releases = land::select_all(rule, &candidates.found, sido.as_ref())?;
     if let Some(newest) = releases.last() {
         for skipped in &newest.skipped_incomplete {
             println!("silver-refresh lane={lane} skipped_incomplete_release={skipped}");
+        }
+        if !changes.is_empty() {
+            let ingested = catalog
+                .load_ingested_batch_objects(contract.table)
+                .await?
+                .unwrap_or_default();
+            let owed = land::change_releases(
+                &newest.vintage,
+                changes,
+                &ingested,
+                runtime.rebuild.as_deref(),
+            );
+            releases.extend(changes_of_step(owed, step));
         }
     }
     match step {
@@ -495,6 +515,22 @@ async fn refresh_land(
             .await
         }
     }
+}
+
+/// Of the releases the daily changes could be read as (`land::change_releases`), the step's one: every day listed, the
+/// edition an export names, or the newest one exported, so a day that lands between the steps waits for the next run.
+fn changes_of_step(owed: Vec<land::LandRelease>, step: &LandStep) -> Option<land::LandRelease> {
+    let named = |release: &land::LandRelease| match step {
+        LandStep::Editions => true,
+        LandStep::Export(edition) => &release.vintage == edition,
+        LandStep::Commit(exported) => exported.contains_key(&release.vintage),
+    };
+    let at = owed.iter().rposition(named);
+    match step {
+        LandStep::Commit(_) => at.or_else(|| owed.len().checked_sub(1)),
+        LandStep::Editions | LandStep::Export(_) => at,
+    }
+    .and_then(|at| owed.into_iter().nth(at))
 }
 
 /// The editions step's line: `changed` when the table lacks an edition.
@@ -746,6 +782,7 @@ async fn refresh_run(
             work_store: None,
             unkept: &unkept,
             rebuild: runtime.rebuild.as_deref(),
+            changes: false,
         },
         &identity,
         Vec::new(),
@@ -1080,6 +1117,7 @@ async fn refresh_parts(
             work_store: Some(&work_store),
             unkept: &unkept,
             rebuild: runtime.rebuild.as_deref(),
+            changes: false,
         },
         &evidence_name,
         Vec::new(),

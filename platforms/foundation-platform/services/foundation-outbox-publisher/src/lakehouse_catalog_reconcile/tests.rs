@@ -401,6 +401,24 @@ fn the_reconciler_removes_an_optional_column_the_contract_dropped() -> anyhow::R
     Ok(())
 }
 
+/// A renamed column keeps its field id, so the sort order that reads it stands; once renamed it is left, and a name
+/// another column holds is not taken. Iceberg's `renameColumn`.
+#[test]
+fn the_reconciler_renames_a_column_under_its_field_id_once() -> anyhow::Result<()> {
+    let live = columns(&[("lot", true), ("building", true), ("value", false)])?;
+    let declared = columns(&[("lot", true), ("address", true), ("value", false)])?;
+    let renames = BTreeMap::from([("building".to_owned(), "address".to_owned())]);
+    assert!(evolved_schema(&live, &declared, 3, &[2])?.is_none());
+    let (named, names) = renamed_schema(&live, Some(&renames))?;
+    assert_eq!(names, ["address"]);
+    assert_eq!(ids(&named), [(1, "lot"), (2, "address"), (3, "value")]);
+    assert_eq!(schema_drift(&named, &declared), None);
+    assert!(renamed_schema(&named, Some(&renames))?.1.is_empty());
+    let taken = columns(&[("building", true), ("address", false)])?;
+    assert!(renamed_schema(&taken, Some(&renames))?.1.is_empty());
+    Ok(())
+}
+
 /// A required live column the contract has optional
 /// is made optional under its field id, as Iceberg's `makeColumnOptional`; the unit price's
 /// `dong_name`·`ho_name` are NULL where the source names none. Optional to required stays a

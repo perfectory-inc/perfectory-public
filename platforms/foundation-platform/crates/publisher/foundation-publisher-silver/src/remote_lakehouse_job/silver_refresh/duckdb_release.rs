@@ -121,6 +121,9 @@ pub struct Release<'a> {
     pub unkept: &'a [Unkept],
     /// The code version the release is loaded again under (`code_change::rebuild`), named in its commit's summary.
     pub rebuild: Option<&'a str>,
+    /// The rows are changes: they speak for the keys they name alone, a row marked in the table's removal column
+    /// ends its key, and a release of no row (days on which nothing changed) is recorded.
+    pub changes: bool,
 }
 
 /// What a compare append needs of the table it appends to: a lane's contract says it
@@ -344,6 +347,42 @@ fn newer_editions(
         .collect())
 }
 
+/// Both sides of a release of changes: the rows it leaves standing, and of `main` the keys it names, read once. A key
+/// it marks removed is then one `main` holds and the release does not, as in the compare of a whole release.
+fn spoken_for(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    rule: &CompareRule,
+    copied: &str,
+    main: &str,
+) -> anyhow::Result<(String, String)> {
+    let removal = crate::silver_changes::removal_column(contract)
+        .with_context(|| format!("{} marks no key removed", contract.table_name))?;
+    stage.connection().execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE spoken_for AS SELECT m.* FROM {main} m SEMI JOIN {copied} c USING ({})",
+        rule.key.join(", ")
+    ))?;
+    // A provider that changes a key it never gave is seen here: its row is new all the same, and counted.
+    let unheld: String = stage.connection().query_row(
+        &format!(
+            "SELECT coalesce(string_agg(how || '=' || keys, ' ' ORDER BY how), '-') FROM (\
+             SELECT regexp_extract(source_record_id, '#([^#]*)$', 1) AS how, count(*) AS keys \
+             FROM {copied} c ANTI JOIN {main} m USING ({}) GROUP BY how)",
+            rule.key.join(", ")
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    println!(
+        "silver-refresh {}: keys main did not hold, by the change that first names them: {unheld}",
+        contract.table_name
+    );
+    Ok((
+        format!("(SELECT * FROM {copied} WHERE {removal} IS NULL)"),
+        "spoken_for".to_owned(),
+    ))
+}
+
 /// The rows of `relation` a release that holds `value` of `column` alone speaks for.
 fn within(relation: &str, column: &str, value: &str) -> String {
     format!(
@@ -503,13 +542,17 @@ pub async fn append_release(
     let (copy, rows) = release_copy(&stage, table_contract, release, &copies)?;
     report.copy_seconds = seconds(started);
     let copied = release_relation(&copy)?;
-    report.release_rows = check_release(
-        &stage,
-        table_contract,
-        &copied,
-        release.identity,
-        release.expected_rows,
-    )?;
+    report.release_rows = if release.changes && rows == 0 {
+        0
+    } else {
+        check_release(
+            &stage,
+            table_contract,
+            &copied,
+            release.identity,
+            release.expected_rows,
+        )?
+    };
     ensure!(
         rows == report.release_rows,
         "the release copy of {table} changed after it was made"
@@ -532,6 +575,11 @@ pub async fn append_release(
         }
         _ => main,
     };
+    let (copied, main) = if release.changes {
+        spoken_for(&stage, table_contract, &rule, &copied, &main)?
+    } else {
+        (copied, main)
+    };
     // Before anything of the release is staged (the Spark load judged it before its first batch).
     if let Some(outcome) =
         check_pnu_null_share(&stage, table_contract, &copied, head.map(|_| main.as_str()))?
@@ -543,7 +591,13 @@ pub async fn append_release(
         .context("the clock names no instant")?;
     let edition = rule
         .edition_column
-        .map(|column| one_value(&stage, table_contract, &copied, column))
+        .map(|column| {
+            // Changes may leave no row standing to read it from.
+            if release.changes && column == "source_snapshot_id" {
+                return Ok(release.identity.to_owned());
+            }
+            one_value(&stage, table_contract, &copied, column)
+        })
         .transpose()?;
     // Over every row `main` holds, not only its current ones: a removal marker loaded later than
     // this run would outrank the release's rows of its key.
@@ -766,7 +820,7 @@ pub async fn append_release(
             .read_all(&read)
             .dropped_all(Reason::NEWER_EDITION_HELD, &read);
         account
-    } else if scope.is_some() {
+    } else if scope.is_some() || release.changes {
         release_account(
             stage.connection(),
             table_contract,
@@ -859,11 +913,12 @@ mod tests {
     use std::io::Write as _;
 
     use anyhow::Context as _;
+    use chrono::Utc;
     use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 
     use super::{
-        main_copy, newer_editions, one_value, release_copy, staged_name, within, Release,
-        COPY_MARKER,
+        fits, main_copy, newer_editions, one_value, release_copy, spoken_for, staged_name, within,
+        Release, COPY_MARKER,
     };
     use crate::{
         duckdb_parquet_stage::DuckDbParquetStage,
@@ -988,6 +1043,56 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn changes_are_compared_for_the_keys_they_name_and_end_the_ones_they_mark() -> anyhow::Result<()>
+    {
+        let work = tempfile::tempdir()?;
+        let stage = DuckDbParquetStage::open(work.path())?;
+        let (contract, rule) = fits("silver.juso_road_address", &["pnu".to_owned()])?;
+        let removal = crate::silver_changes::removal_column(contract).context("keeps markers")?;
+        let row = |name: &str, rows: &str| {
+            format!(
+                "CREATE TABLE {name} AS SELECT road_address_management_no, pnu, '99999' AS sigungu_code, \
+                 '9999901' AS road_code, '가상로' AS road_name, false AS underground, \
+                 CAST(1 AS INTEGER) AS building_main_no, CAST(0 AS INTEGER) AS building_sub_no, \
+                 'r' AS source_record_id, '{name}' AS source_snapshot_id, \
+                 TIMESTAMPTZ '2099-01-01 00:00:00+00' AS ingested_at_utc, {removal} \
+                 FROM (VALUES {rows}) t(road_address_management_no, pnu, {removal})"
+            )
+        };
+        stage.connection().execute_batch(&format!(
+            "{}; {};",
+            row("a_base", "('99a', 'p1', NULL), ('99b', 'p2', NULL), ('99c', 'p3', NULL), ('99d', 'p4', NULL)"),
+            row("b_changes", "('99a', 'p9', NULL), ('99b', 'p2', NULL), ('99c', '-', 'removed'), ('99x', '-', 'removed'), ('99e', 'p5', NULL)"),
+        ))?;
+        let (release, main) = spoken_for(&stage, contract, &rule, "b_changes", "a_base")?;
+        let found = compare_bucket(
+            &stage,
+            contract,
+            &rule,
+            &release,
+            &main,
+            "TRUE",
+            Stamp {
+                source_snapshot_id: "b_changes",
+                edition: Some("b_changes"),
+                run_at: Utc::now(),
+            },
+        )?;
+        // 99a moved and 99e is new; 99b says what it said, 99d is not spoken of, and 99x was never held.
+        assert_eq!((found.changed_keys, found.removed_keys), (2, 1));
+        let ended: (String, String) = stage.connection().query_row(
+            &format!(
+                "SELECT road_address_management_no, pnu FROM rc_changes WHERE {}",
+                crate::silver_changes::removed(contract)
+            ),
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(ended, ("99c".to_owned(), "p3".to_owned()));
+        Ok(())
+    }
+
     /// `main` is read once: a copy of the snapshot is made, a whole copy of the same snapshot is
     /// read again without touching `main`, and another snapshot's copy is removed.
     #[test]
@@ -1079,6 +1184,7 @@ mod tests {
             work_store: None,
             unkept: &[],
             rebuild: None,
+            changes: false,
         };
         let directory = work.join("release-copy");
         write("e1")?;

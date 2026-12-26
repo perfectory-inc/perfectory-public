@@ -7854,8 +7854,7 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "pnu",
-          "building_management_no"
+          "road_address_management_no"
         ],
         "newest_first": [
           "source_snapshot_id",
@@ -7864,7 +7863,7 @@
         "removal_column": "row_state",
         "keep_ties": false
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu, building_management_no ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY road_address_management_no ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
@@ -7875,7 +7874,7 @@
           "required": true
         },
         {
-          "name": "building_management_no",
+          "name": "road_address_management_no",
           "logical_type": "string",
           "required": true
         },
@@ -7933,19 +7932,19 @@
       "partition_spec": [],
       "sort_order": [
         "pnu",
-        "building_management_no"
+        "road_address_management_no"
       ],
       "write_distribution": "hash",
       "quality_gates": [
         "pnu_not_null",
-        "building_management_no_not_null",
+        "road_address_management_no_not_null",
         "road_name_not_null"
       ],
       "load": {
         "unit": "object",
         "column": "source_record_id",
         "object_prefix": null,
-        "object_suffix_separator": null
+        "object_suffix_separator": "#"
       },
       "current_table": "silver.juso_road_address__current"
     },
