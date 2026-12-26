@@ -247,8 +247,8 @@ pub struct Deal {
 /// What land, shops and offices, or factories sold for in one 법정동 or in those industrial complexes stand in.
 ///
 /// # Errors
-/// No kind, neither or both places asked for, no id, too many, not a code, or a zoning asked for twice (400), or the
-/// copy did not answer (503).
+/// No kind, neither or both places asked for, no id, too many, not a code, or a zoning asked for twice (400), or a
+/// copy is missing or did not answer (503).
 #[utoipa::path(
     get,
     path = "/v1/deals",
@@ -257,7 +257,7 @@ pub struct Deal {
     responses(
         (status = 200, description = "The deals of the 법정동; no `regions` when it is not known, no `years` when no deal was reported", body = DealsResponse),
         (status = 400, description = "Not a kind with one of 1 to 100 complex ids separated by commas and a 10-digit legal-dong code, or both a zone and a land_use"),
-        (status = 503, description = "The registry copy is missing or did not answer")
+        (status = 503, description = "The registry copy or the deals' files are missing or did not answer")
     )
 )]
 pub async fn deals(
@@ -278,8 +278,8 @@ pub async fn deals(
     };
     let asked = asked_for(params.complex_ids, params.legal_dong_code)?;
     let (regions, regions_partial) = asked.regions(&state).await?;
-    let found = if regions.is_empty() || state.deal_years.now().is_none() {
-        // No copy until the deals' lane has run once.
+    // A missing file refuses, as an empty answer would say no deal was reported.
+    let found = if regions.is_empty() {
         Found::default()
     } else {
         let under = regions
