@@ -20,7 +20,7 @@ import { useParams, useRouter, useSearchParams, useSelectedLayoutSegments } from
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { useDeals } from "@/lib/data/deals";
-import { useTalks } from "@/lib/data/talks";
+import { TalksHeard, useTalkNews, useTalks } from "@/lib/data/talks";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { Seen } from "@/parts/card";
@@ -42,12 +42,14 @@ export function Contact({ children }: { readonly children: ReactNode }): React.R
   const second = at.length > 0;
   const see = at[0] === "deal" || (!second && asked === "deal") ? "deal" : "talk";
   return (
-    <MapBoard>
-      <Slot covered={second}>
-        <ContactPanel see={see} on={id} />
-      </Slot>
-      {second && <Slot second>{children}</Slot>}
-    </MapBoard>
+    <TalksHeard value={useTalkNews()}>
+      <MapBoard>
+        <Slot covered={second}>
+          <ContactPanel see={see} on={id} />
+        </Slot>
+        {second && <Slot second>{children}</Slot>}
+      </MapBoard>
+    </TalksHeard>
   );
 }
 
