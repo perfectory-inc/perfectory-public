@@ -80,8 +80,6 @@ from dagster._core.event_api import PartitionKeyFilter
 from dagster._core.definitions.data_version import (DATA_VERSION_TAG, extract_data_provenance_from_entry,
                                                     extract_data_version_from_entry)
 from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
-# The smallest interval of a cron, the bound Dagster's cron freshness policy holds its lower bound to.
-from dagster._utils.schedules import get_smallest_cron_interval
 
 HERE = pathlib.Path(__file__).resolve().parent
 from foundation_dagster import alerts  # noqa: E402
@@ -370,8 +368,7 @@ def freshness_policy(lane, entry=None):
     days = collect_lane.freshness_days(lane)
     if days is not None:
         return FreshnessPolicy.time_window(fail_window=datetime.timedelta(days=days))
-    cron, timezone = collect_lane.beat(lane)
-    return FreshnessPolicy.cron(deadline_cron=cron, lower_bound_delta=get_smallest_cron_interval(cron), timezone=timezone)
+    return instigators.each_beat(lane["beat"])
 
 
 def lane_job_name(job_id):

@@ -13,7 +13,8 @@ that is not fresh:
   did not judge (its NOT_STOPPED unreported). A run of the approved plan is asked for once (approved_rebuilds.py), so
   its failure is one as soon as Dagster will not retry it;
 - an asset whose freshness state turned FAIL (every collector's `FreshnessPolicy`, by its source contract's days or its
-  beat, definitions.freshness_policy; `get_freshness_state_records`), unless the pause is why, as the console says
+  beat, lanes.freshness_policy, and what keeps the platform itself, by its beat, instigators.each_beat;
+  `get_freshness_state_records`), unless the pause is why, as the console says
   (data_status.of_the_pause); what is late still when the pause ends is one then;
 - a load behind its inputs for a day (Dagster's stale status, the UI's "Unsynced": an input's data version moved past
   the one its last materialization read, and no materialization of it followed for BEHIND_FOR; read every BEHIND_EVERY).
@@ -550,14 +551,18 @@ def failed_lanes(instance):
 def data_facts(instance, asset_graph, freshness, state, now):
     """What data_status.judge reads, from this tick's judges, by lane: the one judge_behind read (a tile bake's assets
     are not named by theirs), else the asset's op, which a lane names, or of an asset nothing runs (`source_read/<job>`)
-    its key's last part. An asset held to a rule whose name is no lane of the contract is in `unowned`."""
+    its key's last part. An asset held to a rule that no lane of the contract and no op of ours (the audit, the
+    erasure, whose alarm names the asset) makes is in `unowned`."""
     lanes = collect_lane.contract()["collect"]["lanes"]
 
-    def lane(asset):
+    def op(asset):
         key = AssetKey.from_user_string(asset.split("[")[0])
         definition = asset_graph.get(key).assets_def if asset_graph.has(key) else None
-        return state.get("behind_lanes", {}).get(asset) or (
-            definition.node_def.name if definition is not None and definition.is_executable else key.path[-1])
+        return definition.node_def.name if definition is not None and definition.is_executable else None
+
+    def lane(asset):
+        return state.get("behind_lanes", {}).get(asset) or op(asset) or AssetKey.from_user_string(
+            asset.split("[")[0]).path[-1]
 
     behind, unread = {}, set()
     for asset, since in state.get("behind", {}).items():
@@ -580,7 +585,7 @@ def data_facts(instance, asset_graph, freshness, state, now):
             held[bakes[record.asset_entry.asset_key]] = str(metadata[by_pnu_rollback.ROLLED_BACK].value)
     return {"failed": state["failed"], "held": held, "check_failed": state["check_failed"], "named": state["named_by"],
             "unowned": {asset for asset in {*state.get("behind", {}), *(key.to_user_string() for key in freshness)}
-                        if lane(asset) not in lanes},
+                        if lane(asset) not in lanes and op(asset) is None},
             "stale": {lane(key.to_user_string()): record.updated_at.timestamp() for key, record in freshness.items()
                       if record.freshness_state.value == "FAIL"},
             "behind": behind, "unread": unread,

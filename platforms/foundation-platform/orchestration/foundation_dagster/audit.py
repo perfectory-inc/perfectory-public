@@ -336,6 +336,7 @@ def definitions(platform=None):
     import_key, digest_key = AssetKey(["audit", "import"]), AssetKey(["audit", "digest"])
 
     @asset(key=import_key, group_name=KIND, kinds={"postgres"},
+           freshness_policy=instigators.each_beat(audit["import"]["beat"]),
            automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(audit["import"]["beat"])),
            check_specs=[AssetCheckSpec(STAFF_ACCESS, asset=import_key, description=(
                "What staff saw since the last run is in order (contract audit.staff_access)."))],
@@ -367,6 +368,7 @@ def definitions(platform=None):
                                             metadata={**looked, "findings": "; ".join(findings)})])
 
     @asset(key=digest_key, group_name=KIND, kinds={"postgres"},
+           freshness_policy=instigators.each_beat(audit["digest"]["beat"]),
            automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(audit["digest"]["beat"])),
            description="The hourly digest of the audit chain, witnessed in Rekor with the KMS key.")
     def audit_digest(context):

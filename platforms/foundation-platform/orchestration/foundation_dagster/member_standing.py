@@ -125,6 +125,7 @@ def definitions(platform=None):
     beat = AutomationCondition.cron_tick_passed(*collect_lane.cron_of(standing["beat"])).with_label("beat")
 
     @asset(key=key, group_name=KIND, kinds={"postgres"}, deps=[lanes.asset_key(standing["after"])],
+           freshness_policy=instigators.each_beat(standing["beat"]),
            automation_condition=lanes.inputs_changed(lanes.INPUTS_CHANGED | beat),
            description="Each membership the broker roster and the tax office no longer bear out, ended; each "
                        "business's standing kept when it changed.")

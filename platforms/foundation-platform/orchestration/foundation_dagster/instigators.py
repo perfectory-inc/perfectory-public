@@ -13,7 +13,11 @@ selection). Its definition says which of two it is by the function it calls:
 
 An alarm, an observer or a sweep starts no run and stays RUNNING."""
 
-from dagster import DefaultSensorStatus
+from dagster import DefaultSensorStatus, FreshnessPolicy
+# The smallest interval of a cron, the bound Dagster's cron freshness policy holds its lower bound to.
+from dagster._utils.schedules import get_smallest_cron_interval
+
+from foundation_dagster import collect_lane
 
 
 def default_status(platform, status=DefaultSensorStatus):
@@ -35,3 +39,10 @@ def lane_status(platform, lane):
 def rebuilds_status(platform):
     """The approved rebuilds' sensor: RUNNING unless the contract pauses what starts runs."""
     return DefaultSensorStatus.STOPPED if platform["dagster"]["automation"]["paused"] else DefaultSensorStatus.RUNNING
+
+
+def each_beat(declared):
+    """The freshness of what runs at a beat: the run of each beat has materialized by the next one, or the asset turns
+    FAIL and alerts.py tells it, whatever kept the run away. A run that never starts fails nothing."""
+    cron, timezone = collect_lane.cron_of(declared)
+    return FreshnessPolicy.cron(deadline_cron=cron, lower_bound_delta=get_smallest_cron_interval(cron), timezone=timezone)

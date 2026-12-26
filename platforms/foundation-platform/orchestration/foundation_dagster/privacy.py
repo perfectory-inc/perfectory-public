@@ -395,6 +395,7 @@ def definitions(platform=None, terms=None):
     key = AssetKey(["privacy", "erasure"])
 
     @asset(key=key, group_name=KIND, kinds={"postgres", "s3"},
+           freshness_policy=instigators.each_beat(platform["privacy"]["erase"]["beat"]),
            # A person's order alone fills these (run_config); the cron's run gives none.
            config_schema={"erase_now": Field([str], default_value=[]), "ordered_by": Field(str, default_value=""),
                           "reason": Field(str, default_value="")},
