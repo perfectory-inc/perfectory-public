@@ -7499,16 +7499,6 @@
           "required": false
         },
         {
-          "name": "residence_kind_code",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "residence_kind_name",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "state_agency_kind_code",
           "logical_type": "string",
           "required": false

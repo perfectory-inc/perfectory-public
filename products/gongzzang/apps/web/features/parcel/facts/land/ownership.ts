@@ -4,7 +4,7 @@ import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelOwnershipByPnuSchema as Generated } from "./ownership.generated";
 
 // A parcel's owners are their own by-PNU document on the parcel edge (`parcel-ownership` lane),
-// built from the 토지소유 file (VWorld AL_D161): the parcel's own co-owners and, for a collective
+// built from the 토지소유 file (VWorld AL_D401): the parcel's own co-owners and, for a collective
 // building on it, only how many unit owners of each 소유구분. The file names no person; the panel
 // shows the provider's words as they are. The document's shape is the schema registry's, narrowed
 // to what the panel reads; this file only extends it.
