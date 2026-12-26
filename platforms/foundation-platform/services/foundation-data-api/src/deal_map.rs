@@ -19,7 +19,8 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     deals::{
-        area_price, as_of, days, named, price_of, priced, AreaPrice, DealKind, PriceBasis, SoldPart,
+        area_price, as_of, days, named, price_of, priced, AreaPrice, DealKind, PriceBasis,
+        SoldPart, ZoneGroup,
     },
     places::with,
     regions::Level,
@@ -79,8 +80,11 @@ pub struct RegionDeals {
     pub lon: Option<f64>,
     /// How many deals, with or without a known parcel.
     pub deal_count: i64,
-    /// What sold whole, over its land.
+    /// What sold whole, over its land; of land, the deals of `zone` alone.
     pub whole_price: AreaPrice,
+    /// The zoning `whole_price` is of: the one with the most of them, for land of two zonings has no price in common. None
+    /// but for land, and when no deal names a zoning.
+    pub zone: Option<ZoneGroup>,
     /// What sold by the unit, over the unit's own area.
     pub unit_price: AreaPrice,
     /// How many of them `/v1/deals/cells` has on a parcel.
@@ -178,16 +182,28 @@ fn by_region(
         "LEFT JOIN {moves} m ON m.code = d.legal_dong_code AND m.status = '{moved_status}' \
          WHERE d.deal_date BETWEEN DATE '{from}' AND DATE '{to}'"
     );
+    let zone = match kind {
+        DealKind::Land => ZoneGroup::sql(),
+        DealKind::Commercial | DealKind::Factory => "NULL".to_owned(),
+    };
     answer.regions = connection
         .prepare(&format!(
-            "WITH sold(code, deals, whole, whole_price, units, unit_price) AS (SELECT {code}, count(*), {}, {} FROM (SELECT *, {} FROM {deals}) d {of_year} GROUP BY 1), \
+            "WITH of_year AS (SELECT {code} AS code, {zone} AS zone, sold, price_10k_krw_per_m2 \
+                              FROM (SELECT *, {} FROM {deals}) d {of_year}), \
+                  sold(code, deals, units, unit_price) AS (SELECT code, count(*), {} FROM of_year GROUP BY 1), \
+                  whole(code, zone, deals, price) AS ( \
+                    SELECT code, zone, {} FROM of_year WHERE zone IS DISTINCT FROM {} GROUP BY 1, 2), \
+                  most AS (SELECT * FROM whole WHERE deals > 0 \
+                           QUALIFY row_number() OVER (PARTITION BY code ORDER BY deals DESC, zone) = 1), \
                   placed AS (SELECT {code} AS code, count(*) AS deals FROM {mapped} d {of_year} AND d.kind = '{deals}' GROUP BY 1) \
-             SELECT s.code, r.name, r.lat, r.lon, s.deals, s.whole, s.whole_price, s.units, s.unit_price, coalesce(p.deals, 0) \
+             SELECT s.code, r.name, r.lat, r.lon, s.deals, coalesce(w.deals, 0), w.price, w.zone, s.units, s.unit_price, \
+                    coalesce(p.deals, 0) \
              FROM sold s JOIN {regions} r ON r.code = rpad(s.code, 10, '0') LEFT JOIN placed p ON p.code = s.code \
-             ORDER BY s.code",
-            price_of("whole"),
+             LEFT JOIN most w ON w.code = s.code ORDER BY s.code",
+            priced(&format!("'{deals}' = 'land'")),
             price_of("unit"),
-            priced(&format!("'{deals}' = 'land'"))
+            price_of("whole"),
+            ZoneGroup::Other.place()
         ))?
         .query_map([], |row| {
             Ok(RegionDeals {
@@ -197,8 +213,9 @@ fn by_region(
                 lon: row.get(3)?,
                 deal_count: row.get(4)?,
                 whole_price: area_price(row, 5, PriceBasis::Land)?,
-                unit_price: area_price(row, 7, PriceBasis::Building)?,
-                placed_deal_count: row.get(9)?,
+                zone: row.get::<_, Option<usize>>(7)?.map(ZoneGroup::at),
+                unit_price: area_price(row, 8, PriceBasis::Building)?,
+                placed_deal_count: row.get(10)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -321,4 +338,63 @@ fn cell(
         answer.left_out_deal_count = (row.get::<_, i64>(9)? - most).max(0);
     }
     Ok(answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two 동 of land: in one 녹지 sold more than 공업, in the other as much, and a deal without a zoning in both.
+    #[test]
+    fn land_is_priced_of_the_one_zoning_that_sold_most() -> anyhow::Result<()> {
+        let connection = duckdb::Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE land AS \
+               SELECT code AS legal_dong_code, DATE '2099-06-01' AS deal_date, (10 * price)::BIGINT AS deal_amount_10k_krw, \
+                      10::DOUBLE AS land_area_m2, NULL::DOUBLE AS building_area_m2, NULL::VARCHAR AS building_type, \
+                      zone::VARCHAR AS land_use, share::VARCHAR AS share_dealing_type \
+               FROM (VALUES ('9999910100', '자연녹지지역', 3, NULL, 6), ('9999910100', '일반공업지역', 90, NULL, 5), \
+                            ('9999910100', '일반공업지역', 90, '지분', 9), ('9999910100', NULL, 500, NULL, 9), \
+                            ('9999920100', '자연녹지지역', 3, NULL, 5), ('9999920100', '준공업지역', 90, NULL, 5), \
+                            ('9999930100', NULL, 500, NULL, 5)) \
+                    AS t(code, zone, price, share, times), range(times); \
+             CREATE TABLE mapped (kind VARCHAR, legal_dong_code VARCHAR, deal_date DATE); \
+             CREATE TABLE moves (code VARCHAR, current_code VARCHAR, status VARCHAR); \
+             CREATE TABLE regions AS SELECT code, code AS name, NULL::DOUBLE AS lat, NULL::DOUBLE AS lon \
+               FROM (VALUES ('9999910100'), ('9999920100'), ('9999930100')) AS t(code);",
+        )?;
+        let tables = RegionTables {
+            deals: "land",
+            mapped: "mapped",
+            regions: "regions",
+            moves: "moves",
+            moved_status: "current",
+        };
+        // 2099-06-30.
+        let answer = by_region(
+            &connection,
+            &tables,
+            (DealKind::Land, DealRegionLevel::LegalDong),
+            47_297,
+        )?;
+        let found: Vec<_> = answer
+            .regions
+            .iter()
+            .map(|region| {
+                let price = &region.whole_price;
+                let median = price.median_10k_krw_per_m2;
+                (region.deal_count, region.zone, price.deal_count, median)
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (29, Some(ZoneGroup::Green), 6, Some(3.0)),
+                (10, Some(ZoneGroup::Industrial), 5, Some(90.0)),
+                (5, None, 0, None),
+            ],
+            "every deal counts, and as many of two zonings are the first by their order"
+        );
+        Ok(())
+    }
 }

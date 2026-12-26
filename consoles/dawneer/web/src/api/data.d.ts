@@ -822,8 +822,9 @@ export interface components {
             placed_deal_count: number;
             /** @description What sold by the unit, over the unit's own area. */
             unit_price: components["schemas"]["AreaPrice"];
-            /** @description What sold whole, over its land. */
+            /** @description What sold whole, over its land; of land, the deals of `zone` alone. */
             whole_price: components["schemas"]["AreaPrice"];
+            zone?: null | components["schemas"]["ZoneGroup"];
         };
         /** @description The regions asked for by code. */
         RegionLookupResponse: {

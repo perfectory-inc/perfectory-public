@@ -251,8 +251,17 @@ impl ZoneGroup {
         (Self::Commercial, &["상업"]),
     ];
 
+    /// The group whose [`Self::place`] is `place`.
+    #[must_use]
+    pub fn at(place: usize) -> Self {
+        Self::WORDS
+            .get(place)
+            .map_or(Self::Other, |(zone, _)| *zone)
+    }
+
     /// Its place in [`Self::WORDS`]; past the last for [`Self::Other`].
-    fn place(self) -> usize {
+    #[must_use]
+    pub fn place(self) -> usize {
         let mut groups = Self::WORDS.iter();
         groups
             .position(|(zone, _)| *zone == self)
@@ -578,9 +587,7 @@ fn zones_of(connection: &duckdb::Connection, today: u64) -> anyhow::Result<ZoneD
         ))?
         .query_map([&from, &to], |row| {
             Ok(ZoneGroupDeals {
-                zone: ZoneGroup::WORDS
-                    .get(row.get::<_, usize>(0)?)
-                    .map_or(ZoneGroup::Other, |(zone, _)| *zone),
+                zone: ZoneGroup::at(row.get(0)?),
                 deal_count: row.get(1)?,
                 whole_price: area_price(row, 2, PriceBasis::Land)?,
                 unit_price: area_price(row, 4, PriceBasis::Building)?,

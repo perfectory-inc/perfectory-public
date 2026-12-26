@@ -636,7 +636,7 @@ async fn the_map_has_every_regions_last_year_from_afar() -> Outcome {
         towns["regions"],
         serde_json::json!([{
             "code": "99999100", "name": "가동", "lat": null, "lon": null, "deal_count": 5,
-            "whole_price": {"basis": "land", "deal_count": 5, "median_10k_krw_per_m2": 300.0},
+            "whole_price": {"basis": "land", "deal_count": 5, "median_10k_krw_per_m2": 300.0}, "zone": null,
             "unit_price": {"basis": "building", "deal_count": 0, "median_10k_krw_per_m2": null}, "placed_deal_count": 3
         }]),
         "its 리 and the code that became it count, the masked lots too; not the deal of over a year before the newest"
