@@ -750,19 +750,18 @@ describe("답장과 찾기", () => {
 });
 
 describe("사진", () => {
-  it("신고를 다루는 화면이 나오기 전에는 고를 수 없어요", async () => {
+  it("대화의 「더 보내기」에서 골라요", async () => {
     open();
     await field();
     press("더 보내기");
-    await screen.findByRole("menuitem", { name: T.visit.title });
-    expect(screen.queryByRole("menuitem", { name: "사진" })).toBeNull();
+    expect(await screen.findByRole("menuitem", { name: "사진" })).toBeVisible();
   });
 
   it("준비가 끝나기 전에 보내도 글과 사진이 함께 가고, 못 여는 파일은 빠져요", async () => {
     const onSay = vi.fn();
     show(
       <>
-        <Write onSay={onSay} photos />
+        <Write onSay={onSay} />
         <Toasts />
       </>,
     );
