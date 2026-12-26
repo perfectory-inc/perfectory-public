@@ -17,7 +17,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_shared_kernel::{content_addressed_key, MediaFormat, ObjectKeyPrefix, Sha256Hex};
+use foundation_shared_kernel::{source_key, MediaFormat, ObjectKeyPrefix, Sha256Hex};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::{json, Value};
 
@@ -160,7 +160,7 @@ fn texts(value: &Value, path: &[&str]) -> anyhow::Result<Vec<String>> {
         .collect()
 }
 
-/// Where the shared content-addressed store keeps a file: the key the collectors store it at.
+/// Where the shared content-addressed store keeps a notice's attachment: the key the collectors store it at.
 ///
 /// # Errors
 /// `sha256` is not a SHA-256 hex digest or `media_format` no format the store holds.
@@ -169,7 +169,7 @@ pub fn media_key(prefix: &str, sha256: &str, media_format: &str) -> anyhow::Resu
         Sha256Hex::parse(sha256).with_context(|| format!("not a SHA-256 digest: {sha256:?}"))?;
     let format = MediaFormat::from_extension(media_format)
         .with_context(|| format!("not a media format: {media_format:?}"))?;
-    let key = content_addressed_key(&ObjectKeyPrefix::parse(prefix)?, &hash, format)?;
+    let key = source_key(&ObjectKeyPrefix::parse(prefix)?, &hash, format)?;
     Ok(key.as_str().to_owned())
 }
 

@@ -4,7 +4,7 @@ one after that none."""
 import hashlib
 import pathlib
 
-NOTICES = pathlib.Path(__file__).parent / "objects" / "media" / "display" / "sha256"
+NOTICES = pathlib.Path(__file__).parent / "objects" / "media" / "received" / "sha256"
 AT = "2026-12-01T00:00:00Z"
 # The land-use table and the page of the industries, the table alone, and neither. Printed by LibreOffice from pages made up for this.
 AREA_AND_INDUSTRIES, AREA, NEITHER = (

@@ -647,15 +647,18 @@ mod tests {
             &"a".repeat(64),
             "hwp",
         )?;
-        assert_eq!(key, format!("media/display/sha256/{}.hwp", "a".repeat(64)));
-        // Its excerpts are stored there too.
-        for may in ["read_prefixes", "write_prefixes"] {
+        assert_eq!(key, format!("media/received/sha256/{}.hwp", "a".repeat(64)));
+        // Its excerpts are stored where the edge serves them.
+        for (may, at) in [
+            ("read_prefixes", key.as_str()),
+            ("write_prefixes", "media/display/sha256/"),
+        ] {
             assert!(lanes["complex_document_facts"][may]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(JsonValue::as_str)
-                .any(|prefix| key.starts_with(prefix)));
+                .any(|prefix| at.starts_with(prefix)));
         }
         Ok(())
     }
