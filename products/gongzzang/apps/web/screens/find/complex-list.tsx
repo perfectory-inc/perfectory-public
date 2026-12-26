@@ -29,10 +29,9 @@ const areaOf = (one: Complex) => wholeSquareMetres(one.official_area_sqm);
 /** 한 번에 그리는 단지의 수. 끝까지 굴리면 그만큼 더 그려요. */
 const STEP = 30;
 
-/** 지도에 보이는 산업단지, 넓은 것부터. 단지와 그 안의 구역이 같이 보이면 단지 하나로 세고, 지도가 없으면 전국이에요. */
+/** 지도에 보이는 산업단지, 넓은 것부터. 단지와 그 안의 구역이 같이 보이면 단지 하나로 세고, 지도에 못 그리면 전국이에요. */
 export function useComplexesInSight() {
   const seen = useMapStore((state) => state.complexes);
-  const mapless = useMapStore((state) => state.box === null);
   const read = useQuery(complexIndexQuery);
   const inSight = (complexes: readonly Complex[]) => {
     const ids = seen && new Set(seen);
@@ -42,8 +41,10 @@ export function useComplexesInSight() {
       .filter(({ parent_official_complex_code: parent }) => !parent || !codes.has(parent))
       .sort((a, b) => (areaOf(b) ?? -1) - (areaOf(a) ?? -1));
   };
-  const known = seen !== null || mapless;
-  return { read, complexes: known && read.data ? inSight(read.data.complexes) : undefined };
+  return {
+    read,
+    complexes: seen !== undefined && read.data ? inSight(read.data.complexes) : undefined,
+  };
 }
 
 /** 단지에 나온 매물의 수. 구역으로 나눠 그린 단지는 구역의 것을 더해요. 아직 모르면 null. */

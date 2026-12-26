@@ -58,7 +58,7 @@ const show = () =>
     </NextIntlClientProvider>,
   );
 
-beforeEach(() => useMapStore.setState({ box: "1,1,2,2", complexes: null }));
+beforeEach(() => useMapStore.setState({ box: "1,1,2,2", complexes: undefined }));
 
 it("lists what the map draws, widest first: the parts where only they are drawn, the whole once", async () => {
   useMapStore.setState({ complexes: ["id-900011", "id-900012"] });
@@ -74,8 +74,8 @@ it("lists what the map draws, widest first: the parts where only they are drawn,
   expect(screen.getByText("여기에는 산업단지가 없어요")).toBeTruthy();
 });
 
-it("lists every complex when there is no map", async () => {
-  useMapStore.setState({ box: null });
+it("lists every complex when the map draws none", async () => {
+  useMapStore.setState({ complexes: null });
   show();
   expect(await screen.findByText("산업단지 2곳")).toBeTruthy();
 });

@@ -48,6 +48,15 @@
   }
 }
 
+/* 칩의 줄(control-m) 바로 아래. */
+.ground__under-chips {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--space-panel-inset) + 48px);
+  right: var(--space-panel-inset);
+  left: calc(var(--covered) + var(--space-panel-inset));
+}
+
 .ground__tools {
   position: absolute;
   z-index: 1;
@@ -145,6 +154,12 @@
 
   .ground__chip-row > * {
     flex: none;
+  }
+
+  .ground__under-chips {
+    top: 112px;
+    right: 12px;
+    left: 12px;
   }
 
   .ground__tools {

@@ -23,6 +23,11 @@ export function OnGround({ children }: { children: ReactNode }): React.ReactElem
   return <div className="ground__middle">{children}</div>;
 }
 
+/** 지도를 가리지 않게 칩 줄 아래에서 말해요. */
+export function UnderChips({ children }: { children: ReactNode }): React.ReactElement {
+  return <div className="ground__under-chips">{children}</div>;
+}
+
 /** 지도 위의 칩 한 줄. 남은 자리가 좁으면 숨고, 휴대폰에서는 옆으로 밀어요. */
 export function ChipRow({
   label,

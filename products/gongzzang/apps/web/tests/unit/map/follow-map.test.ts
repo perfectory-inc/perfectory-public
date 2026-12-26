@@ -7,12 +7,21 @@ vi.mock("@/lib/listings/use-find", () => ({ changeFind: vi.fn() }));
 
 let settle = () => {};
 const at = { x: 127.123, y: 36.123 };
+/** Where the corner of the map stands in its own offsets: a map of pictures leaves it behind in a drag. */
+const corner = { x: 0, y: 0 };
+class Point {
+  constructor(
+    readonly x: number,
+    readonly y: number,
+  ) {}
+}
 beforeEach(() => {
   vi.clearAllMocks();
   useMapStore.setState({ me: null, spot: null, box: undefined });
   vi.stubGlobal("naver", {
     maps: {
-      Point: class {},
+      Point,
+      LatLng: class {},
       Event: {
         addListener: (_map: unknown, _event: string, told: () => void) => {
           settle = told;
@@ -22,10 +31,18 @@ beforeEach(() => {
     },
   });
   Object.assign(at, { x: 127.123, y: 36.123 });
+  Object.assign(corner, { x: 0, y: 0 });
   const map = {
     getCenter: () => ({ ...at }),
     getZoom: () => 15,
-    getProjection: () => ({ fromOffsetToCoord: () => ({ ...at }) }),
+    getBounds: () => ({ north: () => at.y, west: () => at.x }),
+    getProjection: () => ({
+      fromCoordToOffset: () => ({ ...corner }),
+      fromOffsetToCoord: ({ x, y }: Point) => ({
+        x: at.x + (x - corner.x) / 1000,
+        y: at.y - (y - corner.y) / 1000,
+      }),
+    }),
   } as unknown as naver.maps.Map;
   followMap(
     map,
@@ -54,4 +71,11 @@ it("asks for the listings in sight once the map rests, not before", () => {
   expect(useMapStore.getState().box).toBeUndefined();
   settle();
   expect(useMapStore.getState().box).toBe("127.1230,36.1230,127.1230,36.1230");
+});
+
+it("counts from the corner the map shows, wherever a drag left its offsets", () => {
+  Object.assign(at, { x: 127.1235 });
+  Object.assign(corner, { x: 160, y: 40 });
+  settle();
+  expect(useMapStore.getState().box).toBe("127.1235,36.1230,127.1235,36.1230");
 });

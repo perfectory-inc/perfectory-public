@@ -1,14 +1,14 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { Button, Result, useNarrow } from "@perfectory/ui";
+import { Alert, Button, Result, useNarrow } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useState } from "react";
 import { useFind } from "@/lib/listings/use-find";
 import { inSight } from "@/lib/map/bring-to-sight";
 import { useListingMap } from "@/lib/map/use-listing-map";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
-import { Ground, OnGround } from "@/parts/ground";
+import { Ground, OnGround, UnderChips } from "@/parts/ground";
 import { useMapStore } from "@/stores/map";
 import { MapTools } from "./map-tools";
 
@@ -59,7 +59,12 @@ function OneMap({
     <Ground map={container} left={left}>
       {children}
       {drawn && <MapTools {...drawn} />}
-      {failed && (
+      {failed === "map_raster_fallback" && (
+        <UnderChips>
+          <Alert title={t("weak")}>{t(narrow ? "weakWhatPhone" : "weakWhat")}</Alert>
+        </UnderChips>
+      )}
+      {failed && failed !== "map_raster_fallback" && (
         <OnGround>
           <Result
             failed
