@@ -144,6 +144,7 @@ customProperties:
       - "silver.court_auction_survey_tenant"
       - "silver.legal_dong_code_change"
       - "silver.legal_dong_code_current"
+      - "silver.media_paper_check"
       - "silver.parcel_lineage"
       - "silver.parcel_lineage_run"
   - property: "currentRowsSql"

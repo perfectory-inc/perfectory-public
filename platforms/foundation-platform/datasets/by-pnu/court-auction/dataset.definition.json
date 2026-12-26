@@ -43,6 +43,7 @@
         "silver-court-auction-survey-tenant-to-gold-parcel-court-auction",
         "silver-court-auction-appraisal-to-gold-parcel-court-auction",
         "silver-court-auction-appraisal-report-to-gold-parcel-court-auction",
+        "silver-media-paper-check-to-gold-parcel-court-auction",
         "silver-court-auction-case-filing-to-gold-parcel-court-auction",
         "silver-court-auction-case-delivery-to-gold-parcel-court-auction",
         "silver-court-auction-sale-notice-item-to-gold-parcel-court-auction",
@@ -271,6 +272,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
       "description": "그 회차의 저장된 감정평가서."
+    },
+    {
+      "from": "silver-media-paper-check",
+      "to": "gold-parcel-court-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
+      ],
+      "description": "감정평가서의 검사 결과: 열어도 되는 것만 부른다."
     },
     {
       "from": "silver-court-auction-case-filing",

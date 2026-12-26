@@ -83,6 +83,7 @@ fn setup(connection: &Connection) -> anyhow::Result<()> {
         SALE_RESULT_SOURCE.as_str(),
         PHOTO_SOURCE.as_str(),
         CODE_SOURCE.as_str(),
+        PAPER_CHECK_SOURCE.as_str(),
     ]
     .into_iter()
     .chain(DOCUMENTS.iter().map(|(table, _)| *table))

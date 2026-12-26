@@ -63,6 +63,9 @@ pub const ANNOUNCEMENT_RESULT_SOURCE: lakehouse_domain::TableName =
 /// Their detail.
 pub const ANNOUNCEMENT_DETAIL_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_ONBID_ANNOUNCEMENT_DETAIL.table_name;
+/// The verdict on each paper: a document names the file of a [`SHOWN`] one only.
+pub const PAPER_CHECK_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_MEDIA_PAPER_CHECK.table_name;
 /// The parcel lineage a round on a retired PNU is carried by.
 pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
 /// The lineage's run markers, read with it (`current_lineage`).
@@ -112,6 +115,16 @@ const KEY: [&str; 2] = ["cltr_mng_no", "pbct_cdtn_no"];
 const ANNOUNCEMENT_KEY: [&str; 2] = ["onbid_pbanc_no", "pbct_no"];
 /// The stored-file facts a media list's element carries in our keys.
 const STORED_FILE: [&str; 3] = ["sha256", "media_format", "size_bytes"];
+/// Those a paper that is not shown leaves out; its format stays, for a row without one never had a file.
+const NAMES_THE_FILE: [&str; 2] = ["sha256", "size_bytes"];
+
+/// The outcome of a paper whose file a document names; any other, or no verdict yet, leaves its name.
+const SHOWN: &str = "shown";
+/// The tables whose rows hold a list of papers, as (the rows, the list's text).
+const PAPER_LISTS: [(&str, &str); 2] = [
+    ("detail_rows", "apsl_evl_clg_list_json"),
+    ("announcement_detail_rows", "atch_file_list_json"),
+];
 
 /// The kind's spool: one row per served round and PNU, with its rendered parts.
 const ENTRIES: &str = "entries";
@@ -229,6 +242,11 @@ fn is_list(field: &Value) -> bool {
     }
 }
 
+/// The list `text` holds, an object read as a list of one.
+fn list_text(text: &str) -> String {
+    format!("CASE WHEN starts_with(trim({text}), '{{') THEN '[' || {text} || ']' ELSE {text} END")
+}
+
 /// The list a `*_json` text holds (`alias.<name>_json`), in the document's keys: parsed by the
 /// provider's keys, each value as text (the provider writes some numbers as text), an object the
 /// provider's V2 made an array of 0..1 (공매재산명세) read as that array.
@@ -236,11 +254,10 @@ fn is_list(field: &Value) -> bool {
 /// No text is the empty list: the provider sends `[]` for a list with no entry and Silver keeps
 /// no text for it, and the registry's schema says a list is an array (2026-11-22: every document
 /// of the takeover verdict's 시도, 863 of 863, was refused for a null list).
+///
+/// A list that names stored files names the shown ones of its row ([`keep_shown_papers`]).
 fn parsed_list(alias: &str, name: &str, keys: &[String]) -> String {
-    let text = format!("{alias}.{name}_json");
-    let wrapped = format!(
-        "CASE WHEN starts_with(trim({text}), '{{') THEN '[' || {text} || ']' ELSE {text} END"
-    );
+    let wrapped = list_text(&format!("{alias}.{name}_json"));
     let structure = format!(
         "[{{{}}}]",
         keys.iter()
@@ -250,7 +267,14 @@ fn parsed_list(alias: &str, name: &str, keys: &[String]) -> String {
     );
     let element = keys
         .iter()
-        .map(|key| format!("'{key}': e.\"{}\"", provider_key(key)))
+        .map(|key| {
+            let value = format!("e.\"{}\"", provider_key(key));
+            if NAMES_THE_FILE.contains(&key.as_str()) {
+                format!("'{key}': CASE WHEN list_contains({alias}.shown_papers, e.\"sha256\") THEN {value} END")
+            } else {
+                format!("'{key}': {value}")
+            }
+        })
         .collect::<Vec<_>>()
         .join(", ");
     format!("coalesce(list_transform(from_json({wrapped}, '{structure}'), lambda e: {{{element}}}), [])")
@@ -319,6 +343,25 @@ fn original_kinds() -> anyhow::Result<Vec<(String, String)>> {
     Ok(kinds)
 }
 
+/// The media kinds of the lists the source contract calls papers.
+fn paper_kinds() -> anyhow::Result<Vec<String>> {
+    let contract: Value = serde_json::from_str(SOURCE_CONTRACT)?;
+    let fields = &contract["media"]["fields"];
+    fields["papers"]
+        .as_array()
+        .context("the source contract names no papers")?
+        .iter()
+        .map(|field| {
+            let kind = field
+                .as_str()
+                .and_then(|field| fields["list"][field].as_str());
+            Ok(kind
+                .with_context(|| format!("no media list {field}"))?
+                .to_owned())
+        })
+        .collect()
+}
+
 fn quoted_list(values: &[&str]) -> String {
     values
         .iter()
@@ -359,6 +402,50 @@ pub(crate) fn load_current(
         );
     }
     Ok(elapsed(at))
+}
+
+/// The papers whose file a document may name into the temporary table `shown_papers`.
+pub(crate) fn load_shown_papers(
+    connection: &Connection,
+    source: &Source<'_>,
+) -> anyhow::Result<u64> {
+    let millis = load_current(
+        connection,
+        source,
+        PAPER_CHECK_SOURCE.as_str(),
+        "paper_check_rows",
+    )?;
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE shown_papers AS \
+           SELECT sha256 FROM paper_check_rows WHERE outcome = '{SHOWN}';"
+    ))?;
+    Ok(millis)
+}
+
+/// Leave the session's rows naming the shown papers only: a paper among the media, a PDF of any kind included, is
+/// a row and leaves with it (the registry's photo always has a file), a list keeps its entry and gets the files it may name
+/// beside it (`shown_papers`, which [`parsed_list`] reads: `DuckDB` takes no subquery inside a lambda).
+fn keep_shown_papers(connection: &Connection) -> anyhow::Result<()> {
+    let kinds = paper_kinds()?;
+    let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
+    connection.execute_batch(&format!(
+        "DELETE FROM photo_rows WHERE (media_format = 'pdf' OR media_kind IN ({})) \
+           AND sha256 NOT IN (SELECT sha256 FROM shown_papers);",
+        quoted_list(&kinds)
+    ))?;
+    for (rows, text) in PAPER_LISTS {
+        connection.execute_batch(&format!(
+            "ALTER TABLE {rows} ADD COLUMN shown_papers VARCHAR[]; \
+             UPDATE {rows} SET shown_papers = named.papers FROM ( \
+               SELECT paper_row, list(sha256) AS papers FROM ( \
+                 SELECT rowid AS paper_row, \
+                   unnest(from_json({list}, '[{{\"sha256\":\"VARCHAR\"}}]')).sha256 AS sha256 FROM {rows}) \
+               SEMI JOIN shown_papers USING (sha256) GROUP BY paper_row) named \
+             WHERE {rows}.rowid = named.paper_row;",
+            list = list_text(text)
+        ))?;
+    }
+    Ok(())
 }
 
 /// The round's entry as a struct expression over `s` (a servable placed round with `photos`).
@@ -634,6 +721,7 @@ impl KindVersionsStage for PublicAuctionKind {
             ANNOUNCEMENT_RESULT_SOURCE.as_str(),
             ANNOUNCEMENT_DETAIL_SOURCE.as_str(),
             PHOTO_SOURCE.as_str(),
+            PAPER_CHECK_SOURCE.as_str(),
             LINEAGE_SOURCE.as_str(),
             LINEAGE_RUN_SOURCE.as_str(),
             BRIDGE_SOURCE.as_str(),
@@ -680,6 +768,11 @@ impl KindVersionsStage for PublicAuctionKind {
                 load_current(connection, source, table.as_str(), into)?,
             );
         }
+        read_millis.insert(
+            PAPER_CHECK_SOURCE.to_string(),
+            load_shown_papers(connection, source)?,
+        );
+        keep_shown_papers(connection)?;
         // A round without a close time is never served: no reader can tell whether it is open.
         connection.execute_batch(
             "CREATE OR REPLACE TEMP TABLE dated_rounds AS SELECT * FROM item_versions_current \
