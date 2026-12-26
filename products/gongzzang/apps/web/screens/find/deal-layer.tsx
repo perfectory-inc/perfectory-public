@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { Button } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo } from "react";
 import {
@@ -9,6 +10,7 @@ import {
   type DealWords,
   parcelSpots,
   regionSpots,
+  unplacedKinds,
 } from "@/lib/deals/on-map";
 import { useDealsOnMap } from "@/lib/deals/use-deals-on-map";
 import { coversOf } from "@/lib/map/bring-to-sight";
@@ -21,6 +23,7 @@ import {
   drawDeals,
   fillDeals,
   levelAt,
+  PARCEL_ZOOM,
   type PressedDeal,
   squaresIn,
   whenStill,
@@ -100,7 +103,7 @@ const lettersOf = ({ kind, sold, count, zone: _, ...rest }: DealWords) =>
   ].join(" ");
 
 /** 지도에 겹친 실거래 값. 켜져 있는 동안만 있어요. */
-export default function DealLayer({ map, mapbox }: DrawnMap): null {
+export default function DealLayer({ map, mapbox }: DrawnMap): React.ReactElement {
   const deals = useMapStore((state) => state.layers.deals);
   const words = useWords();
   const { stack, open } = usePanelStack();
@@ -152,7 +155,28 @@ export default function DealLayer({ map, mapbox }: DrawnMap): null {
     (mapbox as Bridge).on("click", pressed);
     return () => (mapbox as Bridge).off("click", pressed);
   }, [map, mapbox, open]);
-  return null;
+  return <FarOnly map={map} />;
+}
+
+/** 가까이 온 지도에 켠 것이 하나도 없는 까닭. 말없이 비면 거래가 없는 곳으로 읽혀요. */
+export function FarOnly({ map }: Pick<DrawnMap, "map">): React.ReactElement | null {
+  const t = useTranslations("find.layers");
+  const kindOf = useTranslations("find.townDeals.kinds");
+  const near = useMapStore((state) => state.dealsSeen?.level === "parcel");
+  const { kinds } = useMapStore((state) => state.layers.deals);
+  const unplaced = unplacedKinds(useDealsOnMap().regions);
+  const [only] = kinds;
+  if (!near || !only || kinds.length > 1 || !unplaced.includes(only)) return null;
+  return (
+    <Button
+      size="s"
+      color="neutral"
+      variant="weak"
+      onPress={() => map.morph(map.getCenter(), PARCEL_ZOOM - 1)}
+    >
+      {t("farOnly", { kind: kindOf(only) })}
+    </Button>
+  );
 }
 
 /** 글자가 오기를 기다려 적어요: 지도의 그림은 한 번 그리면 그 글자로 남아요. */

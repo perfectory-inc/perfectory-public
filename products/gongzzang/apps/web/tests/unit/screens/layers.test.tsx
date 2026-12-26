@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { useListingMap } from "@/lib/map/use-listing-map";
 import type { DealRegions } from "@/lib/search/data-api";
+import { FarOnly } from "@/screens/find/deal-layer";
 import { Layers, LayersOn } from "@/screens/find/layers";
 import ListingMap from "@/screens/find/listing-map";
 import TownPanel from "@/screens/find/town-panel";
@@ -119,11 +120,32 @@ it("says which deals the map does not show: a kind with no parcel yet, and the o
   show(both);
   press("레이어 고르기, 지도에 겹쳐 보기");
   expect(
-    await screen.findByText("땅마다의 토지 거래는 준비 중이에요. 동마다의 값은 볼 수 있어요."),
+    await screen.findByText(
+      "토지 거래는 지번이 가려져 있어 땅마다 볼 수 없어요. 동마다의 값은 볼 수 있어요.",
+    ),
   ).toBeVisible();
   expect(
     await screen.findByText("여기는 거래가 많아 오래된 1,200건은 지도에 나오지 않아요."),
   ).toBeVisible();
+});
+
+it("says why a map come near is empty of land deals, and goes back to where they are", async () => {
+  marked = 0;
+  const map = { getCenter: () => "here", morph: vi.fn() };
+  const on = (kinds: readonly ("factory" | "land")[]) =>
+    useMapStore.setState({
+      layers: { deals: { kinds, per: "total", since: "all" }, zones: [] },
+      dealsSeen: { level: "parcel", squares: ["13977/6426"] },
+    });
+  on(["land"]);
+  show(<FarOnly map={map as unknown as naver.maps.Map} />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "토지 값은 동마다 있어요 · 멀리 보기" }),
+  );
+  expect(map.morph).toHaveBeenCalledWith("here", 13);
+  // Another kind's own prices may stand there.
+  on(["factory", "land"]);
+  await waitFor(() => expect(screen.queryByRole("button")).toBeNull());
 });
 
 it("says the deals could not be read, and asks again", async () => {
