@@ -293,17 +293,28 @@ export function TownDealsOf({
                 <Recent key={`${kind} ${zone} ${placeOf(data)} list`} of={data} />
               </>
             ) : (
-              <Text as="p" typography="body-small" color="tertiary">
-                {data?.inside || data?.regions.length
-                  ? t("none", { kind, place: placeOf(data) })
-                  : t("unknown", { of })}
-              </Text>
+              <Stack gap="4">
+                <Text as="p" typography="body-small" color="tertiary">
+                  {data?.inside || data?.regions.length
+                    ? t("none", { kind, place: placeOf(data) })
+                    : t("unknown", { of })}
+                </Text>
+                {data && <Through of={data} />}
+              </Stack>
             )}
           </>
         )}
       </Stack>
     </PanelSection>
   );
+}
+
+/** 거래가 끊긴 것인지 자료가 거기까지인 것인지 알 수 있게, 어느 날까지의 자료인지. */
+function Through({ of: { as_of } }: { readonly of: TownDeals }) {
+  const t = useTranslations("find.townDeals");
+  if (!as_of) return null;
+  const [, month = 0, day = 0] = as_of.split("-").map(Number);
+  return <Quiet>{t("through", { month, day })}</Quiet>;
 }
 
 /** 거기서 요즘 팔린 것과, 공장이나 창고면 그해 가운데 값과 얼마나 다른지. */
@@ -321,6 +332,7 @@ function Recent({ of }: { readonly of: TownDeals }) {
         <Text as="h3" typography="body" strong>
           {t("recent")}
         </Text>
+        <Through of={of} />
         {compared && <Quiet>{note("note", { place: placeOf(of) })}</Quiet>}
       </Stack>
       <Dated
