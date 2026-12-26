@@ -95,6 +95,10 @@ pub struct DealsResponse {
     pub regions_partial: bool,
     /// The zoning `years`, `deals` and `inside` are of, as asked for by `zone` or `land_use`; none when they are of every one.
     pub zone: Option<ZoneGroup>,
+    /// The day of the newest contract of this kind held, anywhere in the country: how far the figures go. A deal is
+    /// reported up to 30 days after its contract, so the last days are not whole. None with no `regions`,
+    /// or when it is over a year old.
+    pub as_of: Option<String>,
     /// By year, the oldest first; a year without a deal is left out, and the last is still going on.
     pub years: Vec<YearDeals>,
     /// The last three years by the land's zoning, whichever `zone` is asked for.
@@ -340,6 +344,7 @@ pub async fn deals(
         regions,
         regions_partial,
         zone,
+        as_of: found.as_of,
         years: found.years,
         zones: found.zones,
         deals: found.deals,
@@ -375,6 +380,7 @@ fn codes_of(
 /// What the answer says of the deals.
 #[derive(Default)]
 struct Found {
+    as_of: Option<String>,
     years: Vec<YearDeals>,
     zones: ZoneDeals,
     deals: Vec<Deal>,
@@ -425,10 +431,28 @@ fn find(
         ZoneGroup::sql()
     ))?;
     Ok(Found {
+        as_of: as_of(connection, table, today)?,
         years: years_of(connection, &of_zone)?,
         zones: zones_of(connection, today)?,
         deals: deals_of(connection, year, &of_zone)?,
     })
+}
+
+/// The day of the newest contract of `table`, to the day `today`. Not when the file was written or its rows came in: both
+/// move while no newer deal is collected. Of the last year, so a request reads one or two years' files for it.
+fn as_of(
+    connection: &duckdb::Connection,
+    table: &str,
+    today: u64,
+) -> anyhow::Result<Option<String>> {
+    Ok(connection.query_row(
+        &format!(
+            "SELECT strftime(max(deal_date), '%Y-%m-%d') FROM {table} \
+             WHERE deal_date BETWEEN DATE '1970-01-01' + {today} - 365 AND DATE '1970-01-01' + {today}"
+        ),
+        [],
+        |row| row.get(0),
+    )?)
 }
 
 /// The `asked` deals `of_zone` keeps, by year.
@@ -678,6 +702,27 @@ mod tests {
                 (vec![], vec![]),
             ]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_figures_go_as_far_as_the_newest_contract_held_of_any_dong() -> anyhow::Result<()> {
+        let connection = land(
+            "('9999910101', '2099-01-01', 1, 10, NULL, NULL), \
+             ('9999920101', '2099-06-29', 2, 10, NULL, NULL), \
+             ('9999920101', '2099-07-01', 3, 10, NULL, NULL)",
+        )?;
+        let asked = |today| -> anyhow::Result<Option<String>> {
+            let found = find(&connection, "land", &one("9999910101"), (None, None), today)?;
+            connection.execute_batch("DROP TABLE asked;")?;
+            Ok(found.as_of)
+        };
+        assert_eq!(
+            asked(TODAY)?.as_deref(),
+            Some("2099-06-29"),
+            "not a day to come"
+        );
+        assert_eq!(asked(TODAY + 400)?, None);
         Ok(())
     }
 
