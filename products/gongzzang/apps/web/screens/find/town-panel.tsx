@@ -21,7 +21,10 @@ export default function TownPanel({ id }: { readonly id: string }): React.ReactE
   const named = useTranslations("find.zones");
   // 지도에 켜 둔 종류부터 보여요.
   const [first] = useState(() => useMapStore.getState().layers.deals.kinds[0] ?? "factory");
-  const town = useTown({ dong: id }, first);
+  // 지도에 적힌 값과 같은 용도지역으로 열어요. 지도나 아래의 물음이 받아 둔 답을 볼 뿐, 따로 묻지 않아요.
+  const land = useQuery({ ...regionsQuery("land", "legal_dong"), enabled: false }).data;
+  const zone = land?.regions.find(({ code }) => code === id)?.zone;
+  const town = useTown({ dong: id }, first, { zone });
   const lastYear = useQuery(regionsQuery(town.kind, "legal_dong")).data;
   const here = lastYear?.regions.find(({ code }) => code === id);
   const middle = here && priceOfRegion(town.kind, here);
