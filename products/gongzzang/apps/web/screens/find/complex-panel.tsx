@@ -59,7 +59,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
   const lotSales = lotSalesStatusLabel(tValues, of.lot_sales_status);
   const plan = of.document_facts?.kinds.land_use_area;
   const planTab = plan && isZones(plan) ? "zones" : "plan";
-  const industries = of.document_facts?.kinds.invited_industry;
+  const industryPage = of.document_facts?.kinds.industry_page;
   const words = wordsOf(of).filter(([, said]) => said !== undefined);
   const invited = stated(of.invited_industries_raw);
   const ids = [id, ...(of.part_complex_ids ?? [])];
@@ -68,7 +68,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
     "about" as const,
     "trades" as const,
     plan && ("plan" as const),
-    !!(invited || industries?.facts.length) && ("industries" as const),
+    !!(invited || industryPage) && ("industries" as const),
   ].filter((tab) => typeof tab === "string");
   return (
     <Panel
@@ -130,7 +130,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
           <Plan of={plan} />
         </PanelSection>
       )}
-      <Industries of={industries} invited={invited} />
+      <Industries page={industryPage} invited={invited} />
     </Panel>
   );
 }
@@ -170,39 +170,30 @@ function Facts({
   );
 }
 
-/** 고시문에서 읽은 업종과, 장부에 적힌 업종. */
+/** 업종이 적힌 고시의 쪽과, 장부에 적힌 업종. 고시의 업종을 옮겨 적지는 않아요: 하나만 빠져도 안 되는 업종으로 읽혀요. */
 function Industries({
-  of,
+  page,
   invited,
 }: {
-  readonly of: Kinds["invited_industry"];
+  readonly page: Kinds["industry_page"];
   readonly invited: string | undefined;
 }) {
   const t = useTranslations("find.complex");
-  const read = of?.facts.length ? of : null;
-  if (!invited && !read) return null;
+  if (!invited && !page) return null;
   return (
-    <PanelSection
-      id="industries"
-      title={t("tab.industries")}
-      side={read && <FromNotice of={read} />}
-    >
-      <Stack gap="16">
-        {read && (
-          <Stack row gap="8" wrap>
-            {read.facts.map(({ value }) => (
-              <Badge key={value.ksic_division}>
-                {t("industry", { name: value.ksic_name, code: value.ksic_division })}
-              </Badge>
-            ))}
-          </Stack>
-        )}
-        {read && <Original of={read} />}
+    <PanelSection id="industries" title={t("tab.industries")}>
+      <Stack gap="16" align="start">
         {invited && (
           <Text as="p" typography="body-small" lines>
             {invited}
           </Text>
         )}
+        {page && (
+          <Text as="p" typography="body-small">
+            {t("industriesInNotice")}
+          </Text>
+        )}
+        {page && <Original of={{ source: page.source, facts: [page] }} />}
         <Text as="p" typography="caption" color="tertiary">
           {t("askAgency")}
         </Text>
@@ -261,7 +252,7 @@ function FromNotice({ of }: { readonly of: Notice }) {
   return <Badge>{t(of.facts.length > 0 ? "extracted" : "unread")}</Badge>;
 }
 
-/** 값을 읽은 고시와 쪽. PDF 는 그 쪽에서 열려요. */
+/** 값이 적힌 고시와 쪽. PDF 는 그 쪽에서 열려요. */
 function Original({ of: { source, facts } }: { readonly of: Notice }) {
   const t = useTranslations("find.complex.notice");
   const pages = [...new Set(facts.map((fact) => fact.page_number))].sort((a, b) => a - b);
