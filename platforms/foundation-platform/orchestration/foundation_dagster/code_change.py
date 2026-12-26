@@ -17,6 +17,8 @@ REBUILD_ENV = collect_lane.env_name("REBUILD_CODE_VERSION")
 NOT_REBUILT = "not_rebuilt"
 # The summary field a command names the version in when it read it and the version owed nothing to write.
 REBUILT_UNDER = "rebuilt_under"
+# The summary field a commit names the edition in that it stopped before, for want of its export (silver_refresh.rs).
+WAITS_FOR_EXPORT = "waits_for_export"
 # What a command reports when it wrote nothing: under a rebuild, the version was not read.
 UNWRITTEN = ("unchanged", "skipped")
 
@@ -67,11 +69,23 @@ def environment(lane, versions):
     return {REBUILD_ENV: version} if version else {}
 
 
+def refuse_unrebuilt(context, job_id, lane, approved, versions, why):
+    """Ends an approved run that rebuilt nothing as a failure: the plan's next lane, and whoever launched it, would
+    take its success for rows the new code built (`why`: what the command said instead). A run of a day's inputs waits
+    in peace, for its lane rebuilds nothing (environment)."""
+    asked = environment(lane, versions).get(REBUILD_ENV)
+    if approved and asked:
+        raise collect_lane.deterministic_failure(
+            context, f"{job_id}: approved to rebuild under code version {asked} and did not: {why}")
+
+
 def outcome(word, extra, summary=None):
     """A run's outcome as Dagster records it: NOT_REBUILT for a command that wrote nothing although `extra` (the run's
     environment) asked it to rebuild and its `summary` does not name that version (REBUILT_UNDER: it read it, and the
-    version owed nothing to write), else what the command reported. A build told the version its tables were built
+    version owed nothing to write), or that left an edition waiting for its export (WAITS_FOR_EXPORT: edition_lane.py),
+    else what the command reported. A build told the version its tables were built
     under (collect_lane.CODE_VERSION_ENV, after a probe that changed nothing: definitions.EFFECTIVE) rebuilds nothing."""
     rebuild = extra.get(REBUILD_ENV) if collect_lane.CODE_VERSION_ENV not in extra else None
-    read = (summary or {}).get(REBUILT_UNDER) == rebuild
-    return NOT_REBUILT if rebuild and word in UNWRITTEN and not read else word
+    summary = summary or {}
+    unread = word in UNWRITTEN and summary.get(REBUILT_UNDER) != rebuild
+    return NOT_REBUILT if rebuild and (unread or summary.get(WAITS_FOR_EXPORT)) else word

@@ -96,16 +96,42 @@ class ALaneByEdition(unittest.TestCase):
         other = CONTRACT["collect"]["lanes"]["silver_refresh_building_register_units"]
         self.assertEqual(self.edition_lane.commit_environment(instance, "silver_refresh_building_register_units",
                                                               other, version), {})
+        # What the plan still asks an export of: the listed edition the older code exported.
+        self.assertEqual(self.edition_lane.unexported(instance, JOB_ID, version), ["20990301"])
+
+    def test_only_an_approved_run_lists_what_the_new_code_version_owes(self):
+        # Without the approval the step lists what is new, as every day: a held lane's editions are nobody's to export.
+        table, tags = self.tables[0], {collect_lane.APPROVED_TAG: "by hand"}
+        instance = dagster.DagsterInstance.ephemeral()
+        rebuild = self.module.edition_rebuild(JOB_ID, self.lane, CONTRACT, self.tables)
+
+        def given(run_tags):
+            return rebuild(mock.Mock(instance=instance, run=mock.Mock(tags=run_tags)))
+
+        self.assertEqual(given(tags), {}, "never settled: everything is new")
+
+        @dagster.asset(key=table, code_version="the code before")
+        def settled():
+            return dagster.MaterializeResult(metadata={"outcome": "changed"})
+
+        self.assertTrue(dagster.materialize([settled], instance=instance).success)
+        now = self.collect_lane.asset_code_version(self.lane, table)
+        self.assertEqual(given(tags), {self.module.code_change.REBUILD_ENV: now})
+        self.assertEqual(given({}), {})
+        env, _ = self.run_step(self.edition_lane.editions_key(JOB_ID), {"editions": []}, rebuild=given(tags))
+        self.assertEqual(env[self.module.code_change.REBUILD_ENV], now)
 
     def test_a_rebuild_moves_the_exports_version_and_exports_nothing_by_itself(self):
         # Owner 2026-12-17: every edition again is a national run, which a person starts with the approval.
         self.assertEqual(self.edition_lane.export_condition().get_label(), "new_or_failed_listed_again")
         tables = ["silver.land_use_plan"]
-        before = self.edition_lane.export_version(tables, {})
-        self.assertEqual(before, self.edition_lane.export_version(tables, {"silver.other": "r1"}))
-        self.assertNotEqual(before, self.edition_lane.export_version(tables, {"silver.land_use_plan": "r1"}))
+        before = self.edition_lane.export_version(tables, {}, "v1")
+        self.assertEqual(before, self.edition_lane.export_version(tables, {"silver.other": "r1"}, "v1"))
+        self.assertNotEqual(before, self.edition_lane.export_version(tables, {"silver.land_use_plan": "r1"}, "v1"))
+        # Nor is what one code version exported another's: a commit waits for the edition's export under its own.
+        self.assertNotEqual(before, self.edition_lane.export_version(tables, {}, "v2"))
 
-    def run_step(self, key, summary, partition=None, instance=None):
+    def run_step(self, key, summary, partition=None, instance=None, rebuild=None):
         """Materializes the lane's `key` with the command's report `summary`; the environment it ran with."""
         instance = instance or dagster.DagsterInstance.ephemeral()
         captured = {}
@@ -117,7 +143,7 @@ class ALaneByEdition(unittest.TestCase):
             return launch
 
         assets, _, _ = self.edition_lane.definitions(
-            JOB_ID, self.lane, CONTRACT, None, [], (None, None),
+            JOB_ID, self.lane, CONTRACT, None, [], (None, None), lambda context: rebuild or {},
             dagster.AutomationCondition.eager(), launcher, None)
         if partition is not None:
             instance.add_dynamic_partitions(f"{JOB_ID}_editions", [partition])

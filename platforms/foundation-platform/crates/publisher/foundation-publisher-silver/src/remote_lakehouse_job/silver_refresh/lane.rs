@@ -585,7 +585,21 @@ fn checked_slug(slug: &str, provider: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What stands between a lane's `handoff_prefix` and the code version that wrote the handoffs under it.
+pub(super) const CODE_VERSION_SEGMENT: &str = "/code_version=";
+
 impl LaneContract {
+    /// The contract with its handoffs under the code version that runs. A handoff lives a week in the work store, so
+    /// one another version's export left there must be another key: neither found already present nor loaded.
+    pub(in crate::remote_lakehouse_job) fn under(mut self, code_version: &str) -> Self {
+        let land = self.land.as_mut().map(|rule| &mut rule.handoff_prefix);
+        for prefix in self.handoff_prefix.iter_mut().chain(land) {
+            prefix.push_str(CODE_VERSION_SEGMENT);
+            prefix.push_str(code_version);
+        }
+        self
+    }
+
     pub(in crate::remote_lakehouse_job) fn parse(lane: Lane, text: &str) -> anyhow::Result<Self> {
         let document: Document = serde_json::from_str(text)?;
         ensure!(document.schema_version == 1, "unsupported schema_version");

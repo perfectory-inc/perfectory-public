@@ -133,6 +133,10 @@ class TheRule(unittest.TestCase):
                          "it read the version, which owed nothing to write")
         self.assertEqual(code_change.outcome("unchanged", rebuild, {code_change.REBUILT_UNDER: "v1"}),
                          code_change.NOT_REBUILT, "another version")
+        waits = {code_change.WAITS_FOR_EXPORT: "20990101"}
+        self.assertEqual(code_change.outcome(collect_lane.MATERIALIZES, rebuild, waits), code_change.NOT_REBUILT,
+                         "it committed what was exported and left an edition")
+        self.assertEqual(code_change.outcome(collect_lane.MATERIALIZES, {}, waits), collect_lane.MATERIALIZES, "a day's wait")
         effective = {**rebuild, collect_lane.CODE_VERSION_ENV: "built-under"}
         self.assertEqual(code_change.outcome("unchanged", effective), "unchanged", "told its tables' own version")
 

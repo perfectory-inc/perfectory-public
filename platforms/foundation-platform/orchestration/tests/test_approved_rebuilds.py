@@ -104,11 +104,11 @@ class EachLaneOnce(unittest.TestCase):
 
     def test_a_tile_lane_is_observed_then_baked_prefix_by_prefix_then_merged(self):
         # Coordinator 2026-12-23: the map tiles are the plan's too, so its stop counts them.
-        jobs = {name: name for name in ("t_inputs", "t_prefixes", "t_job", "t_address")}
+        jobs = tuple(SimpleNamespace(name=name) for name in ("t_inputs", "t_prefixes", "t_job"))
         upstream = dict(UPSTREAM)
         named = dict(JOBS)
-        for stage, job, waits in self.rebuilds.tile_stages({"t": jobs}, lambda lane: ["d"])["t"]:
-            named[stage], upstream[stage] = job, waits
+        for stage, job, waits in self.rebuilds.stages({"t": jobs}, lambda lane: ["d"])["t"]:
+            named[stage], upstream[stage] = job.name, waits
         self.plan = self.rebuilds.keys({"a": "v1", "b": "v2"}, upstream, set(named))
         self.assertEqual(set(self.plan), LOADS | {"t_inputs", "t_prefixes", "t"})
         asked, succeeded = [], []
@@ -121,6 +121,12 @@ class EachLaneOnce(unittest.TestCase):
             succeeded += [self.done(lane, partition) for lane, _, partition in tick]
         self.assertEqual(asked[-5:], [("d", "d_job", None), ("t_inputs", "t_inputs", None), ("t_prefixes", "t_prefixes", "11"),
                                       ("t_prefixes", "t_prefixes", "26"), ("t", "t_job", None)])
+        # A listing that found nothing to do leaves only the last stage, which waits for the listing itself.
+        for listed, stage in ((False, "t_inputs"), (True, "t")):
+            instance = Instance(*(self.done(lane) for lane in LOADS), *([self.done("t_inputs")] if listed else []))
+            left = self.rebuilds.owed(self.rebuilds.started(instance, self.plan), self.plan, {"t_prefixes": []})
+            self.assertEqual([request.run_key.split("@")[0] for request in
+                              self.rebuilds.requests(left, self.plan, upstream, named)], [stage])
 
     def test_a_plan_past_its_stop_asks_for_nothing_more_and_says_it_once(self):
         plan, sent = self.plan, []
@@ -212,6 +218,104 @@ class InTheCodeLocation(unittest.TestCase):
         self.assertEqual({(request.job_name, request.partition_key) for request in result.run_requests},
                          {(module.lane_job_name(job_id), None), ("parcel_tile_bake_prefixes", "11"),
                           ("parcel_tile_bake_prefixes", "26")})
+
+    def test_an_approved_lane_by_edition_lists_exports_and_then_commits(self):
+        module, collect_lane = collectors.load()
+        job_id = "silver_refresh_real_estate_broker_office"
+        graph = module.defs.get_repository_def().asset_graph
+        version = graph.get(dagster.AssetKey(["iceberg", "silver", "real_estate_broker_office"])).code_version
+        real = collect_lane.contract
+
+        def approving():
+            platform = real()
+            platform["checks"]["code_changed"]["approved"] = {
+                job_id: {"version": version, "approved": "owner 2099-01", "max_cost_usd": 0.1}}
+            return platform
+
+        module, collect_lane = collectors.load(contract=approving)
+        edition_lane, plan_tag = module.edition_lane, module.approved_rebuilds.PLAN_TAG
+        lane = collect_lane.contract()["collect"]["lanes"][job_id]
+        exports_at = module.export_version(job_id, lane, collect_lane.lakekeeper_declaration())
+        ask = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR)
+        instance = dagster.DagsterInstance.ephemeral()
+
+        def tick():
+            with dagster.partition_loading_context(dynamic_partitions_store=instance):
+                requests = ask.evaluate_tick(dagster.build_sensor_context(instance=instance, definitions=module.defs)).run_requests
+            for request in requests:
+                tags = {plan_tag: request.tags[plan_tag],
+                        **({"dagster/partition": request.partition_key} if request.partition_key else {})}
+                instance.add_run(dagster.DagsterRun(job_name=request.job_name, tags=tags,
+                                                    status=dagster.DagsterRunStatus.SUCCESS))
+            return [(request.job_name, request.partition_key) for request in requests if job_id in request.job_name]
+
+        def export(edition, at):
+            instance.report_runless_asset_event(dagster.AssetMaterialization(
+                asset_key=edition_lane.exports_key(job_id), partition=edition, metadata={"handoffs": ["k"]},
+                tags={edition_lane.CODE_VERSION_TAG: at}))
+
+        # Every edition was exported once, by the code before; the approved listing owes the newest alone.
+        instance.add_dynamic_partitions(f"{job_id}_editions", ["20990101", "20990201"])
+        for edition in ("20990101", "20990201"):
+            export(edition, "the code before")
+        self.assertEqual(tick(), [(f"{job_id}_editions", None)])
+        instance.report_runless_asset_event(dagster.AssetMaterialization(
+            asset_key=edition_lane.editions_key(job_id), metadata={"editions": ["20990201"]}))
+        self.assertEqual(tick(), [(f"{job_id}_exports", "20990201")])
+        export("20990201", exports_at)
+        self.assertEqual(tick(), [(f"{job_id}_job", None)])
+
+    def test_the_plan_starts_every_step_a_lane_computes_in(self):
+        # A lane's own job may hold its last step alone (2026-12-27: thirteen lanes by edition were asked to commit what
+        # no approved run had exported). A step is an asset the lane's last ones stand on that no other lane makes; it
+        # must be in a job the plan asks for, whatever new kind of step a lane gains.
+        module, collect_lane = collectors.load()
+        steps = lane_steps(module, collect_lane)
+        self.assertGreater(len(steps), 50)
+        self.assertEqual({lane: sorted(computed - asked) for lane, (asked, computed) in steps.items() if computed - asked}, {})
+        by_steps = {lane for lane, (asked, computed) in steps.items() if len({key.split("/")[-1] for key in computed}
+                                                                            & {"exports", "partitions"})}
+        platform = collect_lane.contract()["collect"]["lanes"]
+        self.assertEqual(by_steps, {lane for lane, each in platform.items() if each.get("editions") or "tiles" in each})
+
+
+def lane_steps(module, collect_lane):
+    """{load: (the assets the approved plan's jobs of it make, the assets its rows are computed in)}, of the code
+    location's own graph."""
+    seen = {}
+
+    def capture(loads, assets, platform, job_list, declaration, steps, parted):
+        seen.update(loads=loads, steps=steps)
+        return []
+
+    with mock.patch.object(module.approved_rebuilds, "sensors", capture):
+        repository = module.definitions().get_repository_def()
+    graph = repository.asset_graph
+
+    def made(job_name):
+        return set(repository.get_job(job_name).asset_layer.executable_asset_keys)
+
+    asked = {lane: [job.name] for lane, job in seen["loads"].items()}
+    asked |= {lane: [job.name for job in jobs] for lane, jobs in seen["steps"].items()}
+    owner = {}
+    for job in repository.get_all_jobs():
+        lane = job.run_tags.get(collect_lane.LANE_TAG)
+        for key in made(job.name) if lane else ():
+            owner.setdefault(key, set()).add(lane)
+    found = {}
+    for lane, jobs in asked.items():
+        computed, todo = set(), [key for key in made(jobs[-1])]
+        while todo:
+            key = todo.pop()
+            node, makers = graph.get(key), owner.get(key, set())
+            # Another lane's table (or one every tile lane writes), or a source Dagster only looks at, is an input.
+            if key in computed or makers - {lane} or not (node.is_materializable or node.is_observable and makers):
+                continue
+            computed.add(key)
+            todo.extend(graph.get(key).parent_keys)
+        found[lane] = (set().union(*map(lambda name: {key.to_user_string() for key in made(name)}, jobs)),
+                       {key.to_user_string() for key in computed})
+    return found
 
 
 if __name__ == "__main__":

@@ -37,7 +37,8 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter, pipes,
+    code_change, lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+    pipes,
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
@@ -211,6 +212,8 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
         "crosswalk": crosswalk,
     });
     println!("lineage-stewardship-summary-json {summary}");
+    // Every run judges every pair by the rules it runs, so one that ends leaves nothing new code owes.
+    let summary = code_change::settled(summary, code_change::rebuild()?.as_deref());
     let wrote = appended["steward_rows_appended"] == true
         || appended["changes_appended"] == true
         || crosswalk["appended"] == true;
@@ -380,6 +383,10 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
         pipes::outcome("waiting", Some(&summary));
         return Ok(());
     }
+    // The relation lines are judged whole, and a derivation is named by its rules and its inputs' snapshots, so a run
+    // that left no group for the next leaves nothing new code owes.
+    let settled = code_change::rebuild()?.filter(|_| derive["deferred"] == 0);
+    let summary = code_change::settled(summary, settled.as_deref());
     let wrote = derived != 0 || folded != 0 || queue_loaded || relations["appended"] == true;
     let word = if wrote { "changed" } else { "unchanged" };
     if unpaired == 0 {

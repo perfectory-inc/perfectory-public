@@ -15,8 +15,9 @@ now (january_preview.plan, the plan the preview prices):
   partition, and counts as ended when every partition has;
 - a lane whose contract names a collection to have whole first (`after_whole`) also waits until that collector's newest
   run, under the code it has now, read its source to the end (its own `collected` check);
-- a tile lane is asked for as its stages, each after the one before (tile_stages): its inputs observed, every prefix
-  baked, then the merge and the release;
+- a lane of several jobs is asked for as its stages, each after the one before (stages): a tile lane's inputs
+  observed, every prefix baked, then the merge and the release; a lane by edition's editions listed, each exported,
+  then the commit;
 - the run is the lane job's, with its run tags (role, size, the approval's time ceiling: collect_lane.run_tags), as the
   console's requests run (operator_requests.py);
 - once the plan's runs have cost contract checks.code_changed.approved_stop_usd, no lane is asked for and the alarm
@@ -68,15 +69,14 @@ def keys(approvals, upstream, loads):
             for lane in steps}
 
 
-def tile_stages(tiles, above):
-    """The stages of each tile lane (`tiles` {lane: {name: job}} of its jobs, tile_lane.py) as the plan asks for them, first
-    to last: {lane: [(stage, its job, what it waits for)]}, the first for `above(lane)`, the last under the lane's name."""
-    stages = {}
-    for lane, jobs in tiles.items():
-        observed, baked = f"{lane}_inputs", f"{lane}_prefixes"
-        stages[lane] = [(observed, jobs[observed], set(above(lane))), (baked, jobs[baked], {observed}),
-                        (lane, jobs[f"{lane}_job"], {baked})]
-    return stages
+def stages(steps, above):
+    """The stages of each lane of several jobs (`steps` {lane: its (listing, partitioned, last) jobs}, tile_lane.py and
+    edition_lane.py) as the plan asks for them: {lane: [(stage, its job, what it waits for)]}, the first for
+    `above(lane)`, the last under the lane's name. The last waits for the listing too: until that ran there is no
+    partition to wait for."""
+    return {lane: [(listing.name, listing, set(above(lane))), (parted.name, parted, {listing.name}),
+                   (lane, last, {listing.name, parted.name})]
+            for lane, (listing, parted, last) in steps.items()}
 
 
 def started(instance, plan):
@@ -93,11 +93,12 @@ def spent(records, plan, hourly, now):
 
 
 def owed(records, plan, partitions):
-    """{lane: its partitions (or [None], its one run) with no successful run of the plan yet}."""
+    """{lane: its partitions (or [None], its one run) with no successful run of the plan yet}: none for a stage whose
+    listing found no partition to run."""
     done = {}
     for run in (record.dagster_run for record in records if record.dagster_run.status == DagsterRunStatus.SUCCESS):
         done.setdefault(run.tags[PLAN_TAG], set()).add(run.tags.get(PARTITION_TAG))
-    return {lane: [each for each in partitions.get(lane) or [None] if each not in done.get(key, set())]
+    return {lane: [each for each in partitions.get(lane, [None]) if each not in done.get(key, set())]
             for lane, key in plan.items()}
 
 
@@ -135,8 +136,8 @@ def stopped(cost, stop_usd, waiting):
 
 
 def definition(plan, upstream, partitions, jobs, hourly, stop_usd, interval, status, after_whole=None):
-    """The sensor of `plan` ({lane: run key}); `partitions` {lane: its partition keys, or the name of its dynamic
-    partitions}, `jobs` {lane: its lane job},
+    """The sensor of `plan` ({lane: run key}); `partitions` {lane: its partition keys, or how to read them of the
+    instance}, `jobs` {lane: its lane job},
     `hourly` {lane: its run's hourly price}, `stop_usd` the plan's stop, `status` its default (instigators.rebuilds_status),
     `after_whole` {lane: (the collector it waits for, that collector's code version)}."""
     @sensor(name=SENSOR, jobs=list(jobs.values()), default_status=status,
@@ -144,7 +145,7 @@ def definition(plan, upstream, partitions, jobs, hourly, stop_usd, interval, sta
             description="Asks once for each approved lane and each load below one, after the lanes of the plan it reads.")
     def ask(context):
         records = started(context.instance, plan)
-        left = owed(records, plan, {lane: context.instance.get_dynamic_partitions(parts) if isinstance(parts, str) else parts
+        left = owed(records, plan, {lane: parts(context.instance) if callable(parts) else parts
                                     for lane, parts in partitions.items()})
         cost = spent(records, plan, hourly, time.time())
         waiting = sorted(lane for lane, parts in left.items() if parts)
@@ -166,32 +167,33 @@ def definition(plan, upstream, partitions, jobs, hourly, stop_usd, interval, sta
     return ask
 
 
-def sensors(loads, assets, platform, job_list, declaration, tiles):
+def sensors(loads, assets, platform, job_list, declaration, steps, parted):
     """[the sensor of the owner's approved rebuilds], [] while no approval names a load's code version now; `loads` is
-    {job_id: its job}, `assets` the code location's (a lane's multi-asset is named for it), `tiles` tile_stages'."""
+    {job_id: its job}, `assets` the code location's (a lane's multi-asset is named for it), `steps` stages' and `parted`
+    {lane of steps: how to read its partitioned stage's partitions of the instance}."""
     def above(job_id):
         return set(collect_lane.producers(job_id, platform, job_list, declaration))
 
     versions = {each.node_def.name: set(each.code_versions_by_key.values()) for each in assets
                 if getattr(each, "node_def", None) and each.node_def.name in loads}
-    versions |= {job_id: {collect_lane.files_version(tile_lane.PARTITION_SHAPE)} for job_id in tiles}
+    versions |= {job_id: {collect_lane.files_version(tile_lane.PARTITION_SHAPE)} for job_id in steps if job_id not in loads}
     approvals = approved(platform, versions)
     if not approvals:
         return []
-    upstream = {job_id: above(job_id) for job_id in loads}
+    upstream, first = {job_id: above(job_id) for job_id in loads}, {}
     jobs, lane_of, partitions = dict(loads), {job_id: job_id for job_id in loads}, {}
-    for job_id, stages in tile_stages(tiles, above).items():
-        for stage, job, waits in stages:
+    for job_id, asked in stages(steps, above).items():
+        for stage, job, waits in asked:
             jobs[stage], lane_of[stage], upstream[stage] = job, job_id, waits
-        partitions[stages[1][0]] = tile_lane.prefixes(job_id).name
-        if job_id in approvals:  # a changed recipe: every stage, from the first
-            approvals[stages[0][0]] = approvals.pop(job_id)
+        first[job_id], partitions[asked[1][0]] = asked[0][0], parted[job_id]
+        if job_id in approvals:  # changed code: every stage, from the first
+            approvals[first[job_id]] = approvals.pop(job_id)
     plan = keys(approvals, upstream, set(jobs))
     lanes = collect_lane.lanes_here(platform)
     parts = sido_partitions.definition(platform)
     partitions |= {job_id: parts.get_partition_keys() for job_id in plan
                    if job_id in loads and sido_partitions.partitioned(job_id, lanes[job_id], job_list)}
-    after_whole = {job_id: (collector, collect_lane.code_version(lanes[collector])) for job_id in plan if job_id in loads
+    after_whole = {first.get(job_id, job_id): (collector, collect_lane.code_version(lanes[collector])) for job_id in plan if job_id in loads
                    and (collector := lanes[job_id].get("after_whole", {}).get("collector"))}
     return [definition(plan, upstream, partitions, {stage: jobs[stage] for stage in plan},
                        {stage: collect_lane.hourly_usd(platform, lane_of[stage]) for stage in plan},

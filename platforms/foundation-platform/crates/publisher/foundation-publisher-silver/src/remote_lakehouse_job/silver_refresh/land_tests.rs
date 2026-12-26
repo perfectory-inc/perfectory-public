@@ -1025,6 +1025,20 @@ fn each_object_is_exported_to_its_own_handoff_under_the_release_id() -> anyhow::
     // V-World names a region's ZIP the same in every vintage: another edition's handoff is elsewhere.
     assert_ne!(rule.handoff_key("20991130", &object)?, handoff);
     assert!(rule.handoff_key("../x", &object).is_err());
+    // Nor does one code version's export find, or its commit load, what another's left.
+    let under = |version: &str| -> anyhow::Result<String> {
+        let rule = contract
+            .clone()
+            .under(version)
+            .land
+            .context("a land rule")?;
+        rule.handoff_key("20991231", &object)
+    };
+    assert_eq!(
+        under("1")?,
+        format!("work/{PRICE}/code_version=1/20991231/SYNTHETIC-01.parquet")
+    );
+    assert_ne!(under("1")?, under("2")?);
     let ExportKind::Land { env_prefix } = contract.kind else {
         anyhow::bail!("a land kind");
     };
