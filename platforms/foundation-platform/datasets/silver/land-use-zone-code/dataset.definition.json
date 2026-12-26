@@ -66,7 +66,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Its source's collector moved to AWS (W123g, coordinator 2026-12-03 D1, D3): this host load sees no new file until A4 moves it, a gap that is accepted, so no change is owed here meanwhile. Before the move: 1104 h (the land use zone code table is released monthly (expected_cadence monthly, 1080 h) plus one daily fallback.)"
+        "no_change_bound_reason": "The provider issues the code file again about once a month, and most issues carry the same codes, so an unchanged table is healthy. That it is not behind its files is the asset reconciler's lag."
       }
     }
   ]
