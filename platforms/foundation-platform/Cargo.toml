@@ -256,7 +256,8 @@ foundation-publisher-collection = { path = "crates/publisher/foundation-publishe
 foundation-publisher-tiles = { path = "crates/publisher/foundation-publisher-tiles" }
 
 [profile.release]
-lto = "thin"
+# Off relinks one changed crate 51 to 123 s sooner on the release runner and makes a lane 2% slower.
+lto = "off"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
