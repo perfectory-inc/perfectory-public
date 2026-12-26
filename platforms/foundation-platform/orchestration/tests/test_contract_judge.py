@@ -120,6 +120,28 @@ class SkipsUnchangedTables(unittest.TestCase):
         self.assertTrue(run.counted())
 
 
+class APersonAcceptsTheRows(unittest.TestCase):
+    """launch-run's `rows`: for one run, the rows check of a table passes at the two counts its launcher wrote."""
+
+    def test_the_counts_written_pass_and_any_other_refuses_again(self):
+        found = {"previous_rows": 6041, "rows": 3307}
+        for counts, passes in (([6041, 3307], True), ([6041, 3306], False), ([6040, 3307], False), (None, False)):
+            passed, findings = contract_judge.accept_rows(False, dict(found), counts)
+            self.assertIs(passed, passes, counts)
+            self.assertEqual(contract_judge.ACCEPTED in findings, counts is not None)
+        self.assertEqual(contract_judge.accept_rows(True, found, [1, 2]), (True, found), "a pass needs no word")
+
+    def test_a_refusal_says_the_counts_and_how_they_are_accepted(self):
+        line = contract_judge.refusal("x_silver", "silver.x", contract_judge.ROWS_BY_SIDO, {"previous_rows": 6041, "rows": 3307})
+        self.assertEqual(line, 'silver.x contract_rows_by_sido: 6041 rows -> 3307 rows; if that is right: launch-run lane '
+                               'x_silver rows {"silver.x": [6041, 3307]}')
+        self.assertEqual(contract_judge.refusal("x_silver", "silver.x", contract_judge.KEY_UNIQUE,
+                                                {"duplicated_rows": 78, "duplicated_keys": 38}),
+                         "silver.x contract_key_unique: 78 rows share 38 keys")
+        self.assertEqual(contract_judge.refusal("x_silver", *STATUS, {"invalid_rows": 2}),
+                         f"{STATUS[0]} {STATUS[1]}: 2 rows")
+
+
 class ThePublishersAnswers(unittest.TestCase):
     """`lakehouse-query` answers in the file the caller names: its stdout is its log."""
 

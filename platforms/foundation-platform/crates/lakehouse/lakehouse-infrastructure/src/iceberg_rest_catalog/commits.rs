@@ -56,6 +56,22 @@ impl Reshape {
     /// changed, no pin moves), or an `overwrite` that removes rows.
     #[must_use]
     pub fn body(&self) -> Value {
+        let (requirements, updates) = self.parts();
+        json!({"requirements": requirements, "updates": updates})
+    }
+
+    /// [`Self::body`] as `table`'s change, for a caller that adds to it.
+    #[must_use]
+    pub fn change(&self, table: lakehouse_domain::TableName) -> TableChange {
+        let (requirements, updates) = self.parts();
+        TableChange {
+            table,
+            requirements,
+            updates,
+        }
+    }
+
+    fn parts(&self) -> (Vec<Value>, Vec<Value>) {
         let reshape = self;
         let start = &reshape.start;
         let mut summary: Map<String, Value> = reshape
@@ -82,12 +98,10 @@ impl Reshape {
                 CURRENT_SNAPSHOT_PROPERTY: start.snapshot_id.to_string()
             }}));
         }
-        json!({
-            "requirements": [
-                {"type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": start.parent_snapshot_id}
-            ],
-            "updates": updates
-        })
+        let requirements = vec![
+            json!({"type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": start.parent_snapshot_id}),
+        ];
+        (requirements, updates)
     }
 }
 

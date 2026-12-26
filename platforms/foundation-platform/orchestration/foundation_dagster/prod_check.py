@@ -55,7 +55,10 @@ artifact, where a worker reads them with gh.
   `to`, and `dry_run`, true by default). `job` prefixes, of any tile
   lane, bakes the one `prefix` it names (checks.launch.prefixes). `job` files_job, of a collect lane by provider file,
   receives the one `release` it names (checks.launch.files), no plan before it. `erase_now` and `ordered_by` name members who left and
-  asked not to wait, for privacy_erasure alone (privacy.py run_config). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
+  asked not to wait, for privacy_erasure alone (privacy.py run_config). `rows` ({table: [rows before, rows now]}) accepts,
+  for this run alone, that those tables of the lane go from the one count to the other, as the alarm of the refused load
+  says them: their rows check passes at exactly these counts and refuses any other (collect_lane.ACCEPTED_ROWS_TAG), and
+  no other check takes such a word. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
   or going is refused. Its mutations are a launch (LAUNCH_MUTATION; no national run of a 시도 lane) and, before one of a
   provider file, that file's partition (ADD_PARTITION_MUTATION).
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
@@ -752,6 +755,20 @@ def file_entry(lane, args, platform):
     return {"scope": "file", "jobs": [FILES], "max_cost_usd": launch["max_cost_usd"]}
 
 
+def accepted_counts(args, lane):
+    """launch-run's `rows`: {table: [rows before, rows now]} of tables the lane's contract step judges; {} without it."""
+    if "rows" not in args:
+        return {}
+    rows, collector = args["rows"], collect_lane.contract()["collect"]["lanes"].get(lane)
+    judged = collect_lane.judged_tables(lane, collector) if collector else []
+    if not isinstance(rows, dict) or not rows or not set(rows) <= set(judged) or not all(
+            isinstance(counts, list) and len(counts) == 2
+            and all(isinstance(count, int) and not isinstance(count, bool) and count >= 0 for count in counts)
+            for counts in rows.values()):
+        raise Refused(f"rows is {{table: [rows before, rows now]}} of the tables {lane} is judged on: {judged}")
+    return rows
+
+
 def launch_run(args, context):
     launch = context.contract["checks"]["launch"]
     lanes = {**launch["lanes"], **launch["jobs"]}
@@ -780,6 +797,7 @@ def launch_run(args, context):
     if not isinstance(again, bool):
         raise Refused("refetch is true or false")
     collector = context.contract["collect"]["lanes"].get(lane, {})
+    rows = accepted_counts(args, lane)
     command = collector.get("command")
     if again and not refetch.reads(collector):
         raise Refused(f"refetch is for a lane that collects the source {refetch.SOURCE}")
@@ -852,6 +870,8 @@ def launch_run(args, context):
         tags[collect_lane.VERIFY_SIDO_TAG] = verify
     if again:
         tags[refetch.TAG] = "1"
+    if rows:
+        tags[collect_lane.ACCEPTED_ROWS_TAG] = json.dumps(rows, sort_keys=True)
     repository = {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"]}
     if entry["scope"] == "file":
         added = graphql(context, ADD_PARTITION_MUTATION, {"repository": repository, "set": f"{lane}_files",
@@ -1480,7 +1500,7 @@ CHECKS = {
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "to", "dry_run",
-                                "prefix", "release", "erase_now", "ordered_by")),
+                                "prefix", "release", "erase_now", "ordered_by", "rows")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),

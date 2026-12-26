@@ -35,10 +35,11 @@ that names no 시도.
 load_clean: ERROR, blocking, when a load in passes (LOAD_COMMANDS) could not take an object it owed (a file whose header
 or rows its contract refuses, or that shrank past its bound), loaded one a person must look at (an export whose lots
 link below its bound), or loaded one that had waited past its window; and when the broker roster's load (ROSTER_COMMAND)
-found that its file left out much of a district at once, whose offices keep what the roster last said. Every other object of the run is loaded, and its
-tables are materialized before the check fails the run, so what reads them starts (coordinator 2026-12-22: one bad file
-stopped every file of its lane). The load reports `to_see` in its findings, {} from a clean run: each name (a file's
-slug) is in the alarm, sent again when another joins (alerts.NAMES), and its reasons stand here.
+found that its file left out much of a district at once, whose offices keep what the roster last said. Every other object
+of the run is loaded, and its tables are published, once their contracts hold, before the check fails the run
+(load_specs), so what reads them starts (coordinator 2026-12-22: one bad file stopped every file of its lane). The load
+reports `to_see` in its findings, {} from a clean run: each name (a file's slug) is in the alarm, sent again when another
+joins (alerts.NAMES), and its reasons stand here.
 
 Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), the bake's and the profile
 export's served_matches_gold (VERIFYING_COMMANDS), only the versions command
@@ -86,7 +87,7 @@ NAMES = "names"
 def specs(key, command):
     """The check of a lane's own asset `key` when the lane's `command` reports it: not blocking, as the packs it speaks
     of are already served, and a build that lost a pin built every key; first_sido_held blocking, as nothing is
-    served yet, and load_clean, as a run that left a file out did not do its work."""
+    served yet."""
     return [AssetCheckSpec(SERVED_CURRENT, asset=key, description=(
         "At the end of a serving run the served packs reflect the Gold head it read (findings.py).")),
         AssetCheckSpec(HEADS_WARM, asset=key, description=(
@@ -100,10 +101,26 @@ def specs(key, command):
             "rows give (findings.py)."))] * (command in VERIFYING_COMMANDS) + [
         AssetCheckSpec(BASE_PINS_HELD, asset=key, description=(
             "The versions build's inputs still held the pins its base commit recorded (findings.py)."))] * (
-        command == VERSIONS_COMMAND) + [
-        AssetCheckSpec(LOAD_CLEAN, asset=key, blocking=True, description=(
-            "Every object the load owed is loaded, in time, and none needs a person's look (findings.py)."))] * (
+        command == VERSIONS_COMMAND)
+
+
+def load_specs(key, command):
+    """load_clean of a lane whose `command` reports it, blocking, as a run that left a file out did not do its work. It is
+    the contract step's, not the load step's: a failed blocking check of the load step would keep the contract step
+    from running, and the tables that did load would stand on their candidates, read by no one."""
+    return [AssetCheckSpec(LOAD_CLEAN, asset=key, blocking=True, description=(
+        "Every object the load owed is loaded, in time, and none needs a person's look (findings.py)."))] * (
         command in (*LOAD_COMMANDS, ROSTER_COMMAND))
+
+
+def load_results(key, summary):
+    """load_clean from the load's reported `summary`; none of a run that reported nothing of it."""
+    found = (summary or {}).get(SUMMARY_KEY) if isinstance(summary, dict) else None
+    to_see = found.get("to_see") if isinstance(found, dict) else None
+    return [AssetCheckResult(
+        check_name=LOAD_CLEAN, asset_key=key, passed=not to_see, severity=AssetCheckSeverity.ERROR,
+        metadata={NAMES: ", ".join(sorted(to_see)), "reasons": MetadataValue.json(to_see)} if to_see else {},
+    )] if isinstance(to_see, dict) else []
 
 
 def results(key, summary):
@@ -143,11 +160,6 @@ def results(key, summary):
                       "live drifted": int(verified.get("live_drifted") or 0),
                       "live failed": int(verified.get("live_failed") or 0),
                       "differing": ", ".join(verified.get("differing") or []) or "none"}))
-    to_see = found.get("to_see")
-    if isinstance(to_see, dict):
-        results.append(AssetCheckResult(
-            check_name=LOAD_CLEAN, asset_key=key, passed=not to_see, severity=AssetCheckSeverity.ERROR,
-            metadata={NAMES: ", ".join(sorted(to_see)), "reasons": MetadataValue.json(to_see)} if to_see else {}))
     lost = found.get("lost_base_pins")
     if isinstance(lost, dict):
         results.append(AssetCheckResult(check_name=BASE_PINS_HELD, asset_key=key, passed=not lost,

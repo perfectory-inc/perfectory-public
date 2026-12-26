@@ -1118,6 +1118,21 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                  today=[dict(succeeded_under[0], tags=[])])
         self.assertEqual(code, prod_check.REFUSED)
 
+    def test_launch_run_accepts_the_rows_of_the_lane_s_tables_for_that_run_alone(self):
+        table = "silver.legal_dong_code_current"
+        asked = {"lane": "legal_dong_code_current", "reason": "the source dropped them", "approved": True}
+        code, lines, sent = self.launch({**asked, "rows": {table: [6041, 3307]}})
+        self.assertEqual(code, 0, lines)
+        tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
+        self.assertEqual(prod_check.collect_lane.accepted_rows(tags), {table: [6041, 3307]})
+        _, _, sent = self.launch(asked)
+        self.assertNotIn(prod_check.collect_lane.ACCEPTED_ROWS_TAG, json.dumps(sent[-1]))
+        for rows in ({}, [], {table: 3307}, {table: [6041]}, {table: ["6041", 3307]}, {table: [True, 3307]},
+                     {table: [6041, -1]}, {"silver.of_another_lane": [2, 1]}):
+            code, lines, sent = self.launch({**asked, "rows": rows})
+            self.assertEqual(code, prod_check.REFUSED, rows)
+            self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent], rows)
+
     def test_a_rehearsal_which_commits_nothing_has_three_runs_a_day(self):
         job = "gold_building_profile_versions_build_rehearsal"
         platform = json.loads(json.dumps(CONTRACT))

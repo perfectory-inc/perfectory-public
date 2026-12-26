@@ -320,7 +320,34 @@ def health_verdict(check, rows, previous, renumbered, account=None, prop=None):
         previous_groups(previous, "resolution_by_group"))
 
 
-def check_table_health(paths, read, latest, publish, accounts=None):
+# The finding of a rows check that passed on the counts a person accepted for this run (collect_lane.ACCEPTED_ROWS_TAG).
+ACCEPTED = "accepted_rows"
+
+
+def accept_rows(passed, findings, counts):
+    """The rows verdict of a run whose launcher accepted `counts` (rows before, rows now) of the table: a refusal passes
+    when they are the counts found, and stands with both when they are not. A verdict that passed needs no word."""
+    if passed or counts is None:
+        return passed, findings
+    found = [findings.get("previous_rows"), findings["rows"]]
+    return found == list(counts), {**findings, ACCEPTED: json.dumps({"accepted": counts, "found": found})}
+
+
+def refusal(lane, table, check, metadata):
+    """One line of why `check` refused `table`: the rule, the rows, and for the rows check how a person accepts them."""
+    if check == COLUMNS_PRESENT:
+        return f"{table} {check}: missing columns {metadata.get('missing_columns', '?').replace(',', ' ')}"
+    if check == KEY_UNIQUE:
+        return f"{table} {check}: {metadata.get('duplicated_rows', '?')} rows share {metadata.get('duplicated_keys', '?')} keys"
+    if check == ROWS_BY_SIDO:
+        before, now = metadata.get("previous_rows"), metadata.get("rows")
+        line = f"{table} {check}: {'no published version' if before is None else f'{before} rows'} -> {now} rows"
+        return line if before is None else (
+            f"{line}; if that is right: launch-run lane {lane} rows {json.dumps({table: [before, now]})}")
+    return f"{table} {check}: {metadata.get('invalid_rows', metadata.get('reason', '?'))} rows"
+
+
+def check_table_health(paths, read, latest, publish, accounts=None, accepted=None):
     """The checks every table in `paths` carries (its contract's table-level rules, table_health.py), at its `main`
     snapshot; each against its newest evaluation, which stands again when it counted this snapshot under the same rule.
     A 시도 the code change table renumbered is compared under its new code; when that table is not readable here, a gone
@@ -328,7 +355,7 @@ def check_table_health(paths, read, latest, publish, accounts=None):
 
     `accounts(table)` gives what the run's commits of a Lakekeeper table said became of the rows they read (the shared
     commit's `row_account`, from the Dagster instance; {} for a table the run did not commit): the rows check holds the
-    table to it exactly."""
+    table to it exactly. `accepted`: {table: the rows before and now its run's launcher accepted} (accept_rows)."""
     ruled = [(contract, physical, health_rules(table)) for contract, table, physical in map(contract_of, paths)]
     ruled = [item for item in ruled if item[2]]
     if not ruled:
@@ -381,6 +408,7 @@ def check_table_health(paths, read, latest, publish, accounts=None):
                                               accounts(physical) if accounts else None, spec.get("property"))
             if check == ROWS_BY_SIDO:
                 findings["renumbering"] = renumbering
+                passed, findings = accept_rows(passed, findings, (accepted or {}).get(physical))
             publish(physical, check, passed, severity,
                     {"contract": contract["id"], **findings, "acceptance_gate": HEALTH_GATES[check],
                      "snapshot_id": "none" if snapshot is None else str(snapshot), "rules": fingerprint,

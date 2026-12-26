@@ -401,8 +401,8 @@ class UnderPipes(unittest.TestCase):
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class TableVersion(unittest.TestCase):
-    """Each table is at the snapshot the publisher recorded of it, and a table the run did not commit keeps its version
-   ."""
+    """A table is at the snapshot the publisher recorded of it once its contract step publishes the rows; until then, and
+    when the run did not commit it, it keeps its version."""
 
     JOB = "legal_dong_code_current"
     KEY = "iceberg/silver/legal_dong_code_current"
@@ -420,8 +420,19 @@ class TableVersion(unittest.TestCase):
         self.assertTrue(result.success)
         return self.versions(result)[self.KEY]
 
-    def test_a_committed_table_is_at_its_snapshot_and_an_uncommitted_one_keeps_its_version(self):
+    def publish(self, instance):
+        """What the contract step records of the table once its rows are what readers read."""
+        from foundation_dagster import lanes
+
+        load = instance.get_latest_materialization_event(dagster.AssetKey(self.KEY.split("/")))
+        published = lanes.published_materialization(load, None)
+        instance.report_runless_asset_event(published)
+        return published.tags["dagster/data_version"]
+
+    def test_a_table_is_at_its_snapshot_once_published_and_an_uncommitted_one_keeps_its_version(self):
         instance = dagster.DagsterInstance.ephemeral()
-        self.assertEqual(self.run_table_lane(instance, {self.KEY: "101"}), "101", "its rows' snapshot, not the run's id")
+        self.run_table_lane(instance, {self.KEY: "101"})
+        self.assertEqual(self.publish(instance), "101", "its rows' snapshot, not the run's id")
         self.assertEqual(self.run_table_lane(instance), "101", "a run that committed nothing of it starts nothing")
-        self.assertEqual(self.run_table_lane(instance, {self.KEY: "102"}), "102")
+        self.assertEqual(self.run_table_lane(instance, {self.KEY: "102"}), "101", "its rows wait on a candidate")
+        self.assertEqual(self.publish(instance), "102")

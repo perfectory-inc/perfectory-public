@@ -32,7 +32,7 @@ mod together;
 
 use column_type::iceberg_type;
 pub use current_table::{
-    register_current_rows, Appended, Computed, CurrentRows, CurrentTableUnbuilt,
+    register_current_rows, Answer, Appended, Computed, CurrentRows, CurrentTableUnbuilt,
     COMPUTED_FROM_PROPERTY, CURRENT_OF_PROPERTY,
 };
 use head_snapshot::snapshot_on_head;
@@ -251,7 +251,8 @@ pub struct LakehouseDataCommitter {
     catalog: Arc<dyn Catalog>,
     /// The catalog without the run's candidates: `main` as readers read it.
     published: Arc<dyn Catalog>,
-    candidates: CandidateBranches,
+    /// The client that commits to the run's candidates; `None` for a run that writes none.
+    rest: Option<IcebergRestCatalog>,
 }
 
 impl LakehouseDataCommitter {
@@ -261,7 +262,7 @@ impl LakehouseDataCommitter {
         Self {
             published: Arc::clone(&catalog),
             catalog,
-            candidates: CandidateBranches::default(),
+            rest: None,
         }
     }
 
@@ -270,8 +271,8 @@ impl LakehouseDataCommitter {
     pub fn with_candidates(catalog: Arc<dyn Catalog>, rest: IcebergRestCatalog) -> Self {
         Self {
             published: Arc::clone(&catalog),
-            candidates: rest.candidate_branches().clone(),
-            catalog: Arc::new(candidate_view::CandidateView::new(catalog, rest)),
+            catalog: Arc::new(candidate_view::CandidateView::new(catalog, rest.clone())),
+            rest: Some(rest),
         }
     }
 
@@ -746,8 +747,12 @@ impl LakehouseDataCommitter {
 
     /// Whether `table`'s snapshot `snapshot` is the run's candidate of it, which no reader reads yet.
     fn is_candidate(&self, table: &Table, snapshot: i64) -> bool {
-        self.candidates
-            .branch_of(&rebuild_view::table_name(table.identifier()))
+        self.rest
+            .as_ref()
+            .and_then(|rest| {
+                rest.candidate_branches()
+                    .branch_of(&rebuild_view::table_name(table.identifier()))
+            })
             .and_then(|branch| table.metadata().snapshot_for_ref(branch))
             .is_some_and(|head| head.snapshot_id() == snapshot)
     }

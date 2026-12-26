@@ -48,7 +48,9 @@ impl CurrentRows for Asked {
         _: &[(String, i64)],
         _: &str,
         _: &str,
-    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        _: &TableShape,
+        _: Option<i64>,
+    ) -> anyhow::Result<Answer> {
         anyhow::bail!("no computed table is followed")
     }
 }

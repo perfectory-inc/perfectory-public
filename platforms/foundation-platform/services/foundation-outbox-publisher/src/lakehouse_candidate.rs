@@ -1,7 +1,8 @@
 //! `lakehouse-candidate-publish` and `lakehouse-candidate-discard`: what a lane's contract step does
 //! with the candidates its run wrote (lakehouse-infrastructure `iceberg_rest_catalog/candidate.rs`).
 //! Once every blocking check of its tables passed, all of them become their tables' `main` in one
-//! commit, and each table's current table follows. When one failed, their branches are removed and
+//! commit, and each table's current table follows, those of a run asked again after it published too.
+//! When one failed, their branches are removed and
 //! readers keep reading what they read.
 //!
 //! The candidates are the run's `FOUNDATION_PLATFORM_LAKEHOUSE_CANDIDATE_BRANCHES`; the catalog client
@@ -15,20 +16,21 @@ use foundation_publisher_core::{
 use serde_json::json;
 
 pub(crate) async fn publish() -> anyhow::Result<()> {
-    let published = catalog_from_env().await?.publish_candidates().await?;
-    for table in &published {
+    let catalog = catalog_from_env().await?;
+    for table in catalog.publish_candidates().await? {
         println!("{}", json!({ "published": table }));
     }
-    if published.is_empty() {
-        return Ok(());
-    }
     let committer = LakehouseDataCommitter::from_env().await?;
-    for published in published {
+    for (table, _) in catalog.candidate_branches().tables()? {
         let contract =
-            lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&published.table)
-                .with_context(|| format!("no lakehouse contract for {}", published.table))?;
-        // A run that ends before it: the lane's next run brings it along before it reads.
-        committer.follow_current_of(contract).await?;
+            lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table.as_str())
+                .with_context(|| format!("no lakehouse contract for {table}"))?;
+        // A table its first load has not made yet has nothing to follow.
+        if contract.current_table().is_some() && catalog.load_snapshot_refs(table).await?.is_some()
+        {
+            // A run that ends before it: the lane's next run brings it along before it reads.
+            committer.follow_current_of(contract).await?;
+        }
     }
     Ok(())
 }

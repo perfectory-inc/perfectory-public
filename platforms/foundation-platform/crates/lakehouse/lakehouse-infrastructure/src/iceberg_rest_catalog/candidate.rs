@@ -77,7 +77,11 @@ impl CandidateBranches {
         self.0.is_empty()
     }
 
-    fn tables(&self) -> Result<Vec<(TableName, &str)>, LakehouseError> {
+    /// Each table this run writes a candidate of, with its branch.
+    ///
+    /// # Errors
+    /// `LakehouseError::InvalidContract` when one is no contract's table.
+    pub fn tables(&self) -> Result<Vec<(TableName, &str)>, LakehouseError> {
         self.0
             .iter()
             .map(|(table, branch)| {

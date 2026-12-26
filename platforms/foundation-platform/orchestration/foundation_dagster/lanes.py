@@ -544,6 +544,17 @@ def code_environment(instance, key, versions, partition=None):
     return {collect_lane.CODE_VERSION_ENV: effective.value} if effective is not None else {}
 
 
+def candidate_facts(wrote_before, root, candidates, key, heads, first_build=None):
+    """The metadata of table `key`'s materialization by a run whose rows of it stand on a candidate
+    (collect_lane.candidate_setting) until its contract step judged them: alerts.CANDIDATE with the run's group `root`.
+    `first_build` (first_build_environment) goes with it: the contract step builds the current tables. Nothing for a
+    table without one, or one this run left alone. A failed attempt before this one (`wrote_before`) may
+    have committed what it could not say (step_results drops a failed run's materializations), so then every one."""
+    here = key.path[0] == "iceberg" and f"{'.'.join(key.path[1:])}=" in {
+        pair[:pair.index("=") + 1] for pair in candidates.split(",") if "=" in pair}
+    return {alerts.CANDIDATE: root, **(first_build or {})} if here and (key in heads or wrote_before) else {}
+
+
 def settled_code_version(instance, key, partition=None):
     """The code version of what asset `key` (partition `partition`) last settled (alerts.settled), None without it: a run
     that waited read nothing under its code version, so its next run rebuilds (code_change.environment)."""
@@ -619,14 +630,15 @@ def pipes_launcher(context, platform, key, done, checks=True):
     return launch
 
 
-def step_results(report, defaults, facts, version=None, decided=False):
+def step_results(report, defaults, facts, version=None, decided=False, facts_of=lambda key: None):
     """The step's results: what the command reported through Pipes, each with the run's own `facts` added, then each
     of `defaults` (a declared check, a materialization) that the command did not report.
 
     A materialization is at `version(key)` (data_version); without `version` the run materializes nothing (it failed,
     or it asked nothing before its command), and what the command reported of it is dropped. With `decided` (a run that
     failed) the step's own verdict on each of `defaults` stands over what the command reported of it, and what else the
-    command reported stands beside it: a refused acceptance gate's check (addendum on stage 5)."""
+    command reported stands beside it: a refused acceptance gate's check (addendum on stage 5). `facts_of(key)`: what a
+    materialization alone also says (candidate_facts)."""
     invocation = None if report is None else report.record
 
     def with_facts(result):
@@ -634,7 +646,8 @@ def step_results(report, defaults, facts, version=None, decided=False):
         if isinstance(result, AssetCheckResult):
             return AssetCheckResult(asset_key=result.asset_key, check_name=result.check_name, passed=result.passed,
                                     severity=result.severity, metadata=metadata, description=result.description)
-        return MaterializeResult(asset_key=result.asset_key, metadata=metadata, data_version=version(result.asset_key))
+        return MaterializeResult(asset_key=result.asset_key, metadata={**metadata, **(facts_of(result.asset_key) or {})},
+                                 data_version=version(result.asset_key))
 
     reported = () if invocation is None else tuple(
         with_facts(result) for result in invocation.get_results(implicit_materializations=False)
@@ -807,6 +820,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         parameters = boto3.client("ssm", region_name=platform["region"])
         vendor = boto3.client("lambda", region_name=platform["region"])
         run_id = context.run.run_id
+        root = context.run.root_run_id or run_id
+        candidates = collect_lane.candidate_setting(job_id, root, granted)
         launch = pipes_launcher(context, platform, key, done)
         partition, probe_sido = sido_partitions.run_partition(context), platform["collect"]["probe"]["sido"]
         def versions_in(part):
@@ -842,19 +857,20 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # it rebuilds (code_change.environment: the selected assets' code versions against what they last
             # settled, Dagster's provenance), and the log filter of the publisher's DuckDB engine
             # line (collect_lane.engine_log_environment).
+            first_build = first_build_environment(approved or context.run.tags.get(collect_lane.PLAN_TAG, ""), config.sido)
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
                      **refetch.environment(lane, context.run.tags),
                      # Past its hold, a run of the approved plan has the owner's approval too: a load whose own code
                      # stands is in the plan only for what lies above it, and no contract entry names it.
-                     **first_build_environment(approved or context.run.tags.get(collect_lane.PLAN_TAG, ""),
-                                               config.sido),
+                     **first_build,
                      **code_change.environment(lane, versions),
                      **collect_lane.engine_log_environment(),
                      **selected_tables_environment(lane, keys, context.selected_asset_keys),
                      # A lane by edition commits the editions Dagster recorded exported (edition_lane.py).
                      **edition_lane.commit_environment(context.instance, job_id, lane,
                                                        export_version(job_id, lane, granted))}
+            extra[collect_lane.CANDIDATE_BRANCHES_ENV] = candidates
             extra.update(sido_partitions.environment(lane, partition, config.sido))
             extra.update(probed or code_environment(context.instance, key, versions, partition))
             if "task" in lane:
@@ -996,19 +1012,20 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             collect_lane.no_run_retry(context)
 
         found = findings.results(key, result["report"].summary)
-        if any(check.check_name == findings.LOAD_CLEAN and not check.passed for check in found):
-            # The same file is refused again minutes later; the tables that loaded are materialized below.
-            context.log.warning(f"{job_id}: not every object loaded clean; this run ends failed and is not retried")
-            collect_lane.no_run_retry(context)
 
         heads = reported_heads(result["report"])
+
+        waits = {each: candidate_facts(context.retry_number > 0 or context.run.parent_run_id is not None, root, candidates,
+                                       each, heads, first_build) for each in keys}
 
         def version(each):
             if each.path[0] != "iceberg":
                 return data_version(context.instance, each, wrote, run_id, partition)
             # A table is at the newest snapshot that changed its rows; one the run did not commit keeps its version,
-            # whatever else the run wrote.
-            return DataVersion(heads[each]) if each in heads else data_version(context.instance, each, False, run_id, partition)
+            # whatever else the run wrote, and so does one whose rows wait on a candidate: the contract step gives it
+            # its new version once readers read them, and nothing downstream starts before.
+            return DataVersion(heads[each]) if each in heads and not waits[each] \
+                else data_version(context.instance, each, False, run_id, partition)
 
         finished = finished_keys(keys, context.selected_asset_keys, result["report"])
         if word == HELD:
@@ -1036,12 +1053,14 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         yield from in_selection(step_results(result["report"], [
             AssetCheckResult(check_name=READY, asset_key=key, passed=True),
             done_result,
-            *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in finished),
+            *(MaterializeResult(asset_key=each, metadata={**metadata, **waits[each]}, data_version=version(each))
+              for each in finished),
             *reached(set(finished), {"outcome": word}), *unstopped(True, {"outcome": word}),
             *unfetched, *summary_results(result["report"].summary),
             *found,
             *sido_partitions.results(key, result["report"].summary, parts)],
-            facts, version), context, unjudged=f"the run reported no verdict of it ({word}); a table's first version is "
+            facts, version, facts_of=waits.get), context,
+            unjudged=f"the run reported no verdict of it ({word}); a table's first version is "
                                                "judged against nothing")
         context.log.info(f"{job_id}: {word}")
 
@@ -1245,19 +1264,30 @@ def files_definitions(job_id, lane, platform, job_list):
 
 def latest_evaluations(instance):
     """contract_judge's `latest`: {(table, check): (passed, {label: value})} of each check's
-    newest completed evaluation."""
-    def latest(wanted):
-        found = {}
-        for table, check in wanted:
-            for record in instance.event_log_storage.get_asset_check_execution_history(
-                    AssetCheckKey(table_key(table), check), limit=1, status=COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES):
+    newest completed evaluation of a version readers read: one of a candidate that was refused (alerts.REFUSED_CANDIDATE) is
+    passed over, so the next load is held to the published version, not to the one that never was."""
+    def published(table, check):
+        cursor = None
+        while True:
+            page = instance.event_log_storage.get_asset_check_execution_history(
+                AssetCheckKey(table_key(table), check), limit=EVALUATIONS_PAGE, cursor=cursor,
+                status=COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES)
+            for record in page:
                 event = record.event.dagster_event if record.event else None
-                if event is not None and event.event_specific_data is not None:
-                    evaluation = event.event_specific_data
-                    found[(table, check)] = (evaluation.passed, {name: value.value
-                                                                 for name, value in (evaluation.metadata or {}).items()})
-        return found
+                evaluation = event.event_specific_data if event is not None else None
+                if evaluation is not None and alerts.REFUSED_CANDIDATE not in (evaluation.metadata or {}):
+                    return evaluation.passed, {name: value.value for name, value in (evaluation.metadata or {}).items()}
+            if len(page) < EVALUATIONS_PAGE:
+                return None
+            cursor = page[-1].id
+
+    def latest(wanted):
+        return {each: found for each in wanted if (found := published(*each)) is not None}
     return latest
+
+
+# Evaluations of a check read at a time: a run of refusals is short.
+EVALUATIONS_PAGE = 5
 
 
 # The materialization metadata entry the publisher records of each table a run committed: the newest snapshot that
@@ -1274,22 +1304,47 @@ def reported_heads(report):
         if isinstance(result, MaterializeResult) and SNAPSHOT_ID in (result.metadata or {})}
 
 
-def changed_in(event, run_id):
-    """Whether materialization `event` is of run `run_id` and that run changed the table: it recorded the snapshot it
-    committed (SNAPSHOT_ID)."""
+def changed_in(event, root):
+    """Whether materialization `event` left rows on a candidate of the run group `root` (alerts.CANDIDATE), which the
+    contract step judges: of this run, or of the run it is Dagster's retry of."""
     materialization = event.asset_materialization if event else None
-    return materialization is not None and event.run_id == run_id and SNAPSHOT_ID in materialization.metadata
+    entry = (materialization.metadata or {}).get(alerts.CANDIDATE) if materialization else None
+    return entry is not None and entry.value == root
 
 
-def row_accounts(instance, tables, run_id):
+def load_summary(event):
+    """The summary the load of materialization `event` reported (foundation_publisher_core::pipes::outcome), or None."""
+    entry = (event.asset_materialization.metadata or {}).get("summary") if event.asset_materialization else None
+    return entry.value if entry is not None else None
+
+
+def approved_first_build(events):
+    """The first_build_environment the loads of materializations `events` ran under (candidate_facts)."""
+    held = [event.asset_materialization.metadata or {} for event in events]
+    reason = next((metadata[FIRST_BUILD_ENV].value for metadata in held if FIRST_BUILD_ENV in metadata), "")
+    return first_build_environment(reason)
+
+
+def published_materialization(event, head):
+    """What the contract step records of a table once its candidate is `main` (`head`, None when the publishing commit
+    was an attempt's before): materialization `event` of its load again, now at the version readers read. The code
+    version and the input versions it was built from are that load's, so what it settled is what Dagster shows."""
+    load = event.asset_materialization
+    metadata = {name: value for name, value in load.metadata.items() if name != alerts.CANDIDATE}
+    snapshot = metadata[SNAPSHOT_ID].value if SNAPSHOT_ID in metadata else head
+    tags = {**(load.tags or {}), **({DATA_VERSION_TAG: str(snapshot)} if snapshot is not None else {})}
+    return AssetMaterialization(asset_key=load.asset_key, partition=load.partition, metadata=metadata, tags=tags)
+
+
+def row_accounts(instance, tables, root):
     """{table: what this run's commits of it said became of the rows they read}: the `row_account` the shared commit
     records on the table's materialization (foundation_publisher_core lakehouse_data_commit::row_account), {} for a
     table the run did not commit (none of its rows may have changed)."""
     found = {}
     for table in tables:
         event = instance.get_latest_materialization_event(table_key(table))
-        entry = (event.asset_materialization.metadata.get(ROW_ACCOUNT)
-                 if event and event.asset_materialization and changed_in(event, run_id) else None)
+        entry = event.asset_materialization.metadata.get(ROW_ACCOUNT) \
+            if event is not None and changed_in(event, root) else None
         found[table] = entry.value if entry is not None else {}
     return found
 
@@ -1300,13 +1355,13 @@ def contract_definitions(job_id, lane, platform, declaration):
     if not collect_lane.started_by_inputs(lane):
         return None
     rules = contract_rules.contract_rules(collect_lane.CONTRACTS)
-    # A table with a data contract: a current table (<table>__current) has none, its parent's is judged.
-    tables = [table for table in declaration["lanes"].get(job_id, {}).get("write", []) if table in rules]
+    tables = collect_lane.judged_tables(job_id, lane, declaration)
     region = collect_lane.region_rule_here(declaration)
     pairs = [(table, check) for table in tables for check in rules.get(table, [])
              if region or check != contract_rules.REGION_CODES_PAIRED]
     if not pairs:
         return None
+    load_key = lane_keys(job_id, lane, declaration)[0]
 
     # can_subset: a subset run judges its selected checks. Each one the op gives no verdict of is not judged
     # (in_selection), so a run that changed no table still gives Dagster every check it was asked for.
@@ -1314,49 +1369,82 @@ def contract_definitions(job_id, lane, platform, declaration):
     @multi_asset_check(name=f"{job_id}_contract", can_subset=True, retry_policy=step_retry_policy(platform), specs=[
         AssetCheckSpec(check, asset=table_key(table), blocking=True,
                        description=f"{check} of the data contract of {table} (contract_rules.py), after each load.")
-        for table, check in pairs])
+        for table, check in pairs] + findings.load_specs(load_key, lane["command"]))
     def contract(context):
         import boto3
 
         # A run that left its tables at their previous data version wrote nothing to judge: the checks are skipped, as
-        # they were when such a run did not materialize. A load gives each table it
-        # committed that commit's snapshot (changed_in).
-        run_id = context.run.run_id
+        # they were when such a run did not materialize. What it did write stands on a candidate of each table
+        # (changed_in), which no reader reads until this step publishes it. Dagster's retry of a run whose worker died
+        # here runs this step alone, on the candidates of the run before: the group's (root).
+        root = context.run.root_run_id or context.run.run_id
+        # What the load step said of the objects it owed is this step's to fail the run with (findings.load_specs).
+        load = context.instance.get_latest_materialization_event(load_key)
+        clean = findings.load_results(load_key, load_summary(load)) \
+            if load is not None and (load.run_id == context.run.run_id or changed_in(load, root)) else []
+        if any(not check.passed for check in clean):
+            # The same file is refused again minutes later; the tables that loaded are published below.
+            context.log.warning(f"{job_id}: not every object loaded clean; this run ends failed and is not retried")
+            collect_lane.no_run_retry(context)
         # Such a run gives no result of them: Dagster records each as skipped (a check op that is no typed event
         # stream may omit a check; 1.13.27 compute.py logs it, AssetCheckExecutionResolvedStatus.SKIPPED), so a WARN is
         # always a finding, never "not run" (coordinator 2026-12-16, W144).
-        if not any(changed_in(context.instance.get_latest_materialization_event(table_key(table)), run_id)
-                   for table in tables):
+        loads = {table: event for table in tables
+                 if changed_in(event := context.instance.get_latest_materialization_event(table_key(table)), root)}
+        if not loads:
             context.log.info(f"{job_id}: no table changed in this run; its contract checks are skipped")
+            yield from in_selection(clean, context)
             return
         parameters = boto3.client("ssm", region_name=platform["region"])
-        accounts = row_accounts(context.instance, tables, run_id)
+        accounts = row_accounts(context.instance, tables, root)
+        candidates = collect_lane.candidate_setting(job_id, root, declaration)
         try:
             found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
-                job_id, tables, parameters, latest_evaluations(context.instance), accounts=accounts.__getitem__)}
+                job_id, tables, parameters, latest_evaluations(context.instance), accounts=accounts.__getitem__,
+                candidates=candidates, accepted=collect_lane.accepted_rows(context.run.tags))}
         except contract_judge.NotCounted as error:
             # The query itself is wrong: asked again it answers the same.
             raise collect_lane.deterministic_failure(context, f"{job_id} contract: {error}") from None
 
-        def verdict(table, check):
-            passed, severity, metadata = found.get((table, check), (
-                False, "ERROR", {"reason": "the catalog has no such table, though the load just materialized it"}))
-            return AssetCheckResult(asset_key=table_key(table), check_name=check, passed=passed,
-                                    severity=AssetCheckSeverity(severity), metadata=metadata)
-
-        judged = [(table, verdict(table, check)) for table, check in pairs]
-        if any(not result.passed and result.severity == AssetCheckSeverity.ERROR for _, result in judged):
+        judged = [(table, check, *found.get((table, check), (
+            False, "ERROR", {"reason": "the catalog has no such table, though the load just materialized it"})))
+            for table, check in pairs]
+        failed = [(table, check, metadata) for table, check, passed, severity, metadata in judged
+                  if not passed and severity == "ERROR"]
+        if failed:
             # A blocking check that refused fails the run; the same tables meet the same rule in a new run.
             collect_lane.no_run_retry(context)
-        yield from in_selection((result for _, result in judged), context,
-                                unjudged="the contract step gave no verdict of it")
-        # A table the lane rebuilds was judged on its rebuild's branch (collect_lane.contract_checks): published when
-        # none of its blocking checks refused it, `main` left as it is otherwise.
+        # A table this run did not write is what readers read already: its standing failure fails the run and holds back
+        # none of the tables it did write.
+        refusals = [contract_judge.refusal(job_id, *each) for each in failed if each[0] in loads]
         rebuilt = collect_lane.rebuild_branches(job_id, declaration)
-        refused = sorted({table for table, result in judged if table in rebuilt and not result.passed
-                          and result.severity == AssetCheckSeverity.ERROR})
-        if refused:
-            context.log.warning(f"{job_id}: the rebuilds of {refused} stay on their branches: their contract refused them")
+        # Every table's rows become what readers read in one commit, or none's does.
+        settings = {**approved_first_build(loads.values()), **collect_lane.engine_log_environment()}
+        try:
+            for record in (settled := collect_lane.settle_candidates(job_id, candidates, not refusals, parameters, settings)):
+                context.log.info(f"{job_id}: {json.dumps(record, ensure_ascii=False)}")
+        except collect_lane.RunFailed as error:
+            if not refusals:
+                # Asked again it goes on: what is published stays, and what is not is in one commit (retried in the run).
+                raise collect_lane.step_failure(context, job_id, "publish", error, load=False) from None
+            # The refusal is what the run says. The branches it leaves are read by no one, and the table's next load
+            # removes them.
+            context.log.warning(f"{job_id}: the refused candidates still stand: {error}")
+        if refusals:
+            context.log.error(f"{job_id}: nothing was published, readers read the version before: {'; '.join(refusals)}")
+        else:
+            heads = {record["published"]["table"]: record["published"]["head"] for record in settled if "published" in record}
+            for table in sorted(loads.keys() - rebuilt):
+                context.op_execution_context.log_event(published_materialization(loads[table], heads.get(table)))
+        told = {alerts.REFUSED_CANDIDATE: MetadataValue.json(refusals)} if refusals else {}
+        yield from in_selection([*(AssetCheckResult(
+            asset_key=table_key(table), check_name=check, passed=passed, severity=AssetCheckSeverity(severity),
+            metadata={**metadata, **told}) for table, check, passed, severity, metadata in judged), *clean], context,
+            unjudged="the contract step gave no verdict of it")
+        # A table the lane rebuilds was judged on its rebuild's branch (collect_lane.contract_checks): published when
+        # none of the run's blocking checks refused, `main` left as it is otherwise.
+        if refusals and rebuilt:
+            context.log.warning(f"{job_id}: the rebuilds of {sorted(rebuilt)} stay on their branches: a contract refused the run")
         elif rebuilt:
             try:
                 for record in collect_lane.publish_rebuilds(job_id, parameters):
@@ -1364,6 +1452,8 @@ def contract_definitions(job_id, lane, platform, declaration):
             except collect_lane.RunFailed as error:
                 # A publish is a lakehouse write as a load is: its own exit is not retried in the run (W145).
                 raise collect_lane.step_failure(context, job_id, "publish", error, load=True) from None
+            for table in sorted(rebuilt.keys() & loads):
+                context.op_execution_context.log_event(published_materialization(loads[table], None))
 
     return contract
 

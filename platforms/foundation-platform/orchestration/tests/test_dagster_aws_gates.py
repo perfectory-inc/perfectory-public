@@ -207,7 +207,10 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
         # judged one check; the op judges the rest itself (no such table: ERROR), and its blocking checks fail the step.
         with mock.patch.object(module, "changed_in", return_value=True), \
                 mock.patch.object(collect_lane, "contract_checks", return_value=judged), \
-                mock.patch.object(module, "latest_evaluations", return_value=lambda wanted: {}):
+                mock.patch.object(module, "latest_evaluations", return_value=lambda wanted: {}), \
+                mock.patch.object(module, "published_materialization"), \
+                mock.patch.object(module, "approved_first_build", return_value={}), \
+                mock.patch.object(collect_lane, "settle_candidates", return_value=[]):
             found = self.evaluations(module, check, succeeds=False)
         self.assertTrue(found[(first.asset_key, first.name)].passed)
         for key in keys[1:]:
@@ -228,7 +231,10 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
         with mock.patch.object(module, "changed_in", return_value=True), \
                 mock.patch.object(collect_lane, "contract_checks",
                                   side_effect=lambda job_id, tables, *rest, **named: asked.append(tables) or []), \
-                mock.patch.object(module, "latest_evaluations", return_value=lambda wanted: {}):
+                mock.patch.object(module, "latest_evaluations", return_value=lambda wanted: {}), \
+                mock.patch.object(module, "published_materialization"), \
+                mock.patch.object(module, "approved_first_build", return_value={}), \
+                mock.patch.object(collect_lane, "settle_candidates", return_value=[]):
             self.evaluations(module, check, succeeds=False)
         self.assertEqual(asked, [["gold.search_name"]])
 
@@ -242,7 +248,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
 
     def test_every_check_a_lane_declares_has_its_reporter(self):
         module, collect_lane = load()
-        from foundation_dagster import acceptance_gates
+        from foundation_dagster import acceptance_gates, contract_rules
 
         lanes = collect_lane.contract()["collect"]["lanes"]
         step = {module.READY, module.LOADED, module.COLLECTED, module.UNFETCHED, module.WITHIN_TIME_LIMIT,
@@ -255,12 +261,15 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         passes = (PUBLISHER / "silver_load_lane.rs").read_text(encoding="utf-8")
         roster = command_source(findings.ROSTER_COMMAND).read_text(encoding="utf-8")
         declared, unreported = set(), set()
-        for definition in module.defs.assets:
-            job_id = getattr(getattr(definition, "node_def", None), "name", None)
+        # A lane's load step, and its contract step, whose rules contract_judge judges and which reports load_clean.
+        for definition in [*module.defs.assets, *module.defs.asset_checks]:
+            job_id = (getattr(getattr(definition, "node_def", None), "name", None) or "").removesuffix("_contract")
             if job_id not in lanes:
                 continue
             lane = lanes[job_id]
             for spec in definition.check_specs:
+                if spec.name.startswith(contract_rules.PREFIX):
+                    continue
                 declared.add(spec.name)
                 if spec.name in step or spec.name in lane.get("summary_checks", {}):
                     continue

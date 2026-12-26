@@ -109,12 +109,13 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         findings, reported = self.findings, self.reported
         key = dagster.AssetKey(["iceberg", "silver", "x"])
         for command in (*findings.LOAD_COMMANDS, findings.ROSTER_COMMAND):
-            self.assertEqual([spec.name for spec in findings.specs(key, command)], [findings.LOAD_CLEAN])
+            self.assertEqual([spec.name for spec in findings.load_specs(key, command)], [findings.LOAD_CLEAN])
+            self.assertEqual(findings.specs(key, command), [], "the contract step's, so the tables are published first")
 
-        @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.specs(key, findings.LOAD_COMMANDS[0]))
+        @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.load_specs(key, findings.LOAD_COMMANDS[0]))
         def load():
             yield dagster.MaterializeResult(asset_key=key)
-            yield from findings.results(key, reported["summary"])
+            yield from findings.load_results(key, reported["summary"])
 
         reported["summary"] = {findings.SUMMARY_KEY: {"to_see": {}}}
         self.assertTrue(dagster.materialize([load], instance=self.instance).success)
@@ -123,8 +124,9 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         result = dagster.materialize([load], instance=self.instance, raise_on_error=False)
         self.assertFalse(result.success)
         self.assertEqual(len(result.asset_materializations_for_node("load")), 1, "what loaded starts what reads it")
-        [check] = findings.results(key, reported["summary"])
+        [check] = findings.load_results(key, reported["summary"])
         self.assertEqual(check.metadata[findings.NAMES].value, "port, railway_station")
+        self.assertEqual(findings.load_results(key, None), [])
 
     def test_every_load_in_passes_reports_load_clean(self):
         # run_passes is what reports it, so the commands named are the modules that call it: the one that loads dataset
