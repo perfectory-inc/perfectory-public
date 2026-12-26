@@ -6984,7 +6984,7 @@
         "unit": "object",
         "column": "source_record_id",
         "object_prefix": null,
-        "object_suffix_separator": null
+        "object_suffix_separator": "#"
       },
       "current_table": "silver.land_forest_ledger__current"
     },
@@ -6996,7 +6996,7 @@
       "current_row_latest": {
         "key": [
           "pnu",
-          "transfer_history_seq"
+          "parcel_history_seq"
         ],
         "newest_first": [
           "source_snapshot_id",
@@ -7005,7 +7005,7 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu, transfer_history_seq ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu, parcel_history_seq ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
@@ -7135,7 +7135,7 @@
         "unit": "object",
         "column": "source_record_id",
         "object_prefix": null,
-        "object_suffix_separator": null
+        "object_suffix_separator": "#"
       },
       "current_table": "silver.land_transfer_history__current"
     },
@@ -7259,7 +7259,11 @@
       "current_row_latest": {
         "key": [
           "pnu",
-          "right_serial_no"
+          "right_serial_no",
+          "dong_name",
+          "floor_name",
+          "ho_name",
+          "room_name"
         ],
         "newest_first": [
           "source_snapshot_id",
@@ -7268,7 +7272,7 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu, right_serial_no ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu, right_serial_no, dong_name, floor_name, ho_name, room_name ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
@@ -7398,7 +7402,7 @@
         "unit": "object",
         "column": "source_record_id",
         "object_prefix": null,
-        "object_suffix_separator": null
+        "object_suffix_separator": "#"
       },
       "current_table": "silver.land_right_registration__current"
     },
