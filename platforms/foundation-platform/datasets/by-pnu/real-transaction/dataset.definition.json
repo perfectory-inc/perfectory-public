@@ -283,13 +283,13 @@
       },
       "revision": {
         "major": 3,
-        "revision": 1,
+        "revision": 2,
         "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v3",
         "aliases": [
           "foundation-platform.parcel_real_transaction_by_pnu.v1",
           "foundation-platform.parcel_real_transaction_by_pnu.v2"
         ],
-        "reason": "Major 3 holds the parcel's own deals alone: the 법정동's 공장창고 deals and prices are asked of the data API (GET /v1/factory-deals?legal_dong_code=), so one deal no longer changes every document of its 법정동, and the build month and the held months went with them, so a new month no longer changes every document of the nation. It reads majors 1 and 2 too: their documents are these with more fields, and the lane serves them until its next whole generation; the aliases go once that generation is published."
+        "reason": "Major 3 holds the parcel's own deals alone: the 법정동's 공장창고 deals and prices are asked of the data API (GET /v1/factory-deals?legal_dong_code=), so one deal no longer changes every document of its 법정동, and the build month and the held months went with them, so a new month no longer changes every document of the nation. It reads majors 1 and 2 too: their documents are these with more fields, and the lane serves them until its next whole generation; the aliases go once that generation is published. Revision 2 adds what each deal sold and its price of a square metre, by the data API's one rule (config/deal-price.sql), so no screen divides it again; an earlier document has neither."
       },
       "consumers": [
         {
