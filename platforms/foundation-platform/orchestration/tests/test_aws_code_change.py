@@ -91,6 +91,14 @@ class TheRule(unittest.TestCase):
         self.assertIsNone(code_change.held(load, True, [("v2", "v1")]), "the owner's approval runs it")
         self.assertIsNone(code_change.held(collector, False, [("v2", "v1")]))
 
+    def test_the_photos_backup_waits_for_no_approval_and_settles_under_its_new_code(self):
+        copy = self.LANES["customer_photo_copy"]
+        self.assertTrue(collect_lane.started_by_inputs(copy))
+        self.assertIsNone(code_change.held(copy, False, [("v2", "v1")]))
+        extra = code_change.environment(copy, [("v2", "v1")])
+        self.assertEqual(extra, {})
+        self.assertEqual(code_change.outcome("unchanged", extra), "unchanged", "nothing new to copy is no rebuild owed")
+
     def test_the_owner_approves_a_run_by_its_tag_or_the_contract_by_the_version_it_moved_to(self):
         platform = {"checks": {"code_changed": {"approved": {"lane_a": {"version": "v2", "approved": "owner 01-02"}}}}}
         tag = {collect_lane.APPROVED_TAG: " by hand "}
