@@ -338,11 +338,20 @@ impl LandRelease {
             .collect()
     }
 
-    /// The Bronze keys the release loads, which the table's ingest record names once loaded.
+    /// The Bronze keys the release loads, which the table's ingest record names once loaded: a day of changes with
+    /// the vintage it was laid on ([`laid_on`]).
     pub(in crate::remote_lakehouse_job) fn object_keys(&self) -> Vec<String> {
+        let base = (!self.changes.is_empty())
+            .then(|| self.vintage.split_once('n'))
+            .flatten();
         self.objects
             .iter()
-            .map(|(_, object)| object.object_key.clone())
+            .map(|(_, object)| {
+                base.map_or_else(
+                    || object.object_key.clone(),
+                    |(vintage, _)| laid_on(vintage, object),
+                )
+            })
             .collect()
     }
 }
@@ -475,9 +484,19 @@ fn vintage_release(
     }))
 }
 
-/// The daily changes the table lacks since `vintage`, as the releases they could be read as: one for each day they
-/// could be read through, oldest first. A release's name is its last day and how many files there are up to it, which
-/// orders it after every release read before it.
+/// How far before a vintage's own day its changes are read from. A vintage is put up some days after the last change
+/// in it (that of 2026-11-07 ends on 2026-11-04), and a change it already holds changes nothing when it is laid again.
+const CHANGES_LEAD: chrono::Days = chrono::Days::new(14);
+
+/// What a day of changes is recorded as: its key and the vintage it was laid on, so a later vintage, which ends the
+/// rows that day gave when it is older than the day, is followed by the day again.
+fn laid_on(vintage: &str, file: &LedgerObject) -> String {
+    format!("{}#{vintage}", file.object_key)
+}
+
+/// The daily changes the table lacks on `vintage`, as the releases they could be read as: one for each day they
+/// could be read through, oldest first. A release's name is the vintage, its last day and how many files there are up
+/// to it: after every release read before it, and before the next vintage, which is loaded over it.
 ///
 /// Its files are read from the oldest one the table lacks to that last day, so a day that landed late is followed by
 /// the later days again, and no release ends before a day the table holds.
@@ -486,19 +505,21 @@ pub(in crate::remote_lakehouse_job) fn change_releases(
     files: &[LedgerObject],
     ingested: &BTreeSet<String>,
     rebuild: Option<&str>,
-) -> Vec<LandRelease> {
-    let day = |file: &LedgerObject| file.snapshot_date.format("%Y%m%d").to_string();
+) -> anyhow::Result<Vec<LandRelease>> {
+    let from = NaiveDate::parse_from_str(vintage, "%Y%m%d")
+        .with_context(|| format!("vintage {vintage:?} is not a day"))?
+        - CHANGES_LEAD;
     let mut files: Vec<&LedgerObject> = files
         .iter()
-        .filter(|file| day(file).as_str() >= vintage)
+        .filter(|file| file.snapshot_date >= from)
         .collect();
     files.sort_by_key(|file| (file.snapshot_date, &file.object_key));
-    let held = |file: &LedgerObject| super::loaded(ingested, &file.object_key, rebuild);
+    let held = |file: &LedgerObject| super::loaded(ingested, &laid_on(vintage, file), rebuild);
     let Some(first) = files.iter().position(|file| !held(file)) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let newest_held = files.iter().rposition(|file| held(file)).unwrap_or(0);
-    (first.max(newest_held)..files.len())
+    Ok((first.max(newest_held)..files.len())
         .filter(|last| {
             files
                 .get(last + 1)
@@ -507,7 +528,11 @@ pub(in crate::remote_lakehouse_job) fn change_releases(
         .map(|last| {
             let read = &files[first..=last];
             LandRelease {
-                vintage: format!("{}n{:05}", day(files[last]), last + 1),
+                vintage: format!(
+                    "{vintage}n{}n{:05}",
+                    files[last].snapshot_date.format("%Y%m%d"),
+                    last + 1
+                ),
                 objects: read
                     .iter()
                     .filter(|file| !held(file))
@@ -518,7 +543,7 @@ pub(in crate::remote_lakehouse_job) fn change_releases(
                 changes: read.iter().map(|file| (*file).clone()).collect(),
             }
         })
-        .collect()
+        .collect())
 }
 
 /// The last day the provider updated an object of a vintage, when it gave every one a day: the prices
@@ -886,9 +911,9 @@ pub(in crate::remote_lakehouse_job) fn decide(
     apart: bool,
 ) -> Decision {
     if release
-        .objects
+        .object_keys()
         .iter()
-        .all(|(_, object)| super::loaded(ingested, &object.object_key, rebuild))
+        .all(|key| super::loaded(ingested, key, rebuild))
     {
         return Decision::Unchanged("already_loaded");
     }
