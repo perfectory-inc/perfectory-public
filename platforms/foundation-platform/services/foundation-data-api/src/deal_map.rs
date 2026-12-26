@@ -184,7 +184,7 @@ fn by_region(
     );
     let zone = match kind {
         DealKind::Land => ZoneGroup::sql(),
-        DealKind::Commercial | DealKind::Factory => "NULL".to_owned(),
+        DealKind::Commercial | DealKind::Factory => "NULL::INTEGER".to_owned(),
     };
     answer.regions = connection
         .prepare(&format!(
