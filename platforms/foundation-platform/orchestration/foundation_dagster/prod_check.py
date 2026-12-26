@@ -712,6 +712,7 @@ PARTITION_RANGE_TAGS = ("dagster/asset_partition_range_start", "dagster/asset_pa
 GOING = ["QUEUED", "NOT_STARTED", "STARTING", "STARTED"]
 FAILED_STATUSES = ("FAILURE", "CANCELED")
 DAY_SECONDS = 86400
+COUNTS = {"key": collect_lane.COUNT_ONLY_TAG, "value": "1"}  # the tag of a run that counts posts and reads none
 
 
 def whole_run_seconds(lane, entry, platform):
@@ -852,12 +853,16 @@ def launch_run(args, context):
         limit = launch["whole_per_day"]
         allowed = limit["rehearsed" if job == f"{lane}_rehearsal" else "succeeded"]  # a rehearsal commits nothing
         today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY], "updatedAfter": context.now() - DAY_SECONDS},
-                        allowed + limit["failed"] + 1, url)
+                        allowed + limit["failed"] + limit["counted"] + 1, url)
+        counts = [run["runId"] for run in today if COUNTS in run["tags"]]
         succeeded = [run["runId"] for run in today if run["status"] == "SUCCESS"
-                     and {"key": collect_lane.COUNT_ONLY_TAG, "value": "1"} not in run["tags"]
+                     and COUNTS not in run["tags"]
                      and (not version or {"key": CODE_VERSION_TAG, "value": version} in run["tags"]
                           and recorded(context, run["runId"], url))]
         failed = [run["runId"] for run in today if run["status"] in FAILED_STATUSES]
+        if count_only and len(counts) >= limit["counted"]:
+            raise Refused(f"{job} was counted here {len(counts)} times in the last day ({', '.join(counts)}): at most "
+                          f"{limit['counted']} counts a day")
         if len(succeeded) >= allowed:
             raise Refused(f"{job} succeeded here in the last day under its code version ({', '.join(succeeded)}): a "
                           f"whole lane {allowed} time(s) a day at most under each")
@@ -890,7 +895,7 @@ def launch_run(args, context):
     if again:
         tags[refetch.TAG] = "1"
     if count_only:
-        tags[collect_lane.COUNT_ONLY_TAG] = "1"
+        tags[COUNTS["key"]] = COUNTS["value"]
     if rows:
         tags[collect_lane.ACCEPTED_ROWS_TAG] = json.dumps(rows, sort_keys=True)
     repository = {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"]}
