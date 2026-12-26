@@ -20,7 +20,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { dealNoticeQuery } from "@/lib/data/deals";
 import { ROUTES } from "@/lib/routes";
-import { Named } from "../sell/steps";
+import { Named } from "../sell/named";
 
 /** 무엇을 맡기나: 찾기, 팔기, 그리고 찾은 직거래 매물 하나. */
 export type Entrusting = DealSide | "one";

@@ -22,7 +22,7 @@ import { ROUTES } from "@/lib/routes";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useOffice } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
-import { Named } from "../sell/steps";
+import { Named } from "../sell/named";
 import { useAreaLabel, useAreaLabels } from "./labels";
 import { useActs } from "./lead";
 

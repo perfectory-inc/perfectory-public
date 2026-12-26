@@ -36,8 +36,9 @@ import {
   unitsIn,
   withFloors,
 } from "@/lib/listings/where";
+import { Named } from "./named";
 import { NumberField, unitOf } from "./number-field";
-import { type Asked, Named } from "./steps";
+import type { Asked } from "./steps";
 import { placeWith } from "./writing";
 
 /** 한 번에 그리는, 번호로 찾은 호의 수. 호가 이보다 많으면 찾는 칸이 있어요. */

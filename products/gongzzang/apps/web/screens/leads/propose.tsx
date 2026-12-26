@@ -25,8 +25,8 @@ import { ROUTES } from "@/lib/routes";
 import { useSaidConditions } from "../deals/said";
 import { Points, useFirmName } from "../deals/terms";
 import { useWayOut } from "../me/way-out";
+import { Named } from "../sell/named";
 import { standingOf } from "../sell/standing";
-import { Named } from "../sell/steps";
 import { useMyListings } from "../sell/use-my-listings";
 import { useShortName } from "../talks/who";
 

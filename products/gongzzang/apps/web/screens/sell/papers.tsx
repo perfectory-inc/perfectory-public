@@ -28,9 +28,9 @@ import { usePhotoAccept } from "@/lib/media/heic";
 import { ROUTES } from "@/lib/routes";
 import { NotSent, Statement } from "../business/person-step";
 import { useWayOut } from "../me/way-out";
+import { Named } from "./named";
 import { isMoved } from "./not-saved";
 import { Seen } from "./seen";
-import { Named } from "./steps";
 import { photosOf, useReread } from "./use-act";
 
 type Kind = "title_deed" | "power_of_attorney" | "seal_certificate";
