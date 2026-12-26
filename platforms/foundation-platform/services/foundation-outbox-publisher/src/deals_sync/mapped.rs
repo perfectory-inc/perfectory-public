@@ -128,8 +128,8 @@ mod tests {
         names.insert(copy.source.clone(), "deals".to_owned());
         connection.execute_batch(&format!(
             "INSERT INTO {markers} BY NAME SELECT *, 36.1235 AS marker_lat, 1 AS version_seq FROM (VALUES \
-               ('9999910101100010000', 127.1235), ('9999920101100010000', 127.9), \
-               ('9999920101100020000', 127.1455)) AS t(pnu, marker_lon); \
+               ('9999910101100010000', 127.1235), ('9999920101100010000', 127.1239), \
+               ('9999920101100020000', 127.1236)) AS t(pnu, marker_lon); \
              INSERT INTO {codes} BY NAME SELECT '9999920101' AS code, '9999910101' AS current_code, 'current' AS status; \
              INSERT INTO deals BY NAME SELECT *, '{factory}' AS dataset_slug, left(pnu, 10) AS legal_dong_code, \
                DATE '2099-01-02' AS deal_date, 'r' || price AS row_key, price AS deal_amount_10k_krw, \
@@ -165,7 +165,7 @@ mod tests {
             [
                 "13977 6426 100010000 9999910101 127.1235 1",
                 "13977 6426 100010000 9999910101 127.1235 2",
-                "13978 6426 100020000 9999910101 127.1455 3",
+                "13977 6426 100020000 9999910101 127.1236 3",
             ]
         );
         Ok(())
