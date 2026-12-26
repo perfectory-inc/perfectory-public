@@ -246,6 +246,7 @@ describe("what factories near a complex sold for", () => {
   it("asks for every part of the complex, and says whose deals they are", async () => {
     const asked = answer({
       kind: "factory",
+      as_of: "2099-03-09",
       regions: [region, { legal_dong_code: "9999900502", name: "나상동" }],
       years: [2096, 2097, 2098, 2099].map((year) => ({
         year,
@@ -273,6 +274,7 @@ describe("what factories near a complex sold for", () => {
     expect(asked.mock.calls[0]?.[0].searchParams.get("complex_ids")).toBe(`${COMPLEX_ID},part-2`);
     expect(deals.getByText("1,322만원")).toBeVisible();
     expect(deals.getByText("2096년보다 300% 올랐어요")).toBeVisible();
+    expect(deals.getByText("3월 9일까지의 자료예요")).toBeVisible();
     expect(deals.getByText("땅 1,000㎡", { exact: false })).toBeVisible();
     expect(deals.getByText("땅 3.3㎡당 826만 · 동보다 37% 낮아요")).toBeVisible();
 
@@ -393,12 +395,14 @@ describe("what factories near a complex sold for", () => {
     answer({ regions: [], years: [], deals: [] });
     show(complexInfo());
     expect(await screen.findByText("이 단지가 있는 동을 아직 확인하지 못했어요")).toBeVisible();
+    expect(screen.queryByText(/까지의 자료예요/)).toBeNull();
   });
 
   it("says nothing sold only where the 동 is known", async () => {
-    answer({ regions: [region], years: [], deals: [] });
+    answer({ as_of: "2099-03-09", regions: [region], years: [], deals: [] });
     show(complexInfo());
     expect(await screen.findByText("신고된 공장이나 창고 거래가 없어요")).toBeVisible();
+    expect(screen.getByText("3월 9일까지의 자료예요")).toBeVisible();
   });
 });
 
