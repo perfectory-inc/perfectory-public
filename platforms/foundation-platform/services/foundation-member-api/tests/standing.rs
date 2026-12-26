@@ -227,7 +227,6 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
             StandingReport {
                 brokerage_ended: 1,
                 representatives_off_roster: 1,
-                offices_in_two_districts: 0,
                 businesses_asked: 4,
                 workplaces_asked: 4,
                 businesses_changed: 3,
@@ -485,7 +484,8 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         };
         tax_office_says(&admin, suspended, "closed").await?;
         assert_eq!(of(suspended).await?, "closed");
-        // An office one load left out is stopped, two in a row closed; one held under another district now is not closed.
+        // An office one load left out is stopped, two in a row closed; one held under another district now is not closed,
+        // and another office of the same number there says nothing of it.
         let second = load(&admin).await?;
         // The 업무정지 over, the office is open again with the members it had.
         retire(&admin, "real_estate_broker_office", "99999-2026-00006", second).await?;
@@ -495,16 +495,19 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         assert_eq!(of(offices[0]).await?, "stopped");
         let third = load(&admin).await?;
         assert_eq!(of(offices[0]).await?, "closed");
-        sqlx::query(
-            "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key, \
-                 status_code, status_name, loaded_by_load_id) \
-             SELECT '99998', registration_no, registration_key, status_code, status_name, $1 \
-             FROM member.real_estate_broker_office WHERE registration_no = '99999-2026-00001'",
-        )
-        .bind(third)
-        .execute(&admin)
-        .await?;
-        assert_eq!(of(offices[0]).await?, "stopped");
+        for (district, name, said) in [("99997", "합성 남의 사무소", "closed"), ("99998", "합성중개사무소", "stopped")] {
+            sqlx::query(
+                "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key, \
+                     office_name, status_code, status_name, loaded_by_load_id) \
+                 VALUES ($1, '99999-2026-00001', '99999202600001', $2, '1', '영업중', $3)",
+            )
+            .bind(district)
+            .bind(name)
+            .bind(third)
+            .execute(&admin)
+            .await?;
+            assert_eq!(of(offices[0]).await?, said);
+        }
         // Closed under that district too, it is closed.
         let fourth = load(&admin).await?;
         retire(&admin, "real_estate_broker_office", "99999-2026-00001", fourth).await?;

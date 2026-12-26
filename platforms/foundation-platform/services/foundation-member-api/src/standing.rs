@@ -60,8 +60,6 @@ pub struct StandingReport {
     pub brokerage_ended: u64,
     /// Representatives the roster no longer holds at their office: counted, their place kept.
     pub representatives_off_roster: i64,
-    /// Office numbers the roster holds in more than one 시군구 now: such an office that leaves one of them is taken as moved.
-    pub offices_in_two_districts: i64,
     /// Businesses asked of the tax office.
     pub businesses_asked: u64,
     /// Their workplaces, each a number asked.
@@ -221,7 +219,6 @@ async fn settle(
     let mut report = StandingReport {
         brokerage_ended: end_all(store, &offices, EndedReason::OrganizationClosed).await?,
         representatives_off_roster: representatives_off_roster(store).await?,
-        offices_in_two_districts: offices_in_two_districts(store).await?,
         corporations_in_two: corporations_in_two(store).await?,
         ..StandingReport::default()
     };
@@ -288,17 +285,6 @@ async fn representatives_off_roster(store: &mut PgConnection) -> sqlx::Result<i6
                             WHERE replace(now.name_key, ' ', '') = replace(proven.name_key, ' ', '') \
                               AND now.sigungu_code = o.sigungu_code AND now.registration_no = o.registration_number \
                               AND now.retired_by_load_id IS NULL)",
-    )
-    .fetch_one(store)
-    .await
-}
-
-/// The office numbers that are in two 시군구 of the roster at once.
-async fn offices_in_two_districts(store: &mut PgConnection) -> sqlx::Result<i64> {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM (SELECT FROM member.real_estate_broker_office \
-             WHERE retired_by_load_id IS NULL AND status_name IS DISTINCT FROM '폐업' \
-             GROUP BY registration_key HAVING count(DISTINCT sigungu_code) > 1) twice",
     )
     .fetch_one(store)
     .await

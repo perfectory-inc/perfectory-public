@@ -72,12 +72,15 @@ const OFFICES_PER_BATCH: usize = 20_000;
 /// cut short (coordinator 2026-12-24).
 const MISSING_OVER: i64 = 10;
 const MISSING_OVER_PERCENT: i64 = 5;
-/// The offices `f` that left the roster open and are neither back nor in another district.
+/// The offices `f` that left the roster open and are neither back nor in another district, where one is the same by its
+/// representative or its name as `member.organization_standing` says: old numbers repeat between districts.
 const MISSING: &str = "f.status_name IS DISTINCT FROM '폐업' AND NOT EXISTS (\
     SELECT FROM member.real_estate_broker_office here WHERE here.retired_by_load_id IS NULL \
        AND here.sigungu_code = f.sigungu_code AND here.registration_no = f.registration_no) AND NOT EXISTS (\
     SELECT FROM member.real_estate_broker_office moved WHERE moved.retired_by_load_id IS NULL \
-       AND moved.registration_key = f.registration_key AND moved.status_name IS DISTINCT FROM '폐업')";
+       AND moved.registration_key = f.registration_key AND moved.status_name IS DISTINCT FROM '폐업' \
+       AND (replace(moved.representative_name, ' ', '') = replace(f.representative_name, ' ', '') \
+            OR replace(moved.office_name, ' ', '') = replace(f.office_name, ' ', '')))";
 /// The watermark of a load that has not completed once: every Silver row is at or after it.
 const UNLOADED_WATERMARK: &str = "1970-01-01 00:00:00";
 
@@ -941,7 +944,8 @@ mod tests {
     }
 
     /// Of 99001's 40 offices eleven left and one of them moved, of 99002's twelve and one had closed, of 99003's 400
-    /// fifteen: only 99002 lost too many of its own at once, until the file has them again.
+    /// fifteen: only 99002 lost too many of its own at once, until the file has them again. Another office elsewhere has
+    /// the number of one of 99002's.
     #[tokio::test]
     #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
     async fn a_district_a_cut_file_left_out_is_named_until_its_offices_are_back(
@@ -956,14 +960,16 @@ mod tests {
                  SELECT id, 1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true
                    FROM generate_series(1, 3) id;
                  INSERT INTO member.real_estate_broker_office
-                     (sigungu_code, registration_no, registration_key, status_name, loaded_by_load_id, retired_by_load_id)
-                 SELECT code, code || '-' || n, code || n,
+                     (sigungu_code, registration_no, registration_key, office_name, status_name, loaded_by_load_id,
+                      retired_by_load_id)
+                 SELECT code, code || '-' || n, code || n, '합성 ' || code || n,
                         CASE WHEN code = '99002' AND n = 1 THEN '폐업' ELSE '영업중' END, 1, CASE WHEN n <= lost THEN 2 END
                    FROM (VALUES ('99001', 40, 11), ('99002', 40, 12), ('99003', 400, 15)) district (code, held, lost),
                         generate_series(1, held) n;
                  INSERT INTO member.real_estate_broker_office
-                     (sigungu_code, registration_no, registration_key, status_name, loaded_by_load_id)
-                 VALUES ('99009', '99001-1', '990011', '영업중', 2);",
+                     (sigungu_code, registration_no, registration_key, office_name, status_name, loaded_by_load_id)
+                 VALUES ('99009', '99001-1', '990011', '합성990011', '영업중', 2),
+                        ('99009', '99002-2', '990022', '합성 남', '영업중', 1);",
             )
             .execute(&pool)
             .await?;
