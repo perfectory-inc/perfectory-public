@@ -13,7 +13,8 @@ that is not fresh:
   did not judge (its NOT_STOPPED unreported). A run of the approved plan is asked for once (approved_rebuilds.py), so
   its failure is one as soon as Dagster will not retry it;
 - an asset whose freshness state turned FAIL (every collector's `FreshnessPolicy`, by its source contract's days or its
-  beat, definitions.freshness_policy; `get_freshness_state_records`);
+  beat, definitions.freshness_policy; `get_freshness_state_records`), unless the pause is why, as the console says
+  (data_status.of_the_pause); what is late still when the pause ends is one then;
 - a load behind its inputs for a day (Dagster's stale status, the UI's "Unsynced": an input's data version moved past
   the one its last materialization read, and no materialization of it followed for BEHIND_FOR; read every BEHIND_EVERY).
   A load runs when its inputs change, so its age says nothing; that it has not caught up does (coordinator 2026-12-10:
@@ -431,12 +432,16 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
             opened[name] = run_id
             why = "the source refused the collector, which asked it nothing more" if blocked else why
             sent += publish(lane_failed(name, run_id, why + refused(instance, run), blocked))
+    platform = collect_lane.contract()
+    lanes, paused = platform["collect"]["lanes"], data_status.pause(platform)
     for key, record in sorted(freshness.items(), key=lambda item: item[0].to_user_string()):
         asset, at = key.to_user_string(), record.updated_at.timestamp()
         if at <= state["seen"].get(asset, float("-inf")):
             continue
-        state["seen"][asset] = at
         name = asset_lane(instance, AssetKey(key.path))
+        if record.freshness_state.value == "FAIL" and name in lanes and data_status.of_the_pause(lanes[name], at, paused):
+            continue  # not seen: it is judged again when the pause ends
+        state["seen"][asset] = at
         if record.freshness_state.value == "FAIL" and name not in opened:
             opened[name] = asset
             sent += publish(lane_stale(name, asset))
