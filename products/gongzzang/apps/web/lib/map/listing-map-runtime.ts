@@ -130,8 +130,6 @@ export async function setupMapboxRuntime(
     cleanups.push(stopRuntimeManifestPolling);
   }
   onMapboxReady(mb);
-  const recovery = setupWebGlRecovery(mb);
-  if (recovery) cleanups.push(recovery);
 }
 
 async function waitForMapbox(naverMap: naver.maps.Map): Promise<MapboxGLLike> {
@@ -427,29 +425,37 @@ function pointAtListings(map: naver.maps.Map, mb: MapboxGLLike) {
   }
 }
 
-function setupWebGlRecovery(mb: MapboxGLLike): (() => void) | undefined {
-  if (typeof mb.getCanvas !== "function") return undefined;
-  const glCanvas = mb.getCanvas();
-  if (!glCanvas) return undefined;
-  const onLost = (e: Event) => {
-    e.preventDefault();
-    console.warn("[ListingMap] WebGL context lost");
+/** A map whose drawing is lost this soon after it was built is not built again by itself: it would go on for ever. */
+const LOST_TOO_SOON_MS = 10_000;
+
+/**
+ * Asks for a new map when this one's drawing is lost, once the page is seen. A browser takes the drawing from a page left
+ * in the background, or when the graphics card starts over, and may give it back; Naver's map then shows pictures of the
+ * ground and never our layers again.
+ */
+export function rebuildWhenLost(
+  mb: MapboxGLLike,
+  again: () => void,
+  giveUp: () => void,
+): () => void {
+  const canvas = mb.getCanvas?.();
+  const built = Date.now();
+  const seen = () => {
+    if (document.hidden) return;
+    stop();
+    if (Date.now() - built < LOST_TOO_SOON_MS) giveUp();
+    else again();
   };
-  const onRestored = () => {
-    try {
-      const mbExt = mb as MapboxGLLike & { resize?: () => void; triggerRepaint?: () => void };
-      mbExt.resize?.();
-      mbExt.triggerRepaint?.();
-    } catch {
-      /* ignore */
-    }
+  const lost = () => {
+    document.addEventListener("visibilitychange", seen);
+    seen();
   };
-  glCanvas.addEventListener("webglcontextlost", onLost);
-  glCanvas.addEventListener("webglcontextrestored", onRestored);
-  return () => {
-    glCanvas.removeEventListener("webglcontextlost", onLost);
-    glCanvas.removeEventListener("webglcontextrestored", onRestored);
+  const stop = () => {
+    canvas?.removeEventListener("webglcontextlost", lost);
+    document.removeEventListener("visibilitychange", seen);
   };
+  canvas?.addEventListener("webglcontextlost", lost);
+  return stop;
 }
 
 async function loadFoundationPlatformVectorTileRuntimeManifest(): Promise<VectorTileRuntimeManifest | null> {

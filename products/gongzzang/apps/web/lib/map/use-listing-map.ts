@@ -9,7 +9,11 @@ import { bringToSight, fitToSight, inSight } from "@/lib/map/bring-to-sight";
 import { dotsOf } from "@/lib/map/dots-of";
 import { foundationVectorUnitLayerIds, markOpened } from "@/lib/map/foundation-vector-fill-layers";
 import { LISTING_FONT, type TagWords, tagLetters } from "@/lib/map/listing-images";
-import { type MapboxGLLike, setupMapboxRuntime } from "@/lib/map/listing-map-runtime";
+import {
+  type MapboxGLLike,
+  rebuildWhenLost,
+  setupMapboxRuntime,
+} from "@/lib/map/listing-map-runtime";
 import { drawKept, drawListings, drawOpened, measureTags } from "@/lib/map/listing-points";
 import { useOpenedParcel } from "@/lib/map/use-opened-parcel";
 import { loadNaverMaps } from "@/lib/naver-maps";
@@ -34,6 +38,8 @@ interface Wanted {
   readonly onListing: (id: string) => void;
   /** The listing to mark and keep in sight. */
   readonly marked: string | undefined;
+  /** Makes a new map in place of this one, which can draw no longer. */
+  readonly again: () => void;
 }
 
 type Box = readonly [west: number, south: number, east: number, north: number];
@@ -129,7 +135,7 @@ function useTagWords(): TagWords {
 }
 
 /** The one map of the screens: built once in `container`, it follows the address and the panels. */
-export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wanted) {
+export function useListingMap({ mapKey, find, addressed, onListing, marked, again }: Wanted) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<naver.maps.Map | null>(null);
   const [drawn, setDrawn] = useState<DrawnMap | null>(null);
@@ -143,7 +149,7 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
 
   // The map is built once. What it calls changes with every address, and an effect keyed on it would tear the whole map
   // down on every press; these keep the latest within reach.
-  const latest = { onListing, open, start: find.spot, words: useTagWords() };
+  const latest = { onListing, again, open, start: find.spot, words: useTagWords() };
   const now = useRef(latest);
   const onAddress = useRef(addressed);
   useEffect(() => {
@@ -299,6 +305,8 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
         },
         (ready) => {
           followComplexes(ready, box);
+          const lost = () => fail(new Error("the map lost its drawing again"));
+          cleanups.push(rebuildWhenLost(ready, () => now.current.again(), lost));
           setDrawn({ map, mapbox: ready });
         },
         (id) =>
