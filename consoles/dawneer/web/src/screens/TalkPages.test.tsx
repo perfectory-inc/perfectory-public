@@ -75,7 +75,7 @@ function show(screenOf: (client: DawneerClient) => ReactNode, client: Partial<Re
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <I18nProvider locale="ko-KR">
-      <QueryClientProvider client={queries}>{screenOf({ readConversation: async () => {}, ...client } as unknown as DawneerClient)}</QueryClientProvider>
+      <QueryClientProvider client={queries}>{screenOf({ readConversation: async () => {}, conversationNews: () => "/news", ...client } as unknown as DawneerClient)}</QueryClientProvider>
     </I18nProvider>,
   );
   return { user: userEvent.setup({ delay: null }), again: () => queries.refetchQueries({ queryKey: ["talk", id(70)] }) };
@@ -101,6 +101,30 @@ it("asks for what came before its own message too, when the two crossed", async 
   expect(conversationMessages).toHaveBeenLastCalledWith(id(70), { after: 1 });
   await waitFor(() => expect(log()).toMatch(/안녕하세요.*토요일도 되나요.*언제 볼까요.*읽음/s));
   expect(log().match(/언제 볼까요/g)).toHaveLength(1);
+});
+
+it("reads the conversation again as soon as its news comes, and not for another's", async () => {
+  let news = new EventTarget();
+  vi.stubGlobal("EventSource", class extends EventTarget {
+    constructor() {
+      super();
+      news = this;
+    }
+    close() {}
+  });
+  const changed = (n: number) =>
+    news.dispatchEvent(new MessageEvent("conversation", { data: JSON.stringify({ conversation_id: id(n) }) }));
+  const conversationMessages = vi
+    .fn()
+    .mockResolvedValueOnce(page([message(1, "안녕하세요")]))
+    .mockResolvedValueOnce(page([message(2, "토요일도 되나요")]));
+  talk({ conversationMessages });
+  await waitFor(() => expect(log()).toContain("안녕하세요"));
+  changed(71);
+  expect(conversationMessages).toHaveBeenCalledTimes(1);
+  changed(70);
+  await waitFor(() => expect(log()).toContain("토요일도 되나요"));
+  expect(conversationMessages).toHaveBeenCalledTimes(2);
 });
 
 it("sends a message that did not go again with the same key", async () => {
