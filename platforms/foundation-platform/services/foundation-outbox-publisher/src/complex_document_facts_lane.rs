@@ -749,7 +749,7 @@ mod tests {
     async fn an_excerpt_is_stored_where_the_edge_serves_from_once_it_is_the_file_named(
     ) -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
-        let storage = FileObjectStorage::new(&root.path().join("store"))?;
+        let storage = FileObjectStorage::new(root.path().join("store"))?;
         let prefix = ObjectKeyPrefix::parse("media")?;
         let bytes = b"%PDF-1.7 synthetic";
         let named = Sha256Hex::of(bytes);
