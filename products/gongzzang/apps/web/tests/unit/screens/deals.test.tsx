@@ -64,7 +64,7 @@ beforeEach(() => {
   sent = answerPlatform((call) => {
     if (call.startsWith("GET /deal-notice")) return notice();
     if (/^POST .me.deal-requests/.test(call)) return make();
-    if (call.startsWith("GET /me/deal-requests/")) return Response.json(deals[0]);
+    if (/^(GET|PUT) .me.deal-requests./.test(call)) return Response.json(deals[0]);
     if (call.startsWith("GET /listings?")) {
       return Response.json({ items: mine, next_page_token: null });
     }
@@ -176,6 +176,34 @@ describe("공장 찾기 도움받기", () => {
     notice = () => refusal(503, "deals_unready");
     see(<Help />);
     expect(await screen.findByText(T.closed.title)).toBeTruthy();
+  });
+});
+
+describe("의뢰 고치기", () => {
+  beforeEach(() => {
+    search = "edit=r1";
+  });
+  // 동의할 것을 읽는 동안에는 누를 수 없어요.
+  const change = async () => {
+    await asked(T.flow.checkEdit);
+    await waitFor(() => {
+      press(T.flow.sendEdit);
+      expect(sent("PUT /me/deal-requests/r1")).toHaveLength(1);
+    });
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/contact/deal/r1"));
+  };
+
+  it("찾는 의뢰를 고치면 고쳤다고 하고 그 의뢰로 돌아가요", async () => {
+    deals = [detailOf()];
+    see(<Help />);
+    await change();
+  });
+
+  it("파는 의뢰를 고치면 고쳤다고 하고 그 의뢰로 돌아가요", async () => {
+    deals = [detailOf({ side: "sell", listing_id: "one", contract: null })];
+    mine = [held({}, { publication: "published", revision: "none" })];
+    see(<Agent />);
+    await change();
   });
 });
 
