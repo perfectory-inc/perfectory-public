@@ -497,14 +497,37 @@ def recorded(context, run_id, url):
 
 
 # The assets with their own stale causes (Dagster's: CODE is "has a new code version" against the latest materialization)
-# and their latest materialization's labels: a probe of one 시도 that found another result (definitions.PROBE), a run
-# that left its new code version unread (outcome code_change.NOT_REBUILT).
+# and their newest STALE_RECORDS materializations, which say whether that comparison holds (`unsettled`).
+STALE_RECORDS = 10
 STALE_QUERY = """query Stale {
   assetNodes { assetKey { path } jobNames opVersion dependencyKeys { path } partitionKeys
     staleCauses { key { path } category dependency { path } }
-    assetMaterializations(limit: 1) { metadataEntries { label ... on TextMetadataEntry { text } } } }
-}"""
+    assetMaterializations(limit: %d) { tags { key value } metadataEntries { label ... on TextMetadataEntry { text } } } }
+}""" % STALE_RECORDS
 PROBE_LABEL = "perfectory-platform/probe"
+# A run of one 시도 of a whole table, and rows no reader reads yet: neither settles the table (alerts.settles).
+UNSETTLING_LABELS = ("perfectory-platform/sido", "perfectory-platform/candidate")
+
+
+def unsettled(node):
+    """Whether the asset's own records hide that its code moved: Dagster takes the newest materialization's code version
+    as the asset's, also one of a run that settled nothing (alerts.settles) or a probe that found another result. The
+    newest record that settled says what the table was built under; when none of a full page did, it counts as moved."""
+    events = node.get("assetMaterializations") or []
+    left_unread = False
+    for place, event in enumerate(events):
+        facts = {entry.get("label"): str(entry.get("text", "")) for entry in event.get("metadataEntries") or []}
+        if place == 0 and facts.get(PROBE_LABEL, "").startswith("differs"):
+            return True
+        if (facts.get("outcome") not in (code_change.NOT_REBUILT, collect_lane.WAITING, collect_lane.HELD)
+                and not any(label in facts for label in UNSETTLING_LABELS)):
+            built = {tag["key"]: tag["value"] for tag in event.get("tags") or []}.get("dagster/code_version")
+            # A table cut into 시도 mixes theirs here: the 시도 that settled is not the one the newest run left.
+            return place > 0 and (bool(node.get("partitionKeys")) or built != node.get("opVersion"))
+        left_unread |= facts.get("outcome") == code_change.NOT_REBUILT
+    return left_unread or len(events) == STALE_RECORDS
+
+
 # The lane's successful runs a national run's price is read from: the longest of them, as most runs of a held lane
 # hold and end in seconds (2026-12-19: silver_refresh_land_use_plan priced 0.00 USD from a held run, its national
 # load took 387 minutes).
@@ -563,9 +586,7 @@ def lane_price(context, lane_id, assets, url, partitions=1):
 def code_changed_lanes(args, context):
     """The January list (owner 2026-12-17): each lane whose assets Dagster holds stale for their own new code version
     (code_change.held keeps such a load from running without the owner's approval), with the price of a national run
-    (lane_price). A lane whose latest materialization is a probe that found another result (PROBE_LABEL "differs ...")
-    or a run that left its new code version unread (code_change.NOT_REBUILT) is on it too, as Dagster takes that run's
-    code as the asset's. Then the preview of approving them all (january_preview.py, coordinator 2026-12-19): each load
+    (lane_price), and each whose newest record settled nothing of its new code version (`unsettled`). Then the preview of approving them all (january_preview.py, coordinator 2026-12-19): each load
     downstream of one, priced the same way (`downstream_of`), every lane's step and runs in Dagster's order (`plan`), the
     plan's totals on the summary, and the deployment's sensors and schedules with their states (`instigators`)."""
     lanes = context.contract["collect"]["lanes"]
@@ -578,11 +599,7 @@ def code_changed_lanes(args, context):
             assets_of.setdefault(lane, set()).add("/".join(path))
             # A lane cut into 시도 runs once a 시도 (approved_rebuilds.py asks for each partition).
             partitions[lane] = max(partitions.get(lane, 1), len(node.get("partitionKeys") or []))
-        latest = (node.get("assetMaterializations") or [{}])[0].get("metadataEntries") or []
-        unsettled = any(entry.get("label") == PROBE_LABEL and str(entry.get("text", "")).startswith("differs")
-                      or entry.get("label") == "outcome" and entry.get("text") == code_change.NOT_REBUILT
-                      for entry in latest)
-        if not unsettled and not any(cause["category"] == "CODE" and cause["dependency"] is None
+        if not unsettled(node) and not any(cause["category"] == "CODE" and cause["dependency"] is None
                                    and cause["key"]["path"] == path for cause in node.get("staleCauses") or []):
             continue
         for lane in january_preview.lanes_of(node, lanes):
