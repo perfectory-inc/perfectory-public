@@ -7,6 +7,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function picture(width: number) {
+  const image = document.createElement("img");
+  Object.defineProperty(image, "naturalWidth", { value: width });
+  return image;
+}
+
 /** What comes of a map that never gives the layers their place. */
 async function withoutLayers(container: HTMLElement) {
   vi.useFakeTimers();
@@ -24,8 +30,37 @@ it("tells a map that hides its layers from one drawn with pictures on a weak dev
   drawn.append(document.createElement("canvas"));
   expect(await withoutLayers(drawn)).toBe("map_layers_missing");
   const pictures = document.createElement("div");
-  pictures.append(document.createElement("img"));
+  pictures.append(picture(256));
   expect(await withoutLayers(pictures)).toBe("map_raster_fallback");
+});
+
+it("does not blame the device of one whose map is on a slow way", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+  const element = document.createElement("div");
+  element.append(picture(48));
+  const map = { getElement: () => element, _mapbox: undefined as unknown };
+  const ready = vi.fn();
+  const failed = vi.fn();
+  const nothing = () => {};
+  void setupMapboxRuntime(
+    map as unknown as naver.maps.Map,
+    [],
+    () => false,
+    nothing,
+    nothing,
+    ready,
+    nothing,
+  ).catch(failed);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(failed).not.toHaveBeenCalled();
+  map._mapbox = { addSource: nothing, addLayer: nothing, isStyleLoaded: () => true };
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(ready).toHaveBeenCalled();
+
+  const never = document.createElement("div");
+  never.append(picture(48));
+  expect(await withoutLayers(never)).toBe("map_layers_missing");
 });
 
 it("calls every other failure a map that did not come up", () => {

@@ -64,7 +64,8 @@ type MapboxLayerApi = MapboxGLLike & {
 
 const MAPBOX_POLL_INTERVAL_MS = 100;
 const MAPBOX_POLL_TIMEOUT_MS = 6_000;
-const MAPBOX_MAX_ATTEMPTS = MAPBOX_POLL_TIMEOUT_MS / MAPBOX_POLL_INTERVAL_MS;
+/** How much longer a map that has drawn nothing at all is waited for: its files are on a slow way. */
+const MAPBOX_SLOW_TIMEOUT_MS = 30_000;
 
 export async function setupMapboxRuntime(
   map: naver.maps.Map,
@@ -140,10 +141,15 @@ export async function setupMapboxRuntime(
  * Whether `ready` came true, or the map is no longer wanted, in the time a map has. A browser draws nothing in a hidden
  * tab, and the map does not go on without drawing: that time does not count.
  */
-async function comes(ready: () => boolean, isCancelled: () => boolean): Promise<boolean> {
-  for (let i = 0; i < MAPBOX_MAX_ATTEMPTS; i = document.hidden ? 0 : i + 1) {
+async function comes(
+  ready: () => boolean,
+  isCancelled: () => boolean,
+  within = MAPBOX_POLL_TIMEOUT_MS,
+): Promise<boolean> {
+  const step = MAPBOX_POLL_INTERVAL_MS;
+  for (let waited = 0; waited < within; waited = document.hidden ? 0 : waited + step) {
     if (isCancelled() || ready()) return true;
-    await new Promise((r) => setTimeout(r, MAPBOX_POLL_INTERVAL_MS));
+    await new Promise((r) => setTimeout(r, step));
   }
   return false;
 }
@@ -153,18 +159,24 @@ async function waitForMapbox(
   isCancelled: () => boolean,
 ): Promise<MapboxGLLike> {
   const map = naverMap as unknown as { _mapbox: MapboxGLLike };
-  if (await comes(() => typeof map._mapbox?.addSource === "function", isCancelled))
-    return map._mapbox;
-  throw new LayersMissing(`mapbox-gl instance polling timeout (${MAPBOX_POLL_TIMEOUT_MS / 1000}s)`);
+  const given = () => typeof map._mapbox?.addSource === "function";
+  const settled = () => given() || drawnWithPictures(naverMap.getElement());
+  if (!(await comes(given, isCancelled))) await comes(settled, isCancelled, MAPBOX_SLOW_TIMEOUT_MS);
+  if (isCancelled() || given()) return map._mapbox;
+  throw new LayersMissing("the map gave no place for layers");
 }
 
 /** The map stands, but there is nothing to draw our layers on. */
 class LayersMissing extends Error {}
 
-/** What to report of a map that failed. On a weak graphics device the map itself falls back to pictures, no canvas. */
+/** On a weak graphics device the map falls back to pictures 256 pixels wide; its logo and buttons are far smaller. */
+const drawnWithPictures = (container: HTMLElement | null) =>
+  [...(container?.querySelectorAll("img") ?? [])].some(({ naturalWidth }) => naturalWidth >= 128);
+
+/** What to report of a map that failed. */
 export function faultOf(error: unknown, container: HTMLElement | null): Fault {
   if (!(error instanceof LayersMissing)) return "map_failed";
-  return container?.querySelector("canvas") ? "map_layers_missing" : "map_raster_fallback";
+  return drawnWithPictures(container) ? "map_raster_fallback" : "map_layers_missing";
 }
 
 async function waitForMapboxStyle(mb: MapboxGLLike, isCancelled: () => boolean): Promise<void> {
