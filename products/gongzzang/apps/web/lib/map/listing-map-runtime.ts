@@ -72,6 +72,7 @@ export async function setupMapboxRuntime(
   onMapboxReady: (mb: MapboxGLLike) => void,
   onComplexClick: (lakehouseComplexId: string) => void,
 ): Promise<void> {
+  cleanups.push(dropDrags(map.getElement()));
   const mb = await waitForMapbox(map);
   if (isCancelled()) return;
   if (process.env.NODE_ENV !== "production") {
@@ -228,8 +229,12 @@ export function registerParcelClick(mb: MapboxGLLike, onParcelClick: (pnu: strin
     const pnu = evt.features?.[0]?.properties?.pnu;
     if (typeof pnu === "string" && pnu.length > 0) onParcelClick(pnu);
   };
-  mb.on("click", "parcels-fill", handler);
+  for (const layerId of fillsOf(mb, "parcels")) mb.on("click", layerId, handler);
 }
+
+/** The unit's own fill always, and the lower zoom bands' fills the map carries: a press is heard wherever it is drawn. */
+const fillsOf = (mb: MapboxGLLike, unit: string) =>
+  new Set([foundationVectorFillLayerId(unit), ...foundationVectorUnitLayerIds(mb, unit, "fill")]);
 
 function setupAdminLayers(mb: MapboxLayerApi, runtimeManifest: VectorTileRuntimeManifest): void {
   try {
@@ -313,12 +318,7 @@ export function registerComplexClick(
       feature?.properties?.complex_id ?? (typeof feature?.id === "string" ? feature.id : undefined);
     if (typeof id === "string" && id.length > 0) onComplexClick(id);
   };
-  // The unit's own fill always, and the lower zoom bands' fills the map carries.
-  const fills = new Set([
-    foundationVectorFillLayerId("complex"),
-    ...foundationVectorUnitLayerIds(mb, "complex", "fill"),
-  ]);
-  for (const layerId of fills) mb.on("click", layerId, handler);
+  for (const layerId of fillsOf(mb, "complex")) mb.on("click", layerId, handler);
   // An edited complex is drawn from the edit overlay while its base polygon is hidden, so the same
   // click must work there too.
   if (mb.getLayer?.(mapEditOverlayFillLayerId("complex"))) {
@@ -387,6 +387,31 @@ function anyDrawnAt(mb: MapboxGLLike, point: unknown, layerIds: readonly string[
     logMapLayerFailure("click-precedence", err, { kind: "optional", source: "map" });
     return false;
   }
+}
+
+/** Farther than this, in pixels, a press that moved is a drag. */
+const DRAGGED = 5;
+/**
+ * Keeps the click a browser makes at the end of a drag from every layer: Naver's map hands it on, and the parcel under
+ * the pointer opened whenever the map was moved.
+ */
+export function dropDrags(element: HTMLElement): () => void {
+  let from: PointerEvent | undefined;
+  const down = (e: PointerEvent) => {
+    from = e;
+  };
+  const click = (e: MouseEvent) => {
+    // One without a pointer, from the keyboard, has no place.
+    if (!from || e.detail === 0) return;
+    if (Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > DRAGGED)
+      e.stopPropagation();
+  };
+  element.addEventListener("pointerdown", down, true);
+  element.addEventListener("click", click, true);
+  return () => {
+    element.removeEventListener("pointerdown", down, true);
+    element.removeEventListener("click", click, true);
+  };
 }
 
 /** Hands on what a press on a listing's tag or near its dot hit, and where. */
