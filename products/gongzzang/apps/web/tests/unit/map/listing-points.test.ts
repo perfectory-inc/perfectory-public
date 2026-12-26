@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { type TagWords, tagLetters } from "@/lib/map/listing-images";
+import type { TagWords } from "@/lib/map/listing-images";
 import { type MapboxGLLike, registerListingClick } from "@/lib/map/listing-map-runtime";
 import {
   drawKept,
@@ -187,12 +187,15 @@ describe("drawListings", () => {
     expect(addImage).not.toHaveBeenCalled();
     expect(asks("listing-count-12")).toBe("12");
     expect(addImage).toHaveBeenCalledWith("listing-count-12", image, { pixelRatio: 3 });
-    expect(asks("listing-tag|||factory|1842.4|sale|3850000000")).toBe("공장 1,842㎡ 매 38.5억");
-    expect(asks("listing-tag|on|pyeong|land|330.5|rent|4200000")).toBe("토지 100평 월 420만");
-    // One imported without a category, its area unknown: its price alone.
-    expect(asks("listing-tag||||0|deposit|50000000").trim()).toBe("보증금 5,000만");
-    const letters = tagLetters(WORDS);
-    for (const letter of "공장1,842㎡매38.5억토지100평월420만") expect(letters).toContain(letter);
+    // A letter is an image every tag shares; a tag's box stretches around them.
+    expect(asks("listing-letter||price|38")).toBe("38");
+    expect(asks("listing-letter|on|what|공장")).toBe("공장");
+    asks("listing-plate");
+    expect(addImage).toHaveBeenLastCalledWith(
+      "listing-plate",
+      image,
+      expect.objectContaining({ stretchX: [[34.5, 43.5]], stretchY: [[33, 45]] }),
+    );
     vi.unstubAllGlobals();
   });
 });
@@ -251,10 +254,12 @@ describe("drawKept", () => {
     expect(kept).toHaveLength(7);
     for (const layer of kept) expect(layer).not.toHaveProperty("source-layer");
 
-    measureTags(mb, true);
+    measureTags(mb, WORDS, true);
     const tag = (id: string) => JSON.stringify(shown.get(id));
-    expect(tag("listing-kept-tag")).toContain("listing-tag||pyeong|");
-    expect(tag("listing-opened-tag")).toContain("listing-tag|on|pyeong|");
+    expect(tag("listing-kept-tag")).toContain('"listing-letter||what|","평"');
+    expect(tag("listing-opened-tag")).toContain('"listing-letter|on|what|","평"');
+    measureTags(mb, WORDS, false);
+    expect(tag("listing-kept-tag")).toContain('"listing-letter||what|","㎡"');
 
     drawKept(mb, null);
     expect(tiles.map(({ id }) => shown.get(String(id)))).toEqual(Array(7).fill("visible"));

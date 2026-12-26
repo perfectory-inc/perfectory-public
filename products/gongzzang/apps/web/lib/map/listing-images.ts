@@ -1,22 +1,35 @@
-import { formatPriceShort } from "@perfectory/korean";
-import { formatAreaRound } from "@/lib/listings/format";
+import { m2ToPyeong, UNITS } from "@perfectory/korean";
 import {
   LISTING_POINT_COLOR,
   LISTING_TAG_LINE_COLOR,
   LISTING_TAG_MUTED_COLOR,
   LISTING_TAG_TEXT_COLOR,
 } from "@/lib/map/colors";
+import {
+  DROP,
+  gap,
+  LETTER_FONT,
+  LINE,
+  letters,
+  type MapImage,
+  type Pads,
+  paint,
+  plate,
+  SHIFT,
+  written,
+} from "@/lib/map/lettering";
 
-/**
- * What the map draws of a listing, as images made when the map asks for one by name: Naver's map style has no glyphs,
- * so no layer of ours can write text.
- */
+/** What the map draws of a listing, as images made when the map asks for one by name. */
 export const LISTING_DOT_IMAGE = "listing-dot";
 export const LISTING_DOT_ON_IMAGE = "listing-dot-on";
 export const LISTING_TAIL_IMAGE = "listing-tail";
 export const LISTING_TAIL_ON_IMAGE = "listing-tail-on";
 export const COUNT_IMAGE_PREFIX = "listing-count-";
-const TAG_IMAGE_PREFIX = "listing-tag|";
+export const LISTING_PLATE_IMAGE = "listing-plate";
+export const LISTING_PLATE_ON_IMAGE = "listing-plate-on";
+const LETTER_IMAGE_PREFIX = "listing-letter|";
+/** After a line, as wide as the map's shift: the text stands in the middle of its box. */
+const GAP_IMAGE = "listing-gap";
 
 /** The words of a tag: a category's name, and what its price is asked for. */
 export interface TagWords {
@@ -49,70 +62,104 @@ const PRICE = priced(won("sale_price_krw"), won("monthly_rent_krw"), won("deposi
 /** Keeps the points of one listing whose price is known. */
 export const HAS_TAG = ["all", ["==", ["get", "count"], 1], [">", PRICE, 0]];
 
-/** The name of a point's tag, which says all that is written on it. */
-export const tagImage = (on: boolean, pyeong: boolean) => [
-  "concat",
-  `${TAG_IMAGE_PREFIX}${on ? "on" : ""}|${pyeong ? "pyeong" : ""}|`,
-  ["to-string", ["get", "category"]],
-  "|",
-  ["to-string", ["get", "area_m2"]],
-  "|",
-  priced("sale", "rent", "deposit"),
-  "|",
-  ["to-string", PRICE],
-];
+/** The images of the digits of `value`, a whole number of no more than `most`, with its commas. */
+const digitsOf = (
+  value: unknown,
+  most: number,
+  letter: (text: unknown) => unknown,
+  when: unknown = true,
+) =>
+  Array.from({ length: most }, (_, nth) => {
+    const place = most - 1 - nth;
+    const tens = 10 ** place;
+    const shown = place === 0 ? when : ["all", when, [">=", value, tens]];
+    const digit = letter(["to-string", ["%", ["floor", ["/", value, tens]], 10]]);
+    const comma = place > 0 && place % 3 === 0;
+    return [["case", shown, digit, ""], ...(comma ? [["case", shown, letter(","), ""]] : [])];
+  }).flat();
+
+/**
+ * What a point's tag says, 「공장 1,842㎡」 over 「매 38.5억」, by the names of its letters' images: the map's own way to
+ * `formatAreaRound` and `formatPriceShort`, for the points of a tile come to no code of ours.
+ */
+export const tagText = ({ category, price }: TagWords, on: boolean, pyeong: boolean) => {
+  const face = (of: Face) => (text: unknown) => [
+    "concat",
+    `${LETTER_IMAGE_PREFIX}${on ? "on" : ""}|${of}|`,
+    text,
+  ];
+  const [small, asked, big] = [face("what"), face("asked"), face("price")];
+
+  const kind = [
+    "match",
+    ["to-string", ["get", "category"]],
+    ...Object.entries(category).flat(),
+    "",
+  ];
+  const area = ["round", ["*", won("area_m2"), pyeong ? m2ToPyeong(1) : 1]];
+  const [hasKind, hasArea] = [
+    ["!=", kind, ""],
+    [">", won("area_m2"), 0],
+  ];
+  const what = [
+    ["case", hasKind, small(kind), ""],
+    ["case", ["all", hasKind, hasArea], small(" "), ""],
+    ...digitsOf(area, 8, small, hasArea),
+    ["case", hasArea, small(pyeong ? UNITS.pyeong : UNITS.m2), ""],
+    GAP_IMAGE,
+  ];
+
+  // From 1억 on in 억 to a tenth, from 100만 or a round number of 만 in 만, with what is left in 원.
+  const [eok, even] = [
+    [">=", PRICE, 1e8],
+    ["==", ["%", PRICE, 1e4], 0],
+  ];
+  const man = ["any", even, [">=", PRICE, 1e6]];
+  const tenths = ["round", ["/", PRICE, 1e7]];
+  const tenth = ["%", tenths, 10];
+  const whole = [
+    "case",
+    eok,
+    ["floor", ["/", tenths, 10]],
+    man,
+    ["floor", ["/", PRICE, 1e4]],
+    PRICE,
+  ];
+  const hasTenth = ["all", eok, [">", tenth, 0]];
+  const hasRest = ["all", ["!", eok], man, ["!", even]];
+  const cost = [
+    asked(["concat", priced(price.sale, price.rent, price.deposit), " "]),
+    ...digitsOf(whole, 6, big),
+    ["case", hasTenth, big("."), ""],
+    ["case", hasTenth, big(["to-string", tenth]), ""],
+    big(["case", eok, "억", man, "만", UNITS.krw]),
+    ["case", hasRest, big(" "), ""],
+    ...digitsOf(["%", PRICE, 1e4], 4, big, hasRest),
+    ["case", hasRest, big(UNITS.krw), ""],
+    GAP_IMAGE,
+  ];
+  return written({ of: what }, { of: cost, on: ["any", hasKind, hasArea] });
+};
 
 /** Every letter a tag may hold, to have the page's font fetch them before the first tag is drawn. */
 export const tagLetters = ({ category, price }: TagWords) =>
-  ["0123456789.,억만㎡평", ...Object.values(category), ...Object.values(price)].join("");
-
-export const LISTING_FONT = '"Pretendard Variable", Pretendard, sans-serif';
-
-export interface MapImage {
-  readonly image: ImageData;
-  readonly pixelRatio: number;
-}
+  ["0123456789.,억만원㎡평", ...Object.values(category), ...Object.values(price)].join("");
 
 /** The image called `name`; `null` when it is not one of ours. */
-export function listingImage(name: string, words: TagWords): MapImage | null {
+export function listingImage(name: string): MapImage | null {
   if (name === LISTING_DOT_IMAGE) return dot(6, 2);
   if (name === LISTING_DOT_ON_IMAGE) return dot(8, 3);
   if (name === LISTING_TAIL_IMAGE) return tail(false);
   if (name === LISTING_TAIL_ON_IMAGE) return tail(true);
   if (name.startsWith(COUNT_IMAGE_PREFIX))
     return count(Number(name.slice(COUNT_IMAGE_PREFIX.length)));
-  if (!name.startsWith(TAG_IMAGE_PREFIX)) return null;
-  const [on, pyeong, category = "", area, asked, price] = name
-    .slice(TAG_IMAGE_PREFIX.length)
-    .split("|");
-  const what = [
-    words.category[category],
-    Number(area) > 0 && formatAreaRound(Number(area), pyeong !== ""),
-  ];
-  return tag({
-    on: on !== "",
-    what: what.filter(Boolean).join(" "),
-    asked: words.price[asked as keyof TagWords["price"]],
-    price: formatPriceShort(Number(price)),
-  });
-}
-
-/** Draws on `width` × `height` CSS pixels, as sharp as the screen shows them. */
-function paint(
-  width: number,
-  height: number,
-  draw: (context: CanvasRenderingContext2D) => void,
-): MapImage | null {
-  const pixelRatio = window.devicePixelRatio > 2 ? 3 : 2;
-  const canvas = document.createElement("canvas");
-  canvas.width = width * pixelRatio;
-  canvas.height = height * pixelRatio;
-  const context = canvas.getContext("2d");
-  if (!context) return null;
-  context.scale(pixelRatio, pixelRatio);
-  context.textBaseline = "middle";
-  draw(context);
-  return { image: context.getImageData(0, 0, canvas.width, canvas.height), pixelRatio };
+  if (name === LISTING_PLATE_IMAGE) return box(false);
+  if (name === LISTING_PLATE_ON_IMAGE) return box(true);
+  if (name === GAP_IMAGE) return gap(2 * SHIFT);
+  if (!name.startsWith(LETTER_IMAGE_PREFIX)) return null;
+  const [on, face, text = ""] = name.slice(LETTER_IMAGE_PREFIX.length).split("|");
+  const { font, color, high, middle } = FACES[face as Face];
+  return letters(font, on ? "#ffffff" : color, text, high, middle);
 }
 
 /** Room round a shape for its shadow. */
@@ -150,7 +197,7 @@ function count(many: number) {
   return paint(size, size, (context) => {
     context.arc(size / 2, size / 2, across / 2, 0, Math.PI * 2);
     raise(context, LISTING_POINT_COLOR);
-    context.font = `700 ${font}px ${LISTING_FONT}`;
+    context.font = `700 ${font}px ${LETTER_FONT}`;
     context.fillStyle = "#ffffff";
     context.textAlign = "center";
     const label = new Intl.NumberFormat("ko", { notation: "compact" }).format(many);
@@ -158,9 +205,17 @@ function count(many: number) {
   });
 }
 
-const WHAT_FONT = `500 12px ${LISTING_FONT}`;
-const PRICE_FONT = `700 14px ${LISTING_FONT}`;
-const [SIDE, TOP, WHAT_LINE, PRICE_LINE, BOTTOM, CORNER] = [9, 5, 14, 17, 6, 8] as const;
+/** What a tag is written in. Its last line has the map's own drop under its letters: the text is in the middle of its box. */
+const [WHAT, PRICE_LINE] = [
+  { high: LINE, middle: 6.5 },
+  { high: 17 + 2 * DROP, middle: 8 },
+];
+const FACES = {
+  what: { ...WHAT, font: `500 12px ${LETTER_FONT}`, color: LISTING_TAG_MUTED_COLOR },
+  asked: { ...PRICE_LINE, font: `700 14px ${LETTER_FONT}`, color: LISTING_POINT_COLOR },
+  price: { ...PRICE_LINE, font: `700 14px ${LETTER_FONT}`, color: LISTING_TAG_TEXT_COLOR },
+} as const;
+type Face = keyof typeof FACES;
 
 /** From the bottom of a tag down to its listing, and how far across. */
 export const TAIL = { width: 14, height: 18 } as const;
@@ -178,41 +233,21 @@ function tail(on: boolean) {
   });
 }
 
-interface Tag {
-  readonly on: boolean;
-  /** 「공장 1,842㎡」 */
-  readonly what: string;
-  readonly asked: string;
-  readonly price: string;
-}
-
-/** A tag of two lines. */
-function tag({ on, what, asked, price }: Tag) {
-  const measure = document.createElement("canvas").getContext("2d");
-  if (!measure) return null;
-  const long = (font: string, text: string) => {
-    measure.font = font;
-    return measure.measureText(text).width;
-  };
-  const askedWidth = long(PRICE_FONT, `${asked} `);
-  const inner = Math.max(long(WHAT_FONT, what), askedWidth + long(PRICE_FONT, price));
-  const width = Math.ceil(inner) + SIDE * 2;
-  const whatLine = what ? WHAT_LINE : 0;
-  const height = TOP + whatLine + PRICE_LINE + BOTTOM;
-  return paint(width + SHADOW * 2, height + SHADOW * 2, (context) => {
-    context.translate(SHADOW, SHADOW);
-    context.roundRect(0.5, 0.5, width - 1, height - 1, CORNER);
+/** From the text of a tag to the edge of its box's image, shadow and all. */
+export const TAG_PADS = {
+  side: 9 + SHADOW - SHIFT,
+  top: 5.5 - DROP + SHADOW,
+  bottom: 5.5 - DROP + SHADOW,
+} as const satisfies Pads;
+/** The box of a tag, which stretches around what it says. */
+function box(on: boolean) {
+  const corner = 8;
+  const size = corner * 2 + 4;
+  const whole = size + SHADOW * 2;
+  return plate(whole, whole, corner + SHADOW, TAG_PADS, (context) => {
+    context.roundRect(SHADOW + 0.5, SHADOW + 0.5, size - 1, size - 1, corner);
     raise(context, on ? LISTING_POINT_COLOR : "#ffffff");
     context.strokeStyle = on ? LISTING_POINT_COLOR : LISTING_TAG_LINE_COLOR;
     context.stroke();
-    const write = (font: string, color: string, text: string, x: number, y: number) => {
-      context.font = font;
-      context.fillStyle = on ? "#ffffff" : color;
-      context.fillText(text, x, y);
-    };
-    write(WHAT_FONT, LISTING_TAG_MUTED_COLOR, what, SIDE, TOP + whatLine / 2);
-    const second = TOP + whatLine + PRICE_LINE / 2;
-    write(PRICE_FONT, LISTING_POINT_COLOR, asked, SIDE, second);
-    write(PRICE_FONT, LISTING_TAG_TEXT_COLOR, price, SIDE + askedWidth, second);
   });
 }
