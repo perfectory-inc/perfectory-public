@@ -34,6 +34,8 @@ pub enum RegionChoice {
     Boundary,
     /// The complex has no boundary: its official address, or the registered factories, name it.
     OfficialSource,
+    /// Neither names it, and deals inside the complexes are in it: `GET /v1/deals` alone says so.
+    InsideDeals,
     /// The request asked for it by its code.
     Request,
 }
@@ -154,6 +156,37 @@ fn regions_of(
         .collect::<Result<Vec<_>, _>>()?;
     let partial = !regions.is_empty() && partial.unwrap_or_default();
     Ok((regions, partial))
+}
+
+/// `regions` with those of `codes` that none of them is or holds, as [`RegionChoice::InsideDeals`].
+///
+/// The figures of the 법정동 are then never less than those inside the complexes: a complex reaches past what its
+/// official words name.
+///
+/// # Errors
+/// The registry copy cannot be read.
+pub fn with_dongs(
+    connection: &duckdb::Connection,
+    table: &str,
+    mut regions: Vec<DealRegion>,
+    codes: &[String],
+) -> anyhow::Result<Vec<DealRegion>> {
+    let mut named = connection.prepare(&format!(
+        "SELECT CAST($1 AS VARCHAR), any_value(name), any_value(full_name) FROM {table} WHERE code = $1"
+    ))?;
+    for code in codes {
+        let held = regions.iter().any(|region| {
+            region.legal_dong_code == *code
+                || region
+                    .legal_dong_code
+                    .strip_suffix("00")
+                    .is_some_and(|town| code.starts_with(town))
+        });
+        if !held {
+            regions.push(named.query_row([code], |row| region(row, RegionChoice::InsideDeals))?);
+        }
+    }
+    Ok(regions)
 }
 
 /// The codes a deal under the 법정동 `codes` (separated by commas) can have: a 읍 or 면 is all its 리.

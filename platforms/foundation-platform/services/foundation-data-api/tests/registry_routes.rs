@@ -343,10 +343,12 @@ fn year_sql(table: &str, rows: &str) -> String {
 }
 
 /// The deals on parcels inside a complex: a kind, a price, how many places it may have been, and the parcels of those in a
-/// complex as (the place, its parcels, the longitude, whether the government's record says 산업단지).
+/// complex as (the place, its parcels, the longitude, whether the government's record says 산업단지). A factory's is in the
+/// next 동.
 fn placed_sql(rows: &str) -> String {
     format!(
-        "CREATE TABLE placed AS SELECT kind, '9999910001' AS legal_dong_code, DATE '2099-01-01' + price::INTEGER AS deal_date, \
+        "CREATE TABLE placed AS SELECT kind, \
+            CASE kind WHEN 'factory' THEN '9999910101' ELSE '9999910001' END AS legal_dong_code, DATE '2099-01-01' + price::INTEGER AS deal_date, \
             price::BIGINT AS deal_amount_10k_krw, 1::DOUBLE AS land_area_m2, NULL::DOUBLE AS building_area_m2, \
             NULL::VARCHAR AS building_type, NULL::VARCHAR AS building_use, NULL::VARCHAR AS land_use, \
             NULL::VARCHAR AS jimok, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, '9*' AS jibun_raw, \
@@ -376,7 +378,7 @@ async fn a_deal_is_inside_a_complex_when_every_parcel_it_may_be_on_is() -> Outco
             ),
             (
                 "factory-2099",
-                "('9999910001', '2099-01-01', 8, 1, 1, '9*')",
+                "('9999910001', '2099-01-01', 8, 1, 1, '9*'), ('9999910101', '2099-01-01', 90, 1, 1, '9*')",
             ),
             year,
         ];
@@ -439,7 +441,20 @@ async fn a_deal_is_inside_a_complex_when_every_parcel_it_may_be_on_is() -> Outco
             serde_json::json!(undrawn),
             "{asked}"
         );
+        let regions: Vec<_> = answer["regions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|region| [&region["legal_dong_code"], &region["chosen_by"]])
+            .collect();
+        assert_eq!(
+            serde_json::json!(regions),
+            serde_json::json!([["9999910001", "boundary"], ["9999910101", "inside_deals"]]),
+            "the 동 of a deal inside is counted whatever the kind: {asked}"
+        );
     }
+    let (_, _, answer) = get(&app, "/v1/deals?kind=factory&complex_ids=c1").await?;
+    assert_eq!(answer["years"][0]["deal_count"], 2);
     let (_, _, answer) = get(&app, "/v1/deals?kind=land&complex_ids=c1&zone=other").await?;
     assert_eq!(answer["inside"]["deal_count"], 2, "none names a zoning");
     let (_, _, answer) = get(&app, "/v1/deals?kind=land&complex_ids=c1&zone=industrial").await?;

@@ -18,7 +18,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     complex_deals::{inside, InsideDeals},
-    deal_regions::{asked_for, codes_under, DealRegion},
+    deal_regions::{asked_for, codes_under, with_dongs, DealRegion},
     places::{with, with_copy},
     search::Refusal,
     AppState,
@@ -81,14 +81,14 @@ impl DealKind {
 /// The deals of the 법정동, the cancelled ones left out. They are the 법정동's and not a complex's or a parcel's, but
 /// for `inside`: the source masks a deal's lot number.
 ///
-/// No `regions`: neither a boundary nor an official source we hold says which 법정동 the complexes are in, or the code
+/// No `regions`: no boundary, official source or deal inside says which 법정동 the complexes are in, or the code
 /// asked for is none, now or before. `regions` and no `years`: no deal was reported there.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DealsResponse {
     /// The kind asked for.
     pub kind: DealKind,
     /// The 법정동 the figures are of: with a boundary, the one with the most of its parcels first, else in the order the
-    /// complexes' official address says them.
+    /// complexes' official address says them; then those only the deals `inside` are in.
     pub regions: Vec<DealRegion>,
     /// The complexes are in more than `regions`: the official words name another town, or a part of theirs, and no 법정동
     /// of it. False with no `regions`.
@@ -297,7 +297,33 @@ pub async fn deals(
     };
     let complex_ids = params.complex_ids.clone();
     let asked = asked_for(params.complex_ids, params.legal_dong_code)?;
+    let inside = match (complex_ids, state.copy.now()) {
+        (Some(ids), Some(registry)) if state.deal_years.now().is_some() => {
+            with(&state, &state.deal_years, move |state, connection| {
+                let edges = registry.table(&state.complex_table);
+                inside(
+                    connection,
+                    [&state.placed_table, &edges],
+                    kind.table(),
+                    &ids,
+                    (year, zone),
+                )
+            })
+            .await?
+        }
+        _ => None,
+    };
+    let (inside, dongs) = inside.unzip();
     let (regions, regions_partial) = asked.regions(&state).await?;
+    let regions = match dongs {
+        Some(dongs) => {
+            with_copy(&state, move |state, connection| {
+                with_dongs(connection, &state.regions.table, regions, &dongs)
+            })
+            .await?
+        }
+        None => regions,
+    };
     // A missing file refuses, as an empty answer would say no deal was reported.
     let found = if regions.is_empty() {
         Found::default()
@@ -322,22 +348,6 @@ pub async fn deals(
             find(connection, kind.table(), &codes, (year, zone), today)
         })
         .await?
-    };
-    let inside = match (complex_ids, state.copy.now()) {
-        (Some(ids), Some(registry)) if state.deal_years.now().is_some() => {
-            with(&state, &state.deal_years, move |state, connection| {
-                let edges = registry.table(&state.complex_table);
-                inside(
-                    connection,
-                    [&state.placed_table, &edges],
-                    kind.table(),
-                    &ids,
-                    (year, zone),
-                )
-            })
-            .await?
-        }
-        _ => None,
     };
     Ok(Json(DealsResponse {
         kind,
