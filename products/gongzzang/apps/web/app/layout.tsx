@@ -5,6 +5,7 @@ import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import "./globals.css";
 import { preconnectDataOrigins } from "@/lib/browser-data-origins";
 import { env } from "@/lib/env";
+import { KnownWords } from "@/lib/i18n/known-words";
 import { InquiryAddress } from "@/lib/inquiry";
 import { QueryProvider } from "@/lib/query";
 import { siteOrigin } from "@/lib/site-origin";
@@ -48,11 +49,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body>
         <NextIntlClientProvider messages={messages}>
-          <InquiryAddress value={env.INQUIRY_ADDRESS}>
-            <QueryProvider>
-              <Providers>{children}</Providers>
-            </QueryProvider>
-          </InquiryAddress>
+          <KnownWords>
+            <InquiryAddress value={env.INQUIRY_ADDRESS}>
+              <QueryProvider>
+                <Providers>{children}</Providers>
+              </QueryProvider>
+            </InquiryAddress>
+          </KnownWords>
         </NextIntlClientProvider>
       </body>
     </html>

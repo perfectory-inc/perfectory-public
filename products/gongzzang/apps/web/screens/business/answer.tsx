@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Children, type ReactNode } from "react";
 import { type BusinessValues, formatBusinessNo } from "@/lib/data/business";
+import { wordOf } from "@/lib/i18n/word-of";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { ROUTES } from "@/lib/routes";
 import { Failure } from "../gate/pieces";
@@ -90,7 +91,8 @@ export function Answer(props: AnswerProps): React.ReactElement {
       />
     );
   }
-  return <Next {...props} step={step} onSend={send} />;
+  // 이 화면이 모르는 할 일이면 문의로 이끌어요.
+  return <Next {...props} step={step in NEXT ? step : "contact_us"} onSend={send} />;
 }
 
 /** 확인이 끝나기를 기다리는 동안. */
@@ -102,7 +104,7 @@ function Waits({ claim, onGo }: Pick<AnswerProps, "claim" | "onGo">): React.Reac
   const checked = claim.being_checked;
   return (
     <Told
-      title={t(checked ? `waiting.${checked}` : `${by}.title`)}
+      title={(checked && wordOf(t, `waiting.${checked}`)) || t(`${by}.title`)}
       what={t(`${by}.what`)}
       asset={{ icon: by === "waiting" ? "document" : "check" }}
       footer={
