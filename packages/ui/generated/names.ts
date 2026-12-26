@@ -282,7 +282,6 @@ export type ClassName =
   | "line-chart__legend"
   | "line-chart__legend-one"
   | "line-chart__line"
-  | "line-chart__line--faint"
   | "line-chart__lines"
   | "line-chart__mark"
   | "line-chart__mark--of-beside"

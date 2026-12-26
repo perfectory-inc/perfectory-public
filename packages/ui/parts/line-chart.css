@@ -40,10 +40,6 @@
   color: var(--line-brand);
 }
 
-.line-chart__line--faint {
-  opacity: 0.35;
-}
-
 .line-chart__beside {
   color: var(--fg-tertiary);
 }

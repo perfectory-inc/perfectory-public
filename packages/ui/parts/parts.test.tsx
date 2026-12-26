@@ -99,7 +99,7 @@ const FOUND = [
 ];
 const STOPS = [0, 10, 20, 30];
 const YEARS = [
-  { at: 2095, value: 40, faint: true },
+  { at: 2095, value: 40 },
   { at: 2096, value: 60 },
   { at: 2098, value: 80 },
   { at: 2099, value: 100 },
@@ -112,7 +112,7 @@ const Yearly = ({ onPick }: Pick<LineChartProps, "onPick">) => (
     line={{ name: "가운데 값", of: YEARS }}
     beside={{ name: "공시지가", of: [{ at: 2099, value: 30 }] }}
     dots={{ name: "이 땅의 거래", of: [{ at: 2097, value: 50 }] }}
-    bars={{ name: "거래 수", of: YEARS }}
+    bars={{ name: "거래 수", of: [...YEARS, { at: 2097, value: 3 }] }}
     picked={undefined}
     onPick={onPick}
     say={(at) => `${at}년`}
@@ -782,9 +782,10 @@ test("LineChart 는 화살표 키로 한 해씩 옮기고, 빈 해에서 선을 
   expect(years.getAttribute("aria-valuetext")).toBe("2099년");
   fireEvent.change(years, { target: { value: "1" } });
   expect(pick).toHaveBeenLastCalledWith({ at: 2096 });
-  // 2097년은 비었다: 2095~2096 과 2098~2099 만 이어진다. 거래가 적은 2095년에 닿는 선은 흐리다.
+  // 2097년은 거래 수만 있다: 고를 수는 있고, 선은 2095~2096 과 2098~2099 로 끊긴다.
+  fireEvent.change(years, { target: { value: "2" } });
+  expect(pick).toHaveBeenLastCalledWith({ at: 2097 });
   expect(container.querySelectorAll(".line-chart__line")).toHaveLength(2);
-  expect(container.querySelectorAll(".line-chart__line--faint")).toHaveLength(1);
 
   const plot = container.querySelector(".line-chart__plot") as HTMLElement;
   plot.getBoundingClientRect = () => new DOMRect(0, 0, 500, 100);
@@ -796,6 +797,28 @@ test("LineChart 는 화살표 키로 한 해씩 옮기고, 빈 해에서 선을 
   expect(pick).toHaveBeenLastCalledWith({ dot: 0 });
   fireEvent.pointerLeave(plot, { pointerType: "mouse" });
   expect(pick).toHaveBeenLastCalledWith(undefined);
+});
+
+test("LineChart 는 값 없이 수만 있으면 막대만 그리고 막대에서 고른다", () => {
+  const pick = vi.fn();
+  const { container } = show(
+    <LineChart
+      label="해마다 거래 수"
+      from={2095}
+      to={2099}
+      line={{ name: "가운데 값", of: [] }}
+      bars={{ name: "거래 수", of: YEARS }}
+      picked={undefined}
+      onPick={pick}
+      say={String}
+      tick={String}
+    />,
+  );
+  expect(container.querySelector(".line-chart__plot")).toBeNull();
+  const bars = container.querySelector(".line-chart__bars") as HTMLElement;
+  bars.getBoundingClientRect = () => new DOMRect(0, 0, 500, 40);
+  fireEvent.pointerMove(bars, { clientX: 150, clientY: 5 });
+  expect(pick).toHaveBeenLastCalledWith({ at: 2096 });
 });
 
 test("RangeSlider 는 끝까지 연 쪽을 빼고 알리고, 두 손잡이는 겹치지 않는다", async () => {
