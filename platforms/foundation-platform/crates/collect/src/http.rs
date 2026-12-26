@@ -1,6 +1,6 @@
 //! The one HTTP client of a source: its name, its timeout, its pace, and what is asked again.
 
-use std::{future::Future, time::Duration};
+use std::{future::Future, sync::OnceLock, time::Duration};
 
 use anyhow::{anyhow, Context};
 use bytes::Bytes;
@@ -39,6 +39,8 @@ pub struct Http {
     /// How the files its answers name are asked for.
     files: Option<(reqwest::Client, MediaRules)>,
     stops_when_refused: bool,
+    /// What the provider refused the collector.
+    refused: OnceLock<String>,
     base_url: String,
     rate: ProviderRate,
     audit: ResilienceAudit,
@@ -61,6 +63,7 @@ impl Http {
                 None => None,
             },
             stops_when_refused: spec.stops_when_refused,
+            refused: OnceLock::new(),
             base_url: base_url.trim_end_matches('/').to_owned(),
             rate: ProviderRate::new(&spec.provider),
             audit: ResilienceAudit::new("collect"),
@@ -157,8 +160,8 @@ impl Http {
     }
 
     /// One attempt is the request, its status and its whole body, at the provider's adaptive rate: a cut body, a 5xx or
-    /// a 429 is asked again after a backoff, any other status is not. A provider whose refusal stops the collector is
-    /// asked nothing again.
+    /// a 429 is asked again after a backoff, any other status is not. A provider that refuses who asks ([`refused`]), or
+    /// whose every refusal stops the collector, is asked nothing more: not this again, nor what the run asks after it.
     async fn ask<T, Read, Body>(
         &self,
         what: &str,
@@ -170,6 +173,12 @@ impl Http {
         Body: Future<Output = Result<T, AttemptError>> + Send,
         T: Send,
     {
+        if let Some(why) = self.refused.get() {
+            return Err(CollectionError::ProviderAcquisitionBlocked(format!(
+                "{what} was not asked: {why}"
+            ))
+            .into());
+        }
         let ctx = ResilienceCtx {
             breaker: None,
             policy: &POLICY,
@@ -182,7 +191,10 @@ impl Http {
             })?;
             let response = request.send().await.map_err(|error| lost(what, &error))?;
             let status = response.status();
-            if gone(status) || (self.stops_when_refused && status.is_client_error()) {
+            if gone(status)
+                || refused(status)
+                || (self.stops_when_refused && status.is_client_error())
+            {
                 return Ok(Err(status));
             }
             if !status.is_success() {
@@ -200,11 +212,10 @@ impl Http {
         })
         .await?;
         match answer {
-            Err(status) if self.stops_when_refused => {
-                Err(CollectionError::ProviderAcquisitionBlocked(format!(
-                    "{what} answered HTTP {status}"
-                ))
-                .into())
+            Err(status) if refused(status) || self.stops_when_refused => {
+                let why = format!("{what} answered HTTP {status}");
+                let why = self.refused.get_or_init(|| why);
+                Err(CollectionError::ProviderAcquisitionBlocked(why.clone()).into())
             }
             answer => Ok(answer),
         }
@@ -213,7 +224,12 @@ impl Http {
 
 /// Whether `status` says there is no such thing: any refusal but one of who asks, or of how fast.
 fn gone(status: StatusCode) -> bool {
-    status.is_client_error() && !matches!(status.as_u16(), 401 | 403 | 407 | 408 | 429)
+    status.is_client_error() && !refused(status) && !matches!(status.as_u16(), 408 | 429)
+}
+
+/// Whether `status` refuses who asks: any other request, or the same one later, only meets it again.
+const fn refused(status: StatusCode) -> bool {
+    matches!(status.as_u16(), 401 | 403 | 407)
 }
 
 fn there<T>(what: &str, answer: Result<Answer<T>, StatusCode>) -> anyhow::Result<Answer<T>> {
@@ -251,4 +267,32 @@ pub(crate) fn files_client(
         .redirect(redirects)
         .build()
         .context("failed to build the client of the files")
+}
+
+#[cfg(test)]
+mod tests {
+    use foundation_publisher_core::provider_outcome::is_stop;
+    use wiremock::{matchers::any, Mock, MockServer, ResponseTemplate};
+
+    use super::*;
+    use crate::sources;
+
+    #[tokio::test]
+    async fn a_provider_that_refused_once_is_asked_nothing_more_in_the_run() -> anyhow::Result<()> {
+        for status in [401_u16, 403, 407] {
+            let site = MockServer::start().await;
+            Mock::given(any())
+                .respond_with(ResponseTemplate::new(status))
+                .expect(1)
+                .mount(&site)
+                .await;
+            let http = Http::new(&sources::named("code-go-kr")?.0, &site.uri())?;
+            for what in ["one dataset", "the next"] {
+                let error = http.text(what, http.get("/")).await.err();
+                let error = error.context("the provider refused")?;
+                assert!(is_stop(&error), "{error:#}");
+            }
+        }
+        Ok(())
+    }
 }

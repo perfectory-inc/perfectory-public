@@ -387,3 +387,32 @@ async fn a_site_that_refuses_the_collector_is_asked_nothing_more() -> anyhow::Re
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_post_or_a_file_refused_to_the_collector_is_the_last_thing_any_site_is_asked(
+) -> anyhow::Result<()> {
+    let of_file = json!({"real_file_name": "f", "file_path": "/up/1", "use_yn": "Y"});
+    let post = json!({"result": {"saveFiles": [of_file]}});
+    let post = ResponseTemplate::new(200).set_body_json(&post);
+    let no = ResponseTemplate::new(403);
+    for (post, file, files_asked) in [(no.clone(), no.clone(), 0), (post, no, 1)] {
+        let mut rig = Rig::new("ilis", "industrial_complex_notice_detail").await?;
+        let list = json!({"result": {"dataList": [{"ref_seq": 99_002}, {"ref_seq": 99_001}]}});
+        let list = ResponseTemplate::new(200).set_body_json(&list);
+        let asked = |by: &'static str, at: &'static str, answer: ResponseTemplate, times: u64| {
+            Mock::given(method(by))
+                .and(path(at))
+                .respond_with(answer)
+                .expect(times)
+                .mount(&rig.site)
+        };
+        asked("POST", "/il/danref/list.do", list, 1).await;
+        asked("GET", "/il/danref/det.do/99002", post.clone(), 1).await;
+        asked("GET", "/il/danref/det.do/99001", post, 0).await;
+        asked("GET", "/cmm/file/download", file, files_asked).await;
+        let (walked, _) = rig.run("2099-01-01T03:00:00Z").await?;
+        let error = walked.err().context("the site refused")?;
+        assert!(is_stop(&error), "{error:#}");
+    }
+    Ok(())
+}
