@@ -163,6 +163,10 @@ pub struct Files {
     pub request_timeout_seconds: Option<u64>,
     /// How many of the earlier editions one run may ask for; without it they are not asked.
     pub past_per_run: Option<usize>,
+    /// The files do not say their year, only the editions' titles do: a title without one, or two of the same year, stops
+    /// the run.
+    #[serde(default)]
+    pub year_in_title: bool,
 }
 
 /// Files the provider lists by number.

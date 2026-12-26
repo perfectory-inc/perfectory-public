@@ -17,7 +17,7 @@ use crate::{
     html::selector,
     http::{Answer, Http},
     mode::{
-        files::{Current, Earlier, Edition, Shelf},
+        files::{Current, Earlier, Edition, Listed, Shelf},
         pages::{Book, Pass},
     },
     source::Source,
@@ -48,9 +48,14 @@ pub fn of_dataset(dataset: &Dataset) -> anyhow::Result<Vec<Box<dyn Source>>> {
             let mut sources: Vec<Box<dyn Source>> = vec![Box::new(Current {
                 shelf: shelf.clone(),
                 format: files.format,
+                year_in_title: files.year_in_title,
             })];
             if let Some(per_run) = files.past_per_run {
-                sources.push(Box::new(Earlier { shelf, per_run }));
+                sources.push(Box::new(Earlier {
+                    shelf,
+                    per_run,
+                    year_in_title: files.year_in_title,
+                }));
             }
             sources
         }
@@ -74,7 +79,7 @@ struct Portal {
 
 #[async_trait]
 impl Shelf for Portal {
-    async fn current(&self, http: &Http) -> anyhow::Result<String> {
+    async fn current(&self, http: &Http) -> anyhow::Result<Listed> {
         let page = http
             .text(
                 "the dataset page",
@@ -84,9 +89,11 @@ impl Shelf for Portal {
         read_current(&page.body)
     }
 
-    async fn earlier(&self, http: &Http) -> anyhow::Result<Vec<String>> {
-        let current = self.current(http).await?;
-        let form = [("publicDataPk", &self.pk), ("publicDataDetailPk", &current)];
+    async fn earlier(&self, current: &Listed, http: &Http) -> anyhow::Result<Vec<Listed>> {
+        let form = [
+            ("publicDataPk", &self.pk),
+            ("publicDataDetailPk", &current.key),
+        ];
         let list = http
             .text(
                 "the list of earlier editions",
@@ -123,28 +130,37 @@ impl Shelf for Portal {
     }
 }
 
-/// The key of the edition a dataset page shows. A page without it (a notice, a changed page) is refused.
-fn read_current(page: &str) -> anyhow::Result<String> {
-    let key = Html::parse_document(page)
-        .select(&selector("input#publicDataDetailPk")?)
-        .next()
-        .and_then(|input| input.value().attr("value"))
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
+/// The edition a dataset page shows. A page without its key (a notice, a changed page) or its title is refused.
+fn read_current(page: &str) -> anyhow::Result<Listed> {
+    let page = Html::parse_document(page);
+    let value = |of: &str, attribute: &str| -> anyhow::Result<String> {
+        Ok(page
+            .select(&selector(of)?)
+            .next()
+            .and_then(|found| found.value().attr(attribute))
+            .unwrap_or_default()
+            .trim()
+            .to_owned())
+    };
+    let key = value("input#publicDataDetailPk", "value")?;
     ensure!(
         is_edition_key(&key),
         "the dataset page names no current edition ({key:?})"
     );
-    Ok(key)
+    let title = value(r#"meta[property="og:title"]"#, "content")?;
+    ensure!(
+        !title.is_empty(),
+        "the dataset page gives the edition {key} no title"
+    );
+    Ok(Listed { key, title })
 }
 
-/// The keys of the earlier editions a dataset page lists, oldest first: the page's order turned around, since the
-/// portal registered many old editions years later, in any order. A list with none, or an edition without its key, is
+/// The earlier editions a dataset page lists, oldest first: the page's order turned around, since the portal registered
+/// many old editions years later, in any order. A list with none, or an edition without its key or its title, is
 /// refused: the page is not the list.
-fn read_earlier(list: &str) -> anyhow::Result<Vec<String>> {
+fn read_earlier(list: &str) -> anyhow::Result<Vec<Listed>> {
     let page = Html::parse_document(list);
-    let mut editions: Vec<String> = Vec::new();
+    let mut editions: Vec<Listed> = Vec::new();
     for anchor in page.select(&selector("tr a.openFileDetailPopup")?) {
         let key = anchor
             .value()
@@ -156,8 +172,13 @@ fn read_earlier(list: &str) -> anyhow::Result<Vec<String>> {
             is_edition_key(&key),
             "the list of earlier editions names an unexpected key {key:?}"
         );
-        if !editions.contains(&key) {
-            editions.push(key);
+        let title = anchor.text().collect::<String>().trim().to_owned();
+        ensure!(
+            !title.is_empty(),
+            "the list of earlier editions gives the edition {key} no title"
+        );
+        if !editions.iter().any(|edition| edition.key == key) {
+            editions.push(Listed { key, title });
         }
     }
     ensure!(

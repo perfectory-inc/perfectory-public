@@ -1,8 +1,11 @@
 //! Whole files: the edition the provider shows now, and the earlier ones it keeps.
 
-use anyhow::{ensure, Context as _};
+use std::collections::BTreeMap;
+
+use anyhow::{bail, ensure, Context as _};
 use async_trait::async_trait;
 use chrono::NaiveDate;
+use serde_json::{json, Value as JsonValue};
 
 use crate::{
     bronze::Bronze,
@@ -13,6 +16,50 @@ use crate::{
 
 /// The item that keeps the day the newest landed edition stands for.
 const BASE_DAY: &str = "base-day";
+
+/// One edition, as the provider lists it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Listed {
+    /// Its key, without a blank.
+    pub key: String,
+    pub title: String,
+}
+
+impl Listed {
+    /// Its task names both, so a failure tells a person which edition it was.
+    fn task(&self) -> Task {
+        Task(format!("{} {}", self.key, self.title))
+    }
+
+    fn of(task: &Task) -> anyhow::Result<Self> {
+        let (key, title) = task
+            .0
+            .split_once(' ')
+            .with_context(|| format!("{:?} is no key and title", task.0))?;
+        Ok(Self {
+            key: key.to_owned(),
+            title: title.to_owned(),
+        })
+    }
+
+    /// The first four digits of the title that are a year.
+    fn year(&self) -> anyhow::Result<u16> {
+        (0..self.title.len())
+            .filter_map(|at| self.title.get(at..at + 4))
+            .filter(|four| four.starts_with("19") || four.starts_with("20"))
+            .find_map(|four| four.parse().ok())
+            .with_context(|| format!("the title {:?} gives no year", self.title))
+    }
+
+    /// What the ledger row of its file keeps of it; `dated` by the title when the file does not say its year.
+    fn said(&self, dated: bool) -> anyhow::Result<JsonValue> {
+        let mut said = json!({"edition_title": self.title});
+        if dated {
+            said["edition_year"] = json!(self.year()?);
+        }
+        Ok(said)
+    }
+}
 
 /// One edition, as the provider describes it.
 #[derive(Debug)]
@@ -27,11 +74,11 @@ pub struct Edition {
 /// Where the editions of one dataset are kept, each under a key of its own.
 #[async_trait]
 pub trait Shelf: Send + Sync {
-    /// The key of the edition shown now.
-    async fn current(&self, http: &Http) -> anyhow::Result<String>;
+    /// The edition shown now.
+    async fn current(&self, http: &Http) -> anyhow::Result<Listed>;
 
-    /// The keys of the earlier editions, oldest first.
-    async fn earlier(&self, http: &Http) -> anyhow::Result<Vec<String>>;
+    /// The editions listed beside the `current` one, oldest first.
+    async fn earlier(&self, current: &Listed, http: &Http) -> anyhow::Result<Vec<Listed>>;
 
     /// The edition under `key`.
     async fn edition(&self, key: &str, http: &Http) -> anyhow::Result<Edition>;
@@ -45,16 +92,20 @@ pub trait Shelf: Send + Sync {
 pub struct Current<S> {
     pub shelf: S,
     pub format: FileFormat,
+    /// The title gives the year ([`crate::spec::Files::year_in_title`]).
+    pub year_in_title: bool,
 }
 
 #[async_trait]
 impl<S: Shelf> Source for Current<S> {
     async fn plan(&self, _held: &Bronze<'_>, http: &Http) -> anyhow::Result<Vec<Task>> {
-        Ok(vec![Task(self.shelf.current(http).await?)])
+        Ok(vec![self.shelf.current(http).await?.task()])
     }
 
     async fn fetch(&self, task: &Task, http: &Http, out: &mut Bronze<'_>) -> anyhow::Result<()> {
-        let edition = self.shelf.edition(&task.0, http).await?;
+        let listed = Listed::of(task)?;
+        let said = listed.said(self.year_in_title)?;
+        let edition = self.shelf.edition(&listed.key, http).await?;
         let day = edition.base_day?.map(|day| day.to_string());
         if let (Some(landed), Some(shown)) = (out.seen.get(BASE_DAY), day.as_deref()) {
             ensure!(
@@ -65,7 +116,8 @@ impl<S: Shelf> Source for Current<S> {
         if !out.holds(&edition.file) {
             let bytes = self.shelf.download(&edition.file, http).await?;
             self.format.check(&bytes)?;
-            out.file(&edition.file, bytes, Whole::body()).await?;
+            out.edition(&edition.file, bytes, Whole::body(), &said)
+                .await?;
         }
         if let Some(day) = day {
             let at = out.at;
@@ -80,19 +132,34 @@ impl<S: Shelf> Source for Current<S> {
 pub struct Earlier<S> {
     pub shelf: S,
     pub per_run: usize,
+    /// As [`Current::year_in_title`]: every edition listed, the current one too, then has a year of its own.
+    pub year_in_title: bool,
 }
 
 #[async_trait]
 impl<S: Shelf> Source for Earlier<S> {
     async fn plan(&self, held: &Bronze<'_>, http: &Http) -> anyhow::Result<Vec<Task>> {
-        let mut keys = self.shelf.earlier(http).await?;
-        keys.retain(|key| held.seen.get(key).is_none());
-        keys.truncate(self.per_run);
-        Ok(keys.into_iter().map(Task).collect())
+        let current = self.shelf.current(http).await?;
+        let mut editions = self.shelf.earlier(&current, http).await?;
+        if self.year_in_title {
+            let mut years = BTreeMap::new();
+            for edition in editions.iter().chain([&current]) {
+                if let Some(other) = years.insert(edition.year()?, &edition.title) {
+                    bail!("{other:?} and {:?} are of the same year", edition.title);
+                }
+            }
+        }
+        editions.retain(|edition| held.seen.get(&edition.key).is_none());
+        editions.truncate(self.per_run);
+        Ok(editions.iter().map(Listed::task).collect())
     }
 
     async fn fetch(&self, task: &Task, http: &Http, out: &mut Bronze<'_>) -> anyhow::Result<()> {
-        let edition = self.shelf.edition(&task.0, http).await?;
+        let listed = Listed::of(task)?;
+        let mut said = listed.said(self.year_in_title)?;
+        // It lands after the ones that replaced it, and must not be read as the newest.
+        said["earlier_edition"] = json!(true);
+        let edition = self.shelf.edition(&listed.key, http).await?;
         // The current file comes back in the list under a key of its own: known by its id, it is not fetched again.
         if !out.holds(&edition.file) {
             let bytes = self.shelf.download(&edition.file, http).await?;
@@ -100,10 +167,10 @@ impl<S: Shelf> Source for Earlier<S> {
             FileFormat::of(&bytes)
                 .check(&bytes)
                 .with_context(|| format!("the file {}", edition.file))?;
-            out.earlier_file(&edition.file, bytes, Whole::body())
+            out.edition(&edition.file, bytes, Whole::body(), &said)
                 .await?;
         }
         let at = out.at;
-        out.seen.note(&task.0, &edition.file, at).await
+        out.seen.note(&listed.key, &edition.file, at).await
     }
 }
