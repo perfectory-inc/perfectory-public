@@ -427,6 +427,13 @@ async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
         assert_eq!(prices(&answer), of_complex, "{kind}");
         assert_eq!(answer["regions"][0]["chosen_by"], "boundary");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_question_of_deals_that_is_not_one_is_refused() -> Outcome {
+    let (_, dir) = state_with("")?;
+    let app = router(AppState::open(&settings_of(&dir, None))?);
     for wrong in [
         "legal_dong_code=9999910000",
         "kind=apartment&legal_dong_code=9999910000",
