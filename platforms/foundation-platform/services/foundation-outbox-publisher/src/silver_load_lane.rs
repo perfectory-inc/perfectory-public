@@ -26,7 +26,7 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::DuckDbParquetStage,
     row_account_count::{rows_by_group, staged_account},
     silver_changes::ResultChecks,
-    silver_load_pass::{rows_at_head, PassRows},
+    silver_load_pass::{rows_at_head, HeadRows, PassRows},
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -153,7 +153,7 @@ pub(crate) struct TablePass {
     /// it and its commit names it.
     derivation: Option<String>,
     /// The table's rows at the head, read only by the commit's row account.
-    head_rows: Option<String>,
+    head_rows: Option<HeadRows>,
     /// The rows the units read and did not pass on, each under its reason ([`Self::unkept`]).
     unkept: RowAccount,
 }
@@ -231,9 +231,9 @@ impl TablePass {
             Some(snapshot) => Some(rows_at_head(catalog, contract, snapshot).await?),
             None => None,
         };
-        let pinned = head_rows.clone().zip(copied);
         let guard = locked(stage)?;
-        let rows = match &pinned {
+        let head_rows = head_rows.map(|rows| rows.open(&guard)).transpose()?;
+        let rows = match head_rows.as_ref().map(HeadRows::relation).zip(copied) {
             Some((head, false)) => PassRows::open_read(&guard, contract, head)?,
             Some((head, true)) => PassRows::open(&guard, contract, Some(head))?,
             None => PassRows::open(&guard, contract, None)?,
@@ -270,7 +270,7 @@ impl TablePass {
 
     /// The table's rows at the head the pass commits on, a pinned relation; `None` for a table with no snapshot.
     pub(crate) fn head_rows(&self) -> Option<&str> {
-        self.head_rows.as_deref()
+        self.head_rows.as_ref().map(HeadRows::relation)
     }
 
     /// The snapshot the pass commits on; `None` for a table with none.
@@ -349,7 +349,7 @@ impl TablePass {
             locked(stage)?.connection(),
             self.contract,
             &files,
-            self.head_rows.as_deref(),
+            self.head_rows(),
         )?;
         account.absorb(&self.unkept)?;
         let outcome = committer

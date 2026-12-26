@@ -293,7 +293,7 @@ def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, set
     severity, findings) of each rule of a table, as contract_checks reports every rule of each table it judges.
     `settled(passed)`: what the publisher answers when the contract step settles the run's candidates
     (collect_lane.settle_candidates; by default it does as asked). The result, every verdict reported, and the calls in
-    their order, the approval of a first build before the publish it goes with."""
+    their order, the approval of a first build before the judging and the publish it goes with."""
     module, collect_lane = load(step_retry=step_retry)
     from foundation_dagster import contract_rules
 
@@ -301,7 +301,9 @@ def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, set
     region = collect_lane.region_rule_here(collect_lane.lakekeeper_declaration())
     reported, calls = [], []
 
-    def judged(tables, candidates):
+    def judged(tables, candidates, settings):
+        if module.FIRST_BUILD_ENV in settings:
+            calls.append(("first build", settings[module.FIRST_BUILD_ENV]))
         calls.append(("judged", candidates))
         reported[:] = [(table, check, *verdict(table)) for table in tables for check in rules[table]
                        if region or check != contract_rules.REGION_CODES_PAIRED]
@@ -318,7 +320,7 @@ def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, set
     checks = [definition for definition in module.defs.asset_checks if definition.node_def.name == f"{job_id}_contract"]
     with mock.patch.object(collect_lane, "collect", collect), \
             mock.patch.object(collect_lane, "contract_checks",
-                              lambda job_id, tables, *rest, candidates, **named: judged(tables, candidates)), \
+                              lambda job_id, tables, *rest, candidates, settings, **named: judged(tables, candidates, settings)), \
             mock.patch.object(collect_lane, "settle_candidates", settles), fake_boto3():
         job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
         result = job.execute_in_process(instance=instance or dagster.DagsterInstance.ephemeral(), raise_on_error=False,
@@ -1041,7 +1043,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
     def test_an_approved_run_may_build_its_current_tables_where_it_publishes(self):
         _, collect_lane = load()
         self.assertTrue(self.run_load("changed", passes, tags={collect_lane.APPROVED_TAG: "ok"}).success)
-        self.assertIn(("first build", "ok"), self.calls)
+        self.assertEqual(self.calls.count(("first build", "ok")), 2, "its checks and its publish choose the same rows")
 
     def test_a_publish_that_met_a_passing_failure_is_asked_again_and_a_warning_holds_nothing(self):
         _, collect_lane = load(step_retry=RETRY_AT_ONCE)

@@ -1398,10 +1398,12 @@ def contract_definitions(job_id, lane, platform, declaration):
         parameters = boto3.client("ssm", region_name=platform["region"])
         accounts = row_accounts(context.instance, tables, root)
         candidates = collect_lane.candidate_setting(job_id, root, declaration)
+        settings = {**approved_first_build(loads.values()), **collect_lane.engine_log_environment()}
         try:
             found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
                 job_id, tables, parameters, latest_evaluations(context.instance), accounts=accounts.__getitem__,
-                candidates=candidates, accepted=collect_lane.accepted_rows(context.run.tags))}
+                candidates=candidates, accepted=collect_lane.accepted_rows(context.run.tags),
+                settings=settings)}
         except contract_judge.NotCounted as error:
             # The query itself is wrong: asked again it answers the same.
             raise collect_lane.deterministic_failure(context, f"{job_id} contract: {error}") from None
@@ -1419,7 +1421,6 @@ def contract_definitions(job_id, lane, platform, declaration):
         refusals = [contract_judge.refusal(job_id, *each) for each in failed if each[0] in loads]
         rebuilt = collect_lane.rebuild_branches(job_id, declaration)
         # Every table's rows become what readers read in one commit, or none's does.
-        settings = {**approved_first_build(loads.values()), **collect_lane.engine_log_environment()}
         try:
             for record in (settled := collect_lane.settle_candidates(job_id, candidates, not refusals, parameters, settings)):
                 context.log.info(f"{job_id}: {json.dumps(record, ensure_ascii=False)}")

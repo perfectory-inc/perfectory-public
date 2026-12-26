@@ -124,7 +124,7 @@ pub struct CandidateCommit {
 /// added is outranked by the key's current row or by the added one.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CurrentRowsAt {
-    /// The snapshot of its current table; `None` for a table whose first rows are the candidate's.
+    /// The snapshot of its current table; `None` while it has none, so the rule is over every row.
     pub current: Option<i64>,
     /// The batches the candidate added since, by their tokens.
     pub batches: Vec<String>,
@@ -464,10 +464,7 @@ impl IcebergRestCatalog {
             .collect::<Result<_, _>>()?;
         let current = match candidate.base {
             None => None,
-            Some(base) => match self.load_current_pin(parent, base).await? {
-                Some(current) => Some(current),
-                None => return Ok(None),
-            },
+            Some(base) => self.load_current_pin(parent, base).await?,
         };
         Ok(Some(CurrentRowsAt { current, batches }))
     }

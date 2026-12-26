@@ -366,9 +366,12 @@ async fn a_writer_reads_its_current_table_and_never_its_history() -> anyhow::Res
     )
     .await?;
     let read = super::rows_at_head(&standing, parent, 2).await?;
+    let stage = DuckDbParquetStage::open(&std::env::temp_dir())?;
+    let rows = read.open(&stage)?;
     assert!(
-        read.contains(companion.as_str()) && read.contains("VERSION => 77"),
-        "{read}"
+        rows.relation().contains(companion.as_str()) && rows.relation().contains("VERSION => 77"),
+        "{}",
+        rows.relation()
     );
 
     let server = wiremock::MockServer::start().await;

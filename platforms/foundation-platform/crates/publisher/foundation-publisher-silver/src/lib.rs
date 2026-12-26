@@ -61,6 +61,7 @@ pub mod serving_scratch;
 pub mod lakehouse_engine_contract;
 
 /// Keeps a versioned table's `<table>__current` after the publisher's commit.
+mod chosen_rows;
 pub mod current_rows_follow;
 /// `DuckDB` computes a transform's rows and stages them as Parquet an Iceberg table can
 /// adopt.

@@ -498,6 +498,7 @@ pub async fn append_release(
             .execute_batch(&secret)
             .map_err(|_| anyhow::anyhow!("DuckDB refused the work store's credentials"))?;
     }
+    let head_rows = head_rows.map(|rows| rows.open(&stage)).transpose()?;
     let started = Instant::now();
     let (copy, rows) = release_copy(&stage, table_contract, release, &copies)?;
     report.copy_seconds = seconds(started);
@@ -515,7 +516,7 @@ pub async fn append_release(
     );
 
     let main = match &head_rows {
-        Some(rows) => with_contract_columns(stage.connection(), table_contract, rows)?,
+        Some(rows) => with_contract_columns(stage.connection(), table_contract, rows.relation())?,
         // A table with no snapshot holds no row: every key of the release is new.
         None => format!("(SELECT * FROM {copied} WHERE false)"),
     };
