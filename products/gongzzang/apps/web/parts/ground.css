@@ -103,6 +103,18 @@
   outline-offset: 2px;
 }
 
+.held {
+  display: grid;
+}
+
+.held > * {
+  grid-area: 1 / 1;
+}
+
+.held__most {
+  visibility: hidden;
+}
+
 .ground__tools {
   position: absolute;
   z-index: 1;

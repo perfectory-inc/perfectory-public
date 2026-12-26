@@ -85,6 +85,24 @@ export function OnChip({
   );
 }
 
+/** 늦게 오는 글의 자리. 가장 길 때(`most`)만큼 처음부터 비워 두어, 글이 와도 곁의 단추가 움직이지 않아요. */
+export function Held({
+  most,
+  children,
+}: {
+  most: ReactNode;
+  children: ReactNode;
+}): React.ReactElement {
+  return (
+    <div className="held">
+      <div className="held__most" aria-hidden="true">
+        {most}
+      </div>
+      <div>{children}</div>
+    </div>
+  );
+}
+
 /** 지도 오른쪽의 단추들. */
 export function Tools({
   at,
