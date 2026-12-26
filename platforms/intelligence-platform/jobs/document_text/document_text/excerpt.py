@@ -1,0 +1,105 @@
+"""The pages of a notice that a reader opens, cut out as a small PDF of their own: the notice itself stays private.
+
+A page that lists lots with what they are, or names a person with an address, is not cut out: `withheld`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+from .industry_page import INDUSTRY
+
+CUT_SECONDS = 60
+# A cut page is held to its original by the mean grey of each square about a letter wide: of 2,297 cut pages 2,294 are
+# within 22 of 255 everywhere, and the 3 that lost letters are 67 to 131 off (2026-12-27).
+LETTER_POINTS = 12
+LOST_GREY = 40
+# Letters are lost of a font Ghostscript may not embed, or whose two subsets it joins: then they are drawn as outlines.
+WAYS = ((), ("-dNoOutputFonts",))
+# A line of a 토지조서: lot number, 지목, area. One may be a sentence; two are a list.
+LOT = re.compile(
+    r"(?:산\s?)?\d{1,4}(?:\s?-\s?\d{1,4})?\s?(?:번지)?\s*"
+    r"(?:전|답|임야|임|대지|대|과수원|과|목장용지|목|잡종지|잡|도로|도|구거|구|하천|천|유지|유|묘지|묘|창고용지|창|공장용지|장|제방|제|종교용지|종|학교용지|학)"
+    r"\s+[\d,]+(?:\.\d+)?(?![가-힣])"
+)
+HOME = re.compile(r"\d{2,4}\s?동\s?\d{3,4}\s?호")
+RESIDENT_NUMBER = re.compile(r"(?<!\d)\d{6}\s?-\s?[1-4*]")
+# 성명 is asked of an official, a company or a city too: what follows is a person's when it is a name and nothing else.
+PERSON = re.compile(r"성\s*명\s*[:：]\s*[가-힣]\s?[가-힣]\s?(?![시군])[가-힣]\s*(?:$|[(,·])(?!.*(?:시장|군수|지사|구청장))", re.MULTILINE)
+
+
+def withheld(text: str) -> bool:
+    lots = sum(LOT.search(line) is not None for line in text.split("\n"))
+    return lots >= 2 or any(rule.search(text) for rule in (HOME, RESIDENT_NUMBER, PERSON))
+
+
+def lines(text: str) -> list[str]:
+    return [line for line in (re.sub(r"\s|\0", "", line) for line in text.split("\n")) if line]
+
+
+def of_industries(texts: list[str], first: int) -> int:
+    """The last page of the list that starts on page `first`: it goes on while industries end a page and start the next."""
+    last = first
+    while last < len(texts) and any(map(INDUSTRY.search, lines(texts[last - 1])[-8:])) and any(map(INDUSTRY.search, lines(texts[last])[:8])):
+        last += 1
+    return last
+
+
+def of_table(texts: list[str], first: int, last_area_m2: float) -> int:
+    """The last page of the table that starts on page `first`: the next one when its last row is printed there."""
+    figures = [f"{last_area_m2:,.{digits}f}" for digits in (4, 3, 2, 1, 0)]
+
+    def prints(page: int) -> bool:
+        words = "".join(lines(texts[page - 1]))
+        return any(figure in words for figure in figures)
+
+    return first + 1 if first < len(texts) and not prints(first) and prints(first + 1) else first
+
+
+def cut(pdf: Path, first: int, last: int, to: Path, *way: str) -> None:
+    """Ghostscript draws the pages anew, so the file holds what they show and nothing else: PDFium's import takes with a page
+    every picture its file's shared resources name (140 of 2,288 excerpts, 2026-12-27). The same pages are the same bytes."""
+    undated = ("-dOmitInfoDate=true", "-dOmitID=true", "-dOmitXMP=true")
+    pages = (f"-dFirstPage={first}", f"-dLastPage={last}")
+    subprocess.run(
+        ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dPreserveAnnots=false", *way, *undated, *pages, "-o", str(to), str(pdf)],
+        check=True,
+        timeout=CUT_SECONDS,
+        capture_output=True,
+    )
+
+
+def shows_the_same(pdf: Path, first: int, pages: Path) -> bool:
+    import pypdfium2  # pdfplumber's own dependencies; unit tests never reach here
+    from PIL import ImageChops
+
+    with pypdfium2.PdfDocument(pdf) as whole, pypdfium2.PdfDocument(pages) as part:
+        for at in range(len(part)):
+            before, after = (page.render(scale=1, grayscale=True).to_pil() for page in (whole[first - 1 + at], part[at]))
+            if before.size != after.size:
+                return False
+            if ImageChops.difference(before.reduce(LETTER_POINTS), after.reduce(LETTER_POINTS)).getextrema()[1] > LOST_GREY:
+                return False
+    return True
+
+
+def excerpt(pdf: Path, texts: list[str], first: int, last: int, folder: Path) -> dict | None:
+    """Pages `first` to `last` as a file in `folder` named by its hash, up to the first one withheld; none when they do not come out as they were."""
+    shown = next((page - 1 for page in range(first, last + 1) if withheld(texts[page - 1])), last)
+    if shown < first:
+        return None
+    with tempfile.TemporaryDirectory(dir=folder) as scratch:
+        pages = Path(scratch) / "pages.pdf"
+        for way in WAYS:
+            cut(pdf, first, shown, pages, *way)
+            if shows_the_same(pdf, first, pages):
+                break
+        else:
+            return None
+        digest = hashlib.sha256(pages.read_bytes()).hexdigest()
+        pages.replace(folder / f"{digest}.pdf")
+    return {"sha256": digest, "first_page": first, "last_page": shown}

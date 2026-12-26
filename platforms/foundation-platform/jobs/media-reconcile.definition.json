@@ -14,7 +14,8 @@
         "silver-court-auction-item-photo-to-media-store-reconcile-alert",
         "silver-industrial-complex-notice-attachment-to-media-store-reconcile-alert",
         "silver-court-auction-appraisal-report-to-media-store-reconcile-alert",
-        "silver-industrial-land-sale-notice-attachment-to-media-store-reconcile-alert"
+        "silver-industrial-land-sale-notice-attachment-to-media-store-reconcile-alert",
+        "gold-industrial-complex-document-fact-to-media-store-reconcile-alert"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -27,7 +28,7 @@
       "id": "media-store-reconcile-alert",
       "type": "serving_surface",
       "title": "사진·첨부 보관 대조 알림",
-      "description": "공용 내용주소 저장소(media/display/sha256)와 그 키를 부르는 표(Silver 색인 5개)를 맞춰 본다. 색인이 부르는데 저장소에 없는 키(깨진 사진)는 요약 검사 missing, 어느 색인도 부르지 않는 48시간 넘은 객체(고아)는 요약 검사 orphans 이고, 실패하면 공용 '자산 검사 실패' 경보 길이 Slack 에 한 번 알린다.",
+      "description": "공용 내용주소 저장소(media/display/sha256)와 그 키를 부르는 표(Silver 색인과 그 파일을 부르는 표)를 맞춰 본다. 색인이 부르는데 저장소에 없는 키(깨진 사진)는 요약 검사 missing, 어느 색인도 부르지 않는 48시간 넘은 객체(고아)는 요약 검사 orphans 이고, 실패하면 공용 '자산 검사 실패' 경보 길이 Slack 에 한 번 알린다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -87,6 +88,16 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
       ],
       "description": "이 색인이 부르는 (sha256, media_format) 키 전부가 대조의 기준이다: 저장소 목록에 없으면 빠짐, 목록에만 있으면(48시간 넘은 것) 고아."
+    },
+    {
+      "from": "gold-industrial-complex-document-fact",
+      "to": "media-store-reconcile-alert",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
+      ],
+      "description": "이 표의 줄이 excerpts 로 부르는 파일(고시에서 떼어 낸 쪽) 전부가 대조의 기준이다(key_list_tables, hashed)."
     },
     {
       "from": "silver-industrial-land-sale-notice-attachment",

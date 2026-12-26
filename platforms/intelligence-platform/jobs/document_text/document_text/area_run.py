@@ -1,13 +1,14 @@
 """Each complex's 용지별 면적 from its notices: newest first, stopping at the first proven table; and the
 page of the first of those documents that prints the 유치업종.
 
-    python -m document_text.area_run --plan plan.jsonl --out area.jsonl [--jobs N]
+    python -m document_text.area_run --plan plan.jsonl --out area.jsonl --excerpts DIR [--jobs N]
 
 A plan line is one complex: its code, its official area and its attachments, newest notice first,
 each with the address its bytes are fetched from. An output line is one complex: `read` with the
 table and where it stands, `unread` with what its documents were, or `unreachable` when one of them
 did not download, which says nothing of the complex. Its `industry_page` is found before the table is
-searched, so neither takes the other with it; no document is opened for it alone. A complex already in the
+searched, so neither takes the other with it; no document is opened for it alone. The pages of the table and
+of the industries are cut out into DIR, each a small PDF its `excerpt` names (`excerpt.py`). A complex already in the
 output is not read again, so a stopped run goes on where it was.
 
 A notice that holds the complex's plan without giving it ends the search at that notice: its table
@@ -38,6 +39,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .area_table import LAND_USE, ZONES, ZONES_TITLE, AreaTable, Grid, compact, page_grids, says_the_whole, standing_tables, upright, whole_complex
+from .excerpt import excerpt, of_industries, of_table
 from .extract import convert_to_pdf, pdf_page_texts, pdf_page_words, visible_chars
 from .industry_page import industry_page
 
@@ -135,6 +137,13 @@ def read_table(pdf: Path, texts: list[str], official: float, rows: re.Pattern[st
     return {"outcome": "scan" if mostly_pictures(texts) else "no_table"}
 
 
+def with_excerpt(found: dict, pdf: Path, texts: list[str], excerpts: Path) -> dict:
+    if "rows" not in found:
+        return found
+    page = found["page_number"]
+    return {**found, "excerpt": excerpt(pdf, texts, page, of_table(texts, page, found["rows"][-1]["area_m2"]), excerpts)}
+
+
 def download(url: str, to: Path) -> None:
     for attempt in range(3):
         try:
@@ -160,15 +169,15 @@ def clocked(what: str) -> Iterator[None]:
         SECONDS[what] += time.monotonic() - began
 
 
-def read_clocked(plan: dict) -> tuple[dict, Counter]:
+def read_clocked(plan: dict, excerpts: Path) -> tuple[dict, Counter]:
     """A complex's line, and the seconds it took: `complex`, of which `download` waited for its attachments."""
     SECONDS.clear()
     with clocked("complex"):
-        line = read_complex(plan)
+        line = read_complex(plan, excerpts)
     return line, Counter(SECONDS)
 
 
-def read_complex(plan: dict) -> dict:
+def read_complex(plan: dict, excerpts: Path) -> dict:
     line = {"official_complex_code": plan["official_complex_code"], "official_area_m2": plan["official_area_m2"], "outcome": "unread"}
     seen: list[dict] = []
     industries: dict | None = None
@@ -189,12 +198,13 @@ def read_complex(plan: dict) -> dict:
                 pdf = source if attachment["media_format"] == "pdf" else convert_to_pdf(source, Path(scratch), DOCUMENT_SECONDS // 2)
                 texts = pdf_page_words(pdf)
                 if industries is None and (page := industry_page(texts)):
-                    industries = {**note, "page_number": page}
+                    industries = {**note, "page_number": page, "excerpt": excerpt(pdf, texts, page, of_industries(texts, page), excerpts)}
                 found = read_table(pdf, texts, plan["official_area_m2"])
                 if zones is None and found["outcome"] not in ("read", *NEWER_PLAN):
                     of_zones = read_table(pdf, texts, plan["official_area_m2"], ZONES)
                     if of_zones["outcome"] in ("read", *NEWER_PLAN):
-                        zones = {**note, **of_zones}
+                        zones = {**note, **with_excerpt(of_zones, pdf, texts, excerpts)}
+                found = with_excerpt(found, pdf, texts, excerpts)
             except TooSlow:
                 found = {"outcome": "too_slow"}
             except Unreachable as error:
@@ -217,8 +227,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--excerpts", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=8)
     args = parser.parse_args(argv)
+    args.excerpts.mkdir(parents=True, exist_ok=True)
     done = set()
     if args.out.exists():
         done = {json.loads(line)["official_complex_code"] for line in args.out.read_text(encoding="utf-8").splitlines()}
@@ -228,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
     counts: Counter = Counter()
     seconds: Counter = Counter()
     with ProcessPoolExecutor(args.jobs, max_tasks_per_child=20) as pool, args.out.open("a", encoding="utf-8") as out:
-        for finished in as_completed([pool.submit(read_clocked, plan) for plan in plans]):
+        for finished in as_completed([pool.submit(read_clocked, plan, args.excerpts) for plan in plans]):
             line, took = finished.result()
             seconds += took
             out.write(json.dumps(line, ensure_ascii=False) + "\n")

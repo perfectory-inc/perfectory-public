@@ -173,9 +173,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 7,
+        "revision": 8,
         "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "reason": "document_facts.kinds.industry_page, optional, in place of invited_industry: the page that prints the industries, and none of them by name"
+        "reason": "document_facts.kinds.land_use and industries, optional, in place of land_use_area, sale_price and industry_page: each names its notice and, as a file of their own, the pages it stands on"
       },
       "consumers": [
         {
@@ -280,108 +280,128 @@
               "required": true
             },
             {
-              "path": "document_facts.kinds.land_use_area",
+              "path": "document_facts.kinds.land_use",
               "required": false
             },
             {
-              "path": "document_facts.kinds.industry_page",
+              "path": "document_facts.kinds.industries",
               "required": false
             },
             {
-              "path": "document_facts.kinds.land_use_area.source",
+              "path": "document_facts.kinds.land_use.notice",
               "required": true
             },
             {
-              "path": "document_facts.kinds.land_use_area.source.notice_number",
+              "path": "document_facts.kinds.land_use.notice.notice_number",
               "required": false
             },
             {
-              "path": "document_facts.kinds.land_use_area.source.notice_date",
+              "path": "document_facts.kinds.land_use.notice.notice_title",
               "required": false
             },
             {
-              "path": "document_facts.kinds.land_use_area.source.sha256",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.land_use_area.source.media_format",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.land_use_area.facts",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.land_use_area.plan",
+              "path": "document_facts.kinds.land_use.notice.notice_date",
               "required": false
             },
             {
-              "path": "document_facts.kinds.land_use_area.standing",
+              "path": "document_facts.kinds.land_use.notice.url",
               "required": false
             },
             {
-              "path": "document_facts.kinds.land_use_area.total_m2",
+              "path": "document_facts.kinds.land_use.excerpt",
               "required": false
             },
             {
-              "path": "document_facts.kinds.land_use_area.register",
+              "path": "document_facts.kinds.land_use.excerpt.sha256",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.land_use.excerpt.first_page",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.land_use.excerpt.last_page",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.industries.notice",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.industries.notice.notice_number",
               "required": false
             },
             {
-              "path": "document_facts.kinds.land_use_area.register.area_m2",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.land_use_area.register.as_of",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.land_use_area.facts[].page_number",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.land_use_area.facts[].value",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.industry_page.source",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.industry_page.source.notice_number",
+              "path": "document_facts.kinds.industries.notice.notice_title",
               "required": false
             },
             {
-              "path": "document_facts.kinds.industry_page.source.notice_date",
+              "path": "document_facts.kinds.industries.notice.notice_date",
               "required": false
             },
             {
-              "path": "document_facts.kinds.industry_page.source.sha256",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.industry_page.source.media_format",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.industry_page.page_number",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.land_use_area.facts[].value.label",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.land_use_area.facts[].value.parent",
+              "path": "document_facts.kinds.industries.notice.url",
               "required": false
             },
             {
-              "path": "document_facts.kinds.land_use_area.facts[].value.area_m2",
+              "path": "document_facts.kinds.industries.excerpt",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.industries.excerpt.sha256",
               "required": true
             },
             {
-              "path": "document_facts.kinds.land_use_area.facts[].value.ratio_pct",
+              "path": "document_facts.kinds.industries.excerpt.first_page",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.industries.excerpt.last_page",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.land_use.rows",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.land_use.rows[].label",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.land_use.rows[].parent",
               "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use.rows[].area_m2",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.land_use.rows[].ratio_pct",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use.plan",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use.standing",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.land_use.total_m2",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use.register",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use.register.area_m2",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.land_use.register.as_of",
+              "required": true
             }
           ]
         }
