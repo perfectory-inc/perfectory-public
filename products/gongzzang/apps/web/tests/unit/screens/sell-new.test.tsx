@@ -302,6 +302,9 @@ it("사진은 고른 차례대로 올라가고, 못 올린 사진은 이유를 �
   expect(await screen.findByRole("button", { name: /^대표 사진/ })).toBeTruthy();
   // 그림으로 못 그려도 서비스에 물어요.
   await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
-  const kept = JSON.parse(sessionStorage.getItem(NEW_DRAFT) ?? "{}").answers.photos;
-  expect(kept).toEqual([{ key: "a", src: expect.stringMatching(/^data:/) }]);
+  // 적던 것은 화면이 다시 그려진 뒤에 남아요.
+  await waitFor(() => {
+    const kept = JSON.parse(sessionStorage.getItem(NEW_DRAFT) ?? "{}").answers.photos;
+    expect(kept).toEqual([{ key: "a", src: expect.stringMatching(/^data:/) }]);
+  });
 });
