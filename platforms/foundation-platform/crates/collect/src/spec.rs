@@ -297,6 +297,9 @@ pub struct Windows {
     /// How old days without a file are when they are not asked again: a month's file is made after the month.
     #[serde(default)]
     pub settles_in_days: u64,
+    /// The first day of these files that is wanted, when it is not the source's first. Moved, the days are asked from it.
+    #[serde(default)]
+    pub first_day: Option<NaiveDate>,
 }
 
 /// The fields that narrow the form to what changed from a day on.

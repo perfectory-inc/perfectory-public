@@ -19,9 +19,9 @@ last_reviewed: 2026-07-30
 
 ## 현재 카탈로그 규모
 
-- 엔드포인트 정의: **185개**
-- 고유 dataset slug: **158개**
-- 고유 Bronze source slug: **183개**
+- 엔드포인트 정의: **186개**
+- 고유 dataset slug: **159개**
+- 고유 Bronze source slug: **184개**
 - 국가 수집 허용 endpoint: **159개**
 
 ## 제공기관별 정리
@@ -34,7 +34,7 @@ last_reviewed: 2026-07-30
 | factoryon.go.kr | 1 | 1 | 전용 커맨드 1 |
 | hub.go.kr | 59 | 57 | 제공기관 목록 없음 2, 파일 실행 57 |
 | industryland.or.kr | 6 | 5 | 전용 커맨드 6 |
-| juso.go.kr | 12 | 0 | 수동 승인 12 |
+| juso.go.kr | 13 | 0 | 수동 승인 13 |
 | kicox.or.kr | 1 | 1 | 전용 커맨드 1 |
 | rt.molit.go.kr | 12 | 12 | 전용 커맨드 12 |
 | vworld.kr | 29 | 29 | API 예정 1, 파일 실행 28 |
@@ -51,7 +51,7 @@ last_reviewed: 2026-07-30
 | `ilis` | 1 | industryland.or.kr 산업단지 고시 상세·첨부 |
 | `ilis_address` | 3 | industryland.or.kr 산업단지 목록·고시 목록·상세 (주소 해소 출처) |
 | `industrial_land_sale_notice` | 7 | 산업용지 분양공고: ILIS 분양공고·한국산업단지공단 게시판·LH 토지 공고와 그 첨부 |
-| `juso_electronic_map_bulk` | 12 | juso.go.kr 주소정보 전자지도 벌크 (수동 승인) |
+| `juso_electronic_map_bulk` | 13 | juso.go.kr 주소정보 전자지도 벌크 (수동 승인) |
 | `mois_standard_code_open_api` | 1 | 설명 필요 |
 | `onbid_open_api` | 7 | data.go.kr 차세대 온비드 공매 물건·공고·입찰결과 |
 | `real_transaction_bulk` | 12 | rt.molit.go.kr 실거래가 조건별 자료제공 전국 월 CSV |
@@ -226,6 +226,7 @@ last_reviewed: 2026-07-30
 | juso.go.kr | 주소정보 전자지도 | JUSO 법정구역 리 | 벌크(수동 승인) | false | 수동 승인 |
 | juso.go.kr | 주소정보 전자지도 | JUSO 법정구역 시도 | 벌크(수동 승인) | false | 수동 승인 |
 | juso.go.kr | 주소정보 전자지도 | JUSO 법정구역 시군구 | 벌크(수동 승인) | false | 수동 승인 |
+| juso.go.kr | 주소정보 전자지도 | JUSO 도로명주소 한글 변동 | 벌크(수동 승인) | false | 수동 승인 |
 | juso.go.kr | 주소정보 전자지도 | JUSO 도로구간 | 벌크(수동 승인) | false | 수동 승인 |
 | juso.go.kr | 주소정보 전자지도 | JUSO 실폭도로 | 벌크(수동 승인) | false | 수동 승인 |
 | kicox.or.kr | 산업용지 분양공고 | 한국산업단지공단 임대/분양 게시판 글·첨부 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |

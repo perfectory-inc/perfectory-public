@@ -16,7 +16,7 @@ use crate::{
             Changes,
         },
     },
-    spec::Spec,
+    spec::{Mode, Spec},
 };
 
 /// 03:04 on 2099-01-26 in Korea: the last day whose files are made is the 25th.
@@ -42,6 +42,15 @@ impl Rig {
             storage: FileObjectStorage::new(root.path())?,
             _root: root,
         })
+    }
+
+    fn first_day_of(&mut self, slug: &str, day: &str) -> anyhow::Result<()> {
+        let dataset = self.spec.datasets.get_mut(slug).context("dataset")?;
+        let Mode::Windows(asked) = &mut dataset.mode else {
+            anyhow::bail!("{slug} is not asked by the day")
+        };
+        asked.first_day = Some(day.parse()?);
+        Ok(())
     }
 
     /// What the provider answers for `code` from the day `from` on, asked `times` times.
@@ -123,7 +132,7 @@ async fn without_the_note_it_goes_on_from_the_newest_file_and_lands_none_twice(
 #[tokio::test]
 async fn a_month_s_empty_days_are_asked_again_until_they_are_old() -> anyhow::Result<()> {
     let mut rig = Rig::new().await?;
-    rig.spec.windows.as_mut().context("windows")?.first_day = "2098-11-10".parse()?;
+    rig.first_day_of("legal_ri", "2098-11-10")?;
     for from in [
         "20981110", "20981120", "20981130", "20981210", "20981220", "20981230", "20990109",
         "20990119",
@@ -133,7 +142,31 @@ async fn a_month_s_empty_days_are_asked_again_until_they_are_old() -> anyhow::Re
     let mut outs = [rig.out("legal_ri", Seen::nothing("a"))?];
     assert!(rig.walk(&mut outs).await?.is_empty());
     // 62 days before the 25th is 2098-11-24.
-    assert_eq!(outs[0].1.seen.get("asked-until-M"), Some("2098-11-19"));
+    let note = outs[0].1.seen.get("asked-until-M-from-2098-11-10");
+    assert_eq!(note, Some("2098-11-19"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_earlier_first_day_asks_from_it_and_lands_no_file_twice() -> anyhow::Result<()> {
+    let mut rig = Rig::new().await?;
+    let bytes = b"PK\x03\x04one";
+    let mut seen = Seen::nothing("a");
+    let sha256 = String::from(foundation_shared_kernel::Sha256Hex::of(bytes));
+    let at = NOW.parse()?;
+    seen.note("alterd-jusurb-20990122-daily-20990122", &sha256, at)
+        .await?;
+    seen.note("asked-until-D-from-2099-01-21", "2099-01-25", at)
+        .await?;
+    rig.first_day_of("road_address_korean", "2099-01-11")?;
+    let earlier = file("20990112", "100001", b"PK\x03\x04two");
+    rig.serve("100001", "20990111", earlier, 1).await;
+    let held = file("20990122", "100001", bytes);
+    rig.serve("100001", "20990121", held, 1).await;
+    let mut outs = [rig.out("road_address_korean", seen)?];
+    let failed = rig.walk(&mut outs).await?;
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(outs[0].1.landed(), 1);
     Ok(())
 }
 

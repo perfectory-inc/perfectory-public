@@ -7,7 +7,7 @@
       "id": "juso_electronic_map",
       "dagster_group": "collect",
       "started_by": "schedule",
-      "description": "The 주소정보 전자지도 daily changes from the official 데이터 연계 of 주소기반산업지원서비스. For each request code of datasets/sources/juso-electronic-map-bulk/source.yaml the engine asks update.juso.go.kr/updateInfo.do with the approval key for the days from the last one asked to yesterday in KST, ten at a time and oldest first, always naming the days so an ask can be repeated: each day's changes, or each month's of 300006. Every file of an answer (a 100-byte header and a zip) lands byte for byte in the Bronze of every kind its code serves (jusogokr__<kind>, the catalog's 11), named by the file, whether it was made again and its making date. The last day asked is collect.seen's, noted once a window's files are all in Bronze; without it the newest file Bronze holds tells where to go on. A refusal (the key or a code not ours) stops every ask and fails the run; the next scheduled run asks again by itself. The one full set the changes start from is in Bronze (jusogokr__electronic_map_base) and is not asked.",
+      "description": "The 주소정보 전자지도 daily changes from the official 데이터 연계 of 주소기반산업지원서비스. For each request code of datasets/sources/juso-electronic-map-bulk/source.yaml the engine asks update.juso.go.kr/updateInfo.do with the approval key for the days from the last one asked to yesterday in KST, ten at a time and oldest first, always naming the days so an ask can be repeated: each day's changes, or each month's of 300006, from the first day a kind states (2026-10-01 for 100001 and 300006). Every file of an answer (a 100-byte header and a zip) lands byte for byte in the Bronze of every kind its code serves (jusogokr__<kind>, the catalog's 12), named by the file, whether it was made again and its making date. The last day asked is collect.seen's, noted once a window's files are all in Bronze; without it the newest file Bronze holds tells where to go on. A refusal (the key or a code not ours) stops every ask and fails the run; the next scheduled run asks again by itself. The one full set the changes start from is in Bronze (jusogokr__electronic_map_base) and is not asked.",
       "pipeline_graph_edges": [
         "juso-electronic-map-collection-to-source-juso-electronic-map-bulk"
       ],
@@ -22,7 +22,7 @@
       "id": "juso-electronic-map-collection",
       "type": "serving_surface",
       "title": "주소정보 전자지도 변동분 매일 받기",
-      "description": "공식 데이터 연계(update.juso.go.kr/updateInfo.do, 승인키 하나)로 요청 코드(300001·300002·300003·300006)마다 마지막으로 물은 다음 날부터 어제(KST)까지 10일씩 묻고(구역의 도형 300006 은 월변동, 나머지는 일변동), 받은 파일(100바이트 머리 + zip)을 그 코드가 맡는 종류마다 Bronze(jusogokr__<kind>)에 그대로 남긴다. 어디까지 물었는지는 collect.seen 에 적고, 그것이 없으면 Bronze 에 쌓인 마지막 파일에서 읽는다.",
+      "description": "공식 데이터 연계(update.juso.go.kr/updateInfo.do, 승인키 하나)로 요청 코드(100001·300001·300002·300003·300006)마다 마지막으로 물은 다음 날부터 어제(KST)까지 10일씩 묻고(구역의 도형 300006 은 월변동, 나머지는 일변동), 받은 파일(100바이트 머리 + zip)을 그 코드가 맡는 종류마다 Bronze(jusogokr__<kind>)에 그대로 남긴다. 어디까지 물었는지는 collect.seen 에 적고, 그것이 없으면 Bronze 에 쌓인 마지막 파일에서 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -34,7 +34,7 @@
       "id": "source-juso-electronic-map-bulk",
       "type": "source_group",
       "title": "주소정보 전자지도",
-      "description": "주소정보 전자지도 11종(건물·출입구·건물군·도로구간·기초구간·실폭도로·국가기초구역·법정구역 시도·시군구·읍면동·리). 매달 손으로 신청하는 전자지도 내려받기 대신, 데이터 연계의 승인키로 매일 변동분을 받는다. 변동분을 표로 읽는 Silver 가 아직 없어 planned 다.",
+      "description": "주소정보 전자지도 12종(도로명주소 한글·건물·출입구·건물군·도로구간·기초구간·실폭도로·국가기초구역·법정구역 시도·시군구·읍면동·리). 매달 손으로 신청하는 전자지도 내려받기 대신, 데이터 연계의 승인키로 매일 변동분을 받는다. 변동분을 표로 읽는 Silver 가 아직 없어 planned 다.",
       "status": "planned",
       "owner": "foundation-platform",
       "evidence_refs": [

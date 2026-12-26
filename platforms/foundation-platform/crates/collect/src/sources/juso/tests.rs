@@ -39,7 +39,7 @@ fn refusal(headers: &[(&'static str, &str)], body: Vec<u8>) -> anyhow::Result<an
 }
 
 #[test]
-fn the_catalog_s_eleven_are_asked_by_four_codes() -> anyhow::Result<()> {
+fn the_catalog_s_twelve_are_asked_by_five_codes() -> anyhow::Result<()> {
     let (spec, _) = sources::named("juso-electronic-map-bulk")?;
     assert_eq!(spec.windows()?.days, 10);
     let mut codes = std::collections::BTreeMap::<_, Vec<_>>::new();
@@ -59,6 +59,7 @@ fn the_catalog_s_eleven_are_asked_by_four_codes() -> anyhow::Result<()> {
     assert_eq!(
         count,
         [
+            daily("100001", 1),
             daily("300001", 2),
             daily("300002", 1),
             daily("300003", 3),

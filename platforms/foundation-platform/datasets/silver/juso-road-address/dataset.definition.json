@@ -74,8 +74,8 @@
         "silver-legal-dong-code-change-to-silver-juso-road-address"
       ],
       "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "The base was received once (juso-electronic-map.contract.json base), so no change is owed until this lane reads the daily changes, which it does not yet."
+        "changes_within_hours": 192,
+        "basis": "The provider changes road addresses every working day, and the longest it went without a change was six days (2026-02-14..02-20, the building changes of 2026-01-01..12-15); a day each for the collection and the load. The base alone is the addresses of 2026-10-30: until this lane reads the daily changes (jusogokr__road_address_korean) it is late, and says so."
       }
     }
   ]

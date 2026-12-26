@@ -35,6 +35,11 @@
     }
   },
   "request_codes": {
+    "100001": {
+      "document_code": "JUSUKR",
+      "name_ko": "도로명주소 한글",
+      "tables": ["TH_SGCO_RNADR_MST", "TH_SGCO_RNADR_LNBR"]
+    },
     "300001": {
       "document_code": "JUSURB",
       "name_ko": "도로명주소 건물도형",
@@ -57,7 +62,12 @@
     }
   },
   "kinds": {
-    "$comment": "The 11 kinds of the endpoint catalog (group juso_electronic_map_bulk, Bronze source jusogokr__<kind>). A kind is one or more tables of one request code's file, which lands as the provider sent it in the Bronze of every kind of the code. Inside the zip a table is the members <AlterD>.<document_code>.<YYYYMMDD>.<table>.shp/.shx/.dbf and its removals <...>.<table>.Deletion.TXT (the removed rows' primary key only, guide p.34). key is the table's primary key (guide pp.54–71); legal_code is the column that places the row under a 법정동 code (the whole code or its 시도·시군구 prefix), which a code change moves. Geometry is EPSG:5179.",
+    "$comment": "The 12 kinds of the endpoint catalog (group juso_electronic_map_bulk, Bronze source jusogokr__<kind>). A kind is one or more tables of one request code's file, which lands as the provider sent it in the Bronze of every kind of the code. Inside the zip a table is the members <AlterD>.<document_code>.<YYYYMMDD>.<table>.shp/.shx/.dbf and its removals <...>.<table>.Deletion.TXT (the removed rows' primary key only, guide p.34). key is the table's primary key (guide pp.54–71); legal_code is the column that places the row under a 법정동 code (the whole code or its 시도·시군구 prefix), which a code change moves. Geometry is EPSG:5179. road_address_korean has no shapes: its tables are text members <AlterD>.<document_code>.<YYYYMMDD>.<table>.TXT (CP949, `|` between the columns, no header row), one row per change, with its reason (31 new, 34 changed, 63 removed) in the 21st column of the first table and the 14th of the second. TH_SGCO_RNADR_MST is one row per road address with its main lot, TH_SGCO_RNADR_LNBR one row per other lot of an address; a row of either stands alone, and a day may change an address's lots without a row of the address.",
+    "road_address_korean": {
+      "tables": ["TH_SGCO_RNADR_MST", "TH_SGCO_RNADR_LNBR"],
+      "key": ["ADR_MNG_NO", "LEGAL_DONG_CD", "MNTN_YN", "LNBR_MNNM", "LNBR_SLNO"],
+      "legal_code": {"column": "LEGAL_DONG_CD", "level": "ri"}
+    },
     "building": {
       "tables": ["TI_SGCO_RNADR_MST"],
       "key": ["ADR_MNG_NO", "RN_CD", "BULD_SE_CD", "BULD_MNNM", "BULD_SLNO"],
