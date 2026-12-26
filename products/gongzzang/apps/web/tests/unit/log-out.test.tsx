@@ -21,6 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -42,6 +43,15 @@ it.each([
   vi.stubGlobal("fetch", async () => Response.json({ url: "https://gongzzang.invalid/" }));
   await end();
   expect(written()).toEqual([null, null]);
+});
+
+it("탈퇴의 답이 늦어도 먼저 그만두지 않아요", async () => {
+  vi.useFakeTimers();
+  const answer = Response.json({ url: "https://gongzzang.invalid/" });
+  vi.stubGlobal("fetch", () => new Promise((done) => setTimeout(() => done(answer), 29_000)));
+  const left = leave();
+  await vi.advanceTimersByTimeAsync(29_000);
+  await expect(left).resolves.toBe("https://gongzzang.invalid/");
 });
 
 it("다른 창에서 로그아웃하면 이 창에 고치던 것도 지워요", () => {

@@ -6,20 +6,23 @@ import type { Started } from "@/lib/members/identity";
 import { API } from "@/lib/routes";
 import { forgetWritten } from "./log-out";
 
+/** 서버가 답할 때까지 기다려요. 먼저 그만두면 이미 된 탈퇴를 안 됐다고 말해요. 서버는 제 시간 안에 꼭 답해요. */
+const web = ky.extend({ timeout: false });
+
 /** 본인인증을 시작해요. 끝낼 수 있는 것은 이 브라우저뿐이에요. */
 export const startAccountIdentity = (return_url: string): Promise<Started> =>
-  ky.post(API.auth.identity, { json: { return_url } }).json<Started>();
+  web.post(API.auth.identity, { json: { return_url } }).json<Started>();
 
 /** 본인인증한 사람의 계정을 찾아요. `consents` 를 내면 회원이 아닌 사람은 가입해요. */
 export const findAccount = (
   identity_token: string,
   consents?: readonly string[],
 ): Promise<Account> =>
-  ky.post(API.auth.identityFinish, { json: { identity_token, consents } }).json<Account>();
+  web.post(API.auth.identityFinish, { json: { identity_token, consents } }).json<Account>();
 
 /** 로그인할 이메일과 비밀번호를 정해요. 앞서 들어와 있던 기기는 모두 로그아웃돼요. */
 export async function setSignIn(proof: string, email: string, password: string): Promise<void> {
-  await ky.post(API.auth.passwordNew, { json: { proof, email, password } });
+  await web.post(API.auth.passwordNew, { json: { proof, email, password } });
 }
 
 /** 탈퇴하고 모든 기기에서 로그아웃해요. 로그인 서버에서도 로그아웃할 주소를 돌려줘요. */
@@ -29,7 +32,7 @@ export const leave = (): Promise<string> => endedAt(API.auth.withdraw);
 export const signOutEverywhere = (): Promise<string> => endedAt(API.auth.logoutEverywhere);
 
 async function endedAt(path: string): Promise<string> {
-  const { url } = await ky.post(path).json<{ url: string }>();
+  const { url } = await web.post(path).json<{ url: string }>();
   forgetWritten();
   return url;
 }
