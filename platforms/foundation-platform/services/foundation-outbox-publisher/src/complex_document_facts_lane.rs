@@ -523,6 +523,10 @@ fn outcome(line: &JsonValue) -> String {
 
 #[cfg(test)]
 mod tests {
+    use foundation_publisher_silver::{
+        duckdb_parquet_stage::DuckDbParquetStage, intelligence_documents_stage::stage_run_rows,
+    };
+
     use super::*;
 
     fn rows(value: &JsonValue) -> Vec<Row> {
@@ -664,6 +668,31 @@ mod tests {
             assert_eq!(industries["facts"][0]["page_method"], "text_layer");
             assert_eq!(document["kinds"]["land_use_area"]["source"]["sha256"], "a");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_row_is_one_the_table_takes() -> anyhow::Result<()> {
+        let owed = planned(&json!([file(8, "c", 1)]), &json!([]));
+        let line = json!({"outcome": "unread", "before": [{"outcome": "scan", "sha256": "c"}]});
+        let row = fact_row(
+            &owed[0],
+            &line,
+            &HashMap::new(),
+            &[],
+            "2099-01-01T00:00:00Z",
+        )?;
+        let root = tempfile::tempdir()?;
+        let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
+        let path = root.path().join("rows.jsonl");
+        std::fs::write(&path, format!("{row}\n"))?;
+        let table = contract(COMPLEX_FACTS.as_str())?;
+        let columns: Vec<String> = table
+            .columns
+            .iter()
+            .map(|column| column.name.to_owned())
+            .collect();
+        assert_eq!(stage_run_rows(&stage, table, &columns, &path, "r1")?, 1);
         Ok(())
     }
 
