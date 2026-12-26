@@ -41,6 +41,7 @@ export const IndustrialComplexGoldProfileSchema = z.object({
           media_format: z.string(),
         }),
         standing: z.string().nullish(),
+        plan: z.string().nullish(),
         total_m2: z.number().nullish(),
         register: z.object({
           area_m2: z.number(),
