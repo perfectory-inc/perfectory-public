@@ -85,6 +85,8 @@ LANE_COMMANDS = {
     "copy-customer-photos": {},
     # The notices' reader reads its tables through the catalog and appends there: no database work.
     "run-complex-document-facts": {},
+    # So does the check of the sales' papers.
+    "check-media-papers": {},
     # The industrial-complex profile export reads its Gold through the catalog and writes serving objects (W129).
     "export-industrial-complex-gold-profiles": {},
     # A tile step: a prefix's bake and the merge read the active release, the release writes
