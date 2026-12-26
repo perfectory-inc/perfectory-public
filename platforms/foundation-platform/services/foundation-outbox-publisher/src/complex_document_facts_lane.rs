@@ -6,11 +6,13 @@
 //! The owed complexes are read a batch at a time by the intelligence platform's reader
 //! (`document_text.area_run`, a child process of this image), which opens a complex's notices
 //! newest first and stops at the first table that proves itself, and each batch is one append, so
-//! a run that was stopped goes on where it was. How a table stands against the register is said at
-//! the export (`industrial_complex_gold_profile_export/document_facts.rs`), not here.
+//! a run that was stopped goes on where it was. A complex whose notice did not come keeps its row
+//! and is named to a person (`findings.to_see`); the others are published. How a table stands
+//! against the register is said at the export
+//! (`industrial_complex_gold_profile_export/document_facts.rs`), not here.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
 };
 
@@ -37,7 +39,8 @@ pub(crate) const CODE_VERSION: &str = "land-use-area.v1";
 
 /// The lane's environment prefix (contract collect.command_env_prefixes).
 const PREFIX: &str = "FOUNDATION_PLATFORM_COMPLEX_DOCUMENT_FACTS";
-/// An address outlives the batch it is read in.
+/// An address outlives the batch it is read in, and so does the hour's key that signs it, asked for
+/// anew by each batch.
 const ADDRESS_SECONDS: u64 = 3000;
 /// How many complexes one append holds: under an hour of four cores.
 const COMPLEXES_PER_BATCH: usize = 48;
@@ -285,12 +288,8 @@ async fn current(
 }
 
 /// The reader's plan of a batch, each attachment with an address its bytes are fetched from.
-async fn write_plan(
-    media: &R2ObjectStorage,
-    prefix: &str,
-    batch: &[Owed],
-    path: &Path,
-) -> anyhow::Result<()> {
+async fn write_plan(prefix: &str, batch: &[Owed], path: &Path) -> anyhow::Result<()> {
+    let media = R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
     let mut lines = String::new();
     for complex in batch {
         let mut attachments = Vec::with_capacity(complex.attachments.len());
@@ -365,7 +364,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let prefix = media_prefix(Path::new(&setting("PLATFORM_DIR")?), &extraction)?;
     let directory = PathBuf::from(setting("WORK_ROOT")?);
     let lakehouse = Lakehouse::open(&directory, &[COMPLEX_FACTS.as_str()]).await?;
-    let media = R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
 
     let versions = complex_catalog_current::versions_contract()?;
     let catalog = match head(&lakehouse.catalog, versions.table_name).await? {
@@ -388,11 +386,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
-    let mut unreachable: Vec<&str> = Vec::new();
-    let mut because: BTreeSet<String> = BTreeSet::new();
+    let mut unreachable: BTreeMap<&str, String> = BTreeMap::new();
     for (number, batch) in owed.chunks(COMPLEXES_PER_BATCH).enumerate() {
         let plan = directory.join(format!("plan-{number}.jsonl"));
-        write_plan(&media, &prefix, batch, &plan).await?;
+        write_plan(&prefix, batch, &plan).await?;
         let lines = read(&plan, &directory.join(format!("read-{number}.jsonl"))).await?;
         let now = chrono::Utc::now();
         let mut rows = String::new();
@@ -402,12 +399,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 .with_context(|| format!("the reader said nothing of {}", complex.code))?;
             // Its row stays as it was, so the next run owes it still.
             if line["outcome"] == "unreachable" {
-                unreachable.push(&complex.code);
-                because.insert(
-                    line["because"]
-                        .as_str()
-                        .unwrap_or("no reason said")
-                        .to_owned(),
+                let because = line["because"].as_str().unwrap_or("no reason said");
+                unreachable.insert(
+                    &complex.code,
+                    format!("a notice did not download: {because}"),
                 );
                 continue;
             }
@@ -427,27 +422,19 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             .append_run(None, &[(COMPLEX_FACTS.as_str(), "", path)], &run_id)
             .await?;
     }
+    let read: usize = outcomes.values().sum();
     let mut summary = json!({
         "extractor_version": CODE_VERSION,
-        "owed": all, "read": owed.len(), "outcomes": outcomes,
+        "owed": all, "read": read, "outcomes": outcomes,
+        "findings": { "to_see": unreachable },
     });
     // A row names the rules it was read with, so a code change that is not theirs owes nothing.
-    if let Some(version) = code_change::rebuild()?.filter(|_| all == owed.len()) {
+    if let Some(version) = code_change::rebuild()?.filter(|_| all == read) {
         summary[code_change::REBUILT_UNDER] = version.into();
     }
     println!("complex-document-facts {summary}");
-    ensure!(
-        unreachable.is_empty(),
-        "a notice of {} complexes did not download ({because:?}), what was read is written: {}",
-        unreachable.len(),
-        unreachable.join(", ")
-    );
     foundation_publisher_core::pipes::outcome(
-        if owed.is_empty() {
-            "unchanged"
-        } else {
-            "changed"
-        },
+        if read == 0 { "unchanged" } else { "changed" },
         Some(&summary),
     );
     Ok(())
