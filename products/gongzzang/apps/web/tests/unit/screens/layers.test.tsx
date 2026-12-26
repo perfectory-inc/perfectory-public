@@ -154,7 +154,7 @@ it("says how many of a 동's deals have no known parcel, starting from the kind 
   expect(await screen.findByText("최근 1년 거래 31건")).toBeVisible();
   expect(screen.getByRole("radio", { name: "상가·업무" })).toHaveAttribute("aria-checked", "true");
   expect(screen.getByText("지도에 찍은 거래 24건")).toBeVisible();
-  expect(screen.getByText("이 동에서 위치를 모르는 거래 7건")).toBeVisible();
+  expect(screen.getByText("위치를 모르는 거래 7건")).toBeVisible();
   expect(screen.getByText("331만원")).toBeVisible();
   expect(screen.getByText("건물 3.3㎡당 661만원")).toBeVisible();
   expect(

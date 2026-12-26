@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   type DealsOnMap,
   type DealWords,
-  hasVillages,
   parcelSpots,
   regionSpots,
   unplacedKinds,
@@ -154,13 +153,4 @@ it("names a kind whose deals have no parcel yet, and none that sold nowhere", ()
       answer("commercial", []),
     ]),
   ).toEqual(["land"]);
-});
-
-it("tells a 읍 or a 면 from a 동", () => {
-  expect(["가상읍", "가상면", "가상동", undefined].map(hasVillages)).toEqual([
-    true,
-    true,
-    false,
-    false,
-  ]);
 });

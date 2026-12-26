@@ -203,12 +203,6 @@ export function regionSpots(answers: readonly DealRegions[], words: DealWords): 
     });
 }
 
-/**
- * 리를 거느린 읍·면인지.
- * shortcut: 거래를 묻는 길이 읍·면 전체를 답하지 못해 판을 열지 않는다, 답하게 되면 지운다.
- */
-export const hasVillages = (name: string | undefined): boolean => /[읍면]$/.test(name ?? "");
-
 /** 거래는 있는데 땅마다 놓인 것이 아직 하나도 없는 종류. */
 export const unplacedKinds = (answers: readonly DealRegions[]): DealKind[] =>
   answers
