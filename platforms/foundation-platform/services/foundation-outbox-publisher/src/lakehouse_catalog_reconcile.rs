@@ -145,12 +145,28 @@ enum DriftMode {
     Report,
 }
 
-/// The one namespace a table is retired from.
-const RETIRED_FROM: &str = "gold.";
+/// The namespaces a table is retired from, and of which one only when it holds no row: Silver holds what was read
+/// from Bronze, so a table no lane ever filled may go and one with rows never does.
+const RETIRED_FROM: [&str; 2] = ["gold.", EMPTY_ONLY];
+const EMPTY_ONLY: &str = "silver.";
 
-/// Whether the reconciler takes `table`, which the declaration does not hold, out of the catalog: only by its name.
-fn retires(declaration: &Declaration, table: &str) -> bool {
-    table.starts_with(RETIRED_FROM) && declaration.retired.iter().any(|name| name == table)
+/// Whether the reconciler takes `table`, which the declaration does not hold and whose newest snapshot counts `rows`
+/// (`None`: it says no count), out of the catalog: only by its name.
+fn retires(declaration: &Declaration, table: &str, rows: Option<u64>) -> bool {
+    declaration.retired.iter().any(|name| name == table)
+        && RETIRED_FROM.iter().any(|from| table.starts_with(from))
+        && (!table.starts_with(EMPTY_ONLY) || rows == Some(0))
+}
+
+/// The rows a table's head counts: none without a snapshot, `None` when the snapshot does not say.
+fn rows_held(metadata: &iceberg::spec::TableMetadata) -> Option<u64> {
+    metadata.current_snapshot().map_or(Some(0), |head| {
+        head.summary()
+            .additional_properties
+            .get("total-records")?
+            .parse()
+            .ok()
+    })
 }
 
 /// Lakekeeper's own protection of a table, read and set at one path.
@@ -388,9 +404,8 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
             "{table} is both declared and retired"
         );
         ensure!(
-            table.starts_with(RETIRED_FROM),
-            "{table} is retired, and only a table of {RETIRED_FROM}* can be: Bronze is the original and Silver holds \
-             what was read from it"
+            RETIRED_FROM.iter().any(|from| table.starts_with(from)),
+            "{table} is retired, and only a table of {RETIRED_FROM:?} can be: Bronze is the original"
         );
     }
     for namespace in &declaration.protected_namespaces {
@@ -1099,8 +1114,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         {
             let table = format!("{name}.{}", ident.name());
             let Some(contract) = contracts.iter().find(|c| c.table_name == table) else {
-                if retires(&declaration, &table) {
-                    let id = catalog.load_table(&ident).await?.metadata().uuid();
+                let found = catalog.load_table(&ident).await?;
+                if retires(&declaration, &table, rows_held(found.metadata())) {
+                    let id = found.metadata().uuid();
                     let protection = protection_path(&warehouse_id, &id.to_string());
                     drop_retired(&api, &warehouse.bucket, name, ident.name(), &protection).await?;
                     println!(

@@ -284,6 +284,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
         content: &content,
         bucket_prefix_length: BUCKET_PREFIX_LENGTH,
         release_buckets_only: false,
+        release_scope: None,
         geometry_tolerance: None,
         root: work.join("compare"),
     };

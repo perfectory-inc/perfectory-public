@@ -18,16 +18,10 @@ reads:
     columns: [region_cd, full_name, lowest_name, status]
     # 필지의 지금 공식 번호가 가리키는 법정동. 이름이나 번호가 바뀌면 그 동의 필지만 다시 짓는다.
     lookup: {key: legal_dong_code, sql: legal_dongs.sql}
+  # 필지마다 해마다 한 줄, 7월 1일에 다시 매긴 해는 두 줄.
   prices:
     table: silver.land_individual_price
     columns: [base_year, base_month, price_per_m2, announced_date]
-  # 지난 해의 공시지가. 판마다 앞선 네 해뿐이라, 더 앞선 해는 그 해까지 담은 옛 판의 줄에서 읽는다.
-  past_prices:
-    table: silver.land_past_official_price
-    columns:
-      [base_year, price_per_m2_1_year_before, price_per_m2_2_years_before, price_per_m2_3_years_before,
-       price_per_m2_4_years_before, source_snapshot_id]
-    each: base_year
   characteristics:
     table: silver.land_characteristic
     columns: [land_category, area_m2, land_use_situation, terrain_height, terrain_shape, road_contact]

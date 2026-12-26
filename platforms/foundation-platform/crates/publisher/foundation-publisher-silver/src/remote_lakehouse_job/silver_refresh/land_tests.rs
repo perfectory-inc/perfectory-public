@@ -19,12 +19,11 @@ use super::*;
 const PRICE: &str = "vworldkr__land_individual_price";
 const ZONE: &str = "vworldkr__land_use_zone_code";
 
-const LAND_LANES: [&str; 13] = [
+const LAND_LANES: [&str; 12] = [
     "land-characteristic",
     "land-forest-ledger",
     "land-individual-price",
     "land-ownership",
-    "land-past-official-price",
     "land-right-registration",
     "land-transfer-history",
     "land-use-plan",
@@ -643,19 +642,19 @@ fn a_release_the_table_records_or_a_newer_one_is_unchanged() -> anyhow::Result<(
     ]
     .into();
     assert_eq!(
-        land::decide(&newest, &all, &ingested, None),
+        land::decide(&newest, &all, &ingested, None, false),
         Decision::Unchanged("already_loaded")
     );
     // Half of the release recorded is a run that stopped: it is loaded again (and resumes).
     let half: BTreeSet<String> = [key("SYNTHETIC-03")].into();
     assert_eq!(
-        land::decide(&newest, &all, &half, None),
+        land::decide(&newest, &all, &half, None, false),
         Decision::ExportAndLoad
     );
     // An older release in the table is replaced.
     let older: BTreeSet<String> = [key("SYNTHETIC-01"), key("SYNTHETIC-02")].into();
     assert_eq!(
-        land::decide(&newest, &all, &older, None),
+        land::decide(&newest, &all, &older, None, false),
         Decision::ExportAndLoad
     );
     // A newer release in the table is never replaced by an older one.
@@ -665,7 +664,7 @@ fn a_release_the_table_records_or_a_newer_one_is_unchanged() -> anyhow::Result<(
         Some(&sido(&["97", "98"])?),
     )?;
     assert_eq!(
-        land::decide(&previous, &all, &half, None),
+        land::decide(&previous, &all, &half, None, false),
         Decision::Unchanged("newer_release_loaded")
     );
     let line = outcome_line(
@@ -711,14 +710,48 @@ fn a_lane_takes_every_complete_release_oldest_first() -> anyhow::Result<()> {
     let newer: BTreeSet<String> = [key("SYNTHETIC-04"), key("SYNTHETIC-05")].into();
     let all = candidates_of(&measured)?;
     assert_eq!(
-        land::decide(&releases[0], &all, &newer, None),
+        land::decide(&releases[0], &all, &newer, None, false),
         Decision::Unchanged("newer_release_loaded")
+    );
+    // A table whose releases speak for a year each does: the load orders those of one year.
+    assert_eq!(
+        land::decide(&releases[0], &all, &newer, None, true),
+        Decision::ExportAndLoad
     );
     // An empty (rebuilt) table takes the oldest first.
     assert_eq!(
-        land::decide(&releases[0], &all, &BTreeSet::new(), None),
+        land::decide(&releases[0], &all, &BTreeSet::new(), None, false),
         Decision::ExportAndLoad
     );
+    Ok(())
+}
+
+/// An old year is filed under the 시도 of the day it was put up: it is whole when it holds exactly those.
+#[test]
+fn an_old_vintage_covers_the_sido_of_the_day_the_provider_put_it_up() -> anyhow::Result<()> {
+    let calendar = SidoCalendar::from_snapshot_rows(&[
+        code_row("2099-12-01", "97", "존재", "19800101", ""),
+        code_row("2099-12-01", "98", "존재", "20120701", ""),
+    ])?;
+    let chosen = |measured: &[MeasuredObject]| -> anyhow::Result<Vec<String>> {
+        let releases = land::select_all(&rule(), &candidates_of(measured)?, Some(&calendar))?;
+        Ok(releases
+            .into_iter()
+            .map(|release| release.vintage)
+            .collect())
+    };
+    let both = [
+        price("SYNTHETIC-01", "97", "19901231", Some(3))?,
+        price("SYNTHETIC-02", "98", "19901231", Some(4))?,
+    ];
+    assert_eq!(chosen(&both)?, ["19901231"]);
+    // Without a day for each, or with a 시도 of that day missing beside one of the vintage's own, it is not told.
+    assert!(chosen(&[
+        price("SYNTHETIC-01", "97", "19901231", Some(3))?,
+        price("SYNTHETIC-02", "98", "19901231", None)?,
+    ])
+    .is_err());
+    assert!(chosen(&[price("SYNTHETIC-02", "98", "19901231", Some(4))?]).is_err());
     Ok(())
 }
 
@@ -769,10 +802,6 @@ fn members(lane: Lane) -> (&'static str, &'static [&'static str]) {
         "land-characteristic" => ("AL_D195_97_20991231.csv", &["AL_D194_97110_20991231.shp"]),
         "land-forest-ledger" => ("AL_D003_97_20991231.csv", &["CH_D003_97_20991231.csv"]),
         "land-individual-price" => ("AL_D151_97_20991231.csv", &["AL_D150_97_20991231.dbf"]),
-        "land-past-official-price" => (
-            "AL_D150_97_20991231.dbf",
-            &["AL_D151_97_20991231.csv", "AL_D150_97_20991231(2).dbf"],
-        ),
         "land-ownership" => ("AL_D161_97_20991231.csv", &["AL_D160_97_20991231.dbf"]),
         "land-right-registration" => ("AL_D006_97_20991231.csv", &["CH_D006_97_20991231.csv"]),
         "land-transfer-history" => ("AL_D157_97_20991231.csv", &["CH_D157_97_20991231.csv"]),

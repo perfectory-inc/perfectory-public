@@ -119,10 +119,6 @@ const HAND_FILES: &[(&str, &str)] = &[
         include_str!("../../../../../../datasets/silver/land-individual-price/vworld-land-individual-price-source-objects.json"),
     ),
     (
-        "vworld-land-past-official-price-source-objects.json",
-        include_str!("../../../../../../datasets/silver/land-past-official-price/vworld-land-past-official-price-source-objects.json"),
-    ),
-    (
         "vworld-land-ownership-source-objects.json",
         include_str!("../../../../../../datasets/silver/land-ownership/vworld-land-ownership-source-objects.json"),
     ),
@@ -501,6 +497,11 @@ struct CompareBlock {
     /// either side holds.
     #[serde(default)]
     bucket_scope: Option<String>,
+    /// The key column a release holds one value of and speaks for alone (a price file's year): the
+    /// rows of `main` under another value are not compared, so none reads as removed, and an
+    /// earlier edition that arrives late is ordered only among the editions of its value.
+    #[serde(default)]
+    release_scope: Option<String>,
     /// A key whose only differing content is `checksum_column` is unchanged when its two
     /// geometries are the same shape with every vertex within `metres` (JTS `equalsExact` with a
     /// tolerance): a provider's re-projection moved every zone 5-7 cm between two vintages.
@@ -554,6 +555,8 @@ pub(in crate::remote_lakehouse_job) struct LaneContract {
     pub compare_bucket_prefix_length: u32,
     /// The compare reads only the buckets the release holds (`CompareBlock::bucket_scope`).
     pub compare_release_buckets_only: bool,
+    /// The key column a release speaks for one value of (`CompareBlock::release_scope`).
+    pub compare_release_scope: Option<String>,
     /// The compare's `--geometry-tolerance` value, `GEOMETRY,CHECKSUM,METRES`
     /// (`CompareBlock::geometry_tolerance`).
     pub compare_geometry_tolerance: Option<String>,
@@ -697,6 +700,7 @@ impl LaneContract {
                 compare_content,
                 compare_bucket_prefix_length,
                 compare_release_buckets_only,
+                compare_release_scope,
                 compare_geometry_tolerance,
             ) = checked_compare_block(&block.table, block.compare)?;
             return Ok(Self {
@@ -711,6 +715,7 @@ impl LaneContract {
                 compare_content,
                 compare_bucket_prefix_length,
                 compare_release_buckets_only,
+                compare_release_scope,
                 compare_geometry_tolerance,
                 releases_each_object: false,
             });
@@ -723,6 +728,7 @@ impl LaneContract {
             compare_content,
             compare_bucket_prefix_length,
             compare_release_buckets_only,
+            compare_release_scope,
             compare_geometry_tolerance,
         ) = checked_compare_block(&block.table, block.compare)?;
         let releases_each_object = match block.release_unit.as_deref() {
@@ -778,13 +784,14 @@ impl LaneContract {
             compare_content,
             compare_bucket_prefix_length,
             compare_release_buckets_only,
+            compare_release_scope,
             compare_geometry_tolerance,
             releases_each_object,
         })
     }
 }
 
-type CheckedCompare = (Vec<String>, u32, bool, Option<String>);
+type CheckedCompare = (Vec<String>, u32, bool, Option<String>, Option<String>);
 
 fn checked_compare_block(table: &str, compare: CompareBlock) -> anyhow::Result<CheckedCompare> {
     let release_buckets_only = match compare.bucket_scope.as_deref() {
@@ -798,6 +805,17 @@ fn checked_compare_block(table: &str, compare: CompareBlock) -> anyhow::Result<C
         "{table}: compare.bucket_prefix_length {} is wider than any key it buckets",
         compare.bucket_prefix_length
     );
+    if let Some(scope) = compare.release_scope.as_deref() {
+        let contract = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
+            .with_context(|| format!("{table} has no lakehouse contract"))?;
+        ensure!(
+            !release_buckets_only
+                && contract
+                    .current_row_latest()
+                    .is_some_and(|latest| latest.key.contains(&scope) && latest.newest_first.len() == 2),
+            "{table}: compare.release_scope {scope:?} is a key column of a table ordered by an edition, without bucket_scope"
+        );
+    }
     let content = checked_compare(table, compare.content_columns)?;
     let tolerance = compare
         .geometry_tolerance
@@ -807,6 +825,7 @@ fn checked_compare_block(table: &str, compare: CompareBlock) -> anyhow::Result<C
         content,
         compare.bucket_prefix_length,
         release_buckets_only,
+        compare.release_scope,
         tolerance,
     ))
 }

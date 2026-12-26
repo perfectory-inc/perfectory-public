@@ -57,6 +57,8 @@ impl Reason {
     pub const DUPLICATE_KEY: Self = Self(Cow::Borrowed("duplicate_key"));
     /// A line of the source file held no row.
     pub const BLANK_LINE: Self = Self(Cow::Borrowed("blank_line"));
+    /// The table holds what the row's release speaks for in a newer edition.
+    pub const NEWER_EDITION_HELD: Self = Self(Cow::Borrowed("newer_edition_held"));
 
     /// A rule of the load's own, under the name the load gives it.
     #[must_use]

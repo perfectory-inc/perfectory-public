@@ -425,6 +425,7 @@ async fn refresh_land(
                         &candidates.found,
                         &ingested,
                         runtime.rebuild.as_deref(),
+                        contract.compare_release_scope.is_some(),
                     ) == Decision::ExportAndLoad
                 })
                 .map(|release| release.vintage.as_str())
@@ -549,7 +550,13 @@ async fn commit_land(
             .load_ingested_batch_objects(contract.table)
             .await?
             .unwrap_or_default();
-        let decision = land::decide(release, candidates, &ingested, runtime.rebuild.as_deref());
+        let decision = land::decide(
+            release,
+            candidates,
+            &ingested,
+            runtime.rebuild.as_deref(),
+            contract.compare_release_scope.is_some(),
+        );
         let identity = release.source_snapshot_id(rule)?;
         if decision != Decision::ExportAndLoad {
             held = Some(outcome_line(

@@ -152,9 +152,6 @@ pub(crate) struct Read {
     pub(crate) bronze: Option<String>,
     #[serde(default)]
     pub(crate) columns: Vec<String>,
-    /// The column at each value of which a parcel's rows are read, past ones among them (a price's year): the rows of
-    /// the newest version that told the value. Without it, the current rows. Only of a table of parcels.
-    pub(crate) each: Option<String>,
     /// How a table of no parcel (a code list) becomes the one the SQL reads.
     pub(crate) lookup: Option<LookupDefinition>,
 }
@@ -503,18 +500,13 @@ impl DatasetStage {
         let literals = contract_literals(contracts, taken, &file)?;
         let held = contract_rows(&literals);
         let (mut parcels, mut rows, mut lookups) = (None, Vec::new(), Vec::new());
-        for (name, mut read) in reads {
+        for (name, read) in reads {
             is_free(&name)?;
             ensure!(
                 !steps.contains_key(&name),
                 "{name} is both an input and a step"
             );
-            let each = read.each.take();
             let (source, columns) = columns_of(&read)?;
-            ensure!(
-                each.is_none() || (read.lookup.is_none() && source != PLACES_SOURCE.as_str()),
-                "{name}: only a parcel's rows are read at each value of a column"
-            );
             if let Some(definition) = read.lookup {
                 lookups.push(lookup_of(name, source, columns, definition, &file)?);
             } else if source == PLACES_SOURCE.as_str() {
@@ -524,11 +516,7 @@ impl DatasetStage {
                 );
                 parcels = Some(name);
             } else {
-                let each = each.map(|each| each_of(source, &each)).transpose()?;
-                rows.push(RowSet {
-                    each,
-                    ..row_set(name, source, columns)
-                });
+                rows.push(row_set(name, source, columns));
             }
         }
         let mut made = Vec::new();
@@ -626,11 +614,6 @@ pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'sta
         .as_deref()
         .filter(|_| read.bronze.is_none())
         .context("an input here is a table, not a Bronze source")?;
-    ensure!(
-        read.each.is_none(),
-        "{table}: its current rows are read here, not those of each {:?}",
-        read.each
-    );
     let source = contract(table)?;
     let columns = read
         .columns
@@ -645,20 +628,6 @@ pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'sta
         })
         .collect::<anyhow::Result<_>>()?;
     Ok((source.table_name.as_str(), columns))
-}
-
-/// The column `each` of `table`, a table that keeps versions per key and holds it beside the key.
-fn each_of(table: &str, each: &str) -> anyhow::Result<&'static str> {
-    let contract = contract(table)?;
-    let latest = contract
-        .current_row_latest()
-        .with_context(|| format!("{table} keeps no versions per key"))?;
-    contract
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .find(|column| *column == each && !latest.key.contains(column))
-        .with_context(|| format!("{table} has no column {each} beside its key"))
 }
 
 /// Whether every row of the table stands on a place.
@@ -764,7 +733,6 @@ fn row_set(name: String, source: &'static str, columns: Vec<&'static str>) -> Ro
         joins: Vec::new(),
         prepared: None,
         distinct: false,
-        each: None,
     }
 }
 
