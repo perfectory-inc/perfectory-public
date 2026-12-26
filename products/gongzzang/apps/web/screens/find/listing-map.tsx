@@ -2,6 +2,8 @@
 "use client";
 
 import { Button, Result, useNarrow } from "@perfectory/ui";
+import { ErrorBoundary } from "@suspensive/react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useState } from "react";
 import { useFind } from "@/lib/listings/use-find";
@@ -10,7 +12,11 @@ import { useListingMap } from "@/lib/map/use-listing-map";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Ground, OnGround } from "@/parts/ground";
 import { useMapStore } from "@/stores/map";
+import { LayerBroken, LayersOn } from "./layers";
 import { MapTools } from "./map-tools";
+
+/** 켤 때만 받아요. */
+const DealLayer = dynamic(() => import("./deal-layer"), { loading: () => null });
 
 type Props = {
   readonly mapKey: string;
@@ -36,6 +42,7 @@ function OneMap({
   const narrow = useNarrow();
   const { stack, open } = usePanelStack();
   const picked = useMapStore((state) => state.picked);
+  const priced = useMapStore((state) => state.layers.deals.kinds.length > 0);
   const opened = stack.entries.findLast(({ kind }) => kind === "listing")?.id;
   const { container, drawn, failed } = useListingMap({
     mapKey,
@@ -58,6 +65,13 @@ function OneMap({
   return (
     <Ground map={container} left={left}>
       {children}
+      {drawn && (
+        <LayersOn>
+          <ErrorBoundary fallback={<LayerBroken />}>
+            {priced && <DealLayer {...drawn} />}
+          </ErrorBoundary>
+        </LayersOn>
+      )}
       {drawn && <MapTools {...drawn} />}
       {failed && (
         <OnGround>

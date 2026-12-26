@@ -9,6 +9,14 @@ export const LISTING_TAG_LINE_COLOR = "#3170f9";
 export const LISTING_TAG_TEXT_COLOR = "#131c29";
 export const LISTING_TAG_MUTED_COLOR = "#4c5866";
 
+/** 실거래 값: 세 해 안, 열 해 안, 그 앞. 오래될수록 글과 테두리가 옅다. 매물의 파랑을 쓰지 않는다. */
+export const DEAL_INKS = [
+  { text: "#131c29", muted: "#4c5866", line: "#8b95a1", weight: 600 },
+  { text: "#4c5866", muted: "#6b7684", line: "#b0b8c1", weight: 500 },
+  { text: "#6b7684", muted: "#6b7684", line: "#d1d6db", weight: 400 },
+] as const;
+export const DEAL_MARK_COLOR = "#6b7684";
+
 /** 지도 layer fill/outline. */
 export const MAP_LAYER_COLORS = {
   parcel: { fill: "#10b981", outline: "#059669" }, // emerald-500/600

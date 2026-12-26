@@ -1,5 +1,5 @@
+import { DEAL_PRESS_LAYER_IDS } from "@/lib/map/deal-prices";
 import {
-  COMPLEX_CLICK_YIELDS_TO_LAYER_IDS,
   COMPLEX_CLICK_YIELDS_TO_UNITS,
   foundationVectorFillLayerId,
   foundationVectorUnitLayerIds,
@@ -224,8 +224,8 @@ export function registerParcelClick(mb: MapboxGLLike, onParcelClick: (pnu: strin
   if (typeof mb.on !== "function") return;
   const handler = (e: unknown) => {
     const evt = e as { point?: unknown; features?: Array<{ properties?: { pnu?: string } }> };
-    // A press on a listing's dot opens the listing, not the parcel under it as well.
-    if (anyDrawnAt(mb, evt.point, LISTING_PRESS_LAYER_IDS)) return;
+    // A press on a listing's dot or a price opens that, not the parcel under it as well.
+    if (standsAt(mb, evt.point)) return;
     const pnu = evt.features?.[0]?.properties?.pnu;
     if (typeof pnu === "string" && pnu.length > 0) onParcelClick(pnu);
   };
@@ -367,13 +367,15 @@ export function startMapEditOverlay(
 }
 
 function aMoreSpecificLayerOwnsTheClick(mb: MapboxGLLike, point: unknown): boolean {
-  return anyDrawnAt(mb, point, [
-    ...COMPLEX_CLICK_YIELDS_TO_UNITS.flatMap((unit) =>
-      foundationVectorUnitLayerIds(mb, unit, "fill"),
-    ),
-    ...COMPLEX_CLICK_YIELDS_TO_LAYER_IDS,
-  ]);
+  const layers = COMPLEX_CLICK_YIELDS_TO_UNITS.flatMap((unit) =>
+    foundationVectorUnitLayerIds(mb, unit, "fill"),
+  );
+  return anyDrawnAt(mb, point, layers) || standsAt(mb, point);
 }
+
+/** Whether something that stands on the ground, and opens by itself, is at a place of the map. */
+const standsAt = (mb: MapboxGLLike, point: unknown): boolean =>
+  anyDrawnAt(mb, point, PRESS_LAYER_IDS);
 
 function anyDrawnAt(mb: MapboxGLLike, point: unknown, layerIds: readonly string[]): boolean {
   // No query API means no way to tell. Opening the panel is the failure that leaves the feature
@@ -435,10 +437,13 @@ export function registerListingClick(
   (mb as { on?: (event: string, handler: (e: unknown) => void) => void }).on?.("click", handler);
 }
 
+/** What stands on the ground: a press on it is no press on the parcel or the complex under it. */
+const PRESS_LAYER_IDS = [...LISTING_PRESS_LAYER_IDS, ...DEAL_PRESS_LAYER_IDS];
+
 /** The hand over what a press opens. */
 function pointAtListings(map: naver.maps.Map, mb: MapboxGLLike) {
   const over = new Set<string>();
-  for (const id of LISTING_PRESS_LAYER_IDS) {
+  for (const id of PRESS_LAYER_IDS) {
     mb.on?.("mouseenter", id, () => {
       over.add(id);
       map.setCursor("pointer");

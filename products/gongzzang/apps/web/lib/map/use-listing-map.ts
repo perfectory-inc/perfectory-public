@@ -6,6 +6,7 @@ import { type Find, type Spot, ZOOMS } from "@/lib/listings/address";
 import { fetchListing, listingPanelKey, listingTilesUrl } from "@/lib/listings/platform";
 import { changeFind } from "@/lib/listings/use-find";
 import { bringToSight, fitToSight, inSight } from "@/lib/map/bring-to-sight";
+import { PARCEL_ZOOM } from "@/lib/map/deal-prices";
 import { dotsOf } from "@/lib/map/dots-of";
 import { foundationVectorUnitLayerIds, markOpened } from "@/lib/map/foundation-vector-fill-layers";
 import { LETTER_FONT } from "@/lib/map/lettering";
@@ -15,7 +16,13 @@ import {
   rebuildWhenLost,
   setupMapboxRuntime,
 } from "@/lib/map/listing-map-runtime";
-import { drawKept, drawListings, drawOpened, measureTags } from "@/lib/map/listing-points";
+import {
+  drawKept,
+  drawListings,
+  drawOpened,
+  measureTags,
+  tagsFrom,
+} from "@/lib/map/listing-points";
 import { useOpenedParcel } from "@/lib/map/use-opened-parcel";
 import { loadNaverMaps } from "@/lib/naver-maps";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -175,6 +182,12 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
   useEffect(() => {
     if (mapbox) measureTags(mapbox, now.current.words, pyeong);
   }, [mapbox, pyeong, keeps]);
+  // Seen from afar, the prices of the regions come before those of the listings.
+  const priced = useMapStore((state) => state.layers.deals.kinds.length > 0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the kept ones' layers are made with the first of them.
+  useEffect(() => {
+    if (mapbox) tagsFrom(mapbox, priced ? PARCEL_ZOOM : 0);
+  }, [mapbox, priced, keeps]);
   // Once, when all of it is read: from then on the map is the visitor's to move.
   const fitted = useRef(false);
   const beside = stack.entries.length > 0 || kept?.on !== undefined;

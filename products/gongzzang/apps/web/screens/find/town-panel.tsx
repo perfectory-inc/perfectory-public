@@ -1,0 +1,90 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import { Panel, PanelSection, Skeleton, Stack, Text } from "@perfectory/ui";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import { Quiet } from "@/features/parcel/fact";
+import { dayLabel } from "@/features/parcel/provider-values";
+import { priceOfRegion } from "@/lib/deals/on-map";
+import { townsOf } from "@/lib/deals/per-area";
+import { regionsQuery } from "@/lib/deals/use-deals-on-map";
+import { usePanelWay } from "@/lib/panel/use-panel-way";
+import type { DealRegions } from "@/lib/search/data-api";
+import { useMapStore } from "@/stores/map";
+import { TownChart, TownDealsOf, TownPicks, useTown } from "./town-deals";
+
+/** 지도에서 누른 동 하나의 실거래 모두: 땅마다 찍지 못한 거래까지. */
+export default function TownPanel({ id }: { readonly id: string }): React.ReactElement {
+  const t = useTranslations("find.town");
+  // 지도에 켜 둔 종류부터 보여요.
+  const [first] = useState(() => useMapStore.getState().layers.deals.kinds[0] ?? "factory");
+  const town = useTown({ dong: id }, first);
+  const lastYear = useQuery(regionsQuery(town.kind, "legal_dong")).data;
+  const here = lastYear?.regions.find(({ code }) => code === id);
+  const price = here && priceOfRegion(town.kind, here);
+  const name = town.data && townsOf(town.data).names[0];
+  return (
+    <Panel title={name ? t("titleOf", { name }) : t("title")} {...usePanelWay()}>
+      <PanelSection>
+        <Stack gap="24">
+          <TownPicks town={town} />
+          {here && price && (
+            <Stack gap="4">
+              <Text as="p" typography="body-small" color="secondary">
+                {t("per", { sold: price.sold })}
+              </Text>
+              <Text typography="headline">{t("price", { price: price.value })}</Text>
+              <Quiet>
+                {t("used", {
+                  count: price.count,
+                  left: here.deal_count - price.count,
+                  sold: price.sold,
+                })}
+              </Quiet>
+            </Stack>
+          )}
+          {lastYear && here && <Counts of={lastYear} here={here} />}
+          {town.read.isPending ? (
+            <Skeleton size="block" />
+          ) : (
+            <TownChart town={town} own={undefined} small={price !== undefined} />
+          )}
+        </Stack>
+      </PanelSection>
+      <TownDealsOf town={town} picked />
+    </Panel>
+  );
+}
+
+/** 최근 1년의 거래가 몇 건이고, 그 가운데 몇 건을 지도에 찍었는지. */
+function Counts({
+  of: { from, to },
+  here,
+}: {
+  readonly of: DealRegions;
+  readonly here: DealRegions["regions"][number];
+}) {
+  const t = useTranslations("find.town");
+  const unknown = here.deal_count - here.placed_deal_count;
+  return (
+    <Stack gap="4">
+      <Text as="p" typography="body" strong>
+        {t("lastYear", { count: here.deal_count })}
+      </Text>
+      {from && to && <Quiet>{t("days", { from: dayLabel(from), to: dayLabel(to) })}</Quiet>}
+      {here.placed_deal_count > 0 && (
+        <Quiet>{t("placed", { count: here.placed_deal_count })}</Quiet>
+      )}
+      {unknown > 0 && (
+        <>
+          <Text as="p" typography="body-small" strong>
+            {t("unknown", { count: unknown })}
+          </Text>
+          <Quiet>{t("why")}</Quiet>
+        </>
+      )}
+    </Stack>
+  );
+}

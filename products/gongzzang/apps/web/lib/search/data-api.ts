@@ -20,6 +20,9 @@ export type Place = components["schemas"]["Place"];
 export type BuildingSites = components["schemas"]["BuildingSites"];
 export type Nearby = components["schemas"]["Nearby"];
 export type TownDeals = components["schemas"]["DealsResponse"];
+/** What the 시군구 or the 읍면동 of the country sold for in the last year, and what sold on the parcels of a square of the map. */
+export type DealRegions = components["schemas"]["DealRegionsResponse"];
+export type DealCell = components["schemas"]["DealCell"];
 /** What was sold: a factory or a warehouse, land alone, or a shop, an office or another building for business. */
 export type DealKind = TownDeals["kind"];
 /** The zonings that are priced alike, as one. */
@@ -85,8 +88,11 @@ export async function fetchNearby(
 /** How many complexes one question may name. */
 const COMPLEXES_ASKED = 100;
 
-/** Where deals are asked of: the 법정동 these complexes stand in, or the one this parcel is in. */
-export type DealsWhere = { readonly complexes: readonly string[] } | { readonly pnu: string };
+/** Where deals are asked of: the 법정동 these complexes stand in, the one this parcel is in, or the 읍면동 of an 8-digit code. */
+export type DealsWhere =
+  | { readonly complexes: readonly string[] }
+  | { readonly pnu: string }
+  | { readonly dong: string };
 
 /** Which deals are asked for. The zoning is of land: `zone`, or the parcel's own words for it, which the server groups. */
 export type DealsAsked = {
@@ -104,11 +110,38 @@ export async function fetchTownDeals(
   const url = new URL(`${base()}/v1/deals`);
   for (const [name, value] of Object.entries(asked)) if (value) url.searchParams.set(name, value);
   if ("pnu" in where) url.searchParams.set("legal_dong_code", where.pnu.slice(0, 10));
+  else if ("dong" in where) url.searchParams.set("legal_dong_code", where.dong.padEnd(10, "0"));
   else url.searchParams.set("complex_ids", where.complexes.slice(0, COMPLEXES_ASKED).join(","));
+  return readMap(`deals${url.search}`, signal);
+}
+
+/** What the map draws did not come. `503`: it is not there yet, which is no answer of none. */
+export class MapReadError extends Error {
+  constructor(
+    path: string,
+    readonly status: number,
+  ) {
+    super(`${path} failed: ${status}`);
+  }
+}
+
+async function readMap<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
+  const url = new URL(`${base()}/v1/${path}`);
   const response = await publicRead(url, { signal, headers: { accept: "application/json" } });
-  if (!response.ok) throw new Error(`deals failed: ${response.status}`);
+  if (!response.ok) throw new MapReadError(url.pathname, response.status);
   return response.json();
 }
+
+/** Every region of the country with a deal of `kind` in the last year held. */
+export const fetchDealRegions = (
+  kind: DealKind,
+  level: DealRegions["level"],
+  signal?: AbortSignal,
+): Promise<DealRegions> => readMap(`deals/regions?kind=${kind}&level=${level}`, signal);
+
+/** The deals on the parcels of the square `x/y` of the map at zoom 14: of every kind and year, for the screen to filter. */
+export const fetchDealCell = (square: string, signal?: AbortSignal): Promise<DealCell> =>
+  readMap(`deals/cells/14/${square}`, signal);
 
 /** A factory the map cannot show, as its register writes it. */
 export type Unplaced = FactoryRegister & { readonly name: string };

@@ -1,0 +1,184 @@
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { useListingMap } from "@/lib/map/use-listing-map";
+import type { DealRegions } from "@/lib/search/data-api";
+import { Layers, LayersOn } from "@/screens/find/layers";
+import ListingMap from "@/screens/find/listing-map";
+import TownPanel from "@/screens/find/town-panel";
+import { useMapStore } from "@/stores/map";
+import { press, show } from "@/tests/show";
+
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_DATA_API_ORIGIN ??= "https://api.example.test";
+});
+vi.mock("@/lib/listings/use-find", () => ({ useFind: () => ({}) }));
+vi.mock("@/lib/map/use-listing-map", () => ({ useListingMap: vi.fn() }));
+vi.mock("@/lib/panel/use-panel-stack", () => ({
+  usePanelStack: () => ({ stack: { v: 1, entries: [] }, pop: vi.fn(), open: vi.fn() }),
+}));
+
+const TOWN = "99999005";
+const NONE = { basis: "land" as const, deal_count: 0 };
+const regions = (kind: DealRegions["kind"], placed: number): DealRegions => ({
+  kind,
+  level: "legal_dong",
+  from: "2098-03-01",
+  to: "2099-02-28",
+  regions: [
+    {
+      code: TOWN,
+      name: "가상동",
+      deal_count: 31,
+      placed_deal_count: placed,
+      whole_price: { basis: "land", deal_count: 19, median_10k_krw_per_m2: 100 },
+      unit_price: { ...NONE, basis: "building" },
+    },
+  ],
+});
+const first = useMapStore.getState();
+let left = 0;
+let marked = 24;
+beforeEach(() => {
+  useMapStore.setState({ ...first, dealsOffered: true }, true);
+  [left, marked] = [0, 24];
+  vi.stubGlobal("fetch", async (address: URL | string) => {
+    const { pathname, searchParams } = new URL(String(address));
+    if (pathname.endsWith("/regions"))
+      return Response.json(regions(searchParams.get("kind") as DealRegions["kind"], marked));
+    if (pathname.includes("/cells/"))
+      return Response.json({
+        parcels: { pnu: [], lat: [], lon: [], deal_count: [] },
+        deals: {
+          kind: [],
+          sold: [],
+          deal_date: [],
+          amount_10k_krw: [],
+          price_10k_krw_per_m2: [],
+          price_basis: [],
+          estimated: [],
+        },
+        left_out_deal_count: left,
+      });
+    return Response.json({
+      kind: searchParams.get("kind"),
+      as_of: "2099-03-09",
+      regions: [{ legal_dong_code: `${TOWN}00`, name: "가상동" }],
+      years: [],
+      deals: [],
+    });
+  });
+});
+const both = (
+  <>
+    <Layers zoned />
+    <LayersOn />
+  </>
+);
+const deals = () => useMapStore.getState().layers.deals;
+
+it("starts with nothing on, and turns the deals on with those of factories alone", () => {
+  show(both);
+  expect(screen.queryByRole("group", { name: "지도에 겹쳐 본 것" })).toBeNull();
+  press("레이어 고르기, 지도에 겹쳐 보기");
+  expect(screen.queryByText("실거래 종류")).toBeNull();
+  fireEvent.click(screen.getByRole("switch", { name: /실거래 값/ }));
+  expect(deals().kinds).toEqual(["factory"]);
+  fireEvent.click(screen.getByRole("switch", { name: /실거래 값/ }));
+  expect(deals().kinds).toEqual([]);
+});
+
+it("offers no deals until they are seen on real phones", () => {
+  useMapStore.setState({ dealsOffered: false });
+  show(both);
+  press("레이어 고르기, 지도에 겹쳐 보기");
+  expect(screen.queryByRole("switch", { name: /실거래 값/ })).toBeNull();
+  expect(screen.getByRole("checkbox", { name: "용도지역" })).toBeVisible();
+});
+
+it("says what is on the map, and takes it off when pressed", () => {
+  useMapStore.setState({
+    layers: {
+      deals: { kinds: ["factory", "land"], per: "area", since: "3" },
+      zones: [],
+    },
+  });
+  show(both);
+  press("실거래 2종류 3.3㎡당 3년 끄기");
+  expect(deals()).toEqual({ kinds: [], per: "area", since: "3" });
+});
+
+it("says which deals the map does not show: a kind with no parcel yet, and the old ones of a full square", async () => {
+  [left, marked] = [1200, 0];
+  useMapStore.setState({
+    layers: { deals: { kinds: ["land"], per: "total", since: "all" }, zones: [] },
+    dealsSeen: { level: "parcel", squares: ["13977/6426"] },
+  });
+  show(both);
+  press("레이어 고르기, 지도에 겹쳐 보기");
+  expect(
+    await screen.findByText("땅마다의 토지 거래는 준비 중이에요. 동마다의 값은 볼 수 있어요."),
+  ).toBeVisible();
+  expect(
+    await screen.findByText("여기는 거래가 많아 오래된 1,200건은 지도에 나오지 않아요."),
+  ).toBeVisible();
+});
+
+it("says the deals could not be read, and asks again", async () => {
+  const asked = vi.fn(async () => new Response(null, { status: 503 }));
+  vi.stubGlobal("fetch", asked);
+  useMapStore.setState({
+    layers: {
+      deals: { kinds: ["factory"], per: "total", since: "all" },
+      zones: [],
+    },
+    dealsSeen: { level: "legal_dong", squares: [] },
+  });
+  show(both);
+  const again = await screen.findByRole("button", { name: "실거래를 불러오지 못했어요 · 다시" });
+  const before = asked.mock.calls.length;
+  fireEvent.click(again);
+  await waitFor(() => expect(asked.mock.calls.length).toBeGreaterThan(before));
+});
+
+it("says how many of a 동's deals have no known parcel, starting from the kind on the map", async () => {
+  useMapStore.setState({
+    layers: {
+      deals: { kinds: ["commercial"], per: "total", since: "all" },
+      zones: [],
+    },
+  });
+  show(<TownPanel id={TOWN} />);
+  expect(await screen.findByText("최근 1년 거래 31건")).toBeVisible();
+  expect(screen.getByRole("radio", { name: "상가·업무" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByText("지도에 찍은 거래 24건")).toBeVisible();
+  expect(screen.getByText("이 동에서 위치를 모르는 거래 7건")).toBeVisible();
+  expect(screen.getByText("331만원")).toBeVisible();
+  expect(
+    screen.getByText("거래 19건으로 냈어요. 호실과 지분 거래, 넓이를 모르는 거래는 뺐어요."),
+  ).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "가상동 실거래" })).toBeVisible();
+});
+
+it("keeps the map and its other layers when one cannot be drawn", async () => {
+  // A map whose engine is no longer the one our layers know.
+  const mapbox = { getLayer: () => undefined };
+  vi.mocked(useListingMap).mockReturnValue({
+    container: { current: null },
+    drawn: { map: {} as naver.maps.Map, mapbox },
+    failed: false,
+  });
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  useMapStore.setState({
+    layers: { ...first.layers, deals: { kinds: ["factory"], per: "total", since: "all" } },
+  });
+  show(
+    <ListingMap mapKey="key">
+      <p>매물</p>
+    </ListingMap>,
+  );
+  const said = { name: "지도에 그리지 못했어요 · 다시 불러오기" };
+  // The layer's own program is read first.
+  expect(await screen.findByRole("button", said, { timeout: 15_000 })).toBeVisible();
+  expect(screen.getByText("매물")).toBeVisible();
+  expect(screen.getByRole("button", { name: "실거래 공장·창고 끄기" })).toBeVisible();
+}, 20_000);

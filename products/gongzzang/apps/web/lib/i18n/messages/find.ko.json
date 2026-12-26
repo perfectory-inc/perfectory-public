@@ -197,7 +197,7 @@
       "floor": "{floor}층",
       "unit": "호실",
       "more": "최근 거래 {count, number}건 모두 보기",
-      "unknown": "{of, select, parcel {이 땅이} other {이 단지가}} 있는 동을 아직 확인하지 못했어요",
+      "unknown": "{of, select, parcel {이 땅이 있는 동을} town {이 동을} other {이 단지가 있는 동을}} 아직 확인하지 못했어요",
       "none": "{place, select, inside {이 단지 안에서 신고된} other {신고된}} {kind, select, factory {공장이나 창고} land {토지} other {상가나 업무시설}} 거래가 없어요",
       "failed": "실거래를 불러오지 못했어요",
       "again": "다시 불러오기"
@@ -535,10 +535,6 @@
     },
     "map": {
       "look": "지도 보기",
-      "zone": "구역",
-      "zones": "구역 겹쳐 보기",
-      "zonesOpen": "지도에 구역 겹쳐 보기",
-      "linesNear": "구역은 지도를 가까이 하면 보여요.",
       "pyeong": "평",
       "m2": "㎡",
       "asPyeong": "면적을 평으로 보기",
@@ -557,6 +553,58 @@
         "rent": "월",
         "deposit": "보증금"
       }
+    },
+    "layers": {
+      "name": "레이어",
+      "open": "레이어 고르기, 지도에 겹쳐 보기",
+      "title": "지도에 겹쳐 보기",
+      "deals": "실거래 값",
+      "dealsWhat": "가까이 가면 땅마다 가장 최근 값, 멀리서는 동마다 최근 1년의 가운데 값이에요.",
+      "kinds": "실거래 종류",
+      "perOf": "값을 적는 법",
+      "per": {
+        "total": "거래한 값",
+        "area": "3.3㎡당"
+      },
+      "sinceOf": "거래한 때",
+      "since": {
+        "all": "모두",
+        "10": "10년",
+        "3": "3년",
+        "1": "올해"
+      },
+      "perWhat": "3.3㎡당 값은 통째로 판 거래는 땅, 호실은 건물 넓이로 나눠요.",
+      "farWhat": "동과 시·군·구의 값은 고른 때와 상관없이 늘 최근 1년이에요.",
+      "ageWhat": "점선은 위치를 추정한 거래, 옅은 글은 오래된 거래예요.",
+      "unplaced": "땅마다의 {kind} 거래는 준비 중이에요. 동마다의 값은 볼 수 있어요.",
+      "leftOut": "여기는 거래가 많아 오래된 {count, number}건은 지도에 나오지 않아요.",
+      "broken": "지도에 그리지 못했어요 · 다시 불러오기",
+      "zones": "구역",
+      "linesNear": "구역은 지도를 가까이 하면 보여요.",
+      "on": "지도에 겹쳐 본 것",
+      "off": "{name} 끄기",
+      "dealsOf": "실거래 {kind, select, many {{count, number}종류} other {{one}}}",
+      "failed": "실거래를 불러오지 못했어요 · 다시",
+      "sold": {
+        "unit": "호실",
+        "share": "지분",
+        "unknown": "구분 모름"
+      },
+      "count": "{count, number}건",
+      "lastYear": "최근 1년",
+      "guessed": "추정"
+    },
+    "town": {
+      "title": "동네 실거래",
+      "titleOf": "{name} 실거래",
+      "lastYear": "최근 1년 거래 {count, number}건",
+      "days": "{from}부터 {to}까지",
+      "placed": "지도에 찍은 거래 {count, number}건",
+      "unknown": "이 동에서 위치를 모르는 거래 {count, number}건",
+      "why": "지번이 가려져 있어 어느 땅인지 하나로 정하지 못했어요. 그래서 지도에는 찍지 않았어요.",
+      "per": "{sold, select, unit {호실의 건물} other {땅}} 3.3㎡당 · 최근 1년 가운데 값",
+      "price": "{price}원",
+      "used": "거래 {count, number}건으로 냈어요.{left, plural, =0 {} other { {sold, select, unit {통째로 판 거래와} other {호실과}} 지분 거래, 넓이를 모르는 거래는 뺐어요.}}"
     },
     "report": {
       "title": "신고하기",

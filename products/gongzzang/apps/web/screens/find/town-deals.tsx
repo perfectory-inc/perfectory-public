@@ -17,6 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Dated, Quiet } from "@/features/parcel/fact";
+import { DEAL_KINDS } from "@/lib/deals/on-map";
 import {
   insideOf,
   type Place,
@@ -44,7 +45,6 @@ const DEALS = 3;
 /** 단지 안의 값이 동의 값보다 이만큼 넘게 묵었으면 판의 머리에 쓰지 않아요. */
 const STALE_YEARS = 2;
 const PLACES = ["inside", "town"] as const satisfies readonly Place[];
-const KINDS = ["factory", "land", "commercial"] as const satisfies readonly DealKind[];
 
 /** 단지가 걸친 동이나 필지가 있는 동의 실거래 한 가지. 단지 머리의 값과 「실거래」가 같은 답을 봐요. */
 export const useTownDeals = (where: DealsWhere, asked: DealsAsked, enabled = true) =>
@@ -90,6 +90,12 @@ function usePlace(deals: TownDeals | undefined) {
   };
 }
 
+/** 무엇에서 물은 거래인지: 필지, 산업단지, 동 자신. */
+const ofWhere = (where: DealsWhere) => {
+  if ("pnu" in where) return "parcel" as const;
+  return "dong" in where ? ("town" as const) : ("complex" as const);
+};
+
 /** 고른 거래의 종류와 용도지역, 그 답. 그래프와 목록이 같은 것을 보게 한 곳에서 골라요. */
 export function useTown(
   where: DealsWhere,
@@ -105,8 +111,8 @@ export function useTown(
 ) {
   const [kind, setKind] = useState(first);
   const [chosen, setZone] = useState<ZoneGroup | "all">();
-  const of = "pnu" in where ? ("parcel" as const) : ("complex" as const);
-  const near = of === "parcel" ? { land_use: landUse } : { zone: "industrial" as const };
+  const of = ofWhere(where);
+  const near = of === "complex" ? { zone: "industrial" as const } : { land_use: landUse };
   const start = useTownDeals(where, { kind, ...(kind === "land" && near) }, enabled);
   const zone = kind === "land" && start.data ? (chosen ?? homeOf(start.data)) : undefined;
   const same = zone === undefined || zone === (start.data?.zone ?? "all");
@@ -114,7 +120,7 @@ export function useTown(
   const read = same ? start : other;
   return {
     of,
-    ids: "pnu" in where ? [] : where.complexes,
+    ids: "complexes" in where ? where.complexes : [],
     kind,
     setKind: (next: DealKind) => {
       setZone(undefined);
@@ -164,7 +170,7 @@ export function TownPicks({ town }: { readonly town: TownRead }): React.ReactEle
       <SegmentedControl
         label={t("kind")}
         value={kind}
-        items={KINDS.map((value) => ({ value, label: t(`kinds.${value}`) }))}
+        items={DEAL_KINDS.map((value) => ({ value, label: t(`kinds.${value}`) }))}
         onChange={town.setKind}
       />
       {kind === "land" && zones && zones.groups.length > 1 && (
@@ -190,13 +196,24 @@ export function TownPicks({ town }: { readonly town: TownRead }): React.ReactEle
 export function TownChart({
   town: { kind, zone, setZone, data },
   own,
+  small = false,
 }: {
   readonly town: TownRead;
   readonly own: OwnPrices | undefined;
+  /** 판이 이미 다른 값을 크게 말했다. */
+  readonly small?: boolean;
 }): React.ReactElement | null {
   if (!data) return null;
   if (zone === "all") return <DealsByZone key={placeOf(data)} town={data} onZone={setZone} />;
-  return <DealsChart key={`${kind} ${zone} ${placeOf(data)}`} town={data} own={own} zone={zone} />;
+  return (
+    <DealsChart
+      key={`${kind} ${zone} ${placeOf(data)}`}
+      town={data}
+      own={own}
+      zone={zone}
+      small={small}
+    />
+  );
 }
 
 /** 단지 안의 거래가 몇 건이고, 무엇을 거기에 세지 않았는지. */
@@ -250,9 +267,11 @@ function Where({ town }: { readonly town: TownRead }): React.ReactElement {
         data &&
         data.years.length > 0 && (
           <Stack gap="4">
-            <Text as="p" typography="body-small" color="secondary">
-              {t("not", { of })}
-            </Text>
+            {of !== "town" && (
+              <Text as="p" typography="body-small" color="secondary">
+                {t("not", { of })}
+              </Text>
+            )}
             {data.regions_partial && <Quiet>{t("partial")}</Quiet>}
             <Towns of={data} />
           </Stack>
