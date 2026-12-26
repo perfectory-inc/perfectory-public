@@ -1,7 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { faultOf, setupMapboxRuntime } from "@/lib/map/listing-map-runtime";
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 /** What comes of a map that never gives the layers their place. */
 async function withoutLayers(container: HTMLElement) {
@@ -26,4 +30,47 @@ it("tells a map that hides its layers from one drawn with pictures on a weak dev
 
 it("calls every other failure a map that did not come up", () => {
   expect(faultOf(new Error("refused"), document.createElement("div"))).toBe("map_failed");
+});
+
+/** A map whose style is, or is not, there when it says it is not done loading. */
+function building(style: { _loaded: boolean }) {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+  const element = document.createElement("div");
+  element.append(document.createElement("canvas"));
+  const mapbox = { addSource: vi.fn(), addLayer: vi.fn(), isStyleLoaded: () => false, style };
+  const map = { getElement: () => element, _mapbox: mapbox } as unknown as naver.maps.Map;
+  const ready = vi.fn();
+  const failed = vi.fn((error: unknown) => faultOf(error, element));
+  const nothing = () => {};
+  void setupMapboxRuntime(map, [], () => false, nothing, nothing, ready, nothing).catch(failed);
+  return { mapbox, ready, failed };
+}
+
+it("puts nothing on a map whose style never came: it would throw", async () => {
+  const { mapbox, ready, failed } = building({ _loaded: false });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(failed).toHaveReturnedWith("map_layers_missing");
+  expect(ready).not.toHaveBeenCalled();
+  expect(mapbox.addSource).not.toHaveBeenCalled();
+});
+
+it("goes on without the tiles still on their way", async () => {
+  const { ready } = building({ _loaded: true });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(ready).toHaveBeenCalled();
+});
+
+it("waits for as long as the tab is hidden, where no map gets on", async () => {
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  const style = { _loaded: false };
+  const { mapbox, ready, failed } = building(style);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(ready).not.toHaveBeenCalled();
+  hidden.mockReturnValue(false);
+  await vi.advanceTimersByTimeAsync(1_000);
+  mapbox.isStyleLoaded = () => true;
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(ready).toHaveBeenCalled();
+  expect(failed).not.toHaveBeenCalled();
 });
