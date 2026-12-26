@@ -5,7 +5,7 @@ import { Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { fetchNearby, type Nearby } from "@/lib/search/data-api";
-import { type ParcelFact, Rows } from "../../fact";
+import { Group, type ParcelFact, Quiet, Rows } from "../../fact";
 import text from "./ko.json";
 import { Stores } from "./stores";
 
@@ -19,6 +19,16 @@ const nearestOf = ({ nearest }: Nearby, kind: string) => nearest.find((one) => o
 /** A distance in the panel's words: metres below 1 km, else km to one decimal. */
 const distanceLabel = (metres: number): string =>
   metres < 1000 ? `${metres}m` : `${(metres / 1000).toFixed(1)}km`;
+
+/** The access points a highway at a time, since a name alone can be on two of them. */
+function byRoute(records: Nearby["highway_access_points"]["records"], unnamed: string) {
+  const routes = new Map<string, string[]>();
+  for (const { route_name, facility_name } of records) {
+    const route = route_name ?? unnamed;
+    routes.set(route, [...(routes.get(route) ?? []), facility_name ?? unnamed]);
+  }
+  return [...routes].map(([route, names]): [string, string] => [route, names.join(" · ")]);
+}
 
 export const nearby: ParcelFact<Nearby | null> = {
   id: "nearby",
@@ -62,12 +72,6 @@ function NearbySection({ pnu, nearby }: { pnu: string; nearby: Nearby }) {
     return [[t(kind), t("point", { name, distance: distanceLabel(point.distance_m) })]];
   });
   const { total, records } = nearby.highway_access_points;
-  if (records.length > 0) {
-    rows.push([
-      t("highway", { count: total }),
-      records.map((r) => [r.route_name, r.facility_name].filter(Boolean).join(" ")).join(" · "),
-    ]);
-  }
   return (
     <Stack gap="24">
       {!nearby.located && (
@@ -76,6 +80,14 @@ function NearbySection({ pnu, nearby }: { pnu: string; nearby: Nearby }) {
         </Text>
       )}
       {rows.length > 0 && <Rows rows={rows} />}
+      {records.length > 0 && (
+        <Group title={t("highway", { count: total })}>
+          <Rows rows={byRoute(records, t("unnamed"))} />
+          {total > records.length && (
+            <Quiet>{t("highwayMore", { shown: records.length, total })}</Quiet>
+          )}
+        </Group>
+      )}
       {nearby.stores.length > 0 && <Stores pnu={pnu} around={nearby.stores} />}
     </Stack>
   );
