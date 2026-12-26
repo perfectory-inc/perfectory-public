@@ -8,6 +8,20 @@
 -- transaction.
 --
 -- AWS only: the migrate task's grants step runs it after the shared file; the host never does.
+
+-- What a login holds on the members' and the listings' rows is what this file says, and no more. One transaction, so a
+-- running service is never without its rights.
+BEGIN;
+REVOKE ALL ON ALL TABLES IN SCHEMA member, listing FROM foundation_api, foundation_audit_importer,
+    foundation_broker_roster, foundation_listing, foundation_listing_eraser, foundation_listing_holder,
+    foundation_listing_import, foundation_member, foundation_member_erase, foundation_member_import,
+    foundation_operator_requests, foundation_publisher, foundation_staff;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA member, listing FROM foundation_api, foundation_audit_importer,
+    foundation_broker_roster, foundation_listing, foundation_listing_eraser, foundation_listing_holder,
+    foundation_listing_import, foundation_member, foundation_member_erase, foundation_member_import,
+    foundation_operator_requests, foundation_publisher, foundation_staff;
+REVOKE ALL ON SCHEMA member FROM foundation_api;
+
 GRANT INSERT ON TABLE catalog.publication_revision TO foundation_publisher;
 
 -- The console's run-now requests on AWS: the code location's sensor
@@ -284,6 +298,7 @@ GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_i
     ON TABLE member.document_reading TO foundation_broker_roster;
 
 -- The by-parcel bake asks which parcel each listing out or under review stands on, and reads no listing.
+GRANT USAGE ON SCHEMA listing TO foundation_api;
 GRANT SELECT ON TABLE listing.parcel_number TO foundation_api;
 
 -- The monthly restore check logs in to the restored copy as the instance's master login and reads the canary member's
@@ -302,16 +317,4 @@ REVOKE EXECUTE ON FUNCTION
 REVOKE USAGE ON SCHEMA audit FROM foundation_listing, foundation_listing_eraser, foundation_member,
     foundation_member_erase, foundation_member_import;
 GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audit_importer;
-
--- 권한을 확인하는 조회.
-\pset format unaligned
-SELECT 'member' AS kind, member::regrole, roleid::regrole AS of, inherit_option, set_option FROM pg_auth_members ORDER BY 2, 3;
-SELECT 'right' AS kind, on_what, name, grantee::regrole, string_agg(DISTINCT privilege_type, ',' ORDER BY privilege_type) AS held
-FROM (SELECT 'table' AS on_what, c.oid::regclass::text AS name, a.* FROM pg_class c, aclexplode(c.relacl) a
-          WHERE c.relnamespace::regnamespace::text IN ('catalog', 'listing', 'member')
-      UNION ALL SELECT 'column', c.oid::regclass || '.' || t.attname, a.* FROM pg_class c JOIN pg_attribute t ON t.attrelid = c.oid, aclexplode(t.attacl) a
-          WHERE c.relnamespace::regnamespace::text IN ('catalog', 'listing', 'member')
-      UNION ALL SELECT 'schema', n.nspname, a.* FROM pg_namespace n, aclexplode(n.nspacl) a
-          WHERE n.nspname IN ('catalog', 'listing', 'member')) held
-WHERE grantee <> 0 AND grantee <> 'foundation_migrator'::regrole
-GROUP BY on_what, name, grantee ORDER BY grantee::regrole::text, on_what, name;
+COMMIT;

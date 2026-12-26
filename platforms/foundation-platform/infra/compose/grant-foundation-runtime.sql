@@ -75,26 +75,5 @@ GRANT USAGE ON SCHEMA collect TO foundation_api;
 GRANT SELECT, INSERT ON TABLE collect.seen TO foundation_api;
 GRANT SELECT ON TABLE collect.seen_in_bronze TO foundation_api;
 
--- The listings: a version is never rewritten or removed, so the runtime role may read and
--- append only. The listing service gets a role of its own on this schema alone when it is deployed.
-GRANT USAGE ON SCHEMA listing TO foundation_api;
-GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_api;
--- What each listing is now is one row, written beside its version: the old listings' import writes both.
-GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing TO foundation_api;
--- The broker roster is the member service's copy, loaded by the roster
--- lane, which runs as the runtime role: it reads the current rows, retires a changed office's and appends the new.
-GRANT USAGE ON SCHEMA member TO foundation_api;
-GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member,
-    member.real_estate_broker_lookup_load TO foundation_api;
-GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api;
--- A file that leaves out much of a district at once is noted, and closes none of its offices.
-GRANT SELECT, INSERT ON TABLE member.roster_gap TO foundation_api;
--- Each roster run first places the addresses that wait for a place with the same resolver, a business claim's and a
--- title deed's: it reads the address alone and writes where it is once. The member service decides by it.
-GRANT SELECT (claim_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)
-    ON TABLE member.claim TO foundation_api;
-GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)
-    ON TABLE member.document_reading TO foundation_api;
--- What it held on them as catalog tables, beyond that, goes.
-REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE member.real_estate_broker_office,
-    member.real_estate_broker_member, member.real_estate_broker_lookup_load FROM foundation_api;
+-- The members' and the listings' schemas are their services'. A lane that writes there has its own login, and every
+-- other reads the parcels listings stand on alone (infra/aws-base/foundation-runtime-grants-aws.sql).

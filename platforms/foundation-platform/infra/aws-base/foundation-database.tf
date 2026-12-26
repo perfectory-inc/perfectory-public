@@ -480,8 +480,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     image      = local.postgres_image
     essential  = true
     entryPoint = ["sh", "-c"]
-    # Last, the two lanes' own logins each connect and read one table: the answer is for a person, and stops nothing.
-    command    = ["printf '%s' \"$BOOTSTRAP_SQL\" | psql --no-psqlrc --set app_user=\"$APP_USER\" --set db_name=\"$DB_NAME\" --file - && printf '%s' \"$FOUNDATION_BOOTSTRAP_SQL\" | psql --no-psqlrc --set db_name=\"$FOUNDATION_DB\" --file - && printf '%s' \"$IDENTITY_BOOTSTRAP_SQL\" | psql --no-psqlrc --file - && { PGPASSWORD=\"$BROKER_ROSTER_PASSWORD\" psql --no-psqlrc --username ${local.foundation.broker_roster_username} --dbname \"$FOUNDATION_DB\" --command 'SELECT session_user, EXISTS (SELECT FROM member.real_estate_broker_office) AS read'; PGPASSWORD=\"$LISTING_IMPORT_PASSWORD\" psql --no-psqlrc --username ${local.foundation.listing_import_username} --dbname \"$FOUNDATION_DB\" --command 'SELECT session_user, EXISTS (SELECT FROM listing.listing) AS read'; true; }"]
+    command    = ["printf '%s' \"$BOOTSTRAP_SQL\" | psql --no-psqlrc --set app_user=\"$APP_USER\" --set db_name=\"$DB_NAME\" --file - && printf '%s' \"$FOUNDATION_BOOTSTRAP_SQL\" | psql --no-psqlrc --set db_name=\"$FOUNDATION_DB\" --file - && printf '%s' \"$IDENTITY_BOOTSTRAP_SQL\" | psql --no-psqlrc --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = local.database.master_username },
       { name = "PGDATABASE", value = "postgres" },
