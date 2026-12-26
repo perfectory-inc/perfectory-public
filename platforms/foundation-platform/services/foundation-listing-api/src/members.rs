@@ -106,6 +106,14 @@ pub async fn for_an_assistant(
         .await
 }
 
+/// The restrictions that hold a listing of organization $1 and owner $2 written by $3, now.
+macro_rules! held_now {
+    () => {
+        "FROM listing.posting_restriction WHERE until > now() \
+         AND (owner_member_id = ANY (ARRAY[member.in_charge($1, $2), $3]) OR organization_id = $1)"
+    };
+}
+
 /// What must be known of the lister of a listing of `organization` and `owner` before it goes out by `writer`: of who
 /// answers for it now, when `owner` is there no more.
 ///
@@ -117,12 +125,13 @@ pub async fn facts(
     owner: Option<Uuid>,
     writer: Option<Uuid>,
 ) -> sqlx::Result<Facts> {
-    let (organization_open, lister_suspended, restricted_until) = sqlx::query_as(
+    let (organization_open, lister_suspended, restricted_until) = sqlx::query_as(concat!(
         "SELECT EXISTS (SELECT FROM member.organization_open WHERE organization_id = $1), \
                 coalesce((SELECT suspended_until > now() FROM member.member WHERE member_id = member.in_charge($1, $2)), false), \
-                (SELECT max(until) FROM listing.posting_restriction \
-                  WHERE until > now() AND (owner_member_id = ANY (ARRAY[member.in_charge($1, $2), $3]) OR organization_id = $1))",
-    )
+                (SELECT max(until) ",
+        held_now!(),
+        ")"
+    ))
     .bind(organization)
     .bind(owner)
     .bind(writer)
@@ -133,6 +142,29 @@ pub async fn facts(
         lister_suspended,
         restricted_until,
     })
+}
+
+/// The reasons of the reports whose decisions restrict that lister now, each once: what the notifications of them say,
+/// and nothing of who reported or how many did.
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn restricted_for(
+    reads: &mut PgConnection,
+    organization: Uuid,
+    owner: Option<Uuid>,
+    writer: Uuid,
+) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(concat!(
+        "SELECT DISTINCT reason FROM listing.listing_report WHERE report_id IN (SELECT report_id ",
+        held_now!(),
+        ") ORDER BY reason"
+    ))
+    .bind(organization)
+    .bind(owner)
+    .bind(writer)
+    .fetch_all(reads)
+    .await
 }
 
 /// 이번 심사에서 직원이 열어 본 서류.

@@ -139,6 +139,8 @@ pub(crate) struct PostingRestriction {
     /// 막힘이 끝나는 때. 막히지 않았으면 null.
     #[schema(required = true)]
     restricted_until: Option<DateTime<Utc>>,
+    /// 지금 걸린 막힘의 까닭. 신고 사유의 코드이고, 같은 까닭은 한 번만 적는다. 막히지 않았으면 빈 배열.
+    reasons: Vec<String>,
 }
 
 /// 부른 회원이 이 사무소나 사업자의 매물을 신고 때문에 언제까지 못 올리나. 새 매물이 `posting_restricted` 로 거절되는 것과 같은 규칙이다. 거기 속한 회원만 본다.
@@ -158,8 +160,10 @@ pub(crate) async fn restriction(
     let mut reads = state.pool.acquire().await?;
     let (_, owner) = lister(&mut reads, member, organization_id).await?;
     let facts = members::facts(&mut reads, Some(organization_id), owner, Some(member)).await?;
+    let reasons = members::restricted_for(&mut reads, organization_id, owner, member).await?;
     Ok(Json(PostingRestriction {
         restricted_until: facts.restricted_until,
+        reasons,
     }))
 }
 

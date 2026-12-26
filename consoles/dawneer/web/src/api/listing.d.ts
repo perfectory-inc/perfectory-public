@@ -1307,6 +1307,8 @@ export interface components {
         };
         /** @description 신고로 매물 올리기가 막혔나. */
         PostingRestriction: {
+            /** @description 지금 걸린 막힘의 까닭. 신고 사유의 코드이고, 같은 까닭은 한 번만 적는다. 막히지 않았으면 빈 배열. */
+            reasons: string[];
             /**
              * Format: date-time
              * @description 막힘이 끝나는 때. 막히지 않았으면 null.
