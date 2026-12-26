@@ -176,3 +176,18 @@ resource "aws_cloudwatch_event_target" "backup_failed" {
     EOT
   }
 }
+
+# No copy finished in the vault for a day (contract backup.daily.late_reason).
+resource "aws_cloudwatch_metric_alarm" "backup_late" {
+  alarm_name          = "${local.project}-backup-late"
+  alarm_description   = "No backup finished in the vault ${aws_backup_vault.platform.name} for ${local.backup.daily.late_after_hours} hours: the daily copy did not run. AWS Backup console, Jobs."
+  namespace           = "AWS/Backup"
+  metric_name         = "NumberOfBackupJobsCompleted"
+  dimensions          = { BackupVaultName = aws_backup_vault.platform.name }
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = local.backup.daily.late_after_hours
+  threshold           = 1
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+}

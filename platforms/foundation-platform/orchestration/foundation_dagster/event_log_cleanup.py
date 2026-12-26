@@ -122,6 +122,7 @@ def definitions(platform=None):
     key = AssetKey(["dagster", "event_log"])
 
     @asset(key=key, group_name=KIND, kinds={"postgres"},
+           freshness_policy=instigators.each_beat(settings["beat"]),
            automation_condition=AutomationCondition.cron_tick_passed(*collect_lane.cron_of(settings["beat"])),
            description="Dagster's own event log without the old rows its guide says to delete (contract "
                        "dagster.event_log_cleanup); counts alone until its `delete` is true.")

@@ -2,7 +2,8 @@
 coordinator 2026-12-16, W136): a collector to the days its source contract states, else its
 beat (Dagster's cron policy: the run of each beat has materialized by the next one); a load to its job's
 `expected_outcome.changes_within_hours` when it states one, else to nothing here: it runs when its inputs change, and the
-incident sensor holds it to them (alerts.judge_behind, test_dagster_aws_alerts).
+incident sensor holds it to them (alerts.judge_behind, test_dagster_aws_alerts). What keeps the platform itself (the
+audit chain, the erasure, the members' standing, the event log) is held to its beat the same way (coordinator 2026-12-27).
 
 foundation_dagster/lanes.py loaded as test_dagster_aws_collectors loads it, with every lane's pause cleared. Skips where Dagster
 is not installed.
@@ -50,6 +51,18 @@ class EveryLaneIsHeldToItsCadence(unittest.TestCase):
                     elif "tiles" not in lane:
                         self.assertEqual((policy.deadline_cron, policy.timezone), collect_lane.beat(lane))
         self.assertTrue(windows, "some load states the window its outcome changes in, so the window is read")
+
+    def test_what_keeps_the_platform_itself_is_late_when_no_run_made_it_by_the_next_beat(self):
+        # A run that failed is told; one that never started is late, and only a rule says so.
+        module, collect_lane = collectors.load()
+        graph, platform = module.defs.get_repository_def().asset_graph, collect_lane.contract()
+        for name, job in {"audit/import": platform["audit"]["import"], "audit/digest": platform["audit"]["digest"],
+                          "dagster/event_log": platform["dagster"]["event_log_cleanup"],
+                          "members/standing": platform["member_api"]["standing"],
+                          "privacy/erasure": platform["privacy"]["erase"]}.items():
+            with self.subTest(asset=name):
+                policy = graph.get(dagster.AssetKey.from_user_string(name)).freshness_policy
+                self.assertEqual((policy.deadline_cron, policy.timezone), collect_lane.cron_of(job["beat"]))
 
     def test_the_console_s_judgement_finds_the_lane_of_everything_the_real_definitions_hold_to_a_rule(self):
         # 2026-12-25: `source_read/<job>` has a rule and no op; one of them late stopped every tick's judgement.

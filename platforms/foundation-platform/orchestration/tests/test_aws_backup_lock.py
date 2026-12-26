@@ -6,7 +6,7 @@ from __future__ import annotations
 import fnmatch
 import unittest
 
-from aws_stack import BASE, PLATFORM, blocks, body, statements
+from aws_stack import BASE, PLATFORM, blocks, body, contract, statements
 
 CI_STACK = PLATFORM / "infra" / "aws-ci"
 NEVER = ("DeleteBackupVaultLockConfiguration", "DeleteRecoveryPoint", "DisassociateRecoveryPoint", "UpdateRecoveryPointLifecycle")
@@ -26,6 +26,14 @@ class TheVaultsLock(unittest.TestCase):
                       "${local.backup.daily.retention_days}"),
             "monthly": ("${aws_backup_vault.platform.name}", "${local.backup.monthly.schedule}",
                         "${local.backup.monthly.delete_after_days}")})
+
+    def test_a_day_without_a_finished_copy_is_told(self) -> None:
+        alarm = body("aws_cloudwatch_metric_alarm.backup_late", BASE)
+        # AWS Backup sends no number for an hour in which it finished none.
+        self.assertEqual((alarm["treat_missing_data"], alarm["comparison_operator"], alarm["threshold"]),
+                         ("breaching", "LessThanThreshold", 1))
+        self.assertEqual((alarm["period"], alarm["evaluation_periods"]), (3600, "${local.backup.daily.late_after_hours}"))
+        self.assertGreater(contract()["backup"]["daily"]["late_after_hours"], 24)
 
     def test_ci_sets_that_lock_alone_and_never_lifts_it(self) -> None:
         documents = {address: statements(address, CI_STACK) for address, _ in blocks(CI_STACK)

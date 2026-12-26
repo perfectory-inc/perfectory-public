@@ -935,7 +935,7 @@
     "vault": "perfectory-platform",
     "plan": "perfectory-platform",
     "timezone": "Asia/Seoul",
-    "daily": {"retention_days": 35, "window_utc": "20:00-20:30", "copy_schedule": "cron(0 3 * * ? *)"},
+    "daily": {"retention_days": 35, "window_utc": "20:00-20:30", "copy_schedule": "cron(0 3 * * ? *)", "late_after_hours": 26, "late_reason": "A copy that failed is told by its own event (failed_states); one that never started fails nothing, so the vault itself is asked: AWS Backup counts the copies it finished, and an hour without one sends no number. Two hours past a day, so a copy that takes longer than the day before is not late (coordinator 2026-12-27)."},
     "monthly": {"schedule": "cron(0 3 1 * ? *)", "delete_after_days": 365},
     "lock_reason": "The vault is locked in governance mode (coordinator 2026-12-22, scale-ledger S56): AWS Backup refuses to delete a monthly copy, or to shorten its life, before its own delete_after_days, whoever asks. Lifting the lock takes backup:DeleteBackupVaultLockConfiguration, which no CI or run role holds: only a person's administrator SSO session and the root user do. The apply role may set the lock, but only to these two numbers and never with ChangeableForDays (infra/aws-ci apply.tf), so it neither weakens it nor makes it compliance mode, which nobody could undo and which would also refuse a deletion the law asks for. The least retention is daily.retention_days, not a year, because the on-demand drill's copy (restore-drill.sh) lives that long. No charge.",
     "restore_test": {"plan": "perfectory_platform_monthly", "schedule": "cron(0 4 2 * ? *)", "selection_window_days": 35, "start_window_hours": 24, "validation_window_hours": 1},
