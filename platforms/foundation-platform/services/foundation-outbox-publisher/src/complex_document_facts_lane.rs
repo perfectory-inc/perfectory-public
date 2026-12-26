@@ -10,7 +10,7 @@
 //! the export (`industrial_complex_gold_profile_export/document_facts.rs`), not here.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
 };
 
@@ -389,6 +389,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
     let mut unreachable: Vec<&str> = Vec::new();
+    let mut because: BTreeSet<String> = BTreeSet::new();
     for (number, batch) in owed.chunks(COMPLEXES_PER_BATCH).enumerate() {
         let plan = directory.join(format!("plan-{number}.jsonl"));
         write_plan(&media, &prefix, batch, &plan).await?;
@@ -402,6 +403,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             // Its row stays as it was, so the next run owes it still.
             if line["outcome"] == "unreachable" {
                 unreachable.push(&complex.code);
+                because.insert(
+                    line["because"]
+                        .as_str()
+                        .unwrap_or("no reason said")
+                        .to_owned(),
+                );
                 continue;
             }
             *outcomes.entry(outcome(line)).or_default() += 1;
@@ -409,8 +416,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             rows.push_str(&fact_row(complex, line, &notices, &gate, &at)?.to_string());
             rows.push('\n');
         }
+        // Nothing of a whole batch came: the way to the files is broken, not a file.
         if rows.is_empty() {
-            continue;
+            break;
         }
         let path = directory.join(format!("rows-{number}.jsonl"));
         std::fs::write(&path, rows)?;
@@ -430,7 +438,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     println!("complex-document-facts {summary}");
     ensure!(
         unreachable.is_empty(),
-        "a notice of {} complexes did not download, the rest are written: {}",
+        "a notice of {} complexes did not download ({because:?}), what was read is written: {}",
         unreachable.len(),
         unreachable.join(", ")
     );
@@ -500,6 +508,31 @@ mod tests {
             &rows(held),
             &["pdf".to_owned()],
         )
+    }
+
+    #[test]
+    fn a_notice_is_asked_at_the_key_it_is_stored_at_and_the_lane_may_read() -> anyhow::Result<()> {
+        let platform = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |path: &str| -> anyhow::Result<JsonValue> {
+            Ok(serde_json::from_slice(&std::fs::read(
+                platform.join(path),
+            )?)?)
+        };
+        let lanes = read("config/aws-platform.contract.json")?["collect"]["lanes"].clone();
+        let extraction = read("../intelligence-platform/config/document-extraction.contract.json")?;
+        let key = media_key(
+            &media_prefix(&platform, &extraction)?,
+            &"a".repeat(64),
+            "hwp",
+        )?;
+        assert_eq!(key, format!("media/display/sha256/{}.hwp", "a".repeat(64)));
+        assert!(lanes["complex_document_facts"]["read_prefixes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(JsonValue::as_str)
+            .any(|prefix| key.starts_with(prefix)));
+        Ok(())
     }
 
     #[test]
