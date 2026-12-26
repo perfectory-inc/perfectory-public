@@ -2941,6 +2941,8 @@
         "beat": {"every": "day"},
         "size": "large",
         "handover": "none",
+        "paused": true,
+        "paused_reason": "Its next run would ask for every month since 2020 of the five zone files it never took (basic_area, legal_sido, legal_sigungu, legal_emd, legal_ri); it runs again once those past months are wanted. No lane reads what it lands.",
         "state": "ledger",
         "secrets": ["FOUNDATION_PLATFORM_JUSO_APP_KEY"],
         "environment": {

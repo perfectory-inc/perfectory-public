@@ -236,6 +236,19 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         [text] = self.texts()
         self.assertIn("not asked again", text)
 
+    def test_a_run_its_source_refused_is_told_apart_from_any_other_failure(self):
+        from dagster import Definitions
+
+        table, _ = self.lane_asset("x_collect")
+        repository = Definitions(assets=[table]).get_repository_def()
+        cursor = self.tick(repository)
+        self.launch(table, "x_collect", **{self.alerts.collect_lane.BLOCKED_TAG: "true"})
+        self.tick(repository, cursor)
+        [text] = self.texts()
+        self.assertIn("막힘: x_collect", text)
+        self.assertIn("the source refused the collector", text)
+        self.assertNotIn("실패", text)
+
     def test_a_load_of_the_approved_plan_is_an_incident_at_once(self):
         # The plan asks for it once (approved_rebuilds), so no waiting tick starts it again.
         from dagster import Definitions

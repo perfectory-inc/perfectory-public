@@ -160,8 +160,9 @@ def says(state, name):
     return f"{data_status.WORDS[state]}: {data_status.title(name)}"
 
 
-def lane_failed(name, run_id, why):
-    return notification(f":rotating_light: {says(data_status.FAILED, name)}",
+def lane_failed(name, run_id, why, blocked=False):
+    title = f"막힘: {data_status.title(name)}" if blocked else says(data_status.FAILED, name)
+    return notification(f":rotating_light: {title}",
                         f"lane `{name}` · {why} · run `{run_id}` · location `{LOCATION}`",
                         ["dagster", "lane-failure", name])
 
@@ -423,12 +424,13 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
                 del opened[name]
                 sent += publish(lane_recovered(name, f"run `{run_id}` succeeded"))
             continue
-        why = incident(instance, run)
+        why, blocked = incident(instance, run), collect_lane.BLOCKED_TAG in run.tags
         if why is not None:
             state["failed"][name] = run_id
         if why is not None and name not in opened:
             opened[name] = run_id
-            sent += publish(lane_failed(name, run_id, why + refused(instance, run)))
+            why = "the source refused the collector, which asked it nothing more" if blocked else why
+            sent += publish(lane_failed(name, run_id, why + refused(instance, run), blocked))
     for key, record in sorted(freshness.items(), key=lambda item: item[0].to_user_string()):
         asset, at = key.to_user_string(), record.updated_at.timestamp()
         if at <= state["seen"].get(asset, float("-inf")):
