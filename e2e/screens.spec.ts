@@ -123,7 +123,7 @@ test("지도에 겹쳐 보기: 늦게 온 답이 이미 보이는 단추를 움�
       : {
           parcels: { pnu: [], lat: [], lon: [], deal_count: [] },
           deals: { kind: [], sold: [], deal_date: [], amount_10k_krw: [], price_10k_krw_per_m2: [], price_basis: [], estimated: [] },
-          left_out_deal_count: 1200,
+          left_out_deal_count: 0,
         };
     await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
   });
@@ -149,10 +149,11 @@ test("지도에 겹쳐 보기: 늦게 온 답이 이미 보이는 단추를 움�
   await layers.getByRole("button", { name: "상가·업무", exact: true }).click();
   await atRest();
   const before = await tops();
-  await expect(layers.getByText(/지번이 가려져 있어/).filter({ visible: true })).toHaveCount(0);
+  const answered = ["regions?kind=factory", "regions?kind=land", "regions?kind=commercial", "/cells/"].map((asked) =>
+    page.waitForResponse((response) => response.url().includes(asked)),
+  );
   answer();
-  await expect(layers.getByText(/지번이 가려져 있어/).filter({ visible: true })).toBeVisible();
-  await expect(layers.getByText(/오래된 1,200건/)).toBeVisible();
+  await Promise.all(answered);
   await atRest();
   expect(await tops()).toEqual(before);
 });

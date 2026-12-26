@@ -14,7 +14,7 @@ import {
 } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { DEAL_KINDS, type DealsOnMap, PER, SINCE, unplacedKinds } from "@/lib/deals/on-map";
+import { DEAL_KINDS, type DealsOnMap, PER, SINCE } from "@/lib/deals/on-map";
 import { useDealsOnMap } from "@/lib/deals/use-deals-on-map";
 import { MAP_LAYER_COLORS } from "@/lib/map/colors";
 import {
@@ -22,8 +22,8 @@ import {
   zoningFamilyPending,
   zoningPendingLayers,
 } from "@/lib/map/zoning-families";
-import { DATA_API_SERVING, type DealKind } from "@/lib/search/data-api";
-import { Held, OnChip, OnRow, Swatch } from "@/parts/ground";
+import { DATA_API_SERVING } from "@/lib/search/data-api";
+import { OnChip, OnRow, Swatch } from "@/parts/ground";
 import { look, type MapLayers, useMapStore } from "@/stores/map";
 
 /** 지도가 그릴 것이 있는 구역들. */
@@ -96,31 +96,12 @@ function Deals({ deals }: { readonly deals: DealsOnMap }) {
           </Stack>
           <Stack gap="4">
             <Note>{t("perWhat")}</Note>
-            <Note>{t("farWhat")}</Note>
-            <Note>{t("ageWhat")}</Note>
-            <NotOnMap />
+            <Note>{t("landWhat")}</Note>
           </Stack>
         </>
       )}
     </Stack>
   );
-}
-
-/** 지도에 없는 거래. 말없이 빠지면 거래가 없는 땅으로 읽혀요. */
-function NotOnMap() {
-  const t = useTranslations("find.layers");
-  const kindOf = useTranslations("find.townDeals.kinds");
-  const { regions, cells } = useDealsOnMap();
-  const left = cells.reduce((sum, cell) => sum + cell.left_out_deal_count, 0);
-  const said = (unplaced: readonly DealKind[], count: number) => (
-    <Stack gap="4">
-      {unplaced.length > 0 && (
-        <Note>{t("unplaced", { kinds: unplaced.map((kind) => kindOf(kind)).join(", ") })}</Note>
-      )}
-      {count > 0 && <Note>{t("leftOut", { count })}</Note>}
-    </Stack>
-  );
-  return <Held most={said(DEAL_KINDS, 999_999)}>{said(unplacedKinds(regions), left)}</Held>;
 }
 
 function Zones({ on }: { readonly on: MapLayers["zones"] }) {

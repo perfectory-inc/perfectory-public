@@ -39,12 +39,11 @@ const regions = (kind: DealRegions["kind"], placed: number): DealRegions => ({
   ],
 });
 const first = useMapStore.getState();
-let left = 0;
 let marked = 24;
 let years: unknown[] = [];
 beforeEach(() => {
   useMapStore.setState({ ...first, dealsOffered: true }, true);
-  [left, marked, years] = [0, 24, []];
+  [marked, years] = [24, []];
   vi.stubGlobal("fetch", async (address: URL | string) => {
     const { pathname, searchParams } = new URL(String(address));
     if (pathname.endsWith("/regions"))
@@ -61,7 +60,7 @@ beforeEach(() => {
           price_basis: [],
           estimated: [],
         },
-        left_out_deal_count: left,
+        left_out_deal_count: 0,
       });
     return Response.json({
       kind: searchParams.get("kind"),
@@ -109,22 +108,6 @@ it("says what is on the map, and takes it off when pressed", () => {
   show(both);
   press("실거래 2종류 3.3㎡당 3년 끄기");
   expect(deals()).toEqual({ kinds: [], per: "area", since: "3" });
-});
-
-it("says which deals the map does not show: a kind with no parcel yet, and the old ones of a full square", async () => {
-  [left, marked] = [1200, 0];
-  useMapStore.setState({
-    layers: { deals: { kinds: ["land"], per: "total", since: "all" }, zones: [] },
-    dealsSeen: { level: "parcel", squares: ["13977/6426"] },
-  });
-  show(both);
-  press("레이어 고르기, 지도에 겹쳐 보기");
-  expect(
-    await screen.findByText("토지 거래는 지번이 가려져 있어 동마다의 값만 볼 수 있어요."),
-  ).toBeVisible();
-  expect(
-    await screen.findByText("여기는 거래가 많아 오래된 1,200건은 지도에 나오지 않아요."),
-  ).toBeVisible();
 });
 
 it("says why a map come near is empty of land deals, and goes back to where they are", async () => {
