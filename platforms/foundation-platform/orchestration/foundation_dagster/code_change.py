@@ -21,6 +21,13 @@ REBUILT_UNDER = "rebuilt_under"
 UNWRITTEN = ("unchanged", "skipped")
 
 
+def rebuilds(lane):
+    """Whether a new code version of `lane` owes a rebuild: a load's does. A collector's code starts nothing
+    (definitions.start_condition), and a backup (`management`: the customers' photos' copy) copies what its copy lacks
+    whatever the code, so held for an approval it left the next photo without a copy (2026-12-26)."""
+    return collect_lane.started_by_inputs(lane) and not lane.get("management")
+
+
 def changed(versions):
     """The code version the run's assets moved to, None for none: `versions` are (the code version, the code version of
     what it last settled or None) of each asset the run selected. One never settled moved nowhere (its first run reads
@@ -55,15 +62,15 @@ def refuse_past_cost(context):
 
 
 def held(lane, approved, versions):
-    """The code version a lane's run is held at, None to run it: one started by its inputs whose assets moved to another
-    code version runs only when `approved` (definitions.APPROVED_TAG): it would rebuild under the new code, a national
-    run (owner 2026-12-17). A collector's code starts nothing (definitions.start_condition)."""
-    return None if not collect_lane.started_by_inputs(lane) or approved else changed(versions)
+    """The code version a lane's run is held at, None to run it: one that `rebuilds` whose assets moved to another code
+    version runs only when `approved` (definitions.APPROVED_TAG): it would rebuild under the new code, a national run
+    (owner 2026-12-17)."""
+    return None if not rebuilds(lane) or approved else changed(versions)
 
 
 def environment(lane, versions):
-    """The code version a lane started by its inputs rebuilds under (REBUILD_ENV), nothing when its assets did not move."""
-    version = changed(versions) if collect_lane.started_by_inputs(lane) else None
+    """The code version a lane rebuilds under (REBUILD_ENV), nothing when its assets did not move or it never `rebuilds`."""
+    version = changed(versions) if rebuilds(lane) else None
     return {REBUILD_ENV: version} if version else {}
 
 
