@@ -29,7 +29,7 @@ use crate::duckdb_parquet_stage::DuckDbParquetStage;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 /// The table the derivation appends to.
 pub const LINEAGE_TABLE: lakehouse_domain::TableName =
@@ -275,8 +275,9 @@ pub struct LineageSummary {
     /// What the window's sources said that made no link, per reason: a conversion
     /// only one parcel's line states, a claim that is not one to one, a link whose end another link
     /// also reaches (`ambiguous_<relation>`), an inferred link or 동 pair an official one overrules
-    /// (`official_overruled_<method>`, `official_overruled_dong_pair`), and the 동 pairs no method in
-    /// force reads (`dong_pair_without_method`).
+    /// (`official_overruled_<method>`, `official_overruled_dong_pair`), the 동 pairs no method in
+    /// force reads (`dong_pair_without_method`), and a record dated before the window of whose two
+    /// numbers only one changed in it (`late_<relation>_at_one_end`).
     pub not_linked: std::collections::BTreeMap<String, u64>,
     /// The codes no official pair carries.
     pub unpaired: Unpaired,

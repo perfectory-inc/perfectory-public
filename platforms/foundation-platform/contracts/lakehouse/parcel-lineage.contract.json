@@ -3,9 +3,9 @@
   "version": 1,
   "link_methods": [
     {"method": "code_change_official", "kind": "official", "version": 1},
-    {"method": "registration_conversion", "kind": "official", "version": 1},
-    {"method": "jibun_change", "kind": "official", "version": 1},
-    {"method": "parcel_number_change", "kind": "official", "version": 1},
+    {"method": "registration_conversion", "kind": "official", "version": 2},
+    {"method": "jibun_change", "kind": "official", "version": 2},
+    {"method": "parcel_number_change", "kind": "official", "version": 2},
     {"method": "code_change_by_name", "kind": "inferred", "version": 1}
   ]
 }

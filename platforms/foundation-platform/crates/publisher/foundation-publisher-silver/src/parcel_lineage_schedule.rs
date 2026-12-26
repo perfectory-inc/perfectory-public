@@ -209,9 +209,9 @@ pub fn superseded_since(
 /// When the number change history last gained a record that may be a link of the group.
 ///
 /// To the whole second: the newest `ingested_at_utc` of a lot-level, dated, unquarantined row of
-/// the pinned table whose old PNU lies in the group's earlier sido and whose date lies in its
-/// window (from the start of the history for the earliest pair), or `None`. The provider publishes a
-/// renumber months late, after its group was derived.
+/// the pinned table whose old PNU lies in the group's earlier sido and whose date is before the
+/// later edition, or `None`. The provider publishes a renumber months late, after its group was
+/// derived, and draws one months after its record.
 ///
 /// # Errors
 /// Returns an error when a date is not `YYYY-MM-DD` or the snapshot cannot be read.
@@ -224,15 +224,10 @@ pub fn number_changes_since(
         chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
             .with_context(|| format!("{date:?} must be YYYY-MM-DD"))?;
     }
-    let since = if group.from_start {
-        String::new()
-    } else {
-        format!("AND changed_on >= DATE '{}' ", group.from_date)
-    };
     let sql = format!(
         "SELECT max(ingested_at_utc) FROM {} \
          WHERE NOT is_dong_level AND coalesce(quarantine_reason, '') = '' \
-         {since}AND changed_on < DATE '{}' AND {}",
+         AND changed_on < DATE '{}' AND {}",
         crate::duckdb_parquet_stage::table_at(
             NUMBER_CHANGE_TABLE.as_str(),
             lakehouse_infrastructure::SnapshotPin::head(pins.number_changes)
@@ -246,8 +241,8 @@ pub fn number_changes_since(
 /// When a relation build last changed a line that may be a link of the group, to the whole second.
 ///
 /// The newest `ingested_at_utc` of a row of the pinned relation lines, a removal marker included,
-/// under the group's sido and dated in its window (from the start of the history for the earliest
-/// pair), or `None`. A new history edition adds and withdraws lines of months already derived.
+/// under the group's sido and dated before the later edition, or `None`. A new history edition adds
+/// and withdraws lines of months already derived.
 ///
 /// # Errors
 /// Returns an error when a date is not `YYYY-MM-DD` or the snapshot cannot be read.
@@ -262,14 +257,12 @@ pub fn relations_since(
     }
     let mut all_sido = group.from_sido.clone();
     all_sido.extend(group.to_sido.iter().cloned());
-    let since = if group.from_start {
-        String::new()
-    } else {
-        format!("AND moved_at >= '{}' ", group.from_date)
-    };
     let sql = format!(
-        "SELECT max(ingested_at_utc) FROM {} WHERE moved_at IS NOT NULL {since}AND moved_at < '{}' AND {}",
-        crate::duckdb_parquet_stage::table_at(RELATION_TABLE, lakehouse_infrastructure::SnapshotPin::head(pins.relations))?,
+        "SELECT max(ingested_at_utc) FROM {} WHERE moved_at IS NOT NULL AND moved_at < '{}' AND {}",
+        crate::duckdb_parquet_stage::table_at(
+            RELATION_TABLE,
+            lakehouse_infrastructure::SnapshotPin::head(pins.relations)
+        )?,
         group.to_date,
         in_sido("pnu", &all_sido)?
     );
@@ -290,9 +283,9 @@ pub struct MethodSources<'a> {
 /// The methods of `methods` that reach the group, in their order: the ones its derivation depends on.
 ///
 /// A method reaches the group when its source holds a record of its kind under a sido of the group,
-/// dated in the window: a 동 pair (an official parcel-history pair also before the window, which
-/// carries the lots the provider kept under the old number), the new parcel's relation line, a 30527
-/// parcel record whose old parcel lies in the earlier sido. Each reads more than `derive.sql` reads
+/// dated in the window or, for an official record, before it (the provider keeps a lot under its old
+/// number for months): a 동 pair, the new parcel's relation line, a 30527 parcel record whose old
+/// parcel lies in the earlier sido. Each reads more than `derive.sql` reads
 /// for the method, never less, so a method that does not reach the group changes none of its rows.
 /// The group is derived with these methods alone and its rows name them with their versions
 /// (`parcel_lineage_stage::rules_version`): a change to one method derives again only the groups it
@@ -353,14 +346,6 @@ pub fn methods_reaching_in(
     let (from_day, to_day) = (from.replace('-', ""), to.replace('-', ""));
     let mut all_sido = group.from_sido.clone();
     all_sido.extend(group.to_sido.iter().cloned());
-    let (line_since, record_since) = if group.from_start {
-        (String::new(), String::new())
-    } else {
-        (
-            format!("AND moved_at >= '{from}' "),
-            format!("AND changed_on >= DATE '{from}' "),
-        )
-    };
     // The rows each method reads in `derive.sql`, less its other conditions.
     let sql = format!(
         "SELECT CASE WHEN starts_with(source, 'official:') THEN 'code_change_official' \
@@ -375,11 +360,11 @@ pub fn methods_reaching_in(
          FROM {relations} \
          WHERE relation_kind IN ('jibun_change_from', 'registration_conversion_from') \
            AND parse_status = 'parsed' AND coalesce(related_pnu, '') <> '' \
-           {line_since}AND coalesce(moved_at, '') < '{to}' AND {pnu} \
+           AND coalesce(moved_at, '') < '{to}' AND {pnu} \
          UNION \
          SELECT 'parcel_number_change' FROM {number_changes} \
          WHERE NOT is_dong_level AND coalesce(quarantine_reason, '') = '' \
-           {record_since}AND changed_on < DATE '{to}' AND {old_pnu}",
+           AND changed_on < DATE '{to}' AND {old_pnu}",
         code_changes = sources.code_changes,
         relations = sources.relations,
         number_changes = sources.number_changes,
@@ -547,7 +532,7 @@ mod tests {
             relations: "relations",
             number_changes: "number_changes",
         };
-        // The earliest pair holds a number change line and a 동 pair by name, the next a conversion.
+        // The earliest pair holds a number change and a 동 pair by name, the next also a conversion.
         let groups = [
             window("209906", "209909", true),
             window("209909", "209912", false),
@@ -586,7 +571,7 @@ mod tests {
             ],
             [
                 "parcel-lineage.v3+jibun_change.1,code_change_by_name.1",
-                "parcel-lineage.v3+registration_conversion.1"
+                "parcel-lineage.v3+registration_conversion.1,jibun_change.1"
             ]
         );
         let derived_again = |methods: &[LinkMethod]| -> anyhow::Result<Vec<bool>> {
@@ -602,7 +587,7 @@ mod tests {
                 .collect()
         };
         assert_eq!(derived_again(&every_method())?, [false, false]);
-        assert_eq!(derived_again(&without("jibun_change"))?, [true, false]);
+        assert_eq!(derived_again(&without("jibun_change"))?, [true, true]);
         assert_eq!(
             derived_again(&without("code_change_by_name"))?,
             [true, false]
@@ -619,11 +604,11 @@ mod tests {
         let mut newer = every_method();
         newer[1].version = 2;
         assert_eq!(derived_again(&newer)?, [false, true]);
-        // The only method of the later group off: it is marked with no row, and then held.
-        let off = without("registration_conversion");
+        // Every method of the later group off: it is marked with no row, and then held.
+        let off = [&every_method()[..1], &every_method()[3..]].concat();
         assert_eq!(rules(&groups[1], &off)?, "parcel-lineage.v3");
         mark(&groups[1], &rules(&groups[1], &off)?, 0, 1)?;
-        assert_eq!(derived_again(&off)?, [false, false]);
+        assert_eq!(derived_again(&off)?, [true, false]);
         assert_eq!(derived_again(&every_method())?, [false, true]);
         Ok(())
     }

@@ -19,6 +19,7 @@
   "ambiguous_parcel_number_change": 1,
   "dong_pair_without_method": 2,
   "jibun_change_not_one_to_one": 2,
+  "late_registration_conversion_at_one_end": 1,
   "parcel_number_change_not_one_to_one": 2,
   "registration_conversion_not_one_to_one": 2,
   "registration_conversion_one_sided": 1
