@@ -80,7 +80,9 @@ export function MaybeDeals({ data }: { data: RealTransaction }) {
               <Dated
                 of={maybe.map((deal) => {
                   const row = dealRow(t, deal);
-                  return { ...row, marks: [t("candidate"), ...(row.marks ?? [])] };
+                  // One candidate alone is still not sure to be the deal's, so its number says nothing.
+                  const candidate = t("candidate", { count: deal.place_candidate_count ?? 1 });
+                  return { ...row, marks: [candidate, ...(row.marks ?? [])] };
                 })}
               />
               {maybe.some(isLandSale) && <Quiet>{t("landUnmeasured")}</Quiet>}
