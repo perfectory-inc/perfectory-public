@@ -7,20 +7,25 @@ current table after it, on the catalog as production runs it. Then its next runs
 
 run.sh starts it, with the network, the certificates and what stands in for AWS and R2. A lane is the folder of its
 name here: lane.py says the rows of the tables it reads (`rows`), the settings of the contract it runs under with
-another value (`ENVIRONMENT`) and what each of its runs says and leaves (`RUNS`); objects/ holds what the lakehouse's
-bucket has, by its key. All of it is made up.
+another value (`ENVIRONMENT`) and what each of its runs says and leaves (`RUNS`, job.py); objects/ holds what the
+lakehouse's bucket has, by its key, and `BRONZE` the ZIPs the Bronze ledger has too: {key: (their day, their bytes)}. A
+run's own `bronze` is what is under a key from it on. All of it is made up.
 """
 
 from __future__ import annotations
 
+import base64
 import copy
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
 import subprocess
 import sys
 import time
+import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -28,7 +33,7 @@ PLATFORM = ROOT / "platforms" / "foundation-platform"
 CURRENT = "/opt/foundation-platform/current"
 CONTRACT = "config/aws-platform.contract.json"
 EXTENSIONS = "/opt/foundation-platform/release/duckdb-extensions"
-NETWORK, AWS = "e2e_default", "e2e-aws-1"
+NETWORK, AWS, DATABASE = "e2e_default", "e2e-aws-1", "e2e-db-1"
 # The bucket the stand-in of the credential vendor names (Caddyfile), and the one account it answers for.
 ACCOUNT = "e2e"
 
@@ -61,11 +66,47 @@ def catalog_contract(lanes: list[str], bucket: str) -> dict:
 def aws(program: str, given: dict) -> None:
     """A step on the stand-in for AWS, by the client its own image has; what it is given is not on a command line."""
     canary.docker("exec", "-i", AWS, "python", "-c", f"""
-import boto3, json, pathlib, sys
+import base64, boto3, json, pathlib, sys
 given = json.load(sys.stdin)
 def client(name): return boto3.client(name, endpoint_url="http://127.0.0.1:5000", region_name=given["region"],
                                       aws_access_key_id="e2e", aws_secret_access_key="e2e")
 {program}""", stdin=json.dumps(given))
+
+
+def put(objects: dict[str, bytes], region: str, bucket: str) -> None:
+    aws("""
+for key, value in given["objects"].items(): client("s3").put_object(Bucket=given["bucket"], Key=key, Body=base64.b64decode(value))
+""", {"region": region, "bucket": bucket, "objects": {key: base64.b64encode(value).decode() for key, value in objects.items()}})
+
+
+def ledger(bronze: dict[str, tuple[str, bytes]], database: str) -> None:
+    """The ZIPs in the Bronze ledger, their members measured, as a collector and the measuring command leave them."""
+    given = [{"key": key, "slug": key.split("/")[1].removeprefix("source="), "day": day, "size": len(value),
+              "sha256": hashlib.sha256(value).hexdigest(),
+              "members": [{"name": each.filename, "bytes": each.file_size, "packed": each.compress_size}
+                          for each in zipfile.ZipFile(io.BytesIO(value)).infolist()]}
+             for key, (day, value) in bronze.items()]
+    canary.docker("exec", "-i", DATABASE, "psql", "--no-psqlrc", "--quiet", "--set", "ON_ERROR_STOP=1", "-U", os.environ["DB_ADMIN"],
+                  "-d", database, stdin=f"""
+BEGIN;
+CREATE TEMP TABLE given ON COMMIT DROP AS SELECT gen_random_uuid() AS id, gen_random_uuid() AS measurement, * FROM
+  json_to_recordset($given${json.dumps(given)}$given$) AS (key text, slug text, day date, size bigint, sha256 text, members json);
+INSERT INTO catalog.source_catalog (id, slug, name, provider, dataset_name, auth_kind, payload_format)
+  SELECT DISTINCT ON (slug) id, slug, slug, 'e2e', slug, 'none', 'zip' FROM given ON CONFLICT (slug) DO NOTHING;
+INSERT INTO catalog.ingestion_run (id, source_catalog_id, trigger, status)
+  SELECT given.id, source.id, 'test', 'succeeded' FROM given JOIN catalog.source_catalog source USING (slug);
+INSERT INTO catalog.bronze_object (id, source_catalog_id, ingestion_run_id, dedupe_key, object_key, checksum_sha256, content_type,
+                                   size_bytes, source_identity_key, snapshot_date, snapshot_granularity, snapshot_basis)
+  SELECT given.id, source.id, given.id, key, key, sha256, 'application/zip', size, key, day, 'day', 'provider_snapshot_date'
+  FROM given JOIN catalog.source_catalog source USING (slug);
+INSERT INTO catalog.bronze_object_measurement (id, bronze_object_id, outcome, member_count, measured_by)
+  SELECT measurement, id, 'zip', json_array_length(members), 'e2e' FROM given;
+INSERT INTO catalog.bronze_object_member (measurement_id, bronze_object_id, member_index, member_name, member_name_encoding,
+                                          member_uncompressed_size, member_compressed_size)
+  SELECT measurement, id, member.at - 1, member.value ->> 'name', 'utf8_unflagged', (member.value ->> 'bytes')::bigint,
+         (member.value ->> 'packed')::bigint
+  FROM given, json_array_elements(members) WITH ORDINALITY AS member (value, at);
+COMMIT;""")
 
 
 def main(argv: list[str]) -> int:
@@ -109,6 +150,11 @@ for path in root.rglob("*"):
     if path.is_file(): client("s3").upload_file(str(path), given["bucket"], path.relative_to(root).as_posix())
 """, {"region": region, "bucket": bucket, "lane": lane})
 
+        bronze = getattr(said[lane], "BRONZE", {})
+        if bronze:
+            put({key: value for key, (_, value) in bronze.items()}, region, bucket)
+            ledger(bronze, foundation["name"])
+
     # The rows, by the engine and its extensions as the release carries them, as the operator.
     extensions = canary.docker("create", "--volume", EXTENSIONS, images["code-location"]).strip()
     operator = c["identity"]["operator"]
@@ -132,7 +178,8 @@ for path in root.rglob("*"):
     (work / "credentials").write_text("[default]\naws_access_key_id = e2e\naws_secret_access_key = e2e\n", encoding="utf-8")
     environment = {"AWS_REGION": region, "AWS_DEFAULT_REGION": region, "AWS_SHARED_CREDENTIALS_FILE": "/credentials",
                    "AWS_CA_BUNDLE": "/etc/ssl/certs/ca-certificates.crt"}
-    failed = [lane for lane in lanes if not through(lane, said[lane].RUNS, images, platform, work, trust, environment)]
+    failed = [lane for lane in lanes if not through(
+        lane, said[lane].RUNS, images, platform, work, trust, environment, lambda objects: put(objects, region, bucket))]
     if not failed:
         subprocess.run(["docker", "rm", "--force", "--volumes", *(names[role] for role in canary.ROLES)],
                        capture_output=True, check=True)
@@ -140,31 +187,39 @@ for path in root.rglob("*"):
     return 1 if failed else 0
 
 
-def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pathlib.Path, trust: tuple, environment: dict) -> bool:
-    """Whether every run of the lane did as `runs` says. Each task its job starts (job.py) is run here, as ECS would."""
+def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pathlib.Path, trust: tuple, environment: dict,
+            place) -> bool:
+    """Whether every run of the lane did as `runs` says, each in a code location of its own (job.py) over one Dagster
+    storage, after `place` put its `bronze`. Each task its job starts is run here, as ECS would."""
     shared = work / lane
     shared.mkdir()
     shared.chmod(0o777)
-    (shared / "runs.json").write_text(json.dumps(runs), encoding="utf-8")
+    (shared / "runs.json").write_text(json.dumps([{name: value for name, value in run.items() if name != "bronze"}
+                                                  for run in runs]), encoding="utf-8")
     given = ("--network", NETWORK, *trust, "--volume", f"{shared}:/shared", "--volume", f"{work / 'credentials'}:/credentials:ro",
              "--volume", f"{work / 'contract.json'}:{CURRENT}/{CONTRACT}:ro")
-    job = subprocess.Popen(
-        ["docker", "run", "--rm", "--name", f"e2e-lane-{lane}", *given, "--volume", f"{HERE / 'job.py'}:/job.py:ro",
-         *canary.env_args(environment), images["code-location"], "python", "/job.py", lane],
-        env=canary.with_env(environment))
     task = platform["collect"]["lanes"][lane].get("task")
-    while job.poll() is None:
-        for asked in sorted(shared.glob("*.task")):
-            container = json.loads(asked.read_text(encoding="utf-8"))
-            values = {**environment, **container["environment"]}
-            ended = subprocess.run(
-                ["docker", "run", "--rm", *given, "--cpus", str(task["cpu"] / 1024), "--memory", f"{task['memory']}m",
-                 *canary.env_args(values), images[task["image"]], *container["command"]],
-                env=canary.with_env(values), check=False).returncode
-            asked.rename(asked.with_suffix(".done"))
-            asked.with_suffix(".ended").write_text(str(ended), encoding="utf-8")
-        time.sleep(1)
-    return job.returncode == 0
+    for number, run in enumerate(runs, 1):
+        if "bronze" in run:
+            place(run["bronze"])
+        job = subprocess.Popen(
+            ["docker", "run", "--rm", "--name", f"e2e-lane-{lane}", *given, "--volume", f"{HERE / 'job.py'}:/job.py:ro",
+             *canary.env_args(environment), images["code-location"], "python", "/job.py", lane, str(number)],
+            env=canary.with_env(environment))
+        while job.poll() is None:
+            for asked in sorted(shared.glob("*.task")):
+                container = json.loads(asked.read_text(encoding="utf-8"))
+                values = {**environment, **container["environment"]}
+                ended = subprocess.run(
+                    ["docker", "run", "--rm", *given, "--cpus", str(task["cpu"] / 1024), "--memory", f"{task['memory']}m",
+                     *canary.env_args(values), images[task["image"]], *container["command"]],
+                    env=canary.with_env(values), check=False).returncode
+                asked.rename(asked.with_suffix(".done"))
+                asked.with_suffix(".ended").write_text(str(ended), encoding="utf-8")
+            time.sleep(1)
+        if job.returncode != 0:
+            return False
+    return True
 
 
 if __name__ == "__main__":
