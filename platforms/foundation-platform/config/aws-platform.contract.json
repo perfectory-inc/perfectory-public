@@ -1745,7 +1745,7 @@
           "MAX_COMPLEXES": "20"
         },
         "work_dirs": ["WORK_ROOT"],
-        "write_prefixes": ["media/display/sha256/"],
+        "write_prefixes": ["media/display/"],
         "read_prefixes": ["media/display/sha256/"],
         "task": {
           "family": "perfectory-platform-complex-document-facts",

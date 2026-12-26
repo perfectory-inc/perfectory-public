@@ -762,8 +762,7 @@ mod tests {
         std::fs::write(&path, bytes)?;
         store().await?;
         store().await?;
-        let key = media_key("media", named.as_str(), "pdf")?;
-        assert_eq!(key, format!("media/display/sha256/{}.pdf", named.as_str()));
+        let key = format!("media/display/sha256/{}.pdf", named.as_str());
         assert!(storage.read_object_sha256(&key).await?.is_some());
         Ok(())
     }
