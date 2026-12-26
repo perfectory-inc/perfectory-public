@@ -191,6 +191,7 @@
       "many": "{one} 등 {count, number}{kind, select, dong {개 동} other {곳}}",
       "names": "{kind, select, dong {동 이름} other {지역 이름}} 모두 보기",
       "recent": "최근 거래",
+      "through": "{month}월 {day}일까지의 자료예요",
       "land": "땅 {area}",
       "building": "건물 {area}",
       "floor": "{floor}층",
