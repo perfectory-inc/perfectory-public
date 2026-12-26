@@ -106,9 +106,13 @@ def download(url: str, to: Path) -> None:
             with urllib.request.urlopen(url, timeout=60) as reply:
                 to.write_bytes(reply.read())
             return
-        except OSError:
-            if attempt == 2:
-                raise Unreachable from None  # not its text: it may hold the address
+        except OSError as error:
+            # Its status or its name, not its text: that may hold the address.
+            status = getattr(error, "code", None)
+            refused = status is not None and 400 <= status < 500 and status not in (408, 429)
+            if attempt == 2 or refused:
+                inner = getattr(error, "reason", None)
+                raise Unreachable(f"HTTP {status}" if status else type(inner if isinstance(inner, OSError) else error).__name__) from None
             time.sleep(2**attempt)
 
 
@@ -129,8 +133,8 @@ def read_complex(plan: dict) -> dict:
                 found = read_document(source, attachment["media_format"], plan["official_area_m2"], Path(scratch))
             except TooSlow:
                 found = {"outcome": "too_slow"}
-            except Unreachable:
-                return {**line, "outcome": "unreachable", "before": seen}
+            except Unreachable as error:
+                return {**line, "outcome": "unreachable", "because": str(error), "before": seen}
             except Exception as error:  # one file's failure is that file's outcome
                 found = {"outcome": "failed", "error": type(error).__name__}  # not its text: it may hold the address
             finally:

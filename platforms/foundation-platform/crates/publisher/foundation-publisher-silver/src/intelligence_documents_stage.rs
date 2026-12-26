@@ -17,6 +17,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
+use foundation_shared_kernel::{content_addressed_key, MediaFormat, ObjectKeyPrefix, Sha256Hex};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::{json, Value};
 
@@ -159,26 +160,17 @@ fn texts(value: &Value, path: &[&str]) -> anyhow::Result<Vec<String>> {
         .collect()
 }
 
-/// Where the shared content-addressed store keeps a file.
+/// Where the shared content-addressed store keeps a file: the key the collectors store it at.
 ///
 /// # Errors
-/// `sha256` is not a SHA-256 hex digest or `media_format` not a plain word.
+/// `sha256` is not a SHA-256 hex digest or `media_format` no format the store holds.
 pub fn media_key(prefix: &str, sha256: &str, media_format: &str) -> anyhow::Result<String> {
-    ensure!(
-        sha256.len() == 64
-            && sha256
-                .bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
-        "not a SHA-256 hex digest: {sha256:?}"
-    );
-    ensure!(
-        !media_format.is_empty() && media_format.chars().all(char::is_alphanumeric),
-        "not a media format: {media_format:?}"
-    );
-    Ok(format!(
-        "{}/sha256/{sha256}.{media_format}",
-        prefix.trim_matches('/')
-    ))
+    let hash =
+        Sha256Hex::parse(sha256).with_context(|| format!("not a SHA-256 digest: {sha256:?}"))?;
+    let format = MediaFormat::from_extension(media_format)
+        .with_context(|| format!("not a media format: {media_format:?}"))?;
+    let key = content_addressed_key(&ObjectKeyPrefix::parse(prefix)?, &hash, format)?;
+    Ok(key.as_str().to_owned())
 }
 
 fn create(path: &Path) -> anyhow::Result<BufWriter<File>> {

@@ -203,11 +203,11 @@ fn the_text_plan_is_the_documents_with_no_outcome_and_the_memory_kills_with_atte
     assert_eq!(
         lines(&work.join("plan").join(MEDIA_FILE))?,
         [
-            format!("media/store/sha256/{0}.pdf\t{0}.pdf", hash('c')),
-            format!("media/store/sha256/{0}.pdf\t{0}.pdf", hash('a')),
+            format!("media/store/display/sha256/{0}.pdf\t{0}.pdf", hash('c')),
+            format!("media/store/display/sha256/{0}.pdf\t{0}.pdf", hash('a')),
         ]
     );
-    // Planted: a hash that is not a digest, a format that is not a word.
+    // Planted: a hash that is not a digest, a format the store does not hold.
     assert!(media_key("p", "zz", "pdf").is_err());
     assert!(media_key("p", &hash('a'), "p/df").is_err());
     Ok(())
@@ -309,7 +309,10 @@ fn facts_are_owed_where_the_text_is_of_a_later_run_than_the_facts() -> anyhow::R
     // Only the document with an OCR'd page is fetched for the vision read.
     assert_eq!(
         lines(&work.join("plan").join(MEDIA_FILE))?,
-        [format!("media/store/sha256/{0}.pdf\t{0}.pdf", hash('c'))]
+        [format!(
+            "media/store/display/sha256/{0}.pdf\t{0}.pdf",
+            hash('c')
+        )]
     );
     Ok(())
 }

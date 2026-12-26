@@ -6,6 +6,8 @@ import json
 import tempfile
 import unittest
 import unittest.mock
+import urllib.error
+from email.message import Message
 from pathlib import Path
 
 from document_text import area_run
@@ -53,17 +55,36 @@ class AreaRunTest(unittest.TestCase):
     def test_the_other_attachments_of_that_notice_are_still_read(self) -> None:
         self.assertEqual(self.said(MISPRINTED, TABLE, TABLE, notices=[9, 9, 8])["sha256"], "1")
 
-    def test_a_notice_that_does_not_download_says_nothing_of_the_complex(self) -> None:
+    def unreachable(self, error: OSError) -> tuple[dict, int]:
+        """The line of a complex whose notice's download ends with `error`, and how often it was asked."""
         plan = {"official_complex_code": "999990", "official_area_m2": 1.0,
                 "attachments": [{"sha256": "a", "media_format": "pdf", "notice_sequence": 1, "url": "x"}]}
         with (
-            unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=OSError("address")) as asked,
+            unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=error) as asked,
             unittest.mock.patch.object(area_run.time, "sleep"),
             unittest.mock.patch.object(area_run, "signal"),
         ):
             line = area_run.read_complex(plan)
-        self.assertEqual((line["outcome"], asked.call_count), ("unreachable", 3))
+        self.assertEqual(line["outcome"], "unreachable")
         self.assertNotIn("address", json.dumps(line))
+        return line, asked.call_count
+
+    def test_a_notice_that_does_not_download_says_why_and_nothing_of_the_complex(self) -> None:
+        def status(code: int) -> urllib.error.HTTPError:
+            return urllib.error.HTTPError("address", code, "address", Message(), None)
+
+        for error, because, asked in (
+            (OSError("address"), "OSError", 3),
+            (urllib.error.URLError(TimeoutError("address")), "TimeoutError", 3),
+            (status(503), "HTTP 503", 3),
+            (status(429), "HTTP 429", 3),
+            # A store that refuses the address, or holds no such file, answers the same again.
+            (status(403), "HTTP 403", 1),
+            (status(404), "HTTP 404", 1),
+        ):
+            with self.subTest(because=because):
+                line, count = self.unreachable(error)
+                self.assertEqual((line["because"], count), (because, asked))
 
 
 if __name__ == "__main__":
