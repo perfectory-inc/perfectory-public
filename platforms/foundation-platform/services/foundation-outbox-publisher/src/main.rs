@@ -116,6 +116,7 @@ mod intelligence_documents_load;
 mod legal_dong_code_snapshot_load;
 mod legal_dong_pairing_load;
 mod lineage_stewardship_lane;
+mod media_paper_check_lane;
 mod parcel_boundaries_silver_load;
 mod parcel_registry_load;
 mod real_estate_broker_lookup_load;
@@ -171,6 +172,9 @@ enum Command {
     /// Reads each complex's 용지별 면적 and 유치업종 from its newest notices.
     #[command(name = "run-complex-document-facts")]
     RunComplexDocumentFacts,
+    /// Reads the papers of the open sales and says which may be shown.
+    #[command(name = "check-media-papers")]
+    CheckMediaPapers,
     #[command(name = "export-building-register-floor-silver-handoff")]
     ExportBuildingRegisterFloorSilverHandoff,
     #[command(name = "run-silver-refresh")]
@@ -542,6 +546,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ReconcileMedia => Box::pin(media_reconcile::run()),
         Command::CopyCustomerPhotos => Box::pin(customer_photo_copy::run()),
         Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
+        Command::CheckMediaPapers => Box::pin(media_paper_check_lane::run()),
         Command::ExportBuildingRegisterFloorSilverHandoff => {
             Box::pin(building_register_floor_silver_export::run())
         }

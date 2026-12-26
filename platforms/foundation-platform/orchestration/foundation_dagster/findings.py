@@ -36,7 +36,7 @@ load_clean: ERROR, blocking, when a load in passes (LOAD_COMMANDS) could not tak
 or rows its contract refuses, or that shrank past its bound) or loaded one a person must look at (an export whose lots
 link below its bound); and when the broker roster's load (ROSTER_COMMAND)
 found that its file left out much of a district at once, whose offices keep what the roster last said; and when a notice of
-an industrial complex did not come (FACTS_COMMAND), whose row stays as it was. Every other object
+an industrial complex did not come (FACTS_COMMAND), whose row stays as it was, or a paper of a sale (PAPERS_COMMAND). Every other object
 of the run is loaded, and its tables are published, once their contracts hold, before the check fails the run
 (load_specs), so what reads them starts (coordinator 2026-12-22: one bad file stopped every file of its lane). The load
 reports `to_see` in its findings, {} from a clean run: each name (a file's slug) is in the alarm, sent again when another
@@ -93,6 +93,8 @@ LOAD_COMMANDS = ("run-court-auction-silver", "run-data-go-kr-file-data-silver", 
 ROSTER_COMMAND = "load-real-estate-broker-lookup"
 # And the industrial complexes' document facts, whose names are the complexes a notice of did not come (complex_document_facts_lane.rs).
 FACTS_COMMAND = "run-complex-document-facts"
+# And the check of the sales' papers, whose names are the papers that did not come (media_paper_check_lane.rs).
+PAPERS_COMMAND = "check-media-papers"
 # The metadata key of the things a failed check found bad, by name (alerts.py reads it).
 NAMES = "names"
 
@@ -124,7 +126,7 @@ def load_specs(key, command):
     from running, and the tables that did load would stand on their candidates, read by no one."""
     return [AssetCheckSpec(LOAD_CLEAN, asset=key, blocking=True, description=(
         "Every object the load owed is loaded, and none needs a person's look (findings.py)."))] * (
-        command in (*LOAD_COMMANDS, ROSTER_COMMAND, FACTS_COMMAND)) + [
+        command in (*LOAD_COMMANDS, ROSTER_COMMAND, FACTS_COMMAND, PAPERS_COMMAND)) + [
         AssetCheckSpec(LOAD_ON_TIME, asset=key, description=(
             "No object the load loaded had waited past its window, but for the automation's pause (findings.py)."))] * (
         command in LOAD_COMMANDS)
