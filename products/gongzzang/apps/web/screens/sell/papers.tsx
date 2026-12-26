@@ -14,6 +14,7 @@ import {
   TextButton,
   toast,
 } from "@perfectory/ui";
+import { usePhotoAccept } from "@perfectory/ui/photo";
 import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
@@ -24,7 +25,6 @@ import { DOCUMENT_ACCEPT, uploadPaper } from "@/lib/data/business";
 import { firstLacking, isSaid } from "@/lib/listings/answers";
 import { actOnListing, editListing, type MyListing } from "@/lib/listings/mutations";
 import { answersOf } from "@/lib/listings/schema";
-import { usePhotoAccept } from "@/lib/media/heic";
 import { ROUTES } from "@/lib/routes";
 import { NotSent, Statement } from "../business/person-step";
 import { useWayOut } from "../me/way-out";

@@ -1,6 +1,7 @@
 // What the 대화 screens say about a conversation with a member.
 import { formatClock, formatDay, formatTime, koreaToday } from "@perfectory/korean";
 import type { ChatBubble, ChatPhoto } from "@perfectory/ui";
+import type { ReadyPhoto } from "@perfectory/ui/photo";
 
 import { ApiError, type Conversation, type ConversationMessage } from "../api/client";
 import { SIDE, sideOf } from "./deals";
@@ -19,6 +20,7 @@ export interface Outgoing {
   text: string;
   /** The message it answers. */
   quote?: Quoted | undefined;
+  photos: ReadyPhoto[];
   at: string;
   state: "sending" | "failed";
   /** Why trying again would not help. */
@@ -98,12 +100,12 @@ export function saidAt(): (at: string) => Pick<ChatBubble, "when" | "day"> {
   };
 }
 
-/** The messages as they are shown, then those on their way. `idOf` keeps the place of one that this screen wrote. */
+/** The messages as they are shown, then those on their way. `wrote` is what this screen wrote as one: it keeps its place and the photos already here. */
 export function bubbles(
   messages: ConversationMessage[],
   otherRead: number,
   outgoing: Outgoing[],
-  idOf: (number: number) => string,
+  wrote: (number: number) => Outgoing | undefined,
   photo: PhotoAt,
   { actsOf, cardOf, who }: {
     actsOf: (message: ConversationMessage) => NonNullable<ChatBubble["acts"]>;
@@ -116,12 +118,13 @@ export function bubbles(
   return [
     ...messages.map((message) => {
       const card = cardOf(message);
+      const own = wrote(message.number);
       return {
-        id: idOf(message.number),
+        id: own?.id ?? String(message.number),
         text: card ? "" : saidText(message),
         card,
         quote: message.reply_to ? { who: message.reply_to.mine ? OURS : who, text: repliedText(message.reply_to) } : undefined,
-        photos: photosOf(message.photos, photo),
+        photos: message.unsent ? [] : (own?.photos ?? photosOf(message.photos, photo)),
         gone: message.unsent,
         acts: actsOf(message),
         mine: message.mine,
@@ -165,6 +168,7 @@ const REASON: Record<string, string> = {
   own_visit: "상대의 답을 기다리는 제안입니다.",
   visit_invalid: "지난 때이거나 1년보다 먼 날입니다. 다시 골라 주세요.",
   no_such_message: "이미 없는 글입니다.",
+  not_a_photo: "사진으로 열리지 않는 파일입니다. 다른 사진을 골라 주세요.",
   message_invalid: "글이 너무 깁니다. 5,000자까지 보낼 수 있습니다.",
 };
 
@@ -172,6 +176,7 @@ const REASON: Record<string, string> = {
 export function talkRefused(error: Error, answers = false): string | undefined {
   if (!(error instanceof ApiError)) return undefined;
   if (answers && error.reason === "no_such_message") return "답하려던 글이 지워져 보낼 수 없습니다.";
+  if (error.status === 413) return "사진이 너무 큽니다. 한 장에 10MB까지 보낼 수 있습니다.";
   return REASON[error.reason ?? ""] ?? (error.status === 403 ? "의뢰 담당만 할 수 있습니다. 관리자에게 권한을 받아 주세요." : undefined);
 }
 

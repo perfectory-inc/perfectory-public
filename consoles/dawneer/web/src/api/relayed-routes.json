@@ -49,6 +49,7 @@
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/messages" },
 		{ "method": "GET", "api": "member", "path": "staff/conversations/{uuid}/messages/search" },
 		{ "method": "DELETE", "api": "member", "path": "staff/conversations/{uuid}/messages/{number}" },
+		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/photos" },
 		{ "method": "GET", "api": "member", "path": "staff/conversations/{uuid}/photos/{uuid}" },
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/read" },
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/visits" },

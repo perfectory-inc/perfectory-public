@@ -1,8 +1,9 @@
 import { useConversationNews } from "@perfectory/ui/news";
+import { forgetUploads, type ReadyPhoto, uploadOnce } from "@perfectory/ui/photo";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import type { Conversation, ConversationMessage, DawneerClient, Visit } from "../api/client";
+import { ApiError, type Conversation, type ConversationMessage, type DawneerClient, type Visit } from "../api/client";
 import { type Outgoing, type Quoted, talkRefused } from "./talk";
 
 interface Held {
@@ -66,16 +67,19 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
   });
 
   const [outgoing, setOutgoing] = useState<Outgoing[]>([]);
-  const [written, setWritten] = useState<ReadonlyMap<number, string>>(new Map());
+  const [written, setWritten] = useState<ReadonlyMap<number, Outgoing>>(new Map());
   const post = async (one: Outgoing) => {
     setOutgoing((all) => [...all.filter((other) => other.id !== one.id), one]);
     try {
-      const message = await client.sendMessage(id, one.id, one.text, one.quote?.number);
-      setWritten((all) => new Map(all).set(message.number, one.id));
+      const photos = await uploadOnce(one.photos, async (file) => (await client.uploadConversationPhoto(id, file)).photo_id);
+      const message = await client.sendMessage(id, one.id, one.text, one.quote?.number, photos);
+      setWritten((all) => new Map(all).set(message.number, one));
       queries.setQueryData<Held>(key, (now) => now && { ...now, messages: together(now.messages, [message]) });
       setOutgoing((all) => all.filter((other) => other.id !== one.id));
       void queries.invalidateQueries({ queryKey: ["conversations"] });
     } catch (error) {
+      // Kept unsent too long: the next try uploads them again.
+      if (error instanceof ApiError && error.reason === "photo_not_ready") forgetUploads(one.photos);
       const why = error instanceof Error ? talkRefused(error, one.quote !== undefined) : undefined;
       setOutgoing((all) => all.map((other) => (other.id === one.id ? { ...one, state: "failed", why } : other)));
     }
@@ -105,9 +109,10 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
     talk,
     messages,
     outgoing,
-    idOf: (number: number) => written.get(number) ?? String(number),
+    wrote: (number: number) => written.get(number),
     earlier: talk.data?.earlier ? { onLoad: () => earlier.mutate(), failed: earlier.isError } : undefined,
-    send: (text: string, quote?: Quoted) => void post({ id: crypto.randomUUID(), text, quote, at: new Date().toISOString(), state: "sending" }),
+    send: (text: string, photos: ReadyPhoto[], quote?: Quoted) =>
+      void post({ id: crypto.randomUUID(), text, photos, quote, at: new Date().toISOString(), state: "sending" }),
     takeBack,
     resend: (which: string) => {
       const one = outgoing.find((other) => other.id === which);

@@ -2,9 +2,9 @@
 "use client";
 
 import { FileUpload } from "@perfectory/ui";
+import { usePhotoAccept } from "@perfectory/ui/photo";
 import { useTranslations } from "next-intl";
 import { DOCUMENT_ACCEPT } from "@/lib/data/business";
-import { usePhotoAccept } from "@/lib/media/heic";
 
 /** 대표를 대신하는 직원이 내는 서류. */
 export type AgentPaper = "power_of_attorney" | "seal_certificate";

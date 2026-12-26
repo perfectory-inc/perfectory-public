@@ -1,5 +1,6 @@
 /** @jsxImportSource @perfectory/ui */
-import { Alert, ChatBubbles, MultilineTextField, Result, SearchField, Text } from "@perfectory/ui";
+import { Alert, ChatBubbles, MultilineTextField, Result, SearchField, Text, toast } from "@perfectory/ui";
+import { usePicked } from "@perfectory/ui/photo";
 import { useState } from "react";
 
 import type { DawneerClient } from "../api/client";
@@ -12,6 +13,9 @@ import { Section } from "./Section";
 import { TalkFound } from "./TalkFound";
 import { useSaved } from "./TalkSaved";
 import { useVisits } from "./TalkVisits";
+
+/** The most photos the member service takes with a message. */
+const PHOTOS_MAX = 30;
 
 /** A conversation and, for who `acts`, the field that writes in it. */
 export function Talk({
@@ -27,7 +31,7 @@ export function Talk({
   who: string;
   acts: boolean;
 }) {
-  const { talk, messages, outgoing, idOf, earlier, send, resend, takeBack } = useTalk(client, id, acts);
+  const { talk, messages, outgoing, wrote, earlier, send, resend, takeBack } = useTalk(client, id, acts);
   const [text, setText] = useState("");
   const [asked, setAsked] = useState<number>();
   const [answered, setAnswers] = useState<Quoted>();
@@ -38,6 +42,18 @@ export function Talk({
   const state = talk.data?.state;
   const writes = acts && state === "open";
   const visits = useVisits(client, id, talk.data?.visits ?? [], messages, writes, talk.refetch);
+  const { send: sendPicked, ...photos } = usePicked({
+    most: PHOTOS_MAX,
+    onNotPhoto: (name) => toast(`${name} 파일은 사진으로 열리지 않습니다`, { done: false }),
+    onTooMany: () => toast(`한 번에 ${PHOTOS_MAX}장까지 보낼 수 있습니다`, { done: false }),
+    onSend: (ready) => {
+      if (!text.trim() && ready.length === 0) return;
+      send(text.trim(), ready, answers);
+      setText("");
+      setAnswers(undefined);
+      setWords("");
+    },
+  });
   const saved = useSaved(client, (said) => setText((now) => (now ? `${now}\n${said}` : said)));
   return (
     <Section title={title} note="회원에게는 중개법인 이름과 답한 사람의 이름이 보입니다. 대화를 볼 때마다 누가 보았는지 기록이 남습니다.">
@@ -58,7 +74,7 @@ export function Talk({
                   messages,
                   talk.data.otherRead,
                   outgoing,
-                  idOf,
+                  wrote,
                   (photo, size) => client.conversationPhoto(id, photo, size),
                   {
                     actsOf: (message) => [
@@ -112,12 +128,8 @@ export function Talk({
                 maxLength={5000}
                 more={[...visits.more, ...saved.more]}
                 quote={answers && { ...answers, onRemove: () => setAnswers(undefined) }}
-                onSend={() => {
-                  send(text.trim(), answers);
-                  setText("");
-                  setAnswers(undefined);
-                  setWords("");
-                }}
+                photos={{ ...photos, note: "신분증, 통장, 계약서는 여기에 올리지 마세요." }}
+                onSend={sendPicked}
               />
             )
           )}

@@ -7,9 +7,8 @@ vi.mock("next/navigation", () => {
 });
 
 // The DOM of the tests has none. This one says nothing; a test that has news gives its own.
-vi.stubGlobal(
-  "EventSource",
-  class extends EventTarget {
+Object.assign(globalThis, {
+  EventSource: class extends EventTarget {
     close() {}
   },
-);
+});

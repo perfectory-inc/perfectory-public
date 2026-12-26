@@ -305,6 +305,9 @@ importers:
       '@internationalized/date':
         specifier: ^3.12.4
         version: 3.12.4
+      heic-to:
+        specifier: ^1.6.7
+        version: 1.6.7
       motion:
         specifier: 15.0.3
         version: 15.0.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -430,9 +433,6 @@ importers:
       es-toolkit:
         specifier: ^1.52.0
         version: 1.54.0
-      heic-to:
-        specifier: ^1.6.7
-        version: 1.6.7
       ky:
         specifier: ^2.1.0
         version: 2.3.0
