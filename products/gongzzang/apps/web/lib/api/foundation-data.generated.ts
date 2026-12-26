@@ -1056,15 +1056,11 @@ export interface components {
         };
         /** @description The deals of one year. */
         YearDeals: {
-            /** @description Over building area, whole buildings and units together: `unit_price` is read instead. */
-            building_price: components["schemas"]["AreaPrice"];
             /**
              * Format: int64
              * @description How many deals.
              */
             deal_count: number;
-            /** @description Over land area whatever was sold: `whole_price` is read instead. */
-            land_price: components["schemas"]["AreaPrice"];
             /** @description What sold by the unit, over the unit's own area. */
             unit_price: components["schemas"]["AreaPrice"];
             /** @description What sold whole, over its land. */
@@ -1098,8 +1094,6 @@ export interface components {
              * @description How many deals.
              */
             deal_count: number;
-            /** @description Over land area whatever was sold: `whole_price` is read instead. */
-            land_price: components["schemas"]["AreaPrice"];
             /** @description What sold by the unit, over the unit's own area. */
             unit_price: components["schemas"]["AreaPrice"];
             /** @description What sold whole, over its land. */
