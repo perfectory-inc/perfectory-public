@@ -6,6 +6,7 @@ import { useMapStore } from "@/stores/map";
 vi.mock("@/lib/listings/use-find", () => ({ changeFind: vi.fn() }));
 
 let settle = () => {};
+let stop = () => {};
 const at = { x: 127.123, y: 36.123 };
 /** Where the corner of the map stands in its own offsets: a map of pictures leaves it behind in a drag. */
 const corner = { x: 0, y: 0 };
@@ -44,7 +45,7 @@ beforeEach(() => {
       }),
     }),
   } as unknown as naver.maps.Map;
-  followMap(
+  stop = followMap(
     map,
     document.createElement("div"),
     { current: false },
@@ -78,4 +79,9 @@ it("counts from the corner the map shows, wherever a drag left its offsets", () 
   Object.assign(corner, { x: 160, y: 40 });
   settle();
   expect(useMapStore.getState().box).toBe("127.1235,36.1230,127.1235,36.1230");
+});
+
+it("stops without a word when Naver has refused the site and taken its program away", () => {
+  vi.stubGlobal("naver", { maps: null });
+  expect(stop).not.toThrow();
 });
