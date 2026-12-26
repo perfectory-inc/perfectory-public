@@ -486,6 +486,12 @@ fn priced_by_what_was_sold(kind: &str, answer: &serde_json::Value) {
         year["deal_count"],
         "{kind}"
     );
+    let by_building = &year["whole_price_by_building"];
+    assert_eq!(
+        (&by_building["basis"], &by_building["deal_count"]),
+        (&"building".into(), &i64::from(kind == "factory").into()),
+        "neither a unit nor land is a building sold whole: {kind}"
+    );
 }
 
 #[tokio::test]

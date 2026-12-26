@@ -120,6 +120,8 @@ pub struct YearDeals {
     pub deal_count: i64,
     /// What sold whole, over its land.
     pub whole_price: AreaPrice,
+    /// The same deals over their building's area; of no deal of land.
+    pub whole_price_by_building: AreaPrice,
     /// What sold by the unit, over the unit's own area.
     pub unit_price: AreaPrice,
     /// Over land area whatever was sold: `whole_price` is read instead.
@@ -546,12 +548,13 @@ pub fn as_of(
 pub fn years_of(connection: &duckdb::Connection, of_zone: &str) -> anyhow::Result<Vec<YearDeals>> {
     Ok(connection
         .prepare(&format!(
-            "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), {}, {}, {}, {} FROM asked \
+            "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), {}, {}, {}, {}, {} FROM asked \
              WHERE {of_zone} GROUP BY y ORDER BY y",
             price_of("whole"),
             price_of("unit"),
             price_over("land_area_m2"),
-            price_over("building_area_m2")
+            price_over("building_area_m2"),
+            price_over("CASE WHEN sold = 'whole' THEN building_area_m2 END")
         ))?
         .query_map([], |row| {
             Ok(YearDeals {
@@ -561,6 +564,7 @@ pub fn years_of(connection: &duckdb::Connection, of_zone: &str) -> anyhow::Resul
                 unit_price: area_price(row, 4, PriceBasis::Building)?,
                 land_price: area_price(row, 6, PriceBasis::Land)?,
                 building_price: area_price(row, 8, PriceBasis::Building)?,
+                whole_price_by_building: area_price(row, 10, PriceBasis::Building)?,
             })
         })?
         .collect::<Result<_, _>>()?)

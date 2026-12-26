@@ -8,6 +8,7 @@ const year = (year: number, land: number, median: number | null = 100) => {
     year,
     deal_count: 20,
     whole_price: overLand,
+    whole_price_by_building: overBuilding,
     unit_price: overBuilding,
     land_price: overLand,
     building_price: overBuilding,

@@ -910,6 +910,8 @@ export interface components {
             unit_price: components["schemas"]["AreaPrice"];
             /** @description What sold whole, over its land. */
             whole_price: components["schemas"]["AreaPrice"];
+            /** @description The same deals over their building's area; of no deal of land. */
+            whole_price_by_building: components["schemas"]["AreaPrice"];
             /**
              * Format: int32
              * @description The year of the contracts.
