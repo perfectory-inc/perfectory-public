@@ -284,6 +284,15 @@ def ran(word, state_read=None, state_written=None, committed=(), snapshot="7"):
             "report": collect_lane.Report(outcome=word, record=Committed(committed, snapshot) if committed else None)}
 
 
+def ran_current(job_id, word):
+    """`ran` of load `job_id` that, when it changed something, committed its current tables alone: a load that names no
+    table it committed fails (lanes.refuse_unsaid), and these wait for no contract step."""
+    from foundation_dagster import collect_lane
+
+    written = collect_lane.lakekeeper_declaration()["lanes"].get(job_id, {}).get("write", [])
+    return ran(word, committed=[table for table in written if table.endswith("__current")] if word == "changed" else ())
+
+
 def passes(table):
     return True, "ERROR", {}
 
@@ -359,7 +368,7 @@ class WhatARunReports(unittest.TestCase):
         finished = [".".join(key.path[1:]) for key in keys[:3]]
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == job)
-        report = collect_lane.Report(outcome="changed", summary={"line": "x", "tables": finished})
+        report = ran("changed", committed=finished)["report"]._replace(summary={"line": "x", "tables": finished})
         seen = {}
 
         def collect(*args, **kwargs):
@@ -780,7 +789,7 @@ class TheConditionStartsIt(unittest.TestCase):
 
         def command(*args, **kwargs):
             if outcome == "changed":
-                return ran("changed")
+                return ran_current(job, "changed")
             report = {"rule": collect_lane.Report(outcome=collect_lane.STOPPED), "failed": None}
             raise collect_lane.RunFailed("the command failed", report[outcome] if outcome in report
                                          else collect_lane.Report(failed=f"exit {outcome}", code=outcome))
@@ -1085,6 +1094,11 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         pairs = [(table, "contract_rows_by_sido") for table in self.tables()]
         self.assertEqual(module.latest_evaluations(instance)(pairs), {pair: (True, {"rows": 100}) for pair in pairs},
                          "the next load is held to the published version")
+
+    def test_a_load_that_says_it_changed_and_names_no_table_fails_and_one_that_had_nothing_to_write_says_so(self):
+        for word, success in (("changed", False), ("unchanged", True)):
+            run, _, calls = ran_through_its_contract(self.LOAD, lambda *a, word=word, **k: ran(word))
+            self.assertEqual((run.success, calls), (success, []), word)
 
     def test_a_standing_failure_of_a_table_the_run_did_not_write_holds_back_none_it_did(self):
         module, _ = load()

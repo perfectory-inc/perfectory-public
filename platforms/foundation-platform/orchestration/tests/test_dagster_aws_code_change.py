@@ -28,7 +28,7 @@ class ACodeChange(unittest.TestCase):
 
         def changed(*args, **kwargs):
             called.append(1)
-            return base.ran("changed")
+            return base.ran_current(self.JOB, "changed")
 
         def run(tags=None, sido=""):
             with mock.patch.object(collect_lane, "collect", changed), \
@@ -69,7 +69,7 @@ class ACodeChange(unittest.TestCase):
             return given(*args)
 
         def run(tags=None, code=code_version):
-            with mock.patch.object(collect_lane, "collect", lambda *a, **k: base.ran("changed")), \
+            with mock.patch.object(collect_lane, "collect", lambda *a, **k: base.ran_current(self.JOB, "changed")), \
                     mock.patch.object(module, "first_build_environment", approval), \
                     mock.patch.object(collect_lane, "asset_code_version", code), \
                     fake_boto3():
@@ -95,7 +95,7 @@ class ACodeChange(unittest.TestCase):
 
         def command(*args, **kwargs):
             called.append(1)
-            return base.ran(said[0])
+            return base.ran_current(self.JOB, said[0])
 
         def run(tags=None):
             with mock.patch.object(collect_lane, "collect", command), \
@@ -122,7 +122,7 @@ class ACodeChange(unittest.TestCase):
         owed_nothing = dict(base.ran("unchanged"))
         owed_nothing["report"] = collect_lane.Report(outcome="unchanged",
                                                      summary={module.code_change.REBUILT_UNDER: "new-code"})
-        with mock.patch.object(base, "ran", lambda word: owed_nothing):
+        with mock.patch.object(base, "ran_current", lambda _job, _word: owed_nothing):
             read = run({module.APPROVED_TAG: "cost estimate approved"})
         self.assertEqual(settled(), {read.run_id}, "it read the version, which owed nothing to write")
 
@@ -147,12 +147,12 @@ class ACodeChange(unittest.TestCase):
             def launcher(*args, **kwargs):
                 def launch(argv, env):
                     envs.append(env)
-                    return collect_lane.Report(outcome=outcome, summary=summary or {})
+                    return base.ran_current(job_id, outcome)["report"]._replace(summary=summary or {})
                 return launch
 
             def collect(job_id, run_id, secrets, parameters, vendor, log, launch, **_):
                 report = launch(["publisher"], {})
-                return {**base.ran(outcome), "report": report}
+                return {**base.ran_current(job_id, outcome), "report": report}
 
             before = len(envs)
             with mock.patch.object(module, "pipes_launcher", launcher), \
