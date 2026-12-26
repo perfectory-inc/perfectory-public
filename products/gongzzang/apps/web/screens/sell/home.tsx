@@ -15,7 +15,7 @@ import { Way } from "../deals/how";
 import { Points } from "../deals/terms";
 import { MapBoard } from "../frame/map-board";
 import { useBusiness, useOffice } from "../me/use-business";
-import { Named } from "./steps";
+import { Named } from "./named";
 
 /** 휴대폰의 「팔기」: 옆 메뉴의 팔기 묶음이 한 화면이에요. */
 export function SellHome(): React.ReactElement {
