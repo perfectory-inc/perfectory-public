@@ -35,7 +35,7 @@ use crate::silver_load_lane::{contract, head};
 /// The versions of the reader's rules, one for each of [`KINDS`] (`document_text/area_table.py` with
 /// `area_run.py`, and `facts.py`): raised with them, it reads every complex again, once the
 /// intelligence contract's hand check names it (`stated_kinds`).
-pub(crate) const CODE_VERSION: &str = "land-use-area.v2+invited-industry.v1";
+pub(crate) const CODE_VERSION: &str = "land-use-area.v3+invited-industry.v1";
 /// What is read of a complex, by its name in the contract and in the document.
 const KINDS: [&str; 2] = ["land_use_area", "invited_industry"];
 
@@ -246,6 +246,7 @@ fn fact_row(
             "{}: the reader's table has no rows or no total",
             owed.code
         );
+        land_use["plan"] = table["plan"].clone();
         land_use["total_m2"] = table["total_m2"].clone();
         land_use["replaced_m2"] = table["replaced_m2"].clone();
     }
@@ -627,7 +628,7 @@ mod tests {
             rows(&json!([{"notice_number": "n", "notice_date": "2099-01-01"}])).remove(0),
         )]);
         let table = json!({
-            "outcome": "newer_plan_other_area", "sha256": "a", "page_number": 3, "total_m2": 1100.0,
+            "outcome": "newer_plan_other_area", "sha256": "a", "plan": "land_use_plan", "page_number": 3, "total_m2": 1100.0,
             "replaced_m2": [1000.0],
             "rows": [{"label": "산업시설용지", "parent": null, "depth": 0, "area_m2": 1100.0, "ratio_pct": 100.0}],
         });
@@ -641,6 +642,7 @@ mod tests {
         assert_eq!(land_use["source"]["sha256"], "a");
         assert_eq!(land_use["source"]["notice_date"], "2099-01-01");
         assert_eq!(land_use["replaced_m2"], json!([1000.0]));
+        assert_eq!(land_use["plan"], "land_use_plan");
         assert_eq!(land_use["facts"][0]["page_number"], 3);
         assert_eq!(outcome(&line), "newer_plan_other_area");
         assert!(document["kinds"].get("invited_industry").is_none());

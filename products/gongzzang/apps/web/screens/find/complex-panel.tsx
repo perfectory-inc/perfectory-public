@@ -58,6 +58,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
   const stage = developmentStageLabel(tValues, of.development_stage);
   const lotSales = lotSalesStatusLabel(tValues, of.lot_sales_status);
   const plan = of.document_facts?.kinds.land_use_area;
+  const planTab = plan && isZones(plan) ? "zones" : "plan";
   const industries = of.document_facts?.kinds.invited_industry;
   const words = wordsOf(of).filter(([, said]) => said !== undefined);
   const invited = stated(of.invited_industries_raw);
@@ -105,7 +106,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
       </PanelSection>
       <SectionTabs
         label={t("title")}
-        items={tabs.map((tab) => ({ id: tab, label: t(`tab.${tab}`) }))}
+        items={tabs.map((tab) => ({ id: tab, label: t(`tab.${tab === "plan" ? planTab : tab}`) }))}
       />
       <ComplexListings ids={ids} />
       <PanelSection id="about" title={t("tab.about")}>
@@ -125,7 +126,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
       </PanelSection>
       <Trades ids={ids} />
       {plan && (
-        <PanelSection id="plan" title={t("tab.plan")} side={<FromNotice of={plan} />}>
+        <PanelSection id="plan" title={t(`tab.${planTab}`)} side={<FromNotice of={plan} />}>
           <Plan of={plan} />
         </PanelSection>
       )}
@@ -248,6 +249,8 @@ const wordsOf = (of: ComplexInfo) =>
 
 type Kinds = ComplexDocumentFacts["kinds"];
 type PlanFacts = NonNullable<Kinds["land_use_area"]>;
+/** 관리기본계획의 구역이에요. 토지이용계획의 용지와는 나누는 기준이 달라요. */
+const isZones = (of: PlanFacts) => of.plan === "management_plan";
 type Notice = Pick<PlanFacts, "source"> & {
   readonly facts: readonly { readonly page_number: number }[];
 };
@@ -290,12 +293,12 @@ function Plan({ of }: { readonly of: PlanFacts }) {
       <Ahead of={of} />
       {of.facts.length > 0 ? (
         <Table
-          label={t("plan")}
+          label={t(isZones(of) ? "zones" : "plan")}
           rows={of.facts}
           rowKey={(_, at) => at}
           columns={[
             {
-              title: t("use"),
+              title: t(isZones(of) ? "zone" : "use"),
               rowHeader: true,
               cell: ({ value }) => [value.parent, value.label].filter(Boolean).join(" · "),
             },
@@ -317,6 +320,11 @@ function Plan({ of }: { readonly of: PlanFacts }) {
       ) : (
         <Text as="p" typography="body-small" color="tertiary">
           {t("unreadWhat")}
+        </Text>
+      )}
+      {isZones(of) && (
+        <Text as="p" typography="caption" color="tertiary">
+          {t("zonesWhat")}
         </Text>
       )}
       <Original of={of} />

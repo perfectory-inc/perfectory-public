@@ -20,9 +20,10 @@ ENLARGED = [["구분", "기정", "변경"], ["합계", "1,000", "1,100"], ["산�
 
 
 class AreaRunTest(unittest.TestCase):
-    def said(self, *grids, notices=(9, 8, 7, 6), texts=(), listing=area_run.invited_industry_facts) -> dict:
+    def said(self, *grids, notices=(9, 8, 7, 6), texts=(), listing=area_run.invited_industry_facts, zones=()) -> dict:
         """What a complex of 1,000 m2 becomes when its notices, newest first, hold these grids
-        and these page texts (an error for one that cannot be read)."""
+        and these page texts (an error for one that cannot be read); `zones` are the grids of the pages that speak of
+        the 관리기본계획."""
         plan = {
             "official_complex_code": "999990",
             "official_area_m2": 1000.0,
@@ -31,10 +32,20 @@ class AreaRunTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "source"
             source.write_bytes(b"")
-            pages = [grid if isinstance(grid, Exception) else [[(1, [grid] if grid else [])]] for grid in grids]
+            left = {area_run.LAND_USE: list(grids), area_run.ZONES: [*zones, *[None] * (len(grids) - len(zones))]}
+            opened: list[int] = []
+
+            def pages(_pdf, _texts, rows=area_run.LAND_USE):
+                if rows is area_run.LAND_USE:
+                    opened.append(len(opened))
+                grid = left[rows][opened[-1]]
+                if isinstance(grid, Exception):
+                    raise grid
+                return [[(1, [grid] if grid else [])]]
+
             words = [*texts, *["고시문의 글자는 스무 자가 넘는다. 그림으로 된 쪽이 아니다."] * (len(grids) - len(texts))]
             with (
-                unittest.mock.patch.object(area_run, "page_tables", side_effect=pages),
+                unittest.mock.patch.object(area_run, "page_tables", pages),
                 unittest.mock.patch.object(area_run, "pdf_page_texts", side_effect=[text if isinstance(text, Exception) else [text] for text in words]),
                 unittest.mock.patch.object(area_run, "invited_industry_facts", listing),
                 unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=lambda *_, **__: source.open("rb")),
@@ -56,6 +67,31 @@ class AreaRunTest(unittest.TestCase):
         self.assertEqual((line["outcome"], len(line["before"])), ("unread", 1))
         self.assertEqual((line["before"][0]["outcome"], line["before"][0]["total_m2"]), ("newer_plan_other_area", 1100.0))
         self.assertEqual(line["before"][0]["replaced_m2"], [1000.0])
+
+    def test_the_zones_are_read_only_where_no_notice_has_a_plan_of_the_whole(self) -> None:
+        zones = [["구분", "면적"], ["합계", "1,000"], ["산업시설구역", "700"], ["공공시설구역", "300"]]
+        line = self.said(None, PART, zones=[None, zones])
+        self.assertEqual((line["outcome"], line["plan"], line["sha256"]), ("read", "management_plan", "1"))
+        self.assertEqual([row["label"] for row in line["rows"]], ["산업시설구역", "공공시설구역"])
+        line = self.said(None, TABLE, zones=[zones])
+        self.assertEqual((line["plan"], line["sha256"]), ("land_use_plan", "1"))
+        self.assertEqual(self.said(None, MISPRINTED, zones=[zones])["outcome"], "unread")
+
+    def test_zones_a_newer_notice_changed_are_not_read(self) -> None:
+        old = [["구분", "면적"], ["합계", "1,000"], ["산업시설구역", "700"], ["공공시설구역", "300"]]
+        new = [["구분", "면적"], ["합계", "1,100"], ["산업시설구역", "800"], ["공공시설구역", "300"]]
+        misprinted = [*old[:3], ["공공시설구역", "30"]]
+        for newer in (new, misprinted):
+            self.assertEqual(self.said(None, None, zones=[newer, old])["outcome"], "unread")
+
+    def test_a_table_is_of_the_plan_its_header_or_its_title_names(self) -> None:
+        def plan(over: str, *title: str) -> str:
+            return self.said([["구분", over], *TABLE[1:]], texts=["\n".join([*title, f"구분 {over}", "합계 1,000", "산업시설용지 600"])])["plan"]
+
+        self.assertEqual(plan("면적", "1. 토지이용계획", "2. 관리할 산업단지의 면적"), "management_plan")
+        self.assertEqual(plan("면적", "용도별 구획면적", "토지이용계획(변경)"), "land_use_plan")
+        self.assertEqual(plan("용도별 구역면적", "토지이용계획에 관한 결정조서"), "land_use_plan")
+        self.assertEqual(plan("토지이용계획 면적", "별표 용도별 구역면적표"), "land_use_plan")
 
     def test_the_other_attachments_of_that_notice_are_still_read(self) -> None:
         self.assertEqual(self.said(MISPRINTED, TABLE, TABLE, notices=[9, 9, 8])["sha256"], "1")

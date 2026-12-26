@@ -265,6 +265,7 @@
         "about": "단지 정보",
         "trades": "실거래",
         "plan": "토지이용계획",
+        "zones": "용도별 구역",
         "industries": "업종"
       },
       "area": "지정면적",
@@ -291,7 +292,10 @@
         "noticeTotal": "고시의 전체 면적 ({date})",
         "registerTotal": "공식 장부의 전체 면적 ({date})",
         "plan": "토지이용계획",
+        "zones": "용도별 구역",
         "use": "용지",
+        "zone": "구역",
+        "zonesWhat": "관리기본계획의 구역이에요. 토지이용계획의 용지와는 나누는 기준이 달라요.",
         "area": "면적",
         "ratio": "비율",
         "percent": "{value}%",

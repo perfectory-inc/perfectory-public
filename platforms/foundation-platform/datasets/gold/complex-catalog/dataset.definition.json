@@ -173,9 +173,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 5,
+        "revision": 6,
         "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "reason": "attributes.lon and attributes.lat, optional: the middle of the complex's served boundary"
+        "reason": "document_facts.kinds.land_use_area.plan, optional: which plan of the complex the areas are of"
       },
       "consumers": [
         {
@@ -310,6 +310,10 @@
             {
               "path": "document_facts.kinds.land_use_area.facts",
               "required": true
+            },
+            {
+              "path": "document_facts.kinds.land_use_area.plan",
+              "required": false
             },
             {
               "path": "document_facts.kinds.land_use_area.standing",

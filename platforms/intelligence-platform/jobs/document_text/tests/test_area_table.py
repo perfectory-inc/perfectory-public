@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from document_text.area_table import (
     UNREADABLE,
+    ZONES,
     captioned,
     compact,
     cut_short,
@@ -17,6 +18,7 @@ from document_text.area_table import (
     says_the_whole,
     standing_tables,
     tables,
+    upright,
     whole_complex,
 )
 
@@ -136,6 +138,16 @@ class AreaTableTest(unittest.TestCase):
     def test_the_whole_may_be_called_otherwise_and_a_road_outside_it_is_not_counted(self) -> None:
         grid = HEAD + [["조성면적", *FLAT[1][1:]], *FLAT[2:], ["진 입 도 로", None, "70.0", "-", "B=15m"]]
         self.assertEqual(shown(grid), shown(FLAT))
+
+    def test_zones_side_by_side_or_with_their_total_last_are_read_as_zones_only(self) -> None:
+        want = [(None, "산업시설구역", 600.0), (None, "공공시설구역", 400.0)]
+        beside = [["구분", None, "총면적", "산업시설구역", "공공시설구역"], ["면적", "기정", "900\n(100.0)", "500\n(55.6)", "400\n(44.4)"]]
+        beside += [[None, "변경", "1,000\n(100.0)", "600\n(60.0)", "400\n(40.0)"]]
+        last = [["구분", "면적", "구성비"], ["산업시설구역", "600", "60.0"], ["공공시설구역", "400", "40.0"], ["합계", "1,000", "100.0"]]
+        for grid in (beside, last):
+            table = read(upright(grid), ZONES)
+            self.assertEqual([(row.parent, row.label, row.area_m2) for row in table.rows], want)
+            self.assertIsNone(read(upright(grid)))
 
     def test_what_is_a_whole_of_its_own_under_the_table_is_not_counted(self) -> None:
         for outside in (["진입도로", None, "50.0", "100.0", ""], ["구역밖\n준용사업", "도로", "50.0", "-", ""]):
@@ -297,6 +309,9 @@ class AreaTableTest(unittest.TestCase):
         self.assertIsNone(read([["구분", "면적"], ["합계", "1,000"], ["답", "600"], ["공장용지", "400"]]))
         self.assertIsNone(read([["구분", "면적", "공급방법"], ["합계", "1,000", ""], ["산업시설용지", "600", "추첨"], ["지원시설용지", "400", "입찰"]]))
         self.assertIsNone(read([["구분", "면적"], ["합계", "1,000"], ["유상공급용지", "600"], ["무상공급용지", "400"]]))
+
+    def test_a_name_with_a_code_read_into_it_is_not_read(self) -> None:
+        self.assertIsNone(read([["구분", "면적"], ["합계", "1,000"], ["전자부품,음향및(26)통신장비제조업", "600"], ["공공시설용지", "400"]]))
 
     def test_the_dots_of_a_label_are_one_dot(self) -> None:
         self.assertEqual({compact(f"지원{dot}부대") for dot in "·․･ㆍ‧"}, {"지원·부대"})

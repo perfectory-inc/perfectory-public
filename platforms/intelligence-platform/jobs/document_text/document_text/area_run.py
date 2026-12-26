@@ -16,6 +16,10 @@ says the official area and does not add up, or a later one that does not add up 
 (`newer_plan_unread`), or it adds up to another area (`newer_plan_other_area`, kept with its rows
 and the 기정 합계 beside its own: the official area there says the notice changes the very plan the official register still holds). What an older
 notice says is the plan it replaced.
+
+A complex none of whose notices prints a 토지이용계획 of the whole may have the 용도별 구역 of its 관리기본계획:
+the newest notice's that adds up to the official area is read then, by the same rules. `plan` says which of
+the two a table is.
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict
 from pathlib import Path
 
-from .area_table import AreaTable, Grid, page_grids, says_the_whole, standing_tables, whole_complex
+from .area_table import LAND_USE, ZONES, ZONES_TITLE, AreaTable, Grid, compact, page_grids, says_the_whole, standing_tables, upright, whole_complex
 from .extract import convert_to_pdf, pdf_page_texts, visible_chars
 from .facts import invited_industry_facts, load_ksic
 from .pages import assemble
@@ -44,6 +48,10 @@ DRAWING_OBJECTS = 20_000
 # another code of the same complex (their notices are shared), and says nothing of this one.
 NEARLY = 0.2
 NEWER_PLAN = ("newer_plan_unread", "newer_plan_other_area")
+# The pages each plan's table is searched on.
+SPEAKS_OF = {LAND_USE: re.compile(r"토지이용"), ZONES: re.compile(r"(?:산업|지원|공공)(?:시설|용지|시설용지)?구역|관리할.{0,12}면적|용도별구[역획]")}
+PLAN = {LAND_USE: "land_use_plan", ZONES: "management_plan"}
+TITLE = re.compile(r"토지이용계획(?:및용도별구[역획])?|" + ZONES_TITLE.pattern)
 KSIC = load_ksic()
 
 
@@ -59,19 +67,19 @@ def _expired(*_: object) -> None:
     raise TooSlow
 
 
-def page_tables(pdf: Path, texts: list[str]) -> list[list[tuple[int, list[Grid]]]]:
-    """The grids of the pages that speak of 토지이용 (and of the page after each), by each reading of
+def page_tables(pdf: Path, texts: list[str], rows: re.Pattern[str] = LAND_USE) -> list[list[tuple[int, list[Grid]]]]:
+    """The grids of the pages that speak of the plan (and of the page after each), by each reading of
     the rules."""
     import pdfplumber  # the image's pinned dependency; unit tests never reach here
 
-    speaks = ["토지이용" in text and sum(char.isdigit() for char in text) > 40 for text in (re.sub(r"\s", "", text) for text in texts)]
+    speaks = [SPEAKS_OF[rows].search(text) is not None and sum(char.isdigit() for char in text) > 40 for text in (re.sub(r"\s", "", text) for text in texts)]
     read: list[tuple[int, tuple[list[Grid], ...]]] = []
     with pdfplumber.open(pdf) as document:
         for number, page in enumerate(document.pages, start=1):
             if not (speaks[number - 1] or (number > 1 and speaks[number - 2])):
                 continue
             if len(page.objects.get("line", [])) + len(page.rects) + len(page.curves) <= DRAWING_OBJECTS:
-                read.append((number, page_grids(page)))
+                read.append((number, page_grids(page, rows)))
             page.flush_cache()
     return [[(number, grids[way]) for number, grids in read] for way in range(3)]
 
@@ -99,19 +107,36 @@ def mostly_pictures(texts: list[str]) -> bool:
     return sum(visible_chars(text) < 20 for text in texts) * 2 > len(texts)
 
 
-def read_table(pdf: Path, texts: list[str], official: float) -> dict:
+def plan_of(texts: list[str], table: AreaTable, rows: re.Pattern[str]) -> str:
+    """Which plan the table on the last of these pages is of: its header says, or the last title printed over it."""
+    if any("토지이용계획" in cell for cell in table.header):
+        return PLAN[LAND_USE]  # with the 관리기본계획 beside it, whose total is less what it leaves out
+    *before, page = map(compact, texts)
+    figures = (f"{table.rows[-1].area_m2:,.{digits}f}" for digits in (4, 3, 2, 1, 0))
+    at = next((at for figure in figures if (at := page.find(figure)) >= 0), len(page))
+    titles = TITLE.findall("".join(before) + page[:at])
+    heads = [title for cell in table.header for title in TITLE.findall(cell)]
+    while titles and titles[-1] in heads:  # a column's name (용도별구역), not a title
+        heads.remove(titles.pop())
+    return PLAN[rows if not titles else LAND_USE if titles[-1].startswith("토지이용계획") else ZONES]
+
+
+def read_table(pdf: Path, texts: list[str], official: float, rows: re.Pattern[str] = LAND_USE) -> dict:
     """What one document's tables say of the complex: `read`, one of NEWER_PLAN, or why neither."""
-    readings = page_tables(pdf, texts)
-    found, fallen = standing_tables(readings)
-    printed = any(says_the_whole(reading, official) for reading in readings) or any(abs(table.total - official) <= 1.0 for table in fallen)
+    readings = page_tables(pdf, texts, rows)
+    if rows is ZONES:
+        readings = [[(page, list(map(upright, grids))) for page, grids in reading] for reading in readings]
+    found, fallen = standing_tables(readings, rows)
+    printed = any(says_the_whole(reading, official, rows) for reading in readings) or any(abs(table.total - official) <= 1.0 for table in fallen)
     found.sort(key=lambda entry: (not changes(entry[1], official), abs(entry[1].total - official)))
     nearest = found[0][1].total if found else 0.0
     for outcome, total in (("read", official), ("newer_plan_other_area", nearest)):
         whole = whole_complex(found, total)
         if whole and abs(total - official) <= official * NEARLY:
             page, table = whole
-            rows = [asdict(row) for row in table.rows]
-            return {"outcome": outcome, "page_number": page, "total_m2": table.total, "replaced_m2": table.replaced, "rows": rows}
+            listed = [asdict(row) for row in table.rows]
+            stands = {"plan": plan_of(texts[:page], table, rows), "page_number": page, "total_m2": table.total, "replaced_m2": table.replaced}
+            return {"outcome": outcome, **stands, "rows": listed}
     if printed:
         return {"outcome": "newer_plan_unread"}
     if found:
@@ -146,6 +171,7 @@ def read_complex(plan: dict) -> dict:
 
     signal.signal(signal.SIGALRM, _expired)
     replaced_by = None
+    zones: dict | None = None  # what the newest notice to print its 용도별 구역 says
     for opened, attachment in enumerate(plan["attachments"]):
         if replaced_by not in (None, attachment["notice_sequence"]):
             return said({"before": seen}, opened)
@@ -160,6 +186,10 @@ def read_complex(plan: dict) -> dict:
                 texts = pdf_page_texts(pdf)
                 listed = {**note, **read_industries(texts)}
                 found = read_table(pdf, texts, plan["official_area_m2"])
+                if zones is None and found["outcome"] not in ("read", *NEWER_PLAN):
+                    of_zones = read_table(pdf, texts, plan["official_area_m2"], ZONES)
+                    if of_zones["outcome"] in ("read", *NEWER_PLAN):
+                        zones = {**note, **of_zones}
             except TooSlow:
                 found = {"outcome": "too_slow"}
             except Unreachable as error:
@@ -176,6 +206,8 @@ def read_complex(plan: dict) -> dict:
         seen.append({**note, **found})
         if found["outcome"] in NEWER_PLAN:
             replaced_by = attachment["notice_sequence"]
+    if replaced_by is None and zones and zones["outcome"] == "read":
+        return said({**zones, "before": seen}, len(plan["attachments"]))
     return said({"before": seen}, len(plan["attachments"]))
 
 

@@ -151,6 +151,20 @@ describe("what a complex's notices state", () => {
     expect(within(part("업종")).getByText("1차 금속 제조업 (24)")).toBeVisible();
   });
 
+  it("says the zones of a management plan are not the lots of a land use plan", () => {
+    const zones = facts();
+    Object.assign(zones.kinds.land_use_area, {
+      plan: "management_plan",
+      facts: [fact({ label: "산업시설구역", area_m2: 125801.5, ratio_pct: 100 }, 4)],
+    });
+    show(complexInfo({ document_facts: zones }));
+    const said = within(part("용도별 구역"));
+    expect(said.getByRole("columnheader", { name: "구역" })).toBeVisible();
+    expect(said.getByText("산업시설구역")).toBeVisible();
+    expect(said.getByText(/^관리기본계획의 구역이에요/)).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "토지이용계획" })).toBeNull();
+  });
+
   it("opens an HWP notice whole, naming its page", () => {
     show(complexInfo({ document_facts: facts("hwp") }));
     expect(within(part("업종")).getByRole("link", { name: /· 7쪽/ })).toHaveAttribute(

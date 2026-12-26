@@ -8,6 +8,9 @@ merged cell covers the rows under it.
 A table is read only if one area column adds up exactly as the cells nest: the rows of every group
 to that group's 소계, and the top rows to the table's 합계. Whether that 합계 is the complex's own
 area is the reader's second check, made where the official area is known.
+
+A 관리기본계획 prints the 용도별 구역 of the complex (산업시설구역, 지원시설구역) in such a table too. It
+is asked for apart (`ZONES`), for it is another plan's: never beside a 용지 of the 토지이용계획.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ PRIOR = re.compile(REPLACED.pattern + r"|증·?감")
 BOTH = re.compile(r"변경(?!이?전)|전[·,및/]*후")
 NOT_LAND_USE = re.compile(r"업종|현황(?:[(\s]|$)|코드|CODE|건폐율|용적률|지목|필지수|공급(?:계획|대상|방법|가격)|처분|분양계획")
 OTHER_ROW = re.compile(r"^(?:전|답|임야|[유무]상공급.*)$")  # a table of 지목, or of lots to sell
-NAME = re.compile(r"^(?=.*[가-힣A-Z])(?!.*및$)(?!.*(?:소계|\ufffd|용지[가-힣])).{1,30}$")  # longer is a cell whose group could not be told from it
+NAME = re.compile(r"^(?=.*[가-힣A-Z])(?!.*및$)(?!.*(?:소계|\ufffd|용지[가-힣]|\(\d\d\)[가-힣])).{1,30}$")  # longer is a cell whose group could not be told from it; letters after a 업종's code (26): it was read into the middle of a name of two lines
 OUTSIDE = re.compile(r"^(?:지구|구역|단지)[외밖]")
 UNFINISHED = re.compile(r"(?:및|,|·)$")
 NOT_COUNTED = re.compile(r"제외|중복")
@@ -33,6 +36,9 @@ MARKED = re.compile(r"(?<=\.\d)\d\)$")  # 1,234.51): the figure 1,234.5 and its 
 FOOTNOTE = re.compile(r"(?:주\d*\)|\(?주\d+\)?|(?<![(\d])\d\)|\*+|∎|소계|합계)$")
 BULLET = re.compile(r"^(?:[-:•▹▪■□￭∙]|[①-⑳]|[Ⅰ-Ⅹ]\.)+")
 DOTS = dict.fromkeys(map(ord, "\u00b7\u0387\u119e\u2024\u2027\u2219\u22c5\u30fb\u318d\uff65"), "\u00b7")  # the middle dots documents use for one another
+LAND_USE = re.compile(r"용지")
+ZONES = re.compile(r"^(?:산업|지원|공공)(?:시설|용지|시설용지)?구역|^(?:산업|지원|공공)시설용지")
+ZONES_TITLE = re.compile(r"관리할.{0,14}면적|용도별구[역획]")
 UNREADABLE = "\ufffd"  # stands for a cell whose letters are printed over each other
 
 
@@ -96,6 +102,7 @@ class AreaTable:
     total: float
     rows: tuple[Row, ...]  # as the table lists them, each group before its rows
     replaced: tuple[float, ...] = ()  # the 합계 of the plan it changes, printed in the same row
+    header: tuple[str, ...] = ()  # the cells over the 합계
 
 
 def compact(cell: str | None) -> str:
@@ -289,12 +296,23 @@ def one_list(nodes: list[Node]) -> list[Node]:
     return [row for node in nodes for row in (Node(0, node.lines, node.value, node.ratio), *one_list(node.kids))]
 
 
-def read(grid: Grid) -> AreaTable | None:
+def upright(grid: Grid) -> Grid:
+    """A table of zones as the others are printed: one row for each zone, the 합계 first."""
+    if any(first_label(row) in TOTAL for row in zip(*grid, strict=True)):  # its zones stand side by side
+        grid = [[re.sub(r"\s*\(㎡\)$", "", cell) if cell else cell for cell in row] for row in zip(*grid, strict=True)]
+    at = total_row(grid)
+    if at is not None and at == len(grid) - 1:
+        first = next(i for i, row in enumerate(grid) if any(number(cell) is not None for cell in row))
+        grid = [*grid[:first], grid[at], *grid[first:at]]
+    return grid
+
+
+def read(grid: Grid, rows: re.Pattern[str] = LAND_USE) -> AreaTable | None:
     """The table's rows if its area column adds up, else None. A grid that goes on into a second
     table (용도지역, then 토지이용계획) has a 합계 for each."""
     at = total_row(grid)
     while at is not None:
-        table = read_from(grid, at)
+        table = read_from(grid, at, rows)
         if table is not None:
             return table
         at = total_row(grid, at + 1)
@@ -303,7 +321,7 @@ def read(grid: Grid) -> AreaTable | None:
     return None
 
 
-def read_from(grid: Grid, at: int) -> AreaTable | None:
+def read_from(grid: Grid, at: int, wanted: re.Pattern[str]) -> AreaTable | None:
     total = grid[at]
     width = len(total)
     figures = [k for k in range(width) if number(total[k]) is not None]
@@ -352,8 +370,9 @@ def read_from(grid: Grid, at: int) -> AreaTable | None:
                 continue
             # The areas are proven by their sums; a printed share that disagrees with them is left out.
             rows = listed(top, None, 0, shares_hold(top, target))
-            if any("용지" in row.label for row in rows) and all(NAME.match(row.label) for row in rows):
-                return AreaTable(target, tuple(rows), replaced)
+            if any(wanted.search(row.label) for row in rows) and all(NAME.match(row.label) for row in rows):
+                header = tuple(dict.fromkeys(compact(cell) for row in grid[:at] for cell in row if cell))
+                return AreaTable(target, tuple(rows), replaced, header)
     return None
 
 
@@ -365,7 +384,7 @@ def whole_complex(found: list[tuple[int, AreaTable]], official_m2: float) -> tup
     return max(held, key=lambda entry: (len(entry[1].rows), entry[0]), default=None)
 
 
-def says_the_whole(pages: list[tuple[int, list[Grid]]], official_m2: float) -> bool:
+def says_the_whole(pages: list[tuple[int, list[Grid]]], official_m2: float, rows: re.Pattern[str] = LAND_USE) -> bool:
     """Whether some table of 용지 has the official area for its 합계, read or not: an older notice's
     table of the same size is then the plan this one replaced."""
     for _, grids in pages:
@@ -373,12 +392,12 @@ def says_the_whole(pages: list[tuple[int, list[Grid]]], official_m2: float) -> b
             at = total_row(grid)
             if at is None or not_land_use(grid, at) or not any(abs((number(cell) or 0.0) - official_m2) <= 1.0 for cell in grid[at]):
                 continue
-            if sum("용지" in first_label(row) for row in grid[at + 1 :]) >= 2:
+            if sum(bool(rows.search(first_label(row))) for row in grid[at + 1 :]) >= 2:
                 return True
     return False
 
 
-def contradicts(grid: Grid, table: AreaTable) -> bool:
+def contradicts(grid: Grid, table: AreaTable, rows: re.Pattern[str] = LAND_USE) -> bool:
     """Whether the grid, read or not, is a plan of the table's total with another figure for one of
     its rows: of two such plans in one document the later replaces the earlier."""
     at = total_row(grid)
@@ -388,7 +407,7 @@ def contradicts(grid: Grid, table: AreaTable) -> bool:
     if not any(abs(number_or_nothing(grid[at][k]) - table.total) <= 1.0 for k in columns):
         return False
     names = [own_label(row) for row in grid[at + 1 :]]
-    if sum("용지" in name and names.count(name) == 1 for name in names) < 2:
+    if sum(bool(rows.search(name)) and names.count(name) == 1 for name in names) < 2:
         return False
     labels = [row.label for row in table.rows]
     areas = {row.label: row.area_m2 for row in table.rows if labels.count(row.label) == 1}
@@ -399,31 +418,33 @@ def contradicts(grid: Grid, table: AreaTable) -> bool:
     return False
 
 
-def standing_tables(readings: list[list[tuple[int, list[Grid]]]]) -> tuple[list[tuple[int, AreaTable]], list[AreaTable]]:
+def standing_tables(
+    readings: list[list[tuple[int, list[Grid]]]], rows: re.Pattern[str] = LAND_USE
+) -> tuple[list[tuple[int, AreaTable]], list[AreaTable]]:
     """The document's proven tables by every reading, and those a later table of it contradicts."""
     stand, fallen = [], []
     for reading in readings:
-        for page, index, table in tables(reading):
+        for page, index, table in tables(reading, rows):
             later = [grid for at, grids in reading if at == page for grid in grids[index + 1 :]]
             later += [grid for other in readings for at, grids in other if at > page for grid in grids]
-            if any(contradicts(grid, table) for grid in later):
+            if any(contradicts(grid, table, rows) for grid in later):
                 fallen.append(table)
             else:
                 stand.append((page, table))
     return stand, fallen
 
 
-def tables(pages: list[tuple[int, list[Grid]]]) -> list[tuple[int, int, AreaTable]]:
+def tables(pages: list[tuple[int, list[Grid]]], rows: re.Pattern[str] = LAND_USE) -> list[tuple[int, int, AreaTable]]:
     """Each proven table with the page it starts on and its place there; one cut by the page's end goes on in the
     first table of the next page that is as wide and has no 합계 of its own."""
     out = []
     for index, (page, grids) in enumerate(pages):
         for place, grid in enumerate(grids):
-            table = read(grid)
+            table = read(grid, rows)
             if table is None and grid is grids[-1] and total_row(grid) is not None and index + 1 < len(pages):
                 after, following = pages[index + 1]
                 if after == page + 1 and following and len(following[0][0]) == len(grid[0]) and total_row(following[0]) is None:
-                    table = read(grid + following[0])
+                    table = read(grid + following[0], rows)
             if table is not None:
                 out.append((page, place, table))
     return out
@@ -518,12 +539,14 @@ def caption(page, table, others: list) -> list[str]:
     return [line for line in map(compact, lines) if line and not line.startswith(("(단위", "단위"))][-2:]
 
 
-def captioned(grid: Grid, lines: list[str]) -> Grid:
+def captioned(grid: Grid, lines: list[str], rows: re.Pattern[str] = LAND_USE) -> Grid:
     """The grid under its caption as a header of every column, when the line over it says it is the
     plan being replaced, or the heading and that line that it is not of the plan at all."""
     lines = [line for line in lines if len(line) <= 40]  # a longer one is a sentence
     prior = lines and REPLACED.search(lines[-1]) and not BOTH.search(lines[-1])
     other = any(map(NOT_LAND_USE.search, lines)) and not any("토지이용계획" in line for line in lines)
+    if rows is ZONES and lines and ZONES_TITLE.search(lines[-1]):
+        other = False  # the line over the title is the end of the section before it
     return [[" ".join(lines)] * len(grid[0]), *grid] if prior or other else grid
 
 
@@ -533,7 +556,7 @@ def closed_sides(page) -> dict:
     return {"explicit_vertical_lines": [min(e["x0"] for e in level), max(e["x1"] for e in level)]} if level else {}
 
 
-def page_grids(page) -> tuple[list[Grid], ...]:
+def page_grids(page, rows: re.Pattern[str] = LAND_USE) -> tuple[list[Grid], ...]:
     """A pdfplumber page's ruled tables: as ruled, and with their outer sides closed.
 
     Notices often leave a table's sides open, which drops its first and last columns, or only the
@@ -549,6 +572,6 @@ def page_grids(page) -> tuple[list[Grid], ...]:
         band = page.crop((page.bbox[0], max(top - 1, page.bbox[1]), page.bbox[2], min(bottom + 1, page.bbox[3])))
         alone += band.find_tables(closed_sides(band))
     return tuple(
-        [captioned(named(page, table, mixed), caption(page, table, found)) for table in in_reading_order(found) if not cut_short(page, table)]
+        [captioned(named(page, table, mixed), caption(page, table, found), rows) for table in in_reading_order(found) if not cut_short(page, table)]
         for found in (ruled, page.find_tables(closed_sides(page)), alone)
     )
