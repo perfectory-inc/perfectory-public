@@ -105,7 +105,7 @@ function show(screenOf: (client: DawneerClient) => ReactNode, more: Partial<Reco
   render(
     <I18nProvider locale="ko-KR">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        {screenOf({ regions, staffNames, conversationMessages, ...more } as unknown as DawneerClient)}
+        {screenOf({ regions, staffNames, conversationMessages, conversationNews: () => "/news", ...more } as unknown as DawneerClient)}
       </QueryClientProvider>
     </I18nProvider>,
   );

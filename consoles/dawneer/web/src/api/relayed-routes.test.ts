@@ -95,6 +95,7 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 		await c.answerVisit(ID, 1, "agree");
 		await c.answerVisit(ID, 1, "cancel");
 	},
+	conversationNews: (c) => c.conversationNews(),
 	conversationPhoto: (c) => c.conversationPhoto(ID, ID, "small"),
 	talkReports: (c) => c.talkReports(),
 	talkReport: (c) => c.talkReport(ID),
