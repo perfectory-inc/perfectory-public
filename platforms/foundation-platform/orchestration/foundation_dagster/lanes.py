@@ -997,6 +997,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             added = add_files(context.instance, job_id,
                               [*summary.get("files", []), *task_lane.task_keys(lane, summary.get("task_files", []))])
             metadata["files added"] = len(added)
+            # Read back before the files are received (prod_check logs-query): how many, how large, of which source.
+            lacking = {source: [entry["files"], entry["bytes"], entry["oldest_listed"]]
+                       for source, entry in summary.get("unfetched", {}).items()}
+            context.log.info(f"{job_id} plan: added {len(added)} ({added[:1]} to {added[-1:]}), lacking {lacking}")
             endpoints = file_endpoints(lane, summary, added)
             if endpoints:
                 metadata[FILE_ENDPOINTS] = MetadataValue.json(endpoints)

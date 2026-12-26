@@ -180,6 +180,10 @@ async fn of_the_past_files_only_the_yearly_tables_are_received() -> anyhow::Resu
         anyhow::bail!("not received by its releases");
     };
     page_of.past.clone_from(&prices.past);
+    page_of.past.as_mut().context("no past")?.only = vec![
+        "^CSV 전체데이터 [0-9]{4}-12-31$".to_owned(),
+        "^CSV 전체데이터 2024-08-02$".to_owned(),
+    ];
     page_of.listed_from.clone_from(&prices.listed_from);
     let site = MockServer::start().await;
     let map = |number, edition| row(number, "SYNTHETIC.zip", 1, edition, "2099-01-10");
