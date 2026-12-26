@@ -150,7 +150,6 @@ from redact import redact  # noqa: E402
 from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
-from foundation_dagster import edition_lane  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
 from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, refetch, release_read, run_usage, secret_reads, token_requests  # noqa: E402
@@ -612,7 +611,7 @@ def code_changed_lanes(args, context):
     # A tile lane's inputs are observed, and a lane by edition's are its editions': the assets of its job name neither,
     # the contract does (approved_rebuilds.py's edges).
     upstream |= {lane_id: set(collect_lane.producers(lane_id)) for lane_id, lane in lanes.items()
-                 if "tiles" in lane or edition_lane.by_edition(lane)}
+                 if "tiles" in lane or collect_lane.by_edition(lane)}
     # What starts a lane is its job's definition (collect_lane.contract fills it in; the contract does not state it).
     loads = {lane_id for lane_id, lane in collect_lane.contract()["collect"]["lanes"].items()
              if collect_lane.started_by_inputs(lane)}
@@ -813,18 +812,18 @@ def edition_stage(lane, args, collector):
     """The jobs of a launched lane whose source comes in editions, and the edition of its exports' one run: the approved
     plan's three (approved_rebuilds.stages), each named, for a lane's own job alone commits what the two before left.
     ([], None) for any other lane."""
-    if not edition_lane.by_edition(collector):
+    if not collect_lane.by_edition(collector):
         if "edition" in args:
             raise Refused(f"edition is for a lane that comes in editions; {lane} does not")
         return [], None
-    jobs = [edition_lane.EDITIONS, edition_lane.EXPORTS, "job"]
+    jobs = [collect_lane.EDITIONS, collect_lane.EXPORTS, "job"]
     if args.get("job") not in jobs:
         raise Refused(f"{lane} comes in editions: launch its jobs one after another, {' then '.join(jobs)} (job), and "
                       "exports once for each edition the first one listed (edition)")
     edition = args.get("edition")
-    if (args["job"] == edition_lane.EXPORTS) != (isinstance(edition, str) and bool(edition_lane.EDITION.match(edition))) \
-            or args["job"] != edition_lane.EXPORTS and "edition" in args:
-        raise Refused(f"edition (YYYYMMDD) goes with job {edition_lane.EXPORTS}, and only with it")
+    if (args["job"] == collect_lane.EXPORTS) != (isinstance(edition, str) and bool(collect_lane.EDITION.match(edition))) \
+            or args["job"] != collect_lane.EXPORTS and "edition" in args:
+        raise Refused(f"edition (YYYYMMDD) goes with job {collect_lane.EXPORTS}, and only with it")
     return jobs, edition
 
 

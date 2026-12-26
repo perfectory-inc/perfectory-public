@@ -23,7 +23,6 @@ neither an export nor a commit takes another version's, though it lives a week i
 
 import hashlib
 import json
-import re
 
 from dagster import (AllPartitionMapping, AssetDep, AssetKey, AssetRecordsFilter, AutomationCondition,
                      AutomationConditionSensorDefinition, DataVersion, DynamicPartitionsDefinition,
@@ -33,19 +32,12 @@ from dagster._core.definitions.data_version import CODE_VERSION_TAG
 
 from foundation_dagster import collect_lane
 from foundation_dagster import instigators
+from foundation_dagster.collect_lane import EDITIONS, EXPORTS, by_edition
 
-EDITIONS, EXPORTS = "editions", "exports"
-# An edition's name: its vintage (silver_refresh land.rs), its partition here.
-EDITION = re.compile(r"\d{8}\Z")
 # The metadata an export's materialization records: the rows it converted (None: a handoff was already there), its
 # handoffs and the rows its regions read and rejected, by reason (the commit's row account); the editions asset's: the
 # editions the table lacked.
 ROWS, HANDOFFS, REJECTED = "rows", "handoffs", "rejected_row_reasons"
-
-
-def by_edition(lane):
-    """Whether the lane's source comes in editions it exports in partitions (contract `editions`)."""
-    return bool(lane.get("editions"))
 
 
 def editions_key(job_id):

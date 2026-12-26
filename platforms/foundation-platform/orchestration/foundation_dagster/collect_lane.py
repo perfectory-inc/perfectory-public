@@ -347,6 +347,17 @@ def candidate_setting(job_id, root_run_id, declaration=None):
         job_id, contract()["collect"]["lanes"][job_id], declaration)) or NO_TABLES
 
 
+# A lane by edition's two steps before its own job (edition_lane.py), and an edition's name: its vintage (silver_refresh
+# land.rs), its partition there. Here, for prod-check launches them where Dagster is not installed.
+EDITIONS, EXPORTS = "editions", "exports"
+EDITION = re.compile(r"\d{8}\Z")
+
+
+def by_edition(lane):
+    """Whether the lane's source comes in editions it exports in partitions (contract `editions`)."""
+    return bool(lane.get("editions"))
+
+
 def asset_code_version(lane, key):
     """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's and, for a table, its declared rebuild's (code_version). The asset's spec and the judgment of a rebuild
     (code_change.environment) both take it from here, so the version a run materializes under is the one the next run
