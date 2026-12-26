@@ -1,9 +1,9 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { Membership, Organization } from "@perfectory/platform/member";
+import type { Organization } from "@perfectory/platform/member";
 import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
-import { Alert, Button, Checkbox, Panel, PanelSection, Skeleton, toast } from "@perfectory/ui";
+import { Alert, Button, Checkbox, Skeleton, toast } from "@perfectory/ui";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import dynamic from "next/dynamic";
@@ -22,26 +22,33 @@ import {
   restrictionQuery,
 } from "@/lib/listings/mutations";
 import type { Listing } from "@/lib/listings/platform";
-import { reportedAs } from "@/lib/listings/report";
 import { createListingBody } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
 import { useFirmName } from "../deals/terms";
 import { WaitingPanel } from "../frame/waiting-panel";
-import { Inquiry } from "../inquiry";
 import { useBusiness } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
-import { useDay } from "../notifications/when";
 import { Answered } from "./answered";
 import { Asking } from "./asking";
 import { AskingBoard } from "./asking-board";
 import type { Asks } from "./check-step";
-import { Ready, ToAgent } from "./home";
 import { NotSaved } from "./not-saved";
+import { Resume } from "./resume";
 import { useUploads } from "./uploads";
 import { useWriting, type Writing } from "./writing";
 
 const CheckStep = dynamic(() => import("./check-step").then((loaded) => loaded.CheckStep), {
   loading: () => <Skeleton size="block" />,
+});
+
+function Opening() {
+  const read = { loading: true, failed: false, again: () => {} };
+  return <WaitingPanel title={useTranslations("sell")("title")} way={useSellOut()} read={read} />;
+}
+
+// 올릴 수 있는 사람에게는 쓰이지 않아요.
+const CannotYet = dynamic(() => import("./cannot-yet").then((loaded) => loaded.CannotYet), {
+  loading: Opening,
 });
 
 /** 새 매물의 적던 답이 남는 이름. 같은 컴퓨터를 쓰는 다른 회원에게는 보이지 않아요. */
@@ -70,7 +77,7 @@ export function NewListing(): React.ReactElement {
   }
   return (
     <AskingBoard onMap={false}>
-      <CannotYet why={held ? "restricted" : whyOf(memberships)} held={held} />
+      <CannotYet memberships={memberships} held={held} />
     </AskingBoard>
   );
 }
@@ -94,53 +101,6 @@ function useListers() {
           .sort((one, other) => one.until.localeCompare(other.until));
   const loading = business.loading || reads.some(({ isPending }) => isPending);
   return { business: { ...business, loading }, listers, held };
-}
-
-type Why = "none" | "assistant" | "paused" | "closed" | "restricted";
-
-function whyOf(memberships: readonly Membership[]): Why {
-  if (memberships.length === 0) return "none";
-  const own = memberships.filter(({ role }) => role !== "assistant");
-  if (own.length === 0) return "assistant";
-  return own.some(({ organization }) => organization.standing === "paused") ? "paused" : "closed";
-}
-
-/** 아직 올릴 수 없는 이유와, 그러면 할 일. */
-function CannotYet({
-  why,
-  held,
-}: {
-  readonly why: Why;
-  readonly held: { readonly until: string; readonly reasons: readonly string[] } | undefined;
-}) {
-  const t = useTranslations("sell");
-  const dayText = useDay();
-  const [now] = useState(Date.now);
-  const router = useRouter();
-  const way = useSellOut();
-  const reasons = reportedAs(held?.reasons ?? []);
-  return (
-    <Panel title={t("title")} {...way}>
-      <PanelSection
-        look="question"
-        title={t(`why.${why}`, { day: held ? dayText(held.until, now) : "" })}
-        description={reasons ? t("why.restrictedFor", { reasons }) : t(`why.${why}What`)}
-      >
-        {(why === "none" || why === "closed") && (
-          <Button block size="l" onPress={() => router.push(ROUTES.me.business as Route)}>
-            {t("why.verify")}
-          </Button>
-        )}
-        {why !== "none" && <Inquiry />}
-        {why === "none" && (
-          <>
-            <ToAgent />
-            <Ready />
-          </>
-        )}
-      </PanelSection>
-    </Panel>
-  );
 }
 
 /**
@@ -223,43 +183,32 @@ interface Lists {
   readonly first: Organization;
 }
 
-/** 적다가 창을 닫은 매물이 있으면 이어서 올릴지 먼저 물어요. 같은 창에서는 묻지 않고 이어져요. */
+const FIRST: Draft = { answers: BLANK, step: "kind", fixing: false };
+
 function Begin(lists: Lists) {
   const { name } = lists;
   const t = useTranslations("sell");
-  const way = useSellOut();
-  const [left, setLeft] = useState(() => (sessionStorage.getItem(name) ? null : leftDraft(name)));
-  const [start, setStart] = useState<Draft>({ answers: BLANK, step: "kind", fixing: false });
-  if (!left) return <Steps {...lists} start={start} />;
   return (
-    <AskingBoard onMap={false}>
-      <Panel
-        title={t("title")}
-        {...way}
-        footer={
-          <>
-            <Button size="l" color="neutral" variant="weak" onPress={() => setLeft(null)}>
-              {t("left.new")}
-            </Button>
-            <Button
-              block
-              size="l"
-              onPress={() => {
-                setStart(left);
-                setLeft(null);
-              }}
-            >
-              {t("left.go")}
-            </Button>
-          </>
-        }
-      >
-        <PanelSection look="question" title={t("left.title")} description={t("left.what")}>
+    <Resume
+      name={name}
+      find={() => leftDraft(name)}
+      title={t("title")}
+      way={useSellOut()}
+      words={{
+        title: t("left.title"),
+        what: t("left.what"),
+        go: t("left.go"),
+        new: t("left.new"),
+      }}
+      said={(left) => (
+        <>
           <Answered answers={left.answers} only={(step) => TELLING.has(step)} />
           {!!left.uploading && <Alert>{t("photo.lost")}</Alert>}
-        </PanelSection>
-      </Panel>
-    </AskingBoard>
+        </>
+      )}
+    >
+      {(left) => <Steps {...lists} start={left ?? FIRST} />}
+    </Resume>
   );
 }
 

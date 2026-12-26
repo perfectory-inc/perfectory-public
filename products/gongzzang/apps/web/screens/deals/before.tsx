@@ -3,7 +3,9 @@
 
 import type { DealNotice } from "@perfectory/platform/member";
 import type { UseQueryResult } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { useSellOut } from "../me/way-out";
 import { AskingBoard } from "../sell/asking-board";
 import { Closed } from "./terms";
 
@@ -16,6 +18,20 @@ type Read = {
 
 export const areRead = (reads: readonly Read[]): boolean =>
   reads.every(({ data }) => data !== undefined);
+
+/** 물음들을 받는 동안의 판. */
+export function Opening({ of }: { readonly of: "help" | "agent" }) {
+  const t = useTranslations("deals");
+  return (
+    <AskingBoard onMap={false}>
+      <WaitingPanel
+        title={t(`${of}.title`)}
+        way={useSellOut()}
+        read={{ loading: true, failed: false, again: () => {} }}
+      />
+    </AskingBoard>
+  );
+}
 
 /** 묻기 전의 판: 읽는 동안, 읽지 못했을 때, 그리고 아직 의뢰를 받지 않을 때. */
 export function Before({

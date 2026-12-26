@@ -22,12 +22,14 @@ import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-quer
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { z } from "zod";
 import { parcelBuildingSitesQuery, parcelPlaceQuery } from "@/features/parcel";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { formatDay } from "@/lib/data/business";
 import { useChangeDeal, useNewDeal } from "@/lib/data/deals";
+import { leftIn } from "@/lib/kept";
 import { BLANK as NOTHING_SAID } from "@/lib/listings/answers";
+import { keptAnswers } from "@/lib/listings/draft";
 import { landOf } from "@/lib/listings/land";
 import type { MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
@@ -37,9 +39,11 @@ import { ROUTES } from "@/lib/routes";
 import { lotOf } from "../find/listing-card";
 import { useSellOut, useWayOut } from "../me/way-out";
 import { AddressStep } from "../sell/address-step";
+import { Resume } from "../sell/resume";
 import { Named } from "../sell/steps";
 import { useDealing } from "./dealing";
-import { Flow, NOTE_MAX, type Question, useAt } from "./flow";
+import { type DealDraft, readDeal, useDealDraft } from "./draft";
+import { Dropped, Flow, NOTE_MAX, type Question, SaidSoFar, useLeftWords } from "./flow";
 import { Firm, Money, MoneyLine, Who } from "./terms";
 
 const CATEGORY_ICONS = { factory: "factory", warehouse: "dock", land: "area" } as const;
@@ -54,18 +58,15 @@ type Give = {
   readonly which: string | null;
   readonly answers: Answers;
   readonly how: How | null;
-  readonly leave: string | undefined;
-  readonly deposit: number | undefined;
-  readonly rent: number | undefined;
+  readonly leave?: string | undefined;
+  readonly deposit?: number | undefined;
+  readonly rent?: number | undefined;
   readonly note: string;
 };
 const BLANK: Give = {
   which: null,
   answers: { ...NOTHING_SAID, deal_type: "sale" },
   how: null,
-  leave: undefined,
-  deposit: undefined,
-  rent: undefined,
   note: "",
 };
 
@@ -147,16 +148,35 @@ async function siteOf(
   };
 }
 
+const IDS = ["which", "address", "how", "price", "note"] as const;
+type Draft = DealDraft<Give, Step>;
+
+const amount = z.number().optional().catch(undefined);
+const kept = z.object({
+  which: z.string().nullable().catch(null),
+  answers: keptAnswers,
+  how: z.enum(HOWS).nullable().catch(null),
+  leave: z.string().optional().catch(undefined),
+  deposit: amount,
+  rent: amount,
+  note: z.string().catch(""),
+});
+
+/** 아직 답하지 않은 첫 물음. 그사이 없어진 매물은 다시 골라요. */
+function lacking(give: Give, mine: readonly MyListing[]): Step | undefined {
+  const { which, answers, leave } = give;
+  if (mine.some(({ listing }) => listing.listing_id === which)) return undefined;
+  if (mine.length > 0 && which !== NEW) return "which";
+  if (answers.places.length === 0) return "address";
+  const how = howOf(give);
+  return answers.category && how && (how === "plain" || leave) ? undefined : "how";
+}
+
 type Asked = { readonly give: Give; readonly set: (to: (was: Give) => Partial<Give>) => void };
 
-/** 중개를 맡길 때 묻는 것들. */
-export function Ask({
-  notice,
-  mine,
-  deal,
-  held: given,
-  editing,
-}: {
+type Asks = {
+  /** 적는 회원의 번호. */
+  readonly member: string;
   readonly notice: DealNotice;
   /** 고를 수 있는 내 매물, 또는 이 의뢰의 매물. */
   readonly mine: readonly MyListing[];
@@ -165,6 +185,74 @@ export function Ask({
   /** 맡기려고 온 매물. */
   readonly held: MyListing | undefined;
   readonly editing: boolean;
+};
+
+/** 중개를 맡길 때 묻는 것들. 새 의뢰를 적다가 창을 닫았으면 이어서 적을지 먼저 물어요. */
+export function Ask(asks: Asks): React.ReactElement {
+  const t = useTranslations("deals.agent");
+  const { member, mine, deal, held, editing } = asks;
+  const words = useLeftWords();
+  const way = useSellOut();
+  const { request } = deal ?? {};
+  const filled = request ? `${editing}:${request.request_id}:${request.version}` : undefined;
+  const name = `gongzzang:deal:sell:${member}:${filled ?? held?.listing.listing_id ?? "new"}`;
+  // 고치는 의뢰의 주소와 매물은 의뢰에 있어서, 여기서 빈 것으로 보지 않아요.
+  const read = (text: string | null) =>
+    readDeal(text, kept, IDS, (give) => (request ? undefined : lacking(give, mine)));
+  return (
+    <Resume
+      name={name}
+      find={() => {
+        const left = request ? null : leftIn(name, read);
+        if (!left) return null;
+        const { which, answers, note } = left.said;
+        // 맡기려고 온 매물은 답이 채워져 있어서, 적은 것은 할 말뿐이에요.
+        const said = held ? note || left.dropped : which || answers.places.length > 0;
+        return said ? left : null;
+      }}
+      title={t("title")}
+      way={way}
+      words={words}
+      said={(left) => <Left of={left} mine={mine} />}
+    >
+      {(left) => <Questions {...asks} name={name} read={read} left={left} />}
+    </Resume>
+  );
+}
+
+const nothing = () => {};
+
+function Left({
+  of: { said, on, dropped },
+  mine,
+}: {
+  readonly of: Draft;
+  readonly mine: readonly MyListing[];
+}) {
+  const held = mine.find(({ listing }) => listing.listing_id === said.which);
+  const [address = ""] = useAddresses(said.answers.places);
+  const asked = { give: said, set: nothing, dropped: false };
+  return (
+    <>
+      <SaidSoFar questions={useSteps(asked, mine, held, address, undefined)} on={on} />
+      {dropped && <Dropped />}
+    </>
+  );
+}
+
+function Questions({
+  notice,
+  mine,
+  deal,
+  held: given,
+  editing,
+  name,
+  read,
+  left,
+}: Asks & {
+  readonly name: string;
+  readonly read: (text: string | null) => Draft | null;
+  readonly left: Draft | undefined;
 }) {
   const t = useTranslations("deals.agent");
   const deals = useTranslations("deals");
@@ -172,16 +260,26 @@ export function Ask({
   const client = useQueryClient();
   // 채워 둔 답이 있으면 확인부터 보여요.
   const { give: start, before } = startOf(deal, given);
-  const [give, setGive] = useState(start);
-  const set: Asked["set"] = (to) => setGive((was) => ({ ...was, ...to(was) }));
-  const choosing = mine.length > 0;
-  const [at, onAt] = useAt<Step>(start === BLANK ? (choosing ? "which" : "address") : "check");
+  const first = mine.length > 0 ? "which" : "address";
+  const {
+    said: give,
+    on,
+    dropped = false,
+    set,
+    onAt,
+    forget,
+  } = useDealDraft<Give, Step>(name, {
+    read,
+    start: () =>
+      left ?? { said: start, on: { id: start === BLANK ? first : "check", fixing: false } },
+    lasts: before === undefined,
+  });
   const out = useSellOut();
   const back = useWayOut(undefined, ROUTES.me.deal(before?.request_id ?? ""));
   const way = editing && before ? back : out;
   const { places } = give.answers;
   const held = mine.find(({ listing }) => listing.listing_id === give.which);
-  const picked = useAddresses(places.map(pnuOf));
+  const picked = useAddresses(places);
   const address = before?.conditions.site?.address ?? picked[0] ?? "";
   const add = useNewDeal();
   const change = useChangeDeal();
@@ -202,9 +300,12 @@ export function Ask({
             listing_id: held?.listing.listing_id ?? null,
           });
     },
-    ({ request }) => router.push(ROUTES.me.deal(request.request_id) as Route),
+    ({ request }) => {
+      forget();
+      router.push(ROUTES.me.deal(request.request_id) as Route);
+    },
   );
-  const steps = useSteps({ give, set }, mine, held, address, before);
+  const steps = useSteps({ give, set, dropped }, mine, held, address, before);
   const { unverified, refused, submit, busy, ask, agree } = dealing;
   const doing = editing ? "Edit" : "";
   return (
@@ -212,9 +313,9 @@ export function Ask({
       title={editing ? deals("flow.editing") : t("title")}
       way={way}
       questions={steps}
-      at={at}
+      at={on}
       onAt={onAt}
-      onMap={at.id === "address"}
+      onMap={on.id === "address"}
       reset={String(places.length)}
       check={{
         title: deals(`flow.check${doing}`),
@@ -240,11 +341,9 @@ export function Ask({
   );
 }
 
-const pnuOf = ({ pnu }: { readonly pnu: string }) => pnu;
-
 /** 이 의뢰에서 물을 것들. 올린 매물이면 맡길 곳과 할 말만 물어요. */
 function useSteps(
-  asked: Asked,
+  { dropped, ...asked }: Asked & { readonly dropped: boolean },
   mine: readonly MyListing[],
   held: MyListing | undefined,
   address: string,
@@ -328,13 +427,16 @@ function useSteps(
       said: note.trim(),
       spare: true,
       body: (
-        <MultilineTextField
-          label={deals("flow.note.label")}
-          help={t("note.help")}
-          value={note}
-          maxLength={NOTE_MAX}
-          onChange={(to) => set(() => ({ note: to }))}
-        />
+        <>
+          {dropped && <Dropped />}
+          <MultilineTextField
+            label={deals("flow.note.label")}
+            help={t("note.help")}
+            value={note}
+            maxLength={NOTE_MAX}
+            onChange={(to) => set(() => ({ note: to }))}
+          />
+        </>
       ),
     },
   ];

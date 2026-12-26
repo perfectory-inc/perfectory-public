@@ -8,30 +8,16 @@ import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import { dealNoticeQuery, dealQuery } from "@/lib/data/deals";
 import { fetchNewestListing, newestListingKey } from "@/lib/listings/mutations";
-import { WaitingPanel } from "../frame/waiting-panel";
 import { useSellOut } from "../me/way-out";
-import { AskingBoard } from "../sell/asking-board";
 import { useMyListings } from "../sell/use-my-listings";
-import { areRead, Before } from "./before";
+import { areRead, Before, Opening } from "./before";
+import { memberQuery } from "./draft";
 import { isEntrustable } from "./entrustable";
 
 // 매물과 의뢰를 읽는 동안에는 물음들이 없어도 돼요.
 const Ask = dynamic(() => import("./sell-ask").then((loaded) => loaded.Ask), {
-  loading: Opening,
+  loading: () => <Opening of="agent" />,
 });
-
-function Opening() {
-  const t = useTranslations("deals.agent");
-  return (
-    <AskingBoard onMap={false}>
-      <WaitingPanel
-        title={t("title")}
-        way={useSellOut()}
-        read={{ loading: true, failed: false, again: () => {} }}
-      />
-    </AskingBoard>
-  );
-}
 
 const heldQuery = (id: string) => ({
   queryKey: newestListingKey(id),
@@ -51,6 +37,7 @@ export function Agent(): React.ReactElement {
   const given = asked.get("listing");
   const notice = useQuery(dealNoticeQuery());
   const base = useQuery({ ...dealQuery(from ?? ""), enabled: from !== null });
+  const me = useQuery(memberQuery);
   const mine = useMyListings("own", from === null);
   const { hasNextPage, isFetching, isError, fetchNextPage } = mine;
   // 고를 수 있는 매물을 모두 보여야 해서 끝까지 읽어요.
@@ -61,8 +48,8 @@ export function Agent(): React.ReactElement {
   const one = useQuery({ ...heldQuery(id ?? ""), enabled: id !== null });
 
   const more = hasNextPage && !isError;
-  const reads = [from === null ? mine : base, ...(id === null ? [] : [one])];
-  if (!notice.data || !areRead(reads) || more || (from !== null && !base.data)) {
+  const reads = [me, from === null ? mine : base, ...(id === null ? [] : [one])];
+  if (!notice.data || !me.data || !areRead(reads) || more || (from !== null && !base.data)) {
     return <Before title={t("title")} way={way} notice={notice} reads={reads} going={more} />;
   }
   const held = one.data ? [one.data] : [];
@@ -70,6 +57,7 @@ export function Agent(): React.ReactElement {
   return (
     <Ask
       key={`${from}:${given}`}
+      member={me.data.member_id}
       notice={notice.data}
       mine={from === null ? all : held}
       deal={base.data}

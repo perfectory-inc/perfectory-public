@@ -1,8 +1,9 @@
 "use client";
 
-import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { z } from "zod";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
+import { jsonOf, keep, leftIn, useKept } from "@/lib/kept";
 import { BLANK, firstLacking, STEPS, type Step, stepsOf } from "@/lib/listings/answers";
 import {
   type Answers,
@@ -41,8 +42,8 @@ const place = z.object({
 const strings = z.array(z.string()).catch([]);
 
 /** 남은 답을 칸마다 읽어요. 화면이 바뀌어 모양이 다른 칸은 버리고 맞는 칸은 살려요. */
-const kept = z.object({
-  answers: z.object({
+export const keptAnswers = z
+  .object({
     category: z.enum(CATEGORIES).nullable().catch(null),
     deal_type: z.enum(DEAL_TYPES).nullable().catch(null),
     places: z.array(place).catch([]),
@@ -58,7 +59,11 @@ const kept = z.object({
     photos: z.array(z.object({ key: z.string(), src: z.string().catch("") })).catch([]),
     description: z.string().catch(""),
     visibility: z.enum(VISIBILITIES).catch(BLANK.visibility),
-  }),
+  })
+  .transform((answers): Answers => ({ ...answers, places: answers.places as readonly Place[] }));
+
+const kept = z.object({
+  answers: keptAnswers,
   step: z.enum(STEPS).catch("kind"),
   fixing: z.boolean().catch(false),
   sent: z.object({ what: z.string(), key: z.string() }).optional().catch(undefined),
@@ -69,49 +74,29 @@ const kept = z.object({
 
 /** 남은 글을 답으로. 물음은 아직 답하지 않은 첫 물음을 넘지 않아요. */
 export function readDraft(text: string | null): Draft | null {
-  let json: unknown;
-  try {
-    json = JSON.parse(text ?? "null");
-  } catch {
-    return null;
-  }
-  const read = kept.safeParse(json);
+  const read = kept.safeParse(jsonOf(text));
   if (!read.success) return null;
-  const answers = {
-    ...read.data.answers,
-    places: read.data.answers.places as readonly Place[],
-  };
+  const { answers } = read.data;
   const steps = stepsOf(answers);
   const lacking = firstLacking(answers);
   const at = steps.indexOf(read.data.step);
   const furthest = lacking ? steps.indexOf(lacking) : steps.length - 1;
   const step = steps[at < 0 ? furthest : Math.min(at, furthest)] ?? "kind";
-  return { ...read.data, answers, step };
+  return { ...read.data, step };
 }
 
-/** 창을 닫은 뒤에 적던 답이 이 브라우저에 남는 동안. */
-const LEFT_MS = 7 * 24 * 60 * 60 * 1000;
+/** 적다가 창을 닫은 답. 아무것도 답하지 않았으면 없어요. */
+export const leftDraft = (name: string): Draft | null =>
+  leftIn(name, (text) => {
+    const draft = readDraft(text);
+    return draft?.answers.category ? draft : null;
+  });
 
-/** 적다가 창을 닫은 답. 오래됐거나 아무것도 답하지 않았으면 없어요. */
-export function leftDraft(name: string): Draft | null {
-  const draft = readDraft(localStorage.getItem(name));
-  return draft?.answers.category && Date.now() - (draft.at ?? 0) < LEFT_MS ? draft : null;
-}
-
-function keep(name: string, draft: Draft, storage = sessionStorage): void {
-  try {
-    storage.setItem(name, JSON.stringify(draft));
-  } catch {
-    // 사진의 작은 그림이 많아 넘치면 그림 없이 남겨요: 올린 사진은 저장소에 있어요.
-    const photos = draft.answers.photos.map(({ key }) => ({ key, src: "" }));
-    try {
-      const without = { ...draft, answers: { ...draft.answers, photos } };
-      storage.setItem(name, JSON.stringify(without));
-    } catch {
-      storage.removeItem(name);
-    }
-  }
-}
+/** 사진의 작은 그림이 많아 넘치면 그림 없이 남겨요: 올린 사진은 저장소에 있어요. */
+const noPictures = (draft: Draft): Draft => ({
+  ...draft,
+  answers: { ...draft.answers, photos: draft.answers.photos.map(({ key }) => ({ key, src: "" })) },
+});
 
 /** `name` 으로 이 창에 남는 답. 처음이면 `start` 예요. `lasts` 면 창을 닫아도 남아요(`leftDraft`). */
 export function useDraft(
@@ -125,24 +110,17 @@ export function useDraft(
   /** 적던 것을 두고 화면을 새로 고쳐요. */
   readonly renew: () => void;
 } {
-  const [draft, setDraft] = useState(() => readDraft(sessionStorage.getItem(name)) ?? start());
-  // 보낸 뒤에 늦게 그려져도 다시 남기지 않아요: 다음 매물에 이 답이 나와요.
-  const gone = useRef(false);
-  useEffect(() => {
-    if (gone.current) return;
-    keep(name, draft);
-    if (lasts) keep(name, { ...draft, at: Date.now() }, localStorage);
-  }, [name, draft, lasts]);
+  const {
+    value: draft,
+    setValue: setDraft,
+    forget,
+  } = useKept(name, { read: readDraft, start, lasts, lighter: noPictures });
   return {
     draft,
     setDraft,
-    forget: () => {
-      gone.current = true;
-      sessionStorage.removeItem(name);
-      localStorage.removeItem(name);
-    },
+    forget,
     renew: () => {
-      keep(name, { ...draft, renewed: true });
+      keep(name, { ...draft, renewed: true }, noPictures);
       window.location.reload();
     },
   };
