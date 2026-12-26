@@ -359,6 +359,24 @@ describe("what factories near a complex sold for", () => {
     expect(screen.queryByText("이 단지 안에서 신고된 공장이나 창고 거래가 없어요")).toBeNull();
   });
 
+  it("says the price is of units where only those are known inside", async () => {
+    const years = [2097, 2098, 2099].map((year) => ({
+      year,
+      deal_count: 40,
+      land_price: { deal_count: 0 },
+      building_price: { deal_count: 40, median_10k_krw_per_m2: 300 },
+    }));
+    const unit = { ...deal("2099-03-02"), land_area_m2: null, building_type: "집합" };
+    answer({ ...both, inside: { ...inside, years, deals: [unit] } });
+    show(complexInfo());
+    expect(
+      await screen.findByText("모두 호실 거래예요. 공장 한 채를 통째로 판 값과는 달라요."),
+    ).toBeVisible();
+    expect(screen.getByText("호실")).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: "동 전체" }));
+    expect(screen.queryByText(/호실/)).toBeNull();
+  });
+
   it("does not say an undrawn part is left out where the complex's own boundary may hold it", async () => {
     answer({ ...both, inside: { ...inside, undrawn_complex_ids: ["part-3"] } });
     show(complexInfo({ part_complex_ids: ["part-2", "part-3"] }));

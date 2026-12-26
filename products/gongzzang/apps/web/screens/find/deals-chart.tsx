@@ -26,6 +26,7 @@ import {
   perM2,
   placeOf,
   pricesOf,
+  unitsOf,
   type YearPrice,
   yearOf,
 } from "@/lib/deals/per-area";
@@ -253,6 +254,8 @@ function Drawn({
   const { from, to, long, seen } = within(all, period);
   const { line, dots, official, counts } = seen;
   const end = line.at(-1);
+  // 호실만의 값이 공장 한 채의 값으로 읽히지 않게.
+  const units = kind === "factory" && basis === "building" ? unitsOf(town) : undefined;
   const said = picked || !whole ? readout(t, picked, seen) : whole;
   const turn = <Value,>(set: (value: Value) => void) => {
     return (value: Value) => {
@@ -270,7 +273,13 @@ function Drawn({
         onPeriod={turn(setPeriod)}
       />
       <Means of={kind === "land" ? "soil" : basis} basis={basis} official={official.length > 1} />
-      {said && <Readout basis={basis} said={said} note={kind === "commercial" && t("floors")} />}
+      {said && (
+        <Readout
+          basis={basis}
+          said={said}
+          note={units ? t("units", { units }) : kind === "commercial" && t("floors")}
+        />
+      )}
       {table ? (
         <YearTable from={from} to={to} {...seen} />
       ) : (

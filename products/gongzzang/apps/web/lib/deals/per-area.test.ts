@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { against, countsOf, pricesOf, townsOf } from "./per-area";
+import { against, countsOf, pricesOf, townsOf, unitsOf } from "./per-area";
 
 const year = (year: number, land: number, median: number | null = 100) => ({
   year,
@@ -24,6 +24,13 @@ describe("the price of an area", () => {
     ]);
     expect(pricesOf(town, "building")).toHaveLength(2);
     expect(countsOf({ years: [year(2097, 0)] }, "land")).toEqual([]);
+  });
+
+  it("says when the deals are units, and not when half of them or more are whole buildings", () => {
+    expect(unitsOf({ years: [year(2097, 0), year(2098, 0)] })).toBe("all");
+    expect(unitsOf({ years: [year(2097, 4), year(2098, 10)] })).toBe("most");
+    expect(unitsOf({ years: [year(2097, 11)] })).toBeUndefined();
+    expect(unitsOf({ years: [] })).toBeUndefined();
   });
 
   it("compares neither land nor a shop: a road or a floor makes them several times apart", () => {
