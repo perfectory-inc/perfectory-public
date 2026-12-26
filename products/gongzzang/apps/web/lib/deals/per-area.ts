@@ -49,20 +49,24 @@ export type Place = "inside" | "town";
 export const placeOf = ({ inside }: Pick<TownDeals, "inside">): Place =>
   inside ? "inside" : "town";
 
-const priceIn = (year: Town["years"][number], basis: Basis) =>
-  basis === "land" ? year.whole_price : year.unit_price;
+/** 무엇의 값인지. `whole` 은 통째로 판 것을 땅이 아니라 건물 넓이로 나눈 것이다. */
+const PRICES = {
+  land: "whole_price",
+  building: "unit_price",
+  whole: "whole_price_by_building",
+} as const;
 
 /** 해마다의 가운데 값. 값을 낼 만큼 거래가 없던 해는 빠진다. */
-export const pricesOf = ({ years }: Town, basis: Basis): YearPrice[] =>
+export const pricesOf = ({ years }: Town, of: keyof typeof PRICES): YearPrice[] =>
   years.flatMap((year) => {
-    const value = priceIn(year, basis).median_10k_krw_per_m2;
+    const value = year[PRICES[of]].median_10k_krw_per_m2;
     return value == null ? [] : [{ at: year.year, value }];
   });
 
 /** 해마다 값을 낼 수 있는 거래의 수. 없던 해는 빠진다. */
 export const countsOf = ({ years }: Town, basis: Basis): { at: number; value: number }[] =>
   years
-    .map((year) => ({ at: year.year, value: priceIn(year, basis).deal_count }))
+    .map((year) => ({ at: year.year, value: year[PRICES[basis]].deal_count }))
     .filter(({ value }) => value > 0);
 
 type Priced = {
@@ -70,6 +74,8 @@ type Priced = {
   readonly basis?: Basis;
   /** 1㎡당 만원. 그 넓이를 모르면 없다. */
   readonly value?: number;
+  /** 땅과 건물을 통째로 판 값을 건물 넓이로 나눈 것. 견주는 값은 늘 `value` 다. */
+  readonly byBuilding?: number;
 };
 
 /**
@@ -83,10 +89,12 @@ export function pricedOf(deal: Sold, kind: DealKind): Priced {
     return { sold: share ? "share" : "unknown" };
   const unit = type === "집합";
   const area = unit ? deal.building_area_m2 : deal.land_area_m2;
+  const whole = !unit && kind !== "land" && deal.building_area_m2;
   return {
     sold: share ? "share" : unit ? "unit" : "whole",
     basis: unit ? "building" : "land",
     ...(amount && area && { value: amount / area }),
+    ...(amount && whole && { byBuilding: amount / whole }),
   };
 }
 
@@ -95,6 +103,9 @@ export const yearOf = ({ deal_date }: Sold): number => Number(deal_date?.slice(0
 /** 가운데 값보다 몇 % 높은지. 낮으면 음수. */
 export const percentOver = (value: number, middle: number): number =>
   Math.round((value / middle - 1) * 100);
+
+type Against = Required<Pick<Priced, "basis" | "value">> &
+  Pick<Priced, "byBuilding"> & { readonly percent?: number };
 
 /**
  * 거래 하나의 넓이 값과, 통째로 판 공장이나 창고면 그해 동의 가운데 값보다 몇 % 높은지. 토지와 상가는 견주지 않는다: 길에 닿았는지나
@@ -105,11 +116,12 @@ export function against(
   deal: Sold,
   kind: DealKind,
   town: Pick<TownDeals, "years"> | undefined,
-): { readonly basis: Basis; readonly value: number; readonly percent?: number } | undefined {
-  const { sold, basis, value } = pricedOf(deal, kind);
+): Against | undefined {
+  const { sold, basis, value, byBuilding } = pricedOf(deal, kind);
   if (!basis || value === undefined) return undefined;
+  const priced = { basis, value, ...(byBuilding && { byBuilding }) };
   const tall = (deal.building_area_m2 ?? 0) > TALL * (deal.land_area_m2 ?? 0);
-  if (!town || kind !== "factory" || sold !== "whole" || tall) return { basis, value };
+  if (!town || kind !== "factory" || sold !== "whole" || tall) return priced;
   const middle = pricesOf(town, basis).find(({ at }) => at === yearOf(deal));
-  return { basis, value, ...(middle && { percent: percentOver(value, middle.value) }) };
+  return { ...priced, ...(middle && { percent: percentOver(value, middle.value) }) };
 }

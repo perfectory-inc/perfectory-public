@@ -13,6 +13,7 @@ const WORDS: DealWords = {
   kind: (kind) => ({ factory: "공장", land: "토지", commercial: "상가" })[kind],
   sold: (sold) => ({ whole: "", unit: "호실", share: "지분", unknown: "모름" })[sold],
   count: (count) => `${count}건`,
+  zone: (zone) => (zone === "planned_management" ? "계획관리" : zone),
   perArea: "3.3㎡당",
   lastYear: "최근 1년",
   guessed: "추정",
@@ -126,9 +127,13 @@ describe("the prices of regions", () => {
     });
   });
 
-  it("says how many of land alone, whose price is of every zoning at once", () => {
-    const [spot] = regionSpots([answer("land", [region("99999005", 14)])], WORDS);
-    expect(spot?.tag()).toEqual({ what: "가상동", value: "14건", below: "최근 1년", age: 0 });
+  it("says the price of land with the one zoning it is of, and counts its deals alone", () => {
+    const zoned = { whole_price: price(14, 300), zone: "planned_management" };
+    const [spot] = regionSpots([answer("land", [region("99999005", 40, zoned)])], WORDS);
+    expect(spot?.tag()).toMatchObject({ what: "가상동", below: "계획관리 3.3㎡당 · 14건" });
+    // Without its zoning a price of land says nothing.
+    const [plain] = regionSpots([answer("land", [region("99999005", 40)])], WORDS);
+    expect(plain?.tag()).toEqual({ what: "가상동", value: "40건", below: "최근 1년", age: 0 });
   });
 
   it("leaves out one it cannot place on the map", () => {

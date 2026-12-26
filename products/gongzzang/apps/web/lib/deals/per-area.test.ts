@@ -34,6 +34,7 @@ describe("the price of an area", () => {
       { at: 2098, value: 10 },
     ]);
     expect(pricesOf(town, "building")).toHaveLength(2);
+    expect(pricesOf(town, "whole")).toHaveLength(2);
     expect(countsOf({ years: [year(2097, 0)] }, "land")).toEqual([]);
   });
 
@@ -46,17 +47,19 @@ describe("the price of an area", () => {
   });
 
   it("compares neither land nor a shop: a road or a floor makes them several times apart", () => {
-    for (const kind of ["land", "commercial"] as const)
-      expect(against(sold(12_000, 100, 80), kind, town)).toEqual({
-        basis: "land",
-        value: 120,
-      });
+    const over = { basis: "land", value: 120 };
+    expect(against(sold(12_000, 100, 80), "land", town)).toEqual(over);
+    expect(against(sold(12_000, 100, 80), "commercial", town)).toEqual({
+      ...over,
+      byBuilding: 150,
+    });
   });
 
   it("compares a deal by its land, and a unit without land with nothing", () => {
     expect(against(sold(12_000, 100, 80), "factory", town)).toEqual({
       basis: "land",
       value: 120,
+      byBuilding: 150,
       percent: 20,
     });
     expect(against(sold(15_000, null, 100), "factory", town)).toEqual({
@@ -67,17 +70,13 @@ describe("the price of an area", () => {
 
   it("compares no share, which no middle counts", () => {
     const share = { ...sold(12_000, 100, 80), share_dealing_type: "지분" };
-    expect(against(share, "factory", town)).toEqual({ basis: "land", value: 120 });
+    expect(against(share, "factory", town)).not.toHaveProperty("percent");
   });
 
   it("claims nothing of a building far larger than its land, nor in a year of a few deals", () => {
-    expect(against(sold(22_000, 100, 310), "factory", town)).toEqual({ basis: "land", value: 220 });
-    expect(against({ ...sold(12_000, 100, 80), deal_date: "2097-03-02" }, "factory", town)).toEqual(
-      {
-        basis: "land",
-        value: 120,
-      },
-    );
+    const early = { ...sold(12_000, 100, 80), deal_date: "2097-03-02" };
+    for (const deal of [sold(22_000, 100, 310), early])
+      expect(against(deal, "factory", town)).not.toHaveProperty("percent");
     expect(against(sold(12_000, null, 0), "factory", town)).toBeUndefined();
   });
 
