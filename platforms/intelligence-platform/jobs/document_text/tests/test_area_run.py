@@ -20,7 +20,7 @@ ENLARGED = [["구분", "기정", "변경"], ["합계", "1,000", "1,100"], ["산�
 
 
 class AreaRunTest(unittest.TestCase):
-    def said(self, *grids, notices=(9, 8, 7, 6), texts=(), listing=area_run.invited_industry_facts, zones=()) -> dict:
+    def said(self, *grids, notices=(9, 8, 7, 6), texts=(), listing=area_run.industry_list.industries, zones=()) -> dict:
         """What a complex of 1,000 m2 becomes when its notices, newest first, hold these grids
         and these page texts (an error for one that cannot be read); `zones` are the grids of the pages that speak of
         the 관리기본계획."""
@@ -48,7 +48,7 @@ class AreaRunTest(unittest.TestCase):
                 unittest.mock.patch.object(area_run, "page_tables", pages),
                 unittest.mock.patch.object(area_run, "pdf_page_texts", lambda _pdf, _only: [""]),
                 unittest.mock.patch.object(area_run, "pdf_page_words", side_effect=[text if isinstance(text, Exception) else [text] for text in words]),
-                unittest.mock.patch.object(area_run, "invited_industry_facts", listing),
+                unittest.mock.patch.object(area_run.industry_list, "industries", listing),
                 unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=lambda *_, **__: source.open("rb")),
                 unittest.mock.patch.object(area_run, "signal"),
             ):

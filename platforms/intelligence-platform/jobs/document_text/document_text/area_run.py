@@ -6,7 +6,7 @@ the 유치업종 of the first of those documents that lists any.
 A plan line is one complex: its code, its official area and its attachments, newest notice first,
 each with the address its bytes are fetched from. An output line is one complex: `read` with the
 table and where it stands, `unread` with what its documents were, or `unreachable` when one of them
-did not download, which says nothing of the complex. Its `industries` are read by the rule of facts.py
+did not download, which says nothing of the complex. Its `industries` are read by industry_list.py
 from its lines, before the table is searched, so neither takes the other with it; no
 document is opened for them alone, and `older_unopened` says that one was left. A complex already in the
 output is not read again, so a stopped run goes on where it was.
@@ -36,10 +36,10 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict
 from pathlib import Path
 
+from . import industry_list
 from .area_table import LAND_USE, ZONES, ZONES_TITLE, AreaTable, Grid, compact, page_grids, says_the_whole, standing_tables, upright, whole_complex
 from .extract import convert_to_pdf, pdf_page_texts, pdf_page_words, visible_chars
-from .facts import invited_industry_facts, load_ksic
-from .pages import assemble
+from .facts import load_ksic
 
 DOCUMENT_SECONDS = 240
 # A page of a drawing holds tens of thousands of lines and no table worth their search.
@@ -54,6 +54,8 @@ PLAN = {LAND_USE: "land_use_plan", ZONES: "management_plan"}
 TITLE = re.compile(r"토지이용계획(?:및용도별구[역획])?|" + ZONES_TITLE.pattern)
 # The pages whose lines are read for the 유치업종, each with the page after it.
 INDUSTRIES = re.compile(r"업종|표준산업분류|제조업")
+# A document that prints a list, read or not: an older one says what it replaced.
+LISTS = ("read", "not_whole", "disagree", "range", "named_elsewhere", "without_codes")
 KSIC = load_ksic()
 
 
@@ -99,17 +101,21 @@ def industry_texts(pdf: Path, words: list[str]) -> list[str]:
 
 
 def read_industries(texts: list[str]) -> dict:
-    """The 유치업종 one document lists, each with its page and words; `scan` or `not_stated` for none."""
+    """The 유치업종 one document lists, each with its page and words, or why none (`industry_list.py`; `scan`)."""
     try:
-        seen: set[str] = set()
-        facts = [fact for page in assemble([("text_layer", text) for text in texts]) for fact in invited_industry_facts(page, KSIC, seen)]
+        outcome, listed = industry_list.industries(texts, KSIC)
     except TooSlow:
         raise
     except Exception as error:  # the table is still searched
         return {"outcome": "failed", "error": type(error).__name__}
-    if facts:
-        return {"outcome": "read", "facts": [{"value": fact.value, "page_number": fact.page_number, "quote": fact.quote, "check": fact.check} for fact in facts]}
-    return {"outcome": "scan" if mostly_pictures(texts) else "not_stated"}
+    if outcome == "read":
+        facts = []
+        for each in listed:
+            section, official = KSIC[each.division]
+            value = {"ksic_division": each.division, "ksic_section": section, "name_as_written": each.name or official, "ksic_name": official}
+            facts.append({"value": value, "page_number": each.page, "quote": each.quote, "check": "ksic_name"})
+        return {"outcome": "read", "facts": facts}
+    return {"outcome": "scan" if outcome == "not_stated" and mostly_pictures(texts) else outcome}
 
 
 def mostly_pictures(texts: list[str]) -> bool:
@@ -144,7 +150,12 @@ def read_table(pdf: Path, texts: list[str], official: float, rows: re.Pattern[st
         if whole and abs(total - official) <= official * NEARLY:
             page, table = whole
             listed = [asdict(row) for row in table.rows]
-            stands = {"plan": plan_of(texts[:page], table, rows), "page_number": page, "total_m2": table.total, "replaced_m2": table.replaced}
+            # The titles in the order they stand over the table, which the file's own order is not. A bold one may be
+            # printed twice over, each letter doubled in its line.
+            titled = {number for number, text in enumerate(texts[:page], start=1) if TITLE.search(compact(text))}
+            lined = zip(pdf_page_texts(pdf, titled | {page}), texts[:page], strict=False)
+            lines = [line if TITLE.search(compact(line)) else text for line, text in lined]
+            stands = {"plan": plan_of(lines, table, rows), "page_number": page, "total_m2": table.total, "replaced_m2": table.replaced}
             return {"outcome": outcome, **stands, "rows": listed}
     if printed:
         return {"outcome": "newer_plan_unread"}
@@ -175,7 +186,7 @@ def read_complex(plan: dict) -> dict:
     industries = {"outcome": "not_stated"}  # the first document's that lists any, else the first other reason
 
     def said(table: dict, opened: int) -> dict:
-        unopened = industries["outcome"] != "read" and opened < len(plan["attachments"])
+        unopened = industries["outcome"] not in LISTS and opened < len(plan["attachments"])
         return {**line, **table, "industries": {"outcome": "older_unopened"} if unopened else industries}
 
     signal.signal(signal.SIGALRM, _expired)
@@ -208,7 +219,7 @@ def read_complex(plan: dict) -> dict:
             finally:
                 signal.alarm(0)
         listed = listed or {"outcome": found["outcome"]}  # its text was not read
-        if industries["outcome"] == "not_stated" or (listed["outcome"] == "read" and industries["outcome"] != "read"):
+        if industries["outcome"] == "not_stated" or (listed["outcome"] in LISTS and industries["outcome"] not in LISTS):
             industries = listed
         if found["outcome"] == "read":
             return said({**note, **found, "before": seen}, opened + 1)
@@ -231,6 +242,7 @@ def main(argv: list[str] | None = None) -> int:
         done = {json.loads(line)["official_complex_code"] for line in args.out.read_text(encoding="utf-8").splitlines()}
     plans = [json.loads(line) for line in args.plan.read_text(encoding="utf-8").splitlines()]
     plans = [plan for plan in plans if plan["official_complex_code"] not in done]
+    plans.sort(key=lambda plan: -len(plan["attachments"]))  # one with many, begun last, keeps the other cores waiting
     counts: Counter = Counter()
     with ProcessPoolExecutor(args.jobs, max_tasks_per_child=20) as pool, args.out.open("a", encoding="utf-8") as out:
         for finished in as_completed([pool.submit(read_complex, plan) for plan in plans]):
