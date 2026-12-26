@@ -1535,7 +1535,7 @@
         "read_prefixes": []
       },
       "deals_sync": {
-        "$comment": "the deals' files of the data API (config/search-index.contract.json deals_by_year): the publisher's sync-deals writes the standing land, commercial and factory deals of every 시도 into a DuckDB file for each kind and contract year in the work store (data_api.copy_prefix, scope all), the years whose rows of silver.real_transaction moved alone, and a running data API task takes them by itself (foundation-data-api copy.rs). medium: the largest year, about a million land deals, is ranked in memory; computed, not measured: change it from its first run.",
+        "$comment": "the deals' files of the data API (config/search-index.contract.json deals_by_year): the publisher's sync-deals writes the standing land, commercial and factory deals of every 시도 into a DuckDB file for each kind and contract year in the work store (data_api.copy_prefix, scope all), the years whose rows of silver.real_transaction moved alone, and a running data API task takes them by itself (foundation-data-api copy.rs). One more file, placed, holds the deals the documents of the parcels inside an industrial complex list, written when their inputs moved. medium: the largest year, about a million land deals, is ranked in memory; computed, not measured: change it from its first run.",
         "role": "deals-sync",
         "command": "sync-deals",
         "size": "medium",
