@@ -2828,6 +2828,10 @@ export interface components {
              */
             version: number;
         };
+        /** @description 의뢰를 지금 받는가. */
+        DealNoticeNow: {
+            notice: null | components["schemas"]["DealNotice"];
+        };
         /**
          * @description 무엇을 하려고 하는 의뢰인가. 앞의 넷은 사는 의뢰, 뒤의 둘은 파는 의뢰다.
          * @enum {string}
@@ -5062,21 +5066,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 지금 요율과 중개법인. */
+            /** @description 지금 요율과 중개법인. 아직 의뢰를 받지 않으면 null. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DealNotice"];
+                    "application/json": components["schemas"]["DealNoticeNow"];
                 };
-            };
-            /** @description 아직 의뢰를 받지 않는다(`deals_unready`): 요율, 중개법인, 정보를 넘기는 약관 가운데 정해지지 않은 것이 있거나, 약관의 받는 자에 그 중개법인이 없다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {
@@ -5432,15 +5429,15 @@ export interface operations {
                     "application/json": components["schemas"]["BrokerageContact"];
                 };
             };
-            /** @description 영업 중인 사업자에 소속되지 않았다. */
-            422: {
+            /** @description 아직 의뢰를 받는 중개법인이 없다(`deals_unready`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 아직 의뢰를 받는 중개법인이 없다(`deals_unready`). */
-            503: {
+            /** @description 영업 중인 사업자에 소속되지 않았다. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6775,7 +6772,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 파는 의뢰인데 아직 공개되지 않은 매물이거나(`not_published`), 같은 사업자의 다른 분이 이미 맡겼다(`already_entrusted`). 요율이나 문구가 바뀌었거나(`notice_changed`: `GET /v1/deal-notice` 를 다시 읽어 보인다), 나의 매물이거나(`own_listing`), 파는 매물이 아니다(`not_offered`). */
+            /** @description 파는 의뢰인데 아직 공개되지 않은 매물이거나(`not_published`), 같은 사업자의 다른 분이 이미 맡겼다(`already_entrusted`). 요율이나 문구가 바뀌었거나(`notice_changed`: `GET /v1/deal-notice` 를 다시 읽어 보인다), 나의 매물이거나(`own_listing`), 파는 매물이 아니다(`not_offered`). 아직 의뢰를 받지 않는다(`deals_unready`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6784,13 +6781,6 @@ export interface operations {
             };
             /** @description 조건이 맞지 않거나, 파는 의뢰에 `listing_id` 와 `conditions.site` 가운데 하나가 아니거나, 직거래가 아닌 매물의 중개를 맡겼다. */
             422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 아직 의뢰를 받지 않는다(`deals_unready`). */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6959,15 +6949,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 끝난 의뢰거나(`request_ended`), 요율이나 중개법인이 또 바뀌었다(`notice_changed`). `GET /v1/deal-notice` 를 다시 읽어 보인다. */
+            /** @description 끝난 의뢰거나(`request_ended`), 요율이나 중개법인이 또 바뀌었다(`notice_changed`). `GET /v1/deal-notice` 를 다시 읽어 보인다. 아직 의뢰를 받지 않는다(`deals_unready`). */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 아직 의뢰를 받지 않는다(`deals_unready`). */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7023,7 +7006,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이거나(`not_offered`), 중개를 맡기는데 파는 분이 직접 연락만 받거나(`direct_only`) 요율이나 문구가 바뀌었다(`notice_changed`). */
+            /** @description 끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이거나(`not_offered`), 중개를 맡기는데 파는 분이 직접 연락만 받거나(`direct_only`) 요율이나 문구가 바뀌었거나(`notice_changed`) 아직 의뢰를 받지 않는다(`deals_unready`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7032,13 +7015,6 @@ export interface operations {
             };
             /** @description 직거래 매물에는 보러 가겠다고 답할 수 없고, 직거래 매물의 중개만 맡길 수 있다. 중개를 맡기면서 `notice_version` 이 없다. `direct` 를 보냈다. */
             422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 중개를 맡기는데 아직 의뢰를 받지 않는다(`deals_unready`). */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
