@@ -142,6 +142,21 @@ class AreaRunTest(unittest.TestCase):
             with self.subTest(why=why):
                 self.assertEqual(self.said(*grids, texts=texts)["industries"]["outcome"], why)
 
+    def test_the_seconds_a_download_took_are_told_apart_and_stay_out_of_the_line(self) -> None:
+        plan = {"official_complex_code": "999990", "official_area_m2": 1.0,
+                "attachments": [{"sha256": "a", "media_format": "pdf", "notice_sequence": 1, "url": "x"}]}
+        for _ in range(2):  # the second complex of a process counts its own
+            clock = iter([0.0, 1.0, 8.0, 10.0])
+            with (
+                unittest.mock.patch.object(area_run, "download", side_effect=area_run.Unreachable("HTTP 404")),
+                unittest.mock.patch.object(area_run.time, "monotonic", lambda clock=clock: next(clock)),
+                unittest.mock.patch.object(area_run, "signal"),
+            ):
+                line, seconds = area_run.read_clocked(plan)
+            self.assertEqual(seconds, {"complex": 10.0, "download": 7.0})
+            self.assertEqual(line["outcome"], "unreachable")
+            self.assertNotIn("seconds", line)
+
     def unreachable(self, error: OSError) -> tuple[dict, int]:
         """The line of a complex whose notice's download ends with `error`, and how often it was asked."""
         plan = {"official_complex_code": "999990", "official_area_m2": 1.0,
