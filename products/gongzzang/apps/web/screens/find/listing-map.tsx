@@ -20,7 +20,7 @@ type Props = {
   readonly children?: ReactNode;
 };
 
-/** 지도와 그 위의 것들. 못 그린 지도는 「다시 불러오기」로 새 자리에 새로 그려요. */
+/** 지도와 그 위의 것들. 못 그린 지도는 「다시 불러오기」로, 그림을 잃은 지도는 저절로 새 자리에 새로 그려요. */
 export default function ListingMap(props: Props): React.ReactElement {
   const [attempt, setAttempt] = useState(0);
   return <OneMap key={attempt} {...props} again={() => setAttempt(attempt + 1)} />;
@@ -42,6 +42,7 @@ function OneMap({
     find: useFind(),
     addressed: first,
     marked: opened ?? picked ?? undefined,
+    again,
     onListing: (id) => {
       const own = useMapStore.getState().kept?.onListing;
       if (own) own(id);
