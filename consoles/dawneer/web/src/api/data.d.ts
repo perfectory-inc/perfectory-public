@@ -360,6 +360,12 @@ export interface components {
          *     asked for is none, now or before. `regions` and no `years`: no deal was reported there.
          */
         DealsResponse: {
+            /**
+             * @description The day of the newest contract of this kind held, anywhere in the country: how far the figures go. A deal is
+             *     reported up to 30 days after its contract, so the last days are not whole. None with no `regions`,
+             *     or when it is over a year old.
+             */
+            as_of?: string | null;
             /** @description The deals of the year asked for, at most 1,000, or the newest 20: the newest first. */
             deals: components["schemas"]["Deal"][];
             inside?: null | components["schemas"]["InsideDeals"];
