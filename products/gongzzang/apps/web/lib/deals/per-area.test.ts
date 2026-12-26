@@ -12,9 +12,6 @@ const year = (year: number, land: number, median: number | null = 100) => {
     whole_price: overLand,
     whole_price_by_building: overBuilding,
     unit_price: overBuilding,
-    // Whole buildings and units together: not read.
-    land_price: { ...overLand, deal_count: 99 },
-    building_price: { ...overBuilding, deal_count: 99 },
   };
 };
 const town = { years: [year(2097, 4, null), year(2098, 10)] };
