@@ -1,3 +1,4 @@
+import type { Fault } from "@/lib/fault-line";
 import {
   COMPLEX_CLICK_YIELDS_TO_LAYER_IDS,
   COMPLEX_CLICK_YIELDS_TO_UNITS,
@@ -139,7 +140,16 @@ async function waitForMapbox(naverMap: naver.maps.Map): Promise<MapboxGLLike> {
     if (mb && typeof mb.addSource === "function") return mb;
     await new Promise((r) => setTimeout(r, MAPBOX_POLL_INTERVAL_MS));
   }
-  throw new Error(`mapbox-gl instance polling timeout (${MAPBOX_POLL_TIMEOUT_MS / 1000}s)`);
+  throw new LayersMissing(`mapbox-gl instance polling timeout (${MAPBOX_POLL_TIMEOUT_MS / 1000}s)`);
+}
+
+/** The map stands, but there is nothing to draw our layers on. */
+class LayersMissing extends Error {}
+
+/** What to report of a map that failed. On a weak graphics device the map itself falls back to pictures, no canvas. */
+export function faultOf(error: unknown, container: HTMLElement | null): Fault {
+  if (!(error instanceof LayersMissing)) return "map_failed";
+  return container?.querySelector("canvas") ? "map_layers_missing" : "map_raster_fallback";
 }
 
 async function waitForMapboxStyle(mb: MapboxGLLike, isCancelled: () => boolean): Promise<void> {

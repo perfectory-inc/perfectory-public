@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { reportFault } from "@/lib/faults";
 import { type Find, type Spot, ZOOMS } from "@/lib/listings/address";
 import { fetchListing, listingPanelKey, listingTilesUrl } from "@/lib/listings/platform";
 import { changeFind } from "@/lib/listings/use-find";
@@ -10,6 +11,7 @@ import { dotsOf } from "@/lib/map/dots-of";
 import { foundationVectorUnitLayerIds, markOpened } from "@/lib/map/foundation-vector-fill-layers";
 import { LISTING_FONT, type TagWords, tagLetters } from "@/lib/map/listing-images";
 import {
+  faultOf,
   type MapboxGLLike,
   rebuildWhenLost,
   setupMapboxRuntime,
@@ -240,7 +242,10 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
     const cleanups: Array<() => void> = [];
     const fail = (error: unknown) => {
       if (cancelled) return;
+      // One failure, one report: what still waits for this map must not fail after it.
+      cancelled = true;
       console.warn("[ListingMap] the map could not be built", error);
+      reportFault(faultOf(error, container.current), error);
       // Without a map the list is everywhere's, and a refused one, still there, no longer narrows it.
       for (const clean of cleanups.splice(0)) clean();
       useMapStore.setState({ box: null, complexes: null });
