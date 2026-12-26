@@ -5,6 +5,7 @@ import { formatPriceKrw } from "@perfectory/korean";
 import { AmountField, Checkbox, MultilineTextField, RadioCards, Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { wordOf } from "@/lib/i18n/word-of";
 import { lacksOf } from "@/lib/listings/answers";
 import {
   type Answers,
@@ -93,8 +94,8 @@ export function ScopeStep({ answers, change }: Asked): React.ReactElement {
       onChange={(to) => change((now) => ofScope(now, to))}
       items={SCOPES[deal].map((value) => ({
         value,
-        label: t(`scope.${deal}.${value}`),
-        ...(value !== "all" && { note: t(`scope.${deal}.${value}Note`) }),
+        label: wordOf(t, `scope.${deal}.${value}`) ?? value,
+        note: wordOf(t, `scope.${deal}.${value}Note`),
       }))}
       {...((scope === null || scope === "unsaid") && { check: t("lacks.scope") })}
     />

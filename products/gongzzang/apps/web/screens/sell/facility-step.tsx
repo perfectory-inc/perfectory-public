@@ -12,13 +12,14 @@ import {
   TextButton,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useMessages, useTranslations } from "next-intl";
 import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
 import { useAddresses } from "@/lib/api/use-addresses";
 import {
   FIELDS,
   FIRST_FIELDS,
   type FieldKind,
+  type FieldName,
   facilitiesOf,
   type Options,
   withFacilities,
@@ -182,10 +183,10 @@ function useSpaceLines(place: Place, onChange: (spaces: Space[]) => void): Line[
 function Fields({ kind, options, write }: Line) {
   const t = useTranslations("sell.facility");
   const words = useTranslations("listings");
-  const asked = Object.entries(FIELDS[kind]).filter(
+  const asked = (Object.entries(FIELDS[kind]) as [FieldName, FieldKind][]).filter(
     ([name, how]) => how !== "kept" && (how !== "held" || options[name] === true),
   );
-  const labelOf = (name: string) => unitOf(words(`fields.${name}`)).name;
+  const labelOf = (name: FieldName) => unitOf(words(`fields.${name}`)).name;
   const fields = (some: typeof asked) => (
     <Stack gap="12">
       {some.map(([name, how]) => (
@@ -231,13 +232,14 @@ function Field({
   value,
   onChange,
 }: {
-  readonly name: string;
+  readonly name: FieldName;
   readonly how: FieldKind;
   readonly value: unknown;
   readonly onChange: (value: unknown) => void;
 }) {
   const t = useTranslations("sell.facility");
   const words = useTranslations("listings");
+  const { values } = useMessages().listings;
   const label = words(`fields.${name}`);
   if (how === "yes" || how === "held") {
     return <Checkbox label={label} checked={value === true} onChange={onChange} />;
@@ -258,7 +260,7 @@ function Field({
   if (how === "cranes") {
     return <Cranes name={label} cranes={(value ?? []) as Crane[]} onChange={onChange} />;
   }
-  const options = Object.entries(words.raw(`values.${name}`) as Record<string, string>).map(
+  const options = Object.entries(values[name as FieldName & keyof typeof values]).map(
     ([key, word]) => ({ value: key, label: word }),
   );
   return (

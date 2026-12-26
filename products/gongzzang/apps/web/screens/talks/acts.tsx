@@ -20,6 +20,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { useReport, useUnsay } from "@/lib/data/talks";
+import { wordOf } from "@/lib/i18n/word-of";
 
 const REASONS = [
   "fraud",
@@ -45,7 +46,7 @@ export function useActs(talk: Conversation, block: Block) {
   const unsay = useUnsay(talk.conversation_id);
   const failed = (error: unknown, of: "unsay" | "report") => {
     const why = `${of}.refused.${refusalOf(error).code}`;
-    toast(t(t.has(why) ? why : `${of}.failed`), { done: false });
+    toast(wordOf(t, why) ?? t(`${of}.failed`), { done: false });
   };
 
   const actsOf = (said: ConversationMessage): NonNullable<ChatBubble["acts"]> => {
@@ -162,7 +163,7 @@ function Report({
           items={REASONS.map((value) => ({
             value,
             label: t(`reason.${value}`),
-            ...(t.has(`note.${value}`) && { note: t(`note.${value}`) }),
+            note: wordOf(t, `note.${value}`),
           }))}
           {...(!reason && { check: t("pick") })}
         />

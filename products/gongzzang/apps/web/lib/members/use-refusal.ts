@@ -5,6 +5,7 @@ import { isHTTPError } from "ky";
 import { useTranslations } from "next-intl";
 import { useCallback } from "react";
 import { refusalOf } from "@/lib/api/refusal";
+import { wordOf } from "@/lib/i18n/word-of";
 
 /**
  * 거절된 요청을 회원의 말로. 플랫폼의 `code` 는 우리 문장으로 옮기고, 공짱 API 의 거절은 그 `title` 이 이미 회원의 말이에요.
@@ -22,7 +23,8 @@ export function useRefusal(): (error: unknown, fallback: string) => string {
           : isHTTPError(error) && error.response.status === 413
       )
         return t("too_large");
-      if (typeof code === "string" && t.has(code)) return t(code);
+      const known = typeof code === "string" && wordOf(t, code);
+      if (known) return known;
       // The relay's own refusal is in our words (`title`), which no platform service's answer has.
       if (typeof code === "string" && !(error instanceof PlatformError)) return fallback;
       return typeof title === "string" && title !== "" ? title : fallback;

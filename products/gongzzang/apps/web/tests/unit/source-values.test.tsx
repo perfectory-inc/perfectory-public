@@ -11,7 +11,7 @@ const complexValues = createTranslator({
   messages: koMessages,
   namespace: "complexValues",
 });
-const stage = (code: string) => developmentStageLabel((key) => complexValues(key as never), code);
+const stage = (code: string) => developmentStageLabel(complexValues, code);
 const gas = (usage: number | null) =>
   gasConnection({
     electricity_unit: "kWh",

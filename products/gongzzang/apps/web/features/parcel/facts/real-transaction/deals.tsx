@@ -6,6 +6,7 @@ import { Accordion, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
 import { useAgainst } from "@/lib/deals/use-against";
+import { wordOf } from "@/lib/i18n/word-of";
 import type { TownDeals } from "@/lib/search/data-api";
 import { Dated, Quiet, UNSAID } from "../../fact";
 import { dayLabel } from "../../provider-values";
@@ -123,7 +124,7 @@ function dealRow(t: T, deal: Deal): Row {
     day: deal.deal_date ?? UNSAID,
     value: priceOf(t, deal),
     notes: [
-      t(`datasets.${deal.dataset_slug}`),
+      wordOf(t, `datasets.${deal.dataset_slug}`),
       deal.land_area_m2 != null &&
         t("land", { kind: deal.land_area_kind ?? "", area: formatAreaM2(deal.land_area_m2) }),
       // A kind it does not tell, as 전용/연면적 of one column, is the building's.

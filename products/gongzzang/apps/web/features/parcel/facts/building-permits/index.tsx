@@ -17,7 +17,7 @@ import {
 } from "./building-permits";
 import text from "./ko.json";
 
-export const buildingPermits: ParcelFact<BuildingPermits | null> = {
+export const buildingPermits: ParcelFact<BuildingPermits | null, "buildingPermits"> = {
   id: "buildingPermits",
   text,
   query: (pnu) => ({
@@ -91,7 +91,10 @@ function PermitDetailGroup({
           notes: [
             labelled(
               t,
-              fields.map((field) => [`${detail}.${field}`, value(record, field)]),
+              fields.map((field) => [
+                `${detail}.${field}` as Parameters<typeof t>[0],
+                value(record, field),
+              ]),
             ),
           ],
         }))}

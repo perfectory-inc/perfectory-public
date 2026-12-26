@@ -10,6 +10,7 @@ import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { formatDay } from "@/lib/data/business";
+import { wordOf } from "@/lib/i18n/word-of";
 import { facilitiesOf } from "@/lib/listings/facilities";
 import { type Lot, useListingLand } from "@/lib/listings/land";
 import { useLandWords, useOfferedBadges, useOfferedParts } from "@/lib/listings/offered";
@@ -170,7 +171,7 @@ export function useOfferedThings({ spaces, parcels }: Listing): OfferedThing[] {
   const built = [...new Set(spaces.map(({ pnu }) => pnu))];
   const registers = useQueries({ queries: built.map(parcelBuildingsQuery) });
   const rowsOf = (options: object) =>
-    optionRows({ ...options }, (key) => (t.has(key) ? t(key) : null), t("yes"));
+    optionRows({ ...options }, (key) => wordOf(t, key) ?? null, t("yes"));
 
   const units = spaces.filter(isUnit);
   const several = units.length > 1;

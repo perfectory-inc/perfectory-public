@@ -2,12 +2,14 @@
 import { formatAreaM2, formatPrice } from "@perfectory/korean";
 import { Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
+import { wordOf } from "@/lib/i18n/word-of";
 import { onbidMediaSrc } from "@/lib/media/parcel-media";
 import { Group, Quiet, UNSAID } from "../../fact";
 import { dayLabel } from "../../provider-values";
 import { type SaleDetails, SourceTable, Written } from "../../sale-parts";
 import { useWaitWords } from "../../sale-words";
 import { type OnbidSale, waitOf } from "../../sales";
+import type text from "./ko.json";
 import type {
   PublicAuctionAnnouncement,
   PublicAuctionItem,
@@ -40,39 +42,47 @@ function shown(key: string, value: unknown): string | null {
   return text;
 }
 
+type Sections = (typeof text)["fields"];
+type Section = keyof Sections;
+/** The sections that are lists, each with a name of its own. */
+type Table = Section & keyof (typeof text)["tables"];
+type KeyOf<Of extends Section> = keyof Sections[Of] & string;
+/** The provider's own name of a value; its section and key are checked where they are listed. */
+const fieldName = <Of extends Section>(t: Translate, section: Of, key: KeyOf<Of>) =>
+  t(`fields.${section}.${key}` as Parameters<Translate>[0]);
+
+const tableName = (t: Translate, section: Table) => t(`tables.${section}`);
+
 /** The provider's values under its own names. Null when it filled none of them. */
-function Fields({
+function Fields<Of extends Section>({
   t,
   section,
   values,
   keys,
 }: {
   t: Translate;
-  section: string;
+  section: Of;
   values: Values | null | undefined;
-  keys: readonly string[];
+  keys: readonly KeyOf<Of>[];
 }) {
   return (
-    <Written rows={keys.map((key) => [t(`fields.${section}.${key}`), shown(key, values?.[key])])} />
+    <Written rows={keys.map((key) => [fieldName(t, section, key), shown(key, values?.[key])])} />
   );
 }
 
-/** A provider list as a table of the keys any of its rows fills, in the order given. */
-function ListTable({
-  t,
-  section,
-  rows,
-  keys,
-}: {
+type Listed<Of extends Section> = {
   t: Translate;
-  section: string;
+  section: Of;
   rows: readonly Values[] | null | undefined;
-  keys: readonly string[];
-}) {
+  keys: readonly KeyOf<Of>[];
+};
+
+/** A provider list as a table of the keys any of its rows fills, in the order given. */
+function ListTable<Of extends Table>({ t, section, rows, keys }: Listed<Of>) {
   return (
     <SourceTable
-      label={t(`tables.${section}`)}
-      heads={keys.map((key) => t(`fields.${section}.${key}`))}
+      label={tableName(t, section)}
+      heads={keys.map((key) => fieldName(t, section, key))}
       rows={(rows ?? []).map((row) => keys.map((key) => shown(key, row[key])))}
     />
   );
@@ -359,7 +369,7 @@ function photosOf(t: Translate, { photos, item }: PublicAuctionRound): SaleDetai
       .map((photo) => ({ ...(photo.original ?? photo), title: photo.title })),
     ...(item?.media ?? []).flatMap(({ sha256, media_format, media_kind }) =>
       sha256 && media_format && IMAGE_FORMATS.has(media_format)
-        ? [{ sha256, media_format, title: t(`mediaKind.${media_kind}`) }]
+        ? [{ sha256, media_format, title: wordOf(t, `mediaKind.${media_kind}`) }]
         : [],
     ),
   ];
@@ -442,10 +452,10 @@ function rights(t: Translate, item: PublicAuctionItem | undefined) {
 }
 
 /** A provider list under its name, when it has any. */
-function Titled(list: Parameters<typeof ListTable>[0]) {
+function Titled<Of extends Table>(list: Listed<Of>) {
   if (!some(list.rows)) return null;
   return (
-    <Group title={list.t(`tables.${list.section}`)}>
+    <Group title={tableName(list.t, list.section)}>
       <ListTable {...list} />
     </Group>
   );

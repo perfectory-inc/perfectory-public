@@ -17,6 +17,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { wordOf } from "@/lib/i18n/word-of";
 import { formatAreaRound } from "@/lib/listings/format";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Split } from "@/parts/card";
@@ -122,7 +123,6 @@ function Card({ id, card }: { readonly id: string; readonly card: DealListingCar
   const pyeong = useMapStore((state) => state.pyeong);
   const what = useShortName()(card);
   const { address, category, price_krw: price, land_area_m2: land, building_area_m2: floor } = card;
-  const kind = `Category.${category}` as const;
   const area = (m2: number) => formatAreaRound(m2, pyeong);
   // 무거운 것부터 오니 첫째가 가장 무거워요.
   const [lift] = card.hoists;
@@ -136,7 +136,7 @@ function Card({ id, card }: { readonly id: string; readonly card: DealListingCar
         <Stack gap="4" grow>
           <Text typography="caption" color="secondary">
             <Split
-              items={[category && words.has(kind) && words(kind), address && shortTownOf(address)]}
+              items={[wordOf(words, `Category.${category}`), address && shortTownOf(address)]}
             />
           </Text>
           <Text typography="title-small">

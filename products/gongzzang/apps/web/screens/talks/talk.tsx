@@ -28,6 +28,7 @@ import { Activity, type ReactNode, useRef, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { photoOf } from "@/lib/data/talk-photos";
 import { type Line, type Turn, talkQuery, useSaid, useTurn } from "@/lib/data/talks";
+import { wordOf } from "@/lib/i18n/word-of";
 import { ROUTES } from "@/lib/routes";
 import { useMembership } from "../frame/member";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
@@ -383,7 +384,6 @@ function useBubbles(
   const changed = changed_at ? Date.parse(changed_at) : Number.POSITIVE_INFINITY;
   const dayName = (at: number) =>
     dayOf(at) === dayOf(now) ? t("today") : dayText(new Date(at).toISOString(), now);
-  const refusals = t.raw("talk.notSent") as Record<string, string>;
   // 앞의 글을 아직 안 읽었으면 첫 줄이 바뀐 자리인지 몰라요.
   let before = page?.more ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
   let day: number | undefined;
@@ -423,7 +423,7 @@ function useBubbles(
       when: "",
       mine: true,
       state: error ? "failed" : "sending",
-      why: typeof code === "string" ? refusals[code] : undefined,
+      why: wordOf(t, `talk.notSent.${code}`),
       ...mark,
     };
   });

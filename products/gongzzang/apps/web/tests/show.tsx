@@ -4,36 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { vi } from "vitest";
-import common from "@/lib/i18n/ko.json";
-import business from "@/lib/i18n/messages/business.ko.json";
-import deals from "@/lib/i18n/messages/deals.ko.json";
-import find from "@/lib/i18n/messages/find.ko.json";
-import frame from "@/lib/i18n/messages/frame.ko.json";
-import gate from "@/lib/i18n/messages/gate.ko.json";
-import kept from "@/lib/i18n/messages/kept.ko.json";
-import leads from "@/lib/i18n/messages/leads.ko.json";
-import listings from "@/lib/i18n/messages/listings.ko.json";
-import me from "@/lib/i18n/messages/me.ko.json";
-import notifications from "@/lib/i18n/messages/notifications.ko.json";
-import sell from "@/lib/i18n/messages/sell.ko.json";
-import talks from "@/lib/i18n/messages/talks.ko.json";
+import { words } from "@/lib/i18n/words";
 import { InquiryAddress } from "@/lib/inquiry";
 
-export const words = {
-  ...common,
-  ...business,
-  ...deals,
-  ...find,
-  ...frame,
-  ...gate,
-  ...kept,
-  ...leads,
-  ...listings,
-  ...me,
-  ...notifications,
-  ...sell,
-  ...talks,
-};
+export { words };
 
 export function show(ui: React.ReactNode, { inquiry }: { inquiry?: string } = {}) {
   return render(

@@ -30,7 +30,7 @@ function byRoute(records: Nearby["highway_access_points"]["records"], unnamed: s
   return [...routes].map(([route, names]): [string, string] => [route, names.join(" · ")]);
 }
 
-export const nearby: ParcelFact<Nearby | null> = {
+export const nearby: ParcelFact<Nearby | null, "nearby"> = {
   id: "nearby",
   text,
   query: (pnu) => ({
@@ -50,7 +50,8 @@ export const nearby: ParcelFact<Nearby | null> = {
       const gates = answer.highway_access_points.total;
       return {
         summary: [
-          near && `${station?.name || t(near.kind)} ${distanceLabel(near.distance_m)}`,
+          near &&
+            `${station?.name || t(near.kind as (typeof KINDS)[number])} ${distanceLabel(near.distance_m)}`,
           gates > 0 && t("highwayShort", { count: gates }),
         ]
           .filter(Boolean)

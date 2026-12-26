@@ -67,7 +67,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
     "about" as const,
     "trades" as const,
     plan && ("plan" as const),
-    (invited || industries?.facts.length) && ("industries" as const),
+    !!(invited || industries?.facts.length) && ("industries" as const),
   ].filter((tab) => typeof tab === "string");
   return (
     <Panel

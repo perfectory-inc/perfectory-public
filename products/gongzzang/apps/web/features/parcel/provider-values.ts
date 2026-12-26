@@ -14,9 +14,9 @@ export function filled(value: string | null | undefined): value is string {
 }
 
 /** Labelled values on one line, each in the words `say` has for it; a value left out is not shown. */
-export function labelled(
-  say: (key: string, words: { value: string }) => string,
-  fields: [string, string | null | undefined][],
+export function labelled<Key extends string>(
+  say: (key: Key, words: { value: string }) => string,
+  fields: [Key, string | null | undefined][],
 ): string {
   return fields.flatMap(([key, value]) => (value ? [say(key, { value })] : [])).join(" · ");
 }

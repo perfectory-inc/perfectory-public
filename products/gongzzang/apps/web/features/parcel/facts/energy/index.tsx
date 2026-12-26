@@ -12,7 +12,7 @@ import text from "./ko.json";
  * The parcel's monthly 전기·가스, and 인입 가능성: the public signals that city gas and a road reach it. A signal is
  * evidence, not a ruling: a parcel without one shows nothing, never "없음".
  */
-export const energy: ParcelFact<Energy | null> = {
+export const energy: ParcelFact<Energy | null, "energy"> = {
   id: "energy",
   text,
   query: (pnu) => ({

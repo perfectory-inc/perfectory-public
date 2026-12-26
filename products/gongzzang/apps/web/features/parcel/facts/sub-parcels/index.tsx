@@ -8,7 +8,7 @@ import { Group, type ParcelFact, Quiet } from "../../fact";
 import text from "./ko.json";
 import { fetchSubParcels, jibunLabel, type SubParcelLink, type SubParcels } from "./sub-parcels";
 
-export const subParcels: ParcelFact<SubParcels | null> = {
+export const subParcels: ParcelFact<SubParcels | null, "subParcels"> = {
   id: "subParcels",
   text,
   query: (pnu) => ({

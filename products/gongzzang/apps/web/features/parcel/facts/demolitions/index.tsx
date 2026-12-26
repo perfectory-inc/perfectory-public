@@ -6,7 +6,7 @@ import { Group, type ParcelFact, Records } from "../../fact";
 import { type Demolitions, fetchDemolitions, reportDates } from "./demolitions";
 import text from "./ko.json";
 
-export const demolitions: ParcelFact<Demolitions | null> = {
+export const demolitions: ParcelFact<Demolitions | null, "demolitions"> = {
   id: "demolitions",
   text,
   query: (pnu) => ({

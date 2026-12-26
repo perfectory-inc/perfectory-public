@@ -6,6 +6,7 @@ import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { wordOf } from "@/lib/i18n/word-of";
 import { g1Codec } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
@@ -61,9 +62,7 @@ export function Search(): React.ReactElement {
   const { open } = usePanelStack();
   const { text, setText, found, loading, failed } = useSearch();
   const [unplaced, setUnplaced] = useState<Unplaced>();
-  const groups = found
-    ? groupsOf(found, (kind) => (t.has(`group.${kind}`) ? t(`group.${kind}`) : kind))
-    : [];
+  const groups = found ? groupsOf(found, (kind) => wordOf(t, `group.${kind}`) ?? kind) : [];
 
   const pick = async (id: string) => {
     const picked = groups.flatMap(({ items }) => items).find((item) => item.id === id)?.target;

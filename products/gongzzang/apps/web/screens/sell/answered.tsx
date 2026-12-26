@@ -5,6 +5,7 @@ import { formatArea, formatPriceKrw } from "@perfectory/korean";
 import { List, ListRow, type ListRowProps } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { useAddresses } from "@/lib/api/use-addresses";
+import { wordOf } from "@/lib/i18n/word-of";
 import { firstLacking, STEPS, type Step, stepsOf } from "@/lib/listings/answers";
 import { facilitiesOf, type Options } from "@/lib/listings/facilities";
 import { useListingLand } from "@/lib/listings/land";
@@ -40,7 +41,9 @@ export function Answered({
   const t = useTranslations("sell.answers");
   const said = useSaid(answers);
   const now = STEPS.indexOf(at);
-  const steps = stepsOf(answers).filter((step) => step !== "check" && (only?.(step) ?? true));
+  const steps = stepsOf(answers)
+    .filter((step): step is Exclude<Step, "check"> => step !== "check")
+    .filter((step) => only?.(step) ?? true);
   // 다음 물음의 답이 있어도, 앞의 답을 고치는 동안에는 그 답을 다시 볼 수 있어요.
   const lacking = firstLacking(answers);
   return (
@@ -78,12 +81,10 @@ function useFacts({ places }: Answers): readonly string[] {
     place.utilities as Options,
   ]);
   const facts = facilities.flatMap((options) =>
-    optionRows(options, (key) => (words.has(key) ? words(key) : null), yes).map(
-      ([label, value]) => {
-        const { name, unit = "" } = unitOf(label);
-        return value === yes ? name : `${name} ${value}${unit}`;
-      },
-    ),
+    optionRows(options, (key) => wordOf(words, key) ?? null, yes).map(([label, value]) => {
+      const { name, unit = "" } = unitOf(label);
+      return value === yes ? name : `${name} ${value}${unit}`;
+    }),
   );
   return [...new Set(facts)];
 }
@@ -145,7 +146,7 @@ function useSaid(answers: Answers): Said {
         .join(" · "),
     },
     scope: {
-      value: scope && deal_type ? t(`scope.${deal_type}.${scope}`) : "",
+      value: wordOf(t, `scope.${deal_type}.${scope}`) ?? "",
     },
     part: {
       value:

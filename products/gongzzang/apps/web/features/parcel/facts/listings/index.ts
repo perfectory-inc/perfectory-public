@@ -3,7 +3,7 @@ import type { ParcelFact } from "../../fact";
 import text from "./ko.json";
 import { fetchParcelListings } from "./listings";
 
-export const listings: ParcelFact<ListingPage> = {
+export const listings: ParcelFact<ListingPage, "listings"> = {
   id: "listings",
   text,
   query: (pnu) => ({

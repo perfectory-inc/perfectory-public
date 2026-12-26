@@ -5,6 +5,7 @@ import type { ComingVisit, Conversation } from "@perfectory/platform/member";
 import { useTranslations } from "next-intl";
 import { useEffect, useReducer } from "react";
 import { refusalOf } from "@/lib/api/refusal";
+import { wordOf } from "@/lib/i18n/word-of";
 import { lotOf } from "../find/listing-card";
 import { dayOf, useDay } from "../notifications/when";
 
@@ -18,9 +19,7 @@ export function useShortName(): (of: {
 }) => string {
   const words = useTranslations("listings.values.Category");
   return ({ address, category }) =>
-    [address && lotOf(address), category && words.has(category) && words(category)]
-      .filter(Boolean)
-      .join(" ");
+    [address && lotOf(address), category && wordOf(words, category)].filter(Boolean).join(" ");
 }
 
 /** 대화의 상대: 이름과, 누구인지. 매물이 없는 대화는 의뢰의 담당자와 나누는 것이에요. */
@@ -56,8 +55,7 @@ export function useAhead(visit: ComingVisit | null): ComingVisit | undefined {
 export function useVisitRefusal(): (error: unknown) => string {
   const t = useTranslations("talks.visit");
   return (error) => {
-    const why = `refused.${refusalOf(error).code}`;
-    return t(t.has(why) ? why : "failed");
+    return wordOf(t, `refused.${refusalOf(error).code}`) ?? t("failed");
   };
 }
 

@@ -1,10 +1,11 @@
 /** @jsxImportSource @perfectory/ui */
 import { Badge, InfoList, List, ListRow, Stack, Text } from "@perfectory/ui";
-import { type AbstractIntlMessages, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import type { DataThrough } from "@/lib/api/edge-document";
 import type { ParcelDocument } from "@/lib/api/parcels";
 import type { Place } from "@/lib/search/data-api";
+import type { ParcelWords } from "./facts/words";
 import { dayLabel } from "./provider-values";
 
 /** The folded rows of 「땅과 건물」, in their order. */
@@ -29,16 +30,23 @@ export type Said = {
 /** The parcel the panel is open on: its number, its own document, and the place its number stands for once read. */
 export type Parcel = { pnu: string; data: ParcelDocument; place: Place | undefined };
 
-type Words = (key: string, values?: Record<string, string | number>) => string;
+/** The names of a fact's words. */
+type WordOf<Id extends keyof ParcelWords> = Parameters<
+  ReturnType<typeof useTranslations<`parcel.${Id}`>>["has"]
+>[0];
+type Words<Id extends keyof ParcelWords> = (
+  key: WordOf<Id>,
+  values?: Record<string, string | number>,
+) => string;
 
 /**
  * One kind of thing the panel says of a parcel: where it is read, what it shows, and its words. A folder of `facts/`
  * holds one, and `facts/index.ts` lists them.
  */
-export interface ParcelFact<Answer = unknown> {
-  id: string;
+export interface ParcelFact<Answer = unknown, Id extends keyof ParcelWords = keyof ParcelWords> {
+  id: Id;
   /** Its words, read as `parcel.<id>`; `name` is what the panel calls it when it could not be read. */
-  text: AbstractIntlMessages & { name: string };
+  text: ParcelWords[Id];
   query(pnu: string): {
     queryKey: readonly string[];
     queryFn: (context: { signal: AbortSignal }) => Promise<Answer>;
@@ -48,7 +56,7 @@ export interface ParcelFact<Answer = unknown> {
   fold?: {
     under: (typeof FOLDS)[number];
     /** Null when the parcel has nothing of it. `answer` is undefined when the read failed; `t` reads its own words. */
-    say(answer: Answer | undefined, parcel: Parcel, t: Words): Said | null;
+    say(answer: Answer | undefined, parcel: Parcel, t: Words<Id>): Said | null;
   };
 }
 

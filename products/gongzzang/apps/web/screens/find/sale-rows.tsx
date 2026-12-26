@@ -101,7 +101,7 @@ function SaleRow({ sale, onOpen }: { readonly sale: Sale; readonly onOpen: () =>
 function Ended({ results }: { readonly results: readonly CourtAuctionSaleResult[] }) {
   const t = useTranslations("find.sale");
   const { some, more } = useSome(results);
-  const won = (key: string, price: number | null | undefined) =>
+  const won = (key: "ended.sold" | "appraisal" | "least", price: number | null | undefined) =>
     !!price && t(key, { price: formatPrice(price) });
   return (
     <Accordion

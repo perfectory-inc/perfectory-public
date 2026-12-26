@@ -13,6 +13,7 @@
 
 // The value sets are the Foundation domain's, generated from the pinned Catalog OpenAPI document
 // (`products/gongzzang/scripts/generate-catalog-values.ts`) — never listed here by hand.
+import type { useTranslations } from "next-intl";
 import { COMPLEX_KINDS, DEVELOPMENT_STAGES, LOT_SALES_STATUSES } from "./catalog-values.generated";
 
 export { COMPLEX_KINDS, DEVELOPMENT_STAGES, LOT_SALES_STATUSES };
@@ -46,7 +47,7 @@ export function stated(value: string | null | undefined): string | undefined {
 }
 
 /** A translator scoped to {@link COMPLEX_VALUES_NAMESPACE}. */
-type ValueTranslator = (key: string) => string;
+type ValueTranslator = ReturnType<typeof useTranslations<typeof COMPLEX_VALUES_NAMESPACE>>;
 
 export function complexKindLabel(
   t: ValueTranslator,
