@@ -124,10 +124,6 @@ pub struct YearDeals {
     pub whole_price_by_building: AreaPrice,
     /// What sold by the unit, over the unit's own area.
     pub unit_price: AreaPrice,
-    /// Over land area whatever was sold: `whole_price` is read instead.
-    pub land_price: AreaPrice,
-    /// Over building area, whole buildings and units together: `unit_price` is read instead.
-    pub building_price: AreaPrice,
 }
 
 /// What a square metre sold for.
@@ -163,8 +159,6 @@ pub struct ZoneGroupDeals {
     pub whole_price: AreaPrice,
     /// What sold by the unit, over the unit's own area.
     pub unit_price: AreaPrice,
-    /// Over land area whatever was sold: `whole_price` is read instead.
-    pub land_price: AreaPrice,
 }
 
 /// What of a parcel a deal sold.
@@ -201,10 +195,27 @@ pub fn priced(land: &str) -> String {
 /// The count and the median of the [`priced`] deals that sold `sold`, as SQL: [`area_price`] reads them.
 #[must_use]
 pub fn price_of(sold: &str) -> String {
-    let counted = format!("FILTER (WHERE sold = '{sold}' AND price_10k_krw_per_m2 IS NOT NULL)");
+    median_of(
+        "price_10k_krw_per_m2",
+        &format!("sold = '{sold}' AND price_10k_krw_per_m2 IS NOT NULL"),
+    )
+}
+
+/// The count and the median of the [`priced`] deals that sold whole over their building's area, as SQL: [`area_price`]
+/// reads them.
+#[must_use]
+pub fn whole_by_building() -> String {
+    median_of(
+        "deal_amount_10k_krw / building_area_m2",
+        "sold = 'whole' AND building_area_m2 > 0",
+    )
+}
+
+/// How many deals are `kept`, and the median of their `price`, as SQL.
+fn median_of(price: &str, kept: &str) -> String {
     format!(
-        "count(*) {counted}, CASE WHEN count(*) {counted} >= {FEWEST_PRICED} \
-           THEN round(quantile_cont(price_10k_krw_per_m2, 0.5) {counted}, 1) END"
+        "count(*) FILTER (WHERE {kept}), CASE WHEN count(*) FILTER (WHERE {kept}) >= {FEWEST_PRICED} \
+           THEN round(quantile_cont({price}, 0.5) FILTER (WHERE {kept}), 1) END"
     )
 }
 
@@ -476,26 +487,6 @@ struct Found {
     deals: Vec<Deal>,
 }
 
-/// Whether a deal is of a share, as SQL.
-const A_SHARE: &str = "share_dealing_type IS NOT DISTINCT FROM '지분'";
-
-/// The count of the deals a price over `area` is worked out from, and their median, as SQL.
-fn price_over(area: &str) -> String {
-    let priced = format!("{area} > 0 AND NOT ({A_SHARE})");
-    format!(
-        "count(*) FILTER (WHERE {priced}), \
-         CASE WHEN count(*) FILTER (WHERE {priced}) >= {FEWEST_PRICED} \
-           THEN round(quantile_cont(deal_amount_10k_krw / {area}, 0.5) FILTER (WHERE {priced}), 1) END"
-    )
-}
-
-/// The count and the median of the [`priced`] deals that sold whole over their building's area, as SQL: [`area_price`]
-/// reads them.
-#[must_use]
-pub fn whole_by_building() -> String {
-    price_over("CASE WHEN sold = 'whole' THEN building_area_m2 END")
-}
-
 /// The price over `basis` at `column` of `row` and the one after it.
 pub fn area_price(
     row: &duckdb::Row<'_>,
@@ -565,12 +556,10 @@ pub fn as_of(
 pub fn years_of(connection: &duckdb::Connection, of_zone: &str) -> anyhow::Result<Vec<YearDeals>> {
     Ok(connection
         .prepare(&format!(
-            "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), {}, {}, {}, {}, {} FROM asked \
+            "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), {}, {}, {} FROM asked \
              WHERE {of_zone} GROUP BY y ORDER BY y",
             price_of("whole"),
             price_of("unit"),
-            price_over("land_area_m2"),
-            price_over("building_area_m2"),
             whole_by_building()
         ))?
         .query_map([], |row| {
@@ -579,9 +568,7 @@ pub fn years_of(connection: &duckdb::Connection, of_zone: &str) -> anyhow::Resul
                 deal_count: row.get(1)?,
                 whole_price: area_price(row, 2, PriceBasis::Land)?,
                 unit_price: area_price(row, 4, PriceBasis::Building)?,
-                land_price: area_price(row, 6, PriceBasis::Land)?,
-                building_price: area_price(row, 8, PriceBasis::Building)?,
-                whole_price_by_building: area_price(row, 10, PriceBasis::Building)?,
+                whole_price_by_building: area_price(row, 6, PriceBasis::Building)?,
             })
         })?
         .collect::<Result<_, _>>()?)
@@ -600,11 +587,10 @@ fn zones_of(connection: &duckdb::Connection, today: u64) -> anyhow::Result<ZoneD
     )?;
     let groups = connection
         .prepare(&format!(
-            "SELECT zone, count(*), {}, {}, {} FROM asked \
+            "SELECT zone, count(*), {}, {} FROM asked \
              WHERE deal_date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE) GROUP BY zone ORDER BY zone",
             price_of("whole"),
-            price_of("unit"),
-            price_over("land_area_m2")
+            price_of("unit")
         ))?
         .query_map([&from, &to], |row| {
             Ok(ZoneGroupDeals {
@@ -612,7 +598,6 @@ fn zones_of(connection: &duckdb::Connection, today: u64) -> anyhow::Result<ZoneD
                 deal_count: row.get(1)?,
                 whole_price: area_price(row, 2, PriceBasis::Land)?,
                 unit_price: area_price(row, 4, PriceBasis::Building)?,
-                land_price: area_price(row, 6, PriceBasis::Land)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -748,7 +733,7 @@ mod tests {
              ('9999910101', '2099-01-06', 500, NULL, '계획관리지역', NULL)",
         )?;
         let four = find(&connection, "land", &one("9999910101"), (None, None), TODAY)?;
-        let price = &four.years[0].land_price;
+        let price = &four.years[0].whole_price;
         assert_eq!(four.years[0].deal_count, 6, "every deal is counted");
         assert_eq!((price.deal_count, price.median_10k_krw_per_m2), (4, None));
 
@@ -757,14 +742,14 @@ mod tests {
              INSERT INTO land BY NAME SELECT * REPLACE (NULL AS share_dealing_type) FROM land WHERE share_dealing_type = '지분';",
         )?;
         let five = find(&connection, "land", &one("9999910101"), (None, None), TODAY)?;
-        let price = &five.years[0].land_price;
+        let price = &five.years[0].whole_price;
         assert_eq!(
             (price.deal_count, price.median_10k_krw_per_m2),
             (5, Some(30.0))
         );
         let zone = &five.zones.groups[0];
         assert_eq!(
-            (zone.deal_count, zone.land_price.median_10k_krw_per_m2),
+            (zone.deal_count, zone.whole_price.median_10k_krw_per_m2),
             (7, Some(30.0))
         );
         Ok(())
