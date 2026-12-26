@@ -103,7 +103,11 @@ impl Catalogue for Site {
         let past = page.past.as_ref().map(PastFiles::of).transpose()?;
         files
             .into_iter()
-            .filter(|file| past.as_ref().is_none_or(|past| past.takes(file)))
+            .filter(|file| {
+                let format = page.format.as_deref();
+                format.is_none_or(|format| file.file_format.trim() == format)
+                    && past.as_ref().is_none_or(|past| past.takes(file))
+            })
             .map(|file| {
                 ensure!(
                     names.is_none_or(|names| names

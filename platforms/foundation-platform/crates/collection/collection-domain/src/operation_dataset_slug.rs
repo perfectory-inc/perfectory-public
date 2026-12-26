@@ -128,7 +128,7 @@ pub fn lh_land_notice_dataset_slug(operation: &str) -> Option<&'static str> {
     }
 }
 
-/// Resolves a data.go.kr file-data `operation` (`fileData<공공데이터 번호>`, or `stdData<공공데이터 번호>`
+/// Resolves a file `operation` (`fileData<the provider's number>`, or `stdData<공공데이터 번호>`
 /// for a 표준데이터) to its canonical
 /// `dataset_slug`.
 ///
@@ -161,6 +161,8 @@ pub fn file_data_dataset_slug(operation: &str) -> Option<&'static str> {
         "stdData15021148" => Some("school_location"),
         "stdData15107736" => Some("university"),
         "stdData15013205" => Some("subway_station"),
+        // 주소기반산업지원서비스's own number of a file it opens to everyone.
+        "fileData1" => Some("road_address_korean_full"),
         _ => None,
     }
 }

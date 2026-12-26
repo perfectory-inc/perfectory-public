@@ -19,10 +19,10 @@ last_reviewed: 2026-07-30
 
 ## 현재 카탈로그 규모
 
-- 엔드포인트 정의: **186개**
-- 고유 dataset slug: **159개**
-- 고유 Bronze source slug: **184개**
-- 국가 수집 허용 endpoint: **159개**
+- 엔드포인트 정의: **187개**
+- 고유 dataset slug: **160개**
+- 고유 Bronze source slug: **185개**
+- 국가 수집 허용 endpoint: **160개**
 
 ## 제공기관별 정리
 
@@ -34,7 +34,7 @@ last_reviewed: 2026-07-30
 | factoryon.go.kr | 1 | 1 | 전용 커맨드 1 |
 | hub.go.kr | 59 | 57 | 제공기관 목록 없음 2, 파일 실행 57 |
 | industryland.or.kr | 6 | 5 | 전용 커맨드 6 |
-| juso.go.kr | 13 | 0 | 수동 승인 13 |
+| juso.go.kr | 14 | 1 | 수동 승인 13, 전용 커맨드 1 |
 | kicox.or.kr | 1 | 1 | 전용 커맨드 1 |
 | rt.molit.go.kr | 12 | 12 | 전용 커맨드 12 |
 | vworld.kr | 29 | 29 | API 예정 1, 파일 실행 28 |
@@ -52,6 +52,7 @@ last_reviewed: 2026-07-30
 | `ilis_address` | 3 | industryland.or.kr 산업단지 목록·고시 목록·상세 (주소 해소 출처) |
 | `industrial_land_sale_notice` | 7 | 산업용지 분양공고: ILIS 분양공고·한국산업단지공단 게시판·LH 토지 공고와 그 첨부 |
 | `juso_electronic_map_bulk` | 13 | juso.go.kr 주소정보 전자지도 벌크 (수동 승인) |
+| `juso_public_file` | 1 | juso.go.kr 공개하는 주소: 도로명주소 한글 전체분(월) |
 | `mois_standard_code_open_api` | 1 | 설명 필요 |
 | `onbid_open_api` | 7 | data.go.kr 차세대 온비드 공매 물건·공고·입찰결과 |
 | `real_transaction_bulk` | 12 | rt.molit.go.kr 실거래가 조건별 자료제공 전국 월 CSV |
@@ -229,6 +230,7 @@ last_reviewed: 2026-07-30
 | juso.go.kr | 주소정보 전자지도 | JUSO 도로명주소 한글 변동 | 벌크(수동 승인) | false | 수동 승인 |
 | juso.go.kr | 주소정보 전자지도 | JUSO 도로구간 | 벌크(수동 승인) | false | 수동 승인 |
 | juso.go.kr | 주소정보 전자지도 | JUSO 실폭도로 | 벌크(수동 승인) | false | 수동 승인 |
+| juso.go.kr | 도로명주소 전체분 | JUSO 도로명주소 한글 전체분(월) | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
 | kicox.or.kr | 산업용지 분양공고 | 한국산업단지공단 임대/분양 게시판 글·첨부 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
 | rt.molit.go.kr | 부동산 실거래(벌크) | 아파트 매매 실거래가 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
 | rt.molit.go.kr | 부동산 실거래(벌크) | 아파트 전월세 실거래가 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
@@ -252,7 +254,7 @@ last_reviewed: 2026-07-30
 | vworld.kr | 공간·토지·산업단지 | VWorld 토지특성 | 제공기관 파일 | true | 파일 실행 |
 | vworld.kr | 공간·토지·산업단지 | VWorld 임야 | 제공기관 파일 | true | 파일 실행 |
 | vworld.kr | 공간·토지·산업단지 | VWorld 개별공시지가 | 제공기관 파일 | true | 파일 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 토지소유 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 토지소유(월) | 제공기관 파일 | true | 파일 실행 |
 | vworld.kr | 공간·토지·산업단지 | VWorld 토지권리등록 | 제공기관 파일 | true | 파일 실행 |
 | vworld.kr | 공간·토지·산업단지 | VWorld 토지이동정리전/후 | 제공기관 파일 | true | 파일 실행 |
 | vworld.kr | 공간·토지·산업단지 | VWorld 토지이동연혁 | 제공기관 파일 | true | 파일 실행 |
