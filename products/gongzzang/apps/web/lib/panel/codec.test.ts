@@ -25,6 +25,14 @@ describe("g1Codec", () => {
     );
   });
 
+  it("takes a 동 by its eight digits, and by no other number", () => {
+    expect(g1Codec.deserialize("town:99999005.summary")).toEqual({
+      ok: true,
+      value: { v: 1, entries: [{ kind: "town", id: "99999005", view: "summary" }] },
+    });
+    expect(g1Codec.deserialize("town:9999900500.summary").ok).toBe(false);
+  });
+
   it("serializes empty stack to empty string", () => {
     expect(g1Codec.serialize({ v: 1, entries: [] })).toBe("");
   });
