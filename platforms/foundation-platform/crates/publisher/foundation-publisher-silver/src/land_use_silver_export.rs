@@ -32,6 +32,7 @@ use serde_json::json;
 
 use crate::data_go_kr_file_data_stage::literal;
 use crate::duckdb_parquet_stage::{sql_path, DuckDbParquetStage};
+use crate::juso_road_address_silver_export as juso;
 use crate::provider_csv;
 use crate::silver_handoff_io::{
     already_exported_in, bronze_reader, one_of_path_or_key, open_sink, open_source,
@@ -593,10 +594,23 @@ pub struct ExportCommand {
     /// What its handoff is named with: the format it writes, which the lane's contract states.
     pub handoff_suffix: &'static str,
     member_matches: fn(&str) -> bool,
+    /// The export reads every member it converts, not the one there may be of a ZIP.
+    pub reads_every_member: bool,
     changes: Option<&'static land_changes::Changes>,
 }
 
 impl ExportCommand {
+    fn of_juso(table: &juso::Table, member_matches: fn(&str) -> bool) -> Self {
+        Self {
+            env_prefix: table.env_prefix,
+            table: table.contract.table_name.as_str(),
+            handoff_suffix: juso::HANDOFF_SUFFIX,
+            member_matches,
+            reads_every_member: true,
+            changes: None,
+        }
+    }
+
     /// Whether the lane's own source holds daily change files the export reads.
     pub const fn reads_changes(&self) -> bool {
         self.changes.is_some()
@@ -641,21 +655,21 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
                     .as_str(),
                 handoff_suffix: crate::land_use_zone_area_silver_export::HANDOFF_SUFFIX,
                 member_matches: crate::land_use_zone_area_silver_export::converts_member,
+                reads_every_member: false,
                 changes: None,
             })
         }
-        // The juso base is two shapefile layers' attributes, joined: its own export, same
-        // environment names and summary, run once per 시도 as the CSV lanes are.
+        // The two tables of 도로명주소 한글, each a file a 시도 in one national ZIP: their own export, same
+        // environment names and summary.
         "export-juso-road-address-silver-handoff" => {
-            return Some(ExportCommand {
-                env_prefix: crate::juso_road_address_silver_export::ENV_PREFIX,
-                table: lakehouse_domain::SILVER_JUSO_ROAD_ADDRESS
-                    .table_name
-                    .as_str(),
-                handoff_suffix: crate::juso_road_address_silver_export::HANDOFF_SUFFIX,
-                member_matches: crate::juso_road_address_silver_export::converts_member,
-                changes: None,
-            })
+            return Some(ExportCommand::of_juso(&juso::ROAD_ADDRESS, |name| {
+                juso::ROAD_ADDRESS.converts_member(name)
+            }))
+        }
+        "export-juso-related-lot-silver-handoff" => {
+            return Some(ExportCommand::of_juso(&juso::RELATED_LOT, |name| {
+                juso::RELATED_LOT.converts_member(name)
+            }))
         }
         _ => return None,
     };
@@ -664,6 +678,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         table: lane.contract.table_name.as_str(),
         handoff_suffix: HANDOFF_SUFFIX,
         member_matches: lane.member_matches,
+        reads_every_member: false,
         changes: lane.changes.as_ref(),
     })
 }

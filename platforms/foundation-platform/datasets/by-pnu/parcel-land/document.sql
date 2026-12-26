@@ -175,6 +175,31 @@ land_right AS (
   } ORDER BY right_serial_no ASC NULLS FIRST, dong, floor, ho, room), 1, 200))::VARCHAR AS land_rights_json
   FROM one_right
   GROUP BY pnu
+),
+address AS (
+  -- 옛 번호의 두 필지가 한 필지가 되면 같은 주소가 두 번 온다. 하나라도 대표지번이면 대표지번이다.
+  -- 주소가 한 줄도 없는 시도는 모든 칸이 글자인 빈 표로 온다. 그래서 참·거짓으로 바꿔 읽는다.
+  SELECT
+    pnu,
+    road_name,
+    underground,
+    building_main_no,
+    building_sub_no,
+    bool_or(representative_lot::BOOLEAN) AS representative_lot
+  FROM road_addresses
+  GROUP BY ALL
+),
+addressed AS (
+  SELECT pnu, to_json(list({
+    'road_name': road_name,
+    'underground': underground,
+    'building_main_no': building_main_no,
+    'building_sub_no': building_sub_no,
+    'representative_lot': representative_lot
+  } ORDER BY representative_lot DESC, road_name, underground, building_main_no, building_sub_no))::VARCHAR
+    AS road_addresses_json
+  FROM address
+  GROUP BY pnu
 )
 SELECT
   pnu,
@@ -190,7 +215,8 @@ SELECT
   coalesce(land_right_total, 0) AS land_right_total,
   NULL AS lineage_json,
   NULL AS attached_via_json,
-  legal_dong_json
+  legal_dong_json,
+  coalesce(road_addresses_json, '[]') AS road_addresses_json
 FROM parcels
 LEFT JOIN zoning USING (pnu)
 LEFT JOIN regulation USING (pnu)
@@ -200,3 +226,4 @@ LEFT JOIN forest USING (pnu)
 LEFT JOIN transfer_history USING (pnu)
 LEFT JOIN land_right USING (pnu)
 LEFT JOIN legal_dongs USING (legal_dong_code)
+LEFT JOIN addressed USING (pnu)

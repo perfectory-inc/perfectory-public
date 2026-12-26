@@ -681,14 +681,22 @@ fn real_estate_broker_member_export_command_is_explicit() -> anyhow::Result<()> 
 }
 
 #[test]
-fn juso_road_address_silver_handoff_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "export-juso-road-address-silver-handoff"
-        ])?,
-        Command::ExportJusoRoadAddressSilverHandoff
-    );
+fn juso_silver_handoff_commands_are_explicit() -> anyhow::Result<()> {
+    for (name, command) in [
+        (
+            "export-juso-road-address-silver-handoff",
+            Command::ExportJusoRoadAddressSilverHandoff,
+        ),
+        (
+            "export-juso-related-lot-silver-handoff",
+            Command::ExportJusoRelatedLotSilverHandoff,
+        ),
+    ] {
+        assert_eq!(
+            parse_command(["foundation-outbox-publisher", name])?,
+            command
+        );
+    }
     Ok(())
 }
 

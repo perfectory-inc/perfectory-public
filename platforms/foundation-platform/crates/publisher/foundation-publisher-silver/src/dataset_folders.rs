@@ -216,6 +216,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/by-pnu/parcel-land/legal_dongs.sql"),
             ),
             (
+                "road_addresses.sql",
+                include_str!("../../../../datasets/by-pnu/parcel-land/road_addresses.sql"),
+            ),
+            (
                 "zone_anchors.sql",
                 include_str!("../../../../datasets/by-pnu/parcel-land/zone_anchors.sql"),
             ),

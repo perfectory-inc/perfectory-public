@@ -154,6 +154,10 @@ const HAND_FILES: &[(&str, &str)] = &[
         "juso-road-address-source-objects.json",
         include_str!("../../../../../../datasets/silver/juso-road-address/juso-road-address-source-objects.json"),
     ),
+    (
+        "juso-related-lot-source-objects.json",
+        include_str!("../../../../../../datasets/silver/juso-related-lot/juso-related-lot-source-objects.json"),
+    ),
 ];
 
 /// One Silver table the refresh keeps current from its Bronze sources: hub.go.kr registers and
@@ -676,7 +680,15 @@ impl LaneContract {
                 completeness.regions.as_ref().map(Vec::len),
             ) {
                 ("sido", None, Some(from), None) if from == code_list => Completeness::Sido,
-                ("national", Some(1), None, None) => Completeness::National,
+                ("national", Some(1), None, None) if !export.reads_every_member => {
+                    Completeness::National
+                }
+                // One object that holds every 시도: the export says which it read.
+                ("national", Some(1), Some(from), None)
+                    if from == code_list && export.reads_every_member =>
+                {
+                    Completeness::National
+                }
                 // A region listed twice or blank would make a release wait for nothing.
                 ("listed", None, None, Some(count))
                     if count > 0
@@ -693,8 +705,8 @@ impl LaneContract {
                 }
                 (granularity, count, from, listed) => bail!(
                     "completeness {granularity} count={count:?} regions_from={from:?} \
-                     regions={listed:?} is neither sido from {code_list} (no count), national 1, \
-                     nor listed with distinct regions"
+                     regions={listed:?} is neither sido from {code_list} (no count), national 1 (from \
+                     {code_list} when its export reads a member a 시도), nor listed with distinct regions"
                 ),
             };
             // The label the hand loads wrote (`vworldkr-land-use-plan:<vintage>`), so a release
@@ -716,6 +728,7 @@ impl LaneContract {
                     .member_name
                     .context("a land lane states its member_name rule")?,
                 completeness,
+                reads_every_member: export.reads_every_member,
                 listed_regions,
                 snapshot_label: label,
                 handoff_prefix: checked_prefix(document.handoff_prefix)?,

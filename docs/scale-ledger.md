@@ -116,7 +116,7 @@ last_reviewed: 2026-12-22
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
-| S84 | juso 도로명주소 Silver 는 base 한 달(202610)만 싣고 일변동분(update.juso.go.kr)은 다시 틀지 않는다 | base 뒤 일변동분을 날짜순으로 덧붙여 매일 현재 상태 | 출시 전 | 0 | `platforms/foundation-platform/datasets/silver/juso-road-address/juso-road-address-source-objects.json` |
+| S84 | **끝남 2026-12-27**: 도로명주소와 관련지번은 달마다 나오는 전국 전체분에서 시작하고 날마다의 변동을 날짜순으로 얹는다(예전: 전자지도 한 달치에 멈춰 있었다) | 전체분 뒤 일변동분을 날짜순으로 덧붙여 매일 현재 상태 | 끝남: 변동은 데이터 연계의 승인키가 들어온 날부터 온다 | 0 | `platforms/foundation-platform/datasets/silver/juso-road-address/juso-road-address-source-objects.json` |
 | S45 | 점수 쌍 내보내기가 전국 거래를 모두 읽는다 | 주소 코드로 좁혀 읽기 | 출시 전, 전국 학습 전에 | 0 | `platforms/foundation-platform/services/foundation-outbox-publisher/src/scoring_pairs_export.rs` |
 | S46 | by-PNU 내보내기는 run 마다 행 상한 | PNU 앞자리로 run 을 나눔(큰 힙 아님) | 출시 전 S47 과 한 번에(건물 레인을 한 번 다시 굽는다) | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export.rs` |
 | S47 | 건물 묶음이 법정동마다 하나(최대 14.2 MiB) | PNU 범위로 쪼갠 묶음 | 출시 전 S46 과 한 번에(건물 레인을 한 번 다시 굽는다) | 소액 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu` |

@@ -255,8 +255,8 @@ class EveryLaneHasItsVersion(unittest.TestCase):
             # A dataset folder's engine resolves its parcels itself; number_without_place counts the numbers no place
             # has, by its own SQL.
             "gold.place_id_bridge": {"place_id_join", "dataset_stage", "computed_current_lane"},
-            # The search names' folder reads the road addresses by its own SQL, which is its entry.
-            "silver.juso_road_address": {"place_identity_stage", "search_name_index_sync", "dataset_whole"},
+            # The search names' and the parcel document's folders read the road addresses by their own SQL, their entry.
+            "silver.juso_road_address": {"place_identity_stage", "search_name_index_sync", "dataset_whole", "dataset_stage"},
         }
         granted = json.loads((PLATFORM / "config/lakekeeper-declaration.v1.json").read_text(encoding="utf-8"))["lanes"]
         seen = set()

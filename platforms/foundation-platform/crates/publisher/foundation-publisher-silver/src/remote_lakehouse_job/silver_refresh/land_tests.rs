@@ -19,7 +19,7 @@ use super::*;
 const PRICE: &str = "vworldkr__land_individual_price";
 const ZONE: &str = "vworldkr__land_use_zone_code";
 
-const LAND_LANES: [&str; 12] = [
+const LAND_LANES: [&str; 13] = [
     "land-characteristic",
     "land-forest-ledger",
     "land-individual-price",
@@ -32,6 +32,7 @@ const LAND_LANES: [&str; 12] = [
     "real-estate-broker-office",
     "real-estate-broker-member",
     "juso-road-address",
+    "juso-related-lot",
 ];
 
 fn rule() -> LandRule {
@@ -40,6 +41,7 @@ fn rule() -> LandRule {
         changes_source: None,
         member_name: r"^AL_D151_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\.csv$".to_owned(),
         completeness: Completeness::Sido,
+        reads_every_member: false,
         listed_regions: Vec::new(),
         snapshot_label: "vworldkr-land-individual-price".to_owned(),
         handoff_prefix: format!("work/{PRICE}"),
@@ -53,6 +55,7 @@ fn zone_rule() -> LandRule {
         changes_source: None,
         member_name: r"^LART_LMISZONE\.csv$".to_owned(),
         completeness: Completeness::National,
+        reads_every_member: false,
         listed_regions: Vec::new(),
         snapshot_label: "vworldkr-land-use-zone-code".to_owned(),
         handoff_prefix: format!("work/{ZONE}"),
@@ -171,60 +174,61 @@ fn the_newest_vintage_covering_every_region_is_the_release() -> anyhow::Result<(
 }
 
 #[test]
-fn a_sido_member_without_its_vintage_takes_the_ledger_date_under_a_nested_key() -> anyhow::Result<()>
+fn a_national_zip_of_a_file_a_sido_is_one_object_of_the_month_it_is_titled_by() -> anyhow::Result<()>
 {
-    // The juso base: one zip per 시도 under its operation's folder, the 시도 folder its only name.
-    const JUSO: &str = "jusogokr__electronic_map_base";
-    let rule = LandRule {
-        source: JUSO.to_owned(),
-        changes_source: None,
-        member_name: r"^(?P<region>[0-9]{2})000/TL_SPBD_BULD\.shp$".to_owned(),
-        completeness: Completeness::Sido,
-        listed_regions: Vec::new(),
-        snapshot_label: "jusogokr-electronic-map-base".to_owned(),
-        handoff_prefix: format!("work/{JUSO}"),
-        handoff_suffix: ".parquet".to_owned(),
-    };
-    let measured = ["97", "98"]
-        .into_iter()
-        .map(|region| {
-            Ok(MeasuredObject {
-                object: LedgerObject {
-                    slug: JUSO.to_owned(),
-                    object_key: format!(
-                        "bronze/source={JUSO}/operation=juso_electronic_map_base/base-209912-{region}000.zip"
-                    ),
-                    snapshot_date: NaiveDate::from_ymd_opt(2099, 12, 1).context("valid day")?,
-                    provider_updated_at: None,
-                    size_bytes: 2048,
-                    checksum_sha256: "c".repeat(64),
-                },
-                reading: Reading::Zip(vec![
-                    "GRS80_UTMK.prj".to_owned(),
-                    format!("{region}000/TL_SPBD_BULD.shp"),
-                    format!("{region}000/TL_SPBD_BULD.dbf"),
-                    format!("{region}000/TL_SPRD_MANAGE.shp"),
-                ]),
-            })
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    let candidates = land::candidates(
-        &rule,
-        &measured,
-        crate::juso_road_address_silver_export::converts_member,
-    )?;
-    assert!(candidates.refused.is_empty(), "{:?}", candidates.refused);
-    let release = land::select(&rule, &candidates.found, Some(&sido(&["97", "98"])?))?;
-    assert_eq!(release.vintage, "20991201");
-    assert_eq!(regions(&release), ["97", "98"]);
-    assert_eq!(
-        release.source_snapshot_id(&rule)?,
-        "jusogokr-electronic-map-base:20991201"
-    );
-    assert_eq!(
-        rule.handoff_key(&release.vintage, &release.objects[0].1)?,
-        format!("work/{JUSO}/20991201/base-209912-97000.parquet")
-    );
+    const JUSO: &str = "jusogokr__road_address_korean_full";
+    let day = |month, day| NaiveDate::from_ymd_opt(2099, month, day);
+    assert_eq!(land::month_of("209911_가상 전체분.zip"), day(11, 30));
+    assert_eq!(land::month_of("209912"), day(12, 31));
+    for title in [
+        "20991130_가상.zip",
+        "209913_가상.zip",
+        "가상_209911.zip",
+        "",
+    ] {
+        assert_eq!(land::month_of(title), None, "{title}");
+    }
+    let both = vec![
+        "rnaddrkor_ga.txt".to_owned(),
+        "rnaddrkor_na.txt".to_owned(),
+        "jibun_rnaddrkor_ga.txt".to_owned(),
+        "jibun_rnaddrkor_na.txt".to_owned(),
+    ];
+    for (lane, handoff) in [
+        ("juso-road-address", "address"),
+        ("juso-related-lot", "related_lot"),
+    ] {
+        let contract = Lane::named(lane).contract()?;
+        let rule = contract.land.as_ref().context("a land rule")?;
+        let export = crate::land_use_silver_export::export_command(&contract.export)
+            .context("a land export")?;
+        let measured = [MeasuredObject {
+            object: LedgerObject {
+                slug: JUSO.to_owned(),
+                object_key: format!("bronze/source={JUSO}/full.zip"),
+                snapshot_date: day(11, 30).context("valid day")?,
+                provider_updated_at: None,
+                size_bytes: 2048,
+                checksum_sha256: "c".repeat(64),
+            },
+            reading: Reading::Zip(both.clone()),
+        }];
+        let candidates = land::candidates(rule, &measured, |name| export.converts_member(name))?;
+        assert!(candidates.refused.is_empty(), "{:?}", candidates.refused);
+        let release = land::select(rule, &candidates.found, None)?;
+        assert_eq!(release.vintage, "20991130");
+        assert_eq!(
+            rule.handoff_key(&release.vintage, &release.objects[0].1)?,
+            format!("work/{JUSO}_{handoff}/20991130/full.parquet")
+        );
+        // An export that reads the one member there may be refuses two still.
+        let one = LandRule {
+            reads_every_member: false,
+            ..rule.clone()
+        };
+        let candidates = land::candidates(&one, &measured, |name| export.converts_member(name))?;
+        assert_eq!((candidates.found.len(), candidates.refused.len()), (0, 1));
+    }
     Ok(())
 }
 
@@ -817,9 +821,10 @@ fn members(lane: Lane) -> (&'static str, &'static [&'static str]) {
             &["AL_D054_00_20991231.dbf", "AL_D054_00_20991231(2).shp"],
         ),
         "juso-road-address" => (
-            "97000/TL_SPBD_BULD.shp",
-            &["97000/TL_SPBD_BULD.dbf", "97000/TL_SPRD_MANAGE.shp"],
+            "rnaddrkor_ga.txt",
+            &["jibun_rnaddrkor_ga.txt", "rnaddrkor_.txt"],
         ),
+        "juso-related-lot" => ("jibun_rnaddrkor_ga.txt", &["rnaddrkor_ga.txt"]),
         "real-estate-broker-office" => (
             "AL_D171_00_20991231.csv",
             &["AL_D172_00_20991231.csv", "AL_D170_00_20991231.shp"],
@@ -866,10 +871,7 @@ fn every_land_rule_reads_what_its_export_converts_and_nothing_beside_it() -> any
             );
             let captures = regex.captures(loaded).context("captures")?;
             assert_eq!(&captures["region"], "97");
-            // A member without its vintage takes the ledger's snapshot date (the juso base).
-            if let Some(vintage) = captures.name("vintage") {
-                assert_eq!(vintage.as_str(), "20991231");
-            }
+            assert_eq!(&captures["vintage"], "20991231");
         } else if rule.completeness == Completeness::Listed {
             let captures = regex.captures(loaded).context("captures")?;
             assert!(rule
@@ -878,7 +880,7 @@ fn every_land_rule_reads_what_its_export_converts_and_nothing_beside_it() -> any
                 .any(|region| region == &captures["region"]));
             assert_eq!(&captures["vintage"], "20991231");
         } else {
-            assert_eq!(lane, Lane::named("land-use-zone-code"));
+            assert!(rule.reads_every_member || lane == Lane::named("land-use-zone-code"));
         }
     }
     Ok(())
@@ -976,6 +978,15 @@ fn a_land_contract_that_names_a_release_or_would_misload_is_refused() -> anyhow:
             Lane::named("land-use-plan"),
             Box::new(|v| {
                 v["silver_refresh"]["completeness"]["load_granularity"] = "sigungu".into()
+            }),
+        ),
+        // a national file of a member a 시도 whose 시도 nothing would hold it to
+        (
+            Lane::named("juso-road-address"),
+            Box::new(|v| {
+                if let Some(block) = v["silver_refresh"]["completeness"].as_object_mut() {
+                    block.remove("regions_from");
+                }
             }),
         ),
         // hub fields, or another provider's source
@@ -1405,7 +1416,11 @@ fn a_sido_lane_compares_by_the_pnus_sido_and_a_national_lane_in_one_piece() -> a
                 );
                 2
             }
-            Completeness::National => 0,
+            // The country in one file, whose key still opens with its 시도 (the 도로명주소 lanes).
+            Completeness::National => match latest.key.first() {
+                Some(&"road_address_management_no") => 2,
+                _ => 0,
+            },
             // The layer code, `D032`: each layer is compared and committed alone.
             // A one-file national lane keyed by the 시군구 that registered the row compares its 시도,
             // the code's first two digits (the 부동산중개업 lanes).
