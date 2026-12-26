@@ -7,7 +7,7 @@
       "id": "media_reconcile",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "The shared media store against its indexes (publisher reconcile-media): every Silver index that names a key of <object_prefix>/display/sha256/ (data-go-kr-onbid.contract.json media.reconcile.index_tables) and the key lists of media.reconcile.key_list_tables, read whole at their heads, and one listing of the store taken after them. The files of media.reconcile.received_tables are kept as received (<object_prefix>/received/sha256/): one that store lacks and the display store holds is copied there, and nothing is deleted. A key an index names that the store lacks is a broken photo (its summary check missing); a stored object older than orphan_min_age_hours that no index names is an orphan (its summary check orphans, past the known ones it keeps, media.reconcile.kept_orphans). It starts after an index moved.",
+      "description": "The shared media store against its indexes (publisher reconcile-media): every Silver index that names a key of <object_prefix>/display/sha256/ (data-go-kr-onbid.contract.json media.reconcile.index_tables) and the key lists of media.reconcile.key_list_tables, read whole at their heads, and one listing of the store taken after them. The files of media.reconcile.received_tables are kept as received (<object_prefix>/received/sha256/): one that store lacks is missing. A key an index names that the store lacks is a broken photo (its summary check missing); a stored object older than orphan_min_age_hours that no index names is an orphan (its summary check orphans, past the known ones it keeps, media.reconcile.kept_orphans). It starts after an index moved.",
       "pipeline_graph_edges": [
         "silver-onbid-real-estate-item-photo-to-media-store-reconcile-alert",
         "silver-onbid-announcement-detail-to-media-store-reconcile-alert",
@@ -19,7 +19,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Writes only the copies the received store lacks: its findings are its summary checks."
+        "no_change_bound_reason": "Writes nothing: its findings are its summary checks."
       }
     }
   ],
@@ -77,7 +77,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
       ],
-      "description": "이 색인이 부르는 (sha256, media_format) 파일은 받은 그대로 media/received/sha256/ 에 있어야 한다: 거기 없고 media/display/sha256/ 에 있으면 베끼고, 둘 다에 없으면 빠짐."
+      "description": "이 색인이 부르는 (sha256, media_format) 파일은 받은 그대로 media/received/sha256/ 에 있어야 한다: 거기 없으면 빠짐."
     },
     {
       "from": "silver-court-auction-appraisal-report",
@@ -107,7 +107,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_reconcile.rs"
       ],
-      "description": "이 색인이 부르는 (sha256, media_format) 파일은 받은 그대로 media/received/sha256/ 에 있어야 한다: 거기 없고 media/display/sha256/ 에 있으면 베끼고, 둘 다에 없으면 빠짐."
+      "description": "이 색인이 부르는 (sha256, media_format) 파일은 받은 그대로 media/received/sha256/ 에 있어야 한다: 거기 없으면 빠짐."
     }
   ]
 }

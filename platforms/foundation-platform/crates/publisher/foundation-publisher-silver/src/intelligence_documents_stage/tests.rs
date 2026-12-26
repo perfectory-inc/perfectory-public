@@ -203,8 +203,8 @@ fn the_text_plan_is_the_documents_with_no_outcome_and_the_memory_kills_with_atte
     assert_eq!(
         lines(&work.join("plan").join(MEDIA_FILE))?,
         [
-            format!("media/store/display/sha256/{0}.pdf\t{0}.pdf", hash('c')),
-            format!("media/store/display/sha256/{0}.pdf\t{0}.pdf", hash('a')),
+            format!("media/store/received/sha256/{0}.pdf\t{0}.pdf", hash('c')),
+            format!("media/store/received/sha256/{0}.pdf\t{0}.pdf", hash('a')),
         ]
     );
     // Planted: a hash that is not a digest, a format the store does not hold.
@@ -310,7 +310,7 @@ fn facts_are_owed_where_the_text_is_of_a_later_run_than_the_facts() -> anyhow::R
     assert_eq!(
         lines(&work.join("plan").join(MEDIA_FILE))?,
         [format!(
-            "media/store/display/sha256/{0}.pdf\t{0}.pdf",
+            "media/store/received/sha256/{0}.pdf\t{0}.pdf",
             hash('c')
         )]
     );

@@ -251,9 +251,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                 self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned or prefix in reads
                                 or (prefix in MEDIA and name == "media_reconcile")
                                 # The notices' reader and the check of the sales' papers open the stored files.
-                                or (prefix == MEDIA_FORMS["display"].split("{sha256}")[0]
+                                or (prefix == MEDIA_FORMS["received"].split("{sha256}")[0]
                                     and name in ("complex_document_facts", "media_paper_check"))
-                                or (prefix == MEDIA_FORMS["received"].split("{sha256}")[0] and name == "media_paper_check")
+                                or (prefix == MEDIA_FORMS["display"].split("{sha256}")[0] and name == "media_paper_check")
                                 or (prefix == MEDIA_FORMS["listing_photo"].split("{sha256}")[0]
                                     and name == aws_stack.contract()["customer_photos"]["lane"]),
                                 f"{name} reads {prefix}")
