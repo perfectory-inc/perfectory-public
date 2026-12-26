@@ -8,8 +8,6 @@ export type LinePoint = {
   /** 가로축의 자리: 해. */
   at: number;
   value: number;
-  /** 본 것이 적어 믿기 어려운 값. 그 값에 닿는 선이 흐리다. */
-  faint?: boolean;
 };
 /** 무엇인지 적는 이름과 그 값들. */
 type Named<One> = { name: string; of: readonly One[] };
@@ -19,13 +17,13 @@ export type LineChartProps = {
   /** 가로축의 처음과 끝. */
   from: number;
   to: number;
-  /** 읽을 선. 자리가 이어지지 않으면 선도 끊긴다. */
+  /** 읽을 선. 자리가 이어지지 않으면 선도 끊기고, 홀로 남은 값은 점이 된다. */
   line: Named<LinePoint>;
   /** 견주어 볼 옅은 점선. */
   beside?: Named<LinePoint> | undefined;
   /** 선에 들지 않는 값 하나하나. 자리는 해의 사이일 수 있다. */
   dots?: Named<{ at: number; value: number }> | undefined;
-  /** 같은 가로축 아래의 막대: 거래 수. */
+  /** 같은 가로축 아래의 막대: 거래 수. 선에 값이 없는 자리도 고를 수 있다. */
   bars?: Named<{ at: number; value: number }> | undefined;
   /** 지금 보고 있는 자리나 점. */
   picked: ChartPick | undefined;
@@ -36,6 +34,10 @@ export type LineChartProps = {
   tick: (value: number) => string;
 };
 export type ChartPick = { at: number } | { dot: number };
+type Picks = Record<
+  "onPointerDown" | "onPointerMove" | "onPointerLeave",
+  (event: PointerEvent<HTMLDivElement>) => void
+>;
 
 /** 점은 손끝이 이만큼(px) 가까울 때 고른다. */
 const REACH = 14;
@@ -57,6 +59,8 @@ function namedOf(from: number, to: number): number[] {
   return all.filter((at) => at === to || (at % every === 0 && (to - at) * NAMES >= span));
 }
 
+const valuesOf = (named: Named<LinePoint> | undefined) => named?.of ?? [];
+
 /** 이어진 자리끼리 묶는다. */
 function runsOf(points: readonly LinePoint[]): LinePoint[][] {
   const runs: LinePoint[][] = [];
@@ -68,7 +72,7 @@ function runsOf(points: readonly LinePoint[]): LinePoint[][] {
   return runs;
 }
 
-/** 해마다의 값을 잇는 선. 마우스나 손가락을 옮기거나 화살표 키를 누르면 한 자리씩 본다. */
+/** 해마다의 값을 잇는 선. 값 없이 막대만 있으면 막대만 그린다. 마우스나 손가락을 옮기거나 화살표 키를 누르면 한 자리씩 본다. */
 export function LineChart({
   label,
   from,
@@ -83,11 +87,13 @@ export function LineChart({
   tick,
 }: LineChartProps) {
   const [focused, setFocused] = useState(false);
-  const [line, beside, dots] = [read.of, compared?.of ?? [], single?.of ?? []];
-  const stops = [...new Set([...line, ...beside].map(({ at }) => at))].sort((a, b) => a - b);
+  const [line, beside, dots] = [valuesOf(read), valuesOf(compared), valuesOf(single)];
+  const stops = [...new Set([...line, ...beside, ...valuesOf(bars)].map(({ at }) => at))].sort(
+    (a, b) => a - b,
+  );
   const most = Math.max(0, ...[...line, ...beside, ...dots].map(({ value }) => value));
   const last = line.at(-1)?.at ?? stops.at(-1);
-  if (last === undefined || most <= 0) return null;
+  if (last === undefined) return null;
 
   const x = (at: number) => ((at - from + 0.5) / (to - from + 1)) * 100;
   const y = (value: number) => (value / (most * 1.08)) * 100;
@@ -112,74 +118,82 @@ export function LineChart({
     onPick({ at: stops.reduce((best, stop) => (away(stop) < away(best) ? stop : best), last) });
   };
 
+  const picks: Picks = {
+    onPointerDown: point,
+    onPointerMove: point,
+    onPointerLeave: ({ pointerType }) => pointerType === "mouse" && onPick(undefined),
+  };
+
   return (
     <div className={cls("line-chart", {}, { isFocusVisible: focused })}>
-      <div
-        className="line-chart__plot"
-        onPointerDown={point}
-        onPointerMove={point}
-        onPointerLeave={({ pointerType }) => pointerType === "mouse" && onPick(undefined)}
-      >
-        {ticksOf(most).map((value) => (
-          <span key={value} className="line-chart__tick" style={{ bottom: `${y(value)}%` }}>
-            <span className="line-chart__tick-name">{tick(value)}</span>
-          </span>
-        ))}
-        <svg
-          className="line-chart__lines"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden
-        >
-          {runsOf(beside).map((run) => (
-            <path
-              key={run[0]?.at}
-              className="line-chart__beside"
-              d={path(run)}
-              strokeWidth={1.5}
-              strokeDasharray="4 4"
-              vectorEffect="non-scaling-stroke"
-            />
+      {most > 0 && (
+        <div className="line-chart__plot" {...picks}>
+          {ticksOf(most).map((value) => (
+            <span key={value} className="line-chart__tick" style={{ bottom: `${y(value)}%` }}>
+              <span className="line-chart__tick-name">{tick(value)}</span>
+            </span>
           ))}
-          {runsOf(line).flatMap((run) =>
-            run.slice(1).map((end, order) => (
+          <svg
+            className="line-chart__lines"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            fill="none"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            {runsOf(beside).map((run) => (
               <path
-                key={end.at}
-                className={cls("line-chart__line", {
-                  faint: Boolean(end.faint || run[order]?.faint),
-                })}
-                d={path(run.slice(order, order + 2))}
+                key={run[0]?.at}
+                className="line-chart__beside"
+                d={path(run)}
+                strokeWidth={1.5}
+                strokeDasharray="4 4"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            {runsOf(line).map((run) => (
+              <path
+                key={run[0]?.at}
+                className="line-chart__line"
+                // 앞뒤가 빈 해는 이을 것이 없어 점 하나로 보인다.
+                d={path(run.length > 1 ? run : [...run, ...run])}
                 strokeWidth={2.5}
                 vectorEffect="non-scaling-stroke"
               />
-            )),
+            ))}
+          </svg>
+          {seen !== undefined && (
+            <span className="line-chart__cursor" style={{ left: `${x(seen)}%` }} />
           )}
-        </svg>
-        {seen !== undefined && (
-          <span className="line-chart__cursor" style={{ left: `${x(seen)}%` }} />
-        )}
-        {dots.map((dot, order) => (
-          <span
-            // biome-ignore lint/suspicious/noArrayIndexKey: 고른 점을 차례로 말한다.
-            key={order}
-            className={cls("line-chart__dot", {
-              picked: picked !== undefined && "dot" in picked && picked.dot === order,
-            })}
-            style={{ left: `${x(dot.at)}%`, bottom: `${y(dot.value)}%` }}
-          />
-        ))}
-        {seenPoint && (
-          <span
-            className="line-chart__here"
-            style={{ left: `${x(seenPoint.at)}%`, bottom: `${y(seenPoint.value)}%` }}
-          />
-        )}
-      </div>
-      {bars && <Bars {...bars} seen={seen} x={x} width={60 / (to - from + 1)} />}
+          {dots.map((dot, order) => (
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: 고른 점을 차례로 말한다.
+              key={order}
+              className={cls("line-chart__dot", {
+                picked: picked !== undefined && "dot" in picked && picked.dot === order,
+              })}
+              style={{ left: `${x(dot.at)}%`, bottom: `${y(dot.value)}%` }}
+            />
+          ))}
+          {seenPoint && (
+            <span
+              className="line-chart__here"
+              style={{ left: `${x(seenPoint.at)}%`, bottom: `${y(seenPoint.value)}%` }}
+            />
+          )}
+        </div>
+      )}
+      {bars && (
+        <Bars
+          {...bars}
+          seen={seen}
+          x={x}
+          width={60 / (to - from + 1)}
+          picks={most > 0 ? undefined : picks}
+        />
+      )}
       <div className="line-chart__names">
         {namedOf(from, to).map((name) => (
           <span
@@ -238,14 +252,17 @@ function Bars({
   seen,
   x,
   width,
+  picks,
 }: Named<{ at: number; value: number }> & {
   seen: number | undefined;
   x: (at: number) => number;
   width: number;
+  /** 선이 없으면 막대에서 고른다. */
+  picks: Picks | undefined;
 }) {
   const most = Math.max(1, ...of.map(({ value }) => value));
   return (
-    <div className="line-chart__bars">
+    <div className="line-chart__bars" {...picks}>
       <span className="line-chart__bars-name">{name}</span>
       {of.map(({ at, value }) => (
         <span
