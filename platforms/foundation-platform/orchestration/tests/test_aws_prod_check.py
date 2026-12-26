@@ -158,6 +158,16 @@ class Answer(io.BytesIO):
         return False
 
 
+class Rds:
+    """RDS with the given instances."""
+
+    def __init__(self, instances):
+        self.instances = instances
+
+    def get_paginator(self, _name):
+        return types.SimpleNamespace(paginate=lambda: [{"DBInstances": self.instances}])
+
+
 class Secrets:
     """Secrets Manager with the given slot values; any other slot is not there."""
 
@@ -211,7 +221,9 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                                     "MonitorArnList": ["arn:m1"], "Threshold": 100.0,
                                                     "Subscribers": [{"Type": "EMAIL", "Address": "someone@example.com"}]}]}]
         ce = Ce(monitors, subscriptions)
-        code, lines = run(["aws-describe", "{}"], clients={"ecs": Ecs([service]), "cloudwatch": Cloudwatch(), "ce": ce})
+        rds = Rds([{"DBInstanceIdentifier": "synthetic", "LatestRestorableTime": datetime.datetime.fromtimestamp(
+            1_000_000.0 - 5 * 3600, tz=datetime.timezone.utc)}, {"DBInstanceIdentifier": "unkept"}])
+        code, lines = run(["aws-describe", "{}"], clients={"ecs": Ecs([service]), "cloudwatch": Cloudwatch(), "rds": rds, "ce": ce})
         self.assertEqual(code, 0)
         self.assertEqual(lines[0], {"service": "dagster-daemon", "desired": 1, "running": 1, "pending": 0,
                                     "task_definition": "perfectory-platform-dagster-daemon:7", "rollouts": ["COMPLETED"]})
@@ -223,7 +235,11 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                     "subscribers": ["EMAIL"], "threshold": 100.0})
         self.assertNotIn("someone@example.com", json.dumps(lines))
         self.assertEqual(ce.asked[1], ("get_anomaly_monitors", {"NextPageToken": "p"}))
-        self.assertEqual(lines[-1], {"check": "aws-describe", "ok": True, "rows": 4})
+        # RDS backs the first up, five hours behind here, and the second has no automated backup.
+        self.assertEqual([line for line in lines if "database" in line], [
+            {"database": "synthetic", "restorable_until": "1970-01-12 08:46:40+00:00", "hours_behind": 5.0},
+            {"database": "unkept", "restorable_until": None, "hours_behind": None}])
+        self.assertEqual(lines[-1], {"check": "aws-describe", "ok": True, "rows": 6})
 
     def test_aws_describe_says_why_a_service_is_short(self):
         service = {"serviceName": "perfectory-platform-listing-api", "desiredCount": 1, "runningCount": 0, "pendingCount": 0,
@@ -232,7 +248,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         stopped = [{"stoppedReason": "Essential container in task exited", "stopCode": "EssentialContainerExited",
                     "containers": [{"name": "api", "exitCode": 1, "reason": None}, {"name": "cloudflared"}]}]
         ce = Ce([{"AnomalyMonitors": []}], [{"AnomalySubscriptions": []}])
-        code, lines = run(["aws-describe", "{}"], clients={"ecs": Ecs([service], stopped=stopped), "cloudwatch": Cloudwatch(), "ce": ce})
+        code, lines = run(["aws-describe", "{}"], clients={"ecs": Ecs([service], stopped=stopped), "cloudwatch": Cloudwatch(), "rds": Rds([]), "ce": ce})
         self.assertEqual(code, 0)
         self.assertEqual(lines[1], {"service": "perfectory-platform-listing-api", "events": ["deployment failed"]})
         self.assertEqual(lines[2], {"service": "perfectory-platform-listing-api", "stopped": "Essential container in task exited",
@@ -382,7 +398,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
     def test_database_load_names_the_logins_and_the_heaviest_statements_and_never_asks_for_a_statement_s_text(self):
         instances = [{"DBInstanceIdentifier": "synthetic", "DbiResourceId": "db-SYNTHETIC", "PerformanceInsightsEnabled": True},
                      {"DBInstanceIdentifier": "blind", "DbiResourceId": "db-BLIND"}]
-        rds = types.SimpleNamespace(get_paginator=lambda name: types.SimpleNamespace(paginate=lambda: [{"DBInstances": instances}]))
+        rds = Rds(instances)
         asked = []
 
         def keys(**request):

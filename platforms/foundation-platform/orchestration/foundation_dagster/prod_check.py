@@ -13,7 +13,8 @@ artifact, where a worker reads them with gh.
 
 - aws-describe: the platform cluster's services (desired, running and pending counts, rollout states, task
   definition), and for a service short of its desired count or with a failed rollout its newest events and why its
-  newest stopped tasks stopped (each container's exit code and reason), the CloudWatch alarms in ALARM and Cost Anomaly Detection's monitors and subscriptions (a subscriber
+  newest stopped tasks stopped (each container's exit code and reason), the CloudWatch alarms in ALARM, the latest time each
+  database can be restored to (its own automated backups: RDS has no metric of them) and Cost Anomaly Detection's monitors and subscriptions (a subscriber
   by its kind alone). No arguments.
 - ecs-events: the account's RunTask calls over the last `hours` (1-24, CloudTrail), newest first, at most `limit`
   (1-200): when, who, its task definition, capacity, subnets and zone, and ECS's refusal. With `task` (a task id): that
@@ -268,6 +269,11 @@ def aws_describe(args, context):
             if not answer.get("NextPageToken"):
                 break
             request["NextPageToken"] = answer["NextPageToken"]
+    for page in context.client("rds").get_paginator("describe_db_instances").paginate():
+        for instance in page["DBInstances"]:
+            until = instance.get("LatestRestorableTime")
+            yield {"database": instance["DBInstanceIdentifier"], "restorable_until": str(until) if until else None,
+                   "hours_behind": round((context.now() - until.timestamp()) / 3600, 1) if until else None}
 
 
 def ecs_events(args, context):
