@@ -18,6 +18,7 @@ pub mod data_go_kr_file_data;
 pub mod factoryon;
 pub mod ilis;
 pub mod juso;
+pub mod juso_public_file;
 pub mod kicox;
 pub mod lh;
 pub mod onbid;
@@ -105,6 +106,10 @@ pub fn named(name: &str) -> anyhow::Result<(Spec, Make)> {
         "factoryon" => (factoryon::SOURCE, Make::Board(factoryon::board)),
         "ilis" => (ilis::SOURCE, Make::Codes(ilis::of_dataset, ilis::board)),
         "juso-electronic-map-bulk" => (juso::SOURCE, Make::Feed(juso::feed)),
+        "juso-public-file" => (
+            juso_public_file::SOURCE,
+            Make::Sources(juso_public_file::of_dataset),
+        ),
         "kicox" => (kicox::SOURCE, Make::Board(kicox::board)),
         "lh" => (lh::SOURCE, Make::Board(lh::board)),
         "real-transaction-open-api" => (

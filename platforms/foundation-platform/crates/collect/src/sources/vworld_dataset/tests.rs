@@ -204,6 +204,13 @@ async fn of_the_past_files_only_the_yearly_tables_are_received() -> anyhow::Resu
     let files = signed_in(&spec, &site)?.list(&dataset).await?;
     let numbers: Vec<_> = files.iter().map(|file| file.id.as_str()).collect();
     assert_eq!(numbers, ["30001-1", "30001-3", "30001-5", "30001-6"]);
+    // Of a dataset in two formats, the one named.
+    if let Mode::Releases(page_of) = &mut dataset.mode {
+        page_of.format = Some("CSV".to_owned());
+    }
+    let files = signed_in(&spec, &site)?.list(&dataset).await?;
+    let numbers: Vec<_> = files.iter().map(|file| file.id.as_str()).collect();
+    assert_eq!(numbers, ["30001-1", "30001-3"]);
     Ok(())
 }
 

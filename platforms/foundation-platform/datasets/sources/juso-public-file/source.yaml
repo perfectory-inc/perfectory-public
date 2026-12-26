@@ -1,0 +1,15 @@
+# 주소기반산업지원서비스의 공개하는 주소(로그인·승인키 없이 누구나 받는 파일): 무엇을 받는가. 목록과 파일을 어떻게 묻는지는
+# crates/collect/src/sources/juso_public_file.rs 에 있다. 승인키로 받는 날마다의 변동은 옆의 juso-electronic-map-bulk 다.
+provider: juso.go.kr
+base_url: https://business.juso.go.kr
+user_agent: foundation-platform-juso-public-file-collector/1
+# 전국 한 파일(2026-11 판 92MB)이 한 번에 온다.
+request_timeout_seconds: 600
+datasets:
+  # 도로명주소와 그 주소에 딸린 지번의 달마다 전체본이다. 날마다의 변동(road_address_korean)은 이 위에 얹는다.
+  road_address_korean_full:
+    name_ko: 도로명주소 한글 전체분
+    institution_ko: 행정안전부
+    published: monthly
+    mode:
+      files: { pk: "1", format: zip }
