@@ -286,7 +286,7 @@
       "law": "지정 근거 법률",
       "method": "개발 방식",
       "purpose": "조성 목적",
-      "industry": "{name} ({code})",
+      "industriesInNotice": "이 단지에 들어올 수 있는 업종은 고시에 적혀 있어요.",
       "askAgency": "이 단지에서 공장을 하려면 업종과 계약을 관리기관에 먼저 확인해야 해요.",
       "notice": {
         "extracted": "고시문에서 자동으로 읽음",

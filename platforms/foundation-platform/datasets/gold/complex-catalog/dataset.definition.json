@@ -173,9 +173,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 6,
+        "revision": 7,
         "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "reason": "document_facts.kinds.land_use_area.plan, optional: which plan of the complex the areas are of"
+        "reason": "document_facts.kinds.industry_page, optional, in place of invited_industry: the page that prints the industries, and none of them by name"
       },
       "consumers": [
         {
@@ -284,7 +284,7 @@
               "required": false
             },
             {
-              "path": "document_facts.kinds.invited_industry",
+              "path": "document_facts.kinds.industry_page",
               "required": false
             },
             {
@@ -344,35 +344,27 @@
               "required": true
             },
             {
-              "path": "document_facts.kinds.invited_industry.source",
+              "path": "document_facts.kinds.industry_page.source",
               "required": true
             },
             {
-              "path": "document_facts.kinds.invited_industry.source.notice_number",
+              "path": "document_facts.kinds.industry_page.source.notice_number",
               "required": false
             },
             {
-              "path": "document_facts.kinds.invited_industry.source.notice_date",
+              "path": "document_facts.kinds.industry_page.source.notice_date",
               "required": false
             },
             {
-              "path": "document_facts.kinds.invited_industry.source.sha256",
+              "path": "document_facts.kinds.industry_page.source.sha256",
               "required": true
             },
             {
-              "path": "document_facts.kinds.invited_industry.source.media_format",
+              "path": "document_facts.kinds.industry_page.source.media_format",
               "required": true
             },
             {
-              "path": "document_facts.kinds.invited_industry.facts",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.invited_industry.facts[].page_number",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.invited_industry.facts[].value",
+              "path": "document_facts.kinds.industry_page.page_number",
               "required": true
             },
             {
@@ -390,14 +382,6 @@
             {
               "path": "document_facts.kinds.land_use_area.facts[].value.ratio_pct",
               "required": false
-            },
-            {
-              "path": "document_facts.kinds.invited_industry.facts[].value.ksic_division",
-              "required": true
-            },
-            {
-              "path": "document_facts.kinds.invited_industry.facts[].value.ksic_name",
-              "required": true
             }
           ]
         }

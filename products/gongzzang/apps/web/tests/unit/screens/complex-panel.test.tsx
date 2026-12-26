@@ -127,10 +127,7 @@ describe("what a complex's notices state", () => {
           fact({ label: "도로", parent: "공공시설용지", area_m2: 2345.5, ratio_pct: null }, 5),
         ],
       },
-      invited_industry: {
-        source: source(media_format),
-        facts: [fact({ ksic_division: "24", ksic_name: "1차 금속 제조업" }, 7)],
-      },
+      industry_page: { source: source(media_format), page_number: 7 },
     },
   });
 
@@ -148,7 +145,10 @@ describe("what a complex's notices state", () => {
       "href",
       `https://catalog.example.test/media/display/sha256/${SHA}.pdf#page=4`,
     );
-    expect(within(part("업종")).getByText("1차 금속 제조업 (24)")).toBeVisible();
+    expect(within(part("업종")).getByRole("link", { name: /· 7쪽/ })).toHaveAttribute(
+      "href",
+      `https://catalog.example.test/media/display/sha256/${SHA}.pdf#page=7`,
+    );
   });
 
   it("says the zones of a management plan are not the lots of a land use plan", () => {
