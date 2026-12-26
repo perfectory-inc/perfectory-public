@@ -1021,7 +1021,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
         def version(each):
             if each.path[0] != "iceberg":
-                return data_version(context.instance, each, wrote, run_id, partition)
+                # A collection is at the newest landing Bronze holds of its sources (crates/collect run.rs), whichever run
+                # landed it: what a run landed before it failed starts the loads at the next one that ends well.
+                last = (result["report"].summary or {}).get("last_landed_at")
+                return DataVersion(last) if last else data_version(context.instance, each, wrote, run_id, partition)
             # A table is at the newest snapshot that changed its rows; one the run did not commit keeps its version,
             # whatever else the run wrote, and so does one whose rows wait on a candidate: the contract step gives it
             # its new version once readers read them, and nothing downstream starts before.

@@ -1,0 +1,57 @@
+use foundation_outbox::FileObjectStorage;
+
+use super::*;
+use crate::{recording_ledger::RecordingLedger, source::Whole};
+
+/// The lane's data version is the newest landing Bronze holds: a run that lands one file of two and then fails gives none
+/// (it reports nothing), so the next one, which lands nothing, has to be the one that tells the loads.
+#[tokio::test]
+async fn what_a_failed_run_landed_is_reported_by_the_next_that_ends_well() -> anyhow::Result<()> {
+    let spec = Spec::of(
+        "provider: data.go.kr\nbase_url: https://example.invalid\nuser_agent: test\nrequest_timeout_seconds: 1\ndatasets:\n  synthetic:\n    name_ko: 합성\n    institution_ko: 합성기관\n    published: yearly\n    mode:\n      files:\n        pk: \"1\"\n        format: csv\n",
+    )?;
+    let root = tempfile::tempdir()?;
+    let (ledger, storage) = (
+        RecordingLedger::default(),
+        FileObjectStorage::new(root.path())?,
+    );
+    let out = |seen, at: &str| -> anyhow::Result<Bronze<'_>> {
+        let dataset = &spec.datasets["synthetic"];
+        let at = at.parse()?;
+        Ok(Bronze::new(&spec, dataset, seen, &ledger, &storage, at))
+    };
+    let held = |out: &Bronze<'_>| {
+        let mut held = Held::default();
+        held.add(out);
+        (held.landed, held.summary())
+    };
+    let reported = |at: &str| Some(json!({"last_landed_at": at}));
+
+    let nothing = out(Seen::nothing("datagokr__synthetic"), "2099-01-01T00:00:00Z")?;
+    assert_eq!(held(&nothing), (0, None));
+
+    let mut fails = out(nothing.seen, "2099-01-02T03:04:05.123456789Z")?;
+    fails
+        .file("FILE_1", b"a,b\n".to_vec(), Whole::body())
+        .await?;
+    let mut next = out(fails.seen, "2099-01-03T00:00:00Z")?;
+    assert_eq!(held(&next), (0, reported("2099-01-02T03:04:05.123456Z")));
+
+    next.file("FILE_2", b"c,d\n".to_vec(), Whole::body())
+        .await?;
+    assert_eq!(held(&next), (1, reported("2099-01-03T00:00:00.000000Z")));
+    Ok(())
+}
+
+#[test]
+fn a_run_whose_provider_s_day_is_spent_ends_well_and_any_other_failure_fails_it() {
+    let spent = || {
+        let error = anyhow::Error::new(Stopped("the day's quota is spent".to_owned()));
+        ("a 209901".to_owned(), error.context("asked"))
+    };
+    assert!(ended(Vec::new()).is_ok_and(|left| left.is_none()));
+    let left = ended(vec![spent(), spent()]).ok().flatten();
+    assert!(left.is_some_and(|left| left.contains("2 did not land: a 209901")));
+    let other = ("b 209901".to_owned(), anyhow::anyhow!("refused"));
+    assert!(ended(vec![spent(), other]).is_err());
+}

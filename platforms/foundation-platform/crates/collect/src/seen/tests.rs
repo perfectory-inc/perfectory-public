@@ -108,6 +108,7 @@ async fn a_ledger_filled_from_bronze_is_the_one_the_runs_wrote() -> TestResult {
     assert_eq!(landed(&pool, &sources[0]).await?[0].len(), 3);
     assert_eq!(again.items, seen.items);
     assert_eq!(again.last_landed(), seen.last_landed());
+    assert_eq!(again.last_landed_at(), seen.last_landed_at());
     Ok(())
 }
 
@@ -262,6 +263,7 @@ async fn what_the_answers_of_bronze_tell_is_counted_once() -> TestResult {
     assert_eq!(landed(&pool, &source).await?[0].len(), 2);
     assert_eq!(again.items, seen.items);
     assert_eq!(again.last_landed(), seen.last_landed());
+    assert_eq!(again.last_landed_at(), Some(later));
     Ok(())
 }
 

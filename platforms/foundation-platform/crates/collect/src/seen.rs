@@ -35,7 +35,7 @@ pub struct Seen {
     ledger: Option<PgPool>,
     source: String,
     items: BTreeMap<String, Given>,
-    last_landed: Option<String>,
+    last_landed: Option<(String, DateTime<Utc>)>,
 }
 
 impl Seen {
@@ -132,7 +132,7 @@ impl Seen {
             .await
             .with_context(|| format!("failed to record what {key} answered"))?;
             seen.give(&item, &sha256, at);
-            seen.last_landed = Some(item);
+            seen.last_landed = Some((item, at));
         }
         Ok(seen)
     }
@@ -168,8 +168,8 @@ impl Seen {
         .fetch_all(ledger)
         .await
         .with_context(|| format!("failed to read collect.seen of {source}"))?;
-        let last_landed = sqlx::query_scalar::<_, String>(
-            "SELECT item FROM collect.seen
+        let last_landed = sqlx::query_as::<_, (String, DateTime<Utc>)>(
+            "SELECT item, seen_at FROM collect.seen
               WHERE source = $1 AND state = 'landed'
               ORDER BY seen_at DESC, id DESC LIMIT 1",
         )
@@ -220,7 +220,13 @@ impl Seen {
     /// The item that landed last.
     #[must_use]
     pub fn last_landed(&self) -> Option<&str> {
-        self.last_landed.as_deref()
+        self.last_landed.as_ref().map(|(item, _)| item.as_str())
+    }
+
+    /// When the run that landed the last of them started.
+    #[must_use]
+    pub fn last_landed_at(&self) -> Option<DateTime<Utc>> {
+        self.last_landed.as_ref().map(|(_, at)| *at)
     }
 
     /// Records that `item` landed in Bronze in `run`, its fingerprint the object's SHA-256.
@@ -233,7 +239,7 @@ impl Seen {
     ) -> anyhow::Result<()> {
         self.keep(item, fingerprint, Some(run.as_uuid()), at)
             .await?;
-        self.last_landed = Some(item.to_owned());
+        self.last_landed = Some((item.to_owned(), at));
         Ok(())
     }
 

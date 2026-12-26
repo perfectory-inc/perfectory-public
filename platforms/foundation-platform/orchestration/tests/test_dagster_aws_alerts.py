@@ -375,6 +375,44 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
             lanes["dagster"] = {"automation": {"paused": True}}
             self.assertEqual(self.alerts.behind_loads(self.instance, graph), {}, "every data lane is stopped on purpose")
 
+    def test_a_load_is_behind_a_new_or_changed_file_of_an_input_of_any_number_of_files(self):
+        # Dagster's stale status leaves an input of 100 partitions or more out: the load read fresh whatever landed.
+        from dagster import AssetMaterialization, AssetSpec, Definitions, DynamicPartitionsDefinition, MaterializeResult, asset
+
+        lanes = {**CONTRACT, "collect": {"lanes": {"x_load": {"started_by": "inputs"}}}}
+        for count in (99, 100, 101):
+            parts = DynamicPartitionsDefinition(name=f"files_{count}")
+            source = AssetSpec(f"files_{count}", partitions_def=parts)
+
+            @asset(name=f"table_{count}", deps=[source])
+            def table():
+                return MaterializeResult()
+
+            def land(file, version, parts=parts, source=source):
+                self.instance.add_dynamic_partitions(parts.name, [file])
+                self.instance.report_runless_asset_event(AssetMaterialization(
+                    source.key, partition=file, tags={"dagster/data_version": version}))
+
+            graph = Definitions(assets=[source, table]).get_repository_def().asset_graph
+
+            def behind(graph=graph):
+                with mock.patch.object(self.alerts.collect_lane, "contract", return_value=lanes):
+                    return {lane for lane, *_ in self.alerts.behind_loads(self.instance, graph).values()}
+
+            for file in range(count):
+                land(f"F{file:03}", "a")
+            with self.subTest(files=count):
+                self.launch(table, "x_load")
+                self.assertEqual(behind(), set())
+                land("F000", "a")
+                self.assertEqual(behind(), set(), "the same bytes received again")
+                land("F000", "b")
+                self.assertEqual(behind(), {"x_load"}, "a file changed")
+                self.launch(table, "x_load")
+                self.assertEqual(behind(), set())
+                land("new", "a")
+                self.assertEqual(behind(), {"x_load"}, "a file added")
+
     def test_a_load_never_made_though_its_input_was_is_behind_for_a_day_then_its_lanes_incident(self):
         # Coordinator 2026-12-16, W136: a served output had no running producer for 20 days. A load whose first run never
         # comes was skipped by the behind judge (no materialization to be behind with), so nothing alerted.

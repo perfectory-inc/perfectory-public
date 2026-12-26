@@ -55,9 +55,11 @@ import datetime
 import json
 import os
 
-from dagster import (AssetCheckKey, AssetKey, DagsterEventType, DagsterRunStatus, DefaultSensorStatus, Definitions, RunsFilter,
-                     SensorEvaluationContext, SkipReason, StaticPartitionsDefinition, sensor)
-from dagster._core.definitions.data_version import CachingStaleStatusResolver, StaleCauseCategory, StaleStatus
+from dagster import (AssetCheckKey, AssetKey, DagsterEventType, DagsterRunStatus, DefaultSensorStatus, Definitions,
+                     DynamicPartitionsDefinition, RunsFilter, SensorEvaluationContext, SkipReason, StaticPartitionsDefinition,
+                     sensor)
+from dagster._core.definitions.data_version import (CachingStaleStatusResolver, StaleCauseCategory, StaleStatus,
+                                                    extract_data_provenance_from_entry)
 from dagster._core.definitions.events import AssetKeyPartitionKey
 from dagster._core.event_api import RunStatusChangeRecordsFilter
 from dagster._core.loader import LoadingContext
@@ -608,7 +610,8 @@ def behind_loads(instance, asset_graph):
     reads it fresh (W129). The lane and the time are of what it last settled (settled), so a run that waits does not
     restart the day; one that never settled has no time (-inf). A partitioned asset has no stale status without its
     partition (dagster 1.13 data_version.py): a table cut into 시도 (sido_partitions) is judged a partition at a time,
-    `<table>[<시도>]`; a files or editions partition is no load's table.
+    `<table>[<시도>]`; a files or editions partition is no load's table. An input of files is asked for itself (new_files):
+    the stale status leaves one of 100 partitions or more out.
 
     Its reads are batched, and an asset's newest record is read once, by the resolver's own cached reader: read one by
     one they took over a tick's 60 s, so no hour's judgement was ever saved (66 failed ticks a day, 2026-12-23)."""
@@ -629,7 +632,8 @@ def behind_loads(instance, asset_graph):
             if ops[key] in lanes and never_made(reads, asset_graph, key):
                 found[shown] = (ops[key], float("-inf"), False)
             continue
-        if not waited(latest.event_log_entry) and (resolver.get_status(key, partition) != StaleStatus.STALE or all(
+        if not (waited(latest.event_log_entry) or new_files(reads, asset_graph, key, latest.event_log_entry)) and (
+                resolver.get_status(key, partition) != StaleStatus.STALE or all(
                 cause.category == StaleCauseCategory.DEPENDENCIES
                 for cause in resolver.get_stale_causes(key, partition))):
             continue
@@ -667,6 +671,25 @@ def never_made(reads, asset_graph, key):
     lane's multi_asset is named by its job id)."""
     parents = [reads.get_asset_record(parent) for parent in asset_graph.get(key).parent_keys]
     return any(parent and parent.asset_entry.last_materialization for parent in parents)
+
+
+def new_files(reads, asset_graph, key, entry):
+    """Whether an input of load table `key` cut into files or editions (dynamic partitions) has one whose data version
+    moved past the event materialization `entry` read of it: Dagster's own query, which starts the load too
+    (data_version_changed). Its stale status skips such an input from 100 partitions on (dagster 1.13.27 data_version.py
+    SKIP_PARTITION_DATA_VERSION_DEPENDENCY_THRESHOLD, a constant), so the load read fresh whatever landed. An input
+    whose newest event is the one read is not queried."""
+    read = extract_data_provenance_from_entry(entry)
+    instance = reads.instance
+    for parent in asset_graph.get(key).parent_keys:
+        parts = asset_graph.get(parent).partitions_def
+        record = reads.get_asset_record(parent) if isinstance(parts, DynamicPartitionsDefinition) else None
+        since = (read.input_storage_ids.get(parent) if read else None) or 0
+        if record and (record.asset_entry.last_materialization_storage_id or 0) > since \
+                and instance.event_log_storage.get_updated_data_version_partitions(
+                    parent, parts.get_partition_keys(dynamic_partitions_store=instance), since):
+            return True
+    return False
 
 
 def waited(entry):
