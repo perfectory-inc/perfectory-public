@@ -21,8 +21,10 @@ import {
   type Basis,
   countsOf,
   OPENED,
+  type Place,
   percentOver,
   perM2,
+  placeOf,
   pricesOf,
   type YearPrice,
   yearOf,
@@ -91,6 +93,8 @@ type Said = {
   | { readonly price?: never; readonly few: number }
 );
 type Shown = {
+  /** 가운데 값이 어디의 것인지. */
+  readonly place: Place;
   readonly line: YearPrice[];
   readonly dots: Dot[];
   readonly official: Point[];
@@ -105,7 +109,7 @@ function readout(t: T, picked: ChartPick | undefined, shown: Shown): Said | unde
   const last = shown.line.at(-1);
   if (!last) return undefined;
   return {
-    title: t("middleIn", { year: last.at }),
+    title: t("middleIn", { year: last.at, place: shown.place }),
     price: say(last.value),
     notes: [
       since(t, shown.line),
@@ -125,19 +129,19 @@ function dotSays(t: T, { day, value, prices }: Dot): Said {
   };
 }
 
-function yearSays(t: T, at: number, { line, official, counts }: Shown): Said | undefined {
+function yearSays(t: T, at: number, { place, line, official, counts }: Shown): Said | undefined {
   const middle = line.find((one) => one.at === at);
   const stated = official.find((one) => one.at === at);
   const count = counts.find((one) => one.at === at)?.value;
   const then = stated !== undefined && t("officialThen", { price: say(stated.value) });
   if (middle) {
     return {
-      title: t("middleIn", { year: at }),
+      title: t("middleIn", { year: at, place }),
       price: say(middle.value),
       notes: [t("deals", { count: count ?? 0 }), then],
     };
   }
-  if (count) return { title: t("middleIn", { year: at }), few: count, notes: [then] };
+  if (count) return { title: t("middleIn", { year: at, place }), few: count, notes: [then] };
   return stated && { title: t("officialIn", { year: at }), price: say(stated.value), notes: [] };
 }
 
@@ -186,6 +190,7 @@ function within(all: Shown, period: Period) {
   const from = period === "all" ? first : Math.max(first, to - Number(period) + 1);
   const shown = <One extends Point>(of: readonly One[]) => of.filter(({ at }) => at >= from - 0.5);
   const seen: Shown = {
+    place: all.place,
     line: shown(all.line),
     dots: shown(all.dots),
     official: shown(all.official),
@@ -202,7 +207,8 @@ export function DealsChart(of: ChartOf): React.ReactElement | null {
   const [first, ...rest] = drawnOf(town);
   const whole = zone && zoneSays(t, { zone, name: named(zone) }, town.zones);
   if (first) return <Drawn {...of} drawn={[first, ...rest]} whole={whole} />;
-  return whole ? <Readout basis="land" said={whole} /> : null;
+  if (whole) return <Readout basis="land" said={whole} />;
+  return town.years.length > 0 ? <Quiet>{t("tooFew", { place: placeOf(town) })}</Quiet> : null;
 }
 
 type ChartOf = {
@@ -227,7 +233,9 @@ function Drawn({
   const [table, setTable] = useState(false);
   const basis = drawn.includes(chosen) ? chosen : drawn[0];
 
+  const place = placeOf(town);
   const all = {
+    place,
     line: pricesOf(town, basis),
     dots: dotsOf(sold, basis),
     official: basis === "land" ? officialOf(own?.official) : [],
@@ -260,7 +268,7 @@ function Drawn({
           label={t("label", { kind, basis })}
           from={from}
           to={to}
-          line={{ name: t("middle"), of: drawnAt(line) }}
+          line={{ name: t("middle", { place }), of: drawnAt(line) }}
           dots={{ name: t("own"), of: drawnAt(dots) }}
           // 한 해뿐이면 선이 되지 않는다. 그 해를 고르면 글로 말한다.
           beside={{ name: t("official"), of: official.length > 1 ? drawnAt(official) : [] }}
@@ -354,6 +362,7 @@ function Readout({ basis, said, note }: { basis: Basis; said: Said; note?: strin
 function YearTable({
   from,
   to,
+  place,
   line,
   official,
   counts,
@@ -372,7 +381,12 @@ function YearTable({
         rowKey={(year) => year}
         columns={[
           { title: t("year"), rowHeader: true, cell: (year) => t("yearOf", { year }) },
-          { title: t("middle"), align: "end", nowrap: true, cell: (year) => priceIn(line, year) },
+          {
+            title: t("middle", { place }),
+            align: "end",
+            nowrap: true,
+            cell: (year) => priceIn(line, year),
+          },
           {
             title: t("count"),
             align: "end",
