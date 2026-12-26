@@ -19,7 +19,7 @@ use crate::{
     bronze::{Bronze, LineWriter},
     data_go_kr::kst_date,
     http::Http,
-    media_store::{store_spooled, MediaStore, Stored},
+    media_store::{store_spooled_received, MediaStore, Stored},
     seen::Seen,
     sources::onbid,
     spec::{Posts, Walked},
@@ -410,7 +410,7 @@ impl Files<'_> {
         said["media_format"] = json!(spooled.format.extension());
         said["size_bytes"] = json!(spooled.size_bytes);
         said["fetched_at_utc"] = json!(fetched_at.to_rfc3339());
-        let became = match store_spooled(&spooled, &self.prefix, self.store).await {
+        let became = match store_spooled_received(&spooled, &self.prefix, self.store).await {
             Ok(Stored::New(_)) => "stored",
             Ok(Stored::Deduplicated(_)) => "deduplicated",
             Ok(Stored::Oversize) => "oversize",
