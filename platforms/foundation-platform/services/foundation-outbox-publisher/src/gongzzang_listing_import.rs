@@ -440,12 +440,12 @@ fn differences(served: &Fields, written: &Fields) -> Vec<String> {
 }
 
 /// Whether a member wrote a version of the listing: it is theirs from then on.
-async fn a_members(pool: &sqlx::PgPool, listing_id: Uuid) -> sqlx::Result<bool> {
+async fn a_members(at: impl sqlx::PgExecutor<'_>, listing_id: Uuid) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM listing.listing_version WHERE listing_id = $1 AND written_by IS NOT NULL)",
     )
     .bind(listing_id)
-    .fetch_one(pool)
+    .fetch_one(at)
     .await
 }
 
@@ -551,6 +551,11 @@ pub async fn run() -> anyhow::Result<()> {
             .with_context(|| format!("listing {id}'s photos"))?;
             let mut tx = pool.begin().await?;
             let before = load_to_write(&mut tx, id).await?;
+            // Asked again now that no one else writes it: a member may have while its photos were carried.
+            if a_members(&mut *tx, id).await? {
+                held += 1;
+                continue;
+            }
             let fields = as_written(old.fields.clone(), before.as_ref()).await;
             let same = before.as_ref().is_some_and(|before| {
                 before.standing == fields
@@ -770,6 +775,51 @@ mod tests {
             let said = |name: &str| lines(&listing, name).count();
             assert_eq!((said("parcels"), said("spaces")), (parcels, spaces));
         }
+    }
+
+    #[tokio::test]
+    #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+    async fn a_listing_is_written_twice_and_read_back_by_the_imports_own_login(
+    ) -> foundation_disposable_database::TestResult {
+        use foundation_disposable_database::{login, run_in_production_database};
+        run_in_production_database("listing_import", |admin| async move {
+            let pool = login(&admin, "foundation_listing_import").await?;
+            let contract = Contract::load()?;
+            let old = Import::declared()?
+                .to_contract(old())?
+                .context("published")?;
+            let write = Write {
+                action: "import",
+                actor: None,
+                member: None,
+                written_as: "system",
+                reason: None,
+                beside: None,
+            };
+            for version in 1..=2 {
+                assert!(!a_members(&pool, old.listing_id).await?);
+                let mut tx = pool.begin().await?;
+                let before = load_to_write(&mut tx, old.listing_id).await?;
+                let fields = as_written(old.fields.clone(), before.as_ref()).await;
+                let now = listed(&old, fields.clone(), before.as_ref(), &contract);
+                commit_in(&mut tx, &contract, before.as_ref(), &now, None, &write).await?;
+                tx.commit().await?;
+                let served = load(&mut *pool.acquire().await?, old.listing_id)
+                    .await?
+                    .context("written")?;
+                assert_eq!((served.version, served.standing), (version, fields));
+            }
+            let stands_on: Vec<(String, String)> =
+                sqlx::query_as(crate::parcel_number_gate::LISTED_NUMBERS)
+                    .fetch_all(&login(&admin, "foundation_api").await?)
+                    .await?;
+            assert_eq!(
+                stands_on,
+                [(old.listing_id.to_string(), "9999910100100010000".to_owned())]
+            );
+            Ok(())
+        })
+        .await
     }
 
     #[test]

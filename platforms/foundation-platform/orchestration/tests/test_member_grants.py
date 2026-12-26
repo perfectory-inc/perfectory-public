@@ -111,6 +111,7 @@ OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, lis
            # Given again by the migration that made it again.
            "listing.lifted_news"}
 RUNTIME_ROLE = "foundation_api"
+ROSTER_ROLE = "foundation_broker_roster"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.
 OBSERVER_ROLE = "foundation_operator_requests"
@@ -130,6 +131,7 @@ RUNTIME_GRANTS = {
     "GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at) "
     "ON TABLE member.document_reading TO foundation_api",
 }
+ROSTER_GRANTS = {statement.replace(RUNTIME_ROLE, ROSTER_ROLE) for statement in RUNTIME_GRANTS}
 
 # What each listing role reads of the members: who asks and whom they list for, whether an owner and an organization may
 # act now, and which organization is over. No name, no phone, no paper.
@@ -177,7 +179,7 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_no_other_role_is_granted_anything_on_it(self):
         for name, statement in statements():
             if on_member(statement) and grantees(statement) not in (
-                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {RUNTIME_ROLE}, {OBSERVER_ROLE},
+                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {RUNTIME_ROLE}, {ROSTER_ROLE}, {OBSERVER_ROLE},
                     *({role} for role in LISTING_GRANTS)):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
@@ -208,6 +210,8 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
         runtime = {statement.rstrip(";") for _name, statement in statements()
                    if RUNTIME_ROLE in grantees(statement) and on_member(statement)}
         self.assertEqual(runtime, RUNTIME_GRANTS)
+        roster = {statement.rstrip(";") for _name, statement in statements() if ROSTER_ROLE in grantees(statement)}
+        self.assertEqual(roster, ROSTER_GRANTS)
 
     def test_the_listing_roles_read_who_may_act_and_no_person(self):
         for role, granted in LISTING_GRANTS.items():

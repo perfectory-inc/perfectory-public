@@ -270,6 +270,58 @@ resource "aws_secretsmanager_secret_version" "foundation_member_import" {
   secret_string_wo_version = 1
 }
 
+# The old Gongzzang listings' import's role (contract database.foundation.listing_import_*): writes listings and
+# nothing else (foundation-runtime-grants-aws.sql).
+resource "aws_secretsmanager_secret" "foundation_listing_import" {
+  provider    = aws.shared
+  name        = local.foundation.listing_import_secret
+  description = "The foundation database's listing import role (writes the old Gongzzang's listings only)."
+}
+
+ephemeral "aws_secretsmanager_random_password" "foundation_listing_import" {
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "foundation_listing_import" {
+  secret_id = aws_secretsmanager_secret.foundation_listing_import.id
+  secret_string_wo = jsonencode({
+    engine   = "postgres"
+    host     = aws_db_instance.platform.address
+    port     = aws_db_instance.platform.port
+    dbname   = local.foundation.name
+    username = local.foundation.listing_import_username
+    password = ephemeral.aws_secretsmanager_random_password.foundation_listing_import.random_password
+  })
+  secret_string_wo_version = 1
+}
+
+# The broker roster's load (contract database.foundation.broker_roster_*): writes the member service's copy of the
+# roster and where a given address is (foundation-runtime-grants-aws.sql).
+resource "aws_secretsmanager_secret" "foundation_broker_roster" {
+  provider    = aws.shared
+  name        = local.foundation.broker_roster_secret
+  description = "The foundation database's broker roster role (writes the member service's copy of the broker roster only)."
+}
+
+ephemeral "aws_secretsmanager_random_password" "foundation_broker_roster" {
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "foundation_broker_roster" {
+  secret_id = aws_secretsmanager_secret.foundation_broker_roster.id
+  secret_string_wo = jsonencode({
+    engine   = "postgres"
+    host     = aws_db_instance.platform.address
+    port     = aws_db_instance.platform.port
+    dbname   = local.foundation.name
+    username = local.foundation.broker_roster_username
+    password = ephemeral.aws_secretsmanager_random_password.foundation_broker_roster.random_password
+  })
+  secret_string_wo_version = 1
+}
+
 # The daily standing run's listing side (contract database.foundation.listing_holder_*): ends the listings of an
 # office or business that is over, nothing else (foundation-runtime-grants-aws.sql).
 resource "aws_secretsmanager_secret" "foundation_listing_holder" {
@@ -363,6 +415,8 @@ locals {
       aws_secretsmanager_secret.foundation_erasure.arn,
       aws_secretsmanager_secret.foundation_member_import.arn,
       aws_secretsmanager_secret.foundation_listing_holder.arn,
+      aws_secretsmanager_secret.foundation_listing_import.arn,
+      aws_secretsmanager_secret.foundation_broker_roster.arn,
       aws_secretsmanager_secret.identity_database.arn,
       aws_secretsmanager_secret.identity_config.arn,
     ]
@@ -453,6 +507,8 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "MEMBER_IMPORT_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member_import.arn}:password::" },
       { name = "LISTING_ERASER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_erasure.arn}:listing_eraser_password::" },
       { name = "LISTING_HOLDER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing_holder.arn}:password::" },
+      { name = "LISTING_IMPORT_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing_import.arn}:password::" },
+      { name = "BROKER_ROSTER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_broker_roster.arn}:password::" },
       ], [
       for key, name in local.identity_database_passwords : { name = name, valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:${key}::" }
       ], [
@@ -475,6 +531,8 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     aws_secretsmanager_secret_version.foundation_erasure,
     aws_secretsmanager_secret_version.foundation_member_import,
     aws_secretsmanager_secret_version.foundation_listing_holder,
+    aws_secretsmanager_secret_version.foundation_listing_import,
+    aws_secretsmanager_secret_version.foundation_broker_roster,
     aws_secretsmanager_secret_version.identity_database,
     aws_secretsmanager_secret_version.identity_config,
   ]
@@ -568,6 +626,8 @@ resource "terraform_data" "database_bootstrap" {
     erasure_password   = aws_secretsmanager_secret_version.foundation_erasure.secret_string_wo_version
     import_password    = aws_secretsmanager_secret_version.foundation_member_import.secret_string_wo_version
     holder_password    = aws_secretsmanager_secret_version.foundation_listing_holder.secret_string_wo_version
+    listings_password  = aws_secretsmanager_secret_version.foundation_listing_import.secret_string_wo_version
+    roster_password    = aws_secretsmanager_secret_version.foundation_broker_roster.secret_string_wo_version
     identity_password  = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
     config_password    = aws_secretsmanager_secret_version.identity_config.secret_string_wo_version
   }
