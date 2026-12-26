@@ -66,6 +66,8 @@ struct KindYear {
     year: String,
     /// Whether the source gives the whole lot number of any of its deals.
     whole_lots: bool,
+    /// How many of its rows do not say whether a building was sold whole or by the unit.
+    unknown_sold: usize,
     from: ReadFrom,
 }
 
@@ -98,6 +100,7 @@ pub async fn run() -> anyhow::Result<()> {
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
     let mut kept = BTreeMap::new();
     let mut moved = Vec::new();
+    let mut unknown_sold = 0;
     {
         let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
         let connection = duck.connection();
@@ -112,6 +115,7 @@ pub async fn run() -> anyhow::Result<()> {
         );
         let mut to_map = Vec::new();
         for year in years(connection, copy, &source)? {
+            unknown_sold += year.unknown_sold;
             if year.whole_lots {
                 let mut year = year.clone();
                 for table in [&contract.parcels.markers, &contract.regions.codes] {
@@ -173,6 +177,7 @@ pub async fn run() -> anyhow::Result<()> {
     }
     let mut summary = told(copy, &kept, &moved, last.as_ref())?;
     summary["head"] = json!(head);
+    summary["unknown_sold"] = json!(unknown_sold);
     store
         .publish_parts(moved, kept, last.as_ref(), &work.join("deals.json"))
         .await?;
@@ -236,7 +241,9 @@ fn years(connection: &Connection, copy: &DealYears, source: &str) -> anyhow::Res
     let mut years = Vec::new();
     for (kind, dataset_slug) in &copy.kinds {
         let mut query = connection.prepare(&format!(
-            "SELECT left(deal_ym, 4) AS y, count(*), epoch_us(max(ingested_at_utc)), count(pnu) > 0 FROM {source} \
+            "SELECT left(deal_ym, 4) AS y, count(*), epoch_us(max(ingested_at_utc)), count(pnu) > 0, \
+                    count(*) FILTER (WHERE '{kind}' <> 'land' AND coalesce(building_type, '') NOT IN ('일반', '집합')) \
+             FROM {source} \
              WHERE dataset_slug = '{dataset_slug}' GROUP BY y ORDER BY y"
         ))?;
         let rows = query.query_map([], |row| {
@@ -245,6 +252,7 @@ fn years(connection: &Connection, copy: &DealYears, source: &str) -> anyhow::Res
                 dataset_slug: dataset_slug.clone(),
                 year: row.get(0)?,
                 whole_lots: row.get(3)?,
+                unknown_sold: row.get(4)?,
                 from: ReadFrom::from([
                     ("count".to_owned(), row.get(1)?),
                     ("newest_us".to_owned(), row.get(2)?),

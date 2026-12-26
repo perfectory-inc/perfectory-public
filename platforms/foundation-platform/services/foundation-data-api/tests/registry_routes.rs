@@ -335,7 +335,8 @@ fn year_sql(table: &str, rows: &str) -> String {
     format!(
         "CREATE TABLE {table} AS SELECT code AS legal_dong_code, CAST(sold AS DATE) AS deal_date, \
                 price::BIGINT AS deal_amount_10k_krw, area::DOUBLE AS land_area_m2, floor_area::DOUBLE AS building_area_m2, \
-                NULL::VARCHAR AS building_type, NULL::VARCHAR AS building_use, '계획관리지역' AS land_use, \
+                CASE WHEN area IS NULL THEN '집합' WHEN floor_area IS NOT NULL THEN '일반' END AS building_type, NULL::VARCHAR AS building_use, \
+                '계획관리지역' AS land_use, \
                 NULL::VARCHAR AS jimok, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, jibun::VARCHAR AS jibun_raw, \
                 NULL::VARCHAR AS share_dealing_type \
              FROM (VALUES {rows}) AS t(code, sold, price, area, floor_area, jibun);"
@@ -347,9 +348,9 @@ fn mapped_sql(rows: &str) -> String {
     format!(
         "CREATE TABLE mapped AS SELECT kind, pnu, code AS legal_dong_code, CAST(sold AS DATE) AS deal_date, \
                 price::BIGINT AS deal_amount_10k_krw, area::DOUBLE AS land_area_m2, floor_area::DOUBLE AS building_area_m2, \
-                share::VARCHAR AS share_dealing_type, 36.1235::DOUBLE AS lat, 127.1235::DOUBLE AS lon, \
+                type::VARCHAR AS building_type, share::VARCHAR AS share_dealing_type, 36.1235::DOUBLE AS lat, 127.1235::DOUBLE AS lon, \
                 13977 + east AS x, 6426 AS y \
-             FROM (VALUES {rows}) AS t(kind, pnu, code, sold, price, area, floor_area, share, east);"
+             FROM (VALUES {rows}) AS t(kind, pnu, code, sold, price, area, floor_area, type, share, east);"
     )
 }
 
@@ -463,6 +464,30 @@ async fn a_deal_is_inside_a_complex_when_every_parcel_it_may_be_on_is() -> Outco
     Ok(())
 }
 
+/// A unit is priced over its own area, anything else over its land, the deals and the year alike.
+fn priced_by_what_was_sold(kind: &str, answer: &serde_json::Value) {
+    let (sold, basis) = if kind == "commercial" {
+        ("unit", "building")
+    } else {
+        ("whole", "land")
+    };
+    let (deal, year) = (&answer["deals"][0], &answer["years"][0]);
+    assert_eq!(
+        (&deal["sold"], &deal["price_basis"]),
+        (&sold.into(), &basis.into())
+    );
+    assert_eq!(
+        deal["price_10k_krw_per_m2"].as_f64(),
+        deal["deal_amount_10k_krw"].as_f64(),
+        "{kind}"
+    );
+    assert_eq!(
+        year[format!("{sold}_price")]["deal_count"],
+        year["deal_count"],
+        "{kind}"
+    );
+}
+
 #[tokio::test]
 async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
     let (_, dir) = state_with(
@@ -555,6 +580,7 @@ async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
         let uri = format!("/v1/deals?kind={kind}&complex_ids=c1");
         let (_, _, answer) = get(&app, &uri).await?;
         assert_eq!(prices(&answer), of_complex, "{kind}");
+        priced_by_what_was_sold(kind, &answer);
         assert_eq!(answer["regions"][0]["chosen_by"], "boundary");
     }
     Ok(())
@@ -564,17 +590,20 @@ async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
 /// is a year and a day after the oldest.
 fn mapped_service() -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
     let (_, dir) = state_with("")?;
-    let today: String = duckdb::Connection::open_in_memory()?.query_row(
-        "SELECT strftime(current_date - 5, '%Y-%m-%d')",
-        [],
-        |row| row.get(0),
-    )?;
-    let day = |ago: i32| format!("DATE '{today}' - {ago}");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    let newest = now.as_secs() / (24 * 60 * 60) - 5;
+    let day = |ago: u64| format!("DATE '1970-01-01' + {}", newest - ago);
     let (new, old, gone) = (day(0), day(300), day(366));
     write_deals(
         dir.path(),
         &[
-            ("commercial-1", "('9999910001', '2099-01-01', 7, NULL, 1, '9*')"),
+            (
+                "commercial-1",
+                &(1..=5)
+                    .map(|price| format!("('9999910001', {new}, {price}0, NULL::DOUBLE, 1, '9*')"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ),
             (
                 "factory-1",
                 &format!(
@@ -587,10 +616,10 @@ fn mapped_service() -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
             (
                 "mapped-factory-1",
                 &format!(
-                    "('factory', '9999910001100010000', '9999910001', {new}, 100, 1, 10, NULL, 0), \
-                     ('factory', '9999910000100020000', '9999920000', {old}, 300, 1, 9, NULL, 0), \
-                     ('factory', '9999910001100010000', '9999910001', {gone}, 9000, 1, 10, '지분', 0), \
-                     ('factory', '9999910000100010000', '9999910000', {old}, 200, 1, NULL, NULL, 1)"
+                    "('factory', '9999910001100010000', '9999910001', {new}, 100, NULL, 10, '집합', NULL, 0), \
+                     ('factory', '9999910000100020000', '9999920000', {old}, 300, 9, 10, '일반', NULL, 0), \
+                     ('factory', '9999910001100010000', '9999910001', {gone}, 9000, 1, 10, '일반', '지분', 0), \
+                     ('factory', '9999910000100010000', '9999910000', {old}, 200, 1, NULL, NULL, NULL, 1)"
                 ),
             ),
         ],
@@ -607,9 +636,20 @@ async fn the_map_has_every_regions_last_year_from_afar() -> Outcome {
         towns["regions"],
         serde_json::json!([{
             "code": "99999100", "name": "가동", "lat": null, "lon": null, "deal_count": 5,
-            "price": {"deal_count": 5, "median_10k_krw_per_m2": 30.0}, "placed_deal_count": 3
+            "whole_price": {"basis": "land", "deal_count": 5, "median_10k_krw_per_m2": 300.0},
+            "unit_price": {"basis": "building", "deal_count": 0, "median_10k_krw_per_m2": null}, "placed_deal_count": 3
         }]),
         "its 리 and the code that became it count, the masked lots too; not the deal of over a year before the newest"
+    );
+    let (_, _, shops) = get(&app, "/v1/deals/regions?kind=commercial&level=legal_dong").await?;
+    let shops = &shops["regions"][0];
+    assert_eq!(
+        (&shops["whole_price"]["deal_count"], &shops["unit_price"]),
+        (
+            &0.into(),
+            &serde_json::json!({"basis": "building", "deal_count": 5, "median_10k_krw_per_m2": 30.0})
+        ),
+        "a unit's price is not one of the land"
     );
     let (_, _, cities) = get(&app, "/v1/deals/regions?kind=factory&level=sigungu").await?;
     let city = &cities["regions"][0];
@@ -643,9 +683,14 @@ async fn a_square_of_the_map_lists_its_deals_by_parcel() -> Outcome {
     assert_eq!(deals["amount_10k_krw"], serde_json::json!([300, 100, 9000]));
     assert_eq!(
         deals["price_10k_krw_per_m2"],
-        serde_json::json!([33.33, 10.0, null]),
-        "a share has no price of the area"
+        serde_json::json!([33.33, 10.0, 9000.0])
     );
+    assert_eq!(
+        deals["price_basis"],
+        serde_json::json!(["land", "building", "land"]),
+        "a unit has no land of its own"
+    );
+    assert_eq!(deals["sold"], serde_json::json!(["whole", "unit", "share"]));
     assert_eq!(
         deals["kind"],
         serde_json::json!(["factory", "factory", "factory"])
@@ -653,6 +698,15 @@ async fn a_square_of_the_map_lists_its_deals_by_parcel() -> Outcome {
     assert_eq!(cell["left_out_deal_count"], 0);
     let (_, _, beside) = get(&app, "/v1/deals/cells/14/13978/6426").await?;
     assert_eq!(beside["parcels"]["deal_count"], serde_json::json!([1]));
+    assert_eq!(beside["deals"]["sold"], serde_json::json!(["unknown"]));
+    assert_eq!(
+        (
+            &beside["deals"]["price_10k_krw_per_m2"],
+            &beside["deals"]["price_basis"]
+        ),
+        (&serde_json::json!([null]), &serde_json::json!([null])),
+        "what was sold is not guessed"
+    );
     let (status, _, empty) = get(&app, "/v1/deals/cells/14/1/1").await?;
     assert_eq!(
         (status, &empty["parcels"]["pnu"]),

@@ -261,6 +261,8 @@ export interface components {
     schemas: {
         /** @description What a square metre sold for. */
         AreaPrice: {
+            /** @description The area it is over. */
+            basis: components["schemas"]["PriceBasis"];
             /**
              * Format: int64
              * @description How many deals it is worked out from: those that give the area and are not of a share.
@@ -319,8 +321,12 @@ export interface components {
             estimated: boolean[];
             /** @description What was sold. */
             kind: components["schemas"]["DealKind"][];
-            /** @description The price over the land's area for land, over the building's for the others; none of a share or without the area. */
+            /** @description The price over the area `price_basis` names; none when the deal does not give it. */
             price_10k_krw_per_m2: (number | null)[];
+            /** @description The area the price is over; none when the source does not say what was sold. */
+            price_basis: (null | components["schemas"]["PriceBasis"])[];
+            /** @description What of the parcel was sold. */
+            sold: components["schemas"]["SoldPart"][];
         };
         /** @description A deal as its source gives it. */
         Deal: {
@@ -360,8 +366,16 @@ export interface components {
             land_use?: string | null;
             /** @description The 법정동 it is in, by the code in force. */
             legal_dong_code: string;
+            /**
+             * Format: double
+             * @description The price over the area `price_basis` names; none when the deal does not give it.
+             */
+            price_10k_krw_per_m2?: number | null;
+            price_basis?: null | components["schemas"]["PriceBasis"];
             /** @description `지분` when a share was sold. */
             share_dealing_type?: string | null;
+            /** @description What of the parcel was sold. */
+            sold: components["schemas"]["SoldPart"];
         };
         /**
          * @description The deals on the parcels of one square of the map, each list a column: the first `deal_count` of `deals` are of the
@@ -747,6 +761,11 @@ export interface components {
              */
             version_seq: number;
         };
+        /**
+         * @description The area a price is over: the one rule of every price here.
+         * @enum {string}
+         */
+        PriceBasis: "land" | "building";
         /** @description A region. */
         Region: {
             /** @description The code as the `admin_code` filter takes it: 2, 5, 8 or 10 digits by level. */
@@ -801,8 +820,10 @@ export interface components {
              * @description How many of them `/v1/deals/cells` has on a parcel.
              */
             placed_deal_count: number;
-            /** @description Price over the land's area for land, over the building's for the others. */
-            price: components["schemas"]["AreaPrice"];
+            /** @description What sold by the unit, over the unit's own area. */
+            unit_price: components["schemas"]["AreaPrice"];
+            /** @description What sold whole, over its land. */
+            whole_price: components["schemas"]["AreaPrice"];
         };
         /** @description The regions asked for by code. */
         RegionLookupResponse: {
@@ -855,6 +876,11 @@ export interface components {
             /** @description `live`; `gone` when an official record says it ended, so it counts for nothing; `unknown` with no record. */
             state: string;
         };
+        /**
+         * @description What of a parcel a deal sold.
+         * @enum {string}
+         */
+        SoldPart: "whole" | "unit" | "share" | "unknown";
         /** @description How many stores lie within one reach of the parcel. */
         StoresWithin: {
             /**
@@ -870,15 +896,19 @@ export interface components {
         };
         /** @description The deals of one year. */
         YearDeals: {
-            /** @description Price over building area; of no deal of land. */
+            /** @description Over building area, whole buildings and units together: `unit_price` is read instead. */
             building_price: components["schemas"]["AreaPrice"];
             /**
              * Format: int64
              * @description How many deals.
              */
             deal_count: number;
-            /** @description Price over land area. */
+            /** @description Over land area whatever was sold: `whole_price` is read instead. */
             land_price: components["schemas"]["AreaPrice"];
+            /** @description What sold by the unit, over the unit's own area. */
+            unit_price: components["schemas"]["AreaPrice"];
+            /** @description What sold whole, over its land. */
+            whole_price: components["schemas"]["AreaPrice"];
             /**
              * Format: int32
              * @description The year of the contracts.
@@ -906,8 +936,12 @@ export interface components {
              * @description How many deals.
              */
             deal_count: number;
-            /** @description Price over land area. */
+            /** @description Over land area whatever was sold: `whole_price` is read instead. */
             land_price: components["schemas"]["AreaPrice"];
+            /** @description What sold by the unit, over the unit's own area. */
+            unit_price: components["schemas"]["AreaPrice"];
+            /** @description What sold whole, over its land. */
+            whole_price: components["schemas"]["AreaPrice"];
             /** @description The group. */
             zone: components["schemas"]["ZoneGroup"];
         };

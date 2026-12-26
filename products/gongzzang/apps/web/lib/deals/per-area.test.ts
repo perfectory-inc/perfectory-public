@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { against, countsOf, pricesOf, townsOf } from "./per-area";
 
-const year = (year: number, land: number, median: number | null = 100) => ({
-  year,
-  deal_count: 20,
-  land_price: { deal_count: land, median_10k_krw_per_m2: median },
-  building_price: { deal_count: 20, median_10k_krw_per_m2: 200 },
-});
+const year = (year: number, land: number, median: number | null = 100) => {
+  const overLand = { basis: "land", deal_count: land, median_10k_krw_per_m2: median } as const;
+  const overBuilding = { basis: "building", deal_count: 20, median_10k_krw_per_m2: 200 } as const;
+  return {
+    year,
+    deal_count: 20,
+    whole_price: overLand,
+    unit_price: overBuilding,
+    land_price: overLand,
+    building_price: overBuilding,
+  };
+};
 const town = { kind: "factory" as const, years: [year(2097, 4, null), year(2098, 10)] };
 const sold = (deal_amount_10k_krw: number, land_area_m2: number | null, building: number) => ({
   deal_date: "2098-03-02",

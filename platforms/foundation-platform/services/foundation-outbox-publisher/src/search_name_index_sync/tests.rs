@@ -646,7 +646,7 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             "mapped-land-2099.duckdb",
             "deals-by-year",
             "mapped: kind VARCHAR, pnu VARCHAR, legal_dong_code VARCHAR, deal_date DATE, deal_amount_10k_krw BIGINT, \
-             land_area_m2 DOUBLE, building_area_m2 DOUBLE, share_dealing_type VARCHAR, lat DOUBLE, lon DOUBLE, \
+             land_area_m2 DOUBLE, building_area_m2 DOUBLE, building_type VARCHAR, share_dealing_type VARCHAR, lat DOUBLE, lon DOUBLE, \
              x INTEGER, y INTEGER",
         ),
         (

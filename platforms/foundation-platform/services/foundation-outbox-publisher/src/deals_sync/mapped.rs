@@ -40,7 +40,7 @@ pub(super) fn write_files(
         .map(|year| {
             Ok(format!(
                 "SELECT '{}' AS part, '{}' AS kind, pnu, legal_dong_code, deal_date, deal_amount_10k_krw, land_area_m2, \
-                        building_area_m2, share_dealing_type, row_key \
+                        building_area_m2, building_type, share_dealing_type, row_key \
                  FROM ({}) WHERE pnu IS NOT NULL AND {IN_A_FILE}",
                 year.part(),
                 year.kind,
@@ -131,7 +131,7 @@ mod tests {
                ('9999910101100010000', 127.1235), ('9999920101100010000', 127.1239), \
                ('9999920101100020000', 127.1236)) AS t(pnu, marker_lon); \
              INSERT INTO {codes} BY NAME SELECT '9999920101' AS code, '9999910101' AS current_code, 'current' AS status; \
-             INSERT INTO deals BY NAME SELECT *, '{factory}' AS dataset_slug, left(pnu, 10) AS legal_dong_code, \
+             INSERT INTO deals BY NAME SELECT * EXCLUDE (price), '{factory}' AS dataset_slug, left(pnu, 10) AS legal_dong_code, \
                DATE '2099-01-02' AS deal_date, 'r' || price AS row_key, price AS deal_amount_10k_krw, \
                '1' AS source_snapshot_id, TIMESTAMP '2099-01-01' AS ingested_at_utc FROM (VALUES \
                ('209901', '9999910101100010000', 1, false), ('209901', '9999920101100010000', 2, false), \

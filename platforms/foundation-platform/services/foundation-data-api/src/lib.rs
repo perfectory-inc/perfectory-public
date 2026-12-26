@@ -51,7 +51,8 @@ pub use deal_map::{
 };
 pub use deal_regions::{DealRegion, RegionChoice};
 pub use deals::{
-    AreaPrice, Deal, DealKind, DealsResponse, YearDeals, ZoneDeals, ZoneGroup, ZoneGroupDeals,
+    AreaPrice, Deal, DealKind, DealsResponse, PriceBasis, SoldPart, YearDeals, ZoneDeals,
+    ZoneGroup, ZoneGroupDeals,
 };
 pub use factory_deals::{DealYear, FactoryDeal, FactoryDealsResponse};
 pub use nearby::{HighwayAccessPoint, HighwayAccessPoints, Nearby, NearestFacility, StoresWithin};
@@ -513,6 +514,8 @@ pub fn router(state: AppState) -> Router {
         DealCell,
         DealParcels,
         CellDeals,
+        PriceBasis,
+        SoldPart,
         FactoryDealsResponse,
         DealRegion,
         RegionChoice,

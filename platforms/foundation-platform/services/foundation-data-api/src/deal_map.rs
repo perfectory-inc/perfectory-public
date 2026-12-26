@@ -6,7 +6,6 @@
 
 use std::time::SystemTime;
 
-use anyhow::Context as _;
 use axum::{
     extract::{rejection::QueryRejection, Path, Query, State},
     http::StatusCode,
@@ -16,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    deals::{area_price, as_of, days, price_over, AreaPrice, DealKind, NOT_A_SHARE},
+    deals::{area_price, as_of, days, named, sold_sql, AreaPrice, DealKind, PriceBasis, SoldPart},
     places::with,
     regions::Level,
     search::Refusal,
@@ -75,8 +74,10 @@ pub struct RegionDeals {
     pub lon: Option<f64>,
     /// How many deals, with or without a known parcel.
     pub deal_count: i64,
-    /// Price over the land's area for land, over the building's for the others.
-    pub price: AreaPrice,
+    /// What sold whole, over its land.
+    pub whole_price: AreaPrice,
+    /// What sold by the unit, over the unit's own area.
+    pub unit_price: AreaPrice,
     /// How many of them `/v1/deals/cells` has on a parcel.
     pub placed_deal_count: i64,
 }
@@ -174,12 +175,13 @@ fn by_region(
     );
     answer.regions = connection
         .prepare(&format!(
-            "WITH sold AS (SELECT {code} AS code, count(*) AS deals, {} FROM {deals} d {of_year} GROUP BY 1), \
+            "WITH sold(code, deals, whole, whole_price, units, unit_price) AS (SELECT {code}, count(*), {}, {} FROM {deals} d {of_year} GROUP BY 1), \
                   placed AS (SELECT {code} AS code, count(*) AS deals FROM {mapped} d {of_year} AND d.kind = '{deals}' GROUP BY 1) \
-             SELECT s.code, r.name, r.lat, r.lon, s.deals, s.priced, s.median, coalesce(p.deals, 0) \
+             SELECT s.code, r.name, r.lat, r.lon, s.deals, s.whole, s.whole_price, s.units, s.unit_price, coalesce(p.deals, 0) \
              FROM sold s JOIN {regions} r ON r.code = rpad(s.code, 10, '0') LEFT JOIN placed p ON p.code = s.code \
              ORDER BY s.code",
-            price_over(kind.area())
+            PriceBasis::Land.price(&format!("'{deals}'")),
+            PriceBasis::Building.price(&format!("'{deals}'"))
         ))?
         .query_map([], |row| {
             Ok(RegionDeals {
@@ -188,8 +190,9 @@ fn by_region(
                 lat: row.get(2)?,
                 lon: row.get(3)?,
                 deal_count: row.get(4)?,
-                price: area_price(row, 5)?,
-                placed_deal_count: row.get(7)?,
+                whole_price: area_price(row, 5, PriceBasis::Land)?,
+                unit_price: area_price(row, 7, PriceBasis::Building)?,
+                placed_deal_count: row.get(9)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -227,12 +230,16 @@ pub struct DealParcels {
 pub struct CellDeals {
     /// What was sold.
     pub kind: Vec<DealKind>,
+    /// What of the parcel was sold.
+    pub sold: Vec<SoldPart>,
     /// The contract's date.
     pub deal_date: Vec<String>,
     /// The price in 10,000 KRW.
     pub amount_10k_krw: Vec<i64>,
-    /// The price over the land's area for land, over the building's for the others; none of a share or without the area.
+    /// The price over the area `price_basis` names; none when the deal does not give it.
     pub price_10k_krw_per_m2: Vec<Option<f64>>,
+    /// The area the price is over; none when the source does not say what was sold.
+    pub price_basis: Vec<Option<PriceBasis>>,
     /// Whether the parcel is worked out from a masked lot number, not given by the source.
     pub estimated: Vec<bool>,
 }
@@ -273,18 +280,13 @@ fn cell(
     (x, y): (u16, u16),
     most: i64,
 ) -> anyhow::Result<DealCell> {
-    let area = DealKind::ALL
-        .iter()
-        .map(|kind| format!("WHEN '{}' THEN {}", kind.table(), kind.area()))
-        .collect::<Vec<_>>()
-        .join(" ");
     let mut query = connection.prepare(&format!(
         "WITH listed AS ( \
-           SELECT *, CASE kind {area} END AS area, count(*) OVER () AS every_deal FROM {mapped} \
+           SELECT *, count(*) OVER () AS every_deal FROM {mapped} \
            WHERE x = ? AND y = ? ORDER BY deal_date DESC, pnu, deal_amount_10k_krw DESC LIMIT {most}) \
-         SELECT pnu, lat, lon, kind, strftime(deal_date, '%Y-%m-%d'), deal_amount_10k_krw, \
-                CASE WHEN area > 0 AND {NOT_A_SHARE} THEN round(deal_amount_10k_krw / area, 2) END, every_deal \
-         FROM listed ORDER BY pnu, deal_date DESC, deal_amount_10k_krw DESC, kind"
+         SELECT pnu, lat, lon, kind, strftime(deal_date, '%Y-%m-%d'), deal_amount_10k_krw, {}, every_deal \
+         FROM listed ORDER BY pnu, deal_date DESC, deal_amount_10k_krw DESC, kind",
+        sold_sql("kind")
     ))?;
     let mut answer = DealCell::default();
     let mut rows = query.query(duckdb::params![x, y])?;
@@ -300,18 +302,15 @@ fn cell(
         if let Some(count) = parcels.deal_count.last_mut() {
             *count += 1;
         }
-        let kind: String = row.get(3)?;
-        let kind = DealKind::ALL
-            .into_iter()
-            .find(|of| of.table() == kind)
-            .with_context(|| format!("{kind:?} is no kind of deal"))?;
-        deals.kind.push(kind);
+        deals.kind.push(named(row, 3)?);
         deals.deal_date.push(row.get(4)?);
         deals.amount_10k_krw.push(row.get(5)?);
-        deals.price_10k_krw_per_m2.push(row.get(6)?);
+        deals.sold.push(named(row, 6)?);
+        deals.price_10k_krw_per_m2.push(row.get(7)?);
+        deals.price_basis.push(named(row, 8)?);
         // Only the deals whose whole lot number the source gives are written yet.
         deals.estimated.push(false);
-        answer.left_out_deal_count = (row.get::<_, i64>(7)? - most).max(0);
+        answer.left_out_deal_count = (row.get::<_, i64>(9)? - most).max(0);
     }
     Ok(answer)
 }

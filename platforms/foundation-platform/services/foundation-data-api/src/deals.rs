@@ -68,18 +68,6 @@ pub enum DealKind {
 }
 
 impl DealKind {
-    /// Every kind.
-    pub const ALL: [Self; 3] = [Self::Land, Self::Commercial, Self::Factory];
-
-    /// The area a price on the map is over: a unit of a building has no land's of its own.
-    #[must_use]
-    pub const fn area(self) -> &'static str {
-        match self {
-            Self::Land => "land_area_m2",
-            Self::Commercial | Self::Factory => "building_area_m2",
-        }
-    }
-
     /// Its table in the copy, one of the contract's `deals_by_year.kinds`.
     #[must_use]
     pub const fn table(self) -> &'static str {
@@ -130,15 +118,21 @@ pub struct YearDeals {
     pub year: i32,
     /// How many deals.
     pub deal_count: i64,
-    /// Price over land area.
+    /// What sold whole, over its land.
+    pub whole_price: AreaPrice,
+    /// What sold by the unit, over the unit's own area.
+    pub unit_price: AreaPrice,
+    /// Over land area whatever was sold: `whole_price` is read instead.
     pub land_price: AreaPrice,
-    /// Price over building area; of no deal of land.
+    /// Over building area, whole buildings and units together: `unit_price` is read instead.
     pub building_price: AreaPrice,
 }
 
 /// What a square metre sold for.
-#[derive(Debug, Default, Serialize, ToSchema)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct AreaPrice {
+    /// The area it is over.
+    pub basis: PriceBasis,
     /// How many deals it is worked out from: those that give the area and are not of a share.
     pub deal_count: i64,
     /// Their median in 10,000 KRW; none under five deals.
@@ -163,8 +157,84 @@ pub struct ZoneGroupDeals {
     pub zone: ZoneGroup,
     /// How many deals.
     pub deal_count: i64,
-    /// Price over land area.
+    /// What sold whole, over its land.
+    pub whole_price: AreaPrice,
+    /// What sold by the unit, over the unit's own area.
+    pub unit_price: AreaPrice,
+    /// Over land area whatever was sold: `whole_price` is read instead.
     pub land_price: AreaPrice,
+}
+
+/// What of a parcel a deal sold.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SoldPart {
+    /// All of it: the land, and its building if it has one (일반).
+    Whole,
+    /// A unit of its building (집합).
+    Unit,
+    /// A share of the whole or of a unit (지분).
+    Share,
+    /// The source does not say which.
+    Unknown,
+}
+
+/// The area a price is over: the one rule of every price here.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceBasis {
+    /// The land's: of what sold whole.
+    Land,
+    /// The building's: of a unit, whose deal gives no land.
+    Building,
+}
+
+impl PriceBasis {
+    /// The basis of a deal, as SQL over it, `kind` its kind as SQL: null when the source does not say what was sold.
+    fn sql(kind: &str) -> String {
+        format!(
+            "CASE WHEN building_type = '집합' THEN 'building' \
+                  WHEN {kind} = 'land' OR building_type = '일반' THEN 'land' END"
+        )
+    }
+
+    /// The area of a deal of this basis, as SQL over it: null for one of the other.
+    fn area(self, kind: &str) -> String {
+        let (basis, area) = match self {
+            Self::Land => ("land", "land_area_m2"),
+            Self::Building => ("building", "building_area_m2"),
+        };
+        format!("CASE WHEN {} = '{basis}' THEN {area} END", Self::sql(kind))
+    }
+
+    /// The count and the median of the deals of this basis, as SQL: [`area_price`] reads them.
+    #[must_use]
+    pub fn price(self, kind: &str) -> String {
+        price_over(&self.area(kind))
+    }
+}
+
+/// The [`SoldPart`] of a deal, its price of a square metre and that price's [`PriceBasis`], as SQL over the deal.
+#[must_use]
+pub fn sold_sql(kind: &str) -> String {
+    let basis = PriceBasis::sql(kind);
+    format!(
+        "CASE WHEN {A_SHARE} THEN 'share' ELSE CASE {basis} WHEN 'land' THEN 'whole' WHEN 'building' THEN 'unit' ELSE 'unknown' END END, \
+         round(deal_amount_10k_krw / nullif(coalesce({}, {}), 0), 2), {basis}",
+        PriceBasis::Land.area(kind),
+        PriceBasis::Building.area(kind)
+    )
+}
+
+/// The value named in `column` of `row`.
+pub fn named<T: serde::de::DeserializeOwned>(
+    row: &duckdb::Row<'_>,
+    column: usize,
+) -> duckdb::Result<T> {
+    let name: Option<String> = row.get(column)?;
+    serde_json::from_value(name.into()).map_err(|error| {
+        duckdb::Error::FromSqlConversionFailure(column, duckdb::types::Type::Text, Box::new(error))
+    })
 }
 
 /// The zonings that are priced alike, as one.
@@ -274,6 +344,12 @@ pub struct Deal {
     pub floor: Option<String>,
     /// `지분` when a share was sold.
     pub share_dealing_type: Option<String>,
+    /// What of the parcel was sold.
+    pub sold: SoldPart,
+    /// The price over the area `price_basis` names; none when the deal does not give it.
+    pub price_10k_krw_per_m2: Option<f64>,
+    /// The area the price is over; none when the source does not say what was sold.
+    pub price_basis: Option<PriceBasis>,
 }
 
 /// What land, shops and offices, or factories sold for in one 법정동 or in those industrial complexes stand in.
@@ -399,22 +475,27 @@ struct Found {
     deals: Vec<Deal>,
 }
 
-/// Whether a deal is not of a share, whose price is no price of the area, as SQL.
-pub const NOT_A_SHARE: &str = "share_dealing_type IS DISTINCT FROM '지분'";
+/// Whether a deal is of a share, as SQL.
+const A_SHARE: &str = "share_dealing_type IS NOT DISTINCT FROM '지분'";
 
-/// The count of the deals a price over `area` is worked out from (`priced`), and their `median`, as SQL.
-pub fn price_over(area: &str) -> String {
-    let priced = format!("{area} > 0 AND {NOT_A_SHARE}");
+/// The count of the deals a price over `area` is worked out from, and their median, as SQL.
+fn price_over(area: &str) -> String {
+    let priced = format!("{area} > 0 AND NOT ({A_SHARE})");
     format!(
-        "count(*) FILTER (WHERE {priced}) AS priced, \
+        "count(*) FILTER (WHERE {priced}), \
          CASE WHEN count(*) FILTER (WHERE {priced}) >= {FEWEST_PRICED} \
-           THEN round(quantile_cont(deal_amount_10k_krw / {area}, 0.5) FILTER (WHERE {priced}), 1) END AS median"
+           THEN round(quantile_cont(deal_amount_10k_krw / {area}, 0.5) FILTER (WHERE {priced}), 1) END"
     )
 }
 
-/// The [`price_over`] at `column` of `row` and the one after it.
-pub fn area_price(row: &duckdb::Row<'_>, column: usize) -> duckdb::Result<AreaPrice> {
+/// The price over `basis` at `column` of `row` and the one after it.
+pub fn area_price(
+    row: &duckdb::Row<'_>,
+    column: usize,
+    basis: PriceBasis,
+) -> duckdb::Result<AreaPrice> {
     Ok(AreaPrice {
+        basis,
         deal_count: row.get(column)?,
         median_10k_krw_per_m2: row.get(column + 1)?,
     })
@@ -442,7 +523,7 @@ fn find(
     // Read from the files once, for the three questions.
     connection.execute_batch(&format!(
         "CREATE TEMP TABLE asked AS \
-           SELECT c.code, {} AS zone, d.* EXCLUDE (legal_dong_code) \
+           SELECT c.code, '{table}' AS kind, {} AS zone, d.* EXCLUDE (legal_dong_code) \
            FROM {table} d JOIN (VALUES {codes}) c(reported, code) ON d.legal_dong_code = c.reported;",
         ZoneGroup::sql()
     ))?;
@@ -475,8 +556,10 @@ pub fn as_of(
 pub fn years_of(connection: &duckdb::Connection, of_zone: &str) -> anyhow::Result<Vec<YearDeals>> {
     Ok(connection
         .prepare(&format!(
-            "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), {}, {} FROM asked \
+            "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), {}, {}, {}, {} FROM asked \
              WHERE {of_zone} GROUP BY y ORDER BY y",
+            PriceBasis::Land.price("kind"),
+            PriceBasis::Building.price("kind"),
             price_over("land_area_m2"),
             price_over("building_area_m2")
         ))?
@@ -484,8 +567,10 @@ pub fn years_of(connection: &duckdb::Connection, of_zone: &str) -> anyhow::Resul
             Ok(YearDeals {
                 year: row.get(0)?,
                 deal_count: row.get(1)?,
-                land_price: area_price(row, 2)?,
-                building_price: area_price(row, 4)?,
+                whole_price: area_price(row, 2, PriceBasis::Land)?,
+                unit_price: area_price(row, 4, PriceBasis::Building)?,
+                land_price: area_price(row, 6, PriceBasis::Land)?,
+                building_price: area_price(row, 8, PriceBasis::Building)?,
             })
         })?
         .collect::<Result<_, _>>()?)
@@ -504,8 +589,10 @@ fn zones_of(connection: &duckdb::Connection, today: u64) -> anyhow::Result<ZoneD
     )?;
     let groups = connection
         .prepare(&format!(
-            "SELECT zone, count(*), {} FROM asked \
+            "SELECT zone, count(*), {}, {}, {} FROM asked \
              WHERE deal_date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE) GROUP BY zone ORDER BY zone",
+            PriceBasis::Land.price("kind"),
+            PriceBasis::Building.price("kind"),
             price_over("land_area_m2")
         ))?
         .query_map([&from, &to], |row| {
@@ -514,7 +601,9 @@ fn zones_of(connection: &duckdb::Connection, today: u64) -> anyhow::Result<ZoneD
                     .get(row.get::<_, usize>(0)?)
                     .map_or(ZoneGroup::Other, |(zone, _)| *zone),
                 deal_count: row.get(1)?,
-                land_price: area_price(row, 2)?,
+                whole_price: area_price(row, 2, PriceBasis::Land)?,
+                unit_price: area_price(row, 4, PriceBasis::Building)?,
+                land_price: area_price(row, 6, PriceBasis::Land)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -535,8 +624,9 @@ pub fn deals_of(
         .prepare(&format!(
             "SELECT strftime(deal_date, '%Y-%m-%d'), code, jibun_raw, deal_amount_10k_krw, land_area_m2, \
                     building_area_m2, building_type, building_use, land_use, jimok, build_year, floor, \
-                    share_dealing_type \
-             FROM asked WHERE {of_zone} {of_year} ORDER BY deal_date DESC, code, rowid LIMIT {most}"
+                    share_dealing_type, {} \
+             FROM asked WHERE {of_zone} {of_year} ORDER BY deal_date DESC, code, rowid LIMIT {most}",
+            sold_sql("kind")
         ))?
         .query_map([], |row| {
             Ok(Deal {
@@ -553,6 +643,9 @@ pub fn deals_of(
                 build_year: row.get(10)?,
                 floor: row.get(11)?,
                 share_dealing_type: row.get(12)?,
+                sold: named(row, 13)?,
+                price_10k_krw_per_m2: row.get(14)?,
+                price_basis: named(row, 15)?,
             })
         })?
         .collect::<Result<_, _>>()?)
