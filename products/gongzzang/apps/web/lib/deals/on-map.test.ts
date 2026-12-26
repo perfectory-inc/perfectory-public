@@ -101,7 +101,7 @@ describe("the prices of regions", () => {
     ]);
   });
 
-  it("says the price is of units where more of those sold", () => {
+  it("says the price is of units where more of those sold, and counts those alone", () => {
     const units = { ...price(20, 500), basis: "building" as const };
     const [spot] = regionSpots(
       [
@@ -111,7 +111,7 @@ describe("the prices of regions", () => {
       ],
       WORDS,
     );
-    expect(spot?.tag()).toMatchObject({ below: "호실 3.3㎡당 · 29건" });
+    expect(spot?.tag()).toMatchObject({ below: "호실 3.3㎡당 · 20건" });
   });
 
   it("gives each kind its own line, never one price for both", () => {
