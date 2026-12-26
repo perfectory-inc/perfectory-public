@@ -197,6 +197,28 @@ describe("drawListings", () => {
   });
 });
 
+describe("the room on the map", () => {
+  it("is a listing's before it is a shop's: the dots', then the tags'", () => {
+    const first = new Map<unknown, number>();
+    const mb = {
+      getSource: () => undefined,
+      addSource: () => {},
+      addLayer: ({ id, layout }: Record<string, unknown>) =>
+        void first.set(id, (layout as Record<string, number>)?.["symbol-placement-priority"] ?? 0),
+    };
+    drawListings(mb, TILES, WORDS);
+    drawKept(mb, []);
+    // The most that a name of Naver's own has.
+    const SHOP = 1e8;
+    for (const source of [LISTING_POINT_SOURCE_ID, "listing-kept"]) {
+      const [dot = 0, tag = 0] = ["dot", "tag"].map((part) => first.get(`${source}-${part}`));
+      expect(tag).toBeGreaterThan(SHOP);
+      expect(dot).toBeGreaterThan(tag);
+      expect(dot).toBeLessThan(1e10);
+    }
+  });
+});
+
 describe("drawKept", () => {
   it("shows the kept listings alone, each a dot that opens it, and gives the tiles' back", () => {
     const setData = vi.fn();
