@@ -112,7 +112,7 @@ class ACodeChange(unittest.TestCase):
         first, _ = self.run_lane(command, instance)
         said[0] = "unchanged"
         unread = run({module.APPROVED_TAG: "cost estimate approved"})
-        self.assertTrue(unread.success)
+        self.assertFalse(unread.success, "whoever approved it would take its success for a rebuild")
         self.assertEqual(len(called), 2)
         [event, *_] = unread.get_asset_materialization_events()
         self.assertEqual(event.materialization.metadata["outcome"].value, module.code_change.NOT_REBUILT)

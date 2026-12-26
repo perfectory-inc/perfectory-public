@@ -59,8 +59,10 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
 """
 
 import datetime
+import functools
 import hashlib
 import json
+import operator
 import os
 import pathlib
 import signal
@@ -716,7 +718,18 @@ def lane_code_version(lane, tables):
 def export_version(job_id, lane, declaration):
     """The code version of a lane's exports by edition (edition_lane.export_version)."""
     tables = [".".join(each.path[1:]) for each in lane_keys(job_id, lane, declaration) if each.path[0] == "iceberg"]
-    return edition_lane.export_version(tables, collect_lane.rebuilds())
+    return edition_lane.export_version(tables, collect_lane.rebuilds(), collect_lane.code_version(lane))
+
+
+def edition_rebuild(job_id, lane, platform, tables):
+    """`rebuild(context)` of edition_lane.definitions: what the lane's own run is given (code_change.environment) once
+    the owner approved it. Without the approval the editions step lists what is new, as every day."""
+    def rebuild(context):
+        versions = [(collect_lane.asset_code_version(lane, each), settled_code_version(context.instance, each))
+                    for each in tables]
+        approved = code_change.approval(platform, job_id, context.run.tags, versions)
+        return code_change.environment(lane, versions) if approved else {}
+    return rebuild
 
 
 def lane_definitions(job_id, lane, platform, job_list, declaration=None):
@@ -922,6 +935,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                     data_version=unchanged(each)) for each in keys if materializes),
                 *reached(None, {"not run": str(waiting)}), *unstopped(True, {"not run": str(waiting)})],
                 {}, unchanged if materializes else None), context, unjudged=str(waiting))
+            code_change.refuse_unrebuilt(context, job_id, lane, approved, versions, f"it waits for {waiting}")
             # A load waits too: its failed ready check starts it again at the waiting cron's tick (start_condition,
             # contract collect.waiting_load_reason); a collector waits for its beat.
             return
@@ -1053,9 +1067,11 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             done_result = AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                            metadata={**metadata, alerts.NOT_JUDGED: text, HELD: text})
         elif word == code_change.NOT_REBUILT:
-            # The command left the new code version unread (code_change.outcome): no alarm, the lane stays held and
-            # on the owner's January list until it rebuilds.
-            text = f"not rebuilt: the command reported {result['outcome']} under {extra[code_change.REBUILD_ENV]}"
+            # The command left the new code version unread, or an edition of it unexported (code_change.outcome): the
+            # lane stays held and on the owner's January list until it rebuilds, and an approved run fails (below).
+            waited = (result["report"].summary or {}).get(code_change.WAITS_FOR_EXPORT)
+            text = f"not rebuilt: the command reported {result['outcome']} under {extra[code_change.REBUILD_ENV]}" + (
+                f", and edition {waited} waits for its export (launch the lane's editions, then its exports)" if waited else "")
             context.log.warning(f"{job_id}: {text}")
             done_result = AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                            metadata={**metadata, alerts.NOT_JUDGED: text})
@@ -1077,6 +1093,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             unjudged=f"the run reported no verdict of it ({word}); a table's first version is "
                                                "judged against nothing")
         context.log.info(f"{job_id}: {word}")
+        if word in (HELD, code_change.NOT_REBUILT):
+            code_change.refuse_unrebuilt(context, job_id, lane, approved, versions, text)
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = None if hand else AutomationConditionSensorDefinition(
@@ -1503,7 +1521,7 @@ def definitions():
     if cycle:
         raise ValueError(f"the lanes {' -> '.join(cycle)} each read the one before as an input: one of them reads that "
                          "table at a pinned snapshot, and its lane says so in pinned_reads (config/aws-platform.contract.json)")
-    assets, sensors, jobs, checks, loads, tiles = [], [], [], [], {}, {}
+    assets, sensors, jobs, checks, loads, steps, parted = [], [], [], [], {}, {}, {}
     for job_id, lane in sorted(lanes.items()):
         if job_id in tile_lane.tile_lanes(lanes):
             # A tile lane is its five assets (tile_lane.py), not one lane asset.
@@ -1513,24 +1531,30 @@ def definitions():
             assets.extend(tile_assets)
             sensors.extend([tile_sensor, inputs_sensor])
             jobs.extend(tile_jobs)
-            tiles[job_id] = {each.name: each for each in tile_jobs}
+            merge, _, observe, bake = tile_jobs
+            steps[job_id] = (observe, bake, merge)
+            parted[job_id] = operator.methodcaller("get_dynamic_partitions", tile_lane.prefixes(job_id).name)
             continue
         if edition_lane.by_edition(lane):
             # A lane by edition exports each edition in a partition of its own; its tables commit them.
             tables = lane_keys(job_id, lane, declaration)
-            edition_assets, edition_sensor, edition_job = edition_lane.definitions(
+            edition_assets, edition_sensor, edition_jobs = edition_lane.definitions(
                 job_id, lane, platform, job_list, lane_inputs(job_id, lane, platform, job_list, declaration)[0],
                 (lane_code_version(lane, tables), export_version(job_id, lane, declaration)),
-                start_condition(lane),
+                edition_rebuild(job_id, lane, platform, tables), start_condition(lane),
                 lambda context, key: pipes_launcher(context, platform, key, COLLECTED, checks=False),
                 step_retry_policy(platform))
             assets.extend(edition_assets)
             sensors.append(edition_sensor)
-            jobs.append(edition_job)
+            jobs.extend(edition_jobs)
         asset, lane_sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration)
         assets.append(asset)
         sensors.extend(filter(None, [lane_sensor]))
         jobs.append(job)
+        if edition_lane.by_edition(lane):
+            steps[job_id] = (*edition_jobs, job)
+            parted[job_id] = functools.partial(edition_lane.unexported, job_id=job_id,
+                                               version=export_version(job_id, lane, declaration))
         if collect_lane.started_by_inputs(lane):
             loads[job_id] = job
         if "files" in lane:
@@ -1543,7 +1567,7 @@ def definitions():
         assets.append(AssetSpec(RELEASE, group_name="release", code_version=os.environ.get(CURRENT_IMAGE_ENV), description=(
             "The release the code server runs: its code version is the image, which a load stopped on a spent retry "
             "budget waits for (released).")))
-        sensors.extend(approved_rebuilds.sensors(loads, assets, platform, job_list, declaration, tiles))
+        sensors.extend(approved_rebuilds.sensors(loads, assets, platform, job_list, declaration, steps, parted))
     if any(restored_database.spec(lane) for lane in lanes.values()):
         sensors.append(restored_database.sweep_sensor(platform))
     # The console's run-now requests start the lane jobs here (operator_requests.py).

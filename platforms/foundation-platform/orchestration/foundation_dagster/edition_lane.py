@@ -13,10 +13,17 @@ command holds no pool and no loop over editions (W144: the land lanes' regions p
   (AllPartitionMapping), started when one changes. It commits, oldest first, each edition the table lacks whose export
   materialized (`<prefix>_EXPORTED`: {edition: {rows, rejected_row_reasons}}); the first without one ends the run, so no edition is committed
   before an older one.
+
+A code change of the lane (code_change.py) goes the same way: under the owner's approval the editions step is given the
+new code version, so it lists what that version owes, those export again and the tables commit them. The approved plan
+asks for the three in turn (approved_rebuilds.stages) and a hand run launches them one by one (prod_check launch-run). A
+handoff and an export's record are the code version's that made them (silver_refresh lane.rs `under`, export_version):
+neither an export nor a commit takes another version's, though it lives a week in the work store.
 """
 
 import hashlib
 import json
+import re
 
 from dagster import (AllPartitionMapping, AssetDep, AssetKey, AssetRecordsFilter, AutomationCondition,
                      AutomationConditionSensorDefinition, DataVersion, DynamicPartitionsDefinition,
@@ -28,6 +35,8 @@ from foundation_dagster import collect_lane
 from foundation_dagster import instigators
 
 EDITIONS, EXPORTS = "editions", "exports"
+# An edition's name: its vintage (silver_refresh land.rs), its partition here.
+EDITION = re.compile(r"\d{8}\Z")
 # The metadata an export's materialization records: the rows it converted (None: a handoff was already there), its
 # handoffs and the rows its regions read and rejected, by reason (the commit's row account); the editions asset's: the
 # editions the table lacked.
@@ -67,6 +76,11 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+def stage_job(job_id, step):
+    """The name of the job of lane `job_id`'s EDITIONS or EXPORTS."""
+    return f"{job_id}_{step}"
+
+
 def latest(instance, key, partition=None):
     """`key`'s (or its `partition`'s) last materialization; None without one."""
     records = instance.fetch_materializations(
@@ -74,14 +88,25 @@ def latest(instance, key, partition=None):
     return records[0].asset_materialization if records else None
 
 
+def listed(instance, job_id):
+    """The editions the table lacked at the last editions run, oldest first."""
+    last = latest(instance, editions_key(job_id))
+    owed = (last.metadata if last else {}).get(EDITIONS)
+    return owed.value if owed is not None else []
+
+
+def unexported(instance, job_id, version):
+    """The listed editions a commit still waits for: those without an export at `version`."""
+    done = exported(instance, job_id, version)
+    return [edition for edition in listed(instance, job_id) if edition not in done]
+
+
 def exported(instance, job_id, version):
     """{edition: {rows, rejected_row_reasons}} of each edition the table lacked at the last editions run whose export materialized at the
-    exports' code version `version`: what a commit may commit. An export of an older version (before a rebuild) is not
-    one: its handoffs may be gone, and its edition is exporting again. An edition the table holds is not read again."""
-    listed = latest(instance, editions_key(job_id))
-    owed = (listed.metadata if listed else {}).get(EDITIONS)
+    exports' code version `version`: what a commit may commit. An export of another version is not one: other code
+    wrote its handoffs, and they may be gone. An edition the table holds is not read again."""
     found = {}
-    for edition in (owed.value if owed is not None else []):
+    for edition in listed(instance, job_id):
         export = latest(instance, exports_key(job_id), edition)
         if export is None or HANDOFFS not in export.metadata or (export.tags or {}).get(CODE_VERSION_TAG) != version:
             continue
@@ -110,18 +135,19 @@ def export_condition():
     return (AutomationCondition.on_missing() | retry).with_label("new_or_failed_listed_again")
 
 
-def export_version(tables, rebuilds):
-    """The exports' code version: the declared rebuilds of the lane's tables (collect_lane.rebuilds), so a table made
-    again, empty, has every edition exported again for its replay (the handoffs live a week, contract
-    collect.work_store), and no other release re-exports what the table holds."""
-    return digest(["editions", *sorted(filter(None, (rebuilds.get(table) for table in tables)))])
+def export_version(tables, rebuilds, code_version):
+    """The exports' code version: the lane's own, which names the handoffs its command writes and reads
+    (collect_lane.CODE_VERSION_ENV), and the declared rebuilds of its tables (collect_lane.rebuilds), so a table made
+    again, empty, has every edition exported again for its replay. Its change alone exports nothing
+    (export_condition)."""
+    return digest(["editions", code_version, *sorted(filter(None, (rebuilds.get(table) for table in tables)))])
 
 
-def definitions(job_id, lane, platform, job_list, deps, versions, started, launcher, retry_policy):
-    """The editions and exports assets of lane `job_id`, their automation sensor and their job. `deps` are the lane's
+def definitions(job_id, lane, platform, job_list, deps, versions, rebuild, started, launcher, retry_policy):
+    """The editions and exports assets of lane `job_id`, their automation sensor and their jobs, in their order. `deps` are the lane's
     inputs; `versions` (editions, exports) their code versions: the editions' is its tables' (a table made again lists
-    every edition again), the exports' export_version; `started` the editions' condition
-    (definitions.start_condition);
+    every edition again), the exports' export_version; `rebuild(context)` the environment of the code version an
+    approved run rebuilds under ({} for any other); `started` the editions' condition (definitions.start_condition);
     `launcher(context, key)` the Pipes launcher of a step (definitions.pipes_launcher), `retry_policy` every lane
     step's."""
     group = collect_lane.kind(job_id, lane, job_list)
@@ -147,7 +173,7 @@ def definitions(job_id, lane, platform, job_list, deps, versions, started, launc
            automation_condition=started, kinds={"iceberg"},
            description=f"The editions {job_id}'s table lacks, oldest first: each a partition of its exports.")
     def editions(context):
-        answer = run(context, owed_key, step_environment(lane, EDITIONS))
+        answer = run(context, owed_key, {**step_environment(lane, EDITIONS), **rebuild(context)})
         owed = (answer["report"].summary or {}).get(EDITIONS)
         if not isinstance(owed, list):
             raise collect_lane.deterministic_failure(context, f"{job_id}: the editions step reported {answer['report'].summary!r}")
@@ -180,6 +206,8 @@ def definitions(job_id, lane, platform, job_list, deps, versions, started, launc
         default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Lists {job_id}'s editions and exports each new one with the lane's run tags.")
-    job = define_asset_job(f"{job_id}_exports_job", selection=[export_key], run_tags=tags,
-                           description=f"Exports an edition of {job_id} by hand with the lane's run tags.")
-    return [editions, exports], sensor, job
+    jobs = [define_asset_job(stage_job(job_id, step), selection=[key], run_tags=tags, description=text)
+            for step, key, text in (
+                (EDITIONS, owed_key, f"Lists the editions {job_id} owes, by hand or for the approved plan."),
+                (EXPORTS, export_key, f"Exports an edition of {job_id}, by hand or for the approved plan."))]
+    return [editions, exports], sensor, jobs

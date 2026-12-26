@@ -778,6 +778,24 @@ fn a_part_lane_is_unchanged_only_when_every_part_is_recorded() -> anyhow::Result
         decide_parts(PRICE_PREFIX, &release, None, &BTreeSet::new(), None),
         Decision::ExportAndLoad
     );
+    // Another code version's handoffs are other keys, and its parts in the table still date the lane's month.
+    let contract = Lane::named("building-register-apartment-price").contract()?;
+    let (one, two) = (contract.clone().under("1"), contract.under("2"));
+    let prefix = |contract: &LaneContract| contract.handoff_prefix.clone().unwrap_or_default();
+    assert_ne!(prefix(&one), prefix(&two));
+    assert_ne!(
+        manifest_key(&prefix(&one), &release)?,
+        manifest_key(&prefix(&two), &release)?
+    );
+    for key in [
+        format!(
+            "{}/OPN20990820SYNTHETIC/run=x/part-0001.parquet",
+            prefix(&one)
+        ),
+        format!("{PRICE_PREFIX}/OPN20990820SYNTHETIC/run=x/part-0001.parquet"),
+    ] {
+        assert_eq!(part_month(&prefix(&two), &key).as_deref(), Some("209908"));
+    }
     // Without a manifest for this month, a newer month's parts in the table hold it back.
     let newer = hub_manifest(&price_release("20990820")?, &[5])?;
     let held: BTreeSet<String> = newer.parts.iter().map(|p| p.object_key.clone()).collect();

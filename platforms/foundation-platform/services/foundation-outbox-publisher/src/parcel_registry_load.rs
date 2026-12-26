@@ -16,7 +16,7 @@ use std::{
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{code_change, lakehouse_data_commit::LakehouseDataCommitter};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     parcel_registry_stage::{
@@ -142,7 +142,12 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     }
     foundation_publisher_core::pipes::outcome(
         if changed { "changed" } else { "unchanged" },
-        Some(&json!({ "steps": steps })),
+        // Forward only: an edition registered under the rules in force (`id_rules_version`) keeps its ids, and one of
+        // older rules was unregistered above, so a run that reaches here leaves nothing new code owes.
+        Some(&code_change::settled(
+            json!({ "steps": steps }),
+            code_change::rebuild()?.as_deref(),
+        )),
     );
     Ok(())
 }
