@@ -75,11 +75,12 @@ pub(in crate::remote_lakehouse_job) struct LandRule {
     pub source: String,
     /// The Bronze source of the daily changes, one file a day, read after the newest vintage ([`change_releases`]).
     pub changes_source: Option<String>,
-    /// The member the export reads; for 시도 lanes, with the named groups `region` and `vintage`
-    /// (a 시도 lane whose member names no vintage takes the object's ledger snapshot date, as a
-    /// national lane does: the juso base names its 시도 folder only).
+    /// The member the export reads; for 시도 lanes, with the named groups `region` and `vintage`.
     pub member_name: String,
     pub completeness: Completeness,
+    /// The export reads every member of the national object the rule matches, one a 시도
+    /// (`ExportCommand::reads_every_member`), and the release is whole when those are the 시도 of its day.
+    pub reads_every_member: bool,
     /// The regions a `Listed` release is; empty for the other completenesses.
     pub listed_regions: Vec<String>,
     /// `source_snapshot_id` is this label, `:` and the release: the source slug in hyphens, the
@@ -101,7 +102,6 @@ impl LandRule {
             .with_context(|| format!("member_name {:?} is not a regex", self.member_name))?;
         let names: BTreeSet<&str> = regex.capture_names().flatten().collect();
         let wanted: BTreeSet<&str> = match self.completeness {
-            Completeness::Sido if !names.contains("vintage") => ["region"].into(),
             Completeness::Sido | Completeness::Listed => ["region", "vintage"].into(),
             Completeness::National => BTreeSet::new(),
         };
@@ -219,6 +219,7 @@ pub(in crate::remote_lakehouse_job) fn candidates(
         let name = match matching.as_slice() {
             [] => continue,
             [name] if converted == 1 && converts(name.as_str()) => *name,
+            [name, ..] if rule.reads_every_member && converted == matching.len() => *name,
             many => {
                 result.refused.push(format!(
                     "{} holds {} members the lane's rule reads and {converted} its export converts",
@@ -248,10 +249,11 @@ pub(in crate::remote_lakehouse_job) fn candidates(
                         .context("the rule names a region")?
                         .as_str()
                         .to_owned(),
-                    captures.name("vintage").map_or_else(
-                        || object.snapshot_date.format("%Y%m%d").to_string(),
-                        |vintage| vintage.as_str().to_owned(),
-                    ),
+                    captures
+                        .name("vintage")
+                        .context("the rule names a vintage")?
+                        .as_str()
+                        .to_owned(),
                 )
             }
             Completeness::National => (
@@ -998,6 +1000,17 @@ pub(in crate::remote_lakehouse_job) fn export_rows(
     }
 }
 
+/// The last day of the month a provider titles its file by (`209911_…`). The ledger's own date of such a file is the
+/// day it was collected, and the daily changes between the two would be taken for ones the file holds.
+pub(in crate::remote_lakehouse_job) fn month_of(title: &str) -> Option<NaiveDate> {
+    let (month, rest) = title.split_at_checked(6)?;
+    if rest.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let first = NaiveDate::parse_from_str(&format!("{month}01"), "%Y%m%d").ok()?;
+    first.checked_add_months(chrono::Months::new(1))?.pred_opt()
+}
+
 /// Reads every object of the source with its settled reading's member names (bounded).
 pub(in crate::remote_lakehouse_job) async fn read_measured(
     pool: &PgPool,
@@ -1005,6 +1018,7 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
 ) -> anyhow::Result<Vec<MeasuredObject>> {
     let rows = sqlx::query(
         "SELECT b.id::text AS id, s.slug, b.object_key, b.snapshot_date, b.provider_updated_at,
+                b.request_params ->> 'edition_title' AS edition_title,
                 b.size_bytes, b.checksum_sha256, m.outcome, member.member_name
          FROM catalog.bronze_object b
          JOIN catalog.source_catalog s ON s.id = b.source_catalog_id
@@ -1041,7 +1055,11 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
                 let object = LedgerObject {
                     slug: row.try_get("slug")?,
                     object_key: row.try_get("object_key")?,
-                    snapshot_date: row.try_get("snapshot_date")?,
+                    snapshot_date: match row.try_get::<Option<String>, _>("edition_title")? {
+                        Some(title) => month_of(&title),
+                        None => None,
+                    }
+                    .map_or_else(|| row.try_get("snapshot_date"), Ok)?,
                     provider_updated_at: row.try_get("provider_updated_at")?,
                     size_bytes: u64::try_from(row.try_get::<i64, _>("size_bytes")?)?,
                     checksum_sha256: row.try_get("checksum_sha256")?,
@@ -1068,6 +1086,7 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
     rule: &LandRule,
     release: &LandRelease,
     runtime: &Runtime,
+    sido: Option<&SidoCalendar>,
 ) -> anyhow::Result<Vec<(String, Option<u64>, Vec<Unkept>)>> {
     let ExportKind::Land { env_prefix } = contract.kind else {
         bail!("a land release runs a land export");
@@ -1106,11 +1125,14 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
             release.vintage,
             input.1.replace('\n', " ")
         );
-        execute::export(
-            runtime,
-            contract,
-            &export_environment(env_prefix, input, &handoff, &identity, &summary),
-        )?;
+        let mut environment = export_environment(env_prefix, input, &handoff, &identity, &summary);
+        // A national file without one of its day's 시도 would end every row of it: the export refuses it before it
+        // writes the handoff.
+        if let Some(sido) = sido.filter(|_| rule.reads_every_member && release.changes.is_empty()) {
+            let day: Vec<String> = sido.on(&release.vintage).into_iter().collect();
+            environment.push((format!("{env_prefix}_SIDO"), day.join(",")));
+        }
+        execute::export(runtime, contract, &environment)?;
         let raw = std::fs::read_to_string(&summary)
             .with_context(|| format!("the export left no {}", summary.display()))?;
         let unkept = unkept_of_summary(

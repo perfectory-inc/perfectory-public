@@ -34,7 +34,7 @@
       "id": "source-juso-electronic-map-bulk",
       "type": "source_group",
       "title": "주소정보 전자지도",
-      "description": "주소정보 전자지도 12종(도로명주소 한글·건물·출입구·건물군·도로구간·기초구간·실폭도로·국가기초구역·법정구역 시도·시군구·읍면동·리). 매달 손으로 신청하는 전자지도 내려받기 대신, 데이터 연계의 승인키로 매일 변동분을 받는다. 변동분을 표로 읽는 Silver 가 아직 없어 planned 다.",
+      "description": "주소정보 전자지도 12종(도로명주소 한글·건물·출입구·건물군·도로구간·기초구간·실폭도로·국가기초구역·법정구역 시도·시군구·읍면동·리). 매달 손으로 신청하는 전자지도 내려받기 대신, 데이터 연계의 승인키로 매일 변동분을 받는다. 도로명주소 한글의 변동만 Silver 가 읽고(전체분은 source-juso-public-file), 나머지 종류는 읽는 표가 아직 없어 planned 다.",
       "status": "planned",
       "owner": "foundation-platform",
       "evidence_refs": [

@@ -67,6 +67,10 @@ pub(crate) struct ParcelByPnuDocument<'a> {
     /// byte-identical to before.
     #[serde(skip_serializing_if = "Option::is_none")]
     legal_dong: Option<ParcelLegalDong>,
+    /// The 도로명주소 that stand on the parcel, those it is the 대표지번 of first; empty when none does. Absent
+    /// from a document built before they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    road_addresses: Option<Vec<ParcelRoadAddress>>,
     /// Postgres-curated parcel kind. The lakehouse carries no producer for it,
     /// so the Gold projection leaves it null until a merge path is decided; the field stays in
     /// the schema so that decision changes data, not shape.
@@ -134,6 +138,21 @@ struct ParcelLegalDong {
     lowest_name: Option<String>,
 }
 
+/// One line of `gold.parcel_profile.road_addresses_json`.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(utoipa::ToSchema))]
+struct ParcelRoadAddress {
+    road_name: String,
+    /// The address is 지하.
+    underground: bool,
+    building_main_no: u32,
+    /// 0 when the address has no 부번.
+    building_sub_no: u32,
+    /// The parcel is the address's 대표지번, not a further lot (관련지번) of it.
+    representative_lot: bool,
+}
+
 /// Section names `attached_via` may name — the document's own section fields.
 const CARRIED_SECTIONS: [&str; 6] = [
     "zonings",
@@ -164,6 +183,7 @@ pub fn build(
         pnu,
         source: provenance,
         legal_dong: optional_section(row, "legal_dong_json")?,
+        road_addresses: optional_section(row, "road_addresses_json")?,
         kind: optional_string(row, "kind")?,
         area_m2: optional_u64(row, "area_m2")?,
         zonings: required_section(row, "zonings_json")?,
@@ -389,6 +409,24 @@ mod tests {
         let line = json!([{"zone_code": "UMZ100", "zone_name": "합성구역", "inclusion_code": "3",
                            "remark": null}]);
         assert_eq!(said(json!(line.to_string()))?, line);
+        Ok(())
+    }
+
+    /// A parcel no 도로명주소 stands on says so; a row built before they were read says nothing.
+    #[test]
+    fn a_parcel_names_the_road_addresses_on_it() -> anyhow::Result<()> {
+        let said = |held: JsonValue| -> anyhow::Result<Option<JsonValue>> {
+            let mut row = row();
+            row.insert("road_addresses_json".to_owned(), held);
+            let document: JsonValue = serde_json::from_slice(&build(&provenance(), &row)?.body)?;
+            Ok(document.get("road_addresses").cloned())
+        };
+        assert_eq!(said(JsonValue::Null)?, None);
+        assert_eq!(said(json!("[]"))?, Some(json!([])));
+        let line = json!([{"road_name": "가상로", "underground": false, "building_main_no": 12,
+                           "building_sub_no": 0, "representative_lot": true}]);
+        assert_eq!(said(json!(line.to_string()))?, Some(line));
+        assert!(said(json!("[{\"road_name\": \"가상로\"}]")).is_err());
         Ok(())
     }
 

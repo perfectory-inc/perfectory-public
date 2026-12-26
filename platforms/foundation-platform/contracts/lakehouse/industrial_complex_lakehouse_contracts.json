@@ -6614,6 +6614,11 @@
           "required": false
         },
         {
+          "name": "road_addresses_json",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "place_id",
           "logical_type": "string",
           "required": false
@@ -7951,6 +7956,82 @@
         "object_suffix_separator": "#"
       },
       "current_table": "silver.juso_road_address__current"
+    },
+    "silver.juso_related_lot": {
+      "table_name": "silver.juso_related_lot",
+      "physical_format": "Parquet",
+      "serving_role": "Canonical",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "road_address_management_no",
+          "pnu"
+        ],
+        "newest_first": [
+          "source_snapshot_id",
+          "ingested_at_utc"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY road_address_management_no, pnu ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key"
+      },
+      "columns": [
+        {
+          "name": "pnu",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "road_address_management_no",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "sigungu_code",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_record_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "ingested_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "pnu",
+        "road_address_management_no"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "pnu_not_null",
+        "road_address_management_no_not_null"
+      ],
+      "load": {
+        "unit": "object",
+        "column": "source_record_id",
+        "object_prefix": null,
+        "object_suffix_separator": "#"
+      },
+      "current_table": "silver.juso_related_lot__current"
     },
     "silver.building_register_apartment_price": {
       "table_name": "silver.building_register_apartment_price",
@@ -18800,6 +18881,11 @@
         },
         {
           "name": "legal_dong_json",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "road_addresses_json",
           "logical_type": "string",
           "required": false
         },
