@@ -2,11 +2,12 @@
 //! line that named it by address names it by hash, which the Silver media index reads.
 //!
 //! The photo a detail names is a thumbnail. Its original is asked for by the contract's rule and written beside it.
+//! A paper (an appraisal, a notice's attachment, any PDF) is kept as received, which the edge does not serve.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use anyhow::{ensure, Context as _};
-use foundation_shared_kernel::ObjectKeyPrefix;
+use foundation_shared_kernel::{MediaFormat, ObjectKeyPrefix};
 use futures_util::StreamExt as _;
 use reqwest::Url;
 use serde::Deserialize;
@@ -14,7 +15,10 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::{
     http::files_client,
-    media_store::{spool_response, store_spooled_shown, MediaStore, Stored, StoredMedia},
+    media_store::{
+        spool_response, store_spooled_received, store_spooled_shown, MediaStore, Stored,
+        StoredMedia,
+    },
     spec::{MediaRules, Spec},
 };
 
@@ -37,6 +41,8 @@ struct Fields {
     pipe: BTreeMap<String, String>,
     /// The lists whose files are thumbnails.
     originals: BTreeMap<String, OriginalRule>,
+    /// The lists whose files are papers.
+    papers: BTreeSet<String>,
 }
 
 /// How a thumbnail's address becomes its original's: on a path that ends with `path_suffix`, each `query` key is set.
@@ -161,6 +167,7 @@ impl Media {
     ) -> HashMap<String, StoredMedia> {
         // An address, and the longest side of the thumbnail when it is an original's.
         let mut wanted: BTreeMap<String, Option<u32>> = BTreeMap::new();
+        let mut papers = BTreeSet::new();
         for item in items {
             for field in self.fields.list.keys().chain(self.fields.pipe.keys()) {
                 for url in addresses(&item[field.as_str()]) {
@@ -172,13 +179,17 @@ impl Media {
                             wanted.insert(original, Some(rule.thumbnail_longest_px));
                         }
                     }
+                    if self.fields.papers.contains(field) {
+                        papers.insert(url.clone());
+                    }
                     wanted.insert(url, None);
                 }
             }
         }
         futures_util::stream::iter(wanted)
-            .map(|(url, thumbnail)| async move {
-                let stored = self.store(&url, store).await;
+            .map(|(url, thumbnail)| (papers.contains(&url), url, thumbnail))
+            .map(|(is_paper, url, thumbnail)| async move {
+                let stored = self.store(&url, is_paper, store).await;
                 let file = match stored {
                     Ok(Stored::New(file) | Stored::Deduplicated(file)) => file,
                     Ok(Stored::Oversize | Stored::UnknownFormat | Stored::Gone) => return None,
@@ -208,7 +219,12 @@ impl Media {
         })
     }
 
-    async fn store(&self, url: &str, store: MediaStore<'_>) -> anyhow::Result<Stored> {
+    async fn store(
+        &self,
+        url: &str,
+        is_paper: bool,
+        store: MediaStore<'_>,
+    ) -> anyhow::Result<Stored> {
         let response = self.client.get(url).send().await;
         let response = response.map_err(|error| error.without_url())?;
         let status = response.status();
@@ -221,6 +237,10 @@ impl Media {
             return Ok(Stored::Oversize);
         }
         let spooled = spool_response(response, cap).await?;
+        // What no signature names is an error page of the provider's, not a file.
+        if spooled.shown && (is_paper || spooled.format == MediaFormat::Pdf) {
+            return store_spooled_received(&spooled, &self.prefix, store).await;
+        }
         store_spooled_shown(&spooled, &self.prefix, store).await
     }
 
