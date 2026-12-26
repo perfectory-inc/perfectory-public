@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatAgo, formatDay } from "@perfectory/korean";
 import { Badge, Card, Count, Grid, Result, SearchField, SegmentedControl, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
+import { useConversationNews } from "@perfectory/ui/news";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -41,6 +42,7 @@ export function TalksPage({ client, me }: { client: DawneerClient; me: SessionIn
   };
   const filter = { unread: shown.unread === "yes", mine: shown.mine === "yes", q: shown.q || undefined, after: cursors.at(-1) };
   const page = useQuery({ queryKey: ["conversations", filter], queryFn: () => client.conversations(filter) });
+  useConversationNews(client.conversationNews(), () => void page.refetch());
   const next = page.data?.next_page_token;
   return (
     <Stack as="section" gap="16">

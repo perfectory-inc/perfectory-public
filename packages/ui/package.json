@@ -10,6 +10,7 @@
   "exports": {
     ".": "./index.ts",
     "./cls": "./cls.ts",
+    "./news": "./news.ts",
     "./styles.css": "./styles.css",
     "./stylelint": "./stylelint.config.mjs",
     "./jsx-runtime": "./jsx-runtime.ts",

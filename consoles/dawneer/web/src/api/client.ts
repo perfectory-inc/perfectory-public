@@ -951,6 +951,11 @@ export class DawneerClient {
 		);
 	}
 
+	/** Where a screen hears that conversations change (`text/event-stream`). */
+	conversationNews(): string {
+		return "/api/member/staff/stream";
+	}
+
 	/** Where a photo of a conversation is. Every look at a large one goes on the audit record. */
 	conversationPhoto(id: string, photo: string, size: "small" | "large"): string {
 		return `/api/member/staff/conversations/${encodeURIComponent(id)}/photos/${encodeURIComponent(photo)}?size=${size}`;
