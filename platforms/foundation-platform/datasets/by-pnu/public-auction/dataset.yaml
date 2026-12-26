@@ -81,6 +81,11 @@ steps:
           - media_format
           - size_bytes
           - ingested_at_utc
+      paper_checks:
+        table: silver.media_paper_check
+        columns:
+          - sha256
+          - outcome
       details:
         table: silver.onbid_real_estate_item_detail
         columns:

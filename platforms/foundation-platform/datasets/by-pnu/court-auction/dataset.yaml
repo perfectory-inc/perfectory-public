@@ -218,6 +218,11 @@ steps:
           - sha256
           - media_format
           - size_bytes
+      paper_checks:
+        table: silver.media_paper_check
+        columns:
+          - sha256
+          - outcome
       filings:
         table: silver.court_auction_case_filing
         columns:

@@ -88,6 +88,7 @@ fn setup(connection: &Connection, rounds: &[String]) -> anyhow::Result<()> {
     for table in [
         ITEM_SOURCE,
         PHOTO_SOURCE,
+        PAPER_CHECK_SOURCE,
         DETAIL_SOURCE,
         BID_INFO_SOURCE,
         RESULT_SOURCE,

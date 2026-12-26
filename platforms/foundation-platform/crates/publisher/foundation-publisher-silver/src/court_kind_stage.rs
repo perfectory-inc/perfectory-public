@@ -34,7 +34,9 @@ use crate::kind_versions_stage::{
     elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
     CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS, SPOOL_SQL,
 };
-use crate::onbid_kind_stage::{column_type, contract, load_current, value};
+use crate::onbid_kind_stage::{
+    column_type, contract, load_current, load_shown_papers, value, PAPER_CHECK_SOURCE,
+};
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
 
@@ -656,6 +658,7 @@ impl KindVersionsStage for CourtAuctionKind {
             placement::CODE_CURRENT_SOURCE.as_str(),
             PHOTO_SOURCE.as_str(),
             CODE_SOURCE.as_str(),
+            PAPER_CHECK_SOURCE.as_str(),
         ];
         inputs.extend(DOCUMENTS.iter().map(|(table, _)| *table));
         inputs.extend([
@@ -711,6 +714,16 @@ impl KindVersionsStage for CourtAuctionKind {
                 load_document(connection, source, table, rows_of(table)?)?,
             );
         }
+        read_millis.insert(
+            PAPER_CHECK_SOURCE.to_string(),
+            load_shown_papers(connection, source)?,
+        );
+        // An appraisal names its report when the report is a shown paper; a PDF among the photos is a paper too.
+        connection.execute_batch(
+            "DELETE FROM report_rows WHERE sha256 NOT IN (SELECT sha256 FROM shown_papers); \
+             DELETE FROM photo_rows WHERE media_format = 'pdf' \
+               AND sha256 NOT IN (SELECT sha256 FROM shown_papers);",
+        )?;
         for (table, _) in DOCUMENTS {
             connection.execute_batch(&named_view(table)?)?;
         }

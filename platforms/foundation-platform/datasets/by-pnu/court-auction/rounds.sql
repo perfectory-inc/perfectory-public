@@ -29,6 +29,10 @@ placed AS (
   LEFT JOIN relabelled ON relabelled.pnu = located.pnu
   WHERE located.pnu IS NOT NULL
 ),
+-- 서류는 검사 표가 열어도 된다고 한 파일만 부른다. 사진으로 온 PDF 도 서류다.
+shown_papers AS (
+  SELECT sha256 FROM paper_checks WHERE outcome = 'shown'
+),
 case_photos AS (
   SELECT court_office_code, case_no, list({
     'kind_code': photo_kind_code,
@@ -40,6 +44,7 @@ case_photos AS (
     'title': photos.title
   } ORDER BY photo_kind_code NULLS FIRST, sequence NULLS FIRST, sha256) AS photos
   FROM photos
+  WHERE media_format <> 'pdf' OR sha256 IN (SELECT sha256 FROM shown_papers)
   GROUP BY ALL
 ),
 case_blocks AS (
@@ -200,12 +205,16 @@ survey_blocks AS (
   LEFT JOIN survey_object_blocks USING (court_office_code, case_no, round_seq)
   LEFT JOIN tenant_blocks USING (court_office_code, case_no, round_seq)
 ),
+-- 감정평가서는 검사 표가 열어도 된다고 한 파일만 부른다.
+shown_reports AS (
+  SELECT * FROM appraisal_reports SEMI JOIN shown_papers USING (sha256)
+),
 appraisal_blocks AS (
   SELECT court_office_code, case_no, {
     'appraisal_no': appraisals.appraisal_no,
     'opinion': appraisals.opinion,
     'price_basis_date': appraisals.price_basis_date,
-    'report': CASE WHEN appraisal_reports.sha256 IS NOT NULL THEN {'media_format': appraisal_reports.media_format, 'sha256': appraisal_reports.sha256, 'size_bytes': appraisal_reports.size_bytes} END,
+    'report': CASE WHEN shown_reports.sha256 IS NOT NULL THEN {'media_format': shown_reports.media_format, 'sha256': shown_reports.sha256, 'size_bytes': shown_reports.size_bytes} END,
     'round_seq': appraisals.round_seq,
     'written_date': appraisals.written_date
   } AS appraisal
@@ -213,7 +222,7 @@ appraisal_blocks AS (
     SELECT * FROM appraisals
     QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no ORDER BY round_seq DESC NULLS LAST) = 1
   ) AS appraisals
-  LEFT JOIN appraisal_reports USING (court_office_code, case_no, round_seq, appraisal_no, written_date)
+  LEFT JOIN shown_reports USING (court_office_code, case_no, round_seq, appraisal_no, written_date)
 ),
 filing_blocks AS (
   SELECT filings.court_office_code, filings.case_no, list({

@@ -14,7 +14,7 @@ use crate::{
     court_kind_stage::COURT_AUCTION,
     duckdb_parquet_stage::open_engine,
     kind_versions_stage::{partial_for_test, read_for_test, KindVersionsStage},
-    onbid_kind_stage::PUBLIC_AUCTION,
+    onbid_kind_stage::{PAPER_CHECK_SOURCE, PUBLIC_AUCTION},
     place_id_join::BRIDGE_SOURCE,
 };
 
@@ -85,10 +85,18 @@ INSERT INTO silver_onbid_real_estate_item SELECT base.* REPLACE ('unknown' AS cl
     repeat('가', 90000) AS item_name) \
   FROM silver_onbid_real_estate_item base, range(910, 914) more(i) WHERE pbct_cdtn_no = 904; \
 UPDATE silver_onbid_real_estate_item_photo SET media_kind = 'photo'; \
+UPDATE silver_onbid_real_estate_item_detail SET apsl_evl_clg_list_json = \
+  '[{\"apslEvlOrgNm\":\"first\",\"sha256\":\"paper-shown\",\"media_format\":\"pdf\",\"size_bytes\":1},{\"apslEvlOrgNm\":\"second\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"apslEvlOrgNm\":\"third\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
+UPDATE silver_onbid_announcement_detail SET atch_file_list_json = \
+  '[{\"btbdAtchFileNm\":\"first\",\"sha256\":\"paper-shown\",\"media_format\":\"pdf\",\"size_bytes\":1},{\"btbdAtchFileNm\":\"second\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"btbdAtchFileNm\":\"third\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
 INSERT INTO silver_onbid_real_estate_item_photo SELECT base.* REPLACE (kind AS media_kind, sha AS sha256, seq AS sequence, \
+    CASE WHEN starts_with(sha, 'paper-') THEN 'pdf' ELSE 'jpg' END AS media_format, \
     to_timestamp(epoch_us(ingested_at_utc) // 1000000 + seq * 3600) AS ingested_at_utc) \
   FROM silver_onbid_real_estate_item_photo base, (SELECT sequence AS first FROM silver_onbid_real_estate_item_photo), LATERAL (VALUES \
-    ('photo_original', 'b', first), ('map', 'c', first), ('map', 'd', NULL), ('appraisal', 'e', 902), ('photo', 'f', 903)) more(kind, sha, seq); \
+    ('photo_original', 'b', first), ('map', 'c', first), ('map', 'd', NULL), ('appraisal', 'paper-shown', 902), \
+    ('appraisal', 'paper-withheld', 904), ('appraisal', 'paper-unchecked', 905), ('photo', 'f', 903), \
+    ('photo', 'paper-photo', 906), ('photo_original', 'paper-original', 903), ('map', 'paper-map', 907), \
+    ('announcement_attachment', 'attached-image', 908)) more(kind, sha, seq); \
 INSERT INTO silver_onbid_item_bid_result SELECT base.* REPLACE (pbct_cdtn_no + 1 AS pbct_cdtn_no, NULL AS opened_at) \
   FROM silver_onbid_item_bid_result base; \
 INSERT INTO silver_onbid_announcement_detail SELECT base.* REPLACE ('other revision' AS pbanc_mng_no, 'z' AS source_snapshot_id, \
@@ -107,6 +115,7 @@ const COURT: Auction = Auction {
     items: "silver_court_auction_item",
     rows: "\
 UPDATE silver_court_auction_item SET item_in_progress_yn = 'Y'; \
+UPDATE silver_court_auction_appraisal_report SET sha256 = 'paper-shown'; \
 INSERT INTO silver_court_auction_item SELECT base.* REPLACE (n AS item_seq, on_day AS sale_date, p AS pnu, raw AS source_code_pnu_raw, \
     listed AS item_in_progress_yn) \
   FROM silver_court_auction_item base, (VALUES \
@@ -124,6 +133,8 @@ INSERT INTO silver_court_auction_sale_result SELECT base.* REPLACE (900 + i AS i
     CASE i WHEN 0 THEN '@old@' WHEN 1 THEN '@gone@' WHEN 2 THEN '@other@' ELSE '@pnu@' END AS pnu) \
   FROM silver_court_auction_sale_result base, range(61) more(i); \
 INSERT INTO silver_court_auction_item_photo SELECT base.* REPLACE ('b' AS sha256, NULL AS sequence) FROM silver_court_auction_item_photo base; \
+INSERT INTO silver_court_auction_item_photo SELECT base.* REPLACE ('paper-photo' AS sha256, 'pdf' AS media_format) \
+  FROM silver_court_auction_item_photo base WHERE sha256 = 'b'; \
 INSERT INTO silver_court_auction_item_schedule SELECT base.* REPLACE (901 AS schedule_seq, 'no such code' AS result_code) \
   FROM silver_court_auction_item_schedule base; \
 INSERT INTO silver_court_auction_item_schedule SELECT base.* REPLACE ('earlier' AS source_snapshot_id, 'an older read' AS schedule_place) \
@@ -159,10 +170,10 @@ fn value(table: &str, column: &str, kind: &str) -> String {
     }
 }
 
-/// Every table `auction` reads of its own source, each with one row on [`PNU`].
+/// Every table `auction` reads of its own source, each with one row on [`PNU`], and the checks of its papers.
 fn fill(connection: &Connection, auction: &Auction) -> anyhow::Result<()> {
     for table in auction.stage.inputs() {
-        if !table.starts_with(auction.inputs) {
+        if !table.starts_with(auction.inputs) && table != PAPER_CHECK_SOURCE.as_str() {
             continue;
         }
         let columns = crate::dataset_stage::contract(table)?
@@ -260,6 +271,11 @@ fn setup(
     ))?;
     fill(connection, auction)?;
     connection.execute_batch(
+        "UPDATE silver_media_paper_check SET sha256 = 'paper-shown', outcome = 'shown'; \
+         INSERT INTO silver_media_paper_check SELECT base.* REPLACE ('paper-withheld' AS sha256, 'withheld' AS outcome) \
+           FROM silver_media_paper_check base;",
+    )?;
+    connection.execute_batch(
         &auction
             .rows
             .replace("@pnu@", PNU)
@@ -289,6 +305,15 @@ fn built(connection: &Connection, auction: &Auction) -> anyhow::Result<Vec<Row>>
 
 /// Every document `stage` builds of the inputs of `auction`.
 fn documents(auction: &Auction, stage: &dyn KindVersionsStage) -> anyhow::Result<Vec<Row>> {
+    documents_after(auction, stage, "")
+}
+
+/// Every document `stage` builds of the inputs of `auction` once `change` is made to them.
+fn documents_after(
+    auction: &Auction,
+    stage: &dyn KindVersionsStage,
+    change: &str,
+) -> anyhow::Result<Vec<Row>> {
     let connection = open_engine(None, None)?;
     setup(
         &connection,
@@ -300,6 +325,7 @@ fn documents(auction: &Auction, stage: &dyn KindVersionsStage) -> anyhow::Result
             ("P-2", OTHER, None),
         ],
     )?;
+    connection.execute_batch(change)?;
     read_for_test(stage, &connection, EDITION, "")?;
     stage.build(
         &connection,
@@ -340,6 +366,69 @@ fn a_folder_s_documents_are_the_stage_s() -> anyhow::Result<()> {
         assert_eq!(paths(&of_folder[0].1, "rounds")?, [carried, None]);
         let kept = paths(&of_folder[1].1, "rounds")?;
         assert_eq!(kept, own(3), "{}", auction.folder);
+    }
+    Ok(())
+}
+
+/// A paper the checks withhold, or have not read, keeps its name, its format and its place in its list and loses its file.
+#[test]
+fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
+    let of = |entries: &Value, key: &str| -> Vec<Value> {
+        let entries = entries.as_array().into_iter().flatten();
+        entries.map(|entry| entry[key].clone()).collect()
+    };
+    let files = ["shown", "withheld", "unchecked"].map(|paper| format!("paper-{paper}"));
+    let folder = crate::dataset_folders::stage(PUBLIC.folder)?;
+    for stage in [folder, PUBLIC.stage as &dyn KindVersionsStage] {
+        let text = &documents(&PUBLIC, stage)?[0].1;
+        let named = files.each_ref().map(|file| text.contains(file.as_str()));
+        assert_eq!(named, [true, false, false]);
+        // A PDF is a paper whatever list it came in, and a file of a paper list is one whatever its format.
+        for file in [
+            "paper-photo",
+            "paper-original",
+            "paper-map",
+            "attached-image",
+        ] {
+            assert!(!text.contains(file), "{file}");
+        }
+        let document: Value = serde_json::from_str(text)?;
+        assert!(of(&document["rounds"][0]["photos"], "sha256").contains(&"paper-shown".into()));
+        for (list, name) in [
+            (
+                &document["items"][0]["detail"]["apsl_evl_clg_list"],
+                "apsl_evl_org_nm",
+            ),
+            (
+                &document["announcements"][0]["atch_file_list"],
+                "btbd_atch_file_nm",
+            ),
+        ] {
+            assert_eq!(of(list, name), ["first", "second", "third"]);
+            for (key, shown) in [("sha256", "paper-shown"), ("size_bytes", "1")] {
+                assert_eq!(of(list, key), [shown.into(), Value::Null, Value::Null]);
+            }
+            assert_eq!(of(list, "media_format"), ["pdf", "pdf", "pdf"]);
+        }
+    }
+    let folder = crate::dataset_folders::stage(COURT.folder)?;
+    for stage in [folder, COURT.stage as &dyn KindVersionsStage] {
+        for (change, shown) in [
+            ("", true),
+            (
+                "UPDATE silver_media_paper_check SET outcome = 'unread';",
+                false,
+            ),
+            ("DELETE FROM silver_media_paper_check;", false),
+        ] {
+            let text = &documents_after(&COURT, stage, change)?[0].1;
+            assert_eq!(text.contains("paper-shown"), shown, "{change}");
+            assert!(!text.contains("paper-photo"));
+            let document: Value = serde_json::from_str(text)?;
+            let appraisal = &document["rounds"][0]["detail"]["appraisal"];
+            assert!(appraisal["opinion"].is_string());
+            assert_eq!(appraisal["report"].is_object(), shown);
+        }
     }
     Ok(())
 }
