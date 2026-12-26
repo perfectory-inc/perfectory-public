@@ -2,7 +2,10 @@
 //! CSV reader, the reader with no quoting, the 표준데이터 pages, a zip's members, the file's values
 //! as macros and its edition id.
 
-use std::{io::Read as _, path::Path};
+use std::{
+    io::{BufRead as _, BufReader, Read as _},
+    path::Path,
+};
 
 use anyhow::{bail, ensure, Context};
 use lakehouse_domain::LakehouseTableContract;
@@ -50,6 +53,45 @@ impl FileEntry {
         self.spec()?
             .get("optional_header")
             .map_or_else(|| Ok(Vec::new()), |names| texts(names, "optional_header"))
+    }
+
+    /// The entry as the edition at `path` is laid out: an earlier edition may have another encoding,
+    /// header, made columns and key (`earlier_layouts`), known by its first line.
+    ///
+    /// # Errors
+    /// The file's header is no layout's: the error says it whole.
+    pub fn as_laid_out(&self, path: &Path) -> anyhow::Result<Self> {
+        let Some(earlier) = self.entry.get("earlier_layouts") else {
+            return Ok(self.clone());
+        };
+        let mut first = Vec::new();
+        BufReader::new(std::fs::File::open(path)?).read_until(b'\n', &mut first)?;
+        let layouts = earlier.as_array().context("earlier_layouts is no list")?;
+        let mut read_as = Vec::new();
+        for layout in std::iter::once(&self.entry).chain(layouts) {
+            let encoding = text(&layout["encoding"], "encoding")?;
+            let Ok(line) = decode(&first, encoding) else {
+                continue;
+            };
+            let found = line
+                .split(',')
+                .map(|title| py_strip(title).trim_matches('"').to_owned())
+                .collect::<Vec<_>>();
+            if found == texts(&layout["header"], "header")? {
+                let mut file = self.clone();
+                if let (Some(entry), Some(layout)) =
+                    (file.entry.as_object_mut(), layout.as_object())
+                {
+                    entry.extend(layout.clone());
+                }
+                return Ok(file);
+            }
+            read_as.push(format!("{encoding}: {}", found.join(",")));
+        }
+        bail!(
+            "{}: the header is no known layout's; it reads {read_as:?}",
+            self.slug
+        )
     }
 }
 
@@ -392,8 +434,8 @@ pub fn read_file(
 /// The planned file's values as `DuckDB` macros a contract's SQL may read.
 ///
 /// For `silver_columns` and `snapshot_id`: `object_key()`, `bronze_file_key()` (the content-addressed key's `file_key`
-/// group, when the entry names `bronze_key`), and the ledger's `provider_updated_at()` and
-/// `collected_at()` as written (NULL when the ledger names none). [`read_file`] makes
+/// group, when the entry names `bronze_key`), and the ledger's `provider_updated_at()`,
+/// `collected_at()` and `edition_year()` as written (NULL when the ledger names none). [`read_file`] makes
 /// `member_name()` and `member_capture()` of a zip's member.
 ///
 /// # Errors
@@ -427,10 +469,12 @@ pub fn file_values(
             "CREATE OR REPLACE TEMP MACRO object_key() AS {}; \
              CREATE OR REPLACE TEMP MACRO bronze_file_key() AS {file_key}; \
              CREATE OR REPLACE TEMP MACRO provider_updated_at() AS {}; \
-             CREATE OR REPLACE TEMP MACRO collected_at() AS {};",
+             CREATE OR REPLACE TEMP MACRO collected_at() AS {}; \
+             CREATE OR REPLACE TEMP MACRO edition_year() AS {};",
             literal(&planned.object_key),
             ledger("provider_updated_at"),
             ledger("collected_at"),
+            ledger("edition_year"),
         ))
         .with_context(|| format!("DuckDB failed to name the values of {}", planned.object_key))
 }

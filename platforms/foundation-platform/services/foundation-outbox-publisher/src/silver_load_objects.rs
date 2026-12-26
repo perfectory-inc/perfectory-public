@@ -314,7 +314,8 @@ pub async fn run() -> anyhow::Result<()> {
 ///
 /// Its key and source, when it was collected and landed, the provider's id and update day of the
 /// file (null when the collector recorded none; the 필지고유번호변동연혁 load names its edition by
-/// them), whether the provider had replaced it before it was received, where the plan put it and its size.
+/// them), whether the provider had replaced it before it was received, the year it is of when the
+/// collector recorded one, where the plan put it and its size.
 fn plan_entry(object: &LedgerObject, local_path: &str, size_bytes: usize) -> JsonValue {
     json!({
         "object_key": object.key,
@@ -324,6 +325,7 @@ fn plan_entry(object: &LedgerObject, local_path: &str, size_bytes: usize) -> Jso
         "provider_file_id": object.provider_file_id,
         "provider_updated_at": object.provider_updated_at.map(|day| day.to_string()),
         "earlier_edition": object.earlier_edition,
+        "edition_year": object.edition_year,
         "local_path": local_path,
         "size_bytes": size_bytes,
     })
@@ -511,6 +513,7 @@ mod tests {
             provider_file_id: None,
             provider_updated_at: None,
             earlier_edition: false,
+            edition_year: None,
         }
     }
 
@@ -572,6 +575,14 @@ mod tests {
         let loaded = listed.iter().map(|object| object.key.clone()).collect();
         let new = select(&listed, &loaded, now, 7, 28, usize::MAX, born);
         let selection = select_derived(&listed, &loaded, "c0de", new, 10);
+        assert_eq!((selection.superseded, selection.rederived), (0, 2));
+        // Nor does the next year's edition take the place of this year's.
+        let mut years = listed;
+        years[0].earlier_edition = false;
+        years[0].edition_year = Some("2098".to_owned());
+        years[1].edition_year = Some("2099".to_owned());
+        let new = select(&years, &loaded, now, 7, 28, usize::MAX, born);
+        let selection = select_derived(&years, &loaded, "c0de", new, 10);
         assert_eq!((selection.superseded, selection.rederived), (0, 2));
     }
 

@@ -469,15 +469,26 @@ impl FileEntry {
     /// # Errors
     /// `silver_columns` is not a map of SQL texts.
     pub fn silver_columns(&self) -> anyhow::Result<Option<Vec<(String, String)>>> {
-        let Some(made) = self.entry.get("silver_columns") else {
+        self.columns_by_sql("silver_columns")
+    }
+
+    /// The columns a row kept whole has beside the header's, each an expression over the header's
+    /// names and [`file_values`] (`made_columns`): what the file does not say itself (its year), or
+    /// says in parts (an earlier layout's lot number).
+    fn made_columns(&self) -> anyhow::Result<Vec<(String, String)>> {
+        Ok(self.columns_by_sql("made_columns")?.unwrap_or_default())
+    }
+
+    fn columns_by_sql(&self, map: &str) -> anyhow::Result<Option<Vec<(String, String)>>> {
+        let Some(made) = self.entry.get(map) else {
             return Ok(None);
         };
         made.as_object()
-            .with_context(|| format!("{}: silver_columns is not a map", self.slug))?
+            .with_context(|| format!("{}: {map} is not a map", self.slug))?
             .iter()
             // A `$comment` documents the map; it is no column.
             .filter(|(name, _)| !name.starts_with('$'))
-            .map(|(name, sql)| Ok((name.clone(), text(sql, "silver_columns")?.to_owned())))
+            .map(|(name, sql)| Ok((name.clone(), text(sql, map)?.to_owned())))
             .collect::<anyhow::Result<Vec<_>>>()
             .map(Some)
     }
@@ -786,20 +797,44 @@ pub(crate) fn count(stage: &DuckDbParquetStage, query: &str) -> anyhow::Result<u
     Ok(u64::try_from(value)?)
 }
 
+/// The cells of a row's list `c`, each under its header name.
+fn named_cells(header: &[String]) -> anyhow::Result<String> {
+    Ok(header
+        .iter()
+        .enumerate()
+        .map(|(index, title)| Ok(format!("c[{}] AS {}", index + 1, quoted(title)?)))
+        .collect::<anyhow::Result<Vec<_>>>()?
+        .join(", "))
+}
+
+/// The rows of `file_rows` with their cells as the list `c`: the header's, then the `made` columns'.
+fn rows_with(header: &[String], made: &[(String, String)]) -> anyhow::Result<String> {
+    let rows =
+        "SELECT _row, source_line_number, from_json(cells, '[\"VARCHAR\"]') AS c FROM file_rows";
+    if made.is_empty() {
+        return Ok(rows.to_owned());
+    }
+    let values = made
+        .iter()
+        .map(|(_, sql)| format!("({sql})::VARCHAR"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(format!(
+        "SELECT _row, source_line_number, c || [{values}] AS c FROM (SELECT *, {} FROM ({rows}))",
+        named_cells(header)?
+    ))
+}
+
 /// `file_keyed(_row, row_key, provider_fields_json, source_line_number)` of `file_rows`, or, for a
 /// file that declares `silver_columns`, `file_keyed(_row, source_line_number, <each column>)`.
 ///
 /// # Errors
-/// A provider key is empty or repeats, the key names a column the header lacks, or `DuckDB` fails.
+/// A provider key is empty or repeats, the key names a column the header lacks, a made column has no
+/// value, or `DuckDB` fails.
 pub fn keyed(stage: &DuckDbParquetStage, file: &FileEntry) -> anyhow::Result<()> {
-    let header = file.header()?;
+    let mut header = file.header()?;
     if let Some(made) = file.silver_columns()? {
-        let cells = header
-            .iter()
-            .enumerate()
-            .map(|(index, title)| Ok(format!("c[{}] AS {}", index + 1, quoted(title)?)))
-            .collect::<anyhow::Result<Vec<_>>>()?
-            .join(", ");
+        let cells = named_cells(&header)?;
         let columns = made
             .iter()
             .map(|(name, sql)| Ok(format!("{sql} AS {}", quoted(name)?)))
@@ -826,6 +861,9 @@ pub fn keyed(stage: &DuckDbParquetStage, file: &FileEntry) -> anyhow::Result<()>
             ))
             .with_context(|| format!("DuckDB failed to make the columns of {}", file.slug));
     }
+    let made = file.made_columns()?;
+    let rows = rows_with(&header, &made)?;
+    header.extend(made.iter().map(|(name, _)| name.clone()));
     let cell = |name: &str| -> anyhow::Result<String> {
         let at = header
             .iter()
@@ -865,9 +903,16 @@ pub fn keyed(stage: &DuckDbParquetStage, file: &FileEntry) -> anyhow::Result<()>
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE file_keyed AS \
              SELECT _row, {key} AS row_key, '{{' || concat_ws(',', {fields}) || '}}' AS provider_fields_json, source_line_number \
-             FROM (SELECT _row, source_line_number, from_json(cells, '[\"VARCHAR\"]') AS c FROM file_rows)"
+             FROM ({rows})"
         ))
         .with_context(|| format!("DuckDB failed to key the rows of {}", file.slug))?;
+    for (name, _) in &made {
+        ensure!(
+            count(stage, &format!("file_keyed WHERE {} IS NULL", field(name)?))? == 0,
+            "{}: a row has no {name}: neither the file nor its ledger row says it",
+            file.slug
+        );
+    }
     if let Some(columns) = key_columns {
         ensure!(
             count(stage, "file_keyed WHERE row_key = ''")? == 0,

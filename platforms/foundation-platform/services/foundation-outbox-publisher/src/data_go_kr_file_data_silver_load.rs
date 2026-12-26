@@ -164,6 +164,7 @@ impl Run {
         let table_contract = contract(&file.table())?;
         let (mut line, unkept) = {
             let stage = &*locked(stage)?;
+            let file = &of_the_file(file.as_laid_out(&planned.path))?;
             of_the_file(file.check_bronze_key(planned))?;
             let read = of_the_file(read_file(stage, file, &planned.path))?;
             let rows = read.rows;
@@ -178,8 +179,10 @@ impl Run {
                 pass.current(),
                 &edition_filter(file)?,
             )?;
-            // A new period of a file has no row of its own yet: it is judged from the newest one before it.
-            let previous = if held == 0 { before } else { held };
+            // A new period of a file has no row of its own yet: it is judged from the newest one before it. An
+            // earlier edition received after it is not a shrink of it.
+            let earlier = planned.ledger["earlier_edition"] == true;
+            let previous = if held == 0 && !earlier { before } else { held };
             of_the_file(file.check_bounds(rows, previous))?;
             link(stage, file, "file_keyed", self.place()?)?;
             staged_edition(stage, table_contract, planned, &snapshot, self.ingested_at)?;
