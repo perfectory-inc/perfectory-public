@@ -3649,7 +3649,7 @@ export interface components {
         NewSuspension: {
             /** @description 직원의 메모. 회원에게 보이지 않는다. 개인정보(실명·연락처)는 적지 않는다. */
             note: string;
-            /** @description 어긴 항. 회원에게 보인다. */
+            /** @description 까닭. 회원에게 보인다. */
             rule: components["schemas"]["SuspensionRule"];
             /**
              * Format: date-time
@@ -4937,10 +4937,10 @@ export interface components {
             until: string | null;
         };
         /**
-         * @description 회원이 어긴 약관의 항(제11조).
+         * @description 회원을 정지한 까닭.
          * @enum {string}
          */
-        SuspensionRule: "false_listing" | "impersonation" | "scraping" | "disruption" | "personal_data";
+        SuspensionRule: "false_listing" | "impersonation" | "scraping" | "disruption" | "personal_data" | "fraud" | "abuse";
         /** @description 초안의 마지막 개정에 대한 결정: 승인(게시, 그 개정을 쓴 직원도 한다)이나 철회. */
         TermsDecision: {
             /**
