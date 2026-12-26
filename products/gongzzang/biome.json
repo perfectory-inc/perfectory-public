@@ -21,6 +21,7 @@
       "!crates/foundation-platform-client/openapi/*.json",
       "!apps/web/**/*.generated.ts",
       "!apps/web/lib/deals/deal-filters.json",
+      "!apps/web/lib/deals/deal-price-cases.json",
       "!apps/web/lib/listings/listing-filters.json",
       "!apps/web/lib/listings/listing-report.json"
     ]

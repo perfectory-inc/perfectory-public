@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    deals::{area_price, as_of, days, named, sold_sql, AreaPrice, DealKind, PriceBasis, SoldPart},
+    deals::{
+        area_price, as_of, days, named, price_of, priced, AreaPrice, DealKind, PriceBasis, SoldPart,
+    },
     places::with,
     regions::Level,
     search::Refusal,
@@ -175,13 +177,14 @@ fn by_region(
     );
     answer.regions = connection
         .prepare(&format!(
-            "WITH sold(code, deals, whole, whole_price, units, unit_price) AS (SELECT {code}, count(*), {}, {} FROM {deals} d {of_year} GROUP BY 1), \
+            "WITH sold(code, deals, whole, whole_price, units, unit_price) AS (SELECT {code}, count(*), {}, {} FROM (SELECT *, {} FROM {deals}) d {of_year} GROUP BY 1), \
                   placed AS (SELECT {code} AS code, count(*) AS deals FROM {mapped} d {of_year} AND d.kind = '{deals}' GROUP BY 1) \
              SELECT s.code, r.name, r.lat, r.lon, s.deals, s.whole, s.whole_price, s.units, s.unit_price, coalesce(p.deals, 0) \
              FROM sold s JOIN {regions} r ON r.code = rpad(s.code, 10, '0') LEFT JOIN placed p ON p.code = s.code \
              ORDER BY s.code",
-            PriceBasis::Land.price(&format!("'{deals}'")),
-            PriceBasis::Building.price(&format!("'{deals}'"))
+            price_of("whole"),
+            price_of("unit"),
+            priced(&format!("'{deals}' = 'land'"))
         ))?
         .query_map([], |row| {
             Ok(RegionDeals {
@@ -284,9 +287,9 @@ fn cell(
         "WITH listed AS ( \
            SELECT *, count(*) OVER () AS every_deal FROM {mapped} \
            WHERE x = ? AND y = ? ORDER BY deal_date DESC, pnu, deal_amount_10k_krw DESC LIMIT {most}) \
-         SELECT pnu, lat, lon, kind, strftime(deal_date, '%Y-%m-%d'), deal_amount_10k_krw, {}, every_deal \
-         FROM listed ORDER BY pnu, deal_date DESC, deal_amount_10k_krw DESC, kind",
-        sold_sql("kind")
+         SELECT pnu, lat, lon, kind, strftime(deal_date, '%Y-%m-%d'), deal_amount_10k_krw, sold, price_10k_krw_per_m2, price_basis, every_deal \
+         FROM (SELECT *, {} FROM listed) ORDER BY pnu, deal_date DESC, deal_amount_10k_krw DESC, kind",
+        priced("kind = 'land'")
     ))?;
     let mut answer = DealCell::default();
     let mut rows = query.query(duckdb::params![x, y])?;

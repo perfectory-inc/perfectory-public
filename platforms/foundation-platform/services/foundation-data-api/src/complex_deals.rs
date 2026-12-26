@@ -8,7 +8,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
-    deals::{deals_of, years_of, Deal, YearDeals, ZoneGroup},
+    deals::{deals_of, priced, years_of, Deal, YearDeals, ZoneGroup},
     places::{crosses, holds},
 };
 
@@ -70,7 +70,7 @@ pub fn inside(
     }
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE of_kind AS \
-           SELECT row_number() OVER () AS deal, legal_dong_code AS code, {zone_of} AS zone, * EXCLUDE (legal_dong_code) \
+           SELECT row_number() OVER () AS deal, legal_dong_code AS code, {zone_of} AS zone, * EXCLUDE (legal_dong_code), {priced} \
            FROM {placed} WHERE kind = '{kind}' AND {of_zone}; \
          CREATE OR REPLACE TEMP TABLE touching AS \
            WITH spots AS (SELECT deal, candidates, unnest(spots, recursive := true) FROM of_kind), \
@@ -91,6 +91,7 @@ pub fn inside(
          CREATE OR REPLACE TEMP TABLE asked AS \
            SELECT k.* FROM of_kind k JOIN touching t ON t.deal = k.deal WHERE t.within AND t.official;",
         zone_of = ZoneGroup::sql(),
+        priced = priced(&format!("'{kind}' = 'land'")),
         of_zone = ZoneGroup::kept(zone),
         crossing = crosses("p.lon", "p.lat"),
     ))?;

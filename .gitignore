@@ -52,6 +52,7 @@ docs/superpowers/
 /platforms/foundation-platform/config/public-services.v1.json
 /platforms/foundation-platform/config/reader-log-groups.v1.json
 /products/gongzzang/apps/web/lib/deals/deal-filters.json
+/products/gongzzang/apps/web/lib/deals/deal-price-cases.json
 /products/gongzzang/apps/web/lib/listings/listing-filters.json
 /products/gongzzang/apps/web/lib/listings/listing-report.json
 /consoles/dawneer/web/src/lib/listing-report.json

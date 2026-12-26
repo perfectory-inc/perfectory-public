@@ -41,6 +41,9 @@ use crate::{
 /// so a year nothing was added to says the same again); of the placed deals, each table's snapshot; of the mapped, both.
 type ReadFrom = BTreeMap<String, i64>;
 
+/// What a deal sold and its price of a square metre, as the data API tells them of the same deal.
+const DEAL_PRICE: &str = include_str!("../../../config/deal-price.sql");
+
 /// The deals a file can say: those with a 법정동, a date and a price.
 const IN_A_FILE: &str =
     "legal_dong_code IS NOT NULL AND deal_date IS NOT NULL AND deal_amount_10k_krw IS NOT NULL";
@@ -66,8 +69,9 @@ struct KindYear {
     year: String,
     /// Whether the source gives the whole lot number of any of its deals.
     whole_lots: bool,
-    /// How many of its rows do not say whether a building was sold whole or by the unit.
-    unknown_sold: usize,
+    /// Its rows that are not of a cancellation: how many, and how many are of a share, do not say what was sold, or say it
+    /// and give no area to price it over.
+    sold: [usize; 4],
     from: ReadFrom,
 }
 
@@ -100,7 +104,7 @@ pub async fn run() -> anyhow::Result<()> {
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
     let mut kept = BTreeMap::new();
     let mut moved = Vec::new();
-    let mut unknown_sold = 0;
+    let mut sold = BTreeMap::new();
     {
         let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
         let connection = duck.connection();
@@ -115,7 +119,10 @@ pub async fn run() -> anyhow::Result<()> {
         );
         let mut to_map = Vec::new();
         for year in years(connection, copy, &source)? {
-            unknown_sold += year.unknown_sold;
+            let of_kind = sold.entry(year.kind.clone()).or_insert([0; 4]);
+            for (all, of_year) in of_kind.iter_mut().zip(year.sold) {
+                *all += of_year;
+            }
             if year.whole_lots {
                 let mut year = year.clone();
                 for table in [&contract.parcels.markers, &contract.regions.codes] {
@@ -177,7 +184,11 @@ pub async fn run() -> anyhow::Result<()> {
     }
     let mut summary = told(copy, &kept, &moved, last.as_ref())?;
     summary["head"] = json!(head);
-    summary["unknown_sold"] = json!(unknown_sold);
+    // Every version of a deal the source holds is in these counts; the files' own are in `beside_the_last`.
+    for (kind, [rows, share, unknown, no_area]) in sold {
+        summary["sold"][kind] =
+            json!({"rows": rows, "share": share, "unknown": unknown, "no_area": no_area});
+    }
     store
         .publish_parts(moved, kept, last.as_ref(), &work.join("deals.json"))
         .await?;
@@ -240,10 +251,13 @@ fn divided(codes: &str, regions: &RegionCopy) -> String {
 fn years(connection: &Connection, copy: &DealYears, source: &str) -> anyhow::Result<Vec<KindYear>> {
     let mut years = Vec::new();
     for (kind, dataset_slug) in &copy.kinds {
+        let priced = DEAL_PRICE.replace("@land@", &format!("'{kind}' = 'land'"));
         let mut query = connection.prepare(&format!(
             "SELECT left(deal_ym, 4) AS y, count(*), epoch_us(max(ingested_at_utc)), count(pnu) > 0, \
-                    count(*) FILTER (WHERE '{kind}' <> 'land' AND coalesce(building_type, '') NOT IN ('일반', '집합')) \
-             FROM {source} \
+                    count(*) FILTER (WHERE standing), count(*) FILTER (WHERE standing AND sold = 'share'), \
+                    count(*) FILTER (WHERE standing AND sold = 'unknown'), \
+                    count(*) FILTER (WHERE standing AND sold <> 'unknown' AND price_10k_krw_per_m2 IS NULL) \
+             FROM (SELECT *, NOT coalesce(cancelled, false) AS standing, {priced} FROM {source}) \
              WHERE dataset_slug = '{dataset_slug}' GROUP BY y ORDER BY y"
         ))?;
         let rows = query.query_map([], |row| {
@@ -252,7 +266,7 @@ fn years(connection: &Connection, copy: &DealYears, source: &str) -> anyhow::Res
                 dataset_slug: dataset_slug.clone(),
                 year: row.get(0)?,
                 whole_lots: row.get(3)?,
-                unknown_sold: row.get(4)?,
+                sold: [row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?],
                 from: ReadFrom::from([
                     ("count".to_owned(), row.get(1)?),
                     ("newest_us".to_owned(), row.get(2)?),

@@ -76,6 +76,9 @@ FILTER_CATALOG = "platforms/foundation-platform/config/filter-catalog.contract.j
 LISTING_FILTERS = "products/gongzzang/apps/web/lib/listings/listing-filters.json"
 # The filters of the map's deals (the filter catalog's deals), which the web applies to what /v1/deals/cells answers.
 DEAL_FILTERS = "products/gongzzang/apps/web/lib/deals/deal-filters.json"
+# Deals and their price of a square metre, for the web's test of the price it works out itself (deal-price.sql's rule).
+DEAL_PRICE_CASES = "products/gongzzang/apps/web/lib/deals/deal-price-cases.json"
+DEAL_PRICE = "platforms/foundation-platform/config/deal-price-cases.json"
 # The report vocabulary the report screens show (SSOT: the listing contract's x-listing.report, its codes and words,
 # once): Gongzzang's report form and Dawneer's queue read it; the OpenAPI publishes the codes alone.
 LISTING_REPORT_WEB = "products/gongzzang/apps/web/lib/listings/listing-report.json"
@@ -124,7 +127,7 @@ SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 # Artifacts that were generated before this ADR: rendered from the generated sources by their own
 # renderers, never a second implementation, and held to the committed bytes.
 DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, PUBLIC_SERVICES, LISTING_FILTERS,
-                     DEAL_FILTERS, LISTING_REPORT_WEB, LISTING_REPORT_CONSOLE, SIDO_LANES_CONSOLE, COLLECT_PREFIXES, READER_LOG_GROUPS)
+                     DEAL_FILTERS, DEAL_PRICE_CASES, LISTING_REPORT_WEB, LISTING_REPORT_CONSOLE, SIDO_LANES_CONSOLE, COLLECT_PREFIXES, READER_LOG_GROUPS)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name.
 PLATFORM_ARTIFACTS = (NAMING,)
@@ -706,6 +709,7 @@ def derived(root, documents, renderers_root=None):
                                         "(deals); never edit.",
                             "filters": catalog_filters(read_json(root / FILTER_CATALOG)["deals"],
                                                        root / "platforms" / "foundation-platform")}),
+        DEAL_PRICE_CASES: dump(read_json(root / DEAL_PRICE)),
         LISTING_REPORT_WEB: dump(listing_report(read_json(root / LISTING))),
         LISTING_REPORT_CONSOLE: dump(listing_report(read_json(root / LISTING))),
         SIDO_LANES_CONSOLE: dump(sido_lanes(aws, documents[JOBS])),

@@ -245,6 +245,27 @@
                   "number",
                   "null"
                 ]
+              },
+              "sold": {
+                "description": "What of the parcel was sold: whole (the land and its building), unit (of a building), share, or unknown when the source does not say. Null for a home.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "price_10k_krw_per_m2": {
+                "description": "The price over the area price_basis names, in 만원; null without that area.",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "price_basis": {
+                "description": "The area the price is over: land for what sold whole, building for a unit; null when the source does not say what was sold, and for a home.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [

@@ -179,7 +179,7 @@ pub enum SoldPart {
     Unknown,
 }
 
-/// The area a price is over: the one rule of every price here.
+/// The area a price is over.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PriceBasis {
@@ -189,40 +189,20 @@ pub enum PriceBasis {
     Building,
 }
 
-impl PriceBasis {
-    /// The basis of a deal, as SQL over it, `kind` its kind as SQL: null when the source does not say what was sold.
-    fn sql(kind: &str) -> String {
-        format!(
-            "CASE WHEN building_type = '집합' THEN 'building' \
-                  WHEN {kind} = 'land' OR building_type = '일반' THEN 'land' END"
-        )
-    }
-
-    /// The area of a deal of this basis, as SQL over it: null for one of the other.
-    fn area(self, kind: &str) -> String {
-        let (basis, area) = match self {
-            Self::Land => ("land", "land_area_m2"),
-            Self::Building => ("building", "building_area_m2"),
-        };
-        format!("CASE WHEN {} = '{basis}' THEN {area} END", Self::sql(kind))
-    }
-
-    /// The count and the median of the deals of this basis, as SQL: [`area_price`] reads them.
-    #[must_use]
-    pub fn price(self, kind: &str) -> String {
-        price_over(&self.area(kind))
-    }
+/// What a deal sold, its price of a square metre and that price's basis, as SQL columns over a deal: `price_basis`,
+/// `sold` and `price_10k_krw_per_m2`. `land` says whether the deal is of land alone, as SQL.
+#[must_use]
+pub fn priced(land: &str) -> String {
+    include_str!("../../../config/deal-price.sql").replace("@land@", land)
 }
 
-/// The [`SoldPart`] of a deal, its price of a square metre and that price's [`PriceBasis`], as SQL over the deal.
+/// The count and the median of the [`priced`] deals that sold `sold`, as SQL: [`area_price`] reads them.
 #[must_use]
-pub fn sold_sql(kind: &str) -> String {
-    let basis = PriceBasis::sql(kind);
+pub fn price_of(sold: &str) -> String {
+    let counted = format!("FILTER (WHERE sold = '{sold}' AND price_10k_krw_per_m2 IS NOT NULL)");
     format!(
-        "CASE WHEN {A_SHARE} THEN 'share' ELSE CASE {basis} WHEN 'land' THEN 'whole' WHEN 'building' THEN 'unit' ELSE 'unknown' END END, \
-         round(deal_amount_10k_krw / nullif(coalesce({}, {}), 0), 2), {basis}",
-        PriceBasis::Land.area(kind),
-        PriceBasis::Building.area(kind)
+        "count(*) {counted}, CASE WHEN count(*) {counted} >= {FEWEST_PRICED} \
+           THEN round(quantile_cont(price_10k_krw_per_m2, 0.5) {counted}, 1) END"
     )
 }
 
@@ -523,9 +503,10 @@ fn find(
     // Read from the files once, for the three questions.
     connection.execute_batch(&format!(
         "CREATE TEMP TABLE asked AS \
-           SELECT c.code, '{table}' AS kind, {} AS zone, d.* EXCLUDE (legal_dong_code) \
+           SELECT c.code, {} AS zone, d.* EXCLUDE (legal_dong_code), {} \
            FROM {table} d JOIN (VALUES {codes}) c(reported, code) ON d.legal_dong_code = c.reported;",
-        ZoneGroup::sql()
+        ZoneGroup::sql(),
+        priced(&format!("'{table}' = 'land'"))
     ))?;
     Ok(Found {
         as_of: as_of(connection, table, today)?,
@@ -558,8 +539,8 @@ pub fn years_of(connection: &duckdb::Connection, of_zone: &str) -> anyhow::Resul
         .prepare(&format!(
             "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), {}, {}, {}, {} FROM asked \
              WHERE {of_zone} GROUP BY y ORDER BY y",
-            PriceBasis::Land.price("kind"),
-            PriceBasis::Building.price("kind"),
+            price_of("whole"),
+            price_of("unit"),
             price_over("land_area_m2"),
             price_over("building_area_m2")
         ))?
@@ -591,8 +572,8 @@ fn zones_of(connection: &duckdb::Connection, today: u64) -> anyhow::Result<ZoneD
         .prepare(&format!(
             "SELECT zone, count(*), {}, {}, {} FROM asked \
              WHERE deal_date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE) GROUP BY zone ORDER BY zone",
-            PriceBasis::Land.price("kind"),
-            PriceBasis::Building.price("kind"),
+            price_of("whole"),
+            price_of("unit"),
             price_over("land_area_m2")
         ))?
         .query_map([&from, &to], |row| {
@@ -624,9 +605,8 @@ pub fn deals_of(
         .prepare(&format!(
             "SELECT strftime(deal_date, '%Y-%m-%d'), code, jibun_raw, deal_amount_10k_krw, land_area_m2, \
                     building_area_m2, building_type, building_use, land_use, jimok, build_year, floor, \
-                    share_dealing_type, {} \
-             FROM asked WHERE {of_zone} {of_year} ORDER BY deal_date DESC, code, rowid LIMIT {most}",
-            sold_sql("kind")
+                    share_dealing_type, sold, price_10k_krw_per_m2, price_basis \
+             FROM asked WHERE {of_zone} {of_year} ORDER BY deal_date DESC, code, rowid LIMIT {most}"
         ))?
         .query_map([], |row| {
             Ok(Deal {
@@ -682,6 +662,51 @@ mod tests {
         assert_eq!(days(at(0)), 0);
         assert_eq!(days(at(15 * 60 * 60 - 1)), 0);
         assert_eq!(days(at(15 * 60 * 60)), 1);
+    }
+
+    #[test]
+    fn a_deal_is_priced_over_what_it_sold() -> anyhow::Result<()> {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../../config/deal-price-cases.json"))?;
+        let connection = duckdb::Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE deals (kind VARCHAR, building_type VARCHAR, share_dealing_type VARCHAR, \
+                deal_amount_10k_krw BIGINT, land_area_m2 DOUBLE, building_area_m2 DOUBLE);",
+        )?;
+        for case in cases["cases"].as_array().into_iter().flatten() {
+            let word = |name: &str| case[name].as_str();
+            connection.execute("DELETE FROM deals", [])?;
+            connection.execute(
+                "INSERT INTO deals VALUES (?, ?, ?, ?, ?, ?)",
+                duckdb::params![
+                    word("kind"),
+                    word("building_type"),
+                    word("share_dealing_type"),
+                    case["deal_amount_10k_krw"].as_i64(),
+                    case["land_area_m2"].as_f64(),
+                    case["building_area_m2"].as_f64()
+                ],
+            )?;
+            let found: (Option<String>, Option<String>, Option<f64>) = connection.query_row(
+                &format!(
+                    "SELECT sold, price_basis, price_10k_krw_per_m2 FROM (SELECT {} FROM deals)",
+                    priced("kind = 'land'")
+                ),
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+            assert_eq!(
+                (found.0.as_deref(), found.1.as_deref(), found.2),
+                (
+                    word("sold"),
+                    word("price_basis"),
+                    case["price_10k_krw_per_m2"].as_f64()
+                ),
+                "{}",
+                case["case"]
+            );
+        }
+        Ok(())
     }
 
     #[test]
