@@ -19,7 +19,7 @@ function hasNoBuilding({ pnu, place }: Parcel, answer: BuildingsResponse | undef
   return answer.buildings.length + answer.unlinked_units.length === 0;
 }
 
-export const buildings: ParcelFact<BuildingsResponse> = {
+export const buildings: ParcelFact<BuildingsResponse, "buildings"> = {
   id: "buildings",
   text,
   query: parcelBuildingsQuery,

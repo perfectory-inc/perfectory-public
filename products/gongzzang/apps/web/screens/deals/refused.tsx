@@ -4,6 +4,7 @@
 import { Alert } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { refusalOf } from "@/lib/api/refusal";
+import { wordOf } from "@/lib/i18n/word-of";
 import { Failure } from "../gate/pieces";
 
 /** 의뢰하지 못한 이유. 요율이 바뀐 것은 다시 보면 돼요. */
@@ -11,12 +12,13 @@ export function Refused({ of: error }: { readonly of: unknown }): React.ReactEle
   const t = useTranslations("deals.refused");
   if (!error) return null;
   const { code } = refusalOf(error);
-  if (typeof code !== "string" || !t.has(code)) return <Failure of={error} fallback={t("other")} />;
+  const why = typeof code === "string" && wordOf(t, code);
+  if (!why) return <Failure of={error} fallback={t("other")} />;
   const changed = code === "notice_changed" || code === "consent_required";
   return (
     <div role="alert">
       <Alert color={changed ? "yellow" : "red"} icon="warning">
-        {t(code)}
+        {why}
       </Alert>
     </div>
   );

@@ -5,6 +5,7 @@ import { Alert, Button, Divider, Form, Stack, TextButton, TextField } from "@per
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePostPage } from "@/lib/http/post-page";
+import { wordOf } from "@/lib/i18n/word-of";
 import { API, ROUTES } from "@/lib/routes";
 import { SOCIAL_LOGOS, SocialButton } from "@/parts/social-button";
 import { Inquiry } from "../inquiry";
@@ -36,10 +37,7 @@ export function Login({
   const start = () => post(API.auth.login, { returnTo });
 
   // 로그인 서버는 기관의 이름을 영어로 줘요.
-  const inKorean = (name: string) => {
-    const korean = `korean.${name.toLowerCase()}`;
-    return t.has(korean) ? t(korean) : name;
-  };
+  const inKorean = (name: string) => wordOf(t, `korean.${name.toLowerCase()}`) ?? name;
 
   const socials = idps.flatMap(({ id, name }) => {
     const logo = SOCIAL_LOGOS.get(name.toLowerCase());

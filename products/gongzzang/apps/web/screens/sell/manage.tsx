@@ -330,7 +330,7 @@ function useAsk(direct: boolean) {
     );
     return {
       title: t(`ask.${taking}.title`),
-      description: t(`ask.${taking}.${taking === "close" && !direct ? "whatOffice" : "what"}`),
+      description: t(taking === "close" && !direct ? "ask.close.whatOffice" : `ask.${taking}.what`),
       onClose: () => answer(),
       children: (
         <Stack gap="8">

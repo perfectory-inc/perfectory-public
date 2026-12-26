@@ -14,6 +14,7 @@ import {
   splitDeals,
 } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { mainZoning, type ParcelDocument } from "@/lib/api/parcels";
+import { wordOf } from "@/lib/i18n/word-of";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import type { DealKind } from "@/lib/search/data-api";
 import type { OwnPrices } from "./deals-chart";
@@ -180,8 +181,10 @@ export function Folds({
       return [{ id: `${id}-waiting`, title, summary: t("reading"), children: <Skeleton /> }];
     }
     const said = here.flatMap(({ fact, read }) => {
-      const say = fact.fold?.say(read.data, parcel, (key, values) =>
-        words(`${fact.id}.${key}`, values),
+      const say = fact.fold?.say(
+        read.data,
+        parcel,
+        (key, values) => wordOf(words, `${fact.id}.${key}`, values) ?? "",
       );
       return say ? [{ id: fact.id, ...say }] : [];
     });

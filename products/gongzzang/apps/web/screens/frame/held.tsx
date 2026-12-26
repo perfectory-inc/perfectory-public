@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { formatDay } from "@/lib/data/business";
+import { wordOf } from "@/lib/i18n/word-of";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { Inquiry } from "../inquiry";
@@ -59,7 +60,7 @@ export function HeldNote(): React.ReactElement | null {
   const t = useTranslations("frame.held");
   const suspension = useMembership()?.suspension;
   if (!suspension) return null;
-  const rule = `rule.${suspension.rule}`;
+  const rule = wordOf(t, `rule.${suspension.rule}`);
   return (
     <PanelSection>
       <Stack gap="12">
@@ -68,7 +69,7 @@ export function HeldNote(): React.ReactElement | null {
         </Alert>
         <InfoList
           rows={[
-            t.has(rule) && [t("why"), t(rule)],
+            rule !== undefined && [t("why"), rule],
             [
               t("untilWhen"),
               suspension.until ? t("until", { day: formatDay(suspension.until) }) : t("noEnd"),

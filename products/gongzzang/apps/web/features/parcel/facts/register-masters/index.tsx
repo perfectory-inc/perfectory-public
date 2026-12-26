@@ -7,7 +7,7 @@ import { day, figure, labelled, squareMetres } from "../../provider-values";
 import text from "./ko.json";
 import { fetchRegisterMasters, type RegisterMasters } from "./register-masters";
 
-export const registerMasters: ParcelFact<RegisterMasters | null> = {
+export const registerMasters: ParcelFact<RegisterMasters | null, "registerMasters"> = {
   id: "registerMasters",
   text,
   query: (pnu) => ({

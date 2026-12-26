@@ -3,7 +3,7 @@ import text from "./ko.json";
 import { fetchRealTransaction, type RealTransaction } from "./real-transaction";
 
 /** The parcel's own deals. */
-export const realTransaction: ParcelFact<RealTransaction | null> = {
+export const realTransaction: ParcelFact<RealTransaction | null, "realTransaction"> = {
   id: "realTransaction",
   text,
   query: (pnu) => ({

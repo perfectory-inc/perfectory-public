@@ -6,7 +6,7 @@ import { type ParcelFact, Records, UNSAID } from "../../fact";
 import { type Factories, fetchFactories } from "./factories";
 import text from "./ko.json";
 
-export const factories: ParcelFact<Factories | null> = {
+export const factories: ParcelFact<Factories | null, "factories"> = {
   id: "factories",
   text,
   query: (pnu) => ({

@@ -2,7 +2,7 @@ import type { ParcelFact } from "../../fact";
 import text from "./ko.json";
 import { fetchPublicAuction, type PublicAuctions } from "./public-auction";
 
-export const publicAuction: ParcelFact<PublicAuctions> = {
+export const publicAuction: ParcelFact<PublicAuctions, "publicAuction"> = {
   id: "publicAuction",
   text,
   query: (pnu) => ({

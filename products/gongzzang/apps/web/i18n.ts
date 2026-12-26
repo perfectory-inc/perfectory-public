@@ -1,24 +1,12 @@
 import { getRequestConfig } from "next-intl/server";
+import type { ParcelWords } from "./features/parcel/facts/words";
+import { words } from "./lib/i18n/words";
 
-export default getRequestConfig(async () => {
-  const locale = "ko";
-  const [common, ...parts] = await Promise.all([
-    import("./lib/i18n/ko.json"),
-    import("./lib/i18n/messages/business.ko.json"),
-    import("./lib/i18n/messages/deals.ko.json"),
-    import("./lib/i18n/messages/find.ko.json"),
-    import("./lib/i18n/messages/frame.ko.json"),
-    import("./lib/i18n/messages/gate.ko.json"),
-    import("./lib/i18n/messages/kept.ko.json"),
-    import("./lib/i18n/messages/leads.ko.json"),
-    import("./lib/i18n/messages/listings.ko.json"),
-    import("./lib/i18n/messages/me.ko.json"),
-    import("./lib/i18n/messages/notifications.ko.json"),
-    import("./lib/i18n/messages/sell.ko.json"),
-    import("./lib/i18n/messages/talks.ko.json"),
-  ]);
-  return {
-    locale,
-    messages: Object.assign({}, common.default, ...parts.map((part) => part.default)),
-  };
-});
+export default getRequestConfig(async () => ({ locale: "ko", messages: words }));
+
+// 없는 글의 이름을 쓰거나 쓰는 글을 지우면 형 검사에서 걸려요.
+declare module "next-intl" {
+  interface AppConfig {
+    Messages: typeof words & { parcel: ParcelWords };
+  }
+}

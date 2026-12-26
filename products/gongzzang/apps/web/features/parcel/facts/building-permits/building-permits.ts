@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelBuildingPermitsByPnuSchema as Generated } from "./building-permits.generated";
+import type text from "./ko.json";
 
 // A parcel's 건축인허가 기본개요 (one per permit) is its own by-PNU document on the parcel edge
 // (`parcel-building-permits` lane): each permit in the provider's words (건축구분명,
@@ -25,6 +26,16 @@ export async function fetchBuildingPermits(
     total: document.building_permit_total ?? document.building_permits.records.length,
   };
 }
+
+type Words = typeof text;
+type Detail = {
+  [Key in keyof BuildingPermits & keyof Words]: {
+    key: Key;
+    head: readonly string[];
+    /** Each has its word under the file's own. */
+    fields: readonly (keyof Words[Key])[];
+  };
+}[keyof BuildingPermits & keyof Words];
 
 /**
  * The permit family's other files, in the order the panel lists them: each a list of the
@@ -106,11 +117,7 @@ export const PERMIT_DETAILS = [
     head: ["inspection_agency_name"],
     fields: ["inspection_start_date", "processed_date"],
   },
-] as const satisfies readonly {
-  key: keyof BuildingPermits;
-  head: readonly string[];
-  fields: readonly string[];
-}[];
+] as const satisfies readonly Detail[];
 
 export const PERMIT_DETAIL_DATES: ReadonlySet<string> = new Set([
   "approval_date",

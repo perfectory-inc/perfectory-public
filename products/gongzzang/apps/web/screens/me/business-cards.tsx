@@ -18,6 +18,7 @@ import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { organizationName } from "@/lib/data/business";
+import { wordOf } from "@/lib/i18n/word-of";
 import { ROUTES } from "@/lib/routes";
 import { useMembership } from "../frame/member";
 import { useBusiness } from "./use-business";
@@ -106,7 +107,7 @@ function Cards(): React.ReactElement {
           >
             <Card
               title={name}
-              note={role(`${organization.kind}.${mine}`)}
+              note={wordOf(role, `${organization.kind}.${mine}`)}
               badge={badge}
               color={STANDING[organization.standing]}
               arrow
@@ -153,7 +154,7 @@ function Card({
   arrow = false,
 }: {
   readonly title: string;
-  readonly note: string;
+  readonly note: string | undefined;
   readonly badge: string;
   readonly color: BadgeColor;
   readonly arrow?: boolean;

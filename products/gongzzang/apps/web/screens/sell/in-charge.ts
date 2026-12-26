@@ -4,6 +4,7 @@ import type { Colleague, Organization } from "@perfectory/platform/member";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { colleaguesQuery } from "@/lib/data/business";
+import { wordOf } from "@/lib/i18n/word-of";
 import { useBusiness } from "../me/use-business";
 
 /** 내가 대표인 사무소와 사업자. 매물을 맡은 사람은 대표만 바꿔요. */
@@ -32,14 +33,13 @@ export function usePeople(of: readonly Organization[]): ReadonlyMap<string, InCh
   return new Map(
     of.flatMap(({ kind }, at) =>
       (read[at]?.data ?? []).map((person) => {
-        const does = `${kind}.${person.role}`;
         return [
           person.member_id,
           {
             ...person,
             called: person.name ?? unknown,
             me: memberships.some(({ member_id }) => member_id === person.member_id),
-            does: roleOf.has(does) ? roleOf(does) : "",
+            does: wordOf(roleOf, `${kind}.${person.role}`) ?? "",
           },
         ] as const;
       }),

@@ -82,8 +82,9 @@ const LAND: Record<keyof Utilities, FieldKind> = {
   water_available: "yes",
 };
 
+export type FieldName = keyof Facilities | keyof Utilities;
 export const FIELDS: Readonly<
-  Record<"building" | "unit" | "land", Readonly<Record<string, FieldKind>>>
+  Record<"building" | "unit" | "land", Readonly<Partial<Record<FieldName, FieldKind>>>>
 > = { building: BUILDING, unit: UNIT, land: LAND };
 
 /** The fields open at once; the rest stand behind "더 적기". */

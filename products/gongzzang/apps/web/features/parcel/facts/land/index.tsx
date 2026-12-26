@@ -11,7 +11,7 @@ import { dayLabel } from "../../provider-values";
 import text from "./ko.json";
 import { fetchOwnership, latestChange, type Ownership, ownerKinds } from "./ownership";
 
-export const land: ParcelFact<Ownership | null> = {
+export const land: ParcelFact<Ownership | null, "land"> = {
   id: "land",
   text,
   query: (pnu) => ({

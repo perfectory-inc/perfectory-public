@@ -13,6 +13,7 @@ import {
   isUnsure,
   valuesOf,
 } from "@/lib/data/business";
+import { wordOf } from "@/lib/i18n/word-of";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { CertificatePaper, shownValue } from "./certificate-paper";
 import { type ClaimCall, NotSent } from "./person-step";
@@ -111,9 +112,8 @@ export function Differs({
     <StepPanel
       at={4}
       question={
-        how === "differs" && only && fields.length === 1
-          ? t(`one.${only}`)
-          : t(how === "differs" ? "title" : `${how}.title`)
+        (how === "differs" && fields.length === 1 && wordOf(t, `one.${only}`)) ||
+        t(how === "differs" ? "title" : `${how}.title`)
       }
       description={t(how === "differs" ? "what" : `${how}.what`)}
       asset={{ icon: "warning", color: "red" }}

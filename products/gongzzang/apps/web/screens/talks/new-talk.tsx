@@ -19,6 +19,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { TALKS_KEY, talkOfQuery } from "@/lib/data/talks";
+import { wordOf } from "@/lib/i18n/word-of";
 import { useKeptText } from "@/lib/kept-text";
 import { kindOf, type ListingView } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
@@ -182,8 +183,8 @@ function asksOf({ category }: ListingView["listing"]) {
 function NotStarted({ of: error }: { readonly of: unknown }) {
   const t = useTranslations("talks.new");
   const { code } = refusalOf(error);
-  const why = `refused.${code}`;
-  if (typeof code !== "string" || !t.has(why)) {
+  const why = wordOf(t, `refused.${code}`);
+  if (!why) {
     return (
       <Alert color="red" icon="warning" title={t("failed")}>
         {t("failedWhat")}
@@ -193,7 +194,7 @@ function NotStarted({ of: error }: { readonly of: unknown }) {
   return (
     <Stack gap="8">
       <Alert color="red" icon="warning">
-        {t(why)}
+        {why}
       </Alert>
       {code === "too_many_conversations" && <Inquiry />}
     </Stack>

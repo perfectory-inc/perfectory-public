@@ -35,6 +35,7 @@ import {
   organizationName,
 } from "@/lib/data/business";
 import { TALKS_KEY } from "@/lib/data/talks";
+import { wordOf } from "@/lib/i18n/word-of";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
 import { useAlias } from "./use-alias";
@@ -158,7 +159,7 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
         <InfoList
           rows={[
             !open && [t("name"), name],
-            [t("role"), roleOf(`${kind}.${role}`)],
+            [t("role"), wordOf(roleOf, `${kind}.${role}`)],
             [t(role === "representative" ? "verifiedOn" : "joinedOn"), formatDay(joined_at)],
             registration_number !== null && [t("number.brokerage"), registration_number],
             only !== undefined && [

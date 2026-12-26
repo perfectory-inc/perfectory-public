@@ -14,6 +14,7 @@ import {
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { type ComponentProps, type ComponentType, type ReactNode, useState } from "react";
+import { wordOf } from "@/lib/i18n/word-of";
 import { isUnread, lacksOf, type Step } from "@/lib/listings/answers";
 import { type Asked, KindStep, OpenStep, PriceStep, ScopeStep, TextStep } from "./steps";
 import type { Uploads } from "./uploads";
@@ -106,7 +107,7 @@ export function Asking({
           key={step}
           look="question"
           title={title}
-          {...(t.has(`about.${step}`) && { description: t(`about.${step}`) })}
+          description={wordOf(t, `about.${step}`)}
         >
           {lack && pressed === step && (
             <Text as="p" typography="body-small" color="danger" role="alert">

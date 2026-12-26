@@ -9,7 +9,7 @@ import { regulationsInOrder } from "@/lib/parcels/regulations";
 import { Group, type ParcelFact, Quiet, useSource } from "../../fact";
 import text from "./ko.json";
 
-export const rules: ParcelFact<null> = {
+export const rules: ParcelFact<null, "rules"> = {
   id: "rules",
   text,
   // Everything it shows is in the parcel's own document.
