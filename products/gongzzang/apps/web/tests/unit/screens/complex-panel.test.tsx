@@ -251,8 +251,8 @@ describe("what factories near a complex sold for", () => {
       years: [2096, 2097, 2098, 2099].map((year) => ({
         year,
         deal_count: 9,
-        land_price: { deal_count: 9, median_10k_krw_per_m2: 100 * (year - 2095) },
-        building_price: { deal_count: 0 },
+        whole_price: { deal_count: 9, median_10k_krw_per_m2: 100 * (year - 2095) },
+        unit_price: { deal_count: 0 },
       })),
       deals: [
         {
@@ -262,7 +262,15 @@ describe("what factories near a complex sold for", () => {
           land_area_m2: 1000,
           building_area_m2: null,
           land_use: null,
+          building_type: "일반",
           share_dealing_type: "지분",
+        },
+        {
+          legal_dong_code: "9999900501",
+          deal_date: "2099-03-01",
+          deal_amount_10k_krw: 260_000,
+          land_area_m2: 1040,
+          building_type: "일반",
         },
       ],
     });
@@ -277,6 +285,8 @@ describe("what factories near a complex sold for", () => {
     expect(deals.getByText("3월 9일까지의 자료예요")).toBeVisible();
     expect(deals.getByText("땅 1,000㎡", { exact: false })).toBeVisible();
     expect(deals.getByText("땅 3.3㎡당 826만 · 동보다 37% 낮아요")).toBeVisible();
+    // 지분은 가운데 값에 들지 않아 견주지 않아요.
+    expect(deals.getByText("땅 3.3㎡당 826만")).toBeVisible();
 
     const years = deals.getByRole("slider");
     fireEvent.change(years, { target: { value: "1" } });
@@ -293,14 +303,15 @@ describe("what factories near a complex sold for", () => {
     [2096, 2097, 2098, 2099].map((year, at) => ({
       year,
       deal_count: 9,
-      land_price: { deal_count: 9, median_10k_krw_per_m2: first * (at + 1) },
-      building_price: { deal_count: 0 },
+      whole_price: { deal_count: 9, median_10k_krw_per_m2: first * (at + 1) },
+      unit_price: { deal_count: 0 },
     }));
   const deal = (deal_date: string) => ({
     legal_dong_code: "9999900501",
     deal_date,
     deal_amount_10k_krw: 100_000,
     land_area_m2: 1000,
+    building_type: "일반",
     share_dealing_type: null,
   });
   const inside = {
@@ -363,14 +374,14 @@ describe("what factories near a complex sold for", () => {
     const years = [2097, 2098, 2099].map((year) => ({
       year,
       deal_count: 40,
-      land_price: { deal_count: 0 },
-      building_price: { deal_count: 40, median_10k_krw_per_m2: 300 },
+      whole_price: { deal_count: 0 },
+      unit_price: { deal_count: 40, median_10k_krw_per_m2: 300 },
     }));
     const unit = { ...deal("2099-03-02"), land_area_m2: null, building_type: "집합" };
     answer({ ...both, inside: { ...inside, years, deals: [unit] } });
     show(complexInfo());
     expect(
-      await screen.findByText("모두 호실 거래예요. 공장 한 채를 통째로 판 값과는 달라요."),
+      await screen.findByText("호실 거래만의 값이에요. 공장 한 채를 통째로 판 값과는 달라요."),
     ).toBeVisible();
     expect(screen.getByText("호실")).toBeVisible();
     fireEvent.click(screen.getByRole("radio", { name: "동 전체" }));
@@ -392,8 +403,8 @@ describe("what factories near a complex sold for", () => {
         {
           year: 2099,
           deal_count: 1,
-          land_price: { deal_count: 0 },
-          building_price: { deal_count: 1 },
+          whole_price: { deal_count: 0 },
+          unit_price: { deal_count: 1 },
         },
       ],
       regions_partial: true,
@@ -409,8 +420,8 @@ describe("what factories near a complex sold for", () => {
   });
 
   it("says why no price is drawn where too little sold", async () => {
-    const few = { year: 2099, deal_count: 2, land_price: { deal_count: 2 } };
-    const years = [{ ...few, building_price: { deal_count: 2 } }];
+    const few = { year: 2099, deal_count: 2, whole_price: { deal_count: 2 } };
+    const years = [{ ...few, unit_price: { deal_count: 2 } }];
     answer({ ...both, inside: { ...inside, deal_count: 2, years } });
     show(complexInfo());
     expect(

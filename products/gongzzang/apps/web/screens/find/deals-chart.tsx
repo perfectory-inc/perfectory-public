@@ -23,10 +23,9 @@ import {
   OPENED,
   type Place,
   percentOver,
-  perM2,
   placeOf,
+  pricedOf,
   pricesOf,
-  unitsOf,
   type YearPrice,
   yearOf,
 } from "@/lib/deals/per-area";
@@ -45,7 +44,12 @@ export type OwnPrices = {
   readonly official: ParcelDocument["price"];
 };
 type Point = { readonly at: number; readonly value: number };
-type Dot = Point & { readonly day: string; readonly prices: readonly number[] };
+type Dot = Point & {
+  readonly day: string;
+  /** 지분만 판 것. */
+  readonly share: boolean;
+  readonly prices: readonly number[];
+};
 
 /** 눈금이 어림수로 떨어지게 3.3㎡당 값으로 그린다. */
 const PER = 1 / m2ToPyeong(1);
@@ -66,19 +70,20 @@ function officialOf(price: ParcelDocument["price"]): Point[] {
 }
 
 /** 같은 날 같은 값에 팔린 것은 한 점이다: 한 건물의 호실 여럿. */
-function dotsOf(deals: readonly Deal[], basis: Basis): Dot[] {
+function dotsOf(deals: readonly Deal[], kind: DealKind, basis: Basis): Dot[] {
   const dots = new Map<string, Dot>();
   for (const deal of deals) {
-    const value = perM2(deal, basis);
+    const { sold, basis: own, value } = pricedOf(deal, kind);
     const [day, amount] = [deal.deal_date, deal.deal_amount_10k_krw];
-    if (value === undefined || !day || amount == null) continue;
+    if (own !== basis || value === undefined || !day || amount == null) continue;
     const [, month = 1, date = 1] = day.split("-").map(Number);
-    const key = `${day} ${say(value)}`;
+    const key = `${day} ${say(value)} ${sold}`;
     dots.set(key, {
       // 한 해의 자리는 그해 한가운데다.
       at: yearOf(deal) - 0.5 + (month - 1 + date / 31) / 12,
       value,
       day,
+      share: sold === "share",
       prices: [...(dots.get(key)?.prices ?? []), amount * 10_000],
     });
   }
@@ -121,13 +126,14 @@ function readout(t: T, picked: ChartPick | undefined, shown: Shown): Said | unde
   };
 }
 
-function dotSays(t: T, { day, value, prices }: Dot): Said {
+function dotSays(t: T, { day, value, share, prices }: Dot): Said {
   return {
     title: t("ownOn", { day: dayLabel(day) }),
     price: say(value),
     notes: [
       t("sold", { price: formatPrice(prices[0] ?? 0) }),
       prices.length > 1 && t("same", { count: prices.length }),
+      share && t("share"),
     ],
   };
 }
@@ -156,7 +162,7 @@ function zoneSays(
 ): Said | undefined {
   const sold = groups.find((group) => group.zone === zone);
   if (!sold) return undefined;
-  const { median_10k_krw_per_m2: middle, deal_count: count } = sold.land_price;
+  const { median_10k_krw_per_m2: middle, deal_count: count } = sold.whole_price;
   const title = t("zoneIn", { zone: name });
   const days = t("zoneFrom", { from: dayLabel(from), to: dayLabel(to) });
   const left = sold.deal_count - count;
@@ -181,14 +187,20 @@ function since(t: T, line: YearPrice[]): string | false {
   });
 }
 
-/** 그릴 수 있는 것. 땅으로도 건물로도 해가 모자라면 비어 있다. */
+/** 그릴 수 있는 것: 통째로 판 것과 호실. 어느 것도 해가 모자라면 비어 있다. */
 const drawnOf = (town: Pick<TownDeals, "years">): Basis[] =>
   (["land", "building"] as const).filter((basis) => pricesOf(town, basis).length >= YEARS);
 
-/** 호실처럼 땅 넓이가 없는 거래뿐이면 건물 기준이다. 땅 기준으로 열면 이 땅의 점이 하나도 없다. 상가는 거의 호실이다. */
+/** 이 땅에서 팔린 것이 호실뿐이면 호실이다. 통째로 열면 이 땅의 점이 하나도 없다. 상가는 거의 호실이다. */
 function firstBasis(kind: DealKind, own: readonly Deal[]): Basis {
-  const units = own.length > 0 ? dotsOf(own, "land").length === 0 : kind === "commercial";
+  const units = own.length > 0 ? dotsOf(own, kind, "land").length === 0 : kind === "commercial";
   return units ? "building" : "land";
+}
+
+/** 값을 그대로 견주면 안 되는 까닭. 호실만의 값은 공장 한 채의 값으로 읽힌다. */
+function cautionOf(t: T, kind: DealKind, basis: Basis): string | false {
+  if (kind === "commercial") return t("floors");
+  return kind === "factory" && basis === "building" && t("units");
 }
 
 /** 고른 기간에 드는 것과 그 처음과 끝. 거래가 없던 해도 공개된 첫 해부터 0건으로 보인다. */
@@ -247,15 +259,13 @@ function Drawn({
     kind,
     place,
     line: pricesOf(town, basis),
-    dots: dotsOf(sold, basis),
+    dots: dotsOf(sold, kind, basis),
     official: basis === "land" ? officialOf(own?.official) : [],
     counts: countsOf(town, basis),
   };
   const { from, to, long, seen } = within(all, period);
   const { line, dots, official, counts } = seen;
   const end = line.at(-1);
-  // 호실만의 값이 공장 한 채의 값으로 읽히지 않게.
-  const units = kind === "factory" && basis === "building" ? unitsOf(town) : undefined;
   const said = picked || !whole ? readout(t, picked, seen) : whole;
   const turn = <Value,>(set: (value: Value) => void) => {
     return (value: Value) => {
@@ -273,13 +283,7 @@ function Drawn({
         onPeriod={turn(setPeriod)}
       />
       <Means of={kind === "land" ? "soil" : basis} basis={basis} official={official.length > 1} />
-      {said && (
-        <Readout
-          basis={basis}
-          said={said}
-          note={units ? t("units", { units }) : kind === "commercial" && t("floors")}
-        />
-      )}
+      {said && <Readout basis={basis} said={said} note={cautionOf(t, kind, basis)} />}
       {table ? (
         <YearTable from={from} to={to} {...seen} />
       ) : (

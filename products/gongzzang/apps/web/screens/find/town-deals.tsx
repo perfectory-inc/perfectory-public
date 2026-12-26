@@ -19,9 +19,9 @@ import { useState } from "react";
 import { Dated, Quiet } from "@/features/parcel/fact";
 import {
   insideOf,
-  isUnit,
   type Place,
   placeOf,
+  pricedOf,
   pricesOf,
   townsOf,
   wholeOf,
@@ -363,10 +363,11 @@ function Recent({ of }: { readonly of: TownDeals }) {
             deal.jimok,
             deal.land_use,
           ],
-          against: against(deal),
-          marks: [isUnit(deal) && t("unit"), deal.share_dealing_type].filter(
-            (mark) => typeof mark === "string",
-          ),
+          against: against(deal, kind),
+          marks: [
+            pricedOf(deal, kind).sold === "unit" && t("unit"),
+            deal.share_dealing_type,
+          ].filter((mark) => typeof mark === "string"),
         }))}
       />
       {!all && deals.length > DEALS && (

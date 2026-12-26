@@ -5,6 +5,7 @@ import { formatAreaM2, formatPrice } from "@perfectory/korean";
 import { Accordion, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
+import { pricedOf } from "@/lib/deals/per-area";
 import { useAgainst } from "@/lib/deals/use-against";
 import { wordOf } from "@/lib/i18n/word-of";
 import type { TownDeals } from "@/lib/search/data-api";
@@ -39,10 +40,13 @@ export function OwnDeals({
   const t = useTranslations("parcel.realTransaction");
   const note = useTranslations("find.against");
   const compared = useAgainst(town);
-  const alone = useAgainst(undefined);
   const shown = splitDeals(data).own.slice(0, only);
   const inferred = shown.filter((deal) => isInferred(deal.place_identity_grade));
   const all = only === undefined;
+  const priceIn = (deal: Deal) => {
+    const kind = kindOf(deal);
+    return kind && compared(deal, kind);
+  };
   return (
     <Stack gap="16">
       {town?.kind === "factory" &&
@@ -52,7 +56,7 @@ export function OwnDeals({
       <Dated
         of={shown.map((deal) => ({
           ...dealRow(t, deal),
-          against: kindOf(deal) && (kindOf(deal) === town?.kind ? compared : alone)(deal),
+          against: priceIn(deal),
         }))}
       />
       {inferred.length > 0 && <Quiet>{t("inferredNote")}</Quiet>}
@@ -120,6 +124,7 @@ function priceOf(t: T, deal: Deal): string {
 
 function dealRow(t: T, deal: Deal): Row {
   const lots = deal.place_lots ?? [];
+  const kind = kindOf(deal);
   return {
     day: deal.deal_date ?? UNSAID,
     value: priceOf(t, deal),
@@ -138,6 +143,7 @@ function dealRow(t: T, deal: Deal): Row {
     ],
     marks: marksOf([
       deal.cancelled && t("cancelled", { date: dayLabel(deal.cancel_date ?? "") }).trim(),
+      kind && pricedOf(deal, kind).sold === "unit" && t("unit"),
       // The provider's own word (지분구분): with it the areas are the share's.
       deal.share_dealing_type,
       isSettled(deal) && inferredMark(t, deal),

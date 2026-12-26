@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { against, countsOf, pricesOf, townsOf, unitsOf } from "./per-area";
+import type { DealKind } from "@/lib/search/data-api";
+import { cases } from "./deal-price-cases.json";
+import { against, countsOf, pricedOf, pricesOf, townsOf } from "./per-area";
 
 const year = (year: number, land: number, median: number | null = 100) => {
   const overLand = { basis: "land", deal_count: land, median_10k_krw_per_m2: median } as const;
@@ -10,13 +12,15 @@ const year = (year: number, land: number, median: number | null = 100) => {
     whole_price: overLand,
     whole_price_by_building: overBuilding,
     unit_price: overBuilding,
-    land_price: overLand,
-    building_price: overBuilding,
+    // Whole buildings and units together: not read.
+    land_price: { ...overLand, deal_count: 99 },
+    building_price: { ...overBuilding, deal_count: 99 },
   };
 };
-const town = { kind: "factory" as const, years: [year(2097, 4, null), year(2098, 10)] };
+const town = { years: [year(2097, 4, null), year(2098, 10)] };
 const sold = (deal_amount_10k_krw: number, land_area_m2: number | null, building: number) => ({
   deal_date: "2098-03-02",
+  building_type: land_area_m2 === null ? "집합" : "일반",
   deal_amount_10k_krw,
   land_area_m2,
   building_area_m2: building,
@@ -33,40 +37,48 @@ describe("the price of an area", () => {
     expect(countsOf({ years: [year(2097, 0)] }, "land")).toEqual([]);
   });
 
-  it("says when the deals are units, and not when half of them or more are whole buildings", () => {
-    expect(unitsOf({ years: [year(2097, 0), year(2098, 0)] })).toBe("all");
-    expect(unitsOf({ years: [year(2097, 4), year(2098, 10)] })).toBe("most");
-    expect(unitsOf({ years: [year(2097, 11)] })).toBeUndefined();
-    expect(unitsOf({ years: [] })).toBeUndefined();
+  it.each(cases)("is the server's own: $case", ({ sold, price_basis, ...deal }) => {
+    const { price_10k_krw_per_m2: price } = deal;
+    const priced = pricedOf(deal, deal.kind as DealKind);
+    expect(priced).toMatchObject({ sold, ...(price_basis && { basis: price_basis }) });
+    if (price === null) expect(priced.value).toBeUndefined();
+    else expect(priced.value).toBeCloseTo(price, 1);
   });
 
   it("compares neither land nor a shop: a road or a floor makes them several times apart", () => {
     for (const kind of ["land", "commercial"] as const)
-      expect(against(sold(12_000, 100, 80), { ...town, kind })).toEqual({
+      expect(against(sold(12_000, 100, 80), kind, town)).toEqual({
         basis: "land",
         value: 120,
       });
   });
 
   it("compares a deal by its land, and a unit without land with nothing", () => {
-    expect(against(sold(12_000, 100, 80), town)).toEqual({
+    expect(against(sold(12_000, 100, 80), "factory", town)).toEqual({
       basis: "land",
       value: 120,
       percent: 20,
     });
-    expect(against(sold(15_000, null, 100), town)).toEqual({
+    expect(against(sold(15_000, null, 100), "factory", town)).toEqual({
       basis: "building",
       value: 150,
     });
   });
 
+  it("compares no share, which no middle counts", () => {
+    const share = { ...sold(12_000, 100, 80), share_dealing_type: "지분" };
+    expect(against(share, "factory", town)).toEqual({ basis: "land", value: 120 });
+  });
+
   it("claims nothing of a building far larger than its land, nor in a year of a few deals", () => {
-    expect(against(sold(22_000, 100, 310), town)).toEqual({ basis: "land", value: 220 });
-    expect(against({ ...sold(12_000, 100, 80), deal_date: "2097-03-02" }, town)).toEqual({
-      basis: "land",
-      value: 120,
-    });
-    expect(against(sold(12_000, null, 0), town)).toBeUndefined();
+    expect(against(sold(22_000, 100, 310), "factory", town)).toEqual({ basis: "land", value: 220 });
+    expect(against({ ...sold(12_000, 100, 80), deal_date: "2097-03-02" }, "factory", town)).toEqual(
+      {
+        basis: "land",
+        value: 120,
+      },
+    );
+    expect(against(sold(12_000, null, 0), "factory", town)).toBeUndefined();
   });
 
   it("names up to three 법정동 whole, and says of what kind they are", () => {

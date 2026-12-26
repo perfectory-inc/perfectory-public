@@ -1,13 +1,16 @@
-import type { TownDeals } from "@/lib/search/data-api";
+import type { DealKind, TownDeals } from "@/lib/search/data-api";
 
-/** 무엇의 넓이로 나눈 값인지. */
-export type Basis = "land" | "building";
+/** 무엇의 넓이로 나눈 값인지. 통째로 판 것은 땅, 호실은 그 호실의 넓이다. */
+export type Basis = TownDeals["years"][number]["whole_price"]["basis"];
 /** 넓이로 나눌 수 있는 거래 하나: 이 땅의 것이든 동의 것이든. */
 export type Sold = {
   readonly deal_date?: string | null | undefined;
   readonly deal_amount_10k_krw?: number | null | undefined;
   readonly land_area_m2?: number | null | undefined;
   readonly building_area_m2?: number | null | undefined;
+  /** 땅과 건물을 통째로 팔았으면 「일반」, 한 호실이면 「집합」. */
+  readonly building_type?: string | null | undefined;
+  readonly share_dealing_type?: string | null | undefined;
 };
 /** 한 해의 가운데 값. */
 export type YearPrice = {
@@ -16,10 +19,6 @@ export type YearPrice = {
   readonly value: number;
 };
 type Town = Pick<TownDeals, "years">;
-
-/** 건물의 한 호실만 판 거래인지. */
-export const isUnit = ({ building_type }: Pick<TownDeals["deals"][number], "building_type">) =>
-  building_type === "집합";
 
 /**
  * 건물이 땅의 몇 배를 넘으면 견주지 않는다. 공장 68건을 견주어 보니 2배가 넘는 것도 땅으로 나누면 가운데 값의 10% 안팎이고
@@ -51,7 +50,7 @@ export const placeOf = ({ inside }: Pick<TownDeals, "inside">): Place =>
   inside ? "inside" : "town";
 
 const priceIn = (year: Town["years"][number], basis: Basis) =>
-  basis === "land" ? year.land_price : year.building_price;
+  basis === "land" ? year.whole_price : year.unit_price;
 
 /** 해마다의 가운데 값. 값을 낼 만큼 거래가 없던 해는 빠진다. */
 export const pricesOf = ({ years }: Town, basis: Basis): YearPrice[] =>
@@ -60,28 +59,35 @@ export const pricesOf = ({ years }: Town, basis: Basis): YearPrice[] =>
     return value == null ? [] : [{ at: year.year, value }];
   });
 
-/** 해마다 그 넓이를 아는 거래의 수. 없던 해는 빠진다. */
+/** 해마다 값을 낼 수 있는 거래의 수. 없던 해는 빠진다. */
 export const countsOf = ({ years }: Town, basis: Basis): { at: number; value: number }[] =>
   years
     .map((year) => ({ at: year.year, value: priceIn(year, basis).deal_count }))
     .filter(({ value }) => value > 0);
 
-const total = (of: { value: number }[]) => of.reduce((sum, { value }) => sum + value, 0);
-/** 건물 넓이를 아는 거래 가운데 호실이 얼마나 되는지, 절반이 안 되면 없다. 원천은 땅 넓이를 호실에만 비워 준다. */
-export function unitsOf(town: Town): "all" | "most" | undefined {
-  const all = total(countsOf(town, "building"));
-  const whole = total(countsOf(town, "land"));
-  if (all === 0 || whole * 2 > all) return undefined;
-  return whole === 0 ? "all" : "most";
-}
+type Priced = {
+  readonly sold: TownDeals["deals"][number]["sold"];
+  readonly basis?: Basis;
+  /** 1㎡당 만원. 그 넓이를 모르면 없다. */
+  readonly value?: number;
+};
 
-/** 1㎡당 만원. 넓이나 값을 모르면 없다. */
-export function perM2(
-  { deal_amount_10k_krw: amount, land_area_m2: land, building_area_m2: building }: Sold,
-  basis: Basis,
-): number | undefined {
-  const area = basis === "land" ? land : building;
-  return amount && area ? amount / area : undefined;
+/**
+ * 거래 하나가 무엇을 판 것이고 1㎡에 얼마였는지: 서버의 규칙(`deal-price.sql`)과 같다. 옛 필지 문서에는 값이 실려 있지 않아 여기서
+ * 센다. 원천이 구분을 적지 않았으면 짐작하지 않는다.
+ */
+export function pricedOf(deal: Sold, kind: DealKind): Priced {
+  const { building_type: type, deal_amount_10k_krw: amount } = deal;
+  const share = deal.share_dealing_type === "지분";
+  if (type !== "집합" && type !== "일반" && kind !== "land")
+    return { sold: share ? "share" : "unknown" };
+  const unit = type === "집합";
+  const area = unit ? deal.building_area_m2 : deal.land_area_m2;
+  return {
+    sold: share ? "share" : unit ? "unit" : "whole",
+    basis: unit ? "building" : "land",
+    ...(amount && area && { value: amount / area }),
+  };
 }
 
 export const yearOf = ({ deal_date }: Sold): number => Number(deal_date?.slice(0, 4));
@@ -91,19 +97,19 @@ export const percentOver = (value: number, middle: number): number =>
   Math.round((value / middle - 1) * 100);
 
 /**
- * 거래 하나의 넓이 값과, 공장이나 창고면 그해 동의 가운데 값보다 몇 % 높은지. 토지와 상가는 견주지 않는다: 길에 닿았는지나 몇 층인지에
- * 따라 몇 배씩 다르다. 호실처럼 땅이 없는 거래도 같은 까닭으로 견주지 않는다: 같은 건물도 층에 따라 두 배까지 달라서, 그 차이가 비싸게
- * 산 것으로 읽힌다.
+ * 거래 하나의 넓이 값과, 통째로 판 공장이나 창고면 그해 동의 가운데 값보다 몇 % 높은지. 토지와 상가는 견주지 않는다: 길에 닿았는지나
+ * 몇 층인지에 따라 몇 배씩 다르다. 호실도 같은 까닭으로 견주지 않는다: 같은 건물도 층에 따라 두 배까지 달라서, 그 차이가 비싸게 산
+ * 것으로 읽힌다. 지분은 가운데 값에 들지 않는다.
  */
 export function against(
   deal: Sold,
-  town: Pick<TownDeals, "kind" | "years"> | undefined,
+  kind: DealKind,
+  town: Pick<TownDeals, "years"> | undefined,
 ): { readonly basis: Basis; readonly value: number; readonly percent?: number } | undefined {
-  const basis = deal.land_area_m2 ? "land" : "building";
-  const value = perM2(deal, basis);
-  if (value === undefined) return undefined;
+  const { sold, basis, value } = pricedOf(deal, kind);
+  if (!basis || value === undefined) return undefined;
   const tall = (deal.building_area_m2 ?? 0) > TALL * (deal.land_area_m2 ?? 0);
-  if (town?.kind !== "factory" || basis === "building" || tall) return { basis, value };
+  if (!town || kind !== "factory" || sold !== "whole" || tall) return { basis, value };
   const middle = pricesOf(town, basis).find(({ at }) => at === yearOf(deal));
   return { basis, value, ...(middle && { percent: percentOver(value, middle.value) }) };
 }
