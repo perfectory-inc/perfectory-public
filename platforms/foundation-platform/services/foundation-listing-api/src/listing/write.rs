@@ -11,8 +11,8 @@ use axum::{
     },
     response::Response,
 };
-use chrono::Utc;
-use serde::Deserialize;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use service_shell::{Caller, Json, Member, Path, Query};
 use sqlx::{Acquire, PgConnection, Postgres};
 use utoipa::{IntoParams, ToSchema};
@@ -116,6 +116,53 @@ pub(crate) struct Lister {
     organization_id: Uuid,
 }
 
+/// The place of `member` in `organization`, and who answers for a listing they make there.
+async fn lister(
+    reads: &mut PgConnection,
+    member: Uuid,
+    organization: Uuid,
+) -> Answer<(Seat, Option<Uuid>)> {
+    let seat = Seat::of(reads, member, organization)
+        .await?
+        .ok_or(Reason::NotTheirOrganization)?;
+    let owner = if seat.role == "assistant" {
+        members::for_an_assistant(reads, organization).await?
+    } else {
+        Some(member)
+    };
+    Ok((seat, owner))
+}
+
+/// 신고로 매물 올리기가 막혔나.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct PostingRestriction {
+    /// 막힘이 끝나는 때. 막히지 않았으면 null.
+    #[schema(required = true)]
+    restricted_until: Option<DateTime<Utc>>,
+}
+
+/// 부른 회원이 이 사무소나 사업자의 매물을 신고 때문에 언제까지 못 올리나. 새 매물이 `posting_restricted` 로 거절되는 것과 같은 규칙이다. 거기 속한 회원만 본다.
+#[utoipa::path(
+    get,
+    path = "/v1/organizations/{organization_id}/posting-restriction",
+    operation_id = "postingRestriction",
+    params(("organization_id" = Uuid, Path, description = "사무소나 사업자.")),
+    responses((status = 200, description = "막힘이 끝나는 때.", body = PostingRestriction))
+)]
+pub(crate) async fn restriction(
+    Shared(state): Shared<AppState>,
+    caller: Caller<Member>,
+    Path(organization_id): Path<Uuid>,
+) -> Answer<Json<PostingRestriction>> {
+    let member = caller.member_id;
+    let mut reads = state.pool.acquire().await?;
+    let (_, owner) = lister(&mut reads, member, organization_id).await?;
+    let facts = members::facts(&mut reads, Some(organization_id), owner, Some(member)).await?;
+    Ok(Json(PostingRestriction {
+        restricted_until: facts.restricted_until,
+    }))
+}
+
 /// 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가, 대표가 없으면 가장 오래된 소속 공인중개사가 담당한다.
 #[utoipa::path(
     post,
@@ -137,14 +184,7 @@ pub(crate) async fn create(
 ) -> Answer<Response> {
     let member = caller.member_id;
     let mut reads = state.pool.acquire().await?;
-    let seat = Seat::of(&mut reads, member, organization_id)
-        .await?
-        .ok_or(Reason::NotTheirOrganization)?;
-    let owner = if seat.role == "assistant" {
-        members::for_an_assistant(&mut reads, organization_id).await?
-    } else {
-        Some(member)
-    };
+    let (seat, owner) = lister(&mut reads, member, organization_id).await?;
     let key = headers
         .get(IDEMPOTENCY_KEY)
         .map(|key| {
