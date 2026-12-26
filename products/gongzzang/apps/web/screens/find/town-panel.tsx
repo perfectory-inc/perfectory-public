@@ -41,6 +41,11 @@ export default function TownPanel({ id }: { readonly id: string }): React.ReactE
                   : t("per", { sold: price.sold })}
               </Text>
               <Text typography="headline">{t("price", { price: price.value })}</Text>
+              {price.byBuilding && (
+                <Text as="p" typography="body-small" color="secondary">
+                  {t("byBuilding", { price: price.byBuilding })}
+                </Text>
+              )}
               <Quiet>
                 {t("used", {
                   count: price.count,
