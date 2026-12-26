@@ -51,6 +51,7 @@ pub(super) const REAL_ESTATE_BROKER_OFFICE_LANE: Lane = Lane {
     pnu_position: None,
     positive_area: false,
     delimiter: None,
+    changes: None,
 };
 
 // The national AL_D172 roster: every 공인중개사, 중개보조원, 중개인 and 법인 registered to an
@@ -90,6 +91,7 @@ pub(super) const REAL_ESTATE_BROKER_MEMBER_LANE: Lane = Lane {
     pnu_position: None,
     positive_area: false,
     delimiter: None,
+    changes: None,
 };
 
 /// Exports every office's roster through the shared handoff transport.

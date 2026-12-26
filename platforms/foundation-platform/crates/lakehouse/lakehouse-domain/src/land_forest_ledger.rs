@@ -135,6 +135,7 @@ pub const SILVER_LAND_FOREST_LEDGER: LakehouseTableContract = LakehouseTableCont
     load: LakehouseLoadUnit::Object {
         column: "source_record_id",
         object_prefix: None,
-        object_suffix_separator: None,
+        // The kind of the change that first named the row since the last full file.
+        object_suffix_separator: Some("#"),
     },
 };
