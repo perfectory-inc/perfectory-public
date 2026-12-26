@@ -343,6 +343,17 @@ pub(super) struct Exported {
     pub rejected_row_reasons: std::collections::BTreeMap<String, u64>,
 }
 
+impl Exported {
+    fn unkept(
+        &self,
+    ) -> anyhow::Result<Vec<foundation_publisher_core::lakehouse_data_commit::Unkept>> {
+        unkept_of_summary(&serde_json::json!({
+            "rejected_row_reasons": self.rejected_row_reasons,
+            "rejected_row_count": self.rejected_row_reasons.values().sum::<u64>(),
+        }))
+    }
+}
+
 /// The step of a land lane's run: `<prefix>_STEP`, an export's `<prefix>_EDITION`, a commit's `<prefix>_EXPORTED`
 /// (`{edition: {rows, rejected_row_reasons}}`).
 pub(super) fn land_step(
@@ -573,8 +584,10 @@ fn log_release(lane: &str, release: &land::LandRelease) {
 }
 
 /// Commits, oldest first, every release the table lacks whose export Dagster recorded (`exported`); the first it
-/// lacks without one ends the run (`waits_for_export`), so the editions commit in their order. The run's line is the
-/// newest release it loaded, else the newest it decided.
+/// lacks without one ends the run (`waits_for_export`), so the editions commit in their order. A vintage whose daily
+/// changes are exported too is committed with them laid on it: loaded again under new code it is older than the
+/// changes the table holds, and alone it would leave their rows as the old code gave them. The run's line is the newest
+/// release it loaded, else the newest it decided.
 #[allow(clippy::too_many_arguments)]
 async fn commit_land(
     contract: &LaneContract,
@@ -590,7 +603,7 @@ async fn commit_land(
     let (mut loaded, mut held) = (None, None);
     let mut committed = Vec::new();
     let mut waits = None;
-    for release in releases {
+    for (at, release) in releases.iter().enumerate() {
         // Read again after each load: the release just committed is the newest the table holds.
         let ingested = catalog
             .load_ingested_batch_objects(contract.table)
@@ -629,20 +642,20 @@ async fn commit_land(
             return Ok((line.clone(), serde_json::json!({ "line": line })));
         }
         log_release(lane, release);
-        let unkept = unkept_of_summary(&serde_json::json!({
-            "rejected_row_reasons": export.rejected_row_reasons,
-            "rejected_row_count": export.rejected_row_reasons.values().sum::<u64>(),
-        }))?;
-        let rows = land::load(
-            contract,
-            rule,
-            release,
-            export.rows,
-            &unkept,
-            runtime,
-            catalog,
-        )
-        .await?;
+        let laid = releases
+            .get(at + 1)
+            .filter(|next| release.changes.is_empty() && !next.changes.is_empty())
+            .and_then(|next| Some((next, exported.get(&next.vintage)?)));
+        let (release, base) = match laid {
+            Some((changes, theirs)) => {
+                log_release(lane, changes);
+                ((changes, theirs), Some((release, export)))
+            }
+            None => ((release, export), None),
+        };
+        let rows = land::load(contract, rule, release, base, runtime, catalog).await?;
+        let (release, _) = release;
+        let identity = release.source_snapshot_id(rule)?;
         let line = outcome_line(
             contract.lane,
             &release.vintage,
@@ -651,6 +664,7 @@ async fn commit_land(
             Some(rows),
         );
         println!("{line}");
+        committed.extend(base.map(|(vintage, _)| vintage.vintage.clone()));
         committed.push(release.vintage.clone());
         loaded = Some(line);
     }
@@ -800,6 +814,7 @@ async fn refresh_run(
             rebuild: runtime.rebuild.as_deref(),
             changes: false,
             named_by: &[],
+            laid_on: None,
         },
         &identity,
         Vec::new(),
@@ -1139,6 +1154,7 @@ async fn refresh_parts(
             rebuild: runtime.rebuild.as_deref(),
             changes: false,
             named_by: &[],
+            laid_on: None,
         },
         &evidence_name,
         Vec::new(),

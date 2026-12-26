@@ -300,13 +300,17 @@ pub(in crate::remote_lakehouse_job) struct LandRelease {
 
 impl LandRelease {
     /// The rows' `source_snapshot_id`: the label and the vintage, or for a national lane the
-    /// object's file stem (the identities the hand loads wrote, so a loaded release reads as one).
+    /// object's file stem (the identities the hand loads wrote, so a loaded release reads as one). A national file that
+    /// holds every 시도 is named by its vintage too: its days of changes are several objects.
     pub(in crate::remote_lakehouse_job) fn source_snapshot_id(
         &self,
         rule: &LandRule,
     ) -> anyhow::Result<String> {
         Ok(match rule.completeness {
             Completeness::Sido | Completeness::Listed => {
+                format!("{}:{}", rule.snapshot_label, self.vintage)
+            }
+            Completeness::National if rule.reads_every_member => {
                 format!("{}:{}", rule.snapshot_label, self.vintage)
             }
             Completeness::National => {
@@ -1151,29 +1155,54 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
 }
 
 /// Loads a release its edition's export left in the work store ([`export_edition`]): the handoffs read where they
-/// are, the release compared from a local copy, its changes one commit. `exported_rows` is what the
-/// export converted, when it converted every region, and `unkept` the rows its regions read and rejected, by reason.
+/// are, the release compared from a local copy, its changes one commit. Each release comes with what its export said it
+/// converted and rejected; `base` is the vintage that daily changes are laid on, when the two load as one.
 /// Returns the rows the release holds.
 pub(in crate::remote_lakehouse_job) async fn load(
     contract: &LaneContract,
     rule: &LandRule,
-    release: &LandRelease,
-    exported_rows: Option<u64>,
-    unkept: &[Unkept],
+    (release, exported): (&LandRelease, &super::Exported),
+    base: Option<(&LandRelease, &super::Exported)>,
     runtime: &Runtime,
     catalog: &IcebergRestCatalog,
 ) -> anyhow::Result<u64> {
     let identity = release.source_snapshot_id(rule)?;
+    let mut unkept = exported.unkept()?;
+    let mut objects = release.object_keys();
     runtime.reset_work()?;
     // W140: the exports wrote their handoffs to the work store, and the commit reads them there.
     let work_store = WorkStoreSettings::from_env()?;
     let evidence_name = format!("{}-{}", contract.lane.id(), release.vintage);
-    let urls: Vec<String> = release
-        .handoff_keys(rule)?
-        .iter()
-        .map(|key| work_store.url(key))
-        .collect();
-    let objects = super::recorded(&release.object_keys(), runtime);
+    let urls = |release: &LandRelease| -> anyhow::Result<Vec<String>> {
+        let keys = release.handoff_keys(rule)?;
+        Ok(keys.iter().map(|key| work_store.url(key)).collect())
+    };
+    let base = base
+        .map(|(vintage, exported)| {
+            unkept.extend(exported.unkept()?);
+            objects.extend(vintage.object_keys());
+            anyhow::Ok((
+                vintage.source_snapshot_id(rule)?,
+                urls(vintage)?,
+                exported.rows,
+            ))
+        })
+        .transpose()?;
+    let laid_on = base
+        .as_ref()
+        .map(|(identity, handoffs, rows)| duckdb_release::Release {
+            identity,
+            objects: &[],
+            handoffs,
+            expected_rows: *rows,
+            work_store: Some(&work_store),
+            unkept: &[],
+            rebuild: None,
+            changes: false,
+            named_by: &[],
+            laid_on: None,
+        });
+    let objects = super::recorded(&objects, runtime);
     let release_rows = super::append_on_duckdb(
         contract,
         runtime,
@@ -1181,14 +1210,15 @@ pub(in crate::remote_lakehouse_job) async fn load(
         &duckdb_release::Release {
             identity: &identity,
             objects: &objects,
-            handoffs: &urls,
-            expected_rows: exported_rows,
+            handoffs: &urls(release)?,
+            expected_rows: exported.rows,
             work_store: Some(&work_store),
-            unkept,
+            unkept: &unkept,
             rebuild: runtime.rebuild.as_deref(),
             changes: !release.changes.is_empty(),
             named_by: crate::land_use_silver_export::export_command(&contract.export)
                 .map_or(&[], |export| export.named_by()),
+            laid_on: laid_on.as_ref(),
         },
         &evidence_name,
         Vec::new(),
