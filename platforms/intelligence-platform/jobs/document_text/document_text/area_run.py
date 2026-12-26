@@ -1,14 +1,13 @@
-"""Each complex's 용지별 면적 from its notices: newest first, stopping at the first proven table; and
-the 유치업종 of the first of those documents that lists any.
+"""Each complex's 용지별 면적 from its notices: newest first, stopping at the first proven table; and the
+page of the first of those documents that prints the 유치업종.
 
     python -m document_text.area_run --plan plan.jsonl --out area.jsonl [--jobs N]
 
 A plan line is one complex: its code, its official area and its attachments, newest notice first,
 each with the address its bytes are fetched from. An output line is one complex: `read` with the
 table and where it stands, `unread` with what its documents were, or `unreachable` when one of them
-did not download, which says nothing of the complex. Its `industries` are read by industry_list.py
-from its lines, before the table is searched, so neither takes the other with it; no
-document is opened for them alone, and `older_unopened` says that one was left. A complex already in the
+did not download, which says nothing of the complex. Its `industry_page` is found before the table is
+searched, so neither takes the other with it; no document is opened for it alone. A complex already in the
 output is not read again, so a stopped run goes on where it was.
 
 A notice that holds the complex's plan without giving it ends the search at that notice: its table
@@ -38,10 +37,9 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from . import industry_list
 from .area_table import LAND_USE, ZONES, ZONES_TITLE, AreaTable, Grid, compact, page_grids, says_the_whole, standing_tables, upright, whole_complex
 from .extract import convert_to_pdf, pdf_page_texts, pdf_page_words, visible_chars
-from .facts import load_ksic
+from .industry_page import industry_page
 
 DOCUMENT_SECONDS = 240
 # A page of a drawing holds tens of thousands of lines and no table worth their search.
@@ -54,11 +52,6 @@ NEWER_PLAN = ("newer_plan_unread", "newer_plan_other_area")
 SPEAKS_OF = {LAND_USE: re.compile(r"토지이용"), ZONES: re.compile(r"(?:산업|지원|공공)(?:시설|용지|시설용지)?구역|관리할.{0,12}면적|용도별구[역획]")}
 PLAN = {LAND_USE: "land_use_plan", ZONES: "management_plan"}
 TITLE = re.compile(r"토지이용계획(?:및용도별구[역획])?|" + ZONES_TITLE.pattern)
-# The pages whose lines are read for the 유치업종, each with the page after it.
-INDUSTRIES = re.compile(r"업종|표준산업분류|제조업")
-# A document that prints a list, read or not: an older one says what it replaced.
-LISTS = ("read", "not_whole", "disagree", "range", "named_elsewhere", "without_codes")
-KSIC = load_ksic()
 SECONDS: Counter = Counter()  # this process's, on the complex it is reading
 
 
@@ -94,31 +87,6 @@ def page_tables(pdf: Path, texts: list[str], rows: re.Pattern[str] = LAND_USE) -
 def changes(table: AreaTable, official: float) -> bool:
     """Whether the table is of a plan that changes the one of the official area."""
     return any(abs(total - official) <= 1.0 for total in table.replaced)
-
-
-def industry_texts(pdf: Path, words: list[str]) -> list[str]:
-    """The pages with the lines of those that speak of industries; most of a notice is its drawings and lots."""
-    speaks = [number for number, page in enumerate(words, start=1) if INDUSTRIES.search(re.sub(r"\s", "", page))]
-    lines = pdf_page_texts(pdf, {page for number in speaks for page in (number, number + 1)}) if speaks else words
-    return [line or page for line, page in zip(lines, words, strict=True)]
-
-
-def read_industries(texts: list[str]) -> dict:
-    """The 유치업종 one document lists, each with its page and words, or why none (`industry_list.py`; `scan`)."""
-    try:
-        outcome, listed = industry_list.industries(texts, KSIC)
-    except TooSlow:
-        raise
-    except Exception as error:  # the table is still searched
-        return {"outcome": "failed", "error": type(error).__name__}
-    if outcome == "read":
-        facts = []
-        for each in listed:
-            section, official = KSIC[each.division]
-            value = {"ksic_division": each.division, "ksic_section": section, "name_as_written": each.name or official, "ksic_name": official}
-            facts.append({"value": value, "page_number": each.page, "quote": each.quote, "check": "ksic_name"})
-        return {"outcome": "read", "facts": facts}
-    return {"outcome": "scan" if outcome == "not_stated" and mostly_pictures(texts) else outcome}
 
 
 def mostly_pictures(texts: list[str]) -> bool:
@@ -203,20 +171,15 @@ def read_clocked(plan: dict) -> tuple[dict, Counter]:
 def read_complex(plan: dict) -> dict:
     line = {"official_complex_code": plan["official_complex_code"], "official_area_m2": plan["official_area_m2"], "outcome": "unread"}
     seen: list[dict] = []
-    industries = {"outcome": "not_stated"}  # the first document's that lists any, else the first other reason
-
-    def said(table: dict, opened: int) -> dict:
-        unopened = industries["outcome"] not in LISTS and opened < len(plan["attachments"])
-        return {**line, **table, "industries": {"outcome": "older_unopened"} if unopened else industries}
+    industries: dict | None = None
 
     signal.signal(signal.SIGALRM, _expired)
     replaced_by = None
     zones: dict | None = None  # what the newest notice to print its 용도별 구역 says
-    for opened, attachment in enumerate(plan["attachments"]):
+    for attachment in plan["attachments"]:
         if replaced_by not in (None, attachment["notice_sequence"]):
-            return said({"before": seen}, opened)
+            return {**line, "industry_page": industries, "before": seen}
         note = {key: attachment[key] for key in ("sha256", "media_format", "notice_sequence")}
-        listed = None
         with tempfile.TemporaryDirectory(prefix="area-") as scratch:
             source = Path(scratch) / f"document.{attachment['media_format']}"
             try:
@@ -225,7 +188,8 @@ def read_complex(plan: dict) -> dict:
                 signal.alarm(DOCUMENT_SECONDS)
                 pdf = source if attachment["media_format"] == "pdf" else convert_to_pdf(source, Path(scratch), DOCUMENT_SECONDS // 2)
                 texts = pdf_page_words(pdf)
-                listed = {**note, **read_industries(industry_texts(pdf, texts))}
+                if industries is None and (page := industry_page(texts)):
+                    industries = {**note, "page_number": page}
                 found = read_table(pdf, texts, plan["official_area_m2"])
                 if zones is None and found["outcome"] not in ("read", *NEWER_PLAN):
                     of_zones = read_table(pdf, texts, plan["official_area_m2"], ZONES)
@@ -239,17 +203,14 @@ def read_complex(plan: dict) -> dict:
                 found = {"outcome": "failed", "error": type(error).__name__}  # not its text: it may hold the address
             finally:
                 signal.alarm(0)
-        listed = listed or {"outcome": found["outcome"]}  # its text was not read
-        if industries["outcome"] == "not_stated" or (listed["outcome"] in LISTS and industries["outcome"] not in LISTS):
-            industries = listed
         if found["outcome"] == "read":
-            return said({**note, **found, "before": seen}, opened + 1)
+            return {**line, **note, **found, "industry_page": industries, "before": seen}
         seen.append({**note, **found})
         if found["outcome"] in NEWER_PLAN:
             replaced_by = attachment["notice_sequence"]
     if replaced_by is None and zones and zones["outcome"] == "read":
-        return said({**zones, "before": seen}, len(plan["attachments"]))
-    return said({"before": seen}, len(plan["attachments"]))
+        return {**line, **zones, "industry_page": industries, "before": seen}
+    return {**line, "industry_page": industries, "before": seen}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -273,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
             out.write(json.dumps(line, ensure_ascii=False) + "\n")
             out.flush()
             counts[line["outcome"]] += 1
-            counts[f"industries_{line.get('industries', line)['outcome']}"] += 1
+            counts["industry_pages"] += line.get("industry_page") is not None
     print(json.dumps({"complexes": len(plans), **counts, "seconds": {what: round(spent) for what, spent in seconds.items()}}, ensure_ascii=False))
     return 0
 
