@@ -222,9 +222,11 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 scripts/deploy/aws-stack.py notify lakehouse-bucket --commit "$COMMIT" --run "$RUN_URL"
 
+  # After the Workers: the apply empties CloudFront of what a gateway no longer serves, and an old gateway would fill it
+  # again. The daily run deploys no Worker, so a skipped `workers` is no failure.
   cdn:
-    needs: [target]
-    if: ${{ needs.target.outputs.commit != '' }}
+    needs: [target, workers]
+    if: ${{ !cancelled() && needs.target.outputs.commit != '' && contains(fromJSON('["success", "skipped"]'), needs.workers.result) }}
     name: Apply cdn
     runs-on: ubuntu-24.04
     timeout-minutes: 60
