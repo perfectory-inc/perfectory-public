@@ -489,6 +489,13 @@ fn price_over(area: &str) -> String {
     )
 }
 
+/// The count and the median of the [`priced`] deals that sold whole over their building's area, as SQL: [`area_price`]
+/// reads them.
+#[must_use]
+pub fn whole_by_building() -> String {
+    price_over("CASE WHEN sold = 'whole' THEN building_area_m2 END")
+}
+
 /// The price over `basis` at `column` of `row` and the one after it.
 pub fn area_price(
     row: &duckdb::Row<'_>,
@@ -564,7 +571,7 @@ pub fn years_of(connection: &duckdb::Connection, of_zone: &str) -> anyhow::Resul
             price_of("unit"),
             price_over("land_area_m2"),
             price_over("building_area_m2"),
-            price_over("CASE WHEN sold = 'whole' THEN building_area_m2 END")
+            whole_by_building()
         ))?
         .query_map([], |row| {
             Ok(YearDeals {
