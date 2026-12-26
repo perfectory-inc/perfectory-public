@@ -21,7 +21,7 @@ use std::{
 
 use anyhow::{ensure, Context};
 use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{code_change, lakehouse_data_commit::LakehouseDataCommitter};
 use foundation_publisher_silver::{
     administrative_boundary_stage::{
         corrected_successors, dong_predecessors, merge_round, newest_round, paired_old_codes,
@@ -239,7 +239,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     if held(&*locked(&stage)?, &table, &snapshot)? {
         finish(
             "unchanged",
-            &json!({"reason": "already_loaded", "round": round.round}),
+            // Forward only: a held round's ids are what later rounds were matched to, so new code owes it nothing.
+            &code_change::settled(
+                json!({"reason": "already_loaded", "round": round.round}),
+                code_change::rebuild()?.as_deref(),
+            ),
         );
         return Ok(());
     }

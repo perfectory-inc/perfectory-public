@@ -12,7 +12,9 @@
 //! - [`moved`]: an output that records the code version it was built under (a Gold versions build's
 //!   base commit) is rebuilt whole when that version is not the run's;
 //! - [`whole`]: an output that records no code version (a bake's generation, a tile set) is made
-//!   whole again while the version is given.
+//!   whole again while the version is given;
+//! - a load whose rows are what later rows were built on (a cadastral edition, a boundary round, a registration) goes
+//!   forward only: new code owes what it holds nothing, and the run says so ([`settled`]).
 //!
 //! A run given the version that owed something commits. One that reports `unchanged` says that what
 //! the version owes is done ([`settled`]: the same rows came of it, or an earlier run did it), or

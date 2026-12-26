@@ -35,7 +35,7 @@ use std::{
 
 use anyhow::{ensure, Context};
 use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{code_change, lakehouse_data_commit::LakehouseDataCommitter};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     parcel_boundaries_stage::{loaded_regions, refusals, stage_object, OBJECT_ROWS, TABLE},
@@ -244,7 +244,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     println!("parcel-boundaries-silver-summary-json {summary}");
     foundation_publisher_core::pipes::outcome(
         if changed { "changed" } else { "unchanged" },
-        Some(&summary),
+        // Forward only: an accepted edition's 시도 is loaded once (step 2), so new code owes what is held nothing.
+        Some(&code_change::settled(
+            summary,
+            code_change::rebuild()?.as_deref(),
+        )),
     );
     Ok(())
 }

@@ -63,7 +63,9 @@ artifact, where a worker reads them with gh.
   for this run alone, that those tables of the lane go from the one count to the other, as the alarm of the refused load
   says them: their rows check passes at exactly these counts and refuses any other (collect_lane.ACCEPTED_ROWS_TAG), and
   no other check takes such a word. `tables` names what contract_check judges as it stands, writing no row
-  (contract_check.py). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
+  (contract_check.py). A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
+  `editions`, `exports` once for each edition the first one listed (`edition`), then `job` (edition_stage), each under the
+  entry's cost and counted for the day on its own. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
   or going is refused. Its mutations are a launch (LAUNCH_MUTATION; no national run of a 시도 lane) and, before one of a
   provider file, that file's partition (ADD_PARTITION_MUTATION).
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
@@ -149,6 +151,7 @@ from redact import redact  # noqa: E402
 from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
+from foundation_dagster import edition_lane  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
 from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, refetch, release_read, run_usage, secret_reads, token_requests  # noqa: E402
@@ -612,8 +615,10 @@ def code_changed_lanes(args, context):
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": versions[0] if versions else None,
                          **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1))}
     upstream = january_preview.lane_graph(nodes, lanes)
-    # A tile lane's inputs are observed: its assets name no table, the contract does (approved_rebuilds.py's edges).
-    upstream |= {lane_id: set(collect_lane.producers(lane_id)) for lane_id, lane in lanes.items() if "tiles" in lane}
+    # A tile lane's inputs are observed, and a lane by edition's are its editions': the assets of its job name neither,
+    # the contract does (approved_rebuilds.py's edges).
+    upstream |= {lane_id: set(collect_lane.producers(lane_id)) for lane_id, lane in lanes.items()
+                 if "tiles" in lane or edition_lane.by_edition(lane)}
     # What starts a lane is its job's definition (collect_lane.contract fills it in; the contract does not state it).
     loads = {lane_id for lane_id, lane in collect_lane.contract()["collect"]["lanes"].items()
              if collect_lane.started_by_inputs(lane)}
@@ -810,6 +815,25 @@ def accepted_counts(args, lane):
     return rows
 
 
+def edition_stage(lane, args, collector):
+    """The jobs of a launched lane whose source comes in editions, and the edition of its exports' one run: the approved
+    plan's three (approved_rebuilds.stages), each named, for a lane's own job alone commits what the two before left.
+    ([], None) for any other lane."""
+    if not edition_lane.by_edition(collector):
+        if "edition" in args:
+            raise Refused(f"edition is for a lane that comes in editions; {lane} does not")
+        return [], None
+    jobs = [edition_lane.EDITIONS, edition_lane.EXPORTS, "job"]
+    if args.get("job") not in jobs:
+        raise Refused(f"{lane} comes in editions: launch its jobs one after another, {' then '.join(jobs)} (job), and "
+                      "exports once for each edition the first one listed (edition)")
+    edition = args.get("edition")
+    if (args["job"] == edition_lane.EXPORTS) != (isinstance(edition, str) and bool(edition_lane.EDITION.match(edition))) \
+            or args["job"] != edition_lane.EXPORTS and "edition" in args:
+        raise Refused(f"edition (YYYYMMDD) goes with job {edition_lane.EXPORTS}, and only with it")
+    return jobs, edition
+
+
 def launch_run(args, context):
     launch = context.contract["checks"]["launch"]
     lanes = {**launch["lanes"], **launch["jobs"]}
@@ -855,12 +879,15 @@ def launch_run(args, context):
             | contract_check.run_config(lane, args)
     except ValueError as error:
         raise Refused(str(error)) from None
-    jobs = {name: f"{lane}_{name}" for name in entry.get("jobs", ["job"])}
+    stages, edition = edition_stage(lane, args, collector)
+    jobs = {name: f"{lane}_{name}" for name in stages or entry.get("jobs", ["job"])}
     job = jobs.get(args.get("job", next(iter(jobs))) if isinstance(args.get("job", ""), str) else None)
     if job is None:
         raise Refused(f"job is one of {list(jobs)}")
     url = webserver(context)
-    going = runs_of(context, {"pipelineName": job, "statuses": GOING}, 1, url)
+    # Another edition's export is another run: side by side, and each its own of the day.
+    one_edition = [{"key": PARTITION_TAG, "value": edition}] if edition else []
+    going = runs_of(context, {"pipelineName": job, "statuses": GOING, **({"tags": one_edition} if edition else {})}, 1, url)
     if going:
         raise Refused(f"{job} already has run {going[0]['runId']} {going[0]['status']}")
     data = graphql(context, JOBS_QUERY, {}, url)
@@ -882,7 +909,8 @@ def launch_run(args, context):
         # for its new code built nothing, so the approved run after it is the day's first.
         limit = launch["whole_per_day"]
         allowed = limit["rehearsed" if job == f"{lane}_rehearsal" else "succeeded"]  # a rehearsal commits nothing
-        today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY], "updatedAfter": context.now() - DAY_SECONDS},
+        today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY, *one_edition],
+                                  "updatedAfter": context.now() - DAY_SECONDS},
                         allowed + limit["failed"] + limit["counted"] + 1, url)
         counts = [run["runId"] for run in today if COUNTS in run["tags"]]
         succeeded = [run["runId"] for run in today if run["status"] == "SUCCESS"
@@ -915,6 +943,8 @@ def launch_run(args, context):
         tags[PARTITION_TAG] = args["release"]
     elif entry["scope"] == "files":
         tags |= dict(zip(PARTITION_RANGE_TAGS, (args["release"], args["last_release"]), strict=True))
+    if edition:
+        tags[PARTITION_TAG] = edition
     if "max_cost_usd" in entry:
         # The approved cost (every whole lane's, a partition lane's when given) is a ceiling on its run's time, and a
         # retry would spend it again.
@@ -1558,7 +1588,7 @@ CHECKS = {
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
-                                "prefix", "release", "last_release", "erase_now", "ordered_by", "rows", "tables")),
+                                "prefix", "release", "last_release", "edition", "erase_now", "ordered_by", "rows", "tables")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),

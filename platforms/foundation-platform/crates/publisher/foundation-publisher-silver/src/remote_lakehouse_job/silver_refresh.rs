@@ -225,7 +225,7 @@ async fn run_lane(
     lookup: &mut impl FnMut(&str) -> Option<String>,
     plan: bool,
 ) -> anyhow::Result<(String, Decision)> {
-    let contract = lane.contract()?;
+    let contract = lane.contract()?.under(&code_version()?);
     let runtime = runtime(lane, lookup)?;
     // One step at a time: the ledger read, then nothing else.
     let pool = foundation_publisher_core::ledger_pool::connect(&super::required_lookup(
@@ -368,7 +368,7 @@ async fn run_land(
     lookup: &mut impl FnMut(&str) -> Option<String>,
     plan: bool,
 ) -> anyhow::Result<()> {
-    let contract = lane.contract()?;
+    let contract = lane.contract()?.under(&code_version()?);
     let rule = contract
         .land
         .as_ref()
@@ -550,6 +550,7 @@ async fn commit_land(
     let lane = contract.lane.id();
     let (mut loaded, mut held) = (None, None);
     let mut committed = Vec::new();
+    let mut waits = None;
     for release in releases {
         // Read again after each load: the release just committed is the newest the table holds.
         let ingested = catalog
@@ -580,6 +581,7 @@ async fn commit_land(
                 release.vintage
             );
             held = Some(line);
+            waits = Some(release.vintage.clone());
             break;
         };
         if plan {
@@ -619,7 +621,7 @@ async fn commit_land(
         .context("the ledger holds no complete release")?;
     Ok((
         line.clone(),
-        serde_json::json!({ "line": line, "committed": committed }),
+        serde_json::json!({ "line": line, "committed": committed, "waits_for_export": waits }),
     ))
 }
 
@@ -651,6 +653,11 @@ fn runtime(lane: Lane, lookup: &mut impl FnMut(&str) -> Option<String>) -> anyho
         publisher: std::env::current_exe().context("cannot locate the running publisher")?,
         rebuild: code_change::rebuild()?,
     })
+}
+
+/// The code version that runs, its lane's Dagster asset's (`collect_lane.environment` gives it to every step alike).
+fn code_version() -> anyhow::Result<String> {
+    Ok(settings::required(settings::names::CODE_VERSION)?)
 }
 
 /// Whether the table holds `key` for a run under `rebuild` (`code_change::owed`): loaded under that code version, or
@@ -852,7 +859,6 @@ pub(super) fn validate_manifest(
     Ok(())
 }
 
-/// The provider month of a recorded part key under `prefix`, from its ZIP's `OPN` date.
 /// The newest release month a table holds (`YYYYMM`): of its loads' identities (`ingested`: a run's,
 /// or a part's under `prefix`) and of the editions the catalog recorded of it (`editions`, the
 /// commit summaries and table properties `refuse_out_of_order` reads too). A lane that loaded its
@@ -876,14 +882,18 @@ pub(super) fn newest_held(
         .max()
 }
 
+/// The provider month of a recorded part key of the lane whose handoffs `prefix` holds, from its ZIP's `OPN` date,
+/// whichever code version wrote the part (`LaneContract::under`).
 pub(super) fn part_month(prefix: &str, key: &str) -> Option<String> {
-    let stem = key
-        .strip_prefix(prefix)?
+    let lane = prefix
+        .split_once(lane::CODE_VERSION_SEGMENT)
+        .map_or(prefix, |(lane, _)| lane);
+    key.strip_prefix(lane)?
         .strip_prefix('/')?
         .split('/')
-        .next()?;
-    crate::hub_provider_release::ProviderMonth::of_file(&format!("{stem}.zip"))
-        .ok()
+        .find_map(|part| {
+            crate::hub_provider_release::ProviderMonth::of_file(&format!("{part}.zip")).ok()
+        })
         .map(|month| month.vintage())
 }
 
