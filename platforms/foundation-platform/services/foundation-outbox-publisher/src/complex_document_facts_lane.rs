@@ -31,7 +31,6 @@ use foundation_shared_kernel::{settings, MediaFormat, ObjectKeyPrefix};
 use lakehouse_infrastructure::{IcebergRestCatalog, SnapshotPin};
 use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
-use crate::bronze_object_storage::live_write_bronze_object_storage_from_env;
 use crate::complex_catalog_current;
 use crate::intelligence_documents_load::{media_prefix, Lakehouse};
 use crate::silver_load_lane::{contract, head};
@@ -476,7 +475,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let prefix = media_prefix(Path::new(&setting("PLATFORM_DIR")?), &extraction)?;
     let directory = PathBuf::from(setting("WORK_ROOT")?);
     let excerpts = directory.join("excerpts");
-    let media = live_write_bronze_object_storage_from_env().await?;
+    let media = R2ObjectStorage::from_env()?;
     let media_root = ObjectKeyPrefix::parse(&prefix)?;
     let lakehouse = Lakehouse::open(&directory, &[COMPLEX_FACTS.as_str()]).await?;
 
@@ -508,7 +507,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         write_plan(&prefix, batch, &plan).await?;
         let read_to = directory.join(format!("read-{number}.jsonl"));
         let lines = read(&plan, &read_to, &excerpts).await?;
-        store_excerpts(lines.values(), &excerpts, &media_root, media.as_ref()).await?;
+        store_excerpts(lines.values(), &excerpts, &media_root, &media).await?;
         std::fs::remove_dir_all(&excerpts)?;
         let now = chrono::Utc::now();
         let mut rows = String::new();
