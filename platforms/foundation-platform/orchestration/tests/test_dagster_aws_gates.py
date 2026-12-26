@@ -260,6 +260,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         builds = (PUBLISHER / "kind_versions_build.rs").read_text(encoding="utf-8")
         passes = (PUBLISHER / "silver_load_lane.rs").read_text(encoding="utf-8")
         roster = command_source(findings.ROSTER_COMMAND).read_text(encoding="utf-8")
+        facts = command_source(findings.FACTS_COMMAND).read_text(encoding="utf-8")
         declared, unreported = set(), set()
         # A lane's load step, and its contract step, whose rules contract_judge judges and which reports load_clean.
         for definition in [*module.defs.assets, *module.defs.asset_checks]:
@@ -291,6 +292,9 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                     continue
                 elif spec.name == findings.LOAD_CLEAN and lane["command"] == findings.ROSTER_COMMAND \
                         and '"to_see": missing_offices(' in roster:
+                    continue
+                elif spec.name == findings.LOAD_CLEAN and lane["command"] == findings.FACTS_COMMAND \
+                        and '"to_see": unreachable' in facts:
                     continue
                 elif spec.name == findings.FIRST_SIDO_HELD and lane["command"] == findings.COMMAND \
                         and "findings.first_sido = Some(" in bake:
