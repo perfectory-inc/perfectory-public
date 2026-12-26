@@ -21,7 +21,7 @@ fn found_and_allowed(rule: &CurrentRule, rows: &str) -> anyhow::Result<(i64, i64
 #[test]
 fn two_editions_tied_on_the_order_are_refused() -> anyhow::Result<()> {
     let boundaries = contract("silver.administrative_boundary")?;
-    let rule = CurrentRule::of(boundaries, None)?;
+    let rule = CurrentRule::of(boundaries)?;
     assert_eq!(
         (rule.carried.as_slice(), rule.group, rule.editions),
         (&["source_snapshot_id"][..], 0, true)
@@ -41,7 +41,7 @@ fn two_editions_tied_on_the_order_are_refused() -> anyhow::Result<()> {
 #[test]
 fn each_group_holds_one_newest_edition() -> anyhow::Result<()> {
     let schedule = contract("silver.court_auction_item_schedule")?;
-    let rule = CurrentRule::of(schedule, None)?;
+    let rule = CurrentRule::of(schedule)?;
     assert_eq!((rule.carried.len(), rule.group), (4, 3));
     let one_each = "('c', '1', '1', '2099-01-02'), ('c', '2', '1', '2099-01-01')";
     assert_eq!(found_and_allowed(&rule, one_each)?, (2, 2));
@@ -52,15 +52,14 @@ fn each_group_holds_one_newest_edition() -> anyhow::Result<()> {
 
 #[test]
 fn a_key_read_twice_is_refused_and_a_pinned_edition_table_is_not_a_row_set() -> anyhow::Result<()> {
-    let rule = CurrentRule::of(contract("silver.onbid_item_bid_info")?, None)?;
+    let rule = CurrentRule::of(contract("silver.onbid_item_bid_info")?)?;
     assert!(!rule.editions);
     assert_eq!(found_and_allowed(&rule, "('k1'), ('k1')")?, (2, 1));
     assert_eq!(found_and_allowed(&rule, "('k1'), ('k2')")?, (2, 2));
     // The parcels are read by the edition the caller names, never as a row set's newest.
-    assert!(CurrentRule::of(
-        contract(crate::parcel_nearby_stage::PARCEL_SOURCE.as_str())?,
-        None
-    )
+    assert!(CurrentRule::of(contract(
+        crate::parcel_nearby_stage::PARCEL_SOURCE.as_str()
+    )?)
     .is_err());
     Ok(())
 }

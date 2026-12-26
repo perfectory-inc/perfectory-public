@@ -23,7 +23,7 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, StagedFile, Unkept,
+    AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, RowAccount, StagedFile, Unit, Unkept,
 };
 use foundation_publisher_core::{acceptance_gates, code_change};
 use lakehouse_domain::{
@@ -42,9 +42,9 @@ use crate::{
     release_compare_stage::{
         buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text,
         fold, release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance,
-        HistoryChange, PastYears, Stamp, HISTORY_GATE, PAST_YEARS_GATE,
+        HistoryChange, Stamp, HISTORY_GATE,
     },
-    row_account_count::{release_account, Replaces},
+    row_account_count::{release_account, rows_by_group, Replaces},
 };
 
 /// The summary keys a release compare's commit carries (`changelog.py`, `lakehouse_ingest.py`).
@@ -134,6 +134,9 @@ pub struct CompareTarget<'a> {
     pub bucket_prefix_length: u32,
     /// The buckets are listed from the release alone.
     pub release_buckets_only: bool,
+    /// The column a release holds one value of and speaks for alone (a price's year): only the
+    /// rows of `main` under that value are compared, and its editions follow one another there.
+    pub release_scope: Option<&'a str>,
     /// The geometry tolerance a changed key is judged by, if the lane declares one.
     pub geometry_tolerance: Option<&'a str>,
     /// Where the release copy, the spill and the staged files live: the SSD, not a slow disk.
@@ -153,6 +156,7 @@ impl<'a> CompareTarget<'a> {
             content: &contract.compare_content,
             bucket_prefix_length: contract.compare_bucket_prefix_length,
             release_buckets_only: contract.compare_release_buckets_only,
+            release_scope: contract.compare_release_scope.as_deref(),
             geometry_tolerance: contract.compare_geometry_tolerance.as_deref(),
             root: duckdb_root(contract)?,
         })
@@ -273,8 +277,8 @@ fn main_copy(
     release_relation(&copy)
 }
 
-/// The one edition the copy is, for a table ordered by one.
-fn release_edition(
+/// The one value the copy holds of `column`: its edition, or what it speaks for.
+fn one_value(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
     release: &str,
@@ -293,14 +297,11 @@ fn release_edition(
     }
 }
 
-/// Refuses a release `main` cannot take in order: an edition older than
-/// one `main` holds, or a `main` that holds a row loaded at or after this run's instant.
-fn refuse_out_of_order(
+/// Refuses a `main` that holds a row loaded at or after this run's instant.
+fn refuse_later_rows(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
     main: &str,
-    edition: Option<(&str, &str)>,
-    recorded: &BTreeSet<String>,
     run_at: DateTime<Utc>,
 ) -> anyhow::Result<()> {
     let table = contract.table_name;
@@ -316,9 +317,17 @@ fn refuse_out_of_order(
         later == 0,
         "{table} holds a row loaded at or after this run's instant {run_at}; its rows would not outrank it"
     );
-    let Some((column, edition)) = edition else {
-        return Ok(());
-    };
+    Ok(())
+}
+
+/// The editions of `main`'s rows and of `recorded` that are newer than `edition`.
+fn newer_editions(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    main: &str,
+    (column, edition): (&str, &str),
+    recorded: &BTreeSet<String>,
+) -> anyhow::Result<Vec<String>> {
     let newest: Option<String> = stage.connection().query_row(
         &format!(
             "SELECT max({}) FROM {main}",
@@ -327,16 +336,20 @@ fn refuse_out_of_order(
         [],
         |row| row.get(0),
     )?;
-    let newer: Vec<&String> = recorded
+    Ok(recorded
         .iter()
-        .chain(newest.as_ref())
+        .cloned()
+        .chain(newest)
         .filter(|held| held.as_str() > edition)
-        .collect();
-    ensure!(
-        newer.is_empty(),
-        "edition {edition} is older than the held editions {newer:?}; versions are appended in edition order"
-    );
-    Ok(())
+        .collect())
+}
+
+/// The rows of `relation` a release that holds `value` of `column` alone speaks for.
+fn within(relation: &str, column: &str, value: &str) -> String {
+    format!(
+        "(SELECT * FROM {relation} WHERE {column} = {})",
+        literal(value)
+    )
 }
 
 /// A staged file's name: the table, the release and the bucket, so a retry of the same release
@@ -345,20 +358,6 @@ fn staged_name(table: &str, identity: &str, bucket: usize) -> String {
     let short = table.rsplit('.').next().unwrap_or(table).replace('_', "-");
     let digest = format!("{:x}", Sha256::digest(identity.as_bytes()));
     format!("{short}-{}-b{bucket:04}", &digest[..16])
-}
-
-/// Each 법정동 code with its code in force, at the table's head.
-pub(super) async fn codes_in_force(catalog: &IcebergRestCatalog) -> anyhow::Result<String> {
-    let table = lakehouse_domain::SILVER_LEGAL_DONG_CODE_CURRENT.table_name;
-    let head = catalog
-        .load_current_snapshot_manifest_list(table)
-        .await
-        .with_context(|| format!("cannot resolve the {table} snapshot"))?
-        .with_context(|| format!("{table} has no snapshot"))?;
-    crate::duckdb_parquet_stage::table_at(
-        table.as_str(),
-        lakehouse_infrastructure::SnapshotPin::head(head.snapshot_id),
-    )
 }
 
 /// `N`, when the table is partitioned by `bucket(N, key)` alone, its key one column: a release's
@@ -482,13 +481,6 @@ pub async fn append_release(
         }
         None => None,
     };
-    let mut past_years =
-        acceptance_gates::judges(PAST_YEARS_GATE, table.as_str())?.then(PastYears::default);
-    let codes = match past_years {
-        Some(_) => Some(codes_in_force(catalog).await?),
-        None => None,
-    };
-
     let root = &target.root;
     let (stages, copies) = (root.join("stage"), root.join("release-copy"));
     remove_dead_stages(&stages)?;
@@ -550,7 +542,7 @@ pub async fn append_release(
         .context("the clock names no instant")?;
     let edition = rule
         .edition_column
-        .map(|column| release_edition(&stage, table_contract, &copied, column))
+        .map(|column| one_value(&stage, table_contract, &copied, column))
         .transpose()?;
     // Over every row `main` holds, not only its current ones: a removal marker loaded later than
     // this run would outrank the release's rows of its key.
@@ -561,14 +553,44 @@ pub async fn append_release(
         )?,
         None => main.clone(),
     };
-    refuse_out_of_order(
-        &stage,
-        table_contract,
-        &history,
-        rule.edition_column.zip(edition.as_deref()),
-        &recorded,
-        run_at,
-    )?;
+    refuse_later_rows(&stage, table_contract, &history, run_at)?;
+    // Of what the release speaks for, `main` may hold a newer edition: an earlier one that arrives
+    // after it changes nothing, and is recorded so it is not read again. A table whose releases
+    // speak for all of it is given them in order.
+    // shortcut: a newer edition that changed no row at all is not seen here, for its rows name the
+    // edition before it; when one appears, record each commit's scope beside its edition.
+    let scope = target
+        .release_scope
+        .map(|column| {
+            Ok::<_, anyhow::Error>((column, one_value(&stage, table_contract, &copied, column)?))
+        })
+        .transpose()?;
+    let (main, outranked) = match (&scope, rule.edition_column.zip(edition.as_deref())) {
+        (Some((column, value)), Some(own)) => (
+            within(&main, column, value),
+            newer_editions(
+                &stage,
+                table_contract,
+                &within(&history, column, value),
+                own,
+                &BTreeSet::new(),
+            )?,
+        ),
+        (Some((column, _)), None) => {
+            bail!("{table} orders the releases of one {column} by no edition")
+        }
+        (None, own) => {
+            if let Some(own) = own {
+                let newer = newer_editions(&stage, table_contract, &history, own, &recorded)?;
+                ensure!(
+                    newer.is_empty(),
+                    "edition {} is older than the held editions {newer:?}; versions are appended in edition order",
+                    own.1
+                );
+            }
+            (main, Vec::new())
+        }
+    };
     let stamp = Stamp {
         source_snapshot_id: release.identity,
         edition: edition.as_deref(),
@@ -581,7 +603,12 @@ pub async fn append_release(
         vec![copied.as_str(), main.as_str()]
     };
     let length = target.bucket_prefix_length;
-    let every = buckets(&stage, &rule, &sides, length)?;
+    let every = if outranked.is_empty() {
+        buckets(&stage, &rule, &sides, length)?
+    } else {
+        println!("silver-refresh {table}: {scope:?} is held in the newer edition {outranked:?}; no row of {} is appended", release.identity);
+        Vec::new()
+    };
     report.buckets = every.len();
     let (copied, folded) = fold(
         &stage,
@@ -618,15 +645,6 @@ pub async fn append_release(
         )?;
         if let Some(change) = &mut history_change {
             change.add_bucket(&stage, &rule)?;
-        }
-        if let Some(years) = &mut past_years {
-            years.add_bucket(
-                &stage,
-                table_contract,
-                &format!("(SELECT * FROM {copied} WHERE {in_bucket})"),
-                &main,
-                &in_bucket,
-            )?;
         }
         let tolerated = match &tolerance {
             Some(tolerance) => tolerate(
@@ -676,10 +694,6 @@ pub async fn append_release(
     }
     if let Some(change) = &history_change {
         change.check(table.as_str())?;
-    }
-    if let (Some(years), Some(codes)) = (&mut past_years, &codes) {
-        years.add_renumbered(&stage, table_contract, &copied, &main, codes)?;
-        years.check(table.as_str())?;
     }
     report.history = history_change;
     if let (Some(buckets), true) = (hash_buckets, gathered) {
@@ -744,7 +758,24 @@ pub async fn append_release(
     // ones another row of their key beat, and the current rows they stand in for: all of them, or
     // those of the buckets a release of some buckets covers.
     let committed_rows = rule.as_committed(&copied);
-    let account = if target.release_buckets_only {
+    let account = if !outranked.is_empty() {
+        let mut account = RowAccount::changing_of(Unit::Rows, table_contract);
+        let read = rows_by_group(stage.connection(), &copied, &account)?;
+        account
+            .read_all(&read)
+            .dropped_all(Reason::NEWER_EDITION_HELD, &read);
+        account
+    } else if scope.is_some() {
+        release_account(
+            stage.connection(),
+            table_contract,
+            &committed_rows,
+            Replaces::CurrentOf {
+                table: &main,
+                covered: "TRUE",
+            },
+        )?
+    } else if target.release_buckets_only {
         let covered = every
             .iter()
             .map(|bucket| format!("({})", bucket.predicate(rule.key[0], length)))
@@ -829,8 +860,15 @@ mod tests {
     use anyhow::Context as _;
     use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 
-    use super::{main_copy, release_copy, staged_name, Release, COPY_MARKER};
-    use crate::duckdb_parquet_stage::DuckDbParquetStage;
+    use super::{
+        main_copy, newer_editions, one_value, release_copy, staged_name, within, Release,
+        COPY_MARKER,
+    };
+    use crate::{
+        duckdb_parquet_stage::DuckDbParquetStage,
+        release_compare_stage::{compare_bucket, Bucket, BucketChanges, CompareRule, Stamp},
+        remote_lakehouse_job::silver_refresh::lane::Lane,
+    };
 
     #[test]
     fn a_staged_file_is_named_by_its_table_release_and_bucket_never_by_the_run() {
@@ -852,6 +890,101 @@ mod tests {
             name,
             staged_name("silver.land_use_plan", "vworldkr-land-use-plan:20991209", 7)
         );
+    }
+
+    /// A price release speaks for its own year: a lot it lacks leaves that year alone, and an earlier
+    /// edition is ordered only among those of its year, however late it arrives.
+    #[test]
+    fn a_release_is_compared_and_ordered_within_the_year_it_speaks_for() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let stage = DuckDbParquetStage::open(root.path())?;
+        let lane = Lane::named("land-individual-price").contract()?;
+        let scope = lane.compare_release_scope.as_deref().context("a year")?;
+        let contract = industrial_complex_lakehouse_contract_by_table_name(&lane.table)
+            .context("the price table")?;
+        let rule = CompareRule::of(contract, &lane.compare_content)?;
+        let table = |name: &str, rows: &str| -> anyhow::Result<()> {
+            let given = [
+                "pnu",
+                "base_year",
+                "base_month",
+                "price_per_m2",
+                "source_snapshot_id",
+                "ingested_at_utc",
+            ];
+            let columns = contract
+                .columns
+                .iter()
+                .map(|column| match column.name {
+                    "ingested_at_utc" => {
+                        "to_timestamp(ingested_at_utc) AS ingested_at_utc".to_owned()
+                    }
+                    name if given.contains(&name) => name.to_owned(),
+                    name => format!("CAST(NULL AS VARCHAR) AS {name}"),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            Ok(stage.connection().execute_batch(&format!(
+                "CREATE TABLE {name} AS SELECT {columns} FROM (VALUES {rows}) v({})",
+                given.join(", ")
+            ))?)
+        };
+        table(
+            "main_rows",
+            "('9999910100100010000', '2098', '1', '10', 'p:20981231', 1),
+             ('9999910100100020000', '2098', '1', '20', 'p:20981231', 1),
+             ('9999910100100010000', '2099', '1', '11', 'p:20990501', 2),
+             ('9999910100100020000', '2099', '1', '21', 'p:20990501', 2)",
+        )?;
+        table(
+            "release_rows",
+            "('9999910100100010000', '2099', '1', '11', 'p:20991101', 3),
+             ('9999910100100010000', '2099', '7', '12', 'p:20991101', 3)",
+        )?;
+        let year = one_value(&stage, contract, "release_rows", scope)?;
+        let main = within("main_rows", scope, &year);
+        let found = compare_bucket(
+            &stage,
+            contract,
+            &rule,
+            "release_rows",
+            &main,
+            &Bucket::All.predicate("pnu", 0),
+            Stamp {
+                source_snapshot_id: "p:20991101",
+                edition: Some("p:20991101"),
+                run_at: chrono::DateTime::from_timestamp(9, 0).context("an instant")?,
+            },
+        )?;
+        // July's price is new, the lot without a row this year goes from this year alone.
+        assert_eq!(
+            found,
+            BucketChanges {
+                changed_keys: 1,
+                removed_keys: 1,
+                fewer_row_keys: 0,
+            }
+        );
+        let years: i64 = stage.connection().query_row(
+            "SELECT count(DISTINCT base_year) FROM rc_changes",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(years, 1);
+        let newer = |year: &str, edition: &str| {
+            newer_editions(
+                &stage,
+                contract,
+                &within("main_rows", scope, year),
+                ("source_snapshot_id", edition),
+                &std::collections::BTreeSet::new(),
+            )
+        };
+        assert_eq!(newer("1990", "p:19901231")?, Vec::<String>::new());
+        assert_eq!(newer("2098", "p:20980531")?, ["p:20981231"]);
+        // A file of two years says for neither which lots it lacks.
+        assert!(one_value(&stage, contract, "main_rows", scope).is_err());
+        Ok(())
     }
 
     /// `main` is read once: a copy of the snapshot is made, a whole copy of the same snapshot is

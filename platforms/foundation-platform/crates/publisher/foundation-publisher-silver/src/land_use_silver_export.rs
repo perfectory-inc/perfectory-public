@@ -163,7 +163,7 @@ const ZONE_CODE_LANE: Lane = Lane {
     delimiter: None,
 };
 
-/// The D151 prefix also carries D150 shapefiles, whose past years are `land_past_official_price_lane`.
+/// The D151 prefix also carries D150 shapefiles. Their prices are the same years' D151 files'.
 const PRICE_LANE: Lane = Lane {
     env_prefix: "FOUNDATION_PLATFORM_LAND_INDIVIDUAL_PRICE",
     contract: &SILVER_LAND_INDIVIDUAL_PRICE,
@@ -553,10 +553,6 @@ pub async fn run_price() -> anyhow::Result<()> {
     run_lane(&PRICE_LANE).await
 }
 
-#[path = "land_past_official_price_lane.rs"]
-mod land_past_official_price_lane;
-pub use land_past_official_price_lane::run_land_past_official_price;
-use land_past_official_price_lane::{dbf_as_csv, LAND_PAST_OFFICIAL_PRICE_LANE};
 // The 부동산중개업 lanes live beside this file; they are lanes of this module.
 #[path = "real_estate_broker_lanes.rs"]
 mod real_estate_broker_lanes;
@@ -588,7 +584,6 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         "export-land-use-plan-silver-handoff" => &PLAN_LANE,
         "export-land-use-zone-code-silver-handoff" => &ZONE_CODE_LANE,
         "export-land-individual-price-silver-handoff" => &PRICE_LANE,
-        "export-land-past-official-price-silver-handoff" => &LAND_PAST_OFFICIAL_PRICE_LANE,
         "export-land-characteristic-silver-handoff" => &LAND_CHARACTERISTIC_LANE,
         "export-land-forest-silver-handoff" => &LAND_FOREST_LANE,
         "export-land-transfer-history-silver-handoff" => &LAND_TRANSFER_LANE,
@@ -780,9 +775,7 @@ fn convert(
     // every thread the engine has (W138).
     let stage = DuckDbParquetStage::open(&std::env::temp_dir())?;
     let member_utf8 = stage.directory().join("member.csv");
-    if dataset_name.ends_with(".dbf") {
-        dbf_as_csv(&mut archive, &dataset_name, lane, &member_utf8)?;
-    } else {
+    {
         let mut member = archive
             .by_index(member_index)
             .context("failed to open the selected ZIP member")?;
@@ -942,6 +935,13 @@ fn cell(position: usize) -> String {
     format!("c{position:03}")
 }
 
+/// Whether `column` is part of the key `contract` keeps versions of.
+fn keyed(contract: &LakehouseTableContract, column: &str) -> bool {
+    contract
+        .current_row_latest()
+        .is_some_and(|latest| latest.key.contains(&column))
+}
+
 fn trimmed(position: usize) -> String {
     format!("t{position:03}")
 }
@@ -1002,6 +1002,16 @@ fn mapping_select(
             continue;
         }
         trims.insert(position);
+        if column.name == "base_month" && keyed(lane.contract, column.name) {
+            // The provider's yearly files write January `01` and its monthly ones `1`: one key.
+            let month = format!("TRY_CAST({text} AS INTEGER)");
+            reasons.push(format!(
+                "CASE WHEN {text} = '' THEN 'blank_{name}' \
+                 WHEN NOT coalesce({month} BETWEEN 1 AND 12, false) THEN 'invalid_{name}' END"
+            ));
+            values.push(format!("CAST({month} AS VARCHAR) AS {name}"));
+            continue;
+        }
         if column.required {
             reasons.push(format!("CASE WHEN {text} = '' THEN 'blank_{name}' END"));
         }
@@ -1208,10 +1218,6 @@ pub mod transfer_csv_tests;
 pub mod right_csv_tests;
 
 #[cfg(test)]
-#[path = "land_past_official_price_dbf_tests.rs"]
-mod past_official_price_dbf_tests;
-
-#[cfg(test)]
 #[path = "land_ownership_csv_tests.rs"]
 pub mod ownership_csv_tests;
 
@@ -1231,7 +1237,6 @@ mod tests {
     #[test]
     fn lane_mappings_cover_their_contracts_exactly() {
         for lane in [
-            &LAND_PAST_OFFICIAL_PRICE_LANE,
             &REAL_ESTATE_BROKER_OFFICE_LANE,
             &REAL_ESTATE_BROKER_MEMBER_LANE,
             &LAND_OWNERSHIP_LANE,
@@ -1395,6 +1400,45 @@ mod tests {
         assert!(error.to_string().contains("layout"), "{error}");
 
         fs::remove_dir_all(&temp).expect("cleanup");
+    }
+
+    /// The provider writes January `01` in a yearly file and `1` in a monthly one: the price's key
+    /// holds one of them, and no month that is none.
+    #[test]
+    fn a_price_month_has_one_spelling() -> anyhow::Result<()> {
+        let config = ExportConfig {
+            input: InputSource::LocalPath("unread.zip".into()),
+            output: OutputSink::LocalPath("unwritten.parquet".into()),
+            summary_path: None,
+            source_snapshot_id: "vworldkr-land-individual-price:20991231".to_owned(),
+        };
+        let cells = (0..READ_WIDTH)
+            .map(|position| {
+                let value = match PRICE_LANE.csv_columns.get(position) {
+                    Some(Some("pnu")) => "'9999900000100010000'",
+                    Some(Some("base_month")) => "month",
+                    Some(_) => "'1'",
+                    None => "NULL",
+                };
+                format!("{value} AS {}", cell(position))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let records =
+            format!("(SELECT {cells} FROM (VALUES ('01'), ('1'), ('07'), ('13'), ('')) v(month))");
+        let mapped = mapping_select(&PRICE_LANE, &records, &config, "2099-01-01")?;
+        let root = tempfile::tempdir()?;
+        let stage = DuckDbParquetStage::open(root.path())?;
+        let found: String = stage.connection().query_row(
+            &format!(
+                "SELECT string_agg(coalesce({REASON}, base_month), ' ' ORDER BY {REASON}, base_month) \
+                 FROM ({mapped})"
+            ),
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(found, "blank_base_month invalid_base_month 1 1 7");
+        Ok(())
     }
 
     /// The mapping `SELECT` trims what Rust's `str::trim` trimmed (an ideographic space included)

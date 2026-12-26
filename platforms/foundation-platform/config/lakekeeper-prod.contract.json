@@ -88,14 +88,16 @@
     "protected_namespaces_reason": "W142b (coordinator 2026-12-16): every declared table of these namespaces carries Lakekeeper's table protection, set by the reconciler (upstream concepts 'Protection'): a drop through the catalog is refused until the protection is taken off on purpose. Gold holds what the product serves (each by-PNU bake pins a Gold snapshot, the declaration's pin grants); Silver is rebuilt from Bronze. No path of ours drops a declared table (a rebuild is a branch of the same table). To drop one on purpose: take its protection off, then drop without force, so the soft deletion still keeps it for the warehouse's expiry and undrop brings it back; force skips both.",
     "retired": [
       "gold.place_filter_attribute",
-      "gold.place_filter_attribute__current"
+      "gold.place_filter_attribute__current",
+      "silver.land_past_official_price",
+      "silver.land_past_official_price__current"
     ],
-    "retired_reason": "The tables the reconciler drops with their files (purgeRequested) in the deploy that stops declaring them, so a table no lane writes or reads leaves the catalog instead of failing the run as drift. Only a Gold table can be named, by its whole name: Bronze is the original, and Silver holds what was read from it. gold.place_filter_attribute was made for a list of places that was not built; nothing read it, and all it held is in gold.parcel_profile, gold.building_profile and gold.parcel_real_transaction. An entry stays until that deploy has run; a table that is gone is skipped.",
+    "retired_reason": "The tables the reconciler drops with their files (purgeRequested) in the deploy that stops declaring them, so a table no lane writes or reads leaves the catalog instead of failing the run as drift. A table is named by its whole name: a Gold one, or a Silver one that holds no row (Bronze is the original, and Silver holds what was read from it; one with rows is kept and fails the run as drift). gold.place_filter_attribute was made for a list of places that was not built; nothing read it, and all it held is in gold.parcel_profile, gold.building_profile and gold.parcel_real_transaction. silver.land_past_official_price was never filled: silver.land_individual_price holds every year. An entry stays until that deploy has run; a table that is gone is skipped.",
     "rebuild": {
       "silver.building_permit_demolition_loss": "2026-12-10-release-history",
       "silver.land_characteristic": "2026-12-10-release-history",
       "silver.land_forest_ledger": "2026-12-10-release-history",
-      "silver.land_individual_price": "2026-12-10-release-history",
+      "silver.land_individual_price": "2026-12-26-every-year",
       "silver.land_right_registration": "2026-12-10-release-history",
       "silver.land_transfer_history": "2026-12-10-release-history",
       "silver.land_use_plan": "2026-12-10-release-history",

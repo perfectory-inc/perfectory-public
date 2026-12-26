@@ -234,8 +234,6 @@ enum Command {
     ExportJusoRoadAddressSilverHandoff,
     #[command(name = "export-land-individual-price-silver-handoff")]
     ExportLandIndividualPriceSilverHandoff,
-    #[command(name = "export-land-past-official-price-silver-handoff")]
-    ExportLandPastOfficialPriceSilverHandoff,
     #[command(name = "export-land-characteristic-silver-handoff")]
     ExportLandCharacteristicSilverHandoff,
     #[command(name = "export-land-forest-silver-handoff")]
@@ -642,9 +640,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::ExportLandIndividualPriceSilverHandoff => {
             Box::pin(land_use_silver_export::run_price())
-        }
-        Command::ExportLandPastOfficialPriceSilverHandoff => {
-            Box::pin(land_use_silver_export::run_land_past_official_price())
         }
         Command::ImportProviderAcquisitionLanding => Box::pin(provider_acquisition_import::run()),
         Command::LoadIndustrialComplexCanonical => {

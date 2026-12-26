@@ -189,10 +189,12 @@ pub const SILVER_LAND_INDIVIDUAL_PRICE: LakehouseTableContract = LakehouseTableC
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
     current_row_predicate: None,
-    // A release appends only the rows of its changed keys and a removal marker per vanished
-    // key; a key's version is every row of its newest release.
+    // Every year's prices, each year as its own newest edition tells it: a release states one
+    // year and appends the rows of its changed keys and a removal marker per key of that year it
+    // no longer holds. A lot is priced again within the year when it is split (July 1st), so the
+    // month is in the key.
     row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-        key: &["pnu"],
+        key: &["pnu", "base_year", "base_month"],
         // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),

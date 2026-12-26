@@ -232,12 +232,7 @@ impl ObjectDataset {
         is_free(&lines)?;
         let source = read
             .bronze
-            .filter(|source| {
-                read.table.is_none()
-                    && read.lookup.is_none()
-                    && read.each.is_none()
-                    && is_plain(source)
-            })
+            .filter(|source| read.table.is_none() && read.lookup.is_none() && is_plain(source))
             .with_context(|| format!("{lines} is the lines of a Bronze source, by its slug"))?;
         ensure!(
             !read.columns.is_empty()

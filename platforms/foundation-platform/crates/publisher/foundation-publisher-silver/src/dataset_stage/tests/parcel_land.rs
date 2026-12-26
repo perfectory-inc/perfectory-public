@@ -74,16 +74,13 @@ CREATE OR REPLACE TABLE silver_land_individual_price (pnu VARCHAR, base_year VAR
   price_per_m2 VARCHAR, announced_date VARCHAR, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP,
   row_state VARCHAR);
 INSERT INTO silver_land_individual_price VALUES
+  ('{P1}', '2095', '1', '700', '2095-01-01', 's0', TIMESTAMP '2099-01-01', NULL),
+  ('{P1}', '2097', '1', '0', '2097-01-01', 's0', TIMESTAMP '2099-01-01', NULL),
   ('{P1}', '2098', '1', '1000', '2098-01-01', 's1', TIMESTAMP '2099-01-01', NULL),
   ('{P1}', ' 2099', '01', '900', ' ', 's1', TIMESTAMP '2099-01-01', NULL),
   ('{P1}', '2099', '13', '5000', 'x', 's1', TIMESTAMP '2099-01-01', NULL),
   ('{P1}', '2099', '12', '1.5', 'x', 's1', TIMESTAMP '2099-01-01', NULL),
   ('{P2}', '2099', '1', '5', ' ', 's1', TIMESTAMP '2099-01-01', NULL);
-CREATE OR REPLACE TABLE silver_land_past_official_price (pnu VARCHAR, base_year INTEGER,
-  price_per_m2_1_year_before BIGINT, price_per_m2_2_years_before BIGINT, price_per_m2_3_years_before BIGINT,
-  price_per_m2_4_years_before BIGINT, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR);
-INSERT INTO silver_land_past_official_price VALUES
-  ('{P1}', 2099, 1000, 0, NULL, 700, 's1', TIMESTAMP '2099-01-01', NULL);
 CREATE OR REPLACE TABLE silver_land_characteristic (pnu VARCHAR, land_category VARCHAR, area_m2 DOUBLE,
   land_use_situation VARCHAR, terrain_height VARCHAR, terrain_shape VARCHAR, road_contact VARCHAR,
   source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR);
@@ -197,8 +194,8 @@ fn every_section_is_folded_as_the_spark_job_folds_it() -> anyhow::Result<()> {
             {"zone_code": "UQA001", "zone_name": "adjacent", "inclusion_code": "3", "remark": "note"}
         ])
     );
-    // The newest valid price: month 13 is skipped; the price `1.5` is 1, as Spark's cast reads it. The past years are the
-    // past table's; the year it writes 0 for and the one it leaves empty are not told.
+    // The newest valid price: month 13 is skipped; the price `1.5` is 1, as Spark's cast reads it. A year the source
+    // writes 0 for is not told, nor one it has no row of.
     assert_eq!(
         p1["price_json"],
         json!({"price_per_m2": 1, "base_year": 2099, "base_month": 12, "announced_date": "x", "history": [
@@ -278,36 +275,38 @@ fn every_section_is_folded_as_the_spark_job_folds_it() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A release tells the four years before its own, so the year before those is an earlier release's: the newest release
-/// that tells a year wins, and a parcel renumbered by a code change keeps the years told under its old number.
+/// Each year is told by its own newest edition, whenever that arrived: a year keeps its later price of two, a year's
+/// newer edition alone moves it, and a parcel renumbered by a code change keeps the years told under its old number.
 #[test]
 fn a_parcel_keeps_its_price_of_every_year() -> anyhow::Result<()> {
-    const THIS_YEAR: &str = "INSERT INTO silver_land_individual_price VALUES \
-        ('9999910300100010000', '2099', '1', '90', NULL, 's2', TIMESTAMP '2099-02-01', NULL);";
-    const PAST: &str = "\
-        ('9999910200100010000', 2098, 70, 60, 50, 40, 's1', TIMESTAMP '2099-01-01', NULL), \
-        ('9999910200100010000', 2098, 70, 60, 50, 40, 's2', TIMESTAMP '2099-02-01', 'removed'), \
-        ('9999910300100010000', 2099, 80, 71, 0, 50, 's2', TIMESTAMP '2099-02-01', NULL), \
-        ('9999910100100040000', 2099, 9, 9, 9, 9, 's2', TIMESTAMP '2099-02-01', NULL)";
-    let insert = |rows: &str| format!("INSERT INTO silver_land_past_official_price VALUES {rows};");
-    let before = format!("{THIS_YEAR}{}", insert(PAST));
+    let insert = |rows: &str| format!("INSERT INTO silver_land_individual_price VALUES {rows};");
+    let before = insert(
+        "('9999910200100010000', '1990', '1', '40', NULL, 's2', TIMESTAMP '2099-02-02', NULL), \
+         ('9999910200100010000', '2097', '1', '60', NULL, 's1', TIMESTAMP '2099-01-01', NULL), \
+         ('9999910200100010000', '2097', '1', '61', NULL, 's2', TIMESTAMP '2099-02-01', NULL), \
+         ('9999910200100010000', '2097', '7', '65', NULL, 's2', TIMESTAMP '2099-02-01', NULL), \
+         ('9999910200100010000', '2098', '1', '70', NULL, 's1', TIMESTAMP '2099-01-01', NULL), \
+         ('9999910200100010000', '2098', '1', '70', NULL, 's2', TIMESTAMP '2099-02-01', 'removed'), \
+         ('9999910300100010000', '2099', '1', '90', NULL, 's2', TIMESTAMP '2099-02-01', NULL)",
+    );
     let connection = Connection::open_in_memory()?;
     load(&connection, &before)?;
     let rows = build_all(&connection)?;
     assert_eq!(
         rows[P3]["price_json"]["history"],
         json!([
-            {"base_year": 2099, "price_per_m2": 90}, {"base_year": 2098, "price_per_m2": 80},
-            {"base_year": 2097, "price_per_m2": 71}, {"base_year": 2096, "price_per_m2": 60},
-            {"base_year": 2095, "price_per_m2": 50}, {"base_year": 2094, "price_per_m2": 40}
+            {"base_year": 2099, "price_per_m2": 90}, {"base_year": 2097, "price_per_m2": 65},
+            {"base_year": 1990, "price_per_m2": 40}
         ])
     );
-    // Past years alone show no price: this year's is the document's own.
-    assert_eq!(rows[P4]["price_json"], Value::Null);
 
     // A new release names the parcels it prices, and no other.
-    let next = "('9999910300100010000', 2100, 90, 80, 71, 0, 's3', TIMESTAMP '2099-03-01', NULL)";
-    let after = format!("{before}{}", insert(next));
+    let after = format!(
+        "{before}{}",
+        insert(
+            "('9999910300100010000', '2100', '1', '95', NULL, 's3', TIMESTAMP '2099-03-01', NULL)"
+        )
+    );
     assert_eq!(moved_parcels(&before, &before)?, Vec::<String>::new());
     assert_eq!(moved_parcels(&before, &after)?, [P3]);
     Ok(())

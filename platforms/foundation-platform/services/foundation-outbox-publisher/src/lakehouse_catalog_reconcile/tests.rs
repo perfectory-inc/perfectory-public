@@ -463,25 +463,34 @@ fn a_retired_table_that_is_still_declared_is_refused() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Only a Gold table, and only by its name.
+/// Only by its name: a Gold table, or a Silver table no lane ever filled.
 #[test]
-fn a_table_is_retired_by_its_name_and_never_from_bronze_or_silver() -> anyhow::Result<()> {
+fn a_table_is_retired_by_its_name_and_never_from_bronze_or_a_filled_silver() -> anyhow::Result<()> {
     let mut declared = declaration(&[TABLE.as_str()], json!({LANE: {"write": [TABLE]}}))?;
     declared.retired.push("gold.no_longer_declared".to_owned());
-    assert!(retires(&declared, "gold.no_longer_declared"));
+    assert!(retires(&declared, "gold.no_longer_declared", Some(7)));
     for unnamed in [
         "gold.another",
         "gold.no_longer_declared__current",
         TABLE.as_str(),
     ] {
-        assert!(!retires(&declared, unnamed), "{unnamed} is not named");
+        assert!(
+            !retires(&declared, unnamed, Some(0)),
+            "{unnamed} is not named"
+        );
     }
-    for original in ["bronze.kept", "silver.kept"] {
-        let mut listed = declaration(&[TABLE.as_str()], json!({LANE: {"write": [TABLE]}}))?;
-        listed.retired.push(original.to_owned());
-        assert!(validate(&listed).is_err(), "{original} is refused");
-        assert!(!retires(&listed, original), "{original} is kept");
+    declared.retired.push("silver.never_filled".to_owned());
+    validate(&declared)?;
+    assert!(retires(&declared, "silver.never_filled", Some(0)));
+    for rows in [Some(1), None] {
+        assert!(
+            !retires(&declared, "silver.never_filled", rows),
+            "{rows:?}: kept"
+        );
     }
+    declared.retired.push("bronze.kept".to_owned());
+    assert!(validate(&declared).is_err());
+    assert!(!retires(&declared, "bronze.kept", Some(0)));
     Ok(())
 }
 

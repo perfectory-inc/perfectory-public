@@ -277,33 +277,6 @@
       }
     },
     {
-      "id": "silver_past_years_agree",
-      "name": "A new vintage tells the past years as the last one did",
-      "type": "custom",
-      "engine": "foundation",
-      "dimension": "accuracy",
-      "severity": "error",
-      "description": "The share of the parcel-years a release and the table's current rows both price whose two prices differ, a parcel of a renumbered 법정동 found by its number in force. The publisher's compare append counts it over the whole table and refuses the release before its one commit.",
-      "businessImpact": "The provider names its price columns by number alone. A vintage whose columns moved by a year would show every parcel the price of another year.",
-      "implementation": {
-        "evaluatedBy": [
-          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/release_compare_stage/past_years.rs"
-        ],
-        "tables": [
-          "silver.land_past_official_price"
-        ],
-        "keyedBy": "table",
-        "thresholds": {
-          "silver.land_past_official_price": {
-            "measure": "the share of the parcel-years priced on both sides whose prices differ",
-            "mustBeLessOrEqualTo": 0.001,
-            "unit": "share",
-            "reason": "Measured 2026-12-25 over every 시도 whose parcel numbers did not change between the 2026-02 and 2026-11 vintages: 86,353,399 shared parcel-years and not one price differed; read one column off, 1 to 7 % of them agreed. The 시도 renumbered between them, matched by the number in force: 17,224,403 shared and not one differed. The bound leaves room for the prices a 시군구 corrects."
-          }
-        }
-      }
-    },
-    {
       "id": "served_section_coverage",
       "name": "A served section keeps its regions",
       "type": "custom",

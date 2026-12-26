@@ -420,9 +420,16 @@ fn vintage_release(
             .collect::<BTreeSet<_>>()),
         // A harvest still under a 시도 code the list ended is complete when the
         // recorded 시도 pairs carry its codes onto exactly the day's 시도.
-        (_, Some(sido)) => sido
-            .carried(&held, vintage)
-            .is_some_and(|carried| carried == sido.on(vintage)),
+        (_, Some(sido)) => {
+            sido.carried(&held, vintage)
+                .is_some_and(|carried| carried == sido.on(vintage))
+                || filed_under(&by_region).is_some_and(|day| {
+                    sido.on(&day)
+                        .iter()
+                        .map(String::as_str)
+                        .eq(held.iter().copied())
+                })
+        }
         (_, None) => held.len() == 1,
     };
     if !complete {
@@ -442,6 +449,18 @@ fn vintage_release(
         skipped_incomplete: Vec::new(),
         superseded,
     }))
+}
+
+/// The last day the provider updated an object of a vintage, when it gave every one a day: the prices
+/// of 1990 are filed under the 시도 of the day they were put up. A vintage then covers exactly that
+/// day's 시도; a merger's pairs are not followed, for they would hide a 시도 the vintage lacks.
+fn filed_under(by_region: &BTreeMap<&str, Vec<&LedgerObject>>) -> Option<String> {
+    let days: Option<Vec<NaiveDate>> = by_region
+        .values()
+        .flatten()
+        .map(|object| object.provider_updated_at)
+        .collect();
+    Some(days?.into_iter().max()?.format("%Y%m%d").to_string())
 }
 
 /// The 시도 of the official 법정동 code list, each with the days it began and ended, from the
@@ -786,12 +805,15 @@ fn rows_at(
 }
 
 /// Whether the table already holds the release: every object of it recorded, or an object of a
-/// newer vintage recorded (never reverted to an older release).
+/// newer vintage recorded (never reverted to an older release). `apart` when a release speaks for one
+/// value of a column (`LaneContract::compare_release_scope`): which one is in its rows, so a newer
+/// vintage says nothing of it here and the load orders the two.
 pub(in crate::remote_lakehouse_job) fn decide(
     release: &LandRelease,
     candidates: &[Candidate],
     ingested: &BTreeSet<String>,
     rebuild: Option<&str>,
+    apart: bool,
 ) -> Decision {
     if release
         .objects
@@ -801,10 +823,12 @@ pub(in crate::remote_lakehouse_job) fn decide(
         return Decision::Unchanged("already_loaded");
     }
     // A newer release loaded under any code version orders the table's editions.
-    if candidates.iter().any(|candidate| {
-        candidate.vintage > release.vintage
-            && super::loaded(ingested, &candidate.object.object_key, None)
-    }) {
+    if !apart
+        && candidates.iter().any(|candidate| {
+            candidate.vintage > release.vintage
+                && super::loaded(ingested, &candidate.object.object_key, None)
+        })
+    {
         return Decision::Unchanged("newer_release_loaded");
     }
     Decision::ExportAndLoad
