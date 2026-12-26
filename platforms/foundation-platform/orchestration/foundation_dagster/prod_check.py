@@ -1415,7 +1415,7 @@ def gongzzang_members(flow, platform, context):
     access = held(platform["gongzzang_app"]["load_access_secret"], "the site's Access service token")
     site = urllib.parse.urlsplit(json.loads(sign_in_app(flow, platform, context))["redirect_uri"])
     load = platform["identity"]["synthetic_members"]["load"]
-    names = [f"{load['username_prefix']}{number + 1}" for number in range(load["count"])]
+    names = [f"{load['username_prefix']}{number + 1}" for number in range(flow["members"])]
     return json.dumps({"site": f"{site.scheme}://{site.netloc}", "members": names, "password": password,
                        "access": {"client_id": access["client_id"], "client_secret": access["client_secret"]}})
 
@@ -1475,7 +1475,7 @@ def load_test(args, context):
         environment["IDENTITY_LOAD"] = identity_clients(platform, context)
     if load["scenarios"][name]["flow"] == "login_page":
         environment["SIGN_IN_APP"] = sign_in_app(flow, platform, context)
-    if load["scenarios"][name]["flow"] == "gongzzang_member":
+    if "members" in flow:
         environment["GONGZZANG_LOAD"] = gongzzang_members(flow, platform, context)
     with tempfile.TemporaryDirectory() as directory:
         summary = pathlib.Path(directory) / "summary.json"

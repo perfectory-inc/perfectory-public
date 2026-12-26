@@ -75,6 +75,9 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         via_nat = "$parse($states.input.args).scenario in ${jsonencode(local.load_via_nat)}"
         self.assertIn(f'Subnets        = "{{% {via_nat} ? ${{jsonencode(local.egress_subnets)}} : ${{jsonencode([for subnet in data.aws_subnet.public : subnet.id])}} %}}"', definition)
         self.assertIn(f"AssignPublicIp = \"{{% {via_nat} ? 'DISABLED' : 'ENABLED' %}}\"", definition)
+        # At the scenario's own size, or the check's.
+        for size in ("cpu", "memory"):
+            self.assertRegex(definition, rf'{size.title()}\s+= "{{% \$string\(\$lookup\(\$\{{jsonencode\(local.load_sizes\)\}}, \$parse\(\$states.input.args\).scenario\).{size}\) %}}"')
         scenarios = json.loads((STACK.parents[1] / "config" / "load-test.contract.json").read_text(encoding="utf-8"))["scenarios"]
         self.assertEqual([name for name, scenario in scenarios.items() if scenario.get("egress", "public") != "public"],
                          ["identity_steps", "login_page_steps"])
