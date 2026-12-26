@@ -6,6 +6,7 @@
   "usage": "용도",
   "share": "지분 물건",
   "appraisalDocument": "감정평가서",
+  "seeAnnouncement": "온비드 공고에서 확인하세요",
   "fields": {
     "round": {
       "cltr_mng_no": "물건관리번호",

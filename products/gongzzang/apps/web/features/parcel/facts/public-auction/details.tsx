@@ -310,6 +310,15 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
   const { item, announcement } = round;
   const appraisals = item?.detail?.apsl_evl_clg_list ?? [];
   const area = (m2: number | null | undefined) => (m2 ? formatAreaM2(m2) : UNSAID);
+  const number = announcement?.pbanc_mng_no ?? round.onbid_pbanc_no;
+  // A paper without its file is one we do not open: its name, and the announcement that has it.
+  const paperOf = (
+    name: string,
+    { sha256, media_format }: { sha256?: string | null; media_format?: string | null },
+  ): SaleDetails["papers"][number] =>
+    sha256
+      ? { name, href: onbidMediaSrc({ sha256, media_format: media_format ?? "pdf" }) }
+      : { name, note: [t("seeAnnouncement"), number].filter(Boolean).join(" · ") };
   const usage = round.usg_scls_ctgr_name ?? round.usg_mcls_ctgr_name ?? round.usg_lcls_ctgr_name;
   return {
     address: item?.detail?.zadr_nm ?? null,
@@ -335,28 +344,22 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
           name: paper.title ?? t("appraisalDocument"),
           href: onbidMediaSrc(paper),
         })),
-      ...appraisals.flatMap(({ sha256, media_format, apsl_evl_org_nm }) =>
-        sha256
-          ? [
-              {
-                name: [t("appraisalDocument"), apsl_evl_org_nm].filter(Boolean).join(" · "),
-                href: onbidMediaSrc({ sha256, media_format: media_format ?? "pdf" }),
-              },
-            ]
-          : [],
+      ...appraisals
+        // Many appraisals come as an amount and a firm alone: Onbid has no file of them either.
+        .filter(({ media_format }) => media_format)
+        .map((paper) =>
+          paperOf(
+            [t("appraisalDocument"), paper.apsl_evl_org_nm].filter(Boolean).join(" · "),
+            paper,
+          ),
+        ),
+      ...(announcement?.atch_file_list ?? []).map((paper) =>
+        paperOf(paper.btbd_atch_file_nm ?? t("sections.attachments"), paper),
       ),
-      ...(announcement?.atch_file_list ?? []).flatMap(
-        ({ sha256, media_format, btbd_atch_file_nm }) =>
-          sha256
-            ? [
-                {
-                  name: btbd_atch_file_nm ?? t("sections.attachments"),
-                  href: onbidMediaSrc({ sha256, media_format: media_format ?? "pdf" }),
-                },
-              ]
-            : [],
-      ),
-    ].filter((paper, order, all) => all.findIndex(({ href }) => href === paper.href) === order),
+    ].filter(
+      (paper, order, all) =>
+        all.findIndex((one) => (one.href ?? one.name) === (paper.href ?? paper.name)) === order,
+    ),
   };
 }
 
