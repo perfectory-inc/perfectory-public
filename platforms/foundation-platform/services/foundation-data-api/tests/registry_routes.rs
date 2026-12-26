@@ -459,14 +459,12 @@ async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
            AS t(complex_id, code, partial, drawn);",
     )?;
     let before = router(AppState::open(&settings_of(&dir, None))?);
-    let (status, _, none_yet) = get(&before, "/v1/deals?kind=land&complex_ids=c1").await?;
+    let (status, ..) = get(&before, "/v1/deals?kind=land&complex_ids=c1").await?;
     assert_eq!(
         status,
-        StatusCode::OK,
-        "before the deals' lane has run once"
+        StatusCode::SERVICE_UNAVAILABLE,
+        "no files yet is not no deals"
     );
-    assert_eq!(none_yet["regions"].as_array().map(Vec::len), Some(1));
-    assert_eq!(none_yet["years"], serde_json::json!([]));
 
     write_deals(
         dir.path(),
