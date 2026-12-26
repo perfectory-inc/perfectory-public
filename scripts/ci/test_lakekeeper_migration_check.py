@@ -67,6 +67,16 @@ class TheReconcilersStep(unittest.TestCase):
                 self.assertEqual(len(judge(head, {TABLE: "2099-01-01"}, {TABLE: "2099-01-02"})), 1)
                 self.assertEqual(len(judge(head, {}, {TABLE: "2099-01-01"})), 1)
 
+    def test_a_declared_rename_passes_with_the_layout_that_reads_the_column(self):
+        named = {TABLE: {"key": "address"}}
+        for table in (TABLE, f"{TABLE}__current"):
+            base = {table: {**BASE[TABLE], "sort_order": ["key"]}}
+            head = {table: {**contract(("address", True), ("price", False))[TABLE], "sort_order": ["address"]}}
+            self.assertEqual(check.refusals(base, head, {}, {}, {table}, set(), renamed=named), [])
+            self.assertTrue(check.refusals(base, head, {}, {}, {table}, set()))
+            # Renamed by an earlier deploy, the entry still there: nothing to judge.
+            self.assertEqual(check.refusals(head, head, {}, {}, {table}, set(), renamed=named), [])
+
     def test_an_optional_column_is_removed_when_nothing_reads_it_and_no_layout_holds_it(self):
         # 2026-12-18 addendum 6: Iceberg's deleteColumn (the real transaction Gold's 본번 group column).
         nothing, still = (lambda column: []), (lambda column: ["reader.rs"])

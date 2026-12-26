@@ -314,6 +314,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
                 work_store: None,
                 unkept: &[],
                 rebuild: rebuild.as_deref(),
+                changes: false,
             },
         )
         .await?;

@@ -87,7 +87,7 @@ fn loaded(dongs: &str, moves: &str) -> anyhow::Result<Connection> {
         ),
         (
             "silver.juso_road_address",
-            "SELECT pnu, road_name, '99999' AS sigungu_code, 'b' || number AS building_management_no, \
+            "SELECT pnu, road_name, '99999' AS sigungu_code, 'b' || number AS road_address_management_no, \
                number AS building_main_no, 0 AS building_sub_no, false AS underground, \
                's' AS source_snapshot_id, TIMESTAMP '2099-01-01' AS ingested_at_utc \
              FROM (VALUES ('9999910100100010000', '가나대로', 12), ('9999910100100020000', '가나대로', 13), \
