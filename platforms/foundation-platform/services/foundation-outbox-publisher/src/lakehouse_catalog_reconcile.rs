@@ -109,6 +109,9 @@ struct Declaration {
     /// {table: id} of the declared rebuilds: a table not made under its id is made again.
     #[serde(default)]
     rebuild: BTreeMap<String, String>,
+    /// {table: {old name: new name}} of the columns the reconciler renames, in the table's current table too.
+    #[serde(default)]
+    renamed: BTreeMap<String, BTreeMap<String, String>>,
     /// The namespaces whose declared tables Lakekeeper protects from a drop.
     #[serde(default)]
     protected_namespaces: Vec<String>,
@@ -118,6 +121,12 @@ struct Declaration {
 }
 
 impl Declaration {
+    /// The columns `table`, or the table whose current table it is, gives another name.
+    fn renames(&self, table: &str) -> Option<&BTreeMap<String, String>> {
+        self.renamed
+            .get(table.strip_suffix("__current").unwrap_or(table))
+    }
+
     /// Whether `table` (`<namespace>.<name>`) is in a protected namespace.
     fn protects(&self, table: &str) -> bool {
         table.split_once('.').is_some_and(|(namespace, _)| {
@@ -398,6 +407,12 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
             "a rebuild of {table}, which is not a declared table"
         );
     }
+    for table in declaration.renamed.keys() {
+        ensure!(
+            declaration.tables.contains(table),
+            "a renamed column of {table}, which is not a declared table"
+        );
+    }
     for table in &declaration.retired {
         ensure!(
             !declaration.tables.contains(table),
@@ -563,6 +578,39 @@ fn made_optional(live: &NestedField, wanted: &NestedField, identifiers: &[i32]) 
         && live.name == wanted.name
         && live.field_type == wanted.field_type
         && !identifiers.contains(&live.id)
+}
+
+/// `live` with its columns under the names `renames` gives them, and the new names: Iceberg's `renameColumn`, which
+/// keeps the field id and with it every partition and sort field that reads the column. A column already renamed, or
+/// whose new name another column holds, is left as it is.
+fn renamed_schema(
+    live: &Schema,
+    renames: Option<&BTreeMap<String, String>>,
+) -> anyhow::Result<(Schema, Vec<String>)> {
+    let mut names = Vec::new();
+    let fields: Vec<NestedFieldRef> = live
+        .as_struct()
+        .fields()
+        .iter()
+        .map(|field| {
+            let to = renames
+                .and_then(|renames| renames.get(&field.name))
+                .filter(|to| live.as_struct().field_by_name(to).is_none());
+            let Some(to) = to else {
+                return field.clone();
+            };
+            names.push(to.clone());
+            Arc::new(NestedField {
+                name: to.clone(),
+                ..(**field).clone()
+            })
+        })
+        .collect();
+    let schema = Schema::builder()
+        .with_fields(fields)
+        .with_identifier_field_ids(live.identifier_field_ids())
+        .build()?;
+    Ok((schema, names))
 }
 
 /// The schema the reconciler gives a live table to bring it to its contract (the
@@ -1148,12 +1196,14 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                         .flat_map(|order| order.fields.iter().map(|field| field.source_id)),
                 )
                 .collect();
-            if let Some((evolved, evolution)) = evolved_schema(
+            let (named, renamed) = renamed_schema(
                 loaded.metadata().current_schema(),
-                &schema,
-                loaded.metadata().last_column_id(),
-                &pinned,
-            )? {
+                declaration.renames(&table),
+            )?;
+            let evolved =
+                evolved_schema(&named, &schema, loaded.metadata().last_column_id(), &pinned)?
+                    .or_else(|| (!renamed.is_empty()).then(|| (named, Evolution::default())));
+            if let Some((evolved, evolution)) = evolved {
                 commit_schema(&rest, &loaded, evolved)
                     .await
                     .with_context(|| {
@@ -1162,7 +1212,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 loaded = catalog.load_table(loaded.identifier()).await?;
                 println!(
                     "{}",
-                    json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional, "removed": evolution.removed})
+                    json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional, "removed": evolution.removed, "renamed": renamed})
                 );
             }
             // Every table, its current table too: a pinned read sees a schema only from a snapshot.
