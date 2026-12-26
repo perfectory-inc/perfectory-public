@@ -313,6 +313,8 @@ looked() { compose logs member-api | grep "message\":\"members' passwords held a
 soon looked
 if compose logs member-api | grep "set past the member service"; then exit 1; fi
 # Both sides of the flow's visit are told of it a day before: the member service looks as it starts, and every five minutes.
+due() { old_members -d foundation <<<"SELECT count(*) FROM member.conversation_visit WHERE state = 'agreed' AND starts_at <= now() + interval '24 hours'" | grep -x 1; }
+soon due
 compose restart member-api
 reminded() { old_members -d foundation <<<"SELECT count(*) FROM member.notification WHERE kind = 'visit_in_a_day'" | grep -x 2; }
 soon reminded
