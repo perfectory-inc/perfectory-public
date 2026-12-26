@@ -299,8 +299,10 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         .with_context(|| format!("failed to create {}", work.display()))?;
     plan_in(&work).await?;
     let plan: Value = serde_json::from_slice(&std::fs::read(work.join("plan.json"))?)?;
+    // Every input ends recorded under the run's code version: before this run, or by its commit.
+    let summary = code_change::settled(json!({}), code_change::rebuild()?.as_deref());
     if plan["owed"] != Value::Bool(true) {
-        foundation_publisher_core::pipes::outcome("unchanged", None);
+        foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
         return Ok(());
     }
     let authority = plan["sigungu_authority"]
@@ -325,7 +327,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let changed = load_from(&work, &export, true).await?;
     foundation_publisher_core::pipes::outcome(
         if changed == 0 { "unchanged" } else { "changed" },
-        None,
+        Some(&summary),
     );
     Ok(())
 }

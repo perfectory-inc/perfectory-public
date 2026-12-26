@@ -66,7 +66,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     if todo.is_empty() {
         finish(
             "unchanged",
-            &json!({"reason": "already_loaded", "zips": zips.len()}),
+            &code_change::settled(
+                json!({"reason": "already_loaded", "zips": zips.len()}),
+                derivation.as_deref(),
+            ),
         );
         return Ok(());
     }
