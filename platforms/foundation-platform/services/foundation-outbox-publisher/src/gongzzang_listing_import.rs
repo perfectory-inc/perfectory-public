@@ -15,6 +15,9 @@
 //! received, at the customers' listing photo key of its bytes (the naming contract's form the declaration names,
 //! private, never the edge-served store), and the listing names the stored key in its place. A photo the old site
 //! no longer serves, or that is no image a screen reads, is left out and counted.
+//!
+//! A rehearsal ([`REHEARSAL_ENV`], the lane's `rehearsal` job) writes and reads back each listing the same way and takes
+//! each write back, so it leaves no row and no photo.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -42,6 +45,9 @@ use collect::media_store::put_once;
 
 const IMPORT: &str = include_str!("../../../config/gongzzang-listing-import.contract.json");
 const NAMING: &str = include_str!("../../../config/naming.contract.json");
+/// Set by the lane's `rehearsal` job (`rehearsal_lane.py`), which reads the counts in this work directory.
+const REHEARSAL_ENV: &str = "FOUNDATION_PLATFORM_GONGZZANG_LISTING_IMPORT_REHEARSAL";
+const WORK_ENV: &str = "FOUNDATION_PLATFORM_GONGZZANG_LISTING_IMPORT_OUTPUT_DIR";
 
 /// What the import reads of its declaration.
 #[derive(Debug, Deserialize)]
@@ -129,11 +135,12 @@ fn photo_key(form: &str, hash: &Sha256Hex, format: MediaFormat) -> anyhow::Resul
     .context("the photo key is not a valid object key")
 }
 
-/// Stores `bytes` once, as received, at its key in `form`; `None` when over the cap or no image a screen reads.
+/// Stores `bytes` once, as received, at its key in `form`; `None` when over the cap or no image a screen reads. Without
+/// a `storage` it names the key alone.
 async fn store_photo(
     bytes: &[u8],
     form: &str,
-    storage: &dyn ObjectStorageService,
+    storage: Option<&dyn ObjectStorageService>,
     max_file_bytes: u64,
 ) -> anyhow::Result<Option<String>> {
     let Some(format) = MediaFormat::sniff(bytes).filter(|f| f.is_image() && f.is_served()) else {
@@ -144,7 +151,9 @@ async fn store_photo(
     }
     let hash = Sha256Hex::of(bytes);
     let key = photo_key(form, &hash, format)?;
-    put_once(storage, &key, bytes.to_vec(), format, &hash).await?;
+    if let Some(storage) = storage {
+        put_once(storage, &key, bytes.to_vec(), format, &hash).await?;
+    }
     Ok(Some(key.as_str().to_owned()))
 }
 
@@ -154,7 +163,7 @@ async fn carry_photos(
     http: &reqwest::Client,
     photos: &Photos,
     form: &str,
-    storage: &dyn ObjectStorageService,
+    storage: Option<&dyn ObjectStorageService>,
     listing: &mut Fields,
     missing: &mut u64,
 ) -> anyhow::Result<()> {
@@ -477,6 +486,79 @@ fn listed(old: &Old, fields: Fields, before: Option<&Listing>, contract: &Contra
     }
 }
 
+/// What a run did with an old listing.
+#[derive(Debug, PartialEq, Eq)]
+enum Carried {
+    /// Someone here has written it since it came: it is theirs.
+    Held,
+    Unchanged,
+    /// A rehearsal's write of a listing that did not change.
+    Tried,
+    Written,
+}
+
+/// Writes `old` as its next version where it differs and reads it back as the listing service does: what was done, and
+/// the fields served otherwise than written. A rehearsal takes the write back, each listing's in its own short
+/// transaction; with `try_same` it writes one that did not change, too.
+async fn carry(
+    pool: &sqlx::PgPool,
+    contract: &Contract,
+    old: &Old,
+    rehearsal: bool,
+    try_same: bool,
+) -> anyhow::Result<(Carried, Vec<String>)> {
+    let id = old.listing_id;
+    let mut tx = pool.begin().await?;
+    let before = load_to_write(&mut tx, id).await?;
+    // Asked again now that no one else writes it: someone may have while its photos were carried.
+    if written_here(&mut *tx, id).await? {
+        return Ok((Carried::Held, Vec::new()));
+    }
+    let fields = as_written(old.fields.clone(), before.as_ref()).await;
+    let same = before.as_ref().is_some_and(|before| {
+        before.standing == fields
+            && before.published_at == Some(old.published_at)
+            && before.updated_at == old.updated_at
+    });
+    let done = match (same, rehearsal && try_same) {
+        (false, _) => Carried::Written,
+        (true, true) => Carried::Tried,
+        (true, false) => Carried::Unchanged,
+    };
+    if done != Carried::Unchanged {
+        let violations = contract.violations(&fields);
+        ensure!(
+            violations.is_empty(),
+            "listing {id} breaks the contract: {violations:?}"
+        );
+        let now = listed(old, fields.clone(), before.as_ref(), contract);
+        let write = Write {
+            action: "import",
+            actor: None,
+            member: None,
+            written_as: "system",
+            reason: None,
+            beside: None,
+        };
+        commit_in(&mut tx, contract, before.as_ref(), &now, None, &write)
+            .await
+            .with_context(|| format!("listing {id}"))?;
+    }
+    let served = if rehearsal {
+        let served = load(&mut tx, id).await?;
+        tx.rollback().await?;
+        served
+    } else {
+        tx.commit().await?;
+        load(&mut *pool.acquire().await?, id).await?
+    };
+    let served = served
+        .filter(|served| served.state.publication == Publication::Published)
+        .with_context(|| format!("listing {id} is not out after its write"))?
+        .standing;
+    Ok((done, differences(&served, &fields)))
+}
+
 async fn get(http: &reqwest::Client, url: &str) -> anyhow::Result<Value> {
     http.get(url)
         .send()
@@ -492,7 +574,7 @@ async fn get(http: &reqwest::Client, url: &str) -> anyhow::Result<Value> {
 ///
 /// # Errors
 /// Refuses a declaration or contract that does not read, a failed request, a listing the contract
-/// refuses, a failed write, and a listing served otherwise than it was written.
+/// refuses, a failed write, a listing served otherwise than it was written, and a rehearsal that wrote none.
 pub async fn run() -> anyhow::Result<()> {
     let import = Import::declared()?;
     let contract = Contract::load()?;
@@ -504,9 +586,16 @@ pub async fn run() -> anyhow::Result<()> {
         .timeout(Duration::from_secs(import.request_timeout_seconds))
         .build()
         .context("failed to build the listing import's HTTP client")?;
-    let storage = live_write_bronze_object_storage_from_env()
-        .await
-        .context("failed to configure the photo store for the listing import")?;
+    let rehearsal = settings::one_switch(REHEARSAL_ENV)?.unwrap_or(false);
+    let storage = if rehearsal {
+        None
+    } else {
+        Some(
+            live_write_bronze_object_storage_from_env()
+                .await
+                .context("failed to configure the photo store for the listing import")?,
+        )
+    };
     let form = import.photos.key_form()?;
     let markers = get(
         &http,
@@ -522,7 +611,7 @@ pub async fn run() -> anyhow::Result<()> {
         .collect();
     let (mut read, mut skipped, mut written, mut unchanged, mut photos_missing) =
         (0_u64, 0_u64, 0_u64, 0_u64, 0_u64);
-    let mut held = 0_u64;
+    let (mut held, mut tried) = (0_u64, 0_u64);
     let mut differing: BTreeMap<String, u64> = BTreeMap::new();
     for pnu in &parcels {
         let path = import.listings_at_parcel_path.replace("{pnu}", pnu);
@@ -544,54 +633,20 @@ pub async fn run() -> anyhow::Result<()> {
                 &http,
                 &import.photos,
                 &form,
-                storage.as_ref(),
+                storage.as_deref(),
                 &mut old.fields,
                 &mut photos_missing,
             )
             .await
             .with_context(|| format!("listing {id}'s photos"))?;
-            let mut tx = pool.begin().await?;
-            let before = load_to_write(&mut tx, id).await?;
-            // Asked again now that no one else writes it: someone may have while its photos were carried.
-            if written_here(&mut *tx, id).await? {
-                held += 1;
-                continue;
+            let (done, otherwise) = carry(&pool, &contract, &old, rehearsal, tried == 0).await?;
+            match done {
+                Carried::Held => held += 1,
+                Carried::Unchanged => unchanged += 1,
+                Carried::Tried => tried += 1,
+                Carried::Written => written += 1,
             }
-            let fields = as_written(old.fields.clone(), before.as_ref()).await;
-            let same = before.as_ref().is_some_and(|before| {
-                before.standing == fields
-                    && before.published_at == Some(old.published_at)
-                    && before.updated_at == old.updated_at
-            });
-            if same {
-                unchanged += 1;
-            } else {
-                let violations = contract.violations(&fields);
-                ensure!(
-                    violations.is_empty(),
-                    "listing {id} breaks the contract: {violations:?}"
-                );
-                let now = listed(&old, fields.clone(), before.as_ref(), &contract);
-                let write = Write {
-                    action: "import",
-                    actor: None,
-                    member: None,
-                    written_as: "system",
-                    reason: None,
-                    beside: None,
-                };
-                commit_in(&mut tx, &contract, before.as_ref(), &now, None, &write)
-                    .await
-                    .with_context(|| format!("listing {id}"))?;
-                written += 1;
-            }
-            tx.commit().await?;
-            let served = load(&mut *pool.acquire().await?, id)
-                .await?
-                .filter(|served| served.state.publication == Publication::Published)
-                .with_context(|| format!("listing {id} is not out after its write"))?
-                .standing;
-            for field in differences(&served, &fields) {
+            for field in otherwise {
                 *differing.entry(field).or_default() += 1;
             }
         }
@@ -605,6 +660,15 @@ pub async fn run() -> anyhow::Result<()> {
     });
     if !differing.is_empty() {
         bail!("the listing store reads back otherwise than it was written: {summary}");
+    }
+    if rehearsal {
+        ensure!(written + tried > 0, "no listing was written: {summary}");
+        let counts = json!({"outcome": "rehearsed", "diff": {"read": read, "changed": written, "tried_unchanged": tried,
+            "unchanged": unchanged, "a_members": held, "not_published": skipped, "photos_missing": photos_missing}});
+        let said = std::path::Path::new(&settings::required(WORK_ENV)?).join("summary.json");
+        std::fs::write(&said, counts.to_string())
+            .with_context(|| format!("{} could not be written", said.display()))?;
+        return Ok(());
     }
     foundation_publisher_core::pipes::outcome(
         if written > 0 { "changed" } else { "unchanged" },
@@ -782,15 +846,57 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-    async fn a_listing_is_written_twice_and_read_back_by_the_imports_own_login(
+    async fn a_listing_is_written_and_rehearsed_by_the_imports_own_login(
     ) -> foundation_disposable_database::TestResult {
         use foundation_disposable_database::{login, run_in_production_database};
         run_in_production_database("listing_import", |admin| async move {
             let pool = login(&admin, "foundation_listing_import").await?;
             let contract = Contract::load()?;
-            let old = Import::declared()?
+            let mut old = Import::declared()?
                 .to_contract(old())?
                 .context("published")?;
+            // Every row of every table a write could reach, so whatever a rehearsal leaves shows.
+            let rows = async || {
+                sqlx::query_scalar::<_, String>(
+                    "SELECT c.oid::regclass || ' ' || query_to_xml(
+                         format('SELECT * FROM %s t ORDER BY t::text', c.oid::regclass), true, true, '')::text
+                     FROM pg_class c WHERE c.relkind = 'r'
+                         AND c.relnamespace::regnamespace::text IN ('listing', 'member', 'audit') ORDER BY 1",
+                )
+                .fetch_all(&admin)
+                .await
+            };
+            let empty = rows().await?;
+            assert_eq!(
+                carry(&pool, &contract, &old, true, true).await?,
+                (Carried::Written, Vec::new())
+            );
+            assert_eq!(rows().await?, empty);
+            for done in [Carried::Written, Carried::Unchanged] {
+                assert!(!written_here(&pool, old.listing_id).await?);
+                assert_eq!(
+                    carry(&pool, &contract, &old, false, true).await?,
+                    (done, Vec::new())
+                );
+            }
+            let kept = rows().await?;
+            assert_ne!(kept, empty);
+            for (try_same, done) in [(true, Carried::Tried), (false, Carried::Unchanged)] {
+                assert_eq!(
+                    carry(&pool, &contract, &old, true, try_same).await?,
+                    (done, Vec::new())
+                );
+                assert_eq!(rows().await?, kept);
+            }
+            old.updated_at += chrono::Duration::days(1);
+            assert_eq!(
+                carry(&pool, &contract, &old, false, true).await?.0,
+                Carried::Written
+            );
+            let served = load(&mut *pool.acquire().await?, old.listing_id)
+                .await?
+                .context("written")?;
+            assert_eq!(served.version, 2);
             let write = Write {
                 action: "import",
                 actor: None,
@@ -799,19 +905,6 @@ mod tests {
                 reason: None,
                 beside: None,
             };
-            for version in 1..=2 {
-                assert!(!written_here(&pool, old.listing_id).await?);
-                let mut tx = pool.begin().await?;
-                let before = load_to_write(&mut tx, old.listing_id).await?;
-                let fields = as_written(old.fields.clone(), before.as_ref()).await;
-                let now = listed(&old, fields.clone(), before.as_ref(), &contract);
-                commit_in(&mut tx, &contract, before.as_ref(), &now, None, &write).await?;
-                tx.commit().await?;
-                let served = load(&mut *pool.acquire().await?, old.listing_id)
-                    .await?
-                    .context("written")?;
-                assert_eq!((served.version, served.standing), (version, fields));
-            }
             // What a reviewer wrote, and what one of our programs ended, the import leaves as it is.
             for (written_as, publication) in [
                 ("staff", Publication::Published),
