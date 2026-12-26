@@ -139,7 +139,7 @@ function Trades({ ids }: { readonly ids: readonly string[] }) {
   return <TownDealsOf id="trades" town={useTown({ complexes: ids }, "factory")} />;
 }
 
-/** 머리의 세 칸: 근처 공장의 땅값, 넓이, 나온 매물. */
+/** 머리의 세 칸: 단지 안이나 근처 공장의 땅값, 넓이, 나온 매물. */
 function Facts({
   ids,
   area,
@@ -158,7 +158,9 @@ function Facts({
       look="cells"
       rows={[
         [
-          land?.town ? t("landPriceOf", { town: land.town }) : t("landPrice"),
+          land?.town
+            ? t("landPriceOf", { town: land.town })
+            : t(land?.inside ? "landPriceInside" : "landPrice"),
           land ? t("perPyeong", { price: land.price }) : t(unknown),
         ],
         [t("area"), area == null ? t("unsaid") : formatAreaWide(area, pyeong)],

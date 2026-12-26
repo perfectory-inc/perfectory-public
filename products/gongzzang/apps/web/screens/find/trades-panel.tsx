@@ -52,21 +52,20 @@ function Trades({
 }) {
   const t = useTranslations("find.trades");
   const town = useTown({ pnu }, firstKind(data, land), { landUse: landUseOf(land) });
-  const { data: traded, isPending } = town.read;
   const { own, count, cancelled } = splitDeals(data);
   return (
     <>
       <PanelSection>
         <Stack gap="24">
           <TownPicks town={town} />
-          {isPending && <Skeleton size="block" />}
+          {town.read.isPending && <Skeleton size="block" />}
           <TownChart town={town} own={ownPrices(data, land)} />
         </Stack>
       </PanelSection>
       <PanelSection title={t("own", { count, cancelled })}>
         <Stack gap="16">
           {own.length > 0 ? (
-            <OwnDeals data={data} town={traded} />
+            <OwnDeals data={data} town={town.data} />
           ) : (
             <Text as="p" typography="body-small" color="tertiary">
               {t("none")}
