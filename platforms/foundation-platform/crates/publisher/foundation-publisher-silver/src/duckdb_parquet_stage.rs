@@ -712,6 +712,102 @@ pub fn table_at_in(
     ))
 }
 
+/// The rows the commits of `batches` (their tokens, `Appended::Commits`) appended to `table`, read
+/// at `snapshot`: those of the data files their batches name.
+///
+/// `DuckDB`'s Iceberg reader has no read of what changed between two snapshots. It opens only the
+/// files a filter on its virtual column `filename` keeps (2.0.0, `EXPLAIN ANALYZE`: "Total Files
+/// Read").
+///
+/// # Errors
+/// As [`table_at`].
+pub fn appended_rows(
+    table: &str,
+    snapshot: lakehouse_infrastructure::SnapshotPin,
+    batches: &[String],
+) -> anyhow::Result<String> {
+    use foundation_publisher_core::lakehouse_data_commit::batch_file_ending;
+
+    let named = batches
+        .iter()
+        .map(|batch| format!("ends_with(filename, '{}')", batch_file_ending(batch)))
+        .collect::<Vec<_>>();
+    let named = if named.is_empty() {
+        "FALSE".to_owned()
+    } else {
+        named.join(" OR ")
+    };
+    Ok(format!(
+        "(SELECT * FROM {} AT (VERSION => {}) WHERE {named})",
+        table_in(LAKEHOUSE_CATALOG, table)?,
+        snapshot.id()
+    ))
+}
+
+/// `contract`'s current rows at its snapshot `head`, which stand `at`.
+///
+/// Its current table's, or, at a run's candidate, what following the candidate would make of it
+/// (`current_rows_follow`): the contract's rule over the keys the candidate's rows touch, every
+/// other row as it is (`IcebergRestCatalog::load_current_rows`).
+///
+/// # Errors
+/// As [`table_at`], and refuses a contract that keeps no versions per key.
+pub fn current_rows_at(
+    contract: &LakehouseTableContract,
+    head: i64,
+    at: &lakehouse_infrastructure::iceberg_rest_catalog::CurrentRowsAt,
+) -> anyhow::Result<String> {
+    let head = lakehouse_infrastructure::SnapshotPin::head(head);
+    let table = contract.table_name.as_str();
+    let (Some(kept), Some(latest)) = (contract.current_table(), contract.current_row_latest())
+    else {
+        anyhow::bail!("{table} keeps no current table");
+    };
+    let columns: Vec<&str> = contract.columns.iter().map(|column| column.name).collect();
+    let Some(current) = at.current else {
+        // Every row of the table is the candidate's.
+        let rows = latest.current_rows_sql(&table_at(table, head)?, &columns, "TRUE");
+        return Ok(format!("({rows})"));
+    };
+    let current = table_at(
+        kept.table_name.as_str(),
+        lakehouse_infrastructure::SnapshotPin::head(current),
+    )?;
+    if at.batches.is_empty() {
+        return Ok(current);
+    }
+    Ok(with_added_rows(
+        &latest,
+        &columns,
+        &current,
+        &appended_rows(table, head, &at.batches)?,
+    ))
+}
+
+/// The current rows once `added` joins those of `current`: only the keys `added` touches are ranked
+/// again, so a check of a few new rows holds no window over the whole table.
+fn with_added_rows(
+    latest: &lakehouse_domain::LakehouseCurrentRowLatest,
+    columns: &[&str],
+    current: &str,
+    added: &str,
+) -> String {
+    let (names, keys) = (columns.join(", "), latest.key.join(", "));
+    let touched = latest.current_rows_sql(
+        &format!(
+            "(SELECT {names} FROM {current} SEMI JOIN foundation_added USING ({keys}) \
+             UNION ALL SELECT {names} FROM foundation_added)"
+        ),
+        columns,
+        "TRUE",
+    );
+    format!(
+        "(WITH foundation_added AS MATERIALIZED (SELECT {names} FROM {added}) \
+         SELECT {names} FROM {current} ANTI JOIN foundation_added USING ({keys}) \
+         UNION ALL ({touched}))"
+    )
+}
+
 /// `table` of the catalog a stage attached as `catalog`, at its head: the one place a `DuckDB` read
 /// names a lakehouse table without a snapshot.
 ///

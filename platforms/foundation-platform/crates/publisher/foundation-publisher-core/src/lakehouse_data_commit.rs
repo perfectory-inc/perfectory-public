@@ -20,6 +20,7 @@
 //! A run that writes a declared rebuild sees the rebuild's
 //! branch as `main` and appends to the branch (`rebuild_view`).
 
+mod candidate_view;
 mod column_type;
 mod commit_line;
 mod current_table;
@@ -31,8 +32,8 @@ mod together;
 
 use column_type::iceberg_type;
 pub use current_table::{
-    register_current_rows, Computed, CurrentRows, CurrentTableUnbuilt, COMPUTED_FROM_PROPERTY,
-    CURRENT_OF_PROPERTY,
+    register_current_rows, Appended, Computed, CurrentRows, CurrentTableUnbuilt,
+    COMPUTED_FROM_PROPERTY, CURRENT_OF_PROPERTY,
 };
 use head_snapshot::snapshot_on_head;
 pub use head_snapshot::{forget_start, reshape_start};
@@ -65,8 +66,10 @@ use iceberg::{
     Catalog, TableCommit, TableCreation, TableIdent,
 };
 use lakehouse_domain::LakehouseTableContract;
-use lakehouse_infrastructure::iceberg_rest_catalog::{RebuildBranches, RebuildStart, REBUILD_MARK};
-use lakehouse_infrastructure::IcebergSnapshotManifestList;
+use lakehouse_infrastructure::iceberg_rest_catalog::{
+    CandidateBranches, RebuildBranches, RebuildStart, REBUILD_MARK,
+};
+use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotManifestList};
 use parquet::{
     basic::{ConvertedType, LogicalType, TimeUnit, Type as PhysicalType},
     column::reader::ColumnReader,
@@ -244,14 +247,32 @@ catalog_over_inner!(HeadPinned {
 /// Commits staged Parquet files to Iceberg tables of one catalog.
 #[derive(Clone)]
 pub struct LakehouseDataCommitter {
+    /// The catalog as the run writes it: a table's candidate or rebuild is its `main`.
     catalog: Arc<dyn Catalog>,
+    /// The catalog without the run's candidates: `main` as readers read it.
+    published: Arc<dyn Catalog>,
+    candidates: CandidateBranches,
 }
 
 impl LakehouseDataCommitter {
     /// Commits through `catalog` (a test hands it a catalog over local files).
     #[must_use]
     pub fn new(catalog: Arc<dyn Catalog>) -> Self {
-        Self { catalog }
+        Self {
+            published: Arc::clone(&catalog),
+            catalog,
+            candidates: CandidateBranches::default(),
+        }
+    }
+
+    /// Commits through `catalog`, the tables `rest` names a candidate of to their candidates.
+    #[must_use]
+    pub fn with_candidates(catalog: Arc<dyn Catalog>, rest: IcebergRestCatalog) -> Self {
+        Self {
+            published: Arc::clone(&catalog),
+            candidates: rest.candidate_branches().clone(),
+            catalog: Arc::new(candidate_view::CandidateView::new(catalog, rest)),
+        }
     }
 
     /// Commits through the configured lakehouse REST catalog (`lakehouse_catalog::CatalogSettings`).
@@ -281,14 +302,18 @@ impl LakehouseDataCommitter {
             ]
         };
         let catalog = crate::lakehouse_rest_catalog::open(settings.properties(&storage)).await?;
-        // A run that writes no declared rebuild opens no second client.
-        if RebuildBranches::from_env()?.is_empty() {
+        // A run that writes no declared rebuild and no candidate opens no second client.
+        let rebuilds = !RebuildBranches::from_env()?.is_empty();
+        if !rebuilds && CandidateBranches::from_env()?.is_empty() {
             return Ok(Self::new(catalog));
         }
-        Ok(Self::new(Arc::new(rebuild_view::RebuildBranchView::new(
-            catalog,
-            settings.rest_catalog().await?,
-        ))))
+        let rest = settings.rest_catalog().await?;
+        let catalog: Arc<dyn Catalog> = if rebuilds {
+            Arc::new(rebuild_view::RebuildBranchView::new(catalog, rest.clone()))
+        } else {
+            catalog
+        };
+        Ok(Self::with_candidates(catalog, rest))
     }
 
     /// The first commit of a rebuild of `table_name`, written
@@ -708,12 +733,35 @@ impl LakehouseDataCommitter {
     }
 
     async fn load(&self, table_name: lakehouse_domain::TableName) -> anyhow::Result<Table> {
-        let ident = crate::lakehouse_catalog::table_ident(table_name)?;
-        self.catalog
-            .load_table(&ident)
-            .await
-            .with_context(|| format!("failed to load {table_name} for a data commit"))
+        load_from(self.catalog.as_ref(), table_name).await
     }
+
+    /// [`Self::load`], the table as readers read it: without the run's candidate.
+    async fn load_published(
+        &self,
+        table_name: lakehouse_domain::TableName,
+    ) -> anyhow::Result<Table> {
+        load_from(self.published.as_ref(), table_name).await
+    }
+
+    /// Whether `table`'s snapshot `snapshot` is the run's candidate of it, which no reader reads yet.
+    fn is_candidate(&self, table: &Table, snapshot: i64) -> bool {
+        self.candidates
+            .branch_of(&rebuild_view::table_name(table.identifier()))
+            .and_then(|branch| table.metadata().snapshot_for_ref(branch))
+            .is_some_and(|head| head.snapshot_id() == snapshot)
+    }
+}
+
+async fn load_from(
+    catalog: &dyn Catalog,
+    table_name: lakehouse_domain::TableName,
+) -> anyhow::Result<Table> {
+    let ident = crate::lakehouse_catalog::table_ident(table_name)?;
+    catalog
+        .load_table(&ident)
+        .await
+        .with_context(|| format!("failed to load {table_name} for a data commit"))
 }
 
 /// A contract's schema (field ids in column order), partition spec and sort order: the shape
@@ -897,8 +945,19 @@ fn batch_identities(batch: &[String]) -> anyhow::Result<Vec<String>> {
 pub fn data_file_name(stem: &str, batch: &[String]) -> anyhow::Result<String> {
     Ok(format!(
         "{stem}-{}",
-        &batch_token(&batch_identities(batch)?)[..16]
+        named_by(&batch_token(&batch_identities(batch)?))
     ))
+}
+
+/// The part of a batch's token its data files are named by.
+fn named_by(token: &str) -> &str {
+    token.get(..16).unwrap_or(token)
+}
+
+/// What the name of every data file of the batch `token` names ends with ([`data_file_name`]).
+#[must_use]
+pub fn batch_file_ending(token: &str) -> String {
+    format!("-{}.parquet", named_by(token))
 }
 
 /// The batch's name: the digest of its sorted identities (`lakehouse_ingest.ingest_batch_token`).

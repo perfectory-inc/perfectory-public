@@ -9,7 +9,8 @@
 //! stdin: one JSON object per line, `{"table": "<namespace>.<name>", "sql": "... {source} | {table}
 //! ...", "snapshot_id": <optional>}`.
 //! `{current}` is the table's current rows at that snapshot: its current table at
-//! the snapshot whose rows are the table's there; the table itself when it keeps no versions per key.
+//! the snapshot whose rows are the table's there, with the rows this run's candidate added when the
+//! snapshot is the candidate's; the table itself when it keeps no versions per key.
 //! A versioned table's history is never ranked in its place (fail-closed, coordinator 2026-12-18):
 //! when its current table stands at no such snapshot the answer says `"held"` (why) and no rows,
 //! and the SQL is not run.
@@ -26,6 +27,8 @@ use std::io::BufRead as _;
 use std::path::Path;
 
 use anyhow::{bail, Context};
+use foundation_publisher_silver::duckdb_parquet_stage::current_rows_at;
+use lakehouse_infrastructure::iceberg_rest_catalog::CurrentRowsAt;
 use serde::{Deserialize, Serialize};
 
 use crate::answers_file::{Answers, AnswersFile};
@@ -90,33 +93,35 @@ fn query(line: &str) -> anyhow::Result<Option<Query>> {
 }
 
 /// The SQL `DuckDB` runs: `{source}` is the table at `snapshot`, `{table}` the table as it is, and
-/// `{current}` its current rows: its current table at `current` (its snapshot that stands at
-/// `snapshot`) as it is, every row of it being current; the contract's rule over the table itself
-/// when it has no snapshot yet (no row); and the table when it keeps no versions per key.
-fn statement(query: &Query, snapshot: Option<i64>, current: Option<i64>) -> anyhow::Result<String> {
+/// `{current}` its current rows: its current table where it stands at `snapshot` (`current`), with
+/// what a candidate made of it, as it is, every row of it being current; the contract's rule over
+/// the table itself when it has no snapshot yet (no row); and the table when it keeps no versions
+/// per key.
+fn statement(
+    query: &Query,
+    snapshot: Option<i64>,
+    current: Option<&CurrentRowsAt>,
+) -> anyhow::Result<String> {
     let at = source(&query.table, snapshot)?;
     let current_rows = if query.sql.contains(CURRENT) {
         let contract =
             lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&query.table);
         match contract.and_then(|contract| {
-            contract
-                .current_table()
-                .zip(contract.current_rows_sql_template())
+            Some((
+                contract,
+                contract.current_table()?,
+                contract.current_rows_sql_template()?,
+            ))
         }) {
             None => format!("(SELECT * FROM {at})"),
-            Some((kept, template)) => {
+            Some((contract, kept, template)) => {
                 let rows = match (snapshot, current) {
-                    (_, Some(pin)) => kept.current_table_rows_sql(
-                        &foundation_publisher_silver::duckdb_parquet_stage::table_at(
-                            kept.table_name.as_str(),
-                            // The snapshot the current table's last follow left, read this run a
-                            // moment before.
-                            lakehouse_infrastructure::SnapshotPin::head(pin),
-                        )?,
+                    (Some(snapshot), Some(current)) => kept.current_table_rows_sql(
+                        &current_rows_at(contract, snapshot, current)?,
                         &["*"],
                         "TRUE",
                     ),
-                    (None, None) => template
+                    (None, _) => template
                         .replace("{columns}", "*")
                         .replace("{filter}", "TRUE")
                         .replace(SOURCE, &at),
@@ -181,18 +186,18 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
             lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&asked.table),
         ) {
             match (
-                reader.current_pin(contract, snapshot).await,
+                reader.current_rows(contract, snapshot).await,
                 contract.current_table(),
             ) {
                 (Ok(None), Some(kept)) => {
                     answer.held = Some(unbuilt(kept.table_name.as_str(), &asked.table, snapshot));
                 }
-                (Ok(pin), _) => current = pin,
+                (Ok(at), _) => current = at,
                 (Err(error), _) => answer.error = Some(format!("{error:#}")),
             }
         }
         if !answer.absent && answer.error.is_none() && answer.held.is_none() {
-            match statement(&asked, answer.snapshot_id, current)
+            match statement(&asked, answer.snapshot_id, current.as_ref())
                 .and_then(|sql| reader.json_rows(&sql))
             {
                 Ok(rows) => answer.rows = rows,
@@ -206,7 +211,7 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{query, statement, Answer, Query};
+    use super::{query, statement, Answer, CurrentRowsAt, Query};
 
     #[test]
     fn a_line_is_one_table_and_a_query_that_reads_it() -> anyhow::Result<()> {
@@ -268,11 +273,31 @@ mod tests {
             sql: "SELECT count(*) AS n FROM {current}".to_owned(),
             snapshot_id: None,
         };
-        let read = statement(&asked, Some(42), Some(7))?;
+        let kept = CurrentRowsAt {
+            current: Some(7),
+            batches: Vec::new(),
+        };
+        let read = statement(&asked, Some(42), Some(&kept))?;
         assert!(
             read.contains("silver.land_use_plan__current AT (VERSION => 7)")
                 && !read.contains("silver.land_use_plan AT")
                 && !read.contains("OVER ("),
+            "{read}"
+        );
+        // At a candidate: the current table of the snapshot it was made on, and only the files the
+        // candidate's batches name, ranked once.
+        let candidate = CurrentRowsAt {
+            batches: vec!["0123456789abcdef0123".to_owned()],
+            ..kept
+        };
+        let read = statement(&asked, Some(42), Some(&candidate))?;
+        assert!(
+            read.contains("silver.land_use_plan__current AT (VERSION => 7)")
+                && read.contains(
+                    "silver.land_use_plan AT (VERSION => 42) \
+                     WHERE ends_with(filename, '-0123456789abcdef.parquet')"
+                )
+                && read.matches("OVER (").count() == 1,
             "{read}"
         );
         let refused = statement(&asked, Some(42), None)

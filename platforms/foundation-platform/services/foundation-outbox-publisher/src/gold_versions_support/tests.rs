@@ -1,6 +1,8 @@
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
-use foundation_publisher_core::lakehouse_data_commit::{register_current_rows, CurrentRows};
+use foundation_publisher_core::lakehouse_data_commit::{
+    register_current_rows, Appended, CurrentRows,
+};
 use lakehouse_domain::{ComputedCurrentTable, CURRENT_OF_PROPERTY};
 
 use super::*;
@@ -16,7 +18,7 @@ impl CurrentRows for WritesNothing {
         _: &LakehouseTableContract,
         _: &LakehouseTableContract,
         _: i64,
-        _: Option<&[PathBuf]>,
+        _: Option<&Appended>,
         _: Option<u64>,
     ) -> anyhow::Result<()> {
         Ok(())

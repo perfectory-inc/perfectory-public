@@ -41,7 +41,7 @@ pub const REBUILD_BRANCH_KEEPS: i32 = 100_000;
 
 /// The summary key of a commit's batch token (`lakehouse_ingest.py` `INGEST_BATCH_TOKEN_KEY`): a
 /// durable copy is named by it or by its snapshot.
-const BATCH_TOKEN_KEY: &str = "foundation.ingest-batch-token";
+pub(super) const BATCH_TOKEN_KEY: &str = "foundation.ingest-batch-token";
 
 /// The branch rebuild `id` is built on.
 #[must_use]
@@ -78,27 +78,7 @@ impl RebuildBranches {
     /// # Errors
     /// `LakehouseError::InvalidContract` naming a pair that is not `<table>=rebuild-<id>`.
     pub fn parse(value: Option<&str>) -> Result<Self, LakehouseError> {
-        let mut branches = BTreeMap::new();
-        for pair in value.unwrap_or_default().split(',').map(str::trim) {
-            if pair.is_empty() || pair == NO_TABLES {
-                continue;
-            }
-            let (table, branch) = pair
-                .split_once('=')
-                .filter(|(table, branch)| {
-                    table.contains('.')
-                        && branch
-                            .strip_prefix("rebuild-")
-                            .is_some_and(|id| !id.is_empty())
-                })
-                .ok_or_else(|| {
-                    LakehouseError::InvalidContract(format!(
-                        "{REBUILD_BRANCHES_ENV}: {pair:?} is not <table>=rebuild-<id>"
-                    ))
-                })?;
-            branches.insert(table.to_owned(), branch.to_owned());
-        }
-        Ok(Self(branches))
+        branch_pairs(REBUILD_BRANCHES_ENV, "rebuild-", value).map(Self)
     }
 
     /// The branch of `table`'s rebuild, when this run writes one.
@@ -120,6 +100,33 @@ impl RebuildBranches {
             .iter()
             .map(|(table, branch)| (table.as_str(), branch.as_str()))
     }
+}
+
+/// The tables of `variable`'s value, each with its branch: `<table>=<prefix><id>` pairs, comma
+/// separated, or [`NO_TABLES`].
+pub(super) fn branch_pairs(
+    variable: &str,
+    prefix: &str,
+    value: Option<&str>,
+) -> Result<BTreeMap<String, String>, LakehouseError> {
+    let mut branches = BTreeMap::new();
+    for pair in value.unwrap_or_default().split(',').map(str::trim) {
+        if pair.is_empty() || pair == NO_TABLES {
+            continue;
+        }
+        let (table, branch) = pair
+            .split_once('=')
+            .filter(|(table, branch)| {
+                table.contains('.') && branch.strip_prefix(prefix).is_some_and(|id| !id.is_empty())
+            })
+            .ok_or_else(|| {
+                LakehouseError::InvalidContract(format!(
+                    "{variable}: {pair:?} is not <table>={prefix}<id>"
+                ))
+            })?;
+        branches.insert(table.to_owned(), branch.to_owned());
+    }
+    Ok(branches)
 }
 
 /// `metadata` as the lane rebuilding the table sees it: `branch`'s head as `main`, without the
@@ -377,9 +384,9 @@ fn publication(
     }))
 }
 
-/// Whether `main` took no commit since `base`, the snapshot a rebuild started from, but compactions
+/// Whether `main` took no commit since `base`, the snapshot a branch started from, but compactions
 /// (`replace`, which change no row); the reason when it did, or does not descend from it.
-fn only_compacted_since(
+pub(super) fn only_compacted_since(
     metadata: &IcebergTableMetadata,
     main: Option<i64>,
     base: Option<i64>,
@@ -395,11 +402,11 @@ fn only_compacted_since(
             return Ok(());
         }
         let commit = at.and_then(|id| by_id.get(&id)).ok_or_else(|| {
-            format!("main ({main:?}) is not on the snapshot ({base:?}) the rebuild started from")
+            format!("main ({main:?}) is not on the snapshot ({base:?}) the branch started from")
         })?;
         if operation(commit) != Some(COMPACTION_OPERATION) {
             return Err(format!(
-                "main took commit {} ({}) after the rebuild started",
+                "main took commit {} ({}) after the branch started",
                 commit.snapshot_id,
                 operation(commit).unwrap_or("no operation")
             ));

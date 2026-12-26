@@ -63,6 +63,7 @@ mod vworld_parcel_edition_collect;
 mod vworld_raon_archives_collect;
 use foundation_publisher_core::industrial_complex_gold_profile_store;
 mod answers_file;
+mod lakehouse_candidate;
 mod lakehouse_catalog_reconcile;
 mod lakehouse_catalog_writes_check;
 mod lakehouse_query;
@@ -327,6 +328,10 @@ enum Command {
     ReadSourceDelivery,
     #[command(name = "lakehouse-query")]
     LakehouseQuery(answers_file::AnswersFile),
+    #[command(name = "lakehouse-candidate-publish")]
+    LakehouseCandidatePublish,
+    #[command(name = "lakehouse-candidate-discard")]
+    LakehouseCandidateDiscard,
     #[command(name = "lakehouse-rebuild-publish")]
     LakehouseRebuildPublish,
     #[command(name = "verify-lakehouse-engine-extensions")]
@@ -696,6 +701,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ReadSourceDelivery => Box::pin(source_delivery::run()),
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
+        Command::LakehouseCandidatePublish => Box::pin(lakehouse_candidate::publish()),
+        Command::LakehouseCandidateDiscard => Box::pin(lakehouse_candidate::discard()),
         Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
         Command::VerifyLakehouseEngineExtensions => {
             Box::pin(async { foundation_publisher_silver::duckdb_extensions::verify() })

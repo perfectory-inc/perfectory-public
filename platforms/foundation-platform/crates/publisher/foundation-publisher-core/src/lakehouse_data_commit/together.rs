@@ -59,7 +59,8 @@ pub(super) struct Written<'a> {
 }
 
 impl LakehouseDataCommitter {
-    /// Reports a landed append and brings its table's current table along.
+    /// Reports a landed append and brings its table's current table along; a candidate's follows once
+    /// it is published ([`Self::follow_current_of`]).
     pub(super) async fn landed(&self, written: Written<'_>) -> anyhow::Result<AppendOutcome> {
         let table_name = written.table_name;
         let snapshot = written
@@ -69,13 +70,15 @@ impl LakehouseDataCommitter {
             .with_context(|| format!("{table_name} does not hold the snapshot just appended"))?;
         commit_line::report(table_name.as_str(), snapshot, written.added_records);
         row_account::record(table_name.as_str(), written.account, written.rows_before)?;
-        self.follow_append(
-            written.contract,
-            snapshot.snapshot_id(),
-            written.parent_snapshot_id,
-            written.files,
-        )
-        .await?;
+        if !self.is_candidate(&written.committed, written.snapshot_id) {
+            self.follow_append(
+                written.contract,
+                snapshot.snapshot_id(),
+                written.parent_snapshot_id,
+                written.files,
+            )
+            .await?;
+        }
         Ok(AppendOutcome::Appended {
             snapshot: IcebergSnapshotManifestList {
                 table_name: table_name.to_string(),

@@ -13,7 +13,7 @@ use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
 };
-use lakehouse_infrastructure::IcebergRestCatalog;
+use lakehouse_infrastructure::{iceberg_rest_catalog::CurrentRowsAt, IcebergRestCatalog};
 
 /// The catalog and the `DuckDB` a command reads with. The connection is not shared between threads,
 /// so it sits behind a lock taken for each query and never held across an await.
@@ -62,15 +62,15 @@ impl LakehouseReader {
         }))
     }
 
-    /// The snapshot of `table`'s current table that holds its current rows at `snapshot`
-    /// (`IcebergRestCatalog::load_current_pin`): `None` when it keeps none or none stands there.
-    pub(crate) async fn current_pin(
+    /// Where `table`'s current rows at `snapshot` stand (`IcebergRestCatalog::load_current_rows`):
+    /// `None` when it keeps no current table or none stands there.
+    pub(crate) async fn current_rows(
         &self,
         table: &lakehouse_domain::LakehouseTableContract,
         snapshot: i64,
-    ) -> anyhow::Result<Option<i64>> {
+    ) -> anyhow::Result<Option<CurrentRowsAt>> {
         self.catalog
-            .load_current_pin(table, snapshot)
+            .load_current_rows(table, snapshot)
             .await
             .with_context(|| format!("failed to read the current table of {}", table.table_name))
     }

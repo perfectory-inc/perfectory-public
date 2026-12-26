@@ -13,10 +13,11 @@ use std::sync::Arc;
 use iceberg::spec::TableMetadata;
 use iceberg::table::Table;
 use iceberg::{Catalog, Error, ErrorKind, TableCommit, TableIdent};
+use lakehouse_domain::LakehouseError;
 use lakehouse_infrastructure::iceberg_rest_catalog::{
     stale_durable_copies, IcebergRestCatalog, REBUILD_MARK,
 };
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::{over_inner::catalog_over_inner, INGEST_BATCH_TOKEN_KEY};
 
@@ -81,17 +82,48 @@ impl RebuildBranchView {
         } else {
             Vec::new()
         };
-        let mut shown = serde_json::to_value(metadata).map_err(invalid)?;
-        shown["refs"]["main"] = json!({"snapshot-id": head, "type": "branch"});
-        shown["current-snapshot-id"] = json!(head);
-        if let Some(properties) = shown.get_mut("properties").and_then(Value::as_object_mut) {
+        with_branch_as_main(&table, head, |properties| {
             for key in &stale {
                 properties.remove(key);
             }
-        }
-        let shown: TableMetadata = serde_json::from_value(shown).map_err(invalid)?;
-        with_metadata(&table, shown)
+        })
     }
+}
+
+/// `table` with `head`, a branch's, as its `main`, and its properties as `properties` leaves them.
+pub(super) fn with_branch_as_main(
+    table: &Table,
+    head: i64,
+    properties: impl FnOnce(&mut Map<String, Value>),
+) -> iceberg::Result<Table> {
+    let mut shown = serde_json::to_value(table.metadata()).map_err(invalid)?;
+    shown["refs"]["main"] = json!({"snapshot-id": head, "type": "branch"});
+    shown["current-snapshot-id"] = json!(head);
+    if let Some(held) = shown.get_mut("properties").and_then(Value::as_object_mut) {
+        properties(held);
+    }
+    let shown: TableMetadata = serde_json::from_value(shown).map_err(invalid)?;
+    with_metadata(table, shown)
+}
+
+/// The answer of a commit this repository sent for a branch, as iceberg-rust's own.
+///
+/// A requirement that no longer holds: iceberg-rust's transaction loads the view again and retries, as
+/// it does on the catalog's own conflict.
+pub(super) fn landed_on_branch(outcome: Result<(), LakehouseError>) -> iceberg::Result<()> {
+    outcome.map_err(|error| {
+        let message = error.to_string();
+        let conflict = message.contains("conflicted");
+        Error::new(
+            if conflict {
+                ErrorKind::CatalogCommitConflicts
+            } else {
+                ErrorKind::Unexpected
+            },
+            message,
+        )
+        .with_retryable(conflict)
+    })
 }
 
 /// `table` as it would be with `metadata`: what a catalog that changes what a run sees hands on.
@@ -153,24 +185,11 @@ catalog_over_inner!(RebuildBranchView {
         }
         let requirements = as_json(&commit.take_requirements())?;
         let updates = as_json(&commit.take_updates())?;
-        self.rest
-            .commit_to_rebuild_branch(declared(&ident)?, requirements, updates)
-            .await
-            .map_err(|error| {
-                let message = error.to_string();
-                // A requirement that no longer holds: iceberg-rust's transaction loads the view again
-                // and retries, as it does on the catalog's own conflict.
-                let conflict = message.contains("conflicted");
-                Error::new(
-                    if conflict {
-                        ErrorKind::CatalogCommitConflicts
-                    } else {
-                        ErrorKind::Unexpected
-                    },
-                    message,
-                )
-                .with_retryable(conflict)
-            })?;
+        landed_on_branch(
+            self.rest
+                .commit_to_rebuild_branch(declared(&ident)?, requirements, updates)
+                .await,
+        )?;
         self.load_table(&ident).await
     }
 });
