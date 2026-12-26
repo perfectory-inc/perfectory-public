@@ -538,7 +538,7 @@ impl Reason {
                 "중개사무소에서는 대화를 먼저 시작할 수 없습니다. 매물에 적힌 사무소 전화로 연락해 주세요.",
             ),
             Self::TooManyScreens => (
-                StatusCode::SERVICE_UNAVAILABLE,
+                TOO_MANY,
                 "too_many_screens",
                 "지금 이어진 화면이 많습니다. 새 글은 조금 늦게 보일 수 있습니다.",
             ),
