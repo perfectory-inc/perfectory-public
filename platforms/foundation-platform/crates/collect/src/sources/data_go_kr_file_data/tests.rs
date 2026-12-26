@@ -79,7 +79,7 @@ impl Bench {
         Mock::given(method("GET"))
             .and(path(format!("/data/{pk}/fileData.do")))
             .respond_with(ResponseTemplate::new(200).set_body_string(format!(
-                r#"<html><body><input type="hidden" id="publicDataDetailPk" value="{edition}" /><button onclick="down('{edition}')">내려받기</button></body></html>"#
+                r#"<html><head><meta property="og:title" content="합성 파일_20990101"></head><body><input type="hidden" id="publicDataDetailPk" value="{edition}" /><button onclick="down('{edition}')">내려받기</button></body></html>"#
             )))
             .mount(&self.portal)
             .await;
@@ -403,7 +403,68 @@ async fn a_run_asks_at_most_its_cap_of_earlier_editions() -> anyhow::Result<()> 
     let http = Http::new(&bench.spec, &bench.portal.uri())?;
     let owed = sources[1].plan(&held, &http).await?;
     let owed: Vec<&str> = owed.iter().map(|task| task.0.as_str()).collect();
-    assert_eq!(owed, [&*keys[4], &*keys[3], &*keys[2], &*keys[1]]);
+    let wanted = [4, 3, 2, 1].map(|n: usize| format!("{} 합성 파일_20990101", keys[n]));
+    assert_eq!(owed, wanted);
+    Ok(())
+}
+
+/// The files of 표준지공시지가 have no column of their year: each lands with the one its title gives, and none lands while
+/// a title gives none or two give the same.
+#[tokio::test]
+async fn a_file_without_its_year_takes_it_from_the_title() -> anyhow::Result<()> {
+    let slug = "standard_land_price";
+    let bench = async |list: String| -> anyhow::Result<Bench> {
+        let mut bench = Bench::new().await?;
+        // Whether its earlier editions are asked today is the spec's matter.
+        if let Some(Mode::Files(files)) = bench.spec.datasets.get_mut(slug).map(|d| &mut d.mode) {
+            files.past_per_run = Some(1);
+        }
+        bench.page("15004246", NOW).await;
+        bench.edition(NOW, FILE_ID, "01/01/2099").await;
+        bench.file(FILE_ID, body(CSV)).await;
+        Mock::given(path(EARLIER))
+            .respond_with(ResponseTemplate::new(200).set_body_string(list))
+            .mount(&bench.portal)
+            .await;
+        bench.edition(PAST_A, OTHER_ID, "20990101").await;
+        bench.file(OTHER_ID, body("지번\n".as_bytes())).await;
+        Ok(bench)
+    };
+    let list =
+        |title: &str| earlier_list(&[(PAST_A, "2099-01-01")]).replace("합성 파일_20990101", title);
+
+    let read = bench(list("합성 파일(2098)")).await?;
+    let (_, landed, failed) = read.run(slug, nothing(slug)).await?;
+    assert_eq!((landed, failed), (2, Vec::new()));
+    let kept: Vec<_> = read
+        .ledger
+        .objects()?
+        .iter()
+        .map(|object| {
+            ["edition_title", "edition_year", "earlier_edition"]
+                .map(|name| object.request_params[name].clone())
+        })
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            [json!("합성 파일_20990101"), json!(2099), JsonValue::Null],
+            [json!("합성 파일(2098)"), json!(2098), json!(true)],
+        ]
+    );
+
+    for (title, why) in [
+        ("합성 파일", "gives no year"),
+        ("2099년도 합성 파일", "are of the same year"),
+    ] {
+        let refused = bench(list(title)).await?;
+        let (_, landed, failed) = refused.run(slug, nothing(slug)).await?;
+        assert_eq!((landed, failed.len()), (1, 1), "{title}: {failed:?}");
+        assert!(
+            failed[0].contains(title) && failed[0].contains(why),
+            "{failed:?}"
+        );
+    }
     Ok(())
 }
 
@@ -415,6 +476,10 @@ fn what_is_not_the_answer_is_refused() {
     assert!(read_current(r#"<input id="publicDataDetailPk" value="../../etc">"#).is_err());
     assert!(read_earlier("<html><body>점검 중</body></html>").is_err());
     assert!(read_earlier(&earlier_list(&[("../../etc", "2099-01-01")])).is_err());
+    let untitled = earlier_list(&[(PAST_A, "2099-01-01")]).replace("합성 파일_20990101", " ");
+    assert!(read_earlier(&untitled).is_err());
+    let untitled = format!(r#"<input id="publicDataDetailPk" value="{NOW}">"#);
+    assert!(read_current(&untitled).is_err());
     for answer in [
         "<html>",
         r#"{"totalCount": 1, "tableVO": {"colNmList": ["A"]}}"#,
@@ -547,6 +612,7 @@ async fn a_file_is_recorded_under_the_portals_file_id() -> anyhow::Result<()> {
                     "provider_file_name": "highway-access-point.csv",
                     "provider_updated_at": null,
                     "raw_preserved": true,
+                    "edition_title": "합성 파일_20990101",
                 },
                 "object_key": key,
                 "checksum_sha256": sha,
