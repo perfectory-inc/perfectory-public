@@ -44,8 +44,8 @@ artifact, where a worker reads them with gh.
   (`dagster/partition`): each takes one, two digits. A `whole` lane is small, its run cost approved
   (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here under each code version of its
   job (CODE_VERSION_TAG: a new version is built the day it lands; a failed run is retried, checks.launch.whole_per_day)
-  and is failed at the time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's or one 시군구's digits) asks a by-PNU bake to hold that area's Gold sample to what it serves, baking nothing, the only
-  run of a bake launched here, and the industrial-complex profile export to hold that area's served documents to Gold,
+  and is failed at the time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's or one 시군구's digits) asks a by-PNU bake to hold that area's Gold sample to what it serves, baking nothing,
+  and the industrial-complex profile export to hold that area's served documents to Gold,
   writing nothing (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). A verifying lane checks.launch.lanes
   does not name is launched as a whole run for the January launch check (checks.acceptance: its 시도 alone, at its cost)
   once the acceptance names the owner's approval. `refetch` true downloads again the files the lane's ledger holds
@@ -54,7 +54,8 @@ artifact, where a worker reads them with gh.
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
   bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again (by_pnu_rollback.py:
   `to`, and `dry_run`, true by default). `job` prefixes, of any tile
-  lane, bakes the one `prefix` it names (checks.launch.prefixes). `job` files_job, of a collect lane by provider file,
+  lane, bakes the one `prefix` it names (checks.launch.prefixes); `prefix` of a by-PNU bake, one 시도, bakes that 시도 of
+  a new generation and publishes nothing (collect_lane.BAKE_PREFIXES_TAG). `job` files_job, of a collect lane by provider file,
   receives the one `release` it names (checks.launch.files), no plan before it, or with `last_release` the files its plan
   added from the one to the other, once checks.launch.files.range names their approval. `erase_now` and `ordered_by` name members who left and
   asked not to wait, for privacy_erasure alone (privacy.py run_config). `rows` ({table: [rows before, rows now]}) accepts,
@@ -733,10 +734,15 @@ def acceptance_entry(lane, args, context):
 
 
 def prefix_entry(lane, args, platform):
-    """The launch entry of one prefix of a tile lane (contract checks.launch.prefixes), or None for any other launch."""
+    """The launch entry of one prefix of a tile lane or one 시도 of a by-PNU bake (contract checks.launch.prefixes), or
+    None for any other launch."""
+    if "prefix" in args and platform["collect"]["lanes"].get(lane, {}).get("command") == collect_lane.BAKE_COMMAND:
+        if not isinstance(args["prefix"], str) or not SIDO.match(args["prefix"]) or not set(args) <= {"lane", "prefix", "reason"}:
+            raise Refused("a bake takes lane, prefix (one 시도's two digits) and reason")
+        return {"scope": "bake_prefix", "max_cost_usd": platform["checks"]["launch"][PREFIXES]["max_cost_usd"]}
     if args.get("job") != PREFIXES or "tiles" not in platform["collect"]["lanes"].get(lane, {}):
         if "prefix" in args:
-            raise Refused(f"prefix is a tile lane's (job {PREFIXES})")
+            raise Refused(f"prefix is a tile lane's (job {PREFIXES}) or a by-PNU bake's")
         return None
     if not isinstance(args.get("prefix"), str) or not TILE_PREFIX.match(args["prefix"]):
         raise Refused("prefix is one of the lane's: a 시도's two digits, a zoning layer's four characters, or all")
@@ -817,9 +823,9 @@ def launch_run(args, context):
         raise Refused(f"refetch is for a lane that collects the source {refetch.SOURCE}")
     if count_only and command != "collect":
         raise Refused(f"count_only is for a lane that collects posts; {lane} does not collect")
-    if command == collect_lane.BAKE_COMMAND and verify is None and back is None:
-        raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a bake "
-                      "starts by its inputs")
+    if command == collect_lane.BAKE_COMMAND and verify is None and back is None and one is None:
+        raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing, or to bake one "
+                      "(prefix), which publishes nothing: a bake starts by its inputs")
     try:
         back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args)
     except ValueError as error:
@@ -878,6 +884,8 @@ def launch_run(args, context):
         tags[PARTITION_TAG] = args["sido"]
     elif entry["scope"] == "prefix":
         tags[PARTITION_TAG] = args["prefix"]
+    elif entry["scope"] == "bake_prefix":
+        tags |= {collect_lane.FULL_BAKE_REASON_TAG: reason.strip(), collect_lane.BAKE_PREFIXES_TAG: args["prefix"]}
     elif entry["scope"] == "file":
         tags[PARTITION_TAG] = args["release"]
     elif entry["scope"] == "files":

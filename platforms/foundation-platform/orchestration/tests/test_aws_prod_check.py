@@ -997,6 +997,21 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 code, _, sent = self.launch({**args, **refused}, jobs=(job, f"{lane}_address"))
                 self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
 
+    def test_one_sido_of_a_bake_is_baked_and_not_published(self):
+        lane = "by_pnu_unit_price_bake"
+        args = {"lane": lane, "prefix": "36", "reason": "its first bake here"}
+        code, _, sent = self.launch(args, jobs=(f"{lane}_job",))
+        self.assertEqual(code, 0)
+        tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
+        self.assertEqual(prod_check.collect_lane.attended_environment({"env_prefix": "X"}, tags),
+                         {"X_FORCE_FULL_REASON": "its first bake here", "X_PREFIXES": "36"})
+        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.collect_lane.run_seconds(CONTRACT, lane, 0.1)))
+        # Without a 시도, or with anything that would bake more, it is not launched here.
+        for refused in ({"prefix": ""}, {"prefix": "36,11"}, {"prefix": "36110"}, {"prefix": 36}, {"approved": True},
+                        {"verify_sido": "36"}, {"job": "job"}, {"lane": "gold_place_id_versions_build"}):
+            code, _, sent = self.launch({**args, **refused}, jobs=(f"{lane}_job",))
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
+
     def test_one_provider_file_is_received_without_a_plan(self):
         lane, release = "vworld_dataset_sweep", "20991231DS99991-997-20990403"
         job = f"{lane}_files_job"
