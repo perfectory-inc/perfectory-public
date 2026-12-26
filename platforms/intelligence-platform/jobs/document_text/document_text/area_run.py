@@ -32,7 +32,9 @@ import tempfile
 import time
 import urllib.request
 from collections import Counter
+from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
@@ -57,6 +59,7 @@ INDUSTRIES = re.compile(r"업종|표준산업분류|제조업")
 # A document that prints a list, read or not: an older one says what it replaced.
 LISTS = ("read", "not_whole", "disagree", "range", "named_elsewhere", "without_codes")
 KSIC = load_ksic()
+SECONDS: Counter = Counter()  # this process's, on the complex it is reading
 
 
 class TooSlow(Exception):
@@ -180,6 +183,23 @@ def download(url: str, to: Path) -> None:
             time.sleep(2**attempt)
 
 
+@contextmanager
+def clocked(what: str) -> Iterator[None]:
+    began = time.monotonic()
+    try:
+        yield
+    finally:
+        SECONDS[what] += time.monotonic() - began
+
+
+def read_clocked(plan: dict) -> tuple[dict, Counter]:
+    """A complex's line, and the seconds it took: `complex`, of which `download` waited for its attachments."""
+    SECONDS.clear()
+    with clocked("complex"):
+        line = read_complex(plan)
+    return line, Counter(SECONDS)
+
+
 def read_complex(plan: dict) -> dict:
     line = {"official_complex_code": plan["official_complex_code"], "official_area_m2": plan["official_area_m2"], "outcome": "unread"}
     seen: list[dict] = []
@@ -200,7 +220,8 @@ def read_complex(plan: dict) -> dict:
         with tempfile.TemporaryDirectory(prefix="area-") as scratch:
             source = Path(scratch) / f"document.{attachment['media_format']}"
             try:
-                download(attachment["url"], source)
+                with clocked("download"):
+                    download(attachment["url"], source)
                 signal.alarm(DOCUMENT_SECONDS)
                 pdf = source if attachment["media_format"] == "pdf" else convert_to_pdf(source, Path(scratch), DOCUMENT_SECONDS // 2)
                 texts = pdf_page_words(pdf)
@@ -244,14 +265,16 @@ def main(argv: list[str] | None = None) -> int:
     plans = [plan for plan in plans if plan["official_complex_code"] not in done]
     plans.sort(key=lambda plan: -len(plan["attachments"]))  # one with many, begun last, keeps the other cores waiting
     counts: Counter = Counter()
+    seconds: Counter = Counter()
     with ProcessPoolExecutor(args.jobs, max_tasks_per_child=20) as pool, args.out.open("a", encoding="utf-8") as out:
-        for finished in as_completed([pool.submit(read_complex, plan) for plan in plans]):
-            line = finished.result()
+        for finished in as_completed([pool.submit(read_clocked, plan) for plan in plans]):
+            line, took = finished.result()
+            seconds += took
             out.write(json.dumps(line, ensure_ascii=False) + "\n")
             out.flush()
             counts[line["outcome"]] += 1
             counts[f"industries_{line.get('industries', line)['outcome']}"] += 1
-    print(json.dumps({"complexes": len(plans), **counts}, ensure_ascii=False))
+    print(json.dumps({"complexes": len(plans), **counts, "seconds": {what: round(spent) for what, spent in seconds.items()}}, ensure_ascii=False))
     return 0
 
 
