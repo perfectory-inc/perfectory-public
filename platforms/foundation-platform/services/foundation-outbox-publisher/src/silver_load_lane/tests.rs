@@ -1,10 +1,12 @@
 //! What a pass's commit records.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
+use anyhow::Context;
+use chrono::{TimeZone, Utc};
 use foundation_publisher_silver::silver_changes::ResultChecks;
 
-use super::{to_see, unrecorded, Held, HeldObject, TableChecks};
+use super::{loaded_late, to_see, unrecorded, Held, HeldObject, TableChecks};
 
 const fn rows(rows: u64) -> ResultChecks {
     ResultChecks {
@@ -58,10 +60,10 @@ fn a_commit_records_only_the_objects_the_table_does_not_hold() {
     assert!(unrecorded(&planned, &everything).is_empty());
 }
 
-/// What a run says a person must see: a held object by its own reason, though it also waited past its window, and one
-/// that loaded late.
+/// What a run says a person must see is apart from what it only loaded late: a held object is named by its own reason
+/// alone, though it also waited past its window.
 #[test]
-fn a_run_names_what_it_held_what_it_saw_and_what_was_late() {
+fn a_run_names_what_it_held_and_saw_apart_from_what_it_loaded_late() -> anyhow::Result<()> {
     let held = Held::from([(
         "bronze/source=datagokr__railway_station/a.csv".to_owned(),
         HeldObject {
@@ -73,16 +75,27 @@ fn a_run_names_what_it_held_what_it_saw_and_what_was_late() {
         "link_rate_below_bound".to_owned(),
         "b.gz: loaded".to_owned(),
     )];
-    let late = BTreeSet::from([
-        "bronze/source=datagokr__railway_station/a.csv".to_owned(),
-        "bronze/source=datagokr__port/c.csv".to_owned(),
-    ]);
-    let found = to_see(&held, seen, &late);
+    let found = to_see(&held, seen);
     assert_eq!(
         found.keys().collect::<Vec<_>>(),
-        ["late", "link_rate_below_bound", "railway_station"]
+        ["link_rate_below_bound", "railway_station"]
     );
-    assert_eq!(found["late"].len(), 1, "{found:?}");
     assert!(found["railway_station"][0].contains("not loaded: 185 rows shrank"));
-    assert!(to_see(&Held::new(), Vec::new(), &BTreeSet::new()).is_empty());
+    assert!(to_see(&Held::new(), Vec::new()).is_empty());
+
+    let day = |day| Utc.with_ymd_and_hms(2099, 1, day, 0, 0, 0).single();
+    let (first, second) = (day(1).context("a day")?, day(2).context("a day")?);
+    let late = BTreeMap::from([
+        (
+            "bronze/source=datagokr__railway_station/a.csv".to_owned(),
+            first,
+        ),
+        ("bronze/source=datagokr__port/c.csv".to_owned(), second),
+        ("bronze/source=datagokr__port/d.csv".to_owned(), first),
+    ]);
+    assert_eq!(
+        serde_json::to_value(loaded_late(&held, &late)?)?,
+        serde_json::json!({"datagokr__port": {"objects": 2, "since": "2099-01-01T00:00:00Z"}})
+    );
+    Ok(())
 }

@@ -18,8 +18,8 @@
 //! appended again. An object landed when its ledger row was written, which a re-key keeps (R2's
 //! own modification time would restart with a copy). The window is how late an object may arrive in
 //! a healthy pipeline. An unrecorded object inside the horizon but older than the window is still
-//! owed and loaded, and is named `late` in the plan: the load script fails the run after loading it,
-//! so a load that had been failing for longer than the window cannot pass unseen (a check that sees
+//! owed and loaded, and is named `late` in the plan: the lane reports it beside what it loaded, a warning of its
+//! own, so a load that had been failing for longer than the window cannot pass unseen (a check that sees
 //! nothing happening must not read as green). Only an object whose window ran out while the table
 //! already held a snapshot is late: a table born later (a component's switch rebuilds its tables from
 //! Bronze) never had a load that could fail it, and its first fill would
@@ -58,8 +58,8 @@ pub(crate) struct Selection {
     pub(crate) listed: usize,
     pub(crate) recorded: usize,
     pub(crate) beyond_bound: usize,
-    /// Owed objects older than the window: loaded, and the run fails after loading them.
-    pub(crate) late: Vec<String>,
+    /// Owed objects older than the window, with when each one's window ran out: loaded, and reported late.
+    pub(crate) late: BTreeMap<String, DateTime<Utc>>,
     /// Objects older than the horizon, whose record may have expired: neither compared nor loaded.
     pub(crate) beyond_horizon: usize,
     /// Under a re-derivation, the uploads of a provider file older than its newest.
@@ -145,7 +145,7 @@ pub(crate) fn select(
     for object in owed.into_iter().take(max_objects) {
         let window_end = object.landed_at + Duration::days(window_days);
         if object.landed_at < late_before && born_at.is_some_and(|born| born <= window_end) {
-            selection.late.push(object.key.clone());
+            selection.late.insert(object.key.clone(), window_end);
         }
         selection.owed.push(object.key.clone());
     }
@@ -201,7 +201,7 @@ pub(crate) fn select_derived(
         late: new
             .late
             .into_iter()
-            .filter(|key| taken.contains(key))
+            .filter(|(key, _)| taken.contains(key))
             .collect(),
         beyond_bound: owed.len().saturating_sub(max_objects),
         owed: taken,
@@ -270,7 +270,7 @@ pub(crate) struct PlanRequest<'a> {
 /// What a plan owes: the objects fetched (and their keys), and those of them that are late.
 pub(crate) struct Planned {
     pub(crate) owed: usize,
-    pub(crate) late: Vec<String>,
+    pub(crate) late: BTreeMap<String, DateTime<Utc>>,
     pub(crate) keys: Vec<String>,
 }
 
@@ -474,7 +474,7 @@ mod tests {
     };
     use crate::bronze_ledger_objects::LedgerObject;
     use chrono::{DateTime, Utc};
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     fn at(text: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(text)
@@ -658,9 +658,9 @@ mod tests {
         };
         assert_eq!(leaves(&selection.owed), ["late.gz", "b.gz", "c.gz"]);
         assert_eq!(
-            leaves(&selection.late),
-            ["late.gz"],
-            "a late object is loaded and named, so the run fails after it"
+            selection.late,
+            BTreeMap::from([(listed[3].key.clone(), at("2099-01-01T00:00:00Z"))]),
+            "a late object is loaded, and named with when its window ran out"
         );
         assert_eq!(
             (

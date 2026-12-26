@@ -33,13 +33,20 @@ complex of the 시도 in the served index with its Gold row's content, and a sam
 that names no 시도.
 
 load_clean: ERROR, blocking, when a load in passes (LOAD_COMMANDS) could not take an object it owed (a file whose header
-or rows its contract refuses, or that shrank past its bound), loaded one a person must look at (an export whose lots
-link below its bound), or loaded one that had waited past its window; and when the broker roster's load (ROSTER_COMMAND)
+or rows its contract refuses, or that shrank past its bound) or loaded one a person must look at (an export whose lots
+link below its bound); and when the broker roster's load (ROSTER_COMMAND)
 found that its file left out much of a district at once, whose offices keep what the roster last said. Every other object
 of the run is loaded, and its tables are published, once their contracts hold, before the check fails the run
 (load_specs), so what reads them starts (coordinator 2026-12-22: one bad file stopped every file of its lane). The load
 reports `to_see` in its findings, {} from a clean run: each name (a file's slug) is in the alarm, sent again when another
 joins (alerts.NAMES), and its reasons stand here.
+
+load_on_time: WARN when a load in passes loaded an object that had waited past its window (the lane contract's
+`silver_load.window_days`). It is loaded, so the run succeeds: ended failed, a run told of nothing to do hides one that
+did leave a file out (coordinator 2026-12-26). The load reports `late` in its findings, apart from `to_see`: by source,
+how many objects and since when the first was late. Lateness that began under the automation's pause is the pause's, as
+the console's data status has it (data_status.pause): the check passes and its metadata still says it. It is not one of
+CHECKS, whose failure is the lane's ("실패" in the console): the check alarm sends it (alerts.alarmed_checks).
 
 Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), the bake's and the profile
 export's served_matches_gold (VERIFYING_COMMANDS), only the versions command
@@ -54,6 +61,8 @@ did not materialize (every collector's freshness, definitions.freshness_policy),
 (alerts.judge_behind) and a sensor whose stored state a hand set against its code (alerts.judge_drift).
 """
 
+import datetime
+
 from dagster import AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, MetadataValue
 
 from foundation_dagster import collect_lane
@@ -64,6 +73,7 @@ HEADS_WARM = "heads_warm"
 FIRST_SIDO_HELD = "first_sido_held"
 SERVED_MATCHES_GOLD = "served_matches_gold"
 LOAD_CLEAN = "load_clean"
+LOAD_ON_TIME = "load_on_time"
 CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_MATCHES_GOLD, LOAD_CLEAN)
 # The summary's entry a command reports them in.
 SUMMARY_KEY = "findings"
@@ -75,10 +85,10 @@ VERSIONS_COMMAND = "run-gold-versions"
 # (industrial_complex_gold_profile_export/verify.rs).
 VERIFYING_COMMANDS = collect_lane.VERIFYING_COMMANDS
 PROFILE_COMMAND = VERIFYING_COMMANDS[1]
-# The commands that report load_clean: every load of Bronze objects in passes (silver_load_lane.rs run_passes).
+# The commands that report load_clean and load_on_time: every load of Bronze objects in passes (silver_load_lane.rs run_passes).
 LOAD_COMMANDS = ("run-court-auction-silver", "run-data-go-kr-file-data-silver", "run-legal-dong-code-snapshot-silver",
                  "run-onbid-public-auction-silver", "run-rt-molit-real-transaction-silver")
-# And the broker roster's, whose names are the districts a cut file left out (real_estate_broker_lookup_load.rs).
+# The broker roster's reports load_clean alone, whose names are the districts a cut file left out (real_estate_broker_lookup_load.rs).
 ROSTER_COMMAND = "load-real-estate-broker-lookup"
 # The metadata key of the things a failed check found bad, by name (alerts.py reads it).
 NAMES = "names"
@@ -105,22 +115,35 @@ def specs(key, command):
 
 
 def load_specs(key, command):
-    """load_clean of a lane whose `command` reports it, blocking, as a run that left a file out did not do its work. It is
+    """load_clean of a lane whose `command` reports it, blocking, as a run that left a file out did not do its work, and
+    load_on_time, not blocking, as what came late is loaded. They are
     the contract step's, not the load step's: a failed blocking check of the load step would keep the contract step
     from running, and the tables that did load would stand on their candidates, read by no one."""
     return [AssetCheckSpec(LOAD_CLEAN, asset=key, blocking=True, description=(
-        "Every object the load owed is loaded, in time, and none needs a person's look (findings.py)."))] * (
-        command in (*LOAD_COMMANDS, ROSTER_COMMAND))
+        "Every object the load owed is loaded, and none needs a person's look (findings.py)."))] * (
+        command in (*LOAD_COMMANDS, ROSTER_COMMAND)) + [
+        AssetCheckSpec(LOAD_ON_TIME, asset=key, description=(
+            "No object the load loaded had waited past its window, but for the automation's pause (findings.py)."))] * (
+        command in LOAD_COMMANDS)
 
 
-def load_results(key, summary):
-    """load_clean from the load's reported `summary`; none of a run that reported nothing of it."""
+def load_results(key, summary, pause=None):
+    """load_clean and load_on_time from the load's reported `summary`, each only of a run that reported it. `pause`: when
+    the automation's pause began and its sentence (data_status.pause), None when it runs."""
     found = (summary or {}).get(SUMMARY_KEY) if isinstance(summary, dict) else None
-    to_see = found.get("to_see") if isinstance(found, dict) else None
-    return [AssetCheckResult(
+    to_see, late = (found.get("to_see"), found.get("late")) if isinstance(found, dict) else (None, None)
+    results = [AssetCheckResult(
         check_name=LOAD_CLEAN, asset_key=key, passed=not to_see, severity=AssetCheckSeverity.ERROR,
         metadata={NAMES: ", ".join(sorted(to_see)), "reasons": MetadataValue.json(to_see)} if to_see else {},
     )] if isinstance(to_see, dict) else []
+    if isinstance(late, dict):
+        news = [source for source, waited in sorted(late.items())
+                if pause is None or datetime.datetime.fromisoformat(waited["since"]).timestamp() < pause[0]]
+        results.append(AssetCheckResult(
+            check_name=LOAD_ON_TIME, asset_key=key, passed=not news, severity=AssetCheckSeverity.WARN,
+            metadata={**({"late": MetadataValue.json(late)} if late else {}), **({NAMES: ", ".join(news)} if news else {}),
+                      **({"the pause's": pause[1]} if late and pause is not None and not news else {})}))
+    return results
 
 
 def results(key, summary):

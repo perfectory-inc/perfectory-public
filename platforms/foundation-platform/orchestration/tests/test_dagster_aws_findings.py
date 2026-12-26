@@ -12,6 +12,7 @@ run, the `findings` its command would put in its outcome's summary; what the che
 Snapshots here are made up.
 """
 
+import datetime
 import importlib.util
 import pathlib
 import unittest
@@ -109,7 +110,9 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         findings, reported = self.findings, self.reported
         key = dagster.AssetKey(["iceberg", "silver", "x"])
         for command in (*findings.LOAD_COMMANDS, findings.ROSTER_COMMAND):
-            self.assertEqual([spec.name for spec in findings.load_specs(key, command)], [findings.LOAD_CLEAN])
+            self.assertEqual([(spec.name, spec.blocking) for spec in findings.load_specs(key, command)],
+                             [(findings.LOAD_CLEAN, True)] + [(findings.LOAD_ON_TIME, False)] * (
+                                 command != findings.ROSTER_COMMAND))
             self.assertEqual(findings.specs(key, command), [], "the contract step's, so the tables are published first")
 
         @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.load_specs(key, findings.LOAD_COMMANDS[0]))
@@ -117,16 +120,43 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
             yield dagster.MaterializeResult(asset_key=key)
             yield from findings.load_results(key, reported["summary"])
 
-        reported["summary"] = {findings.SUMMARY_KEY: {"to_see": {}}}
+        reported["summary"] = {findings.SUMMARY_KEY: {"to_see": {}, "late": {}}}
         self.assertTrue(dagster.materialize([load], instance=self.instance).success)
         held = {"railway_station": ["a.csv: not loaded: 185 rows"], "port": ["b.csv: not loaded: its header"]}
-        reported["summary"] = {findings.SUMMARY_KEY: {"to_see": held}}
+        reported["summary"] = {findings.SUMMARY_KEY: {"to_see": held, "late": {}}}
         result = dagster.materialize([load], instance=self.instance, raise_on_error=False)
         self.assertFalse(result.success)
         self.assertEqual(len(result.asset_materializations_for_node("load")), 1, "what loaded starts what reads it")
-        [check] = findings.load_results(key, reported["summary"])
-        self.assertEqual(check.metadata[findings.NAMES].value, "port, railway_station")
+        clean, on_time = findings.load_results(key, reported["summary"])
+        self.assertEqual(clean.metadata[findings.NAMES].value, "port, railway_station")
+        self.assertTrue(on_time.passed)
         self.assertEqual(findings.load_results(key, None), [])
+
+    def test_a_load_that_only_came_late_warns_and_its_run_succeeds(self):
+        # Coordinator 2026-12-26: the first run after a pause loaded everything, passed its contract and ended failed.
+        findings, key = self.findings, dagster.AssetKey(["iceberg", "silver", "x"])
+        late = {"datagokr__port": {"objects": 2, "since": "2099-01-05T00:00:00Z"},
+                "datagokr__airport": {"objects": 1, "since": "2099-01-02T00:00:00.250Z"}}
+        summary = {findings.SUMMARY_KEY: {"to_see": {}, "late": late}}
+
+        @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.load_specs(key, findings.LOAD_COMMANDS[0]))
+        def load():
+            yield dagster.MaterializeResult(asset_key=key)
+            yield from findings.load_results(key, summary)
+
+        result = dagster.materialize([load], instance=self.instance)
+        self.assertTrue(result.success)
+        self.assertEqual([(each.check_name, each.passed, each.severity.value) for each in result.get_asset_check_evaluations()],
+                         [(findings.LOAD_CLEAN, True, "ERROR"), (findings.LOAD_ON_TIME, False, "WARN")])
+
+        def on_time(day):
+            began = datetime.datetime(2099, 1, day, tzinfo=datetime.UTC).timestamp()
+            return findings.load_results(key, summary, (began, "paused"))[1]
+
+        self.assertEqual(on_time(4).metadata[findings.NAMES].value, "datagokr__airport", "late before the pause began")
+        stopped = on_time(1)
+        self.assertTrue(stopped.passed, "what became late under the pause is the pause's")
+        self.assertEqual((stopped.metadata["late"].value, stopped.metadata["the pause's"].value), (late, "paused"))
 
     def test_every_load_in_passes_reports_load_clean(self):
         # run_passes is what reports it, so the commands named are the modules that call it: the one that loads dataset

@@ -596,7 +596,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         @multi_asset(specs=[AssetSpec(key)], check_specs=findings.load_specs(key, findings.LOAD_COMMANDS[0]))
         def load():
             yield MaterializeResult(asset_key=key)
-            yield from findings.load_results(key, {findings.SUMMARY_KEY: {"to_see": dict(held)}})
+            yield from findings.load_results(key, {findings.SUMMARY_KEY: {"to_see": dict(held), "late": {}}})
 
         repository = Definitions(assets=[load]).get_repository_def()
 
