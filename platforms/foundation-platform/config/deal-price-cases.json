@@ -1,0 +1,13 @@
+{
+  "$comment": "Deals and what deal-price.sql says of each. The data API's test reads them, and the web's of the price a screen works out itself until the parcels' documents carry it; made up, no deal of anyone.",
+  "cases": [
+    { "case": "a building sold whole is over its land", "kind": "factory", "building_type": "일반", "share_dealing_type": null, "deal_amount_10k_krw": 50000, "land_area_m2": 200, "building_area_m2": 400, "sold": "whole", "price_basis": "land", "price_10k_krw_per_m2": 250 },
+    { "case": "land is over itself", "kind": "land", "building_type": null, "share_dealing_type": null, "deal_amount_10k_krw": 1000, "land_area_m2": 300, "building_area_m2": null, "sold": "whole", "price_basis": "land", "price_10k_krw_per_m2": 3.33 },
+    { "case": "a unit is over its own area", "kind": "commercial", "building_type": "집합", "share_dealing_type": null, "deal_amount_10k_krw": 30000, "land_area_m2": null, "building_area_m2": 60, "sold": "unit", "price_basis": "building", "price_10k_krw_per_m2": 500 },
+    { "case": "a share of land is a share", "kind": "land", "building_type": null, "share_dealing_type": "지분", "deal_amount_10k_krw": 1000, "land_area_m2": 100, "building_area_m2": null, "sold": "share", "price_basis": "land", "price_10k_krw_per_m2": 10 },
+    { "case": "a share of a unit is a share, over the unit's area", "kind": "factory", "building_type": "집합", "share_dealing_type": "지분", "deal_amount_10k_krw": 1000, "land_area_m2": null, "building_area_m2": 50, "sold": "share", "price_basis": "building", "price_10k_krw_per_m2": 20 },
+    { "case": "without its land's area a building has no price, not one over the building", "kind": "factory", "building_type": "일반", "share_dealing_type": null, "deal_amount_10k_krw": 50000, "land_area_m2": null, "building_area_m2": 400, "sold": "whole", "price_basis": "land", "price_10k_krw_per_m2": null },
+    { "case": "an area of nothing is none", "kind": "land", "building_type": null, "share_dealing_type": null, "deal_amount_10k_krw": 1000, "land_area_m2": 0, "building_area_m2": null, "sold": "whole", "price_basis": "land", "price_10k_krw_per_m2": null },
+    { "case": "what the source does not say is not guessed", "kind": "factory", "building_type": null, "share_dealing_type": null, "deal_amount_10k_krw": 50000, "land_area_m2": 200, "building_area_m2": 400, "sold": "unknown", "price_basis": null, "price_10k_krw_per_m2": null }
+  ]
+}

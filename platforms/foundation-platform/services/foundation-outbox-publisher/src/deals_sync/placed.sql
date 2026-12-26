@@ -2,7 +2,7 @@
 --
 -- Inputs: complex_shapes (complex_id, wkb), placed_codes (code, current_code: every 법정동 code a parcel may stand
 -- under and the one in force), placed_kinds (dataset_slug, kind), and the current rows of the parcels' marker points
--- (@points@), documents (@documents@) and zoning lines (@zonings@), each read for the parcels its own list names.
+-- (@located@), documents (@documents@) and zoning lines (@zonings@), each read for the parcels its own list names.
 --
 -- Output: @target@, a deal a row: its fields, `candidates` (how many places it may have been, one when its lot number is
 -- whole; null when the document does not say) and `spots` (the parcels of those places that lie in a complex: the place's
@@ -16,21 +16,11 @@ FROM @every_point@ p
 JOIN (SELECT ST_GeomFromWKB(wkb) AS shape FROM complex_shapes) s ON ST_Contains(s.shape, ST_Point(p.marker_lon, p.marker_lat));
 
 CREATE OR REPLACE TEMP TABLE placed_parcels AS
-WITH points AS (
-  SELECT coalesce(c.current_code, left(p.pnu, 10)) || substr(p.pnu, 11) AS pnu,
-         -- One under the code in force before one a former code left.
-         arg_min({'lat': round(marker_lat, 6), 'lon': round(marker_lon, 6)}, c.current_code IS DISTINCT FROM left(p.pnu, 10)) AS at
-  FROM (@points@) p LEFT JOIN placed_codes c ON c.code = left(p.pnu, 10)
-  GROUP BY 1
-)
 SELECT DISTINCT p.pnu, p.at.lat AS lat, p.at.lon AS lon
-FROM points p
+FROM (@located@) p
 JOIN (SELECT ST_GeomFromWKB(wkb) AS shape FROM complex_shapes) s ON ST_Contains(s.shape, ST_Point(p.at.lon, p.at.lat));
 
--- Every number the parcels' rows may stand under: a table not built since a code moved holds the former one.
-CREATE OR REPLACE TEMP TABLE placed_held AS
-SELECT coalesce(c.code, left(p.pnu, 10)) || substr(p.pnu, 11) AS held, p.pnu
-FROM placed_parcels p LEFT JOIN placed_codes c ON c.current_code = left(p.pnu, 10);
+CREATE OR REPLACE TEMP TABLE placed_held AS @held@;
 
 CREATE OR REPLACE TEMP TABLE placed_official AS
 SELECT DISTINCT h.pnu

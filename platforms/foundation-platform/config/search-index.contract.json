@@ -59,6 +59,7 @@
    "factory": "real_transaction_industrial_trade",
    "land": "real_transaction_land_trade"
   },
+  "mapped": "mapped",
   "placed": {
    "table": "placed",
    "documents": "gold.parcel_real_transaction",
@@ -67,6 +68,7 @@
   }
  },
  "deals_by_year_reason": "GET /v1/deals answers what land, shops and offices, or factories sold for in one 법정동 or in those a complex stands in, computed when asked. Its files (serving_files.deals_by_year, a directory), written by the lane deals_sync, hold every standing (not cancelled) deal of a kind once, with or without a known parcel, under the 법정동 code its report was given, one file for each kind and contract year: a day's reports are of this year and the last and a cancellation of its own, so the other years are not written again (coordinator 2026-12-26). A code's change writes nothing: the service reads a deal under the code in force by the regions' moves. The kinds of housing are not here; a parcel's own document lists them.",
+ "deals_mapped_reason": "A map draws the deals (GET /v1/deals/regions from afar, /v1/deals/cells near). A year's deals whose lot number the source gives whole are written once more, mapped-<kind>-<year>, at the marker point (parcels.markers) of the parcel in force that has the number, in the squares of the web map at zoom 14: one address a square, the same for everybody, with no filter in it, so the edge and the browser keep the answer. A masked lot's deal is on no parcel here and counts in its region alone; one whose number no parcel has is told by the run (left_out).",
  "deals_placed_reason": "The deals inside a complex (GET /v1/deals inside) are read of one more part of the same files, placed: every standing deal of the kinds above the parcels' documents (documents) list on a parcel whose marker point a complex's boundary takes in, once, with the parcels it may be on, their points and whether the government's own record says the parcel is industrial complex land: a 토지이용계획 line (zonings, 포함 or 저촉) of official_zone_codes, 산업단지 (UHA) or a use district inside one (UHJ). Not the 경제자유구역 (UBI) or 연구개발특구 (UBK): they do not say 산업단지. Which complex a parcel is in is written nowhere: the service works it out from the complex's boundary when asked, and counts the deals a boundary alone says are inside apart from those the record says (a drawn boundary is not trusted alone).",
  "nearby": {
   "facilities": "nearby_facilities",

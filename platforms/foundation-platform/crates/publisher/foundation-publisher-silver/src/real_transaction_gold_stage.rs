@@ -12,14 +12,14 @@ use anyhow::Context;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "6";
+pub const CODE_VERSION: &str = "7";
 
 /// A document's bound (`DOCUMENT_BYTE_LIMIT`) less what its envelope is kept
 /// (`DOCUMENT_ENVELOPE_BYTES`), measured as Spark's `length` does, in characters.
 const DOCUMENT_BUDGET: u32 = 256 * 1024 - 1024;
 /// A deal as the document carries it (`TRANSACTION_FIELDS`): the provider's columns as the Silver
-/// names them, and how it was placed.
-const TRANSACTION_FIELDS: [&str; 32] = [
+/// names them, how it was placed, and what it sold and at what a square metre (`DEAL_PRICE`).
+const TRANSACTION_FIELDS: [&str; 35] = [
     "dataset_slug",
     "deal_date",
     "deal_amount_10k_krw",
@@ -52,7 +52,15 @@ const TRANSACTION_FIELDS: [&str; 32] = [
     "place_zone_as_of",
     "place_candidate_count",
     "place_probability",
+    "sold",
+    "price_10k_krw_per_m2",
+    "price_basis",
 ];
+/// What a deal sold and its price of a square metre, as the data API tells them of the same deal.
+const DEAL_PRICE: &str = include_str!("../../../../config/deal-price.sql");
+/// Whether a deal is of land alone; null for the homes, which that rule is not of.
+const OF_LAND: &str = "CASE dataset_slug WHEN 'real_transaction_land_trade' THEN true \
+    WHEN 'real_transaction_industrial_trade' THEN false WHEN 'real_transaction_commercial_trade' THEN false END";
 const DOCUMENT_SQL: &str = include_str!("real_transaction_gold_stage/document.sql");
 /// A double as JSON text: `DuckDB`'s own shortest text, which is a JSON number, and `NaN` and the
 /// infinities, which JSON has no number for, as strings. The document is text built field by
@@ -85,7 +93,7 @@ pub fn row_digest_sql() -> String {
     format!("sha256(to_json({{{fields}}})::VARCHAR)")
 }
 
-/// The JSON object of `fields`, as a `DuckDB` text expression over `placed`'s columns (`types`:
+/// The JSON object of `fields`, as a `DuckDB` text expression over `priced`'s columns (`types`:
 /// name → `DuckDB` type), in their order: every key, a missing value null, a date as its ISO
 /// text, a double as `json_double` writes it and a list of strings as JSON.
 fn entry_sql(types: &BTreeMap<String, String>, fields: &[&str]) -> anyhow::Result<String> {
@@ -94,7 +102,7 @@ fn entry_sql(types: &BTreeMap<String, String>, fields: &[&str]) -> anyhow::Resul
         .map(|field| {
             let kind = types
                 .get(*field)
-                .with_context(|| format!("placed has no column {field}"))?;
+                .with_context(|| format!("priced has no column {field}"))?;
             let value = match kind.as_str() {
                 "VARCHAR" | "VARCHAR[]" => format!("to_json({field})"),
                 "DATE" => format!("'\"' || CAST({field} AS VARCHAR) || '\"'"),
@@ -123,10 +131,14 @@ fn entry_sql(types: &BTreeMap<String, String>, fields: &[&str]) -> anyhow::Resul
 /// Returns `DuckDB`'s error, or refuses a `placed` without a field the document carries.
 pub fn gold_rows(connection: &duckdb::Connection) -> anyhow::Result<u64> {
     connection.execute_batch(JSON_DOUBLE)?;
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP VIEW priced AS SELECT *, {} FROM placed",
+        DEAL_PRICE.replace("@land@", OF_LAND)
+    ))?;
     let types = connection
         .prepare(
             "SELECT column_name, data_type FROM information_schema.columns \
-             WHERE table_name = 'placed'",
+             WHERE table_name = 'priced'",
         )?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<BTreeMap<String, String>, _>>()?;
