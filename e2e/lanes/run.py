@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""A lane's way through the images a release ships, by its name: its own Dagster job, its command (in the image of its own
+task where the contract gives it one), its rows on a candidate, the contract's checks of them, their publish and the
+current table after it, on the catalog as production runs it. Then its next runs, on what the ones before left.
+
+    e2e/lanes/run.py <images.json> <run directory> <lane>...
+
+run.sh starts it, with the network, the certificates and what stands in for AWS and R2. A lane is the folder of its
+name here: lane.py says the rows of the tables it reads (`rows`), the settings of the contract it runs under with
+another value (`ENVIRONMENT`) and what each of its runs says and leaves (`RUNS`); objects/ holds what the lakehouse's
+bucket has, by its key. All of it is made up.
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+PLATFORM = ROOT / "platforms" / "foundation-platform"
+CURRENT = "/opt/foundation-platform/current"
+CONTRACT = "config/aws-platform.contract.json"
+EXTENSIONS = "/opt/foundation-platform/release/duckdb-extensions"
+NETWORK, AWS = "e2e_default", "e2e-aws-1"
+# The bucket the stand-in of the credential vendor names (Caddyfile), and the one account it answers for.
+ACCOUNT = "e2e"
+
+
+def module(path: pathlib.Path):
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
+canary = module(ROOT / "scripts" / "ci" / "lakekeeper-canary.py")
+
+
+def load(path: pathlib.Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def catalog_contract(lanes: list[str], bucket: str) -> dict:
+    """The canary's catalog, holding what production's declares of these lanes and nothing else."""
+    grants = load(PLATFORM / "config" / "lakekeeper-declaration.v1.json")["lanes"]
+    c = copy.deepcopy(canary.contract())
+    c["warehouse"]["bucket"] = bucket
+    c["identity"]["principals"] = {name: {"declared": True} for name in (c["identity"]["operator"], *lanes)}
+    c["reconciler"] = {"drift": "fail", "lanes": {lane: grants[lane] for lane in lanes},
+                       "tables": sorted({table for lane in lanes for held in grants[lane].values() for table in held})}
+    return c
+
+
+def aws(program: str, given: dict) -> None:
+    """A step on the stand-in for AWS, by the client its own image has; what it is given is not on a command line."""
+    canary.docker("exec", "-i", AWS, "python", "-c", f"""
+import boto3, json, pathlib, sys
+given = json.load(sys.stdin)
+def client(name): return boto3.client(name, endpoint_url="http://127.0.0.1:5000", region_name=given["region"],
+                                      aws_access_key_id="e2e", aws_secret_access_key="e2e")
+{program}""", stdin=json.dumps(given))
+
+
+def main(argv: list[str]) -> int:
+    images, directory, lanes = load(pathlib.Path(argv[1])), pathlib.Path(argv[2]), argv[3:]
+    platform = load(PLATFORM / CONTRACT)
+    region, bucket, secret = platform["region"], os.environ["R2_BUCKET"], os.environ["SECRET"]
+    said = {lane: module(HERE / lane / "lane.py") for lane in lanes}
+    work = directory / "lanes"
+    work.mkdir()
+
+    # The one certificate authority, where every client of these images looks for theirs: nothing leaves the network.
+    trust = ("--volume", f"{directory / 'ca.pem'}:/etc/ssl/certs/ca-certificates.crt:ro")
+    c = catalog_contract(lanes, bucket)
+    names = {**canary.names("lanes"), "network": NETWORK}
+    secrets = canary.run_secrets(c)
+    canary.mask(list(canary.secret_values(secrets).values()))
+    canary.stand(c, names, secrets, images["code-location"], canary.declaration(c, "lanes"),
+                 f"{ACCOUNT}:{ACCOUNT}:{ACCOUNT}:{ACCOUNT}", trust)
+
+    # What a lane's run reads of AWS: its catalog client and its database's login.
+    catalog = {"token_uri": f"{canary.issuer_url(c)}/token", "scope": c["identity"]["scope"],
+               "catalog_uri": f"{canary.catalog_url(c)}/catalog", "warehouse": bucket}
+    name, foundation = load(PLATFORM / "config" / "lakekeeper-prod.contract.json")["name"], platform["database"]["foundation"]
+    roles = {platform["collect"]["lanes"][lane].get("database", "runtime") for lane in lanes}
+    aws("""
+for name, value in given["parameters"].items(): client("ssm").put_parameter(Name=name, Value=value, Type="SecureString")
+for name, value in given["secrets"].items(): client("secretsmanager").create_secret(Name=name, SecretString=value)
+""", {"region": region, "parameters": {
+        **{f"/{name}/catalog/{field}": value for field, value in catalog.items()},
+        **{f"/{name}/principal/{lane}/{field}": value for lane in lanes for field, value in (
+            ("client_id", canary.client_id(lane)), ("client_secret", secrets["clients"][lane]))}},
+          "secrets": {foundation[f"{role}_secret"]: json.dumps({
+              "username": foundation[f"{role}_username"], "password": secret, "host": "db", "port": 5432,
+              "dbname": foundation["name"]}) for role in roles}})
+    for lane in lanes:
+        if (HERE / lane / "objects").is_dir():
+            canary.docker("cp", str(HERE / lane / "objects"), f"{AWS}:/tmp/{lane}")
+            aws("""
+root = pathlib.Path("/tmp") / given["lane"]
+for path in root.rglob("*"):
+    if path.is_file(): client("s3").upload_file(str(path), given["bucket"], path.relative_to(root).as_posix())
+""", {"region": region, "bucket": bucket, "lane": lane})
+
+    # The rows, by the engine and its extensions as the release carries them, as the operator.
+    extensions = canary.docker("create", "--volume", EXTENSIONS, images["code-location"]).strip()
+    operator = c["identity"]["operator"]
+    for lane in lanes:
+        canary.docker(
+            "run", "--rm", "--interactive", "--network", NETWORK, *trust, "--volume", f"{HERE / 'put.py'}:/put.py:ro",
+            "--volumes-from", f"{extensions}:ro", images["matching"], "python", "/put.py", EXTENSIONS,
+            stdin=json.dumps({**catalog, "client_id": canary.client_id(operator), "client_secret": secrets["clients"][operator],
+                              "rows": said[lane].rows()}))
+        print(f"lanes: {lane}'s inputs are in the catalog", flush=True)
+    canary.docker("rm", "--volumes", extensions)
+
+    # The contract the images carry, with this run's settings of the lanes over it.
+    for lane in lanes:
+        held = platform["collect"]["lanes"][lane]
+        held["environment"] = {**held.get("environment", {}), **said[lane].ENVIRONMENT}
+        held.pop("paused", None)
+        held.pop("paused_reason", None)
+    (work / "contract.json").write_text(json.dumps(platform), encoding="utf-8")
+    # A run refuses keys in its environment: on AWS it has its task's role.
+    (work / "credentials").write_text("[default]\naws_access_key_id = e2e\naws_secret_access_key = e2e\n", encoding="utf-8")
+    environment = {"AWS_REGION": region, "AWS_DEFAULT_REGION": region, "AWS_SHARED_CREDENTIALS_FILE": "/credentials",
+                   "AWS_CA_BUNDLE": "/etc/ssl/certs/ca-certificates.crt"}
+    failed = [lane for lane in lanes if not through(lane, said[lane].RUNS, images, platform, work, trust, environment)]
+    if not failed:
+        subprocess.run(["docker", "rm", "--force", "--volumes", *(names[role] for role in canary.ROLES)],
+                       capture_output=True, check=True)
+    print(f"lanes: failed: {', '.join(failed)}" if failed else f"lanes: through: {', '.join(lanes)}", flush=True)
+    return 1 if failed else 0
+
+
+def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pathlib.Path, trust: tuple, environment: dict) -> bool:
+    """Whether every run of the lane did as `runs` says. Each task its job starts (job.py) is run here, as ECS would."""
+    shared = work / lane
+    shared.mkdir()
+    shared.chmod(0o777)
+    (shared / "runs.json").write_text(json.dumps(runs), encoding="utf-8")
+    given = ("--network", NETWORK, *trust, "--volume", f"{shared}:/shared", "--volume", f"{work / 'credentials'}:/credentials:ro",
+             "--volume", f"{work / 'contract.json'}:{CURRENT}/{CONTRACT}:ro")
+    job = subprocess.Popen(
+        ["docker", "run", "--rm", "--name", f"e2e-lane-{lane}", *given, "--volume", f"{HERE / 'job.py'}:/job.py:ro",
+         *canary.env_args(environment), images["code-location"], "python", "/job.py", lane],
+        env=canary.with_env(environment))
+    task = platform["collect"]["lanes"][lane].get("task")
+    while job.poll() is None:
+        for asked in sorted(shared.glob("*.task")):
+            container = json.loads(asked.read_text(encoding="utf-8"))
+            values = {**environment, **container["environment"]}
+            ended = subprocess.run(
+                ["docker", "run", "--rm", *given, "--cpus", str(task["cpu"] / 1024), "--memory", f"{task['memory']}m",
+                 *canary.env_args(values), images[task["image"]], *container["command"]],
+                env=canary.with_env(values), check=False).returncode
+            asked.rename(asked.with_suffix(".done"))
+            asked.with_suffix(".ended").write_text(str(ended), encoding="utf-8")
+        time.sleep(1)
+    return job.returncode == 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

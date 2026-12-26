@@ -47,7 +47,7 @@ services:
     environment: { POSTGRES_USER: "${DB_ADMIN}", POSTGRES_DB: postgres, POSTGRES_PASSWORD: "${SECRET:?run.sh sets it}" }
     healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -d, postgres], interval: 2s, retries: 30 }
 
-  # KMS, S3, Secrets Manager and SQS (moto), behind AWS's own host names (Caddyfile), as is Textract: it finds no words, so staff paint each paper.
+  # KMS, S3, Secrets Manager, SSM and SQS (moto), behind AWS's own host names (Caddyfile), as is Textract: it finds no words, so staff paint each paper.
   aws:
     <<: *service
     image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
@@ -66,6 +66,7 @@ services:
           - ${WEB_HOST}
           - ${CONSOLE_HOST}
           - e2e.r2.cloudflarestorage.com
+          - ${R2_BUCKET}.e2e.r2.cloudflarestorage.com
           - api.odcloud.kr
           - kms.${REGION}.amazonaws.com
           - lambda.${REGION}.amazonaws.com
@@ -73,6 +74,8 @@ services:
           - textract.${REGION}.amazonaws.com
           - s3.${REGION}.amazonaws.com
           - secretsmanager.${REGION}.amazonaws.com
+          - ssm.${REGION}.amazonaws.com
+          - api.cloudflare.com
           - ${MEMBER_KEYS_BUCKET}.s3.${REGION}.amazonaws.com
           - ${LEDGER_BUCKET}.s3.${REGION}.amazonaws.com
           - ${MEMBER_PAPERS_BUCKET}.s3.${REGION}.amazonaws.com
