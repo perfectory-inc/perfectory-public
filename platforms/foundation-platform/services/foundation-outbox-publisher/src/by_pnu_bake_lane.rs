@@ -951,6 +951,10 @@ impl Lane {
         if let Ok(warmed) = read_json(&report) {
             findings.heads_warmed = warmed["heads_warmed"].as_u64();
             findings.heads_unwarmed = warmed["heads_unwarmed"].as_u64();
+            // The check holds counts alone, and the publish says these below the level the log keeps.
+            for failure in warmed["failures"].as_array().into_iter().flatten() {
+                println!("not warmed: {failure}");
+            }
         }
         Ok(())
     }
