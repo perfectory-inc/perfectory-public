@@ -35,14 +35,19 @@ pub(super) struct RowSink<'a> {
     pub(super) rows: i64,
     /// Records of blank cells only, left out (`push_csv`).
     pub(super) blank: u64,
+    /// The last line of the zip members read before: a member's lines count on from it, so a line is one row of
+    /// the file.
+    pub(super) before: usize,
+    pub(super) last: usize,
 }
 
 impl RowSink<'_> {
     pub(super) fn push(&mut self, line: usize, cells: &[impl AsRef<str>]) -> anyhow::Result<()> {
         let cells = serde_json::to_string(&cells.iter().map(AsRef::as_ref).collect::<Vec<_>>())?;
         self.rows += 1;
+        self.last = self.before + line;
         self.appender
-            .append_row(duckdb::params![self.rows, i32::try_from(line)?, cells])?;
+            .append_row(duckdb::params![self.rows, i32::try_from(self.last)?, cells])?;
         Ok(())
     }
 }

@@ -961,8 +961,9 @@ class TheRootFileDataInOverlap(unittest.TestCase):
         # The host cycle collected every file that names no own_job; the lane names the same files.
         files = json.loads((collect_lane.PLATFORM_ROOT / "datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json")
                            .read_text(encoding="utf-8"))["files"]
-        host = sorted(slug for slug, entry in files.items() if "own_job" not in entry)
         lanes = collect_lane.contract()["collect"]["lanes"]
+        # A file with a collection lane of its own is that lane's.
+        host = sorted(slug for slug, entry in files.items() if "own_job" not in entry and f"{slug}_collect" not in lanes)
         self.assertEqual(sorted(lanes["data_go_kr_file_data_collect"]["environment"]["DATASETS"].split(",")), host)
         self.assertEqual(sorted(lanes["data_go_kr_file_data_collect"]["write_prefixes"]),
                          sorted(f"bronze/source=datagokr__{slug}/" for slug in host))

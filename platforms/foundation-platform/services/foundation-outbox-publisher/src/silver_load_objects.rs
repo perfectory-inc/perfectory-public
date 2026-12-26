@@ -265,6 +265,8 @@ pub(crate) struct PlanRequest<'a> {
     pub(crate) output_dir: &'a Path,
     /// The objects the run could not load: not planned again in it.
     pub(crate) held: &'a BTreeSet<String>,
+    /// The keys no load takes, as a regular expression: not planned, so never fetched.
+    pub(crate) left_in_bronze: Option<&'a str>,
 }
 
 /// What a plan owes: the objects fetched (and their keys), and those of them that are late.
@@ -305,6 +307,7 @@ pub async fn run() -> anyhow::Result<()> {
         max_objects,
         output_dir: &output_dir,
         held: &BTreeSet::new(),
+        left_in_bronze: None,
     })
     .await
     .map(|_| ())
@@ -343,7 +346,9 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
         max_objects,
         output_dir,
         held,
+        left_in_bronze,
     } = *request;
+    let left_in_bronze = left_in_bronze.map(regex::Regex::new).transpose()?;
     let horizon_days = snapshot_retain_days()? - HORIZON_MARGIN_DAYS;
     if window_days < 1 || window_days >= horizon_days {
         bail!(
@@ -357,7 +362,12 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
     );
     let ledger = ledger_from_env().await?;
     let mut listed = objects_of(&ledger, slugs).await?;
-    listed.retain(|object| !held.contains(&object.key));
+    listed.retain(|object| {
+        !held.contains(&object.key)
+            && !left_in_bronze
+                .as_ref()
+                .is_some_and(|keys| keys.is_match(&object.key))
+    });
     ledger.close().await;
     // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
     let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?

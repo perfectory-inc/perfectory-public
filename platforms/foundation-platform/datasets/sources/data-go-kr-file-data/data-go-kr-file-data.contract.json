@@ -2,6 +2,59 @@
   "$comment": "What a file of the data.go.kr file data must look like, how its rows are keyed and how they reach a parcel or a 법정동, per dataset (`files`, keyed by dataset_slug, the catalog's). What is collected, and from where, is source.yaml beside this file; the format a file arrives in is read from there. How far an edition may shrink is the acceptance gate data_go_kr_file_shrink (acceptance-gates.contract.json); a file has no fixed floor of rows. `optional_header` names the header columns an edition may leave out, those no table column, screen or calculation reads. An edition whose file its entry refuses is held by itself: the run's other files load, and the run ends failed naming it. A file that names `own_job` is loaded by that job and by nothing else: the daily load takes every file that names none.",
   "version": 6,
   "files": {
+    "employment_insurance_workplace": {
+      "table": "silver.employment_insurance_workplace",
+      "member": {
+        "$comment": "The edition is every CSV of the zip, `..._<기준일 YYYYMMDD>(n).csv`. They differ (20251231): the first two are UTF-8, the third CP949; the second and third end every row with a cell under no title; and one row of each of those two has a company name with an unquoted comma.",
+        "name_pattern": "^(?:.*/)?[^/]*_(\\d{8})\\(\\d+\\)\\.csv$",
+        "every_match": true,
+        "encoding": [
+          "utf-8-sig",
+          "cp949"
+        ],
+        "header": [
+          "연번",
+          "보험구분",
+          "사업장명",
+          "사업장우편번호",
+          "사업장주소",
+          "고용보험 업종코드",
+          "고용보험 업종명",
+          "산재보험 성립일자",
+          "고용보험 성립일자",
+          "산재보험 상시근로자수",
+          "고용보험 상시근로자수",
+          "산재보험 사업구분",
+          "고용보험 사업구분",
+          "사업자등록번호",
+          "사업장관리번호",
+          "고용보험 업종코드(제11차)",
+          "고용보험 업종명(제11차)"
+        ],
+        "unquoted_comma_in": "사업장명"
+      },
+      "silver_columns": {
+        "$comment": "Neither number of the business is kept: 사업장관리번호 holds the 사업자등록번호 in most rows. business_first_line is the first line of the edition with the row's 사업자등록번호, so it says which rows are one business and not which business. industry_code: the provider drops a code's leading zeros (01159 is written 1159); a cell that is no code of four or five digits gives none.",
+        "company_name": "nullif(trim(\"사업장명\", py_ws()), '')",
+        "workplace_address_raw": "nullif(trim(\"사업장주소\", py_ws()), '')",
+        "industry_code": "CASE WHEN regexp_full_match(trim(\"고용보험 업종코드(제11차)\", py_ws()), '[0-9]{4,5}') THEN lpad(trim(\"고용보험 업종코드(제11차)\", py_ws()), 5, '0') END",
+        "employment_worker_count": "try_cast(trim(\"고용보험 상시근로자수\", py_ws()) AS INTEGER)",
+        "accident_worker_count": "try_cast(trim(\"산재보험 상시근로자수\", py_ws()) AS INTEGER)",
+        "business_first_line": "CASE WHEN length(regexp_replace(\"사업자등록번호\", '[^0-9]', '', 'g')) = 10 THEN min(source_line_number) OVER (PARTITION BY regexp_replace(\"사업자등록번호\", '[^0-9]', '', 'g')) END"
+      },
+      "place_link": {
+        "kind": "address_pnu",
+        "address_column": "workplace_address_raw"
+      },
+      "left_in_bronze": "--sha256-(?:c40ab7bd|e1dbed19|30c0e4ef|324523a2|a13d8f5b|4620fa40|3d692f32|9bbdfdd8|6797192f|3679c609|661b2d75|d1d04237|cb85c1c8|0358b4a2|0503f626)[0-9a-f]*\\.",
+      "left_in_bronze_reason": "The fifteen editions before 20251231, received in other layouts (two are other data under the same name): nothing reads them yet.",
+      "measured": "2026-12-26 (20251231): 134,017,856 bytes, a zip of three CSVs of 1,000,000, 1,000,000 and 607,699 rows. 산업분류 제11차 is empty on about 176,000 rows; 41999 (건설업본사, 138,285 rows) is the provider's own code and no code of the classification.",
+      "silver_load": {
+        "$comment": "What one load of silver.employment_insurance_workplace may take (plan-silver-load-objects): zips of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run (each is a whole edition).",
+        "window_days": 7,
+        "max_objects": 1
+      }
+    },
     "registered_factory": {
       "own_job": "registered_factory",
       "table": "silver.registered_factory",
@@ -300,8 +353,8 @@
         "provider_pnu_column": "토지대장번호(PNU)",
         "$comment": "The ministry's 19-digit lot code is resolved by the place-identity resolver, never copied. 1,902 of 600,000 (0.32%) are not 19 digits (a 사업지구 block written with letters such as 편익·단독·상업), so they stay unresolved; of a random 2,994 numeric codes, 2,990 are in silver.parcel_boundary (2026-11-11)."
       },
-      "recorded_without_rows": "/standard-land-price-file-000000007720850\\.csv$",
-      "recorded_without_rows_reason": "The 2026 edition as it was received before the collector kept the title: its ledger row names no year. The same bytes (SHA-256 83489c2d…) are received again beside it with their year.",
+      "left_in_bronze": "/standard-land-price-file-000000007720850\\.csv$",
+      "left_in_bronze_reason": "The 2026 edition as it was received before the collector kept the title: its ledger row names no year. The same bytes (SHA-256 83489c2d…) are received again beside it with their year.",
       "measured": "2026-11-11 (가격기준일 2026-01-01 판, portal updated 2026-10-14): 139,505,744 bytes, one CP949 CSV of 600,000 rows and 43 columns on every row; 토지대장번호(PNU) distinct on every row. One download was cut short at 37,748,736 bytes with HTTP 200; its Content-Length said 139,505,744.",
       "silver_load": {
         "$comment": "What one load of silver.standard_land_price may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",

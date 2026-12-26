@@ -790,10 +790,11 @@ fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
     // A key naming other bytes is refused.
     planned.object_key = planned.object_key.replace(&checksum, &"0".repeat(64));
     assert!(file.check_bronze_key(&planned).is_err());
-    planned.object_key =
-        "bronze/source=vworldkr__parcel_number_change_history/MK30527-20--sha256-00.xlsx"
-            .to_owned();
-    assert!(file.recorded_without_rows(contract, &planned)?);
+    assert!(
+        regex::Regex::new(file.left_in_bronze().context("the .xlsx")?)?.is_match(
+            "bronze/source=vworldkr__parcel_number_change_history/MK30527-20--sha256-00.xlsx"
+        )
+    );
     Ok(())
 }
 
@@ -819,7 +820,7 @@ fn a_standard_land_price_is_keyed_by_its_lot_and_year_in_either_layout() -> anyh
             path,
             ledger: json!({"earlier_edition": !cp949, "edition_year": year}),
         };
-        assert!(!entry.recorded_without_rows(table, &planned)?);
+        assert!(!entry.recorded_without_rows(table, &planned));
         let file = entry.as_laid_out(&planned.path)?;
         read_file(&stage, &file, &planned.path)?;
         file_values(&stage, &file, &planned)?;
@@ -902,12 +903,111 @@ fn an_earlier_edition_loads_only_beside_the_newer_ones() -> anyhow::Result<()> {
             ledger: json!({"earlier_edition": true}),
         };
         assert_eq!(
-            file.recorded_without_rows(table, &planned)?,
+            file.recorded_without_rows(table, &planned),
             unread,
             "{slug}"
         );
         planned.ledger = json!({"earlier_edition": false});
-        assert!(!file.recorded_without_rows(table, &planned)?, "{slug}");
+        assert!(!file.recorded_without_rows(table, &planned), "{slug}");
     }
+    Ok(())
+}
+
+/// The three layouts of one edition's members (20251231): UTF-8, UTF-8 with a cell under no title, and CP949 with one
+/// more and an unquoted comma in a company's name. Every row is one line of the file, and no number of a business is
+/// in the table.
+#[test]
+fn an_insurance_edition_reads_its_three_members_as_one_file() -> anyhow::Result<()> {
+    let (directory, stage) = stage()?;
+    let source = FileDataSource::compiled()?;
+    let file = source.file("employment_insurance_workplace")?;
+    let table = contract(&file.table())?;
+    let header = file.header()?;
+    let row = |name: &str, business: &str, code: &str| {
+        header
+            .iter()
+            .map(|title| match title.as_str() {
+                "사업장명" => name,
+                "사업장주소" => "합성도 가상시 가나로 8",
+                "사업자등록번호" => business,
+                "사업장관리번호" => "99999999990",
+                "고용보험 상시근로자수" => "12",
+                "고용보험 업종코드(제11차)" => code,
+                _ => "",
+            })
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let titles = header.join(",");
+    let one = format!(
+        "\u{feff}{titles}\r\n{}\r\n",
+        row("가상도금", "9999999999", "25922")
+    );
+    let two = format!(
+        "\u{feff}{titles},\r\n{},\r\n{}\r\n",
+        row("나상농장", "999-99-99999", "1159"),
+        row("Synthetic Co.,Ltd", "9999999998", "")
+    );
+    let three = format!("{titles},\r\n{},\r\n", row("다상건설", "", "본사"));
+    let (three, _, unmappable) = encoding_rs::EUC_KR.encode(&three);
+    anyhow::ensure!(!unmappable, "the fixture is not cp949 text");
+    let path = directory.path().join("edition.zip");
+    let write = |members: &[&[u8]]| -> anyhow::Result<()> {
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&path)?);
+        for (at, bytes) in members.iter().enumerate() {
+            archive.start_file(
+                format!("현황_20991231({}).csv", at + 1),
+                zip::write::SimpleFileOptions::default(),
+            )?;
+            archive.write_all(bytes)?;
+        }
+        archive.finish()?;
+        Ok(())
+    };
+    write(&[one.as_bytes(), two.as_bytes(), &three])?;
+    assert_eq!(read_file(&stage, file, &path)?.rows, 4);
+    keyed(&stage, file)?;
+    let rows = stage
+        .connection()
+        .prepare(
+            "SELECT concat_ws('|', source_line_number, company_name, coalesce(industry_code, '-'), \
+                    employment_worker_count, coalesce(accident_worker_count, -1), \
+                    coalesce(business_first_line, -1)) FROM file_keyed ORDER BY _row",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    assert_eq!(
+        rows,
+        [
+            "2|가상도금|25922|12|-1|2",
+            "4|나상농장|01159|12|-1|2",
+            "5|Synthetic Co.,Ltd|-|12|-1|5",
+            "7|다상건설|-|12|-1|-1",
+        ]
+    );
+    let planned = planned(path.clone());
+    assert_eq!(edition_id(file, table, &planned)?, "20991231");
+    // A cell under no title is no company's comma when the row has every cell besides.
+    let long = format!("{titles},\r\n{},덤,\r\n", row("라상", "", ""));
+    write(&[long.as_bytes()])?;
+    assert!(read_file(&stage, file, &path).is_err());
+    Ok(())
+}
+
+/// The editions no load reads yet are named by their bytes, so the plan leaves them out before it fetches them.
+#[test]
+fn an_older_insurance_edition_stays_in_bronze() -> anyhow::Result<()> {
+    let source = FileDataSource::compiled()?;
+    let pattern = source
+        .file("employment_insurance_workplace")?
+        .left_in_bronze()
+        .context("the older editions")?;
+    let unread = regex::Regex::new(pattern)?;
+    assert!(unread.is_match(
+        "bronze/source=datagokr__employment_insurance_workplace/a--sha256-c40ab7bd00.zip"
+    ));
+    assert!(!unread.is_match(
+        "bronze/source=datagokr__employment_insurance_workplace/a--sha256-7d524d0b00.zip"
+    ));
     Ok(())
 }

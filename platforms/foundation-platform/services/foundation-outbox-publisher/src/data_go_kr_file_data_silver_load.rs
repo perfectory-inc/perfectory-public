@@ -297,7 +297,7 @@ impl Run {
             }
             let pass = self.pass(passes, stage, &file.table()).await?;
             // A file whose rows are not wanted is recorded with none: the plan owes it no more.
-            if file.recorded_without_rows(contract(&file.table())?, planned)? {
+            if file.recorded_without_rows(contract(&file.table())?, planned) {
                 pass.add(stage, std::slice::from_ref(&planned.object_key), None)?;
                 editions.push(json!({"dataset": file.slug, "object": planned.object_key, "recorded_without_rows": true}));
                 continue;
@@ -435,6 +435,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
                 slugs: file.source_slugs()?,
                 window_days,
                 max_objects,
+                left_in_bronze: file.left_in_bronze().map(str::to_owned),
             })
         })
         .collect::<anyhow::Result<Vec<_>>>()?;

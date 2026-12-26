@@ -2701,6 +2701,7 @@
           "bronze/source=datagokr__subway_station/",
           "bronze/source=datagokr__standard_land_price/",
           "bronze/source=datagokr__elevator_installation/",
+          "bronze/source=datagokr__employment_insurance_workplace/",
           "bronze/source=datagokr__knowledge_industry_center/"
         ]
       },

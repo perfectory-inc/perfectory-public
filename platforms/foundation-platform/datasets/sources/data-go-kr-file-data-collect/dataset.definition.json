@@ -115,7 +115,16 @@
         "silver-building-register-title-to-silver-subway-station",
         "silver-juso-road-address-to-silver-university",
         "silver-administrative-dong-to-legal-dong-to-silver-university",
-        "silver-building-register-title-to-silver-university"
+        "silver-building-register-title-to-silver-university",
+        "source-data-go-kr-file-data-to-silver-employment-insurance-workplace",
+        "silver-legal-dong-code-change-to-silver-employment-insurance-workplace",
+        "silver-legal-dong-code-current-to-silver-employment-insurance-workplace",
+        "silver-legal-dong-code-to-silver-employment-insurance-workplace",
+        "silver-parcel-boundary-to-silver-employment-insurance-workplace",
+        "gold-place-id-registry-to-silver-employment-insurance-workplace",
+        "silver-juso-road-address-to-silver-employment-insurance-workplace",
+        "silver-administrative-dong-to-legal-dong-to-silver-employment-insurance-workplace",
+        "silver-building-register-title-to-silver-employment-insurance-workplace"
       ],
       "expected_outcome": {
         "changes_within_hours": 1104,
@@ -297,6 +306,19 @@
       "type": "silver_table",
       "title": "승강기 설치 현황",
       "description": "한국승강기안전공단 승강기 설치 현황(15112638), (승강기고유번호, 검사결과이력조회코드)마다 한 행. 승강기종류(화물용·자동차용 등)·적재하중·운행층수가 건물의 하역 제원이다. 건물주소(도로명)를 address_pnu 로 PNU 에 잇는다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 중개사가 고객에게 설명하는 자료로 받는다(산업용 부동산 데이터 지형 조사 W68). 읽는 소비자(by-PNU 종류)가 아직 없어 contract_only 다.",
+      "status": "contract_only",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "platforms/foundation-platform/datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "silver-employment-insurance-workplace",
+      "type": "silver_table",
+      "title": "고용·산재보험 가입 사업장",
+      "description": "근로복지공단 고용·산재보험 가입 현황(15002150), 판마다 사업장 한 곳이 한 행. 한국표준산업분류 11차 업종과 상시근로자수가 있다. 사업장주소를 address_pnu 로 PNU 에 잇는다. 판을 통째로 쌓고 읽는 쪽은 가장 새 기준일을 읽는다. 사업자등록번호와 사업장관리번호는 두지 않고, 같은 사업자의 행끼리만 알 수 있게 한다. 읽는 소비자가 아직 없어 contract_only 다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -1345,6 +1367,102 @@
       "to": "silver-university",
       "relation": "feeds",
       "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
+    },
+    {
+      "from": "source-data-go-kr-file-data",
+      "to": "silver-employment-insurance-workplace",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "collect",
+        "run-data-go-kr-file-data-silver",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__employment_insurance_workplace"
+      ],
+      "description": "새 판을 Bronze 에서 받아 통째로 쌓고, 법정동 코드 변경표가 바뀌면 바뀐 코드 아래 행이 있을 때 다시 잇는다."
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "silver-employment-insurance-workplace",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "silver-employment-insurance-workplace",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "silver-employment-insurance-workplace",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-parcel-boundary",
+      "to": "silver-employment-insurance-workplace",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.parcel_boundary at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "silver-employment-insurance-workplace",
+      "relation": "validates",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
+      ],
+      "description": "어느 필지 판으로 자리를 찾을지 장소 표의 머리에서 읽는다. 줄은 읽지 않으므로 이 표가 바뀌어도 다시 돌지 않는다."
+    },
+    {
+      "from": "silver-building-register-title",
+      "to": "silver-employment-insurance-workplace",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-juso-road-address",
+      "to": "silver-employment-insurance-workplace",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-employment-insurance-workplace",
+      "relation": "feeds",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],

@@ -43,6 +43,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 futures-util = { workspace = true }
 proj4rs = { workspace = true }
+regex = { workspace = true }
 reqwest = { workspace = true }
 meilisearch-sdk = { workspace = true }
 hmac = { workspace = true }
