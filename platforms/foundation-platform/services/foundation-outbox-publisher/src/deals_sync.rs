@@ -90,7 +90,7 @@ pub async fn run() -> anyhow::Result<()> {
             with_contract_columns(connection, table_contract(table)?, &at)
         };
         let source = pinned(&copy.source, head)?;
-        let in_force = in_force(
+        let divided = divided(
             &pinned(&contract.regions.codes, codes_head)?,
             &contract.regions,
         );
@@ -102,7 +102,7 @@ pub async fn run() -> anyhow::Result<()> {
                 continue;
             }
             let path = work.join(format!("{part}.duckdb"));
-            let about = write_file(connection, copy, &source, &in_force, year, &path)?;
+            let about = write_file(connection, copy, &source, &divided, year, &path)?;
             if about.deals > 0 {
                 moved.push((part, path, about));
             }
@@ -154,10 +154,11 @@ pub async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The codes a deal is counted under, as SQL over `codes`: those in force and those that became one of them.
-fn in_force(codes: &str, regions: &RegionCopy) -> String {
+/// The codes that became no one code, as SQL over `codes`, which holds only the codes a change moved or made: one that
+/// never changed is not among them, and is in force.
+fn divided(codes: &str, regions: &RegionCopy) -> String {
     format!(
-        "SELECT code FROM {codes} WHERE status = '{}'",
+        "SELECT code FROM {codes} WHERE status <> '{}'",
         regions.current_status
     )
 }
@@ -196,12 +197,12 @@ fn years(connection: &Connection, copy: &DealYears, source: &str) -> anyhow::Res
 }
 
 /// The file of `year` at `path`: its standing deals of `source` by their 법정동, the newest first in each, in a table of
-/// the kind's name. `in_force` are the codes a deal is counted under.
+/// the kind's name. `divided` are the codes whose deals no 법정동 in force counts.
 fn write_file(
     connection: &Connection,
     copy: &DealYears,
     source: &str,
-    in_force: &str,
+    divided: &str,
     year: KindYear,
     path: &Path,
 ) -> anyhow::Result<YearAbout> {
@@ -239,7 +240,7 @@ fn write_file(
     ))?;
     let (deals, no_dong, standing): (i64, i64, i64) = connection.query_row(
         &format!(
-            "SELECT count(*), count(*) FILTER (WHERE legal_dong_code NOT IN ({in_force})), \
+            "SELECT count(*), count(*) FILTER (WHERE legal_dong_code IN ({divided})), \
                     (SELECT count(*) FROM standing) FROM deal_part.{}",
             year.kind
         ),
@@ -261,10 +262,9 @@ pub mod tests {
 
     use super::*;
 
-    /// The codes of the deals below: one in force, one that became it, and one that was divided.
+    /// The changed codes: one that became another and one that was divided. The deals' own never changed, so it is not here.
     const CODES: &str =
-        "(VALUES ('9999910101', 'current'), ('9999920101', 'current'), ('9999930101', 'split')) \
-                         AS t(code, status)";
+        "(VALUES ('9999920101', 'current'), ('9999930101', 'split')) AS t(code, status)";
 
     /// The files of every year of `source`, in `dir`, by their parts' names.
     pub fn write_years(
@@ -273,7 +273,7 @@ pub mod tests {
         source: &str,
         dir: &Path,
     ) -> anyhow::Result<BTreeMap<String, YearAbout>> {
-        let in_force = in_force(CODES, &index_contract()?.regions);
+        let divided = divided(CODES, &index_contract()?.regions);
         years(connection, copy, source)?
             .into_iter()
             .map(|year| {
@@ -281,7 +281,7 @@ pub mod tests {
                 let path = dir.join(&part);
                 Ok((
                     part,
-                    write_file(connection, copy, source, &in_force, year, &path)?,
+                    write_file(connection, copy, source, &divided, year, &path)?,
                 ))
             })
             .collect()
