@@ -31,7 +31,7 @@ beforeEach(
 );
 afterEach(() => void vi.useRealTimers());
 
-/** 층과 원천을 적어 두는 지도. 127.12~127.13, 36.12~36.13 을 보여 준다. */
+/** 층과 원천을 적어 두는 지도. 127.123, 36.123 의 둘레를 보여 준다. */
 function mapOf(first: string[] = []) {
   const layers = [...first];
   const sources = new Map<string, { setData: (data: unknown) => void }>();
@@ -54,9 +54,9 @@ function mapOf(first: string[] = []) {
     images,
     getZoom: () => 15,
     getBounds: () => ({
-      getWest: () => 127.12,
+      getWest: () => 127.123 - 0.003,
       getSouth: () => 36.12,
-      getEast: () => 127.13,
+      getEast: () => 127.123 + 0.007,
       getNorth: () => 36.13,
     }),
     addImage: (id: string) => images.add(id),
@@ -101,10 +101,14 @@ describe("the prices on the map", () => {
   it("are written only where the map is and there is room", () => {
     const mb = mapOf();
     drawDeals(as(mb));
-    const [kept, gone, afar] = [spotOf("kept"), spotOf("gone"), spotOf("afar", [127.5, 36.123])];
+    const [kept, gone, afar] = [
+      spotOf("kept"),
+      spotOf("gone"),
+      spotOf("afar", [127.123 + 0.4, 36.123]),
+    ];
     // On one place there is room for two: over it and under it.
-    const crowd = ["1", "2"].map((id) => spotOf(id, [127.128, 36.128]));
-    const late = spotOf("late", [127.128, 36.128]);
+    const crowd = ["1", "2"].map((id) => spotOf(id, [127.123 + 0.005, 36.128]));
+    const late = spotOf("late", [127.123 + 0.005, 36.128]);
     fillDeals(as(mb), "parcel", [kept, gone, afar, ...crowd, late]);
     expect(kept.tag).not.toHaveBeenCalled();
     vi.runAllTimers();
@@ -120,7 +124,7 @@ describe("the prices on the map", () => {
     const mb = mapOf();
     const given = vi.spyOn(mb, "addImage");
     drawDeals(as(mb));
-    fillDeals(as(mb), "parcel", [spotOf("one"), spotOf("two", [127.128, 36.128])]);
+    fillDeals(as(mb), "parcel", [spotOf("one"), spotOf("two", [127.123 + 0.005, 36.128])]);
     vi.runAllTimers();
     expect(mb.images).toEqual(new Set(["deal-cover", "plate", "3", "억", "below"]));
     expect(given).toHaveBeenCalledTimes(mb.images.size);
@@ -211,7 +215,7 @@ describe("what stands over the map", () => {
   });
 
   it("takes the place of a price, which is written once the place is clear", () => {
-    const mb = { ...mapOf(), unproject: () => ({ lng: 127.12, lat: 36.13 }) };
+    const mb = { ...mapOf(), unproject: () => ({ lng: 127.123 - 0.003, lat: 36.13 }) };
     drawDeals(as(mb));
     coverDeals(as(mb), [{ x: 0, y: 0, width: 4000, height: 4000 }]);
     fillDeals(as(mb), "parcel", [spotOf("one")]);
@@ -255,7 +259,7 @@ it("goes from the 시군구 to the 동 to the parcels as the map comes near", ()
 
 it("asks for every square of the map in sight, and for no other", () => {
   expect(squaresIn(127.123, 36.123, 127.123, 36.123)).toEqual(["13977/6426"]);
-  expect(squaresIn(127.11, 36.115, 127.13, 36.13)).toHaveLength(4);
+  expect(squaresIn(127.123 - 0.013, 36.115, 127.123 + 0.007, 36.13)).toHaveLength(4);
 });
 
 it("keeps the tags of the many listings back until near, and never adds what is not drawn", () => {
