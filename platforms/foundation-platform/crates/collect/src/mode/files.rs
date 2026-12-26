@@ -113,20 +113,14 @@ impl<S: Shelf> Source for Current<S> {
                 "the provider shows an edition of {shown}, before the landed one's {landed}"
             );
         }
-        // shortcut: the edition that landed before its title was kept is received once more, for a row that says its year;
-        // goes with the commit that ends the first receipt of the earlier editions.
-        let untitled = self.year_in_title && out.seen.get(&listed.key).is_none();
-        if untitled || !out.holds(&edition.file) {
+        if !out.holds(&edition.file) {
             let bytes = self.shelf.download(&edition.file, http).await?;
             self.format.check(&bytes)?;
             out.edition(&edition.file, bytes, Whole::body(), &said)
                 .await?;
         }
-        let at = out.at;
-        if untitled {
-            out.seen.note(&listed.key, &edition.file, at).await?;
-        }
         if let Some(day) = day {
+            let at = out.at;
             out.seen.note(BASE_DAY, &day, at).await?;
         }
         Ok(())
