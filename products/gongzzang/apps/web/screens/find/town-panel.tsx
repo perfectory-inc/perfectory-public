@@ -18,12 +18,15 @@ import { TownChart, TownDealsOf, TownPicks, useTown } from "./town-deals";
 /** 지도에서 누른 동 하나의 실거래 모두: 땅마다 찍지 못한 거래까지. */
 export default function TownPanel({ id }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("find.town");
+  const named = useTranslations("find.zones");
   // 지도에 켜 둔 종류부터 보여요.
   const [first] = useState(() => useMapStore.getState().layers.deals.kinds[0] ?? "factory");
   const town = useTown({ dong: id }, first);
   const lastYear = useQuery(regionsQuery(town.kind, "legal_dong")).data;
   const here = lastYear?.regions.find(({ code }) => code === id);
-  const price = here && priceOfRegion(town.kind, here);
+  const middle = here && priceOfRegion(town.kind, here);
+  // 다른 용도지역을 고르면 그 위에 이 값이 서 있을 수 없어요.
+  const price = middle?.zone && middle.zone !== town.zone ? undefined : middle;
   const name = town.data && townsOf(town.data).names[0];
   return (
     <Panel title={name ? t("titleOf", { name }) : t("title")} {...usePanelWay()}>
@@ -33,14 +36,16 @@ export default function TownPanel({ id }: { readonly id: string }): React.ReactE
           {here && price && (
             <Stack gap="4">
               <Text as="p" typography="body-small" color="secondary">
-                {t("per", { sold: price.sold })}
+                {price.zone
+                  ? t("perZone", { zone: named(price.zone) })
+                  : t("per", { sold: price.sold })}
               </Text>
               <Text typography="headline">{t("price", { price: price.value })}</Text>
               <Quiet>
                 {t("used", {
                   count: price.count,
                   left: here.deal_count - price.count,
-                  sold: price.sold,
+                  sold: price.zone ? "zone" : price.sold,
                 })}
               </Quiet>
             </Stack>

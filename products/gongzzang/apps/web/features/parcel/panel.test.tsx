@@ -48,6 +48,7 @@ describe("the parcel panel", () => {
       year,
       deal_count: 9,
       whole_price: { deal_count: 9, median_10k_krw_per_m2: 50 },
+      whole_price_by_building: { deal_count: 9, median_10k_krw_per_m2: 60 },
       unit_price: { deal_count: 9, median_10k_krw_per_m2: 100 },
     })),
     zones: { from: "2096-01-01", to: "2098-12-31", groups: [] },
@@ -190,6 +191,7 @@ describe("the parcel panel", () => {
       zone,
       deal_count,
       whole_price: { deal_count, median_10k_krw_per_m2 },
+      whole_price_by_building: { deal_count: 0 },
     });
     const groups = [group("industrial", 6, 400), group("green", 90, 40)];
     const asked: string[] = [];

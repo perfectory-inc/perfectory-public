@@ -82,6 +82,7 @@ function useWords(): DealWords {
       kind: once(kind),
       sold: once((sold) => (sold === "whole" ? "" : t(`sold.${sold}`))),
       count: once((count) => t("count", { count })),
+      zone: once((zone) => t(`zoned.${zone}`)),
       perArea: t("per.area"),
       lastYear: t("lastYear"),
       guessed: t("guessed"),
@@ -90,8 +91,8 @@ function useWords(): DealWords {
   );
 }
 
-/** 값에 쓰는 모든 글자. 동네의 이름은 빼고. */
-const lettersOf = ({ kind, sold, count, ...rest }: DealWords) =>
+/** 값에 쓰는 모든 글자. 동네와 용도지역의 이름은 빼고. */
+const lettersOf = ({ kind, sold, count, zone: _, ...rest }: DealWords) =>
   [
     ...DEAL_KINDS.map(kind),
     ...(["whole", "unit", "share", "unknown"] as const).map(sold),
@@ -118,8 +119,12 @@ export default function DealLayer({ map, mapbox }: DrawnMap): null {
 
   const far = useMemo(() => regionSpots(regions, words), [regions, words]);
   const names = useMemo(
-    () => regions.flatMap((answer) => answer.regions.map(({ name }) => name)).join(""),
-    [regions],
+    () =>
+      regions
+        .flatMap((answer) => answer.regions)
+        .map(({ name, zone }) => name + (zone ? words.zone(zone) : ""))
+        .join(""),
+    [regions, words],
   );
   const said = lettersOf(words);
   useWritten(mapbox, level, far, said + names);

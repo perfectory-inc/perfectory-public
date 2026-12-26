@@ -19,6 +19,7 @@ vi.mock("@/lib/panel/use-panel-stack", () => ({
 
 const TOWN = "99999005";
 const NONE = { basis: "land" as const, deal_count: 0 };
+const PRICE = { basis: "land" as const, deal_count: 19, median_10k_krw_per_m2: 100 };
 const regions = (kind: DealRegions["kind"], placed: number): DealRegions => ({
   kind,
   level: "legal_dong",
@@ -30,7 +31,7 @@ const regions = (kind: DealRegions["kind"], placed: number): DealRegions => ({
       name: "가상동",
       deal_count: 31,
       placed_deal_count: placed,
-      whole_price: { basis: "land", deal_count: 19, median_10k_krw_per_m2: 100 },
+      whole_price: PRICE,
       unit_price: { ...NONE, basis: "building" },
     },
   ],
@@ -157,6 +158,37 @@ it("says how many of a 동's deals have no known parcel, starting from the kind 
     screen.getByText("거래 19건으로 냈어요. 호실과 지분 거래, 넓이를 모르는 거래는 뺐어요."),
   ).toBeVisible();
   expect(await screen.findByRole("heading", { name: "가상동 실거래" })).toBeVisible();
+});
+
+it("says which zoning the price of a 동's land is of, and what it leaves out", async () => {
+  const land = (zone?: string) => ({ zone, deal_count: 19, whole_price: PRICE, unit_price: NONE });
+  vi.stubGlobal("fetch", async (address: URL | string) => {
+    const { pathname, searchParams } = new URL(String(address));
+    if (!pathname.endsWith("/regions"))
+      return Response.json({
+        kind: "land",
+        zone: searchParams.get("zone") ?? "green",
+        zones: {
+          from: "2096-03-01",
+          to: "2099-02-28",
+          groups: [land("green"), { ...land("industrial"), deal_count: 5 }],
+        },
+        regions: [{ legal_dong_code: `${TOWN}00`, name: "가상동" }],
+        years: [],
+        deals: [],
+      });
+    const answer = regions("land", 24);
+    return Response.json({
+      ...answer,
+      regions: answer.regions.map((one) => ({ ...one, zone: "green" })),
+    });
+  });
+  useMapStore.setState({
+    layers: { deals: { kinds: ["land"], per: "total", since: "all" }, zones: [] },
+  });
+  show(<TownPanel id={TOWN} />);
+  expect(await screen.findByText("녹지지역 땅 3.3㎡당 · 최근 1년 가운데 값")).toBeVisible();
+  expect(screen.getByText(/다른 용도지역과 지분 거래/)).toBeVisible();
 });
 
 it("keeps the map and its other layers when one cannot be drawn", async () => {
