@@ -18,14 +18,12 @@ describe("a parcel's land", () => {
             {
               co_owner_serial_no: "000001",
               ownership_kind_name: "법인",
-              residence_kind_name: "관외",
               ownership_change_reason: "소유권이전",
               ownership_changed_on: "2019-11-26",
             },
             {
               co_owner_serial_no: "000002",
               ownership_kind_name: "법인",
-              residence_kind_name: "관외",
               ownership_change_reason: "소유권이전",
               ownership_changed_on: "2024-01-02",
             },
