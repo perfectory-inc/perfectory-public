@@ -251,6 +251,71 @@ fn the_earliest_pair_also_reads_the_links_dated_before_its_window() -> anyhow::R
     Ok(())
 }
 
+/// The provider draws a parcel under its old number for months after the record, so a record dated
+/// before the window links when the two editions changed exactly its two numbers, and only then.
+#[test]
+fn a_record_from_before_the_window_links_when_only_now_its_numbers_changed() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let group = fixture(&stage, false)?;
+    let pnu = |lot: u32, land: u32| format!("9999910100{land}{lot:04}0000");
+    // (old lot, new lot, the editions that hold the old one, the ones that hold the new one, date)
+    for (old, new, old_in, new_in, day) in [
+        (401, 1401, "before", "after", "2099-02-03"),
+        (402, 1402, "before after", "after", "2099-02-03"),
+        (403, 1403, "before", "before after", "2099-02-03"),
+        (404, 1404, "before", "after", "2099-09-01"),
+        (405, 1405, "before", "after", "2099-02-03"),
+        (405, 1406, "", "after", "2099-02-03"),
+        (407, 1407, "before", "after", "2098-01-01"),
+        (407, 1407, "", "", "2099-03-04"),
+    ] {
+        let (old, new) = (pnu(old, 2), pnu(new, 1));
+        for (held, parcel) in [(old_in, &old), (new_in, &new)] {
+            for edition in held.split_whitespace() {
+                stage.connection().execute(
+                    &format!("INSERT INTO {edition}_raw VALUES (?)"),
+                    params![parcel],
+                )?;
+            }
+        }
+        for (parcel, kind, other) in [
+            (&new, "registration_conversion_from", &old),
+            (&old, "registration_conversion_to", &new),
+        ] {
+            stage.connection().execute(
+                "INSERT INTO relation_lines VALUES (?, 9, ?, ?, 'parsed', ?, ?)",
+                params![parcel, kind, other, format!("등록전환 {day}"), day],
+            )?;
+        }
+    }
+    let staged = stage_group(
+        &stage,
+        &shape()?,
+        &group,
+        PINS,
+        &all_methods()?,
+        derived_at()?,
+    )?;
+    let mut expected = ROWS.lines().map(str::to_owned).collect::<Vec<_>>();
+    for (old, new, day) in [(401, 1401, "2099-02-03"), (407, 1407, "2099-03-04")] {
+        expected.push(format!(
+            "{}|{}|registration_conversion|1:1|{day}|official|registration_conversion|등록전환 {day}",
+            pnu(old, 2),
+            pnu(new, 1)
+        ));
+    }
+    expected.sort();
+    assert_eq!(staged_lines(&stage, &staged)?, expected);
+    // The new number of 산30's record came while no edition held the old one, 402 still stands and
+    // 1403 stood already.
+    assert_eq!(
+        staged.summary.not_linked["late_registration_conversion_at_one_end"],
+        3
+    );
+    Ok(())
+}
+
 #[test]
 fn the_run_id_is_the_digest_of_the_pins_and_rules() -> anyhow::Result<()> {
     // A production group's editions, dates, sido and pins. Rules v3 hashes the same text as v2 with
@@ -386,8 +451,8 @@ fn the_contract_declares_known_methods_each_as_its_own_kind() -> anyhow::Result<
     // The place lines move neither the lineage's methods nor its rules version.
     assert_eq!(
         rules_version(&methods),
-        "parcel-lineage.v3+code_change_official.1,registration_conversion.1,jibun_change.1,\
-         parcel_number_change.1,code_change_by_name.1"
+        "parcel-lineage.v3+code_change_official.1,registration_conversion.2,jibun_change.2,\
+         parcel_number_change.2,code_change_by_name.1"
     );
     assert_eq!(
         all_methods()?
