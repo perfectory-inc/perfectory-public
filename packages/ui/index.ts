@@ -37,6 +37,7 @@ export {
 } from "./parts/Panel";
 export type { PanelQuestion } from "./parts/PanelAsk";
 export type { PanelCard } from "./parts/PanelBody";
+export { PanelName } from "./parts/PanelName";
 export { PanelSection, type PanelSectionProps } from "./parts/PanelSection";
 export { PhotoUpload, type PhotoUploadProps } from "./parts/PhotoUpload";
 export { PhotoViewer, type PhotoViewerProps } from "./parts/PhotoViewer";

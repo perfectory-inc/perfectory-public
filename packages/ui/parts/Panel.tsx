@@ -10,6 +10,7 @@ import { IconButton } from "./IconButton";
 import { watchKeyboard } from "./keyboard";
 import { PanelAsk, type PanelQuestion } from "./PanelAsk";
 import { type PanelAside, PanelBody, type PanelCards } from "./PanelBody";
+import { passedName } from "./PanelName";
 
 export type PanelProps<Sort extends string = string> = {
   /**
@@ -56,6 +57,7 @@ export function Panel<Sort extends string>(props: PanelProps<Sort>) {
   const open = (props.open ?? true) && here;
   const [shown, setShown] = useState(open);
   const [scrolled, setScrolled] = useState(false);
+  const [passed, setPassed] = useState<string>();
   const box = useRef<HTMLElement>(null);
   const last = useRef(props);
   if (open) last.current = props;
@@ -82,9 +84,15 @@ export function Panel<Sort extends string>(props: PanelProps<Sort>) {
       }}
     >
       <div className="panel__main" inert={Boolean(ask)}>
-        <Head {...last.current} scrolled={scrolled} />
+        <Head {...last.current} scrolled={scrolled} passed={passed} />
         {progress ? <Progress {...progress} /> : null}
-        <PanelBody {...{ cards, aside, children }} onScrolled={setScrolled} />
+        <PanelBody
+          {...{ cards, aside, children }}
+          onScrolled={(away) => {
+            setScrolled(away);
+            setPassed(passedName(box.current));
+          }}
+        />
         {footer || note ? (
           <footer className="panel__foot">
             {note}
@@ -104,13 +112,18 @@ function Head({
   onClose,
   actions,
   scrolled,
-}: Pick<PanelProps, "title" | "label" | "onBack" | "onClose" | "actions"> & { scrolled: boolean }) {
+  passed,
+}: Pick<PanelProps, "title" | "label" | "onBack" | "onClose" | "actions"> & {
+  scrolled: boolean;
+  /** 위로 굴러 나간 이름. 제목의 자리에 대신 보인다. */
+  passed: string | undefined;
+}) {
   return (
     <header className={cls("panel__head", { back: Boolean(onBack), scrolled })}>
       {onBack ? <IconButton icon="back" label="뒤로" onPress={onBack} /> : null}
       <div className="panel__title">
         {typeof title === "string" ? (
-          <h2 className="panel__name">{title}</h2>
+          <h2 className="panel__name">{passed ?? title}</h2>
         ) : (
           <>
             {label ? <h2 className="visually-hidden">{label}</h2> : null}
