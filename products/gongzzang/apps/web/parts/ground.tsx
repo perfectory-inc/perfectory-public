@@ -1,3 +1,4 @@
+import { Icon } from "@perfectory/ui";
 import type { ReactNode, RefObject } from "react";
 
 /** 지도가 놓이는 바닥과 그 위의 것들. `left` 는 판이 가린 왼쪽의 폭이라, 위의 것들은 그 옆에 서요. */
@@ -46,6 +47,44 @@ export function ChipRow({
   );
 }
 
+/** 지도에 겹쳐 본 것들. 칩의 줄 아래에 서요. */
+export function OnRow({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}): React.ReactElement {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: fieldset 은 적는 칸의 묶음이다.
+    <div role="group" aria-label={label} className="ground__on">
+      {children}
+    </div>
+  );
+}
+
+/** 겹쳐 본 것 하나의 이름. 누르면 꺼요. */
+export function OnChip({
+  label,
+  onPress,
+  mark,
+  children,
+}: {
+  label: string;
+  onPress: () => void;
+  /** 지도에서 어떻게 생겼는지. */
+  mark: ReactNode;
+  children: ReactNode;
+}): React.ReactElement {
+  return (
+    <button type="button" aria-label={label} className="on-chip" onClick={onPress}>
+      {mark}
+      {children}
+      <Icon name="close" size={16} />
+    </button>
+  );
+}
+
 /** 지도 오른쪽의 단추들. */
 export function Tools({
   at,
@@ -84,7 +123,8 @@ export function CountPill({
   );
 }
 
-/** 지도에 칠한 색 하나. 색은 지도의 것이에요(`lib/map/colors.ts`). */
-export function Swatch({ color }: { color: string }): React.ReactElement {
+/** 지도에 칠한 색 하나. 색은 지도의 것이에요(`lib/map/colors.ts`). 색이 없으면 실거래 값의 네모예요. */
+export function Swatch({ color }: { color?: string }): React.ReactElement {
+  if (!color) return <span aria-hidden="true" className="swatch swatch--deal" />;
   return <span aria-hidden="true" className="swatch" style={{ backgroundColor: color }} />;
 }

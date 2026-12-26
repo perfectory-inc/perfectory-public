@@ -11,6 +11,7 @@ export type PanelKind =
   | "listing"
   | "complex"
   | "building"
+  | "town"
   | "sale"
   | "report"
   | "entrust";

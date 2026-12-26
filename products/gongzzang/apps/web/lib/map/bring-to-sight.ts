@@ -1,3 +1,4 @@
+import type { Cover } from "@/lib/map/deal-prices";
 import { moveToSee } from "@/lib/map/listing-points";
 
 /** The part of the map no panel covers, in pixels from its top left. */
@@ -23,6 +24,22 @@ export function inSight(container: HTMLElement): InSight {
   const low = [...(board?.querySelectorAll(".board__low") ?? [])];
   const under = Math.max(0, ...low.map((sheet) => sheet.getBoundingClientRect().height));
   return { left, width: box.width - left, height: box.height - under };
+}
+
+/** What stands over the map beside its panels: the phone's search, and the buttons and the chips on the ground. */
+const OVER_THE_MAP = ".shell__search, .ground__chip-row > *, .ground__on > *, .ground__tools > *";
+/** The places of the map that something stands over, in pixels from its top left. */
+export function coversOf(container: HTMLElement): Cover[] {
+  const box = container.getBoundingClientRect();
+  const { left, height } = inSight(container);
+  return [
+    { x: 0, y: 0, width: left, height: box.height },
+    { x: 0, y: height, width: box.width, height: box.height - height },
+    ...[...document.querySelectorAll(OVER_THE_MAP)].map((one) => {
+      const { x, y, width, height } = one.getBoundingClientRect();
+      return { x: x - box.x, y: y - box.y, width, height };
+    }),
+  ];
 }
 
 /** Room between the outermost points and the edge of what is seen, in pixels. */

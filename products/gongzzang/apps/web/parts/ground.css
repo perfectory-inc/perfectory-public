@@ -57,6 +57,52 @@
   left: calc(var(--covered) + var(--space-panel-inset));
 }
 
+.ground__on {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--space-panel-inset) + 44px);
+  right: 80px;
+  left: calc(var(--covered) + var(--space-panel-inset));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.ground__on > * {
+  flex: none;
+  pointer-events: auto;
+}
+
+.on-chip {
+  display: inline-flex;
+  box-sizing: border-box;
+  height: var(--control-s);
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--line-hairline);
+  border-radius: var(--radius-full);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-popover);
+  color: var(--fg-primary);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--text-body-small-size);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.on-chip:hover {
+  background-color: var(--bg-hover);
+}
+
+.on-chip:focus-visible {
+  outline: 2px solid var(--line-brand);
+  outline-offset: 2px;
+}
+
 .ground__tools {
   position: absolute;
   z-index: 1;
@@ -135,6 +181,13 @@
   border-radius: var(--radius-s);
 }
 
+.swatch--deal {
+  box-sizing: border-box;
+  height: 10px;
+  border: 1.5px solid var(--fg-tertiary);
+  border-radius: calc(var(--radius-s) / 2);
+}
+
 @media (max-width: 1023px) {
   /* 찾는 칸 바로 아래에서 화면 끝까지 옆으로 민다. */
   .ground__chips {
@@ -160,6 +213,17 @@
     top: 112px;
     right: 12px;
     left: 12px;
+  }
+
+  /* 오른쪽 단추 앞에서 옆으로 민다. */
+  .ground__on {
+    top: 108px;
+    right: 72px;
+    left: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 4px 12px 12px;
+    scrollbar-width: none;
   }
 
   .ground__tools {

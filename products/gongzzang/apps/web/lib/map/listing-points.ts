@@ -42,7 +42,7 @@ const TEXT_RISE = 7 / 24;
  * of its shops and apartments have up to some 10^8, and left without one, our tags give way to them. From 10^10 a symbol
  * also hides those that may overlap.
  */
-const FIRST = "symbol-placement-priority";
+export const FIRST = "symbol-placement-priority";
 
 const TOUCH_LAYER = {
   type: "circle",
@@ -293,6 +293,15 @@ export function measureTags(mb: MapboxGLLike, words: TagWords, pyeong: boolean):
     mb.setLayoutProperty?.(id, "text-field", text, { validate: false });
   }
 }
+
+/** Draws the tags of the many from `zoom` on; farther out they are their dots alone. */
+export function tagsFrom(mb: MapboxGLLike, zoom: number): void {
+  const map = mb as { setLayerZoomRange?: (id: string, least: number, most: number) => void };
+  for (const id of MANY_TAG_LAYER_IDS)
+    if (mb.getLayer?.(id)) map.setLayerZoomRange?.(id, zoom, DEEPEST_ZOOM);
+}
+/** The map program's own end of a layer's zooms. */
+const DEEPEST_ZOOM = 24;
 
 /** Draws the `opened` listings over the others, in place of their own tags; answers how to give those back. */
 export function drawOpened(mb: MapboxGLLike, opened: readonly ListingDot[]): () => void {

@@ -38,6 +38,7 @@ export const PANELS: Record<View, One> = {
   "building.summary": told(() => import("./building-panel")),
   "sale.summary": told(() => import("./sale-panel")),
   "complex.summary": lazy(() => import("./complex-panel")),
+  "town.summary": told(() => import("./town-panel")),
   "listing.summary": told(() => import("./listing-panel")),
   "report.summary": lazy(() => import("./report-panel")),
   "entrust.summary": lazy(() => import("../deals/entrust-panel")),

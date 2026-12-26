@@ -2,7 +2,7 @@
 "use client";
 
 import { formatPriceKrw } from "@perfectory/korean";
-import { AmountField, Checkbox, MultilineTextField, RadioCards, Stack, Text } from "@perfectory/ui";
+import { AmountField, Checkbox, MultilineTextField, RadioCards, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { wordOf } from "@/lib/i18n/word-of";
 import { lacksOf } from "@/lib/listings/answers";

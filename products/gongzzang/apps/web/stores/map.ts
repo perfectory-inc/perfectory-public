@@ -1,7 +1,10 @@
 "use client";
 import { create } from "zustand";
+import type { DealsOnMap } from "@/lib/deals/on-map";
 import type { Spot } from "@/lib/listings/address";
+import type { DealLevel } from "@/lib/map/deal-prices";
 import type { ListingDot } from "@/lib/map/listing-points";
+import type { ZoningFamilyKey } from "@/lib/map/zoning-families";
 
 /** 「관심」이나 「내 매물」을 보는 동안 지도에 보일 것: 매물의 자리와 산업단지의 번호. */
 export interface OnlyOnMap {
@@ -12,6 +15,12 @@ export interface OnlyOnMap {
   /** 목록 옆에 열린 매물. */
   readonly on?: string | undefined;
   readonly onListing?: ((id: string) => void) | undefined;
+}
+
+/** 지도에 겹쳐 본 것. 지도를 새로 지어도, 다른 화면에 다녀와도 남아요. */
+export interface MapLayers {
+  readonly deals: DealsOnMap;
+  readonly zones: readonly ZoningFamilyKey[];
 }
 
 interface MapState {
@@ -38,6 +47,11 @@ interface MapState {
   } | null;
   /** 면적을 평으로 볼까. */
   readonly pyeong: boolean;
+  readonly layers: MapLayers;
+  /** 실거래 값을 켤 수 있는지. 진짜 휴대폰에서 볼 때까지는 주소에 `?deals` 를 적고 온 사람만요. */
+  readonly dealsOffered: boolean;
+  /** 실거래를 켠 지도가 어디까지 보이는지: 가까이서는 보이는 칸(`x/y`)들도. */
+  readonly dealsSeen: { readonly level: DealLevel; readonly squares: readonly string[] } | null;
 }
 
 export const useMapStore = create<MapState>(() => ({
@@ -51,6 +65,10 @@ export const useMapStore = create<MapState>(() => ({
   kept: null,
   picking: null,
   pyeong: false,
+  layers: { deals: { kinds: [], per: "total", since: "all" }, zones: [] },
+  dealsOffered:
+    typeof location !== "undefined" && new URLSearchParams(location.search).has("deals"),
+  dealsSeen: null,
 }));
 
 /** 찾은 곳을 보일 때 지도가 다가가는 만큼. */
@@ -59,3 +77,7 @@ export const FOCUS_ZOOM = 15;
 /** 지도를 그리로 보내요. 지도가 없는 화면에서는 다음에 열리는 지도가 거기서 시작해요. */
 export const focusMap = ({ lat, lon }: { lat: number; lon: number }): void =>
   useMapStore.setState({ focus: { lat, lon }, spot: { lat, lon, zoom: FOCUS_ZOOM } });
+
+/** 지도에 겹쳐 본 것을 바꿔요. */
+export const look = (patch: Partial<MapLayers>): void =>
+  useMapStore.setState(({ layers }) => ({ layers: { ...layers, ...patch } }));

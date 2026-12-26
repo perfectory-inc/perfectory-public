@@ -7,6 +7,7 @@ import {
   PNU_PATTERN,
   REPORT_ID_PATTERN,
   SALE_ID_PATTERN,
+  TOWN_ID_PATTERN,
 } from "@/lib/identity/patterns";
 import type { PanelKind, PanelStack, PanelStackEntry, PanelView } from "./types";
 import { PANEL_DEPTH_MAX } from "./types";
@@ -51,6 +52,10 @@ export const KINDS: Record<PanelKind, KindMeta> = {
   building: {
     views: new Set(["summary"]),
     idPattern: BUILDING_ID_PATTERN,
+  },
+  town: {
+    views: new Set(["summary"]),
+    idPattern: TOWN_ID_PATTERN,
   },
   sale: {
     views: new Set(["summary"]),

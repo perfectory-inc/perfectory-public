@@ -237,6 +237,8 @@ type ChartOf = {
   readonly own?: OwnPrices | undefined;
   /** 토지에서 고른 용도지역. 해를 고르기 전에는 최근 세 해를 합친 값을 말한다. */
   readonly zone?: ZoneGroup | undefined;
+  /** 판이 이미 다른 값을 크게 말했다: 두 값이 다투지 않게 그래프의 값은 작게 적는다. */
+  readonly small?: boolean;
 };
 
 function Drawn({
@@ -244,6 +246,7 @@ function Drawn({
   own,
   drawn,
   whole,
+  small,
 }: ChartOf & { readonly drawn: [Basis, ...Basis[]]; readonly whole: Said | undefined }) {
   const t = useTranslations("find.dealsChart");
   const { kind } = town;
@@ -283,7 +286,7 @@ function Drawn({
         onPeriod={turn(setPeriod)}
       />
       <Means of={kind === "land" ? "soil" : basis} basis={basis} official={official.length > 1} />
-      {said && <Readout basis={basis} said={said} note={cautionOf(t, kind, basis)} />}
+      {said && <Readout basis={basis} said={said} note={cautionOf(t, kind, basis)} small={small} />}
       {table ? (
         <YearTable from={from} to={to} {...seen} />
       ) : (
@@ -369,14 +372,24 @@ function Choices({
 
 const priceOf = (t: T, { price, few }: Said) => price ?? t("few", { count: few });
 
-function Readout({ basis, said, note }: { basis: Basis; said: Said; note?: string | false }) {
+function Readout({
+  basis,
+  said,
+  note,
+  small = false,
+}: {
+  basis: Basis;
+  said: Said;
+  note?: string | false;
+  small?: boolean | undefined;
+}) {
   const t = useTranslations("find.dealsChart");
   return (
     <Stack gap="4">
       <Text typography="body-small" color="secondary">
         {t("per", { basis, title: said.title })}
       </Text>
-      <Text typography="headline">
+      <Text typography={small ? "body" : "headline"} strong={small}>
         {said.price === undefined ? priceOf(t, said) : t("price", { price: said.price })}
       </Text>
       <Text typography="caption" color="tertiary">
