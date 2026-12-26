@@ -226,27 +226,18 @@ pub fn each_json_row(
     Ok(())
 }
 
-/// Lets `DuckDB` hand the rows of every statement on `connection` to their table, file or result in
-/// any order (`preserve_insertion_order = false`), from now on.
+/// `work` with `DuckDB` handing rows to tables and files in any order
+/// (`preserve_insertion_order = false`).
 ///
-/// For a session none of whose statements reads an order it did not ask for: every statement that
-/// needs one says `ORDER BY` (an aggregate's own `ORDER BY` included). `DuckDB`'s first remedy for
-/// an import or export larger than memory (v2.0 "How to Tune Workloads", §The
-/// `preserve_insertion_order` Option): a `CREATE TABLE … AS` or a `COPY` that keeps the order holds
-/// the batches that come early until the ones before them arrive. A `COPY` split into a directory per
-/// value keeps no order either way. This is the only place the setting is written
-/// (`tools/semgrep/rules/duckdb-settings.yml`); a read that needs its source's order (a provider's
-/// CSV records, `provider_csv`) runs on a session that keeps `DuckDB`'s default.
+/// `connection` then holds the order setting it held before, also when `work` fails. For work that writes tables and files. `DuckDB`'s first remedy for an import or export larger
+/// than memory (v2.0 "How to Tune Workloads", §The `preserve_insertion_order` Option): a
+/// `CREATE TABLE … AS` or a `COPY` that keeps the order holds the batches that come early until the
+/// ones before them arrive. A `COPY` split into a directory per value keeps no order either way.
 ///
-/// # Errors
-/// `DuckDB` refuses the setting.
-pub fn any_order(connection: &Connection) -> anyhow::Result<()> {
-    connection.execute_batch("SET preserve_insertion_order = false")?;
-    Ok(())
-}
-
-/// `work` with [`any_order`] on `connection`, which then holds the order setting it held before,
-/// also when `work` fails.
+/// `work` must not read many rows through the client in an order it relies on: under this setting
+/// even an `ORDER BY` result of a million rows arrives with its chunks out of order
+/// (duckdb/duckdb#30665, 2.0.0 and 2.0.1). So there is no way to leave the setting on for a
+/// session, and this is the only place it is written (`tools/semgrep/rules/duckdb-settings.yml`).
 ///
 /// # Errors
 /// `work`'s error, or `DuckDB` refuses the setting.
@@ -259,7 +250,7 @@ pub fn in_any_order<T>(
         [],
         |row| row.get(0),
     )?;
-    any_order(connection)?;
+    connection.execute_batch("SET preserve_insertion_order = false")?;
     let done = work();
     connection.execute(
         "SET preserve_insertion_order = ?",
@@ -1171,6 +1162,33 @@ impl DuckDbParquetStage {
             local_path,
             name: name.to_owned(),
         })
+    }
+
+    /// [`Self::write`] of a query whose rows were counted: `rows`, which its file must hold.
+    ///
+    /// # Errors
+    /// What [`Self::write`] refuses, or a file that holds another number of rows.
+    pub fn write_counted(
+        &self,
+        shape: &TableShape,
+        query: &str,
+        name: &str,
+        rows: u64,
+    ) -> anyhow::Result<StagedFile> {
+        let file = self.write(shape, query, name)?;
+        let held: u64 = self.connection.query_row(
+            &format!(
+                "SELECT num_rows::UBIGINT FROM parquet_file_metadata('{}')",
+                sql_path(&file.local_path)?
+            ),
+            [],
+            |row| row.get(0),
+        )?;
+        ensure!(
+            held == rows,
+            "{name}.parquet holds {held} rows, not the {rows} counted for it: nothing was appended"
+        );
+        Ok(file)
     }
 }
 

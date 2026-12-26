@@ -43,7 +43,7 @@ use foundation_publisher_core::{
     lakehouse_data_commit::{LakehouseDataCommitter, TableShape},
 };
 use foundation_publisher_silver::{
-    duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
+    duckdb_parquet_stage::{in_any_order, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     kind_versions_stage::ensure_no_commit_tables,
     parcel_nearby_stage::{NearbyPins, Source},
     parcel_registry_stage::{self as registry_stage, BOUNDARY_TABLE},
@@ -156,16 +156,19 @@ impl Table {
         range: &str,
     ) -> anyhow::Result<()> {
         let connection = duck.connection();
-        connection.execute_batch(
-            &self
-                .built_sql
-                .replace("@release@", &format!("versions-{}", self.version_seq()))
-                .replace("@published_at_utc@", published_at_utc),
-        )?;
-        ensure_no_commit_tables(connection)?;
+        let built = self
+            .built_sql
+            .replace("@release@", &format!("versions-{}", self.version_seq()))
+            .replace("@published_at_utc@", published_at_utc);
         let commit = self.commit(published_at_utc);
-        let diff = versions::diff(connection, &commit, range)?;
-        let digests = versions::digests(connection, &commit)?;
+        let (diff, digests) = in_any_order(connection, || {
+            connection.execute_batch(&built)?;
+            ensure_no_commit_tables(connection)?;
+            Ok((
+                versions::diff(connection, &commit, range)?,
+                versions::digests(connection, &commit)?,
+            ))
+        })?;
         let files = versions::stage(duck, shape, run, self.versions)?;
         self.diff += diff;
         self.digests += digests;
@@ -423,7 +426,6 @@ async fn build() -> anyhow::Result<()> {
     let duck = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
-    foundation_publisher_silver::duckdb_parquet_stage::any_order(connection)?;
     let new_pins = NearbyPins(pins.clone().into_iter().chain(currents).collect());
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
@@ -463,13 +465,17 @@ async fn build() -> anyhow::Result<()> {
             &registry_stage::editions(connection, &source.of(BOUNDARY_TABLE.as_str())?)?,
             &served,
         );
-        regions = release::load_parcel_rows(connection, &source, &through, spool.path())?;
+        regions = in_any_order(connection, || {
+            release::load_parcel_rows(connection, &source, &through, spool.path())
+        })?;
         ensure!(
             !regions.is_empty(),
             "{REGISTRY_SOURCE} holds no row of the served edition {served}: an empty release would \
              erase the served ids"
         );
-        let former = release::load_former_numbers(connection, &source)?;
+        let former = in_any_order(connection, || {
+            release::load_former_numbers(connection, &source)
+        })?;
         println!("gold-versions {BRIDGE} bridges {former} numbers from before the first edition");
         steps.extend(regions.keys().map(|scope| {
             (
@@ -497,7 +503,7 @@ async fn build() -> anyhow::Result<()> {
             release::insert_admin(connection, &registry_rows, &bridge_rows)?;
             snapshots_read = snapshots.into_iter().map(|(label, _)| label).collect();
         } else {
-            release::build_parcel_scope(connection, step)?;
+            in_any_order(connection, || release::build_parcel_scope(connection, step))?;
         }
         let broken: i64 = connection.query_row(GATES_SQL, [], |row| row.get(0))?;
         ensure!(
@@ -507,7 +513,7 @@ async fn build() -> anyhow::Result<()> {
         );
         built_rows.insert(step.clone(), release::built_counts(connection)?);
         if step != ADMIN_UNIT {
-            release::add_number_lines(connection)?;
+            in_any_order(connection, || release::add_number_lines(connection))?;
         }
         for (table, (run, shape)) in tables
             .iter_mut()
@@ -523,11 +529,13 @@ async fn build() -> anyhow::Result<()> {
             .iter()
             .find(|table| table.versions.table_name == BRIDGE)
             .context("the run builds no bridge")?;
-        ensure_numbers_kept(connection, bridge, &served)?;
+        in_any_order(connection, || {
+            ensure_numbers_kept(connection, bridge, &served)
+        })?;
     }
     // The numbers, once every region is in: the last place to hold a number may be of any region.
     for sido in release::number_sidos(connection)? {
-        let range = release::build_numbers(connection, &sido)?;
+        let range = in_any_order(connection, || release::build_numbers(connection, &sido))?;
         for (table, (run, shape)) in tables
             .iter_mut()
             .zip(runs.iter().zip(&shapes))

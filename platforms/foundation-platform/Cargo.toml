@@ -111,6 +111,9 @@ petgraph = { version = "0.8.3", default-features = false }
 # RFC 2104 HMAC over sha2 (RustCrypto, the same family as sha2) instead of hand-written ipad/opad.
 hmac = "0.12"
 tempfile = "3.27"
+# At the next version check duckdb/duckdb#30665 (open at 2.0.1): with `preserve_insertion_order`
+# off, a large `ORDER BY` result reaches the client out of order, which is why
+# `duckdb_parquet_stage::in_any_order` is for writes only.
 duckdb = { version = "=1.20000.1", default-features = false }
 # A takeover verdict holds every document it renders to the schema registry's JSON Schema:
 # draft 2020-12, the registry's files compiled in. No default features:

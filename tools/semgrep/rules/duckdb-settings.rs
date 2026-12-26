@@ -48,7 +48,7 @@ fn a_lanes_own_order(connection: &Connection) -> anyhow::Result<()> {
 
 fn the_order_through_the_one_function(connection: &Connection) -> anyhow::Result<()> {
     // ok: duckdb-memory-and-threads-come-from-engine-config
-    any_order(connection)
+    in_any_order(connection, || write_the_rows(connection))
 }
 
 fn a_spill_ceiling_of_its_own(connection: &Connection, bytes: u64) -> anyhow::Result<()> {

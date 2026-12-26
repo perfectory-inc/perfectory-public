@@ -20,7 +20,9 @@
 #
 # The order setting has the same shape (W143, 2026-12-15): the two place lanes each wrote
 # `SET preserve_insertion_order = false` of their own while the national kind reads held the default;
-# it is written by `duckdb_parquet_stage::any_order` / `in_any_order` only.
+# it is written by `duckdb_parquet_stage::in_any_order` only, for the work it is given and never a whole
+# session (2026-12-26: a session left in any order read its key cuts out of order,
+# duckdb/duckdb#30665).
 #
 # A test may hold a stage to a small budget to provoke a spill: test files (`tests.rs`, `tests/`,
 # `*_tests.rs`) are left out. An inline `#[cfg(test)]` module of a source file is held to the rule
@@ -31,7 +33,7 @@ rules:
     severity: ERROR
     message: >-
       This sets a DuckDB memory limit, thread count, spill ceiling, order setting or configuration of
-      its own (the order: duckdb_parquet_stage::any_order or in_any_order).
+      its own (the order: duckdb_parquet_stage::in_any_order).
       Open the DuckDB with duckdb_parquet_stage::open_engine (or a DuckDbParquetStage): its memory
       is the one share of what the task may still take, DuckDB counts the task's CPUs itself (at
       most one thread per gigabyte of that memory) and caps the spill at a share of the task disk.

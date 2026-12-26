@@ -1006,6 +1006,52 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
     let names: Vec<&str> = whole.iter().map(|file| file.name.as_str()).collect();
     assert_eq!(names, ["again-98", "again-99"]);
     assert_eq!(read(&whole[1])?, expected);
+    // A file with another number of rows than counted for it is refused.
+    let short = "SELECT * EXCLUDE (change) FROM appended WHERE pnu < '99'";
+    let Err(refused) = stage.write_counted(&shape, short, "short", 3) else {
+        anyhow::bail!("two rows are not three");
+    };
+    assert!(
+        refused.to_string().contains("holds 2 rows, not the 3"),
+        "{refused}"
+    );
+    Ok(())
+}
+
+/// The place-id run of 2026-12-26: `DuckDB` answered the keys out of order, so a range between two
+/// cuts held no row and its neighbours held rows twice.
+#[test]
+fn keys_out_of_order_or_twice_are_not_cut_into_ranges() -> anyhow::Result<()> {
+    let sizes = |values: &[&str]| -> Vec<KeySize> {
+        values
+            .iter()
+            .map(|value| KeySize {
+                value: Some((*value).to_owned()),
+                bytes: 10,
+                rows: 2,
+            })
+            .collect()
+    };
+    let ranges = cut(sizes(&["a", "b", "c"]), "key", 20)?;
+    assert_eq!(
+        ranges,
+        [
+            KeyRange {
+                filter: " AND key < 'c'".to_owned(),
+                rows: 4
+            },
+            KeyRange {
+                filter: " AND key >= 'c'".to_owned(),
+                rows: 2
+            },
+        ]
+    );
+    for values in [["b", "a", "c"], ["a", "c", "b"], ["a", "a", "b"]] {
+        let Err(refused) = cut(sizes(&values), "key", 20) else {
+            anyhow::bail!("{values:?} do not grow");
+        };
+        assert!(refused.to_string().contains("out of order"), "{refused}");
+    }
     Ok(())
 }
 

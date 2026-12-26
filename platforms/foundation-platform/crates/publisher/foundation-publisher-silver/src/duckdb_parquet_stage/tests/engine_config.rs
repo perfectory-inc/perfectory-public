@@ -151,6 +151,49 @@ fn a_read_in_any_order_gives_back_the_order_it_found() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// duckdb/duckdb#30665: in any order, a million rows of an `ORDER BY` result reach the client with
+/// their chunks out of order. What this repository does in any order holds at that size: files split
+/// by a value (`chosen_rows`, the national kind reads) and tables keep every row, a sorted file keeps
+/// its order, and a read after the scope is sorted.
+#[test]
+fn a_million_rows_written_in_any_order_are_whole_and_read_back_sorted() -> anyhow::Result<()> {
+    const ROWS: u64 = 1_000_000;
+    let root = tempfile::tempdir()?;
+    let dir = super::super::sql_path(root.path())?;
+    let connection = duckdb::Connection::open_in_memory()?;
+    connection.execute_batch("SET threads = 4")?;
+    in_any_order(&connection, || {
+        Ok(connection.execute_batch(&format!(
+            "CREATE TABLE keys AS SELECT (range * 7919) % {ROWS} AS key FROM range({ROWS}); \
+             COPY (SELECT key FROM keys ORDER BY key) TO '{dir}/sorted.parquet' (FORMAT parquet); \
+             COPY (SELECT key, key % 17 AS part FROM keys) TO '{dir}/split' \
+               (FORMAT parquet, PARTITION_BY (part));"
+        ))?)
+    })?;
+    for rows in [
+        "keys".to_owned(),
+        format!("read_parquet('{dir}/sorted.parquet')"),
+        format!("read_parquet('{dir}/split/*/*.parquet')"),
+    ] {
+        let read = connection
+            .prepare(&format!("SELECT key::UBIGINT FROM {rows} ORDER BY key"))?
+            .query_map([], |row| row.get::<_, u64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        assert!(read.into_iter().eq(0..ROWS), "{rows}");
+    }
+    let written = connection
+        .prepare(&format!(
+            "SELECT key::UBIGINT FROM read_parquet('{dir}/sorted.parquet')"
+        ))?
+        .query_map([], |row| row.get::<_, u64>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert!(
+        written.into_iter().eq(0..ROWS),
+        "the sorted file's own order"
+    );
+    Ok(())
+}
+
 /// Every statement of an engine, and of a second connection to it, is measured by `DuckDB`: its
 /// profiler keeps the statement's time, peak buffer memory, spill and allocation for the `Metrics`
 /// log on stdout, and never the statement's text. What `DuckDB` prints from these settings was

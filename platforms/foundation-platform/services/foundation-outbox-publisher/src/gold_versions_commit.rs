@@ -919,7 +919,8 @@ fn partition_expression(spec: &str) -> anyhow::Result<String> {
 /// Stages `appended` by the versions table's partition (the 시도 of a table keyed
 /// by PNU, the identity columns of any other), each file sorted by the key: one file a partition
 /// value, or for a value whose rows pass [`STAGED_FILE_BYTES`] one file for each of its
-/// consecutive key ranges ([`key_ranges`]).
+/// consecutive key ranges ([`key_ranges`]). Every file holds the rows counted for it, and the files
+/// together every row of `appended`.
 pub(crate) fn stage(
     stage: &DuckDbParquetStage,
     shape: &foundation_publisher_core::lakehouse_data_commit::TableShape,
@@ -973,6 +974,7 @@ fn stage_in_ranges(
         })?
         .collect::<Result<Vec<_>, _>>()?;
     let mut files = Vec::new();
+    let mut staged = 0_u64;
     for values in &values {
         let mut filter = Vec::with_capacity(parts.len());
         let mut name = Vec::with_capacity(parts.len());
@@ -1008,19 +1010,46 @@ fn stage_in_ranges(
             } else {
                 format!("{name}-{at:04}")
             };
-            files.push(stage.write(
+            files.push(stage.write_counted(
                 shape,
                 &format!(
-                    "SELECT * EXCLUDE (change) FROM appended WHERE {filter}{range} ORDER BY {key}"
+                    "SELECT * EXCLUDE (change) FROM appended WHERE {filter}{} ORDER BY {key}",
+                    range.filter
                 ),
                 &file,
+                range.rows,
             )?);
+            staged += range.rows;
         }
     }
+    let appended: u64 =
+        connection.query_row("SELECT count(*)::UBIGINT FROM appended", [], |row| {
+            row.get(0)
+        })?;
+    ensure!(
+        staged == appended,
+        "the staged files of {} hold {staged} rows of the {appended} to append",
+        versions.table_name
+    );
     Ok(files)
 }
 
-/// The filters (each `""` or ` AND ...`) that cut the rows of `appended` under `filter` into
+/// Consecutive keys staged as one file.
+#[derive(Debug, Eq, PartialEq)]
+struct KeyRange {
+    /// `""` or ` AND ...`.
+    filter: String,
+    rows: u64,
+}
+
+/// What the rows of one value of a key's first column add up to.
+struct KeySize {
+    value: Option<String>,
+    bytes: u64,
+    rows: u64,
+}
+
+/// The ranges that cut the rows of `appended` under `filter` into
 /// consecutive ranges of the key's first column `first`, each of at most `max_bytes` of column
 /// text unless one value of `first` alone passes it: one range, with no filter, when the rows fit.
 ///
@@ -1040,7 +1069,7 @@ fn key_ranges(
     filter: &str,
     first: &str,
     max_bytes: u64,
-) -> anyhow::Result<Vec<String>> {
+) -> anyhow::Result<Vec<KeyRange>> {
     for name in shape
         .fields
         .iter()
@@ -1064,42 +1093,66 @@ fn key_ranges(
     let cast = format!("CAST(\"{first}\" AS VARCHAR)");
     let sizes = connection
         .prepare(&format!(
-            "SELECT {cast}, CAST(sum({bytes}) AS BIGINT) FROM appended WHERE {filter} \
-             GROUP BY ALL ORDER BY ALL"
+            "SELECT {cast}, sum({bytes})::UBIGINT, count(*)::UBIGINT FROM appended \
+             WHERE {filter} GROUP BY 1 ORDER BY 1"
         ))?
         .query_map([], |row| {
-            Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?))
+            Ok(KeySize {
+                value: row.get(0)?,
+                bytes: row.get(1)?,
+                rows: row.get(2)?,
+            })
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    let total: i64 = sizes.iter().map(|(_, size)| size).sum();
-    if u64::try_from(total).unwrap_or(0) <= max_bytes {
-        return Ok(vec![String::new()]);
-    }
-    let mut cuts = Vec::new();
-    let mut held = 0_u64;
-    for (value, size) in sizes {
-        let value = value.with_context(|| {
-            format!("a row has no {first}: its rows cannot be cut into key ranges")
-        })?;
-        let size = u64::try_from(size).unwrap_or(0);
-        if held > 0 && held.saturating_add(size) > max_bytes {
-            cuts.push(value);
-            held = 0;
-        }
-        held = held.saturating_add(size);
+    cut(sizes, &cast, max_bytes)
+}
+
+/// [`key_ranges`] of the values of `column` in `sizes`.
+///
+/// The order is checked here, not taken from the engine: cuts out of order make ranges that overlap
+/// and ranges no row is in (duckdb/duckdb#30665).
+fn cut(sizes: Vec<KeySize>, column: &str, max_bytes: u64) -> anyhow::Result<Vec<KeyRange>> {
+    if sizes.iter().map(|size| size.bytes).sum::<u64>() <= max_bytes {
+        return Ok(vec![KeyRange {
+            filter: String::new(),
+            rows: sizes.iter().map(|size| size.rows).sum(),
+        }]);
     }
     let quoted = |value: &str| format!("'{}'", value.replace('\'', "''"));
-    Ok((0..=cuts.len())
-        .map(|at| {
-            let lower = at
-                .checked_sub(1)
-                .map(|before| format!(" AND {cast} >= {}", quoted(&cuts[before])));
-            let upper = cuts
-                .get(at)
-                .map(|cut| format!(" AND {cast} < {}", quoted(cut)));
-            format!("{}{}", lower.unwrap_or_default(), upper.unwrap_or_default())
-        })
-        .collect())
+    let mut ranges = Vec::new();
+    let mut range = KeyRange {
+        filter: String::new(),
+        rows: 0,
+    };
+    let mut held = 0_u64;
+    let mut before: Option<String> = None;
+    for KeySize { value, bytes, rows } in sizes {
+        let value = value.with_context(|| {
+            format!("a row has no {column}: its rows cannot be cut into key ranges")
+        })?;
+        ensure!(
+            before.as_ref().is_none_or(|before| *before < value),
+            "DuckDB answered the values of {column} out of order ({value:?} after {before:?}): \
+             they cannot be cut into key ranges"
+        );
+        if held > 0 && held.saturating_add(bytes) > max_bytes {
+            let at = quoted(&value);
+            range.filter.push_str(&format!(" AND {column} < {at}"));
+            ranges.push(std::mem::replace(
+                &mut range,
+                KeyRange {
+                    filter: format!(" AND {column} >= {at}"),
+                    rows: 0,
+                },
+            ));
+            held = 0;
+        }
+        held = held.saturating_add(bytes);
+        range.rows += rows;
+        before = Some(value);
+    }
+    ranges.push(range);
+    Ok(ranges)
 }
 
 /// Appends the staged files while `main` is still the diff's head, with `diff`'s row account (the
