@@ -409,6 +409,14 @@ async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
         zoned["zones"], town["zones"],
         "every zoning, to choose from"
     );
+    assert_eq!(zoned["zone"], "industrial");
+    assert!(town["zone"].is_null());
+    // 계획관리지역, as the parcel's document words it.
+    let of_parcel = "/v1/deals?kind=land&legal_dong_code=9999910000\
+                     &land_use=%EA%B3%84%ED%9A%8D%EA%B4%80%EB%A6%AC%EC%A7%80%EC%97%AD";
+    let (_, _, of_parcel) = get(&app, of_parcel).await?;
+    assert_eq!(of_parcel["zone"], "planned_management");
+    assert_eq!(prices(&of_parcel), prices(&town));
     for (kind, of_complex) in [
         ("land", vec![3, 2]),
         ("commercial", vec![7]),
@@ -426,6 +434,7 @@ async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
         "kind=land&legal_dong_code=99999",
         "kind=land&legal_dong_code=9999910000&year=x",
         "kind=land&legal_dong_code=9999910000&zone=x",
+        "kind=land&legal_dong_code=9999910000&zone=industrial&land_use=%EA%B3%B5%EC%97%85",
     ] {
         let uri = format!("/v1/deals?{wrong}");
         assert_eq!(get(&app, &uri).await?.0, StatusCode::BAD_REQUEST, "{uri}");

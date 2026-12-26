@@ -7,7 +7,7 @@ last_reviewed: 2026-12-17
 
 # foundation-data-api
 
-API 플랫폼 도메인 1(공개 데이터)의 서비스입니다. 첫 경로는 텍스트 검색 `GET /v1/search` 이고, 장소 `GET /v1/places/{place_id}`(정체·코드 이력·구운 문서 주소)·`GET /v1/places:lookup?pnu=`(303, 레인과 같은 지번→장소 규칙 하나)·필지 주변의 시설 `GET /v1/places/{place_id}/nearby`(물을 때 필지의 점에서 셈, 점을 모르면 `located: false`)·필터 속성 `GET /v1/queryables`(필터 목록 하나의 places 칸)·지역 `GET /v1/regions?parent=`(E7)·법정동 코드 여럿이 지금 가리키는 지역 `GET /v1/regions:lookup?codes=`·산업단지가 있는 법정동이나 법정동 하나의 공장 실거래 `GET /v1/factory-deals?complex_ids=`·`?legal_dong_code=`(물을 때 사본에서 셈)·같은 두 자리의 토지, 상업·업무, 공장 실거래 `GET /v1/deals?kind=land|commercial|factory`(필지를 찾지 못한 거래도 한 번씩 셈, `year=` 이면 그 해의 거래, `zone=` 이면 그 용도지역만)가 옆에 있습니다. 목록·개수 경로도 이 서비스로 옵니다.
+API 플랫폼 도메인 1(공개 데이터)의 서비스입니다. 첫 경로는 텍스트 검색 `GET /v1/search` 이고, 장소 `GET /v1/places/{place_id}`(정체·코드 이력·구운 문서 주소)·`GET /v1/places:lookup?pnu=`(303, 레인과 같은 지번→장소 규칙 하나)·필지 주변의 시설 `GET /v1/places/{place_id}/nearby`(물을 때 필지의 점에서 셈, 점을 모르면 `located: false`)·필터 속성 `GET /v1/queryables`(필터 목록 하나의 places 칸)·지역 `GET /v1/regions?parent=`(E7)·법정동 코드 여럿이 지금 가리키는 지역 `GET /v1/regions:lookup?codes=`·산업단지가 있는 법정동이나 법정동 하나의 공장 실거래 `GET /v1/factory-deals?complex_ids=`·`?legal_dong_code=`(물을 때 사본에서 셈)·같은 두 자리의 토지, 상업·업무, 공장 실거래 `GET /v1/deals?kind=land|commercial|factory`(필지를 찾지 못한 거래도 한 번씩 셈, `year=` 이면 그 해의 거래, `zone=` 이나 필지의 용도지역 말 `land_use=` 이면 그 용도지역만)가 옆에 있습니다. 목록·개수 경로도 이 서비스로 옵니다.
 
 - 계약: [`generated/openapi/data.v1.json`](../../generated/openapi/data.v1.json) — `cargo run -p foundation-data-api --bin export-data-openapi -- generated/openapi/data.v1.json`
 - 돌아가는 곳: 검색 작업 하나(Meilisearch·cloudflared 와 같은 작업, 루프백에서만 듣는다)
