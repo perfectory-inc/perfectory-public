@@ -24,7 +24,7 @@ const [ONE, TWO] = ["9999900501100010000", "9999900501100020000"];
 
 /** 땅 하나에 셋, 다른 땅에 하나. */
 const CELL: DealCell = {
-  parcels: { pnu: [ONE, TWO], lat: [36.123, 36.123], lon: [127.123, 127.124], deal_count: [3, 1] },
+  parcels: { pnu: [ONE, TWO], lat: [36.123, 36.123], lon: [127.123, 127.1234], deal_count: [3, 1] },
   deals: {
     kind: ["commercial", "factory", "factory", "factory"],
     sold: ["unit", "share", "whole", "unit"],
