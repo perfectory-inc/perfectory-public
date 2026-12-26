@@ -17,6 +17,7 @@
 //! The files the tables of `media.reconcile.received_tables` name are kept as received, under
 //! `<object_prefix>/received/sha256/`, which the edge does not serve. One that store lacks and the served store holds is
 //! copied there, create-only, and the served store's copy stays (`served_copies_left`); one neither holds is missing.
+//! A file the other indexes name that only the received store holds is a paper no screen opens (`received_only`).
 //!
 //! Every run reads the indexes at their heads (a few hundred thousand keys, one `DuckDB` query each)
 //! and lists the prefix (about one call per thousand objects; the keys are hashes, so the listing
@@ -297,6 +298,20 @@ fn received(
     Ok(found)
 }
 
+/// Takes from the served store's missing keys the files the received store holds, and says how many they were.
+fn leave_received(store: &Store, missing: &mut Vec<String>, held: &[R2InventoryObject]) -> usize {
+    let held: BTreeSet<&str> = held
+        .iter()
+        .filter_map(|object| object.key.strip_prefix(&store.received_prefix))
+        .collect();
+    let all = missing.len();
+    missing.retain(|key| {
+        key.strip_prefix(&store.prefix)
+            .is_none_or(|name| !held.contains(name))
+    });
+    all - missing.len()
+}
+
 /// Copies what the received store lacks inside the bucket; the keys that were not copied, which are missing still.
 async fn copy_owed(owed: Vec<CreateOnlyCopyObjectRequest>) -> anyhow::Result<Vec<String>> {
     if owed.is_empty() {
@@ -429,6 +444,7 @@ pub async fn run() -> anyhow::Result<()> {
     });
     let cutoff = Utc::now() - Duration::hours(store.orphan_min_age_hours);
     let mut verdict = compare(&referenced, listed, cutoff)?;
+    let received_only = leave_received(&store, &mut verdict.missing, kept.objects());
     verdict.missing.extend(missing);
     verdict.missing.extend(failed);
     let mut summary = json!({
@@ -439,6 +455,7 @@ pub async fn run() -> anyhow::Result<()> {
         "listed_objects": listing.objects().len(),
         "received_keys": names.len(),
         "received_objects": kept.objects().len(),
+        "received_only": received_only,
         "copied": copied,
         "served_copies_left": left.len(),
         "list_requests": listing.list_request_count() + kept.list_request_count(),
@@ -555,6 +572,21 @@ mod tests {
         let query = attachments.query("t").unwrap();
         assert!(query.contains("json_extract(atch_file_list_json, '$[*]')"));
         assert!(query.contains("AS sha256") && query.contains("AS media_format"));
+    }
+
+    #[test]
+    fn a_paper_only_the_received_store_holds_is_not_missing() {
+        let store = store().unwrap();
+        let name = |c| key_of("", &hash(c), "pdf").unwrap();
+        let mut missing = ['a', 'b']
+            .map(|c| format!("{}{}", store.prefix, name(c)))
+            .to_vec();
+        let held = [object(
+            &format!("{}{}", store.received_prefix, name('a')),
+            None,
+        )];
+        assert_eq!(leave_received(&store, &mut missing, &held), 1);
+        assert_eq!(missing, [format!("{}{}", store.prefix, name('b'))]);
     }
 
     #[test]
