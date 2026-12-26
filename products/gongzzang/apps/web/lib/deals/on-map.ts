@@ -159,7 +159,7 @@ export function priceOfRegion(kind: DealKind, region: Region) {
   );
 }
 
-/** 시·군·구나 동마다 최근 1년의 가운데 값과 거래 수. 종류가 여럿이면 종류마다 한 줄이다. 거래가 많은 곳이 앞에 온다. */
+/** 시·군·구나 동마다 최근 1년의 가운데 값과 그 값을 낸 거래 수(값이 없으면 전체 거래 수). 종류가 여럿이면 종류마다 한 줄이다. 거래가 많은 곳이 앞에 온다. */
 export function regionSpots(answers: readonly DealRegions[], words: DealWords): DealSpot[] {
   const places = new Map<string, { place: Region; of: [DealKind, Region][] }>();
   for (const { kind, regions } of answers) {
@@ -180,7 +180,7 @@ export function regionSpots(answers: readonly DealRegions[], words: DealWords): 
         price && (words.sold(price.sold) || words.land),
       ),
       value: price?.value,
-      count: words.count(price?.zone ? price.count : region.deal_count),
+      count: words.count(price?.count ?? region.deal_count),
     };
   };
   const tagOfRegion = ({ place: { name }, of }: { place: Region; of: [DealKind, Region][] }) => {
