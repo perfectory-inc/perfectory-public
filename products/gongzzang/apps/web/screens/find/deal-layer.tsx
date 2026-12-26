@@ -83,6 +83,7 @@ function useWords(): DealWords {
       sold: once((sold) => (sold === "whole" ? "" : t(`sold.${sold}`))),
       count: once((count) => t("count", { count })),
       zone: once((zone) => t(`zoned.${zone}`)),
+      land: t("land"),
       perArea: t("per.area"),
       lastYear: t("lastYear"),
       guessed: t("guessed"),
