@@ -1,4 +1,5 @@
 import type { components } from "@/lib/api/foundation-data.generated";
+import { publicRead } from "@/lib/http/public-read";
 import { LAKEHOUSE_COMPLEX_ID_PATTERN, PNU_PATTERN } from "@/lib/identity/patterns";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import platformHosts from "@/lib/platform-hosts.json";
@@ -39,13 +40,13 @@ export const isUnfinished = (typed: string): boolean => /[가-힣].*[ㄱ-ㅎㅏ-
 export async function fetchSearch(q: string, signal?: AbortSignal): Promise<SearchResponse> {
   const url = new URL(`${base()}/v1/search`);
   url.searchParams.set("q", q);
-  const response = await fetch(url, { signal, headers: { accept: "application/json" } });
+  const response = await publicRead(url, { signal, headers: { accept: "application/json" } });
   if (!response.ok) throw new Error(`search failed: ${response.status}`);
   return (await response.json()) as SearchResponse;
 }
 
 async function readPlace<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
-  const response = await fetch(`${base()}/v1/places${path}`, {
+  const response = await publicRead(`${base()}/v1/places${path}`, {
     signal,
     headers: { accept: "application/json" },
   });
@@ -104,7 +105,7 @@ export async function fetchTownDeals(
   for (const [name, value] of Object.entries(asked)) if (value) url.searchParams.set(name, value);
   if ("pnu" in where) url.searchParams.set("legal_dong_code", where.pnu.slice(0, 10));
   else url.searchParams.set("complex_ids", where.complexes.slice(0, COMPLEXES_ASKED).join(","));
-  const response = await fetch(url, { signal, headers: { accept: "application/json" } });
+  const response = await publicRead(url, { signal, headers: { accept: "application/json" } });
   if (!response.ok) throw new Error(`deals failed: ${response.status}`);
   return response.json();
 }

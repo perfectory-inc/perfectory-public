@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stopsWith } from "@/tests/stops";
 import { EdgeBuildingProfileSchema, EdgeUnitSchema, fetchBuildingProfile } from "./building-edge";
 import { toBuildingsResponse } from "./buildings";
 import { WithheldError } from "./edge-document";
@@ -111,14 +112,14 @@ describe("building edge transport", () => {
   it("requests the edge directly and forwards cancellation", async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(document()));
     vi.stubGlobal("fetch", fetcher);
-    const signal = new AbortController().signal;
-    expect(await fetchBuildingProfile(pnu, signal)).toEqual(
+    const caller = new AbortController();
+    expect(await fetchBuildingProfile(pnu, caller.signal)).toEqual(
       EdgeBuildingProfileSchema.parse(document()),
     );
     expect(fetcher).toHaveBeenCalledWith(
       `https://buildings.example.test/v1/buildings/by-pnu/${pnu}?schema=2`,
       {
-        signal,
+        signal: stopsWith(caller),
         headers: { accept: "application/json" },
       },
     );

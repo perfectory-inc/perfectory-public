@@ -119,6 +119,7 @@ function Open({
         (open ? (
           <Write
             ref={writing}
+            name={`gongzzang:talk:${talk.conversation_id}`}
             onSay={(text, photos) => {
               say(text, photos, { reply: reply.to });
               reply.stop();

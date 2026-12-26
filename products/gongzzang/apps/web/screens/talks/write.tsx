@@ -5,6 +5,7 @@ import { type MenuProps, MultilineTextField, toast } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 import { PHOTOS_MAX, type ReadyPhoto, readyPhoto } from "@/lib/data/talk-photos";
+import { useKeptText } from "@/lib/kept-text";
 
 /** 회원 서비스가 받는 가장 긴 글. */
 export const TEXT_MAX = 5000;
@@ -53,18 +54,21 @@ type Quote = { readonly who: string; readonly text: string; readonly onRemove: (
 
 /** 글을 쓰고 사진을 붙여 보내는 칸. `more` 는 글 말고 보낼 것들이고, `quote` 는 답하는 글이에요. 사진을 아직 줄이는 중이면 다 줄인 뒤에 저절로 가요. */
 export function Write({
+  name,
   onSay,
   more = [],
   quote,
   ref,
 }: {
+  /** 적던 글이 이 창에 남는 이름. */
+  readonly name: `gongzzang:${string}`;
   readonly onSay: (text: string, photos: readonly ReadyPhoto[]) => void;
   readonly more?: NonNullable<MenuProps["items"]>;
   readonly quote?: Quote | undefined;
   readonly ref?: Ref<Writing>;
 }): React.ReactElement {
   const t = useTranslations("talks");
-  const [text, setText] = useState("");
+  const [text, setText] = useKeptText(name);
   const [going, setGoing] = useState(false);
   const { picked, clear, onPick, onRemove } = usePicked();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -84,7 +88,7 @@ export function Write({
         focus();
       },
     };
-  }, []);
+  }, [setText]);
   const all = picked.flatMap(({ ready }) => ready ?? []);
   const waits = all.length < picked.length;
   const go = useEffectEvent(() => {

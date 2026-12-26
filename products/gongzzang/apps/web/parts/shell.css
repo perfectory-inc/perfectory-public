@@ -118,3 +118,31 @@
     display: none;
   }
 }
+
+/* 창과 알림보다 위. 뒤의 것은 그대로 눌린다. */
+.top-note {
+  position: fixed;
+  z-index: 120;
+  top: 12px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px 18px;
+  border-radius: var(--radius-card);
+  background-color: var(--bg-solid-strong);
+  color: var(--fg-inverse);
+  font-size: var(--text-body-small-size);
+  font-weight: 600;
+  line-height: var(--text-body-small-line);
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+/* 휴대폰에서는 판의 머리(뒤로 가기와 제목)를 가리지 않는다. */
+@media (max-width: 1023px) {
+  .top-note {
+    top: 64px;
+  }
+}

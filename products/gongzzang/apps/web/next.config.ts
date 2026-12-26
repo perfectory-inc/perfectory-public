@@ -29,6 +29,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: false,
   transpilePackages: ["@perfectory/korean", "@perfectory/platform", "@perfectory/ui"],
   typedRoutes: true,
+  // 인터넷이 끊긴 사이에 누른 메뉴가 화면을 통째로 브라우저의 오류로 바꾸지 않고, 이어지면 열려요.
+  experimental: { useOffline: true },
   // 부품의 말은 한국어만 실어요. 안 적으면 서른네 언어의 번역이 모든 화면에 실려요.
   turbopack: { rules: optimizeLocales.turbopack({ locales: ["ko-KR"] }).rules },
   // 옮긴 화면의 옛 주소. 이미 보낸 알림과 저장한 주소가 가리켜요.

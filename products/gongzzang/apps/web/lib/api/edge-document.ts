@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { publicRead } from "@/lib/http/public-read";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { env } from "@/lib/public-env";
 
@@ -34,7 +35,7 @@ export async function edgeAnswer(
   url: string,
   signal?: AbortSignal,
 ): Promise<{ body: unknown; through: DataThrough } | undefined> {
-  const response = await fetch(url, { signal, headers: { accept: "application/json" } });
+  const response = await publicRead(url, { signal, headers: { accept: "application/json" } });
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error(`${name} edge fetch failed: ${response.status}`);
   return { body: await response.json(), through: dataThroughOf(response.headers) };

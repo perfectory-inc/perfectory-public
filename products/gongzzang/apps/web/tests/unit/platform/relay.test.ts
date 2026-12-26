@@ -252,6 +252,8 @@ describe("a call that is refused", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     upstream.mockRejectedValueOnce(new TypeError("fetch failed"));
     expect(await codeOf(await ask("GET", "/v1/me"))).toEqual([502, "service-unavailable"]);
+    upstream.mockRejectedValueOnce(new DOMException("late", "TimeoutError"));
+    expect(await codeOf(await ask("GET", "/v1/me"))).toEqual([504, "service-too-slow"]);
     upstream.mockResolvedValueOnce(new Response(null, { status: 401 }));
     store.refreshSessionTokens.mockRejectedValueOnce(new RefreshUnavailableError());
     expect(await codeOf(await ask("GET", "/v1/me"))).toEqual([502, "service-unavailable"]);

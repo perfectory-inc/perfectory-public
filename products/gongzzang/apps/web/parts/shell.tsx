@@ -39,3 +39,10 @@ export function Shell({
     </div>
   );
 }
+
+/** 화면 맨 위에 떠서 늘 보이는 한마디. */
+export const TopNote = ({ children }: { children: ReactNode }): React.ReactElement => (
+  <p className="top-note" role="status">
+    {children}
+  </p>
+);

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stopsWith } from "@/tests/stops";
 import { fetchOwnership, latestChange, ownerKinds } from "./ownership";
 
 vi.mock("@/lib/public-env", () => ({
@@ -43,13 +44,13 @@ describe("ownership edge", () => {
   it("requests the lane directly and returns the parcel's owners with their total", async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(document()));
     vi.stubGlobal("fetch", fetcher);
-    const signal = new AbortController().signal;
-    const ownership = await fetchOwnership(pnu, signal);
+    const caller = new AbortController();
+    const ownership = await fetchOwnership(pnu, caller.signal);
     expect(ownership?.ownerTotal).toBe(2);
     expect(ownership?.owners.map((o) => o.co_owner_serial_no)).toEqual(["000001", "000002"]);
     expect(fetcher).toHaveBeenCalledWith(
       `https://catalog.example.test/v1/parcels/ownership/by-pnu/${pnu}`,
-      { signal, headers: { accept: "application/json" } },
+      { signal: stopsWith(caller), headers: { accept: "application/json" } },
     );
   });
 

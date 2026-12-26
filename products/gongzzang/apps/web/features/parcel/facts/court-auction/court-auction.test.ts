@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stopsWith } from "@/tests/stops";
 import { fetchCourtAuction, todayKst } from "./court-auction";
 
 vi.mock("@/lib/public-env", () => ({
@@ -39,12 +40,12 @@ describe("court auction edge", () => {
   it("requests the lane directly and returns its court auction", async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(document()));
     vi.stubGlobal("fetch", fetcher);
-    const signal = new AbortController().signal;
-    const result = await fetchCourtAuction(pnu, signal);
+    const caller = new AbortController();
+    const result = await fetchCourtAuction(pnu, caller.signal);
     expect(result).toEqual(document().court_auction);
     expect(fetcher).toHaveBeenCalledWith(
       `https://catalog.example.test/v1/parcels/court-auction/by-pnu/${pnu}`,
-      { signal, headers: { accept: "application/json" } },
+      { signal: stopsWith(caller), headers: { accept: "application/json" } },
     );
   });
 

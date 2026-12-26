@@ -16,9 +16,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { TALKS_KEY, talkOfQuery } from "@/lib/data/talks";
+import { useKeptText } from "@/lib/kept-text";
 import { kindOf, type ListingView } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -80,7 +81,8 @@ function First({
   const priceOf = useListingPrice();
   const { listing, address, organization_id } = view;
   const { listing_id } = listing;
-  const [text, setText] = useState(t("talk.hello"));
+  const kept = `gongzzang:talk:new:${listing_id}` as const;
+  const [text, setText] = useKeptText(kept, t("talk.hello"));
   // 답을 못 받아 다시 보내도 대화와 글은 하나예요.
   const key = useRef({ text: "", key: "" });
   const brokered = listing.transaction_method === "brokerage";
@@ -95,6 +97,7 @@ function First({
       return (await startConversation({ body: { listing_id, text: said }, headers })).data;
     },
     onSuccess: ({ conversation_id }) => {
+      sessionStorage.removeItem(kept);
       void client.invalidateQueries({ queryKey: TALKS_KEY });
       router.replace(ROUTES.me.talk(conversation_id) as Route);
     },

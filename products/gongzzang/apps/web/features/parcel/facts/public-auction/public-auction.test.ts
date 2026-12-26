@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { onbidMediaSrc } from "@/lib/media/parcel-media";
+import { stopsWith } from "@/tests/stops";
 import { DocumentSchema, fetchPublicAuction, joinBlocks } from "./public-auction";
 
 vi.mock("@/lib/public-env", () => ({
@@ -52,12 +53,12 @@ describe("public auction edge", () => {
   it("requests the lane directly and returns its rounds", async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(document()));
     vi.stubGlobal("fetch", fetcher);
-    const signal = new AbortController().signal;
-    const { rounds } = await fetchPublicAuction(pnu, signal);
+    const caller = new AbortController();
+    const { rounds } = await fetchPublicAuction(pnu, caller.signal);
     expect(rounds).toEqual(document().public_auction.rounds);
     expect(fetcher).toHaveBeenCalledWith(
       `https://catalog.example.test/v1/parcels/public-auction/by-pnu/${pnu}`,
-      { signal, headers: { accept: "application/json" } },
+      { signal: stopsWith(caller), headers: { accept: "application/json" } },
     );
   });
 

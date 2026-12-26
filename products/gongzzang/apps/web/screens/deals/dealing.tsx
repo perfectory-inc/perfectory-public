@@ -3,17 +3,16 @@
 
 import type { DealNotice } from "@perfectory/platform/member";
 import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
-import { Alert, type PanelProps } from "@perfectory/ui";
+import type { PanelProps } from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { dealNoticeQuery } from "@/lib/data/deals";
 import { answerTerms, chosenOf } from "@/lib/data/membership";
 import { useMembership } from "../frame/member";
 import { Agree } from "../gate/agree";
-import { Failure } from "../gate/pieces";
 import { useIdentityAgain } from "../me/identity-again";
+import { Refused } from "./refused";
 
 const DEAL_TERMS = myActionConsentTermsOptions({ path: { action: "deal_request" } });
 
@@ -77,20 +76,4 @@ export function useDealing<Sent>(
     refused: error ? <Refused of={error} /> : null,
     ask: identity.ask,
   };
-}
-
-/** 의뢰하지 못한 이유. 요율이 바뀐 것은 다시 보면 돼요. */
-export function Refused({ of: error }: { readonly of: unknown }): React.ReactElement | null {
-  const t = useTranslations("deals.refused");
-  if (!error) return null;
-  const { code } = refusalOf(error);
-  if (typeof code !== "string" || !t.has(code)) return <Failure of={error} fallback={t("other")} />;
-  const changed = code === "notice_changed" || code === "consent_required";
-  return (
-    <div role="alert">
-      <Alert color={changed ? "yellow" : "red"} icon="warning">
-        {t(code)}
-      </Alert>
-    </div>
-  );
 }

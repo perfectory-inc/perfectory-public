@@ -52,6 +52,7 @@ const REFUSALS = {
   "body-too-large": [413, "bodyTooLargeTitle", "bodyTooLargeDetail"],
   "body-too-slow": [408, "bodyTooSlowTitle", "bodyTooSlowDetail"],
   "service-unavailable": [502, "backendUnavailableTitle", "retryLaterDetail"],
+  "service-too-slow": [504, "backendUnavailableTitle", "retryLaterDetail"],
 } as const;
 
 type Refusal = keyof typeof REFUSALS;
@@ -81,6 +82,7 @@ function refuse(code: Refusal, requestId: string): Response {
 function refusalOf(error: unknown): Refusal {
   if (error instanceof Refused) return error.code;
   if (error instanceof BodyRefused) return error.status === 408 ? "body-too-slow" : "body-broken";
+  if (error instanceof DOMException && error.name === "TimeoutError") return "service-too-slow";
   return "service-unavailable";
 }
 

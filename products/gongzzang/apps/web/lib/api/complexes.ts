@@ -1,6 +1,7 @@
 // apps/web/lib/api/complexes.ts
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
+import { publicRead } from "@/lib/http/public-read";
 import { env } from "@/lib/public-env";
 import { IndustrialComplexIndexSchema } from "./complex-index.generated";
 import { IndustrialComplexGoldProfileSchema } from "./complex-profile.generated";
@@ -26,7 +27,7 @@ export function complexDocumentUrl(key: string): string {
 }
 
 async function edgeJson(path: string, signal?: AbortSignal): Promise<unknown> {
-  const response = await fetch(complexDocumentUrl(path), {
+  const response = await publicRead(complexDocumentUrl(path), {
     signal,
     headers: { accept: "application/json" },
   });

@@ -153,7 +153,7 @@ function ListPanel({ on }: { readonly on: string | undefined }) {
                 ],
               },
             }
-          : { title: mine.isLoadingError ? t("title") : t("count", { count: 0 }) }),
+          : { title: mine.data ? t("count", { count: 0 }) : t("title") }),
       }}
     />
   );

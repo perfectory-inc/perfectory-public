@@ -766,7 +766,7 @@ describe("사진", () => {
     const onSay = vi.fn();
     show(
       <>
-        <Write onSay={onSay} />
+        <Write name="gongzzang:talk:c" onSay={onSay} />
         <Toasts />
       </>,
     );

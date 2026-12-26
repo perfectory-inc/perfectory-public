@@ -12,6 +12,7 @@ import {
   type Parcel,
   type Space,
 } from "@perfectory/platform/listing";
+import { publicRead } from "@/lib/http/public-read";
 import { type ListingFilters, toCql2 } from "@/lib/listings/filters";
 import { env } from "@/lib/public-env";
 import { isSignedIn } from "@/lib/session/signed-in";
@@ -20,7 +21,7 @@ export type { Listing, ListingCount, ListingView, Parcel, Space };
 export type ListingPage = PageListingView;
 
 const PUBLIC_BASE = env.NEXT_PUBLIC_PLATFORM_API_BASE_URL;
-const anyone = clientFor(PUBLIC_BASE, (address, init) => fetch(address, init));
+const anyone = clientFor(PUBLIC_BASE, publicRead);
 /**
  * Whom a read is for. Anyone asks the platform itself, whose edge keeps the answer; a member asks through the web's
  * relay with their token, and the platform shows them what each listing's visibility allows.

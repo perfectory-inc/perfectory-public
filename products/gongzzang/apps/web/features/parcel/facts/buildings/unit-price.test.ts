@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stopsWith } from "@/tests/stops";
 import { DocumentSchema, fetchUnitPrices } from "./unit-price";
 
 vi.mock("@/lib/public-env", () => ({
@@ -42,12 +43,12 @@ describe("unit price edge", () => {
   it("requests one building of one PNU and keys each history by unit id", async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(document()));
     vi.stubGlobal("fetch", fetcher);
-    const signal = new AbortController().signal;
-    const prices = await fetchUnitPrices(pnu, building, signal);
+    const caller = new AbortController();
+    const prices = await fetchUnitPrices(pnu, building, caller.signal);
     expect(prices.get(unitId)).toEqual(document().units[0]?.official_price_history);
     expect(fetcher).toHaveBeenCalledWith(
       `https://unit-prices.example.test${prefix}${pnu}/${building}`,
-      { signal, headers: { accept: "application/json" } },
+      { signal: stopsWith(caller), headers: { accept: "application/json" } },
     );
   });
 

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stopsWith } from "@/tests/stops";
 import { fetchRealTransaction, isInferred, lotOfPnu } from "./real-transaction";
 
 vi.mock("@/lib/public-env", () => ({
@@ -82,13 +83,13 @@ describe("real transaction edge", () => {
   it("requests the lane directly and returns the parcel's deals with their total", async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(document()));
     vi.stubGlobal("fetch", fetcher);
-    const signal = new AbortController().signal;
-    const found = await fetchRealTransaction(pnu, signal);
+    const caller = new AbortController();
+    const found = await fetchRealTransaction(pnu, caller.signal);
     expect(found?.transactionTotal).toBe(2);
     expect(found?.transactions.map((d) => d.deal_date)).toEqual(["2098-02-01", "2097-11-03"]);
     expect(fetcher).toHaveBeenCalledWith(
       `https://catalog.example.test/v1/parcels/real-transaction/by-pnu/${pnu}`,
-      { signal, headers: { accept: "application/json" } },
+      { signal: stopsWith(caller), headers: { accept: "application/json" } },
     );
   });
 

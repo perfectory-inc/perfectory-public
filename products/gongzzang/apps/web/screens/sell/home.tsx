@@ -25,7 +25,10 @@ export function SellHome(): React.ReactElement {
   const go = (to: string) => () => router.push(to as Route);
   const narrow = useNarrow();
   const office = useOffice();
-  const [mine] = useBusiness().memberships;
+  const business = useBusiness();
+  const [mine] = business.memberships;
+  // 아직 모르는데 인증하지 않은 사람에게 하는 말을 하지 않아요.
+  const known = !business.loading && !business.failed;
   const { deal_leads: leads = 0 } = useQuery(unreadOptions()).data ?? {};
   return (
     <MapBoard>
@@ -70,11 +73,11 @@ export function SellHome(): React.ReactElement {
               <ListRow
                 icon="document"
                 title={t("business")}
-                note={
-                  mine
+                {...(known && {
+                  note: mine
                     ? t("verified", { name: organizationName(mine.organization) })
-                    : t("businessWhat")
-                }
+                    : t("businessWhat"),
+                })}
                 href={ROUTES.me.business}
               />
             </List>
