@@ -14,8 +14,8 @@ export interface paths {
         /**
          * What land, shops and offices, or factories sold for in one 법정동 or in those industrial complexes stand in.
          * @description # Errors
-         *     No kind, neither or both places asked for, no id, too many, not a code, or a zoning asked for twice (400), or the
-         *     copy did not answer (503).
+         *     No kind, neither or both places asked for, no id, too many, not a code, or a zoning asked for twice (400), or a
+         *     copy is missing or did not answer (503).
          */
         get: operations["deals"];
         put?: never;
@@ -827,7 +827,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The registry copy is missing or did not answer */
+            /** @description The registry copy or the deals' files are missing or did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;
