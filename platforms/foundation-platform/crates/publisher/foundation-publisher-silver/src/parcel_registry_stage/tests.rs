@@ -14,8 +14,9 @@ use anyhow::Context as _;
 use serde_json::Value;
 
 use super::{
-    advance_groups, editions_through, fingerprint, resolve_stewarded, run_id, run_step, served,
-    step, steward_resolved, text_rows, LineageRow, Mode, StepRequest, ID_RULES_VERSION, PROBLEMS,
+    advance_groups, editions_through, fingerprint, past_limits, resolve_stewarded, run_id,
+    run_step, served, step, steward_resolved, text_rows, LineageRow, Mode, StepRequest,
+    ID_RULES_VERSION, PROBLEMS,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -856,6 +857,26 @@ fn an_edition_that_lost_a_regions_places_is_passed_over_until_one_holds_them() -
         served_after(&editions, Some("p-209906"))?.edition,
         "p-209911"
     );
+    Ok(())
+}
+
+#[test]
+fn a_sigungu_that_lost_its_file_passes_the_edition_over_inside_a_whole_sido() -> anyhow::Result<()>
+{
+    let of = |missing: i64| {
+        past_limits(
+            &[
+                ("99010".to_owned(), missing, 10_000),
+                ("99020".to_owned(), 0, 990_000),
+                // A code of one parcel: a share says nothing of it.
+                ("98010".to_owned(), 0, 5_000),
+                ("98020".to_owned(), 1, 1),
+            ],
+            0.01,
+        )
+    };
+    assert_eq!(of(3_800)?, ["시군구 99010 lacks 3800 of 10000 places"]);
+    assert_eq!(of(550)?, Vec::<String>::new());
     Ok(())
 }
 
