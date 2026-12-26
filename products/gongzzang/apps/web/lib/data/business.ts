@@ -21,8 +21,8 @@ import {
   myMembershipsQueryKey,
   organizationMembersQueryKey,
 } from "@perfectory/platform/member/query";
+import { shrink, withoutHeic } from "@perfectory/ui/photo";
 import type { QueryClient } from "@tanstack/react-query";
-import { withoutHeic } from "@/lib/media/heic";
 import { ROUTES } from "@/lib/routes";
 
 /** 신청하거나 합류하거나 나간 뒤: 나의 소속과 신청을 다시 읽어요. */
@@ -197,32 +197,6 @@ export function inviteLink(origin: string, code: string): string {
 
 /** 올릴 수 있는 서류 파일: 사진(JPEG·PNG)이나 PDF. */
 export const DOCUMENT_ACCEPT = "image/jpeg,image/png,application/pdf";
-
-/** 이보다 긴 변의 사진은 줄여 보내요. 서류 글자는 이 크기로 충분히 읽혀요. */
-const LONGEST_EDGE_PX = 2400;
-
-/** 사진은 긴 변을 `longest` 로 줄인 JPEG 으로(휴대폰 사진은 수 MB), PDF 는 그대로. */
-export async function shrink(file: File, longest = LONGEST_EDGE_PX): Promise<Blob> {
-  if (file.type === "application/pdf") return file;
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
-  if (scale === 1) {
-    bitmap.close();
-    return file;
-  }
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return new Promise((resolve, reject) =>
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("the photo did not shrink"))),
-      "image/jpeg",
-      0.9,
-    ),
-  );
-}
 
 /** 위임장·인감증명서를 낼 때 회원이 확인하는 글(`organization.paper.statement`)의 판. */
 export const PAPER_STATEMENT: NonNullable<UploadDocumentData["query"]["statement"]> = "2026-12-24";

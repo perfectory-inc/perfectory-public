@@ -271,7 +271,8 @@ export class DawneerClient {
 		const method = init.method ?? "GET";
 		if (method !== "GET") {
 			headers.set("x-csrf", this.session.csrf);
-			headers.set("content-type", "application/json");
+			if (!headers.has("content-type"))
+				headers.set("content-type", "application/json");
 		}
 		if (init.idempotencyKey)
 			headers.set("idempotency-key", init.idempotencyKey);
@@ -877,14 +878,31 @@ export class DawneerClient {
 		text: string,
 		/** The number of the message it answers. */
 		replyTo?: number,
+		photoIds?: string[],
 	): Promise<ConversationMessage> {
 		return this.call(
 			`staff/conversations/${encodeURIComponent(id)}/messages`,
 			{
 				method: "POST",
-				body: JSON.stringify({ text, reply_to: replyTo }),
+				body: JSON.stringify({
+					text,
+					reply_to: replyTo,
+					photo_ids: photoIds,
+				}),
 				idempotencyKey: key,
 			},
+			"member",
+		);
+	}
+
+	/** Uploads a photo to send with a message; until then nobody sees it. */
+	uploadConversationPhoto(
+		id: string,
+		photo: Blob,
+	): Promise<ConversationMessage["photos"][number]> {
+		return this.call(
+			`staff/conversations/${encodeURIComponent(id)}/photos`,
+			{ method: "POST", body: photo, headers: { "content-type": photo.type } },
 			"member",
 		);
 	}

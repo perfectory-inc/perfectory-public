@@ -195,6 +195,26 @@ describe("the relay", () => {
     expect(services.asked).toEqual([expect.objectContaining({ method: "POST", body: '{"a":1}', headers: expect.objectContaining(business) })]);
   });
 
+  it("passes a photo as it is, up to what the member service takes, and nothing else that large", async () => {
+    const { cookie, csrf } = await signIn();
+    const upload = (path: string, body: string) => relay(path, { cookie, method: "POST", headers: { ...csrf, "content-type": "image/jpeg", "content-length": `${body.length}` }, body });
+    const photos = `member/staff/conversations/${ID}/photos`;
+    const photo = "x".repeat(10 * 1024 * 1024);
+    expect((await upload(photos, `${photo}x`)).status).toBe(413);
+    expect((await upload(`member/staff/conversations/${ID}/messages`, photo)).status).toBe(413);
+    expect(services.asked).toEqual([]);
+    expect((await upload(photos, photo)).status).toBe(200);
+    expect(services.asked[0]?.headers).toMatchObject({ "content-type": "image/jpeg" });
+    expect(services.asked[0]?.body.length).toBe(photo.length);
+    // Refused for its token, it cannot be sent on once more: the browser is asked to.
+    services.answer = (response) => {
+      services.answer = null;
+      response.writeHead(401).end();
+    };
+    expect((await upload(photos, "x")).status).toBe(503);
+    expect((await upload(photos, "x")).status).toBe(200);
+  });
+
   it("takes one message back, by the console's own page", async () => {
     const { cookie, csrf } = await signIn();
     const message = `member/staff/conversations/${ID}/messages/3`;

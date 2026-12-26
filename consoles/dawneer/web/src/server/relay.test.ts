@@ -28,6 +28,7 @@ describe("what a signed-in browser may ask for", () => {
       `POST member staff/members/${ID}/memberships/${ID}/end`,
       `DELETE member staff/conversations/${ID}/messages/12`,
       `POST member staff/conversations/${ID}/visits/3/cancel`,
+      `POST member staff/conversations/${ID}/photos`,
       "POST member staff/deal-assignees/123/release",
     ])
       expect(passes(route), route).toBe(true);

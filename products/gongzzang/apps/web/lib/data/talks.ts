@@ -22,6 +22,7 @@ import {
   unsendMessage,
 } from "@perfectory/platform/member";
 import { unreadNotificationsQueryKey } from "@perfectory/platform/member/query";
+import type { ReadyPhoto } from "@perfectory/ui/photo";
 import {
   keepPreviousData,
   type QueryClient,
@@ -33,7 +34,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { forgetStale, type ReadyPhoto, uploadPhotos } from "./talk-photos";
+import { forgetStale, uploadPhotos } from "./talk-photos";
 
 /** 열어 둔 대화와 목록을 다시 묻는 간격. 가려진 창에서는 묻지 않아요. */
 const TALK_MS = 5_000;

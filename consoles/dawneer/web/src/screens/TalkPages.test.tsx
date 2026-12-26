@@ -137,6 +137,39 @@ it("sends a message that did not go again with the same key", async () => {
   expect(sendMessage.mock.calls[1]).toEqual(sendMessage.mock.calls[0]);
 });
 
+it("sends picked photos without words, uploading each once however often it is tried", async () => {
+  vi.stubGlobal("createImageBitmap", async (file: File) => {
+    if (!file.type.startsWith("image/")) throw new Error("not a picture");
+    return { width: 4, height: 3, close: () => {} };
+  });
+  const uploadConversationPhoto = vi.fn(async () => ({ photo_id: id(9), width: 4, height: 3 }));
+  const sendMessage = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new ApiError(422, "x", "photo_not_ready"))
+    .mockResolvedValueOnce({ ...message(1, "", true), photos: [{ photo_id: id(9), width: 4, height: 3 }] });
+  const { user } = talk({ conversationMessages: async () => page([]), uploadConversationPhoto, sendMessage });
+  await field();
+  const files = [new File(["jpeg"], "마당.jpg", { type: "image/jpeg" }), new File(["text"], "글.txt", { type: "text/plain" })];
+  await userEvent.setup({ applyAccept: false }).upload(screen.getByLabelText("보낼 사진"), files);
+  expect(await screen.findByText(/신분증, 통장, 계약서는/)).toBeTruthy();
+  await waitFor(() => expect(within(screen.getByRole("list", { name: "고른 사진" })).getAllByRole("listitem")).toHaveLength(1));
+  await user.click(screen.getByRole("button", { name: "보내기" }));
+  const again = () => screen.findByRole("button", { name: "다시 보내기" });
+  await user.click(await again());
+  await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+  expect(uploadConversationPhoto).toHaveBeenCalledTimes(1);
+  // The service threw it away meanwhile.
+  await user.click(await again());
+  await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(3));
+  expect(uploadConversationPhoto).toHaveBeenCalledTimes(2);
+  expect(sendMessage).toHaveBeenLastCalledWith(id(70), expect.any(String), "", undefined, [id(9)]);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "다시 보내기" })).toBeNull());
+  // Its own picture stays, not fetched once more.
+  expect(document.querySelector(".chat__image")?.getAttribute("src")).toMatch(/^blob:/);
+  vi.unstubAllGlobals();
+});
+
 it("says why a refused message will not go, without offering to try again", async () => {
   const sendMessage = vi.fn().mockRejectedValue(new ApiError(409, "x", "conversation_blocked"));
   const { user } = talk({ conversationMessages: async () => page([]), sendMessage });
@@ -292,7 +325,7 @@ it("answers a message, and forgets what it said when it is taken back meanwhile"
   };
   await answer();
   await send(user, "토요일이요");
-  expect(sendMessage).toHaveBeenCalledExactlyOnceWith(id(70), expect.any(String), "토요일이요", 1);
+  expect(sendMessage).toHaveBeenCalledExactlyOnceWith(id(70), expect.any(String), "토요일이요", 1, []);
   expect(await screen.findByText("답하려던 글이 지워져 보낼 수 없습니다.")).toBeTruthy();
   await answer();
   expect(screen.getByRole("button", { name: "답장 그만두기" })).toBeTruthy();

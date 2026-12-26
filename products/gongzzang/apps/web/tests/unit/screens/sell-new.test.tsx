@@ -19,8 +19,8 @@ vi.mock("@/screens/frame/map-board", () => ({
 }));
 const upload = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/listings/photos", () => ({ uploadPhoto: upload }));
-vi.mock("@/lib/data/business", async (original) => ({
-  ...(await original<typeof import("@/lib/data/business")>()),
+vi.mock("@perfectory/ui/photo", async (original) => ({
+  ...(await original<typeof import("@perfectory/ui/photo")>()),
   shrink: async (file: File) => {
     if (file.name === "broken.jpg") throw new Error("not a picture");
     return file;

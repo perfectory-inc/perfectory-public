@@ -7,7 +7,7 @@ it("lets a page run its own scripts alone and show members' documents from where
   const [first = "", second] = policies;
   expect(first).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]{24}'; /);
   expect(first).not.toContain("unsafe");
-  expect(first).toContain("img-src 'self' https://photos.example.test;");
+  expect(first).toContain("img-src 'self' blob: https://photos.example.test;");
   expect(first).toContain("frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   expect(second).not.toBe(first);
 });

@@ -3,12 +3,12 @@
 
 import type { CertificateReading } from "@perfectory/platform/member";
 import { Alert, Button, FileUpload, List, ListRow } from "@perfectory/ui";
+import { usePhotoAccept } from "@perfectory/ui/photo";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { DOCUMENT_ACCEPT, isBeingRead, paperOptions, uploadPaper } from "@/lib/data/business";
-import { usePhotoAccept } from "@/lib/media/heic";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { Inquiry } from "../inquiry";
 import { CertificatePaper } from "./certificate-paper";

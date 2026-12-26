@@ -1,13 +1,12 @@
 "use client";
 
 import { toast } from "@perfectory/ui";
+import { shrink, withoutHeic } from "@perfectory/ui/photo";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
-import { shrink } from "@/lib/data/business";
 import { uploadPhoto } from "@/lib/listings/photos";
 import type { Photo } from "@/lib/listings/schema";
-import { withoutHeic } from "@/lib/media/heic";
 import type { Writing } from "./writing";
 
 /** 이 창에 남기는 작은 그림의 긴 변. 새로 고쳐도 어떤 사진인지 알아봐요. */

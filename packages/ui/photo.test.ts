@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { usePhotoAccept, withoutHeic } from "./heic";
+import { usePhotoAccept, withoutHeic } from "./photo";
 
 const heicTo = vi.hoisted(() => vi.fn());
 vi.mock("heic-to/csp", () => ({ heicTo }));
