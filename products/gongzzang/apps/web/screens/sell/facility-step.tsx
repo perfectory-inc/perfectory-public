@@ -27,8 +27,9 @@ import {
 } from "@/lib/listings/facilities";
 import { useOfferedParts } from "@/lib/listings/offered";
 import { isUnit, type Place, type Space } from "@/lib/listings/schema";
+import { Named } from "./named";
 import { NumberField, unitOf } from "./number-field";
-import { type Asked, Named } from "./steps";
+import type { Asked } from "./steps";
 
 /** 시설을 한 번에 적는 것 하나: 땅, 건물, 호, 또는 적은 것이 같은 한 층의 호들. */
 interface Line {

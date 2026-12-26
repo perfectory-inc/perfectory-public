@@ -28,7 +28,6 @@ import { useFirmName } from "../deals/terms";
 import { WaitingPanel } from "../frame/waiting-panel";
 import { useBusiness } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
-import { Answered } from "./answered";
 import { Asking } from "./asking";
 import { AskingBoard } from "./asking-board";
 import type { Asks } from "./check-step";
@@ -37,6 +36,10 @@ import { Resume } from "./resume";
 import { useUploads } from "./uploads";
 import { useWriting, type Writing } from "./writing";
 
+/** 물음 옆과 적던 것을 이어 쓸 때만 보여요. */
+const Answered = dynamic(() => import("./answered").then((loaded) => loaded.Answered), {
+  loading: () => <Skeleton size="block" />,
+});
 const CheckStep = dynamic(() => import("./check-step").then((loaded) => loaded.CheckStep), {
   loading: () => <Skeleton size="block" />,
 });

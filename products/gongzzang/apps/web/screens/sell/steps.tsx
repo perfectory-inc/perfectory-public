@@ -4,7 +4,6 @@
 import { formatPriceKrw } from "@perfectory/korean";
 import { AmountField, Checkbox, MultilineTextField, RadioCards, Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
 import { wordOf } from "@/lib/i18n/word-of";
 import { lacksOf } from "@/lib/listings/answers";
 import {
@@ -18,25 +17,10 @@ import {
   SCOPES,
   VISIBILITIES,
 } from "@/lib/listings/schema";
+import { Named } from "./named";
 import type { Change } from "./writing";
 
 export type Asked = { readonly answers: Answers; readonly change: Change };
-
-/** 이름 아래의 칸들. */
-export const Named = ({
-  name,
-  children,
-}: {
-  readonly name: string;
-  readonly children: ReactNode;
-}): React.ReactElement => (
-  <Stack gap="8">
-    <Text typography="body-small" strong>
-      {name}
-    </Text>
-    {children}
-  </Stack>
-);
 
 /** 빠진 칸에 보일 말. */
 export function useLacks(answers: Answers) {

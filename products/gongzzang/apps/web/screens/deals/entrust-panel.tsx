@@ -17,7 +17,7 @@ import { API, ROUTES } from "@/lib/routes";
 import { useSignedIn } from "@/lib/session/signed-in";
 import { lotOf } from "../find/listing-card";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
-import { Named } from "../sell/steps";
+import { Named } from "../sell/named";
 import { Lines, listingQuery, Photo } from "../talks/about";
 import { isOpenBuy } from "./conditions";
 import { useDealing } from "./dealing";
