@@ -35,7 +35,9 @@ materialized it), else the run's assets, else its job. An open incident keeps qu
 else: a lane that is late, behind or already failing still says a failure of another cause (`cause`), a findings check
 that newly fails, and every failure of a run a person launched, whom nothing else tells (2026-12-26: a hand-started run
 failed under an incident already open and was found 50 minutes later). A person's success is not sent: some twenty a day
-would bury the alarms. A run of the lane that succeeds (or the stale asset fresh again) sends one "recovered" line. The
+would bury the alarms. A run of the lane that succeeds (or the stale asset fresh again) sends one "recovered" line. A run
+of no lane is named by its assets, and the next one of them may hold others: its incident ends once each of its assets
+was made since or is no longer defined (judge_made). The
 open incidents, the causes told, the last run status change, the freshness states and the findings checks' evaluations
 already looked at are the sensor's cursor (Dagster's own state; no ledger of ours); a tick that sends nothing names the
 open ones in its skip line.
@@ -469,6 +471,8 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
             sent += publish(lane_failed(name, run_id, why + refused(instance, run), blocked))
     platform = collect_lane.contract()
     lanes, paused = platform["collect"]["lanes"], data_status.pause(platform)
+    if any(kind == DagsterEventType.RUN_SUCCESS for _, kind, _ in changes):
+        sent += judge_made(instance, context.repository_def.asset_graph, state)
     for key, record in sorted(freshness.items(), key=lambda item: item[0].to_user_string()):
         asset, at = key.to_user_string(), record.updated_at.timestamp()
         if at <= state["seen"].get(asset, float("-inf")):
@@ -501,6 +505,27 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
                           + ", ".join(f"{name} ({'failed' if name in failures else kind_of(why)})"
                                       for name, why in sorted(opened.items())))
     return None
+
+
+def judge_made(instance, asset_graph, state):
+    """The incidents of failed runs of no lane, after a tick that saw a run succeed: one ends once every asset its run planned
+    was materialized since it ended, by whatever run, or is no longer defined. Answers how many it sent."""
+    opened, sent = state["open"], 0
+    lanes = collect_lane.contract()["collect"]["lanes"]
+    for name, run_id in sorted(opened.items()):
+        run = instance.get_run_record_by_id(run_id) if name not in lanes and kind_of(run_id) == "run" else None
+        keys = planned(instance, run.dagster_run) if run is not None else ()
+        if not keys:
+            continue
+        made = {record.asset_entry.asset_key: record.asset_entry.last_materialization
+                for record in instance.get_asset_records([key for key in keys if asset_graph.has(key)])}
+        if all(not asset_graph.has(key) or (made.get(key) is not None and made[key].timestamp > run.end_time
+                                            and not waited(made[key])) for key in keys):
+            del opened[name]
+            state["failures"].pop(name, None)
+            state["failed"].pop(name, None)
+            sent += publish(lane_recovered(name, "each of its assets was made since, or is no longer defined"))
+    return sent
 
 
 def kind_of(why):
