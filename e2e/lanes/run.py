@@ -9,7 +9,8 @@ run.sh starts it, with the network, the certificates and what stands in for AWS 
 name here: lane.py says the rows of the tables it reads (`rows`), the settings of the contract it runs under with
 another value (`ENVIRONMENT`) and what each of its runs says and leaves (`RUNS`, job.py); objects/ holds what the
 lakehouse's bucket has, by its key, and `BRONZE` the ZIPs the Bronze ledger has too: {key: (their day, their bytes)}. A
-run's own `bronze` is what is under a key from it on. All of it is made up.
+run's own `bronze` is what is under a key from it on: bytes in the place of those there, or a ZIP that arrives, as `BRONZE`
+has it. All of it is made up.
 """
 
 from __future__ import annotations
@@ -141,6 +142,14 @@ for name, value in given["secrets"].items(): client("secretsmanager").create_sec
           "secrets": {foundation[f"{role}_secret"]: json.dumps({
               "username": foundation[f"{role}_username"], "password": secret, "host": "db", "port": 5432,
               "dbname": foundation["name"]}) for role in roles}})
+
+    def place(bronze: dict) -> None:
+        arrived = {key: file for key, file in bronze.items() if isinstance(file, tuple)}
+        if bronze:
+            put({**bronze, **{key: value for key, (_, value) in arrived.items()}}, region, bucket)
+        if arrived:
+            ledger(arrived, foundation["name"])
+
     for lane in lanes:
         if (HERE / lane / "objects").is_dir():
             canary.docker("cp", str(HERE / lane / "objects"), f"{AWS}:/tmp/{lane}")
@@ -150,10 +159,7 @@ for path in root.rglob("*"):
     if path.is_file(): client("s3").upload_file(str(path), given["bucket"], path.relative_to(root).as_posix())
 """, {"region": region, "bucket": bucket, "lane": lane})
 
-        bronze = getattr(said[lane], "BRONZE", {})
-        if bronze:
-            put({key: value for key, (_, value) in bronze.items()}, region, bucket)
-            ledger(bronze, foundation["name"])
+        place(getattr(said[lane], "BRONZE", {}))
 
     # The rows, by the engine and its extensions as the release carries them, as the operator.
     extensions = canary.docker("create", "--volume", EXTENSIONS, images["code-location"]).strip()
@@ -179,7 +185,7 @@ for path in root.rglob("*"):
     environment = {"AWS_REGION": region, "AWS_DEFAULT_REGION": region, "AWS_SHARED_CREDENTIALS_FILE": "/credentials",
                    "AWS_CA_BUNDLE": "/etc/ssl/certs/ca-certificates.crt"}
     failed = [lane for lane in lanes if not through(
-        lane, said[lane].RUNS, images, platform, work, trust, environment, lambda objects: put(objects, region, bucket))]
+        lane, said[lane].RUNS, images, platform, work, trust, environment, place)]
     if not failed:
         subprocess.run(["docker", "rm", "--force", "--volumes", *(names[role] for role in canary.ROLES)],
                        capture_output=True, check=True)
