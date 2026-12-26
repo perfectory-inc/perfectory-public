@@ -520,6 +520,20 @@ class WhatARunReports(unittest.TestCase):
             verdicts.append(self.checks(result)["not_stopped"])
         self.assertEqual(verdicts, [True, False])
 
+    def test_a_run_its_source_refused_says_so_on_the_run_and_a_spent_quota_does_not(self):
+        _, collect_lane = load()
+        self.JOB = "industrial_complex_notice_collect"
+        instance, said = dagster.DagsterInstance.ephemeral(), []
+        for summary in ({"blocked": True}, None):
+            def stopped(*args, summary=summary, **kwargs):
+                raise collect_lane.RunFailed("collect stopped", collect_lane.Report(outcome=collect_lane.STOPPED, summary=summary))
+
+            result, _ = self.run_lane(stopped, instance, step_retry=RETRY_AT_ONCE)
+            self.assertFalse(result.success)
+            self.assertNotIn("STEP_RESTARTED", [event.event_type_value for event in result.all_events])
+            said.append(collect_lane.BLOCKED_TAG in instance.get_run_by_id(result.run_id).tags)
+        self.assertEqual(said, [True, False])
+
     def test_a_step_runs_again_in_its_run_only_on_a_failure_a_retry_can_pass(self):
         # Coordinator 2026-12-11 (collect_lane.retried_in_run): a load's command that exited 1 is asked again by
         # failed_again's next tick, not four more times in the run; an AWS call that failed before the command is the

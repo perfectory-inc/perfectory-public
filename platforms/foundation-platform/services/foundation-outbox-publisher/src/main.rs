@@ -446,7 +446,14 @@ fn exit_if_stopped(error: anyhow::Error) -> anyhow::Error {
             eprintln!("{line}");
         }
         let warning = format!("{error:#}");
-        pipes::outcome_warned(provider_outcome::STOPPED, None, Some(warning.as_str()));
+        // The run's alarm says a block (`foundation_dagster/alerts.py`).
+        let blocked =
+            provider_outcome::is_blocked(&error).then(|| serde_json::json!({"blocked": true}));
+        pipes::outcome_warned(
+            provider_outcome::STOPPED,
+            blocked.as_ref(),
+            Some(warning.as_str()),
+        );
         std::process::exit(0);
     }
     error

@@ -55,6 +55,18 @@ pub fn is_stop(error: &anyhow::Error) -> bool {
     })
 }
 
+/// Whether the provider refused the collector itself, which its alarm says: no other stop needs a person's look at the
+/// provider.
+#[must_use]
+pub fn is_blocked(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<CollectionError>(),
+            Some(CollectionError::ProviderAcquisitionBlocked(_))
+        )
+    })
+}
+
 /// The provider-side failure in `error`'s chain, as its outcome line and exit code.
 pub fn provider_side(error: &anyhow::Error) -> Option<(String, i32)> {
     error
@@ -93,14 +105,14 @@ fn line(value: &serde_json::Value) -> String {
 mod tests {
     #[test]
     fn a_block_a_refusal_or_a_parked_run_is_a_stop_and_a_lost_connection_is_not() {
-        use super::{is_stop, Stopped};
+        use super::{is_blocked, is_stop, Stopped};
         use collection_domain::CollectionError;
 
         let parked = anyhow::Error::new(Stopped("every API parked".to_owned())).context("the run");
-        assert!(is_stop(&parked));
-        assert!(is_stop(&anyhow::Error::new(
-            CollectionError::ProviderAcquisitionBlocked("blocked".to_owned())
-        )));
+        assert!(is_stop(&parked) && !is_blocked(&parked));
+        let blocked = CollectionError::ProviderAcquisitionBlocked("blocked".to_owned());
+        let blocked = anyhow::Error::new(blocked).context("the run");
+        assert!(is_stop(&blocked) && is_blocked(&blocked));
         assert!(!is_stop(&anyhow::Error::new(
             CollectionError::ProviderUnavailable("no answer".to_owned())
         )));

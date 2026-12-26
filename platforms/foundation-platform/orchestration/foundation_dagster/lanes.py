@@ -935,6 +935,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             if stopped:
                 # A rule ended the run (contract collect.step_retry_reason): a retry would only meet it again.
                 context.log.info(f"{job_id}: stopped by a rule; this step is not retried")
+                if (error.report.summary or {}).get("blocked"):
+                    context.instance.add_run_tags(run_id, {collect_lane.BLOCKED_TAG: "true"})
             elif spent and again:
                 context.log.info(f"{job_id}: its command failed (exit {error.report.code}) in a way its code and inputs "
                                  "meet again; the lane is asked for again when they change or a release does")
