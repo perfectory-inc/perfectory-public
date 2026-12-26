@@ -72,8 +72,6 @@ LANE_COMMANDS = {
     # The search name index sync reads gold.search_name through the catalog and writes Meilisearch: no
     # database work.
     "sync-search-names": {},
-    # The factory deals' file reads its two tables through the catalog and writes the work store: no database work.
-    "sync-factory-deals": {},
     # The deals' files by kind and year read their two tables through the catalog and write the work store: no database work.
     "sync-deals": {},
     # The facilities' file reads its tables through the catalog and writes the work store: no database work.
