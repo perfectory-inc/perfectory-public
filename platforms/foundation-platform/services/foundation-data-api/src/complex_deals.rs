@@ -34,8 +34,8 @@ pub struct InsideDeals {
 
 /// The deals of `kind` inside the complexes `ids` (separated by commas), from the part `placed` of the deals' copy and
 /// the boundaries' `edges`; those of the year `listed` names or the newest listed, and of its zoning alone when it names
-/// one, the figures too. `None` before the deals' lane has written the part, or
-/// when none of the complexes has a boundary.
+/// one, the figures too. With them the 법정동 codes of the deals inside, of every kind and zoning. `None` before the
+/// deals' lane has written the part, or when none of the complexes has a boundary.
 ///
 /// # Errors
 /// A copy cannot be read.
@@ -45,7 +45,7 @@ pub fn inside(
     kind: &str,
     ids: &str,
     (year, zone): (Option<i32>, Option<ZoneGroup>),
-) -> anyhow::Result<Option<InsideDeals>> {
+) -> anyhow::Result<Option<(InsideDeals, Vec<String>)>> {
     if !holds(connection, placed)? {
         return Ok(None);
     }
@@ -69,11 +69,11 @@ pub fn inside(
         return Ok(None);
     }
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE of_kind AS \
+        "CREATE OR REPLACE TEMP TABLE standing AS \
            SELECT row_number() OVER () AS deal, legal_dong_code AS code, {zone_of} AS zone, * EXCLUDE (legal_dong_code) \
-           FROM {placed} WHERE kind = '{kind}' AND {of_zone}; \
+           FROM {placed}; \
          CREATE OR REPLACE TEMP TABLE touching AS \
-           WITH spots AS (SELECT deal, candidates, unnest(spots, recursive := true) FROM of_kind), \
+           WITH spots AS (SELECT deal, candidates, unnest(spots, recursive := true) FROM standing), \
            points AS ( \
              SELECT DISTINCT lon, lat FROM spots \
              WHERE lat BETWEEN (SELECT min(y1) FROM asked_edges) AND (SELECT max(y2) FROM asked_edges)), \
@@ -88,24 +88,34 @@ pub fn inside(
            SELECT deal, bool_and(official) AS official, \
                   coalesce(count(*) FILTER (WHERE held = lots) = any_value(candidates), false) AS within \
            FROM places GROUP BY deal HAVING sum(held) > 0; \
-         CREATE OR REPLACE TEMP TABLE asked AS \
-           SELECT k.* FROM of_kind k JOIN touching t ON t.deal = k.deal WHERE t.within AND t.official;",
+         CREATE OR REPLACE TEMP TABLE of_kind AS \
+           SELECT s.*, t.within, t.official FROM standing s JOIN touching t ON t.deal = s.deal \
+           WHERE s.kind = '{kind}' AND {of_zone}; \
+         CREATE OR REPLACE TEMP TABLE asked AS SELECT * FROM of_kind WHERE within AND official;",
         zone_of = ZoneGroup::sql(),
         of_zone = ZoneGroup::kept(zone),
         crossing = crosses("p.lon", "p.lat"),
     ))?;
     let (deal_count, boundary_only_count, unknown_place_count) = connection.query_row(
         "SELECT count(*) FILTER (WHERE within AND official), count(*) FILTER (WHERE within AND NOT official), \
-                count(*) FILTER (WHERE NOT within) FROM touching",
+                count(*) FILTER (WHERE NOT within) FROM of_kind",
         [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
-    Ok(Some(InsideDeals {
+    let dongs = connection
+        .prepare(
+            "SELECT s.code FROM standing s JOIN touching t ON t.deal = s.deal WHERE t.within AND t.official \
+             GROUP BY s.code ORDER BY count(*) DESC, s.code",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    let inside = InsideDeals {
         deal_count,
         years: years_of(connection, "true")?,
         deals: deals_of(connection, year, "true")?,
         boundary_only_count,
         unknown_place_count,
         undrawn_complex_ids: undrawn,
-    }))
+    };
+    Ok(Some((inside, dongs)))
 }

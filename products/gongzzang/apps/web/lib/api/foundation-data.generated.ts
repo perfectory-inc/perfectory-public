@@ -356,7 +356,7 @@ export interface components {
          * @description The deals of the 법정동, the cancelled ones left out. They are the 법정동's and not a complex's or a parcel's, but
          *     for `inside`: the source masks a deal's lot number.
          *
-         *     No `regions`: neither a boundary nor an official source we hold says which 법정동 the complexes are in, or the code
+         *     No `regions`: no boundary, official source or deal inside says which 법정동 the complexes are in, or the code
          *     asked for is none, now or before. `regions` and no `years`: no deal was reported there.
          */
         DealsResponse: {
@@ -373,7 +373,7 @@ export interface components {
             kind: components["schemas"]["DealKind"];
             /**
              * @description The 법정동 the figures are of: with a boundary, the one with the most of its parcels first, else in the order the
-             *     complexes' official address says them.
+             *     complexes' official address says them; then those only the deals `inside` are in.
              */
             regions: components["schemas"]["DealRegion"][];
             /**
@@ -672,7 +672,7 @@ export interface components {
          * @description What chose a 법정동.
          * @enum {string}
          */
-        RegionChoice: "boundary" | "official_source" | "request";
+        RegionChoice: "boundary" | "official_source" | "inside_deals" | "request";
         /** @description The regions asked for by code. */
         RegionLookupResponse: {
             /** @description One for each code asked for, in the order first asked. */
