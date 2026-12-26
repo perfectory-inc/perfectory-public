@@ -231,7 +231,7 @@
       "officialShort": "공시지가",
       "count": "거래 수",
       "price": "{price}원",
-      "byBuilding": "건물 3.3㎡당 {price}원",
+      "byBuilding": "건물 3.3㎡당 {price}원{count, plural, =0 {} other { (#건)}}",
       "yearlyMiddle": "해마다 가운데 값",
       "pickYear": "그래프에서 해를 고르면 그해 값을 볼 수 있어요.",
       "middleIn": "{year}년 {place, select, inside {단지 안} other {동의}} 가운데 값",
@@ -619,7 +619,7 @@
       "why": "지번이 가려져 있어 어느 땅인지 하나로 정하지 못했어요. 그래서 지도에는 찍지 않았어요.",
       "per": "{sold, select, unit {호실의 건물} other {땅}} 3.3㎡당 · 최근 1년 가운데 값",
       "perZone": "{zone} 땅 3.3㎡당 · 최근 1년 가운데 값",
-      "byBuilding": "건물 3.3㎡당 {price}원",
+      "byBuilding": "건물 3.3㎡당 {price}원{count, plural, =0 {} other { (#건)}}",
       "price": "{price}원",
       "used": "거래 {count, number}건으로 냈어요.{left, plural, =0 {} other { {sold, select, unit {통째로 판 거래와} zone {다른 용도지역과} other {호실과}} 지분 거래, 넓이를 모르는 거래는 뺐어요.}}"
     },

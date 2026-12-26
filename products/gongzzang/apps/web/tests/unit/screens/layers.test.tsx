@@ -156,7 +156,7 @@ it("says how many of a 동's deals have no known parcel, starting from the kind 
   expect(screen.getByText("지도에 찍은 거래 24건")).toBeVisible();
   expect(screen.getByText("위치를 모르는 거래 7건")).toBeVisible();
   expect(screen.getByText("331만원")).toBeVisible();
-  expect(screen.getByText("건물 3.3㎡당 661만원")).toBeVisible();
+  expect(screen.getByText("건물 3.3㎡당 661만원 (17건)")).toBeVisible();
   expect(
     screen.getByText("거래 19건으로 냈어요. 호실과 지분 거래, 넓이를 모르는 거래는 뺐어요."),
   ).toBeVisible();
@@ -181,7 +181,7 @@ it("sets one price large, and says a year's only when it is picked on the chart"
   expect(screen.queryByText(/298만원/)).toBeNull();
   fireEvent.change(screen.getByRole("slider"), { target: { value: "1" } });
   expect(screen.getByText("땅 3.3㎡당 · 2098년 동의 가운데 값")).toBeVisible();
-  expect(screen.getByText("364만원 · 건물 3.3㎡당 661만원 · 거래 19건")).toBeVisible();
+  expect(screen.getByText("364만원 · 건물 3.3㎡당 661만원 (9건) · 거래 19건")).toBeVisible();
 });
 
 it("opens on the zoning of the price on the map, though another sold more in three years", async () => {
