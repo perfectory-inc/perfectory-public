@@ -15,12 +15,13 @@ use crate::{
 const BASE_DAY: &str = "base-day";
 
 /// One edition, as the provider describes it.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug)]
 pub struct Edition {
     /// The provider's id of its file.
     pub file: String,
-    /// The day its data stands for, when it states one.
-    pub base_day: Option<NaiveDate>,
+    /// The day its data stands for, when it states one. Only the current edition's is asked: a provider writes the days
+    /// of its earlier editions in other ways too.
+    pub base_day: anyhow::Result<Option<NaiveDate>>,
 }
 
 /// Where the editions of one dataset are kept, each under a key of its own.
@@ -54,7 +55,7 @@ impl<S: Shelf> Source for Current<S> {
 
     async fn fetch(&self, task: &Task, http: &Http, out: &mut Bronze<'_>) -> anyhow::Result<()> {
         let edition = self.shelf.edition(&task.0, http).await?;
-        let day = edition.base_day.map(|day| day.to_string());
+        let day = edition.base_day?.map(|day| day.to_string());
         if let (Some(landed), Some(shown)) = (out.seen.get(BASE_DAY), day.as_deref()) {
             ensure!(
                 shown >= landed,
