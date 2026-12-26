@@ -126,15 +126,16 @@ def version_environment(lane):
 USED = ("peak_rss_kib", "cpu_seconds", "peak_disk_mib", "disk_mib")
 
 
-def answer(job_id, messages, memory=None):
+def answer(job_id, messages, memory=None, record=None):
     """collect_lane.collect's answer from the task's custom messages (its last), or its NotReady or RunFailed; its
-    report holds the command's peak memory and the task's `memory` (MiB), which collect_lane.memory_facts compares."""
+    report holds the command's peak memory and the task's `memory` (MiB), which collect_lane.memory_facts compares, and
+    as its `record` the invocation what the command reported came back through (relay)."""
     if not messages:
         raise collect_lane.RunFailed(f"{job_id}: its task reported nothing")
     message = messages[-1]
     report = collect_lane.Report(outcome=message.get("outcome"), waiting=message.get("waiting"),
                                  failed=message.get("failed"), summary=message.get("summary"), code=message.get("code"),
-                                 memory_mib=memory, **{name: message.get(name) for name in USED})
+                                 record=record, memory_mib=memory, **{name: message.get(name) for name in USED})
     ran = report if message.get("ran") else None
     if message.get("failed"):
         raise collect_lane.RunFailed(message["failed"], ran)
@@ -191,9 +192,10 @@ def collect(context, job_id, lane, platform, releases, endpoints=None):
     return merged(answers, lane["files"]["task"]["key_prefix"])
 
 
-def run(context, job_id, lane, platform, environment):
+def run(context, job_id, lane, platform, environment, extras=None):
     """A run of lane `job_id` whose whole command runs in its task (`task`, W135): starts that task through Dagster
-    Pipes in the run's cluster and network, waits for it, and answers as collect_lane.collect answers."""
+    Pipes in the run's cluster and network, waits for it, and answers as collect_lane.collect answers. `extras`: the
+    checks the command reports, as a command launched in the run gets them (lanes.py check_names)."""
     import boto3
     from dagster_aws.pipes import PipesCloudWatchMessageReader, PipesECSClient
 
@@ -202,9 +204,9 @@ def run(context, job_id, lane, platform, environment):
     network = collect_lane.child_task_kwargs(platform, ecs, boto3.resource("ec2", region_name=region))
     client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
         client=boto3.client("logs", region_name=region)))
-    invocation = client.run(context=context, extras={}, pipes_container_name=lane["task"]["container"],
+    invocation = client.run(context=context, extras=extras or {}, pipes_container_name=lane["task"]["container"],
                             run_task_params=lane_task_params(lane, job_id, context.run.run_id, network, environment))
-    return answer(job_id, invocation.get_custom_messages(), lane["task"]["memory"])
+    return answer(job_id, invocation.get_custom_messages(), lane["task"]["memory"], invocation)
 
 
 def encoded(value):
@@ -217,24 +219,43 @@ def metadata_text(params, name):
     return None if entry is None else str(entry.get("raw_value"))
 
 
-def report_of(messages, returncode):
-    """The command's Report from its Pipes messages, read as lanes.py pipes_launcher reads a files command's: its
-    materialization's outcome and summary."""
-    materializations = [m["params"] for m in messages if m.get("method") == "report_asset_materialization"]
-    said = next(iter(materializations), None)
-    summary = next((entry["raw_value"] for params in materializations
-                    for name, entry in (params.get("metadata") or {}).items() if name == "summary"), None)
-    checks = [m["params"] for m in messages if m.get("method") == "report_asset_check"]
-    waiting = next((metadata_text(check, "waits for") or "an input the command does not name"
-                    for check in checks if not check.get("passed")), None)
+def report_of(messages, returncode, extras):
+    """The command's Report from its Pipes messages, read as lanes.py pipes_launcher reads them: what it waits for from
+    the ready check, its outcome and summary from the done check (`extras` names both), or of a session that names none
+    from its materialization."""
+    checks = {check["check_name"]: check for check in
+              (m["params"] for m in messages if m.get("method") == "report_asset_check")}
+    ready = checks.get(extras.get("ready_check"))
+    waiting = None
+    if ready is not None and not ready["passed"]:
+        waiting = metadata_text(ready, "waits for") or "an input the command does not name"
+    said = checks.get(extras.get("done_check")) or next(
+        (m["params"] for m in messages if m.get("method") == "report_asset_materialization"), None)
+    summary = ((said or {}).get("metadata") or {}).get("summary")
     failed = None if returncode == 0 else f"the command exited {returncode}"
-    return collect_lane.Report(outcome=metadata_text(said, "outcome"), waiting=waiting, failed=failed, summary=summary,
+    return collect_lane.Report(outcome=metadata_text(said, "outcome"), waiting=waiting, failed=failed,
+                               summary=None if summary is None else summary["raw_value"],
                                code=None if returncode == 0 else returncode)
 
 
-def session_launch(argv, env, asset_keys, run=subprocess.run):
-    """Runs the command under a Pipes session of its own: its context inline, its messages to a file. Its output is
-    the task's (CloudWatch keeps it).
+def relay(messages, pipes):
+    """What the command reported of the run's assets, reported on by the task's own session `pipes`: the run reads it
+    as what a command launched there reports (the snapshot and the row account of each table it committed, on which its
+    contract step judges and publishes the table; a refused gate). A gate of a table the run did not select is left out,
+    as the run would."""
+    for params in (m["params"] for m in messages if m.get("method") == "report_asset_check"):
+        if params["asset_key"] in pipes.asset_keys:
+            pipes.report_asset_check(asset_key=params["asset_key"], check_name=params["check_name"],
+                                     passed=params["passed"], severity=params["severity"], metadata=params["metadata"])
+    for params in (m["params"] for m in messages if m.get("method") == "report_asset_materialization"):
+        pipes.report_asset_materialization(asset_key=params["asset_key"], metadata=params["metadata"],
+                                           data_version=params["data_version"])
+
+
+def session_launch(argv, env, pipes, run=subprocess.run):
+    """Runs the command under a Pipes session of its own: its context inline (the assets and the extras of the task's
+    session `pipes`), its messages to a file, which `pipes` reports on (relay). Its output is the task's (CloudWatch
+    keeps it).
 
     The command's environment is the task's own, the lane's `env` over it, then the session's, as Dagster's
     PipesSubprocessClient builds it (1.13.27 dagster/_core/pipes/subprocess.py: os.environ, the client's env, the
@@ -247,11 +268,13 @@ def session_launch(argv, env, asset_keys, run=subprocess.run):
         messages.touch()
         session = {**os.environ,
                    **{k: v for k, v in env.items() if k not in (CONTEXT_ENV, MESSAGES_ENV)},
-                   CONTEXT_ENV: encoded({"data": {"asset_keys": list(asset_keys), "extras": {}}}),
+                   CONTEXT_ENV: encoded({"data": {"asset_keys": list(pipes.asset_keys),
+                                                 "extras": dict(pipes.extras)}}),
                    MESSAGES_ENV: encoded({"path": str(messages)})}
         completed = run(argv, env=session, check=False)
         lines = [json.loads(line) for line in messages.read_text(encoding="utf-8").splitlines() if line.strip()]
-    return report_of(lines, completed.returncode)
+    relay(lines, pipes)
+    return report_of(lines, completed.returncode, pipes.extras)
 
 
 def main(argv):
@@ -267,7 +290,7 @@ def main(argv):
     region = platform["region"]
     with open_dagster_pipes() as pipes:
         def launch(command, env):
-            return session_launch(command, {**env, **listing}, pipes.asset_keys)
+            return session_launch(command, {**env, **listing}, pipes)
 
         try:
             result = collect_lane.collect(job_id, run_id, boto3.client("secretsmanager", region_name=region),
