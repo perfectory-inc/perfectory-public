@@ -60,6 +60,7 @@ mod unit_price_panel;
 pub mod lakehouse;
 
 /// The table-name rules of the naming registry.
+mod media_paper_check;
 pub mod naming;
 mod table_name;
 pub use table_name::{TableName, CATALOG_WRITES_CHECK_SMOKE};
@@ -160,6 +161,7 @@ pub use lakehouse::{
     SILVER_PARCEL_NUMBER_CHANGE_HISTORY, SILVER_PARCEL_REGISTRY, SILVER_REAL_TRANSACTION,
     SILVER_REAL_TRANSACTION_REJECTED, SILVER_REGISTERED_FACTORY, SILVER_SIGUNGU_CROSSWALK,
 };
+pub use media_paper_check::SILVER_MEDIA_PAPER_CHECK;
 pub use parcel_marker::GOLD_PARCEL_MARKER;
 pub use real_estate_broker::{SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE};
 pub use search_name::GOLD_SEARCH_NAME;
