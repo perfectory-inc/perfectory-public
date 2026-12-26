@@ -68,8 +68,21 @@ pub enum DealKind {
 }
 
 impl DealKind {
+    /// Every kind.
+    pub const ALL: [Self; 3] = [Self::Land, Self::Commercial, Self::Factory];
+
+    /// The area a price on the map is over: a unit of a building has no land's of its own.
+    #[must_use]
+    pub const fn area(self) -> &'static str {
+        match self {
+            Self::Land => "land_area_m2",
+            Self::Commercial | Self::Factory => "building_area_m2",
+        }
+    }
+
     /// Its table in the copy, one of the contract's `deals_by_year.kinds`.
-    const fn table(self) -> &'static str {
+    #[must_use]
+    pub const fn table(self) -> &'static str {
         match self {
             Self::Land => "land",
             Self::Commercial => "commercial",
@@ -353,7 +366,7 @@ pub async fn deals(
 }
 
 /// The day of `at` in Korea, in days since 1970-01-01.
-fn days(at: SystemTime) -> u64 {
+pub fn days(at: SystemTime) -> u64 {
     let since = at.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     (since + KST_SECONDS) / (24 * 60 * 60)
 }
@@ -386,18 +399,21 @@ struct Found {
     deals: Vec<Deal>,
 }
 
-/// The count of the deals a price over `area` is worked out from, and their median, as SQL.
-fn price_over(area: &str) -> String {
-    let priced = format!("{area} > 0 AND share_dealing_type IS DISTINCT FROM '지분'");
+/// Whether a deal is not of a share, whose price is no price of the area, as SQL.
+pub const NOT_A_SHARE: &str = "share_dealing_type IS DISTINCT FROM '지분'";
+
+/// The count of the deals a price over `area` is worked out from (`priced`), and their `median`, as SQL.
+pub fn price_over(area: &str) -> String {
+    let priced = format!("{area} > 0 AND {NOT_A_SHARE}");
     format!(
-        "count(*) FILTER (WHERE {priced}), \
+        "count(*) FILTER (WHERE {priced}) AS priced, \
          CASE WHEN count(*) FILTER (WHERE {priced}) >= {FEWEST_PRICED} \
-           THEN round(quantile_cont(deal_amount_10k_krw / {area}, 0.5) FILTER (WHERE {priced}), 1) END"
+           THEN round(quantile_cont(deal_amount_10k_krw / {area}, 0.5) FILTER (WHERE {priced}), 1) END AS median"
     )
 }
 
 /// The [`price_over`] at `column` of `row` and the one after it.
-fn area_price(row: &duckdb::Row<'_>, column: usize) -> duckdb::Result<AreaPrice> {
+pub fn area_price(row: &duckdb::Row<'_>, column: usize) -> duckdb::Result<AreaPrice> {
     Ok(AreaPrice {
         deal_count: row.get(column)?,
         median_10k_krw_per_m2: row.get(column + 1)?,
@@ -440,7 +456,7 @@ fn find(
 
 /// The day of the newest contract of `table`, to the day `today`. Not when the file was written or its rows came in: both
 /// move while no newer deal is collected. Of the last year, so a request reads one or two years' files for it.
-fn as_of(
+pub fn as_of(
     connection: &duckdb::Connection,
     table: &str,
     today: u64,

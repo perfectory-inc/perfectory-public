@@ -26,6 +26,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/deals/cells/14/{x}/{y}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The deals on the parcels of one square of the map: `x` and `y` are a web map tile's at zoom 14, about 2 km a side.
+         * @description # Errors
+         *     Not a tile's numbers (400), or the deals' files are missing or did not answer (503).
+         */
+        get: operations["deal_cell"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/deals/regions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What each 시군구 or 읍면동 of the country sold for in the last year held.
+         * @description # Errors
+         *     Not a kind and a level (400), or the registry copy or the deals' files are missing or did not answer (503).
+         */
+        get: operations["deal_regions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/factory-deals": {
         parameters: {
             query?: never;
@@ -267,6 +309,19 @@ export interface components {
             /** @description One a building register that stands on this parcel and others; empty when none does. */
             sites: components["schemas"]["BuildingSite"][];
         };
+        /** @description The deals of a square, a place of each list a deal. */
+        CellDeals: {
+            /** @description The price in 10,000 KRW. */
+            amount_10k_krw: number[];
+            /** @description The contract's date. */
+            deal_date: string[];
+            /** @description Whether the parcel is worked out from a masked lot number, not given by the source. */
+            estimated: boolean[];
+            /** @description What was sold. */
+            kind: components["schemas"]["DealKind"][];
+            /** @description The price over the land's area for land, over the building's for the others; none of a share or without the area. */
+            price_10k_krw_per_m2: (number | null)[];
+        };
         /** @description A deal as its source gives it. */
         Deal: {
             /**
@@ -309,10 +364,36 @@ export interface components {
             share_dealing_type?: string | null;
         };
         /**
+         * @description The deals on the parcels of one square of the map, each list a column: the first `deal_count` of `deals` are of the
+         *     first parcel, the next of the second, and so on.
+         */
+        DealCell: {
+            /** @description Their deals, the newest first on each. */
+            deals: components["schemas"]["CellDeals"];
+            /**
+             * Format: int64
+             * @description How many deals of the square are not listed: the oldest ones past 20,000.
+             */
+            left_out_deal_count: number;
+            /** @description The parcels with a deal. */
+            parcels: components["schemas"]["DealParcels"];
+        };
+        /**
          * @description What was sold.
          * @enum {string}
          */
         DealKind: "land" | "commercial" | "factory";
+        /** @description The parcels of a square, a place of each list a parcel. */
+        DealParcels: {
+            /** @description How many of `deals` are its own. */
+            deal_count: number[];
+            /** @description The latitude (WGS 84) of the point inside it a map marker stands on. */
+            lat: number[];
+            /** @description The longitude of that point. */
+            lon: number[];
+            /** @description Its number, by the 법정동 code in force. */
+            pnu: string[];
+        };
         /** @description A 법정동 the complexes are in: a 읍 or 면 whole where the address says no 리 of it. */
         DealRegion: {
             /** @description What chose it. */
@@ -323,6 +404,27 @@ export interface components {
             legal_dong_code: string;
             /** @description Its name. */
             name?: string | null;
+        };
+        /**
+         * @description The regions the deals are counted by.
+         * @enum {string}
+         */
+        DealRegionLevel: "sigungu" | "legal_dong";
+        /** @description Every region with a deal of the kind in the last year held. */
+        DealRegionsResponse: {
+            /** @description The first day of the contracts counted: a year to the last. */
+            from?: string | null;
+            /** @description The kind asked for. */
+            kind: components["schemas"]["DealKind"];
+            /** @description The level asked for. */
+            level: components["schemas"]["DealRegionLevel"];
+            /** @description By code; one without a deal is left out. */
+            regions: components["schemas"]["RegionDeals"][];
+            /**
+             * @description The day of the newest contract of the kind held anywhere in the country, the last days not whole yet: a deal is
+             *     reported up to 30 days after its contract. None when it is over a year old.
+             */
+            to?: string | null;
         };
         /** @description The deals of one year, the cancelled ones left out. Prices are medians in 10,000 KRW a square metre. */
         DealYear: {
@@ -673,6 +775,35 @@ export interface components {
          * @enum {string}
          */
         RegionChoice: "boundary" | "official_source" | "request";
+        /** @description The deals of one region. */
+        RegionDeals: {
+            /** @description The code in force: 5 digits of a 시군구, 8 of a 읍면동. */
+            code: string;
+            /**
+             * Format: int64
+             * @description How many deals, with or without a known parcel.
+             */
+            deal_count: number;
+            /**
+             * Format: double
+             * @description The latitude (WGS 84) of its middle, as `/v1/regions` gives it; none when it has none.
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description The longitude of the same point.
+             */
+            lon?: number | null;
+            /** @description Its name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description How many of them `/v1/deals/cells` has on a parcel.
+             */
+            placed_deal_count: number;
+            /** @description Price over the land's area for land, over the building's for the others. */
+            price: components["schemas"]["AreaPrice"];
+        };
         /** @description The regions asked for by code. */
         RegionLookupResponse: {
             /** @description One for each code asked for, in the order first asked. */
@@ -827,6 +958,84 @@ export interface operations {
                 };
             };
             /** @description Not a kind with one of 1 to 100 complex ids separated by commas and a 10-digit legal-dong code, or both a zone and a land_use */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The registry copy or the deals' files are missing or did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deal_cell: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tile's column, from the west */
+                x: number;
+                /** @description The tile's row, from the north */
+                y: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deals of the square; empty lists when it has none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealCell"];
+                };
+            };
+            /** @description Not a tile's numbers */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The deals' files are missing or did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deal_regions: {
+        parameters: {
+            query: {
+                /** @description What was sold. */
+                kind: components["schemas"]["DealKind"];
+                /** @description How far from the ground. */
+                level: components["schemas"]["DealRegionLevel"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every region with a deal of the kind */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealRegionsResponse"];
+                };
+            };
+            /** @description Not a kind and a level */
             400: {
                 headers: {
                     [name: string]: unknown;

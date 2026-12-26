@@ -172,6 +172,8 @@ pub struct DealCopy {
 pub struct DealYears {
     pub source: String,
     pub kinds: std::collections::BTreeMap<String, String>,
+    /// The table of the parts that hold the deals the map shows on their parcels (`deals_sync::mapped`).
+    pub mapped: String,
     pub placed: PlacedDeals,
 }
 

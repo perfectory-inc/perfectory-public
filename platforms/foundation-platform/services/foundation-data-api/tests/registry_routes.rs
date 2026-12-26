@@ -314,10 +314,10 @@ fn write_deals(dir: &std::path::Path, parts: &[(&str, &str)]) -> Outcome {
     for (part, rows) in parts {
         let table = part.split_once('-').map_or(*part, |(table, _)| table);
         let connection = duckdb::Connection::open(dir.join(format!("{part}.part")))?;
-        let sql = if table == "placed" {
-            placed_sql(rows)
-        } else {
-            year_sql(table, rows)
+        let sql = match table {
+            "placed" => placed_sql(rows),
+            "mapped" => mapped_sql(rows),
+            _ => year_sql(table, rows),
         };
         connection.execute_batch(&sql)?;
         let file = serde_json::json!({"key": part, "sha256": part, "bytes": 1, "previous": null});
@@ -339,6 +339,17 @@ fn year_sql(table: &str, rows: &str) -> String {
                 NULL::VARCHAR AS jimok, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, jibun::VARCHAR AS jibun_raw, \
                 NULL::VARCHAR AS share_dealing_type \
              FROM (VALUES {rows}) AS t(code, sold, price, area, floor_area, jibun);"
+    )
+}
+
+/// The deals on their parcels, in the square (13977, 6426) of the map or the one east of it.
+fn mapped_sql(rows: &str) -> String {
+    format!(
+        "CREATE TABLE mapped AS SELECT kind, pnu, code AS legal_dong_code, CAST(sold AS DATE) AS deal_date, \
+                price::BIGINT AS deal_amount_10k_krw, area::DOUBLE AS land_area_m2, floor_area::DOUBLE AS building_area_m2, \
+                share::VARCHAR AS share_dealing_type, 36.1235::DOUBLE AS lat, 127.1235::DOUBLE AS lon, \
+                13977 + east AS x, 6426 AS y \
+             FROM (VALUES {rows}) AS t(kind, pnu, code, sold, price, area, floor_area, share, east);"
     )
 }
 
@@ -546,6 +557,124 @@ async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
         assert_eq!(prices(&answer), of_complex, "{kind}");
         assert_eq!(answer["regions"][0]["chosen_by"], "boundary");
     }
+    Ok(())
+}
+
+/// The service with six factory deals, three of them on two parcels of one square and one in the next. The newest contract
+/// is a year and a day after the oldest.
+fn mapped_service() -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
+    let (_, dir) = state_with("")?;
+    let today: String = duckdb::Connection::open_in_memory()?.query_row(
+        "SELECT strftime(current_date - 5, '%Y-%m-%d')",
+        [],
+        |row| row.get(0),
+    )?;
+    let day = |ago: i32| format!("DATE '{today}' - {ago}");
+    let (new, old, gone) = (day(0), day(300), day(366));
+    write_deals(
+        dir.path(),
+        &[
+            ("commercial-1", "('9999910001', '2099-01-01', 7, NULL, 1, '9*')"),
+            (
+                "factory-1",
+                &format!(
+                    "('9999910001', {new}, 100, 1, 10, '1'), ('9999910000', {old}, 200, 1, 10, '1'), \
+                     ('9999920000', {old}, 300, 1, 10, '2'), ('9999910001', {old}, 400, 1, 10, '9*'), \
+                     ('9999910001', {old}, 500, 1, 10, '9*'), ('9999910001', {gone}, 9000, 1, 10, '1')"
+                ),
+            ),
+            ("land-1", "('9999910001', '2099-01-01', 1, 1, NULL, '9*')"),
+            (
+                "mapped-factory-1",
+                &format!(
+                    "('factory', '9999910001100010000', '9999910001', {new}, 100, 1, 10, NULL, 0), \
+                     ('factory', '9999910000100020000', '9999920000', {old}, 300, 1, 9, NULL, 0), \
+                     ('factory', '9999910001100010000', '9999910001', {gone}, 9000, 1, 10, '지분', 0), \
+                     ('factory', '9999910000100010000', '9999910000', {old}, 200, 1, NULL, NULL, 1)"
+                ),
+            ),
+        ],
+    )?;
+    Ok((router(AppState::open(&settings_of(&dir, None))?), dir))
+}
+
+#[tokio::test]
+async fn the_map_has_every_regions_last_year_from_afar() -> Outcome {
+    let (app, _dir) = mapped_service()?;
+    let (status, _, towns) = get(&app, "/v1/deals/regions?kind=factory&level=legal_dong").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        towns["regions"],
+        serde_json::json!([{
+            "code": "99999100", "name": "가동", "lat": null, "lon": null, "deal_count": 5,
+            "price": {"deal_count": 5, "median_10k_krw_per_m2": 30.0}, "placed_deal_count": 3
+        }]),
+        "its 리 and the code that became it count, the masked lots too; not the deal of over a year before the newest"
+    );
+    let (_, _, cities) = get(&app, "/v1/deals/regions?kind=factory&level=sigungu").await?;
+    let city = &cities["regions"][0];
+    assert_eq!(
+        (&city["code"], &city["deal_count"], &city["lat"]),
+        (&"99999".into(), &5.into(), &36.1235.into())
+    );
+    assert_eq!(cities["to"], towns["to"]);
+    let (_, _, none_of_a_year) = get(&app, "/v1/deals/regions?kind=land&level=sigungu").await?;
+    assert!(none_of_a_year["to"].is_null());
+    for wrong in ["kind=factory", "kind=factory&level=ri", "level=sigungu"] {
+        let uri = format!("/v1/deals/regions?{wrong}");
+        assert_eq!(get(&app, &uri).await?.0, StatusCode::BAD_REQUEST, "{uri}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_square_of_the_map_lists_its_deals_by_parcel() -> Outcome {
+    let (app, dir) = mapped_service()?;
+    let (status, _, cell) = get(&app, "/v1/deals/cells/14/13977/6426").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        cell["parcels"],
+        serde_json::json!({
+            "pnu": ["9999910000100020000", "9999910001100010000"],
+            "lat": [36.1235, 36.1235], "lon": [127.1235, 127.1235], "deal_count": [1, 2]
+        })
+    );
+    let deals = &cell["deals"];
+    assert_eq!(deals["amount_10k_krw"], serde_json::json!([300, 100, 9000]));
+    assert_eq!(
+        deals["price_10k_krw_per_m2"],
+        serde_json::json!([33.33, 10.0, null]),
+        "a share has no price of the area"
+    );
+    assert_eq!(
+        deals["kind"],
+        serde_json::json!(["factory", "factory", "factory"])
+    );
+    assert_eq!(cell["left_out_deal_count"], 0);
+    let (_, _, beside) = get(&app, "/v1/deals/cells/14/13978/6426").await?;
+    assert_eq!(beside["parcels"]["deal_count"], serde_json::json!([1]));
+    let (status, _, empty) = get(&app, "/v1/deals/cells/14/1/1").await?;
+    assert_eq!(
+        (status, &empty["parcels"]["pnu"]),
+        (StatusCode::OK, &serde_json::json!([]))
+    );
+    let (status, ..) = get(&app, "/v1/deals/cells/14/x/1").await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        get(&app, "/v1/deals/cells/13/1/1").await?.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // The service is deployed before the lane writes the first of these files: that is not a map without deals.
+    std::fs::remove_dir_all(dir.path().join("deals-by-year"))?;
+    write_deals(
+        dir.path(),
+        &["commercial-1", "factory-1", "land-1"]
+            .map(|part| (part, "('9999910001', '2099-01-01', 1, 1, 1, '1')")),
+    )?;
+    let before = router(AppState::open(&settings_of(&dir, None))?);
+    let (status, ..) = get(&before, "/v1/deals/cells/14/13977/6426").await?;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     Ok(())
 }
 

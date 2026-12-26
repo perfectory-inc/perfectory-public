@@ -1,5 +1,5 @@
 {
-  "$comment": "The one filter catalog of the API platform (E4; SSOT item 4): a section per domain, each a JSON Schema object whose properties are its filters and whose x-filter says how the server applies each. places: domain 1 (public data). Listing filters are not here: the listing contract (config/listing.contract.json) declares them with its fields. Add a place filter here and nowhere else.",
+  "$comment": "The one filter catalog of the API platform (E4; SSOT item 4): a section per domain, each a JSON Schema object whose properties are its filters and whose x-filter says how the server applies each. places: domain 1 (public data). Listing filters are not here: the listing contract (config/listing.contract.json) declares them with its fields. deals: the deals a map draws (GET /v1/deals/cells), filtered on the screen: the server takes none of them. Add a place or a deal filter here and nowhere else.",
   "places": {
     "$comment": "Domain 1 (public data): an OGC API Features Part 3 queryables, a JSON Schema object whose each property is one CQL2 attribute of a parcel. x-filter: op, values (the contract that names them) and slider (scale linear | log, min, max, steps, unit, and stops when a screen stands its thumbs on round values instead of the steps). The data API serves this section as /v1/queryables, x-filter left out; the listing list filters by it, each attribute read from the parcel documents.",
     "title": "PlaceQueryables",
@@ -76,6 +76,44 @@
         "x-filter": {
           "op": "eq"
         }
+      }
+    }
+  },
+  "deals": {
+    "$comment": "The deals on their parcels, as the web filters what GET /v1/deals/cells answered: a filter is no part of the address, so a square of the map has one answer the edge and the browser keep. Each property is a column of the answer, contract_year the year of its deal_date. The figures from afar (GET /v1/deals/regions) are of every deal of a kind in the last year and follow kind alone. x-filter as in places; labels: the words of its own values.",
+    "title": "DealFilters",
+    "description": "지도에 올린 실거래를 화면에서 거르는 속성.",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "kind": {
+        "description": "거래한 것의 종류.",
+        "type": "string",
+        "enum": ["land", "factory", "commercial"],
+        "x-filter": { "op": "in", "labels": { "land": "토지", "factory": "공장·창고", "commercial": "상가·업무" } }
+      },
+      "contract_year": {
+        "description": "계약한 해.",
+        "type": "integer",
+        "minimum": 2006,
+        "x-filter": { "op": "range" }
+      },
+      "amount_10k_krw": {
+        "description": "거래한 값 (만원).",
+        "type": "integer",
+        "minimum": 0,
+        "x-filter": { "op": "range", "slider": { "stops": [0, 1000, 3000, 5000, 10000, 20000, 30000, 50000, 70000, 100000, 200000, 300000, 500000, 1000000, 3000000, 10000000], "unit": "10k_krw" } }
+      },
+      "price_10k_krw_per_m2": {
+        "description": "넓이로 나눈 값 (만원/㎡): 토지는 땅 넓이, 나머지는 건물 넓이. 지분을 판 거래와 넓이가 없는 거래는 없다.",
+        "type": "number",
+        "minimum": 0,
+        "x-filter": { "op": "range", "slider": { "stops": [0, 1, 3, 5, 10, 20, 30, 50, 70, 100, 150, 200, 300, 500, 1000, 2000], "unit": "10k_krw_per_m2" } }
+      },
+      "estimated": {
+        "description": "가려진 지번을 추정해 필지를 찾은 거래.",
+        "type": "boolean",
+        "x-filter": { "op": "eq" }
       }
     }
   }
