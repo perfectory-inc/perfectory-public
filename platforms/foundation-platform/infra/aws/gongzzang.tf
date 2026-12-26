@@ -342,3 +342,34 @@ resource "terraform_data" "gongzzang_sign_in_proof" {
   }
   depends_on = [terraform_data.identity_sign_in_proof]
 }
+
+# What broke on a visitor's screen (contract alarms.screen_faults): the web writes one line of JSON a fault.
+locals {
+  screen_faults = local.contract.alarms.screen_faults
+}
+
+resource "aws_cloudwatch_log_metric_filter" "screen_faults" {
+  for_each       = toset(local.screen_faults.kinds)
+  name           = "${local.project}-gongzzang-${replace(each.key, "_", "-")}"
+  log_group_name = aws_cloudwatch_log_group.gongzzang.name
+  pattern        = "{ $.event = \"${local.screen_faults.event}\" && $.kind = \"${each.key}\" }"
+  metric_transformation {
+    namespace = "${local.project}/screen-faults"
+    name      = each.key
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "screen_faults" {
+  for_each            = toset(local.screen_faults.kinds)
+  alarm_name          = "${local.project}-gongzzang-${replace(each.key, "_", "-")}"
+  alarm_description   = "${local.screen_faults.threshold} or more visitors' screens said ${each.key} within ${local.screen_faults.period_seconds} s: read the lines in ${aws_cloudwatch_log_group.gongzzang.name} (prod-check logs-query, ${each.key}). OK means no more of them, not that it was mended."
+  namespace           = "${local.project}/screen-faults"
+  metric_name         = aws_cloudwatch_log_metric_filter.screen_faults[each.key].metric_transformation[0].name
+  statistic           = "Sum"
+  period              = local.screen_faults.period_seconds
+  evaluation_periods  = 1
+  threshold           = local.screen_faults.threshold
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+}
