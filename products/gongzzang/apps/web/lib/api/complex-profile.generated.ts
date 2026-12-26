@@ -57,20 +57,14 @@ export const IndustrialComplexGoldProfileSchema = z.object({
           page_number: z.number().int(),
         })),
       }).nullish(),
-      invited_industry: z.object({
+      industry_page: z.object({
         source: z.object({
           notice_number: z.string().nullish(),
           notice_date: z.string().nullish(),
           sha256: z.string().regex(/^[0-9a-f]{64}$/),
           media_format: z.string(),
         }),
-        facts: z.array(z.object({
-          value: z.object({
-            ksic_division: z.string(),
-            ksic_name: z.string(),
-          }),
-          page_number: z.number().int(),
-        })),
+        page_number: z.number().int(),
       }).nullish(),
     }),
   }).nullish(),

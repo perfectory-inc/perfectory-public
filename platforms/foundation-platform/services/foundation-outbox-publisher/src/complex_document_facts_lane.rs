@@ -1,5 +1,5 @@
-//! `run-complex-document-facts`: each complex's 용지별 면적 as its newest notices print it, and the 유치업종
-//! the same documents list, as the Dagster lane `complex_document_facts`.
+//! `run-complex-document-facts`: each complex's 용지별 면적 as its newest notices print it, and the page
+//! of the same documents that prints the 유치업종, as the Dagster lane `complex_document_facts`.
 //!
 //! A complex is owed a read when its newest notice, the register's area of it or the reading rules
 //! are not the ones its row of `gold.industrial_complex_document_fact` was read with; nothing else is kept.
@@ -32,12 +32,14 @@ use crate::complex_catalog_current;
 use crate::intelligence_documents_load::{media_prefix, Lakehouse};
 use crate::silver_load_lane::{contract, head};
 
-/// The versions of the reader's rules, one for each of [`KINDS`] (`document_text/area_table.py` with
-/// `area_run.py`, and `facts.py`): raised with them, it reads every complex again, once the
-/// intelligence contract's hand check names it (`stated_kinds`).
-pub(crate) const CODE_VERSION: &str = "land-use-area.v3+invited-industry.v2";
-/// What is read of a complex, by its name in the contract and in the document.
-const KINDS: [&str; 2] = ["land_use_area", "invited_industry"];
+/// The versions of the reader's rules (`document_text/area_table.py` with `area_run.py`, and
+/// `industry_page.py`): raised with them, it reads every complex again. Those of [`KINDS`] come first,
+/// and are stated once the intelligence contract's hand check names them (`stated_kinds`).
+pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v1";
+/// The values read of a complex, by their name in the contract and in the document.
+const KINDS: [&str; 1] = ["land_use_area"];
+/// Where a complex's 유치업종 are printed: a place to open, which states nothing a hand check admits.
+const INDUSTRY_PAGE: &str = "industry_page";
 
 /// The lane's environment prefix (contract collect.command_env_prefixes).
 const PREFIX: &str = "FOUNDATION_PLATFORM_COMPLEX_DOCUMENT_FACTS";
@@ -250,26 +252,9 @@ fn fact_row(
         land_use["total_m2"] = table["total_m2"].clone();
         land_use["replaced_m2"] = table["replaced_m2"].clone();
     }
-    let mut read = Row::from_iter([("land_use_area".to_owned(), land_use)]);
-    let industries = &line["industries"];
-    if industries["outcome"] == "read" {
-        let file = owed
-            .attachments
-            .iter()
-            .find(|file| industries["sha256"] == file.sha256.as_str())
-            .with_context(|| format!("{}: the industries' document is not its own", owed.code))?;
-        let mut facts = industries["facts"].as_array().cloned().unwrap_or_default();
-        for fact in &mut facts {
-            fact["method"] = "rule".into();
-            fact["page_method"] = "text_layer".into();
-        }
-        read.insert(
-            "invited_industry".to_owned(),
-            json!({ "source": source(file, notices), "facts": facts }),
-        );
-    }
+    let read = Row::from_iter([("land_use_area".to_owned(), land_use)]);
     // What no hand check has admitted yet is kept apart: a person checks it there, and no screen reads it.
-    let (kinds, unmeasured): (Row, Row) = read
+    let (mut kinds, unmeasured): (Row, Row) = read
         .into_iter()
         .partition(|(kind, _)| is_stated(gate, kind));
     let fact_count: usize = kinds
@@ -277,6 +262,23 @@ fn fact_row(
         .filter_map(|kind| kind["facts"].as_array())
         .map(Vec::len)
         .sum();
+    let page = &line[INDUSTRY_PAGE];
+    if !page.is_null() {
+        let file = owed
+            .attachments
+            .iter()
+            .find(|file| page["sha256"] == file.sha256.as_str())
+            .with_context(|| format!("{}: the industries' document is not its own", owed.code))?;
+        ensure!(
+            page["page_number"].is_u64(),
+            "{}: the industries' page has no number",
+            owed.code
+        );
+        kinds.insert(
+            INDUSTRY_PAGE.to_owned(),
+            json!({ "source": source(file, notices), "page_number": page["page_number"] }),
+        );
+    }
     let document = json!({
         "schema": "complex-document-facts.v1",
         "read_with": read_with(
@@ -437,7 +439,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
-    let mut industries: BTreeMap<String, usize> = BTreeMap::new();
+    let mut industry_pages = 0_usize;
     let mut unreachable: BTreeMap<&str, String> = BTreeMap::new();
     for (number, batch) in owed.chunks(COMPLEXES_PER_BATCH).enumerate() {
         let plan = directory.join(format!("plan-{number}.jsonl"));
@@ -459,10 +461,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 continue;
             }
             *outcomes.entry(outcome(line)).or_default() += 1;
-            let listed = line["industries"]["outcome"]
-                .as_str()
-                .with_context(|| format!("the reader said no industries of {}", complex.code))?;
-            *industries.entry(listed.to_owned()).or_default() += 1;
+            industry_pages += usize::from(!line[INDUSTRY_PAGE].is_null());
             let at = now.format("%Y-%m-%dT%H:%M:%SZ").to_string();
             rows.push_str(&fact_row(complex, line, &notices, &gate, &at)?.to_string());
             rows.push('\n');
@@ -481,7 +480,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let read: usize = outcomes.values().sum();
     let mut summary = json!({
         "extractor_version": CODE_VERSION,
-        "owed": all, "read": read, "outcomes": outcomes, "industries": industries,
+        "owed": all, "read": read, "outcomes": outcomes, "industry_pages": industry_pages,
         "findings": { "to_see": unreachable },
     });
     // A row names the rules it was read with, so a code change that is not theirs owes nothing.
@@ -637,8 +636,8 @@ mod tests {
             "rows": [{"label": "산업시설용지", "parent": null, "depth": 0, "area_m2": 1100.0, "ratio_pct": 100.0}],
         });
         let mut line = json!({"outcome": "unread", "before": [{"outcome": "scan", "sha256": "c"}, table],
-                   "industries": {"outcome": "not_stated"}});
-        let row = fact_row(&owed[0], &line, &notices, &gate(&KINDS[..1]), "t")?;
+                   "industry_page": null});
+        let row = fact_row(&owed[0], &line, &notices, &gate(&KINDS), "t")?;
         assert_eq!(row["fact_count"], 1);
         let document: JsonValue =
             serde_json::from_str(row["document_facts_json"].as_str().unwrap_or(""))?;
@@ -649,27 +648,22 @@ mod tests {
         assert_eq!(land_use["plan"], "land_use_plan");
         assert_eq!(land_use["facts"][0]["page_number"], 3);
         assert_eq!(outcome(&line), "newer_plan_other_area");
-        assert!(document["kinds"].get("invited_industry").is_none());
+        assert!(document["kinds"].get(INDUSTRY_PAGE).is_none());
 
-        // The industries stand on their own document.
-        line["industries"] = json!({"outcome": "read", "sha256": "c", "facts": [{
-            "value": {"ksic_division": "28"}, "page_number": 2, "quote": "q", "check": "ksic_name",
-        }]});
-        // Until its rule is measured, beside what is stated and not in it.
-        for (admitted, fact_count, place) in [(1, 1, "unmeasured"), (2, 2, "kinds")] {
-            let row = fact_row(&owed[0], &line, &notices, &gate(&KINDS[..admitted]), "t")?;
+        // The page of the industries is its own document's, and no table's hand check holds it back.
+        line[INDUSTRY_PAGE] =
+            json!({"sha256": "c", "media_format": "pdf", "notice_sequence": 8, "page_number": 2});
+        for (admitted, fact_count) in [(gate(&[]), 0), (gate(&KINDS), 1)] {
+            let row = fact_row(&owed[0], &line, &notices, &admitted, "t")?;
             assert_eq!(row["fact_count"], fact_count);
             let document: JsonValue =
                 serde_json::from_str(row["document_facts_json"].as_str().unwrap_or(""))?;
-            let places = ["kinds", "unmeasured"]
-                .into_iter()
-                .filter(|place| document[place].get("invited_industry").is_some());
-            assert_eq!(places.collect::<Vec<_>>(), [place]);
-            let industries = &document[place]["invited_industry"];
-            assert_eq!(industries["source"]["notice_sequence"], 8);
-            assert_eq!(industries["facts"][0]["page_method"], "text_layer");
-            assert_eq!(document["kinds"]["land_use_area"]["source"]["sha256"], "a");
+            let page = &document["kinds"][INDUSTRY_PAGE];
+            assert_eq!(page["source"]["notice_sequence"], 8);
+            assert_eq!(page["page_number"], 2);
         }
+        line[INDUSTRY_PAGE]["sha256"] = json!("z");
+        assert!(fact_row(&owed[0], &line, &notices, &[], "t").is_err());
         Ok(())
     }
 

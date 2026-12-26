@@ -20,7 +20,7 @@ ENLARGED = [["구분", "기정", "변경"], ["합계", "1,000", "1,100"], ["산�
 
 
 class AreaRunTest(unittest.TestCase):
-    def said(self, *grids, notices=(9, 8, 7, 6), texts=(), listing=area_run.industry_list.industries, zones=()) -> dict:
+    def said(self, *grids, notices=(9, 8, 7, 6), texts=(), zones=()) -> dict:
         """What a complex of 1,000 m2 becomes when its notices, newest first, hold these grids
         and these page texts (an error for one that cannot be read); `zones` are the grids of the pages that speak of
         the 관리기본계획."""
@@ -48,7 +48,6 @@ class AreaRunTest(unittest.TestCase):
                 unittest.mock.patch.object(area_run, "page_tables", pages),
                 unittest.mock.patch.object(area_run, "pdf_page_texts", lambda _pdf, _only: [""]),
                 unittest.mock.patch.object(area_run, "pdf_page_words", side_effect=[text if isinstance(text, Exception) else [text] for text in words]),
-                unittest.mock.patch.object(area_run.industry_list, "industries", listing),
                 unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=lambda *_, **__: source.open("rb")),
                 unittest.mock.patch.object(area_run, "signal"),
             ):
@@ -97,50 +96,17 @@ class AreaRunTest(unittest.TestCase):
     def test_the_other_attachments_of_that_notice_are_still_read(self) -> None:
         self.assertEqual(self.said(MISPRINTED, TABLE, TABLE, notices=[9, 9, 8])["sha256"], "1")
 
-    def test_only_the_pages_that_speak_of_industries_are_read_in_lines(self) -> None:
-        asked: list[set[int]] = []
-
-        def lines(_pdf, only):
-            asked.append(only)
-            return ["줄" if page in only else "" for page in (1, 2, 3, 4)]
-
-        with unittest.mock.patch.object(area_run, "pdf_page_texts", lines):
-            words = ["도면", "주요 유치 업종", "표가 이어진다", "토지조서"]
-            self.assertEqual(area_run.industry_texts(Path("x.pdf"), words), ["도면", "줄", "줄", "토지조서"])
-            self.assertEqual(area_run.industry_texts(Path("x.pdf"), words[:1]), words[:1])
-        self.assertEqual(asked, [{2, 3}])
-
-    def test_the_industries_are_the_newest_documents_that_lists_any(self) -> None:
+    def test_the_industries_page_is_the_newest_documents_that_prints_them(self) -> None:
         old = "주요 유치업종\n가구 제조업(C32)"
         line = self.said(None, None, TABLE, TABLE, texts=["", INDUSTRIES, old])
         self.assertEqual((line["outcome"], line["sha256"]), ("read", "2"))
-        listed = line["industries"]
-        self.assertEqual((listed["outcome"], listed["sha256"], listed["notice_sequence"]), ("read", "1", 8))
-        self.assertEqual([(fact["value"]["ksic_division"], fact["page_number"], fact["quote"], fact["check"]) for fact in listed["facts"]],
-                         [("28", 1, "전기장비 제조업(C28)", "ksic_name")])
+        self.assertEqual(line["industry_page"], {"sha256": "1", "media_format": "pdf", "notice_sequence": 8, "page_number": 1})
+        self.assertIsNone(self.said(TABLE, TABLE, texts=["", INDUSTRIES])["industry_page"])  # no document is opened for it alone
 
-    def test_neither_the_table_nor_the_industries_take_the_other_with_them(self) -> None:
+    def test_a_table_that_fails_leaves_the_industries_page(self) -> None:
         for lost in (ValueError(), area_run.TooSlow()):
             line = self.said(lost, texts=[INDUSTRIES])
-            self.assertEqual((line["outcome"], line["industries"]["outcome"]), ("unread", "read"))
-
-        def broken(*_: object) -> list:
-            raise ValueError
-
-        line = self.said(TABLE, listing=broken)
-        self.assertEqual((line["outcome"], line["industries"]["outcome"]), ("read", "failed"))
-
-    def test_industries_that_are_not_found_say_why(self) -> None:
-        for grids, texts, why in (
-            ((TABLE, TABLE), (), "older_unopened"),  # the table was found first, and no document is opened for them alone
-            ((MISPRINTED, TABLE), (), "older_unopened"),
-            ((None, TABLE), (), "not_stated"),
-            ((None, TABLE), ("",), "scan"),
-            ((TABLE,), (area_run.TooSlow(),), "too_slow"),
-            ((TABLE,), (ValueError(),), "failed"),
-        ):
-            with self.subTest(why=why):
-                self.assertEqual(self.said(*grids, texts=texts)["industries"]["outcome"], why)
+            self.assertEqual((line["outcome"], line["industry_page"]["page_number"]), ("unread", 1))
 
     def test_the_seconds_a_download_took_are_told_apart_and_stay_out_of_the_line(self) -> None:
         plan = {"official_complex_code": "999990", "official_area_m2": 1.0,
