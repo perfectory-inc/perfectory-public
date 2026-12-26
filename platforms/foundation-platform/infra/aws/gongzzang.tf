@@ -349,10 +349,10 @@ locals {
 }
 
 resource "aws_cloudwatch_log_metric_filter" "screen_faults" {
-  for_each       = toset(local.screen_faults.kinds)
+  for_each       = local.screen_faults.alarms
   name           = "${local.project}-gongzzang-${replace(each.key, "_", "-")}"
   log_group_name = aws_cloudwatch_log_group.gongzzang.name
-  pattern        = "{ $.event = \"${local.screen_faults.event}\" && $.kind = \"${each.key}\" }"
+  pattern        = "{ $.event = \"${local.screen_faults.event}\" && (${join(" || ", [for kind in each.value : "$.kind = \"${kind}\""])}) }"
   metric_transformation {
     namespace = "${local.project}/screen-faults"
     name      = each.key
@@ -361,9 +361,9 @@ resource "aws_cloudwatch_log_metric_filter" "screen_faults" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "screen_faults" {
-  for_each            = toset(local.screen_faults.kinds)
+  for_each            = local.screen_faults.alarms
   alarm_name          = "${local.project}-gongzzang-${replace(each.key, "_", "-")}"
-  alarm_description   = "${local.screen_faults.threshold} or more visitors' screens said ${each.key} within ${local.screen_faults.period_seconds} s: read the lines in ${aws_cloudwatch_log_group.gongzzang.name} (prod-check logs-query, ${each.key}). OK means no more of them, not that it was mended."
+  alarm_description   = "${local.screen_faults.threshold} or more visitors' screens said ${join(" or ", each.value)} within ${local.screen_faults.period_seconds} s: read the lines in ${aws_cloudwatch_log_group.gongzzang.name} (prod-check logs-query, ${local.screen_faults.event}). OK means no more of them, not that it was mended."
   namespace           = "${local.project}/screen-faults"
   metric_name         = aws_cloudwatch_log_metric_filter.screen_faults[each.key].metric_transformation[0].name
   statistic           = "Sum"
