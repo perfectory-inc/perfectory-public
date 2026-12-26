@@ -15,27 +15,25 @@
 //!   what is past that number, `orphans_new`, fails its check.
 //!
 //! The files the tables of `media.reconcile.received_tables` name are kept as received, under
-//! `<object_prefix>/received/sha256/`, which the edge does not serve. One that store lacks and the served store holds is
-//! copied there, create-only, and the served store's copy stays (`served_copies_left`); one neither holds is missing.
+//! `<object_prefix>/received/sha256/`, which the edge does not serve: one that store lacks is missing. The copies the
+//! served store still holds of them are counted (`served_copies_left`), not called orphans.
 //! A file the other indexes name that only the received store holds is a paper no screen opens (`received_only`).
 //!
 //! Every run reads the indexes at their heads (a few hundred thousand keys, one `DuckDB` query each)
 //! and lists the prefix (about one call per thousand objects; the keys are hashes, so the listing
-//! cannot be narrowed). It keeps nothing between runs and writes those copies alone; the counts are the lane's summary
-//! checks.
+//! cannot be narrowed). It keeps nothing between runs and writes nothing: the outcome is always
+//! `unchanged`, and the counts are the lane's summary checks.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Duration, Utc};
 use foundation_outbox::object_storage::{
-    CreateOnlyCopyObjectRequest, ObjectStorageStreamingService as _, R2InventoryObject,
-    R2InventoryRequest, R2ObjectStorageConfig, SINGLE_COPY_MAX_BYTES,
+    R2InventoryObject, R2InventoryRequest, R2ObjectStorageConfig,
 };
 use foundation_outbox::R2ObjectStorage;
 use foundation_publisher_core::code_change;
 use foundation_publisher_core::lakehouse_catalog::contract_table;
-use futures_util::StreamExt as _;
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
@@ -45,9 +43,6 @@ use crate::lakehouse_reader::LakehouseReader;
 const SAMPLE: usize = 20;
 /// How many orphan keys a run's summary names for each day and extension, to open and tell whose.
 const DAY_SAMPLE: usize = 3;
-
-/// How many files are copied at once: each is one request the store answers without the bytes passing here.
-const AT_ONCE: usize = 16;
 
 /// The store and its indexes, from the collector's contract.
 #[derive(Debug, PartialEq, Eq)]
@@ -258,46 +253,6 @@ fn compare<'a>(
     Ok(verdict)
 }
 
-/// The files kept as received that the received store lacks: those the served store holds, to copy, and those neither
-/// holds.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Received {
-    owed: Vec<CreateOnlyCopyObjectRequest>,
-    missing: Vec<String>,
-}
-
-fn received(
-    store: &Store,
-    names: &BTreeSet<String>,
-    held: &[R2InventoryObject],
-    served: &[R2InventoryObject],
-) -> anyhow::Result<Received> {
-    let held: BTreeSet<&str> = held.iter().map(|object| object.key.as_str()).collect();
-    let served: BTreeMap<&str, i64> = served
-        .iter()
-        .map(|object| (object.key.as_str(), object.size_bytes))
-        .collect();
-    let mut found = Received::default();
-    for name in names {
-        let destination_key = format!("{}{name}", store.received_prefix);
-        if held.contains(destination_key.as_str()) {
-            continue;
-        }
-        let source_key = format!("{}{name}", store.prefix);
-        match served.get(source_key.as_str()) {
-            None => found.missing.push(destination_key),
-            Some(size_bytes) => found.owed.push(CreateOnlyCopyObjectRequest {
-                size_bytes: u64::try_from(*size_bytes)
-                    .with_context(|| format!("R2 gave {source_key} no size"))?,
-                source_key,
-                destination_key,
-                single_copy_max_bytes: SINGLE_COPY_MAX_BYTES,
-            }),
-        }
-    }
-    Ok(found)
-}
-
 /// Takes from the served store's missing keys the files the received store holds, and says how many they were.
 fn leave_received(store: &Store, missing: &mut Vec<String>, held: &[R2InventoryObject]) -> usize {
     let held: BTreeSet<&str> = held
@@ -310,34 +265,6 @@ fn leave_received(store: &Store, missing: &mut Vec<String>, held: &[R2InventoryO
             .is_none_or(|name| !held.contains(name))
     });
     all - missing.len()
-}
-
-/// Copies what the received store lacks inside the bucket; the keys that were not copied, which are missing still.
-async fn copy_owed(owed: Vec<CreateOnlyCopyObjectRequest>) -> anyhow::Result<Vec<String>> {
-    if owed.is_empty() {
-        return Ok(Vec::new());
-    }
-    let objects = R2ObjectStorage::from_config(
-        R2ObjectStorageConfig::from_env()
-            .context("the received files are copied with the lane's write pair")?,
-    );
-    let mut copies = futures_util::stream::iter(owed)
-        .map(|request| {
-            let objects = &objects;
-            async move {
-                let key = request.destination_key.clone();
-                (key, objects.copy_object_create_only(request).await)
-            }
-        })
-        .buffered(AT_ONCE);
-    let mut failed = Vec::new();
-    while let Some((key, copied)) = copies.next().await {
-        if let Err(error) = copied {
-            eprintln!("media-reconcile: {key}: {error:#}");
-            failed.push(key);
-        }
-    }
-    Ok(failed)
 }
 
 /// Reads the indexes, lists the store and reports what disagrees.
@@ -430,10 +357,6 @@ pub async fn run() -> anyhow::Result<()> {
         )?)
         .await
         .with_context(|| format!("failed to list {}", store.received_prefix))?;
-    let Received { owed, missing } = received(&store, &names, kept.objects(), listing.objects())?;
-    let owed_files = owed.len();
-    let failed = copy_owed(owed).await?;
-    let copied = owed_files - failed.len();
     // A file kept as received that no table shows is no orphan of the served store: its copy there is left as it is.
     let (left, listed): (Vec<_>, Vec<_>) = listing.objects().iter().partition(|object| {
         !referenced.contains(&object.key)
@@ -445,8 +368,17 @@ pub async fn run() -> anyhow::Result<()> {
     let cutoff = Utc::now() - Duration::hours(store.orphan_min_age_hours);
     let mut verdict = compare(&referenced, listed, cutoff)?;
     let received_only = leave_received(&store, &mut verdict.missing, kept.objects());
-    verdict.missing.extend(missing);
-    verdict.missing.extend(failed);
+    let received: BTreeSet<&str> = kept
+        .objects()
+        .iter()
+        .map(|object| object.key.as_str())
+        .collect();
+    verdict.missing.extend(
+        names
+            .iter()
+            .map(|name| format!("{}{name}", store.received_prefix))
+            .filter(|key| !received.contains(key.as_str())),
+    );
     let mut summary = json!({
         "prefix": store.prefix,
         "tables": tables,
@@ -456,7 +388,6 @@ pub async fn run() -> anyhow::Result<()> {
         "received_keys": names.len(),
         "received_objects": kept.objects().len(),
         "received_only": received_only,
-        "copied": copied,
         "served_copies_left": left.len(),
         "list_requests": listing.list_request_count() + kept.list_request_count(),
         "missing": verdict.missing.len(),
@@ -474,8 +405,7 @@ pub async fn run() -> anyhow::Result<()> {
         fields.insert(code_change::REBUILT_UNDER.to_owned(), json!(version));
     }
     println!("media-reconcile {summary}");
-    let outcome = if copied == 0 { "unchanged" } else { "changed" };
-    foundation_publisher_core::pipes::outcome(outcome, Some(&summary));
+    foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
     Ok(())
 }
 
@@ -587,34 +517,6 @@ mod tests {
         )];
         assert_eq!(leave_received(&store, &mut missing, &held), 1);
         assert_eq!(missing, [format!("{}{}", store.prefix, name('b'))]);
-    }
-
-    #[test]
-    fn a_received_file_is_copied_once_from_the_served_store_or_missing() {
-        let store = store().unwrap();
-        let name = |c| key_of("", &hash(c), "pdf").unwrap();
-        let names = BTreeSet::from([name('a'), name('b'), name('c')]);
-        let at = |prefix: &str, c| object(&format!("{prefix}{}", name(c)), None);
-        let held = [at(&store.received_prefix, 'a')];
-        let served = [
-            at(&store.prefix, 'a'),
-            at(&store.prefix, 'b'),
-            at(&store.prefix, 'd'),
-        ];
-        let found = received(&store, &names, &held, &served).unwrap();
-        assert_eq!(
-            found.owed,
-            [CreateOnlyCopyObjectRequest {
-                source_key: format!("media/display/sha256/{}", name('b')),
-                destination_key: format!("media/received/sha256/{}", name('b')),
-                size_bytes: 10,
-                single_copy_max_bytes: SINGLE_COPY_MAX_BYTES,
-            }]
-        );
-        assert_eq!(
-            found.missing,
-            [format!("media/received/sha256/{}", name('c'))]
-        );
     }
 
     #[test]
