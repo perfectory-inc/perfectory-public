@@ -12,6 +12,7 @@ use crate::{
     whole_table_stage::WholeTableStage,
 };
 
+mod factory_industries;
 mod industrial_complexes;
 mod search_names;
 

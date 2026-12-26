@@ -1,4 +1,4 @@
-use foundation_outbox::object_storage::{DEAL_COPY, DEAL_YEARS, NEARBY_COPY};
+use foundation_outbox::object_storage::{DEAL_COPY, DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY};
 use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
 
 use super::*;
@@ -606,6 +606,15 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
     }
     .write(&at("nearby"));
     assert!(refused.is_err(), "written whole, then refused for its rows");
+    let inputs = crate::factory_points_sync::tests::empty_inputs(&connection, &contract)?;
+    let refused = crate::factory_points_sync::write_file(
+        &connection,
+        &contract,
+        &|table| Ok(inputs[table].clone()),
+        std::collections::BTreeMap::new(),
+        &at("factory-points"),
+    );
+    assert!(refused.is_err(), "written whole, then refused for its rows");
 
     for (kind, file, name, tables) in [
         (
@@ -665,6 +674,14 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             "nearby_facilities: kind VARCHAR, row_key VARCHAR, name VARCHAR, detail VARCHAR, lat DOUBLE, lon DOUBLE\n\
              nearby_highway_access_points: sigungu VARCHAR, route_name VARCHAR, facility_name VARCHAR\n\
              nearby_stores: lat DOUBLE, lon DOUBLE, stores BIGINT",
+        ),
+        (
+            FACTORY_POINTS,
+            "factory-points",
+            "factory-points",
+            "factory_points: industry VARCHAR, pnu VARCHAR, lat DOUBLE, lon DOUBLE, size TINYINT, in_complex BOOLEAN, \
+             factories INTEGER\n\
+             factory_regions: code VARCHAR, unknown_industry INTEGER, unplaced INTEGER",
         ),
     ] {
         assert_eq!(

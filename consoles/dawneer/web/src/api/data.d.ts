@@ -68,6 +68,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/factories/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every registered factory on the map, with the industry its company reports to the employment and accident insurance.
+         * @description # Errors
+         *     The factory points are not there yet or did not answer (503).
+         */
+        get: operations["factory_points"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/factory-deals": {
         parameters: {
             query?: never;
@@ -81,6 +102,45 @@ export interface paths {
          *     Neither or both asked for, no id, too many, or not a code (400), or the copy did not answer (503).
          */
         get: operations["factory_deals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/industries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The industries of 한국표준산업분류 11차 and the words people say for them. */
+        get: operations["industries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/industries/regions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many registered factories of each region have no known industry or no place on the map.
+         * @description # Errors
+         *     Not a level, or `under` is not a 시군구 code or stands without `level=dong` (400), or a copy is not there yet or did
+         *     not answer (503).
+         */
+        get: operations["industry_regions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -565,6 +625,34 @@ export interface components {
             /** @description By year, the oldest first; a year without a deal is left out, and the last is still going on. */
             years: components["schemas"]["DealYear"][];
         };
+        /**
+         * @description The registered factories as points, column by column: the `n`th of every list from `lon` on is of one point, one of
+         *     the factories of one industry and size on one parcel.
+         *
+         *     The points stand in the order of `industry`, those of `-1` first, and `industries` in that of the codes: both orders
+         *     are kept, so the points of one industry lie together and those of a division too.
+         */
+        FactoryPoints: {
+            /** @description How many factories the point is. */
+            count: number[];
+            /** @description Whether the factory register names an industrial complex for them. */
+            in_complex: boolean[];
+            /** @description The industries the points report, by code: five digits of 한국표준산업분류 11차 and its name. */
+            industries: components["schemas"]["Industry"][];
+            /**
+             * @description The place in `industries` of the industry the factories report; `-1` when none is known. A factory that reports
+             *     two is a point of each.
+             */
+            industry: number[];
+            /** @description Latitude of the same point. */
+            lat: number[];
+            /** @description Longitude of the parcel's marker point. */
+            lon: number[];
+            /** @description The parcel. */
+            pnu: string[];
+            /** @description The workers of a factory: `0` not known, `1` under 10, `2` 10 to 49, `3` 50 to 299, `4` 300 and more. */
+            size: number[];
+        };
         /** @description A factory as its register writes it. */
         FactoryRegister: {
             /** @description Its address, as written. */
@@ -593,6 +681,66 @@ export interface components {
             records: components["schemas"]["HighwayAccessPoint"][];
             /** @description How many there are. */
             total: number;
+        };
+        /** @description The industries. */
+        IndustriesResponse: {
+            /** @description The two-digit divisions by code. */
+            divisions: components["schemas"]["IndustryDivision"][];
+            /** @description The words people say for an industry, in the order to show them. */
+            popular: components["schemas"]["PopularIndustry"][];
+        };
+        /** @description An industry. */
+        Industry: {
+            /** @description Its code of 한국표준산업분류 11차. */
+            code: string;
+            /** @description Its name. */
+            name: string;
+        };
+        /** @description A two-digit division and the industries under it. */
+        IndustryDivision: {
+            /** @description Two digits. */
+            code: string;
+            /** @description The five-digit industries that start with it, by code. */
+            industries: components["schemas"]["Industry"][];
+            /** @description Its name. */
+            name: string;
+        };
+        /** @description A region and its registered factories. */
+        IndustryRegion: {
+            /** @description Its code: 5 digits of a 시군구, 8 of an 읍면동. */
+            code: string;
+            /**
+             * Format: double
+             * @description Its centre; of a 시군구, that of the 읍면동 nearest its middle.
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description Longitude of the same point.
+             */
+            lon?: number | null;
+            /** @description Its name with the regions above it. */
+            name: string;
+            /**
+             * Format: int64
+             * @description The factories no industry is reported for, or that no workplace could be matched with; on the map or not.
+             */
+            unknown_industry_factory_count: number;
+            /**
+             * Format: int64
+             * @description The factories no parcel or no point of it was found for: not on the map.
+             */
+            unplaced_factory_count: number;
+        };
+        /** @description How many registered factories of each region the map cannot tell the industry or the place of. */
+        IndustryRegionsResponse: {
+            /**
+             * Format: int64
+             * @description The factories whose address does not say which of the regions they are in; none of them is on the map.
+             */
+            no_region_factory_count: number;
+            /** @description By code; a region without a registered factory is left out. */
+            regions: components["schemas"]["IndustryRegion"][];
         };
         /**
          * @description The deals inside the complexes, the cancelled ones left out, each once.
@@ -760,6 +908,15 @@ export interface components {
              * @description The registry's order of versions.
              */
             version_seq: number;
+        };
+        /** @description A word people say and the industry it is said for. */
+        PopularIndustry: {
+            /** @description The code: two to five digits, the start of the five-digit codes it covers. */
+            code: string;
+            /** @description The industry's own name. */
+            name: string;
+            /** @description The word. */
+            term: string;
         };
         /**
          * @description The area a price is over.
@@ -1088,6 +1245,33 @@ export interface operations {
             };
         };
     };
+    factory_points: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every registered factory that stands at a point, column by column; the same answer to everyone until the factories change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FactoryPoints"];
+                };
+            };
+            /** @description The factory points are missing or did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     factory_deals: {
         parameters: {
             query?: {
@@ -1122,6 +1306,65 @@ export interface operations {
                 content?: never;
             };
             /** @description The registry copy is missing or did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    industries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The words said for an industry, and every industry by division */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndustriesResponse"];
+                };
+            };
+        };
+    };
+    industry_regions: {
+        parameters: {
+            query: {
+                /** @description `sigungu`: every 시군구. `dong`: the 읍면동 of the 시군구 `under`. */
+                level: string;
+                /** @description A 시군구 code (5 digits), with `level=dong` alone. */
+                under?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The regions of the level, by code */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndustryRegionsResponse"];
+                };
+            };
+            /** @description Not `level=sigungu`, or `level=dong` with `under` a 5-digit 시군구 code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The registry copy or the factory points are missing or did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;

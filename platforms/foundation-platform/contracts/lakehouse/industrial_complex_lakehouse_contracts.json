@@ -8939,6 +8939,114 @@
       },
       "current_table": "gold.search_name__current"
     },
+    "gold.factory_industry": {
+      "table_name": "gold.factory_industry",
+      "physical_format": "Parquet",
+      "serving_role": "Projection",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "factory_id"
+        ],
+        "newest_first": [
+          "version_seq"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY factory_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key",
+        "replaces": "gold.factory_industry"
+      },
+      "columns": [
+        {
+          "name": "factory_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "place_id",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "legal_dong_code",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "company_name",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "in_complex",
+          "logical_type": "boolean",
+          "required": true
+        },
+        {
+          "name": "factory_count",
+          "logical_type": "int",
+          "required": true
+        },
+        {
+          "name": "industry_codes_json",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "industry_basis",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "worker_count",
+          "logical_type": "int",
+          "required": false
+        },
+        {
+          "name": "source_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "published_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "row_digest",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "version_seq",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "factory_id"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "append_only",
+        "(factory_id, version_seq) unique",
+        "of the current rows: factory_id is <place_id>:<company name>, or :<company name>:<address> where no place was found",
+        "of the current rows: company_name is not empty"
+      ],
+      "load": {
+        "unit": "derived"
+      },
+      "current_table": "gold.factory_industry__current"
+    },
     "gold.parcel_marker": {
       "table_name": "gold.parcel_marker",
       "physical_format": "Parquet",

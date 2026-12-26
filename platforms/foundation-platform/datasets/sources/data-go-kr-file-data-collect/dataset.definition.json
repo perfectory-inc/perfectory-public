@@ -318,8 +318,8 @@
       "id": "silver-employment-insurance-workplace",
       "type": "silver_table",
       "title": "고용·산재보험 가입 사업장",
-      "description": "근로복지공단 고용·산재보험 가입 현황(15002150), 판마다 사업장 한 곳이 한 행. 한국표준산업분류 11차 업종과 상시근로자수가 있다. 사업장주소를 address_pnu 로 PNU 에 잇는다. 판을 통째로 쌓고 읽는 쪽은 가장 새 기준일을 읽는다. 사업자등록번호와 사업장관리번호는 두지 않고, 같은 사업자의 행끼리만 알 수 있게 한다. 읽는 소비자가 아직 없어 contract_only 다.",
-      "status": "contract_only",
+      "description": "근로복지공단 고용·산재보험 가입 현황(15002150), 판마다 사업장 한 곳이 한 행. 한국표준산업분류 11차 업종과 상시근로자수가 있다. 사업장주소를 address_pnu 로 PNU 에 잇는다. 판을 통째로 쌓고 읽는 쪽은 가장 새 기준일을 읽는다. 사업자등록번호와 사업장관리번호는 두지 않고, 같은 사업자의 행끼리만 알 수 있게 한다.",
+      "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
@@ -1376,7 +1376,7 @@
       "from": "source-data-go-kr-file-data",
       "to": "silver-employment-insurance-workplace",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "collect",
         "run-data-go-kr-file-data-silver",
@@ -1392,7 +1392,7 @@
       "from": "silver-legal-dong-code-change",
       "to": "silver-employment-insurance-workplace",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -1402,7 +1402,7 @@
       "from": "silver-legal-dong-code-current",
       "to": "silver-employment-insurance-workplace",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -1412,7 +1412,7 @@
       "from": "silver-legal-dong-code",
       "to": "silver-employment-insurance-workplace",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -1422,7 +1422,7 @@
       "from": "silver-parcel-boundary",
       "to": "silver-employment-insurance-workplace",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -1432,7 +1432,7 @@
       "from": "gold-place-id-registry",
       "to": "silver-employment-insurance-workplace",
       "relation": "validates",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
       ],
@@ -1442,7 +1442,7 @@
       "from": "silver-building-register-title",
       "to": "silver-employment-insurance-workplace",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -1452,7 +1452,7 @@
       "from": "silver-juso-road-address",
       "to": "silver-employment-insurance-workplace",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -1462,7 +1462,7 @@
       "from": "silver-administrative-dong-to-legal-dong",
       "to": "silver-employment-insurance-workplace",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],

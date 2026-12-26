@@ -51,6 +51,12 @@ pub const NEARBY_COPY: ServingFileKind = ServingFileKind {
     extension: "duckdb",
 };
 
+/// The data API's registered factories as points (`serving_files.factory_points`), of every 시도 at once.
+pub const FACTORY_POINTS: ServingFileKind = ServingFileKind {
+    name: Cow::Borrowed("factory-points"),
+    extension: "duckdb",
+};
+
 /// What the record of a names snapshot starts with, before its engine's release.
 const NAMES: &str = "names-";
 

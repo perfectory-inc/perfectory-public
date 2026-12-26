@@ -92,6 +92,7 @@ pub struct IndexContract {
     pub deals: DealCopy,
     pub deals_by_year: DealYears,
     pub nearby: NearbyCopy,
+    pub factory_points: FactoryPoints,
     pub settings: Settings,
 }
 
@@ -104,6 +105,7 @@ pub struct ServingFiles {
     pub deals: String,
     pub deals_by_year: String,
     pub nearby: String,
+    pub factory_points: String,
 }
 
 /// Which registry rows the parcel copy holds, the table their points are read from, and its table.
@@ -193,6 +195,15 @@ pub struct NearbyCopy {
     pub facilities: String,
     pub stores: String,
     pub highway_access_points: String,
+}
+
+/// The tables the factory points are written from and those of their file (`factory_points_sync`).
+#[derive(Debug, Deserialize)]
+pub struct FactoryPoints {
+    pub factories: String,
+    pub parcels: String,
+    pub points_table: String,
+    pub regions_table: String,
 }
 
 /// The snapshots the copy is written from: the registry's, the bridge's, the code-current table's,

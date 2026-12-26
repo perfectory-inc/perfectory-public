@@ -200,6 +200,82 @@ async fn a_place_names_the_one_complex_its_point_lies_in() -> Outcome {
 }
 
 #[tokio::test]
+async fn the_factories_are_points_in_the_order_of_their_industries() -> Outcome {
+    let (state, dir) = state_with("")?;
+    let missing = get(&router(state), "/v1/factories/points").await?.0;
+    assert_eq!(missing, StatusCode::SERVICE_UNAVAILABLE);
+    duckdb::Connection::open(dir.path().join("factory-points.duckdb"))?.execute_batch(
+        "CREATE TABLE factory_points AS SELECT industry, pnu, 36.1235::DOUBLE AS lat, 127.1235::DOUBLE AS lon, \
+             size::TINYINT AS size, in_complex, factories::INTEGER AS factories FROM (VALUES \
+             ('29293', '9999910101100010000', 2, true, 3), (NULL, '9999910101100020000', 0, false, 1), \
+             ('10111', '9999910101100020000', 1, false, 1), ('10111', '9999910101100010000', 1, false, 2)) \
+             AS t(industry, pnu, size, in_complex, factories); \
+         CREATE TABLE factory_regions AS SELECT code, unknown_industry::INTEGER AS unknown_industry, \
+             unplaced::INTEGER AS unplaced FROM (VALUES \
+             ('9999910000', 1, 2), ('9999910001', 3, 4), ('9999900000', 5, 6), (NULL, 7, 8)) \
+             AS t(code, unknown_industry, unplaced);",
+    )?;
+    let app = router(AppState::open(&settings_of(&dir, None))?);
+    let (status, _, points) = get(&app, "/v1/factories/points").await?;
+    assert_eq!(status, StatusCode::OK);
+    let names: Vec<_> = points["industries"]
+        .as_array()
+        .ok_or("no industries")?
+        .iter()
+        .map(|industry| industry["code"].clone())
+        .collect();
+    assert_eq!(names, ["10111", "29293"]);
+    assert_eq!(points["industry"], serde_json::json!([-1, 0, 0, 1]));
+    assert_eq!(points["count"], serde_json::json!([1, 2, 1, 3]));
+    assert_eq!(points["size"], serde_json::json!([0, 1, 1, 2]));
+    assert_eq!(
+        points["in_complex"],
+        serde_json::json!([false, false, false, true])
+    );
+
+    let counts = |answer: &serde_json::Value| -> Vec<String> {
+        answer["regions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|region| {
+                format!(
+                    "{} {} {}",
+                    region["code"],
+                    region["unknown_industry_factory_count"],
+                    region["unplaced_factory_count"]
+                )
+            })
+            .collect()
+    };
+    let (_, _, sigungus) = get(&app, "/v1/industries/regions?level=sigungu").await?;
+    assert_eq!(counts(&sigungus), ["\"99999\" 9 12"]);
+    assert_eq!(sigungus["no_region_factory_count"], 8);
+    let (_, _, dongs) = get(&app, "/v1/industries/regions?level=dong&under=99999").await?;
+    assert_eq!(counts(&dongs), ["\"99999100\" 4 6"]);
+    // The 시군구 is all their address says.
+    assert_eq!(dongs["no_region_factory_count"], 6);
+    for refused in [
+        "level=dong",
+        "level=sigungu&under=99999",
+        "level=ri",
+        "level=dong&under=9999",
+    ] {
+        let uri = format!("/v1/industries/regions?{refused}");
+        assert_eq!(
+            get(&app, &uri).await?.0,
+            StatusCode::BAD_REQUEST,
+            "{refused}"
+        );
+    }
+    let (_, _, industries) = get(&app, "/v1/industries").await?;
+    assert_eq!(industries["popular"][0]["term"], "도금");
+    assert_eq!(industries["divisions"][0]["code"], "01");
+    assert_eq!(industries["divisions"][0]["industries"][0]["code"], "01110");
+    Ok(())
+}
+
+#[tokio::test]
 async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome {
     let copied = "CREATE TABLE complex_regions AS SELECT * FROM (VALUES \
            ('c1', '9999910001', false, true), ('c2', '9999910000', false, false), ('c3', '9999940000', true, false)) \

@@ -420,6 +420,16 @@
       "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
     },
     {
+      "from": "silver-employment-insurance-workplace",
+      "to": "gold-lineage-review-queue",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs"
+      ],
+      "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
+    },
+    {
       "from": "silver-registered-factory",
       "to": "gold-lineage-review-queue",
       "relation": "feeds",
@@ -504,6 +514,7 @@
         "silver-port-to-gold-lineage-review-queue",
         "silver-railway-station-to-gold-lineage-review-queue",
         "silver-real-transaction-to-gold-lineage-review-queue",
+        "silver-employment-insurance-workplace-to-gold-lineage-review-queue",
         "silver-registered-factory-to-gold-lineage-review-queue",
         "silver-school-location-to-gold-lineage-review-queue",
         "silver-subway-station-to-gold-lineage-review-queue",

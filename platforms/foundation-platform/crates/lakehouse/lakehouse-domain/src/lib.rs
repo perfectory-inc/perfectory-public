@@ -30,6 +30,7 @@ mod by_pnu_kind;
 mod court_auction;
 mod data_go_kr_file_data;
 mod employment_insurance_workplace;
+mod factory_industry;
 mod gold_versions_table;
 mod housing_permit_basis_outline;
 mod hub_lane_family;
@@ -92,6 +93,7 @@ pub use data_go_kr_file_data::{
     SILVER_SUBWAY_STATION, SILVER_UNIVERSITY,
 };
 pub use errors::LakehouseError;
+pub use factory_industry::GOLD_FACTORY_INDUSTRY;
 pub use gold_versions_table::{
     gold_versions_pairs, gold_versions_table, replaced_of, versions_of, versions_table_name,
     GOLD_VERSIONS_DIGEST_COLUMN, GOLD_VERSIONS_PNU_PARTITION, GOLD_VERSIONS_REMOVAL_COLUMN,
