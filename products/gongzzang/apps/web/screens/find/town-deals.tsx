@@ -209,10 +209,12 @@ function Inside({
   ] as const;
   return (
     <Stack gap="4">
-      <Text as="p" typography="body" strong>
-        {t("count", { count: inside.deal_count })}
-      </Text>
-      <Quiet>{t("guessed")}</Quiet>
+      {(inside.deal_count > 0 || inside.unknown_place_count > 0) && (
+        <Text as="p" typography="body" strong>
+          {t("count", { count: inside.deal_count })}
+        </Text>
+      )}
+      {inside.deal_count > 0 && <Quiet>{t("guessed")}</Quiet>}
       {left.map(([key, count]) => count > 0 && <Quiet key={key}>{t(key, { count })}</Quiet>)}
     </Stack>
   );
@@ -295,11 +297,14 @@ export function TownDealsOf({
               </>
             ) : (
               <Stack gap="4">
-                <Text as="p" typography="body-small" color="tertiary">
-                  {data?.inside || data?.regions.length
-                    ? t("none", { kind, place: placeOf(data) })
-                    : t("unknown", { of })}
-                </Text>
+                {/* 자리를 모르는 거래가 있으면 없다고 하지 않아요. 몇 건인지는 위에서 말했어요. */}
+                {!data?.inside?.unknown_place_count && (
+                  <Text as="p" typography="body-small" color="tertiary">
+                    {data?.inside || data?.regions.length
+                      ? t("none", { kind, place: placeOf(data) })
+                      : t("unknown", { of })}
+                  </Text>
+                )}
                 {data && <Through of={data} />}
               </Stack>
             )}

@@ -332,7 +332,7 @@ describe("what factories near a complex sold for", () => {
     expect(
       deals.getByText("지도에서는 단지 안으로 보이지만 정부 기록이 없는 거래 4건"),
     ).toBeVisible();
-    expect(deals.getByText("자리를 알 수 없는 거래 1,200건은 뺐어요")).toBeVisible();
+    expect(deals.getByText("단지 안인지 알 수 없는 거래 1,200건은 세지 않았어요")).toBeVisible();
     // The complex itself has no boundary where its parts do.
     expect(deals.getByText("지도에 경계가 없는 구역 1곳의 거래는 들어 있지 않아요")).toBeVisible();
     expect(deals.getByText("땅 3.3㎡당 · 2099년 단지 안 가운데 값")).toBeVisible();
@@ -353,8 +353,10 @@ describe("what factories near a complex sold for", () => {
     show(complexInfo());
     expect(await screen.findByRole("heading", { name: "가상동 공장 실거래" })).toBeVisible();
     fireEvent.click(screen.getByRole("radio", { name: "단지 안" }));
-    expect(screen.getByText("이 단지 안 거래 0건")).toBeVisible();
-    expect(screen.getByText("이 단지 안에서 신고된 공장이나 창고 거래가 없어요")).toBeVisible();
+    // 자리를 모르는 거래가 있으니 없다고 하지 않아요.
+    expect(screen.getByText("단지 안으로 확인된 거래가 아직 없어요")).toBeVisible();
+    expect(screen.getByText("단지 안인지 알 수 없는 거래 1,200건은 세지 않았어요")).toBeVisible();
+    expect(screen.queryByText("이 단지 안에서 신고된 공장이나 창고 거래가 없어요")).toBeNull();
   });
 
   it("does not say an undrawn part is left out where the complex's own boundary may hold it", async () => {
