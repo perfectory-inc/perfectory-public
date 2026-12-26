@@ -50,7 +50,8 @@
 }
 
 .accordion__panel {
-  overflow: hidden;
+  /* hidden 은 펼치는 동안 안쪽이 굴러가, 누른 줄이 손을 떼기 전에 옆줄로 바뀐다. */
+  overflow: clip;
   height: var(--disclosure-panel-height);
   transition: height var(--motion-small);
 }
