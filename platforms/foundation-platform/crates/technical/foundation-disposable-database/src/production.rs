@@ -154,7 +154,7 @@ async fn roll_out(admin: &mut PgConnection, migrations: &Migrator, database: &st
     if !master {
         admin.execute("CREATE ROLE platform_admin").await?;
     }
-    let [password, bootstrap, open, grants, aws_grants, finalize] = FILES;
+    let [password, bootstrap, open, ..] = FILES;
     let options = admin_options()?;
     let as_admin = connection_url(database)?;
     psql(
@@ -171,7 +171,13 @@ async fn roll_out(admin: &mut PgConnection, migrations: &Migrator, database: &st
     let mut migrator = PgConnection::connect_with(&as_migrator).await?;
     migrations.run(&mut migrator).await?;
     migrator.close().await?;
+    give_rights(database)
+}
 
+/// The rollout's last steps, which every release runs again: what each login may do in `database`.
+fn give_rights(database: &str) -> TestResult {
+    let [.., grants, aws_grants, finalize] = FILES;
+    let options = admin_options()?;
     let port = options.get_port().to_string();
     let as_migrator = [
         "-h",
@@ -184,7 +190,7 @@ async fn roll_out(admin: &mut PgConnection, migrations: &Migrator, database: &st
         database,
     ];
     psql(&as_migrator, &[grants, aws_grants])?;
-    psql(&["-d", &as_admin], &[finalize])
+    psql(&["-d", &connection_url(database)?], &[finalize])
 }
 
 /// Runs the platform's `files` in one psql session, as the rollout's tasks do: they use its own commands.
@@ -226,7 +232,10 @@ mod tests {
     use sqlx::{postgres::PgConnectOptions, Connection, PgConnection};
     use uuid::Uuid;
 
-    use super::{admin_options, locked_admin, psql, BOOTSTRAP, FILES, PASSWORD};
+    use super::{
+        admin_options, give_rights, locked_admin, psql, run_in_production_database, BOOTSTRAP,
+        FILES, PASSWORD,
+    };
     use crate::{database_url, drop_database, TestResult};
 
     /// `None` when `role` reaches `database`, or the code the server refused it with.
@@ -276,5 +285,45 @@ mod tests {
         let refused = Some("42501".to_owned());
         assert_eq!(answers, [None, None, refused.clone(), refused]);
         Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
+    async fn the_rollout_leaves_each_login_what_its_files_say() -> TestResult {
+        run_in_production_database("rights_again", |admin| async move {
+            let held = async || {
+                sqlx::query_scalar::<_, String>(
+                    "SELECT format('%s %s %s', c.oid::regclass, t.attname, coalesce(t.attacl, c.relacl))
+                     FROM pg_class c LEFT JOIN pg_attribute t ON t.attrelid = c.oid AND t.attacl IS NOT NULL
+                     WHERE c.relnamespace::regnamespace::text IN ('member', 'listing') AND c.relkind <> 'i'
+                     ORDER BY 1",
+                )
+                .fetch_all(&admin)
+                .await
+            };
+            let database: String = sqlx::query_scalar("SELECT current_database()")
+                .fetch_one(&admin)
+                .await?;
+            // Two runs say the same in one order, which the first need not.
+            give_rights(&database)?;
+            let written = held().await?;
+            sqlx::raw_sql(
+                "DO $$ DECLARE r name; BEGIN
+                     FOR r IN SELECT rolname FROM pg_roles
+                              WHERE rolname LIKE 'foundation\\_%' AND rolname <> 'foundation_migrator' LOOP
+                         EXECUTE format('GRANT ALL ON ALL TABLES IN SCHEMA member, listing TO %I', r);
+                         EXECUTE format('GRANT ALL ON ALL SEQUENCES IN SCHEMA member, listing TO %I', r);
+                         EXECUTE format('GRANT SELECT (member_id) ON member.acting_member TO %I', r);
+                     END LOOP;
+                 END $$",
+            )
+            .execute(&admin)
+            .await?;
+            assert_ne!(held().await?, written);
+            give_rights(&database)?;
+            assert_eq!(held().await?, written);
+            Ok(())
+        })
+        .await
     }
 }
