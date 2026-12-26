@@ -1,10 +1,11 @@
 import type { z } from "zod";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
+import type { DealKind } from "@/lib/search/data-api";
 import { ParcelRealTransactionByPnuSchema as Generated } from "./real-transaction.generated";
 
 // A parcel's 국토교통부 실거래 are their own by-PNU document on the parcel edge (`parcel-real-transaction`
-// lane): the parcel's own deals. Those of its 법정동 are the data API's (`fetchFactoryDeals`).
+// lane): the parcel's own deals. Those of its 법정동 are the data API's (`fetchTownDeals`).
 // Amounts are the provider's 만원; a masked lot's deal carries its tier (linked, sole or a listed
 // candidate) and the accuracy its band measured. The document's shape is
 // the schema registry's, narrowed to what the panel reads; this file only extends it.
@@ -68,9 +69,15 @@ export function splitDeals({ transactions, transactionTotal }: RealTransaction) 
   return { own, maybe, cancelled, count: transactionTotal - maybe.length - cancelled };
 }
 
-/** Whether it is a factory's or a warehouse's sale that stands: what the 법정동's figures are of. */
-export const isFactorySale = ({ dataset_slug, cancelled }: Deal): boolean =>
-  dataset_slug === "real_transaction_industrial_trade" && !cancelled;
+const KINDS: ReadonlyMap<string, DealKind> = new Map([
+  ["real_transaction_industrial_trade", "factory"],
+  ["real_transaction_land_trade", "land"],
+  ["real_transaction_commercial_trade", "commercial"],
+]);
 
-/** The 지목 whose 법정동's factories and warehouses are shown when the parcel has no deal of its own. */
+/** Which of the 법정동's figures a sale that stands is one of; none of a home, a rent or a cancelled deal. */
+export const kindOf = ({ dataset_slug, cancelled }: Deal): DealKind | undefined =>
+  cancelled ? undefined : KINDS.get(dataset_slug ?? "");
+
+/** The 지목 whose 법정동's factories and warehouses are shown first when the parcel has no deal of its own. */
 export const INDUSTRIAL_LAND: ReadonlySet<string> = new Set(["공장용지", "창고용지"]);
