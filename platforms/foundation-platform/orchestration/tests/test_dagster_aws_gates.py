@@ -200,6 +200,8 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
         held = [(".".join(key.asset_key.path[1:]), key.name, False, "WARN", {module.alerts.NOT_JUDGED: "held"})]
         with mock.patch.object(collect_lane, "contract_checks", return_value=held):
             self.assertEqual(self.evaluations(module, check), {})
+        with mock.patch.object(collect_lane, "contract_checks", side_effect=collect_lane.NotReady("no catalog client")):
+            self.assertEqual(self.evaluations(module, check), {})
 
     def test_a_contract_run_that_changed_its_tables_judges_every_check_and_a_verdict_stands(self):
         module, collect_lane, check = self.contract()
