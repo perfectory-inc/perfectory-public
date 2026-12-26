@@ -76,3 +76,83 @@ test("화면의 파일을 못 받으면 어느 화면의 무엇인지 서버에 
   expect(line.at).toMatch(/^chunks\/.+\.js:\d+:\d+$/);
   expect(lines.join()).not.toContain(parcel);
 });
+
+/** The map program, as far as our layers ask: whatever else is called answers with itself. */
+const MAP_PROGRAM = `
+  const any = new Proxy(function () {}, {
+    get: (_, name) => (name === Symbol.toPrimitive ? () => 0 : name === "then" ? undefined : any),
+    apply: () => any,
+    construct: () => any,
+  });
+  const over = (own) => new Proxy(own, { get: (_, name) => (name in own ? own : any)[name] });
+  const bounds = { getWest: () => 127.123, getEast: () => 127.123, getSouth: () => 36.123, getNorth: () => 36.123 };
+  const mapbox = over({
+    addSource: () => {}, isStyleLoaded: () => true, queryRenderedFeatures: () => [], getZoom: () => 15, getBounds: () => bounds,
+    getSource: () => undefined, getLayer: () => ({}), isMoving: () => false,
+  });
+  const map = over({ _mapbox: mapbox, getElement: () => document.createElement("div"), getZoom: () => 15 });
+  window.naver = { maps: over({ Map: function () { return map; } }) };
+  window.__naverMapsLoaded();
+`;
+
+test("지도에 겹쳐 보기: 늦게 온 답이 이미 보이는 단추를 움직이지 않는다", async ({ page }) => {
+  const kindOf = (address: string) => new URL(address).searchParams.get("kind");
+  let answer = () => {};
+  const late = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route("https://oapi.map.naver.com/**", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: MAP_PROGRAM }),
+  );
+  await page.route("**/v1/deals/**", async (route) => {
+    await late;
+    const none = { basis: "land", deal_count: 0 };
+    const region = {
+      code: "99999005",
+      name: "가상동",
+      lat: 36.123,
+      lon: 127.123,
+      deal_count: 9,
+      placed_deal_count: 0,
+      whole_price: none,
+      whole_price_by_building: { ...none, basis: "building" },
+      unit_price: { ...none, basis: "building" },
+    };
+    const json = route.request().url().includes("/regions")
+      ? { kind: kindOf(route.request().url()), level: "legal_dong", from: "2098-03-01", to: "2099-02-28", regions: [region] }
+      : {
+          parcels: { pnu: [], lat: [], lon: [], deal_count: [] },
+          deals: { kind: [], sold: [], deal_date: [], amount_10k_krw: [], price_10k_krw_per_m2: [], price_basis: [], estimated: [] },
+          left_out_deal_count: 1200,
+        };
+    await route.fulfill({ json, headers: { "access-control-allow-origin": "*" } });
+  });
+  await page.goto("/listings?deals&map=36.123,127.123,15");
+  await page.getByRole("button", { name: /레이어 고르기/ }).click();
+  const layers = page.getByRole("dialog", { name: "지도에 겹쳐 보기" });
+  const tops = () =>
+    layers
+      .locator("button, label")
+      .evaluateAll((all) => all.map((one) => [one.textContent, Math.round(one.getBoundingClientRect().top)]));
+  // A press on a sheet still on its way makes Playwright scroll to it, and scrolling is how the sheet closes.
+  const atRest = () =>
+    expect(async () => {
+      const now = await tops();
+      await page.waitForTimeout(300);
+      expect(await tops()).toEqual(now);
+    }).toPass();
+  await expect(layers.getByRole("checkbox", { name: "용도지역" })).toBeVisible();
+  await atRest();
+  await layers.getByText("실거래 값", { exact: true }).click();
+  await atRest();
+  await layers.getByRole("button", { name: "토지", exact: true }).click();
+  await layers.getByRole("button", { name: "상가·업무", exact: true }).click();
+  await atRest();
+  const before = await tops();
+  await expect(layers.getByText(/지번이 가려져 있어/).filter({ visible: true })).toHaveCount(0);
+  answer();
+  await expect(layers.getByText(/지번이 가려져 있어/).filter({ visible: true })).toBeVisible();
+  await expect(layers.getByText(/오래된 1,200건/)).toBeVisible();
+  await atRest();
+  expect(await tops()).toEqual(before);
+});
