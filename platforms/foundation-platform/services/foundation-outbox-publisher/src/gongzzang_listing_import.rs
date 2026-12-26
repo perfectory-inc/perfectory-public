@@ -439,10 +439,11 @@ fn differences(served: &Fields, written: &Fields) -> Vec<String> {
         .collect()
 }
 
-/// Whether a member wrote a version of the listing: it is theirs from then on.
-async fn a_members(at: impl sqlx::PgExecutor<'_>, listing_id: Uuid) -> sqlx::Result<bool> {
+/// Whether a member or a reviewer wrote a version of the listing, or one ended it: it is ours from then on.
+async fn written_here(at: impl sqlx::PgExecutor<'_>, listing_id: Uuid) -> sqlx::Result<bool> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM listing.listing_version WHERE listing_id = $1 AND written_by IS NOT NULL)",
+        "SELECT EXISTS (SELECT FROM listing.listing_version WHERE listing_id = $1 \
+         AND (written_by IS NOT NULL OR written_as = 'staff' OR publication = 'closed'))",
     )
     .bind(listing_id)
     .fetch_one(at)
@@ -535,7 +536,7 @@ pub async fn run() -> anyhow::Result<()> {
                 continue;
             };
             let id = old.listing_id;
-            if a_members(&pool, id).await? {
+            if written_here(&pool, id).await? {
                 held += 1;
                 continue;
             }
@@ -551,8 +552,8 @@ pub async fn run() -> anyhow::Result<()> {
             .with_context(|| format!("listing {id}'s photos"))?;
             let mut tx = pool.begin().await?;
             let before = load_to_write(&mut tx, id).await?;
-            // Asked again now that no one else writes it: a member may have while its photos were carried.
-            if a_members(&mut *tx, id).await? {
+            // Asked again now that no one else writes it: someone may have while its photos were carried.
+            if written_here(&mut *tx, id).await? {
                 held += 1;
                 continue;
             }
@@ -614,6 +615,8 @@ pub async fn run() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use foundation_listing_api::listing::state::ClosedReason;
+
     use super::*;
 
     fn old() -> Map<String, Value> {
@@ -797,7 +800,7 @@ mod tests {
                 beside: None,
             };
             for version in 1..=2 {
-                assert!(!a_members(&pool, old.listing_id).await?);
+                assert!(!written_here(&pool, old.listing_id).await?);
                 let mut tx = pool.begin().await?;
                 let before = load_to_write(&mut tx, old.listing_id).await?;
                 let fields = as_written(old.fields.clone(), before.as_ref()).await;
@@ -808,6 +811,23 @@ mod tests {
                     .await?
                     .context("written")?;
                 assert_eq!((served.version, served.standing), (version, fields));
+            }
+            // What a reviewer wrote, and what one of our programs ended, the import leaves as it is.
+            for (written_as, publication) in [
+                ("staff", Publication::Published),
+                ("system", Publication::Closed(ClosedReason::Withdrawn)),
+            ] {
+                let mut tx = pool.begin().await?;
+                let before = load_to_write(&mut tx, old.listing_id)
+                    .await?
+                    .context("written")?;
+                let next = before.next((publication, Revision::None), before.body.clone());
+                let write = Write {
+                    written_as,
+                    ..write
+                };
+                commit_in(&mut tx, &contract, Some(&before), &next, None, &write).await?;
+                assert!(written_here(&mut *tx, old.listing_id).await?);
             }
             let stands_on: Vec<(String, String)> =
                 sqlx::query_as(crate::parcel_number_gate::LISTED_NUMBERS)
