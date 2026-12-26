@@ -144,7 +144,7 @@ describe("신고로 막혔을 때", () => {
     restricted = { business: until };
     begin();
     expect(await screen.findByText(/^2099년 1월 10일까지/)).toBeTruthy();
-    expect(screen.getByText(/신고 사유: 없는 매물·미끼 매물\. 그날/)).toBeTruthy();
+    expect(screen.getByText(/막은 이유: 없는 매물·미끼 매물\. 그날/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: T.why.verify })).toBeNull();
   });
 

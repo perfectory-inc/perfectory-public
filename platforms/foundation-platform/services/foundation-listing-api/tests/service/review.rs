@@ -267,31 +267,43 @@ async fn a_report_waits_for_one_decision_and_a_restriction_holds_the_whole_busin
         let queue = stage.get(As::Reviewer, "/v1/staff/reports").await?.ok()?["items"][0].take();
         assert_eq!((&queue["listing_id"], &queue["memo"]), (&json!(listing), &json!("전화하니 없는 매물이래요")));
         let report = &queue["report_id"];
-        let decision = |name: &str, days: Option<i64>| {
-            json!({ "action": "decide_report", "report_id": report, "decision": name, "days": days })
+        let decision = |name: &str, days: Option<i64>, reasons: &[&str]| {
+            json!({ "action": "decide_report", "report_id": report, "decision": name, "days": days, "reasons": reasons })
         };
+        let unsaid = json!({ "action": "decide_report", "report_id": report, "decision": "restrict", "days": 7 });
         let long = "가".repeat(2001);
         for (wrong, note, code) in [
-            (decision("take_down", None), None, "bad_decision"),
-            (decision("take_down", None), Some(long.as_str()), "bad_decision"),
-            (decision("restrict", Some(5)), Some("반복"), "bad_report"),
-            (decision("restrict", None), Some("반복"), "bad_report"),
-            (decision("nope", None), Some("반복"), "bad_report"),
+            (decision("take_down", None, &[]), None, "bad_decision"),
+            (decision("take_down", None, &[]), Some(long.as_str()), "bad_decision"),
+            (decision("restrict", Some(5), &["other"]), Some("반복"), "bad_report"),
+            (decision("restrict", None, &["other"]), Some("반복"), "bad_report"),
+            (decision("nope", None, &[]), Some("반복"), "bad_report"),
+            // What a restriction is for is staff's to say, of the contract's reasons, and no other decision says any.
+            (unsaid, Some("반복"), "bad_decision"),
+            (decision("restrict", Some(7), &["wrong_price", "nope"]), Some("반복"), "bad_decision"),
+            (decision("take_down", None, &["wrong_price"]), Some("반복"), "bad_decision"),
         ] {
             assert_eq!(stage.decide(listing, &wrong, note).await?.refused(), (422, code), "{wrong}");
         }
-        // Whoever lists for the business reads until when they may not and why, before they fill anything in, and nothing
-        // of who reported it; no one else reads it.
+        // Whoever lists for the business reads until when they may not and what staff found, before they fill anything in,
+        // and nothing of the report; no one else reads it.
         let restriction = format!("/v1/organizations/{firm}/posting-restriction");
         let free = stage.get(As::Member(partner), &restriction).await?.ok()?;
         assert_eq!(free, json!({ "restricted_until": null, "reasons": [] }));
-        let held = stage.decide(listing, &decision("restrict", Some(7)), Some("반복 위반")).await?.ok()?;
+        let found = ["wrong_price", "already_traded", "wrong_price"];
+        let held = stage.decide(listing, &decision("restrict", Some(7), &found), Some("반복 위반")).await?.ok()?;
         let until = &held["facts"]["restricted_until"];
         assert!(until.is_string());
+        let said = json!(["already_traded", "wrong_price"]);
+        assert_eq!(held["reports"][0]["decision"]["reasons"], said);
         for member in [owner, partner] {
             let now = stage.get(As::Member(member), &restriction).await?.ok()?;
-            assert_eq!(now, json!({ "restricted_until": until, "reasons": ["fake_listing"] }));
+            assert_eq!(now, json!({ "restricted_until": until, "reasons": said }));
         }
+        // One from before staff said what for is for what its report said.
+        sqlx::query("UPDATE listing.listing_report_decision SET reasons = NULL").execute(&stage.admin).await?;
+        let before = stage.get(As::Member(owner), &restriction).await?.ok()?;
+        assert_eq!(before["reasons"], json!(["fake_listing"]));
         assert_eq!(stage.get(As::Member(reporter), &restriction).await?.refused(), (403, "not_their_organization"));
         // It is the owner's own too: another business they list for is held, and its other people are not.
         let second = stage.business(&[owner, reporter]).await?;

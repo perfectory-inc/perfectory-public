@@ -139,7 +139,7 @@ pub(crate) struct PostingRestriction {
     /// 막힘이 끝나는 때. 막히지 않았으면 null.
     #[schema(required = true)]
     restricted_until: Option<DateTime<Utc>>,
-    /// 지금 걸린 막힘의 까닭. 신고 사유의 코드이고, 같은 까닭은 한 번만 적는다. 막히지 않았으면 빈 배열.
+    /// 지금 걸린 막힘의 까닭. 직원이 확인해 고른 신고 사유의 코드이고, 같은 까닭은 한 번만 적는다. 막히지 않았으면 빈 배열.
     reasons: Vec<String>,
 }
 

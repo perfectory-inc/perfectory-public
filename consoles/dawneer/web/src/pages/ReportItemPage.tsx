@@ -1,6 +1,6 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatNumber, formatTime } from "@perfectory/korean";
-import { Badge, Card, Grid, InfoList, SegmentedControl, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
+import { Badge, Card, Checkbox, Grid, InfoList, SegmentedControl, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -13,11 +13,13 @@ import {
   decisionOutcome,
   decisionRequest,
   decidedText,
+  REPORT_REASONS,
   reasonText,
   type ReportDecision,
   RESTRICT_DAYS,
   restrictsUntil,
   staffOnly,
+  toldLister,
 } from "../lib/listingReport";
 import { descriptionText, listingRefusal, listingStatus, listingTitle, whereText } from "../lib/listingReview";
 import { useStaffNames } from "../lib/staffNames";
@@ -54,6 +56,8 @@ export function ReportItemPage({ client, listingId, reportId }: {
   const queries = useQueryClient();
   const view = useQuery({ queryKey: ["listing-case", listingId], queryFn: () => client.staffListingCase(listingId) });
   const [days, setDays] = useState(RESTRICT_DAYS[0] ?? 7);
+  // What staff restrict for: what the report says until they change it.
+  const [changed, setChanged] = useState<string[] | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
 
   const back = (
@@ -89,6 +93,7 @@ export function ReportItemPage({ client, listingId, reportId }: {
         <Failed title="신고를 불러오지 못했습니다" why="이 매물에 그런 신고가 없습니다." query={view} />
       </Stack>
     );
+  const reasons = changed ?? [report.reason];
   const listing = seen?.listing;
   const state = seen?.state ?? undefined;
   const status = state ? listingStatus(state) : [];
@@ -250,21 +255,39 @@ export function ReportItemPage({ client, listingId, reportId }: {
                     memoOptional={decision === "dismiss"}
                     danger={decision === "take_down" || decision === "restrict"}
                     onConfirm={(note) =>
-                      decide(decisionRequest(fingerprint, reportId, decision, note, days), (next) =>
+                      decide(decisionRequest(fingerprint, reportId, decision, note, days, reasons), (next) =>
                         decisionOutcome(decision, state, next.listing?.state ?? undefined),
                       )
                     }
                     refusal={listingRefusal}
                   >
                     {decision === "restrict" && (
-                      <Stack row>
-                        <SegmentedControl
-                          label="올리기 제한 기간"
-                          size="m"
-                          value={String(days)}
-                          items={RESTRICT_DAYS.map((d) => ({ value: String(d), label: `${d}일` }))}
-                          onChange={(value) => setDays(Number(value))}
-                        />
+                      <Stack gap="16">
+                        <Stack row>
+                          <SegmentedControl
+                            label="올리기 제한 기간"
+                            size="m"
+                            value={String(days)}
+                            items={RESTRICT_DAYS.map((d) => ({ value: String(d), label: `${d}일` }))}
+                            onChange={(value) => setDays(Number(value))}
+                          />
+                        </Stack>
+                        <Stack gap="4">
+                          <Text as="h3" typography="body-small" strong>
+                            {toldLister("제한하는 이유")}
+                          </Text>
+                          {REPORT_REASONS.map(({ code, label }, at) => (
+                            <Checkbox
+                              key={code}
+                              label={label}
+                              checked={reasons.includes(code)}
+                              onChange={(on) =>
+                                setChanged(on ? [...reasons, code] : reasons.filter((one) => one !== code))
+                              }
+                              check={at === 0 && reasons.length === 0 ? "이유를 하나는 골라 주세요." : undefined}
+                            />
+                          ))}
+                        </Stack>
                       </Stack>
                     )}
                   </ConfirmAction>
@@ -295,6 +318,7 @@ function Decided({ client, decision }: { client: DawneerClient; decision: Decisi
       rows={[
         ["결정", decidedText(decision)],
         decision.restrict_until && ["제한이 끝나는 때", formatTime(decision.restrict_until)],
+        decision.reasons && ["매도자가 읽는 이유", decision.reasons.map(reasonText).join(", ")],
         ["결정한 때", formatTime(decision.decided_at)],
         ["결정한 직원", <Text key="staff" title={decision.decided_by}>{staffName(decision.decided_by)}</Text>],
         ["처리한 이유", decision.note],

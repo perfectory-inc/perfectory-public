@@ -138,3 +138,25 @@ it("lifts the restriction of the report that holds one, and offers it on no othe
     expect(screen.getByText(said)).toBeTruthy();
   expect(screen.getByText("합성 까닭")).toBeTruthy();
 });
+
+it("restricts for what staff found: what was reported until they change it, and never for nothing", async () => {
+  const waits = { ...report("r4", "restrict", null), decision: null };
+  const decide = show((client) => <ReportItemPage client={client} listingId="l1" reportId="r4" />, {
+    ...down,
+    reports: [waits],
+  } as unknown as ListingCase);
+  await userEvent.click(await screen.findByRole("button", { name: "올리기 제한" }));
+  const dialog = within(screen.getByRole("alertdialog"));
+  await userEvent.type(dialog.getByRole("textbox"), "전화해 봄");
+  await userEvent.click(dialog.getByRole("checkbox", { name: "기타", checked: true }));
+  await userEvent.click(dialog.getByRole("button", { name: "올리기 제한" }));
+  expect(dialog.getByText("이유를 하나는 골라 주세요.")).toBeTruthy();
+  expect(decide).not.toHaveBeenCalled();
+  await userEvent.click(dialog.getByRole("checkbox", { name: "가격이 달라요" }));
+  await userEvent.click(dialog.getByRole("button", { name: "올리기 제한" }));
+  expect(decide).toHaveBeenCalledExactlyOnceWith("l1", {
+    fingerprint: "seen",
+    note: "전화해 봄",
+    decision: { action: "decide_report", report_id: "r4", decision: "restrict", days: 7, reasons: ["wrong_price"] },
+  });
+});

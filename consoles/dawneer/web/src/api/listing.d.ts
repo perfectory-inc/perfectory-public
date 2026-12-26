@@ -592,6 +592,8 @@ export interface components {
             decision: string;
             /** @description 직원끼리의 메모. */
             note: string | null;
+            /** @description 올리기를 막으며 직원이 고른, 회원에게 보이는 까닭의 코드. 막지 않았거나 직원이 고르기 전의 결정이면 null. */
+            reasons: string[] | null;
             /**
              * Format: date-time
              * @description 올리기를 막은 끝 날. 막았을 때만.
@@ -629,6 +631,8 @@ export interface components {
             days?: number | null;
             /** @description 결정(매물 계약의 `x-listing.report.decisions`). */
             decision: string;
+            /** @description 회원에게 보이는 까닭의 코드(매물 계약의 `x-listing.report.reasons`). 막는 결정에만, 하나 이상. 신고한 사람이 고른 것이 아니라 직원이 확인한 것을 적는다. */
+            reasons?: string[];
             /**
              * Format: uuid
              * @description 신고.
@@ -1307,7 +1311,7 @@ export interface components {
         };
         /** @description 신고로 매물 올리기가 막혔나. */
         PostingRestriction: {
-            /** @description 지금 걸린 막힘의 까닭. 신고 사유의 코드이고, 같은 까닭은 한 번만 적는다. 막히지 않았으면 빈 배열. */
+            /** @description 지금 걸린 막힘의 까닭. 직원이 확인해 고른 신고 사유의 코드이고, 같은 까닭은 한 번만 적는다. 막히지 않았으면 빈 배열. */
             reasons: string[];
             /**
              * Format: date-time
