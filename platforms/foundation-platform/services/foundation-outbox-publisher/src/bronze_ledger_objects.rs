@@ -38,6 +38,8 @@ pub(crate) struct LedgerObject {
     /// Whether the provider had replaced the file before its collector received it: it landed after
     /// newer ones.
     pub(crate) earlier_edition: bool,
+    /// The year the edition is of, when the collector recorded one: the file does not say it.
+    pub(crate) edition_year: Option<String>,
 }
 
 impl LedgerObject {
@@ -51,9 +53,10 @@ impl LedgerObject {
     /// The provider file the object is an upload of: its key less its payload's checksum
     /// (`<stem>.<ext>`). Two uploads of one file (a month asked again, a file the provider
     /// updated) are one file; a re-derivation reads only the newest of them. An earlier edition is a
-    /// file of its own: it never takes the place of the one shown now.
+    /// file of its own: it never takes the place of the one shown now. So is the edition of a year:
+    /// the next year's does not replace it.
     pub(crate) fn file(&self) -> String {
-        if self.earlier_edition {
+        if self.earlier_edition || self.edition_year.is_some() {
             return self.key.clone();
         }
         bronze_content_object_key_checksum(&self.key).map_or_else(
@@ -82,6 +85,7 @@ pub(crate) async fn objects_of(
         "SELECT sc.slug, bo.object_key, bo.size_bytes, bo.collected_at, bo.created_at, \
                 bo.provider_file_id, bo.provider_updated_at, \
                 coalesce((bo.request_params ->> 'earlier_edition')::boolean, false) AS earlier_edition, \
+                bo.request_params ->> 'edition_year' AS edition_year, \
                 coalesce(array_agg(v.prior_row ->> 'object_key' ORDER BY v.id) \
                          FILTER (WHERE v.prior_row ->> 'object_key' <> bo.object_key \
                                    AND v.prior_row ->> 'checksum_sha256' = bo.checksum_sha256), \
@@ -109,6 +113,7 @@ pub(crate) async fn objects_of(
                 provider_file_id: row.try_get("provider_file_id")?,
                 provider_updated_at: row.try_get("provider_updated_at")?,
                 earlier_edition: row.try_get("earlier_edition")?,
+                edition_year: row.try_get("edition_year")?,
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()
@@ -147,6 +152,7 @@ mod tests {
             provider_file_id: None,
             provider_updated_at: None,
             earlier_edition: false,
+            edition_year: None,
         };
         assert!(!object.is_owed(&BTreeSet::from([object.key.clone()]), None));
         assert!(!object.is_owed(&BTreeSet::from([object.former_keys[0].clone()]), None));

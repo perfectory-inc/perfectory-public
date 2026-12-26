@@ -267,16 +267,41 @@
       "table": "silver.standard_land_price",
       "encoding": "cp949",
       "header": ["일련번호", "토지대장번호(PNU)", "시군구", "읍면동리", "지번구분", "본번지", "부번지", "시도명", "시군구명", "소재지", "지목", "면적", "용도지역1", "용도지역2", "용도지구1", "계획시설저촉여부", "계획시설", "기타제한1", "농지구분", "경지정리", "임야구분", "이용상황", "주위환경", "주위환경_기타", "지세", "형상", "방위", "도로거리", "도로교통", "철도거리", "하수거리", "전년지가", "공시지가", "지리적위치1", "지리적위치2", "특수제한1", "특수제한2", "대규모_사업_방식", "대규모_사업_단계", "도로구분", "위험시설접근성", "묘지소재불리여건", "중복지정용도지역"],
+      "made_columns": {
+        "$comment": "Beside the file's columns. The file does not say its year: the collector reads it from the edition's title on the portal, and a file whose ledger row names none is refused.",
+        "가격기준연도": "edition_year()"
+      },
+      "earlier_layouts": [
+        {
+          "$comment": "1996 (449,922 rows, 2026-12-26). It has no 19-digit lot code, so it is put together of its parts; a part that is no number (99가, 근상: 133 rows) leaves a text that is no PNU, and the row stays unresolved. A part longer than four is left as it is and makes no PNU either. One lot is written on two rows of different areas and prices, so the key has the 일련번호 too. A header that is neither this one nor the current one is refused and said whole.",
+          "encoding": "utf-8-sig",
+          "header": ["일련번호", "시군구", "읍면동리", "지번구분", "본번지", "부번지", "시도명", "시군구명", "소재지", "지목", "면적", "용도지역1", "용도지역2", "이용상황", "주위환경", "지세명", "형상명", "도로교통", "공시지가", "지리적위치1", "지리적위치2", "방위"],
+          "made_columns": {
+            "가격기준연도": "edition_year()",
+            "토지대장번호(PNU)": "\"시군구\" || \"읍면동리\" || \"지번구분\" || repeat('0', 4 - length(\"본번지\")) || \"본번지\" || repeat('0', 4 - length(\"부번지\")) || \"부번지\"",
+            "지세": "\"지세명\"",
+            "형상": "\"형상명\""
+          },
+          "row_key": {
+            "kind": "columns",
+            "columns": ["토지대장번호(PNU)", "가격기준연도", "시군구", "일련번호"],
+            "period_column": "가격기준연도"
+          }
+        }
+      ],
       "row_key": {
         "kind": "columns",
-        "columns": ["토지대장번호(PNU)"],
-        "$comment": "One 표준지 per lot in an edition: 600,000 of 600,000 filled and distinct (2026-11-11). An edition is one 가격기준일 (1월 1일), so next year's price is that key's newer row and a lot the ministry drops from the 표준지 set gets a removal marker."
+        "columns": ["토지대장번호(PNU)", "가격기준연도"],
+        "period_column": "가격기준연도",
+        "$comment": "One 표준지 per lot in an edition: 600,000 of 600,000 filled and distinct (2026-11-11). An edition is one 가격기준일 (1월 1일). Only the keys of its year are compared, so the years pile up; a lot that leaves within a year gets its removal marker."
       },
       "place_link": {
         "kind": "place_identity",
         "provider_pnu_column": "토지대장번호(PNU)",
         "$comment": "The ministry's 19-digit lot code is resolved by the place-identity resolver, never copied. 1,902 of 600,000 (0.32%) are not 19 digits (a 사업지구 block written with letters such as 편익·단독·상업), so they stay unresolved; of a random 2,994 numeric codes, 2,990 are in silver.parcel_boundary (2026-11-11)."
       },
+      "recorded_without_rows": "/standard-land-price-file-000000007720850\\.csv$",
+      "recorded_without_rows_reason": "The 2026 edition as it was received before the collector kept the title: its ledger row names no year. The same bytes (SHA-256 83489c2d…) are received again beside it with their year.",
       "measured": "2026-11-11 (가격기준일 2026-01-01 판, portal updated 2026-10-14): 139,505,744 bytes, one CP949 CSV of 600,000 rows and 43 columns on every row; 토지대장번호(PNU) distinct on every row. One download was cut short at 37,748,736 bytes with HTTP 200; its Content-Length said 139,505,744.",
       "silver_load": {
         "$comment": "What one load of silver.standard_land_price may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",

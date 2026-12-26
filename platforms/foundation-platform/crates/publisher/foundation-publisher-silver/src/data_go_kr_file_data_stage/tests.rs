@@ -797,12 +797,102 @@ fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
     Ok(())
 }
 
-/// The 표준지 of 1996 landed after this year's, and its prices would have become the current ones; a month of the
-/// population is its own period, so an earlier one loads.
+/// The two layouts of the 표준지 known: this year's, and 1996's with another encoding and no lot code. Each row is
+/// keyed by its year, which only the ledger says.
+#[test]
+fn a_standard_land_price_is_keyed_by_its_lot_and_year_in_either_layout() -> anyhow::Result<()> {
+    let (directory, stage) = stage()?;
+    let source = FileDataSource::compiled()?;
+    let entry = source.file("standard_land_price")?;
+    let table = contract(&entry.table())?;
+    let load = |text: &str, cp949: bool, year: Option<&str>| -> anyhow::Result<Vec<_>> {
+        let path = if cp949 {
+            write_cp949(directory.path(), text)?
+        } else {
+            let path = directory.path().join("edition.csv");
+            std::fs::write(&path, format!("\u{feff}{text}"))?;
+            path
+        };
+        let planned = PlannedFile {
+            object_key: "bronze/source=datagokr__standard_land_price/a--sha256-00.csv".to_owned(),
+            slug: entry.slug.clone(),
+            path,
+            ledger: json!({"earlier_edition": !cp949, "edition_year": year}),
+        };
+        assert!(!entry.recorded_without_rows(table, &planned)?);
+        let file = entry.as_laid_out(&planned.path)?;
+        read_file(&stage, &file, &planned.path)?;
+        file_values(&stage, &file, &planned)?;
+        keyed(&stage, &file)?;
+        let rows = stage
+            .connection()
+            .prepare(
+                "SELECT replace(row_key, chr(31), '|'), \
+                        json_extract_string(provider_fields_json, '$.\"토지대장번호(PNU)\"'), \
+                        json_extract_string(provider_fields_json, '$.\"가격기준연도\"'), \
+                        json_extract_string(provider_fields_json, '$.\"공시지가\"') \
+                 FROM file_keyed ORDER BY _row",
+            )?
+            .query_map([], |row| {
+                Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?])
+            })?
+            .collect::<Result<Vec<[String; 4]>, _>>()?;
+        Ok(rows)
+    };
+    let header = entry.header()?;
+    let lot = "9999910100100120000";
+    let row = header
+        .iter()
+        .map(|title| match title.as_str() {
+            "토지대장번호(PNU)" => lot,
+            "공시지가" => "1800",
+            _ => "",
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let current = format!("{}\r\n{row}\r\n", header.join(","));
+    assert_eq!(
+        load(&current, true, Some("2099"))?,
+        [[&format!("{lot}|2099"), lot, "2099", "1800"]]
+    );
+    let Err(refused) = load(&current, true, None) else {
+        anyhow::bail!("an edition of no known year was read");
+    };
+    assert!(refused.to_string().contains("가격기준연도"), "{refused}");
+
+    let old = "일련번호,시군구,읍면동리,지번구분,본번지,부번지,시도명,시군구명,소재지,지목,면적,용도지역1,\
+               용도지역2,이용상황,주위환경,지세명,형상명,도로교통,공시지가,지리적위치1,지리적위치2,방위";
+    let rest = "합성도,가상시,가나동,답,1.0,,,답,,평지,정방형,,1900,,,";
+    // The same lot on two rows, then one whose number is no number.
+    let text = format!(
+        "{old}\n7,99999,10100,1,12,0,{rest}\n8,99999,10100,1,12,0,{rest}\n9,99999,10100,9,99가,0,{rest}\n"
+    );
+    let block = "99999101009099가0000";
+    assert_eq!(
+        load(&text, false, Some("2096"))?,
+        [
+            [&format!("{lot}|2096|99999|7"), lot, "2096", "1900"],
+            [&format!("{lot}|2096|99999|8"), lot, "2096", "1900"],
+            [&format!("{block}|2096|99999|9"), block, "2096", "1900"],
+        ]
+    );
+    let Err(refused) = load("일련번호,처음 보는 칸\n1,2\n", false, Some("2097")) else {
+        anyhow::bail!("an unknown layout was read");
+    };
+    assert!(refused.to_string().contains("처음 보는 칸"), "{refused}");
+    Ok(())
+}
+
+/// An earlier edition of the shops landed after this quarter's, and its rows would have become the current ones; a
+/// year of the 표준지 and a month of the population are their own periods, so an earlier one loads.
 #[test]
 fn an_earlier_edition_loads_only_beside_the_newer_ones() -> anyhow::Result<()> {
     let source = FileDataSource::compiled()?;
-    for (slug, unread) in [("standard_land_price", true), ("dong_population", false)] {
+    for (slug, unread) in [
+        ("commercial_district", true),
+        ("standard_land_price", false),
+        ("dong_population", false),
+    ] {
         let file = source.file(slug)?;
         let table = contract(&file.table())?;
         let mut planned = PlannedFile {
