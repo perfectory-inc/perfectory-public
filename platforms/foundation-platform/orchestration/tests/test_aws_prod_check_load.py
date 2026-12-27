@@ -206,7 +206,7 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         asked = [(query["MetricStat"]["Metric"]["Namespace"], query["MetricStat"]["Metric"]["MetricName"],
                   {d["Name"]: d["Value"] for d in query["MetricStat"]["Metric"]["Dimensions"]}) for query in cloudwatch.asked]
         self.assertIn(("AWS/RDS", "DatabaseConnections", {"DBInstanceIdentifier": CONTRACT["database"]["identifier"]}), asked)
-        self.assertIn(("ECS/ContainerInsights", "RunningTaskCount",
+        self.assertIn(("AWS/ECS", "CPUUtilization",
                        {"ClusterName": CONTRACT["ecs"]["cluster"], "ServiceName": CONTRACT["identity"]["service"]["name"]}), asked)
         self.assertEqual(len(asked), len(watch["services"]) * len(watch["service_metrics"]) + len(watch["database_metrics"]))
         rows = [line for line in lines if "watch" in line]
