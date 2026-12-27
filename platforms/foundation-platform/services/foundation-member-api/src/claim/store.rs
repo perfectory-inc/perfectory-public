@@ -1,5 +1,7 @@
 //! The store of claims: a claim's row says where it stands, and each move is one row of `member.claim_decision`.
 
+use std::collections::BTreeSet;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -462,6 +464,23 @@ pub async fn placed(reads: &mut PgConnection) -> sqlx::Result<Vec<Row>> {
     ))
     .fetch_all(&mut *reads)
     .await
+}
+
+/// The claims to a business that nobody decided for `minutes`, and whether the lane placed the address of each.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn late(reads: &mut PgConnection, minutes: i32) -> sqlx::Result<BTreeSet<(Uuid, bool)>> {
+    let late: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT c.claim_id, c.placed_at IS NOT NULL FROM member.claim c \
+         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+         WHERE c.state = 'checking' AND c.kind = 'business' \
+           AND c.recorded_at < now() - make_interval(mins => $1)",
+    )
+    .bind(minutes)
+    .fetch_all(&mut *reads)
+    .await?;
+    Ok(late.into_iter().collect())
 }
 
 /// The claims to an office that waited for the roster and wait no more, the oldest first: the roster has one of that number

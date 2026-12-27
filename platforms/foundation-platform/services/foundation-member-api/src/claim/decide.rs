@@ -6,6 +6,7 @@
 //!
 //! Nothing outside is waited for with a transaction open: what was found is looked at again before it is written.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -62,6 +63,8 @@ struct Photo {
 /// How often the claims to decide are looked for: the lane places one within minutes, so seconds more are nothing to a
 /// member watching '확인 중'.
 const EVERY: Duration = Duration::from_secs(15);
+/// After how many minutes a claim to a business nobody decided is late: the lane and the reading take a few.
+const LATE_MINUTES: i32 = 30;
 
 impl JoinRefusal {
     /// Why the claim that meets it is refused.
@@ -88,10 +91,12 @@ impl Decider {
         }
     }
 
-    /// Decides the claims that can be while the service runs; one that fails is tried again at the next pass.
+    /// Decides the claims that can be while the service runs; one that fails is tried again at the next pass, and one that is
+    /// late is said once in an ERROR line, which the alarm counts.
     pub async fn run(self) {
         let mut every = tokio::time::interval(EVERY);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut said = BTreeSet::new();
         loop {
             every.tick().await;
             match self.pass().await {
@@ -101,7 +106,24 @@ impl Decider {
                     tracing::warn!(error = format!("{error:#}"), "claims were not decided");
                 }
             }
+            match self.late().await {
+                Ok(late) => {
+                    for (claim_id, placed) in late.difference(&said) {
+                        tracing::error!(%claim_id, placed, "a claim is still not decided");
+                    }
+                    said = late;
+                }
+                Err(error) => tracing::warn!(%error, "the late claims were not read"),
+            }
         }
+    }
+
+    /// The claims to a business that are late, and whether the address of each is placed.
+    ///
+    /// # Errors
+    /// The claims cannot be read.
+    pub async fn late(&self) -> sqlx::Result<BTreeSet<(Uuid, bool)>> {
+        store::late(&mut *self.pool.acquire().await?, LATE_MINUTES).await
     }
 
     /// Decides each claim whose address is placed, or whose office came on the roster or did not in time: how many were.

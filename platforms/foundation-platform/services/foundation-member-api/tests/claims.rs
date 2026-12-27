@@ -6,7 +6,9 @@ mod shared;
 use std::sync::atomic::Ordering;
 
 use foundation_disposable_database::{run_in_production_database, TestResult};
-use foundation_member_api::{membership::Role, nts::Registered, organization::Kind};
+use foundation_member_api::{
+    claim::decide::Decider, membership::Role, nts::Registered, organization::Kind,
+};
 use serde_json::{json, Value};
 use shared::{
     claims::{business, decide, holders, id, person, placed, told, with, CLAIMS, ONE, OTHER},
@@ -83,6 +85,14 @@ async fn a_business_is_claimed_by_its_verified_representative_while_the_tax_offi
         assert_eq!((status, &claim["state"], &claim["name"]), (200, &json!("checking"), &json!("합성 상회")));
         assert_eq!(rig.post(&owner, CLAIMS, first.clone()).await?.1["claim_id"], claim["claim_id"]);
         assert_eq!(rig.decide().await?, 0);
+        // Half an hour later it is late, until it is decided.
+        let decider = Decider::of(&rig.state);
+        assert!(decider.late().await?.is_empty());
+        sqlx::query("UPDATE member.claim SET recorded_at = recorded_at - interval '31 minutes'")
+            .execute(&rig.admin)
+            .await?;
+        let late = decider.late().await?;
+        assert_eq!(late.into_iter().collect::<Vec<_>>(), [(id(&claim, "claim_id")?, false)]);
         // Its 대표's name is kept sealed, and a refused claim keeps nothing written but the number.
         let kept: Vec<(String, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
             "SELECT state, address_unit, representative_name FROM member.claim ORDER BY recorded_at DESC",
@@ -95,6 +105,7 @@ async fn a_business_is_claimed_by_its_verified_representative_while_the_tax_offi
         // An address the lane could not place is no broker office's: they join, once.
         placed(&rig.admin, &claim, None).await?;
         assert_eq!((rig.decide().await?, rig.decide().await?), (1, 0));
+        assert!(decider.late().await?.is_empty());
         let (_, claims) = rig.get(&owner, CLAIMS).await?;
         let stand: Vec<&Value> = claims.as_array().ok_or("no claims")?.iter().map(|one| &one["state"]).collect();
         assert_eq!(stand, ["joined", "refused", "refused", "refused"]);
