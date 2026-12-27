@@ -9,7 +9,7 @@
 //! loads lazily), the members' profile: counts by group the mapping is written from (`PROFILE`), and the logins':
 //! how many hold each form of password hash and each social link (`LOGIN_PROFILE`), and how many members' logins are
 //! theirs ([`matched`]). No hash, id or e-mail leaves the command.
-//! Names and numbers are no person's values, and only they reach the run's log and metadata; the mapping into the member schema (config/gongzzang-member-import.contract.json) reads
+//! Names and numbers are no person's values, and only they reach the run's metadata (prod-check asset-checks); the mapping into the member schema (config/gongzzang-member-import.contract.json) reads
 //! rows once it names their columns.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -89,7 +89,8 @@ const PROFILE: [(&str, &str); 8] = [
     ),
 ];
 
-/// The old login server's (Keycloak's) counts, over its members' realm but for `realms`. A hash is measured, never read:
+/// The old login server's (Keycloak's) counts, over its members' realm (contract
+/// `logins.realm_name`) but for `realms`. A hash is measured, never read:
 /// its algorithm and cost are beside it (`credential_data`), and of the hash itself only the length is asked, which
 /// Zitadel bounds.
 const LOGIN_PROFILE: [(&str, &str); 4] = [
@@ -103,7 +104,7 @@ const LOGIN_PROFILE: [(&str, &str); 4] = [
         "credentials",
         "SELECT c.type, count(*) AS credentials, count(DISTINCT c.user_id) AS logins FROM credential c \
          JOIN user_entity e ON e.id = c.user_id JOIN realm r ON r.id = e.realm_id \
-         WHERE r.name = 'GongzzangPlatform' GROUP BY 1 ORDER BY 1",
+         WHERE r.name = 'gongzzang-platform' GROUP BY 1 ORDER BY 1",
     ),
     (
         "passwords",
@@ -112,7 +113,7 @@ const LOGIN_PROFILE: [(&str, &str); 4] = [
          c.credential_data::jsonb -> 'additionalParameters' AS parameters, \
          length(c.secret_data::jsonb ->> 'value') AS hash_characters, count(*) AS passwords FROM credential c \
          JOIN user_entity e ON e.id = c.user_id JOIN realm r ON r.id = e.realm_id \
-         WHERE r.name = 'GongzzangPlatform' AND c.type = 'password' GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4",
+         WHERE r.name = 'gongzzang-platform' AND c.type = 'password' GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4",
     ),
     (
         "sign_ins",
@@ -120,7 +121,7 @@ const LOGIN_PROFILE: [(&str, &str); 4] = [
              SELECT EXISTS (SELECT FROM credential c WHERE c.user_id = e.id AND c.type = 'password') AS password, \
                     ARRAY(SELECT DISTINCT f.identity_provider FROM federated_identity f WHERE f.user_id = e.id ORDER BY 1) \
                         AS providers \
-             FROM user_entity e JOIN realm r ON r.id = e.realm_id WHERE r.name = 'GongzzangPlatform' AND e.enabled \
+             FROM user_entity e JOIN realm r ON r.id = e.realm_id WHERE r.name = 'gongzzang-platform' AND e.enabled \
          ) s GROUP BY 1, 2 ORDER BY 1, 2",
     ),
 ];
@@ -138,7 +139,7 @@ const MEMBERS: &str = "SELECT u.id::text, lower(nullif(btrim(u.email_address), '
 const LOGIN_USERS: &str = "SELECT e.id::text, lower(nullif(btrim(e.email), '')), \
      EXISTS (SELECT FROM credential c WHERE c.user_id = e.id AND c.type = 'password'), \
      EXISTS (SELECT FROM federated_identity f WHERE f.user_id = e.id) FROM user_entity e \
-     JOIN realm r ON r.id = e.realm_id WHERE r.name = 'GongzzangPlatform' AND e.enabled ORDER BY 1";
+     JOIN realm r ON r.id = e.realm_id WHERE r.name = 'gongzzang-platform' AND e.enabled ORDER BY 1";
 
 /// How many members' logins are found (by the member's own id, with the same e-mail or another, or by the e-mail
 /// alone), and how many members hold each set of ways in: a CI, and the password and social link of the login of
@@ -343,14 +344,16 @@ pub async fn run() -> anyhow::Result<()> {
         LOGIN_USERS,
     )
     .await?;
+    ensure!(
+        !logins.known.is_empty(),
+        "the old login server's copy holds no login of the members' realm"
+    );
     let mut counts = logins.profile;
     counts.insert("members".to_owned(), matched(&members.known, &logins.known));
     for name in ["without_ci", "published_listings"] {
         counts.insert(name.to_owned(), members.profile[name].clone());
     }
     let counts = Value::Object(counts);
-    // The run's metadata is read in the console alone: the counts go to the log too.
-    tracing::info!(logins = %counts, "the old logins");
     let mut summary = members.report;
     summary["profile"] = Value::Object(members.profile);
     summary["logins"] = logins.report;
@@ -407,7 +410,7 @@ mod tests {
                     email varchar(255), email_verified boolean, enabled boolean);
                 CREATE TABLE credential (user_id varchar(36), type varchar(255), credential_data text, secret_data text);
                 CREATE TABLE federated_identity (user_id varchar(36), identity_provider varchar(255));
-                INSERT INTO realm VALUES ('m', 'GongzzangPlatform'), ('s', 'GongzzangAdmin');
+                INSERT INTO realm VALUES ('m', 'gongzzang-platform'), ('s', 'gongzzang-admin');
                 INSERT INTO user_entity VALUES
                     ('1', 'm', 'one@example.com', 'One@example.com', true, true),
                     ('2', 'm', 'two', NULL, false, true),

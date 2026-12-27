@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{anyhow, Context};
+use anyhow::{anyhow, ensure, Context};
 use base64::{
     engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
     Engine as _,
@@ -103,17 +103,17 @@ fn password(credential_data: &str, secret_data: &str) -> anyhow::Result<Password
 /// An old login's user id, and its password's `credential_data` and `secret_data`.
 type LoginRow = (Uuid, Option<String>, Option<String>);
 
-/// The logins of `realm` that open, by their user id, which is the old member's.
+/// The logins of the members' realm (`logins.realm_name`) that open, by their user id, which is the old member's.
 ///
 /// # Errors
-/// The copy cannot be read, or a password is not kept as Keycloak keeps one.
+/// The copy cannot be read or holds no such login, or a password is not kept as Keycloak keeps one.
 pub async fn read_logins(
     logins: &PgPool,
     contract: &Value,
 ) -> anyhow::Result<BTreeMap<Uuid, OldLogin>> {
-    let realm = contract["realms"]["members"]
+    let realm = contract["logins"]["realm_name"]
         .as_str()
-        .context("the import contract names no members' realm")?;
+        .context("the import contract names no members' realm of the old login server")?;
     let rows: Vec<LoginRow> = sqlx::query_as(
         "SELECT e.id::uuid, c.credential_data, c.secret_data \
          FROM user_entity e JOIN realm r ON r.id = e.realm_id \
@@ -124,6 +124,11 @@ pub async fn read_logins(
     .fetch_all(logins)
     .await
     .context("the old logins cannot be read")?;
+    // Without this every member would be made with no password, and the run would succeed.
+    ensure!(
+        !rows.is_empty(),
+        "the old login server's copy holds no login of the realm {realm}"
+    );
     let mut found = BTreeMap::new();
     for (user_id, credential_data, secret_data) in rows {
         let password = match (credential_data, secret_data) {
