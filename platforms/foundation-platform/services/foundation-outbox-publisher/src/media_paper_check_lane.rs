@@ -378,7 +378,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 mod tests {
     use foundation_outbox::object_storage::FileObjectStorage;
     use foundation_publisher_silver::{
-        duckdb_parquet_stage::DuckDbParquetStage, intelligence_documents_stage::relation,
+        duckdb_parquet_stage::DuckDbParquetStage,
+        intelligence_documents_stage::{relation, stage_run_rows},
     };
 
     use super::*;
@@ -492,6 +493,52 @@ mod tests {
             &checked.each_ref().map(String::as_str),
         );
         assert_eq!(owed(&at)?, ["R", "s", "n", "q"]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_readers_line_is_a_row_of_the_table() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
+        let paper = Paper {
+            sha256: "a".to_owned(),
+            media_format: "pdf".to_owned(),
+            appraisal: true,
+        };
+        let row = |line: JsonValue| check_row(&paper, &line, "2099-01-01T00:00:00Z");
+        let path = root.path().join("rows.jsonl");
+        std::fs::write(
+            &path,
+            format!(
+                "{}\n{}\n",
+                row(json!({"outcome": "shown", "page_count": 3, "scan_count": 0,
+                           "shown_sha256": "b", "shown_size_bytes": 9})),
+                row(json!({"outcome": "withheld", "page_count": 3, "scan_count": 0})),
+            ),
+        )?;
+        let columns: Vec<String> = SILVER_MEDIA_PAPER_CHECK
+            .columns
+            .iter()
+            .map(|column| column.name.to_owned())
+            .collect();
+        assert_eq!(
+            stage_run_rows(&stage, &SILVER_MEDIA_PAPER_CHECK, &columns, &path, "r1")?,
+            2
+        );
+        let shown = stage.json_rows(
+            "SELECT outcome, run_id, shown_sha256, shown_size_bytes FROM id_run_rows ORDER BY outcome",
+        )?;
+        let shown = shown
+            .iter()
+            .map(|row| serde_json::from_str(row))
+            .collect::<Result<Vec<JsonValue>, _>>()?;
+        assert_eq!(
+            shown,
+            [
+                json!({"outcome": "shown", "run_id": "r1", "shown_sha256": "b", "shown_size_bytes": 9}),
+                json!({"outcome": "withheld", "run_id": "r1", "shown_sha256": null, "shown_size_bytes": null}),
+            ]
+        );
         Ok(())
     }
 

@@ -429,8 +429,8 @@ pub fn plan_facts(
 /// Loads a run's file of `contract`'s table as the temp table `id_run_rows`, stamped with
 /// `run_id`, in the table's columns and types; returns how many rows (0 for a file not there).
 ///
-/// `columns` are the intelligence contract's columns of the output, then `run_id`: every line's
-/// keys must be exactly the contract's, in any order (they are read by name), so a newer image
+/// `columns` are the intelligence contract's columns of the output and `run_id`: every line's
+/// keys must be exactly the others, in any order (they are read by name), so a newer image
 /// cannot write what the table does not hold.
 ///
 /// # Errors
@@ -456,7 +456,12 @@ pub fn stage_run_rows(
         return Ok(0);
     }
     stage.load_lines(path, "id_run_lines")?;
-    let declared = in_list(&columns[..columns.len() - 1]);
+    let written: Vec<String> = columns
+        .iter()
+        .filter(|name| *name != "run_id")
+        .cloned()
+        .collect();
+    let declared = in_list(&written);
     let unlike: i64 = stage.connection().query_row(
         &format!(
             "SELECT count(*) FROM id_run_lines WHERE length(trim(line)) > 0 \
@@ -469,7 +474,7 @@ pub fn stage_run_rows(
         unlike == 0,
         "{}: {unlike} lines have other columns than the contract's {:?}",
         path.display(),
-        &columns[..columns.len() - 1]
+        written
     );
     let selected = contract
         .columns
