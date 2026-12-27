@@ -49,6 +49,8 @@ pub struct SearchResponse {
     /// The parcels of the number the query ends with: as a lot number in the dongs its words name,
     /// then as a building number on the roads they name.
     pub lots: Vec<LotHit>,
+    /// The parcels that ended (split, merged) under the very lot number typed, when no parcel standing has or had it.
+    pub ended_lots: Vec<LotHit>,
 }
 
 /// The names of one kind.
@@ -121,6 +123,17 @@ pub struct LotHit {
     pub label: String,
     /// Exact: the dong or road the words name. Similar: a near one under the regions typed.
     pub matched: LotMatch,
+    /// The parcel's earlier PNU, when that is the number typed and `pnu` the one it has now.
+    pub was: Option<String>,
+}
+
+/// What a lot number names: apart, so that no screen takes a lot that ended for one that stands.
+#[derive(Debug, Default)]
+pub struct Lots {
+    /// The parcels standing today.
+    pub standing: Vec<LotHit>,
+    /// The parcels that ended under the very number typed, when no parcel standing has or had it.
+    pub ended: Vec<LotHit>,
 }
 
 /// How `place` names a hit whose whole names are `names`: exact, near under the regions it gives,
@@ -301,7 +314,8 @@ pub async fn search(
     Ok(Json(SearchResponse {
         query,
         groups,
-        lots,
+        lots: lots.standing,
+        ended_lots: lots.ended,
     }))
 }
 
@@ -315,9 +329,9 @@ async fn lots(
     roads: Vec<Road>,
     near: Option<(f64, f64)>,
     limit: usize,
-) -> Result<Vec<LotHit>, Refusal> {
+) -> Result<Lots, Refusal> {
     let Some(typed) = typed_lot.filter(|_| state.copy.now().is_some()) else {
-        return Ok(Vec::new());
+        return Ok(Lots::default());
     };
     with_copy(state, move |state, connection| {
         let tables = LotTables {
@@ -329,7 +343,10 @@ async fn lots(
             unit: &state.parcel_unit,
             status: &state.parcel_status,
         };
-        let mut hits = lots_of(connection, &tables, &dongs, &typed, limit)?;
+        let Lots {
+            standing: mut hits,
+            ended,
+        } = lots_of(connection, &tables, &dongs, &typed, limit)?;
         let mut roads = roads;
         let named = match road_words {
             Some(words) => Some(under(
@@ -356,7 +373,10 @@ async fn lots(
             hits.extend(addresses_under(&addresses, named, &typed, limit));
         }
         hits.extend(addresses_of(&addresses, &roads, &typed, limit));
-        Ok(best(hits, limit))
+        Ok(Lots {
+            standing: best(hits, limit),
+            ended,
+        })
     })
     .await
 }
@@ -543,9 +563,9 @@ pub struct LotTables<'a> {
 
 /// The parcels of `typed` in each of `dongs` (code, shown name), at most `limit` in all, by code.
 ///
-/// A code that moved into a dong is asked too: the one PNU-to-place rule (`codes`) names the place
-/// each of its lot numbers was, shown by that place's code and dong in force; a place no longer
-/// served (split or merged away) is not shown.
+/// A code that moved into a dong is asked too, and the very number typed among the dong's own earlier
+/// ones: the one PNU-to-place rule (`codes`) names the place each of them was, shown by that place's
+/// code and dong in force. A place no longer served (split or merged away) stands apart (`Lots::ended`).
 ///
 /// # Errors
 /// The copy cannot be read.
@@ -555,69 +575,40 @@ pub fn lots_of(
     dongs: &[(String, String, LotMatch)],
     typed: &lot::Lot,
     limit: usize,
-) -> anyhow::Result<Vec<LotHit>> {
+) -> anyhow::Result<Lots> {
     let LotTables {
-        parcels: table,
-        moves,
         regions,
-        codes,
         places,
         unit,
         status,
+        ..
     } = tables;
-    // One read of each table for every dong, sorted here: `DuckDB` reads a table twice for an ORDER BY with a LIMIT.
-    let codes_now: Vec<String> = dongs.iter().map(|(code, ..)| code.clone()).collect();
-    let now = in_ranges(connection, table, &codes_now, typed)?;
-    let mut moved: Vec<(String, String)> = if codes_now.is_empty() {
-        Vec::new()
-    } else {
-        connection
-            .prepare(&format!(
-                "SELECT current_code, code FROM {moves} \
-                 WHERE current_code IN ({}) AND code <> current_code",
-                vec!["?"; codes_now.len()].join(", ")
-            ))?
-            .query_map(duckdb::params_from_iter(&codes_now), |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?
-            .collect::<Result<_, _>>()?
-    };
-    moved.sort();
-    let olds: Vec<String> = moved.iter().map(|(_, old)| old.clone()).collect();
-    let earlier = in_ranges(connection, codes, &olds, typed)?;
+    let read = LotRead::of(connection, tables, dongs, typed)?;
     // One place at a time by the order its table is in: a join to the parcels reads every parcel of the nation.
     let mut served = connection.prepare(&format!(
-        "SELECT current_code FROM {places} \
-         WHERE place_id = ? AND unit = ? AND status = ? AND current_code IS NOT NULL"
+        "SELECT CASE WHEN status = ? THEN current_code END FROM {places} WHERE place_id = ? AND unit = ?"
     ))?;
+    // A place's code in force, if it stands today.
+    let mut code_now = |place_id: &str| -> anyhow::Result<Option<String>> {
+        Ok(served
+            .query_map(duckdb::params![status, place_id, unit], |row| row.get(0))?
+            .next()
+            .transpose()?
+            .flatten())
+    };
     let mut region = connection.prepare(&format!(
         "SELECT full_name FROM {regions} WHERE code = left(?, 10)"
     ))?;
     let mut hits: Vec<LotHit> = Vec::new();
+    let mut ended: Vec<LotHit> = Vec::new();
     for (code, shown, matched) in dongs {
-        let hit = |pnu: String, place_id: String, dong: &str| LotHit {
-            label: lot::written(&pnu)
-                .map_or_else(|| pnu.clone(), |number| format!("{dong} {number}")),
-            pnu,
-            place_id,
-            matched: *matched,
-        };
         let left = limit.saturating_sub(hits.len());
         hits.extend(
-            now.iter()
-                .filter(|(pnu, _)| pnu.starts_with(code.as_str()))
+            read.now_in(code)
                 .take(left)
-                .map(|(pnu, place_id)| hit(pnu.clone(), place_id.clone(), shown)),
+                .map(|(pnu, place_id)| LotHit::of(pnu, place_id, shown, *matched)),
         );
-        let were = moved
-            .iter()
-            .filter(|(current, _)| current == code)
-            .flat_map(|(_, old)| {
-                earlier
-                    .iter()
-                    .filter(move |(pnu, _)| pnu.starts_with(old.as_str()))
-            });
-        for (_, place_id) in were {
+        for (old, place_id) in read.earlier_in(code) {
             if hits.len() >= limit {
                 break;
             }
@@ -625,13 +616,7 @@ pub fn lots_of(
             if hits.iter().any(|hit| hit.place_id == *place_id) {
                 continue;
             }
-            let Some(pnu) = served
-                .query_map(duckdb::params![place_id, unit, status], |row| {
-                    row.get::<_, String>(0)
-                })?
-                .next()
-                .transpose()?
-            else {
+            let Some(pnu) = code_now(place_id)? else {
                 continue;
             };
             let elsewhere = if pnu.starts_with(code.as_str()) {
@@ -643,10 +628,119 @@ pub fn lots_of(
                     .transpose()?
             };
             let dong = elsewhere.as_deref().unwrap_or(shown);
-            hits.push(hit(pnu, place_id.clone(), dong));
+            hits.push(LotHit {
+                was: (*old != pnu).then(|| old.clone()),
+                ..LotHit::of(&pnu, place_id, dong, *matched)
+            });
+        }
+        if *matched != LotMatch::Exact || read.now_in(code).any(|(pnu, _)| read.is_typed(pnu)) {
+            continue;
+        }
+        let mut gone: Vec<LotHit> = Vec::new();
+        let mut stands = false;
+        for (old, place_id) in read.earlier_in(code).filter(|(old, _)| read.is_typed(old)) {
+            stands |= code_now(place_id)?.is_some();
+            gone.push(LotHit::of(old, place_id, shown, *matched));
+        }
+        if !stands {
+            ended.append(&mut gone);
         }
     }
-    Ok(hits)
+    ended.truncate(limit);
+    Ok(Lots {
+        standing: hits,
+        ended,
+    })
+}
+
+impl LotHit {
+    /// The parcel `pnu`, shown under `dong`.
+    fn of(pnu: &str, place_id: &str, dong: &str, matched: LotMatch) -> Self {
+        Self {
+            label: lot::written(pnu)
+                .map_or_else(|| pnu.to_owned(), |number| format!("{dong} {number}")),
+            pnu: pnu.to_owned(),
+            place_id: place_id.to_owned(),
+            matched,
+            was: None,
+        }
+    }
+}
+
+/// What the copy holds of a typed lot number: one read of each table for every dong, sorted here (`DuckDB` reads a
+/// table twice for an ORDER BY with a LIMIT).
+struct LotRead {
+    /// The codes in force with their places.
+    now: Vec<(String, String)>,
+    /// Each dong's code beside every code that moved into it, its own among them.
+    moved: Vec<(String, String)>,
+    /// The codes those dongs ever held with the places they were.
+    earlier: Vec<(String, String)>,
+    /// The last nine digits of the very number typed.
+    whole: String,
+}
+
+impl LotRead {
+    fn of(
+        connection: &duckdb::Connection,
+        tables: &LotTables<'_>,
+        dongs: &[(String, String, LotMatch)],
+        typed: &lot::Lot,
+    ) -> anyhow::Result<Self> {
+        let codes: Vec<String> = dongs.iter().map(|(code, ..)| code.clone()).collect();
+        let mut moved: Vec<(String, String)> = if codes.is_empty() {
+            Vec::new()
+        } else {
+            connection
+                .prepare(&format!(
+                    "SELECT current_code, code FROM {} \
+                     WHERE current_code IN ({}) AND code <> current_code",
+                    tables.moves,
+                    vec!["?"; codes.len()].join(", ")
+                ))?
+                .query_map(duckdb::params_from_iter(&codes), |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?
+                .collect::<Result<_, _>>()?
+        };
+        moved.extend(codes.iter().map(|code| (code.clone(), code.clone())));
+        moved.sort();
+        let olds: Vec<String> = moved.iter().map(|(_, old)| old.clone()).collect();
+        let mut whole = lot::prefix("", typed);
+        if typed.sub.is_none() {
+            whole.push_str("0000");
+        }
+        Ok(Self {
+            now: in_ranges(connection, tables.parcels, &codes, typed)?,
+            earlier: in_ranges(connection, tables.codes, &olds, typed)?,
+            moved,
+            whole,
+        })
+    }
+
+    /// Whether `pnu` is the very number typed, not one that only begins as it does.
+    fn is_typed(&self, pnu: &str) -> bool {
+        pnu.ends_with(&self.whole)
+    }
+
+    /// The numbers in force in the dong `code`.
+    fn now_in<'a>(&'a self, code: &'a str) -> impl Iterator<Item = &'a (String, String)> {
+        self.now
+            .iter()
+            .filter(move |(pnu, _)| pnu.starts_with(code))
+    }
+
+    /// The numbers of the codes that moved into `code`, and of its own the very number typed.
+    fn earlier_in<'a>(&'a self, code: &'a str) -> impl Iterator<Item = &'a (String, String)> {
+        self.moved
+            .iter()
+            .filter(move |(current, _)| current == code)
+            .flat_map(move |(_, old)| {
+                self.earlier.iter().filter(move |(pnu, _)| {
+                    pnu.starts_with(old.as_str()) && (old != code || self.is_typed(pnu))
+                })
+            })
+    }
 }
 
 /// The codes of `table` that `typed` names in each dong of `dongs`, with their places, in the codes' order.
@@ -821,6 +915,7 @@ impl Address {
                 building_number(typed, self.sub_no, self.underground)
             ),
             matched,
+            was: None,
         }
     }
 }
@@ -931,7 +1026,7 @@ mod tests {
             ),
         ];
         let typed = lot::parse("가동 12").ok_or_else(|| anyhow::anyhow!("not a lot"))?;
-        let hits = lots_of(&connection, &TABLES, &dongs, &typed, 10)?;
+        let hits = lots_of(&connection, &TABLES, &dongs, &typed, 10)?.standing;
         let found: Vec<(&str, &str)> = hits
             .iter()
             .map(|hit| (hit.place_id.as_str(), hit.label.as_str()))
@@ -951,11 +1046,12 @@ mod tests {
             "each hit carries its dong's match"
         );
         let typed = lot::parse("가동 산 12").ok_or_else(|| anyhow::anyhow!("not a lot"))?;
-        let hits = lots_of(&connection, &TABLES, &dongs[..1], &typed, 10)?;
+        let hits = lots_of(&connection, &TABLES, &dongs[..1], &typed, 10)?.standing;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].label, "가상시 가동 산 12");
         let typed = lot::parse("가동 12").ok_or_else(|| anyhow::anyhow!("not a lot"))?;
-        assert_eq!(lots_of(&connection, &TABLES, &dongs, &typed, 1)?.len(), 1);
+        let first = lots_of(&connection, &TABLES, &dongs, &typed, 1)?;
+        assert_eq!(first.standing.len(), 1);
         Ok(())
     }
 
@@ -981,6 +1077,7 @@ mod tests {
         let found = |typed: &str| -> anyhow::Result<Vec<(String, String)>> {
             let typed = lot::parse(typed).ok_or_else(|| anyhow::anyhow!("not a lot"))?;
             Ok(lots_of(&connection, &TABLES, &dongs, &typed, 10)?
+                .standing
                 .into_iter()
                 .map(|hit| (hit.place_id, hit.label))
                 .collect())
@@ -995,6 +1092,49 @@ mod tests {
             [("p3".to_owned(), "가상시 가동 14".to_owned())]
         );
         assert!(found("가동 15")?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_number_a_lot_left_leads_to_it_and_one_that_ended_is_told_apart() -> anyhow::Result<()> {
+        // In one dong p1 went from 12 to 20, p2 (21) ended and p3 (22) took over the number p4 ended under.
+        let connection = copy("('9999910100100200000', 'p1'), ('9999910100100220000', 'p3')")?;
+        connection.execute_batch(
+            "INSERT INTO place_of_code VALUES \
+               ('9999910100100120000', 'p1'), ('9999910100100120001', 'p1'), ('9999910100100200000', 'p1'), \
+               ('9999910100100210000', 'p2'), ('9999910100100210001', 'p5'), ('9999910100100220000', 'p3'); \
+             INSERT INTO place_current VALUES \
+               ('p2', 'parcel', 'historic', '9999910100100210000'), \
+               ('p4', 'parcel', 'historic', '9999910100100220000'), \
+               ('p5', 'parcel', 'historic', '9999910100100210001');",
+        )?;
+        let asked = |typed: &str, matched: LotMatch| -> anyhow::Result<_> {
+            let typed = lot::parse(typed).ok_or_else(|| anyhow::anyhow!("not a lot"))?;
+            let dongs = [("9999910100".to_owned(), "가상시 가동".to_owned(), matched)];
+            let found = lots_of(&connection, &TABLES, &dongs, &typed, 10)?;
+            let told = |hits: Vec<LotHit>| -> Vec<(String, Option<String>)> {
+                hits.into_iter().map(|hit| (hit.label, hit.was)).collect()
+            };
+            Ok((told(found.standing), told(found.ended)))
+        };
+        let lot = |label: &str, was: Option<&str>| (label.to_owned(), was.map(str::to_owned));
+        assert_eq!(
+            asked("가동 12", LotMatch::Exact)?,
+            (
+                vec![lot("가상시 가동 20", Some("9999910100100120000"))],
+                vec![]
+            )
+        );
+        assert_eq!(
+            asked("가동 21", LotMatch::Exact)?,
+            (vec![], vec![lot("가상시 가동 21", None)]),
+            "the number typed alone, not the 21-1 that ended too"
+        );
+        assert_eq!(asked("가동 21", LotMatch::Similar)?, (vec![], vec![]));
+        assert_eq!(
+            asked("가동 22", LotMatch::Exact)?,
+            (vec![lot("가상시 가동 22", None)], vec![])
+        );
         Ok(())
     }
 
@@ -1141,6 +1281,7 @@ mod tests {
             place_id: pnu.to_owned(),
             label: pnu.to_owned(),
             matched,
+            was: None,
         };
         let hits = vec![
             hit("near1", LotMatch::Similar),
