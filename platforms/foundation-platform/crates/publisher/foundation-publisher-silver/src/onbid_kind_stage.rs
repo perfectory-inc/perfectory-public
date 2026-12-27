@@ -73,7 +73,7 @@ pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
     crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The registry's current revision of the document (`schema_registry` holds it current).
 pub const SCHEMA: &str = include_str!(
-    "../../../../contracts/schema-registry/parcel_public_auction_by_pnu/1/6.schema.json"
+    "../../../../contracts/schema-registry/parcel_public_auction_by_pnu/1/7.schema.json"
 );
 /// The Onbid source contract: which media kinds are a thumbnail's full-size original.
 const SOURCE_CONTRACT: &str =
@@ -120,6 +120,10 @@ const NAMES_THE_FILE: [&str; 2] = ["sha256", "size_bytes"];
 
 /// The outcome of a paper whose file a document names; any other, or no verdict yet, leaves its name.
 const SHOWN: &str = "shown";
+/// The served key that says what an attached paper is, and the function that reads it from the provider's file name.
+const PAPER_KIND: &str = "paper_kind";
+const PAPER_KIND_FUNCTION: &str =
+    include_str!("../../../../datasets/functions/onbid_paper_kind.sql");
 /// The tables whose rows hold a list of papers, as (the rows, the list's text).
 const PAPER_LISTS: [(&str, &str); 2] = [
     ("detail_rows", "apsl_evl_clg_list_json"),
@@ -211,6 +215,9 @@ fn provider_key(key: &str) -> String {
     if STORED_FILE.contains(&key) {
         return key.to_owned();
     }
+    if key == PAPER_KIND {
+        return "btbdAtchFileNm".to_owned();
+    }
     let mut parts = key.split('_');
     let head = parts.next().unwrap_or_default().to_owned();
     parts.fold(head, |mut text, part| {
@@ -271,6 +278,8 @@ fn parsed_list(alias: &str, name: &str, keys: &[String]) -> String {
             let value = format!("e.\"{}\"", provider_key(key));
             if NAMES_THE_FILE.contains(&key.as_str()) {
                 format!("'{key}': CASE WHEN list_contains({alias}.shown_papers, e.\"sha256\") THEN {value} END")
+            } else if key == PAPER_KIND {
+                format!("'{key}': onbid_paper_kind({value})")
             } else {
                 format!("'{key}': {value}")
             }
@@ -773,6 +782,7 @@ impl KindVersionsStage for PublicAuctionKind {
             load_shown_papers(connection, source)?,
         );
         keep_shown_papers(connection)?;
+        connection.execute_batch(PAPER_KIND_FUNCTION)?;
         // A round without a close time is never served: no reader can tell whether it is open.
         connection.execute_batch(
             "CREATE OR REPLACE TEMP TABLE dated_rounds AS SELECT * FROM item_versions_current \

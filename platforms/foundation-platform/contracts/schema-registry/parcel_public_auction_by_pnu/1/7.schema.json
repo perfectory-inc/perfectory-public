@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.parcel_public_auction_by_pnu major 1 revision 6",
+  "title": "foundation-platform.parcel_public_auction_by_pnu major 1 revision 7",
   "description": "A parcel's onbid public auction rounds, open or just ended, served by PNU on the parcel edge (lane parcel-public-auction). A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
@@ -288,11 +288,12 @@
                     "null"
                   ],
                   "properties": {
-                    "btbd_atch_file_nm": {
+                    "paper_kind": {
                       "type": [
                         "string",
                         "null"
-                      ]
+                      ],
+                      "description": "What the paper is, told from the provider's file name; null when the name does not say. The name itself is not served."
                     },
                     "sha256": {
                       "type": [
@@ -385,12 +386,6 @@
                       ],
                       "properties": {
                         "apsl_evl_org_nm": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "apsl_appr_nm": {
                           "type": [
                             "string",
                             "null"

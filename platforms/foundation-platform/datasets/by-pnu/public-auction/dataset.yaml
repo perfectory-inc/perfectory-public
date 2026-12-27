@@ -4,6 +4,8 @@ key: [pnu]
 split: sido
 contracts:
   onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
+functions:
+  onbid_paper_kind: datasets/functions/onbid_paper_kind.sql
 steps:
   entries:
     reads:

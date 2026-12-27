@@ -324,8 +324,10 @@ describe("what Onbid sells", () => {
         org_nm: "합성 기관",
         anncm_al_cont: "합성 공고문",
         atch_file_list: [
-          { btbd_atch_file_nm: "공고문.pdf", sha256: sha("9"), media_format: "pdf" },
-          { btbd_atch_file_nm: "합성 서류.pdf", sha256: null },
+          { paper_kind: "notice", sha256: sha("9"), media_format: "pdf" },
+          { paper_kind: "notice", sha256: null },
+          { paper_kind: "new_kind", sha256: sha("8"), media_format: "pdf" },
+          { sha256: sha("7"), media_format: "pdf" },
         ],
       },
     });
@@ -344,10 +346,13 @@ describe("what Onbid sells", () => {
     );
     unfold("공고");
     expect(screen.getByText("합성 공고문")).toBeVisible();
-    expect(screen.getByRole("link", { name: /공고문\.pdf/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: "공고·입찰 안내 1" })).toBeVisible();
+    // Those whose kind the name does not say, or is not one of ours, are counted together.
+    expect(screen.getByRole("link", { name: "첨부 1" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "첨부 2" })).toBeVisible();
     // A paper we do not open: its name, and the announcement that has it.
-    expect(screen.getByText("합성 서류.pdf")).toBeVisible();
-    expect(screen.queryByRole("link", { name: /합성 서류/ })).toBeNull();
+    expect(screen.getByText("공고·입찰 안내 2")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "공고·입찰 안내 2" })).toBeNull();
     expect(screen.getByText("감정평가서 · 합성 다른 법인")).toBeVisible();
     expect(screen.getAllByText("온비드 공고에서 확인하세요 · 1")).toHaveLength(2);
     expect(screen.queryByText("감정평가서 · 합성 금액만")).toBeNull();

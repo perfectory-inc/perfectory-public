@@ -248,7 +248,7 @@ const HISTORY = [
   "rtrcn_rsn_cont",
   "afsb_rtrcn_rsn_cont",
 ] as const;
-const APPRAISALS = ["apsl_evl_org_nm", "apsl_appr_nm", "apsl_evl_ymd", "apsl_evl_amt"] as const;
+const APPRAISALS = ["apsl_evl_org_nm", "apsl_evl_ymd", "apsl_evl_amt"] as const;
 const ANNOUNCEMENT = [
   "onbid_pbanc_nm",
   "pbanc_mng_no",
@@ -319,6 +319,10 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
     sha256
       ? { name, href: onbidMediaSrc({ sha256, media_format: media_format ?? "pdf" }) }
       : { name, note: [t("seeAnnouncement"), number].filter(Boolean).join(" · ") };
+  const attached = (announcement?.atch_file_list ?? []).map((paper) => ({
+    word: wordOf(t, `paperKind.${paper.paper_kind}`) ?? t("attachment"),
+    paper,
+  }));
   const usage = round.usg_scls_ctgr_name ?? round.usg_mcls_ctgr_name ?? round.usg_lcls_ctgr_name;
   return {
     address: item?.detail?.zadr_nm ?? null,
@@ -353,9 +357,10 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
             paper,
           ),
         ),
-      ...(announcement?.atch_file_list ?? []).map((paper) =>
-        paperOf(paper.btbd_atch_file_nm ?? t("sections.attachments"), paper),
-      ),
+      ...attached.map(({ word, paper }, order) => {
+        const nth = attached.slice(0, order + 1).filter((one) => one.word === word).length;
+        return paperOf(`${word} ${nth}`, paper);
+      }),
     ].filter(
       (paper, order, all) =>
         all.findIndex((one) => (one.href ?? one.name) === (paper.href ?? paper.name)) === order,

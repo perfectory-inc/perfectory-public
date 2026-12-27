@@ -280,9 +280,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 6,
+        "revision": 7,
         "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
-        "reason": "page and withheld, optional: a document too large for one request is served as pages, so no round is left out to keep it small",
+        "reason": "an attached paper is told by its kind (paper_kind) and not by its file's name, and an appraisal by its firm alone",
         "aliases": [
           "foundation-platform.parcel_public_auction_by_pnu.v2"
         ]
@@ -591,10 +591,6 @@
             },
             {
               "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_evl_org_nm",
-              "required": false
-            },
-            {
-              "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_appr_nm",
               "required": false
             },
             {
@@ -1070,7 +1066,7 @@
               "required": false
             },
             {
-              "path": "public_auction.announcements[].atch_file_list[].btbd_atch_file_nm",
+              "path": "public_auction.announcements[].atch_file_list[].paper_kind",
               "required": false
             },
             {

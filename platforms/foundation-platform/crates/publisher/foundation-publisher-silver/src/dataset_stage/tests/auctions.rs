@@ -66,7 +66,7 @@ const PUBLIC: Auction = Auction {
     stage: &PUBLIC_AUCTION,
     section: "public_auction",
     schema: include_str!(
-        "../../../../../../contracts/schema-registry/parcel_public_auction_by_pnu/1/6.schema.json"
+        "../../../../../../contracts/schema-registry/parcel_public_auction_by_pnu/1/7.schema.json"
     ),
     inputs: "silver.onbid_",
     items: "silver_onbid_real_estate_item",
@@ -88,7 +88,7 @@ UPDATE silver_onbid_real_estate_item_photo SET media_kind = 'photo'; \
 UPDATE silver_onbid_real_estate_item_detail SET apsl_evl_clg_list_json = \
   '[{\"apslEvlOrgNm\":\"first\",\"sha256\":\"paper-shown\",\"media_format\":\"pdf\",\"size_bytes\":1},{\"apslEvlOrgNm\":\"second\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"apslEvlOrgNm\":\"third\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
 UPDATE silver_onbid_announcement_detail SET atch_file_list_json = \
-  '[{\"btbdAtchFileNm\":\"first\",\"sha256\":\"paper-shown\",\"media_format\":\"pdf\",\"size_bytes\":1},{\"btbdAtchFileNm\":\"second\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"btbdAtchFileNm\":\"third\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
+  '[{\"btbdAtchFileNm\":\"1. 감정평가서(합성이름).pdf\",\"sha256\":\"paper-shown\",\"media_format\":\"pdf\",\"size_bytes\":1},{\"btbdAtchFileNm\":\"공고문.pdf\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"btbdAtchFileNm\":\"합성이름.pdf\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
 INSERT INTO silver_onbid_real_estate_item_photo SELECT base.* REPLACE (kind AS media_kind, sha AS sha256, seq AS sequence, \
     CASE WHEN starts_with(sha, 'paper-') THEN 'pdf' ELSE 'jpg' END AS media_format, \
     to_timestamp(epoch_us(ingested_at_utc) // 1000000 + seq * 3600) AS ingested_at_utc) \
@@ -389,22 +389,26 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
             "paper-original",
             "paper-map",
             "attached-image",
+            // The provider names a file as it likes, a person's name included.
+            "합성이름",
         ] {
             assert!(!text.contains(file), "{file}");
         }
         let document: Value = serde_json::from_str(text)?;
         assert!(of(&document["rounds"][0]["photos"], "sha256").contains(&"paper-shown".into()));
-        for (list, name) in [
+        for (list, name, said) in [
             (
                 &document["items"][0]["detail"]["apsl_evl_clg_list"],
                 "apsl_evl_org_nm",
+                ["first", "second", "third"].map(Value::from),
             ),
             (
                 &document["announcements"][0]["atch_file_list"],
-                "btbd_atch_file_nm",
+                "paper_kind",
+                ["appraisal".into(), "notice".into(), Value::Null],
             ),
         ] {
-            assert_eq!(of(list, name), ["first", "second", "third"]);
+            assert_eq!(of(list, name), said);
             for (key, shown) in [("sha256", "paper-shown"), ("size_bytes", "1")] {
                 assert_eq!(of(list, key), [shown.into(), Value::Null, Value::Null]);
             }
