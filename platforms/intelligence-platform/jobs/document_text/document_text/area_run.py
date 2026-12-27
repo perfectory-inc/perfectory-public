@@ -1,18 +1,20 @@
 """Each complex's 용지별 면적 from its notices: newest first, stopping at the first proven table; and the
-page of the newest document that prints the 유치업종.
+pages of the newest notice that prints the 유치업종.
 
     python -m document_text.area_run --plan plan.jsonl --out area.jsonl --excerpts DIR [--jobs N]
 
-A plan line is one complex: its code, its official area and its attachments, newest notice first,
-each with the address its bytes are fetched from. An output line is one complex: `read` with the
+A plan line is one complex: its code, its name, its official area and its attachments, newest notice first,
+each with the address its bytes are fetched from and the `others` whose notices hold it too, by name and area
+(`kin` when one is a part of the other). An output line is one complex: `read` with the
 table and where it stands, `unread` with what its documents were, or `unreachable` when one of them
 did not download, which says nothing of the complex. Its `industry_page` is found before the table is
 searched, so neither takes the other with it; once the table is settled, older documents are opened until one
-prints it. Each of these lists in `newer_unread` the notices numbered after its own that it may have
-changed in (whether one is dated later is for who knows its date), and why it is not the one read: it gave no words, a picture,
-letters that come out as others or a file that failed, or speaks of the industries where no page of them was found
-(`unread`), or its table is of another area (`other_area`, of a table alone). The pages of each
-are cut out into DIR, a small PDF its `excerpt` names (`excerpt.py`). A complex already in the
+prints it: every page that lists the complex's own industries (`industry_page.py`). When none does, it is the newest that
+speaks of them, or prints them where they are not known to be this complex's, with no page (`excerpt` null). Each of these
+lists in `newer_unread` the notices numbered after its own that it may have changed in (whether one is dated later is for
+who knows its date), and why it is not the one read: it gave no words, a picture, letters that come out as others or a file
+that failed, or speaks of the industries where no page of them was found (`unread`), or its table is of another area
+(`other_area`, of a table alone). The pages of each are cut out into DIR, a small PDF its `excerpt` names (`excerpt.py`). A complex already in the
 output is not read again, so a stopped run goes on where it was.
 
 A notice that holds the complex's plan without giving it ends the search at that notice: its table
@@ -43,16 +45,15 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .area_table import LAND_USE, ZONES, ZONES_TITLE, AreaTable, Grid, compact, page_grids, says_the_whole, standing_tables, upright, whole_complex
-from .excerpt import excerpt, of_industries, of_table
+from .excerpt import excerpt, excerpt_of, of_table
 from .extract import convert_to_pdf, pdf_page_texts, pdf_page_words, visible_chars
-from .industry_page import industry_page, silent_of_industries
+from .industry_page import NEARLY, industry_pages, own_pages, sections, silent_of_industries
 
 DOCUMENT_SECONDS = 240
 # A page of a drawing holds tens of thousands of lines and no table worth their search.
 DRAWING_OBJECTS = 20_000
 # A plan of nearly the complex's area is its newer plan; one further off is a 단계's, or that of
-# another code of the same complex (their notices are shared), and says nothing of this one.
-NEARLY = 0.2
+# another code of the same complex (their notices are shared), and says nothing of this one: `NEARLY`.
 NEWER_PLAN = ("newer_plan_unread", "newer_plan_other_area")
 # The pages each plan's table is searched on.
 SPEAKS_OF = {LAND_USE: re.compile(r"토지이용"), ZONES: re.compile(r"(?:산업|지원|공공)(?:시설|용지|시설용지)?구역|관리할.{0,12}면적|용도별구[역획]")}
@@ -202,6 +203,7 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
     line = {"official_complex_code": plan["official_complex_code"], "official_area_m2": plan["official_area_m2"], "outcome": "unread"}
     seen: list[dict] = []
     industries: dict | None = None
+    listed = False  # whether its pages were found, and not a word of them
     settled: dict | None = None  # what is said of the area; the documents after it are opened for the industries alone
     worded: dict[int, bool] = {}  # by notice, whether any of its documents gave its words
     speaking: set[int] = set()  # the notices whose words say something of the industries
@@ -212,7 +214,7 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
     for attachment in plan["attachments"]:
         if settled is None and replaced_by not in (None, attachment["notice_sequence"]):
             settled = {**line, "before": seen}
-        if settled is not None and industries is not None:
+        if settled is not None and listed:
             break
         note = {key: attachment[key] for key in ("sha256", "media_format", "notice_sequence")}
         found: dict = {}
@@ -229,8 +231,12 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
                     worded[note["notice_sequence"]] = True
                     if not silent_of_industries(texts):
                         speaking.add(note["notice_sequence"])
-                if industries is None and (page := industry_page(texts)):
-                    industries = {**note, "page_number": page, "excerpt": excerpt(pdf, texts, page, of_industries(texts, page), excerpts)}
+                if not listed and (found_in := sections(texts)):
+                    speaking.add(note["notice_sequence"])
+                    pages = industry_pages(found_in, own_pages(texts, plan, attachment["others"]))
+                    if pages or industries is None:
+                        listed = bool(pages)
+                        industries = {**note, "excerpt": excerpt_of(pdf, texts, pages, excerpts)}
                 if settled is None:
                     found = read_table(pdf, texts, plan["official_area_m2"])
                     of_zones = {"outcome": "no_table"}

@@ -115,8 +115,7 @@ export const IndustrialComplexGoldProfileSchema = z.object({
         }).nullish(),
         excerpt: z.object({
           sha256: z.string().regex(/^[0-9a-f]{64}$/),
-          first_page: z.number().int(),
-          last_page: z.number().int(),
+          pages: z.array(z.number().int()).nullish(),
         }).nullish(),
       }).nullish(),
     }),

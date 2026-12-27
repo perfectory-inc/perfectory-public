@@ -296,19 +296,35 @@ function NewerNotice({
   );
 }
 
+/** 이어지는 쪽끼리 묶은 처음과 끝. */
+function runsOf(pages: readonly number[]): [first: number, last: number][] {
+  const runs: [number, number][] = [];
+  for (const page of pages) {
+    const run = runs.at(-1);
+    if (run?.[1] === page - 1) run[1] = page;
+    else runs.push([page, page]);
+  }
+  return runs;
+}
+
 /** 값이 적힌 고시의 이름과, 거기서 그 쪽만 떼어 낸 PDF. 앞뒤 조건은 다른 쪽에 있을 수 있어서 고시 전체로 가는 길을 함께 둬요. */
 function NoticePages({
   of: { notice, excerpt },
   holds,
 }: {
-  readonly of: Pick<PlanFacts, "notice" | "excerpt">;
+  readonly of: Pick<PlanFacts, "notice" | "excerpt"> | NonNullable<Kinds["industries"]>;
   readonly holds: "industries" | "plan" | "zones";
 }) {
   const t = useTranslations("find.complex.notice");
+  const runs = !excerpt
+    ? []
+    : "first_page" in excerpt
+      ? [[excerpt.first_page, excerpt.last_page] as const]
+      : runsOf(excerpt.pages ?? []);
   return (
     <Stack gap="8" align="start">
       <NoticeName of={notice} />
-      {excerpt && (
+      {excerpt && runs.length > 0 && (
         <>
           <TextButton
             size="caption"
@@ -316,10 +332,11 @@ function NoticePages({
             newWindow
           >
             {t(`excerpt.${holds}`, {
-              pages:
-                excerpt.first_page === excerpt.last_page
-                  ? t("page", { page: excerpt.first_page })
-                  : t("pages", { first: excerpt.first_page, last: excerpt.last_page }),
+              pages: runs
+                .map(([first, last]) =>
+                  first === last ? t("page", { page: first }) : t("pages", { first, last }),
+                )
+                .join(", "),
             })}
           </TextButton>
           <Text as="p" typography="caption" color="tertiary">

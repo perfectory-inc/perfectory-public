@@ -320,7 +320,7 @@ mod tests {
                 "facts": [{"value": {"label": "l", "area_m2": 1100.0}, "page_number": 4, "quote": "l 1100.0"}],
                 "excerpt": excerpt,
             },
-            "industry_page": {"source": source, "page_number": 7, "excerpt": excerpt},
+            "industry_page": {"source": source, "excerpt": {"sha256": "c".repeat(64), "pages": [4, 7]}},
             "sale_price": {"source": source},
         })
     }
@@ -376,7 +376,7 @@ mod tests {
                     "notice_number": "n", "notice_title": "t", "notice_date": "2099-06-19",
                     "url": "https://www.industryland.or.kr/il/danref/det/99001",
                 },
-                "excerpt": {"sha256": "b".repeat(64), "first_page": 4, "last_page": 5},
+                "excerpt": {"sha256": "c".repeat(64), "pages": [4, 7]},
             })
         );
         // Beside the table whether its figures are stated or not.
