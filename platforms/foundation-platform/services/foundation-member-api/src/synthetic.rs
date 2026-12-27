@@ -4,6 +4,7 @@
 //! each, with its kind, in the member link secret. The service makes a member of such a sign-in at its first look,
 //! marked in `member.synthetic_member` in the same transaction. The mark alone stands in for an identity verification
 //! (in a claim, the temporary member's alone: `identity::name_is`), and keeps the member out of the third-party recipients and the notifications.
+//! What one temporary member keeps private opens to the other by its address (`member.shown_listing`).
 use std::collections::HashMap;
 
 use anyhow::{ensure, Context};

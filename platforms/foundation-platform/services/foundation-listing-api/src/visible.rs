@@ -108,8 +108,8 @@ fn of_a_business(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
 
 /// Whether the listing is out and `reader` may open it by its number.
 ///
-/// What they see ([`to`]), and what the brokerage's agent sent them for their request for help buying
-/// (`member.shown_listing`, the member service's), which no list and no map has.
+/// What they see ([`to`]), and what the brokerage's agent sent them for their request for help buying or the other
+/// temporary member keeps private (`member.shown_listing`, the member service's), which no list and no map has.
 pub fn opened_by(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
     let Some(member) = reader else {
         return to(None, OUT, sql);

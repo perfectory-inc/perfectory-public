@@ -557,6 +557,55 @@ async fn a_conversation_is_begun_by_who_looks_for_a_place_about_what_they_may_op
     .await
 }
 
+/// The owner's two temporary members write to each other about what one of them keeps private; it opens to no one else.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_temporary_members_private_listing_opens_to_the_other_alone() -> TestResult {
+    run_in_production_database("talk_temporary", |admin| async move {
+        let talk = &Talk::new(admin).await?;
+        let store = &talk.rig.admin;
+        let firm = rows::business(store, "9999900001", "sub-owner").await?;
+        let owner: Uuid = sqlx::query_scalar(
+            "SELECT member_id FROM member.member WHERE zitadel_sub = 'sub-owner'",
+        )
+        .fetch_one(store)
+        .await?;
+        let other = member(store, "sub-other", "합성 둘째").await?;
+        let load = member(store, "sub-load", "합성 부하").await?;
+        let secret = rows::out(store, (firm, "business"), "private", ("factory", 1)).await?;
+        rows::pass(store, secret, None, owner).await?;
+        let mark = |member_id: Uuid, kind: &'static str| {
+            sqlx::query("INSERT INTO member.synthetic_member (member_id, kind) VALUES ($1, $2)")
+                .bind(member_id)
+                .bind(kind)
+                .execute(store)
+        };
+        let ask = |who: String| async move {
+            talk.start(&who, secret, Uuid::now_v7(), "합성 물음").await
+        };
+
+        // Of a member who is no temporary one, it opens to no temporary member either.
+        mark(other, "temporary").await?;
+        mark(load, "load").await?;
+        let hidden = (404, "no_such_listing");
+        assert_eq!(code(&ask(talk.rig.member("sub-other")?).await?), hidden);
+
+        mark(owner, "temporary").await?;
+        for who in [talk.buyer.clone(), talk.rig.member("sub-load")?] {
+            assert_eq!(code(&ask(who).await?), hidden);
+        }
+        let (status, begun) = ask(talk.rig.member("sub-other")?).await?;
+        assert_eq!(status, 200, "{begun}");
+        let id = begun["conversation_id"].as_str().ok_or("no id")?;
+        let answered = talk
+            .say(&talk.rig.member("sub-owner")?, id, "합성 답")
+            .await?;
+        assert_eq!(answered.0, 200, "{}", answered.1);
+        Ok(())
+    })
+    .await
+}
+
 /// Who joins a second business, as by its head office's number, is written to and answers about what each has.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
