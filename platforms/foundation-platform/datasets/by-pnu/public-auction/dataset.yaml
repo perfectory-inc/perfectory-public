@@ -87,7 +87,8 @@ steps:
         table: silver.media_paper_check
         columns:
           - sha256
-          - outcome
+          - shown_sha256
+          - shown_size_bytes
       details:
         table: silver.onbid_real_estate_item_detail
         columns:

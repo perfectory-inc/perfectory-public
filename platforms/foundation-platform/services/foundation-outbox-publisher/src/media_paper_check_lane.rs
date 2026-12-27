@@ -4,8 +4,9 @@
 //! The papers are the appraisals and the notices' attachments of the Onbid rounds still open to bids, and the appraisal
 //! reports of the court auctions still to be held; a PDF among the photos of either is a paper too. One is owed a check when `silver.media_paper_check` has no row of it
 //! by these rules, the soonest sale first. The intelligence platform's reader (`document_text.paper_check`, a child
-//! process of this image) reads every page. A paper it lets through is put where the edge serves from before its row
-//! says so; any other stays where it was received. Each batch is one append, so a run that was stopped goes on where it
+//! process of this image) reads every page. What it lets through is put where the edge serves from before the row says so:
+//! the paper itself, or of an appraisal the pages that may be shown, cut out as a file of their own (`shown_sha256`).
+//! Any other stays where it was received. Each batch is one append, so a run that was stopped goes on where it
 //! was. A paper that did not come keeps no row and is named to a person (`findings.to_see`).
 
 use std::{
@@ -35,9 +36,9 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::intelligence_documents_load::{media_prefix, Lakehouse};
 
-/// The version of the reader's rules (`document_text/paper_check.py` with `person.py` and
-/// `household.py`): raised with them, it checks every paper of an open sale again.
-const CODE_VERSION: &str = "paper-check.v3";
+/// The version of the reader's rules (`document_text/paper_check.py` with `person.py`, `household.py`
+/// and `appraisal.py`): raised with them, it checks every paper of an open sale again.
+const CODE_VERSION: &str = "paper-check.v4";
 /// The lane's environment prefix (contract `collect.command_env_prefixes`).
 const PREFIX: &str = "FOUNDATION_PLATFORM_MEDIA_PAPER_CHECK";
 /// An address outlives the batch it is read in.
@@ -61,6 +62,8 @@ const TABLES: [&LakehouseTableContract; 8] = [
 struct Paper {
     sha256: String,
     media_format: String,
+    /// Whether a sale calls it its appraisal.
+    appraisal: bool,
 }
 
 /// Where a paper may stand.
@@ -101,9 +104,9 @@ fn owed_sql(
             .current_rows_sql(rows, columns, "TRUE"))
     };
     // A list's files, each with the end of its round.
-    let listed = |rows: String, list: &str, key: &str| {
+    let listed = |rows: String, list: &str, key: &str, appraisal: bool| {
         format!(
-            "SELECT file.sha256, file.media_format, ends_at FROM (
+            "SELECT file.sha256, file.media_format, ends_at, {appraisal} AS appraisal FROM (
                SELECT ends_at, unnest(from_json({list}, '[{{\"sha256\": \"VARCHAR\", \"media_format\": \"VARCHAR\"}}]')) AS file
                FROM ({rows}) JOIN rounds USING ({key}))"
         )
@@ -116,16 +119,17 @@ fn owed_sql(
            SELECT court_office_code, case_no, epoch_ms(sale_date) AS ends_at FROM ({hearings})
            WHERE item_in_progress_yn = 'Y' AND sale_date >= DATE '{today}'
          ), named AS (
-           SELECT sha256, media_format, ends_at FROM ({photos}) JOIN rounds USING (cltr_mng_no)
+           SELECT sha256, media_format, ends_at, media_kind = 'appraisal' AS appraisal FROM ({photos}) JOIN rounds USING (cltr_mng_no)
            WHERE media_kind IN ('appraisal', 'announcement_attachment') OR media_format = 'pdf'
            UNION ALL {appraisals}
            UNION ALL {attachments}
            UNION ALL
-           SELECT sha256, media_format, ends_at FROM (
-             {reports} UNION ALL SELECT * FROM ({court_photos}) WHERE media_format = 'pdf'
+           SELECT sha256, media_format, ends_at, appraisal FROM (
+             SELECT *, true AS appraisal FROM ({reports})
+             UNION ALL SELECT *, false AS appraisal FROM ({court_photos}) WHERE media_format = 'pdf'
            ) JOIN hearings USING (court_office_code, case_no)
          )
-         SELECT sha256, min(media_format) AS media_format FROM named
+         SELECT sha256, min(media_format) AS media_format, bool_or(appraisal) AS appraisal FROM named
          WHERE sha256 IS NOT NULL
            AND sha256 NOT IN (SELECT sha256 FROM ({checks}) WHERE checker_version = '{CODE_VERSION}')
          GROUP BY sha256 ORDER BY min(ends_at), sha256",
@@ -145,7 +149,8 @@ fn owed_sql(
                 &["cltr_mng_no", "apsl_evl_clg_list_json"]
             )?,
             "apsl_evl_clg_list_json",
-            "cltr_mng_no"
+            "cltr_mng_no",
+            true
         ),
         attachments = listed(
             current(
@@ -153,7 +158,8 @@ fn owed_sql(
                 &["onbid_pbanc_no", "atch_file_list_json"]
             )?,
             "atch_file_list_json",
-            "onbid_pbanc_no"
+            "onbid_pbanc_no",
+            false
         ),
         hearings = current(
             &SILVER_COURT_AUCTION_ITEM,
@@ -171,14 +177,16 @@ fn owed_sql(
     ))
 }
 
-/// Runs the reader over a plan and returns its lines by paper.
-async fn check(plan: &Path, out: &Path) -> anyhow::Result<HashMap<String, JsonValue>> {
+/// Runs the reader over a plan and returns its lines by paper; the pages it cuts out are files of `cut`.
+async fn check(plan: &Path, out: &Path, cut: &Path) -> anyhow::Result<HashMap<String, JsonValue>> {
     let jobs = std::thread::available_parallelism()?;
     let status = tokio::process::Command::new(settings::required(&format!("{PREFIX}_PYTHON"))?)
         .args(["-m", "document_text.paper_check", "--plan"])
         .arg(plan)
         .arg("--out")
         .arg(out)
+        .arg("--cut")
+        .arg(cut)
         .args(["--jobs", &jobs.to_string()])
         .env(
             "PYTHONPATH",
@@ -203,20 +211,21 @@ async fn check(plan: &Path, out: &Path) -> anyhow::Result<HashMap<String, JsonVa
         .collect()
 }
 
-/// Puts a paper that may be shown where the edge serves from.
+/// Puts a file that may be shown where the edge serves from.
 async fn serve(
-    paper: &Paper,
+    sha256: &str,
+    media_format: &str,
     bytes: &[u8],
     prefix: &ObjectKeyPrefix,
     storage: &dyn ObjectStorageService,
 ) -> anyhow::Result<()> {
     match store_bytes(bytes, prefix, storage, u64::MAX).await? {
         Stored::New(stored) | Stored::Deduplicated(stored)
-            if stored.sha256 == paper.sha256 && stored.media_format == paper.media_format =>
+            if stored.sha256 == sha256 && stored.media_format == media_format =>
         {
             Ok(())
         }
-        _ => bail!("the paper {} is not the file it names", paper.sha256),
+        _ => bail!("the paper {sha256} is not the file it names"),
     }
 }
 
@@ -230,6 +239,8 @@ fn check_row(paper: &Paper, line: &JsonValue, now: &str) -> JsonValue {
         "scan_count": line["scan_count"],
         "checker_version": CODE_VERSION,
         "checked_at_utc": now,
+        "shown_sha256": line["shown_sha256"],
+        "shown_size_bytes": line["shown_size_bytes"],
     })
 }
 
@@ -278,13 +289,22 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 .signed_get_address(&key, ADDRESS_SECONDS)
                 .await
                 .context("a paper's address could not be signed")?;
-            let line =
-                json!({"sha256": paper.sha256, "media_format": paper.media_format, "url": address});
+            let line = json!({
+                "sha256": paper.sha256, "media_format": paper.media_format,
+                "appraisal": paper.appraisal, "url": address,
+            });
             plan.push_str(&format!("{line}\n"));
         }
         let plan_at = directory.join(format!("plan-{number}.jsonl"));
         std::fs::write(&plan_at, plan)?;
-        let lines = check(&plan_at, &directory.join(format!("checked-{number}.jsonl"))).await?;
+        let cut = directory.join(format!("cut-{number}"));
+        std::fs::create_dir(&cut)?;
+        let lines = check(
+            &plan_at,
+            &directory.join(format!("checked-{number}.jsonl")),
+            &cut,
+        )
+        .await?;
         // Its key pair is made anew within the hour, so each batch asks for it.
         let storage = R2ObjectStorage::from_env()?;
         let now = chrono::Utc::now();
@@ -304,12 +324,20 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 );
                 continue;
             }
-            if let Some(received) = unserved
-                .get(paper.sha256.as_str())
-                .filter(|_| outcome == "shown")
-            {
-                let bytes = reader.read_object_bytes(received).await?;
-                serve(paper, &bytes, &prefix, &storage).await?;
+            if outcome == "shown" {
+                let shown = line["shown_sha256"]
+                    .as_str()
+                    .context("a shown paper names no file")?;
+                let bytes = if shown != paper.sha256 {
+                    Some(std::fs::read(cut.join(format!("{shown}.pdf")))?)
+                } else if let Some(received) = unserved.get(shown) {
+                    Some(reader.read_object_bytes(received).await?)
+                } else {
+                    None
+                };
+                if let Some(bytes) = bytes {
+                    serve(shown, &paper.media_format, &bytes, &prefix, &storage).await?;
+                }
             }
             *outcomes.entry(outcome.to_owned()).or_default() += 1;
             pages += line["page_count"].as_u64().unwrap_or(0);
@@ -320,6 +348,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         if rows.is_empty() {
             break;
         }
+        std::fs::remove_dir_all(&cut)?;
         let path = directory.join(format!("rows-{number}.jsonl"));
         std::fs::write(&path, rows)?;
         let run_id = now.format("%Y%m%dT%H%M%SZ").to_string();
@@ -437,14 +466,22 @@ mod tests {
         );
         // 00:30 of the 8th in Korea, where a sale is held.
         let now = "2099-01-07T15:30:00Z".parse()?;
+        // An appraisal in capitals.
         let owed = |at: &HashMap<&str, String>| -> anyhow::Result<Vec<String>> {
             stage
                 .json_rows(&owed_sql(now, at)?)?
                 .iter()
-                .map(|row| Ok(serde_json::from_str::<Paper>(row)?.sha256))
+                .map(|row| {
+                    let paper: Paper = serde_json::from_str(row)?;
+                    Ok(if paper.appraisal {
+                        paper.sha256.to_uppercase()
+                    } else {
+                        paper.sha256
+                    })
+                })
                 .collect()
         };
-        assert_eq!(owed(&at)?, ["r", "s", "a", "n", "q"]);
+        assert_eq!(owed(&at)?, ["R", "s", "A", "n", "q"]);
         let checked = [
             format!("'a' AS sha256, '{CODE_VERSION}' AS checker_version"),
             "'n' AS sha256, 'paper-check.v0' AS checker_version".to_owned(),
@@ -454,7 +491,7 @@ mod tests {
             &SILVER_MEDIA_PAPER_CHECK,
             &checked.each_ref().map(String::as_str),
         );
-        assert_eq!(owed(&at)?, ["r", "s", "n", "q"]);
+        assert_eq!(owed(&at)?, ["R", "s", "n", "q"]);
         Ok(())
     }
 
@@ -468,13 +505,15 @@ mod tests {
         let paper = Paper {
             sha256: Sha256Hex::of(bytes).as_str().to_owned(),
             media_format: "pdf".to_owned(),
+            appraisal: false,
         };
-        assert!(serve(&paper, b"%PDF-1.7 another", &prefix, &storage)
+        let another = b"%PDF-1.7 another";
+        assert!(serve(&paper.sha256, "pdf", another, &prefix, &storage)
             .await
             .is_err());
         let keys = paper.keys(&prefix)?;
         assert!(storage.read_object_sha256(&keys.served).await?.is_none());
-        serve(&paper, bytes, &prefix, &storage).await?;
+        serve(&paper.sha256, "pdf", bytes, &prefix, &storage).await?;
         assert!(storage.read_object_sha256(&keys.served).await?.is_some());
 
         let platform = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

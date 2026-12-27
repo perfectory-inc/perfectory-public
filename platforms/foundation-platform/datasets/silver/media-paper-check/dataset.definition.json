@@ -7,13 +7,14 @@
       "id": "silver-media-paper-check",
       "type": "silver_table",
       "title": "공매·경매 서류 검사",
-      "description": "감정평가서와 공고 첨부를 파일(sha256)마다 한 번 끝까지 읽은 결과(shown·withheld·unread)와 읽은 쪽 수, 스캔된 쪽 수, 규칙의 판을 쌓는다. 화면에 싣는 문서는 shown 인 파일의 주소만 적는다. 줄이 없는 파일은 아직 검사하지 않은 것이라 싣지 않는다.",
+      "description": "감정평가서와 공고 첨부를 파일(sha256)마다 한 번 끝까지 읽은 결과(shown·withheld·unread)와 읽은 쪽 수, 스캔된 쪽 수, 규칙의 판을 쌓는다. shown 이면 화면이 여는 파일(shown_sha256)을 함께 적는다: 서류 그 자체이고, 감정평가서는 내도 되는 쪽만 모은 새 파일이다. 화면에 싣는 문서는 그 파일의 주소만 적는다. 줄이 없는 파일은 아직 검사하지 않은 것이라 싣지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "catalog": "lakekeeper",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_paper_check_lane.rs",
         "platforms/intelligence-platform/jobs/document_text/document_text/paper_check.py",
+        "platforms/intelligence-platform/jobs/document_text/document_text/appraisal.py",
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ]
     }
@@ -102,7 +103,7 @@
       "id": "media_paper_check",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Which papers of the sales still open may be shown (publisher check-media-papers): each appraisal and notice attachment of Onbid's open rounds and each appraisal report of a court auction still to be held is read once to its end, a scanned page by Tesseract, and gets one appended row in silver.media_paper_check; the ones that may be shown are put where the edge serves from first. A row names the rules it was read by, so changed rules read them again; a stopped run goes on where it was.",
+      "description": "Which papers of the sales still open may be shown (publisher check-media-papers): each appraisal and notice attachment of Onbid's open rounds and each appraisal report of a court auction still to be held is read once to its end, a scanned page by Tesseract, and gets one appended row in silver.media_paper_check; the ones that may be shown are put where the edge serves from first, of an appraisal its pages that may be as a file of their own. A row names the rules it was read by, so changed rules read them again; a stopped run goes on where it was.",
       "pipeline_graph_edges": [
         "silver-onbid-real-estate-item-to-silver-media-paper-check",
         "silver-onbid-real-estate-item-photo-to-silver-media-paper-check",

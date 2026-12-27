@@ -63,7 +63,7 @@ pub const ANNOUNCEMENT_RESULT_SOURCE: lakehouse_domain::TableName =
 /// Their detail.
 pub const ANNOUNCEMENT_DETAIL_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_ONBID_ANNOUNCEMENT_DETAIL.table_name;
-/// The verdict on each paper: a document names the file of a [`SHOWN`] one only.
+/// The verdict on each paper: a document names the file it is shown as, and no other.
 pub const PAPER_CHECK_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_MEDIA_PAPER_CHECK.table_name;
 /// The parcel lineage a round on a retired PNU is carried by.
@@ -118,8 +118,6 @@ const STORED_FILE: [&str; 3] = ["sha256", "media_format", "size_bytes"];
 /// Those a paper that is not shown leaves out; its format stays, for a row without one never had a file.
 const NAMES_THE_FILE: [&str; 2] = ["sha256", "size_bytes"];
 
-/// The outcome of a paper whose file a document names; any other, or no verdict yet, leaves its name.
-const SHOWN: &str = "shown";
 /// The served key that says what an attached paper is, and the function that reads it from the provider's file name.
 const PAPER_KIND: &str = "paper_kind";
 const PAPER_KIND_FUNCTION: &str =
@@ -277,7 +275,7 @@ fn parsed_list(alias: &str, name: &str, keys: &[String]) -> String {
         .map(|key| {
             let value = format!("e.\"{}\"", provider_key(key));
             if NAMES_THE_FILE.contains(&key.as_str()) {
-                format!("'{key}': CASE WHEN list_contains({alias}.shown_papers, e.\"sha256\") THEN {value} END")
+                format!("'{key}': {alias}.shown_papers[e.\"sha256\"].{key}::VARCHAR")
             } else if key == PAPER_KIND {
                 format!("'{key}': onbid_paper_kind({value})")
             } else {
@@ -413,7 +411,8 @@ pub(crate) fn load_current(
     Ok(elapsed(at))
 }
 
-/// The papers whose file a document may name into the temporary table `shown_papers`.
+/// The papers a document may open into the temporary table `shown_papers`, each with the file it is `shown` as: its own,
+/// or of an appraisal the pages that may be.
 pub(crate) fn load_shown_papers(
     connection: &Connection,
     source: &Source<'_>,
@@ -426,9 +425,18 @@ pub(crate) fn load_shown_papers(
     )?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE shown_papers AS \
-           SELECT sha256 FROM paper_check_rows WHERE outcome = '{SHOWN}';"
+           SELECT sha256, {{'sha256': shown_sha256, 'size_bytes': shown_size_bytes}} AS shown \
+           FROM paper_check_rows WHERE shown_sha256 IS NOT NULL;"
     ))?;
     Ok(millis)
+}
+
+/// The statement that makes each paper of `rows` the file it is shown as.
+pub(crate) fn name_the_shown(rows: &str) -> String {
+    format!(
+        "UPDATE {rows} SET sha256 = shown.sha256, size_bytes = shown.size_bytes \
+         FROM shown_papers WHERE shown_papers.sha256 = {rows}.sha256;"
+    )
 }
 
 /// Leave the session's rows naming the shown papers only: a paper among the media, a PDF of any kind included, is
@@ -439,17 +447,19 @@ fn keep_shown_papers(connection: &Connection) -> anyhow::Result<()> {
     let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
     connection.execute_batch(&format!(
         "DELETE FROM photo_rows WHERE (media_format = 'pdf' OR media_kind IN ({})) \
-           AND sha256 NOT IN (SELECT sha256 FROM shown_papers);",
-        quoted_list(&kinds)
+           AND sha256 NOT IN (SELECT sha256 FROM shown_papers); {}",
+        quoted_list(&kinds),
+        name_the_shown("photo_rows")
     ))?;
     for (rows, text) in PAPER_LISTS {
         connection.execute_batch(&format!(
-            "ALTER TABLE {rows} ADD COLUMN shown_papers VARCHAR[]; \
+            "ALTER TABLE {rows} ADD COLUMN shown_papers \
+               MAP(VARCHAR, STRUCT(sha256 VARCHAR, size_bytes BIGINT)); \
              UPDATE {rows} SET shown_papers = named.papers FROM ( \
-               SELECT paper_row, list(sha256) AS papers FROM ( \
-                 SELECT rowid AS paper_row, \
+               SELECT paper_row, map_from_entries(list((sha256, shown))) AS papers FROM ( \
+                 SELECT DISTINCT rowid AS paper_row, \
                    unnest(from_json({list}, '[{{\"sha256\":\"VARCHAR\"}}]')).sha256 AS sha256 FROM {rows}) \
-               SEMI JOIN shown_papers USING (sha256) GROUP BY paper_row) named \
+               JOIN shown_papers USING (sha256) GROUP BY paper_row) named \
              WHERE {rows}.rowid = named.paper_row;",
             list = list_text(text)
         ))?;

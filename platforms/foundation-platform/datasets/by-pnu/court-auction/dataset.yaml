@@ -222,7 +222,8 @@ steps:
         table: silver.media_paper_check
         columns:
           - sha256
-          - outcome
+          - shown_sha256
+          - shown_size_bytes
       filings:
         table: silver.court_auction_case_filing
         columns:
