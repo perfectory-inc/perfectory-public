@@ -677,6 +677,27 @@ mod tests {
         assert_eq!(days(at(15 * 60 * 60)), 1);
     }
 
+    /// The deals' files hold a group by its place in that list.
+    #[test]
+    fn the_zonings_are_those_of_the_deals_files() -> anyhow::Result<()> {
+        #[derive(Debug, Deserialize, PartialEq)]
+        struct Zone {
+            zone: ZoneGroup,
+            words: Vec<String>,
+        }
+        let list: serde_json::Value =
+            serde_json::from_str(include_str!("../../../config/deal-zones.json"))?;
+        let here = ZoneGroup::WORDS.map(|(zone, words)| Zone {
+            zone,
+            words: words.iter().map(ToString::to_string).collect(),
+        });
+        assert_eq!(
+            serde_json::from_value::<Vec<Zone>>(list["zones"].clone())?,
+            here
+        );
+        Ok(())
+    }
+
     #[test]
     fn a_deal_is_priced_over_what_it_sold() -> anyhow::Result<()> {
         let cases: serde_json::Value =

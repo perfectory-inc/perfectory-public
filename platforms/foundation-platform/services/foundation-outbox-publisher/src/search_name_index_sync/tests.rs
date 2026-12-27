@@ -632,7 +632,8 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             "deals-by-year",
             "land: legal_dong_code VARCHAR, deal_date DATE, deal_amount_10k_krw BIGINT, land_area_m2 DOUBLE, \
              building_area_m2 DOUBLE, building_type VARCHAR, building_use VARCHAR, land_use VARCHAR, jimok VARCHAR, \
-             build_year INTEGER, floor VARCHAR, jibun_raw VARCHAR, share_dealing_type VARCHAR",
+             build_year INTEGER, floor VARCHAR, jibun_raw VARCHAR, share_dealing_type VARCHAR, zone INTEGER, \
+             price_basis VARCHAR, sold VARCHAR, price_10k_krw_per_m2 DOUBLE",
         ),
         (
             DEAL_YEARS,
@@ -640,7 +641,7 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             "deals-by-year",
             "mapped: kind VARCHAR, pnu VARCHAR, legal_dong_code VARCHAR, deal_date DATE, deal_amount_10k_krw BIGINT, \
              land_area_m2 DOUBLE, building_area_m2 DOUBLE, building_type VARCHAR, share_dealing_type VARCHAR, lat DOUBLE, lon DOUBLE, \
-             x INTEGER, y INTEGER",
+             x INTEGER, y INTEGER, price_basis VARCHAR, sold VARCHAR, price_10k_krw_per_m2 DOUBLE",
         ),
         (
             DEAL_YEARS,
@@ -649,7 +650,8 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             "placed: kind VARCHAR, deal_date DATE, deal_amount_10k_krw BIGINT, land_area_m2 DOUBLE, \
              building_area_m2 DOUBLE, building_type VARCHAR, building_use VARCHAR, land_use VARCHAR, jimok VARCHAR, \
              build_year INTEGER, floor VARCHAR, jibun_raw VARCHAR, share_dealing_type VARCHAR, legal_dong_code VARCHAR, \
-             candidates INTEGER, spots STRUCT(candidate BIGINT, lots BIGINT, lat DOUBLE, lon DOUBLE, official BOOLEAN)[]",
+             candidates INTEGER, spots STRUCT(candidate BIGINT, lots BIGINT, lat DOUBLE, lon DOUBLE, official BOOLEAN)[], zone INTEGER, price_basis VARCHAR, \
+             sold VARCHAR, price_10k_krw_per_m2 DOUBLE",
         ),
         (
             NEARBY_COPY,
