@@ -639,16 +639,21 @@ pub(super) const fn apart(writer: Reader<'_>) -> (Option<Uuid>, Option<&str>) {
 /// # Errors
 /// The store cannot be read.
 pub async fn may_show(reads: &mut PgConnection, row: &Row, listing_id: Uuid) -> sqlx::Result<bool> {
-    sqlx::query_scalar(
-        "SELECT $3 = 'holder' AND EXISTS (SELECT FROM member.conversation c JOIN listing.contactable l ON l.member_id = c.seeker_member_id \
-             WHERE c.conversation_id = $1 AND l.listing_id = $2 AND c.listing_id IS NOT NULL AND c.for_request_id IS NULL \
-               AND coalesce(l.holder_organization_id, l.holder_member_id) = coalesce(c.holder_organization_id, c.holder_member_id))",
+    if row.side != Side::Holder {
+        return Ok(false);
+    }
+    let sides: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT seeker_member_id, coalesce(holder_organization_id, holder_member_id) FROM member.conversation \
+         WHERE conversation_id = $1 AND listing_id IS NOT NULL AND for_request_id IS NULL",
     )
     .bind(row.conversation_id)
-    .bind(listing_id)
-    .bind(row.side)
-    .fetch_one(reads)
-    .await
+    .fetch_optional(&mut *reads)
+    .await?;
+    let Some((seeker, holder @ Some(_))) = sides else {
+        return Ok(false);
+    };
+    let contact = contact(reads, seeker, listing_id).await?;
+    Ok(contact.is_some_and(|of| of.holder_organization_id.or(of.holder_member_id) == holder))
 }
 
 /// Whether the message `number` of `conversation_id` may be answered: it says something still.
