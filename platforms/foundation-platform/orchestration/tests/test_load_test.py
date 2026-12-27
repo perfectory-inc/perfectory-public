@@ -9,6 +9,7 @@ scenarios, the SLOs and the budget are declared once, and the plan fits the owne
 - k6 is the version contract's image, copied into the code location image the load task runs.
 """
 
+import itertools
 import json
 import math
 import pathlib
@@ -192,8 +193,11 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         self.assertLessEqual(max(flow["members"], signed_in["members"]), made)
         # The terms, each member's sign-in and the first look at the stream.
         self.assertEqual(flow["setup_requests"], 1 + signed_in["setup_sign_in_requests"] * flow["members"] + 1)
-        # The stream and the two reads of a screen that connects.
-        self.assertEqual((flow["max_requests_per_iteration"], len(flow["member_reads"])), (3, 3))
+        # The stream and the four reads of a screen that hears for the first time.
+        self.assertEqual((flow["max_requests_per_iteration"], len(flow["member_reads"])), (5, 3))
+        news = (PLATFORM.parents[1] / "packages" / "ui" / "news.ts").read_text(encoding="utf-8")
+        self.assertIn(f"BACK_WITHIN_MS = {flow['back_within_seconds']}_000;", news)
+        self.assertIn(f"NEXT_AFTER_MS = {flow['next_after_seconds']}_000;", news)
         live = (PLATFORM / "services" / "foundation-member-api" / "src" / "live.rs").read_text(encoding="utf-8")
         by_one = int(re.search(r"OPEN_BY_ONE: usize = (\d+);", live)[1])
         self.assertIn(f"LASTS: Duration = Duration::from_secs({flow['stream_seconds']});", live)
@@ -204,6 +208,11 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
                 # A virtual user's member is its number's: the ones beside may take any numbers among the screens'.
                 users = max(stage["target"] for stage in scenario["stages"]) + scenario.get("beside", {}).get("maxVUs", 0)
                 self.assertLessEqual(math.ceil(users / flow["members"]), by_one, name)
+                if "cut_at" in scenario:
+                    # Cut off as a stage begins, which every screen is back within, and heard to its next stream's end.
+                    ends = list(itertools.accumulate(seconds(stage["duration"]) for stage in scenario["stages"]))
+                    self.assertIn(scenario["cut_at"], ends[:-2], name)
+                    self.assertGreaterEqual(ends[-1] - scenario["cut_at"], flow["back_within_seconds"] + flow["stream_seconds"], name)
                 if "beside" in scenario:
                     self.assertEqual(seconds(scenario["beside"]["duration"]), sum(seconds(stage["duration"]) for stage in scenario["stages"]), name)
         self.assertIn('if (siteToken && scenario.flow !== "gongzzang_stream")', SCRIPTS["services.js"])

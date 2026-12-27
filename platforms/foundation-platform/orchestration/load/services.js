@@ -68,6 +68,9 @@ const streamRefused = new Rate("stream_refused");
 const streamCut = new Rate("stream_cut");
 // From a screen's connecting to its reads answered.
 const caughtUp = new Trend("caught_up_ms");
+// From all screens' being cut off together to one's hearing again, and whether it then had to read everything.
+const back = new Trend("back_ms");
+const readAgain = new Rate("read_again");
 
 // The SLO and the abort, from the contract alone; per stage, each request kind's latency and failures and each step's
 // wall time, so the summary reads stage by stage (k6 sums a tag only for a sub-metric a threshold declares).
@@ -79,6 +82,8 @@ const thresholds = {
 if (scenario.flow === "gongzzang_stream") {
   const stop = { abortOnFail: true, delayAbortEval: flow.abort_after };
   thresholds.stream_refused = [Object.assign({ threshold: "rate<" + flow.refused_rate }, stop)];
+  thresholds.back_ms = ["max<" + (flow.back_within_seconds + flow.back_slack_seconds) * 1000];
+  thresholds.read_again = ["rate<" + flow.cut_rate];
   thresholds.stream_cut = ["rate<" + flow.cut_rate, Object.assign({ threshold: "rate<" + flow.abort_cut_rate }, stop)];
   thresholds["http_req_duration{kind:" + kind + "}"].push(Object.assign({ threshold: "p(95)<" + flow.abort_p95_ms }, stop));
 }
@@ -99,7 +104,7 @@ for (const [stage] of stageEnds.entries()) {
 }
 
 const shape = Object.assign({}, scenario, { exec: scenario.flow });
-for (const own of ["round", "instances", "flow", "budget_requests", "size", "beside", "egress"]) delete shape[own];
+for (const own of ["round", "instances", "flow", "budget_requests", "size", "beside", "cut_at", "egress"]) delete shape[own];
 const scenarios = { [SCENARIO]: shape };
 if (scenario.beside) scenarios.beside = Object.assign({ exec: "beside_the_talk" }, scenario.beside);
 
@@ -399,8 +404,8 @@ function asMember(data) {
   return Object.assign({ Accept: "application/json", Cookie: data.sessions[exec.vu.idInTest % data.sessions.length] }, siteHeaders);
 }
 
-function openStream(headers, timeout) {
-  return ["GET", gongzzang.site + flow.member_stream, null, {
+function openStream(headers, timeout, heardTo) {
+  return ["GET", gongzzang.site + flow.member_stream + (heardTo ? "?last_event_id=" + heardTo : ""), null, {
     headers: Object.assign({}, headers, { Accept: "text/event-stream" }),
     tags: { kind: "stream", name: "conversation stream" }, responseType: "text", redirects: 0, timeout, responseCallback: http.expectedStatuses(200),
   }];
@@ -410,23 +415,42 @@ function openStream(headers, timeout) {
 function hearsAtOnce(cookies) {
   const [method, url, body, params] = openStream(Object.assign({ Cookie: cookies }, siteHeaders), flow.first_look);
   const heard = http.request(method, url, body, Object.assign(params, { tags: { kind: "setup", name: "setup first news" }, responseCallback: null }));
-  if (!/^event: ?again$/m.test(heard.body || "") || !/^:/m.test(heard.body)) throw new Error("the stream's first news and sign of life did not come within " + flow.first_look + " (" + (heard.status || heard.error_code) + ")");
+  if (!/^event: ?again$/m.test(heard.body || "") || !/^event: ?still$/m.test(heard.body)) throw new Error("the stream's first news and sign of life did not come within " + flow.first_look + " (" + (heard.status || heard.error_code) + ")");
 }
 
-// One screen's connection: the stream, and what the screen reads each time it connects.
+// What one screen heard last, and when it was cut off with all the others.
+let heardTo = "";
+let cutOff = 0;
+
+// One screen's connection, as packages/ui/news.ts keeps it: the stream, and what the screen reads when it hears for the
+// first time. At the scenario's cut_at every stream open is given up at once, as when a server is replaced.
 export function gongzzang_stream(data) {
   begin();
   const headers = asMember(data);
   const talks = gongzzang.site + signedIn.member_talks;
-  const [heard, ...reads] = http.batch([
-    openStream(headers, flow.stream_timeout), request(talks, headers, "conversations"), request(talks + "/" + NO_TALK, headers, "conversation"),
-  ]);
-  caughtUp.add(Math.max(...reads.map(({ timings }) => timings.blocked + timings.connecting + timings.tls_handshaking + timings.duration)));
+  const started = Date.now();
+  const left = (scenario.cut_at || 0) * 1000 - (started - exec.scenario.startTime);
+  const cut = left > 0 && left < flow.whole_seconds * 1000;
+  const stream = openStream(headers, cut ? Math.ceil(left) + "ms" : flow.stream_timeout, heardTo);
+  // Given up, it has no status, which is no failure of the site's.
+  if (cut) stream[3].responseCallback = null;
+  const asked = heardTo ? [] : [
+    request(talks, headers, "conversations"), request(talks + "/" + NO_TALK, headers, "conversation"),
+    request(talks + "/" + NO_TALK + "/messages", headers, "conversation messages"), request(gongzzang.site + flow.member_unread, headers, "unread notifications"),
+  ];
+  const [heard, ...reads] = http.batch([stream, ...asked]);
+  const answered = (reads.length ? reads : [heard]).map(({ timings }) => timings.blocked + timings.connecting + timings.tls_handshaking + timings.sending + timings.waiting);
+  caughtUp.add(Math.max(...answered));
+  if (cutOff) back.add(started + answered[0] - cutOff);
+  const said = heard.body || "";
+  // Nobody is written to, so nothing was missed.
+  if (heardTo && said) readAgain.add(!/^event: ?still$/m.test(said.split("\n\n")[0]));
+  for (const [, number] of said.matchAll(/^id: ?(\d+)$/gm)) heardTo = number;
+  cutOff = cut ? Date.now() : 0;
   const refused = heard.status === 429;
-  streamRefused.add(refused);
-  if (!refused) streamCut.add(heard.status !== 200 || heard.timings.duration < flow.whole_seconds * 1000);
-  // A refused screen reads now and then instead (EventSource does not try again); an ended stream is opened again.
-  sleep(refused ? flow.stream_seconds : flow.again_after_seconds);
+  if (!cut) streamRefused.add(refused);
+  if (!cut && !refused) streamCut.add(heard.status !== 200 || heard.timings.duration < flow.whole_seconds * 1000);
+  sleep(/^event: ?over$/m.test(said) ? flow.next_after_seconds : Math.random() * flow.back_within_seconds);
 }
 
 export function beside_the_talk(data) {
