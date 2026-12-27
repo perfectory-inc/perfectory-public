@@ -13,9 +13,9 @@ AREA_AND_INDUSTRIES, AREA, NEITHER, WORDLESS = (
 
 ENVIRONMENT = {"MAX_COMPLEXES": "50"}
 RUNS = [
-    {"summary": {"owed": 52, "read": 50, "outcomes": {"no_table": 1, "read": 49}, "industry_pages": 49, "newer_unread": {"industry_page": 1, "land_use_area": 1}, "excerpts": 50},
+    {"summary": {"owed": 52, "read": 50, "outcomes": {"no_table": 1, "read": 49}, "zones": 0, "industry_pages": 49, "newer_unread": {"industry_page": 1, "land_use_area": 1, "management_zone_area": 0}, "excerpts": 50},
      "rows": {"gold.industrial_complex_document_fact": 50}},
-    {"summary": {"owed": 2, "read": 2, "outcomes": {"read": 2}, "industry_pages": 2, "newer_unread": {"industry_page": 0, "land_use_area": 0}, "excerpts": 2},
+    {"summary": {"owed": 2, "read": 2, "outcomes": {"read": 2}, "zones": 0, "industry_pages": 2, "newer_unread": {"industry_page": 0, "land_use_area": 0, "management_zone_area": 0}, "excerpts": 2},
      "rows": {"gold.industrial_complex_document_fact": 52}},
     {"summary": {"owed": 0, "read": 0}, "rows": {"gold.industrial_complex_document_fact": 52}},
 ]

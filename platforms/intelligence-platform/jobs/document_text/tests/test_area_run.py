@@ -71,25 +71,36 @@ class AreaRunTest(unittest.TestCase):
         self.assertEqual((line["before"][0]["outcome"], line["before"][0]["total_m2"]), ("newer_plan_other_area", 1100.0))
         self.assertEqual(line["before"][0]["replaced_m2"], [1000.0])
 
-    def test_the_zones_are_read_only_where_no_notice_has_a_plan_of_the_whole(self) -> None:
+    def test_the_zones_are_a_table_of_their_own_beside_the_plan(self) -> None:
         zones = [["구분", "면적"], ["합계", "1,000"], ["산업시설구역", "700"], ["공공시설구역", "300"]]
         line = self.said(None, PART, zones=[None, zones])
-        self.assertEqual((line["outcome"], line["plan"], line["sha256"]), ("read", "management_plan", "1"))
-        self.assertEqual([row["label"] for row in line["rows"]], ["산업시설구역", "공공시설구역"])
+        self.assertEqual((line["outcome"], line["zones"]["plan"], line["zones"]["sha256"]), ("unread", "management_plan", "1"))
+        self.assertEqual([row["label"] for row in line["zones"]["rows"]], ["산업시설구역", "공공시설구역"])
+        self.assertNotIn("outcome", line["zones"])
         line = self.said(None, TABLE, zones=[zones])
         self.assertEqual((line["plan"], line["sha256"]), ("land_use_plan", "1"))
-        self.assertEqual(self.said(None, MISPRINTED, zones=[zones])["outcome"], "unread")
+        self.assertEqual((line["zones"]["sha256"], line["zones"]["notice_sequence"], line["zones"]["excerpt"]["first_page"]), ("0", 9, 1))
+        line = self.said(None, MISPRINTED, zones=[zones])
+        self.assertEqual((line["outcome"], line["zones"]["sha256"]), ("unread", "0"))
+        self.assertNotIn("zones", self.said(TABLE, None, zones=[None, zones]))
+
+    def test_a_table_of_the_management_plan_never_stands_for_the_land_use_plan(self) -> None:
+        titled = "관리할 산업단지의 면적\n구분 면적\n합계 1,000\n산업시설용지 600"
+        line = self.said(TABLE, TABLE, texts=[titled])
+        self.assertEqual((line["sha256"], line["plan"]), ("1", "land_use_plan"))
+        self.assertEqual((line["zones"]["sha256"], line["zones"]["plan"]), ("0", "management_plan"))
 
     def test_zones_a_newer_notice_changed_are_not_read(self) -> None:
         old = [["구분", "면적"], ["합계", "1,000"], ["산업시설구역", "700"], ["공공시설구역", "300"]]
         new = [["구분", "면적"], ["합계", "1,100"], ["산업시설구역", "800"], ["공공시설구역", "300"]]
         misprinted = [*old[:3], ["공공시설구역", "30"]]
         for newer in (new, misprinted):
-            self.assertEqual(self.said(None, None, zones=[newer, old])["outcome"], "unread")
+            self.assertNotIn("zones", self.said(None, None, zones=[newer, old]))
 
     def test_a_table_is_of_the_plan_its_header_or_its_title_names(self) -> None:
         def plan(over: str, *title: str) -> str:
-            return self.said([["구분", over], *TABLE[1:]], texts=["\n".join([*title, f"구분 {over}", "합계 1,000", "산업시설용지 600"])])["plan"]
+            line = self.said([["구분", over], *TABLE[1:]], texts=["\n".join([*title, f"구분 {over}", "합계 1,000", "산업시설용지 600"])])
+            return line.get("zones", line)["plan"]
 
         self.assertEqual(plan("면적", "1. 토지이용계획", "2. 관리할 산업단지의 면적"), "management_plan")
         self.assertEqual(plan("면적", "용도별 구획면적", "토지이용계획(변경)"), "land_use_plan")
@@ -123,6 +134,9 @@ class AreaRunTest(unittest.TestCase):
         words = "고시문의 글자는 스무 자가 넘는다. 그림으로 된 쪽이 아니다."
         for lost in ("", area_run.TooSlow(), ValueError()):
             self.assertEqual(self.said(None, None, None, TABLE, texts=[words, lost, lost, INDUSTRIES])["industry_page"]["newer_unread"], [{"notice_sequence": n, "because": "unread"} for n in (7, 8)])
+        # Letters that come out as others are no words, and words that speak of the industries on no page found are not silent.
+        for said in ("\x04\x05\x06" * 40, "유치업종 코드를 새 분류로 변경하는 고시이다. 나머지는 그대로 둔다.", "입 주 업 종 현 황 은 아 래 와 같 다. 자세한 것은 군청에서 본다."):
+            self.assertEqual(self.said(None, None, texts=[said, INDUSTRIES])["industry_page"]["newer_unread"], [{"notice_sequence": 9, "because": "unread"}])
         # Of the page's own notice, of an older one, and of one another file of which was read.
         self.assertNotIn("newer_unread", self.said(None, None, None, notices=(9, 8, 8), texts=[words, "", INDUSTRIES])["industry_page"])
         self.assertNotIn("newer_unread", self.said(None, None, texts=[INDUSTRIES, ""])["industry_page"])

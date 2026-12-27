@@ -8,10 +8,11 @@ each with the address its bytes are fetched from. An output line is one complex:
 table and where it stands, `unread` with what its documents were, or `unreachable` when one of them
 did not download, which says nothing of the complex. Its `industry_page` is found before the table is
 searched, so neither takes the other with it; once the table is settled, older documents are opened until one
-prints it. The table and the industries each list in `newer_unread` the notices numbered after their own that they may have
-changed in (whether one is dated later is for who knows its date), and why it is not the one read: it gave no words (`unread`: a picture, or a file that failed), or its table
-is of another area (`other_area`, of the table alone). The pages of the table and
-of the industries are cut out into DIR, each a small PDF its `excerpt` names (`excerpt.py`). A complex already in the
+prints it. Each of these lists in `newer_unread` the notices numbered after its own that it may have
+changed in (whether one is dated later is for who knows its date), and why it is not the one read: it gave no words, a picture,
+letters that come out as others or a file that failed, or speaks of the industries where no page of them was found
+(`unread`), or its table is of another area (`other_area`, of a table alone). The pages of each
+are cut out into DIR, a small PDF its `excerpt` names (`excerpt.py`). A complex already in the
 output is not read again, so a stopped run goes on where it was.
 
 A notice that holds the complex's plan without giving it ends the search at that notice: its table
@@ -20,9 +21,9 @@ says the official area and does not add up, or a later one that does not add up 
 and the 기정 합계 beside its own: the official area there says the notice changes the very plan the official register still holds). What an older
 notice says is the plan it replaced.
 
-A complex none of whose notices prints a 토지이용계획 of the whole may have the 용도별 구역 of its 관리기본계획:
-the newest notice's that adds up to the official area is read then, by the same rules. `plan` says which of
-the two a table is.
+The 용도별 구역 of a 관리기본계획 count something else than the 용지 of a 토지이용계획, so they are a table of their own,
+`zones`, with its own notice: the first that adds up to the official area, by the same rules, of the documents opened
+before the 토지이용계획 was found. An older one's is not looked for. `plan` says which of the two a table is.
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ from pathlib import Path
 from .area_table import LAND_USE, ZONES, ZONES_TITLE, AreaTable, Grid, compact, page_grids, says_the_whole, standing_tables, upright, whole_complex
 from .excerpt import excerpt, of_industries, of_table
 from .extract import convert_to_pdf, pdf_page_texts, pdf_page_words, visible_chars
-from .industry_page import industry_page
+from .industry_page import industry_page, silent_of_industries
 
 DOCUMENT_SECONDS = 240
 # A page of a drawing holds tens of thousands of lines and no table worth their search.
@@ -57,6 +58,10 @@ NEWER_PLAN = ("newer_plan_unread", "newer_plan_other_area")
 SPEAKS_OF = {LAND_USE: re.compile(r"토지이용"), ZONES: re.compile(r"(?:산업|지원|공공)(?:시설|용지|시설용지)?구역|관리할.{0,12}면적|용도별구[역획]")}
 PLAN = {LAND_USE: "land_use_plan", ZONES: "management_plan"}
 TITLE = re.compile(r"토지이용계획(?:및용도별구[역획])?|" + ZONES_TITLE.pattern)
+# A page of a notice this long has one of these on it: of 2,610 notices 243 have them on none, whose letters come out as
+# others, and 2,339 on every page or all but a few of lots or coordinates (2026-12-27).
+FULL_PAGE = 100
+NOTICE_WORDS = re.compile(r"고시|산업|단지|계획|면적|시설|구역|사업")
 SECONDS: Counter = Counter()  # this process's, on the complex it is reading
 
 
@@ -94,8 +99,13 @@ def changes(table: AreaTable, official: float) -> bool:
     return any(abs(total - official) <= 1.0 for total in table.replaced)
 
 
-def mostly_pictures(texts: list[str]) -> bool:
-    return sum(visible_chars(text) < 20 for text in texts) * 2 > len(texts)
+def wordless(texts: list[str]) -> bool:
+    """Whether most pages gave no words: they are pictures, or their letters come out as others."""
+
+    def lost(text: str) -> bool:
+        return visible_chars(text) < 20 or (visible_chars(text) >= FULL_PAGE and NOTICE_WORDS.search(compact(text)) is None)
+
+    return sum(map(lost, texts)) * 2 > len(texts)
 
 
 def plan_of(texts: list[str], table: AreaTable, rows: re.Pattern[str]) -> str:
@@ -137,7 +147,7 @@ def read_table(pdf: Path, texts: list[str], official: float, rows: re.Pattern[st
         return {"outcome": "newer_plan_unread"}
     if found:
         return {"outcome": "other_area", "totals": sorted({table.total for _, table in found})}
-    return {"outcome": "scan" if mostly_pictures(texts) else "no_table"}
+    return {"outcome": "scan" if wordless(texts) else "no_table"}
 
 
 def with_excerpt(found: dict, pdf: Path, texts: list[str], excerpts: Path) -> dict:
@@ -194,6 +204,7 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
     industries: dict | None = None
     settled: dict | None = None  # what is said of the area; the documents after it are opened for the industries alone
     worded: dict[int, bool] = {}  # by notice, whether any of its documents gave its words
+    speaking: set[int] = set()  # the notices whose words say something of the industries
 
     signal.signal(signal.SIGALRM, _expired)
     replaced_by = None
@@ -214,15 +225,21 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
                 signal.alarm(DOCUMENT_SECONDS)
                 pdf = source if attachment["media_format"] == "pdf" else convert_to_pdf(source, Path(scratch), DOCUMENT_SECONDS // 2)
                 texts = pdf_page_words(pdf)
-                worded[note["notice_sequence"]] |= not mostly_pictures(texts)
+                if not wordless(texts):
+                    worded[note["notice_sequence"]] = True
+                    if not silent_of_industries(texts):
+                        speaking.add(note["notice_sequence"])
                 if industries is None and (page := industry_page(texts)):
                     industries = {**note, "page_number": page, "excerpt": excerpt(pdf, texts, page, of_industries(texts, page), excerpts)}
                 if settled is None:
                     found = read_table(pdf, texts, plan["official_area_m2"])
-                    if zones is None and found["outcome"] not in ("read", *NEWER_PLAN):
+                    of_zones = {"outcome": "no_table"}
+                    if found.get("plan") == PLAN[ZONES] and found["outcome"] == "read":  # its 구역 are named as 용지
+                        found, of_zones = of_zones, found
+                    elif zones is None and found["outcome"] not in ("read", *NEWER_PLAN):
                         of_zones = read_table(pdf, texts, plan["official_area_m2"], ZONES)
-                        if of_zones["outcome"] in ("read", *NEWER_PLAN):
-                            zones = {**note, **with_excerpt(of_zones, pdf, texts, excerpts)}
+                    if zones is None and of_zones["outcome"] in ("read", *NEWER_PLAN):
+                        zones = {**note, **with_excerpt(of_zones, pdf, texts, excerpts)}
                     found = with_excerpt(found, pdf, texts, excerpts)
             except TooSlow:
                 found = {"outcome": "too_slow"}
@@ -241,9 +258,12 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
         if found["outcome"] in NEWER_PLAN:
             replaced_by = attachment["notice_sequence"]
     if settled is None:
-        settled = {**line, **(zones if replaced_by is None and zones and zones["outcome"] == "read" else {}), "before": seen}
+        settled = {**line, "before": seen}
     if industries:
-        industries |= newer_unread(industries["notice_sequence"], worded, [])
+        told = {notice: words and notice not in speaking for notice, words in worded.items()}
+        industries |= newer_unread(industries["notice_sequence"], told, [])
+    if zones and zones.pop("outcome") == "read":
+        settled["zones"] = zones | newer_unread(zones["notice_sequence"], worded, seen)
     if (told := settled.get("notice_sequence", replaced_by)) is not None:
         settled |= newer_unread(told, worded, seen)
     return {**settled, "industry_page": industries}

@@ -57,9 +57,11 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
   }
   const stage = developmentStageLabel(tValues, of.development_stage);
   const lotSales = lotSalesStatusLabel(tValues, of.lot_sales_status);
-  const plan = of.document_facts?.kinds.land_use;
-  const planTab = plan && isZones(plan) ? "zones" : "plan";
-  const industries = of.document_facts?.kinds.industries;
+  const { land_use, management_zones, industries } = of.document_facts?.kinds ?? {};
+  // 세는 것이 다른 두 표라 저마다 제 고시와 날짜를 달아요. 더하거나 한 표로 섞지 않아요.
+  const areas = [land_use, management_zones].flatMap((area) =>
+    area ? [[isZones(area) ? "zones" : "plan", area] as const] : [],
+  );
   const words = wordsOf(of).filter(([, said]) => said !== undefined);
   const invited = stated(of.invited_industries_raw);
   const ids = [id, ...(of.part_complex_ids ?? [])];
@@ -67,7 +69,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
     "listings" as const,
     "about" as const,
     "trades" as const,
-    plan && ("plan" as const),
+    ...areas.map(([tab]) => tab),
     !!(invited || industries) && ("industries" as const),
   ].filter((tab) => typeof tab === "string");
   return (
@@ -106,7 +108,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
       </PanelSection>
       <SectionTabs
         label={t("title")}
-        items={tabs.map((tab) => ({ id: tab, label: t(`tab.${tab === "plan" ? planTab : tab}`) }))}
+        items={tabs.map((tab) => ({ id: tab, label: t(`tab.${tab}`) }))}
       />
       <ComplexListings ids={ids} />
       <PanelSection id="about" title={t("tab.about")}>
@@ -125,11 +127,11 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
         </Stack>
       </PanelSection>
       <Trades ids={ids} />
-      {plan && (
-        <PanelSection id="plan" title={t(`tab.${planTab}`)} side={<FromNotice of={plan} />}>
-          <Plan of={plan} />
+      {areas.map(([tab, area]) => (
+        <PanelSection key={tab} id={tab} title={t(`tab.${tab}`)} side={<FromNotice of={area} />}>
+          <Plan of={area} />
         </PanelSection>
-      )}
+      ))}
       <Industries read={industries} invited={invited} />
     </Panel>
   );

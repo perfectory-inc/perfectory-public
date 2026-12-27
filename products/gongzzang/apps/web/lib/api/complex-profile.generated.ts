@@ -66,6 +66,39 @@ export const IndustrialComplexGoldProfileSchema = z.object({
           last_page: z.number().int(),
         }).nullish(),
       }).nullish(),
+      management_zones: z.object({
+        notice: z.object({
+          notice_number: z.string().nullish(),
+          notice_title: z.string().nullish(),
+          notice_date: z.string().nullish(),
+          url: z.string().nullish(),
+        }),
+        newer_unread_notice: z.object({
+          notice_number: z.string().nullish(),
+          notice_title: z.string().nullish(),
+          notice_date: z.string().nullish(),
+          url: z.string().nullish(),
+          because: z.string(),
+        }).nullish(),
+        standing: z.string(),
+        plan: z.string().nullish(),
+        total_m2: z.number().nullish(),
+        register: z.object({
+          area_m2: z.number(),
+          as_of: z.string(),
+        }).nullish(),
+        rows: z.array(z.object({
+          label: z.string(),
+          parent: z.string().nullish(),
+          area_m2: z.number(),
+          ratio_pct: z.number().nullish(),
+        })),
+        excerpt: z.object({
+          sha256: z.string().regex(/^[0-9a-f]{64}$/),
+          first_page: z.number().int(),
+          last_page: z.number().int(),
+        }).nullish(),
+      }).nullish(),
       industries: z.object({
         notice: z.object({
           notice_number: z.string().nullish(),

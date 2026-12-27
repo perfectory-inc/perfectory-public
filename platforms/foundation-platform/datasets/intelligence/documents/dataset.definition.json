@@ -55,7 +55,7 @@
       "id": "gold-industrial-complex-document-fact",
       "type": "gold_table",
       "title": "산업단지 고시에서 읽은 사실(패널용)",
-      "description": "단지마다 가장 새 고시부터 열어 처음으로 스스로 맞는 용지별 면적표(행의 합이 합계와 같다) 하나와 그 고시·쪽을 적는다. 토지이용계획의 표가 어느 고시에도 없는 단지만 관리기본계획의 용도별 구역 표를 같은 방법으로 읽고, 어느 계획의 표인지 plan 에 적는다. 표를 못 찾은 단지는 고시만 적고 \"못 읽음\"이다. 그때 연 문서 가운데 유치업종을 적은 가장 새것의 쪽도 그 고시와 함께 적는다. 두 쪽은 고시에서 떼어 작은 PDF 로 담고, 화면은 그것만 연다. 규칙의 정확도를 손으로 재기 전인 종류는 kinds 가 아니라 unmeasured 에 적어 화면에 나가지 않는다. 새 고시가 오거나 공식 면적이나 읽는 규칙이 바뀐 단지만 다시 읽어 한 줄 쌓고, 단지마다 가장 새 줄이 현재다. 공식 장부와의 관계는 내보낼 때마다 다시 정한다.",
+      "description": "단지마다 가장 새 고시부터 열어 처음으로 스스로 맞는 용지별 면적표(행의 합이 합계와 같다) 하나와 그 고시·쪽을 적는다. 관리기본계획의 관리 구역별 면적은 세는 것이 다르므로 따로 한 표로 적는다: 용지별 면적을 찾을 때까지 연 고시 가운데 같은 방법으로 맞는 가장 새것이고, 제 고시와 날짜를 가진다. 어느 쪽도 다른 쪽을 대신하지 않고, 두 표를 더하지 않으며, 값이 다르면 둘 다 고시에 적힌 그대로 둔다. 표를 못 찾은 단지는 고시만 적고 \"못 읽음\"이다. 그때 연 문서 가운데 유치업종을 적은 가장 새것의 쪽도 그 고시와 함께 적는다. 그보다 새 고시는 업종 이야기가 없거나 그대로라고 확인된 때만 조용하고, 아니면 그 고시를 함께 적는다. 이 쪽들은 고시에서 떼어 작은 PDF 로 담고, 화면은 그것만 연다. 규칙의 정확도를 손으로 재기 전인 종류는 kinds 가 아니라 unmeasured 에 적어 화면에 나가지 않는다. 새 고시가 오거나 공식 면적이나 읽는 규칙이 바뀐 단지만 다시 읽어 한 줄 쌓고, 단지마다 가장 새 줄이 현재다. 공식 장부와의 관계는 내보낼 때마다 다시 정한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -148,7 +148,7 @@
       "id": "complex_document_facts",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The 용지별 면적 of each industrial complex as its notices print it, and the pages of it and of the 유치업종 cut out of the same documents (publisher run-complex-document-facts): the complexes whose newest notice, official area or reading rules are not those of their row in gold.industrial_complex_document_fact are read newest notice first, a batch at a time, and each gets one appended row, its table or the notice that could not be read. The first run reads every complex (about 27 core-hours, measured 2026-12-23); a stopped run goes on where it was.",
+      "description": "The 용지별 면적 (토지이용계획) and the 관리 구역별 면적 (관리기본계획) of each industrial complex as its notices print them, two tables that count different things and never stand for each other, and the pages of them and of the 유치업종 cut out of the same documents (publisher run-complex-document-facts): the complexes whose newest notice, official area or reading rules are not those of their row in gold.industrial_complex_document_fact are read newest notice first, a batch at a time, and each gets one appended row, its tables or the notice that could not be read. The first run reads every complex (about 27 core-hours, measured 2026-12-23); a stopped run goes on where it was.",
       "pipeline_graph_edges": [
         "silver-industrial-complex-notice-attachment-to-gold-industrial-complex-document-fact",
         "silver-industrial-complex-notice-detail-to-gold-industrial-complex-document-fact",
