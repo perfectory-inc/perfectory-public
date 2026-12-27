@@ -23,14 +23,14 @@
     "@perfectory/web-session": "workspace:*",
     "@tanstack/react-query": "^5.102.8",
     "es-toolkit": "^1.52.0",
-    "next": "16.4.6",
+    "next": "16.5.3",
     "pg": "^8.23.1",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.12",
+    "@biomejs/biome": "2.6.12",
     "@react-aria/optimize-locales-plugin": "2.1.1",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
@@ -42,6 +42,6 @@
     "knip": "^6.57.0",
     "openapi-typescript": "^7.13.0",
     "typescript": "5.9.3",
-    "vitest": "5.0.5"
+    "vitest": "5.1.2"
   }
 }

@@ -24,13 +24,13 @@
     "node": "24.24.0",
     "pnpm": "12.21.0",
     "packageManager": "pnpm@12.21.0",
-    "next": "16.4.6",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "5.9.3",
     "vite": "8.4.4",
-    "vitest": "5.0.5",
-    "@biomejs/biome": "2.5.12"
+    "vitest": "5.1.2",
+    "@biomejs/biome": "2.6.12"
   },
   "container_images": {
     "cloudflare/cloudflared:2026.12.2": "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
