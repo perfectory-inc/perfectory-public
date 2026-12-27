@@ -51,7 +51,8 @@ artifact, where a worker reads them with gh.
   does not name is launched as a whole run for the January launch check (checks.acceptance: its 시도 alone, at its cost)
   once the acceptance names the owner's approval. `refetch` true downloads again the files the lane's ledger holds
   (refetch.py), for a lane whose command reads that switch alone. `count_only` true asks a board's list alone, for a
-  collector of posts: the run says how many it would read, reads none, and does not spend the day. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
+  collector of posts: the run says how many it would read, reads none, and does not spend the day. An entry's `tables`
+  are the tables of the lane its run builds, and no other of them. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
   bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again (by_pnu_rollback.py:
   `to`, and `dry_run`, true by default). `job` prefixes, of any tile
@@ -969,7 +970,10 @@ def launch_run(args, context):
                                                           "partition": args["release"]}, url).get("addDynamicPartition") or {}
         if added.get("__typename") not in ("AddDynamicPartitionSuccess", "DuplicateDynamicPartitionError"):
             raise Unfinished(f"Dagster did not add {args['release']}: {added.get('__typename')} {added.get('message')}")
-    params = {"selector": {**repository, "jobName": job},
+    selector = {**repository, "jobName": job}
+    if "tables" in entry:  # some of a family lane's tables, which its command runs alone (lanes.selected_tables_environment)
+        selector["assetSelection"] = [{"path": ["iceberg", *table.split(".", 1)]} for table in entry["tables"]]
+    params = {"selector": selector,
               "runConfigData": config,
               "executionMetadata": {"tags": [{"key": key, "value": value} for key, value in sorted(tags.items())]}}
     launched = graphql(context, LAUNCH_MUTATION, {"params": params}, url).get("launchRun") or {}

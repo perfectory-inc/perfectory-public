@@ -1250,6 +1250,15 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             code, _, _ = self.launch({"lane": "complex_document_facts", "reason": "the next 360"}, today=today, jobs=[job])
             self.assertEqual(code == 0, launched, before)
 
+    def test_an_entry_of_some_tables_asks_dagster_for_those_tables_alone(self):
+        for lane, chosen in (("silver_refresh_hub_lane_family", [
+                {"path": ["iceberg", "silver", "building_register_closed_main"]},
+                {"path": ["iceberg", "silver", "building_register_sewage_facility"]}]), ("legal_dong_code_current", None)):
+            code, _, sent = self.launch({"lane": lane, "reason": "the new tables"}, jobs=[f"{lane}_job"])
+            self.assertEqual(code, 0, lane)
+            selector = sent[-1]["variables"]["params"]["selector"]
+            self.assertEqual((selector["jobName"], selector.get("assetSelection")), (f"{lane}_job", chosen))
+
     def test_an_entry_s_job_launches_that_job_of_the_lane(self):
         platform = json.loads(json.dumps(CONTRACT))
         platform["checks"]["launch"]["lanes"]["legal_dong_code_current"]["jobs"] = ["address", "manifest"]
@@ -1288,7 +1297,12 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 self.assertEqual(CONTRACT["collect"]["lanes"][lane]["command"], "run-gold-versions", lane)
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
-                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs", "per_day"}, lane)
+                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs", "per_day", "tables"}, lane)
+                if "tables" in entry:  # only a lane whose command reads the selection runs some of its tables
+                    self.assertTrue(CONTRACT["collect"]["lanes"][lane]["selects_tables"], lane)
+                    self.assertLessEqual(set(entry["tables"]), set(prod_check.collect_lane.judged_tables(
+                        lane, prod_check.collect_lane.contract()["collect"]["lanes"][lane])), lane)
+                    self.assertTrue(entry["tables"], lane)
                 # Other jobs of the lane: a tile lane's address and the one manifest (tile_lane.py, tile_manifest.py), a
                 # versions build's rehearsal (rehearsal_lane.py), alone or beside its own job.
                 if "jobs" in entry:
