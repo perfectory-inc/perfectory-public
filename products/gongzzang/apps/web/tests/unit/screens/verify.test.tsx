@@ -64,6 +64,8 @@ let memberships: unknown[] = [];
 let claims: unknown[] = [];
 let answer: (body: unknown) => Response = () => Response.json(claimed("checking"));
 let uploads = 0;
+/** 서류를 이 상태로 거절해요. */
+let refuse: number | undefined;
 let sent: ReturnType<typeof answerPlatform>;
 
 beforeEach(() => {
@@ -72,11 +74,13 @@ beforeEach(() => {
   memberships = [];
   claims = [];
   uploads = 0;
+  refuse = undefined;
   sent = answerPlatform((call, body) => {
     if (call === "GET /me/memberships") return Response.json(memberships);
     if (call === "GET /me/claims") return Response.json(claims);
     if (call === "GET /me/documents/d") return Response.json(READ);
     if (call.startsWith("POST /me/documents")) {
+      if (refuse) return Response.json({ code: "body-too-large" }, { status: refuse });
       uploads += 1;
       return Response.json({ ...READ, document_id: `paper-${uploads}` }, { status: 201 });
     }
@@ -372,4 +376,22 @@ it("열리지 않는 등록증은 올리지 않고 바로 말하고, 다시 고�
   expect(uploads).toBe(0);
   choose(new File(["photo"], "등록증.jpg", { type: "image/jpeg" }));
   await waitFor(() => expect(uploads).toBe(1));
+});
+
+it("거절된 서류는 그 칸이 말해요: 인증하지 못했다는 말이 아니에요", async () => {
+  await toPerson();
+  await pick(T.who.agent);
+  const inputs = document.querySelectorAll('input[type="file"]');
+  refuse = 413;
+  for (const [at, name] of ["power.pdf", "seal.pdf"].entries()) {
+    fireEvent.change(inputs[at] as Element, { target: { files: [new File(["%PDF-1.7"], name)] } });
+    await screen.findByText(name);
+  }
+  fireEvent.click(screen.getByRole("checkbox"));
+  press(T.who.submit);
+  expect((await screen.findByRole("alert")).textContent).toBe(words.organization.refused.too_large);
+  expect(screen.queryByText("power.pdf")).toBeNull();
+  expect(screen.getByText("seal.pdf")).toBeTruthy();
+  expect(screen.queryByText(T.failed)).toBeNull();
+  expect(sent("POST /me/claims")).toEqual([]);
 });

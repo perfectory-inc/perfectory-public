@@ -940,7 +940,7 @@ test("FileUpload 는 틀린 파일이면 할 일을 누르기 전에 말하고, 
   rerender(field("이 파일은 열 수 없어요."));
   expect(screen.getByRole("alert").textContent).toBe("이 파일은 열 수 없어요.");
   expect(screen.queryByText("등기부.jpg")).toBeNull();
-  expect(screen.getByRole("button", { name: /등기부.*고르기/ })).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /등기부.*고르기/ }));
   await userEvent.click(screen.getByRole("button", { name: "다음" }));
   expect(send).not.toHaveBeenCalled();
   rerender(field());

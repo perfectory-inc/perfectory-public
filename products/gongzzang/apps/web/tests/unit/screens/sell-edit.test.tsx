@@ -197,6 +197,35 @@ describe("소유 확인 서류", () => {
     await waitFor(() => expect(calls).toEqual([UPLOAD, SUBMIT]));
   });
 
+  it("서류 하나가 거절되면 그 칸이 말하고, 그것만 다시 골라 보내요", async () => {
+    // 암호를 묻는 PDF 는 보낸 뒤에야 알아요.
+    upload = (tried) =>
+      tried === 2
+        ? Response.json({ status: 422, code: "unreadable" }, { status: 422 })
+        : Response.json({ document_id: "d" }, { status: 201 });
+    show(<Papers held={held()} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(T.papers.others) }));
+    await pick("deed.pdf", "power.pdf", "seal.pdf");
+    fireEvent.click(screen.getAllByRole("checkbox").at(-1) as Element);
+    press(T.papers.submit);
+    // 말하는 곳은 그 칸 하나예요. 올린 표시도 그 칸만 거둬요.
+    expect((await screen.findByRole("alert")).textContent).toBe(UNREADABLE);
+    const field = screen.getByRole("button", { name: new RegExp(T.papers.power_of_attorney.name) });
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+    expect(screen.queryByText("power.pdf")).toBeNull();
+    expect(screen.getByText("deed.pdf")).toBeTruthy();
+    expect(screen.getByText("seal.pdf")).toBeTruthy();
+    // 같은 파일을 그대로 다시 보내지는 않아요.
+    press(T.papers.submit);
+    expect(calls).toEqual([UPLOAD, UPLOAD]);
+    choose(file("power-2.pdf"), 1);
+    expect(await screen.findByText("power-2.pdf")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    press(T.papers.submit);
+    await waitFor(() => expect(calls).toEqual([UPLOAD, UPLOAD, UPLOAD, UPLOAD, SUBMIT]));
+  });
+
   it("서류를 못 보내면 인증이 아니라 서류를 못 보냈다고 말해요", async () => {
     upload = () => Response.json({ status: 503, code: "unavailable" }, { status: 503 });
     show(<Papers held={held()} />);
