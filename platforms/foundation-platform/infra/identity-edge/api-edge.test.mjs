@@ -261,6 +261,7 @@ test("behind the front door the allowance is the visitor's, named by CloudFront 
     VISITOR_RATE_LIMIT: { limit: async ({ key }) => (keys.push(key), { success: true }) },
     VIEWER_ADDRESS_HEADER: "CloudFront-Viewer-Address",
     VIEWER_ADDRESS_ASN: "16509",
+    VIEWER_IPV6_PREFIX_BITS: "64",
   };
   const ask = async (asn, viewer) => {
     const request = new Request("https://api-origin.example.test/v1/listings", {
@@ -271,9 +272,11 @@ test("behind the front door the allowance is the visitor's, named by CloudFront 
   };
   await ask(16509, "192.0.2.7:51234");
   await ask(16509, "2001:db8::5:443");
+  await ask(16509, "2001:0DB8:0000:0000:a1b2:0:0:7:443");
+  await ask(16509, "2001:db8:0:1::5:443");
   await ask(16509, "not an address:1");
   await ask(64500, "192.0.2.7:51234");
-  assert.deepEqual(keys, ["192.0.2.7", "2001:db8::5", "198.51.100.9", "198.51.100.9"]);
+  assert.deepEqual(keys, ["192.0.2.7", "2001:db8:0:0::/64", "2001:db8:0:0::/64", "2001:db8:0:1::/64", "198.51.100.9", "198.51.100.9"]);
 });
 
 // The key ledger (config/api-keys.contract.json): synthetic keys only.

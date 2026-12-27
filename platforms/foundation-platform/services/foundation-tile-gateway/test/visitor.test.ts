@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { visitorLimits } from "@perfectory/edge-worker/limits";
-import { tooManyRequests, visitorAddress, visitorKey, visitorSpent } from "@perfectory/edge-worker/visitor";
+import { tooManyRequests, visitorSpent } from "@perfectory/edge-worker/visitor";
+import { visitorAddress, visitorKey } from "@perfectory/edge-worker/visitor-address";
 
 // Each visitor's allowance at the tile and by-PNU Workers (contract visitor_rate_limit, W139b). Addresses are
 // documentation ranges (RFC 5737, RFC 3849).
@@ -22,25 +23,25 @@ function limiter(success: boolean) {
 describe("the visitor a request stands for", () => {
   it("is the front door's viewer only when the request came from Amazon's network", () => {
     const viewer = { [policy.viewer_address_header]: "192.0.2.7:51234", "CF-Connecting-IP": "198.51.100.9" };
-    expect(visitorAddress(request(viewer, AMAZON))).toBe("192.0.2.7");
-    expect(visitorAddress(request(viewer, 64496))).toBe("198.51.100.9");
-    expect(visitorAddress(request(viewer))).toBe("198.51.100.9");
-    expect(visitorAddress(request({ [policy.viewer_address_header]: "2001:db8:1:2::5:443", "CF-Connecting-IP": "198.51.100.9" }, AMAZON)))
+    expect(visitorAddress(request(viewer, AMAZON), policy)).toBe("192.0.2.7");
+    expect(visitorAddress(request(viewer, 64496), policy)).toBe("198.51.100.9");
+    expect(visitorAddress(request(viewer), policy)).toBe("198.51.100.9");
+    expect(visitorAddress(request({ [policy.viewer_address_header]: "2001:db8:1:2::5:443", "CF-Connecting-IP": "198.51.100.9" }, AMAZON), policy))
       .toBe("2001:db8:1:2::5");
   });
 
   it("falls back to the connecting address when the viewer header is not an address", () => {
     for (const forged of ["not-an-ip:1", "999.1.1.1:2", ":3", "192.0.2.7"]) {
-      expect(visitorAddress(request({ [policy.viewer_address_header]: forged, "CF-Connecting-IP": "198.51.100.9" }, AMAZON)))
+      expect(visitorAddress(request({ [policy.viewer_address_header]: forged, "CF-Connecting-IP": "198.51.100.9" }, AMAZON), policy))
         .toBe("198.51.100.9");
     }
   });
 
   it("counts IPv4 by the address and IPv6 by its subscriber prefix", () => {
-    expect(visitorKey("192.0.2.7")).toBe("192.0.2.7");
-    expect(visitorKey("2001:db8:1:2:aaaa::5")).toBe("2001:db8:1:2::/64");
-    expect(visitorKey("2001:0db8:0001:0002:ffff:1:2:3")).toBe("2001:db8:1:2::/64");
-    expect(visitorKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(visitorKey("192.0.2.7", policy)).toBe("192.0.2.7");
+    expect(visitorKey("2001:db8:1:2:aaaa::5", policy)).toBe("2001:db8:1:2::/64");
+    expect(visitorKey("2001:0db8:0001:0002:ffff:1:2:3", policy)).toBe("2001:db8:1:2::/64");
+    expect(visitorKey("2001:db8::1", policy)).toBe("2001:db8:0:0::/64");
   });
 });
 
