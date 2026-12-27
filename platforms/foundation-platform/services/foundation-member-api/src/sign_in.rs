@@ -28,6 +28,7 @@ use service_shell::{Json, Problem};
 use utoipa::ToSchema;
 
 use crate::{
+    consent,
     zitadel::{new_number, numbered_user},
     Answer, AppState,
 };
@@ -142,6 +143,8 @@ pub enum Turned {
     Locked,
     /// The name rests for up to a minute after [`WRONG_A_MINUTE`] wrong passwords, whether a user has it or not.
     Resting,
+    /// No one's external login yet, and no new member is taken before the sign-up is open.
+    NotOpen,
 }
 
 /// The longest password a member may have (Zitadel's own limit).
@@ -394,7 +397,8 @@ impl SignIn {
     }
 
     /// Finishes an external login: the provider's account signs in as its user, or as a new number
-    /// when it has none yet (joined to an existing member later by identity verification, `link`).
+    /// when it has none yet (joined to an existing member later by identity verification, `link`) and `joins`: whether the
+    /// sign-up is open.
     ///
     /// # Errors
     /// Zitadel could not be asked.
@@ -403,6 +407,7 @@ impl SignIn {
         request: &str,
         intent: &str,
         token: &str,
+        joins: bool,
     ) -> anyhow::Result<Result<String, Turned>> {
         match self.ours(request).await? {
             None => return Ok(Err(Turned::Gone)),
@@ -420,6 +425,8 @@ impl SignIn {
                 return Ok(Err(Turned::Refused));
             }
             user
+        } else if !joins {
+            return Ok(Err(Turned::NotOpen));
         } else {
             let id = new_number();
             let mut new_user = numbered_user(&id, &self.organization);
@@ -920,7 +927,7 @@ pub(crate) async fn start(
     Ok(Json(SignInStarted { auth_url }))
 }
 
-/// 외부 로그인 끝: 연결된 회원으로, 없으면 번호만 가진 새 회원 로그인을 만들어 로그인한다. 제공자가 준 이름과 이메일은 쓰지 않는다.
+/// 외부 로그인 끝: 연결된 회원으로, 없으면(가입이 열린 뒤에만) 번호만 가진 새 회원 로그인을 만들어 로그인한다. 제공자가 준 이름과 이메일은 쓰지 않는다.
 #[utoipa::path(
     post,
     path = "/v1/sign-in/idp/finish",
@@ -931,14 +938,21 @@ pub(crate) async fn start(
         (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). code left: 탈퇴한 회원이다(로그인이 맞을 때만 말한다)."),
         (status = 404, description = "code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
         (status = 422, description = "code wrong: 외부 로그인을 확인하지 못했다."),
+        (status = 503, description = "code not_open: 이 계정의 회원이 없고, 가입의 약관이 게시되고 본인인증이 이어지기 전이라 아직 만들지 않는다."),
     )
 )]
 pub(crate) async fn finish(
     State(state): State<AppState>,
     Json(body): Json<SignInFinish>,
 ) -> Answer<Json<SignInFinished>> {
+    let joins = consent::sign_up_open(&state).await?;
     let signed_in = ready(&state)?
-        .finish_idp(&body.auth_request, &body.intent_id, &body.intent_token)
+        .finish_idp(
+            &body.auth_request,
+            &body.intent_id,
+            &body.intent_token,
+            joins,
+        )
         .await;
     let callback_url = answered(signed_in)?;
     Ok(Json(SignInFinished { callback_url }))

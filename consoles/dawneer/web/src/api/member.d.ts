@@ -1040,7 +1040,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 외부 로그인 끝: 연결된 회원으로, 없으면 번호만 가진 새 회원 로그인을 만들어 로그인한다. 제공자가 준 이름과 이메일은 쓰지 않는다. */
+        /** 외부 로그인 끝: 연결된 회원으로, 없으면(가입이 열린 뒤에만) 번호만 가진 새 회원 로그인을 만들어 로그인한다. 제공자가 준 이름과 이메일은 쓰지 않는다. */
         post: operations["finishSignInWithIdp"];
         delete?: never;
         options?: never;
@@ -8534,6 +8534,13 @@ export interface operations {
             };
             /** @description code wrong: 외부 로그인을 확인하지 못했다. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code not_open: 이 계정의 회원이 없고, 가입의 약관이 게시되고 본인인증이 이어지기 전이라 아직 만들지 않는다. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
