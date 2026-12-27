@@ -277,25 +277,29 @@ fn industries(
     Ok(with_newer_unread(industries, page, notices))
 }
 
-/// `kind` with the newer notice the reader's `said` names beside it.
+/// `kind` with the newest of the notices the reader's `said` lists after its own. The reader goes by their
+/// numbers, which are the source's own order: one numbered later may be dated no later, and is not newer.
 fn with_newer_unread(
     mut kind: JsonValue,
     said: &JsonValue,
     notices: &HashMap<i64, Row>,
 ) -> JsonValue {
-    let said = &said[NEWER_UNREAD];
-    let Some(sequence) = said["notice_sequence"].as_i64() else {
-        return kind;
-    };
-    let mut newer = notice(sequence, notices);
-    newer["because"] = said["because"].clone();
-    // The notices' order is the source's own, so one numbered later may be dated earlier: that is not newer.
     let of = kind["source"]["notice_date"].as_str();
-    if !of
-        .zip(newer["notice_date"].as_str())
-        .is_some_and(|(of, newer)| newer < of)
-    {
-        kind[NEWER_UNREAD] = newer;
+    let newest = said[NEWER_UNREAD]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|said| {
+            let sequence = said["notice_sequence"].as_i64()?;
+            let mut newer = notice(sequence, notices);
+            newer["because"] = said["because"].clone();
+            let date = newer["notice_date"].as_str().map(str::to_owned);
+            let is_newer = of.zip(date.as_deref()).is_none_or(|(of, date)| date > of);
+            is_newer.then_some(((date, sequence), newer))
+        })
+        .max_by(|(one, _), (other, _)| one.cmp(other));
+    if let Some((_, newest)) = newest {
+        kind[NEWER_UNREAD] = newest;
     }
     kind
 }
@@ -787,16 +791,22 @@ mod tests {
             assert_eq!(page["page_number"], 2);
             assert!(page.get(EXCERPT).is_none());
         }
-        // A notice that could not be read is named beside it, unless its own date says it is no newer.
-        for (date, named) in [("2099-01-02", true), ("2098-12-31", false)] {
+        // The latest dated of the notices that could not be read is named beside it, unless none is newer.
+        for (date, named) in [
+            ("2099-01-02", true),
+            ("2099-01-01", false),
+            ("2098-12-31", false),
+        ] {
             let mut line = line.clone();
-            line[INDUSTRY_PAGE][NEWER_UNREAD] = json!({"notice_sequence": 9, "because": "unread"});
-            line[NEWER_UNREAD] = json!({"notice_sequence": 9, "because": "other_area"});
+            let said = |because: &str| json!([{"notice_sequence": 9, "because": because}, {"notice_sequence": 10, "because": "unread"}]);
+            line[INDUSTRY_PAGE][NEWER_UNREAD] = said("unread");
+            line[NEWER_UNREAD] = said("other_area");
             let dated = |date: &str| json!([{"notice_number": "n", "notice_date": date}]);
             let notices = HashMap::from([
                 (7, rows(&dated("2099-01-01")).remove(0)),
                 (8, rows(&dated("2099-01-01")).remove(0)),
                 (9, rows(&dated(date)).remove(0)),
+                (10, rows(&dated("2098-01-01")).remove(0)),
             ]);
             let row = fact_row(&owed[0], &line, &notices, &[], "t")?;
             let document: JsonValue =
