@@ -1327,7 +1327,7 @@ class OnlyTheStacksAReleaseChanges(unittest.TestCase):
 
 
 class AResourceMovesWithItsState(unittest.TestCase):
-    """A declaration that moves to another stack takes its state (contract state.moves); one that did not stops the plan."""
+    """A declaration that moved to another stack without its state stops the plan."""
 
     MOVED = {"mode": "managed", "type": "aws_sns_topic", "name": "alarms", "instances": [{"attributes": {"name": "alarms"}}]}
     ALIKE = {"mode": "managed", "type": "aws_security_group", "name": "database", "instances": [{"attributes": {"name": "catalog-database"}}]}
@@ -1360,66 +1360,57 @@ class AResourceMovesWithItsState(unittest.TestCase):
         source = inspect.getsource(self.module.run)
         self.assertLess(source.index("held_elsewhere("), source.index("render("))
 
-    def test_the_files_say_what_moves_and_a_half_done_move_ends(self) -> None:
-        moves = self.module.state_moves()
-        here, there = scratch(self), scratch(self)
-        (here / "a.tf").write_text('resource "aws_sns_topic" "alarms" {\n}\nmodule "nat" {\n}\n', encoding="utf-8")
-        (there / "b.tf").write_text('resource "aws_sns_topic" "other" {\n}\n', encoding="utf-8")
-        nat = {"mode": "managed", "module": "module.nat[0].module.x", "type": "aws_instance", "name": "nat", "instances": []}
-        other = {"mode": "managed", "type": "aws_sns_topic", "name": "other", "instances": []}
 
-        class States:
-            def __init__(self, ours, theirs):
-                self.held, self.calls = {"new": ours, "old": theirs}, []
 
-            def pull(self, key):
-                return json.dumps({"resources": self.held[key]}) if self.held[key] is not None else ""
+class ABranchDownloadsTheStateOnce(unittest.TestCase):
+    """Each tofu command over the S3 backend downloads the state again, and a runner outside AWS pays for the bytes: a
+    worker branch's plan is made from one copy, which no ending of the run leaves behind."""
 
-            def moved(self, names, ours, theirs):
-                self.calls.append(("move", *names))
-                left = [each for each in json.loads(theirs)["resources"] if not moves.held(json.dumps({"resources": [each]})) & set(names)]
-                taken = [{"mode": "managed", "type": name.split(".")[0], "name": name.split(".")[1], "instances": []} if not name.startswith("module.")
-                         else nat for name in names]
-                paths = here / "takes.json", here / "gives.json"
-                for path, resources in zip(paths, (taken, left), strict=True):
-                    path.write_text(json.dumps({"resources": resources}), encoding="utf-8")
-                return paths
+    def setUp(self) -> None:
+        self.module, self.work = load(), scratch(self)
+        self.override = self.module.PLATFORM / self.module.contract()["ci"]["stacks"]["platform"]["dir"] / "state_copy_override.tf.json"
 
-            def push(self, key, path):
-                self.calls.append(("push", key))
-                self.held[key] = json.loads(path.read_text(encoding="utf-8"))["resources"]
+    def plan(self, code: int) -> tuple[list, list, dict]:
+        downloads, commands, seen = [], [], {}
 
-            def version(self, *_):
-                return "v"
+        def aws(*args):
+            downloads.append(args)
+            pathlib.Path(args[-1]).write_text("{}", encoding="utf-8")
+            return "{}"
 
-            def lock(self, key):
-                self.calls.append(("lock", key))
-                return key
+        def tofu(_, __, *args, inputs, stdout=None):
+            seen["backend"] = json.loads(self.override.read_text(encoding="utf-8"))["terraform"]["backend"]["local"]["path"]
+            return 0
 
-            def unlock(self, key):
-                self.calls.append(("unlock", key))
+        shown = mock.Mock(returncode=0, stdout=json.dumps({"resource_changes": [], "output_changes": {}}))
+        module = self.module
+        with mock.patch.object(module, "account_is_the_contract_s"), mock.patch.object(module, "variables", return_value={}), \
+                mock.patch.object(module, "aws", side_effect=aws), mock.patch.object(module, "tofu", side_effect=tofu), \
+                mock.patch.object(module, "tofu_plan", side_effect=lambda *a: commands.append(a[3]) or (code, "")), \
+                mock.patch.object(module.subprocess, "run", return_value=shown), mock.patch.object(module, "tofu_binary", return_value="tofu"), \
+                mock.patch.object(module, "work_root", return_value=self.work), redirect_stdout(io.StringIO()):
+            try:
+                module.main(["plan", "platform", "--commit", "1" * 40, "--no-lock", "--from-copy"])
+            except SystemExit:
+                seen["failed"] = True
+        return downloads, commands, seen
 
-        locked = [("lock", "new"), ("lock", "old")]
-        move = [("move", "aws_sns_topic.alarms", "module.nat"), ("push", "new"), ("push", "old"), ("unlock", "new"), ("unlock", "old")]
-        with redirect_stdout(io.StringIO()):
-            first = States(None, [self.MOVED, nat, other])
-            moves.settle(first, "base", "new", "old", here, there, False)
-            self.assertEqual(first.calls, locked + move)
-            self.assertEqual(first.held["old"], [other])
-            half = States([self.MOVED, nat], [self.MOVED, nat, other])
-            moves.settle(half, "base", "new", "old", here, there, False)
-            self.assertEqual((half.calls, half.held["old"]), (locked + move, [other]))
-            done = States([self.MOVED, nat], [other])
-            self.assertIsNone(moves.settle(done, "base", "new", "old", here, there, False))
-            self.assertEqual(done.calls, [])
-            giver = States(None, [self.MOVED, nat, other])
-            with self.assertRaisesRegex(SystemExit, "takes them first"):
-                moves.settle(giver, "rest", "old", "new", there, here, False)
-            self.assertEqual(giver.calls, [])
-            # The split is reverted: the new stack has no files, and the old one declares everything again.
-            back = States([other], [self.MOVED, nat])
-            moves.settle(back, "rest", "new", "old", here, None, False)
-            self.assertEqual(back.calls, locked + move)
+    def test_one_download_and_the_copy_goes_when_the_plan_ends_or_fails(self) -> None:
+        for code, failed in ((0, None), (1, True)):
+            downloads, (command,), seen = self.plan(code)
+            self.assertEqual([args[1] for args in downloads], ["get-object"])
+            self.assertEqual(seen.get("failed"), failed)
+            self.assertEqual(pathlib.Path(seen["backend"]), self.work / "platform" / "state" / "terraform.tfstate")
+            self.assertLessEqual({"-lock=false", "-refresh=false"}, set(command))
+            self.assertFalse(self.override.exists() or (self.work / "platform" / "state").exists())
+
+    def test_only_a_branch_s_plan_leaves_aws_unasked(self) -> None:
+        self.assertIn('*(["--from-copy"] if scoped else [])', inspect.getsource(self.module.plan_every_stack))
+        for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
+            text = workflow.read_text(encoding="utf-8")
+            self.assertFalse("--from-copy" in text or "refresh=false" in text, workflow.name)
+        with self.assertRaises(SystemExit):
+            self.module.main(["apply", "platform", "--commit", "1" * 40, "--from-copy"])
 
 
 if __name__ == "__main__":
