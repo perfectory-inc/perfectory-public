@@ -1631,8 +1631,7 @@ def sign_in_app(flow, platform, context):
 
 def gongzzang_members(flow, platform, context):
     """The signed-in Gongzzang flow's: the site (the member app's redirect's origin), the load members' login names
-    (identity.synthetic_members.load), their password (identity.secrets.load_members) and the site's Access service
-    token (gongzzang_app.load_access_secret), for k6's environment alone."""
+    (identity.synthetic_members.load) and their password (identity.secrets.load_members), for k6's environment alone."""
     secrets = context.client("secretsmanager")
 
     def held(name, what):
@@ -1642,12 +1641,10 @@ def gongzzang_members(flow, platform, context):
             raise Unfinished(f"{what} is not written yet ({type(error).__name__})") from None
 
     password = held(platform["identity"]["secrets"]["load_members"], "the load members' password")["password"]
-    access = held(platform["gongzzang_app"]["load_access_secret"], "the site's Access service token")
     site = urllib.parse.urlsplit(json.loads(sign_in_app(flow, platform, context))["redirect_uri"])
     load = platform["identity"]["synthetic_members"]["load"]
     names = [f"{load['username_prefix']}{number + 1}" for number in range(flow["members"])]
-    return json.dumps({"site": f"{site.scheme}://{site.netloc}", "members": names, "password": password,
-                       "access": {"client_id": access["client_id"], "client_secret": access["client_secret"]}})
+    return json.dumps({"site": f"{site.scheme}://{site.netloc}", "members": names, "password": password})
 
 
 def watch(spec, platform, started, context):
