@@ -3,9 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useConversationNews } from "./news";
 
 class Source extends EventTarget {
-  static readonly CLOSED = 2;
   static all: Source[] = [];
-  readyState = 1;
   closed = false;
   constructor(readonly address: string) {
     super();
@@ -14,8 +12,8 @@ class Source extends EventTarget {
   close() {
     this.closed = true;
   }
-  says(type: string, data = "{}") {
-    act(() => void this.dispatchEvent(new MessageEvent(type, { data })));
+  says(type: string, data = "{}", lastEventId = "") {
+    act(() => void this.dispatchEvent(new MessageEvent(type, { data, lastEventId })));
   }
 }
 const seen = (hidden: boolean) => {
@@ -33,55 +31,80 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("is heard from its first word until it breaks, and says which conversation changed", () => {
+const newest = () => Source.all.at(-1) as Source;
+const passes = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+it("is heard from its first word, and says which conversation changed", () => {
   const onNews = vi.fn();
   const { result, unmount } = renderHook(() => useConversationNews("/news", onNews));
-  const [source] = Source.all;
-  expect([source?.address, result.current]).toEqual(["/news", false]);
+  expect([newest().address, result.current]).toEqual(["/news", false]);
 
-  source?.says("again");
+  newest().says("again");
   expect(result.current).toBe(true);
-  source?.says("conversation", '{"conversation_id":"one"}');
+  newest().says("conversation", '{"conversation_id":"one"}');
+  newest().says("still");
   expect(onNews.mock.calls).toEqual([[], ["one"]]);
 
-  source?.says("error");
-  expect(result.current).toBe(false);
-  source?.says("again");
-  expect(result.current).toBe(true);
-
   unmount();
-  expect(source?.closed).toBe(true);
+  expect(newest().closed).toBe(true);
 });
 
-it("hears nothing while the tab is hidden, and starts over when it is seen", () => {
+it("hears nothing while the tab is hidden, and says how far it heard when it is seen", () => {
   const { result } = renderHook(() => useConversationNews("/news", () => {}));
-  Source.all[0]?.says("again");
+  newest().says("again", "{}", "7");
   seen(true);
-  expect([Source.all.length, Source.all[0]?.closed, result.current]).toEqual([1, true, false]);
+  expect([Source.all.length, newest().closed, result.current]).toEqual([1, true, false]);
   seen(false);
+  expect([Source.all.length, newest().address]).toEqual([2, "/news?last_event_id=7"]);
+});
+
+it("comes back at a moment of its own once it is cut off, and nobody asks by themselves meanwhile", () => {
+  vi.useFakeTimers();
+  const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+  const onNews = vi.fn();
+  const { result, unmount } = renderHook(() => useConversationNews("/news", onNews));
+  newest().says("still", "{}", "7");
+
+  newest().says("error");
+  passes(14_000);
+  expect([Source.all.length, newest().closed]).toEqual([1, true]);
+  passes(1_000);
+  expect([Source.all.length, newest().address]).toEqual([2, "/news?last_event_id=7"]);
+  // Refused by a server that is being replaced, it is tried again.
+  random.mockReturnValue(0.1);
+  newest().says("error");
+  passes(3_000);
+  expect([Source.all.length, result.current]).toEqual([3, true]);
+  newest().says("still", "{}", "8");
+  passes(39_000);
+  expect([Source.all.length, result.current]).toEqual([3, true]);
+  expect(onNews).not.toHaveBeenCalled();
+
+  newest().says("error");
+  unmount();
+  passes(60_000);
+  expect(Source.all.length).toBe(3);
+});
+
+it("opens the next at once when one is over by itself", () => {
+  vi.useFakeTimers();
+  renderHook(() => useConversationNews("/news", () => {}));
+  newest().says("over", "{}", "");
+  passes(1_000);
   expect(Source.all.length).toBe(2);
 });
 
-it("asks again a while after it was refused, and leaves a broken one to the browser", () => {
+it("is not heard when it was refused from the start, nor once it was silent too long", () => {
   vi.useFakeTimers();
-  const { unmount } = renderHook(() => useConversationNews("/news", () => {}));
-  const breaks = (readyState: number) => {
-    const source = Source.all.at(-1) as Source;
-    source.readyState = readyState;
-    source.says("error");
-  };
-  breaks(0);
-  vi.advanceTimersByTime(60_000);
-  expect(Source.all.length).toBe(1);
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  const { result } = renderHook(() => useConversationNews("/news", () => {}));
+  newest().says("error");
+  expect(result.current).toBe(false);
 
-  breaks(Source.CLOSED);
-  vi.advanceTimersByTime(29_000);
-  expect(Source.all.length).toBe(1);
-  vi.advanceTimersByTime(31_000);
-  expect(Source.all.length).toBe(2);
-
-  breaks(Source.CLOSED);
-  unmount();
-  vi.advanceTimersByTime(60_000);
-  expect(Source.all.length).toBe(2);
+  passes(15_000);
+  newest().says("still", "{}", "7");
+  expect(result.current).toBe(true);
+  // Still open by its own word: it is opened again.
+  passes(40_000);
+  expect([result.current, Source.all.length]).toEqual([false, 3]);
 });
