@@ -6,10 +6,12 @@
     {
       "id": "gold_parcel_demolitions_versions_build",
       "dagster_group": "gold",
-      "description": "철거·멸실 신고 kind Gold as a table of appended row versions (publisher build-parcel-demolitions-versions): gold.parcel_demolition from the parcel's current demolition reports (silver.building_permit_demolition_loss), computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_demolitions_rebuild and gold.parcel_demolitions's writes ended with it; takeover_equal was equal in 시도 41 on run 20261123T141344Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows or served parcels changed. by_pnu_parcel_demolitions_bake bakes its commits.",
+      "description": "철거·멸실 신고 kind Gold as a table of appended row versions (publisher build-parcel-demolitions-versions): gold.parcel_demolition from the parcel's current demolition reports (silver.building_permit_demolition_loss) and its struck-out building registers (silver.building_register_closed_main, but those of a building that still stands in silver.building_register_title), computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_demolitions_rebuild and gold.parcel_demolitions's writes ended with it; takeover_equal was equal in 시도 41 on run 20261123T141344Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows or served parcels changed. by_pnu_parcel_demolitions_bake bakes its commits.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-building-permit-demolition-loss-to-gold-parcel-demolition",
+        "silver-building-register-closed-main-to-gold-parcel-demolition",
+        "silver-building-register-title-to-gold-parcel-demolition",
         "gold-place-id-registry-to-gold-parcel-demolition",
         "silver-legal-dong-code-change-to-gold-parcel-demolition",
         "gold-place-id-bridge-to-gold-parcel-demolition"
@@ -55,7 +57,7 @@
       "id": "gold-parcel-demolition",
       "type": "gold_table",
       "title": "필지 철거·멸실 by-PNU 표(판을 쌓는 표)",
-      "description": "철거·멸실 신고 by-PNU 표를 판을 쌓는 표로: gold.parcel_demolitions 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다(넘겨받기): 입력의 머리로 짓는다.",
+      "description": "철거·멸실 신고와 건축물대장 말소 by-PNU 표를 판을 쌓는 표로: gold.parcel_demolitions 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다(넘겨받기): 입력의 머리로 짓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -89,6 +91,26 @@
         "platforms/foundation-platform/datasets/by-pnu/demolitions/document.sql"
       ],
       "description": "현재 철거·멸실 신고 행을 서빙 법정동 코드로 다시 매겨 지금 서 있는 필지의 PNU 에 접는다(DuckDB). 행이 바뀐 PNU 만 다시 짓는다."
+    },
+    {
+      "from": "silver-building-register-closed-main",
+      "to": "gold-parcel-demolition",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/datasets/by-pnu/demolitions/document.sql"
+      ],
+      "description": "말소된 대장만 읽는다. 폐쇄는 건물이 서 있을 수 있고 일부말소는 뜻이 적힌 곳이 없다. 연면적이 같은 신고가 3년 안에 있으면 한 건물로 맺는다."
+    },
+    {
+      "from": "silver-building-register-title",
+      "to": "gold-parcel-demolition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/by-pnu/demolitions/document.sql"
+      ],
+      "description": "사용승인일과 연면적이 같은 건물이 지금 대장에 있으면 그 말소는 없어진 건물로 내지 않는다."
     },
     {
       "from": "gold-place-id-registry",
@@ -173,9 +195,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 1,
+        "revision": 2,
         "schema_version": "foundation-platform.parcel_demolitions_by_pnu.v1",
-        "reason": "the first document: a parcel's 철거·멸실 reports from silver.building_permit_demolition_loss in the provider's words"
+        "reason": "a record may be a 건축물대장 말소: register_closure_kind_name, register_closure_date and use_approval_date, beside or without a 철거·멸실 report, whose fields are then null"
       },
       "consumers": [
         {
@@ -260,6 +282,18 @@
             },
             {
               "path": "demolitions.records[].structure_name",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].register_closure_kind_name",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].register_closure_date",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].use_approval_date",
               "required": false
             },
             {

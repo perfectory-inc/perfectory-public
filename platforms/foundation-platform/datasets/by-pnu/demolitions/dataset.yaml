@@ -1,4 +1,4 @@
-# 멸실신고. 신고에는 관리번호가 없어 칸이 모두 같은 줄을 한 건으로 본다.
+# 없어진 건물: 철거·멸실 신고와 건축물대장 말소. 신고에는 관리번호가 없어 칸이 모두 같은 줄을 한 건으로 본다.
 table: gold.parcel_demolition
 key: [pnu]
 split: sido
@@ -14,4 +14,18 @@ reads:
       - building_count
       - main_purpose_name
       - structure_name
+  closed:
+    table: silver.building_register_closed_main
+    columns:
+      - mgmt_key
+      - closure_kind_name
+      - closure_date
+      - tot_area
+      - main_purps_cd_nm
+      - strct_cd_nm
+      - use_apr_day
+  # 지금 대장에 있는 건물은 없어진 건물로 내지 않는다.
+  standing:
+    table: silver.building_register_title
+    columns: [approval_date_raw, floor_area_m2]
 sql: document.sql
