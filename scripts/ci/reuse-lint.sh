@@ -3,7 +3,7 @@
 # reads an export of HEAD: a worktree's .git names a path the container does not have.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-REUSE_IMAGE=fsfe/reuse:6.2.0@sha256:85462a75c0f8efda09ddd190b92816b70e7662577c8427429e11e1b9f25a992e
+REUSE_IMAGE=fsfe/reuse:6.3.0@sha256:2748d04c2adeb747c9a44831bc99a9cbfd7bf7ff6fc371a4b63204944e3e47b6
 bash scripts/ci/docker-pull.sh "$REUSE_IMAGE"
 tree="$(mktemp -d)"
 trap 'rm -rf -- "$tree"' EXIT
