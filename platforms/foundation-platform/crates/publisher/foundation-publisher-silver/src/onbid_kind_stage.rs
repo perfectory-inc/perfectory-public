@@ -423,11 +423,11 @@ pub(crate) fn load_shown_papers(
         PAPER_CHECK_SOURCE.as_str(),
         "paper_check_rows",
     )?;
-    connection.execute_batch(&format!(
+    connection.execute_batch(
         "CREATE OR REPLACE TEMP TABLE shown_papers AS \
-           SELECT sha256, {{'sha256': shown_sha256, 'size_bytes': shown_size_bytes}} AS shown \
-           FROM paper_check_rows WHERE shown_sha256 IS NOT NULL;"
-    ))?;
+           SELECT sha256, {'sha256': shown_sha256, 'size_bytes': shown_size_bytes} AS shown \
+           FROM paper_check_rows WHERE shown_sha256 IS NOT NULL;",
+    )?;
     Ok(millis)
 }
 
