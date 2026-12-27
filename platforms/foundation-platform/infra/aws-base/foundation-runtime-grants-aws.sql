@@ -131,7 +131,7 @@ GRANT INSERT ON TABLE member.seller_look, member.brokerage_refusal TO foundation
 -- A conversation as it stands now, its messages, which are only added to, and what a member is called in one.
 GRANT INSERT ON TABLE member.conversation, member.conversation_message, member.alias TO foundation_member;
 GRANT UPDATE (holder_organization_id, seeker_organization_id, last_number, seeker_read, holder_read, closed_by, blocked_by_seeker,
-    blocked_by_holder, stirred_at) ON TABLE member.conversation TO foundation_member;
+    blocked_by_holder, stirred_at, rung_at) ON TABLE member.conversation TO foundation_member;
 GRANT UPDATE (name) ON TABLE member.alias TO foundation_member;
 -- What a member or an agent often writes in one, a list each changes whole.
 GRANT INSERT ON TABLE member.saved_reply, member.staff_saved_reply TO foundation_member;
