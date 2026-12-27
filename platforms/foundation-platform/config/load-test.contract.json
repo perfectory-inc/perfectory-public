@@ -1102,12 +1102,20 @@
       "gracefulStop": "0s",
       "stages": [
         {
+          "target": 300,
+          "duration": "60s"
+        },
+        {
+          "target": 300,
+          "duration": "180s"
+        },
+        {
           "target": 500,
           "duration": "60s"
         },
         {
           "target": 500,
-          "duration": "660s"
+          "duration": "480s"
         },
         {
           "target": 0,
@@ -1130,7 +1138,7 @@
         "executor": "constant-arrival-rate",
         "rate": 2,
         "timeUnit": "1s",
-        "duration": "1120s",
+        "duration": "1180s",
         "preAllocatedVUs": 10,
         "maxVUs": 20
       }

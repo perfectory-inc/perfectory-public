@@ -22,6 +22,7 @@ import re
 import signal
 import sys
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -1617,6 +1618,10 @@ class TheTasksSigtermReachesK6(unittest.TestCase):
             timer.cancel()
         self.assertEqual(code, 105, output)
         self.assertIs(signal.getsignal(signal.SIGTERM), before)
+        # So is what `stop` says, asked at each sample.
+        until = time.monotonic() + 1.5
+        code, output, _ = prod_check.run_k6(child, stop=lambda: time.monotonic() > until, sample_seconds=0.2)
+        self.assertEqual(code, 105, output)
 
 
 if __name__ == "__main__":
