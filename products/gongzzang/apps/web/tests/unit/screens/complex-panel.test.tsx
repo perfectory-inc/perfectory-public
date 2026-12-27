@@ -201,6 +201,36 @@ describe("what a complex's notices state", () => {
     }
   });
 
+  it("names a newer notice it could not read before the older one whose page it opens", () => {
+    const { kinds, ...read } = facts();
+    const newer = {
+      notice_title: "합성 산업단지계획 새 고시",
+      notice_number: "합성시 고시 제2099-9호",
+      notice_date: "2099-09-01",
+      url: "https://notices.example.test/99009",
+    };
+    const industries = { ...kinds.industries, newer_unread_notice: newer };
+    show(complexInfo({ document_facts: { ...read, kinds: { ...kinds, industries } } }));
+    const said = part("업종");
+    expect(said.textContent).toMatch(
+      /더 새 고시가 있어요.*합성 산업단지계획 새 고시.*제2099-9호 · 2099\.09\.01.*제2099-1호 · 2099\.01\.01.*업종이 적힌 쪽/,
+    );
+    expect(within(said).getByRole("link", { name: /새 고시 보기/ })).toHaveAttribute(
+      "href",
+      newer.url,
+    );
+    expect(part("토지이용계획").textContent).not.toContain("더 새 고시");
+  });
+
+  it("says the date of a notice is not known rather than leave it out", () => {
+    const { kinds, ...read } = facts();
+    const industries = { ...kinds.industries, notice: { ...notice, notice_date: null } };
+    show(complexInfo({ document_facts: { ...read, kinds: { ...kinds, industries } } }));
+    expect(
+      within(part("업종")).getByText("합성시 고시 제2099-1호 · 고시 날짜를 알 수 없어요"),
+    ).toBeVisible();
+  });
+
   it("shows nothing for a complex with no admitted facts", () => {
     show(complexInfo({ document_facts: { ...facts(), kinds: {} } }));
     expect(screen.queryByRole("heading", { name: "토지이용계획" })).toBeNull();
