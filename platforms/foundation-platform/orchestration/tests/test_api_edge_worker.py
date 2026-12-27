@@ -38,6 +38,12 @@ class TheApiEdge(unittest.TestCase):
         source = (EDGE / "api-edge.mjs").read_text(encoding="utf-8")
         tag = "const ROUTES = [];"
         self.assertEqual(source.count(tag), 1)
+        # The upload is one module, so the one file it imports goes in the import's place (api-edge.tf api_edge_source).
+        [line, shared] = re.search(r'^import .* from "(.+)";$', source, re.MULTILINE).group(0, 1)
+        self.assertEqual(len(re.findall(r"^import ", source, re.MULTILINE)), 1)
+        self.assertIn(json.dumps(line), (EDGE / "api-edge.tf").read_text(encoding="utf-8"))
+        source = source.replace(line, (EDGE / shared).read_text(encoding="utf-8"))
+        self.assertNotRegex(source, re.compile(r"^import ", re.MULTILINE))
         routes = [{"origin": CONTRACT[service]["hostname"], "pattern": f"^{route}$", "methods": ["GET"]}
                   for service, document in CONTRACT["api_edge"]["apis"].items()
                   for route in json.loads((PLATFORM / document).read_text(encoding="utf-8"))["paths"]]

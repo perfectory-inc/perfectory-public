@@ -9,6 +9,10 @@
     "./edition": "./edition.ts",
     "./held-file": "./held-file.ts",
     "./visitor": "./visitor.ts",
+    "./visitor-address": {
+      "types": "./visitor-address.d.mts",
+      "default": "./visitor-address.mjs"
+    },
     "./limits": {
       "types": "./limits.d.mts",
       "default": "./limits.mjs"
