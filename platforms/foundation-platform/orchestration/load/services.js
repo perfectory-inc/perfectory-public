@@ -10,8 +10,8 @@
 // CATALOG_WAREHOUSE and CATALOG_TOKEN (the checks' reader principal) and, for the login flow, IDENTITY_LOAD (the load
 // test's machine users' clients and the token endpoint, aws-platform identity.load_test) and, for the login page flow,
 // SIGN_IN_APP (the issuer and the member app's client id and redirect, the sign-in probe's parameter) and, for the
-// signed-in Gongzzang flow, GONGZZANG_LOAD (the site, the load members' login names and password and the
-// site's Access service token) and LOAD_TOKENS.gongzzang_app (the site's load token). handleSummary
+// signed-in Gongzzang flow, GONGZZANG_LOAD (the site, the load members' login names and
+// password) and LOAD_TOKENS.gongzzang_app (the site's load token). handleSummary
 // writes the metrics, whether the SLO held and each stage's window (UTC), which the runner prints beside the services'
 // and the database's CloudWatch metrics over the run (load-test watch).
 import crypto from "k6/crypto";
@@ -42,10 +42,9 @@ const catalogHeaders = { Accept: "application/json", Authorization: "Bearer " + 
 const identity = JSON.parse(__ENV.IDENTITY_LOAD || "null");
 const signIn = JSON.parse(__ENV.SIGN_IN_APP || "null");
 const gongzzang = JSON.parse(__ENV.GONGZZANG_LOAD || "null");
-// Every site request: the site's Access service token (Cloudflare Access's service token headers) and its load token.
-const siteHeaders = gongzzang === null ? {} : { "CF-Access-Client-Id": gongzzang.access.client_id, "CF-Access-Client-Secret": gongzzang.access.client_secret };
+// The site's load token goes on every site request, but the screens' flow stands under the site's limits as its members do.
+const siteHeaders = {};
 const siteToken = JSON.parse(__ENV.LOAD_TOKENS || "{}").gongzzang_app;
-// The screens' flow stands under the site's limits as its members do.
 if (siteToken && scenario.flow !== "gongzzang_stream") siteHeaders[connections.visitor_rate_limit.load_token_header] = siteToken;
 
 // One grey pixel, the same file each run: the photo store keeps one under its bytes' key.
