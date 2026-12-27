@@ -125,7 +125,7 @@ describe("what a complex's notices state", () => {
         ],
         excerpt: excerpt(4, 5),
       },
-      industries: { notice, excerpt: { sha256: SHA, pages: [4, 5, 7] } },
+      industries: { notice, excerpt: { ...excerpt(4, 7), pages: [4, 5, 7] } },
     },
   });
   const PAGES = `https://catalog.example.test/media/display/sha256/${SHA}.pdf`;

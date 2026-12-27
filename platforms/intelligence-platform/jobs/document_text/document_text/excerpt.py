@@ -33,10 +33,13 @@ SERVED = re.compile(r"공\s*시\s*송\s*달\s*공\s*고|청\s*문\s*통\s*지")
 # 성명 is asked of an official, a company or a city too: what follows is a person's when it is a name and nothing else.
 PERSON = re.compile(r"성\s*명\s*[:：]\s*[가-힣]\s?[가-힣]\s?(?![시군])[가-힣]\s*(?:$|[(,·])(?!.*(?:시장|군수|지사|구청장))", re.MULTILINE)
 
+# A gazette's next notice may be a table of people by the year they were born in, the day masked.
+BORN = re.compile(r"생\s*년\s*월\s*일|(?:19|20)\d\d\s?[.\-]\s?\*")
+
 
 def withheld(text: str) -> bool:
     lots = sum(LOT.search(line) is not None for line in text.split("\n"))
-    return lots >= 2 or any(rule.search(text) for rule in (HOME, PERSON, SERVED)) or person.named(text)
+    return lots >= 2 or any(rule.search(text) for rule in (HOME, PERSON, SERVED, BORN)) or person.named(text)
 
 
 def lines(text: str) -> list[str]:
@@ -109,4 +112,4 @@ def excerpt_of(pdf: Path, texts: list[str], pages: list[int], folder: Path) -> d
     """Those of `pages` that are not withheld."""
     shown = [page for page in pages if not withheld(texts[page - 1])]
     digest = cut_out(pdf, shown, folder) if shown else None
-    return {"sha256": digest, "pages": shown} if digest else None
+    return {"sha256": digest, "first_page": shown[0], "last_page": shown[-1], "pages": shown} if digest else None

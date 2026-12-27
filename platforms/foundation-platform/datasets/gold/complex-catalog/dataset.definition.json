@@ -175,7 +175,7 @@
         "major": 1,
         "revision": 10,
         "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "reason": "document_facts.kinds.management_zones, optional: the 관리 구역별 면적 of the 관리기본계획 as a table of its own beside land_use, with its own notice; document_facts.kinds.industries.excerpt.pages, in place of first_page and last_page: the pages that list them need not be neighbours"
+        "reason": "document_facts.kinds.management_zones, optional: the 관리 구역별 면적 of the 관리기본계획 as a table of its own beside land_use, with its own notice; document_facts.kinds.industries.excerpt.pages, optional: every page that lists them, which need not be neighbours"
       },
       "consumers": [
         {
@@ -397,6 +397,14 @@
             },
             {
               "path": "document_facts.kinds.industries.excerpt.sha256",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.industries.excerpt.first_page",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.industries.excerpt.last_page",
               "required": true
             },
             {

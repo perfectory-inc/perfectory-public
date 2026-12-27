@@ -14,7 +14,7 @@ LEDGER = "연번 지번 지목 면적 소유자\n1 999-1 전 1,234 합성인\n2 
 
 class ExcerptTest(unittest.TestCase):
     def test_a_page_of_lots_a_home_or_a_person_is_withheld(self) -> None:
-        for text in (LEDGER, "합성시 합성로 9 합성아파트 999동 9999호", "주민등록번호 990101-1******", "청문통지서 공시송달 공고", "◦ 성 명 : 합성인\n◦ 주 소 : 합성시"):
+        for text in (LEDGER, "합성시 합성로 9 합성아파트 999동 9999호", "주민등록번호 990101-1******", "청문통지서 공시송달 공고", "합성인 2099.**.** 남 합성시", "한국명 생년월일 성별", "◦ 성 명 : 합성인\n◦ 주 소 : 합성시"):
             self.assertTrue(excerpt.withheld(text), text)
         for text in (
             "구분 면적 비율\n도로 1,234.0 10.0\n하천 567.0 5.0",
@@ -49,6 +49,7 @@ class ExcerptTest(unittest.TestCase):
             # Pages that stand apart are shown without the ones withheld among them.
             same.side_effect = None
             apart = excerpt.excerpt_of(Path("x"), ["제조업", LEDGER, "제조업"], [1, 2, 3], Path(folder))
+            self.assertEqual((apart["first_page"], apart["last_page"]), (1, 3))
             self.assertEqual((apart["pages"], (Path(folder) / f"{apart['sha256']}.pdf").read_text()), ([1, 3], "[1, 3]()"))
             self.assertIsNone(excerpt.excerpt_of(Path("x"), [LEDGER], [1], Path(folder)))
             self.assertIsNone(excerpt.excerpt_of(Path("x"), ["제조업"], [], Path(folder)))

@@ -316,11 +316,12 @@ function NoticePages({
   readonly holds: "industries" | "plan" | "zones";
 }) {
   const t = useTranslations("find.complex.notice");
+  // 쪽을 모두 적기 전에 만든 업종 발췌는 한 쪽을 골라낸 것이라 보여 드리지 않아요.
   const runs = !excerpt
     ? []
-    : "first_page" in excerpt
+    : holds !== "industries"
       ? [[excerpt.first_page, excerpt.last_page] as const]
-      : runsOf(excerpt.pages ?? []);
+      : runsOf(("pages" in excerpt && excerpt.pages) || []);
   return (
     <Stack gap="8" align="start">
       <NoticeName of={notice} />
