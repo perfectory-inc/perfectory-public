@@ -8,8 +8,9 @@ each with the address its bytes are fetched from. An output line is one complex:
 table and where it stands, `unread` with what its documents were, or `unreachable` when one of them
 did not download, which says nothing of the complex. Its `industry_page` is found before the table is
 searched, so neither takes the other with it; once the table is settled, older documents are opened until one
-prints it. Its `newer_unread` is the newest notice after it that gave no words (a picture, or a file that failed):
-the industries may have changed there. The pages of the table and
+prints it. The table and the industries each name in `newer_unread` the newest notice after their own that they may have
+changed in, and why it is not the one read: it gave no words (`unread`: a picture, or a file that failed), or its table
+is of another area (`other_area`, of the table alone). The pages of the table and
 of the industries are cut out into DIR, each a small PDF its `excerpt` names (`excerpt.py`). A complex already in the
 output is not read again, so a stopped run goes on where it was.
 
@@ -179,6 +180,14 @@ def read_clocked(plan: dict, excerpts: Path) -> tuple[dict, Counter]:
     return line, Counter(SECONDS)
 
 
+def newer_unread(than: int, worded: dict[int, bool], seen: list[dict]) -> dict:
+    """The newest notice after `than` that may say otherwise, when there is one."""
+    because = {notice: "unread" for notice, words in worded.items() if not words}
+    because |= {document["notice_sequence"]: "other_area" for document in seen if document["outcome"] == "other_area"}
+    newest = max((notice for notice in because if notice > than), default=None)
+    return {} if newest is None else {"newer_unread": {"notice_sequence": newest, "because": because[newest]}}
+
+
 def read_complex(plan: dict, excerpts: Path) -> dict:
     line = {"official_complex_code": plan["official_complex_code"], "official_area_m2": plan["official_area_m2"], "outcome": "unread"}
     seen: list[dict] = []
@@ -234,8 +243,9 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
     if settled is None:
         settled = {**line, **(zones if replaced_by is None and zones and zones["outcome"] == "read" else {}), "before": seen}
     if industries:
-        unread = [notice for notice, words in worded.items() if not words and notice > industries["notice_sequence"]]
-        industries |= {"newer_unread": max(unread)} if unread else {}
+        industries |= newer_unread(industries["notice_sequence"], worded, [])
+    if (told := settled.get("notice_sequence", replaced_by)) is not None:
+        settled |= newer_unread(told, worded, seen)
     return {**settled, "industry_page": industries}
 
 

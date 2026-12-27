@@ -325,6 +325,50 @@
                     }
                   }
                 },
+                "newer_unread_notice": {
+                  "type": "object",
+                  "description": "The newest notice after `notice` that may say otherwise and is not the one shown; `because` says why. Absent when no newer one may.",
+                  "properties": {
+                    "notice_number": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notice_title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notice_date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "ISO date."
+                    },
+                    "url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The notice's page at its publisher, which holds the whole of it."
+                    },
+                    "because": {
+                      "type": "string",
+                      "x-open-enum": true,
+                      "enum": [
+                        "unread",
+                        "other_area"
+                      ],
+                      "description": "unread: it could not be read, a picture or a file that did not open. other_area: it was read, and the 용지별 면적 it prints are of another area than the complex's, a part of it or a plan of more than it; only of land_use."
+                    }
+                  },
+                  "required": [
+                    "because"
+                  ]
+                },
                 "standing": {
                   "type": "string",
                   "x-open-enum": true,
@@ -462,7 +506,7 @@
                 },
                 "newer_unread_notice": {
                   "type": "object",
-                  "description": "The newest notice after `notice` that could not be read, a picture or a file that did not open: the industries may have changed there. Absent when every newer one was read.",
+                  "description": "The newest notice after `notice` that may say otherwise and is not the one shown; `because` says why. Absent when no newer one may.",
                   "properties": {
                     "notice_number": {
                       "type": [
@@ -489,8 +533,20 @@
                         "null"
                       ],
                       "description": "The notice's page at its publisher, which holds the whole of it."
+                    },
+                    "because": {
+                      "type": "string",
+                      "x-open-enum": true,
+                      "enum": [
+                        "unread",
+                        "other_area"
+                      ],
+                      "description": "unread: it could not be read, a picture or a file that did not open. other_area: it was read, and the 용지별 면적 it prints are of another area than the complex's, a part of it or a plan of more than it; only of land_use."
                     }
-                  }
+                  },
+                  "required": [
+                    "because"
+                  ]
                 },
                 "excerpt": {
                   "type": "object",
