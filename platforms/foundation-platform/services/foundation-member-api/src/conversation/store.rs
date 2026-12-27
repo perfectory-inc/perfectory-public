@@ -120,8 +120,7 @@ fn on_the_roster(organization: &str, member: &str) -> String {
 }
 
 /// Whether who looks for a place in the conversation `c` may open the listing `l` now: its address is theirs to read only then.
-const OPEN_TO_SEEKER: &str = "EXISTS (SELECT FROM listing.contactable x JOIN member.conversation_side y USING (member_id) \
-     WHERE x.listing_id = l.listing_id AND y.conversation_id = c.conversation_id AND y.side = 'seeker')";
+const OPEN_TO_SEEKER: &str = "member.opens_to_seeker(c.conversation_id, l.listing_id)";
 
 /// The columns of a [`Row`], for `reader`. The brokerage's agent, who asks for a buyer, reads an address as the holder does.
 fn row(reader: Reader<'_>) -> String {
@@ -156,7 +155,7 @@ fn row(reader: Reader<'_>) -> String {
             {last_visit} AS last_visit, coalesce(n.listing_id IS NOT NULL AND n.unsent_at IS NULL, false) AS last_listing, w.number AS visit_number, w.starts_at AS visit_at, w.visit_id, w.key AS visit_key, w.words AS visit_words, \
             (extract(epoch FROM c.stirred_at) * 1000000)::bigint AS place \
          FROM {sides} s JOIN member.conversation c USING (conversation_id) \
-         JOIN member.conversation_state t USING (conversation_id) \
+         CROSS JOIN LATERAL (SELECT member.state_of(c.conversation_id) AS state) t \
          CROSS JOIN LATERAL (SELECT \
              CASE s.side WHEN 'seeker' THEN c.holder_organization_id ELSE c.seeker_organization_id END AS organization_id, \
              CASE WHEN s.side = 'seeker' THEN c.holder_member_id \
