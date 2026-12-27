@@ -193,6 +193,7 @@ function Industries({
             {t("industriesInNotice")}
           </Text>
         )}
+        {read?.newer_unread_notice && <NewerNotice of={read.newer_unread_notice} />}
         {read && <NoticePages of={read} holds="industries" />}
         <Text as="p" typography="caption" color="tertiary">
           {t("askAgency")}
@@ -249,6 +250,41 @@ function FromNotice({ of }: { readonly of: PlanFacts }) {
   return <Badge>{t(of.rows.length > 0 ? "extracted" : "unread")}</Badge>;
 }
 
+function NoticeName({ of }: { readonly of: PlanFacts["notice"] }) {
+  const t = useTranslations("find.complex.notice");
+  const date = of.notice_date ? dayLabel(of.notice_date) : t("undated");
+  return (
+    <Stack gap="4">
+      {of.notice_title && (
+        <Text as="p" typography="body-small">
+          {of.notice_title}
+        </Text>
+      )}
+      <Text as="p" typography="caption" color="secondary">
+        {[of.notice_number, date].filter(Boolean).join(" · ")}
+      </Text>
+    </Stack>
+  );
+}
+
+/** 우리가 읽지 못한 더 새 고시. 아래에 여는 옛 고시를 지금 것으로 알면 안 돼요. */
+function NewerNotice({ of }: { readonly of: PlanFacts["notice"] }) {
+  const t = useTranslations("find.complex.notice");
+  return (
+    <Stack gap="8" align="start">
+      <Alert color="yellow" title={t("newer")}>
+        {t("newerUnread")}
+      </Alert>
+      <NoticeName of={of} />
+      {of.url && (
+        <TextButton size="caption" href={of.url} newWindow>
+          {t("newerAtPublisher")}
+        </TextButton>
+      )}
+    </Stack>
+  );
+}
+
 /** 값이 적힌 고시의 이름과, 거기서 그 쪽만 떼어 낸 PDF. 앞뒤 조건은 다른 쪽에 있을 수 있어서 고시 전체로 가는 길을 함께 둬요. */
 function NoticePages({
   of: { notice, excerpt },
@@ -258,21 +294,9 @@ function NoticePages({
   readonly holds: "industries" | "plan" | "zones";
 }) {
   const t = useTranslations("find.complex.notice");
-  const number = [notice.notice_number, dayLabel(notice.notice_date ?? "")]
-    .filter(Boolean)
-    .join(" · ");
   return (
     <Stack gap="8" align="start">
-      <Stack gap="4">
-        {notice.notice_title && (
-          <Text as="p" typography="body-small">
-            {notice.notice_title}
-          </Text>
-        )}
-        <Text as="p" typography="caption" color="secondary">
-          {number || t("notice")}
-        </Text>
-      </Stack>
+      <NoticeName of={notice} />
       {excerpt && (
         <>
           <TextButton
