@@ -358,8 +358,9 @@ def cost(args, context):
     # On the 1st the month has no day before today: nothing to date.
     to_date = sum(usage(month, group=False).values()) if today > month else 0.0
     yield {"month_to_date_usd": round(to_date, 2), "from": month.isoformat(), "to": today.isoformat()}
+    # DAILY: a MONTHLY forecast starts at the month's 1st whatever Start says, so it holds the month to date already.
     forecast = ce.get_cost_forecast(TimePeriod={"Start": today.isoformat(), "End": following.isoformat()},
-                                    Metric="UNBLENDED_COST", Granularity="MONTHLY")
+                                    Metric="UNBLENDED_COST", Granularity="DAILY")
     rest = float(forecast["Total"]["Amount"])
     yield {"forecast_rest_of_month_usd": round(rest, 2), "month_end_usd": round(to_date + rest, 2),
            "to": following.isoformat()}
