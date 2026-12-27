@@ -464,6 +464,57 @@ class TheCiAppliesItsOwnPermissions(unittest.TestCase):
         self.assertFalse(set(planned) & set(contract["ci"]["cloudflare"]["stacks"]))
         self.assertIn("#### `ci-root`", body)
 
+    def test_a_branch_plans_only_the_stacks_it_changed_since_it_left_main(self) -> None:
+        module, planned = self.module, []
+
+        def plan(argv: list[str]) -> int:
+            planned.append(argv[1])
+            pathlib.Path(argv[argv.index("--summary") + 1]).write_text("", encoding="utf-8")
+            return 0
+
+        def run(left: dict[str, str]) -> list[str]:
+            planned.clear()
+            with mock.patch.object(module, "main", side_effect=plan), mock.patch.object(module, "work_root", return_value=scratch(self)), \
+                    mock.patch.object(module, "inputs_digest", side_effect=lambda c, name, *_: {"files": f"{name} now"}), \
+                    mock.patch.object(module, "inputs_record", return_value=None), \
+                    mock.patch.object(module, "read_where_the_branch_left", return_value=left), redirect_stdout(io.StringIO()):
+                module.plan_every_stack("1" * 40, scoped=True)
+            return list(planned)
+
+        every = list(module.planned_stacks(module.contract()))
+        self.assertEqual(run({name: f"{name} now" for name in every} | {"platform": "platform before"}), ["platform"])
+        self.assertEqual(run({}), every, "a commit that cannot say what it read leaves every stack planned")
+
+    def test_what_the_stacks_read_where_the_branch_left_main_is_asked_of_that_commit(self) -> None:
+        repository = scratch(self)
+
+        def git(*args: str) -> None:
+            subprocess.run(["git", "-C", str(repository), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                           capture_output=True, check=True)
+
+        def commit(says: str, generated: str) -> None:
+            for path, text in (("scripts/catalog/declared_definitions.py",
+                                f"import pathlib\npathlib.Path(__file__).with_name('generated').write_text('{generated}')\n"),
+                               ("scripts/deploy/aws-stack.py", says)):
+                (repository / path).parent.mkdir(parents=True, exist_ok=True)
+                (repository / path).write_text(text, encoding="utf-8", newline="\n")
+            git("add", "-A")
+            git("commit", "-qm", generated)
+
+        says = ("import json, pathlib\n"
+                "print(json.dumps({'base': (pathlib.Path(__file__).parents[1] / 'catalog/generated').read_text()}))\n")
+        git("init", "-q", "-b", "main")
+        commit("raise SystemExit('older than the question')\n", "old")
+        git("branch", "old")
+        commit(says, "left")
+        git("checkout", "-q", "-b", "w")
+        commit(says, "branch")
+        with mock.patch.object(self.module, "ROOT", repository), mock.patch.object(self.module, "work_root", return_value=scratch(self)), \
+                redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(self.module.read_where_the_branch_left("main"), {"base": "left"})
+            self.assertEqual(self.module.read_where_the_branch_left("old"), {})
+        self.assertIn("every stack is planned", said.getvalue())
+
     def test_a_change_only_sso_applies_fails_the_branch_s_plan(self) -> None:
         def plan(argv: list[str]) -> int:
             pathlib.Path(argv[argv.index("--summary") + 1]).write_text(f"#### `{argv[1]}`\n", encoding="utf-8")
