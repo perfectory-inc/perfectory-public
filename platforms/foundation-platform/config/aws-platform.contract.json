@@ -1773,7 +1773,7 @@
           "READER_DIR": "/opt/intelligence/jobs/document_text",
           "EXTRACTION": "/opt/intelligence/config/document-extraction.contract.json",
           "PLATFORM_DIR": "/opt/foundation-platform/current",
-          "MAX_PAPERS": "200"
+          "MAX_PAPERS": "450"
         },
         "work_dirs": ["WORK_ROOT"],
         "write_prefixes": ["media/display/"],
@@ -1786,7 +1786,7 @@
           "cpu_architecture": "ARM64",
           "architecture_reason": "Graviton, as every AWS task: the documents image is built for linux/arm64 (Dockerfile.aws-documents), and every wheel and package of the reader has that architecture.",
           "cpu": 4096,
-          "cpu_reason": "4 vCPU and 8 GiB: one reader process a core, and Tesseract reads a scanned page in one to two seconds of a core. MAX_PAPERS holds a run to 200 papers of the about 2,650 owed at first (34,700 scanned pages, 2026-12-27); it goes up once the first run's time is known. A run that is cut short publishes no row (its rows stand on a candidate until its checks), so what one run reads has to end well inside its time.",
+          "cpu_reason": "4 vCPU and 8 GiB: one reader process a core, and Tesseract reads a scanned page in one to two seconds of a core. MAX_PAPERS holds a run to 450 papers, about 80 minutes: the first 200 (6,393 pages, 4,058 of them scans, 2026-12-27) took 35 minutes, and about 2,600 are owed at first. A run that is cut short publishes no row (its rows stand on a candidate until its checks), so what one run reads has to end well inside its time.",
           "memory": 8192
         }
       },
@@ -3725,7 +3725,7 @@
         "silver_refresh_hub_lane_family": { "scope": "whole", "tables": ["silver.building_register_closed_main", "silver.building_register_sewage_facility"], "max_cost_usd": 0.35, "approved": "coordinator 2026-12-27: the family's two new tables alone, before the national run (thread 9), so a file they cannot read does not hold the other twenty-two that night; their rows and closure kinds are counted against the provider's files before a document is built; about 0.17 USD" },
         "silver_refresh_building_register_sub_parcel": { "scope": "whole", "max_cost_usd": 0.06, "approved": "coordinator 2026-12-23: the first build of a current table past the rows ranked at once (7.4 million, thread 4), before January fills 116 of them: its time, peak memory and disk; at most 0.10 USD with what it sends to R2 (at most 0.27 GB, 0.034 USD), once, after the national search run" },
         "silver_refresh_building_energy_monthly_electricity": { "scope": "whole", "max_cost_usd": 0.04, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last runs failed (2026-12-16); the refresh now also reads the editions the catalog recorded" },
-        "media_paper_check": { "scope": "whole", "max_cost_usd": 0.30, "approved": "coordinator 2026-12-27: the first small share of the papers of the open sales, 200 of them (MAX_PAPERS), about 0.10 USD with its own task (4 vCPU, 8 GiB); its time says what the rest takes" },
+        "media_paper_check": { "scope": "whole", "max_cost_usd": 0.38, "per_day": { "succeeded": 6 }, "approved": "coordinator 2026-12-27: every paper of the open sales, in six runs of 450 (MAX_PAPERS) by the first 200's time; its own task (4 vCPU, 8 GiB) is in the price" },
         "complex_document_facts": { "scope": "whole", "max_cost_usd": 1.00, "per_day": { "succeeded": 4 }, "approved": "coordinator 2026-12-27: the national run's first read of every complex in four runs of 360 (MAX_COMPLEXES), each started once the one before it was checked and published; its own task (4 vCPU, 8 GiB) is in the price" },
         "data_go_kr_file_data_collect": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-22: one small real collection of the household counts (at most 0.10 USD) to see the portal's edition of 11-30 arrive now that each run reads the file's number from its page (thread 7); the lane asks for its 14 files together, about 0.01 USD (medium)" },
         "pension_workplace_collect": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-23: one small real collection beside data_go_kr_file_data_collect, to see that the workplaces of the national pension, stopped at October's edition by the same cause, take the portal's edition of 11-23 (thread 7); about 0.01 USD (medium)" },
