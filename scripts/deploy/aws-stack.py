@@ -526,17 +526,20 @@ def held_elsewhere(c: dict, name: str, stack: dict, plan: dict) -> list[str]:
     if stack.get("edge") or not creates or stack.get("unplanned_by_ci"):
         return []
     bucket, own = c["state"]["bucket"], state_key(c, name, stack)
-    found = []
+    found, read = [], {}
     for key in json.loads(aws("s3api", "list-objects-v2", "--bucket", bucket, "--query", "Contents[].Key")):
         if not key.endswith(".tfstate") or key == own:
             continue
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "state"
             aws("s3api", "get-object", "--bucket", bucket, "--key", key, str(path))
+            read[key] = path.stat().st_size
             state = json.loads(path.read_text(encoding="utf-8"))
         there = {named(".".join(filter(None, (each.get("module"), each["type"], each["name"]))), instance.get("attributes"))
                  for each in state.get("resources", []) if each["mode"] == "managed" for instance in each["instances"]}
         found += [f"{address} in {key}" for address, _ in sorted(creates & there)]
+    print(f"aws-stack: read the other stacks' states for {len(creates)} new resources of {name}, in KiB: "
+          f"{ {key: size // 1024 for key, size in read.items()} }", flush=True)  # each read leaves AWS, and is billed
     return found
 
 
