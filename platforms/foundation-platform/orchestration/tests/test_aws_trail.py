@@ -15,7 +15,7 @@ CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_
 
 
 class TheTrail(unittest.TestCase):
-    def test_it_records_every_management_event_of_every_region_and_no_data_event(self) -> None:
+    def test_it_records_every_management_event_of_every_region_and_the_objects_of_the_members_buckets(self) -> None:
         trail = body("aws_cloudtrail.management", ROOT_STACK)
         self.assertEqual(trail["name"], "${local.trail.name}")
         self.assertIs(trail["is_multi_region_trail"], True)
@@ -23,10 +23,15 @@ class TheTrail(unittest.TestCase):
         self.assertIs(trail["enable_log_file_validation"], True)
         self.assertIs(trail["enable_logging"], True)
         [selector] = trail["event_selector"]
+        [recorded] = selector.pop("data_resource")
         self.assertEqual(selector, {"read_write_type": "All", "include_management_events": True})
-        # Data events are paid per event: none.
-        self.assertNotIn("data_resource", selector)
         self.assertNotIn("advanced_event_selector", trail)
+        # Data events are paid per event: the buckets of what members gave us, and no other.
+        self.assertEqual(recorded["type"], "AWS::S3::Object")
+        self.assertIn("in local.recorded_buckets : \"arn:aws:s3:::${bucket}/\"", str(recorded["values"]))
+        self.assertEqual(aws_stack.stack(ROOT_STACK)["locals"]["recorded_buckets"], [
+            f"${{local.contract.{path}}}" for path in (
+                "customer_photos.copy_bucket", "member_api.contact_keys.bucket", "member_api.inquiry.bucket", "member_api.papers.bucket")])
 
     def test_its_bucket_keeps_a_log_file_for_the_contracts_retention_and_never_shares_it(self) -> None:
         self.assertEqual(CONTRACT["trail"]["retention_days"], 365)
