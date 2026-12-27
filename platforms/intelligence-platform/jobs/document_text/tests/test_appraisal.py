@@ -47,7 +47,16 @@ class PagesTest(unittest.TestCase):
         )
 
     def test_the_appraisers_own_pages_are_shown_and_the_table_is_not(self):
-        self.assertEqual(self.shown(COVER, TABLE, OPINION, MAP, PHOTO), [1, 3, 4])
+        self.assertEqual(self.shown(COVER, TABLE, OPINION, MAP, PHOTO), [3, 4])
+
+    def test_a_cover_is_never_shown_whatever_else_heads_it(self):
+        self.assertEqual(
+            self.shown(COVER, OPINION + "\n" + COVER, OPINION, names=set()), [3]
+        )
+
+    def test_a_table_with_a_column_for_owners_is_not_shown(self):
+        table = OPINION + "\n기호 소재지 지목 용도지역 소유자 비고"
+        self.assertEqual(self.shown(table, OPINION, names=set()), [2])
 
     def test_a_page_that_says_the_owners_name_is_left_out(self):
         self.assertEqual(self.shown(OPINION + "\n홍 길 동 의 토지", OPINION), [2])
@@ -101,6 +110,7 @@ class PagesTest(unittest.TestCase):
             "방매사례 전용 22㎡ (보증금 300만원/월세 35만원)",
             "방매사례 전용 ㎡ 원(보증금 만원/월세 )만원 300 35",
             "제시목록상 소유자가 임꺽*으로 등재되어 있음",
+            "탐문조사상 소유자 중 일인이 가끔 들러서 주택을 이용하는\n것으로 조사됨",
         ):
             self.assertEqual(self.shown(OPINION + "\n" + said), [], said)
         self.assertEqual(self.shown(OPINION + "\n임대관계 미상임"), [1])
