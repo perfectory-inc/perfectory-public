@@ -31,8 +31,6 @@ def md(value: Any) -> str:
 
 def status_for(endpoint: dict[str, Any]) -> str:
     lane = endpoint["source_acquisition_lane"]
-    if lane == "provider_inventory_missing":
-        return "제공기관 목록 없음"
     if lane == "disabled_api_duplicate":
         return "중복 API 비활성"
     if lane == "manual_approval_bulk":
@@ -156,7 +154,6 @@ def render(endpoint_doc: dict[str, Any]) -> str:
         "public_web_page": "공개 웹 화면 (전용 커맨드)",
         "disabled_api_duplicate": "중복 API",
         "manual_approval_bulk": "벌크(수동 승인)",
-        "provider_inventory_missing": "제공기관 목록 없음",
     }
 
     lines += [
@@ -199,8 +196,7 @@ def render(endpoint_doc: dict[str, Any]) -> str:
         "",
         "### 연간 에너지",
         "",
-        "연간 전기·가스 2개 endpoint는 카탈로그에는 남아 있지만 현재 제공기관 inventory 행이 없어 "
-        "`provider_inventory_missing`으로 비활성화되어 있습니다.",
+        "연간 전기·가스는 월별 파일과 따로 한 해에 한 번 나오며, 월별 파일과 같은 레인이 받습니다.",
         "",
         "## 수집 데이터 한글 목록",
         "",

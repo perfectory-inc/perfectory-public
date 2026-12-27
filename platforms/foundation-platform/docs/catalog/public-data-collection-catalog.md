@@ -22,7 +22,7 @@ last_reviewed: 2026-07-30
 - 엔드포인트 정의: **187개**
 - 고유 dataset slug: **160개**
 - 고유 Bronze source slug: **185개**
-- 국가 수집 허용 endpoint: **160개**
+- 국가 수집 허용 endpoint: **162개**
 
 ## 제공기관별 정리
 
@@ -32,7 +32,7 @@ last_reviewed: 2026-07-30
 | courtauction.go.kr | 13 | 13 | 전용 커맨드 13 |
 | data.go.kr | 51 | 40 | API 예정 23, 전용 커맨드 18, 중복 API 비활성 10 |
 | factoryon.go.kr | 1 | 1 | 전용 커맨드 1 |
-| hub.go.kr | 59 | 57 | 제공기관 목록 없음 2, 파일 실행 57 |
+| hub.go.kr | 59 | 59 | 파일 실행 59 |
 | industryland.or.kr | 6 | 5 | 전용 커맨드 6 |
 | juso.go.kr | 14 | 1 | 수동 승인 13, 전용 커맨드 1 |
 | kicox.or.kr | 1 | 1 | 전용 커맨드 1 |
@@ -78,7 +78,7 @@ last_reviewed: 2026-07-30
 
 ### 연간 에너지
 
-연간 전기·가스 2개 endpoint는 카탈로그에는 남아 있지만 현재 제공기관 inventory 행이 없어 `provider_inventory_missing`으로 비활성화되어 있습니다.
+연간 전기·가스는 월별 파일과 따로 한 해에 한 번 나오며, 월별 파일과 같은 레인이 받습니다.
 
 ## 수집 데이터 한글 목록
 
@@ -153,8 +153,8 @@ last_reviewed: 2026-07-30
 | data.go.kr | 부동산 실거래 | 아파트 분양권전매 실거래가 | 공개 API | true | API 예정 |
 | factoryon.go.kr | 산업용지 분양공고 | 공장설립온라인 분양 및 처분신청 공고·첨부 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
 | hub.go.kr | 건축물·허가·에너지·점검 | 건물 전기 사용량 파일 | bulk_file | true | 파일 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 지번별에너지(전기,연도별) | 제공기관 목록 없음 | false | 제공기관 목록 없음 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 지번별에너지(가스,연도별) | 제공기관 목록 없음 | false | 제공기관 목록 없음 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 지번별에너지(전기,연도별) | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 지번별에너지(가스,연도별) | bulk_file | true | 파일 실행 |
 | hub.go.kr | 건축물·허가·에너지·점검 | 건물 가스 사용량 파일 | bulk_file | true | 파일 실행 |
 | hub.go.kr | 건축물·허가·에너지·점검 | 점검기관 | bulk_file | true | 파일 실행 |
 | hub.go.kr | 건축물·허가·에너지·점검 | 정기점검이력 | bulk_file | true | 파일 실행 |

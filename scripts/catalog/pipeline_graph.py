@@ -41,11 +41,10 @@ PLACE_ID_BRIDGE = "gold.place_id_bridge"
 COLLECTION_VERDICTS = {
     "api_duplicate_of_bulk": "deliberate",
     "file_covers_the_api": "deliberate",
-    "provider_does_not_publish": "deliberate",
     "waiting_on_owner_application": "waiting",
 }
 # Lanes whose endpoints exist only to be refused: each must name its verdict and decision.
-REFUSED_LANES = {"disabled_api_duplicate", "provider_inventory_missing"}
+REFUSED_LANES = {"disabled_api_duplicate"}
 # Lanes the daily source sweep collects whether or not a Silver lane reads them.
 SWEPT_LANES = {"bulk_file", "provider_dataset_file"}
 # The four classes, in the order the map shows them.

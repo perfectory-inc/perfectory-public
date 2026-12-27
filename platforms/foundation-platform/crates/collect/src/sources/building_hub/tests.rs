@@ -210,11 +210,11 @@ async fn a_task_nobody_takes_and_a_dataset_without_a_file_stop_the_list() -> any
 
     let (_server, spec) = site(&[
         row("03", "0303", "OPN9001", "2099-01"),
-        row("05", "0501", "OPN9002", "2099-01"),
+        row("99", "9901", "OPN9002", "2099-01"),
     ])
     .await?;
     let from = Site::of(&spec)?;
     let new = why(from.list(&spec.datasets["building_register_main"]).await);
-    assert!(new.contains("05-0501"), "{new}");
+    assert!(new.contains("99-9901"), "{new}");
     Ok(())
 }
