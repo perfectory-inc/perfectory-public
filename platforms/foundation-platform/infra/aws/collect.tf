@@ -43,6 +43,11 @@ locals {
       write_prefixes = []
       read_prefixes  = local.check_r2_list_prefixes
     }
+    # The sources' delivery read (source-delivery.tf): lists Bronze against the ledger.
+    (local.contract.source_delivery.vend_alias) = {
+      write_prefixes = []
+      read_prefixes  = [jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.bronze.prefix]
+    }
     # The listing API's photo upload (listing-api.tf): reads and writes the upload keys, the photo keys and their
     # markers (a shown photo's, which the parcel edge serves it by).
     (local.listing_api.photos.vend_alias) = {
