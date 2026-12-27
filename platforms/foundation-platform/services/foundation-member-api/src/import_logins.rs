@@ -29,13 +29,58 @@ pub struct OldLogin {
 /// An old password.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub enum Password {
-    /// They had none: they signed in through another service, or never set one.
+    /// The old login server holds no login of theirs.
     #[default]
-    None,
+    NoLogin,
+    /// Their login is closed there.
+    Disabled,
+    /// They had none: they signed in through another service.
+    SocialOnly,
+    /// They had none, nor another service.
+    NoWayIn,
     /// Its hash, as Zitadel reads it.
     Hash(String),
     /// Of a kind Zitadel does not read: the algorithm's name.
     Unread(String),
+}
+
+impl Password {
+    /// What the report and the contract (`logins.without_password`) call it.
+    fn kind(&self) -> String {
+        match self {
+            Self::NoLogin => "no_login".to_owned(),
+            Self::Disabled => "disabled".to_owned(),
+            Self::SocialOnly => "social_only".to_owned(),
+            Self::NoWayIn => "no_way_in".to_owned(),
+            Self::Hash(_) => "password".to_owned(),
+            Self::Unread(algorithm) => format!("password:{algorithm}"),
+        }
+    }
+}
+
+/// How many of `members`, the ones who move, hold each kind of login.
+///
+/// # Errors
+/// One comes without a password for a reason the contract does not take (`logins.without_password`): they would be made
+/// with no way in, and nobody would know.
+pub fn counted<'a>(
+    members: impl Iterator<Item = &'a OldLogin>,
+    contract: &Value,
+) -> anyhow::Result<BTreeMap<String, u64>> {
+    let mut counts = BTreeMap::new();
+    for login in members {
+        *counts.entry(login.password.kind()).or_default() += 1;
+    }
+    let taken = contract["logins"]["without_password"]
+        .as_array()
+        .context("the import contract does not say who may come without a password")?;
+    ensure!(
+        counts
+            .keys()
+            .all(|kind| kind == "password" || taken.iter().any(|taken| taken == kind)),
+        "old members whose password does not come, for a reason the contract does not take: {counts:?}"
+    );
+    Ok(counts)
 }
 
 /// Keycloak's `credential_data` (`PasswordCredentialData`).
@@ -100,13 +145,14 @@ fn password(credential_data: &str, secret_data: &str) -> anyhow::Result<Password
         .map_or(Password::Unread(cost.algorithm), Password::Hash))
 }
 
-/// An old login's user id, and its password's `credential_data` and `secret_data`.
-type LoginRow = (Uuid, Option<String>, Option<String>);
+/// An old login's user id, whether it opens and has a social link, and its password's `credential_data` and
+/// `secret_data`.
+type LoginRow = (Uuid, bool, bool, Option<String>, Option<String>);
 
-/// The logins of the members' realm (`logins.realm_name`) that open, by their user id, which is the old member's.
+/// The logins of the members' realm (`logins.realm_name`), by their user id, which is the old member's.
 ///
 /// # Errors
-/// The copy cannot be read or holds no such login, or a password is not kept as Keycloak keeps one.
+/// The copy cannot be read, or a password is not kept as Keycloak keeps one.
 pub async fn read_logins(
     logins: &PgPool,
     contract: &Value,
@@ -115,25 +161,23 @@ pub async fn read_logins(
         .as_str()
         .context("the import contract names no members' realm of the old login server")?;
     let rows: Vec<LoginRow> = sqlx::query_as(
-        "SELECT e.id::uuid, c.credential_data, c.secret_data \
+        "SELECT e.id::uuid, e.enabled, EXISTS (SELECT FROM federated_identity f WHERE f.user_id = e.id), \
+             c.credential_data, c.secret_data \
          FROM user_entity e JOIN realm r ON r.id = e.realm_id \
          LEFT JOIN credential c ON c.user_id = e.id AND c.type = 'password' \
-         WHERE r.name = $1 AND e.enabled",
+         WHERE r.name = $1",
     )
     .bind(realm)
     .fetch_all(logins)
     .await
     .context("the old logins cannot be read")?;
-    // Without this every member would be made with no password, and the run would succeed.
-    ensure!(
-        !rows.is_empty(),
-        "the old login server's copy holds no login of the realm {realm}"
-    );
     let mut found = BTreeMap::new();
-    for (user_id, credential_data, secret_data) in rows {
+    for (user_id, enabled, social, credential_data, secret_data) in rows {
         let password = match (credential_data, secret_data) {
+            _ if !enabled => Password::Disabled,
             (Some(cost), Some(secret)) => password(&cost, &secret)?,
-            _ => Password::None,
+            _ if social => Password::SocialOnly,
+            _ => Password::NoWayIn,
         };
         found.insert(user_id, OldLogin { password });
     }
@@ -148,7 +192,7 @@ mod tests {
         Mock, MockServer, ResponseTemplate,
     };
 
-    use super::{password, Password};
+    use super::{counted, password, OldLogin, Password};
     use crate::import::{Directory as _, ZitadelDirectory};
 
     const HASH: &str = "$pbkdf2$1$AAAA$AAAA";
@@ -200,6 +244,39 @@ mod tests {
             let said = format!("{error:#}");
             said.contains("identity.tf") && !said.contains(HASH)
         }));
+    }
+
+    #[test]
+    fn a_member_without_a_password_stops_the_import_unless_the_contract_takes_the_reason(
+    ) -> anyhow::Result<()> {
+        let contract = json!({ "logins": { "without_password": ["social_only"] } });
+        let count = |passwords: Vec<Password>| {
+            let logins: Vec<OldLogin> = passwords
+                .into_iter()
+                .map(|password| OldLogin { password })
+                .collect();
+            counted(logins.iter(), &contract)
+        };
+        let held = || vec![Password::Hash(HASH.to_owned()), Password::SocialOnly];
+        assert_eq!(
+            count(held())?,
+            [("password".to_owned(), 1), ("social_only".to_owned(), 1)].into()
+        );
+        for lost in [
+            Password::NoLogin,
+            Password::Disabled,
+            Password::NoWayIn,
+            Password::Unread("scrypt".to_owned()),
+        ] {
+            let kind = lost.kind();
+            let mut members = held();
+            members.push(lost);
+            assert!(count(members).is_err_and(|error| {
+                let said = error.to_string();
+                said.contains(&kind) && !said.contains(HASH)
+            }));
+        }
+        Ok(())
     }
 
     #[test]

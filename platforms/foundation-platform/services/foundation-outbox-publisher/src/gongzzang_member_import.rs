@@ -8,7 +8,7 @@
 //! the table's estimated rows (the catalog's own count, so no table is scanned on a volume the restore
 //! loads lazily), the members' profile: counts by group the mapping is written from (`PROFILE`), and the logins':
 //! how many hold each form of password hash and each social link (`LOGIN_PROFILE`), and how many members' logins are
-//! theirs ([`matched`]). No hash, id or e-mail leaves the command.
+//! theirs and why a login is no member's ([`matched`]). No hash, id or e-mail leaves the command.
 //! Names and numbers are no person's values, and only they reach the run's metadata (prod-check asset-checks); the mapping into the member schema (config/gongzzang-member-import.contract.json) reads
 //! rows once it names their columns.
 
@@ -126,54 +126,110 @@ const LOGIN_PROFILE: [(&str, &str); 4] = [
     ),
 ];
 
-/// An active old member: their id, e-mail, and whether they hold a CI and wrote a published listing.
-/// Or a login that opens: its id, e-mail, and whether it holds a password and a social link.
-type Known = (String, Option<String>, bool, bool);
+/// A user of the old service.
+#[derive(serde::Deserialize)]
+pub struct Member {
+    id: String,
+    email: Option<String>,
+    /// `active`, `left` or `staff`.
+    standing: String,
+    ci: bool,
+    /// Whether they wrote a published listing.
+    publishes: bool,
+    /// When the old service last changed them (Unix milliseconds).
+    changed: Option<i64>,
+}
 
-const MEMBERS: &str = "SELECT u.id::text, lower(nullif(btrim(u.email_address), '')), \
+/// A login of the members' realm.
+#[derive(serde::Deserialize)]
+pub struct Login {
+    id: String,
+    email: Option<String>,
+    /// `disabled`, `unconfirmed` (its e-mail), `action_pending` or `open`.
+    state: String,
+    /// Its password's algorithm and iterations.
+    password: Option<String>,
+    social: bool,
+    /// When it was made (Unix milliseconds).
+    created: Option<i64>,
+}
+
+/// What is known of a login that is no active member's.
+#[derive(PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+struct Stray<'a> {
+    /// The standing of the user it is, `none` without one.
+    user: &'a str,
+    state: &'a str,
+    password: Option<&'a str>,
+    social: bool,
+    /// Whether an active member has its e-mail: their second login.
+    email_of_member: bool,
+    /// Whether it was made after the last change the members' copy holds: that copy is the older one.
+    after_copy: bool,
+}
+
+const MEMBERS: &str = "SELECT u.id::text, lower(nullif(btrim(u.email_address), '')) AS email, \
+     CASE WHEN u.realm IS DISTINCT FROM 'GongzzangPlatform' THEN 'staff' WHEN u.active THEN 'active' ELSE 'left' END \
+         AS standing, \
      coalesce((SELECT nullif(btrim(p.ci), '') IS NOT NULL FROM gz_core.user_pass_verification p \
-               WHERE p.user_id = u.id ORDER BY p.version DESC LIMIT 1), false), \
+               WHERE p.user_id = u.id ORDER BY p.version DESC LIMIT 1), false) AS ci, \
      EXISTS (SELECT FROM gz_core.sale_property s WHERE s.author_user_id = u.id AND s.active \
-             AND s.review_status::text = 'APPROVED' AND s.business_member_only IS NOT TRUE) \
-     FROM gz_core.users u WHERE u.active AND u.realm = 'GongzzangPlatform'";
-const LOGIN_USERS: &str = "SELECT e.id::text, lower(nullif(btrim(e.email), '')), \
-     EXISTS (SELECT FROM credential c WHERE c.user_id = e.id AND c.type = 'password'), \
-     EXISTS (SELECT FROM federated_identity f WHERE f.user_id = e.id) FROM user_entity e \
-     JOIN realm r ON r.id = e.realm_id WHERE r.name = 'gongzzang-platform' AND e.enabled ORDER BY 1";
+             AND s.review_status::text = 'APPROVED' AND s.business_member_only IS NOT TRUE) AS publishes, \
+     (extract(epoch FROM u.last_modified_at) * 1000)::bigint AS changed FROM gz_core.users u ORDER BY 1";
+const LOGIN_USERS: &str = "SELECT e.id::text, lower(nullif(btrim(e.email), '')) AS email, \
+     CASE WHEN NOT e.enabled THEN 'disabled' WHEN NOT e.email_verified THEN 'unconfirmed' \
+          WHEN EXISTS (SELECT FROM user_required_action a WHERE a.user_id = e.id) THEN 'action_pending' \
+          ELSE 'open' END AS state, \
+     (SELECT concat_ws('/', c.credential_data::jsonb ->> 'algorithm', c.credential_data::jsonb ->> 'hashIterations') \
+      FROM credential c WHERE c.user_id = e.id AND c.type = 'password' LIMIT 1) AS password, \
+     EXISTS (SELECT FROM federated_identity f WHERE f.user_id = e.id) AS social, e.created_timestamp AS created \
+     FROM user_entity e JOIN realm r ON r.id = e.realm_id WHERE r.name = 'gongzzang-platform' ORDER BY 1";
 
-/// How many members' logins are found (by the member's own id, with the same e-mail or another, or by the e-mail
-/// alone), and how many members hold each set of ways in: a CI, and the password and social link of the login of
-/// their id, the one the import reads. Those who wrote a published listing are counted in each.
+/// How many active members' logins are found (by the member's own id, with the same e-mail or another, or closed; or by
+/// the e-mail alone), and how many hold each set of ways in: a CI, and the password and social link of the open login
+/// of their id, the one the import reads. Those who wrote a published listing are counted in each. Then the logins that
+/// are no active member's, by what is known of them ([`Stray`]).
 #[must_use]
-pub fn matched(members: &[Known], logins: &[Known]) -> Value {
-    let by_id: BTreeMap<&str, &Known> = logins
+pub fn matched(users: &[Member], logins: &[Login]) -> Value {
+    let members: Vec<&Member> = users
         .iter()
-        .map(|login| (login.0.as_str(), login))
+        .filter(|user| user.standing == "active")
+        .collect();
+    let by_id: BTreeMap<&str, &Login> = logins
+        .iter()
+        .map(|login| (login.id.as_str(), login))
         .collect();
     let emails: BTreeSet<&str> = logins
         .iter()
-        .filter_map(|(_, email, _, _)| email.as_deref())
+        .filter_map(|login| login.email.as_deref())
         .collect();
     let mut counts = BTreeMap::from([
         ("id_and_email", 0),
         ("id_alone", 0),
+        ("id_disabled", 0),
         ("email_alone", 0),
         ("none", 0),
     ]);
-    let mut ways: BTreeMap<(bool, bool, bool), (u32, u32)> = BTreeMap::new();
-    for (id, email, ci, publishes) in members {
-        let login = by_id.get(id.as_str());
+    let mut ways: BTreeMap<(bool, Option<&str>, bool), (u32, u32)> = BTreeMap::new();
+    for member in &members {
+        let login = by_id.get(member.id.as_str());
+        let email = member.email.as_deref();
         let how = match login {
-            Some((_, theirs, _, _)) if theirs == email => "id_and_email",
+            Some(login) if login.state == "disabled" => "id_disabled",
+            Some(login) if login.email.as_deref() == email => "id_and_email",
             Some(_) => "id_alone",
-            None if email.as_deref().is_some_and(|email| emails.contains(email)) => "email_alone",
+            None if email.is_some_and(|email| emails.contains(email)) => "email_alone",
             None => "none",
         };
         *counts.entry(how).or_default() += 1;
-        let (password, social) = login.map_or((false, false), |login| (login.2, login.3));
-        let held = ways.entry((*ci, password, social)).or_default();
+        let (password, social) = login
+            .filter(|login| login.state != "disabled")
+            .map_or((None, false), |login| {
+                (login.password.as_deref(), login.social)
+            });
+        let held = ways.entry((member.ci, password, social)).or_default();
         held.0 += 1;
-        held.1 += u32::from(*publishes);
+        held.1 += u32::from(member.publishes);
     }
     let ways: Vec<Value> = ways
         .into_iter()
@@ -182,7 +238,49 @@ pub fn matched(members: &[Known], logins: &[Known]) -> Value {
                     "members": members, "publishers": publishers })
         })
         .collect();
-    json!({ "members": members.len(), "logins": logins.len(), "found_by": counts, "ways_in": ways })
+    json!({ "members": members.len(), "logins": logins.len(), "found_by": counts, "ways_in": ways,
+            "without_member": strays(users, logins) })
+}
+
+/// The logins that are no active member's, counted by [`Stray`].
+fn strays(users: &[Member], logins: &[Login]) -> Vec<Value> {
+    let standings: BTreeMap<&str, &str> = users
+        .iter()
+        .map(|user| (user.id.as_str(), user.standing.as_str()))
+        .collect();
+    let emails: BTreeSet<&str> = users
+        .iter()
+        .filter(|user| user.standing == "active")
+        .filter_map(|user| user.email.as_deref())
+        .collect();
+    let copied = users.iter().filter_map(|user| user.changed).max();
+    let mut found: BTreeMap<Stray<'_>, u32> = BTreeMap::new();
+    for login in logins {
+        let user = standings.get(login.id.as_str()).copied().unwrap_or("none");
+        if user == "active" {
+            continue;
+        }
+        let stray = Stray {
+            user,
+            state: &login.state,
+            password: login.password.as_deref(),
+            social: login.social,
+            email_of_member: login
+                .email
+                .as_deref()
+                .is_some_and(|email| emails.contains(email)),
+            after_copy: login.created > copied,
+        };
+        *found.entry(stray).or_default() += 1;
+    }
+    found
+        .into_iter()
+        .map(|(stray, count)| {
+            let mut group = json!(stray);
+            group["logins"] = json!(count);
+            group
+        })
+        .collect()
 }
 
 /// The report of a copy: its databases and `schema.table` → its columns and estimated rows.
@@ -242,7 +340,7 @@ fn within_database(url: &str, database: &str) -> String {
 struct Read {
     report: Value,
     profile: serde_json::Map<String, Value>,
-    known: Vec<Known>,
+    known: Value,
 }
 
 /// Each count of `profile`, asked in `schema`.
@@ -267,8 +365,20 @@ async fn count(
     Ok(counts)
 }
 
+/// The rows `query` selects in `schema`, as one JSON array.
+async fn rows(conn: &mut PgConnection, schema: &str, query: &str) -> anyhow::Result<Value> {
+    let mut found = count(conn, schema, &[("known", query)]).await?;
+    Ok(found["known"].take())
+}
+
+/// `rows` as what they are. serde's own error would name a value.
+fn people<T: serde::de::DeserializeOwned>(rows: Value) -> anyhow::Result<Vec<T>> {
+    serde_json::from_value(rows)
+        .map_err(|_| anyhow::anyhow!("the old members or logins are not read as they are asked"))
+}
+
 /// Reads the copy at `source` ([`report`]) and, in the database and schema that hold `table`, each count of `profile`
-/// and the ids and e-mails `known` selects.
+/// and the rows `known` selects.
 async fn read(
     source: &str,
     table: &str,
@@ -287,7 +397,7 @@ async fn read(
     // A catalog lists one database's tables: each database is read on its own connection, its
     // tables named `database.schema.table`. RDS's own database refuses every connection.
     let (mut columns, mut estimates) = (Vec::new(), Vec::new());
-    let (mut counts, mut people) = (serde_json::Map::new(), Vec::new());
+    let (mut counts, mut people) = (serde_json::Map::new(), Value::Null);
     for database in databases.iter().filter(|name| name.as_str() != "rdsadmin") {
         let pool =
             foundation_publisher_core::ledger_pool::connect(&within_database(source, database))
@@ -309,7 +419,7 @@ async fn read(
         estimates.extend(found.into_iter().map(|(s, t, r)| (within(s), t, r)));
         if let Some(schema) = holds {
             counts = count(&mut conn, &schema, profile).await?;
-            people = sqlx::query_as(known).fetch_all(&mut *conn).await?;
+            people = rows(&mut conn, &schema, known).await?;
         }
         drop(conn);
         pool.close().await;
@@ -344,12 +454,11 @@ pub async fn run() -> anyhow::Result<()> {
         LOGIN_USERS,
     )
     .await?;
-    ensure!(
-        !logins.known.is_empty(),
-        "the old login server's copy holds no login of the members' realm"
-    );
     let mut counts = logins.profile;
-    counts.insert("members".to_owned(), matched(&members.known, &logins.known));
+    counts.insert(
+        "members".to_owned(),
+        matched(&people(members.known)?, &people(logins.known)?),
+    );
     for name in ["without_ci", "published_listings"] {
         counts.insert(name.to_owned(), members.profile[name].clone());
     }
@@ -368,36 +477,57 @@ mod tests {
 
     use foundation_disposable_database::{run_in_disposable_database, TestResult};
 
-    use super::{count, matched, report, Known, LOGIN_PROFILE, LOGIN_USERS, MEMBERS, PROFILE};
+    use super::{
+        count, matched, people, report, rows, Login, Member, LOGIN_PROFILE, LOGIN_USERS, MEMBERS,
+        PROFILE,
+    };
 
     #[test]
-    fn a_members_login_is_found_by_id_then_by_email() {
-        let known = |id: &str, email: Option<&str>, third: bool, fourth: bool| {
-            (id.to_owned(), email.map(str::to_owned), third, fourth)
+    fn a_members_login_is_found_by_id_then_by_email_and_a_login_without_one_says_why(
+    ) -> anyhow::Result<()> {
+        let user = |id: &str, email: Option<&str>, standing: &str, ci: bool, publishes: bool| {
+            json!({ "id": id, "email": email, "standing": standing, "ci": ci, "publishes": publishes,
+                    "changed": 10 })
         };
-        let counts = matched(
-            &[
-                known("1", Some("one@example.com"), true, false),
-                known("2", Some("two@example.com"), false, true),
-                known("3", Some("three@example.com"), false, true),
-                known("4", None, false, false),
-            ],
-            &[
-                known("1", Some("one@example.com"), true, false),
-                known("2", Some("other@example.com"), false, true),
-                known("9", Some("three@example.com"), true, true),
-            ],
-        );
+        let login = |id: &str, email: &str, state: &str, password: Option<&str>, created: i64| {
+            json!({ "id": id, "email": email, "state": state, "password": password,
+                    "social": password.is_none(), "created": created })
+        };
+        let users: Vec<Member> = people(json!([
+            user("1", Some("one@example.com"), "active", true, false),
+            user("2", Some("two@example.com"), "active", false, true),
+            user("3", Some("three@example.com"), "active", false, true),
+            user("4", None, "active", false, false),
+            user("5", Some("five@example.com"), "active", false, false),
+            user("6", Some("six@example.com"), "left", false, false),
+        ]))?;
+        let logins: Vec<Login> = people(json!([
+            login("1", "one@example.com", "open", Some("argon2/5"), 1),
+            login("2", "other@example.com", "unconfirmed", None, 1),
+            login("5", "five@example.com", "disabled", Some("argon2/5"), 1),
+            login("6", "six@example.com", "open", None, 1),
+            login("8", "eight@example.com", "unconfirmed", None, 11),
+            login("9", "three@example.com", "open", None, 1),
+        ]))?;
+        let way =
+            |ci: bool, password: Option<&str>, social: bool, members: u32, publishers: u32| {
+                json!({ "ci": ci, "password": password, "social": social, "members": members,
+                    "publishers": publishers })
+            };
+        let stray = |user: &str, state: &str, email_of_member: bool, after_copy: bool| {
+            json!({ "user": user, "state": state, "password": null, "social": true,
+                    "email_of_member": email_of_member, "after_copy": after_copy, "logins": 1 })
+        };
         assert_eq!(
-            counts,
-            json!({ "members": 4, "logins": 3,
-                    "found_by": { "id_and_email": 1, "id_alone": 1, "email_alone": 1, "none": 1 },
-                    "ways_in": [
-                        { "ci": false, "password": false, "social": false, "members": 2, "publishers": 1 },
-                        { "ci": false, "password": false, "social": true, "members": 1, "publishers": 1 },
-                        { "ci": true, "password": true, "social": false, "members": 1, "publishers": 0 },
-                    ] })
+            matched(&users, &logins),
+            json!({ "members": 5, "logins": 6,
+                    "found_by": { "id_and_email": 1, "id_alone": 1, "id_disabled": 1, "email_alone": 1, "none": 1 },
+                    "ways_in": [way(false, None, false, 3, 1), way(false, None, true, 1, 1),
+                                way(true, Some("argon2/5"), false, 1, 0)],
+                    "without_member": [stray("left", "open", false, false), stray("none", "open", true, false),
+                                       stray("none", "unconfirmed", false, true)] })
         );
+        Ok(())
     }
 
     #[tokio::test]
@@ -407,18 +537,21 @@ mod tests {
             sqlx::raw_sql(
                 r#"CREATE TABLE realm (id varchar(36), name varchar(255));
                 CREATE TABLE user_entity (id varchar(36), realm_id varchar(255), username varchar(255),
-                    email varchar(255), email_verified boolean, enabled boolean);
+                    email varchar(255), email_verified boolean, enabled boolean, created_timestamp bigint);
+                CREATE TABLE user_required_action (user_id varchar(36), required_action varchar(255));
                 CREATE TABLE credential (user_id varchar(36), type varchar(255), credential_data text, secret_data text);
                 CREATE TABLE federated_identity (user_id varchar(36), identity_provider varchar(255));
                 INSERT INTO realm VALUES ('m', 'gongzzang-platform'), ('s', 'gongzzang-admin');
                 INSERT INTO user_entity VALUES
-                    ('1', 'm', 'one@example.com', 'One@example.com', true, true),
-                    ('2', 'm', 'two', NULL, false, true),
-                    ('3', 's', 'staff', 'staff@example.com', true, true);
+                    ('1', 'm', 'one@example.com', 'One@example.com', true, true, 1),
+                    ('2', 'm', 'two', NULL, false, true, 1),
+                    ('4', 'm', 'four', NULL, true, true, 1), ('5', 'm', 'five', NULL, true, false, NULL),
+                    ('3', 's', 'staff', 'staff@example.com', true, true, 1);
+                INSERT INTO user_required_action VALUES ('4', 'UPDATE_PASSWORD'), ('4', 'VERIFY_EMAIL');
                 INSERT INTO federated_identity VALUES ('2', 'kakao');
                 INSERT INTO credential SELECT id, 'password',
                     '{"hashIterations":27500,"algorithm":"pbkdf2-sha256","additionalParameters":{}}',
-                    '{"value":"synthetic-hash","salt":"synthetic-salt"}' FROM user_entity WHERE id <> '2';"#,
+                    '{"value":"synthetic-hash","salt":"synthetic-salt"}' FROM user_entity WHERE id IN ('1', '3');"#,
             )
             .execute(&pool)
             .await?;
@@ -431,14 +564,24 @@ mod tests {
             );
             assert_eq!(
                 counts["sign_ins"],
-                json!([{ "password": false, "providers": ["kakao"], "logins": 1 },
+                json!([{ "password": false, "providers": [], "logins": 1 },
+                       { "password": false, "providers": ["kakao"], "logins": 1 },
                        { "password": true, "providers": [], "logins": 1 }])
             );
-            assert_eq!(counts["realms"].as_array().map(Vec::len), Some(3));
+            assert_eq!(counts["realms"].as_array().map(Vec::len), Some(4));
             assert!(!counts.to_string().contains("synthetic"), "no hash leaves the database");
-            let known: Vec<Known> = sqlx::query_as(LOGIN_USERS).fetch_all(&mut *conn).await?;
-            let held: Vec<(bool, bool)> = known.iter().map(|login| (login.2, login.3)).collect();
-            assert_eq!(held, [(true, false), (false, true)], "the staff's realm is not read");
+            let found = rows(&mut conn, "public", LOGIN_USERS).await?;
+            let logins: Vec<Login> = people(found)?;
+            let held: Vec<(&str, Option<&str>, bool)> = logins
+                .iter()
+                .map(|login| (login.state.as_str(), login.password.as_deref(), login.social))
+                .collect();
+            assert_eq!(
+                held,
+                [("open", Some("pbkdf2-sha256/27500"), false), ("unconfirmed", None, true),
+                 ("action_pending", None, false), ("disabled", None, false)],
+                "the staff's realm is not read"
+            );
             Ok(())
         })
         .await
@@ -451,7 +594,7 @@ mod tests {
             sqlx::raw_sql(
                 "CREATE SCHEMA gz_core;
                 CREATE TABLE gz_core.users (id int, active boolean, realm text, last_name text, first_name text,
-                    email_address text);
+                    email_address text, last_modified_at timestamptz DEFAULT '2026-12-18T00:00:00Z');
                 CREATE TABLE gz_core.sale_property (author_user_id int, active boolean, review_status text,
                     business_member_only boolean);
                 INSERT INTO gz_core.sale_property VALUES (2, true, 'APPROVED', false), (2, true, 'APPROVED', NULL),
@@ -478,10 +621,18 @@ mod tests {
                                          "with_name_and_phone": 1 }],
                         "published_listings": [{ "listings": 2, "authors": 1 }] })
             );
-            let mut known: Vec<Known> = sqlx::query_as(MEMBERS).fetch_all(&mut *conn).await?;
-            known.sort();
-            let held: Vec<(bool, bool)> = known.iter().map(|member| (member.2, member.3)).collect();
-            assert_eq!(held, [(true, false), (false, true), (false, false), (false, false)]);
+            let found = rows(&mut conn, "public", MEMBERS).await?;
+            let users: Vec<Member> = people(found)?;
+            let held: Vec<(&str, bool, bool)> = users
+                .iter()
+                .map(|user| (user.standing.as_str(), user.ci, user.publishes))
+                .collect();
+            assert_eq!(
+                held,
+                [("active", true, false), ("active", false, true), ("active", false, false),
+                 ("active", false, false), ("left", false, false), ("staff", false, false)]
+            );
+            assert!(users.iter().all(|user| user.changed == Some(1_797_552_000_000)));
             Ok(())
         })
         .await

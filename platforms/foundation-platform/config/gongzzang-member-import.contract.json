@@ -43,9 +43,11 @@
     }
   },
   "logins": {
-    "$comment": "What the import reads of the old login server's (Keycloak's) database, by its restored copy (src/import_logins.rs): the logins of realm_name that are enabled, each one's password hash and its cost, which Zitadel alone receives. A login is its member's by the user id. The count before it (foundation-outbox-publisher, gongzzang_member_import.rs) reads the e-mail, whether it was confirmed and federated_identity's provider too, and of a hash only its length. Nothing else of that database is read. realm_name: the members' realm as that server names it (the count run read it 2026-12-28), which is not how gz_core.users does (realms.members); one that holds no login fails the run.",
+    "$comment": "What the import reads of the old login server's (Keycloak's) database, by its restored copy (src/import_logins.rs): the logins of realm_name, whether each opens and has a social link, and its password hash and cost, which Zitadel alone receives. A login is its member's by the user id. The count before it (foundation-outbox-publisher, gongzzang_member_import.rs) reads the e-mail, whether it was confirmed, what the login still had to do, when it was made and federated_identity's provider too, and of a hash only its length. Nothing else of that database is read. realm_name: the members' realm as that server names it (the count run read it 2026-12-28), which is not how gz_core.users does (realms.members). without_password: the kinds of login that may come without one (src/import_logins.rs, Password::kind); an active member of any other kind (no login found, a closed one, one with neither a password nor a social link, a hash Zitadel does not read) stops the import before anyone is made, until the count run has shown why and the kind is named here.",
     "realm_name": "gongzzang-platform",
-    "user_entity": ["id", "realm_id", "username", "email", "email_verified", "enabled"],
+    "without_password": ["social_only"],
+    "user_entity": ["id", "realm_id", "username", "email", "email_verified", "enabled", "created_timestamp"],
+    "user_required_action": ["user_id", "required_action"],
     "realm": ["id", "name"],
     "credential": ["user_id", "type", "credential_data", "secret_data"],
     "federated_identity": ["user_id", "identity_provider"]
