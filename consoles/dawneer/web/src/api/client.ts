@@ -425,10 +425,10 @@ export class DawneerClient {
 		return this.call(`complexes/${encodeURIComponent(complexId)}`);
 	}
 
-	/** Listings waiting for review, the longest waiting first. */
-	staffListings(after?: string): Promise<ListingPage> {
-		const query = after ? `?${new URLSearchParams({ page_token: after })}` : "";
-		return this.call(`staff/listings${query}`, {}, "listing");
+	/** Listings waiting for review, the longest waiting first; or, for `land_ended`, those not over whose parcel is gone, the
+	 * longest gone first. */
+	staffListings(filter: { view?: "land_ended" | undefined; page_token?: string | undefined }): Promise<ListingPage> {
+		return this.call(withQuery("staff/listings", filter), {}, "listing");
 	}
 
 	/** Reports waiting for a decision, oldest first. */

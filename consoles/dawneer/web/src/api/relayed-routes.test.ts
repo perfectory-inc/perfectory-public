@@ -39,7 +39,7 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	auditEvents: (c) => c.auditEvents(new URLSearchParams()),
 	auditImportStatus: (c) => c.auditImportStatus(),
 	exportAudit: (c) => c.exportAudit(new URLSearchParams()),
-	staffListings: (c) => c.staffListings(),
+	staffListings: (c) => c.staffListings({}),
 	staffReports: (c) => c.staffReports(),
 	staffListingCase: (c) => c.staffListingCase(ID),
 	decideListingCase: (c) => c.decideListingCase(ID, {} as never),
