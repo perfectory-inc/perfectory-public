@@ -1,6 +1,12 @@
-# The role of the runs that read how long each source has delivered nothing (orchestration source_delivery.py), under the
-# run path Dagster may pass (dagster.tf). They have no object storage, so the role reads the foundation database's
-# runtime secret and nothing else.
+# The role of the runs that read how long each source has delivered nothing and what Bronze holds beyond the ledger
+# (orchestration source_delivery.py), under the run path Dagster may pass (dagster.tf): it reads the foundation database's
+# runtime secret and asks the credential vendor through its own alias, read-only on Bronze (collect.tf vendor_lanes).
+
+resource "aws_lambda_alias" "source_delivery" {
+  name             = local.contract.source_delivery.vend_alias
+  function_name    = aws_lambda_function.r2_vend.function_name
+  function_version = aws_lambda_function.r2_vend.version
+}
 
 resource "aws_iam_role" "source_delivery" {
   name                 = "${local.project}-${local.contract.source_delivery.role}"
@@ -14,6 +20,11 @@ data "aws_iam_policy_document" "source_delivery" {
     sid       = "ReadTheDatabaseRole"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [data.aws_secretsmanager_secret.foundation_runtime.arn]
+  }
+  statement {
+    sid       = "AskTheVendorForTheBronzeReader"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [aws_lambda_alias.source_delivery.arn]
   }
 }
 

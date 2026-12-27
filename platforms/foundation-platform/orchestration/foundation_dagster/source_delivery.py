@@ -1,16 +1,19 @@
-"""Whether every source still delivers, in this code location.
+"""Whether every source still delivers, and whether the ledger names what Bronze holds, in this code location.
 
 - one asset, `sources/delivery`, downstream of every collector here: it starts when a collector's data version changes
   (definitions.inputs_changed()), never by a schedule, and the code server, whose role reads no job's secret (infra/aws
   dagster.tf), never polls the database;
 - its run, under the contract's source_delivery role and a collect size class, runs the publisher's read-source-delivery
-  through Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and no object storage. It
-  reads the Bronze ledger, which every collector writes, so this one run after each collector judges every source;
+  through Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and a read pair on Bronze,
+  from the credential vendor's alias of its own. It reads the Bronze ledger, which every collector writes, so this one
+  run after each collector judges every source;
 - the check `sources_delivered` warns, naming them, when a source the endpoint catalog says is collected never
   delivered or has delivered nothing new for longer than its published release allows. A collector whose provider keeps
   answering "no file" or the same old file ends well every day (2026-12-22: five juso areas never came, four data.go.kr
   files stood still), so neither its run nor its freshness says it. Its age is counted in days on which some
-  source delivered, so a paused platform ages nothing.
+  source delivered, so a paused platform ages nothing;
+- the check `bronze_ledgered` warns, naming the sources, when Bronze holds a file the ledger does not name: a load takes
+  what the ledger lists, so no lane reads that file.
 """
 
 import json
@@ -23,6 +26,7 @@ KIND = "source_delivery"
 JOB = f"{KIND}_job"
 ASSET = ("sources", "delivery")
 CHECK = "sources_delivered"
+LEDGER_CHECK = "bronze_ledgered"
 ENDPOINTS = collect_lane.PLATFORM_ROOT / "contracts" / "public-source-endpoint-catalog.v1.json"
 # How many collecting days a source may deliver nothing new, by its catalog release (expected_cadence): the release's
 # own length and a provider's late publication; an irregular one is only asked whether it ever delivered.
@@ -68,12 +72,14 @@ def run_tags(platform):
     }
 
 
-def environment(url):
-    """The publisher's environment: the database role and no object storage."""
+def environment(url, credentials, refresh):
+    """The publisher's environment: the database role and the read pair on Bronze, with the command that renews it."""
     return {
         collect_lane.env_name("RUNTIME_ENV"): "production",
         collect_lane.env_name("EXECUTION_CONTEXT"): "service",
         "DATABASE_URL": url,
+        **collect_lane.lakehouse_environment(credentials),
+        **collect_lane.reader_environment(credentials["reader"], refresh),
     }
 
 
@@ -90,19 +96,31 @@ def definitions(collectors, condition, platform=None):
 
     @asset(key=key, deps=collectors, group_name=KIND, kinds={"postgres"}, automation_condition=condition,
            check_specs=[AssetCheckSpec(CHECK, asset=key, description="Every collected source has delivered, and "
-                                       "within its published release; a warning.")],
-           description="How long each source has delivered nothing new, read from the Bronze ledger after a collector wrote.")
+                                       "within its published release; a warning."),
+                        AssetCheckSpec(LEDGER_CHECK, asset=key, description="The ledger names every file Bronze has held "
+                                       "for a day: a lane reads what the ledger lists; a warning.")],
+           description="How long each source has delivered nothing new, and the files of Bronze the ledger does not name, "
+                       "read after a collector wrote.")
     def source_delivery(context):
         import boto3
 
         program = os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", collect_lane.PUBLISHER)
         url = collect_lane.database_url(boto3.client("secretsmanager", region_name=platform["region"]), platform)
+        alias = platform["source_delivery"]["vend_alias"]
+        credentials = collect_lane.vended(boto3.client("lambda", region_name=platform["region"]),
+                                          collect_lane.vendor_function(platform), alias, context.run_id)
+        refresh = collect_lane.credential_process(alias, context.run_id, "reader")
         result = PipesSubprocessClient().run(context=context, command=[program, COMMAND],
-                                             env=environment(url)).get_materialize_result()
-        silent = silent_sources((reported_summary(result.metadata) or {}).get("days_since_delivery") or {})
+                                             env=environment(url, credentials, refresh)).get_materialize_result()
+        summary = reported_summary(result.metadata) or {}
+        silent = silent_sources(summary.get("days_since_delivery") or {})
+        # A command that reported none read none.
+        unledgered = summary.get("unledgered", {"unread": None})
         return MaterializeResult(metadata=result.metadata, data_version=result.data_version, check_results=[
             AssetCheckResult(check_name=CHECK, passed=not silent, severity=AssetCheckSeverity.WARN,
-                             metadata={alerts.NAMES: ", ".join(silent) or "none"})])
+                             metadata={alerts.NAMES: ", ".join(silent) or "none"}),
+            AssetCheckResult(check_name=LEDGER_CHECK, passed=not unledgered, severity=AssetCheckSeverity.WARN,
+                             metadata={alerts.NAMES: ", ".join(sorted(unledgered)) or "none"})])
 
     tags = run_tags(platform)
     sensor = AutomationConditionSensorDefinition(
