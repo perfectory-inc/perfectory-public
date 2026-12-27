@@ -48,13 +48,13 @@ async function login(request: APIRequestContext, service: string, body: unknown)
   });
 }
 
-/** The access token the console would hold for this person, or null when the login server refuses them. */
-async function tokenOf(
+/** The tokens the console would hold for this person, or null when the login server refuses them. */
+async function tokensOf(
   request: APIRequestContext,
   loginName: string,
   password: string,
   more = "",
-): Promise<string | null> {
+): Promise<{ access_token: string; id_token: string } | null> {
   const verifier = randomBytes(32).toString("base64url");
   const asked = await request.get(`${issuer}/oauth/v2/authorize`, {
     maxRedirects: 0,
@@ -85,7 +85,11 @@ async function tokenOf(
       authorization: `Basic ${Buffer.from(`${setting("CONSOLE_CLIENT_ID")}:${setting("CONSOLE_CLIENT_SECRET")}`).toString("base64")}`,
     },
   });
-  return given.ok() ? (await given.json()).access_token : null;
+  return given.ok() ? given.json() : null;
+}
+
+async function tokenOf(...asked: Parameters<typeof tokensOf>): Promise<string | null> {
+  return (await tokensOf(...asked))?.access_token ?? null;
 }
 
 function claims(token: string): Record<string, unknown> {
@@ -105,6 +109,15 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
   if (!first || !second) throw new Error("two passwords");
   const owner = claims(admin).sub as string;
   const reason = "흐름 시험";
+
+  await test.step("플랫폼은 접속 표만 받는다", async () => {
+    const given = await tokensOf(request, setting("STAFF_LOGIN"), setting("PASSWORD"));
+    const opened = async (token = "") => {
+      const headers = { authorization: `Bearer ${token}` };
+      return (await request.get(`https://${setting("API_HOST")}/v1/staff/terms`, { headers })).status();
+    };
+    expect([await opened(given?.access_token), await opened(given?.id_token)]).toEqual([200, 401]);
+  });
 
   await test.step("마지막 관리자는 관리자에서 빠지지도 나가지도 않는다", async () => {
     const { revision, last_admin, roles } = await one(admin, owner);

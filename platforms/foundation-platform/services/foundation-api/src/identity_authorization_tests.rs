@@ -150,7 +150,7 @@ async fn a_time_claim_of_the_wrong_type_or_an_hmac_token_is_unauthorized(
         Duration::from_secs(2),
     )?;
     let now = Utc::now().timestamp();
-    let claims = json!({"sub": "service-subject", "iat": now, "exp": now + 300, "iss": zitadel.uri(),
+    let claims = json!({"jti": "synthetic", "sub": "service-subject", "iat": now, "exp": now + 300, "iss": zitadel.uri(),
                         "aud": TEST_AUDIENCE, "principal_kind": "service"});
     let mut header = Header::new(Algorithm::RS256);
     header.kid = Some(TEST_KID.to_owned());
@@ -167,6 +167,8 @@ async fn a_time_claim_of_the_wrong_type_or_an_hmac_token_is_unauthorized(
         ("nbf", json!(later)),
         ("exp", json!(later)),
         ("nbf", json!(now + 86_400)),
+        ("jti", json!(" ")),
+        ("jti", json!(7)),
     ] {
         let mut forged = claims.clone();
         forged[claim] = value.clone();
@@ -176,6 +178,16 @@ async fn a_time_claim_of_the_wrong_type_or_an_hmac_token_is_unauthorized(
             "{claim} = {value}"
         );
     }
+    // An ID token: the same signature, issuer and audience, and no id of its own.
+    let mut id_token = claims.clone();
+    id_token
+        .as_object_mut()
+        .ok_or("claims are an object")?
+        .remove("jti");
+    assert!(matches!(
+        verifier.verify(&encode(&header, &id_token, &rsa)?).await,
+        Err(IdentityTokenVerificationError::Unauthorized)
+    ));
     // Algorithm confusion: the header says HS256 and the "secret" is the published RSA key.
     let mut hmac = Header::new(Algorithm::HS256);
     hmac.kid = Some(TEST_KID.to_owned());
@@ -811,6 +823,7 @@ async fn mount_rotating_zitadel_metadata(server: &MockServer, fetches: Arc<Atomi
 
 #[derive(Serialize)]
 struct SignedClaims<'a> {
+    jti: &'a str,
     sub: &'a str,
     iat: i64,
     exp: i64,
@@ -834,6 +847,7 @@ fn signed_token_with_kid(
     Ok(encode(
         &header,
         &SignedClaims {
+            jti: "synthetic",
             sub: "service-subject",
             iat: now,
             exp: now + 300,
