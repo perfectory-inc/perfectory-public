@@ -11,10 +11,12 @@ export type AgentPaper = "power_of_attorney" | "seal_certificate";
 export function AgentPaperField({
   kind,
   file,
+  error,
   onPick,
 }: {
   readonly kind: AgentPaper;
   readonly file: File | undefined;
+  readonly error: unknown;
   readonly onPick: (file: File | undefined) => void;
 }): React.ReactElement {
   const t = useTranslations(`business.paper.${kind}`);
@@ -22,7 +24,8 @@ export function AgentPaperField({
     <PaperUpload
       label={t("name")}
       help={t("help")}
-      done={file?.name}
+      file={file}
+      error={error}
       onPick={onPick}
       {...(!file && { check: t("check") })}
     />

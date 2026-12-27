@@ -22,6 +22,7 @@ import {
   organizationMembersQueryKey,
 } from "@perfectory/platform/member/query";
 import type { QueryClient } from "@tanstack/react-query";
+import { isTooLarge, PaperRefused, refusalOf } from "@/lib/api/refusal";
 import { ROUTES } from "@/lib/routes";
 
 /** 신청하거나 합류하거나 나간 뒤: 나의 소속과 신청을 다시 읽어요. */
@@ -62,21 +63,34 @@ export const paperOptions = (document_id: string) => ({
     state.data && isBeingRead(state.data) ? READING_REFETCH_MS : (false as const),
 });
 
-/** `PaperUpload` 가 열어 본 서류를 올려요. `listingId` 를 주면 그 내 매물에 붙고, `stated` 는 회원이 `PAPER_STATEMENT` 의 글을 확인했다는 뜻이에요. */
+/** 다른 파일을 골라야 풀리는 거절, 크기 말고. */
+const OF_THE_FILE: ReadonlySet<unknown> = new Set([
+  "photo_type",
+  "empty",
+  "unreadable",
+  "too_many_pages",
+]);
+
+/** `PaperUpload` 가 열어 본 서류를 올려요. 그 파일이 틀려 거절되면 `PaperRefused` 를 던져요. `listingId` 를 주면 그 내 매물에 붙고, `stated` 는 회원이 `PAPER_STATEMENT` 의 글을 확인했다는 뜻이에요. */
 export async function uploadPaper(
   kind: UploadDocumentData["query"]["kind"],
   file: File,
   { listingId, stated }: { listingId?: string | undefined; stated?: boolean | undefined } = {},
 ): Promise<MyDocument> {
-  const { data } = await uploadDocument({
-    body: file,
-    query: {
-      kind,
-      ...(listingId && { listing_id: listingId }),
-      ...(stated && { statement: PAPER_STATEMENT }),
-    },
-  });
-  return data;
+  try {
+    const { data } = await uploadDocument({
+      body: file,
+      query: {
+        kind,
+        ...(listingId && { listing_id: listingId }),
+        ...(stated && { statement: PAPER_STATEMENT }),
+      },
+    });
+    return data;
+  } catch (error) {
+    const ofTheFile = isTooLarge(error) || OF_THE_FILE.has(refusalOf(error).code);
+    throw ofTheFile ? new PaperRefused(file, error) : error;
+  }
 }
 
 /** 대표가 줄 수 있는 직위. */

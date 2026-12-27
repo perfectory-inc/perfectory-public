@@ -6,6 +6,7 @@ import { Button, Form, Panel, PanelSection } from "@perfectory/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { PaperRefused } from "@/lib/api/refusal";
 import { businessChanged } from "@/lib/data/business";
 import { useWayOut } from "../me/way-out";
 import { type AgentPaper, AgentPaperField } from "./agent-paper";
@@ -38,7 +39,12 @@ export function ReplacePaper({
       <Panel
         title={t("title")}
         {...wayOut}
-        note={replace.error && <NotSent of={replace.error} failed={said("notSent")} />}
+        note={
+          replace.error &&
+          !(replace.error instanceof PaperRefused) && (
+            <NotSent of={replace.error} failed={said("notSent")} />
+          )
+        }
         footer={
           <Button block size="l" type="submit" loading={replace.isPending || replace.isSuccess}>
             {t("answer.sendPaper")}
@@ -51,7 +57,7 @@ export function ReplacePaper({
           description={t(`answer.replace_${kind}.what`)}
           asset={{ icon: "document", color: "red" }}
         >
-          <AgentPaperField kind={kind} file={file} onPick={setFile} />
+          <AgentPaperField kind={kind} file={file} error={replace.error} onPick={setFile} />
           <Statement stated={stated} onChange={setStated} />
         </PanelSection>
       </Panel>

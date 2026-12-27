@@ -6,7 +6,7 @@ import { Alert, Button, Checkbox, RadioCards, Stack, Text } from "@perfectory/ui
 import type { UseMutationResult } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type Dispatch, type SetStateAction, useState } from "react";
-import { refusalOf } from "@/lib/api/refusal";
+import { PaperRefused, refusalOf } from "@/lib/api/refusal";
 import { type BusinessValues, businessClaimOf, uploadPaper } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { Inquiry } from "../inquiry";
@@ -76,6 +76,7 @@ export function PersonStep({
     <AgentPaperField
       kind={kind}
       file={files[kind]}
+      error={claim.error}
       onPick={(file) => onFiles((now) => ({ ...now, [kind]: file }))}
     />
   );
@@ -86,7 +87,7 @@ export function PersonStep({
       onSubmit={() =>
         claim.mutate(() => businessClaim(values, certificate.id, delegated ?? false, files))
       }
-      note={claim.error && <NotSent of={claim.error} />}
+      note={claim.error && !(claim.error instanceof PaperRefused) && <NotSent of={claim.error} />}
       footer={
         <>
           <Button size="l" color="neutral" variant="weak" onPress={onBack}>
