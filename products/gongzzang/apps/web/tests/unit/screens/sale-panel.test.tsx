@@ -225,7 +225,7 @@ describe("what Onbid sells", () => {
           media_kind: "appraisal",
           sha256: sha("b"),
           media_format: "pdf",
-          title: "감정평가서 1",
+          title: "합성 감정평가법인",
         }),
       ],
     });
@@ -240,7 +240,7 @@ describe("what Onbid sells", () => {
     ]);
     fireEvent.click(viewer.getByRole("button", { name: "닫기" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("link", { name: /감정평가서 1/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "감정평가서 · 합성 감정평가법인" })).toHaveAttribute(
       "href",
       `${CATALOG}/media/display/sha256/${sha("b")}.pdf`,
     );
@@ -325,6 +325,9 @@ describe("what Onbid sells", () => {
         anncm_al_cont: "합성 공고문",
         atch_file_list: [
           { paper_kind: "notice", sha256: sha("9"), media_format: "pdf" },
+          { paper_kind: "notice", sha256: sha("9"), media_format: "pdf" }, // the same file again
+          { paper_kind: "appraisal", sha256: sha("e"), media_format: "pdf" }, // the item's own appraisal
+          { paper_kind: "appraisal", sha256: sha("6"), media_format: "pdf" },
           { paper_kind: "notice", sha256: null },
           { paper_kind: "new_kind", sha256: sha("8"), media_format: "pdf" },
           { sha256: sha("7"), media_format: "pdf" },
@@ -347,6 +350,13 @@ describe("what Onbid sells", () => {
     unfold("공고");
     expect(screen.getByText("합성 공고문")).toBeVisible();
     expect(screen.getByRole("link", { name: "공고·입찰 안내 1" })).toBeVisible();
+    // A file named twice is one paper, and leaves no gap in the numbers.
+    expect(screen.getByRole("link", { name: "감정평가서 1" })).toHaveAttribute(
+      "href",
+      `${CATALOG}/media/display/sha256/${sha("6")}.pdf`,
+    );
+    expect(screen.queryByText("감정평가서 2")).toBeNull();
+    expect(screen.queryByText("공고·입찰 안내 3")).toBeNull();
     // Those whose kind the name does not say, or is not one of ours, are counted together.
     expect(screen.getByRole("link", { name: "첨부 1" })).toBeVisible();
     expect(screen.getByRole("link", { name: "첨부 2" })).toBeVisible();

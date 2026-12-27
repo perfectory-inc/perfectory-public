@@ -311,6 +311,8 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
   const appraisals = item?.detail?.apsl_evl_clg_list ?? [];
   const area = (m2: number | null | undefined) => (m2 ? formatAreaM2(m2) : UNSAID);
   const number = announcement?.pbanc_mng_no ?? round.onbid_pbanc_no;
+  const appraisalBy = (firm: string | null | undefined) =>
+    [t("appraisalDocument"), firm].filter(Boolean).join(" · ");
   // A paper without its file is one we do not open: its name, and the announcement that has it.
   const paperOf = (
     name: string,
@@ -319,10 +321,19 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
     sha256
       ? { name, href: onbidMediaSrc({ sha256, media_format: media_format ?? "pdf" }) }
       : { name, note: [t("seeAnnouncement"), number].filter(Boolean).join(" · ") };
-  const attached = (announcement?.atch_file_list ?? []).map((paper) => ({
-    word: wordOf(t, `paperKind.${paper.paper_kind}`) ?? t("attachment"),
-    paper,
-  }));
+  const documents = round.photos.filter(({ media_kind }) => media_kind === "appraisal");
+  const listed = [...documents, ...appraisals].map(({ sha256 }) => sha256);
+  const attached = (announcement?.atch_file_list ?? [])
+    // A file listed before is left out before the rest are numbered: no number is skipped.
+    .filter(
+      ({ sha256 }, order, all) =>
+        !sha256 ||
+        (!listed.includes(sha256) && all.findIndex((one) => one.sha256 === sha256) === order),
+    )
+    .map((paper) => ({
+      word: wordOf(t, `paperKind.${paper.paper_kind}`) ?? t("attachment"),
+      paper,
+    }));
   const usage = round.usg_scls_ctgr_name ?? round.usg_mcls_ctgr_name ?? round.usg_lcls_ctgr_name;
   return {
     address: item?.detail?.zadr_nm ?? null,
@@ -342,21 +353,12 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
     items: <Items t={t} item={item} usage={usage} />,
     record: record(t, item, announcement),
     papers: [
-      ...round.photos
-        .filter(({ media_kind }) => media_kind === "appraisal")
-        .map((paper) => ({
-          name: paper.title ?? t("appraisalDocument"),
-          href: onbidMediaSrc(paper),
-        })),
+      // The provider titles an appraisal with its firm.
+      ...documents.map((paper) => paperOf(appraisalBy(paper.title), paper)),
       ...appraisals
         // Many appraisals come as an amount and a firm alone: Onbid has no file of them either.
         .filter(({ media_format }) => media_format)
-        .map((paper) =>
-          paperOf(
-            [t("appraisalDocument"), paper.apsl_evl_org_nm].filter(Boolean).join(" · "),
-            paper,
-          ),
-        ),
+        .map((paper) => paperOf(appraisalBy(paper.apsl_evl_org_nm), paper)),
       ...attached.map(({ word, paper }, order) => {
         const nth = attached.slice(0, order + 1).filter((one) => one.word === word).length;
         return paperOf(`${word} ${nth}`, paper);
