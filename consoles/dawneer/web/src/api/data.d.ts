@@ -673,6 +673,8 @@ export interface components {
             place_id: string;
             /** @description The parcel's PNU. */
             pnu: string;
+            /** @description The parcel's earlier PNU, when that is the number typed and `pnu` the one it has now. */
+            was?: string | null;
         };
         /**
          * @description How the typed words name a lot's dong or an address's road.
@@ -897,6 +899,8 @@ export interface components {
         };
         /** @description The answer: names grouped by kind, and the parcels a lot number or a road address names. */
         SearchResponse: {
+            /** @description The parcels that ended (split, merged) under the very lot number typed, when no parcel standing has or had it. */
+            ended_lots: components["schemas"]["LotHit"][];
             /** @description One group per kind, in the contract's order, each nearest first when a centre was given. */
             groups: components["schemas"]["SearchGroup"][];
             /**
