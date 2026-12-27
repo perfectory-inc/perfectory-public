@@ -427,14 +427,25 @@ describe("signing out", () => {
     const { cookie } = await signIn(staff);
     const { session, location, cookies } = await staff.end(cookie);
     expect(session?.person).toBe(PERSON);
-    const at = new URL(location ?? "");
-    expect(at.origin + at.pathname).toBe(`${issuer.base}/oidc/v1/end_session`);
-    expect(at.searchParams.get("post_logout_redirect_uri")).toBe(`${ORIGIN}/`);
-    expect(at.searchParams.get("id_token_hint")).toBeTruthy();
+    expect(location).toBeNull();
+    expect(issuer.ended).toEqual([PERSON]);
     expect(cookies[0]).toMatch(/^__Host-session=; Path=\/; .*Max-Age=0$/);
     expect(issuer.revoked).toEqual([issuer.refresh]);
     expect((await staff.open(cookie)).state).toBe("signed-out");
     expect(await staff.end(cookie)).toMatchObject({ session: null, location: null, cookies });
+  });
+
+  it("leaves the issuer's session to its own page when it did not end, and names no token there", async () => {
+    const staff = web();
+    const { cookie } = await signIn(staff);
+    issuer.asksWhich = true;
+    const at = new URL((await staff.end(cookie)).location ?? "");
+    expect(at.origin + at.pathname).toBe(`${issuer.base}/oidc/v1/end_session`);
+    expect(Object.fromEntries(at.searchParams)).toEqual({
+      client_id: CLIENT,
+      post_logout_redirect_uri: `${ORIGIN}/`,
+    });
+    expect((await staff.open(cookie)).state).toBe("signed-out");
   });
 
   it("is not undone by a renewal under way", async () => {

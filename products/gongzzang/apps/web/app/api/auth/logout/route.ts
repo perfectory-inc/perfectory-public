@@ -11,7 +11,7 @@ async function loginAgain(req: NextRequest): Promise<string | null> {
   return `${ROUTES.login}?${new URLSearchParams({ returnTo: sanitizeReturnTo(returnTo) })}`;
 }
 
-/** 이 브라우저에서 로그아웃하고, 로그인 서버의 로그아웃 주소로 옮겨요. */
+/** 이 브라우저와 로그인 서버에서 로그아웃하고 첫 화면으로 옮겨요. 로그인 서버가 못 끝냈으면 그쪽 로그아웃 화면으로 가요. */
 export async function POST(req: NextRequest) {
   const again = await loginAgain(req);
   const { session, location, cookies } = await members.end(

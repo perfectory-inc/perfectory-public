@@ -66,7 +66,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await db.query("TRUNCATE open_session, pending_sign_in");
-  Object.assign(issuer, genuine, { asked: [], revoked: [] });
+  Object.assign(issuer, genuine, { asked: [], revoked: [], ended: [] });
   Object.assign(services, { asked: [], noted: [], changedAt: null, answer: null });
   Object.assign(later, { cookie: "", after: [] });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -305,8 +305,8 @@ describe("ending sessions", () => {
     expect((await leave({})).status).toBe(403);
     const out = await leave(csrf);
     expect(out.headers.getSetCookie()).toEqual([expect.stringMatching(/^__Host-session=; .*Max-Age=0/)]);
-    const { end_session_url } = await out.json();
-    expect(end_session_url).toContain(`${issuer.base}/oidc/v1/end_session?`);
+    expect(await out.json()).toEqual({ end_session_url: null });
+    expect(issuer.ended).toEqual([PERSON]);
     expect((await whoami()).status).toBe(401);
     await Promise.all(later.after);
     expect(services.noted).toEqual([

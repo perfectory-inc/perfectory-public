@@ -71,7 +71,8 @@ it("signs a member in for the pages that need one, until they sign out", async (
   );
   vi.unstubAllGlobals();
   expect(recorded).toEqual([JSON.stringify({ sub: PERSON })]);
-  expect(out.headers.get("location")).toContain(`${issuer.base}/oidc/v1/end_session`);
+  expect(out.headers.get("location")).toBe("/");
+  expect(issuer.ended).toEqual([PERSON]);
   expect(issuer.revoked).toEqual([issuer.refresh]);
   expect(await open("/complexes/x")).toBe(307);
 });
