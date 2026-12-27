@@ -13,11 +13,14 @@ use std::{
     future::Future,
     path::{Path, PathBuf},
     process::Command,
+    sync::{Mutex, PoisonError},
+    time::Duration,
 };
 
 use aws_lc_rs::digest;
 use sqlx::{
     migrate::Migrator, postgres::PgPoolOptions, Connection, Executor, PgConnection, PgPool,
+    Row as _,
 };
 
 use crate::{admin_options, connection_url, database_url, run_in, DisposableDatabase, TestResult};
@@ -27,6 +30,13 @@ const PASSWORD: &str = "test-login";
 
 /// Held while a template is made: the tests are processes of their own and share one server.
 const TEMPLATE_LOCK: i64 = 0x666f_756e_6461;
+
+/// The most memory, in kB, that a query of a service may take to be planned. A connection keeps most of what its largest
+/// plan took, and each connection has its own.
+const MOST_TO_PLAN: i64 = 20_000;
+
+/// Every pool [`login`] opened, whose connections say what they prepared.
+static LOGINS: Mutex<Vec<PgPool>> = Mutex::new(Vec::new());
 
 /// The schema's owner, which every migration and grant runs as.
 const MIGRATOR: &str = "foundation_migrator";
@@ -46,7 +56,8 @@ const FILES: [&str; 6] = [
 ///
 /// # Errors
 ///
-/// As [`crate::run_in_disposable_database`], and when `psql` is missing or one of the rollout's files fails.
+/// As [`crate::run_in_disposable_database`], when `psql` is missing or one of the rollout's files fails, and when a query
+/// that `body` made as a service takes more than 20 MB to be planned.
 pub async fn run_in_production_database<T, F, Fut>(label: &str, body: F) -> TestResult<T>
 where
     T: Send + 'static,
@@ -56,9 +67,71 @@ where
     let template = template().await?;
     run_in(
         DisposableDatabase::create(label, Some(&template)).await?,
-        body,
+        |admin| async move {
+            let value = body(admin.clone()).await?;
+            plans_are_small(&admin).await?;
+            Ok(value)
+        },
     )
     .await
+}
+
+/// Plans again each query the logins to `admin`'s database prepared, and refuses one that takes more than [`MOST_TO_PLAN`].
+async fn plans_are_small(admin: &PgPool) -> TestResult {
+    let options = admin.connect_options();
+    let logins = LOGINS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    for pool in logins {
+        if pool.connect_options().get_database() != options.get_database() {
+            continue;
+        }
+        // A connection let go of comes back a moment later.
+        for _ in 0..20 {
+            if pool.num_idle() == usize::try_from(pool.size())? {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let mut connections = Vec::new();
+        while let Some(connection) = pool.try_acquire() {
+            connections.push(connection);
+        }
+        for connection in &mut connections {
+            // Each query, the types of what is bound to it, and as many nulls.
+            let prepared: Vec<(String, String, String)> = sqlx::query_as(
+                "SELECT statement, coalesce('(' || nullif(array_to_string(parameter_types, ', '), '') || ')', ''), \
+                        coalesce('(' || nullif(array_to_string(array_fill('NULL'::text, ARRAY[cardinality(parameter_types)]), ', '), '') || ')', '') \
+                 FROM pg_prepared_statements WHERE statement ~* '^\\s*(SELECT|WITH|INSERT|UPDATE|DELETE)'",
+            )
+            .fetch_all(&mut **connection)
+            .await?;
+            connection
+                .execute("SET plan_cache_mode = force_generic_plan")
+                .await?;
+            for (query, types, nulls) in prepared {
+                let again = format!("PREPARE looked_at{types} AS {query}");
+                let explained = format!("EXPLAIN (MEMORY, FORMAT JSON) EXECUTE looked_at{nulls}");
+                // One that was refused, or read a temporary table now gone, has no plan.
+                if connection.execute(again.as_str()).await.is_err() {
+                    continue;
+                }
+                let plan = connection.fetch_one(explained.as_str()).await;
+                connection.execute("DEALLOCATE looked_at").await?;
+                let Ok(plan) = plan else { continue };
+                let plan: serde_json::Value = plan.try_get(0)?;
+                let taken = plan[0]["Planning"]["Memory Allocated"].as_i64();
+                if taken.is_none_or(|kilobytes| kilobytes > MOST_TO_PLAN) {
+                    return Err(std::io::Error::other(format!(
+                        "a query takes {taken:?} kB to be planned, more than {MOST_TO_PLAN}: put what it asks of a wide view in a PL/pgSQL function, which is planned apart: {query}"
+                    ))
+                    .into());
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// [`login`] to the one copy that every test calling this shares, for tests that name their own rows and need no copy
@@ -88,10 +161,15 @@ pub async fn shared_login(role: &str) -> TestResult<PgPool> {
 /// Returns an error when the role cannot log in.
 pub async fn login(admin: &PgPool, role: &str) -> TestResult<PgPool> {
     let options = admin.connect_options().as_ref().clone();
-    Ok(PgPoolOptions::new()
+    let pool = PgPoolOptions::new()
         .max_connections(5)
         .connect_with(options.username(role).password(PASSWORD))
-        .await?)
+        .await?;
+    LOGINS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(pool.clone());
+    Ok(pool)
 }
 
 /// The name of the template of the files as they are now, made by the first test that asks for it.
@@ -226,7 +304,10 @@ mod tests {
     use sqlx::{postgres::PgConnectOptions, Connection, PgConnection};
     use uuid::Uuid;
 
-    use super::{admin_options, locked_admin, psql, BOOTSTRAP, FILES, PASSWORD};
+    use super::{
+        admin_options, locked_admin, login, psql, run_in_production_database, BOOTSTRAP, FILES,
+        PASSWORD,
+    };
     use crate::{database_url, drop_database, TestResult};
 
     /// `None` when `role` reaches `database`, or the code the server refused it with.
@@ -276,5 +357,22 @@ mod tests {
         let refused = Some("42501".to_owned());
         assert_eq!(answers, [None, None, refused.clone(), refused]);
         Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+    async fn a_query_that_takes_much_memory_to_plan_fails_the_test_that_made_it() {
+        let made = run_in_production_database("wide_plan", |admin| async move {
+            let service = login(&admin, "foundation_member").await?;
+            sqlx::query(
+                "SELECT FROM listing.contactable a JOIN listing.contactable b USING (listing_id, member_id) WHERE a.member_id = $1",
+            )
+            .bind(Uuid::nil())
+            .execute(&service)
+            .await?;
+            Ok(())
+        })
+        .await;
+        assert!(made.is_err_and(|why| why.to_string().contains("to be planned")));
     }
 }

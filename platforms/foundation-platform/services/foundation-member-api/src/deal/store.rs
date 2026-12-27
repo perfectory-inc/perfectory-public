@@ -797,8 +797,7 @@ pub async fn sent(
                 (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = o.listing_id \
                     AND o.sent AND (f.visibility = 'public' OR (r.status <> 'ended' \
                         AND (r.lapses_on IS NULL OR r.lapses_on >= listing.today()) AND (NOT $2 OR NOT o.by_member \
-                        OR EXISTS (SELECT FROM listing.contactable c \
-                                    WHERE c.listing_id = o.listing_id AND c.member_id = r.member_id))))) card) AS card \
+                        OR member.may_open(r.member_id, o.listing_id))))) card) AS card \
          FROM member.deal_offer o JOIN member.deal_request r USING (request_id) \
          WHERE o.request_id = $1 ORDER BY o.sent_at DESC, o.listing_id"
     ))
