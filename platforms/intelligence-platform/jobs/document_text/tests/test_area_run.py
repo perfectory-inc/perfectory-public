@@ -53,7 +53,7 @@ class AreaRunTest(unittest.TestCase):
                 unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=lambda *_, **__: source.open("rb")),
                 unittest.mock.patch.object(area_run, "signal"),
                 unittest.mock.patch.object(excerpt, "cut", lambda _pdf, pages, to, *way: to.write_text(f"{pages}{way}")),
-                unittest.mock.patch.object(excerpt, "shows_the_same", lambda *_: True),
+                unittest.mock.patch.object(excerpt, "come_out", lambda _pdf, pages, _cut: pages),
             ):
                 return json.loads(json.dumps(area_run.read_complex(plan, Path(folder))))
 
