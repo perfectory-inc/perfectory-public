@@ -75,7 +75,7 @@ pub fn named(
         .collect();
     Ok(encode(
         &header,
-        &json!({ "sub": subject, "iss": issuer, "aud": audience, "iat": now, "exp": now + 300,
+        &json!({ "jti": "synthetic", "sub": subject, "iss": issuer, "aud": audience, "iat": now, "exp": now + 300,
                  "urn:zitadel:iam:org:project:roles": roles, "staff_name": staff_name }),
         &key().encoding,
     )?)

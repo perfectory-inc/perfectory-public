@@ -84,6 +84,16 @@ struct OidcConfiguration {
     jwks_uri: String,
 }
 
+/// What an access token says. Zitadel gives every one an id of its own (`jti`), whatever it was asked for with, and an ID
+/// token none: signed by the same key for the same audience, that one tells a web who signed in and opens nothing here.
+#[derive(Deserialize)]
+struct AccessToken<C> {
+    #[serde(default)]
+    jti: String,
+    #[serde(flatten)]
+    claims: C,
+}
+
 #[derive(Deserialize)]
 struct ZitadelClaims {
     sub: String,
@@ -275,7 +285,7 @@ impl IdentityTokenVerifier {
         // An `nbf` the token carries is enforced, and one of the wrong JSON type is refused rather
         // than read as absent (jsonwebtoken >= 10.3, GHSA-h395-gr6q-cpjc).
         validation.validate_nbf = true;
-        Ok(decode::<C>(bearer, &decoding_key, &validation)
+        let token = decode::<AccessToken<C>>(bearer, &decoding_key, &validation)
             .map_err(|error| {
                 refused(match error.kind() {
                     ErrorKind::ExpiredSignature => "expired",
@@ -286,7 +296,11 @@ impl IdentityTokenVerifier {
                     _ => "claims",
                 })
             })?
-            .claims)
+            .claims;
+        if token.jti.trim().is_empty() {
+            return Err(refused("no token id"));
+        }
+        Ok(token.claims)
     }
 
     async fn cached_jwks_for_kid(
