@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .extract import pdf_page_words
 from .household import names_a_resident
+from .ordinary_words import ORDINARY_WORDS
 from .person import named
 
 # A title stands within this many letters of the page's head.
@@ -21,39 +22,37 @@ HEAD = 160
 FRONT = 8
 PLAN = r"지적도|지적개황도|지적및건물|개황도|배치도|구조도|이용상태도|평면도|현황도"
 MAP = r"위치도|위치및주위환경도"
-PHOTOGRAPH = r"사진용지|현장사진|현황사진|전경사진|사진대지"
 TITLES = re.compile(
     r"감정평가서|이감정평가서는|명세표|산출근거|결정의견|감정평가개요|평가개요|감정평가액의?결정|기준시점결정|비교방식|거래사례비교|공시지가기준|원가법|감정평가방법|요항표|"
     + PLAN
     + "|"
     + MAP
-    + "|"
-    + PHOTOGRAPH
 )
-# The share of a page its largest picture may cover, by what the page is headed. Of a scan the text is a reading with
-# errors, and a name misread is a name missed. A map or a photograph is a large picture of its own (of 700 appraisals the
-# scans are over 0.85 and the maps under it). A plan drawn as a picture may name in it who owns a share or who rents.
+# The share of a page its largest picture may cover. A photograph shows what stood there that day, the name on a shop's
+# sign or on a parcel at the door; of a scan the text is a reading with errors; a plan drawn as a picture may name who
+# owns a share or who rents. A map is a picture and nothing else (of 700 appraisals the scans are over 0.85 and the maps
+# under it).
 A_LITTLE = 0.05
-MOST_PICTURE = (
-    (re.compile(PLAN), A_LITTLE),
-    (re.compile(f"{MAP}|{PHOTOGRAPH}"), 0.85),
-    (re.compile(""), 0.5),
-)
-# A photograph of a grave shows the names on its stone.
-GRAVES = re.compile("분묘|묘지|봉분")
-# What a certificate, a contract or a survey bound in with it is headed by.
+MOST_OF_A_MAP = 0.85
+# A valuation table is read for its owner although a firm's mark is on it, but not from a scan.
+MOST_OF_THE_TABLE = 0.5
+# What a certificate, a contract, a survey or a sheet of photographs bound in with it is headed by.
 PAPERS = re.compile(
     r"현황조사서|등기사항|등기부|표제부|갑구|을구|고유번호|건축물대장|토지대장|임야대장|공유지연명부|대지권등록부|토지이용계획확인|계약서|확인서|사실확인|신분증|자격증|등록증"
     r"|사업자등록|인감증명|위임장|수수료|청구서|영수증|세금계산서|입금|계좌|회보|귀하|허가증|허가서|신고필|필증|판결문|결정문|통장"
+    r"|사진용지|현장사진|현황사진|전경사진|사진대지"
 )
 # A word of a person's affairs, wherever it is on the page.
 AFFAIRS = re.compile(
     r"체납|압류일자|점유관계|점유자|거주자|전입|(?<![다구])세대주(?!택)|동거인|임차인|임차권자|세입자|임대(?:차(?:계약|내용|확인|현황|정보)|내역|현황|개황)|상속인|생년월일|주민(?:등록)?번호"
-    r"|주민법인등록번호|법인등록번호|계좌번호|예금주|발급번호|문서확인번호|열람용|확정일자"
+    r"|주민법인등록번호|법인등록번호|계좌번호|예금주|발급번호|문서확인번호|열람용|확정일자|권리내역|권리자|설정액"
+    r"|조카|배우자|모친|부친|무상거주|무상으로|거주(?:하|중)|임차|임대중인|점유중|경작자|유치권"
     # The sheet of electronic signatures, and the officer of the court it is written to.
     r"|서명해쉬|서명시간|사법보좌관"
 )
 SURNAMES = "김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진나지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국은봉사부편용예경"
+# The letters given names are made of.
+GIVEN = "가강건경관광교구국권규균근금기길나남노다달담대덕도동두라란래령례록룡률리린림만명모목무문미민배백범별병보복봉부분비빈삼상서석선설섭성세소송수숙순술슬승시식신실아안애양언연열엽영예오옥완요용우욱운웅원월위유윤율은을의이익인일임자장재전정제조종주준중지진찬창채천철청초춘충치태택평표하학한해향헌혁현형혜호홍화환황회효훈휘흥희"
 _NAME = rf"[{SURNAMES}][가-힣]{{1,2}}"
 # The table prints its label as `소 유 자` over `(대상업체명)`; the one it owes to beside it.
 OWNER = re.compile(
@@ -84,6 +83,13 @@ NO_NAME = frozenset(
     " 지권 지상에 현황에 인공유 지만의 하되 제시된 사정은 전체 구좌 공매 명서상 모두 하여 제시한 용도 천시 명의는 성격 소유권 소유로 주택 부에 표시는 금고외 조합 지역"
     " 공사 현황 지목 하는 이며 도시설 지역의 주시 공부 지공유 지개발".split()
 )
+# A word in the shape of a whole name. One not known for an ordinary word costs its page, whatever it is said of.
+WHOLE_NAME = re.compile(rf"(?<![가-힣])[{SURNAMES}]\s?[{GIVEN}]\s?[{GIVEN}](?![가-힣])")
+# No name ends so.
+NOT_AN_END = "의을가면읍군시역"
+# 동 and 리 end names as well: a place has a number or its district beside it.
+AFTER_A_PLACE = re.compile(r"[\s,]*(?:산?\s*\d|산|일대|소재|외|주민|행정|내|지역|마을)")
+BEFORE_A_PLACE = re.compile(r"[시군구읍면도]\s*$")
 
 
 def solid(text: str) -> str:
@@ -91,14 +97,12 @@ def solid(text: str) -> str:
     return re.sub(r"[\s\0·‧ㆍ․.,:：()（）\[\]【】〔〕<>《》_\-–—=|]+", "", text)
 
 
-def is_the_appraisers(text: str, picture: float, graves: bool = False) -> bool:
+def is_the_appraisers(text: str, picture: float) -> bool:
     letters = solid(text)
     head = letters[:HEAD]
-    most = next(most for kind, most in MOST_PICTURE if kind.search(head))
-    if graves and not re.search(MAP, head):
-        most = A_LITTLE
+    is_a_map = re.search(MAP, head) and not re.search(PLAN, head)
     return (
-        picture <= most
+        picture <= (MOST_OF_A_MAP if is_a_map else A_LITTLE)
         and TITLES.search(head) is not None
         and PAPERS.search(head) is None
         and AFFAIRS.search(letters) is None
@@ -229,13 +233,13 @@ def pages_to_show(
     """The numbers of the pages that may be shown, of an appraisal whose owners are `names`."""
     if names is None:
         return []
-    graves = any(GRAVES.search(solid(text)) for text in texts)
     return [
         number
         for number, (text, picture) in enumerate(zip(texts, pictures, strict=True), 1)
-        if is_the_appraisers(text, picture, graves)
+        if is_the_appraisers(text, picture)
         and not any(name in solid(text) for name in names)
         and not names_an_owner(text)
+        and not may_name_someone(text)
     ]
 
 
@@ -246,6 +250,20 @@ def names_an_owner(text: str) -> bool:
     )
 
 
+def may_name_someone(text: str) -> bool:
+    for found in WHOLE_NAME.finditer(text):
+        word = re.sub(r"\s", "", found[0])
+        if word[-1] in NOT_AN_END or word in ORDINARY_WORDS:
+            continue
+        if word[-1] in "동리" and (
+            AFTER_A_PLACE.match(text, found.end())
+            or BEFORE_A_PLACE.search(text[max(0, found.start() - 8) : found.start()])
+        ):
+            continue
+        return True
+    return False
+
+
 def shown_pages(pdf: Path) -> list[int]:
     import pypdfium2  # pdfplumber's own dependency; unit tests never reach here
 
@@ -253,7 +271,7 @@ def shown_pages(pdf: Path) -> list[int]:
     with pypdfium2.PdfDocument(pdf) as document:
         pictures = [picture_share(page) for page in document]
         tables = [at for at, text in enumerate(texts[:FRONT]) if is_table(text)]
-        if any(pictures[at] > MOST_PICTURE[-1][1] for at in tables):
+        if any(pictures[at] > MOST_OF_THE_TABLE for at in tables):
             return []
         cells = [cell for at in tables for cell in owner_cells(document[at])]
     return pages_to_show(texts, pictures, owners(cells))
