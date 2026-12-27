@@ -7,8 +7,8 @@ import pathlib
 MEDIA = pathlib.Path(__file__).parent / "objects" / "media"
 AT = "2026-12-01T00:00:00Z"
 # Made up for this. The text page stands where the edge serves from already; the plain scan is put there by its check;
-# the scan with the words of a register and the HWP stay where they were received. Of the appraisal three of its four
-# pages are cut out: the one that names the owner is not.
+# the scan with the words of a register and the HWP stay where they were received. Of the appraisal two of its four
+# pages are cut out: the cover and the table that names the owner are not.
 PAPERS = [next(MEDIA.glob(f"*/sha256/{digest}*")) for digest in ("83238634", "20ece011", "a7d595e2", "caa1cd01", "bdf7a6bd")]
 
 ENVIRONMENT = {"MAX_PAPERS": "4"}

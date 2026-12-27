@@ -27,8 +27,10 @@ HEAD = 160
 FRONT = 8
 PLAN = r"지적도|지적개황도|지적및건물|개황도|배치도|구조도|이용상태도|평면도|현황도"
 MAP = r"위치도|위치및주위환경도"
+# A cover or a letter of submission is headed by none of these: it is where the owner's or the debtor's name stands, and
+# the value, the firm and the date on it are shown elsewhere.
 TITLES = re.compile(
-    r"감정평가서|이감정평가서는|명세표|산출근거|결정의견|감정평가개요|평가개요|감정평가액의?결정|기준시점결정|비교방식|거래사례비교|공시지가기준|원가법|감정평가방법|요항표|"
+    r"명세표|산출근거|결정의견|감정평가개요|평가개요|감정평가액의?결정|기준시점결정|비교방식|거래사례비교|공시지가기준|원가법|감정평가방법|요항표|"
     + PLAN
     + "|"
     + MAP
@@ -56,6 +58,10 @@ AFFAIRS = re.compile(
     r"|서명해쉬|서명시간|사법보좌관"
     # What a unit is let for, and an owner whose name is hidden in part.
     r"|보증금[약₩@,/만원\d]*월세|(?:보증금|월세|월임료|월차임)/?[약₩@]*\d|소유자[가는은인]?[가-힣]{1,3}[*＊○●]"
+    # How its owner lives there, named or not.
+    r"|(?:소유자|소유주|공유자|채무자).{0,20}(?:들러|왕래|살고|상주|체류|[이사]용하는)"
+    # A cover that has another title on it too, and a table with a column for owners.
+    r"|이감정평가서는감정평가의뢰목적|건명(?=.*의뢰인)|의뢰인(?=.*건명)|소유자(?:비고|성명|주소)"
 )
 SURNAMES = "김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진나지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국은봉사부편용예경"
 # The letters given names are made of.
@@ -102,7 +108,7 @@ BEFORE_A_PLACE = re.compile(r"[시군구읍면도]\s*$")
 # What is drawn on most pages and names no person: the firm's mark and the page's own title.
 MARKS = re.compile(
     r"[가-힣]*(?:감[정점절]평가|평가사|사무소|법인|투자자문|부동산중개)[가-힣]*"
-    + r"|(?:내부|상세|세부|광역|항공|호별|토지|건물|구분건물|지적|및)*(?:"
+    + r"|(?:내부|상세|세부|광역|항공|호별|토지|건물|구분건물|지적|및)*(?:감정평가서|"
     + TITLES.pattern
     + ")"
 )
