@@ -6,7 +6,7 @@ use axum::http::{header, StatusCode};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_listing_api::{
     photo::shown_photos,
-    place::{values, Places},
+    place::{ended, values, Places},
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -622,6 +622,223 @@ fn in_a_query(filter: &Value) -> String {
         let _ = write!(said, "%{byte:02X}");
         said
     })
+}
+
+/// The registry's answer of the parcel `place`, while the answer's guard is held.
+async fn says(stage: &Stage, place: &str, answer: ResponseTemplate) -> wiremock::MockGuard {
+    Mock::given(method("GET"))
+        .and(path(format!("/v1/places/{place}")))
+        .respond_with(answer)
+        .mount_as_scoped(&stage.others)
+        .await
+}
+
+/// The registry's answer of a parcel `place` that stands under `pnu`.
+fn stands(place: &str, pnu: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "place_id": place, "status": "current", "current_code": pnu, "document": "there" }))
+}
+
+/// Of one whose land was divided or merged away.
+fn ended() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({ "status": "historic" }))
+}
+
+/// The parcels [`PNU`], the place `p1`, and [`OTHER_PNU`], `p2`, each of 500 square metres by its document.
+async fn two_parcels(stage: &Stage) -> TestResult<Places> {
+    for (pnu, place) in [(PNU, "p1"), (OTHER_PNU, "p2")] {
+        stage.placed(pnu, place).await;
+        let document = json!({ "characteristics": { "area_m2": 500.0 } });
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/parcels/by-pnu/{pnu}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(document))
+            .mount(&stage.others)
+            .await;
+    }
+    Ok(Places::new(&stage.others.uri(), Some(&stage.others.uri()))?)
+}
+
+/// Which parcels of `listing` ended, and its land's area, as its lister `member` reads it.
+async fn land_told(stage: &Stage, member: Uuid, listing: Uuid) -> TestResult<(Value, Value)> {
+    let uri = format!("/v1/listings/{listing}?view=mine");
+    let said = stage.get(As::Member(member), &uri).await?.ok()?;
+    Ok((
+        said["land_ended"]["pnus"].clone(),
+        said["area"]["land_m2"].clone(),
+    ))
+}
+
+/// Staff's list of the listings whose land ended.
+const STAFF_ENDED: &str = "/v1/staff/listings?view=land_ended";
+
+/// The two listings of [`STAFF_ENDED`], read a page each, by their ids.
+async fn staff_see_ended(stage: &Stage) -> TestResult<Vec<Uuid>> {
+    let first = stage
+        .get(As::Reviewer, &format!("{STAFF_ENDED}&page_size=1"))
+        .await?;
+    let after = first.body["next_page_token"]
+        .as_str()
+        .ok_or("no next page")?;
+    let uri = format!("{STAFF_ENDED}&page_token={after}");
+    let second = stage.get(As::Reviewer, &uri).await?;
+    let mut both = [first.listed(), second.listed()].concat();
+    both.sort();
+    Ok(both)
+}
+
+/// A listing whose land ended keeps what was known of it and is found by it still; it says so, to staff too, until its
+/// lister names other land. A registry that does not answer ends nothing.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_whose_land_ended_says_so_and_is_found_as_before() -> TestResult {
+    run_in_production_database("listing_land_ended", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let places = two_parcels(&stage).await?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let shown = stage.shown(broker, office, &land()).await?;
+        let draft = stage
+            .draft(
+                broker,
+                office,
+                &land_but(&json!({ "visibility": "private" })),
+            )
+            .await?;
+        let elsewhere = stage
+            .shown(
+                broker,
+                office,
+                &land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] })),
+            )
+            .await?;
+        let over = stage.shown(broker, office, &land()).await?;
+        stage
+            .step(broker, over, "close", Some(&json!({ "reason": "sold" })))
+            .await?
+            .ok()?;
+        let _there = says(&stage, "p2", stands("p2", OTHER_PNU)).await;
+        let here = says(&stage, "p1", stands("p1", PNU)).await;
+        for listing in [shown, draft, elsewhere] {
+            values::read(&places, &stage.pool, listing).await?;
+        }
+        assert!(ended::mark(&places, &stage.pool).await?);
+        let told = |listing| land_told(&stage, broker, listing);
+        let (none, known) = (Value::Null, json!(500.0));
+        assert_eq!(told(shown).await?, (none.clone(), known.clone()));
+
+        drop(here);
+        let silent = says(&stage, "p1", ResponseTemplate::new(503)).await;
+        assert!(
+            !ended::mark(&places, &stage.pool).await?,
+            "asked again soon"
+        );
+        assert_eq!(told(shown).await?.0, none);
+        drop(silent);
+        let gone = says(&stage, "p1", ended()).await;
+        assert!(ended::mark(&places, &stage.pool).await?);
+        for listing in [shown, draft] {
+            values::read(&places, &stage.pool, listing).await?;
+            assert_eq!(told(listing).await?, (json!([PNU]), known.clone()));
+        }
+        assert_eq!(told(elsewhere).await?, (none.clone(), known.clone()));
+        let large = in_a_query(&json!({ "op": ">=", "args": [{ "property": "area_m2" }, 100] }));
+        let found = stage
+            .get(As::Guest, &format!("/v1/listings?filter={large}"))
+            .await?;
+        assert_eq!(found.listed(), [elsewhere, shown]);
+        assert_eq!(
+            found.body["items"][1]["land_ended"]["pnus"],
+            json!([PNU]),
+            "whose values those are"
+        );
+        let mut marked = [shown, draft];
+        marked.sort();
+        assert_eq!(staff_see_ended(&stage).await?, marked, "none that is over");
+        let as_member = stage.get(As::Member(broker), STAFF_ENDED).await?;
+        assert_eq!(as_member.status, StatusCode::UNAUTHORIZED);
+
+        // Silent again, it is marked still; another price moves nothing, other land does.
+        drop(gone);
+        let _silent = says(&stage, "p1", ResponseTemplate::new(503)).await;
+        assert!(!ended::mark(&places, &stage.pool).await?);
+        let cheaper = land_but(&json!({ "visibility": "private", "sale_price_krw": 100 }));
+        stage.edit(broker, draft, &cheaper).await?.ok()?;
+        assert_eq!(told(draft).await?, (json!([PNU]), known.clone()));
+        let moved =
+            land_but(&json!({ "visibility": "private", "parcels": [{ "pnu": OTHER_PNU }] }));
+        stage.edit(broker, draft, &moved).await?.ok()?;
+        assert_eq!(told(draft).await?.0, none);
+        Ok(())
+    })
+    .await
+}
+
+/// Staff joined an ended land to what it became: the listing is of that one, and no longer of ended land.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_follows_the_land_staff_joined_its_own_to() -> TestResult {
+    run_in_production_database("listing_land_joined", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let places = two_parcels(&stage).await?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let shown = stage.shown(broker, office, &land()).await?;
+        let gone = says(&stage, "p1", ended()).await;
+        assert!(ended::mark(&places, &stage.pool).await?);
+        assert_eq!(land_told(&stage, broker, shown).await?.0, json!([PNU]));
+        drop(gone);
+        let joined = json!({ "status": "redirected", "redirect_to": "p2" });
+        let _joined = says(
+            &stage,
+            "p1",
+            ResponseTemplate::new(200).set_body_json(joined),
+        )
+        .await;
+        let _there = says(&stage, "p2", stands("p2", OTHER_PNU)).await;
+        values::read(&places, &stage.pool, shown).await?;
+        assert!(ended::mark(&places, &stage.pool).await?);
+        assert_eq!(
+            land_told(&stage, broker, shown).await?,
+            (Value::Null, json!(500.0))
+        );
+        let at = stage
+            .get(As::Guest, &format!("/v1/listings?pnu={OTHER_PNU}"))
+            .await?;
+        assert_eq!(at.listed(), [shown]);
+        Ok(())
+    })
+    .await
+}
+
+/// A registry that says at once that the land of very many listings ended is not believed.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn no_listing_is_marked_when_too_many_would_be_at_once() -> TestResult {
+    run_in_production_database("listing_many_ended", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        stage.placed(PNU, "p1").await;
+        let _gone = says(&stage, "p1", ended()).await;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let mut last = Uuid::nil();
+        for _ in 0..6 {
+            last = stage.draft(broker, office, &land()).await?;
+        }
+        let marked = || {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM listing.listing WHERE land_ended_at IS NOT NULL",
+            )
+            .fetch_one(&stage.admin)
+        };
+        ended::mark(&places, &stage.pool).await?;
+        assert_eq!(marked().await?, 0);
+        stage.step(broker, last, "discard", None).await?.ok()?;
+        ended::mark(&places, &stage.pool).await?;
+        assert_eq!(marked().await?, 5, "a few may");
+        Ok(())
+    })
+    .await
 }
 
 /// What the brokerage's agent sends a member for their request opens to them alone, one by one and in no list, while it

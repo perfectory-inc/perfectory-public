@@ -366,14 +366,17 @@ pub async fn commit_in(
     };
     let same_land =
         before.is_some_and(|before| offered(&before.standing) == offered(&now.standing));
+    let same_parcels =
+        before.is_some_and(|before| offered(&before.standing)[0] == offered(&now.standing)[0]);
     let written = sqlx::query(if before.is_none() {
         "INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, revision_version, \
              closed_reason, organization_id, organization_kind, owner_member_id, visibility, place_id, pnu, \
              unresolved_reason, filterable, body, published_at, updated_at, idempotency_key, co_brokerage, ask_on) \
          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $21, \
-                listing.today() + $22::int WHERE NOT $20"
+                listing.today() + $22::int WHERE NOT $20 AND NOT $23"
     } else {
         // The point and today's number are its first place's, and the values its land's: of another they are read again.
+        // Land that ended tells its values no more: they stay while the listing names it.
         "UPDATE listing.listing SET version = $2, publication = $3, revision = $4, published_version = $5, \
              revision_version = $6, closed_reason = $7, organization_id = $8, organization_kind = $9, \
              contract_ends_on = CASE WHEN organization_id IS NOT DISTINCT FROM $8 THEN contract_ends_on END, \
@@ -387,11 +390,12 @@ pub async fn commit_in(
              zone_name = CASE WHEN place_id = $12 THEN zone_name END, \
              built_year = CASE WHEN $20 THEN built_year END, building_name = CASE WHEN $20 THEN building_name END, \
              floor_label = CASE WHEN $20 THEN floor_label END, \
-             land_category_codes = CASE WHEN $20 THEN land_category_codes END, \
-             area_m2 = CASE WHEN $20 THEN area_m2 END, floor_area_m2 = CASE WHEN $20 THEN floor_area_m2 END, zone_codes = CASE WHEN $20 THEN zone_codes END, \
-             price_per_m2 = CASE WHEN $20 THEN price_per_m2 END, \
-             last_trade_month = CASE WHEN $20 THEN last_trade_month END, \
-             has_building = CASE WHEN $20 THEN has_building END, \
+             land_category_codes = CASE WHEN $20 OR $23 AND land_ended_at IS NOT NULL THEN land_category_codes END, \
+             area_m2 = CASE WHEN $20 OR $23 AND land_ended_at IS NOT NULL THEN area_m2 END, floor_area_m2 = CASE WHEN $20 THEN floor_area_m2 END, zone_codes = CASE WHEN $20 OR $23 AND land_ended_at IS NOT NULL THEN zone_codes END, \
+             price_per_m2 = CASE WHEN $20 OR $23 AND land_ended_at IS NOT NULL THEN price_per_m2 END, \
+             last_trade_month = CASE WHEN $20 OR $23 AND land_ended_at IS NOT NULL THEN last_trade_month END, \
+             has_building = CASE WHEN $20 OR $23 AND land_ended_at IS NOT NULL THEN has_building END, \
+             land_ended_at = CASE WHEN $23 THEN land_ended_at END, ended_pnus = CASE WHEN $23 THEN ended_pnus END, \
              place_read_at = CASE WHEN $20 THEN place_read_at END \
          WHERE listing_id = $1 AND version = $2 - 1"
     })
@@ -417,6 +421,7 @@ pub async fn commit_in(
     .bind(same_land)
     .bind(now.shared())
     .bind(contract.validity.starts_anew(write.action, before, now))
+    .bind(same_parcels)
     .execute(&mut *tx)
     .await?;
     ensure!(

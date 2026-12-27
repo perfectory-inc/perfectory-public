@@ -4,13 +4,14 @@
 //! The land is the parcels the listing names and, when it names a building, every parcel that building stands on, as the
 //! data API gathers them (`GET /v1/places/{place_id}/building-sites`). Each parcel's values are its served documents'.
 //! They are read when the listing is written, and of a published one once a day after. A value one parcel does not tell is left out, never
-//! guessed from the others; a document that did not answer leaves the listing's values as they were, to be read again.
+//! guessed from the others; a document that did not answer leaves the listing's values as they were, to be read again. So does
+//! land that ended ([`super::ended`]): what was last known of it stays, and the listing is found by it still.
 
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, LazyLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::Context as _;
@@ -20,7 +21,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::Places;
+use super::{ended, Places};
 use crate::{
     fields::{lines, Fields},
     AppState,
@@ -33,7 +34,7 @@ const MOST_A_ROUND: i64 = 100;
 /// Which reading of the documents this is. One that tells more has a higher number, and what was read before it is read again.
 const READING: i32 = 3;
 /// A listing that is not over: out, or being made or changed.
-const NOT_OVER: &str = "NOT (publication = 'closed' AND revision = 'none')";
+pub(super) const NOT_OVER: &str = "NOT (publication = 'closed' AND revision = 'none')";
 /// The one table of 지목: a category's legal name and its code.
 const LAND_CATEGORIES: &str = include_str!("../../../../config/land-categories.contract.json");
 /// The grades of a deal of a masked lot, which counts only when it has one parcel (`place_tier`).
@@ -61,6 +62,8 @@ static CATEGORY: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
 
 #[derive(Deserialize)]
 struct Place {
+    /// The place it became, when staff joined the two.
+    redirect_to: Option<String>,
     current_code: Option<String>,
     document: Option<String>,
     lat: Option<f64>,
@@ -251,6 +254,8 @@ struct Land {
     pnus: BTreeSet<String>,
     /// Whether these are all of it: no parcel it may have is missing.
     whole: bool,
+    /// Whether every parcel the listing names stands today.
+    stands: bool,
     first: Option<First>,
 }
 
@@ -401,6 +406,7 @@ impl Places {
     async fn land(&self, fields: &Fields) -> anyhow::Result<Land> {
         let mut land = Land {
             whole: true,
+            stands: true,
             ..Land::default()
         };
         let text =
@@ -418,9 +424,13 @@ impl Places {
                 land.whole = false;
                 continue;
             };
-            let url = format!("{}/v1/places/{place_id}", self.data_api);
+            let mut url = format!("{}/v1/places/{place_id}", self.data_api);
+            let mut place = self.read::<Place>(&url).await?;
+            if let Some(became) = place.as_ref().and_then(|place| place.redirect_to.as_ref()) {
+                url = format!("{}/v1/places/{became}", self.data_api);
+                place = self.read(&url).await?;
+            }
             // `document` is there for a parcel standing today alone.
-            let place = self.read::<Place>(&url).await?;
             let Some(first) = place.and_then(|place| {
                 Some(First {
                     pnu: place.document.and(place.current_code)?,
@@ -429,6 +439,7 @@ impl Places {
                 })
             }) else {
                 land.whole = false;
+                land.stands = false;
                 continue;
             };
             land.pnus.insert(first.pnu.clone());
@@ -620,15 +631,32 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
         Some(first) => (Some(first.pnu), first.point, first.enclosing_complex_id),
         None => (None, None, None),
     };
-    sqlx::query(
-        "UPDATE listing.listing SET pnu = coalesce($3, pnu), \
-             point = coalesce(public.ST_SetSRID(public.ST_MakePoint($4, $5), 4326), point), land_category_codes = $6, \
-             area_m2 = $7, zone_codes = $8, price_per_m2 = $9, last_trade_month = $10, has_building = $11, \
-             address = coalesce($12, address), floor_area_m2 = $13, \
-             enclosing_complex_id = CASE WHEN $3 IS NULL THEN enclosing_complex_id ELSE $14 END, zone_name = $15, \
-             built_year = $16, building_name = $17, floor_label = $18, place_reading = $19, place_read_at = now() \
-         WHERE listing_id = $1 AND version = $2",
-    )
+    // Of land that does not stand, what was known stays.
+    let columns: String = [
+        ("land_category_codes", 6),
+        ("area_m2", 7),
+        ("zone_codes", 8),
+        ("price_per_m2", 9),
+        ("last_trade_month", 10),
+        ("has_building", 11),
+        ("floor_area_m2", 13),
+        ("zone_name", 15),
+        ("built_year", 16),
+        ("building_name", 17),
+        ("floor_label", 18),
+    ]
+    .map(|(column, at)| {
+        format!("{column} = CASE WHEN $20 THEN ${at} ELSE coalesce({column}, ${at}) END, ")
+    })
+    .concat();
+    sqlx::query(&format!(
+        "UPDATE listing.listing SET {columns} pnu = coalesce($3, pnu), \
+             point = coalesce(public.ST_SetSRID(public.ST_MakePoint($4, $5), 4326), point), \
+             address = coalesce($12, address), \
+             enclosing_complex_id = CASE WHEN $3 IS NULL THEN enclosing_complex_id ELSE $14 END, \
+             place_reading = $19, place_read_at = now() \
+         WHERE listing_id = $1 AND version = $2"
+    ))
     .bind(listing_id)
     .bind(version)
     .bind(pnu)
@@ -648,6 +676,7 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
     .bind(offer.building_name)
     .bind(offer.floor_label)
     .bind(READING)
+    .bind(land.stands)
     .execute(pool)
     .await?;
     Ok(())
@@ -711,16 +740,29 @@ pub(crate) async fn first_round(places: &Places, pool: &PgPool, within: Duration
 }
 
 /// Every minute, [`read`]s the listings whose values were never read, or not by this [`READING`], and the published ones whose are a day old; one
-/// whose place has no point yet is asked for again every hour.
+/// whose place has no point yet is asked for again every hour. Once a day, of every listing not over, whether its land
+/// still stands ([`ended::mark`]); an hour later again when a place did not answer.
 pub(crate) async fn keep(places: Arc<Places>, pool: PgPool) {
     let which = format!(
         "((place_read_at IS NULL OR place_reading < {READING}) AND {NOT_OVER}) OR (publication = 'published' \
              AND place_read_at < now() - CASE WHEN point IS NULL THEN interval '1 hour' ELSE interval '1 day' END)"
     );
     let mut every = tokio::time::interval(Duration::from_secs(60));
+    let mut due = Instant::now();
     loop {
         every.tick().await;
         round(&places, &pool, &which, Some(MOST_A_ROUND)).await;
+        if Instant::now() < due {
+            continue;
+        }
+        let answered = ended::mark(&places, &pool).await.unwrap_or_else(|error| {
+            tracing::error!(
+                error = format!("{error:#}"),
+                "whether the listings' land stands was not written"
+            );
+            false
+        });
+        due = Instant::now() + Duration::from_hours(if answered { 24 } else { 1 });
     }
 }
 

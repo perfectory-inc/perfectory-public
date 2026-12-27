@@ -379,7 +379,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 심사를 기다리는 매물. 오래 기다린 것부터. */
+        /** 심사를 기다리는 매물이나 `view` 의 매물. */
         get: operations["staffListings"];
         put?: never;
         post?: never;
@@ -788,6 +788,16 @@ export interface components {
              */
             structure_type?: "single" | "double";
         };
+        /** @description 매물의 없어진 필지. */
+        LandEnded: {
+            /**
+             * Format: date-time
+             * @description 없어진 것을 처음 본 때.
+             */
+            at: string;
+            /** @description 없어진 필지의 번호, 매물의 `parcels` 가 적은 대로. */
+            pnus: string[];
+        };
         /** @description 판 사람이 팔고 나서도 계속 빌려 쓴다. 매매만. */
         Leaseback: {
             /** @description 맡길 보증금 (원). */
@@ -1048,6 +1058,7 @@ export interface components {
              *     그린 단지면 그 구역의 번호. 없으면 null.
              */
             enclosing_complex_id: string | null;
+            land_ended: null | components["schemas"]["LandEnded"];
             /** @description 매물에 적힌 것. */
             listing: components["schemas"]["Listing"];
             /**
@@ -1182,6 +1193,7 @@ export interface components {
                  *     그린 단지면 그 구역의 번호. 없으면 null.
                  */
                 enclosing_complex_id: string | null;
+                land_ended: null | components["schemas"]["LandEnded"];
                 /** @description 매물에 적힌 것. */
                 listing: components["schemas"]["Listing"];
                 /**
@@ -2421,6 +2433,8 @@ export interface operations {
     staffListings: {
         parameters: {
             query?: {
+                /** @description 없으면 심사를 기다리는 매물이고, 오래 기다린 것부터다. */
+                view?: "land_ended";
                 /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
                 page_size?: number;
                 /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
