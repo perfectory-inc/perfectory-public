@@ -42,7 +42,7 @@ use crate::{
 /// so years nothing was added to say the same again); of the placed deals, each table's snapshot; of the mapped, both.
 type ReadFrom = BTreeMap<String, i64>;
 
-/// What a deal sold and its price of a square metre, as the data API tells them of the same deal.
+/// What a deal sold and its price of a square metre, as SQL columns: what the data API says of a deal is this.
 const DEAL_PRICE: &str = include_str!("../../../config/deal-price.sql");
 
 /// The groups of zoning a price is told by, as the data API names them.
@@ -540,6 +540,51 @@ pub mod tests {
             "the placed, the masked and the one not found; no cancelled or removed one"
         );
         assert_eq!(prices(&dir.path().join("factory-2099"), "factory")?, [9]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_deal_is_priced_over_what_it_sold() -> anyhow::Result<()> {
+        let cases: Value =
+            serde_json::from_str(include_str!("../../../config/deal-price-cases.json"))?;
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE deals (kind VARCHAR, building_type VARCHAR, share_dealing_type VARCHAR, \
+                deal_amount_10k_krw BIGINT, land_area_m2 DOUBLE, building_area_m2 DOUBLE);",
+        )?;
+        for case in cases["cases"].as_array().into_iter().flatten() {
+            let word = |name: &str| case[name].as_str();
+            connection.execute("DELETE FROM deals", [])?;
+            connection.execute(
+                "INSERT INTO deals VALUES (?, ?, ?, ?, ?, ?)",
+                foundation_publisher_silver::duckdb::params![
+                    word("kind"),
+                    word("building_type"),
+                    word("share_dealing_type"),
+                    case["deal_amount_10k_krw"].as_i64(),
+                    case["land_area_m2"].as_f64(),
+                    case["building_area_m2"].as_f64()
+                ],
+            )?;
+            let found: (Option<String>, Option<String>, Option<f64>) = connection.query_row(
+                &format!(
+                    "SELECT sold, price_basis, price_10k_krw_per_m2 FROM (SELECT {} FROM deals)",
+                    priced("kind = 'land'")
+                ),
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+            assert_eq!(
+                (found.0.as_deref(), found.1.as_deref(), found.2),
+                (
+                    word("sold"),
+                    word("price_basis"),
+                    case["price_10k_krw_per_m2"].as_f64()
+                ),
+                "{}",
+                case["case"]
+            );
+        }
         Ok(())
     }
 

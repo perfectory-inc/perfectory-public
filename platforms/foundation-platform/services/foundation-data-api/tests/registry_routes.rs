@@ -299,27 +299,38 @@ fn write_deals(dir: &std::path::Path, parts: &[(&str, &str)]) -> Outcome {
     Ok(())
 }
 
-/// The deals of one kind and year.
+/// The columns the deals' lane works out of a deal, as SQL: the place of its zoning's group is `zone`.
+fn told(zone: usize) -> String {
+    let price = include_str!("../../../config/deal-price.sql");
+    format!(
+        "{zone} AS zone, {}",
+        price.replace("@land@", "kind = 'land'")
+    )
+}
+
+/// The deals of one kind's file.
 fn year_sql(table: &str, rows: &str) -> String {
     format!(
-        "CREATE TABLE {table} AS SELECT code AS legal_dong_code, CAST(sold AS DATE) AS deal_date, \
+        "CREATE TABLE {table} AS SELECT code AS legal_dong_code, CAST(day AS DATE) AS deal_date, \
                 price::BIGINT AS deal_amount_10k_krw, area::DOUBLE AS land_area_m2, floor_area::DOUBLE AS building_area_m2, \
                 CASE WHEN area IS NULL THEN '집합' WHEN floor_area IS NOT NULL THEN '일반' END AS building_type, NULL::VARCHAR AS building_use, \
                 '계획관리지역' AS land_use, \
                 NULL::VARCHAR AS jimok, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, jibun::VARCHAR AS jibun_raw, \
-                NULL::VARCHAR AS share_dealing_type \
-             FROM (VALUES {rows}) AS t(code, sold, price, area, floor_area, jibun);"
+                NULL::VARCHAR AS share_dealing_type, {} \
+             FROM (VALUES {rows}) AS t(code, day, price, area, floor_area, jibun), (SELECT '{table}' AS kind);",
+        told(1)
     )
 }
 
 /// The deals on their parcels, in the square (13977, 6426) of the map or the one east of it.
 fn mapped_sql(rows: &str) -> String {
     format!(
-        "CREATE TABLE mapped AS SELECT kind, pnu, code AS legal_dong_code, CAST(sold AS DATE) AS deal_date, \
+        "CREATE TABLE mapped AS SELECT kind, pnu, code AS legal_dong_code, CAST(day AS DATE) AS deal_date, \
                 price::BIGINT AS deal_amount_10k_krw, area::DOUBLE AS land_area_m2, floor_area::DOUBLE AS building_area_m2, \
                 type::VARCHAR AS building_type, share::VARCHAR AS share_dealing_type, 36.1235::DOUBLE AS lat, 127.1235::DOUBLE AS lon, \
-                13977 + east AS x, 6426 AS y \
-             FROM (VALUES {rows}) AS t(kind, pnu, code, sold, price, area, floor_area, type, share, east);"
+                13977 + east AS x, 6426 AS y, {} \
+             FROM (VALUES {rows}) AS t(kind, pnu, code, day, price, area, floor_area, type, share, east);",
+        told(7)
     )
 }
 
@@ -335,8 +346,9 @@ fn placed_sql(rows: &str) -> String {
             NULL::VARCHAR AS jimok, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, '9*' AS jibun_raw, \
             NULL::VARCHAR AS share_dealing_type, candidates::INTEGER AS candidates, \
             list_transform(spots, lambda s: {{'candidate': s[1]::INTEGER, 'lots': s[2]::INTEGER, 'lat': 36.1235::DOUBLE, \
-                                             'lon': s[3]::DOUBLE, 'official': s[4] = 1}}) AS spots \
-         FROM (VALUES {rows}) AS t(kind, price, candidates, spots);"
+                                             'lon': s[3]::DOUBLE, 'official': s[4] = 1}}) AS spots, {} \
+         FROM (VALUES {rows}) AS t(kind, price, candidates, spots);",
+        told(7)
     )
 }
 
