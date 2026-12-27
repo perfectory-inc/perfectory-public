@@ -8,6 +8,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use anyhow::Context as _;
 use axum::{
     extract::{rejection::QueryRejection, Query, State},
     http::StatusCode,
@@ -185,14 +186,7 @@ pub enum PriceBasis {
     Building,
 }
 
-/// What a deal sold, its price of a square metre and that price's basis, as SQL columns over a deal: `price_basis`,
-/// `sold` and `price_10k_krw_per_m2`. `land` says whether the deal is of land alone, as SQL.
-#[must_use]
-pub fn priced(land: &str) -> String {
-    include_str!("../../../config/deal-price.sql").replace("@land@", land)
-}
-
-/// The count and the median of the [`priced`] deals that sold `sold`, as SQL: [`area_price`] reads them.
+/// The count and the median price of the deals that sold `sold`, as SQL: [`area_price`] reads them.
 #[must_use]
 pub fn price_of(sold: &str) -> String {
     median_of(
@@ -201,8 +195,8 @@ pub fn price_of(sold: &str) -> String {
     )
 }
 
-/// The count and the median of the [`priced`] deals that sold whole over their building's area, as SQL: [`area_price`]
-/// reads them.
+/// The count and the median price over their building's area of the deals that sold whole, as SQL: [`area_price`] reads
+/// them.
 #[must_use]
 pub fn whole_by_building() -> String {
     median_of(
@@ -253,43 +247,31 @@ pub enum ZoneGroup {
 }
 
 impl ZoneGroup {
-    /// Each group with the words a deal's zoning has to be of it: the first that fits, in the order they are shown.
-    const WORDS: [(Self, &'static [&'static str]); 7] = [
-        (Self::Industrial, &["공업"]),
-        (Self::PlannedManagement, &["계획관리"]),
-        (Self::OtherManagement, &["관리"]),
-        (Self::AgricultureForestryNature, &["농림", "자연환경보전"]),
-        (Self::Green, &["녹지", "개발제한"]),
-        (Self::Residential, &["주거"]),
-        (Self::Commercial, &["상업"]),
+    /// The groups in the order they are shown, which is [`DealZones`]': the deals' files hold a group by its place here.
+    const PLACES: [Self; 8] = [
+        Self::Industrial,
+        Self::PlannedManagement,
+        Self::OtherManagement,
+        Self::AgricultureForestryNature,
+        Self::Green,
+        Self::Residential,
+        Self::Commercial,
+        Self::Other,
     ];
 
     /// The group whose [`Self::place`] is `place`.
     #[must_use]
     pub fn at(place: usize) -> Self {
-        Self::WORDS
-            .get(place)
-            .map_or(Self::Other, |(zone, _)| *zone)
+        Self::PLACES.get(place).copied().unwrap_or(Self::Other)
     }
 
-    /// Its place in [`Self::WORDS`]; past the last for [`Self::Other`].
+    /// Its place in [`Self::PLACES`].
     #[must_use]
-    pub fn place(self) -> usize {
-        let mut groups = Self::WORDS.iter();
-        groups
-            .position(|(zone, _)| *zone == self)
-            .unwrap_or(Self::WORDS.len())
+    pub const fn place(self) -> usize {
+        self as usize
     }
 
-    /// The group of a zoning worded `land_use`.
-    fn of(land_use: &str) -> Self {
-        Self::WORDS
-            .iter()
-            .find(|(_, words)| words.iter().any(|word| land_use.contains(word)))
-            .map_or(Self::Other, |(zone, _)| *zone)
-    }
-
-    /// Whether a deal is of `zone`, as SQL over its `zone` ([`Self::sql`]); every deal is without one.
+    /// Whether a deal is of `zone`, as SQL over its `zone`; every deal is without one.
     #[must_use]
     pub fn kept(zone: Option<Self>) -> String {
         zone.map_or_else(
@@ -297,23 +279,36 @@ impl ZoneGroup {
             |zone| format!("zone = {}", zone.place()),
         )
     }
+}
 
-    /// The [`Self::place`] of a deal's [`Self::of`], as SQL over its `land_use`.
-    #[must_use]
-    pub fn sql() -> String {
-        let of_group = Self::WORDS.iter().enumerate().map(|(at, (_, words))| {
-            let has = words
-                .iter()
-                .map(|word| format!("contains(land_use, '{word}')"))
-                .collect::<Vec<_>>()
-                .join(" OR ");
-            format!("WHEN {has} THEN {at}")
-        });
-        format!(
-            "CASE {} ELSE {} END",
-            of_group.collect::<Vec<_>>().join(" "),
-            Self::WORDS.len()
-        )
+/// The words that put a zoning in a group, by which the deals' lane writes each deal's.
+#[derive(Debug, Deserialize)]
+pub struct DealZones {
+    zones: Vec<DealZone>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DealZone {
+    zone: ZoneGroup,
+    words: Vec<String>,
+}
+
+impl DealZones {
+    /// Those of `config/deal-zones.json`.
+    ///
+    /// # Errors
+    /// The file is not of that shape.
+    pub fn open() -> anyhow::Result<Self> {
+        serde_json::from_str(include_str!("../../../config/deal-zones.json"))
+            .context("config/deal-zones.json is not the zonings' shape")
+    }
+
+    /// The group of a zoning worded `land_use`: the first it has a word of.
+    fn of(&self, land_use: &str) -> ZoneGroup {
+        let mut zones = self.zones.iter();
+        zones
+            .find(|zone| zone.words.iter().any(|word| land_use.contains(word)))
+            .map_or(ZoneGroup::Other, |zone| zone.zone)
     }
 }
 
@@ -384,7 +379,9 @@ pub async fn deals(
                 "ask by zone or by land_use, not both".to_owned(),
             ))
         }
-        (zone, land_use) => zone.or_else(|| land_use.as_deref().map(ZoneGroup::of)),
+        (zone, land_use) => {
+            zone.or_else(|| land_use.as_deref().map(|words| state.deal_zones.of(words)))
+        }
     };
     let complex_ids = params.complex_ids.clone();
     let asked = asked_for(params.complex_ids, params.legal_dong_code)?;
@@ -519,19 +516,19 @@ fn find(
         .collect::<Vec<_>>()
         .join(", ");
     let of_zone = ZoneGroup::kept(zone);
-    // Read from the files once, for the three questions.
+    let of_dongs = format!(
+        "{table} d JOIN (VALUES {codes}) c(reported, code) ON d.legal_dong_code = c.reported"
+    );
+    // What the figures are of, read from the files once; the listed deals' other columns are read of theirs alone.
     connection.execute_batch(&format!(
         "CREATE TEMP TABLE asked AS \
-           SELECT c.code, {} AS zone, d.* EXCLUDE (legal_dong_code), {} \
-           FROM {table} d JOIN (VALUES {codes}) c(reported, code) ON d.legal_dong_code = c.reported;",
-        ZoneGroup::sql(),
-        priced(&format!("'{table}' = 'land'"))
+           SELECT zone, deal_date, sold, price_10k_krw_per_m2, deal_amount_10k_krw, building_area_m2 FROM {of_dongs};"
     ))?;
     Ok(Found {
         as_of: as_of(connection, table, today)?,
         years: years_of(connection, &of_zone)?,
         zones: zones_of(connection, today)?,
-        deals: deals_of(connection, year, &of_zone)?,
+        deals: deals_of(connection, &of_dongs, year, &of_zone)?,
     })
 }
 
@@ -604,9 +601,10 @@ fn zones_of(connection: &duckdb::Connection, today: u64) -> anyhow::Result<ZoneD
     Ok(ZoneDeals { from, to, groups })
 }
 
-/// The `asked` deals `of_zone` keeps, those of `year` or the newest ones.
+/// The `asked` deals `of_zone` keeps, those of `year` or the newest ones, read `from` what `asked` was.
 pub fn deals_of(
     connection: &duckdb::Connection,
+    from: &str,
     year: Option<i32>,
     of_zone: &str,
 ) -> anyhow::Result<Vec<Deal>> {
@@ -614,12 +612,26 @@ pub fn deals_of(
         || (String::new(), RECENT),
         |year| (format!("AND year(deal_date) = {year}"), OF_A_YEAR),
     );
+    let listed = format!("{of_zone} {of_year}");
+    // Between two days known beforehand, so the files of other years are not opened for the rest of the columns.
+    let days: (Option<String>, Option<String>) = connection.query_row(
+        &format!(
+            "SELECT min(deal_date)::VARCHAR, max(deal_date)::VARCHAR \
+             FROM (SELECT deal_date FROM asked WHERE {listed} ORDER BY deal_date DESC LIMIT {most})"
+        ),
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let (Some(oldest), Some(newest)) = days else {
+        return Ok(Vec::new());
+    };
     Ok(connection
         .prepare(&format!(
             "SELECT strftime(deal_date, '%Y-%m-%d'), code, jibun_raw, deal_amount_10k_krw, land_area_m2, \
                     building_area_m2, building_type, building_use, land_use, jimok, build_year, floor, \
                     share_dealing_type, sold, price_10k_krw_per_m2, price_basis \
-             FROM asked WHERE {of_zone} {of_year} ORDER BY deal_date DESC, code, rowid LIMIT {most}"
+             FROM {from} WHERE {listed} AND deal_date BETWEEN DATE '{oldest}' AND DATE '{newest}' \
+             ORDER BY deal_date DESC, code, place LIMIT {most}"
         ))?
         .query_map([], |row| {
             Ok(Deal {
@@ -651,16 +663,18 @@ mod tests {
     /// 2099-06-30.
     const TODAY: u64 = 47_297;
 
-    /// A copy of land deals: `rows` are a code, a date, a price, an area, a zoning and whether it is of a share.
+    /// A copy of land deals: `rows` are a code, a date, a price, an area, the place of its zoning's
+    /// group and whether it is of a share.
     fn land(rows: &str) -> anyhow::Result<duckdb::Connection> {
         let connection = duckdb::Connection::open_in_memory()?;
         connection.execute_batch(&format!(
-            "CREATE TABLE land AS SELECT code AS legal_dong_code, CAST(sold AS DATE) AS deal_date, \
+            "CREATE TABLE land AS SELECT row_number() OVER () AS place, code AS legal_dong_code, CAST(day AS DATE) AS deal_date, \
                 price::BIGINT AS deal_amount_10k_krw, area::DOUBLE AS land_area_m2, NULL::DOUBLE AS building_area_m2, \
-                NULL::VARCHAR AS building_type, NULL::VARCHAR AS building_use, zone::VARCHAR AS land_use, \
+                NULL::VARCHAR AS building_type, NULL::VARCHAR AS building_use, NULL::VARCHAR AS land_use, zone, \
                 '대' AS jimok, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, '9*' AS jibun_raw, \
-                share::VARCHAR AS share_dealing_type \
-             FROM (VALUES {rows}) AS t(code, sold, price, area, zone, share);"
+                share::VARCHAR AS share_dealing_type, {} \
+             FROM (VALUES {rows}) AS t(code, day, price, area, zone, share);",
+            include_str!("../../../config/deal-price.sql").replace("@land@", "true")
         ))?;
         Ok(connection)
     }
@@ -679,66 +693,15 @@ mod tests {
 
     /// The deals' files hold a group by its place in that list.
     #[test]
-    fn the_zonings_are_those_of_the_deals_files() -> anyhow::Result<()> {
-        #[derive(Debug, Deserialize, PartialEq)]
-        struct Zone {
-            zone: ZoneGroup,
-            words: Vec<String>,
-        }
-        let list: serde_json::Value =
-            serde_json::from_str(include_str!("../../../config/deal-zones.json"))?;
-        let here = ZoneGroup::WORDS.map(|(zone, words)| Zone {
-            zone,
-            words: words.iter().map(ToString::to_string).collect(),
-        });
-        assert_eq!(
-            serde_json::from_value::<Vec<Zone>>(list["zones"].clone())?,
-            here
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn a_deal_is_priced_over_what_it_sold() -> anyhow::Result<()> {
-        let cases: serde_json::Value =
-            serde_json::from_str(include_str!("../../../config/deal-price-cases.json"))?;
-        let connection = duckdb::Connection::open_in_memory()?;
-        connection.execute_batch(
-            "CREATE TABLE deals (kind VARCHAR, building_type VARCHAR, share_dealing_type VARCHAR, \
-                deal_amount_10k_krw BIGINT, land_area_m2 DOUBLE, building_area_m2 DOUBLE);",
-        )?;
-        for case in cases["cases"].as_array().into_iter().flatten() {
-            let word = |name: &str| case[name].as_str();
-            connection.execute("DELETE FROM deals", [])?;
-            connection.execute(
-                "INSERT INTO deals VALUES (?, ?, ?, ?, ?, ?)",
-                duckdb::params![
-                    word("kind"),
-                    word("building_type"),
-                    word("share_dealing_type"),
-                    case["deal_amount_10k_krw"].as_i64(),
-                    case["land_area_m2"].as_f64(),
-                    case["building_area_m2"].as_f64()
-                ],
-            )?;
-            let found: (Option<String>, Option<String>, Option<f64>) = connection.query_row(
-                &format!(
-                    "SELECT sold, price_basis, price_10k_krw_per_m2 FROM (SELECT {} FROM deals)",
-                    priced("kind = 'land'")
-                ),
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )?;
-            assert_eq!(
-                (found.0.as_deref(), found.1.as_deref(), found.2),
-                (
-                    word("sold"),
-                    word("price_basis"),
-                    case["price_10k_krw_per_m2"].as_f64()
-                ),
-                "{}",
-                case["case"]
-            );
+    fn a_group_is_at_its_place_in_the_deals_files() -> anyhow::Result<()> {
+        let listed: Vec<_> = DealZones::open()?
+            .zones
+            .iter()
+            .map(|zone| zone.zone)
+            .collect();
+        assert_eq!(listed, ZoneGroup::PLACES[..ZoneGroup::Other.place()]);
+        for zone in ZoneGroup::PLACES {
+            assert_eq!(ZoneGroup::at(zone.place()), zone);
         }
         Ok(())
     }
@@ -746,12 +709,12 @@ mod tests {
     #[test]
     fn a_median_is_of_five_whole_deals_or_not_given() -> anyhow::Result<()> {
         let connection = land(
-            "('9999910101', '2099-01-01', 100, 10, '계획관리지역', NULL), \
-             ('9999910101', '2099-01-02', 200, 10, '계획관리지역', NULL), \
-             ('9999910101', '2099-01-03', 300, 10, '계획관리지역', NULL), \
-             ('9999910101', '2099-01-04', 400, 10, '계획관리지역', NULL), \
-             ('9999910101', '2099-01-05', 9000, 10, '계획관리지역', '지분'), \
-             ('9999910101', '2099-01-06', 500, NULL, '계획관리지역', NULL)",
+            "('9999910101', '2099-01-01', 100, 10, 1, NULL), \
+             ('9999910101', '2099-01-02', 200, 10, 1, NULL), \
+             ('9999910101', '2099-01-03', 300, 10, 1, NULL), \
+             ('9999910101', '2099-01-04', 400, 10, 1, NULL), \
+             ('9999910101', '2099-01-05', 9000, 10, 1, '지분'), \
+             ('9999910101', '2099-01-06', 500, NULL, 1, NULL)",
         )?;
         let four = find(&connection, "land", &one("9999910101"), (None, None), TODAY)?;
         let price = &four.years[0].whole_price;
@@ -760,7 +723,8 @@ mod tests {
 
         connection.execute_batch(
             "DROP TABLE asked; \
-             INSERT INTO land BY NAME SELECT * REPLACE (NULL AS share_dealing_type) FROM land WHERE share_dealing_type = '지분';",
+             INSERT INTO land BY NAME SELECT * REPLACE (NULL AS share_dealing_type, 'whole' AS sold) \
+               FROM land WHERE sold = 'share';",
         )?;
         let five = find(&connection, "land", &one("9999910101"), (None, None), TODAY)?;
         let price = &five.years[0].whole_price;
@@ -792,16 +756,22 @@ mod tests {
         ];
         let mut rows: Vec<String> = zones
             .iter()
-            .map(|(zone, _)| format!("('9999910101', '2099-06-30', 100, 10, '{zone}', NULL)"))
+            .map(|(_, zone)| {
+                format!(
+                    "('9999910101', '2099-06-30', 100, 10, {}, NULL)",
+                    zone.place()
+                )
+            })
             .collect();
         // A parcel's words and a deal's are read by the one rule.
+        let words = DealZones::open()?;
         for (land_use, zone) in zones {
-            assert_eq!(ZoneGroup::of(land_use), zone, "{land_use}");
+            assert_eq!(words.of(land_use), zone, "{land_use}");
         }
-        assert_eq!(ZoneGroup::of("미지정"), ZoneGroup::Other);
+        assert_eq!(words.of("미지정"), ZoneGroup::Other);
         rows.extend([
-            "('9999910101', '2096-07-01', 100, 10, NULL, NULL)".to_owned(),
-            "('9999910101', '2096-06-30', 100, 10, '일반공업지역', NULL)".to_owned(),
+            "('9999910101', '2096-07-01', 100, 10, 7, NULL)".to_owned(),
+            "('9999910101', '2096-06-30', 100, 10, 0, NULL)".to_owned(),
         ]);
         let connection = land(&rows.join(", "))?;
         let answer = find(&connection, "land", &one("9999910101"), (None, None), TODAY)?.zones;
@@ -834,10 +804,10 @@ mod tests {
     fn a_zoning_asked_for_narrows_the_years_and_the_deals_but_not_the_zonings() -> anyhow::Result<()>
     {
         let connection = land(
-            "('9999910101', '2098-01-01', 1, 10, '일반공업지역', NULL), \
-             ('9999910101', '2099-01-01', 2, 10, '준공업지역', NULL), \
-             ('9999910101', '2099-01-02', 3, 10, '계획관리지역', NULL), \
-             ('9999910101', '2099-01-03', 4, 10, NULL, NULL)",
+            "('9999910101', '2098-01-01', 1, 10, 0, NULL), \
+             ('9999910101', '2099-01-01', 2, 10, 0, NULL), \
+             ('9999910101', '2099-01-02', 3, 10, 1, NULL), \
+             ('9999910101', '2099-01-03', 4, 10, 7, NULL)",
         )?;
         let mut answers = Vec::new();
         for listed in [
@@ -876,9 +846,9 @@ mod tests {
     #[test]
     fn the_figures_go_as_far_as_the_newest_contract_held_of_any_dong() -> anyhow::Result<()> {
         let connection = land(
-            "('9999910101', '2099-01-01', 1, 10, NULL, NULL), \
-             ('9999920101', '2099-06-29', 2, 10, NULL, NULL), \
-             ('9999920101', '2099-07-01', 3, 10, NULL, NULL)",
+            "('9999910101', '2099-01-01', 1, 10, 7, NULL), \
+             ('9999920101', '2099-06-29', 2, 10, 7, NULL), \
+             ('9999920101', '2099-07-01', 3, 10, 7, NULL)",
         )?;
         let asked = |today| -> anyhow::Result<Option<String>> {
             let found = find(&connection, "land", &one("9999910101"), (None, None), today)?;
@@ -898,10 +868,10 @@ mod tests {
     #[test]
     fn a_deal_is_counted_once_by_the_code_in_force() -> anyhow::Result<()> {
         let connection = land(
-            "('9999910101', '2099-01-01', 1, 10, NULL, NULL), \
-             ('9999920102', '2099-01-02', 2, 10, NULL, NULL), \
-             ('9999910103', '2099-01-03', 3, 10, NULL, NULL), \
-             ('9999930100', '2099-01-04', 4, 10, NULL, NULL)",
+            "('9999910101', '2099-01-01', 1, 10, 7, NULL), \
+             ('9999920102', '2099-01-02', 2, 10, 7, NULL), \
+             ('9999910103', '2099-01-03', 3, 10, 7, NULL), \
+             ('9999930100', '2099-01-04', 4, 10, 7, NULL)",
         )?;
         connection.execute_batch(
             "CREATE TABLE moves AS SELECT * FROM (VALUES \

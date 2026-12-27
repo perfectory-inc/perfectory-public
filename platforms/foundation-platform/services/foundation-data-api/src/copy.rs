@@ -226,7 +226,7 @@ impl Copy {
     }
 
     /// Serves the `record`'s parts, which `dir` holds, from the next request on: a view for each of `tables`, over the
-    /// parts named `<table>-…`. The copy in service stays when a part does not open or a table has none.
+    /// parts named `<table>-…`, with each row's `place` in the order its part was written in. The copy in service stays when a part does not open or a table has none.
     pub fn serve_parts<T>(
         &self,
         dir: &Path,
@@ -245,10 +245,10 @@ impl Copy {
             let table = name
                 .split_once('-')
                 .map_or(name.as_str(), |(table, _)| table);
-            views
-                .entry(table)
-                .or_default()
-                .push(format!("SELECT * FROM {}.{table}", part.name));
+            views.entry(table).or_default().push(format!(
+                "SELECT *, rowid AS place FROM {}.{table}",
+                part.name
+            ));
             parts.push(part);
         }
         let copy = self.attach_as("':memory:'", "", Some(record.edition()), parts)?;
