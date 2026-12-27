@@ -237,8 +237,9 @@ mod tests {
         let artifact = build(&provenance(), &attributes())?;
         let document: JsonValue = serde_json::from_slice(&artifact.body)?;
 
-        assert_eq!(document["schema_version"], super::profile_schema()?.0);
-        assert_eq!(document["schema_revision"], 8);
+        let (version, revision) = super::profile_schema()?;
+        assert_eq!(document["schema_version"], version);
+        assert_eq!(document["schema_revision"], json!(revision));
         assert!(document.get("document_facts").is_none());
         assert_eq!(document["source"]["table"], "gold.complex_catalog");
         // parcel_count 0 and calculated_area_sqm null are the values the Gold table holds today.
