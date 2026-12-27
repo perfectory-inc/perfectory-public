@@ -9,7 +9,8 @@
 -- `registry_rows`, the rows a step appends, name the method of the link that carried an id (the
 --   link's `evidence_kind`) on the row the carry opens, and none on the others;
 --   lineage_pair(predecessor_pnu, successor_pnu, relation, grade, evidence_kind, evidence_ref,
---     derived_at_utc, from_snapshot_id, to_snapshot_id): the lineage rows of the edition pair.
+--     derived_at_utc, from_snapshot_id, to_snapshot_id): the lineage rows of the edition pair. A lot
+--     renumbered with its 동 may have an earlier record of its past beside its code change (derive.sql).
 -- Parts, split by `-- step:` lines; the stage runs the ones its mode needs.
 -- Parameters: {to_date} (YYYY-MM-DD, the day the edition reflects).
 
@@ -105,7 +106,7 @@ WHERE successor_pnu NOT IN (SELECT successor_pnu FROM lineage_stewarded WHERE su
 
 -- step: carry
 -- `parcel_identity.carrying_links` over `parcel_lineage.effective_links`: per successor its
--- best-graded link (ties by relation, then predecessor) carries when it is an identity relation
+-- code change, else its best-graded link (ties by relation, then predecessor), carries when it is an identity relation
 -- with a predecessor at evidence_strong or stronger; a predecessor two successors claim carries
 -- neither. `lineage_conflicts`: the successors two identity predecessors claim. The identity
 -- relations are the four official ones, each one parcel under another number: a
@@ -114,28 +115,35 @@ CREATE OR REPLACE TEMP TABLE lineage_ranked AS
 SELECT successor_pnu, relation, coalesce(predecessor_pnu, '') AS predecessor_pnu, evidence_kind,
        coalesce(list_position({grades}, grade), len({grades}) + 1) AS grade_rank,
        relation IN ('code_change', 'registration_conversion', 'jibun_change', 'parcel_number_change')
-         AND coalesce(predecessor_pnu, '') <> '' AS identity
+         AND coalesce(predecessor_pnu, '') <> '' AS identity,
+       relation = 'code_change' AND grade IN ('official', 'inferred') AS renumbered
 FROM lineage_resolved;
 
 CREATE OR REPLACE TEMP TABLE lineage_conflicts AS
 SELECT successor_pnu FROM lineage_ranked WHERE identity
+  AND successor_pnu NOT IN (SELECT successor_pnu FROM lineage_ranked WHERE renumbered)
 GROUP BY successor_pnu HAVING count(DISTINCT predecessor_pnu) > 1;
 
 CREATE OR REPLACE TEMP TABLE registry_carry AS
 WITH best AS (
   SELECT successor_pnu,
-         arg_min(grade_rank, (grade_rank, relation, predecessor_pnu, evidence_kind)) AS grade_rank,
-         arg_min(relation, (grade_rank, relation, predecessor_pnu, evidence_kind)) AS relation,
-         arg_min(predecessor_pnu, (grade_rank, relation, predecessor_pnu, evidence_kind)) AS predecessor_pnu,
-         arg_min(evidence_kind, (grade_rank, relation, predecessor_pnu, evidence_kind)) AS method
+         arg_min(grade_rank, (NOT renumbered, grade_rank, relation, predecessor_pnu, evidence_kind)) AS grade_rank,
+         arg_min(relation, (NOT renumbered, grade_rank, relation, predecessor_pnu, evidence_kind)) AS relation,
+         arg_min(predecessor_pnu, (NOT renumbered, grade_rank, relation, predecessor_pnu, evidence_kind)) AS predecessor_pnu,
+         arg_min(evidence_kind, (NOT renumbered, grade_rank, relation, predecessor_pnu, evidence_kind)) AS method,
+         bool_or(renumbered) AS renumbered
   FROM lineage_ranked GROUP BY successor_pnu
 ), candidates AS (
-  SELECT successor_pnu, predecessor_pnu, method FROM best
+  SELECT successor_pnu, predecessor_pnu, method, renumbered FROM best
   WHERE relation IN ('code_change', 'registration_conversion', 'jibun_change', 'parcel_number_change')
     AND predecessor_pnu <> '' AND grade_rank <= list_position({grades}, 'evidence_strong')
 )
 SELECT successor_pnu, predecessor_pnu, method FROM candidates
-WHERE predecessor_pnu IN (SELECT predecessor_pnu FROM candidates GROUP BY predecessor_pnu HAVING count(*) = 1);
+-- A predecessor whose code change stands keeps its id there, whatever other lot its past records name.
+WHERE (predecessor_pnu, renumbered) IN (
+  SELECT predecessor_pnu, count(*) FILTER (WHERE renumbered) = 1 FROM candidates
+  GROUP BY predecessor_pnu HAVING count(*) = 1 OR count(*) FILTER (WHERE renumbered) = 1
+);
 
 -- The official lineage's predecessors in the region the registry holds no row of: a carry from one
 -- finds no id to carry (the run's `lineage_predecessors_unregistered`).

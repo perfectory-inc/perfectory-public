@@ -92,6 +92,23 @@ fn best_links(links: &[Link]) -> anyhow::Result<BTreeMap<(&str, &str), &Link>> {
     Ok(best)
 }
 
+/// The links a walk weighs of those into one parcel: its code change alone when it has one, for the
+/// records of its past stand beside it (`parcel_lineage_stage/derive.sql`, `apart`).
+fn own_line<'a>(links: &[&'a Link]) -> Vec<&'a Link> {
+    let renumbered: Vec<&Link> = links
+        .iter()
+        .copied()
+        .filter(|link| {
+            link.relation == "code_change" && matches!(link.grade.as_str(), "official" | "inferred")
+        })
+        .collect();
+    if renumbered.is_empty() {
+        links.to_vec()
+    } else {
+        renumbered
+    }
+}
+
 /// Every successor's candidate sources, nearest first, and why chains stopped.
 ///
 /// # Errors
@@ -113,6 +130,7 @@ pub fn carry_candidates(links: &[Link]) -> anyhow::Result<(Vec<Candidate>, Stopp
             let Some(preds) = incoming.get(pnu).filter(|preds| !preds.is_empty()) else {
                 break;
             };
+            let preds = own_line(preds);
             if hop > MAX_HOPS {
                 *stopped.entry("too_long").or_default() += 1;
                 break;
@@ -203,7 +221,16 @@ mod tests {
 
     #[test]
     fn a_renumbered_parcel_takes_its_old_numbers_value() -> anyhow::Result<()> {
-        let (candidates, _) = carry_candidates(&[renumber(&pnu(OLD, 1), &pnu(NEW, 1))])?;
+        // The conversion of its past, written under the new code, stands beside the renumbering.
+        let (candidates, _) = carry_candidates(&[
+            link(&pnu(OLD, 1), &pnu(NEW, 1), "code_change", "official"),
+            link(
+                &pnu(NEW, 9),
+                &pnu(NEW, 1),
+                "registration_conversion",
+                "official",
+            ),
+        ])?;
         let result = attach(
             &BTreeMap::new(),
             &values(&[(pnu(OLD, 1), 52000)]),
@@ -211,7 +238,7 @@ mod tests {
         );
         assert_eq!(
             result,
-            BTreeMap::from([(pnu(NEW, 1), (52000, "lineage:code_derived".to_owned()))])
+            BTreeMap::from([(pnu(NEW, 1), (52000, "lineage:official".to_owned()))])
         );
         Ok(())
     }
