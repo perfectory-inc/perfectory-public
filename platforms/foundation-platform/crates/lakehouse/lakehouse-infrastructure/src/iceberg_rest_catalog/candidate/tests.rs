@@ -161,11 +161,30 @@ fn a_later_commit_moves_the_branch_and_nothing_else() -> Outcome {
 fn a_candidate_knows_its_commits_and_the_snapshot_it_was_made_on() -> Outcome {
     let found = candidate(&table(MAIN, None)?, BRANCH)?.ok_or("the candidate")?;
     assert_eq!((found.head, found.base), (SECOND, Some(MAIN)));
-    let commit = |id| CandidateCommit {
+    let commit = |id, past| CandidateCommit {
         snapshot_id: id,
         batch: Some(format!("token-{id}")),
+        past,
     };
-    assert_eq!(found.commits, vec![commit(SECOND), commit(FIRST)]);
+    assert_eq!(
+        found.commits,
+        vec![commit(SECOND, false), commit(FIRST, false)]
+    );
+    // One that set an edition under the ones held is told apart: its rows are no current ones.
+    let mut between = table(MAIN, None)?;
+    for snapshot in &mut between.snapshots {
+        if snapshot.snapshot_id == FIRST {
+            snapshot.summary.insert(
+                lakehouse_domain::PAST_EDITION_PROPERTY.to_owned(),
+                json!("synthetic:20990101"),
+            );
+        }
+    }
+    let found = candidate(&between, BRANCH)?.ok_or("the candidate")?;
+    assert_eq!(
+        found.commits,
+        vec![commit(SECOND, false), commit(FIRST, true)]
+    );
     assert_eq!(candidate(&table(MAIN, None)?, "candidate-run2")?, None);
     Ok(())
 }

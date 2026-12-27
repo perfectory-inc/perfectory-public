@@ -116,6 +116,8 @@ pub struct CandidateCommit {
     pub snapshot_id: i64,
     /// The token of the batch it appended, which names its data files.
     pub batch: Option<String>,
+    /// Whether it set an edition under the ones held, whose rows are no current ones.
+    pub past: bool,
 }
 
 /// Where a versioned table's current rows stand ([`IcebergRestCatalog::load_current_rows`]).
@@ -209,6 +211,9 @@ fn candidate(metadata: &IcebergTableMetadata, branch: &str) -> Result<Option<Can
                 .get(BATCH_TOKEN_KEY)
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            past: snapshot
+                .summary
+                .contains_key(lakehouse_domain::PAST_EDITION_PROPERTY),
         });
         parent = snapshot.parent_snapshot_id;
     }
@@ -453,6 +458,7 @@ impl IcebergRestCatalog {
         };
         let batches = candidate.commits[at..]
             .iter()
+            .filter(|commit| !commit.past)
             .map(|commit| {
                 commit.batch.clone().ok_or_else(|| {
                     LakehouseError::Upstream(format!(

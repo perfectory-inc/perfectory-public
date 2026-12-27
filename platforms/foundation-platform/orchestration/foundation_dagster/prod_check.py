@@ -63,7 +63,9 @@ artifact, where a worker reads them with gh.
   asked not to wait, for privacy_erasure alone (privacy.py run_config). `rows` ({table: [rows before, rows now]}) accepts,
   for this run alone, that those tables of the lane go from the one count to the other, as the alarm of the refused load
   says them: their rows check passes at exactly these counts and refuses any other (collect_lane.ACCEPTED_ROWS_TAG), and
-  no other check takes such a word. `tables` names what contract_check judges as it stands, writing no row
+  no other check takes such a word. `past_editions` names the editions older than those the table holds that the run of a
+  Silver lane by release sets under them, changing no current row (collect_lane.PAST_EDITIONS_TAG): months (YYYYMM), or
+  days (YYYYMMDD) of a lane whose source comes in editions, given to its jobs `editions` and `job` alike. `tables` names what contract_check judges as it stands, writing no row
   (contract_check.py). A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
   `editions`, `exports` once for each edition the first one listed (`edition`), then `job` (edition_stage), each under the
   entry's cost and counted for the day on its own. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
@@ -730,6 +732,7 @@ TILE_PREFIX = re.compile(r"^[A-Za-z0-9]{2,4}$")
 # A collect lane's job of provider files (lanes.files_definitions), and a release as the collect engine names one: its
 # number and, unless the provider never uses a number again, the day it was uploaded.
 FILES = "files_job"
+MONTH = re.compile(r"\d{6}\Z")
 RELEASE = re.compile(r"^[0-9A-Za-z]{4,40}(-[0-9]{1,8}-[0-9]{8})?$")
 # Why a person launched the run (launch-run's `reason`), on the run; and that launch-run launched it.
 OPERATOR_REASON_TAG = "perfectory-platform/operator-reason"
@@ -819,6 +822,19 @@ def accepted_counts(args, lane):
     return rows
 
 
+def past_editions(lane, args, collector):
+    """launch-run's `past_editions`: the older editions the run sets under those its table holds; [] without it."""
+    if "past_editions" not in args:
+        return []
+    named, days = args["past_editions"], collect_lane.by_edition(collector)
+    if collector.get("command") != "run-silver-refresh" or args.get("job") == collect_lane.EXPORTS:
+        raise Refused(f"past_editions is for a Silver lane by release, and not for its exports: {lane}")
+    if not isinstance(named, list) or not named or not all(
+            isinstance(each, str) and (collect_lane.EDITION if days else MONTH).match(each) for each in named):
+        raise Refused(f"past_editions is a list of {'days (YYYYMMDD)' if days else 'months (YYYYMM)'}")
+    return named
+
+
 def edition_stage(lane, args, collector):
     """The jobs of a launched lane whose source comes in editions, and the edition of its exports' one run: the approved
     plan's three (approved_rebuilds.stages), each named, for a lane's own job alone commits what the two before left.
@@ -884,6 +900,7 @@ def launch_run(args, context):
     except ValueError as error:
         raise Refused(str(error)) from None
     stages, edition = edition_stage(lane, args, collector)
+    past = past_editions(lane, args, collector)
     jobs = {name: f"{lane}_{name}" for name in stages or entry.get("jobs", ["job"])}
     job = jobs.get(args.get("job", next(iter(jobs))) if isinstance(args.get("job", ""), str) else None)
     if job is None:
@@ -966,6 +983,8 @@ def launch_run(args, context):
         tags[refetch.TAG] = "1"
     if count_only:
         tags[COUNTS["key"]] = COUNTS["value"]
+    if past:
+        tags[collect_lane.PAST_EDITIONS_TAG] = ",".join(past)
     if rows:
         tags[collect_lane.ACCEPTED_ROWS_TAG] = json.dumps(rows, sort_keys=True)
     repository = {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"]}
@@ -1635,7 +1654,7 @@ CHECKS = {
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
-                                "prefix", "release", "last_release", "edition", "erase_now", "ordered_by", "rows", "tables")),
+                                "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", "tables")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),

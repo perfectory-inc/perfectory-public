@@ -35,6 +35,7 @@ pub const CODE_VERSION: &str = "2";
 pub const HISTORY_GATE: &str = "silver_history_shrink";
 mod fold;
 pub use fold::{fold, TIMES_COLUMN};
+pub mod past;
 const COMPARE_SQL: &str = include_str!("release_compare_stage/compare.sql");
 /// Written by the load, never by the source: comparing them would make every row look changed.
 const LOAD_COLUMNS: [&str; 3] = ["source_record_id", "source_snapshot_id", "ingested_at_utc"];
@@ -241,6 +242,79 @@ fn fingerprint<C: AsRef<str>>(columns: &[C]) -> String {
     )
 }
 
+/// The key matched null-safe between two aliases.
+fn same(rule: &CompareRule, left: &str, right: &str) -> String {
+    rule.key
+        .iter()
+        .map(|key| format!("{left}.{key} IS NOT DISTINCT FROM {right}.{key}"))
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+/// What picks a key's current rows: the key, the order columns and the removal column, each once.
+fn narrow(rule: &CompareRule) -> String {
+    let mut columns: Vec<&str> = Vec::new();
+    for column in rule
+        .key
+        .iter()
+        .chain(&rule.newest_first)
+        .chain(std::iter::once(&rule.removal_column))
+    {
+        if !columns.contains(column) {
+            columns.push(column);
+        }
+    }
+    columns.join(", ")
+}
+
+/// The key's columns under `alias`.
+fn qualified(rule: &CompareRule, alias: &str) -> String {
+    rule.key
+        .iter()
+        .map(|key| format!("{alias}.{key}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The table's edition column and `stamp`'s edition as a value of it, `None` for a table ordered by its instant alone.
+///
+/// # Errors
+/// The table's edition is neither text nor an instant, or the stamp names none where the table is ordered by one.
+fn edition_value(
+    contract: &LakehouseTableContract,
+    rule: &CompareRule,
+    stamp: Stamp<'_>,
+) -> anyhow::Result<Option<(&'static str, String)>> {
+    let Some(column) = rule.edition_column else {
+        return Ok(None);
+    };
+    let kind = contract
+        .columns
+        .iter()
+        .find(|declared| declared.name == column)
+        .map(|declared| declared.logical_type);
+    let Some(edition) = stamp.edition.filter(|edition| !edition.is_empty()) else {
+        bail!(
+            "a release of a table ordered by {column} names its edition ({})",
+            contract.table_name
+        );
+    };
+    let value = match kind {
+        Some("string") => literal(edition),
+        // The edition's text is UTC `yyyy-MM-dd HH:mm:ss` (`edition_text`); no time zone
+        // database is loaded, so it goes back through a plain timestamp's microseconds.
+        Some("timestamp") => format!(
+            "to_timestamp(epoch_us(CAST({} AS TIMESTAMP)) // 1000000)",
+            literal(edition)
+        ),
+        other => bail!(
+            "{}: the edition column {column} is {other:?}; a compare stamps a text or an instant edition",
+            contract.table_name
+        ),
+    };
+    Ok(Some((column, value)))
+}
+
 /// `compare.sql` for one bucket: `release` and `main` are relations of the table's columns
 /// (`main` pinned by the caller, with every contract column), `in_bucket` the bucket's predicate.
 ///
@@ -261,65 +335,13 @@ pub fn render(
         .current_row_latest()
         .context("a compared table keeps a newest row per key")?;
     let columns = column_names(contract);
-    let edition = match rule.edition_column {
-        None => None,
-        Some(column) => {
-            let kind = contract
-                .columns
-                .iter()
-                .find(|declared| declared.name == column)
-                .map(|declared| declared.logical_type);
-            let Some(edition) = stamp.edition.filter(|edition| !edition.is_empty()) else {
-                bail!(
-                    "a release of a table ordered by {column} names its edition ({})",
-                    contract.table_name
-                );
-            };
-            let value = match kind {
-                Some("string") => literal(edition),
-                // The edition's text is UTC `yyyy-MM-dd HH:mm:ss` (`edition_text`); no time zone
-                // database is loaded, so it goes back through a plain timestamp's microseconds.
-                Some("timestamp") => format!(
-                    "to_timestamp(epoch_us(CAST({} AS TIMESTAMP)) // 1000000)",
-                    literal(edition)
-                ),
-                other => bail!(
-                    "{}: the edition column {column} is {other:?}; a compare stamps a text or an instant edition",
-                    contract.table_name
-                ),
-            };
-            Some((column, value))
-        }
-    };
-    let same = |left: &str, right: &str| {
-        rule.key
-            .iter()
-            .map(|key| format!("{left}.{key} IS NOT DISTINCT FROM {right}.{key}"))
-            .collect::<Vec<_>>()
-            .join(" AND ")
-    };
-    let qualified = |alias: &str| {
-        rule.key
-            .iter()
-            .map(|key| format!("{alias}.{key}"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
+    let edition = edition_value(contract, rule, stamp)?;
+    let same = |left: &str, right: &str| same(rule, left, right);
+    let qualified = |alias: &str| qualified(rule, alias);
     let fingerprint = fingerprint(&rule.content);
-    let mut narrow: Vec<&str> = Vec::new();
-    for column in rule
-        .key
-        .iter()
-        .chain(&rule.newest_first)
-        .chain(std::iter::once(&rule.removal_column))
-    {
-        if !narrow.contains(column) {
-            narrow.push(column);
-        }
-    }
     let narrow_source = format!(
         "(SELECT {}, {fingerprint} AS rc_fp FROM {main} WHERE {in_bucket}) rc_narrow",
-        narrow.join(", ")
+        narrow(rule)
     );
     let full_source = format!(
         "(SELECT * FROM (SELECT * FROM {main}) g WHERE {in_bucket} AND EXISTS (SELECT 1 FROM rc_removed k WHERE {})) rc_gone",

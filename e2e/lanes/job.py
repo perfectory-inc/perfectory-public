@@ -1,8 +1,8 @@
 """Runs a lane's own Dagster jobs in the code location's image for one of the runs its folder describes (run.py), and holds
 it to what it says: the runs and every check pass, the command's summary, and the rows a reader finds after it. A lane by
 edition is asked for as the approved plan asks (approved_rebuilds.stages): its listing, an export for each edition that
-lacks one, its commit. A run's `code` names the lane's code version, `alone` starts the lane's last job alone, and
-`fails` says that it must."""
+lacks one, its commit. A run's `code` names the lane's code version, `past` the older editions a person named for it,
+`alone` starts the lane's last job alone, and `fails` says that it must."""
 
 import json
 import os
@@ -91,13 +91,14 @@ def main(job_id, number):
 
     lane, storage = collect_lane.contract()["collect"]["lanes"][job_id], SHARED / "dagster"
     storage.mkdir(exist_ok=True)
+    tags = {collect_lane.APPROVED_TAG: "e2e", collect_lane.PAST_EDITIONS_TAG: ",".join(expected.get("past", []))}
     success, checks, summary = True, [], {}
     # Dagster's usage statistics go to its makers, by way of a home folder this container's user has not.
     quiet = {"telemetry": {"enabled": False}}
     with dagster.DagsterInstance.local_temp(str(storage), overrides=quiet) as instance:
         for name, partition in jobs(job_id, lane, instance, expected.get("alone", False)):
             result = defs.resolve_job_def(name).execute_in_process(
-                instance=instance, raise_on_error=False, partition_key=partition, tags={collect_lane.APPROVED_TAG: "e2e"})
+                instance=instance, raise_on_error=False, partition_key=partition, tags=tags)
             print(f"lanes: {job_id} run {number}: {name} {partition or ''} success {result.success}", flush=True)
             success = result.success
             checks += [event.asset_check_evaluation_data for event in result.all_events

@@ -174,11 +174,18 @@ fn the_commits_since_are_followed_by_the_batches_they_appended() -> anyhow::Resu
         (3, Operation::Replace, None, 0),
         (4, Operation::Append, Some("c"), 4),
         (5, Operation::Overwrite, None, 1),
+        // An edition set under the ones held, the next release after it, and one more set under that.
+        (6, Operation::Append, Some("past"), 9),
+        (7, Operation::Append, Some("d"), 2),
+        (8, Operation::Append, Some("past again"), 1),
     ];
     for (id, operation, batch, added) in commits {
         let mut told = HashMap::from([("added-records".to_owned(), added.to_string())]);
         if let Some(batch) = batch {
             told.insert(INGEST_BATCH_TOKEN_KEY.to_owned(), batch.to_owned());
+            if batch.starts_with("past") {
+                told.insert(PAST_EDITION_PROPERTY.to_owned(), "209901".to_owned());
+            }
         }
         let snapshot = Snapshot::builder()
             .with_snapshot_id(id)
@@ -207,5 +214,25 @@ fn the_commits_since_are_followed_by_the_batches_they_appended() -> anyhow::Resu
     );
     assert_eq!(appended_since(&metadata, 5, 1), None, "it removed rows");
     assert_eq!(appended_since(&metadata, 2, 4), None, "not its ancestor");
+    // The rows of an edition set under the ones held are no current ones: its commit is passed over like a compaction.
+    assert!(same_rows(&metadata, 6, 5));
+    assert!(!same_rows(&metadata, 7, 6));
+    assert_eq!(
+        appended_since(&metadata, 8, 5),
+        Some(Appended::Commits {
+            batches: vec!["d".to_owned()],
+            rows: 2
+        })
+    );
+    // The table stays at the version its rows came with, and the check that counted it at either finds it.
+    assert_eq!(row_snapshots(&metadata), [8, 7]);
+    // Once the snapshots between expired, nothing vouches for the rows: every key is chosen again.
+    let expired = metadata
+        .into_builder(None)
+        .remove_snapshots(&[7])
+        .build()?
+        .metadata;
+    assert!(!same_rows(&expired, 8, 5));
+    assert_eq!(appended_since(&expired, 8, 5), None);
     Ok(())
 }

@@ -153,12 +153,12 @@ ROWS_TAG = "foundation-rows"
 
 
 def moves_pin(operation, summary):
-    """Not a compaction, nor an append that added and removed nothing and records no edition. A summary that counts
-    nothing is taken to have changed rows."""
+    """Not a compaction, nor an edition set under the ones held (`foundation.past-edition`), nor an append that added and
+    removed nothing and records no edition. A summary that counts nothing is taken to have changed rows."""
     counted = all(total in summary for total in ("total-records", "total-data-files", "total-delete-files"))
     changed = any(key.startswith(("added-", "deleted-", "removed-")) and value != "0" for key, value in summary.items())
     adds_nothing = operation == "append" and counted and not changed and "foundation.edition" not in summary
-    return operation != "replace" and not adds_nothing
+    return operation != "replace" and "foundation.past-edition" not in summary and not adds_nothing
 
 
 def rows_tag(spark, table, plan, now):

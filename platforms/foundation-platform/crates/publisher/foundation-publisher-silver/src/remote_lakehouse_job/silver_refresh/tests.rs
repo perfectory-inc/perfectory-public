@@ -663,7 +663,9 @@ fn a_rebuild_loads_the_held_release_once_more_under_its_code_version() -> anyhow
         Decision::Unchanged("newer_release_loaded")
     );
     assert_eq!(
-        newest_held(lane.id(), None, &newer_under_v1, &BTreeSet::new()).as_deref(),
+        held_months(lane.id(), None, &newer_under_v1, &BTreeSet::new())
+            .last()
+            .map(String::as_str),
         Some("209908")
     );
     Ok(())
@@ -1096,10 +1098,34 @@ fn the_newest_held_month_is_also_an_edition_the_catalog_recorded() {
     let none = BTreeSet::new();
     let editions = BTreeSet::from(["202510".to_owned(), "202511".to_owned(), "77".to_owned()]);
     assert_eq!(
-        newest_held("lane", None, &none, &editions).as_deref(),
+        held_months("lane", None, &none, &editions)
+            .last()
+            .map(String::as_str),
         Some("202511")
     );
-    assert_eq!(newest_held("lane", None, &none, &none), None);
+    assert!(held_months("lane", None, &none, &none).is_empty());
     let snapshot_ids = BTreeSet::from(["8812734412".to_owned()]);
-    assert_eq!(newest_held("lane", None, &none, &snapshot_ids), None);
+    assert!(held_months("lane", None, &none, &snapshot_ids).is_empty());
+}
+
+/// An older month is loaded only by the run that names it, and once: no daily run, and no run under new code, spends on it.
+#[test]
+fn an_older_release_is_set_under_the_ones_held_only_when_a_run_names_it() {
+    let months = |months: &[&str]| -> BTreeSet<String> {
+        months.iter().map(|month| (*month).to_owned()).collect()
+    };
+    let held = months(&["209906", "209908"]);
+    let decide = |vintage, named: &[&str]| super::decide_older(vintage, &held, &months(named));
+    let unchanged = Some(Decision::Unchanged("newer_release_loaded"));
+    assert_eq!(decide("209904", &[]), unchanged);
+    assert_eq!(decide("209904", &["209905"]), unchanged);
+    assert_eq!(decide("209904", &["209904"]), Some(Decision::SetUnder));
+    assert_eq!(decide("209907", &["209907"]), Some(Decision::SetUnder));
+    assert_eq!(decide("209906", &["209906"]), unchanged, "held already");
+    assert_eq!(decide("209908", &["209908"]), None, "the newest one held");
+    assert_eq!(decide("209909", &["209909"]), None, "a new one");
+    assert_eq!(
+        super::decide_older("209904", &months(&[]), &months(&["209904"])),
+        None
+    );
 }

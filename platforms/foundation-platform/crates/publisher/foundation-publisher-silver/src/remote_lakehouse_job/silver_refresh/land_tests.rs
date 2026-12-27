@@ -725,6 +725,23 @@ fn a_lane_takes_every_complete_release_oldest_first() -> anyhow::Result<()> {
         land::decide(&releases[0], &all, &newer, None, true),
         Decision::ExportAndLoad
     );
+    // The run that names it sets it under the newer one, unless some code version loaded it before.
+    let named: BTreeSet<String> = ["20990101".to_owned()].into();
+    let decide = |ingested: &BTreeSet<String>, rebuild: Option<&str>, named: &BTreeSet<String>| {
+        land::decide_named(&releases[0], &all, ingested, rebuild, false, named)
+    };
+    let older = Decision::Unchanged("newer_release_loaded");
+    assert_eq!(decide(&newer, None, &named), Decision::SetUnder);
+    assert_eq!(decide(&newer, None, &BTreeSet::new()), older);
+    let mut both = newer.clone();
+    both.extend(releases[0].object_keys());
+    let code = "1".repeat(64);
+    assert_eq!(decide(&both, Some(&code), &named), older);
+    assert!(land::is_changes("synthetic:20990101n20990105n00005"));
+    assert!(!land::is_changes("synthetic-land:20990101"));
+    assert!(!land::is_changes(
+        "silver-refresh-building-209904-0123456789abcdef"
+    ));
     // An empty (rebuilt) table takes the oldest first.
     assert_eq!(
         land::decide(&releases[0], &all, &BTreeSet::new(), None, false),

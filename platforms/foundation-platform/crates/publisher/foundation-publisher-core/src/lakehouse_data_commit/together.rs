@@ -20,6 +20,7 @@ use lakehouse_infrastructure::{
 
 use super::{
     commit_line,
+    current_table::row_snapshots,
     over_inner::catalog_over_inner,
     rebuild_view::{as_json, declared, with_metadata},
     row_account, AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, StagedFile,
@@ -68,7 +69,17 @@ impl LakehouseDataCommitter {
             .metadata()
             .snapshot_by_id(written.snapshot_id)
             .with_context(|| format!("{table_name} does not hold the snapshot just appended"))?;
-        commit_line::report(table_name.as_str(), snapshot, written.added_records);
+        // An edition set under the ones held leaves the table at the version its rows came with.
+        let rows_at = row_snapshots(written.committed.metadata())
+            .last()
+            .copied()
+            .unwrap_or_else(|| snapshot.snapshot_id());
+        commit_line::report(
+            table_name.as_str(),
+            snapshot,
+            rows_at,
+            written.added_records,
+        );
         row_account::record(table_name.as_str(), written.account, written.rows_before)?;
         if !self.is_candidate(&written.committed, written.snapshot_id) {
             self.follow_append(

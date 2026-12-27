@@ -10,12 +10,15 @@ from foundation_dagster import collect_lane
 def current_state(history, current):
     """How a table's current table stands: `history` and `current` are their catalog metadata (`current` None when the
     catalog holds none). A reader takes the current table alone and is held without it (the publisher's
-    load_current_pin): it must stand at the history's rows now, a compaction (`replace`) since changing none."""
+    load_current_pin): it must stand at the history's rows now, a compaction (`replace`) or an edition set under
+    the ones held (`foundation.past-edition`) since changing none."""
     marks = (current or {}).get("properties") or {}
     stands_at = marks.get("foundation.current-of-snapshot") if marks.get("foundation.current-snapshot") else None
     snapshots = {str(each["snapshot-id"]): each for each in history.get("snapshots") or []}
     head = at = snapshots.get(str(history.get("current-snapshot-id")))
-    while at and str(at["snapshot-id"]) != stands_at and (at.get("summary") or {}).get("operation") == "replace":
+    def changed_none(summary):
+        return summary.get("operation") == "replace" or "foundation.past-edition" in summary
+    while at and str(at["snapshot-id"]) != stands_at and changed_none(at.get("summary") or {}):
         at = snapshots.get(str(at.get("parent-snapshot-id")))
     return {"empty": head is None, "built": stands_at is not None,
             "at_head": bool(at) and str(at["snapshot-id"]) == stands_at}

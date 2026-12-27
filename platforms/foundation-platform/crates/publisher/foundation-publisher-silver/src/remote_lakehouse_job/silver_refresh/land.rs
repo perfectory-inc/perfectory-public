@@ -527,6 +527,17 @@ fn laid_on(vintage: &str, file: &LedgerObject) -> String {
     format!("{}#{vintage}", file.object_key)
 }
 
+/// Whether `edition`, a table's, is one of daily changes laid on a vintage ([`change_releases`]).
+pub(super) fn is_changes(edition: &str) -> bool {
+    edition
+        .rsplit(':')
+        .next()
+        .and_then(|vintage| vintage.split_once('n'))
+        .is_some_and(|(vintage, _)| {
+            vintage.len() == 8 && vintage.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
 /// The daily changes the table lacks on `vintage`, as the releases they could be read as: one for each day they
 /// could be read through, oldest first. A release's name is the vintage, its last day and how many files there are up
 /// to it: after every release read before it, and before the next vintage, which is loaded over it.
@@ -962,6 +973,30 @@ pub(in crate::remote_lakehouse_job) fn decide(
     Decision::ExportAndLoad
 }
 
+/// [`decide`] of a run that names the older editions to set under the ones held (`named`): one the table never held
+/// under any code version is loaded; one it held is not read again, for only the newest edition is loaded again under
+/// new code.
+pub(in crate::remote_lakehouse_job) fn decide_named(
+    release: &LandRelease,
+    candidates: &[Candidate],
+    ingested: &BTreeSet<String>,
+    rebuild: Option<&str>,
+    apart: bool,
+    named: &BTreeSet<String>,
+) -> Decision {
+    let decision = decide(release, candidates, ingested, rebuild, apart);
+    if decision == Decision::Unchanged("newer_release_loaded")
+        && named.contains(&release.vintage)
+        && !release
+            .object_keys()
+            .iter()
+            .any(|key| super::loaded(ingested, key, None))
+    {
+        return Decision::SetUnder;
+    }
+    decision
+}
+
 /// The environment of one object's export (`land_use_silver_export`'s `<prefix>_*` names).
 pub(in crate::remote_lakehouse_job) fn export_environment(
     env_prefix: &str,
@@ -1156,13 +1191,15 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
 
 /// Loads a release its edition's export left in the work store ([`export_edition`]): the handoffs read where they
 /// are, the release compared from a local copy, its changes one commit. Each release comes with what its export said it
-/// converted and rejected; `base` is the vintage that daily changes are laid on, when the two load as one.
+/// converted and rejected; `base` is the vintage that daily changes are laid on, when the two load as one; `past` when it
+/// is set under the editions held.
 /// Returns the rows the release holds.
 pub(in crate::remote_lakehouse_job) async fn load(
     contract: &LaneContract,
     rule: &LandRule,
     (release, exported): (&LandRelease, &super::Exported),
     base: Option<(&LandRelease, &super::Exported)>,
+    past: bool,
     runtime: &Runtime,
     catalog: &IcebergRestCatalog,
 ) -> anyhow::Result<u64> {
@@ -1201,6 +1238,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
             changes: false,
             named_by: &[],
             laid_on: None,
+            past: false,
         });
     let objects = super::recorded(&objects, runtime);
     let release_rows = super::append_on_duckdb(
@@ -1219,6 +1257,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
             named_by: crate::land_use_silver_export::export_command(&contract.export)
                 .map_or(&[], |export| export.named_by()),
             laid_on: laid_on.as_ref(),
+            past,
         },
         &evidence_name,
         Vec::new(),

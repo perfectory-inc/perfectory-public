@@ -1,6 +1,7 @@
 """A register's full file and a day's changes laid on it, then the next day's alone, then all of them again under new code.
 The last commits under the changes' name, for the full file by itself is older than the days the table holds; every row
-is then the new code's, whether a day named it or not.
+is then the new code's, whether a day named it or not. Then a full file older than all of them: read by no run but the one
+that names it, which leaves every row a reader finds as it was, and the day after is laid on them as ever.
 
 No image holds two codes, so the files are what changes: the new ones say another owner, leave out a parcel the old code
 kept (5) and hold one it did not read (6)."""
@@ -10,7 +11,7 @@ import io
 import zipfile
 
 TABLE = "silver.land_forest_ledger"
-FULL, DAY, NEXT = "20261201", "20261203", "20261204"
+OLDER, FULL, DAY, NEXT, LAST = "20261101", "20261201", "20261203", "20261204", "20261205"
 HEADER = ["고유번호", "법정동코드", "법정동명", "지번", "대장구분코드", "대장구분명", "지목코드", "지목명", "면적", "소유구분코드",
           "소유구분명", "소유(공유)인수", "축척구분코드", "축척구분명", "데이터기준일자", "원천시도시군구코드"]
 
@@ -34,8 +35,8 @@ def packed(member, lines):
     return file.getvalue()
 
 
-def full(owners):
-    return packed(f"AL_D003_99_{FULL}.csv", [HEADER, *(line(FULL, lot, owner) for lot, owner in owners.items())])
+def full(owners, day=FULL):
+    return packed(f"AL_D003_99_{day}.csv", [HEADER, *(line(day, lot, owner) for lot, owner in owners.items())])
 
 
 def changes(day, first, said):
@@ -56,6 +57,7 @@ def owned(owners):
     return {TABLE: [{"pnu": pnu(lot), "ownership_kind_name": owner} for lot, owner in owners.items()]}
 
 
+REBUILT = {1: "새 하나", 2: "새 셋", 4: "새 둘", 6: "새 하나", 7: "새 셋"}
 ENVIRONMENT = {}
 BRONZE = {
     key(FULL): (FULL, full({1: "하나", 2: "하나", 3: "하나", 5: "하나"})),
@@ -72,7 +74,14 @@ RUNS = [
                 key(DAY): changes(DAY, 1, [(2, "U", "새 둘"), (4, "I", "새 둘")]),
                 key(NEXT): changes(NEXT, 4, [(3, "D", None), (2, "U", "새 셋"), (7, "I", "새 셋")])},
      "summary": {"committed": [FULL, f"{FULL}n{NEXT}n00002"], "waits_for_export": None},
-     "rows": owned({1: "새 하나", 2: "새 셋", 4: "새 둘", 6: "새 하나", 7: "새 셋"})},
+     "rows": owned(REBUILT)},
+    # Parcel 8 is in the older file alone, 3 and 5 ended since.
+    {"code": "new", "bronze": {key(OLDER): (OLDER, full({1: "옛", 3: "옛", 5: "옛", 8: "옛"}, OLDER))},
+     "summary": {"committed": [], "waits_for_export": None}, "rows": owned(REBUILT)},
+    {"code": "new", "past": [OLDER], "summary": {"committed": [OLDER], "waits_for_export": None}, "rows": owned(REBUILT)},
+    {"code": "new", "bronze": {key(LAST): (LAST, changes(LAST, 7, [(8, "I", "넷"), (1, "U", "넷")]))},
+     "summary": {"committed": [f"{FULL}n{LAST}n00003"], "waits_for_export": None},
+     "rows": owned({**REBUILT, 1: "넷", 8: "넷"})},
 ]
 
 

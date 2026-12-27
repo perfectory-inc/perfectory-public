@@ -3,8 +3,8 @@ exported in a Dagster dynamic partition of its own, one run (one task) each, and
 editions in their order. Dagster holds which editions there are, which exported, what failed and what to retry; the
 command holds no pool and no loop over editions (W144: the land lanes' regions pool and edition loop).
 
-- `silver/<job>/editions`: the editions the lane's table lacks, oldest first (the command's step `editions`). Each
-  becomes a partition of the exports (only added). Started as every load: its inputs' data version or its code changed
+- `silver/<job>/editions`: the editions the lane's table lacks, oldest first (the command's step `editions`); one older
+  than those it holds only when the run names it. Each becomes a partition of the exports (only added). Started as every load: its inputs' data version or its code changed
   (definitions.start_condition).
 - `silver/<job>/exports`, one dynamic partition per edition (`<job>_editions`): one edition's handoffs in the work
   store (step `export`). Started when its partition is new (on_missing), and again at the waiting cron's tick after
@@ -172,7 +172,9 @@ def definitions(job_id, lane, platform, job_list, deps, version, rebuild, starte
         if held(context):
             return
         under = rebuild(context)
-        answer = run(context, owed_key, {**step_environment(lane, EDITIONS), **under})
+        # The older editions a person named for this run are listed with the new ones (collect_lane.PAST_EDITIONS_TAG).
+        answer = run(context, owed_key, {**step_environment(lane, EDITIONS), **under,
+                                         **collect_lane.attended_environment(lane, context.run.tags)})
         owed = (answer["report"].summary or {}).get(EDITIONS)
         if not isinstance(owed, list):
             raise collect_lane.deterministic_failure(context, f"{job_id}: the editions step reported {answer['report'].summary!r}")

@@ -22,6 +22,11 @@ class HowItStands(unittest.TestCase):
         self.assertEqual(current_tables.current_state(history(), current(2)),
                          {"empty": False, "built": True, "at_head": True})
         self.assertFalse(current_tables.current_state(history(), current(1))["at_head"])
+        past = history(head=4)
+        past["snapshots"].append({"snapshot-id": 4, "parent-snapshot-id": 3, "summary": {
+            "operation": "append", "total-records": "12", "foundation.past-edition": "synthetic:20991101"}})
+        self.assertTrue(current_tables.current_state(past, current(2))["at_head"])
+        self.assertFalse(current_tables.current_state(past, current(1))["at_head"])
 
     def test_one_never_built_or_not_there_stands_nowhere(self):
         for never in (None, {}, {"properties": {}}):

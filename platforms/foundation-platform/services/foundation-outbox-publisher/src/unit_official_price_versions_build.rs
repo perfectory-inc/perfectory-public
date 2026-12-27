@@ -317,6 +317,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
                 changes: false,
                 named_by: &[],
                 laid_on: None,
+                past: false,
             },
         )
         .await?;

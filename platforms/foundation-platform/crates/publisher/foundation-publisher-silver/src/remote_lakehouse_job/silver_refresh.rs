@@ -71,6 +71,10 @@ const EXPORTED_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_EXPORTED";
 /// The tables Dagster selected for this run (comma-separated), set when it asks for some of a lane's tables:
 /// the family runs only the members that write them (orchestration/foundation_dagster/definitions.py, W121g).
 const SELECTED_TABLES_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_SELECTED_TABLES";
+/// The editions older than the ones the tables hold that a person named for this run (comma-separated), to be set
+/// under them (`release_compare_stage::past`; prod-check launch-run `past_editions`). A run by its automation names
+/// none, so what an older edition costs is spent only when someone asks for it.
+const PAST_EDITIONS_ENV: &str = "FOUNDATION_PLATFORM_SILVER_REFRESH_PAST_EDITIONS";
 /// A run's time limit: the compare buckets' deadline counts against it. The host unit that held it
 /// as its `TimeoutStartSec` left with the host (W136, 2026-12-15); the AWS lane runs under it.
 pub(super) const UNIT_TIME_LIMIT_MINUTES: i64 = 150;
@@ -91,6 +95,8 @@ pub(super) enum Decision {
     Unchanged(&'static str),
     /// The release has no handoff yet: export it, then load it.
     ExportAndLoad,
+    /// The release is older than ones the table holds, never loaded and named for this run: set under them.
+    SetUnder,
     /// A part lane's complete handoff exists in R2 and some of its parts are not in the table.
     LoadOnly,
 }
@@ -189,7 +195,9 @@ async fn run_family(
         );
         match decision {
             Decision::Unchanged(reason) => settled &= reason == "already_loaded",
-            Decision::ExportAndLoad | Decision::LoadOnly => changed.push(lane.id()),
+            Decision::ExportAndLoad | Decision::LoadOnly | Decision::SetUnder => {
+                changed.push(lane.id())
+            }
         }
         finished.push(lane.table());
     }
@@ -241,7 +249,14 @@ async fn run_lane(
     let ledger = release::read_ledger(&pool, &contract.roles).await;
     pool.close().await;
     let ledger = ledger?;
+    let named = past_editions(lookup);
     if contract.releases_each_object {
+        if !named.is_empty() {
+            println!(
+                "silver-refresh lane={}: its objects are releases of their own; {named:?} not read",
+                lane.id()
+            );
+        }
         return refresh_each_object(&contract, &ledger, &runtime, plan).await;
     }
     // Every complete release, oldest first: each newer than the newest the table holds loads, one commit each, so a
@@ -256,6 +271,12 @@ async fn run_lane(
             );
         }
     }
+    let known: BTreeSet<String> = releases.iter().map(Release::vintage).collect();
+    ensure!(
+        named.is_subset(&known),
+        "lane {}: {PAST_EDITIONS_ENV} names {named:?}, and the ledger's complete releases are {known:?}",
+        lane.id()
+    );
     let catalog = lakehouse_catalog().await?;
     // The run's line: the newest release it loaded, else the newest release.
     let (mut loaded, mut held) = (None, None);
@@ -271,30 +292,34 @@ async fn run_lane(
             .unwrap_or_default();
         // Older than the newest the table holds: never loaded, and nothing of it is read (a part lane's manifest);
         // the newest release always decides, so the run says why it loads nothing.
-        let newest_held = newest_held(
+        let held_months = held_months(
             lane.id(),
             contract.handoff_prefix.as_deref(),
             &ingested,
             &editions,
         );
         let last = std::ptr::eq(release, releases.last().unwrap_or(release));
-        let older = newest_held.is_some_and(|newest| release.vintage() < newest);
-        if !last && older {
+        let vintage = release.vintage();
+        let older = decide_older(&vintage, &held_months, &named);
+        let past = older == Some(Decision::SetUnder);
+        if !last && older.is_some() && !past {
             continue;
         }
         // The decisions below see only run and part identities, not the recorded editions.
-        let (decision, identity, rows) = if older {
-            (
-                Decision::Unchanged("newer_release_loaded"),
-                release.run_identity(lane.id()),
-                None,
-            )
+        let (decision, identity, rows) = if let Some(decision) = older.filter(|_| !past) {
+            (decision, release.run_identity(lane.id()), None)
         } else if contract.kind.loads_as_one_run() {
-            refresh_run(&contract, release, &runtime, &catalog, &ingested, plan).await?
+            refresh_run(
+                &contract, release, &runtime, &catalog, &ingested, past, plan,
+            )
+            .await?
         } else {
-            refresh_parts(&contract, release, &runtime, &catalog, &ingested, plan).await?
+            refresh_parts(
+                &contract, release, &runtime, &catalog, &ingested, past, plan,
+            )
+            .await?
         };
-        let line = outcome_line(lane, &release.vintage(), &decision, &identity, rows);
+        let line = outcome_line(lane, &vintage, &decision, &identity, rows);
         let loads = !matches!(decision, Decision::Unchanged(_));
         if loads && plan {
             // A plan names the first release a run would load.
@@ -310,6 +335,32 @@ async fn run_lane(
     loaded
         .or(held)
         .context("the ledger holds no complete release")
+}
+
+/// What becomes of a release older than one the table holds (`held`), `None` for one that is not: set under the ones held
+/// when the run names it and it was never loaded, under any code version, for only the newest is loaded again under new
+/// code.
+pub(super) fn decide_older(
+    vintage: &str,
+    held: &BTreeSet<String>,
+    named: &BTreeSet<String>,
+) -> Option<Decision> {
+    held.last().filter(|newest| vintage < newest.as_str())?;
+    Some(if named.contains(vintage) && !held.contains(vintage) {
+        Decision::SetUnder
+    } else {
+        Decision::Unchanged("newer_release_loaded")
+    })
+}
+
+/// The editions [`PAST_EDITIONS_ENV`] names.
+fn past_editions(lookup: &mut impl FnMut(&str) -> Option<String>) -> BTreeSet<String> {
+    lookup(PAST_EDITIONS_ENV)
+        .iter()
+        .flat_map(|named| named.split(','))
+        .map(|edition| edition.trim().to_owned())
+        .filter(|edition| !edition.is_empty())
+        .collect()
 }
 
 /// The run's catalog (`CatalogSettings`: on Lakekeeper, the lane's client).
@@ -386,6 +437,7 @@ async fn run_land(
         .context("a land lane states its land rule")?;
     let runtime = runtime(lane, lookup)?;
     let step = land_step(lookup)?;
+    let named = past_editions(lookup);
     let pool = foundation_publisher_core::ledger_pool::connect(&super::required_lookup(
         lookup,
         "DATABASE_URL",
@@ -399,12 +451,16 @@ async fn run_land(
     };
     pool.close().await;
     let changes = land::change_files(rule, &contract.export, changes?)?;
-    let (line, summary) =
-        refresh_land(&contract, rule, &measured?, &changes, &runtime, plan, &step).await?;
+    let (line, summary) = refresh_land(
+        &contract, rule, &measured?, &changes, &runtime, plan, &step, &named,
+    )
+    .await?;
     finish(&line, plan, summary)
 }
 
-/// A land lane's step after its ledger read: its line and its summary.
+/// A land lane's step after its ledger read: its line and its summary. `named` are the older editions it may set under
+/// the ones held.
+#[allow(clippy::too_many_arguments)]
 async fn refresh_land(
     contract: &LaneContract,
     rule: &land::LandRule,
@@ -413,6 +469,7 @@ async fn refresh_land(
     runtime: &Runtime,
     plan: bool,
     step: &LandStep,
+    named: &BTreeSet<String>,
 ) -> anyhow::Result<(String, serde_json::Value)> {
     let lane = contract.lane.id();
     let export = crate::land_use_silver_export::export_command(&contract.export)
@@ -433,6 +490,12 @@ async fn refresh_land(
     // The 시도 inside a national object are told by its export, not by which objects there are.
     let regions = sido.as_ref().filter(|_| !rule.reads_every_member);
     let mut releases = land::select_all(rule, &candidates.found, regions)?;
+    ensure!(
+        named
+            .iter()
+            .all(|named| releases.iter().any(|release| release.vintage == *named)),
+        "lane {lane}: {PAST_EDITIONS_ENV} names {named:?}, and the ledger holds no complete release of some of them"
+    );
     if let Some(newest) = releases.last() {
         for skipped in &newest.skipped_incomplete {
             println!("silver-refresh lane={lane} skipped_incomplete_release={skipped}");
@@ -460,13 +523,17 @@ async fn refresh_land(
             let editions: Vec<&str> = releases
                 .iter()
                 .filter(|release| {
-                    land::decide(
-                        release,
-                        &candidates.found,
-                        &ingested,
-                        runtime.rebuild.as_deref(),
-                        contract.compare_release_scope.is_some(),
-                    ) == Decision::ExportAndLoad
+                    !matches!(
+                        land::decide_named(
+                            release,
+                            &candidates.found,
+                            &ingested,
+                            runtime.rebuild.as_deref(),
+                            contract.compare_release_scope.is_some(),
+                            named,
+                        ),
+                        Decision::Unchanged(_)
+                    )
                 })
                 .map(|release| release.vintage.as_str())
                 .collect();
@@ -528,6 +595,7 @@ async fn refresh_land(
                 &candidates.found,
                 &releases,
                 exported,
+                named,
                 runtime,
                 &catalog,
                 plan,
@@ -595,6 +663,7 @@ async fn commit_land(
     candidates: &[land::Candidate],
     releases: &[land::LandRelease],
     exported: &std::collections::BTreeMap<String, Exported>,
+    named: &BTreeSet<String>,
     runtime: &Runtime,
     catalog: &IcebergRestCatalog,
     plan: bool,
@@ -609,15 +678,16 @@ async fn commit_land(
             .load_ingested_batch_objects(contract.table)
             .await?
             .unwrap_or_default();
-        let decision = land::decide(
+        let decision = land::decide_named(
             release,
             candidates,
             &ingested,
             runtime.rebuild.as_deref(),
             contract.compare_release_scope.is_some(),
+            named,
         );
         let identity = release.source_snapshot_id(rule)?;
-        if decision != Decision::ExportAndLoad {
+        if matches!(decision, Decision::Unchanged(_)) {
             held = Some(outcome_line(
                 contract.lane,
                 &release.vintage,
@@ -653,7 +723,8 @@ async fn commit_land(
             }
             None => ((release, export), None),
         };
-        let rows = land::load(contract, rule, release, base, runtime, catalog).await?;
+        let past = decision == Decision::SetUnder;
+        let rows = land::load(contract, rule, release, base, past, runtime, catalog).await?;
         let (release, _) = release;
         let identity = release.source_snapshot_id(rule)?;
         let line = outcome_line(
@@ -737,6 +808,7 @@ pub(super) fn outcome_line(
     let (outcome, reason) = match decision {
         Decision::Unchanged(reason) => ("unchanged", *reason),
         Decision::ExportAndLoad => ("changed", "exported_and_loaded"),
+        Decision::SetUnder => ("changed", "set_under_newer"),
         Decision::LoadOnly => ("changed", "loaded_existing_handoff"),
     };
     format!(
@@ -773,11 +845,16 @@ async fn refresh_run(
     runtime: &Runtime,
     catalog: &IcebergRestCatalog,
     ingested: &BTreeSet<String>,
+    past: bool,
     plan: bool,
 ) -> anyhow::Result<(Decision, String, Option<u64>)> {
     let identity = release.run_identity(contract.lane.id());
-    let decision = decide_run(contract.lane, release, ingested, runtime.rebuild.as_deref());
-    if decision != Decision::ExportAndLoad || plan {
+    let decision = if past {
+        Decision::SetUnder
+    } else {
+        decide_run(contract.lane, release, ingested, runtime.rebuild.as_deref())
+    };
+    if matches!(decision, Decision::Unchanged(_)) || plan {
         return Ok((decision, identity, None));
     }
     // The export's local handoff is read where it is, no branch and no Spark.
@@ -815,6 +892,7 @@ async fn refresh_run(
             changes: false,
             named_by: &[],
             laid_on: None,
+            past,
         },
         &identity,
         Vec::new(),
@@ -915,18 +993,18 @@ pub(super) fn validate_manifest(
     Ok(())
 }
 
-/// The newest release month a table holds (`YYYYMM`): of its loads' identities (`ingested`: a run's,
+/// The release months a table holds (`YYYYMM`): of its loads' identities (`ingested`: a run's,
 /// or a part's under `prefix`) and of the editions the catalog recorded of it (`editions`, the
 /// commit summaries and table properties `refuse_out_of_order` reads too). A lane that loaded its
 /// table in one run under no month-named identity still records the edition it loaded (SSOT 2, held
 /// edition: the energy hub lanes read None and loaded older releases into a newer table). An edition
 /// that is no month (a snapshot id) names no release.
-pub(super) fn newest_held(
+pub(super) fn held_months(
     lane: &str,
     prefix: Option<&str>,
     ingested: &BTreeSet<String>,
     editions: &BTreeSet<String>,
-) -> Option<String> {
+) -> BTreeSet<String> {
     let is_month = |text: &String| text.len() == 6 && text.bytes().all(|b| b.is_ascii_digit());
     ingested
         .iter()
@@ -935,7 +1013,7 @@ pub(super) fn newest_held(
                 .or_else(|| prefix.and_then(|prefix| part_month(prefix, record)))
         })
         .chain(editions.iter().filter(|edition| is_month(edition)).cloned())
-        .max()
+        .collect()
 }
 
 /// The provider month of a recorded part key of the lane whose handoffs `prefix` holds, from its ZIP's `OPN` date,
@@ -974,12 +1052,13 @@ async fn refresh_each_object(
         .load_recorded_editions(contract.table)
         .await?
         .unwrap_or_default();
-    let newest = newest_held(
+    let newest = held_months(
         contract.lane.id(),
         contract.handoff_prefix.as_deref(),
         &ingested,
         &editions,
-    );
+    )
+    .pop_last();
     let mut last = None;
     for release in &releases {
         let older = newest
@@ -992,7 +1071,7 @@ async fn refresh_each_object(
                 None,
             )
         } else {
-            refresh_parts(contract, release, runtime, &catalog, &ingested, plan).await?
+            refresh_parts(contract, release, runtime, &catalog, &ingested, false, plan).await?
         };
         let line = outcome_line(
             contract.lane,
@@ -1061,6 +1140,7 @@ async fn refresh_parts(
     runtime: &Runtime,
     catalog: &IcebergRestCatalog,
     ingested: &BTreeSet<String>,
+    past: bool,
     plan: bool,
 ) -> anyhow::Result<(Decision, String, Option<u64>)> {
     let prefix = contract
@@ -1078,6 +1158,7 @@ async fn refresh_parts(
         validate_manifest(manifest, prefix, release)?;
     }
     let mut decision = match &manifest {
+        _ if past => Decision::SetUnder,
         // An object is its own release: a newer one loaded first says nothing about it.
         None if contract.releases_each_object => Decision::ExportAndLoad,
         _ => decide_parts(
@@ -1090,7 +1171,7 @@ async fn refresh_parts(
     };
     // The unit areas loaded a release as one run until 2026-11: a month a
     // run identity records is held, whatever its parts would be called.
-    if contract.kind == ExportKind::UnitArea {
+    if contract.kind == ExportKind::UnitArea && !past {
         if let Decision::Unchanged(reason) =
             decide_run(contract.lane, release, ingested, runtime.rebuild.as_deref())
         {
@@ -1101,7 +1182,7 @@ async fn refresh_parts(
         return Ok((decision, key, None));
     }
     runtime.reset_work()?;
-    if decision == Decision::ExportAndLoad {
+    if manifest.is_none() {
         println!(
             "silver-refresh lane={} release={}: exporting to {key}",
             contract.lane.id(),
@@ -1155,6 +1236,7 @@ async fn refresh_parts(
             changes: false,
             named_by: &[],
             laid_on: None,
+            past,
         },
         &evidence_name,
         Vec::new(),
