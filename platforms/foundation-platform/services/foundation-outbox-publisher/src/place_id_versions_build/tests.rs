@@ -127,3 +127,24 @@ fn a_release_is_held_to_the_last_one_of_its_edition_or_an_earlier_one() {
     assert_eq!(release_to_keep(&releases[..1], SERVED), Some(11));
     assert_eq!(release_to_keep(&[], SERVED), None);
 }
+
+#[test]
+fn a_region_only_an_earlier_release_holds_is_built_too() {
+    let of = |regions: &[&str]| {
+        regions
+            .iter()
+            .map(|region| (*region).to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        regions_to_build(of(&["29", "46"]).iter(), of(&["12", "29"])),
+        of(&["12", "29", "46"]).into_iter().collect()
+    );
+    let releases = [
+        (12, SERVED.to_owned()),
+        (11, "synthetic__parcel-209909".to_owned()),
+    ];
+    assert_eq!(releases_past(&releases, SERVED), [11]);
+    assert!(ensure_every_row_compared("the bridge", 3, 3).is_ok());
+    assert!(ensure_every_row_compared("the bridge", 4, 3).is_err());
+}

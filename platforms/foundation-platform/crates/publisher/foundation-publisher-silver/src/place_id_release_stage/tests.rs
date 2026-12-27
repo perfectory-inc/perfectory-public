@@ -471,6 +471,64 @@ fn a_number_keeps_its_place_unless_the_registry_says_why() -> anyhow::Result<()>
     Ok(())
 }
 
+/// A release of a later edition left `x`, a place of a region the served edition has none of, on a
+/// number `a` holds and on one nobody else does. The build that follows makes that region empty, so
+/// both lines are taken back, and is not held to either.
+#[test]
+fn what_a_release_of_a_later_edition_left_is_taken_back() -> anyhow::Result<()> {
+    let connection = connection(ROWS, PAIRS)?;
+    let bridge = lakehouse_domain::industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.table_name == lakehouse_domain::GOLD_PLACE_ID_BRIDGE.table_name)
+        .context("no contract for the bridge")?;
+    crate::duckdb_parquet_stage::create_contract_table(&connection, bridge, "bridge")?;
+    release_of(&connection)?;
+    connection.execute_batch(
+        "INSERT INTO bridge BY NAME SELECT *, 10 AS version_seq FROM built_bridge; \
+         INSERT INTO bridge BY NAME SELECT 'parcel' AS unit, '98' AS scope, 'x' AS place_id, code, \
+           '2099-09-01' AS valid_from, 11 AS version_seq \
+           FROM (VALUES ('9999910200100070000'), ('9999910200100990000')) AS t(code); \
+         CREATE OR REPLACE VIEW registry_rows AS SELECT *, '99' AS scope FROM silver_parcel_registry;",
+    )?;
+    assert_eq!(regions_held(&connection, "bridge")?, ["98", "99"]);
+    create_built(&connection)?;
+    build_parcel_scope(&connection, "98")?;
+    assert_eq!(built_counts(&connection)?, (0, 0));
+
+    load_former_lines(&connection, bridge, "bridge", 12, &[])?;
+    let refused = ensure_numbers_keep_their_places(&connection)
+        .err()
+        .context("a number was forgotten")?;
+    assert!(
+        refused.to_string().contains("1 lost of 시도 99"),
+        "{refused}"
+    );
+    load_former_lines(&connection, bridge, "bridge", 12, &[11])?;
+    ensure_numbers_keep_their_places(&connection)
+}
+
+/// Two places at one number refuse the build; one that left it does not.
+#[test]
+fn a_number_has_one_place_at_a_time() -> anyhow::Result<()> {
+    let connection = connection(&[], &[])?;
+    let check = |second: &str| -> anyhow::Result<()> {
+        create_number_lines(&connection)?;
+        connection.execute_batch(&format!(
+            "INSERT INTO number_lines VALUES \
+               ('9999910200100070000', 'a', '9999910200', NULL, TRUE), \
+               ('9999910200100070000', 'b', '9999910200', {second}, TRUE);"
+        ))?;
+        ensure_numbers_have_one_place(&connection)
+    };
+    check("'2099-06-01'")?;
+    let refused = check("NULL").err().context("two places passed")?;
+    assert!(
+        refused.to_string().contains("hold 1 numbers of 시도 99"),
+        "{refused}"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_number_retired_before_the_first_edition_finds_the_place_official_links_lead_to(
 ) -> anyhow::Result<()> {

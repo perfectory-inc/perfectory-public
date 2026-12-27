@@ -260,13 +260,47 @@ fn release_to_keep(releases: &[(i64, String)], served: &str) -> Option<i64> {
         .map(|(version_seq, _)| *version_seq)
 }
 
+/// The releases that served a later edition than `served`, whose own places the build now has not.
+fn releases_past(releases: &[(i64, String)], served: &str) -> Vec<i64> {
+    releases
+        .iter()
+        .filter(|(_, edition)| edition.as_str() > served)
+        .map(|(version_seq, _)| *version_seq)
+        .collect()
+}
+
+/// Every region the parcels are built for: those of the served edition, and those only an earlier
+/// release's rows are of (`held`).
+///
+/// The latter build nothing, so what that release left is taken back:
+/// a release of a later edition had places of a 시도 the served one has not.
+fn regions_to_build<'a>(
+    built: impl Iterator<Item = &'a String>,
+    held: Vec<String>,
+) -> BTreeSet<String> {
+    built.cloned().chain(held).collect()
+}
+
+/// Refuses a build of every unit that leaves rows of `table` it did not compare: no build would
+/// answer for them.
+fn ensure_every_row_compared(table: &str, held: u64, compared: u64) -> anyhow::Result<()> {
+    ensure!(
+        held == compared,
+        "{table} holds {held} current rows and the build compared {compared}: the others are of no \
+         region it builds, and nothing was committed"
+    );
+    Ok(())
+}
+
 /// Refuses the build when a number the last release answers would be lost or answer another place with
-/// no reason on record (`release::ensure_numbers_keep_their_places`).
+/// no reason on record (`release::ensure_numbers_keep_their_places`), or two places hold one
+/// (`release::ensure_numbers_have_one_place`).
 fn ensure_numbers_kept(
     connection: &foundation_publisher_silver::duckdb::Connection,
     bridge: &Table,
     served: &str,
 ) -> anyhow::Result<()> {
+    release::ensure_numbers_have_one_place(connection)?;
     let (Some(head), Some(version_seq)) = (bridge.head, release_to_keep(&bridge.releases, served))
     else {
         return Ok(());
@@ -279,6 +313,7 @@ fn ensure_numbers_kept(
             lakehouse_infrastructure::SnapshotPin::head(head),
         )?,
         version_seq,
+        &releases_past(&bridge.releases, served),
     )?;
     release::ensure_numbers_keep_their_places(connection)
 }
@@ -477,12 +512,28 @@ async fn build() -> anyhow::Result<()> {
             release::load_former_numbers(connection, &source)
         })?;
         println!("gold-versions {BRIDGE} bridges {former} numbers from before the first edition");
-        steps.extend(regions.keys().map(|scope| {
-            (
-                scope.clone(),
-                format!("unit = '{PARCEL_UNIT}' AND scope = '{scope}'"),
-            )
-        }));
+        let mut held = Vec::new();
+        for table in tables
+            .iter()
+            .filter(|table| table.versions.table_name != NUMBER)
+        {
+            let Some(head) = table.head else { continue };
+            held.extend(release::regions_held(
+                connection,
+                &foundation_publisher_silver::duckdb_parquet_stage::table_at(
+                    table.versions.table_name.as_str(),
+                    lakehouse_infrastructure::SnapshotPin::head(head),
+                )?,
+            )?);
+        }
+        steps.extend(
+            regions_to_build(regions.keys(), held)
+                .into_iter()
+                .map(|scope| {
+                    let range = format!("unit = '{PARCEL_UNIT}' AND scope = '{scope}'");
+                    (scope, range)
+                }),
+        );
     }
     if units.contains(ADMIN_UNIT) {
         steps.push((ADMIN_UNIT.to_owned(), format!("unit = '{ADMIN_UNIT}'")));
@@ -532,6 +583,18 @@ async fn build() -> anyhow::Result<()> {
         in_any_order(connection, || {
             ensure_numbers_kept(connection, bridge, &served)
         })?;
+    }
+    if units.len() == 2 {
+        for table in tables
+            .iter()
+            .filter(|table| table.versions.table_name != NUMBER)
+        {
+            ensure_every_row_compared(
+                table.versions.table_name.as_str(),
+                table.base.as_ref().map_or(0, |base| base.current_records),
+                table.diff.current_in_range,
+            )?;
+        }
     }
     // The numbers, once every region is in: the last place to hold a number may be of any region.
     for sido in release::number_sidos(connection)? {

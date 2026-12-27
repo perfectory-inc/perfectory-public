@@ -217,6 +217,20 @@ FROM former f LEFT JOIN built b USING (pnu) \
 WHERE b.pnu IS NULL OR (f.valid_to IS NULL AND b.place_id <> f.place_id AND r.place_id IS NULL) \
 GROUP BY what ORDER BY what;";
 
+/// The numbers of one 시도 that two places hold open at once.
+const HELD_TWICE_SQL: &str = "\
+SELECT count(*)::UBIGINT, min(pnu) FROM (SELECT pnu FROM number_lines \
+  WHERE @range@ AND valid_to IS NULL GROUP BY pnu HAVING count(DISTINCT place_id) > 1)";
+
+/// Takes from `former_lines` each line a release of a later edition wrote whose place this build has
+/// not: the edition went back, and the place is of the later one alone.
+const FORGET_LATER_PLACES_SQL: &str = "\
+CREATE OR REPLACE TEMP TABLE later_places AS \
+SELECT place_id FROM (SELECT DISTINCT place_id FROM former_lines WHERE of_later_edition) \
+  ANTI JOIN number_lines USING (place_id); \
+DELETE FROM former_lines WHERE of_later_edition AND place_id IN (SELECT place_id FROM later_places); \
+DROP TABLE later_places;";
+
 /// `template` with each `@name@` in it replaced by its value.
 fn fill(template: &str, values: &[(&str, &str)]) -> String {
     values
@@ -449,8 +463,30 @@ pub fn build_numbers(connection: &Connection, sido: &str) -> anyhow::Result<Stri
     Ok(range)
 }
 
+/// The regions the parcels' rows of `table` (the registry or the bridge) are of, those no build makes
+/// any more among them.
+///
+/// # Errors
+/// Returns an error when `DuckDB` cannot read them or one is no plain name.
+pub fn regions_held(connection: &Connection, table: &str) -> anyhow::Result<Vec<String>> {
+    let regions = connection
+        .prepare(&format!(
+            "SELECT DISTINCT scope FROM {table} WHERE unit = '{PARCEL_UNIT}' ORDER BY scope"
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for region in &regions {
+        ensure!(is_plain(region), "{region:?} is no region of {table}");
+    }
+    Ok(regions)
+}
+
 /// Leaves the parcels' lines of an earlier release of the bridge in `former_lines`, a region at a
 /// time: `table` is the bridge's versions as a relation, `version_seq` the release's.
+///
+/// A place only a release of `later` (their versions: each served a later edition than the one now
+/// built) knew is no place of this one, so its lines are not held to; `number_lines` holds every
+/// region first.
 ///
 /// # Errors
 /// Returns an error when the bridge keeps no versions or `DuckDB` refuses the statement.
@@ -459,28 +495,29 @@ pub fn load_former_lines(
     bridge: &LakehouseTableContract,
     table: &str,
     version_seq: i64,
+    later: &[i64],
 ) -> anyhow::Result<()> {
     connection.execute_batch(
-        "CREATE OR REPLACE TABLE former_lines (pnu VARCHAR, place_id VARCHAR, valid_to VARCHAR);",
+        "CREATE OR REPLACE TABLE former_lines (pnu VARCHAR, place_id VARCHAR, valid_to VARCHAR, \
+           of_later_edition BOOLEAN);",
     )?;
-    let scopes = connection
-        .prepare(&format!(
-            "SELECT DISTINCT scope FROM {table} WHERE unit = '{PARCEL_UNIT}' ORDER BY scope"
-        ))?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    for scope in scopes {
-        ensure!(is_plain(&scope), "{scope:?} is no region of the bridge");
+    for scope in regions_held(connection, table)? {
         let lines = bridge
             .rows_as_of_sql(
                 &format!(
                     "(SELECT * FROM {table} WHERE unit = '{PARCEL_UNIT}' AND scope = '{scope}')"
                 ),
-                &["code", "place_id", "valid_to"],
+                &["code", "place_id", "valid_to", "version_seq"],
                 &version_seq.to_string(),
             )
             .context("the bridge keeps no versions of its lines")?;
-        connection.execute_batch(&format!("INSERT INTO former_lines {lines};"))?;
+        connection.execute_batch(&format!(
+            "INSERT INTO former_lines SELECT code, place_id, valid_to, \
+               list_contains({later:?}::BIGINT[], version_seq) FROM ({lines});"
+        ))?;
+    }
+    if !later.is_empty() {
+        connection.execute_batch(FORGET_LATER_PLACES_SQL)?;
     }
     Ok(())
 }
@@ -518,6 +555,29 @@ pub fn ensure_numbers_keep_their_places(connection: &Connection) -> anyhow::Resu
          {}: nothing was committed",
         misplaced.join("; ")
     );
+    Ok(())
+}
+
+/// Refuses a build in which two places hold one number open at once, once every region is in
+/// `number_lines`: whoever asks for the number would be answered either of them.
+///
+/// # Errors
+/// Such a number, or a failure of `DuckDB`.
+pub fn ensure_numbers_have_one_place(connection: &Connection) -> anyhow::Result<()> {
+    for sido in number_sidos(connection)? {
+        let range = foundation_shared_kernel::pnu::sido_range("pnu", &sido)
+            .with_context(|| format!("{sido:?} is no 시도"))?;
+        let (held_twice, one): (u64, Option<String>) =
+            connection.query_row(&fill(HELD_TWICE_SQL, &[("range", &range)]), [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+        ensure!(
+            held_twice == 0,
+            "two places hold {held_twice} numbers of 시도 {sido} at once (one: {}): nothing was \
+             committed",
+            one.unwrap_or_default()
+        );
+    }
     Ok(())
 }
 
