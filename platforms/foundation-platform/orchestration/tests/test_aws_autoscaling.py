@@ -8,6 +8,7 @@ step never grows a task to absorb traffic the count should take.
 
 - every service whose contract entry has a scaling, and only those, has a scalable target with its bounds and a
   target tracking policy on its average CPU at its target, with the contract's cooldowns;
+- one whose load is open connections also tracks its average memory, and alarms when it stays grown for a day;
 - a scaled service starts at its minimum and leaves its desired count to Application Auto Scaling;
 - the daemon (one per deployment) has no scaling;
 - the account's Compute Optimizer enrollment is the contract's.
@@ -29,11 +30,13 @@ class CountFollowsTheLoad(unittest.TestCase):
         self.assertEqual(sorted(SCALED), ["dagster-webserver", "perfectory-platform-data-api", "perfectory-platform-gongzzang",
                                           "perfectory-platform-identity", "perfectory-platform-listing-api"])
         for name, scaling in SCALED.items():
-            self.assertEqual(set(scaling), {"min_tasks", "max_tasks", "cpu_target_percent"}, name)
+            self.assertEqual(set(scaling) - {"memory_target_percent"}, {"min_tasks", "max_tasks", "cpu_target_percent"}, name)
             self.assertLessEqual(1, scaling["min_tasks"], name)
             self.assertLess(scaling["min_tasks"], scaling["max_tasks"], name)
             self.assertLess(0, scaling["cpu_target_percent"], name)
             self.assertLess(scaling["cpu_target_percent"], 100, name)
+            # It grows before the near-limit alarm, which would ask for a larger task.
+            self.assertLess(scaling.get("memory_target_percent", 0), CONTRACT["alarms"]["near_limit"]["memory_percent"], name)
         self.assertNotIn("scaling", CONTRACT["dagster"]["services"]["daemon"], "a deployment has one daemon")
 
     def test_the_scaled_services_are_the_contracts(self):
@@ -62,6 +65,22 @@ class CountFollowsTheLoad(unittest.TestCase):
         self.assertEqual(tracking["scale_in_cooldown"], "${local.contract.scaling.scale_in_cooldown_seconds}")
         self.assertEqual(tracking["predefined_metric_specification"], [{"predefined_metric_type": "ECSServiceAverageCPUUtilization"}])
         self.assertLess(CONTRACT["scaling"]["scale_out_cooldown_seconds"], CONTRACT["scaling"]["scale_in_cooldown_seconds"])
+
+    def test_a_service_whose_connections_fill_its_memory_grows_on_memory_and_tells_when_it_stays_grown(self):
+        # Load test 2026-12-27: 500 listening screens filled 82 % of the web's memory at 47 % CPU.
+        self.assertEqual([name for name, scaling in SCALED.items() if "memory_target_percent" in scaling], ["perfectory-platform-gongzzang"])
+        self.assertIn("local.scaled_services", references(body("local.memory_scaled_services")))
+        policy, cpu = body("aws_appautoscaling_policy.service_memory"), body("aws_appautoscaling_policy.service_cpu")
+        self.assertEqual(policy["for_each"], "${local.memory_scaled_services}")
+        [tracking], [of_cpu] = (one["target_tracking_scaling_policy_configuration"] for one in (policy, cpu))
+        self.assertEqual({**of_cpu, "target_value": "${each.value.memory_target_percent}",
+                          "predefined_metric_specification": [{"predefined_metric_type": "ECSServiceAverageMemoryUtilization"}]}, tracking)
+        self.assertNotEqual(policy["name"], cpu["name"])
+        alarm = body("aws_cloudwatch_metric_alarm.scaled_out")
+        self.assertEqual(alarm["for_each"], "${local.memory_scaled_services}")
+        self.assertEqual((alarm["statistic"], alarm["period"], alarm["threshold"]), ("SampleCount", 3600, "${60 * each.value.min_tasks + 30}"))
+        hours = "${local.contract.alarms.scaled_out.hours}"
+        self.assertEqual((alarm["evaluation_periods"], alarm["datapoints_to_alarm"]), (hours, hours))
 
     def test_a_scaled_service_leaves_its_count_to_application_auto_scaling(self):
         identity = body("aws_ecs_service.identity")
