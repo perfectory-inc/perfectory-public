@@ -5,7 +5,7 @@
 //! opens it on the same engine, and puts it in the old one's place. A request holds the copy it began with, so a
 //! query running at that moment ends on the copy it started on, and the old copy closes with its last request.
 //!
-//! A kind kept in parts (`ServingParts`: the deals, a file for each kind and year) is one copy too: views over the open
+//! A kind kept in parts (`ServingParts`: the deals, by kind and contract years) is one copy too: views over the open
 //! files of its parts. A newer one opens the parts that moved and shares the others with the copy before it.
 
 use std::{
