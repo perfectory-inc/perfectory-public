@@ -13,9 +13,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import os
 import re
-import subprocess
 import tempfile
 from collections import Counter
 from collections.abc import Iterator
@@ -26,15 +24,11 @@ from . import household, person
 from .appraisal import FRONT, is_table, shown_pages
 from .area_run import Unreachable, download
 from .excerpt import cut_out
-from .extract import pages_needing_ocr, pdf_page_words
+from .extract import draw_page, pages_needing_ocr, pdf_page_words, read_image
 
 IMAGES = ("jpg", "png", "gif")
 # A page whose own text is a number or a stamp is a scan under it.
 SCAN_CHARS = 30
-DPI = 200
-# The longest side a page is drawn at: a drawing of A0 is within it.
-MOST_PIXELS = 10_000
-PAGE_SECONDS = 120
 # A certificate of the register prints the owner beside their birth date, which Tesseract misreads (its mask * as a digit):
 # a scanned page with this many of its words is one.
 REGISTER_WORDS = 4
@@ -99,21 +93,12 @@ def drawn(pdf: Path, pages: list[int], to: Path) -> Iterator[Path]:
     with pypdfium2.PdfDocument(pdf) as document:
         for number in pages:
             with contextlib.closing(document[number - 1]) as page:
-                scale = min(DPI / 72, MOST_PIXELS / max(page.get_size()))
-                page.render(scale=scale, grayscale=True).to_pil().convert("L").save(to)
+                draw_page(page).save(to)
             yield to
 
 
 def read_scan(image: Path) -> str:
-    # One thread each: the files are what is read at once.
-    done = subprocess.run(
-        ["tesseract", str(image), "-", "-l", "kor+eng", "--psm", "6"],
-        check=True,
-        timeout=PAGE_SECONDS,
-        capture_output=True,
-        env={**os.environ, "OMP_THREAD_LIMIT": "1"},
-    )
-    return done.stdout.decode("utf-8", "replace")
+    return read_image(image, "kor+eng", 6)
 
 
 def check(source: Path, media_format: str, appraisal: bool, cut: Path) -> dict:

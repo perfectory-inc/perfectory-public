@@ -16,12 +16,17 @@ The tools run as child processes with their own timeouts so that one bad file en
 from __future__ import annotations
 
 import contextlib
+import os
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .pages import Page, assemble
+
+DRAWN_DPI = 200
+# The longest side a page is drawn at: a drawing of A0 is within it.
+MOST_PIXELS = 10_000
 
 
 @dataclass
@@ -104,6 +109,25 @@ def rasterize_pages(src: Path, dst: Path, pages: list[int], dpi: int, timeout: i
         timeout=timeout,
         capture_output=True,
     )
+
+
+def draw_page(page):
+    """The page as PDFium draws it, which is what a browser shows of it, in greys for Tesseract."""
+    scale = min(DRAWN_DPI / 72, MOST_PIXELS / max(page.get_size()))
+    return page.render(scale=scale, grayscale=True).to_pil().convert("L")
+
+
+def read_image(image: Path, languages: str, layout: int) -> str:
+    """What Tesseract reads on one drawn page, its text taken to lie as `layout` (its page segmentation mode) says."""
+    # One thread each: the files are what is read at once.
+    done = subprocess.run(
+        ["tesseract", str(image), "-", "-l", languages, "--psm", str(layout)],
+        check=True,
+        timeout=120,
+        capture_output=True,
+        env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+    )
+    return done.stdout.decode("utf-8", "replace")
 
 
 def ocr_pages(src: Path, dst: Path, languages: str, jobs: int, timeout: int, downsample_above: int) -> None:

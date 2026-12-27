@@ -3,15 +3,20 @@
 The debtor's papers are bound in with it, before its body as well as after it, so a page is not shown until it is
 recognised: by the title at its head, with no word of a certificate, a household or a tenant on it. The valuation table
 names the owner: it is left out, and with it every page that says the same name. Where that name could not be read,
-nothing of the appraisal is shown.
+nothing of the appraisal is shown. What is known of a page is what its text says, so a page on which letters stand that
+its text does not say, drawn as lines or as a small picture, is left out as well.
 """
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
 import re
+import tempfile
+import unicodedata
 from pathlib import Path
 
-from .extract import pdf_page_words
+from .extract import draw_page, pdf_page_words, read_image
 from .household import names_a_resident
 from .ordinary_words import ORDINARY_WORDS
 from .person import named
@@ -28,11 +33,11 @@ TITLES = re.compile(
     + "|"
     + MAP
 )
-# The share of a page its largest picture may cover. A photograph shows what stood there that day, the name on a shop's
+# The share of a page its pictures may cover (a photograph comes in strips as well as whole). A photograph shows what stood there that day, the name on a shop's
 # sign or on a parcel at the door; of a scan the text is a reading with errors; a plan drawn as a picture may name who
 # owns a share or who rents. A map is a picture and nothing else (of 700 appraisals the scans are over 0.85 and the maps
 # under it).
-A_LITTLE = 0.05
+A_LITTLE = 0.02
 MOST_OF_A_MAP = 0.85
 # A valuation table is read for its owner although a firm's mark is on it, but not from a scan.
 MOST_OF_THE_TABLE = 0.5
@@ -49,10 +54,12 @@ AFFAIRS = re.compile(
     r"|조카|배우자|모친|부친|무상거주|무상으로|거주(?:하|중)|임차|임대중인|점유중|경작자|유치권"
     # The sheet of electronic signatures, and the officer of the court it is written to.
     r"|서명해쉬|서명시간|사법보좌관"
+    # What a unit is let for, and an owner whose name is hidden in part.
+    r"|보증금[약₩@,/만원\d]*월세|(?:보증금|월세|월임료|월차임)/?[약₩@]*\d|소유자[가는은인]?[가-힣]{1,3}[*＊○●]"
 )
 SURNAMES = "김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진나지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국은봉사부편용예경"
 # The letters given names are made of.
-GIVEN = "가강건경관광교구국권규균근금기길나남노다달담대덕도동두라란래령례록룡률리린림만명모목무문미민배백범별병보복봉부분비빈삼상서석선설섭성세소송수숙순술슬승시식신실아안애양언연열엽영예오옥완요용우욱운웅원월위유윤율은을의이익인일임자장재전정제조종주준중지진찬창채천철청초춘충치태택평표하학한해향헌혁현형혜호홍화환황회효훈휘흥희"
+GIVEN = "가갑강건걸결겸경곤공관광교구국권규균극근금기길나난남녀년노님다달담대덕도돈돌동두득등라란람랑래량련렬령례로록룡루류륜률름리린림립마만말명모목무묵문미민발배백번범별병보복봉부분비빈빛산삼상샘생서석선설섭성세소솔송수숙순술슬승시식신실심쌍씨아안암애양언업여연열염엽영예오옥온완요용우욱운웅원월위유육윤율은을읍의이익인일임자장재전점정제조종주준중지직진찬창채천철청초춘충치칠탁태택판팔평표필하학한함해향헌혁현협형혜호홍화환황회효후훈훤휘휴흥희히"
 _NAME = rf"[{SURNAMES}][가-힣]{{1,2}}"
 # The table prints its label as `소 유 자` over `(대상업체명)`; the one it owes to beside it.
 OWNER = re.compile(
@@ -92,6 +99,19 @@ AFTER_A_PLACE = re.compile(r"[\s,]*(?:산?\s*\d|산|일대|소재|외|주민|행
 BEFORE_A_PLACE = re.compile(r"[시군구읍면도]\s*$")
 
 
+# What is drawn on most pages and names no person: the firm's mark and the page's own title.
+MARKS = re.compile(
+    r"[가-힣]*(?:감[정점절]평가|평가사|사무소|법인|투자자문|부동산중개)[가-힣]*"
+    + r"|(?:내부|상세|세부|광역|항공|호별|토지|건물|구분건물|지적|및)*(?:"
+    + TITLES.pattern
+    + ")"
+)
+# The lines of a table and the hatching of a plan are read as these.
+STROKES = re.compile(r"[에게네이기으그느어]+")
+# A map's own picture is wider than this share of the page, each of its strips too; what is drawn beside it is not.
+WIDE = 0.3
+
+
 def solid(text: str) -> str:
     """The letters alone: the forms space their titles and labels out."""
     return re.sub(r"[\s\0·‧ㆍ․.,:：()（）\[\]【】〔〕<>《》_\-–—=|]+", "", text)
@@ -100,15 +120,23 @@ def solid(text: str) -> str:
 def is_the_appraisers(text: str, picture: float) -> bool:
     letters = solid(text)
     head = letters[:HEAD]
-    is_a_map = re.search(MAP, head) and not re.search(PLAN, head)
     return (
-        picture <= (MOST_OF_A_MAP if is_a_map else A_LITTLE)
+        picture <= (MOST_OF_A_MAP if is_map(text) else A_LITTLE)
         and TITLES.search(head) is not None
         and PAPERS.search(head) is None
         and AFFAIRS.search(letters) is None
         and not is_table(text)
         and not named(text)
         and not names_a_resident(text)
+    )
+
+
+def is_map(text: str) -> bool:
+    head = solid(text)[:HEAD]
+    # An opinion or a table has a small map in it beside photographs.
+    return (
+        re.search(MAP, head) is not None
+        and re.search(PLAN + "|의견|요항표|명세표|사진", head) is None
     )
 
 
@@ -198,20 +226,83 @@ def owner_cells(page) -> list[str]:
     return cells
 
 
-def picture_share(page) -> float:
-    """The share of the page its largest picture covers."""
+def pictures_on(page) -> list[tuple[float, float, float, float]]:
+    """Where on the page its pictures are."""
     import pypdfium2.raw as pdfium  # pdfplumber's own dependency; unit tests never reach here
 
     width, height = page.get_size()
-    largest = 0.0
+    boxes = []
     for picture in page.get_objects(filter=(pdfium.FPDF_PAGEOBJ_IMAGE,)):
         left, bottom, right, top = picture.get_bounds()
-        largest = max(
-            largest,
-            max(0.0, min(right, width) - max(left, 0.0))
-            * max(0.0, min(top, height) - max(bottom, 0.0)),
+        box = (max(left, 0.0), max(bottom, 0.0), min(right, width), min(top, height))
+        if box[0] < box[2] and box[1] < box[3]:
+            boxes.append(box)
+    return boxes
+
+
+def picture_share(page) -> float:
+    """The share of the page its pictures cover."""
+    width, height = page.get_size()
+    return sum(
+        (right - left) * (top - bottom)
+        for left, bottom, right, top in pictures_on(page)
+    ) / (width * height)
+
+
+def is_a_letter_read(letter: str) -> bool:
+    """Whether the text says the letter that is drawn: a font without its table of letters comes out as other scripts."""
+    return (
+        letter.isascii()
+        or unicodedata.category(letter)[0] in "PSNZ"
+        or re.match(r"[가-힣ㄱ-ㆎ一-鿿豈-\ufaffＡ-ｚ]", letter) is not None
+    )
+
+
+def unsaid(page, is_a_map: bool, to: Path) -> str:
+    """What Tesseract reads on the page once the letters its text says, and a map's picture, are painted over."""
+    import pypdfium2.raw as pdfium  # pdfplumber's own dependency; unit tests never reach here
+    from PIL import ImageDraw
+
+    image = draw_page(page)
+    paint = ImageDraw.Draw(image)
+
+    def cover(box: tuple[float, float, float, float]) -> None:
+        corners = []
+        for x, y in (box[:2], box[2:]):
+            across, down = ctypes.c_int(), ctypes.c_int()
+            pdfium.FPDF_PageToDevice(page, 0, 0, *image.size, 0, x, y, across, down)
+            corners.append((across.value, down.value))
+        (left, bottom), (right, top) = corners
+        paint.rectangle(
+            (
+                min(left, right) - 1,
+                min(top, bottom) - 1,
+                max(left, right) + 1,
+                max(top, bottom) + 1,
+            ),
+            fill=255,
         )
-    return largest / (width * height)
+
+    with contextlib.closing(page.get_textpage()) as text:
+        for at in range(text.count_chars()):
+            letter = chr(pdfium.FPDFText_GetUnicode(text, at))
+            if is_a_letter_read(letter) and letter != "\0":
+                cover(text.get_charbox(at, loose=True))
+    if is_a_map:
+        for box in pictures_on(page):
+            if box[2] - box[0] > page.get_width() * WIDE:
+                cover(box)
+    image.save(to)
+    return read_image(to, "kor", 11)
+
+
+def says_more(drawn: str) -> bool:
+    """Whether what the text did not say holds a word."""
+    return any(
+        not STROKES.fullmatch(word)
+        for line in drawn.splitlines()
+        for word in re.findall(r"[가-힣]{2,}", MARKS.sub(" ", solid(line)))
+    )
 
 
 def owners(cells: list[str]) -> set[str] | None:
@@ -274,4 +365,15 @@ def shown_pages(pdf: Path) -> list[int]:
         if any(pictures[at] > MOST_OF_THE_TABLE for at in tables):
             return []
         cells = [cell for at in tables for cell in owner_cells(document[at])]
-    return pages_to_show(texts, pictures, owners(cells))
+        with tempfile.TemporaryDirectory(prefix="unsaid-") as scratch:
+            return [
+                number
+                for number in pages_to_show(texts, pictures, owners(cells))
+                if not says_more(
+                    unsaid(
+                        document[number - 1],
+                        is_map(texts[number - 1]),
+                        Path(scratch) / "page.pgm",
+                    )
+                )
+            ]
