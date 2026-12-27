@@ -1,12 +1,23 @@
 /** @jsxImportSource @perfectory/ui */
+import {
+  Button,
+  Panel,
+  PanelName,
+  PanelSection,
+  Result,
+  Skeleton,
+  Stack,
+  Text,
+} from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { parcelPlaceQuery } from "@/features/parcel";
-import { dongQuery, parcelAddress } from "@/lib/api/parcels";
+import { dongQuery, parcelAddress, regionQuery } from "@/lib/api/parcels";
 import { jibunOf } from "@/lib/identity/jibun";
+import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import type { Place } from "@/lib/search/data-api";
-import { WaitingPanel } from "../frame/waiting-panel";
+import { focusMap } from "@/stores/map";
 
 /** 주소가 부른 번호의 땅이 지금은 어느 번호인지. 장소를 읽지 못하면 부른 번호 그대로예요. */
 export function useOfToday(asked: string): {
@@ -25,11 +36,76 @@ export function useOfToday(asked: string): {
   };
 }
 
-/** 지금은 없는 땅의 판. */
-export function Gone({ title }: { readonly title: string }): React.ReactElement {
+/** 땅의 이름: 동까지의 지역을 작게, 동과 지번을 크게. */
+export function LandName({
+  region,
+  name,
+  children,
+}: {
+  readonly region: string | null | undefined;
+  readonly name: string;
+  readonly children?: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <Stack gap="4" align="start">
+      {region && (
+        <Text typography="body-small" color="secondary">
+          {region}
+        </Text>
+      )}
+      <PanelName>{name}</PanelName>
+      {children}
+    </Stack>
+  );
+}
+
+/** 지금은 없는 땅의 판. 땅의 자리는 아무도 말하지 않아서, 그 동으로만 지도를 보내요. */
+export function Gone({
+  title,
+  pnu,
+}: {
+  readonly title: string;
+  readonly pnu: string;
+}): React.ReactElement {
   const t = useTranslations("find.parcel");
-  const read = { loading: false, failed: false, again: () => {} };
-  return <WaitingPanel title={title} way={usePanelWay()} read={read} none={{ title: t("gone") }} />;
+  const mountain = useTranslations("panels.parcel.summary")("mountain");
+  const { truncate } = usePanelStack();
+  const way = usePanelWay();
+  const { data: region, isPending } = useQuery(regionQuery(pnu));
+  const names = region?.full_name.split(" ") ?? [];
+  const dong = names.pop();
+  const { lat, lon } = region ?? {};
+  const see = () => {
+    if (lat == null || lon == null) return;
+    focusMap({ lat, lon });
+    truncate(0);
+  };
+  return (
+    <Panel title={title} {...way}>
+      <PanelSection>
+        {isPending ? (
+          <Skeleton size="block" />
+        ) : (
+          <LandName region={names.join(" ")} name={parcelAddress(pnu, dong, mountain)} />
+        )}
+      </PanelSection>
+      <PanelSection>
+        <Result
+          title={t("gone")}
+          description={t("goneWhat")}
+          action={
+            dong &&
+            lat != null &&
+            lon != null && (
+              <Button size="s" variant="weak" onPress={see}>
+                {t("seeDong", { dong })}
+              </Button>
+            )
+          }
+        />
+      </PanelSection>
+    </Panel>
+  );
 }
 
 /** 부른 옛 번호의 지번. 동의 번호만 바뀌어 지번이 그대로면 `null` 이에요. */
