@@ -1162,21 +1162,52 @@ def snapshot(c: dict, stack: dict, commit: str | None, work: list[str]) -> None:
 # --- the presubmit plan and the alarm ---------------------------------------------------------------------
 
 
+def planned_stacks(c: dict) -> dict[str, dict]:
+    """The stacks CI plans: every AWS stack but those only a laptop's session reads."""
+    return {name: stack for name, stack in stacks(c).items() if not stack.get("edge") and not stack.get("unplanned_by_ci")}
+
+
+def read_where_the_branch_left(ref: str) -> dict[str, str]:
+    """{stack: the digest of the files it reads} at the commit this branch left `ref` at, by that commit's own checkout,
+    generated files and script. Empty, so every stack is planned, when that commit cannot say. A plan reads the states
+    and every secret's description, which AWS bills, and takes six minutes of the runner."""
+    tree = work_root() / "branch-base"
+    git = ["git", "-C", str(ROOT)]
+
+    def said(*command: str) -> str:
+        return subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+
+    try:
+        said(*git, "worktree", "add", "--force", "--detach", str(tree), said(*git, "merge-base", ref, "HEAD").strip())
+        said(sys.executable, str(tree / "scripts/catalog/declared_definitions.py"), "generate", "--root", str(tree))
+        return json.loads(said(sys.executable, str(tree / "scripts/deploy/aws-stack.py"), "reads"))
+    except (subprocess.CalledProcessError, ValueError) as error:
+        print(f"aws-stack: what the stacks read where the branch left main is unknown, so every stack is planned: "
+              f"{redact(str(getattr(error, 'stderr', '') or error)).strip()[-300:]}", flush=True)
+        return {}
+    finally:
+        subprocess.run([*git, "worktree", "remove", "--force", str(tree)], capture_output=True, check=False)
+
+
 def plan_every_stack(commit: str, sso_empty: bool = False, scoped: bool = False) -> tuple[str, bool]:
     """Every AWS stack (`ci.stacks` and the CI identity's fixed layer) planned without the lock with the images of
     release `commit`: (the Markdown of their names, whether every plan succeeded). With `sso_empty` (a worker branch's
     presubmit), a stack only SSO applies must also plan empty, as main's aws-apply requires of it: a change to it lands
     only after its SSO apply (2026-12-20: descriptions edited in infra/aws-ci-root passed the branch's plan and stopped
     every aws-apply of main). check-plans leaves it out: its failure rolls infra/aws-ci back, which an SSO change is not.
-    With `scoped` (the same presubmit), a stack whose files are those main last applied (its inputs record) is not
-    planned: the branch changes nothing it reads."""
+    With `scoped` (the same presubmit), a stack whose files are those main last applied (its inputs record), or those of
+    the commit the branch left main at, is not planned: the branch changes nothing it reads."""
     parts = [f"Images of `{commit[:12]}`, the newest release on main. Names only: the full plan is the laptop's.", ""]
     ok = True
     c = contract()
-    for name, stack in [(name, stack) for name, stack in stacks(c).items() if not stack.get("edge") and not stack.get("unplanned_by_ci")]:
+    left = read_where_the_branch_left("origin/main") if scoped else {}
+    for name, stack in planned_stacks(c).items():
         if scoped:
-            kept, digest = inputs_record(c, name, stack), inputs_digest(c, name, stack, None)
-            if kept and digest and kept.startswith("{") and json.loads(kept).get("files") == digest["files"]:
+            digest = inputs_digest(c, name, stack, None)
+            same = digest is not None and digest["files"] == left.get(name)
+            kept = inputs_record(c, name, stack) if digest and not same else None
+            if same or (kept and kept.startswith("{") and json.loads(kept).get("files") == digest["files"]):
+                print(f"aws-stack: {name}: this branch changes nothing it reads, not planned", flush=True)
                 parts.append(f"#### `{name}`: this branch changes nothing it reads (contract ci.stack_inputs), not planned\n")
                 continue
         summary = work_root() / f"{name}.summary.md"
@@ -1398,6 +1429,7 @@ def main(argv: list[str] | None = None) -> int:
     chosen.add_argument("--workflow", required=True, help="the running workflow's path")
     branch = sub.add_parser("presubmit")
     branch.add_argument("--ref", default="origin/main")
+    sub.add_parser("reads", help="the digest of the files each planned stack reads in this checkout, as JSON (presubmit's comparison)")
     check = sub.add_parser("check-plans", help="plan every AWS stack without the lock (the self-check after an apply of infra/aws-ci)")
     check.add_argument("--commit", required=True, help="the release whose images the stacks run (40 hex), or `newest`: "
                        "the newest release of HEAD, as a worker branch's plan has")
@@ -1421,6 +1453,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if arguments.command == "presubmit":
         return presubmit(arguments.ref)
+    if arguments.command == "reads":
+        c = contract()
+        read = {name: inputs_digest(c, name, stack, None) for name, stack in planned_stacks(c).items()}
+        print(json.dumps({name: digest["files"] for name, digest in read.items() if digest}))
+        return 0
     if arguments.command == "check-plans":
         body, ok = plan_every_stack(newest("HEAD") if arguments.commit == "newest" else arguments.commit)
         if arguments.summary:
