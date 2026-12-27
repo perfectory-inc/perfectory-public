@@ -178,6 +178,12 @@ AWS 에서는 운영 확인의 `launch-run` 이 이 명령의 문이다. 굽기 
 갈아 끼운 세대가 정리 기간을 넘겨 지워졌으면 거절한다: 그때는 Gold 에서 다시 굽는다. R2 에 쓸 자격과 카탈로그
 접속(스냅숏 고정)이 있는 곳에서 돌려야 한다. AWS 에서는 그 자격을 굽기 레인의 역할만 발급받는다.
 
+## 서류 파일 하나 내리기
+
+1. 신고를 받은 사람은 그 파일의 주소(`https://api.perfectory.io/media/display/sha256/<해시>.pdf`)를 main 에 올릴 수 있는 개발자에게 준다. 커밋 글과 이슈에는 주소를 적지 않는다.
+2. 개발자는 `printf %s <해시> | sha256sum | cut -c1-12` 의 값을 `src/originals.json` 의 `files` 에 정렬한 자리에 한 줄 더해 main 에 올린다.
+3. `cloudflare-apply` 가 초록이 되면(앞문의 사본도 이때 비운다) `curl -s -o /dev/null -w "%{http_code}" <주소>` 가 `404` 인지 본다. `200` 이면 아직 내려가지 않은 것이다.
+
 ## Gold와 웹 계약 검증
 
 Gold 는 AWS 판 표 `gold.building_profile`(`gold_building_profile_versions_build`)이다.
