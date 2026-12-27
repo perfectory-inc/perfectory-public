@@ -249,8 +249,8 @@ fn a_document_serves_the_listed_rounds_soonest_first_with_their_blocks_once() ->
     assert_eq!(announcements[0]["anncm_al_cont"], Value::Null);
     assert_eq!(announcements[0]["anncm_al_cont_omitted"], true);
     assert_eq!(
-        announcements[0]["atch_file_list"][0]["btbd_atch_file_nm"],
-        "공고문.pdf"
+        announcements[0]["atch_file_list"][0]["paper_kind"],
+        "notice"
     );
     assert_eq!(
         document["source_datasets"].as_array().map(Vec::len),
@@ -308,8 +308,8 @@ fn a_list_without_entries_is_empty_and_an_announcement_round_has_one_detail() ->
     assert_eq!(announcements.len(), 1);
     // The named revision's detail, not the one that landed last.
     assert_eq!(
-        announcements[0]["atch_file_list"][0]["btbd_atch_file_nm"],
-        "공고문.pdf"
+        announcements[0]["atch_file_list"][0]["paper_kind"],
+        "notice"
     );
     assert_eq!(announcements[0]["rltn_pbanc_mng_no"], Value::Null);
     // A list the provider sent empty (Silver keeps no text for it) is an empty list.

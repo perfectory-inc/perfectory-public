@@ -234,6 +234,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/by-pnu/public-auction/entries.sql"),
             ),
             (
+                "datasets/functions/onbid_paper_kind.sql",
+                include_str!("../../../../datasets/functions/onbid_paper_kind.sql"),
+            ),
+            (
                 "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
                 include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
             ),

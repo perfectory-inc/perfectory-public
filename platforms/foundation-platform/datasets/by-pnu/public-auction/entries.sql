@@ -99,9 +99,8 @@ item_details AS (
   SELECT cltr_mng_no, {
     'apsl_evl_clg_list': coalesce(list_transform(
       from_json(CASE WHEN starts_with(trim(details.apsl_evl_clg_list_json), '{') THEN '[' || details.apsl_evl_clg_list_json || ']' ELSE details.apsl_evl_clg_list_json END,
-        '[{"apslEvlOrgNm": "VARCHAR", "apslApprNm": "VARCHAR", "apslEvlYmd": "VARCHAR", "apslEvlAmt": "VARCHAR", "sha256": "VARCHAR", "media_format": "VARCHAR", "size_bytes": "VARCHAR"}]'),
+        '[{"apslEvlOrgNm": "VARCHAR", "apslEvlYmd": "VARCHAR", "apslEvlAmt": "VARCHAR", "sha256": "VARCHAR", "media_format": "VARCHAR", "size_bytes": "VARCHAR"}]'),
       lambda entry: {
-        'apsl_appr_nm': entry."apslApprNm",
         'apsl_evl_amt': entry."apslEvlAmt",
         'apsl_evl_org_nm': entry."apslEvlOrgNm",
         'apsl_evl_ymd': entry."apslEvlYmd",
@@ -359,8 +358,8 @@ announcement_blocks AS (
       from_json(CASE WHEN starts_with(trim(announcement_detail.atch_file_list_json), '{') THEN '[' || announcement_detail.atch_file_list_json || ']' ELSE announcement_detail.atch_file_list_json END,
         '[{"btbdAtchFileNm": "VARCHAR", "sha256": "VARCHAR", "media_format": "VARCHAR", "size_bytes": "VARCHAR"}]'),
       lambda entry: {
-        'btbd_atch_file_nm': entry."btbdAtchFileNm",
         'media_format': entry."media_format",
+        'paper_kind': onbid_paper_kind(entry."btbdAtchFileNm"),
         'sha256': CASE WHEN list_contains(papers, entry."sha256") THEN entry."sha256" END,
         'size_bytes': CASE WHEN list_contains(papers, entry."sha256") THEN entry."size_bytes" END
       }), []),
