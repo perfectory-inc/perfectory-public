@@ -98,23 +98,27 @@ export function parcelAddress(pnu: string, dong: string | undefined, mountain: s
 }
 
 /**
- * The name today of the legal dong `pnu` is in, from its 시·도 down: the region registry's, which knows a renumbered
- * region too, where the parcel may have no document yet. Null when no region has the number.
+ * The legal dong `pnu` is in, as it is today: the region registry's, which knows a renumbered region too, where the
+ * parcel may have no document yet. Null when no region has the number.
  */
-export const dongQuery = (pnu: string) => {
+export const regionQuery = (pnu: string) => {
   const code = pnu.slice(0, 10);
   return queryOptions({
-    queryKey: ["region", "name", code],
-    queryFn: async ({ signal }): Promise<string | null> => {
+    queryKey: ["region", code],
+    queryFn: async ({ signal }): Promise<components["schemas"]["Region"] | null> => {
       const url = `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/regions:lookup?codes=${code}`;
       const body = (await edgeDocument("region", url, signal)) as
         | components["schemas"]["RegionLookupResponse"]
         | undefined;
-      return body?.found[0]?.region?.full_name ?? null;
+      return body?.found[0]?.region ?? null;
     },
     staleTime: 60 * 60_000,
   });
 };
+
+/** The name of that legal dong, from its 시·도 down. */
+export const dongQuery = (pnu: string) =>
+  queryOptions({ ...regionQuery(pnu), select: (region) => region?.full_name ?? null });
 
 /** A parcel with no document yet is null: an answer, not a failure. */
 export async function fetchParcel(

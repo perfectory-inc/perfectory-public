@@ -5,7 +5,6 @@ import { formatAreaM2 } from "@perfectory/korean";
 import {
   InfoList,
   Panel,
-  PanelName,
   PanelSection,
   Skeleton,
   Stack,
@@ -28,7 +27,7 @@ import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Deals, Folds, Lost, useFolded } from "./land-facts";
-import { Gone, useOfToday, useOldJibun } from "./of-today";
+import { Gone, LandName, useOfToday, useOldJibun } from "./of-today";
 import { Sales } from "./sale-rows";
 import { ShareButton } from "./share";
 
@@ -47,7 +46,7 @@ export default function ParcelPanel({ id: asked }: { readonly id: string }): Rea
     useQuery(realTransaction.query(pnu)),
   ];
   const folded = useFolded(pnu);
-  if (gone) return <Gone title={t("title")} />;
+  if (gone) return <Gone title={t("title")} pnu={pnu} />;
   if (!read.data)
     return (
       <WaitingPanel
@@ -139,13 +138,7 @@ function Head({
   const price = data.price?.price_per_m2;
   return (
     <Stack gap="16">
-      <Stack gap="4" align="start">
-        {region && (
-          <Text typography="body-small" color="secondary">
-            {region}
-          </Text>
-        )}
-        <PanelName>{lowest ? `${lowest} ${jibun}` : jibun}</PanelName>
+      <LandName region={region} name={lowest ? `${lowest} ${jibun}` : jibun}>
         {old && (
           <Text as="p" typography="body-small" color="secondary" role="status">
             {t("renumbered", { old })}
@@ -159,7 +152,7 @@ function Head({
             {around.name}
           </TextButton>
         )}
-      </Stack>
+      </LandName>
       <InfoList
         look="cells"
         rows={[
