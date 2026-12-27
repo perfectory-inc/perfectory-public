@@ -25,7 +25,7 @@ export default function TradesPanel({ id: asked }: { readonly id: string }): Rea
   const { pnu, gone, reading } = useOfToday(asked);
   const read = useQuery(realTransaction.query(pnu));
   const land = useQuery(parcelQuery(pnu));
-  if (gone) return <Gone title={t("title")} />;
+  if (gone) return <Gone title={t("title")} pnu={pnu} />;
   if (!read.data || land.isPending) {
     return (
       <WaitingPanel
