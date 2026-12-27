@@ -194,6 +194,19 @@ pub(crate) async fn s3_at(
     Ok((aws_sdk_s3::Client::new(&config), bucket, prefix))
 }
 
+/// A client of no account's, for what it signs alone.
+#[cfg(test)]
+pub(crate) fn synthetic_client() -> aws_sdk_s3::Client {
+    use aws_sdk_s3::config::{BehaviorVersion, Config, Credentials, Region};
+    let credentials = Credentials::new("synthetic", "synthetic", None, None, "test");
+    let config = Config::builder()
+        .behavior_version(BehaviorVersion::latest())
+        .region(Region::new("ap-northeast-2"))
+        .credentials_provider(credentials)
+        .build();
+    aws_sdk_s3::Client::from_conf(config)
+}
+
 /// (bucket, prefix) of `s3://<bucket>/<prefix>/`, `what` named when it is not one.
 pub(crate) fn s3_prefix(url: &str, what: &str) -> anyhow::Result<(String, String)> {
     let Some((bucket, prefix)) = url

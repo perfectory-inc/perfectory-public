@@ -436,3 +436,37 @@ fn size(page: &[u8]) -> anyhow::Result<(f32, f32)> {
         foundation_media_originals::dimensions(page).context("a page has no size")?;
     Ok((width as f32, height as f32))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Area, Duration, PaperStore, S3Papers, Uuid, VIEW_FOR};
+
+    /// S3 refuses the link once its time is over, and one any word of which was changed: the signature is of them all.
+    #[tokio::test]
+    async fn a_link_opens_one_page_for_five_minutes() -> anyhow::Result<()> {
+        let papers = S3Papers {
+            client: crate::erasure::synthetic_client(),
+            bucket: "synthetic".to_owned(),
+            prefix: "papers/".to_owned(),
+        };
+        assert_eq!(VIEW_FOR, Duration::from_secs(300));
+        let member_id = Uuid::nil();
+        let link = papers
+            .view_url(Area::Kept, member_id, "documents/one/1.jpg", VIEW_FOR)
+            .await?;
+        let (page, signed) = link.split_once('?').unwrap_or_default();
+        assert!(
+            page.ends_with(&format!("papers/kept/{member_id}/documents/one/1.jpg")),
+            "{page}"
+        );
+        let signed: Vec<&str> = signed.split('&').collect();
+        assert!(signed.contains(&"X-Amz-Expires=300"), "{signed:?}");
+        assert!(
+            signed.iter().any(|part| part
+                .strip_prefix("X-Amz-Signature=")
+                .is_some_and(|mark| mark.len() == 64)),
+            "{signed:?}"
+        );
+        Ok(())
+    }
+}

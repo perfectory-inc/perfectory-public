@@ -936,3 +936,99 @@ async fn a_paper_is_taken_for_a_listing_as_soon_as_it_is_written_and_for_its_own
     })
     .await
 }
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_paper_is_its_members_and_the_paper_checkers_alone() -> TestResult {
+    run_in_production_database("member_paper_doors", |admin| async move {
+        let rig = Rig::new(admin, |_| {}).await?;
+        let owner = member(&rig.admin, "sub-1", "합성 회원").await?;
+        let colleague = member(&rig.admin, "sub-2", "합성 동료").await?;
+        let company = rows::organization(&rig.admin, Kind::Business, "9999900001").await?;
+        for one in [owner, colleague] {
+            rows::place(&rig.admin, company, one, Role::Representative, "staff").await?;
+        }
+        let paper = rows::paper(&rig.admin, owner, "business_certificate", None).await?;
+        let (mine, theirs) = (rig.member("sub-1")?, rig.member("sub-2")?);
+        let own = format!("{DOCUMENTS}/{paper}");
+        assert_eq!(rig.get(&mine, &own).await?.0, 200);
+        // A company is shared, and the papers of the people in it are not.
+        assert_eq!(
+            refused(&rig.get(&theirs, &own).await?),
+            (404, "no_such_document")
+        );
+
+        let checker = rig.staff("staff-1")?;
+        assert_eq!(rig.get(&checker, &own).await?.0, 401);
+        for role in ["Admin", "Operator", "DealAgent"] {
+            let other = rig.staff_as("staff-2", role)?;
+            for (who, refusal) in [
+                (&other, (403, "role_missing")),
+                (&theirs, (401, "signed_out")),
+            ] {
+                for path in [
+                    STAFF_DOCUMENTS.to_owned(),
+                    format!("{STAFF_DOCUMENTS}/{paper}"),
+                    format!("/v1/staff/members/{owner}/documents"),
+                    format!("/v1/staff/listings/{}/ownership", Uuid::now_v7()),
+                ] {
+                    assert_eq!(
+                        refused(&rig.get(who, &path).await?),
+                        refusal,
+                        "{role} {path}"
+                    );
+                }
+                for act in ["reading", "mask"] {
+                    let path = format!("{STAFF_DOCUMENTS}/{paper}/{act}");
+                    let answer = rig.post(who, &path, json!({ "regions": [] })).await?;
+                    assert_eq!(refused(&answer), refusal, "{role} {path}");
+                }
+            }
+        }
+
+        // Whose folder a paper lands in is the token's word: the address has no word for it.
+        let (status, sent) = upload(&rig, &theirs, "business_certificate", photo(8)?).await?;
+        assert_eq!(status, 200, "{sent}");
+        let to = format!("business_certificate&member_id={owner}");
+        upload(&rig, &theirs, &to, photo(10)?).await?;
+        let kept = rig.papers.names(Area::Arriving);
+        assert!(
+            !kept.is_empty() && kept.iter().all(|(whose, _)| *whose == colleague),
+            "{kept:?}"
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_token_from_before_opens_no_paper_of_one_suspended_or_gone() -> TestResult {
+    run_in_production_database("member_paper_after", |admin| async move {
+        let rig = Rig::new(admin, |_| {}).await?;
+        let owner = member(&rig.admin, "sub-1", "합성 회원").await?;
+        let paper = rows::paper(&rig.admin, owner, "business_certificate", None).await?;
+        let (mine, own) = (rig.member("sub-1")?, format!("{DOCUMENTS}/{paper}"));
+        assert_eq!(rig.get(&mine, &own).await?.0, 200);
+        for (version, suspended, answer) in [(1, true, (403, "suspended")), (2, false, (200, ""))] {
+            sqlx::query(
+                "INSERT INTO member.member_suspension (member_id, version, suspended, suspended_until, rule, staff_subject, reason) \
+                 VALUES ($1, $2, $3, CASE WHEN $3 THEN 'infinity'::timestamptz END, CASE WHEN $3 THEN 'false_listing' END, \
+                         'staff-sub', '합성 메모')",
+            )
+            .bind(owner)
+            .bind(version)
+            .bind(suspended)
+            .execute(&rig.admin)
+            .await?;
+            assert_eq!(refused(&rig.get(&mine, &own).await?), answer);
+        }
+        left(&rig.admin, owner).await?;
+        assert_eq!(refused(&rig.get(&mine, &own).await?), (403, "left"));
+        let sent = upload(&rig, &mine, "business_certificate", photo(8)?).await?;
+        assert_eq!(refused(&sent), (403, "left"));
+        assert_eq!(rig.papers.names(Area::Arriving), []);
+        Ok(())
+    })
+    .await
+}
