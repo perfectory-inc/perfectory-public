@@ -217,6 +217,7 @@ def industry_pages(texts: list[str], found: list[Section], own: set[int]) -> lis
     of_sections = {page for section in found if section.stands and section.first in own for page in range(section.first, section.last + 1)}
     if not of_sections or not of_sections <= own:
         return []
+    # Both ways, for counting alone loses a complex that takes one or two industries and a list that runs on without the word.
     return sorted(of_sections | {page for page in own if CALLED.search(squeezed(texts[page - 1])) and industries_on(texts[page - 1]) >= ENOUGH})
 
 
