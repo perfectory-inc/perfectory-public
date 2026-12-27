@@ -1,6 +1,11 @@
 // apps/web/lib/api/buildings.ts
 import { z } from "zod";
-import { EdgeFloorSchema, fetchBuildingProfile, type ParcelBuildings } from "./building-edge";
+import {
+  EdgeFloorSchema,
+  EdgeSewageFacilitySchema,
+  fetchBuildingProfile,
+  type ParcelBuildings,
+} from "./building-edge";
 import { BuildingUnitSchema } from "./building-units";
 
 export const BuildingSchema = z.object({
@@ -17,6 +22,8 @@ export const BuildingSchema = z.object({
   below_ground_floors: z.number().int().nullish(),
   built_year: z.number().int().nullish(),
   approved_at: z.string().nullish(),
+  /** Absent where the register states none, and for a building that is no 공장, 창고 or 상가. */
+  sewage_facilities: z.array(EdgeSewageFacilitySchema).optional(),
   /** One line for each use of a floor, so a floor may come several times. */
   floors: z.array(EdgeFloorSchema),
   units: z.array(BuildingUnitSchema),
@@ -46,6 +53,7 @@ export function toBuildingsResponse(profile: ParcelBuildings): BuildingsResponse
       built_year: building.built_year,
       // A source year is not an approval date. Neither a name nor date is invented.
       approved_at: null,
+      sewage_facilities: building.sewage_facilities,
       floors: building.floors,
       units: building.units,
     })),

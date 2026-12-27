@@ -83,6 +83,14 @@ function About({ of, address }: { readonly of: Building; readonly address: strin
   const above = of.stories != null && t("above", { count: of.stories });
   const below = !!of.below_ground_floors && t("below", { count: of.below_ground_floors });
   const rooftop = of.floors.some(({ floor_kind }) => floor_kind === "rooftop") && t("rooftop");
+  const sewage = (one: NonNullable<Building["sewage_facilities"]>[number]) =>
+    [
+      one.method_name,
+      one.capacity_persons != null && t("sewagePersons", { count: one.capacity_persons }),
+      one.capacity_m3 != null && t("sewageVolume", { volume: one.capacity_m3 }),
+    ]
+      .filter(Boolean)
+      .join(" · ");
   const floors = (...said: (string | false)[]) => said.filter(Boolean).join(" · ") || unsaid;
   return (
     <>
@@ -113,6 +121,10 @@ function About({ of, address }: { readonly of: Building; readonly address: strin
             [t("floorArea"), area == null ? unsaid : formatArea(area)],
             [t("floors"), floors(above, below, rooftop)],
             [t("approved"), year],
+            !!of.sewage_facilities?.length && [
+              t("sewage"),
+              of.sewage_facilities.map(sewage).join("\n"),
+            ],
           ]}
         />
       </PanelSection>
