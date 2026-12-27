@@ -42,13 +42,14 @@ ephemeral "aws_secretsmanager_random_password" "gongzzang" {
   exclude_punctuation = true
 }
 
-# Version 1 for good: a new set is a raised version and an apply, which sets the passwords again (gongzzang_migrate).
+# A new set: raise its number in the contract (database.password_versions) and apply. The rollout sets it on the database
+# (gongzzang_migrate), then the service starts again with it.
 resource "aws_secretsmanager_secret_version" "gongzzang" {
   secret_id = aws_secretsmanager_secret.gongzzang.id
   secret_string_wo = jsonencode({
     for key in local.gongzzang_generated : key => ephemeral.aws_secretsmanager_random_password.gongzzang[key].random_password
   })
-  secret_string_wo_version = 1
+  secret_string_wo_version = local.database.password_versions.gongzzang
 }
 
 # The values only the owner has (contract gongzzang_app.placed), one key each, put once by the owner as a source's key
@@ -220,6 +221,8 @@ resource "aws_ecs_service" "gongzzang" {
     assign_public_ip = false
   }
   wait_for_steady_state = true
+  force_new_deployment  = true
+  triggers              = { database_password = local.database.password_versions.gongzzang }
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
   depends_on = [aws_iam_role_policy.gongzzang_execution, terraform_data.gongzzang_migrate, terraform_data.identity_config]
   lifecycle {
@@ -230,14 +233,13 @@ resource "aws_ecs_service" "gongzzang" {
 # The database's rollout, one one-off task of three steps in order, each after the one before exited 0 (as the
 # platform's migrate task, infra/aws-base foundation-database.tf):
 #   bootstrap   the master, on `postgres`: the logins, their passwords and the database (gongzzang-bootstrap.sql).
-#   open        the master, on the database: the migrator's CREATE on the schema its tables fill, and once, what the
-#               server that is gone left (gongzzang-old-server.sql).
+#   open        the master, on the database: the migrator's CREATE on the schema its tables fill.
 #   tables      the migrator: the web's tables (packages/web-session/session.sql, products/gongzzang/apps/web/db/limits.sql)
 #               and the web's rights on them.
 locals {
   gongzzang_steps = [
     { name = "bootstrap", user = local.database.master_username, database = "postgres", sql = "${local.role_password_sql}${file("${path.module}/gongzzang-bootstrap.sql")}" },
-    { name = "open", user = local.database.master_username, database = local.gongzzang_database.name, sql = "GRANT USAGE, CREATE ON SCHEMA public TO ${local.gongzzang_database.logins.migrator};\n${file("${path.module}/gongzzang-old-server.sql")}" },
+    { name = "open", user = local.database.master_username, database = local.gongzzang_database.name, sql = "GRANT USAGE, CREATE ON SCHEMA public TO ${local.gongzzang_database.logins.migrator};" },
     { name = "tables", user = local.gongzzang_database.logins.migrator, database = local.gongzzang_database.name, sql = "${file("${path.module}/../../../../packages/web-session/session.sql")}${file("${path.module}/../../../../products/gongzzang/apps/web/db/limits.sql")}${file("${path.module}/gongzzang-grants-aws.sql")}" },
   ]
   gongzzang_logins = { for login, name in local.gongzzang_database.logins : "${upper(login)}_PASSWORD" => login }
