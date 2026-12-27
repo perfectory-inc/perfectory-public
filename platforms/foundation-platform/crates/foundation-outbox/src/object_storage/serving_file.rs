@@ -31,8 +31,8 @@ pub const PARCEL_COPY: ServingFileKind = ServingFileKind {
     extension: "duckdb",
 };
 
-/// The data API's deals by kind and contract year (`serving_files.deals_by_year`), of every 시도 at once and in parts:
-/// `<kind>-<year>`, so a day's new deals write the years they are of.
+/// The data API's deals by kind and contract years (`serving_files.deals_by_year`), of every 시도 at once and in parts,
+/// so a day's new deals write the files of the years they are of.
 pub const DEAL_YEARS: ServingFileKind = ServingFileKind {
     name: Cow::Borrowed("deals-by-year"),
     extension: "duckdb",
