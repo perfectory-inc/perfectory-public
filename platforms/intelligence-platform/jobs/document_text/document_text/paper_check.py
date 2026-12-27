@@ -1,4 +1,4 @@
-"""Whether each paper of a sale may be opened on a screen: every page read, a scan by Tesseract, and held to `person.py`.
+"""Whether each paper of a sale may be opened on a screen: every page read, a scan by Tesseract, and held to `person.py` and `household.py`.
 
     python -m document_text.paper_check --plan plan.jsonl --out checked.jsonl [--jobs N]
 
@@ -21,7 +21,7 @@ from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
-from . import person
+from . import household, person
 from .area_run import Unreachable, download
 from .extract import pages_needing_ocr, pdf_page_words
 
@@ -56,8 +56,12 @@ REGISTER = [
 ]
 
 
+def named(text: str) -> bool:
+    return person.named(text) or household.names_a_resident(text)
+
+
 def scan_named(text: str) -> bool:
-    return person.named(text) or sum(word.search(text) is not None for word in REGISTER) >= REGISTER_WORDS
+    return named(text) or sum(word.search(text) is not None for word in REGISTER) >= REGISTER_WORDS
 
 
 def drawn(pdf: Path, pages: list[int], to: Path) -> Iterator[Path]:
@@ -95,7 +99,7 @@ def check(source: Path, media_format: str) -> dict:
     counts = {"page_count": len(texts), "scan_count": len(scans)}
     if not texts:
         return {"outcome": "unread", **counts}
-    if any(map(person.named, texts)):
+    if any(map(named, texts)):
         return {"outcome": "withheld", **counts}
     if any(scan_named(read_scan(image)) for image in drawn(source, scans, source.with_suffix(".pgm"))):
         return {"outcome": "withheld", **counts}
