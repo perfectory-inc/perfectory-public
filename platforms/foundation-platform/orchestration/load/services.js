@@ -256,18 +256,16 @@ function signInMember(member, answers) {
 }
 
 // Signs a member out as the site's button does. The cookie as it was before must open nothing after: a sign-out that only
-// takes the cookie from the browser leaves a session anyone with a copy still has. The issuer ends its own session before
-// it sends the browser back to the site; one it cannot end goes elsewhere.
+// takes the cookie from the browser leaves a session anyone with a copy still has. The site has the issuer end its own
+// session too, and sends the browser to the issuer's page when that did not.
 function signOutMember(cookies) {
   const jar = new http.CookieJar();
   const held = Object.assign({ Accept: "application/json", Cookie: cookies }, siteHeaders);
   // The site's own relay says 401 to a session that is over; a page's address would send it to sign in.
   const mine = gongzzang.site + STANDING;
   signInStep("GET", mine, null, held, jar, "setup read before sign-out");
-  const end = signInStep("POST", gongzzang.site + "/api/auth/logout", null, held, jar, "setup sign-out").headers.Location || "";
-  if (!/[?&]id_token_hint=./.test(end)) throw new Error("the sign-out names no session to the issuer");
-  const back = signInStep("GET", end, null, { Accept: "text/html" }, jar, "setup issuer sign-out").headers.Location;
-  if (back !== gongzzang.site + "/") throw new Error("the issuer did not end its session");
+  const back = signInStep("POST", gongzzang.site + "/api/auth/logout", null, held, jar, "setup sign-out").headers.Location;
+  if (back !== "/") throw new Error("the issuer did not end its session");
   const after = http.get(mine, {
     headers: held, jar: new http.CookieJar(), redirects: 0, tags: { kind: "setup", name: "setup read after sign-out" }, responseCallback: http.expectedStatuses(401),
   });
