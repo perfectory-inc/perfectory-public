@@ -1,11 +1,12 @@
 /** 매물 올리기: 누가 올릴 수 있는지, 답을 다 하면 무엇을 보내고 어디로 가는지, 못 보냈을 때 무엇이 남는지. */
 
+import { Toasts } from "@perfectory/ui";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BLANK } from "@/lib/listings/answers";
 import { NewListing, newDraft } from "@/screens/sell/new-listing";
 import { ADDRESS, landAnswer, membership, PNU } from "../../selling";
-import { answerPlatform, press, refusal, show, words } from "../../show";
+import { answerPlatform, notPhoto, openPhotos, press, refusal, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 let search = "";
@@ -19,13 +20,6 @@ vi.mock("@/screens/frame/map-board", () => ({
 }));
 const upload = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/listings/photos", () => ({ uploadPhoto: upload }));
-vi.mock("@perfectory/ui/photo", async (original) => ({
-  ...(await original<typeof import("@perfectory/ui/photo")>()),
-  shrink: async (file: File) => {
-    if (file.name === "broken.jpg") throw new Error("not a picture");
-    return file;
-  },
-}));
 
 const T = words.sell;
 const NEW_DRAFT = newDraft("m");
@@ -196,9 +190,10 @@ describe("적다가 창을 닫았을 때", () => {
     press(T.left.go);
     await asked(T.step.photo);
     expect(screen.getByText(T.photo.lost)).toBeTruthy();
+    openPhotos();
     upload.mockResolvedValue("a");
     fireEvent.change(document.querySelector('input[type="file"]') as Element, {
-      target: { files: [new File(["a"], "a.jpg", { type: "image/jpeg" })] },
+      target: { files: [new File(["photo"], "a.jpg", { type: "image/jpeg" })] },
     });
     await screen.findByRole("button", { name: /^대표 사진/ });
     expect(screen.queryByText(T.photo.lost)).toBeNull();
@@ -411,18 +406,24 @@ describe("못 보냈을 때", () => {
   });
 });
 
-it("사진은 고른 차례대로 올라가고, 못 올린 사진은 이유를 말해요", async () => {
-  upload.mockResolvedValueOnce("a").mockRejectedValueOnce(new Error("503"));
+it("사진은 고른 차례대로 올라가고, 열리지 않는 것은 올리지 않고 바로 말해요", async () => {
+  openPhotos();
+  const answers = [Promise.withResolvers<string>(), Promise.withResolvers<string>()];
+  for (const { promise } of answers) upload.mockReturnValueOnce(promise);
   begin({ ...LAND, step: "photo" });
+  show(<Toasts />);
   await asked(T.step.photo);
-  const file = (name: string) => new File([name], name, { type: "image/jpeg" });
+  const file = (name: string) => new File([`photo ${name}`], name, { type: "image/jpeg" });
   fireEvent.change(document.querySelector('input[type="file"]') as Element, {
-    target: { files: [file("a.jpg"), file("broken.jpg")] },
+    target: { files: [file("a.jpg"), notPhoto("broken.jpg"), file("c.jpg")] },
   });
-  expect(await screen.findByRole("button", { name: /^대표 사진/ })).toBeTruthy();
-  // 그림으로 못 그려도 서비스에 물어요.
+  // 앞 사진이 아직 올라가는 중이어도 말해요.
+  expect(await screen.findByText(/^broken\.jpg 파일은 사진으로 열리지 않아요/)).toBeTruthy();
+  answers[0]?.resolve("a");
   await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
-  // 적던 것은 화면이 다시 그려진 뒤에 남아요.
+  answers[1]?.reject(new Error("503"));
+  expect(await screen.findByText(/^c\.jpg: 올리지 못했어요/)).toBeTruthy();
+  expect(upload.mock.calls.map(([sent]) => sent.name)).toEqual(["a.jpg", "c.jpg"]);
   await waitFor(() => {
     const kept = JSON.parse(sessionStorage.getItem(NEW_DRAFT) ?? "{}").answers.photos;
     expect(kept).toEqual([{ key: "a", src: expect.stringMatching(/^data:/) }]);

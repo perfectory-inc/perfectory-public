@@ -36,6 +36,7 @@ export function Write({
   readonly ref?: Ref<Writing>;
 }): React.ReactElement {
   const t = useTranslations("talks");
+  const common = useTranslations("common");
   const [text, setText] = useKeptText(name);
   const box = useRef<HTMLTextAreaElement>(null);
   /** 밖에서 칸을 불렀어요. 창이 닫혀 칸이 다시 눌리게 된 다음에 가요. */
@@ -57,7 +58,7 @@ export function Write({
   }, [setText]);
   const { send, ...photos } = usePicked({
     most: PHOTOS_MAX,
-    onNotPhoto: (name) => toast(t("write.notPhoto", { name }), { done: false }),
+    onNotPhoto: (name) => toast(common("notPhoto", { name }), { done: false }),
     onTooMany: () => toast(t("write.tooMany", { count: PHOTOS_MAX }), { done: false }),
     onSend: (ready) => {
       if (!text.trim() && ready.length === 0) return;

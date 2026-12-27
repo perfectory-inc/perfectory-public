@@ -5,7 +5,6 @@ import {
   Alert,
   Button,
   Checkbox,
-  FileUpload,
   Form,
   Panel,
   PanelSection,
@@ -14,18 +13,18 @@ import {
   TextButton,
   toast,
 } from "@perfectory/ui";
-import { usePhotoAccept } from "@perfectory/ui/photo";
 import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { refusalDetail, refusalOf } from "@/lib/api/refusal";
-import { DOCUMENT_ACCEPT, uploadPaper } from "@/lib/data/business";
+import { uploadPaper } from "@/lib/data/business";
 import { firstLacking, isSaid } from "@/lib/listings/answers";
 import { actOnListing, editListing, type MyListing } from "@/lib/listings/mutations";
 import { answersOf } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
+import { PaperUpload } from "../business/paper-upload";
 import { NotSent, Statement } from "../business/person-step";
 import { useWayOut } from "../me/way-out";
 import { Named } from "./named";
@@ -34,7 +33,7 @@ import { Seen } from "./seen";
 import { photosOf, useReread } from "./use-act";
 
 type Kind = "title_deed" | "power_of_attorney" | "seal_certificate";
-type Owner = Partial<Record<Exclude<Kind, "title_deed">, File>>;
+type Owner = Partial<Record<Exclude<Kind, "title_deed">, File | undefined>>;
 
 /** 새 매물은 몇 초 뒤에 회원 서비스도 알아요: 그때까지 몇 번 더 물어요. */
 const TRIES = 6;
@@ -56,6 +55,7 @@ async function uploadTo(listing: string, kind: Kind, file: File): Promise<void> 
 /** 직거래 매물의 소유 확인: 등기부와, 다른 소유자마다의 위임장과 인감증명서를 내고 검토를 요청해요. */
 export function Papers({ held }: { readonly held: MyListing }): React.ReactElement {
   const t = useTranslations("sell.papers");
+  const said = useTranslations("organization.paper");
   const router = useRouter();
   const { listing, state } = held;
   const { listing_id: id } = listing;
@@ -183,7 +183,7 @@ export function Papers({ held }: { readonly held: MyListing }): React.ReactEleme
         aside={aside}
         note={
           papers.error ? (
-            <NotSent of={papers.error} />
+            <NotSent of={papers.error} failed={said("notSent")} />
           ) : (
             review.error &&
             !isMoved(review.error) && (
@@ -251,15 +251,13 @@ function Paper({
 }: {
   readonly kind: Kind;
   readonly file: File | undefined;
-  readonly onPick: (file: File) => void;
+  readonly onPick: (file: File | undefined) => void;
 }) {
   const t = useTranslations(`sell.papers.${kind}`);
-  const accept = usePhotoAccept(DOCUMENT_ACCEPT);
   return (
-    <FileUpload
+    <PaperUpload
       label={t("name")}
       help={t("help")}
-      accept={accept.split(",")}
       done={file?.name}
       onPick={onPick}
       {...(!file && { check: t("check") })}

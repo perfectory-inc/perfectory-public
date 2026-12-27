@@ -29,9 +29,8 @@ export async function withoutHeic(file: File): Promise<File> {
 /** 이보다 긴 변의 사진은 줄여 보낸다. 서류의 글자도 이 크기로 충분히 읽힌다. */
 const LONGEST_EDGE_PX = 2400;
 
-/** 사진은 긴 변을 `longest` 로 줄인 JPEG 으로(휴대폰 사진은 수 MB), PDF 는 그대로. */
+/** 사진의 긴 변을 `longest` 로 줄인 JPEG(휴대폰 사진은 수 MB). 사진으로 열리지 않으면 던진다. */
 export async function shrink(file: File, longest = LONGEST_EDGE_PX): Promise<Blob> {
-  if (file.type === "application/pdf") return file;
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
   if (scale === 1) {
@@ -50,6 +49,16 @@ export async function shrink(file: File, longest = LONGEST_EDGE_PX): Promise<Blo
       0.9,
     ),
   );
+}
+
+/**
+ * 고른 서류를 올릴 모양으로: PDF 는 그대로, 사진은 줄여서, 이름은 고른 그대로. 열리지 않으면 던진다.
+ * PDF 인지는 서버처럼 첫머리로 안다. 이름과 형식은 틀릴 수 있다.
+ */
+export async function openPaper(picked: File): Promise<File> {
+  if ((await picked.slice(0, 5).text()) === "%PDF-") return picked;
+  const photo = await shrink(await withoutHeic(picked));
+  return new File([photo], picked.name, { type: photo.type });
 }
 
 /** 붙일 준비가 된 사진: 줄인 파일과, 보내는 동안 말풍선에 보일 이 창 안의 주소. */

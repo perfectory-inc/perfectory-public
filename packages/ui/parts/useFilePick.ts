@@ -1,15 +1,19 @@
 import { type DragEvent, useEffect, useRef, useState } from "react";
 
-/** 파일을 고르거나 끌어다 놓는 자리. 양식의 검사에는 다른 칸과 똑같이 걸린다. */
-export function useFilePick(check: string | undefined, onPick: (files: File[]) => void) {
+/** 파일을 고르거나 끌어다 놓는 자리. 양식의 검사에는 다른 칸과 똑같이 걸린다. `wrong` 은 방금 고른 파일이 틀린 이유다. */
+export function useFilePick(
+  check: string | undefined,
+  onPick: (files: File[]) => void,
+  wrong?: string,
+) {
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [asked, setAsked] = useState(false);
   const [over, setOver] = useState(false);
 
   useEffect(() => {
-    input.current?.setCustomValidity(check ?? "");
-  }, [check]);
+    input.current?.setCustomValidity(wrong ?? check ?? "");
+  }, [check, wrong]);
   useEffect(() => {
     const own = input.current;
     const refuse = (event: Event) => {
@@ -30,8 +34,8 @@ export function useFilePick(check: string | undefined, onPick: (files: File[]) =
     button,
     over,
     take,
-    /** 할 일을 눌러 본 뒤에만 보인다. */
-    bad: asked ? check : undefined,
+    /** 빠진 것은 할 일을 눌러 본 뒤에만, 틀린 파일은 바로 보인다. */
+    bad: wrong ?? (asked ? check : undefined),
     drop: {
       onDragOver: (event: DragEvent) => {
         event.preventDefault();

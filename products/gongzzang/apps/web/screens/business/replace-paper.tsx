@@ -20,6 +20,7 @@ export function ReplacePaper({
   readonly kind: AgentPaper;
 }): React.ReactElement {
   const t = useTranslations("business");
+  const said = useTranslations("organization.paper");
   const queryClient = useQueryClient();
   const wayOut = useWayOut();
   const [file, setFile] = useState<File>();
@@ -37,7 +38,7 @@ export function ReplacePaper({
       <Panel
         title={t("title")}
         {...wayOut}
-        note={replace.error && <NotSent of={replace.error} />}
+        note={replace.error && <NotSent of={replace.error} failed={said("notSent")} />}
         footer={
           <Button block size="l" type="submit" loading={replace.isPending || replace.isSuccess}>
             {t("answer.sendPaper")}

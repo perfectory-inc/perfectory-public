@@ -849,7 +849,9 @@ describe("사진", () => {
     expect(onSay).toHaveBeenCalledWith("합성: 사진이에요", [
       expect.objectContaining({ src: "blob:하나.jpg" }),
     ]);
-    expect(await screen.findByText("둘.txt 파일은 사진으로 열리지 않아요")).toBeTruthy();
+    expect(
+      await screen.findByText("둘.txt 파일은 사진으로 열리지 않아요. 다른 사진을 골라 주세요"),
+    ).toBeTruthy();
     expect(screen.queryByRole("list", { name: "고른 사진" })).toBeNull();
   });
 

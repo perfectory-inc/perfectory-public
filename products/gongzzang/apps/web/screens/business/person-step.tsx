@@ -5,7 +5,7 @@ import type { Claim, NewClaim } from "@perfectory/platform/member";
 import { Alert, Button, Checkbox, RadioCards, Stack, Text } from "@perfectory/ui";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { type BusinessValues, businessClaimOf, uploadPaper } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
@@ -15,7 +15,7 @@ import { CertificatePaper } from "./certificate-paper";
 import type { Certificate } from "./certificate-step";
 import { StepPanel } from "./step-panel";
 
-export type AgentFiles = Readonly<Partial<Record<AgentPaper, File>>>;
+export type AgentFiles = Readonly<Partial<Record<AgentPaper, File | undefined>>>;
 export const NO_FILES: AgentFiles = {};
 export type ClaimCall = UseMutationResult<Claim, Error, () => Promise<NewClaim>>;
 
@@ -66,7 +66,7 @@ export function PersonStep({
   readonly delegated: boolean | undefined;
   readonly onDelegated: (delegated: boolean) => void;
   readonly files: AgentFiles;
-  readonly onFiles: (files: AgentFiles) => void;
+  readonly onFiles: Dispatch<SetStateAction<AgentFiles>>;
   readonly claim: ClaimCall;
   readonly onBack: () => void;
 }): React.ReactElement {
@@ -76,7 +76,7 @@ export function PersonStep({
     <AgentPaperField
       kind={kind}
       file={files[kind]}
-      onPick={(file) => onFiles({ ...files, [kind]: file })}
+      onPick={(file) => onFiles((now) => ({ ...now, [kind]: file }))}
     />
   );
   return (
@@ -149,14 +149,21 @@ export function Statement({
 }
 
 /** 내지 못한 이유. 하루 한도는 사람이 닿지 않는 수라, 닿았다면 우리 잘못일 수 있어 문의할 곳도 보여요. */
-export function NotSent({ of: error }: { readonly of: unknown }): React.ReactElement {
+export function NotSent({
+  of: error,
+  failed,
+}: {
+  readonly of: unknown;
+  /** 이유를 모를 때 할 말. 없으면 인증하지 못했다는 말이에요. */
+  readonly failed?: string;
+}): React.ReactElement {
   const t = useTranslations("business");
   const refusal = useRefusal();
   return (
     <div role="alert">
       <Stack gap="8">
         <Alert color="red" icon="warning">
-          {refusal(error, t("failed"))}
+          {refusal(error, failed ?? t("failed"))}
         </Alert>
         {/^too_many_/.test(String(refusalOf(error).code)) && <Inquiry />}
       </Stack>

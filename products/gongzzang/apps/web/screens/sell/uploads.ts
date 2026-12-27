@@ -6,7 +6,6 @@ import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { uploadPhoto } from "@/lib/listings/photos";
-import type { Photo } from "@/lib/listings/schema";
 import type { Writing } from "./writing";
 
 /** 이 창에 남기는 작은 그림의 긴 변. 새로 고쳐도 어떤 사진인지 알아봐요. */
@@ -20,6 +19,15 @@ const dataUrlOf = (blob: Blob): Promise<string> =>
     reader.readAsDataURL(blob);
   });
 
+/** 올릴 파일과 작은 그림. */
+type Opened = { readonly file: File; readonly src: string };
+
+/** 사진으로 열리지 않으면 던져요. */
+async function openPhoto(picked: File): Promise<Opened> {
+  const file = await withoutHeic(picked);
+  return { file, src: await dataUrlOf(await shrink(file, PREVIEW_PX)) };
+}
+
 export interface Uploads {
   /** 올라가는 중인 사진들, 고른 차례대로. */
   readonly waiting: readonly { readonly id: string; readonly src: string }[];
@@ -31,29 +39,39 @@ export interface Uploads {
 /** 고른 사진을 한 장씩 올려요. 다음 물음으로 가도 이어서 올라가요. */
 export function useUploads({ draft, change, uploading }: Writing): Uploads {
   const t = useTranslations("sell.photo");
+  const common = useTranslations("common");
   const [waiting, setWaiting] = useState<Uploads["waiting"]>([]);
-  const line = useRef(Promise.resolve());
-  const one = async (id: string, picked: File) => {
-    try {
-      const file = await withoutHeic(picked);
-      // 브라우저가 못 그리는 사진도 받을지는 서비스가 정해요.
-      const src = await shrink(file, PREVIEW_PX)
-        .then(dataUrlOf)
-        .catch(() => "");
+  /** 여는 줄은 올리는 줄을 기다리지 않아요: 열리지 않는 사진은 앞 사진이 올라가는 동안에 말해요. */
+  const opening = useRef<Promise<unknown>>(Promise.resolve());
+  const sending = useRef(Promise.resolve());
+  const say = (text: string) => toast(text, { done: false });
+  const done = (id: string) => {
+    setWaiting((now) => now.filter((photo) => photo.id !== id));
+    uploading((now) => now - 1);
+  };
+  const open = async (id: string, picked: File) => {
+    const opened = await openPhoto(picked).catch(() => undefined);
+    if (opened) {
+      const { src } = opened;
       setWaiting((now) => now.map((photo) => (photo.id === id ? { id, src } : photo)));
+    } else {
+      say(common("notPhoto", { name: picked.name }));
+      done(id);
+    }
+    return opened;
+  };
+  const send = async (id: string, name: string, { file, src }: Opened) => {
+    try {
       const key = await uploadPhoto(file);
-      const photo: Photo = { key, src };
       change((now) =>
         now.photos.some((other) => other.key === key)
           ? now
-          : { ...now, photos: [...now.photos, photo] },
+          : { ...now, photos: [...now.photos, { key, src }] },
       );
     } catch (error) {
-      const why = refusalDetail(error, t("failed"));
-      toast(t("failedOf", { name: picked.name, why }), { done: false });
+      say(t("failedOf", { name, why: refusalDetail(error, t("failed")) }));
     }
-    setWaiting((now) => now.filter((photo) => photo.id !== id));
-    uploading((now) => now - 1);
+    done(id);
   };
   return {
     waiting,
@@ -62,7 +80,14 @@ export function useUploads({ draft, change, uploading }: Writing): Uploads {
       const added = files.map((file) => ({ id: crypto.randomUUID(), file }));
       setWaiting((now) => [...now, ...added.map(({ id }) => ({ id, src: "" }))]);
       uploading(() => waiting.length + added.length);
-      for (const { id, file } of added) line.current = line.current.then(() => one(id, file));
+      for (const { id, file } of added) {
+        const opened = opening.current.then(() => open(id, file));
+        opening.current = opened;
+        sending.current = sending.current.then(async () => {
+          const photo = await opened;
+          if (photo) await send(id, file.name, photo);
+        });
+      }
     },
   };
 }
