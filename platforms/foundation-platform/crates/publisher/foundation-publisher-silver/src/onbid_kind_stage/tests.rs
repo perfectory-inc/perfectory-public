@@ -430,16 +430,21 @@ fn a_document_holds_only_the_registry_s_fields() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The renderer reads the registry's revision 6 (`SCHEMA`): a revision added to the subject must
-/// move it, or documents would miss its fields.
+/// The renderer reads the registry's current revision (`SCHEMA`): a revision added to the subject
+/// must move it, or documents would miss its fields.
 #[test]
 fn the_registry_revision_read_is_the_subject_s_current_one() -> anyhow::Result<()> {
     let subject =
         foundation_publisher_core::schema_registry::subject_of_lane("parcel-public-auction")?
             .ok_or_else(|| anyhow::anyhow!("the registry lists the lane's documents"))?;
+    let schema: Value = serde_json::from_str(SCHEMA)?;
+    let current = subject.current();
     assert_eq!(
-        (subject.current().major, subject.current().revision),
-        (1, 6)
+        schema["title"],
+        format!(
+            "{} major {} revision {}",
+            subject.subject, current.major, current.revision
+        )
     );
     Ok(())
 }
