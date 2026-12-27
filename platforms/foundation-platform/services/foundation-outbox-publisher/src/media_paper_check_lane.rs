@@ -37,7 +37,7 @@ use crate::intelligence_documents_load::{media_prefix, Lakehouse};
 
 /// The version of the reader's rules (`document_text/paper_check.py` with `person.py` and
 /// `household.py`): raised with them, it checks every paper of an open sale again.
-const CODE_VERSION: &str = "paper-check.v2";
+const CODE_VERSION: &str = "paper-check.v3";
 /// The lane's environment prefix (contract `collect.command_env_prefixes`).
 const PREFIX: &str = "FOUNDATION_PLATFORM_MEDIA_PAPER_CHECK";
 /// An address outlives the batch it is read in.
