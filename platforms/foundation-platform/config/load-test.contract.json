@@ -954,6 +954,10 @@
       "round": 3,
       "instances": 1,
       "flow": "gongzzang_member",
+      "size": {
+        "cpu": 1024,
+        "memory": 2048
+      },
       "budget_requests": 122,
       "executor": "constant-arrival-rate",
       "rate": 1,
