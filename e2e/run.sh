@@ -271,6 +271,10 @@ SQL
   [[ "$ways" == "$1 $1" ]]
 }
 kept_as "argon2id m=7168,t=5,p=1"
+# The floor on imported passwords goes back after the last import: one who signs in for the first time then still gets in.
+grep ARGON2_MINMEMORY "$RUN/hasher.env"; sed -i /ARGON2_MINMEMORY/d "$RUN/hasher.env"
+compose up --detach --wait zitadel
+{ docker inspect --format '{{json .Config.Env}}' "$(compose ps --quiet zitadel)" | grep ARGON2_MINMEMORY; } && exit 1
 
 echo "== the flow"
 wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
