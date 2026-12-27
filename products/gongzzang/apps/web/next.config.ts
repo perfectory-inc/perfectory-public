@@ -2,6 +2,7 @@ import path from "node:path";
 import optimizeLocales from "@react-aria/optimize-locales-plugin";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import { CHECK_HOST } from "./lib/check-host";
 import { ROUTES } from "./lib/routes";
 
 const withNextIntl = createNextIntlPlugin("./i18n.ts");
@@ -59,7 +60,14 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     const headers = process.env.NODE_ENV === "production" ? productionHeaders : baseHeaders;
-    return [{ source: "/(.*)", headers }];
+    return [
+      { source: "/(.*)", headers },
+      {
+        source: "/(.*)",
+        has: [{ type: "host", value: CHECK_HOST.replaceAll(".", "\\.") }],
+        headers: [{ key: "X-Robots-Tag", value: "noindex" }],
+      },
+    ];
   },
 };
 

@@ -51,6 +51,11 @@ function routed(pathname: string): string {
   }
 }
 
+/** Counting asks the database: the container's health check reads robots.txt, which stays up without it, and the page
+ *  that says "too many" is not refused in turn. */
+const uncounted = (pathname: string): boolean =>
+  pathname === "/robots.txt" || pathname === ROUTES.busy || pathname.startsWith("/fonts/");
+
 /** What `req` is counted against: whose requests, how many a minute, and the 429 it answers past them. */
 function rateOf(req: NextRequest): { key: string; limit: number; type: string } | undefined {
   const pathname = routed(req.nextUrl.pathname);
@@ -70,14 +75,14 @@ function rateOf(req: NextRequest): { key: string; limit: number; type: string } 
       type: "faults/too-many-requests",
     };
   }
+  if (uncounted(pathname)) return undefined;
   const page = publicPage(pathname);
-  return page
-    ? {
-        key: `${page}:${clientAddress(req.headers)}`,
-        limit: PER_MINUTE.page,
-        type: "map/too-many-public-marker-requests",
-      }
-    : undefined;
+  // Every page nobody browses, and every address that is none of ours, together.
+  return {
+    key: `${page ?? "page"}:${clientAddress(req.headers)}`,
+    limit: PER_MINUTE.page,
+    type: page ? "map/too-many-public-marker-requests" : "page/too-many-requests",
+  };
 }
 
 function isPublic(pathname: string): boolean {
