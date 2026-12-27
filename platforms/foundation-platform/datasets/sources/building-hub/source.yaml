@@ -408,3 +408,17 @@ datasets:
       releases:
         service: "08"
         pk: "0802"
+  building_energy_yearly_electricity:
+    name_ko: 건물 전기 사용량 연간 파일
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: "05"
+        pk: "0501"
+  building_energy_yearly_gas:
+    name_ko: 건물 가스 사용량 연간 파일
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: "05"
+        pk: "0502"
