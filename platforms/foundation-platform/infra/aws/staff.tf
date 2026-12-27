@@ -313,6 +313,7 @@ resource "aws_ecs_service" "staff" {
   }
   # A green apply means the new task runs.
   wait_for_steady_state = true
+  force_new_deployment  = true
   # A new session password or identity configuration reaches the task at its next start.
   triggers = {
     database_password = local.database.password_versions.identity_database

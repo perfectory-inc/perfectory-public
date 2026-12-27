@@ -25,6 +25,12 @@ class StaffPlaneOnAws(unittest.TestCase):
         for address in ("aws_ecs_task_definition.staff", "aws_ecs_service.staff", "aws_iam_role.staff", "aws_iam_role.staff_execution"):
             self.assertIn("local.staff_runs", references(body(address)), address)
 
+    def test_a_service_with_triggers_starts_again_when_one_changes(self) -> None:
+        # The provider drops a change of `triggers` alone unless force_new_deployment is set (triggersCustomizeDiff).
+        services = {address: value for address, value in blocks() if address.startswith("aws_ecs_service.") and "triggers" in value}
+        self.assertIn("aws_ecs_service.staff", services)
+        self.assertEqual([address for address, value in services.items() if value.get("force_new_deployment") is not True], [])
+
     def test_nothing_comes_in_and_it_goes_out_to_the_tunnel_s_edge_alone_besides_the_tasks_group(self) -> None:
         ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
                    and value.get("security_group_id") == "${aws_security_group.staff.id}"]
