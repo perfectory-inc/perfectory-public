@@ -70,8 +70,8 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
     "about" as const,
     "trades" as const,
     ...areas.map(([tab]) => tab),
-    !!(invited || industries) && ("industries" as const),
-  ].filter((tab) => typeof tab === "string");
+    "industries" as const,
+  ];
   return (
     <Panel
       title={complexKindLabel(tValues, of.kind) ?? t("title")}
@@ -132,7 +132,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
           <Plan of={area} />
         </PanelSection>
       ))}
-      <Industries read={industries} invited={invited} />
+      <Industries read={industries} invited={invited} code={of.official_complex_code} />
     </Panel>
   );
 }
@@ -172,16 +172,20 @@ function Facts({
   );
 }
 
+/** 정부가 그 단지를 보여 주는 화면. 로그인 없이 열려요. */
+const COMPLEX_AT_PUBLISHER = "https://www.industryland.or.kr/il/danji/det/";
+
 /** 고시에서 업종이 적힌 쪽과, 장부에 적힌 업종. 고시의 업종을 옮겨 적지는 않아요: 하나만 빠져도 안 되는 업종으로 읽혀요. */
 function Industries({
   read,
   invited,
+  code,
 }: {
   readonly read: Kinds["industries"];
   readonly invited: string | undefined;
+  readonly code: string;
 }) {
   const t = useTranslations("find.complex");
-  if (!invited && !read) return null;
   return (
     <PanelSection id="industries" title={t("tab.industries")}>
       <Stack gap="16" align="start">
@@ -190,18 +194,24 @@ function Industries({
             {invited}
           </Text>
         )}
-        {read && (
-          <Stack gap="4">
-            <Text as="h3" typography="body" strong>
-              {t("industriesInNotice")}
-            </Text>
-            <Text as="p" typography="body-small">
-              {t("industriesAtNotice")}
-            </Text>
-          </Stack>
+        <Stack gap="4">
+          <Text as="h3" typography="body" strong>
+            {t("industriesInNotice")}
+          </Text>
+          <Text as="p" typography="body-small">
+            {t(read ? "industriesAtNotice" : "industriesNotFound")}
+          </Text>
+        </Stack>
+        {read ? (
+          <>
+            <NewerNotice of={read.newer_unread_notice} holds="industries" />
+            <NoticePages of={read} holds="industries" />
+          </>
+        ) : (
+          <TextButton size="caption" href={COMPLEX_AT_PUBLISHER + code} newWindow>
+            {t("atPublisher")}
+          </TextButton>
         )}
-        {read && <NewerNotice of={read.newer_unread_notice} holds="industries" />}
-        {read && <NoticePages of={read} holds="industries" />}
         <Text as="p" typography="caption" color="tertiary">
           {t("askAgency")}
         </Text>
