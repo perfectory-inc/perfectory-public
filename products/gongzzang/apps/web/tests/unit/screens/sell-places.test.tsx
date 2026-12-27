@@ -102,6 +102,25 @@ describe("주소", () => {
     expect(next).toBe(0);
   });
 
+  it("옛 지번을 적으면 지금 번호로 고르고, 끝난 땅은 고르지 못해요", async () => {
+    const was = `${PNU.slice(0, 11)}00770000`;
+    const hit = { place_id: "p1", label: "가상동 1", matched: "exact" };
+    let found: object = { lots: [{ ...hit, pnu: PNU, was }] };
+    answerPlatform((call) =>
+      call.includes("/v1/search") ? Response.json({ groups: [], ...found }) : landAnswer(call),
+    );
+    show(<Question from={{}} />);
+    const type = async (name: string, value: string) =>
+      fireEvent.change(await screen.findByRole("textbox", { name }), { target: { value } });
+    await type(T.address.find, "가상동 77");
+    fireEvent.click(await screen.findByRole("button", { name: /가상동 1.*옛 지번 77/ }));
+    await waitFor(() => expect(answers.places.map(({ pnu }) => pnu)).toEqual([PNU]));
+    found = { lots: [], ended_lots: [{ ...hit, pnu: was, label: "가상동 77" }] };
+    await type(T.address.more, "가상동 77번지");
+    expect(await screen.findByText(T.address.gone)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /가상동 77/ })).toBeNull();
+  });
+
   it("지도에서 누른 땅도 고르고, 다른 물음에서는 받지 않아요", async () => {
     await ask("address", factory);
     await screen.findByText(ADDRESS);

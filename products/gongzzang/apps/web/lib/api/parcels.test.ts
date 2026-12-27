@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { jibunOf, mainZoning, parseParcelDocument } from "@/lib/api/parcels";
+import { mainZoning, parseParcelDocument } from "@/lib/api/parcels";
+import { jibunOf } from "@/lib/identity/jibun";
 
 // Repository-reserved synthetic PNUs (99999 range, public-repository-safety).
 const PNU = "9999900000100000000";
