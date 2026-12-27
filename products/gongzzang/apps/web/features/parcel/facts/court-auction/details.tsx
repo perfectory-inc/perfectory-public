@@ -2,7 +2,6 @@
 import { formatPrice } from "@perfectory/korean";
 import { Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import { onbidMediaSrc } from "@/lib/media/parcel-media";
 import { Dated, Group, Quiet, Records, UNSAID } from "../../fact";
 import { dayLabel, day as dayOf } from "../../provider-values";
 import { type SaleDetails, SourceTable, Written } from "../../sale-parts";
@@ -26,7 +25,6 @@ export function useCourtDetails({ rounds, day, failed }: CourtSale): SaleDetails
   const [round] = rounds;
   const detail = round.detail;
   const spec = detail?.spec;
-  const report = detail?.appraisal?.report;
   const here = [
     ...new Set(rounds.flatMap((one) => one.print_address_raw ?? one.building_name ?? [])),
   ];
@@ -44,7 +42,9 @@ export function useCourtDetails({ rounds, day, failed }: CourtSale): SaleDetails
     rights: rights(t, detail),
     items: <Items t={t} here={here} round={round} detail={detail} />,
     record: record(t, detail),
-    papers: report ? [{ name: t("detail.appraisalReport"), href: onbidMediaSrc(report) }] : [],
+    papers: detail?.appraisal?.report
+      ? [{ name: t("detail.appraisalReport"), appraisal: true }]
+      : [],
   };
 }
 

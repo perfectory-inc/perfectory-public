@@ -179,7 +179,7 @@ function Sheet({
       {details.papers.length > 0 && (
         <PanelSection title={t("papers")}>
           <Stack gap="12" align="start">
-            {details.papers.map(({ name, href, note }) =>
+            {details.papers.map(({ name, href, note, appraisal }) =>
               href ? (
                 <TextButton key={href} size="body-small" href={href} newWindow>
                   {name}
@@ -188,7 +188,7 @@ function Sheet({
                 <Stack key={name} gap="4">
                   <Text typography="body-small">{name}</Text>
                   <Text typography="caption" color="tertiary">
-                    {note}
+                    {appraisal ? t("appraisalSoon") : note}
                   </Text>
                 </Stack>
               ),

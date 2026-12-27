@@ -311,8 +311,10 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
   const appraisals = item?.detail?.apsl_evl_clg_list ?? [];
   const area = (m2: number | null | undefined) => (m2 ? formatAreaM2(m2) : UNSAID);
   const number = announcement?.pbanc_mng_no ?? round.onbid_pbanc_no;
-  const appraisalBy = (firm: string | null | undefined) =>
-    [t("appraisalDocument"), firm].filter(Boolean).join(" · ");
+  const appraisalBy = (firm: string | null | undefined): SaleDetails["papers"][number] => ({
+    name: [t("appraisalDocument"), firm].filter(Boolean).join(" · "),
+    appraisal: true,
+  });
   // A paper without its file is one we do not open: its name, and the announcement that has it.
   const paperOf = (
     name: string,
@@ -354,14 +356,15 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
     record: record(t, item, announcement),
     papers: [
       // The provider titles an appraisal with its firm.
-      ...documents.map((paper) => paperOf(appraisalBy(paper.title), paper)),
+      ...documents.map(({ title }) => appraisalBy(title)),
       ...appraisals
         // Many appraisals come as an amount and a firm alone: Onbid has no file of them either.
         .filter(({ media_format }) => media_format)
-        .map((paper) => paperOf(appraisalBy(paper.apsl_evl_org_nm), paper)),
-      ...attached.map(({ word, paper }, order) => {
+        .map(({ apsl_evl_org_nm }) => appraisalBy(apsl_evl_org_nm)),
+      ...attached.map(({ word, paper }, order): SaleDetails["papers"][number] => {
         const nth = attached.slice(0, order + 1).filter((one) => one.word === word).length;
-        return paperOf(`${word} ${nth}`, paper);
+        const name = `${word} ${nth}`;
+        return paper.paper_kind === "appraisal" ? { name, appraisal: true } : paperOf(name, paper);
       }),
     ].filter(
       (paper, order, all) =>
