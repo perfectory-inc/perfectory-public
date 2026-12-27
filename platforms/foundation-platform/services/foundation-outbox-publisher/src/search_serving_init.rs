@@ -60,7 +60,7 @@ async fn take_file<T: DeserializeOwned + Serialize + Send + Sync>(
     Ok(Some(record.about))
 }
 
-/// Leaves the nation's deals of each kind and year in `dir` with their record, and says how many they are; none when
+/// Leaves the nation's deals of each kind in `dir` with their record, and says how many they are; none when
 /// their lane has written none yet.
 async fn take_deals(dir: &Path) -> anyhow::Result<Option<usize>> {
     let store = serving_store::<YearAbout>(&[], DEAL_YEARS).await?;

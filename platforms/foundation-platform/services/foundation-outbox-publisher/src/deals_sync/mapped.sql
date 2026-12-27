@@ -1,4 +1,4 @@
--- The deals of the years written whose lot number the source gives whole, each at its parcel's marker point.
+-- The deals of the files written whose lot number the source gives whole, each at its parcel's marker point.
 --
 -- Inputs: @deals@ (part, kind, pnu, the deal's fields), placed_codes, and the current rows of the parcels' marker points
 -- (@located@), read for the parcels mapped_held names.
