@@ -41,8 +41,8 @@
     "grafana/k6:2.4.0": "sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276",
     "getmeili/meilisearch:v1.60.1": "sha256:886ac790377daf1aa13a837c59591bd763c3d4917c22e098fa86d684dfdba9e3",
     "eclipse-temurin:17-jre": "sha256:7b3f930567d8ba7b2abb76dda6a57a4ee8d626e561358e59913dd10a86284acf",
-    "fsfe/reuse:6.2.0": "sha256:85462a75c0f8efda09ddd190b92816b70e7662577c8427429e11e1b9f25a992e",
-    "ghcr.io/google/osv-scanner-action:v2.7.1": "sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243",
+    "fsfe/reuse:6.3.0": "sha256:2748d04c2adeb747c9a44831bc99a9cbfd7bf7ff6fc371a4b63204944e3e47b6",
+    "ghcr.io/google/osv-scanner-action:v2.8.1": "sha256:126ac5c936e5bb0180f012faec3e6916e57fcf505dc333c6b5024fa9f7c19de9",
     "ghcr.io/navikt/mock-oauth2-server:7.0.2": "sha256:95966a61e512c003daa3c884623665c2bbf04f46f85ce97d7ee659384d804202",
     "ghcr.io/openfga/openfga:v1.23.1": "sha256:f13741663ffebe9ad606fe9f6ed8b38120f55555cf91cdc6e7f322f642517f54",
     "ghcr.io/opentofu/opentofu:1.13.13": "sha256:d81dd6c4c57a513130c322e491ee88aa0524ff210e84a0b2f117f36f789bcf5a",
@@ -50,7 +50,7 @@
     "ghcr.io/zitadel/zitadel:v4.23.2": "sha256:4faf6b9c782592d2292f608baa730b9f93d24bba0104d0eb77475e7f6be95323",
     "ghcr.io/zitadel/zitadel-login:v4.23.2": "sha256:a1fb209813750e6ca03b04d204c90c854d9b41ad3faa9951895ad9dc493873bf",
     "motoserver/moto:5.2.7": "sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219",
-    "moby/buildkit:v0.33.0": "sha256:6c2fa84a6b61ccd72899dde4239f8d5717f05f9a8ca6f3cad185fb1a95a94de3",
+    "moby/buildkit:v0.35.2": "sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c",
     "node:24.24.0-bookworm": "sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f",
     "node:24.24.0-bookworm-slim": "sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202",
     "postgis/postgis:17-3.5-alpine": "sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f",
@@ -63,8 +63,8 @@
     "python:3.14.11-slim-trixie": "sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0",
     "rust:1.99.1-bookworm": "sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e",
     "ubuntu:24.04": "sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09",
-    "mcr.microsoft.com/playwright:v1.63.0-noble": "sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27",
-    "images.hindsight.ai/hindsight:1.3.3": "sha256:02d0e7a6abf72f3cc20e86bc2baf2086492064fafeec3c8bbf438313c7cbabfd",
+    "mcr.microsoft.com/playwright:v1.66.1-noble": "sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199",
+    "images.hindsight.ai/hindsight:1.4.1": "sha256:d0d945aebef83315ed7e6347a2472849b28fb0107987dc80eef6d35dc74d3c8a",
     "pgvector/pgvector:pg18": "sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d"
   }
 }

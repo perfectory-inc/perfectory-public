@@ -14,7 +14,7 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 BUILD_CONTRACT = REPOSITORY_ROOT / "tools/release-build.contract.json"
-BUILDKIT_IMAGE = "moby/buildkit:v0.33.0@sha256:6c2fa84a6b61ccd72899dde4239f8d5717f05f9a8ca6f3cad185fb1a95a94de3"
+BUILDKIT_IMAGE = "moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
 # (name, Dockerfile, context) of the release's own images, relative to the platform tree.
 RELEASE_IMAGES = (
     ("publisher", "services/foundation-outbox-publisher/Dockerfile.lakehouse-control", "."),
