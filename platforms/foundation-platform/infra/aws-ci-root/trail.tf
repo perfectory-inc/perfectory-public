@@ -1,7 +1,8 @@
 # The account's CloudTrail trail (owner 2026-12-15, W136; contract trail): every management event, in every Region,
 # into a bucket of its own, its log files validated (CloudTrail signs an hourly digest of them), so a change made in the
 # account is on record beyond the 90 days of event history. The first copy of management events is free; the bucket is
-# the cost, and its lifecycle rule bounds it. No data events: those are paid per event.
+# the cost, and its lifecycle rule bounds it. Data events are paid per event (0.10 USD per 100,000), so only the buckets
+# that hold what members gave us have them: each read, write and delete of an object of recorded_buckets, and who made it.
 #
 # In this layer, not in a stack CI applies: the bucket needs a policy that lets CloudTrail write, which no CI role may
 # set (the ceiling's NoSharingUserKeyOrTrust, the workload boundary's NoSharing), and a record that a CI role could stop
@@ -12,6 +13,12 @@ locals {
   trail        = local.contract.trail
   trail_arn    = "arn:aws:cloudtrail:${local.region}:${local.account}:trail/${local.trail.name}"
   trail_bucket = "arn:aws:s3:::${local.trail.bucket}"
+  recorded_buckets = [
+    local.contract.customer_photos.copy_bucket,
+    local.contract.member_api.contact_keys.bucket,
+    local.contract.member_api.inquiry.bucket,
+    local.contract.member_api.papers.bucket,
+  ]
 }
 
 resource "aws_s3_bucket" "trail" {
@@ -138,6 +145,10 @@ resource "aws_cloudtrail" "management" {
   event_selector {
     read_write_type           = "All"
     include_management_events = true
+    data_resource {
+      type   = "AWS::S3::Object"
+      values = [for bucket in local.recorded_buckets : "arn:aws:s3:::${bucket}/"]
+    }
   }
   depends_on = [aws_s3_bucket_policy.trail]
 }
