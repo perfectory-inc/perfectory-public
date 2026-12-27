@@ -161,7 +161,16 @@ impl Decider {
                 Kind::Brokerage => self.office(&claim).await,
             };
             match one {
-                Ok(true) => decided += 1,
+                Ok(true) => {
+                    decided += 1;
+                    // `placed` tells how many claims to a business the lane is waited for.
+                    tracing::info!(
+                        claim_id = %claim.claim_id,
+                        kind = ?claim.kind,
+                        placed = claim.placed,
+                        "a claim was decided"
+                    );
+                }
                 // Something moved while the tax office was asked: the next pass sees it.
                 Ok(false) => {}
                 Err(error) => tracing::warn!(

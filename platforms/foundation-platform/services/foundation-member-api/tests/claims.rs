@@ -208,10 +208,10 @@ async fn a_claims_certificate_stands_for_what_the_tax_office_does_not_confirm() 
         assert_eq!(rig.decide().await?, 1);
         assert_eq!(newest().await?["next_step"], "claim_brokerage");
 
-        // One not read yet is waited for; read to say nothing, it waits for staff, or for a clearer photo.
+        // One not read yet is waited for; read to say nothing, it waits for staff, or for a clearer photo, before the lane
+        // looks for its address.
         let blurred = rows::asked(&rig.admin, member_id, "business_certificate", 0).await?;
         let (_, unread) = claim("9999900005", json!(blurred)).await?;
-        placed(&rig.admin, &unread, Some("a-place")).await?;
         assert_eq!(rig.decide().await?, 0);
         sqlx::query(
             "UPDATE member.document_reading SET started_at = now(), finished_at = now(), pages = 1, \
