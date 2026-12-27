@@ -149,7 +149,8 @@ pub struct Login {
     state: String,
     /// Its password's algorithm and iterations.
     password: Option<String>,
-    social: bool,
+    /// The services it is linked to.
+    social: Option<String>,
     /// When it was made (Unix milliseconds).
     created: Option<i64>,
 }
@@ -161,7 +162,7 @@ struct Stray<'a> {
     user: &'a str,
     state: &'a str,
     password: Option<&'a str>,
-    social: bool,
+    social: Option<&'a str>,
     /// Whether an active member has its e-mail: their second login.
     email_of_member: bool,
     /// Whether it was made after the last change the members' copy holds: that copy is the older one.
@@ -182,7 +183,8 @@ const LOGIN_USERS: &str = "SELECT e.id::text, lower(nullif(btrim(e.email), '')) 
           ELSE 'open' END AS state, \
      (SELECT concat_ws('/', c.credential_data::jsonb ->> 'algorithm', c.credential_data::jsonb ->> 'hashIterations') \
       FROM credential c WHERE c.user_id = e.id AND c.type = 'password' LIMIT 1) AS password, \
-     EXISTS (SELECT FROM federated_identity f WHERE f.user_id = e.id) AS social, e.created_timestamp AS created \
+     (SELECT string_agg(f.identity_provider, '+' ORDER BY f.identity_provider) FROM federated_identity f \
+      WHERE f.user_id = e.id) AS social, e.created_timestamp AS created \
      FROM user_entity e JOIN realm r ON r.id = e.realm_id WHERE r.name = 'gongzzang-platform' ORDER BY 1";
 
 /// How many active members' logins are found (by the member's own id, with the same e-mail or another, or closed; or by
@@ -210,7 +212,7 @@ pub fn matched(users: &[Member], logins: &[Login]) -> Value {
         ("email_alone", 0),
         ("none", 0),
     ]);
-    let mut ways: BTreeMap<(bool, Option<&str>, bool), (u32, u32)> = BTreeMap::new();
+    let mut ways: BTreeMap<(bool, Option<&str>, Option<&str>), (u32, u32)> = BTreeMap::new();
     for member in &members {
         let login = by_id.get(member.id.as_str());
         let email = member.email.as_deref();
@@ -224,8 +226,8 @@ pub fn matched(users: &[Member], logins: &[Login]) -> Value {
         *counts.entry(how).or_default() += 1;
         let (password, social) = login
             .filter(|login| login.state != "disabled")
-            .map_or((None, false), |login| {
-                (login.password.as_deref(), login.social)
+            .map_or((None, None), |login| {
+                (login.password.as_deref(), login.social.as_deref())
             });
         let held = ways.entry((member.ci, password, social)).or_default();
         held.0 += 1;
@@ -264,7 +266,7 @@ fn strays(users: &[Member], logins: &[Login]) -> Vec<Value> {
             user,
             state: &login.state,
             password: login.password.as_deref(),
-            social: login.social,
+            social: login.social.as_deref(),
             email_of_member: login
                 .email
                 .as_deref()
@@ -491,7 +493,7 @@ mod tests {
         };
         let login = |id: &str, email: &str, state: &str, password: Option<&str>, created: i64| {
             json!({ "id": id, "email": email, "state": state, "password": password,
-                    "social": password.is_none(), "created": created })
+                    "social": password.is_none().then_some("kakao"), "created": created })
         };
         let users: Vec<Member> = people(json!([
             user("1", Some("one@example.com"), "active", true, false),
@@ -509,21 +511,24 @@ mod tests {
             login("8", "eight@example.com", "unconfirmed", None, 11),
             login("9", "three@example.com", "open", None, 1),
         ]))?;
-        let way =
-            |ci: bool, password: Option<&str>, social: bool, members: u32, publishers: u32| {
-                json!({ "ci": ci, "password": password, "social": social, "members": members,
+        let way = |ci: bool,
+                   password: Option<&str>,
+                   social: Option<&str>,
+                   members: u32,
+                   publishers: u32| {
+            json!({ "ci": ci, "password": password, "social": social, "members": members,
                     "publishers": publishers })
-            };
+        };
         let stray = |user: &str, state: &str, email_of_member: bool, after_copy: bool| {
-            json!({ "user": user, "state": state, "password": null, "social": true,
+            json!({ "user": user, "state": state, "password": null, "social": "kakao",
                     "email_of_member": email_of_member, "after_copy": after_copy, "logins": 1 })
         };
         assert_eq!(
             matched(&users, &logins),
             json!({ "members": 5, "logins": 6,
                     "found_by": { "id_and_email": 1, "id_alone": 1, "id_disabled": 1, "email_alone": 1, "none": 1 },
-                    "ways_in": [way(false, None, false, 3, 1), way(false, None, true, 1, 1),
-                                way(true, Some("argon2/5"), false, 1, 0)],
+                    "ways_in": [way(false, None, None, 3, 1), way(false, None, Some("kakao"), 1, 1),
+                                way(true, Some("argon2/5"), None, 1, 0)],
                     "without_member": [stray("left", "open", false, false), stray("none", "open", true, false),
                                        stray("none", "unconfirmed", false, true)] })
         );
@@ -550,7 +555,7 @@ mod tests {
                 INSERT INTO user_required_action VALUES ('4', 'UPDATE_PASSWORD'), ('4', 'VERIFY_EMAIL');
                 INSERT INTO federated_identity VALUES ('2', 'kakao');
                 INSERT INTO credential SELECT id, 'password',
-                    '{"hashIterations":27500,"algorithm":"pbkdf2-sha256","additionalParameters":{}}',
+                    '{"hashIterations":5,"algorithm":"argon2","additionalParameters":{}}',
                     '{"value":"synthetic-hash","salt":"synthetic-salt"}' FROM user_entity WHERE id IN ('1', '3');"#,
             )
             .execute(&pool)
@@ -559,7 +564,7 @@ mod tests {
             let counts = Value::Object(count(&mut conn, "public", &LOGIN_PROFILE).await?);
             assert_eq!(
                 counts["passwords"],
-                json!([{ "algorithm": "pbkdf2-sha256", "iterations": "27500", "parameters": {},
+                json!([{ "algorithm": "argon2", "iterations": "5", "parameters": {},
                          "hash_characters": 14, "passwords": 1 }])
             );
             assert_eq!(
@@ -572,14 +577,14 @@ mod tests {
             assert!(!counts.to_string().contains("synthetic"), "no hash leaves the database");
             let found = rows(&mut conn, "public", LOGIN_USERS).await?;
             let logins: Vec<Login> = people(found)?;
-            let held: Vec<(&str, Option<&str>, bool)> = logins
+            let held: Vec<(&str, Option<&str>, Option<&str>)> = logins
                 .iter()
-                .map(|login| (login.state.as_str(), login.password.as_deref(), login.social))
+                .map(|login| (login.state.as_str(), login.password.as_deref(), login.social.as_deref()))
                 .collect();
             assert_eq!(
                 held,
-                [("open", Some("pbkdf2-sha256/27500"), false), ("unconfirmed", None, true),
-                 ("action_pending", None, false), ("disabled", None, false)],
+                [("open", Some("argon2/5"), None), ("unconfirmed", None, Some("kakao")),
+                 ("action_pending", None, None), ("disabled", None, None)],
                 "the staff's realm is not read"
             );
             Ok(())

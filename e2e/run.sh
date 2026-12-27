@@ -79,7 +79,7 @@ tax_office_says 01
 printf '\240' >"$RUN/tax/no-words" # an empty CBOR map: what Textract reads (Caddyfile)
 
 # Which stored passwords the login server opens, and what it makes of one, as it runs on AWS.
-sed -n 's/^ *{ name = "\(ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_[A-Z_]*\)", value = "\([^"]*\)" },$/\1=\2/p' "$aws/identity.tf" >"$RUN/hasher.env"
+sed -n 's/^ *{ name = "\(ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_[A-Z0-9_]*\)", value = "\([^"]*\)" },$/\1=\2/p' "$aws/identity.tf" >"$RUN/hasher.env"
 
 echo "== databases"
 # Every login's password, under the names the bootstraps read.
@@ -231,13 +231,14 @@ for database in old_service old_logins; do sql "$DB_ADMIN" postgres <<<"CREATE D
     elif . == "version" then " integer" else " text" end)] | join(", ")));"' "$platform/config/gongzzang-member-import.contract.json"
   cat "$here/old-member.sql"
 } | sql "$DB_ADMIN" old_service --set login="$OLD_LOGIN" --set unconfirmed="$OLD_UNCONFIRMED"
-OLD_PASSWORD="$OLD_PASSWORD" python3 - <<'PY' | sql "$DB_ADMIN" old_logins --set login="$OLD_LOGIN" --set unconfirmed="$OLD_UNCONFIRMED"
-import base64, hashlib, json, os
-salt = os.urandom(16)
-value = hashlib.pbkdf2_hmac("sha512", os.environ["OLD_PASSWORD"].encode(), salt, 210_000)
-encoded = {name: base64.b64encode(each).decode() for name, each in (("value", value), ("salt", salt))}
-cost = {"hashIterations": 210_000, "algorithm": "pbkdf2-sha512", "additionalParameters": {}}
-print(f"""CREATE TABLE realm (id varchar(36), name varchar(255));
+compose exec -T --env OLD_PASSWORD gongzzang-web node - <<'JS' | sql "$DB_ADMIN" old_logins --set login="$OLD_LOGIN" --set unconfirmed="$OLD_UNCONFIRMED"
+const { argon2Sync, randomBytes } = require("node:crypto");
+const nonce = randomBytes(16);
+const argon2id = { message: process.env.OLD_PASSWORD, nonce, parallelism: 1, tagLength: 32, memory: 7168, passes: 5 };
+const cost = { hashIterations: 5, algorithm: "argon2", additionalParameters:
+  { hashLength: ["32"], memory: ["7168"], type: ["id"], version: ["1.3"], parallelism: ["1"] } };
+const secret = { value: argon2Sync("argon2id", argon2id).toString("base64"), salt: nonce.toString("base64"), additionalParameters: {} };
+console.log(`CREATE TABLE realm (id varchar(36), name varchar(255));
 CREATE TABLE user_entity (id varchar(36), realm_id varchar(255), username varchar(255), email varchar(255),
                           email_verified boolean, enabled boolean);
 CREATE TABLE credential (user_id varchar(36), type varchar(255), credential_data text, secret_data text);
@@ -245,9 +246,9 @@ CREATE TABLE federated_identity (user_id varchar(36), identity_provider varchar(
 INSERT INTO realm VALUES ('members', 'gongzzang-platform');
 INSERT INTO user_entity VALUES ('00000000-0000-4000-8000-000000000001', 'members', :'login', :'login', true, true),
     ('00000000-0000-4000-8000-000000000002', 'members', :'unconfirmed', :'unconfirmed', false, true);
-INSERT INTO credential SELECT id, 'password', '{json.dumps(cost)}',
-                              '{json.dumps({**encoded, "additionalParameters": {}})}' FROM user_entity;""")
-PY
+INSERT INTO credential SELECT id, 'password', '${JSON.stringify(cost)}',
+                              '${JSON.stringify(secret)}' FROM user_entity;`);
+JS
 once member-import | jq -e 'if .imported == 2 and .passwords == 2 then . else error end'
 # What the login server holds of the two members, by the numbers the member store gave them: how each one's password is
 # kept now (its way alone is read, never the rest), and that nothing it was ever told names a person.
@@ -257,7 +258,8 @@ kept_as() {
   local ways named
   ways="$(old_members -d zitadel --set numbers="$OLD_NUMBERS" <<'SQL'
 SELECT string_agg(way, ' ') FROM (
-  SELECT DISTINCT ON (aggregate_id) split_part(payload ->> 'encodedHash', '$', 2) AS way FROM eventstore.events2
+  SELECT DISTINCT ON (aggregate_id) concat_ws(' ', split_part(payload ->> 'encodedHash', '$', 2), split_part(payload ->> 'encodedHash', '$', 4)) AS way
+  FROM eventstore.events2
   WHERE aggregate_type = 'user' AND payload ->> 'encodedHash' <> '' AND aggregate_id = ANY (string_to_array(:'numbers', ','))
   ORDER BY aggregate_id, sequence DESC) newest;
 SQL
@@ -268,7 +270,7 @@ SQL
   echo "the old members' passwords are kept as: $ways"
   [[ "$ways" == "$1 $1" ]]
 }
-kept_as pbkdf2-sha512
+kept_as "argon2id m=7168,t=5,p=1"
 
 echo "== the flow"
 wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
@@ -337,7 +339,7 @@ once "${passed[@]}" identity-config
 kept="$(rights)"
 [[ "$kept" == "$given" ]]
 
-kept_as argon2id  # each member signed in with the old password, which the login server then keeps its own way
+kept_as "argon2id m=19456,t=2,p=1"  # each member signed in with the old password, which the login server then keeps its own way
 
 echo "== the daily standing run"
 # The secrets the contract lets the run's role read (infra/aws/member-standing.tf), and no other: a run that asks for
