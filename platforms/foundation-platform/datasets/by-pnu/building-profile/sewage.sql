@@ -1,16 +1,17 @@
 -- 공장·창고·상가의 오수 처리 시설. 하수도에 이어진 집까지 담으면 문서만 커진다.
 WITH facilities AS (
-  SELECT
+  -- mgmt_key 는 줄 전체의 해시다. 줄에 시설 번호가 없어 똑같은 줄은 한 시설로 본다.
+  SELECT DISTINCT
     coalesce(official_pnu, trim(titles.pnu, ' ')) AS pnu,
     mgm_bldrgst_pk AS register_pk,
+    mgmt_key,
     nullif(trim(mode_cd_nm, ' '), '') AS method_name,
     -- 단위가 루베인 줄은 용량이 인용 칸에 적혀 있다.
     CASE WHEN coalesce(trim(unit_gb_cd_nm, ' '), '') <> '루베' THEN try_cast(capa_psper AS DOUBLE) END AS stated_persons,
     coalesce(
       nullif(try_cast(capa_lube AS DOUBLE), 0),
       CASE WHEN trim(unit_gb_cd_nm, ' ') = '루베' THEN try_cast(capa_psper AS DOUBLE) END
-    ) AS stated_m3,
-    source_line_number
+    ) AS stated_m3
   FROM register_sewage JOIN titles USING (mgm_bldrgst_pk)
   LEFT JOIN relabelled ON relabelled.pnu = trim(titles.pnu, ' ')
   WHERE trim(titles.pnu, ' ') <> ''
