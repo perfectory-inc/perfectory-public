@@ -531,7 +531,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(to_date[1]["TimePeriod"], {"Start": "2026-12-01", "End": "2026-12-16"})
         self.assertNotIn("GroupBy", to_date[1])
         self.assertEqual(forecast, ("get_cost_forecast", {"TimePeriod": {"Start": "2026-12-16", "End": "2027-01-01"},
-                                                          "Metric": "UNBLENDED_COST", "Granularity": "MONTHLY"}))
+                                                          "Metric": "UNBLENDED_COST", "Granularity": "DAILY"}))
 
     def test_cost_on_the_first_has_nothing_to_date(self):
         ce = Ce()
