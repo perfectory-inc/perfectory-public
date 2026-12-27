@@ -201,25 +201,60 @@ describe("what a complex's notices state", () => {
     }
   });
 
-  it("names a newer notice it could not read before the older one whose page it opens", () => {
+  it.each([
+    ["industries", "업종", "토지이용계획", /업종이 바뀌었는지.*업종이 적힌 쪽/],
+    ["land_use", "토지이용계획", "업종", /면적이 바뀌었는지.*123,456㎡.*토지이용계획이 적힌 쪽/],
+  ] as const)(
+    "names a newer notice of %s it could not read before what the older one states",
+    (kind, name, other, order) => {
+      const { kinds, ...read } = facts();
+      const newer_unread_notice = {
+        notice_title: "합성 산업단지계획 새 고시",
+        notice_number: "합성시 고시 제2099-9호",
+        notice_date: "2099-09-01",
+        url: "https://notices.example.test/99009",
+        because: "unread",
+      };
+      const stated = { ...kinds, [kind]: { ...kinds[kind], newer_unread_notice } };
+      show(complexInfo({ document_facts: { ...read, kinds: stated } }));
+      const said = part(name);
+      expect(said.textContent).toMatch(order);
+      expect(said.textContent).toMatch(
+        /더 새 고시가 있어요.*합성 산업단지계획 새 고시.*제2099-9호 · 2099\.09\.01.*제2099-1호 · 2099\.01\.01/,
+      );
+      expect(within(said).getByRole("link", { name: /새 고시 보기/ })).toHaveAttribute(
+        "href",
+        newer_unread_notice.url,
+      );
+      expect(part(other).textContent).not.toContain("더 새 고시");
+    },
+  );
+
+  it("opens nothing for a newer notice whose page at its publisher is not known", () => {
     const { kinds, ...read } = facts();
-    const newer = {
+    const newer_unread_notice = {
       notice_title: "합성 산업단지계획 새 고시",
-      notice_number: "합성시 고시 제2099-9호",
-      notice_date: "2099-09-01",
-      url: "https://notices.example.test/99009",
+      url: null,
+      because: "unread",
     };
-    const industries = { ...kinds.industries, newer_unread_notice: newer };
-    show(complexInfo({ document_facts: { ...read, kinds: { ...kinds, industries } } }));
-    const said = part("업종");
-    expect(said.textContent).toMatch(
-      /더 새 고시가 있어요.*합성 산업단지계획 새 고시.*제2099-9호 · 2099\.09\.01.*제2099-1호 · 2099\.01\.01.*업종이 적힌 쪽/,
-    );
-    expect(within(said).getByRole("link", { name: /새 고시 보기/ })).toHaveAttribute(
-      "href",
-      newer.url,
-    );
-    expect(part("토지이용계획").textContent).not.toContain("더 새 고시");
+    const land_use = { ...kinds.land_use, newer_unread_notice };
+    show(complexInfo({ document_facts: { ...read, kinds: { land_use } } }));
+    const said = within(part("토지이용계획"));
+    expect(said.getByText("합성 산업단지계획 새 고시")).toBeVisible();
+    expect(said.queryByRole("link", { name: /새 고시 보기/ })).toBeNull();
+  });
+
+  it.each([
+    ["other_area", /새 고시에 적힌 면적이 이 단지의 면적과 달라서/],
+    ["some_future_reason", /^아래에는 그 전 고시를 보여 드려요/],
+  ])("does not say a newer notice was unread when the reason is %s", (because, why) => {
+    const { kinds, ...read } = facts();
+    const land_use = { ...kinds.land_use, newer_unread_notice: { ...notice, because } };
+    show(complexInfo({ document_facts: { ...read, kinds: { land_use } } }));
+    const said = within(part("토지이용계획"));
+    expect(said.getByText("더 새 고시가 있어요")).toBeVisible();
+    expect(said.getByText(why)).toBeVisible();
+    expect(said.queryByText(/읽지 못해서/)).toBeNull();
   });
 
   it("says the date of a notice is not known rather than leave it out", () => {

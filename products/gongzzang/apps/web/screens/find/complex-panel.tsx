@@ -193,7 +193,7 @@ function Industries({
             {t("industriesInNotice")}
           </Text>
         )}
-        {read?.newer_unread_notice && <NewerNotice of={read.newer_unread_notice} />}
+        {read && <NewerNotice of={read.newer_unread_notice} holds="industries" />}
         {read && <NoticePages of={read} holds="industries" />}
         <Text as="p" typography="caption" color="tertiary">
           {t("askAgency")}
@@ -267,13 +267,22 @@ function NoticeName({ of }: { readonly of: PlanFacts["notice"] }) {
   );
 }
 
-/** 우리가 읽지 못한 더 새 고시. 아래에 여는 옛 고시를 지금 것으로 알면 안 돼요. */
-function NewerNotice({ of }: { readonly of: PlanFacts["notice"] }) {
+/** 아래에 보이는 것보다 새로 나왔지만 옮겨 적지 못한 고시. 옛 고시를 지금 것으로 알면 안 돼요. */
+function NewerNotice({
+  of,
+  holds,
+}: {
+  readonly of: PlanFacts["newer_unread_notice"];
+  readonly holds: "industries" | "plan";
+}) {
   const t = useTranslations("find.complex.notice");
+  if (!of) return null;
+  const why =
+    of.because === "unread" ? holds : of.because === "other_area" ? "otherArea" : "unsaid";
   return (
     <Stack gap="8" align="start">
       <Alert color="yellow" title={t("newer")}>
-        {t("newerUnread")}
+        {t(`newerWhy.${why}`)}
       </Alert>
       <NoticeName of={of} />
       {of.url && (
@@ -329,6 +338,7 @@ function Plan({ of }: { readonly of: PlanFacts }) {
   const t = useTranslations("find.complex.notice");
   return (
     <Stack gap="16" align="start">
+      <NewerNotice of={of.newer_unread_notice} holds="plan" />
       <Ahead of={of} />
       {of.rows.length > 0 ? (
         <Table
