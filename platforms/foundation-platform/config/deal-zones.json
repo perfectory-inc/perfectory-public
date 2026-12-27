@@ -1,0 +1,12 @@
+{
+  "$comment": "The groups of zoning a deal's price is told by, in the order an answer shows them: a deal is of the first group its land_use has a word of (계획관리 before the other 관리), and of other when it has none. The deals' lane writes a group beside each deal as its place in this list.",
+  "zones": [
+    { "zone": "industrial", "words": ["공업"] },
+    { "zone": "planned_management", "words": ["계획관리"] },
+    { "zone": "other_management", "words": ["관리"] },
+    { "zone": "agriculture_forestry_nature", "words": ["농림", "자연환경보전"] },
+    { "zone": "green", "words": ["녹지", "개발제한"] },
+    { "zone": "residential", "words": ["주거"] },
+    { "zone": "commercial", "words": ["상업"] }
+  ]
+}

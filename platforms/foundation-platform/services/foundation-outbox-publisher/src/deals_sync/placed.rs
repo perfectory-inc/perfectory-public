@@ -10,7 +10,7 @@ use anyhow::{ensure, Context as _};
 use foundation_publisher_silver::duckdb::Connection;
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 
-use super::YearAbout;
+use super::{told_of, YearAbout};
 use crate::{
     gold_versions_support::contract as table_contract,
     search_name_index_sync::{complexes::shapes_into, IndexContract},
@@ -152,6 +152,7 @@ pub(super) fn write_file(
         ("@zonings@", &zonings),
         ("@official@", &official),
         ("@fields@", FIELDS),
+        ("@told@", &told_of("kind = 'land'")?),
     ]
     .iter()
     .fold(PLACED_SQL.to_owned(), |sql, (name, value)| {

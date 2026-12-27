@@ -1,6 +1,6 @@
-//! The parts of the deals' files the map's deals are read from (`GET /v1/deals/cells/14/{x}/{y}`): of each kind and year,
-//! the deals whose lot number the source gives whole, at their parcel's marker point (`mapped.sql`). A masked lot's deal
-//! is not here: it counts in its 법정동 alone.
+//! The parts of the deals' files the map's deals are read from (`GET /v1/deals/cells/14/{x}/{y}`): of each kind and
+//! the years a file holds, the deals whose lot number the source gives whole, at their parcel's marker point
+//! (`mapped.sql`). A masked lot's deal is not here: it counts in its 법정동 alone.
 
 use std::path::{Path, PathBuf};
 
@@ -8,15 +8,15 @@ use foundation_publisher_silver::duckdb::Connection;
 
 use super::{
     placed::{codes_into, current, held, located},
-    standing, KindYear, YearAbout, IN_A_FILE,
+    priced, standing, KindYears, YearAbout, IN_A_FILE,
 };
 use crate::search_name_index_sync::IndexContract;
 
 const MAPPED_SQL: &str = include_str!("mapped.sql");
 
-/// The name of the part of `year`: its table's, which every kind's year is of, and the year's.
-pub(super) fn part(contract: &IndexContract, year: &KindYear) -> String {
-    format!("{}-{}", contract.deals_by_year.mapped, year.part())
+/// The name of the part of `years`: its table's, which every kind's are of, and the years'.
+pub(super) fn part(contract: &IndexContract, years: &KindYears) -> String {
+    format!("{}-{}", contract.deals_by_year.mapped, years.part())
 }
 
 /// Writes the parts of `years` in `dir`, each table read through the reference `source` gives. `left_out` of each is the deals no parcel in force has the number of.
@@ -27,7 +27,7 @@ pub(super) fn write_files(
     connection: &Connection,
     contract: &IndexContract,
     source: &dyn Fn(&str) -> anyhow::Result<String>,
-    years: Vec<KindYear>,
+    years: Vec<KindYears>,
     dir: &Path,
 ) -> anyhow::Result<Vec<(String, PathBuf, YearAbout)>> {
     if years.is_empty() {
@@ -37,14 +37,14 @@ pub(super) fn write_files(
     let every_deal = source(&copy.source)?;
     let deals = years
         .iter()
-        .map(|year| {
+        .map(|years| {
             Ok(format!(
                 "SELECT '{}' AS part, '{}' AS kind, pnu, legal_dong_code, deal_date, deal_amount_10k_krw, land_area_m2, \
                         building_area_m2, building_type, share_dealing_type, row_key \
                  FROM ({}) WHERE pnu IS NOT NULL AND {IN_A_FILE}",
-                year.part(),
-                year.kind,
-                standing(copy, &every_deal, year)?,
+                years.part(),
+                years.kind,
+                standing(copy, &every_deal, years)?,
             ))
         })
         .collect::<anyhow::Result<Vec<_>>>()?
@@ -64,7 +64,7 @@ pub(super) fn write_files(
     )?;
     let written = years
         .into_iter()
-        .map(|year| write_part(connection, contract, year, dir))
+        .map(|years| write_part(connection, contract, years, dir))
         .collect::<anyhow::Result<_>>()?;
     connection.execute_batch(
         "DROP TABLE mapped_rows; DROP TABLE mapped_held; DROP TABLE mapped_parcels; DROP TABLE mapped_deals;",
@@ -72,28 +72,29 @@ pub(super) fn write_files(
     Ok(written)
 }
 
-/// The part of `year`, of `mapped_rows`.
+/// The part of `years`, of `mapped_rows`.
 fn write_part(
     connection: &Connection,
     contract: &IndexContract,
-    year: KindYear,
+    years: KindYears,
     dir: &Path,
 ) -> anyhow::Result<(String, PathBuf, YearAbout)> {
-    let part = part(contract, &year);
+    let part = part(contract, &years);
     let path = dir.join(format!("{part}.duckdb"));
     let _ = std::fs::remove_file(&path);
-    let of_year = format!("part = '{}'", year.part());
+    let of_years = format!("part = '{}'", years.part());
     connection.execute_batch(&format!(
         "ATTACH '{path}' AS deal_part (ROW_GROUP_SIZE 16384); \
          CREATE TABLE deal_part.{table} AS \
-           SELECT * EXCLUDE (part, row_key) FROM mapped_rows WHERE {of_year} AND lat IS NOT NULL \
+           SELECT * EXCLUDE (part, row_key), {priced} FROM mapped_rows WHERE {of_years} AND lat IS NOT NULL \
            ORDER BY x, y, pnu, deal_date DESC, row_key; \
          DETACH deal_part;",
         path = path.to_string_lossy().replace('\'', "''"),
         table = contract.deals_by_year.mapped,
+        priced = priced("kind = 'land'"),
     ))?;
     let (deals, left_out): (i64, i64) = connection.query_row(
-        &format!("SELECT count(lat), count(*) - count(lat) FROM mapped_rows WHERE {of_year}"),
+        &format!("SELECT count(lat), count(*) - count(lat) FROM mapped_rows WHERE {of_years}"),
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
@@ -101,7 +102,7 @@ fn write_part(
         deals: usize::try_from(deals)?,
         left_out: usize::try_from(left_out)?,
         no_dong_in_force: 0,
-        from: year.from,
+        from: years.from,
     };
     Ok((part, path, about))
 }

@@ -4,7 +4,7 @@
 -- under and the one in force), placed_kinds (dataset_slug, kind), and the current rows of the parcels' marker points
 -- (@located@), documents (@documents@) and zoning lines (@zonings@), each read for the parcels its own list names.
 --
--- Output: @target@, a deal a row: its fields, `candidates` (how many places it may have been, one when its lot number is
+-- Output: @target@, a deal a row: its fields, what a file says of each deal (@told@), `candidates` (how many places it may have been, one when its lot number is
 -- whole; null when the document does not say) and `spots` (the parcels of those places that lie in a complex: the place's
 -- number, how many parcels the place has, the parcel's point, and whether the government's record says 산업단지).
 -- Which complex, or whether every parcel is in it, is the reader's to work out from the boundary.
@@ -55,7 +55,8 @@ spotted AS (
 SELECT @fields@, legal_dong_code,
        -- A document of the rules before the count was told lists a masked lot's candidates and not how many: not known.
        any_value(coalesce(place_candidate_count, CASE WHEN NOT starts_with(place_identity_grade, 'inferred') THEN 1 END)) AS candidates,
-       list({'candidate': candidate, 'lots': len(place), 'lat': lat, 'lon': lon, 'official': official} ORDER BY candidate, pnu) AS spots
+       list({'candidate': candidate, 'lots': len(place), 'lat': lat, 'lon': lon, 'official': official} ORDER BY candidate, pnu) AS spots,
+       @told@
 FROM spotted
 GROUP BY @fields@, legal_dong_code, copy
 ORDER BY kind, legal_dong_code, deal_date DESC, @fields@, copy;
