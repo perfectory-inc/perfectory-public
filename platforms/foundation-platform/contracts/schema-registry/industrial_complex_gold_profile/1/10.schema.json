@@ -735,17 +735,26 @@
                       "type": "string",
                       "pattern": "^[0-9a-f]{64}$"
                     },
+                    "first_page": {
+                      "type": "integer",
+                      "description": "The first of `pages`."
+                    },
+                    "last_page": {
+                      "type": "integer",
+                      "description": "The last of `pages`."
+                    },
                     "pages": {
                       "type": "array",
-                      "minItems": 1,
                       "items": {
                         "type": "integer"
                       },
-                      "description": "The 1-based pages of the notice (of its printed PDF for HWP/HWPX) the PDF holds, one after another; they need not be neighbours. Absent in a profile written before it was said."
+                      "description": "The 1-based pages of the notice (of its printed PDF for HWP/HWPX) the PDF holds, one after another; they need not be neighbours. Absent in a profile written before it was said: that one shows a page picked of them."
                     }
                   },
                   "required": [
-                    "sha256"
+                    "sha256",
+                    "first_page",
+                    "last_page"
                   ]
                 }
               },

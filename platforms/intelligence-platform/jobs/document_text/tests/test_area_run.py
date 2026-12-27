@@ -115,9 +115,9 @@ class AreaRunTest(unittest.TestCase):
         old = "주요 유치업종\n가구 제조업(C32)"
         line = self.said(None, None, TABLE, TABLE, texts=["고시문의 글자는 스무 자가 넘는다. 그림이 아니다.", INDUSTRIES, old])
         self.assertEqual((line["outcome"], line["sha256"]), ("read", "2"))
-        cut = {"sha256": hashlib.sha256(b"[1]()").hexdigest()}
+        cut = {"sha256": hashlib.sha256(b"[1]()").hexdigest(), "first_page": 1, "last_page": 1}
         self.assertEqual(line["industry_page"], {"sha256": "1", "media_format": "pdf", "notice_sequence": 8, "excerpt": {**cut, "pages": [1]}})
-        self.assertEqual(line["excerpt"], {**cut, "first_page": 1, "last_page": 1})
+        self.assertEqual(line["excerpt"], cut)
 
     def test_older_documents_are_opened_for_the_industries_and_change_nothing_said_of_the_area(self) -> None:
         old = "주요 유치업종\n가구 제조업(C32)"
