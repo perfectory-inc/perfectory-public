@@ -61,6 +61,38 @@ it("says what the register says of the building, and that no unit of it is regis
   expect(fetchUnitPrices).not.toHaveBeenCalled();
 });
 
+it("gives each sewage facility the register states a line of its own", () => {
+  const facility = (
+    method_name: string | null,
+    capacity_persons: number | null,
+    m3: number | null,
+  ) => ({
+    method_name,
+    capacity_persons,
+    capacity_m3: m3,
+  });
+  show(BUILDING, [
+    building([], {
+      sewage_facilities: [
+        facility("부패탱크방법", 1200, 12.5),
+        facility("장기폭기방법", null, null),
+        facility(null, 50, null),
+      ],
+    }),
+  ]);
+  expect(screen.getByText("오수 처리").nextElementSibling?.textContent).toBe(
+    "부패탱크방법 · 1,200명분 · 용량 12.5㎥\n장기폭기방법\n50명분",
+  );
+});
+
+it.each([[undefined], [[]]])(
+  "has no sewage line where the register states none (%j)",
+  (sewage_facilities) => {
+    show(BUILDING, [building([], { sewage_facilities })]);
+    expect(screen.queryByText("오수 처리")).toBeNull();
+  },
+);
+
 it("lists its units by floor and number, and one floor's alone once chosen", async () => {
   show(BUILDING, [building([unit(201), unit(1002), unit(102), unit(101)])]);
   expect(folds().map(([name]) => name)).toEqual(["101호", "102호", "201호", "1002호"]);

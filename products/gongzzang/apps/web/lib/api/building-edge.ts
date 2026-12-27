@@ -40,7 +40,7 @@ export const EdgeFloorSchema = z.object({
   floor_index: z.number().int().nullable(),
 });
 // One 오수정화시설 the register states; at least one of the three is stated.
-const EdgeSewageFacilitySchema = z.object({
+export const EdgeSewageFacilitySchema = z.object({
   method_name: z.string().nullable(),
   capacity_persons: z.number().positive().nullable(),
   capacity_m3: z.number().positive().nullable(),
