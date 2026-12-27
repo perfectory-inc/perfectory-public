@@ -20,13 +20,16 @@ import { useCallback, useEffect } from "react";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { parcelQuery } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
+import { jibunOf } from "@/lib/identity/jibun";
 import { countedIn, type Land, type Lot, landOf } from "@/lib/listings/land";
 import { keepsLand, newPlace, type Place } from "@/lib/listings/schema";
 import {
   type BuildingSites,
+  endedLots,
   type HitTarget,
   lotTarget,
   nameTarget,
+  oldNumber,
   type SearchResponse,
 } from "@/lib/search/data-api";
 import { targetOf, useSearch } from "@/lib/search/use-search";
@@ -34,11 +37,21 @@ import { Split } from "@/parts/card";
 import { useMapStore } from "@/stores/map";
 import { type Asked, useLacks } from "./steps";
 
-type Hit = { readonly id: string; readonly label: string; readonly target: HitTarget };
+type Hit = {
+  readonly id: string;
+  readonly label: string;
+  readonly old?: string | null;
+  readonly target: HitTarget;
+};
 
 /** 찾은 것 가운데 땅을 가리키는 것: 주소와, 그 자리에 선 공장의 이름. */
 const hitsOf = ({ lots, groups }: SearchResponse): Hit[] => [
-  ...lots.map((lot) => ({ id: lot.pnu, label: lot.label, target: lotTarget(lot) })),
+  ...lots.map((lot) => ({
+    id: lot.pnu,
+    label: lot.label,
+    old: oldNumber(lot),
+    target: lotTarget(lot),
+  })),
   ...groups
     .flatMap(({ hits }) => hits)
     .map((hit) => ({ id: hit.name_id, label: hit.display_name, target: nameTarget(hit) }))
@@ -48,6 +61,7 @@ const hitsOf = ({ lots, groups }: SearchResponse): Hit[] => [
 /** 주소를 적어 찾거나 지도에서 땅을 눌러 골라요. 첫 주소가 매물의 주소예요. */
 export function AddressStep({ answers, change }: Asked): React.ReactElement {
   const t = useTranslations("sell.address");
+  const mountain = useTranslations("panels.parcel.summary")("mountain");
   const search = useSearch();
   const lack = useLacks(answers)("places");
   const { places, kept, category } = answers;
@@ -84,6 +98,7 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
     places.slice(0, at).flatMap((_, before) => countedIn(sitesAt(before), keeps ? kept : []));
 
   const hits = search.found ? hitsOf(search.found) : [];
+  const none = search.found && endedLots(search.found).length > 0 ? "gone" : "none";
   const searched = search.text.trim() !== "" && !search.loading;
   const pick = async ({ label, target: hit }: Hit) => {
     const target = await targetOf(hit);
@@ -104,13 +119,19 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
       {hits.length > 0 && (
         <List>
           {hits.map((hit) => (
-            <ListRow key={hit.id} icon="locate" title={hit.label} onPress={() => void pick(hit)} />
+            <ListRow
+              key={hit.id}
+              icon="locate"
+              title={hit.label}
+              {...(hit.old && { note: t("was", { old: jibunOf(hit.old, mountain) }) })}
+              onPress={() => void pick(hit)}
+            />
           ))}
         </List>
       )}
       {searched && hits.length === 0 && (
         <Text as="p" typography="body-small" color="tertiary" role="status">
-          {t(search.failed ? "failed" : "none")}
+          {t(search.failed ? "failed" : none)}
         </Text>
       )}
       {places.map((place, at) => (

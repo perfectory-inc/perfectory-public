@@ -7,6 +7,7 @@
 // a code translated here.
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
+import { jibunOf } from "@/lib/identity/jibun";
 import { env } from "@/lib/public-env";
 import { type DataThrough, edgeAnswer, edgeDocument } from "./edge-document";
 import type { components } from "./foundation-data.generated";
@@ -88,18 +89,6 @@ export type Regulation = NonNullable<ParcelDocument["regulations"]>[number];
 /** Parses the edge document; exported for tests that hold the panel to a document shape. */
 export function parseParcelDocument(input: unknown, through: DataThrough = {}): ParcelDocument {
   return { ...ParcelDocumentSchema.parse(input), through };
-}
-
-/**
- * The lot number a PNU spells: its 11th digit is the 대장 구분 (2 is 임야대장, written 산), then
- * four digits of 본번 and four of 부번, a 부번 of 0 left out. The same rule as dawneer's
- * `consoles/dawneer/web/src/lib/labels.ts`.
- */
-export function jibunOf(pnu: string, mountain: string): string {
-  const main = Number(pnu.slice(11, 15));
-  const sub = Number(pnu.slice(15, 19));
-  const lot = sub === 0 ? `${main}` : `${main}-${sub}`;
-  return pnu[10] === "2" ? `${mountain} ${lot}` : lot;
 }
 
 /** A parcel's address by its lot number: its legal dong's name, when read, and the lot. */
