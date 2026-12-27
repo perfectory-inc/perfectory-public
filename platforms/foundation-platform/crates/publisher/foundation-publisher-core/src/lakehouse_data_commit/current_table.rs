@@ -9,10 +9,10 @@ use std::{
 
 use anyhow::Context;
 use iceberg::{
-    spec::{Operation, TableMetadata},
+    spec::{Operation, Snapshot, TableMetadata},
     transaction::{ApplyTransactionAction, Transaction},
 };
-use lakehouse_domain::{ComputedCurrentTable, LakehouseTableContract};
+use lakehouse_domain::{ComputedCurrentTable, LakehouseTableContract, PAST_EDITION_PROPERTY};
 pub use lakehouse_domain::{CURRENT_OF_PROPERTY, CURRENT_SNAPSHOT_PROPERTY};
 
 use super::{
@@ -348,7 +348,12 @@ impl LakehouseDataCommitter {
             .snapshot_by_id(only_these.start.snapshot_id)
             .with_context(|| format!("{name} does not hold the rows just computed"))?;
         // The append reported the rows of both versions.
-        commit_line::report(name.as_str(), snapshot, added_records);
+        commit_line::report(
+            name.as_str(),
+            snapshot,
+            snapshot.snapshot_id(),
+            added_records,
+        );
         Ok(())
     }
 
@@ -472,15 +477,24 @@ fn record_rows_head(name: &str, metadata: &TableMetadata) {
     }
 }
 
-/// The snapshots that hold a table's current rows, newest first: each compaction at the head
-/// (`replace`, which changes no row), then the newest snapshot that changed them. None of an empty
-/// table.
+/// Whether `snapshot` left the table's current rows as they were: a compaction (`replace`, the one R2 and Spark run),
+/// or an edition set under the ones held ([`PAST_EDITION_PROPERTY`]).
+fn keeps_current(snapshot: &Snapshot) -> bool {
+    let summary = snapshot.summary();
+    summary.operation == Operation::Replace
+        || summary
+            .additional_properties
+            .contains_key(PAST_EDITION_PROPERTY)
+}
+
+/// The snapshots that hold a table's current rows, newest first: each at the head that left them as they were
+/// ([`keeps_current`]), then the newest snapshot that changed them. None of an empty table.
 pub(super) fn row_snapshots(metadata: &TableMetadata) -> Vec<i64> {
     let mut held = Vec::new();
     let mut at = metadata.current_snapshot();
     while let Some(snapshot) = at {
         held.push(snapshot.snapshot_id());
-        if snapshot.summary().operation != Operation::Replace {
+        if !keeps_current(snapshot) {
             break;
         }
         at = snapshot
@@ -569,7 +583,7 @@ fn appended_since(metadata: &TableMetadata, head: i64, stands_at: i64) -> Option
     while !same_rows(metadata, at.snapshot_id(), stands_at) {
         let summary = &at.summary().additional_properties;
         match at.summary().operation {
-            Operation::Replace => {}
+            _ if keeps_current(at) => {}
             Operation::Append => {
                 batches.push(summary.get(INGEST_BATCH_TOKEN_KEY)?.clone());
                 rows += summary
@@ -583,15 +597,15 @@ fn appended_since(metadata: &TableMetadata, head: i64, stands_at: i64) -> Option
     Some(Appended::Commits { batches, rows })
 }
 
-/// Whether a table holds the same rows at snapshot `from` as at its ancestor `to`: every snapshot
-/// after `to` up to `from` only rewrote files (`replace`, the compaction R2 and Spark run).
+/// Whether a table holds the same current rows at snapshot `from` as at its ancestor `to`: every snapshot
+/// after `to` up to `from` left them as they were ([`keeps_current`]).
 fn same_rows(metadata: &TableMetadata, from: i64, to: i64) -> bool {
     let mut at = from;
     while at != to {
         let Some(snapshot) = metadata.snapshot_by_id(at) else {
             return false;
         };
-        if snapshot.summary().operation != Operation::Replace {
+        if !keeps_current(snapshot) {
             return false;
         }
         let Some(parent) = snapshot.parent_snapshot_id() else {

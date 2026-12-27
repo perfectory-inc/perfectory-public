@@ -239,7 +239,11 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
                 # Rows removed only, as many replaced, and a summary that counts nothing each changed the rows.
                 ([commit(6, "delete", deleted_records="3"), *loads], [], [tag + "6"]),
                 ([commit(6, "overwrite", added_records="3", deleted_records="3"), *loads], [], [tag + "6"]),
-                ([{"snapshot_id": 6, "operation": "append", "summary": {}}, *loads], [], [tag + "6"])):
+                ([{"snapshot_id": 6, "operation": "append", "summary": {}}, *loads], [], [tag + "6"]),
+                # An edition set under the ones held adds rows and changes none a reader reads.
+                ([{"snapshot_id": 6, "operation": "append",
+                   "summary": {**totals, "added-records": "3", "foundation.past-edition": "synthetic:20991101"}}, *loads],
+                 [], [tag + "2"])):
             session = Session({key: history, "SELECT snapshot_id FROM": held})
             job.rows_tag(session, TABLES[0], {}, None)
             self.assertEqual([text for text in session.statements if text.startswith("ALTER TABLE")], moved)

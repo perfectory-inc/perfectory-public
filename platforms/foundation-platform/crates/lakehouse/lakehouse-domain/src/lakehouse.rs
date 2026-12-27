@@ -413,6 +413,7 @@ pub use current_rows::{
 pub use current_table::{
     current_tables, ComputedCurrentTable, COMPUTED_CURRENT_TABLES, COMPUTED_DAY_CRON,
     COMPUTED_DAY_TIMEZONE, CURRENT_OF_PROPERTY, CURRENT_SNAPSHOT_PROPERTY, CURRENT_TABLE_SUFFIX,
+    PAST_EDITION_PROPERTY,
 };
 pub use legal_dong_and_place_id::*;
 pub use map_edit_and_boundaries::*;

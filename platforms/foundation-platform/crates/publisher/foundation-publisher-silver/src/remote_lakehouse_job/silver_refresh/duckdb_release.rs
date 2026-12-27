@@ -32,7 +32,7 @@ use lakehouse_domain::{
 use lakehouse_infrastructure::IcebergRestCatalog;
 use sha2::{Digest, Sha256};
 
-use super::lane::LaneContract;
+use super::{land, lane::LaneContract};
 use crate::{
     data_go_kr_file_data_stage::{epoch, literal},
     duckdb_parquet_stage::{
@@ -41,7 +41,7 @@ use crate::{
     },
     release_compare_stage::{
         buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text,
-        fold, release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance,
+        fold, past, release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance,
         HistoryChange, Stamp, HISTORY_GATE,
     },
     row_account_count::{release_account, rows_by_group, Replaces},
@@ -85,6 +85,8 @@ pub struct ReleaseAppend {
     pub removed_keys: u64,
     /// Changed keys the lane's geometry tolerance kept unchanged.
     pub tolerated_keys: u64,
+    /// The rows and removal markers an edition set under the ones held says for the one after it (`past::close`).
+    pub seam_rows: u64,
     /// What the release does to the records the table's units hold, for a table [`HISTORY_GATE`] names.
     pub history: Option<HistoryChange>,
     /// The files the commit added.
@@ -129,6 +131,9 @@ pub struct Release<'a> {
     /// The whole release the changes are laid on before anything is compared ([`laid`]): the two are then one whole
     /// release under the changes' identity. Without it the changes are compared with `main` alone.
     pub laid_on: Option<&'a Release<'a>>,
+    /// The release is older than ones the table holds and was named to be set between them
+    /// (`release_compare_stage::past`): no current row changes. Any other older release is refused.
+    pub past: bool,
 }
 
 /// What a compare append needs of the table it appends to: a lane's contract says it
@@ -532,6 +537,7 @@ pub async fn append_release(
         changed_key_rows: 0,
         removed_keys: 0,
         tolerated_keys: 0,
+        seam_rows: 0,
         history: None,
         staged_files: 0,
         staged_bytes: 0,
@@ -634,15 +640,34 @@ pub async fn append_release(
     };
     let changes = release.changes && release.laid_on.is_none();
 
-    let main = match &head_rows {
-        Some(rows) => with_contract_columns(stage.connection(), table_contract, rows.relation())?,
+    let every_version = |head| {
+        crate::duckdb_parquet_stage::table_at(
+            table.as_str(),
+            lakehouse_infrastructure::SnapshotPin::head(head),
+        )
+    };
+    let main = match (&head_rows, head) {
+        // What an edition set under the ones held is compared with is not current any more.
+        (Some(_), Some(head)) if release.past => {
+            with_contract_columns(stage.connection(), table_contract, &every_version(head)?)?
+        }
+        (Some(rows), _) => {
+            with_contract_columns(stage.connection(), table_contract, rows.relation())?
+        }
         // A table with no snapshot holds no row: every key of the release is new.
-        None => format!("(SELECT * FROM {copied} WHERE false)"),
+        (None, _) => format!("(SELECT * FROM {copied} WHERE false)"),
     };
     let main = match head {
         Some(head) if key_buckets(table_contract, &rule).is_some() => {
             let started = Instant::now();
-            let local = main_copy(&stage, &main, head, &copies)?;
+            let directory = if release.past {
+                copies.join("versions")
+            } else {
+                copies.clone()
+            };
+            std::fs::create_dir_all(&directory)
+                .with_context(|| format!("cannot create {}", directory.display()))?;
+            let local = main_copy(&stage, &main, head, &directory)?;
             println!(
                 "silver-refresh {table}: main at snapshot {head} copied once in {:.1} s; every bucket compares with the copy",
                 seconds(started)
@@ -663,12 +688,6 @@ pub async fn append_release(
     } else {
         (copied, main)
     };
-    // Before anything of the release is staged (the Spark load judged it before its first batch).
-    if let Some(outcome) =
-        check_pnu_null_share(&stage, table_contract, &copied, head.map(|_| main.as_str()))?
-    {
-        println!("silver-refresh {table}: silver-release-pnu-null-share {outcome}");
-    }
     // One instant for the run, on every appended row.
     let run_at = DateTime::from_timestamp(Utc::now().timestamp(), 0)
         .context("the clock names no instant")?;
@@ -685,11 +704,8 @@ pub async fn append_release(
     // Over every row `main` holds, not only its current ones: a removal marker loaded later than
     // this run would outrank the release's rows of its key.
     let history = match head {
-        Some(head) => crate::duckdb_parquet_stage::table_at(
-            table.as_str(),
-            lakehouse_infrastructure::SnapshotPin::head(head),
-        )?,
-        None => main.clone(),
+        Some(head) if !release.past => every_version(head)?,
+        _ => main.clone(),
     };
     refuse_later_rows(&stage, table_contract, &history, run_at)?;
     // Of what the release speaks for, `main` may hold a newer edition: an earlier one that arrives
@@ -703,7 +719,37 @@ pub async fn append_release(
             Ok::<_, anyhow::Error>((column, one_value(&stage, table_contract, &copied, column)?))
         })
         .transpose()?;
+    let stamp = Stamp {
+        source_snapshot_id: release.identity,
+        edition: edition.as_deref(),
+        run_at,
+    };
+    ensure!(
+        !release.past || edition.is_some(),
+        "{table} orders its releases by no edition: none is set under the ones held"
+    );
+    let mut after = None;
     let (main, outranked) = match (&scope, rule.edition_column.zip(edition.as_deref())) {
+        (scope, Some((_, own))) if release.past => {
+            ensure!(
+                scope.is_none() && !release.changes && release.laid_on.is_none(),
+                "{table}: only a whole release of a table each release speaks for all of is set under the ones held"
+            );
+            // The changes laid on the vintage before it may be of days after it.
+            let over = recorded
+                .iter()
+                .find(|held| held.as_str() < own && land::is_changes(held));
+            ensure!(over.is_none(), "{table}: {own} is not set over the daily changes {over:?} the table holds before it");
+            after = past::next(&stage, table_contract, &rule, &history, own, &recorded)?;
+            ensure!(
+                after.is_some(),
+                "{table} holds no edition after {own}: it is loaded as every new one is"
+            );
+            (
+                past::before(table_contract, &rule, &history, stamp)?,
+                Vec::new(),
+            )
+        }
         (Some((column, value)), Some(own)) => (
             within(&main, column, value),
             newer_editions(
@@ -729,11 +775,12 @@ pub async fn append_release(
             (main, Vec::new())
         }
     };
-    let stamp = Stamp {
-        source_snapshot_id: release.identity,
-        edition: edition.as_deref(),
-        run_at,
-    };
+    // Before anything of the release is staged (the Spark load judged it before its first batch).
+    if let Some(outcome) =
+        check_pnu_null_share(&stage, table_contract, &copied, head.map(|_| main.as_str()))?
+    {
+        println!("silver-refresh {table}: silver-release-pnu-null-share {outcome}");
+    }
     let started = Instant::now();
     let sides: Vec<&str> = if target.release_buckets_only {
         vec![copied.as_str()]
@@ -812,23 +859,51 @@ pub async fn append_release(
         if found.changed_keys + found.removed_keys == 0 {
             continue;
         }
-        if hash_buckets.is_some() {
-            // Split by hash bucket once, after the last compare bucket: per compare bucket it
-            // would be thirty-two small files each.
-            stage.connection().execute_batch(
-                "CREATE TABLE IF NOT EXISTS rc_all AS SELECT * FROM rc_changes WITH NO DATA; \
-                 INSERT INTO rc_all SELECT * FROM rc_changes",
+        let mut appended = vec![("rc_changes", index)];
+        if let Some(after) = &after {
+            let (rows, markers) = past::close(
+                &stage,
+                table_contract,
+                &rule,
+                (
+                    &format!("(SELECT * FROM {copied} WHERE {in_bucket})"),
+                    &main,
+                    &history,
+                ),
+                &in_bucket,
+                Stamp {
+                    edition: Some(after),
+                    ..stamp
+                },
             )?;
-            gathered = true;
-            continue;
+            println!(
+                "silver-refresh {table} bucket {}: {rows} rows and {markers} removal markers for {after}, held after it",
+                bucket.label()
+            );
+            report.seam_rows += rows + markers;
+            // Under another edition, so in files of their own; named after every bucket's.
+            if rows + markers > 0 {
+                appended.push(("rc_seam_rows", every.len() + index));
+            }
         }
-        let staged = stage.write_split(
-            &shape,
-            "SELECT * FROM rc_changes",
-            &staged_name(table.as_str(), release.identity, index),
-            STAGED_FILE_BYTES,
-        )?;
-        files.extend(staged);
+        for (rows, number) in appended {
+            if hash_buckets.is_some() {
+                // Split by hash bucket once, after the last compare bucket: per compare bucket it
+                // would be thirty-two small files each.
+                stage.connection().execute_batch(&format!(
+                    "CREATE TABLE IF NOT EXISTS rc_all AS SELECT * FROM {rows} WITH NO DATA; \
+                     INSERT INTO rc_all BY NAME SELECT * FROM {rows}"
+                ))?;
+                gathered = true;
+                continue;
+            }
+            files.extend(stage.write_split(
+                &shape,
+                &format!("SELECT * FROM {rows}"),
+                &staged_name(table.as_str(), release.identity, number),
+                STAGED_FILE_BYTES,
+            )?);
+        }
     }
     if let Some(change) = &history_change {
         change.check(table.as_str())?;
@@ -859,8 +934,10 @@ pub async fn append_release(
     }
     report.staged_files = files.len();
     report.changed_key_rows = staged_rows
-        .checked_sub(report.removed_keys)
-        .context("the staged files hold fewer rows than the removal markers")?;
+        .checked_sub(report.removed_keys + report.seam_rows)
+        .context(
+            "the staged files hold fewer rows than the removal markers and the edition after's",
+        )?;
     report.compare_seconds = seconds(started);
 
     // The one write: the release's objects, its change record, its edition and its version in
@@ -885,7 +962,13 @@ pub async fn append_release(
     }
     let mut properties = BTreeMap::new();
     if let Some(edition) = &edition {
-        summary.insert(EDITION_KEY.to_owned(), edition.clone());
+        // The commit's own field is what the table stands at (`source_editions::edition_at`).
+        let field = if release.past {
+            lakehouse_domain::PAST_EDITION_PROPERTY
+        } else {
+            EDITION_KEY
+        };
+        summary.insert(field.to_owned(), edition.clone());
         // Read by its key alone (`lakehouse_ingest.read_editions`); the value says when.
         properties.insert(
             format!("{EDITION_KEY}.{edition}"),
@@ -896,7 +979,7 @@ pub async fn append_release(
     // ones another row of their key beat, and the current rows they stand in for: all of them, or
     // those of the buckets a release of some buckets covers.
     let committed_rows = rule.as_committed(&copied);
-    let account = if !outranked.is_empty() {
+    let account = if release.past || !outranked.is_empty() {
         let mut account = RowAccount::changing_of(Unit::Rows, table_contract);
         let read = rows_by_group(stage.connection(), &copied, &account)?;
         account
@@ -1391,6 +1474,7 @@ mod tests {
             changes: false,
             named_by: &[],
             laid_on: None,
+            past: false,
         };
         let directory = work.join("release-copy");
         write("e1")?;

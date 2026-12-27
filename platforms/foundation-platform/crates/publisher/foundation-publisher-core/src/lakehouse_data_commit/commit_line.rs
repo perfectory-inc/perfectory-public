@@ -22,14 +22,15 @@ const KEYS_CHANGED_SHARE: &str = "keys_changed_share";
 pub(super) const SNAPSHOT_ID: &str = "snapshot_id";
 
 /// Prints `lakehouse-commit <table>: snapshot <id> added_records=<n> current_records=<n>`, and
-/// records the table's snapshot and rows for its Dagster materialization (`pipes::record`, W121g).
-pub(super) fn report(table_name: &str, snapshot: &Snapshot, added_records: u64) {
+/// records `rows_at`, the snapshot its current rows came with, and the rows for its Dagster materialization
+/// (`pipes::record`, W121g).
+pub(super) fn report(table_name: &str, snapshot: &Snapshot, rows_at: i64, added_records: u64) {
     let rows = current_records(&snapshot.summary().additional_properties);
     crate::pipes::record(
         table_name,
         std::iter::once((
             SNAPSHOT_ID.to_owned(),
-            serde_json::json!(snapshot.snapshot_id().to_string()),
+            serde_json::json!(rows_at.to_string()),
         ))
         .chain(rows.map(|rows| (CURRENT_RECORDS.to_owned(), serde_json::json!(rows))))
         .chain(write_shares(&snapshot.summary().additional_properties)),

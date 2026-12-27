@@ -28,6 +28,12 @@ pub const CURRENT_OF_PROPERTY: &str = "foundation.current-of-snapshot";
 /// follow that has written its rows and not yet marked them is never read as the older parent's.
 pub const CURRENT_SNAPSHOT_PROPERTY: &str = "foundation.current-snapshot";
 
+/// The snapshot summary field that names the edition a commit set between ones the table held.
+///
+/// Its rows are outranked by the ones held, and the commit is refused where they would not be: no current row changes,
+/// so a reader's pin, a current table and the table's data version stay where they stood, as over a compaction.
+pub const PAST_EDITION_PROPERTY: &str = "foundation.past-edition";
+
 /// The current tables kept: one per versioned table.
 ///
 /// Every [`LakehouseRowVersions::LatestPerKey`](super::LakehouseRowVersions::LatestPerKey) contract

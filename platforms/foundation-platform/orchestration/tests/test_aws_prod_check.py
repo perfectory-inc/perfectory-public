@@ -1051,6 +1051,26 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             code, _, sent = self.launch({**args, **refused}, jobs=jobs)
             self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
 
+    def test_older_editions_are_set_under_the_held_ones_only_by_a_run_that_names_them(self):
+        tag, by_month = prod_check.collect_lane.PAST_EDITIONS_TAG, "silver_refresh_building_register_sub_parcel"
+        by_day = "silver_refresh_real_estate_broker_office"
+        for args, named in (({"lane": by_month}, ["209904", "209905"]), ({"lane": by_day, "job": "editions"}, ["20990401"]),
+                            ({"lane": by_day, "job": "job"}, ["20990401"]), ({"lane": by_month}, None)):
+            jobs = (f"{args['lane']}_{args.get('job', 'job')}",)
+            given = {**args, "reason": "the months before it", **({"past_editions": named} if named else {})}
+            code, _, sent = self.launch(given, jobs=jobs)
+            self.assertEqual(code, 0, given)
+            tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
+            self.assertEqual(tags.get(tag), ",".join(named) if named else None)
+            self.assertEqual(prod_check.collect_lane.attended_environment({"env_prefix": "X"}, tags),
+                             {"X_PAST_EDITIONS": ",".join(named)} if named else {})
+        for refused in ({"lane": by_month, "past_editions": []}, {"lane": by_month, "past_editions": "209904"},
+                        {"lane": by_month, "past_editions": ["20990401"]}, {"lane": by_day, "job": "editions", "past_editions": ["209904"]},
+                        {"lane": by_day, "job": "exports", "edition": "20990401", "past_editions": ["20990401"]},
+                        {"lane": "legal_dong_code_current", "past_editions": ["209904"]}):
+            code, _, sent = self.launch({"reason": "x", **refused}, jobs=(f"{refused['lane']}_job",))
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
+
     def test_one_provider_file_is_received_without_a_plan(self):
         lane, release = "vworld_dataset_sweep", "20991231DS99991-997-20990403"
         job = f"{lane}_files_job"

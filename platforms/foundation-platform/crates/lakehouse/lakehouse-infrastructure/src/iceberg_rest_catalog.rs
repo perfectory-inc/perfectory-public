@@ -132,11 +132,15 @@ impl IcebergSnapshotSummary {
             .unwrap_or_default()
     }
 
-    /// Whether the commit changed rows: every operation but a compaction
-    /// ([`COMPACTION_OPERATION`]).
+    /// Whether the commit changed rows a reader reads: every operation but a compaction
+    /// ([`COMPACTION_OPERATION`]) and an edition set under the ones held
+    /// ([`lakehouse_domain::PAST_EDITION_PROPERTY`]).
     #[must_use]
     pub fn changes_rows(&self) -> bool {
         self.summary.get("operation").map(String::as_str) != Some(COMPACTION_OPERATION)
+            && !self
+                .summary
+                .contains_key(lakehouse_domain::PAST_EDITION_PROPERTY)
     }
 
     /// Whether the table is known to hold no row at the commit. One whose summary counts nothing is
@@ -146,8 +150,8 @@ impl IcebergSnapshotSummary {
         self.summary.get("total-records").map(String::as_str) == Some("0")
     }
 
-    /// Whether a reader pinned before the commit reads something else after it: neither a compaction
-    /// nor an append that added and removed nothing. A load that read a batch again and found every row held records the
+    /// Whether a reader pinned before the commit reads something else after it: neither one that
+    /// changed no row it reads ([`Self::changes_rows`]) nor an append that added and removed nothing. A load that read a batch again and found every row held records the
     /// batch so, and one such commit on `silver.legal_dong_code` built every parcel's document again
     /// (5 hours, no key changed, 2026-12-16). One that records an edition counts: the day the rows
     /// hold moved. A commit whose summary counts nothing is taken to have changed rows.

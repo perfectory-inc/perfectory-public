@@ -141,7 +141,7 @@ class ALaneByEdition(unittest.TestCase):
         # Nor is what one code version exported another's: a commit waits for the edition's export under its own.
         self.assertNotEqual(before, version({}, "v2"))
 
-    def run_step(self, key, summary, partition=None, instance=None, rebuild=None):
+    def run_step(self, key, summary, partition=None, instance=None, rebuild=None, tags=None):
         """Materializes the lane's `key` with the command's report `summary`; the environment it ran with."""
         instance = instance or dagster.DagsterInstance.ephemeral()
         captured = {}
@@ -164,7 +164,7 @@ class ALaneByEdition(unittest.TestCase):
         # The Dagster image's test stage has no boto3; the step only hands its clients to the faked collect.
         with mock.patch.object(self.collect_lane, "collect", side_effect=fake_collect), \
                 fake_boto3():
-            result = dagster.materialize(assets, selection=[key], instance=instance, partition_key=partition)
+            result = dagster.materialize(assets, selection=[key], instance=instance, partition_key=partition, tags=tags)
         self.assertTrue(result.success)
         return captured, instance
 
@@ -175,6 +175,13 @@ class ALaneByEdition(unittest.TestCase):
                                instance=instance)
         self.assertEqual(env[f"{self.lane['env_prefix']}_STEP"], "editions")
         self.assertEqual(instance.get_dynamic_partitions(f"{JOB_ID}_editions"), ["20990101", "20990201"])
+
+    def test_the_editions_step_reads_the_older_editions_a_person_named(self):
+        key, name = self.edition_lane.editions_key(JOB_ID), f"{self.lane['env_prefix']}_PAST_EDITIONS"
+        env, _ = self.run_step(key, {"editions": []}, tags={self.collect_lane.PAST_EDITIONS_TAG: "20981201"})
+        self.assertEqual(env[name], "20981201")
+        env, _ = self.run_step(key, {"editions": []})
+        self.assertNotIn(name, env)
 
     def test_an_export_runs_its_partitions_edition_and_records_its_handoffs(self):
         summary = {"edition": "20990101", "rows": 5, "handoffs": ["work/x/a.parquet"]}

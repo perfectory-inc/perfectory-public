@@ -1,6 +1,8 @@
 //! The compare appends what `silver_release_compare.compared_changes` appended.
 //! Reserved 99999 codes and 2099 dates only.
 
+use std::collections::BTreeSet;
+
 use anyhow::Context as _;
 use chrono::DateTime;
 use lakehouse_domain::{
@@ -9,7 +11,7 @@ use lakehouse_domain::{
 
 use super::{
     buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text, fold,
-    release_relation, tolerate, Bucket, BucketChanges, CompareRule, GeometryTolerance,
+    past, release_relation, tolerate, Bucket, BucketChanges, CompareRule, GeometryTolerance,
     HistoryChange, Stamp,
 };
 use crate::{
@@ -33,6 +35,11 @@ fn content() -> Vec<String> {
 /// `name` holding `rows` (the key, a zone code, a remark, the edition, epoch seconds, the row
 /// state), every other column of the table one fixed text.
 fn table(stage: &DuckDbParquetStage, name: &str, rows: &str) -> anyhow::Result<()> {
+    table_of(stage, name, &format!("(VALUES {rows})"))
+}
+
+/// [`table`] of the rows of the relation `rows`.
+fn table_of(stage: &DuckDbParquetStage, name: &str, rows: &str) -> anyhow::Result<()> {
     let columns = contract()?
         .columns
         .iter()
@@ -46,7 +53,7 @@ fn table(stage: &DuckDbParquetStage, name: &str, rows: &str) -> anyhow::Result<(
         .collect::<Vec<_>>()
         .join(", ");
     stage.connection().execute_batch(&format!(
-        "CREATE OR REPLACE TABLE {name} AS SELECT {columns} FROM (VALUES {rows}) \
+        "CREATE OR REPLACE TABLE {name} AS SELECT {columns} FROM {rows} \
          v(pnu, zone_code, remark, source_snapshot_id, secs, row_state)"
     ))?;
     Ok(())
@@ -199,6 +206,186 @@ fn a_bucket_appends_the_changed_keys_rows_and_one_marker_per_vanished_key() -> a
         |row| row.get(0),
     )?;
     assert_eq!(untouched, 0);
+    Ok(())
+}
+
+/// Editions loaded in any order leave what the source said in each: a lot that came and went, came back, had two rows, or
+/// stood in one edition alone. The current rows are the newest edition's after every load, and no load but one of the
+/// newest edition moves them.
+#[allow(clippy::too_many_lines)]
+#[test]
+fn an_edition_set_between_held_ones_leaves_each_edition_as_loaded_in_order() -> anyhow::Result<()> {
+    const EDITIONS: [&str; 4] = ["e1", "e2", "e3", "e4"];
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let contract = contract()?;
+    let rule = CompareRule::of(contract, &content())?;
+    let latest = contract.current_row_latest().context("versions per key")?;
+    let run = |sql: &str| stage.connection().execute_batch(sql);
+    let count = |sql: &str| -> anyhow::Result<i64> {
+        Ok(stage.connection().query_row(sql, [], |row| row.get(0))?)
+    };
+    // Every way a lot can stand in four editions: absent, or with one of three row sets in each (4^4 lots).
+    let one = |edition: usize, zones: &str, held: &str| {
+        format!(
+            "SELECT '99999' || lpad(CAST(lot AS VARCHAR), 14, '0'), unnest([{zones}]), 'r', '{}', 1, CAST(NULL AS VARCHAR) \
+             FROM range(256) t(lot) WHERE (lot >> {}) & 3 = {held}",
+            EDITIONS[edition],
+            edition * 2
+        )
+    };
+    for (index, edition) in EDITIONS.iter().enumerate() {
+        let sides = [
+            one(index, "'a'", "1"),
+            one(index, "'b'", "2"),
+            one(index, "'a', 'b'", "3"),
+        ];
+        table_of(&stage, edition, &format!("({})", sides.join(" UNION ALL ")))?;
+    }
+    let says = ["pnu", "zone_code", "remark"];
+    let at = |edition: &str| {
+        latest.current_rows_sql(
+            &format!("(SELECT * FROM history WHERE source_snapshot_id <= '{edition}')"),
+            &says,
+            "TRUE",
+        )
+    };
+    let differ = |left: &str, right: &str| -> anyhow::Result<i64> {
+        count(&format!(
+            "SELECT count(*) FROM ({})",
+            crate::row_fold::changed_keys_sql(&["pnu"], left, right)
+        ))
+    };
+    let mut orders: Vec<Vec<usize>> = vec![vec![]];
+    for _ in EDITIONS {
+        orders = orders
+            .iter()
+            .flat_map(|order| {
+                (0..EDITIONS.len())
+                    .filter(|next| !order.contains(next))
+                    .map(|next| [order.as_slice(), &[next]].concat())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+    }
+    assert_eq!(orders.len(), 24);
+    for order in orders {
+        run("CREATE OR REPLACE TABLE history AS SELECT * FROM e1 WITH NO DATA")?;
+        for ((step, index), second) in order.iter().enumerate().zip(4_071_000_000..) {
+            let edition = EDITIONS[*index];
+            let stamp = |edition| Stamp {
+                source_snapshot_id: edition,
+                edition: Some(edition),
+                run_at: DateTime::from_timestamp(second, 0).unwrap_or_default(),
+            };
+            let next = past::next(
+                &stage,
+                contract,
+                &rule,
+                "history",
+                edition,
+                &BTreeSet::new(),
+            )?;
+            assert_eq!(
+                next.as_deref(),
+                order[..step]
+                    .iter()
+                    .filter(|held| *held > index)
+                    .min()
+                    .map(|held| EDITIONS[*held]),
+            );
+            run(&format!("CREATE OR REPLACE TABLE was AS {}", at("e9")))?;
+            let main = past::before(contract, &rule, "history", stamp(edition))?;
+            compare_bucket(
+                &stage,
+                contract,
+                &rule,
+                edition,
+                &main,
+                "TRUE",
+                stamp(edition),
+            )?;
+            if let Some(next) = &next {
+                past::close(
+                    &stage,
+                    contract,
+                    &rule,
+                    (edition, &main, "history"),
+                    "TRUE",
+                    stamp(next),
+                )?;
+                run("CREATE OR REPLACE TABLE seam AS SELECT * FROM rc_seam_rows; \
+                     INSERT INTO history SELECT * FROM rc_changes; INSERT INTO history SELECT * FROM seam")?;
+                assert_eq!(
+                    differ("was", &format!("({})", at("e9")))?,
+                    0,
+                    "{order:?} {edition}"
+                );
+            } else {
+                run("INSERT INTO history SELECT * FROM rc_changes")?;
+            }
+            for held in &order[..=step] {
+                let held = EDITIONS[*held];
+                let released = format!("(SELECT {} FROM {held})", says.join(", "));
+                assert_eq!(
+                    differ(&format!("({})", at(held)), &released)?,
+                    0,
+                    "{order:?} after {edition}: {held}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What is about to be appended is asked of the table's own rule: rows that would outrank a held one stop the load.
+#[test]
+fn an_older_edition_that_would_move_a_current_row_is_refused() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let contract = contract()?;
+    let rule = CompareRule::of(contract, &content())?;
+    let row = |edition: &str, zone: &str| {
+        format!("('9999910100100010000', '{zone}', 'r', '{edition}', 1, NULL)")
+    };
+    table(&stage, "held", &row("e3", "a"))?;
+    table(&stage, "release", &row("e2", "b"))?;
+    let stamp = |edition| Stamp {
+        source_snapshot_id: edition,
+        edition: Some(edition),
+        run_at: DateTime::from_timestamp(4_071_000_000, 0).unwrap_or_default(),
+    };
+    let main = past::before(contract, &rule, "held", stamp("e2"))?;
+    let close = |next| {
+        past::close(
+            &stage,
+            contract,
+            &rule,
+            ("release", &main, "held"),
+            "TRUE",
+            stamp(next),
+        )
+    };
+    compare_bucket(
+        &stage,
+        contract,
+        &rule,
+        "release",
+        &main,
+        "TRUE",
+        stamp("e2"),
+    )?;
+    assert_eq!(
+        close("e3")?,
+        (0, 0),
+        "the edition after it names the lot itself"
+    );
+    // Planted: an edition the table does not hold, newer than its newest.
+    let refused = close("e4").err().context("the lot would end")?.to_string();
+    assert!(
+        refused.contains("change the current rows of 1 keys"),
+        "{refused}"
+    );
     Ok(())
 }
 

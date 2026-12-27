@@ -1383,6 +1383,17 @@ fn only_an_append_known_to_change_nothing_moves_no_pin() {
         "append",
         &with(&[("foundation.edition", "synthetic:20261201")])
     ));
+    // An edition set under the ones held adds rows and changes none a reader reads.
+    assert!(!moves(
+        "append",
+        &with(&[
+            ("added-records", "3"),
+            (
+                lakehouse_domain::PAST_EDITION_PROPERTY,
+                "synthetic:20991101"
+            )
+        ])
+    ));
 }
 
 /// Appends as the catalog serves them: `(id, parent, rows added, an edition)` over 10 rows.

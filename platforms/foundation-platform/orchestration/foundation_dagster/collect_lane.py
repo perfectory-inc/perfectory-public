@@ -1036,16 +1036,21 @@ BAKE_PREFIXES_TAG = "perfectory-platform/bake-prefixes"
 VERIFY_SIDO_TAG = "perfectory-platform/verify-sido"
 VERIFYING_COMMANDS = (BAKE_COMMAND, "export-industrial-complex-gold-profiles")
 COUNT_ONLY_TAG = "perfectory-platform/count-only"  # a board's owed posts counted and none read (prod-check launch-run)
+# The editions older than those a Silver table holds that a person named for a run (comma-separated), which it sets under
+# them (silver_refresh.rs PAST_EDITIONS_ENV). No automation puts it on a run, so no daily run spends on an older edition.
+PAST_EDITIONS_TAG = "perfectory-platform/past-editions"
 APPROVED_TAG = "perfectory-platform/approved-national"  # the owner's approval of a held load's run (code_change.held)
 
 
 def attended_environment(lane, tags):
     """What an attended run's tags give the lane's command: the reason for a full bake, the prefixes it bakes first,
-    the 시도 it verifies and that it only counts, or nothing. The one 시도 a run narrows to is its config's (sido_partitions.RunScope)."""
+    the 시도 it verifies, that it only counts and the older editions it sets under the held ones, or nothing. The one
+    시도 a run narrows to is its config's (sido_partitions.RunScope)."""
     given = {"FORCE_FULL_REASON": (tags.get(FULL_BAKE_REASON_TAG) or "").strip(),
              "PREFIXES": (tags.get(BAKE_PREFIXES_TAG) or "").strip(),
              "VERIFY_SIDO": (tags.get(VERIFY_SIDO_TAG) or "").strip(),
-             "COUNT_ONLY": (tags.get(COUNT_ONLY_TAG) or "").strip()}
+             "COUNT_ONLY": (tags.get(COUNT_ONLY_TAG) or "").strip(),
+             "PAST_EDITIONS": (tags.get(PAST_EDITIONS_TAG) or "").strip()}
     return {f"{lane['env_prefix']}_{name}": value for name, value in given.items() if value}
 
 
