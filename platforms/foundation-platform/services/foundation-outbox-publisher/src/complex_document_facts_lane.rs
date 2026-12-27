@@ -1,5 +1,6 @@
-//! `run-complex-document-facts`: each complex's 용지별 면적 as its newest notices print it, and the page
-//! of the same documents that prints the 유치업종, as the Dagster lane `complex_document_facts`.
+//! `run-complex-document-facts`: each complex's 용지별 면적 as its newest notices print it, the 관리
+//! 구역별 면적 of its 관리기본계획 as a table of its own, and the page of the same documents that prints
+//! the 유치업종, as the Dagster lane `complex_document_facts`.
 //!
 //! A complex is owed a read when its newest notice, the register's area of it or the reading rules
 //! are not the ones its row of `gold.industrial_complex_document_fact` was read with; nothing else is kept.
@@ -38,9 +39,14 @@ use crate::silver_load_lane::{contract, head};
 /// The versions of the reader's rules (`document_text/area_table.py` with `area_run.py`,
 /// `industry_page.py`, and `excerpt.py`): raised with them, it reads every complex again. Those of [`KINDS`] come first,
 /// and are stated once the intelligence contract's hand check names them (`stated_kinds`).
-pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v2+excerpt.v1";
+pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v3+excerpt.v1";
 /// The values read of a complex, by their name in the contract and in the document.
 const KINDS: [&str; 1] = ["land_use_area"];
+/// The 구역 of its 관리기본계획, read by the rules of [`KINDS`] and admitted with them. It counts something
+/// else than the 용지 of the first, so neither stands for the other.
+const ZONES: &str = "management_zone_area";
+/// Where a reader's line keeps the table of [`ZONES`].
+const ZONES_READ: &str = "zones";
 /// Where a complex's 유치업종 are printed: a place to open, which states nothing a hand check admits.
 const INDUSTRY_PAGE: &str = "industry_page";
 /// The newest notice after the one a kind was read from that may say otherwise, and why it is not that one:
@@ -182,17 +188,10 @@ fn owed(
 /// The document a complex's line is about: the one its table was read from, else the one the
 /// search ended at, else its newest notice's first.
 fn document<'a>(owed: &'a Owed, line: &JsonValue) -> &'a Attachment {
-    let ended = line["before"].as_array().and_then(|before| before.last());
     let named = if line["outcome"] == "read" {
         line["sha256"].as_str()
     } else {
-        ended
-            .filter(|last| {
-                last["outcome"]
-                    .as_str()
-                    .is_some_and(|outcome| outcome.starts_with("newer_plan"))
-            })
-            .and_then(|last| last["sha256"].as_str())
+        ended_at_a_plan(line).and_then(|last| last["sha256"].as_str())
     };
     owed.attachments
         .iter()
@@ -221,14 +220,19 @@ fn source(file: &Attachment, notices: &HashMap<i64, Row>) -> JsonValue {
     source
 }
 
-/// The excerpts a reader's line names: the industries' and the table's.
+/// The excerpts a reader's line names: the industries' and the tables'.
 fn excerpts_of(line: &JsonValue) -> BTreeSet<&str> {
     let ended = line["before"].as_array().and_then(|before| before.last());
-    [Some(line), Some(&line[INDUSTRY_PAGE]), ended]
-        .into_iter()
-        .flatten()
-        .filter_map(|part| part[EXCERPT]["sha256"].as_str())
-        .collect()
+    [
+        Some(line),
+        Some(&line[ZONES_READ]),
+        Some(&line[INDUSTRY_PAGE]),
+        ended,
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|part| part[EXCERPT]["sha256"].as_str())
+    .collect()
 }
 
 /// Stores the excerpts of `lines` where the edge serves media from, each once, before the rows that name them.
@@ -253,17 +257,21 @@ async fn store_excerpts<'a>(
     Ok(())
 }
 
+/// The attachment a part of the reader's line names.
+fn own<'a>(owed: &'a Owed, part: &JsonValue) -> anyhow::Result<&'a Attachment> {
+    owed.attachments
+        .iter()
+        .find(|file| part["sha256"] == file.sha256.as_str())
+        .with_context(|| format!("{}: a document read is not its own", owed.code))
+}
+
 /// Where the industries of a complex are printed, as its row keeps the reader's `page`.
 fn industries(
     owed: &Owed,
     page: &JsonValue,
     notices: &HashMap<i64, Row>,
 ) -> anyhow::Result<JsonValue> {
-    let file = owed
-        .attachments
-        .iter()
-        .find(|file| page["sha256"] == file.sha256.as_str())
-        .with_context(|| format!("{}: the industries' document is not its own", owed.code))?;
+    let file = own(owed, page)?;
     ensure!(
         page["page_number"].is_u64(),
         "{}: the industries' page has no number",
@@ -304,6 +312,54 @@ fn with_newer_unread(
     kind
 }
 
+/// The areas of a complex as its row keeps them: the notice, and the reader's `table` when it proved one.
+fn area(
+    file: &Attachment,
+    table: Option<&JsonValue>,
+    notices: &HashMap<i64, Row>,
+) -> anyhow::Result<JsonValue> {
+    let mut area = json!({ "source": source(file, notices), "facts": [] });
+    let Some(table) = table else {
+        return Ok(area);
+    };
+    let rows = table["rows"].as_array().filter(|rows| !rows.is_empty());
+    let rows = rows.context("the reader's table has no rows")?;
+    ensure!(
+        table["total_m2"].is_number(),
+        "the reader's table has no total"
+    );
+    area["facts"] = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "value": {
+                    "label": row["label"], "parent": row["parent"],
+                    "area_m2": row["area_m2"], "ratio_pct": row["ratio_pct"],
+                },
+                "page_number": table["page_number"],
+                "quote": format!("{} {}", row["label"].as_str().unwrap_or_default(), row["area_m2"]),
+                "method": "rule", "page_method": "text_layer", "check": "table_total",
+            })
+        })
+        .collect();
+    for name in ["plan", "total_m2", "replaced_m2"] {
+        area[name] = table[name].clone();
+    }
+    if !table[EXCERPT].is_null() {
+        area[EXCERPT] = table[EXCERPT].clone();
+    }
+    Ok(area)
+}
+
+/// The document whose newer plan ended the search, when one did.
+fn ended_at_a_plan(line: &JsonValue) -> Option<&JsonValue> {
+    let last = line["before"].as_array()?.last()?;
+    last["outcome"]
+        .as_str()?
+        .starts_with("newer_plan")
+        .then_some(last)
+}
+
 /// The row of `gold.industrial_complex_document_fact` a reader's line becomes.
 fn fact_row(
     owed: &Owed,
@@ -316,52 +372,26 @@ fn fact_row(
     let table = if line["outcome"] == "read" {
         Some(line)
     } else {
-        line["before"]
-            .as_array()
-            .and_then(|before| before.last())
-            .filter(|last| last["outcome"] == "newer_plan_other_area")
+        ended_at_a_plan(line).filter(|last| last["outcome"] == "newer_plan_other_area")
     };
-    let facts: Vec<JsonValue> = table
-        .and_then(|table| table["rows"].as_array().map(|rows| (table, rows)))
-        .map(|(table, rows)| {
-            rows.iter()
-                .map(|row| {
-                    json!({
-                        "value": {
-                            "label": row["label"], "parent": row["parent"],
-                            "area_m2": row["area_m2"], "ratio_pct": row["ratio_pct"],
-                        },
-                        "page_number": table["page_number"],
-                        "quote": format!("{} {}", row["label"].as_str().unwrap_or_default(), row["area_m2"]),
-                        "method": "rule", "page_method": "text_layer", "check": "table_total",
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut land_use = json!({
-        "source": source(document(owed, line), notices),
-        "facts": facts,
-    });
-    if let Some(table) = table {
-        ensure!(
-            !facts.is_empty() && table["total_m2"].is_number(),
-            "{}: the reader's table has no rows or no total",
-            owed.code
-        );
-        land_use["plan"] = table["plan"].clone();
-        land_use["total_m2"] = table["total_m2"].clone();
-        land_use["replaced_m2"] = table["replaced_m2"].clone();
-        if !table[EXCERPT].is_null() {
-            land_use[EXCERPT] = table[EXCERPT].clone();
-        }
-    }
+    let land_use = area(document(owed, line), table, notices)
+        .with_context(|| format!("{}: its 용지", owed.code))?;
     let land_use = with_newer_unread(land_use, line, notices);
-    let read = Row::from_iter([("land_use_area".to_owned(), land_use)]);
+    let zones = &line[ZONES_READ];
+    let mut read = Row::new();
+    // A notice that states a plan is named even when the plan could not be read; one that states none is
+    // not, beside the 구역 it states.
+    if table.is_some() || zones.is_null() || ended_at_a_plan(line).is_some() {
+        read.insert(KINDS[0].to_owned(), land_use);
+    }
+    if !zones.is_null() {
+        let area = area(own(owed, zones)?, Some(zones), notices)
+            .with_context(|| format!("{}: its 구역", owed.code))?;
+        read.insert(ZONES.to_owned(), with_newer_unread(area, zones, notices));
+    }
     // What no hand check has admitted yet is kept apart: a person checks it there, and no screen reads it.
-    let (mut kinds, unmeasured): (Row, Row) = read
-        .into_iter()
-        .partition(|(kind, _)| is_stated(gate, kind));
+    let (mut kinds, unmeasured): (Row, Row) =
+        read.into_iter().partition(|_| is_stated(gate, KINDS[0]));
     let fact_count: usize = kinds
         .values()
         .filter_map(|kind| kind["facts"].as_array())
@@ -546,8 +576,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
-    let (mut industry_pages, mut excerpts_named) = (0_usize, 0_usize);
-    let mut newer_unread = BTreeMap::from([(KINDS[0], 0_usize), (INDUSTRY_PAGE, 0)]);
+    let (mut zones, mut industry_pages, mut excerpts_named) = (0_usize, 0_usize, 0_usize);
+    let mut newer_unread = BTreeMap::from([(KINDS[0], 0_usize), (ZONES, 0), (INDUSTRY_PAGE, 0)]);
     let mut unreachable: BTreeMap<&str, String> = BTreeMap::new();
     for (number, batch) in owed.chunks(COMPLEXES_PER_BATCH).enumerate() {
         let plan = directory.join(format!("plan-{number}.jsonl"));
@@ -573,7 +603,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             }
             *outcomes.entry(outcome(line)).or_default() += 1;
             industry_pages += usize::from(!line[INDUSTRY_PAGE].is_null());
-            for (kind, said) in [(KINDS[0], line), (INDUSTRY_PAGE, &line[INDUSTRY_PAGE])] {
+            zones += usize::from(!line[ZONES_READ].is_null());
+            for (kind, said) in [
+                (KINDS[0], line),
+                (ZONES, &line[ZONES_READ]),
+                (INDUSTRY_PAGE, &line[INDUSTRY_PAGE]),
+            ] {
                 *newer_unread.entry(kind).or_default() +=
                     usize::from(!said[NEWER_UNREAD].is_null());
             }
@@ -596,7 +631,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let read: usize = outcomes.values().sum();
     let mut summary = json!({
         "extractor_version": CODE_VERSION,
-        "owed": all, "read": read, "outcomes": outcomes, "industry_pages": industry_pages,
+        "owed": all, "read": read, "outcomes": outcomes, "zones": zones, "industry_pages": industry_pages,
         "newer_unread": newer_unread, "excerpts": excerpts_named,
         "findings": { "to_see": unreachable },
     });
@@ -781,6 +816,31 @@ mod tests {
             document["excerpts"],
             json!([{"sha256": "e1", "media_format": "pdf"}])
         );
+
+        // The 구역 are a table of their own notice beside it, and alone when no notice stated a plan.
+        let mut with_zones = line.clone();
+        with_zones[ZONES_READ] = json!({
+            "sha256": "c", "notice_sequence": 8, "plan": "management_plan", "page_number": 5, "total_m2": 1000.0,
+            "replaced_m2": [], "excerpt": {"sha256": "e2", "first_page": 5, "last_page": 5},
+            "rows": [{"label": "산업시설구역", "parent": null, "area_m2": 1000.0, "ratio_pct": 100.0}],
+        });
+        for (ended, kinds) in [
+            ("newer_plan_other_area", vec!["land_use_area", ZONES]),
+            ("no_table", vec![ZONES]),
+        ] {
+            with_zones["before"][1]["outcome"] = json!(ended);
+            let row = fact_row(&owed[0], &with_zones, &notices, &gate(&KINDS), "t")?;
+            let count = kinds.len();
+            assert_eq!(row["fact_count"], count);
+            let document: JsonValue =
+                serde_json::from_str(row["document_facts_json"].as_str().unwrap_or(""))?;
+            let held = document["kinds"].as_object().context("kinds")?;
+            assert!(held.keys().eq(kinds), "{ended}");
+            let zones = &document["kinds"][ZONES];
+            assert_eq!(zones["source"]["notice_sequence"], 8);
+            assert_eq!(zones["plan"], "management_plan");
+            assert_eq!(zones[EXCERPT]["sha256"], "e2");
+        }
 
         // The page of the industries is its own document's, and no table's hand check holds it back.
         line[INDUSTRY_PAGE] = json!({"sha256": "c", "media_format": "pdf", "notice_sequence": 8, "page_number": 2, "excerpt": null});

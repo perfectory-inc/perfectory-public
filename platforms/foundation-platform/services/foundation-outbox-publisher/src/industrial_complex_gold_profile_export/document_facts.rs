@@ -106,8 +106,10 @@ pub(super) fn content_row(
 
 /// The kinds of a table row (`complex_document_facts_lane.rs`), and the ones a reader is given of them.
 const READ_LAND_USE: &str = "land_use_area";
+const READ_ZONES: &str = "management_zone_area";
 const READ_INDUSTRIES: &str = "industry_page";
 const LAND_USE: &str = "land_use";
+const ZONES: &str = "management_zones";
 const INDUSTRIES: &str = "industries";
 /// The register keeps whole m2.
 const SAME_M2: f64 = 1.0;
@@ -145,9 +147,11 @@ fn with_excerpt(mut said: JsonValue, read: &JsonValue) -> JsonValue {
 /// `facts` as a profile carries them: every kind named here, and nothing of a row that is not.
 pub(super) fn for_readers(facts: DocumentFacts, row: &JsonMap<String, JsonValue>) -> DocumentFacts {
     let mut kinds = JsonMap::new();
-    if let Some(read) = facts.kinds.get(READ_LAND_USE) {
-        let said = with_newer_unread(against_register(read, row), read);
-        kinds.insert(LAND_USE.to_owned(), said);
+    for (read_as, given_as) in [(READ_LAND_USE, LAND_USE), (READ_ZONES, ZONES)] {
+        if let Some(read) = facts.kinds.get(read_as) {
+            let said = with_newer_unread(against_register(read, row), read);
+            kinds.insert(given_as.to_owned(), said);
+        }
     }
     if let Some(read) = facts.kinds.get(READ_INDUSTRIES) {
         let said = with_newer_unread(json!({ "notice": notice(&read["source"]) }), read);
@@ -156,7 +160,7 @@ pub(super) fn for_readers(facts: DocumentFacts, row: &JsonMap<String, JsonValue>
     DocumentFacts { kinds, ..facts }
 }
 
-/// A land use table as it stands against the register's own row of the complex, said again at every
+/// A table of areas as it stands against the register's own row of the complex, said again at every
 /// export, so what a notice was ahead of becomes the ordinary table once the register caught up.
 ///
 /// It is stated only when its total is the register's area (`official`), or when it changes a plan of
@@ -334,6 +338,14 @@ mod tests {
         );
         assert_eq!(newer["rows"], json!([{"label": "l", "area_m2": 1100.0}]));
         assert_eq!(newer["excerpt"]["first_page"], 4);
+        // The 구역 are a table beside it, held to the register alike.
+        let mut both = read();
+        both["management_zone_area"] = both["land_use_area"].clone();
+        both["management_zone_area"]["plan"] = json!("management_plan");
+        let kinds = given(&both, "1100.00", "p-210001")?;
+        assert_eq!(kinds["management_zones"]["plan"], "management_plan");
+        assert_eq!(kinds["management_zones"]["standing"], "official");
+        assert_eq!(kinds["land_use"]["plan"], "land_use_plan");
         // The register caught up: the ordinary table, by itself.
         let caught_up = seen("1100.00", "vworldkr__industrial_complex_profile-210001")?;
         assert_eq!(caught_up["standing"], "official");

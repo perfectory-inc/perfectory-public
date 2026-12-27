@@ -154,13 +154,35 @@ describe("what a complex's notices state", () => {
     );
   });
 
+  const zonesOf = (notice_number: string) => ({
+    standing: "official",
+    plan: "management_plan",
+    total_m2: 125801.5,
+    notice: { ...notice, notice_number, notice_date: "2099-08-01" },
+    rows: [{ label: "산업시설구역", area_m2: 125801.5, ratio_pct: 100 }],
+    excerpt: excerpt(2, 2),
+  });
+
+  it("puts the zones under the land use plan as a table of its own with its own notice", () => {
+    const { kinds, ...read } = facts();
+    const management_zones = zonesOf("합성시 고시 제2099-8호");
+    show(complexInfo({ document_facts: { ...read, kinds: { ...kinds, management_zones } } }));
+    const [plan, zones] = [part("토지이용계획"), part("용도별 구역")];
+    expect(plan.compareDocumentPosition(zones)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(plan.textContent).toContain("합성시 고시 제2099-1호 · 2099.01.01");
+    expect(plan.textContent).not.toContain("산업시설구역");
+    expect(zones.textContent).toContain("합성시 고시 제2099-8호 · 2099.08.01");
+    expect(zones.textContent).not.toContain("산업시설용지");
+    for (const tab of ["토지이용계획", "용도별 구역"]) {
+      expect(screen.getByRole("button", { name: tab })).toBeVisible();
+    }
+  });
+
   it("says the zones of a management plan are not the lots of a land use plan", () => {
-    const zones = facts();
-    Object.assign(zones.kinds.land_use, {
-      plan: "management_plan",
-      rows: [{ label: "산업시설구역", area_m2: 125801.5, ratio_pct: 100 }],
-    });
-    show(complexInfo({ document_facts: zones }));
+    const { kinds, ...read } = facts();
+    const { industries } = kinds;
+    const management_zones = zonesOf("합성시 고시 제2099-8호");
+    show(complexInfo({ document_facts: { ...read, kinds: { industries, management_zones } } }));
     const said = within(part("용도별 구역"));
     expect(said.getByRole("columnheader", { name: "구역" })).toBeVisible();
     expect(said.getByText("산업시설구역")).toBeVisible();

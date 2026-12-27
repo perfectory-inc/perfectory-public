@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.industrial_complex_gold_profile major 1 revision 9",
+  "title": "foundation-platform.industrial_complex_gold_profile major 1 revision 10",
   "description": "One industrial complex's Gold profile (gold.complex_catalog's row, verbatim in attributes), written create-only at gold/industrial-complex/profiles/<artifact_id>.json and served immutable on the parcel edge. Decimals (official_area_sqm, calculated_area_sqm, development_progress_percent) are exact decimal text. A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
@@ -275,7 +275,7 @@
     },
     "document_facts": {
       "type": "object",
-      "description": "What the complex's notices state, read by the intelligence platform and admitted by foundation (gold.industrial_complex_document_fact): each kind from the newest notice that states it, with the pages it stands on. Absent when nothing was read.",
+      "description": "What the complex's notices state, read by the intelligence platform and admitted by foundation (gold.industrial_complex_document_fact): each kind from the newest notice of its kind, with the pages it stands on. The 용지별 면적 (토지이용계획) and the 관리 구역별 면적 (관리기본계획) count different things: each is its own table with its own notice and date; neither replaces the other, they are never summed together, and where they differ both stand as printed. Absent when nothing was read.",
       "properties": {
         "table": {
           "type": "string"
@@ -291,7 +291,7 @@
           "properties": {
             "land_use": {
               "type": "object",
-              "description": "The 용지별 면적 of the complex.",
+              "description": "The 용지별 면적 of the complex: the 용지 of its 토지이용계획. Absent when no notice states one and management_zones is given.",
               "properties": {
                 "notice": {
                   "type": "object",
@@ -362,7 +362,7 @@
                         "unread",
                         "other_area"
                       ],
-                      "description": "unread: it could not be read, a picture or a file that did not open. other_area: it was read, and the 용지별 면적 it prints are of another area than the complex's, a part of it or a plan of more than it; only of land_use."
+                      "description": "unread: what it says of this kind could not be read, as it is a picture, its letters come out as others, it did not open, or it speaks of the 유치업종 on no page that was found. other_area: it was read, and the 용지별 면적 it prints are of another area than the complex's, a part of it or a plan of more than it; not of industries."
                     }
                   },
                   "required": [
@@ -386,7 +386,186 @@
                     "land_use_plan",
                     "management_plan"
                   ],
-                  "description": "Which plan of the complex the table is of. land_use_plan: the 용지 of its 토지이용계획. management_plan: the 용도별 구역 of its 관리기본계획, read only where no notice prints the first; the two divide the complex under different laws and are not summed or compared by name. Absent when no table was read."
+                  "description": "Which plan of the complex the table is of. land_use_plan: the 용지 of its 토지이용계획, in land_use. management_plan: the 용도별 구역 of its 관리기본계획, in management_zones; the two divide the complex under different laws and are not summed or compared by name. Absent when no table was read."
+                },
+                "total_m2": {
+                  "type": "number",
+                  "description": "The table's own total. Absent when unread."
+                },
+                "register": {
+                  "type": "object",
+                  "description": "The official register's area and date, only while the notice is newer_than_official.",
+                  "properties": {
+                    "area_m2": {
+                      "type": "number"
+                    },
+                    "as_of": {
+                      "type": "string",
+                      "description": "ISO date."
+                    }
+                  },
+                  "required": [
+                    "area_m2",
+                    "as_of"
+                  ]
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "parent": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "area_m2": {
+                        "type": "number"
+                      },
+                      "ratio_pct": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "area_m2"
+                    ]
+                  }
+                },
+                "excerpt": {
+                  "type": "object",
+                  "description": "The pages of the notice it stands on, as a PDF of their own in the media store (display/sha256/<sha256>.pdf). Absent when a page is not shown, or could not be cut out as it was.",
+                  "properties": {
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "first_page": {
+                      "type": "integer",
+                      "description": "1-based page of the notice (of its printed PDF for HWP/HWPX)."
+                    },
+                    "last_page": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "sha256",
+                    "first_page",
+                    "last_page"
+                  ]
+                }
+              },
+              "required": [
+                "notice",
+                "standing",
+                "rows"
+              ]
+            },
+            "management_zones": {
+              "type": "object",
+              "description": "The 관리 구역별 면적 of the complex: the 용도별 구역 of its 관리기본계획. Given when a notice as new as the one of land_use, or newer, prints it, or when no notice states land_use.",
+              "properties": {
+                "notice": {
+                  "type": "object",
+                  "description": "The newest notice that states this kind, by its name; the file it was read from is not published.",
+                  "properties": {
+                    "notice_number": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notice_title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notice_date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "ISO date."
+                    },
+                    "url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The notice's page at its publisher, which holds the whole of it."
+                    }
+                  }
+                },
+                "newer_unread_notice": {
+                  "type": "object",
+                  "description": "The newest notice after `notice` that may say otherwise and is not the one shown; `because` says why. Absent when no newer one may.",
+                  "properties": {
+                    "notice_number": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notice_title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notice_date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "ISO date."
+                    },
+                    "url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The notice's page at its publisher, which holds the whole of it."
+                    },
+                    "because": {
+                      "type": "string",
+                      "x-open-enum": true,
+                      "enum": [
+                        "unread",
+                        "other_area"
+                      ],
+                      "description": "unread: what it says of this kind could not be read, as it is a picture, its letters come out as others, it did not open, or it speaks of the 유치업종 on no page that was found. other_area: it was read, and the 용지별 면적 it prints are of another area than the complex's, a part of it or a plan of more than it; not of industries."
+                    }
+                  },
+                  "required": [
+                    "because"
+                  ]
+                },
+                "standing": {
+                  "type": "string",
+                  "x-open-enum": true,
+                  "enum": [
+                    "official",
+                    "newer_than_official",
+                    "unread"
+                  ],
+                  "description": "How the notice's table stands against the official register's area, said again at every export. official: its total is that area. newer_than_official: it changes a plan of that area, and the notice is dated after the register (register names both). unread: no table of the notice could be proven, so there are no rows, only the notice."
+                },
+                "plan": {
+                  "type": "string",
+                  "x-open-enum": true,
+                  "enum": [
+                    "land_use_plan",
+                    "management_plan"
+                  ],
+                  "description": "Which plan of the complex the table is of. land_use_plan: the 용지 of its 토지이용계획, in land_use. management_plan: the 용도별 구역 of its 관리기본계획, in management_zones; the two divide the complex under different laws and are not summed or compared by name. Absent when no table was read."
                 },
                 "total_m2": {
                   "type": "number",
@@ -541,7 +720,7 @@
                         "unread",
                         "other_area"
                       ],
-                      "description": "unread: it could not be read, a picture or a file that did not open. other_area: it was read, and the 용지별 면적 it prints are of another area than the complex's, a part of it or a plan of more than it; only of land_use."
+                      "description": "unread: what it says of this kind could not be read, as it is a picture, its letters come out as others, it did not open, or it speaks of the 유치업종 on no page that was found. other_area: it was read, and the 용지별 면적 it prints are of another area than the complex's, a part of it or a plan of more than it; not of industries."
                     }
                   },
                   "required": [
