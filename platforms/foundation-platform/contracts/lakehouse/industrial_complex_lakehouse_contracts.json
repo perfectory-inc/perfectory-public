@@ -8339,6 +8339,374 @@
       },
       "current_table": "silver.building_register_apartment_price_versions__current"
     },
+    "silver.building_register_closed_main": {
+      "table_name": "silver.building_register_closed_main",
+      "physical_format": "Parquet",
+      "serving_role": "Canonical",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "mgmt_key"
+        ],
+        "newest_first": [
+          "vintage",
+          "ingested_at_utc"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": true
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key"
+      },
+      "columns": [
+        {
+          "name": "mgmt_key",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "closure_kind_code",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "closure_kind_name",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "closure_date",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "regstr_gb_cd_nm",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "regstr_kind_cd_nm",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "sigungu_cd",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "bjdong_cd",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "san_gubun",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "bonbeon",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "bubeon",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "main_atch_gb_cd_nm",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "arch_area",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "tot_area",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "strct_cd",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "strct_cd_nm",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "main_purps_cd",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "main_purps_cd_nm",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "etc_purps",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "grnd_flr_cnt",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "ugrnd_flr_cnt",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "use_apr_day",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "raw_columns",
+          "logical_type": "array<string>",
+          "required": true
+        },
+        {
+          "name": "vintage",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_record_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_part_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_line_number",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "source_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "ingested_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
+        }
+      ],
+      "partition_spec": [
+        "vintage"
+      ],
+      "sort_order": [
+        "pnu",
+        "mgmt_key"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "append_only",
+        "raw_columns_not_null",
+        "vintage_not_null",
+        "source_part_id_not_null"
+      ],
+      "load": {
+        "unit": "object",
+        "column": "source_part_id",
+        "object_prefix": null,
+        "object_suffix_separator": null
+      },
+      "current_table": "silver.building_register_closed_main__current"
+    },
+    "silver.building_register_sewage_facility": {
+      "table_name": "silver.building_register_sewage_facility",
+      "physical_format": "Parquet",
+      "serving_role": "Canonical",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "mgmt_key"
+        ],
+        "newest_first": [
+          "vintage",
+          "ingested_at_utc"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": true
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key"
+      },
+      "columns": [
+        {
+          "name": "mgmt_key",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "mgm_bldrgst_pk",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "regstr_kind_cd",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "regstr_kind_cd_nm",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "sigungu_cd",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "bjdong_cd",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "san_gubun",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "bonbeon",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "bubeon",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "mode_cd",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "mode_cd_nm",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "etc_mode",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "unit_gb_cd",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "unit_gb_cd_nm",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "capa_psper",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "capa_lube",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "raw_columns",
+          "logical_type": "array<string>",
+          "required": true
+        },
+        {
+          "name": "vintage",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_record_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_part_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "source_line_number",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "source_snapshot_id",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "ingested_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": false
+        }
+      ],
+      "partition_spec": [
+        "vintage"
+      ],
+      "sort_order": [
+        "pnu",
+        "mgmt_key"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "append_only",
+        "raw_columns_not_null",
+        "vintage_not_null",
+        "source_part_id_not_null"
+      ],
+      "load": {
+        "unit": "object",
+        "column": "source_part_id",
+        "object_prefix": null,
+        "object_suffix_separator": null
+      },
+      "current_table": "silver.building_register_sewage_facility__current"
+    },
     "silver.unit_official_price_versions": {
       "table_name": "silver.unit_official_price_versions",
       "physical_format": "Parquet",
