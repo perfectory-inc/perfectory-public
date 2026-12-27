@@ -26,8 +26,10 @@ each document and setting it carries is held under its size limit (oversized, co
 Analyzer ValidatePolicy, which stops the plan on an ERROR finding (invalid); and no delete may take what a resource the plan
 keeps still holds while it runs (still_held), which no plan can order and the API refuses.
 A plan that would create a resource another AWS stack's state already holds is refused (held_elsewhere): the resource
-exists, and its declaration moved without its state (contract state.moves, scripts/deploy/state_moves.py).
+exists, and its declaration moved without its state (`tofu state mv` between the two states comes first).
 `--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
+`--from-copy` (a worker branch's plan, with `--no-lock`): the state is downloaded once and planned as it stands, without
+asking AWS for each resource again. What was changed by hand shows in main's own plans, which ask.
 `--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
 A change to a stack only SSO applies: once its branch's CI is green but for that difference, SSO applies it from the
 branch's commit and the branch lands at once, since every other branch's plan fails here until main has it (12-21).
@@ -447,30 +449,17 @@ def state_key(c: dict, name: str, stack: dict) -> str:
     return c["ci"]["state_key"] if stack["applied_by"] == "iam" else c["state"]["key"]
 
 
-def state_moves() -> object:
-    spec = importlib.util.spec_from_file_location("state_moves", ROOT / "scripts" / "deploy" / "state_moves.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def moved_state(c: dict, name: str, stack: dict, work: pathlib.Path, env: dict, plan: bool) -> pathlib.Path | None:
-    """Move what the stack's files took from the other state of contract state.moves (state_moves.py), before its plan: the
-    local state a plan is made from, None when nothing moves and for an apply, which moved the states themselves."""
-    keys = c["state"]["moves"]["keys"]
-    if stack.get("edge") or stack["applied_by"] != "ci" or state_key(c, name, stack) not in keys:
-        return None
-    key = state_key(c, name, stack)
-    (other,) = [each for each in keys if each != key]
-    files = {state_key(c, each, found): PLATFORM / found["dir"] for each, found in c["ci"]["stacks"].items()}
-    module = state_moves()
-    moves = work / "moves"
-    shutil.rmtree(moves, ignore_errors=True)
-    moves.mkdir()
-    moves.chmod(0o700)
-    # A state alone is moved, with no stack's configuration and so no variables: only the binary of tofu_args is used.
-    states = module.States(c, moves, env, tofu_args("validate", inputs=None)[0], aws)
-    return module.settle(states, name, key, other, files[key], files.get(other), plan)
+def state_copy(c: dict, name: str, stack: dict, work: pathlib.Path) -> pathlib.Path:
+    """The stack's state downloaded once, for a plan made from the copy: every tofu command over the S3 backend downloads
+    it again (init and plan each), and what leaves S3 for a runner outside AWS is paid by the byte."""
+    directory = work / "state"
+    shutil.rmtree(directory, ignore_errors=True)
+    directory.mkdir()
+    directory.chmod(0o700)
+    path = directory / "terraform.tfstate"
+    aws("s3api", "get-object", "--bucket", c["state"]["bucket"], "--key", state_key(c, name, stack), str(path))
+    print(f"aws-stack: {name}: downloaded its state once, {path.stat().st_size // 1024} KiB", flush=True)
+    return path
 
 
 def state_directory(key: str) -> str:
@@ -888,7 +877,7 @@ def run(arguments: argparse.Namespace) -> int:
     # A rollback applies the stack as an earlier commit had it (`--tree`, the files `rollback` took from that commit).
     stack_dir = (pathlib.Path(arguments.tree) if arguments.tree else ROOT) / PLATFORM.relative_to(ROOT) / stack["dir"]
     inputs, plan_file, backend = work / "inputs.tfvars.json", work / "plan", work / "backend.hcl"
-    override = stack_dir / "state_moves_override.tf.json"
+    override = stack_dir / "state_copy_override.tf.json"
     try:
         values = variables(c, stack, commit, arguments.runtime_commit, work)
         inputs.write_text(json.dumps(values), encoding="utf-8")
@@ -905,9 +894,9 @@ def run(arguments: argparse.Namespace) -> int:
                 with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
                     handle.write("changes=false\nchanged=[]\n")
             return 0
-        moved = moved_state(c, arguments.stack, stack, work, env, arguments.command == "plan")
-        if moved:
-            override.write_text(json.dumps({"terraform": {"backend": {"local": {"path": str(moved)}}}}), encoding="utf-8")
+        if arguments.from_copy:
+            local = {"path": str(state_copy(c, arguments.stack, stack, work))}
+            override.write_text(json.dumps({"terraform": {"backend": {"local": local}}}), encoding="utf-8")
         backend_config = []
         if stack.get("edge"):
             edge_backend(c, stack, backend)
@@ -929,7 +918,7 @@ def run(arguments: argparse.Namespace) -> int:
                     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
                         handle.write("changes=false\nchanged=[]\n")
                 return 0
-        lock = [] if not arguments.no_lock else ["-lock=false"]
+        lock = [*(["-lock=false"] if arguments.no_lock else []), *(["-refresh=false"] if arguments.from_copy else [])]
         plan_command = tofu_args("plan", "-no-color", "-input=false", "-detailed-exitcode", *lock,
                                  f"-out={plan_file}", inputs=inputs)
         planned, errors = tofu_plan(stack_dir, env, work, plan_command)
@@ -966,7 +955,7 @@ def run(arguments: argparse.Namespace) -> int:
         if elsewhere:
             raise fail(f"{arguments.stack}: the plan would create what another stack's state already holds: "
                        f"{'; '.join(elsewhere[:10])} ({len(elsewhere)} in all). A declaration that moved takes its state with "
-                       "it (contract state.moves); a new resource takes an address no other stack has")
+                       "it (`tofu state mv` between the two states, before this lands); a new resource takes an address no other stack has")
         holds = still_held(plan)
         if holds:
             raise fail(f"{arguments.stack}: the apply would delete what running tasks still hold, which the API refuses: "
@@ -1011,7 +1000,7 @@ def run(arguments: argparse.Namespace) -> int:
     finally:
         for path in (inputs, plan_file, backend, override, work / "release.tfvars.json"):
             path.unlink(missing_ok=True)
-        shutil.rmtree(work / "moves", ignore_errors=True)
+        shutil.rmtree(work / "state", ignore_errors=True)
 
 
 def after_apply(name: str) -> str | None:
@@ -1215,7 +1204,7 @@ def plan_every_stack(commit: str, sso_empty: bool = False, scoped: bool = False)
         summary.unlink(missing_ok=True)
         sso_only = sso_empty and stack["applied_by"] not in APPLIED_IN_CI
         try:
-            code = main(["plan", name, "--commit", commit, "--no-lock", "--summary", str(summary),
+            code = main(["plan", name, "--commit", commit, "--no-lock", *(["--from-copy"] if scoped else []), "--summary", str(summary),
                          *(["--require-no-changes"] if sso_only else [])])
         except SystemExit as stopped:
             print(stopped, file=sys.stderr, flush=True)
@@ -1416,6 +1405,8 @@ def main(argv: list[str] | None = None) -> int:
         each.add_argument("--ref", default="origin/main", help="for --commit newest: the branch to search")
         each.add_argument("--summary", help="append the plan's names to this Markdown file")
         each.add_argument("--no-lock", action="store_true", help="plan without taking the state's lock (read-only)")
+        each.add_argument("--from-copy", action="store_true",
+                          help="plan an AWS stack from one download of its state, without asking AWS for each resource again")
         each.add_argument("--require-no-changes", action="store_true", help="exit 3 when the plan is not empty")
         each.add_argument("--github-output", action="store_true", help="write changes=true|false and changed=<addresses> to GITHUB_OUTPUT")
         each.add_argument("--tree", help=argparse.SUPPRESS)
@@ -1469,8 +1460,8 @@ def main(argv: list[str] | None = None) -> int:
         return rollback(arguments.stack, arguments.commit, arguments.to or None)
     if arguments.command == "notify":
         return notify(arguments.stack, arguments.commit, arguments.run)
-    if arguments.command == "apply" and arguments.no_lock:
-        raise fail("an apply takes the lock")
+    if arguments.command == "apply" and (arguments.no_lock or arguments.from_copy):
+        raise fail("an apply takes the lock, and the state itself")
     return run(arguments)
 
 
