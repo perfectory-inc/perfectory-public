@@ -219,31 +219,50 @@ WHERE placed.relation = 'code_change' OR in_window(placed.effective_date)
    OR (placed.late AND placed.gone AND placed.came);
 
 -- One row per pair, under its best method: official before inferred, then the contract's order.
+-- `apart`: one of the record's two lots stands in both editions and its 동 was renumbered on another day.
+-- A 동 renumbered in 2026 has every conversion since 1925 written under its new code: beside the lot's own
+-- code change such a record is its history, and the two are not rivals.
 CREATE OR REPLACE TEMP TABLE candidates AS
-SELECT predecessor_pnu, successor_pnu, relation, method, kind, evidence_ref, effective_date FROM spelled
-QUALIFY row_number() OVER (PARTITION BY predecessor_pnu, successor_pnu
-                           ORDER BY kind_rank(kind), ord, evidence_ref, effective_date) = 1;
+SELECT s.predecessor_pnu, s.successor_pnu, s.relation, s.method, s.kind, s.evidence_ref, s.effective_date,
+       s.relation <> 'code_change'
+         AND coalesce(greatest(came.effective_date, went.effective_date), '') <> ''
+         AND replace(s.effective_date, '-', '')
+             <> replace(greatest(came.effective_date, went.effective_date), '-', '') AS apart
+FROM spelled s
+LEFT JOIN carried came ON came.after_pnu = s.successor_pnu
+LEFT JOIN carried went ON went.before_pnu = s.predecessor_pnu
+QUALIFY row_number() OVER (PARTITION BY s.predecessor_pnu, s.successor_pnu
+                           ORDER BY kind_rank(s.kind), s.ord, s.evidence_ref, s.effective_date) = 1;
+
+-- Who rivals whom: links that share an end and a side. Only a code change and a record apart from it share none.
+CREATE OR REPLACE TEMP TABLE rivals AS
+SELECT *, unnest(CASE WHEN relation = 'code_change' THEN ['renumbering'] WHEN apart THEN ['record']
+                      ELSE ['renumbering', 'record'] END) AS side
+FROM candidates;
 
 -- Official first (§3): a parcel an official link reaches, from either side, takes no inferred link.
 CREATE OR REPLACE TEMP TABLE overruled AS
-SELECT * FROM candidates
+SELECT DISTINCT predecessor_pnu, successor_pnu, method FROM rivals
 WHERE kind = 'inferred'
-  AND (predecessor_pnu IN (SELECT predecessor_pnu FROM candidates WHERE kind = 'official')
-       OR successor_pnu IN (SELECT successor_pnu FROM candidates WHERE kind = 'official'));
+  AND ((predecessor_pnu, side) IN (SELECT (predecessor_pnu, side) FROM rivals WHERE kind = 'official')
+       OR (successor_pnu, side) IN (SELECT (successor_pnu, side) FROM rivals WHERE kind = 'official'));
 
 CREATE OR REPLACE TEMP TABLE chosen AS
-SELECT * FROM candidates ANTI JOIN overruled USING (predecessor_pnu, successor_pnu);
+SELECT * FROM rivals ANTI JOIN overruled USING (predecessor_pnu, successor_pnu);
 
 -- A parcel two links reach from one side links to neither (§3): the sources do not say which.
 CREATE OR REPLACE TEMP TABLE ambiguous AS
-SELECT * FROM chosen
-WHERE predecessor_pnu IN (SELECT predecessor_pnu FROM chosen GROUP BY 1 HAVING count(*) > 1)
-   OR successor_pnu IN (SELECT successor_pnu FROM chosen GROUP BY 1 HAVING count(*) > 1);
+SELECT DISTINCT predecessor_pnu, successor_pnu, relation FROM chosen
+WHERE (predecessor_pnu, side) IN (
+        SELECT (predecessor_pnu, side) FROM chosen GROUP BY predecessor_pnu, side HAVING count(*) > 1)
+   OR (successor_pnu, side) IN (
+        SELECT (successor_pnu, side) FROM chosen GROUP BY successor_pnu, side HAVING count(*) > 1);
 
 CREATE OR REPLACE TEMP TABLE links AS
 SELECT c.predecessor_pnu, c.successor_pnu, c.relation, c.kind AS grade, c.method AS evidence_kind, c.evidence_ref,
        c.effective_date
-FROM chosen c ANTI JOIN ambiguous a USING (predecessor_pnu, successor_pnu);
+FROM candidates c ANTI JOIN overruled USING (predecessor_pnu, successor_pnu)
+ANTI JOIN ambiguous USING (predecessor_pnu, successor_pnu);
 
 -- What the window's sources said that made no link, counted for the run's summary.
 CREATE OR REPLACE TEMP TABLE not_linked AS
@@ -265,7 +284,7 @@ SELECT what, count(*) AS n FROM (
   SELECT 'dong_pair_without_method' FROM unread_pairs
 ) GROUP BY what;
 
--- The rows, in the table's column order: each link is one to one.
+-- The rows, in the table's column order: each link is one to one, and a renumbered lot may have another record beside its code change.
 CREATE OR REPLACE TEMP TABLE lineage_rows AS
 SELECT predecessor_pnu, successor_pnu, relation, '1:1' AS cardinality, nullif(effective_date, '') AS effective_date,
        grade, evidence_kind, nullif(evidence_ref, '') AS evidence_ref

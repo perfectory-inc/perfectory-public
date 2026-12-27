@@ -983,3 +983,37 @@ fn the_run_id_is_the_one_python_made_of_the_same_inputs() -> anyhow::Result<()> 
     }
     Ok(())
 }
+
+/// A renumbered lot goes by its code change, whatever official records its past has beside it. Lot 3
+/// is new: a record that names lot 2's old number does not take lot 2's id.
+#[test]
+fn a_renumbered_lot_keeps_its_id_whatever_its_past_records() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    stage.connection().execute_batch(
+        "INSERT INTO lineage_pair VALUES
+           ('9999910100100010000', '9999920100100010000', 'code_change', 'inferred', 'n', NULL, NULL, 'a', 'b'),
+           ('9999920100200050000', '9999920100100010000', 'registration_conversion', 'official', 't', NULL, NULL, 'a', 'b'),
+           ('9999910100100020000', '9999920100100020000', 'code_change', 'inferred', 'n', NULL, NULL, 'a', 'b'),
+           ('9999910100100010000', '9999920100100020000', 'jibun_change', 'official', 't', NULL, NULL, 'a', 'b'),
+           ('9999910100100020000', '9999920100100030000', 'jibun_change', 'official', 't', NULL, NULL, 'a', 'b')",
+    )?;
+    carry(&stage, "2099-09-01")?;
+    assert_eq!(
+        pairs(
+            &stage,
+            "SELECT successor_pnu, predecessor_pnu FROM registry_carry ORDER BY 1"
+        )?,
+        [
+            ["9999920100100010000", "9999910100100010000"],
+            ["9999920100100020000", "9999910100100020000"],
+        ]
+    );
+    let conflicts: i64 =
+        stage
+            .connection()
+            .query_row("SELECT count(*) FROM lineage_conflicts", [], |row| {
+                row.get(0)
+            })?;
+    assert_eq!(conflicts, 0);
+    Ok(())
+}

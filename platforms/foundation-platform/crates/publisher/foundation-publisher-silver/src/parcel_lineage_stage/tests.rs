@@ -560,3 +560,41 @@ fn an_official_link_overrules_an_inferred_one_at_either_end() -> anyhow::Result<
     );
     Ok(())
 }
+
+/// A 동 renumbered in the window has the records of its whole past written under its new code. They
+/// stand beside a lot's code change and take neither end of it, as does one written after it: lot 3 was
+/// woodland once, and lot 2 took the number of lot 4, which the map still draws.
+#[test]
+fn a_record_of_a_lots_past_leaves_its_code_change_standing() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let group = fixture(&stage, true)?;
+    stage.connection().execute_batch(
+        "INSERT INTO relation_lines VALUES \
+         ('9999930100100030000', 901, 'registration_conversion_from', '9999930100200050000', 'parsed', '산 5번에서 등록전환', '2079-01-15'), \
+         ('9999930100200050000', 902, 'registration_conversion_to', '9999930100100030000', 'parsed', '3번으로 등록전환', '2079-01-15'), \
+         ('9999930100100020000', 903, 'jibun_change_from', '9999930100100040000', 'parsed', '4에서 지번변경', '2099-08-20')",
+    )?;
+    let staged = stage_group(
+        &stage,
+        &shape()?,
+        &group,
+        PINS,
+        &all_methods()?,
+        derived_at()?,
+    )?;
+    let lines = staged_lines(&stage, &staged)?;
+    for link in [
+        "9999920100100020000|9999930100100020000|code_change",
+        "9999920100100030000|9999930100100030000|code_change",
+        "9999920100100040000|9999930100100040000|code_change",
+        "9999930100200050000|9999930100100030000|registration_conversion",
+        "9999920100100040000|9999930100100020000|jibun_change",
+    ] {
+        assert!(
+            lines.iter().any(|line| line.starts_with(link)),
+            "{link}: {lines:?}"
+        );
+    }
+    Ok(())
+}
