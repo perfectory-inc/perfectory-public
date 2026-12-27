@@ -113,6 +113,19 @@ it("is remembered short enough for the menu: its kind, town and lot, and its pri
   expect(await seen({}, null)).toEqual(["공장", "매매 1억"]);
 });
 
+it("says the land's number is no more, when it is", async () => {
+  const told = /지번이 없어진 땅이 있어요/;
+  const { unmount } = open(
+    {},
+    { view: { land_ended: { at: "2026-12-28T00:00:00Z", pnus: [PNU] } } },
+  );
+  expect(await screen.findByText(told)).toBeVisible();
+  unmount();
+  open();
+  await screen.findByRole("heading", { name: /^매매 / });
+  expect(screen.queryByText(told)).toBeNull();
+});
+
 describe("the land a listing says", () => {
   const together = "1,330.5㎡ (402평), 2필지 합계";
   const landOf = async (changes: object, site?: object) => {

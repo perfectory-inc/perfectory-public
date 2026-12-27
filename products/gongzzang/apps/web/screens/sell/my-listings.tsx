@@ -33,7 +33,15 @@ import { useBusiness, useOffice } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
 import { AskingBoard } from "./asking-board";
 import { usePeople, useRepresented } from "./in-charge";
-import { isAsked, nextOf, STANDING_COLORS, STANDINGS, type Standing, standingOf } from "./standing";
+import {
+  isAsked,
+  needsLand,
+  nextOf,
+  STANDING_COLORS,
+  STANDINGS,
+  type Standing,
+  standingOf,
+} from "./standing";
 import { photosOf } from "./use-act";
 import { useMyListings } from "./use-my-listings";
 
@@ -273,6 +281,21 @@ function More({
   );
 }
 
+/** 이 매물에 할 일과, 그 일을 하는 곳. 할 일이 없으면 `null` 이에요. */
+function todoOf(held: MyListing, at: Standing) {
+  const id = held.listing.listing_id;
+  if (at === "fix") return { name: "todo.fix", to: ROUTES.me.listing(id) } as const;
+  if (at !== "down" && needsLand(held)) {
+    return { name: "landEnded.go", to: ROUTES.me.listingEdit(id, "address") } as const;
+  }
+  if (at !== "draft") return null;
+  const papers = nextOf(held) === "submit";
+  return {
+    name: "todo.draft",
+    to: papers ? ROUTES.me.listingPapers(id) : ROUTES.me.listing(id),
+  } as const;
+}
+
 /** 내 매물 하나: 지금 어디에 있는지 → 값 → 무엇·어디 → 맡은 사람. 할 일이 있으면 그 단추까지. */
 function useMyCard(
   on: string | undefined,
@@ -292,20 +315,18 @@ function useMyCard(
     const go = (to: string) => () => router.push(to as Route);
     const [photo] = photosOf(held);
     const name = nameOf(held);
-    const papers = at === "draft" && nextOf(held) === "submit";
+    // 내린 매물의 땅은 다시 올릴 때 골라요.
+    const ended = at !== "down" && held.land_ended;
+    const todo = todoOf(held, at);
     return {
       id,
       label: `${kind} ${price}, ${said}`,
       current: id === on,
       onPress: go(ROUTES.me.listing(id)),
-      ...((at === "fix" || at === "draft") && {
+      ...(todo && {
         foot: (
-          <Button
-            block
-            variant={at === "fix" ? "fill" : "weak"}
-            onPress={go(papers ? ROUTES.me.listingPapers(id) : ROUTES.me.listing(id))}
-          >
-            {t(`todo.${at}`)}
+          <Button block variant={at === "draft" && !ended ? "weak" : "fill"} onPress={go(todo.to)}>
+            {t(todo.name)}
           </Button>
         ),
       }),
@@ -319,6 +340,11 @@ function useMyCard(
               {price}
             </Text>
             <Where of={held} kind={kind} address={address && shortTownOf(address)} />
+            {ended && (
+              <Text typography="caption" color="danger">
+                {t("landEnded.title")}
+              </Text>
+            )}
             {name && (
               <Text typography="caption" color="tertiary">
                 {t("mine.by", { name })}

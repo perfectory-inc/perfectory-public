@@ -364,6 +364,7 @@
       "titleOf": "{kind} {deal}",
       "report": "신고하기",
       "negotiable": "값을 협의할 수 있어요",
+      "landEnded": "지번이 없어진 땅이 있어요. 그 땅의 주소와 면적은 없어지기 전 값이에요.",
       "posted": "{day}에 올림",
       "leaseback": "팔고 월세로 더 쓰기",
       "byMember": "사업자 인증을 마친 회원이 직접 올렸어요",

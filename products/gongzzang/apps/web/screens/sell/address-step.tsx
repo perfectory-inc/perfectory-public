@@ -17,7 +17,7 @@ import {
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect } from "react";
-import { parcelBuildingSitesQuery } from "@/features/parcel";
+import { parcelBuildingSitesQuery, parcelPlaceQuery } from "@/features/parcel";
 import { parcelQuery } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { jibunOf } from "@/lib/identity/jibun";
@@ -207,6 +207,7 @@ function Chosen({
   const parcel = useQuery(parcelQuery(pnu));
   const ledger = parcel.data?.characteristics;
   const [address = ""] = useAddresses([{ pnu, label }]);
+  const gone = useQuery(parcelPlaceQuery(pnu)).data?.status === "historic";
   const land = landAt(ledger?.area_m2);
   const loading = parcel.isPending || sites?.isPending;
   const alone = area(land.named_m2);
@@ -228,6 +229,7 @@ function Chosen({
         </Stack>
         <IconButton icon="close" size="s" label={t("remove", { address })} onPress={onRemove} />
       </Stack>
+      {gone && <Note>{t("goneChosen")}</Note>}
       {within && <Note>{t("within")}</Note>}
       {sites?.isError && <Note>{t("othersUnread")}</Note>}
       {onMain && (

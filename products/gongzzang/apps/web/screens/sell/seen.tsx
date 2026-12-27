@@ -44,6 +44,7 @@ export function Seen({
             },
             building: { built_year: null, floor: null, name: null },
             enclosing_complex_id: null,
+            land_ended: null,
             zone_name: null,
             organization_id: null,
             point: null,

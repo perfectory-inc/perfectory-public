@@ -121,6 +121,17 @@ describe("주소", () => {
     expect(screen.queryByRole("button", { name: /가상동 77/ })).toBeNull();
   });
 
+  it("고른 땅 가운데 지번이 없어진 것을 짚어요", async () => {
+    const places = [PNU, LOT].map((pnu) => ({ pnu, spaces: [] }) as unknown as Place);
+    answerPlatform((call) =>
+      call.includes(`/v1/places:lookup?pnu=${LOT}`)
+        ? Response.json({ place_id: "p_ended", status: "historic", current_code: null })
+        : landAnswer(call),
+    );
+    show(<Question from={{ category: "land", places }} />);
+    expect(await screen.findAllByText(T.address.goneChosen)).toHaveLength(1);
+  });
+
   it("지도에서 누른 땅도 고르고, 다른 물음에서는 받지 않아요", async () => {
     await ask("address", factory);
     await screen.findByText(ADDRESS);

@@ -36,8 +36,10 @@ import { Answered } from "./answered";
 import { CoBrokerage, Entrust, StillOffered, useDealOf } from "./brokered";
 import { usePeople } from "./in-charge";
 import {
+  canChange,
   mainOf,
   mendsOf,
+  needsLand,
   nextOf,
   othersOf,
   STANDING_COLORS,
@@ -292,16 +294,16 @@ function By({ held }: { readonly held: MyListing }) {
   );
 }
 
-/** 심사하는 동안과 신고로 내린 뒤에는 고칠 수 없어요. */
-const canChange = ({ state }: MyListing) =>
-  state.revision !== "in_review" && state.closed_reason !== "reported";
-
 const titleOf = (held: MyListing) =>
   standingOf(held.state) === "fix"
     ? "manage.fix"
     : canChange(held)
       ? "manage.title"
       : "manage.look";
+
+/** 보이는 직거래 매물은 자리를 바꾸면 직원이 다시 확인해요. */
+const isRechecked = (held: MyListing) =>
+  held.state.publication === "published" && nextOf(held) === "submit";
 
 /** 고치기 전에 알 것: 보이는 직거래 매물의 자리를 바꾸면 다시 확인받고, 옛 매물은 무엇을 내놓는지 아직 없어요. */
 function marksOf(
@@ -312,8 +314,7 @@ function marksOf(
   if (!canChange(held)) return {};
   const again = { label: recheck, color: "yellow" } as const;
   return {
-    ...(held.state.publication === "published" &&
-      nextOf(held) === "submit" && { address: again, scope: again, part: again }),
+    ...(isRechecked(held) && { address: again, scope: again, part: again }),
     ...(held.listing.category !== "land" &&
       !held.listing.scope && { scope: { label: unsaid, color: "red" } }),
   };
@@ -378,10 +379,27 @@ function Notes({ held }: { readonly held: MyListing }) {
         </Alert>
       )}
       {removed && <Removed held={held} of={removed} />}
+      {held.land_ended && !removed && <LandEnded held={held} />}
       {notes.map((note) => (
         <Alert key={note}>{note}</Alert>
       ))}
     </>
+  );
+}
+
+/** 나뉘거나 합쳐져 지번이 없어진 땅: 저절로 바꾸지 않으니 주인이 다시 골라요. */
+function LandEnded({ held }: { readonly held: MyListing }) {
+  const t = useTranslations("sell.landEnded");
+  const router = useRouter();
+  const to = ROUTES.me.listingEdit(held.listing.listing_id, "address");
+  if (!needsLand(held)) return <Alert color="yellow">{t("title")}</Alert>;
+  return (
+    <Stack gap="8" align="start">
+      <Alert color="red" icon="warning" title={t("title")}>
+        {t(isRechecked(held) ? "whatRecheck" : "what")}
+      </Alert>
+      <Button onPress={() => router.push(to as Route)}>{t("go")}</Button>
+    </Stack>
   );
 }
 
