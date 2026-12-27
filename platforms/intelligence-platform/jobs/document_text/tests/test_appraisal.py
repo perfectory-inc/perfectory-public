@@ -2,7 +2,13 @@
 
 import unittest
 
-from document_text.appraisal import owners, pages_to_show, people
+from document_text.appraisal import (
+    is_a_letter_read,
+    owners,
+    pages_to_show,
+    people,
+    says_more,
+)
 
 COVER = "감 정 평 가 서\n건명 산업단지 안의 공장\n의뢰인 한국자산관리공사"
 TABLE = "(토지) 감정평가표\n의 뢰 인 한국자산관리공사 제 출 처 한국자산관리공사\n소 유 자 홍길동\n(대상업체명) (2099-99999-A01)"
@@ -72,6 +78,7 @@ class PagesTest(unittest.TestCase):
             "평가서번호 : 홍길순 담보물",
             "가상지사 홍길순",
             "담당 홍길동",
+            "홍필갑 2분의 1",
         ):
             self.assertEqual(self.shown(OPINION + "\n" + said, names=set()), [], said)
         for said in (
@@ -91,6 +98,9 @@ class PagesTest(unittest.TestCase):
             "무상으로 본건을 사용 중임",
             "일부는 타인 점유 중으로 추정됨",
             "권 리 내 역 근저당권",
+            "방매사례 전용 22㎡ (보증금 300만원/월세 35만원)",
+            "방매사례 전용 ㎡ 원(보증금 만원/월세 )만원 300 35",
+            "제시목록상 소유자가 임꺽*으로 등재되어 있음",
         ):
             self.assertEqual(self.shown(OPINION + "\n" + said), [], said)
         self.assertEqual(self.shown(OPINION + "\n임대관계 미상임"), [1])
@@ -106,10 +116,23 @@ class PagesTest(unittest.TestCase):
     def test_a_scan_is_not_known_by_the_text_laid_over_it(self):
         self.assertEqual(self.shown(OPINION, MAP, picture=0.95), [])
         self.assertEqual(self.shown(OPINION, MAP, picture=0.7), [2])
+        self.assertEqual(self.shown(OPINION + "\n전경 위치도", picture=0.1), [])
 
     def test_a_plan_that_is_a_picture_is_not_shown(self):
         self.assertEqual(self.shown("지 적 도\n축척", "호별배치도"), [1, 2])
         self.assertEqual(self.shown("지 적 도\n축척", "호별배치도", picture=0.1), [])
+
+    def test_a_word_drawn_and_not_said_is_more(self):
+        self.assertTrue(says_more("2099-0001_\n홍길|동"))
+        self.assertTrue(says_more("임 꺽 정"))
+        # The firm's mark, the title in outlines, the lines of a table.
+        self.assertFalse(
+            says_more("(주)가상감정평가법인\n내 부 구 조 도\n게네 이이\n12")
+        )
+
+    def test_a_letter_of_another_script_was_not_read(self):
+        self.assertTrue(all(map(is_a_letter_read, "가ㄱA1.㎡ ※一(")))
+        self.assertFalse(any(map(is_a_letter_read, "\u0a7f\u0891хԱ")))
 
     def test_the_papers_bound_in_with_it_are_not_shown(self):
         for page in (
