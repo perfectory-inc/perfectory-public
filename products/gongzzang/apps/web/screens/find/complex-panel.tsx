@@ -191,9 +191,14 @@ function Industries({
           </Text>
         )}
         {read && (
-          <Text as="p" typography="body-small">
-            {t("industriesInNotice")}
-          </Text>
+          <Stack gap="4">
+            <Text as="h3" typography="body" strong>
+              {t("industriesInNotice")}
+            </Text>
+            <Text as="p" typography="body-small">
+              {t("industriesAtNotice")}
+            </Text>
+          </Stack>
         )}
         {read && <NewerNotice of={read.newer_unread_notice} holds="industries" />}
         {read && <NoticePages of={read} holds="industries" />}
@@ -334,13 +339,12 @@ function NoticePages({
           >
             {t(`excerpt.${holds}`, {
               pages: runs
-                .map(([first, last]) =>
-                  first === last ? t("page", { page: first }) : t("pages", { first, last }),
-                )
+                .map(([first, last]) => (first === last ? first : `${first}–${last}`))
                 .join(", "),
             })}
           </TextButton>
           <Text as="p" typography="caption" color="tertiary">
+            {runs.length > 1 && `${t("gathered")} `}
             {t("whole")}
           </Text>
         </>

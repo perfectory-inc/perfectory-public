@@ -142,8 +142,11 @@ describe("what a complex's notices state", () => {
       plan.getByRole("link", { name: /^고시 원문 가운데 토지이용계획이 적힌 쪽 · 4–5쪽/ }),
     ).toHaveAttribute("href", PAGES);
     const industries = within(part("업종"));
+    expect(industries.getByRole("heading", { name: "고시에 적힌 유치업종" })).toBeVisible();
+    expect(industries.getByText(/^떨어져 있는 쪽을 한 파일로 모았어요/)).toBeVisible();
+    expect(plan.queryByText(/한 파일로 모았어요/)).toBeNull();
     expect(
-      industries.getByRole("link", { name: /^고시 원문 가운데 업종이 적힌 쪽 · 4–5쪽, 7쪽/ }),
+      industries.getByRole("link", { name: /^고시 원문 가운데 업종이 적힌 쪽 · 4–5, 7쪽/ }),
     ).toHaveAttribute("href", PAGES);
     expect(industries.getByText("합성 산업단지계획 변경 고시")).toBeVisible();
     expect(industries.getByText("합성시 고시 제2099-1호 · 2099.01.01")).toBeVisible();
@@ -152,6 +155,13 @@ describe("what a complex's notices state", () => {
       "href",
       AT_PUBLISHER,
     );
+  });
+
+  it("opens no page of an excerpt that does not say which pages it holds", () => {
+    const { kinds, ...read } = facts();
+    const industries = { notice, excerpt: excerpt(7, 7) };
+    show(complexInfo({ document_facts: { ...read, kinds: { ...kinds, industries } } }));
+    expect(within(part("업종")).getByRole("link")).toHaveAttribute("href", AT_PUBLISHER);
   });
 
   const zonesOf = (notice_number: string) => ({
