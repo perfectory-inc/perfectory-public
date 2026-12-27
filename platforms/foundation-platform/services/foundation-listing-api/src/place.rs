@@ -148,8 +148,8 @@ impl Places {
         }
         match self.look_up(pnu, IN_BACKGROUND).await {
             Found::Place(id) => {
-                let place = self.read::<Place>(&format!("{}/v1/places/{id}", self.data_api));
-                match place.await {
+                let url = format!("{}/v1/places/{id}", self.data_api);
+                match self.read::<Place>(&url).await {
                     Ok(Some(place)) => place.status,
                     Ok(None) | Err(_) => PENDING.to_owned(),
                 }
