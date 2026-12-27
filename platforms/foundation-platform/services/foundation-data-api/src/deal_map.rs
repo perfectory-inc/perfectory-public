@@ -19,7 +19,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     deals::{
-        area_price, as_of, days, named, price_of, priced, whole_by_building, AreaPrice, DealKind,
+        area_price, as_of, days, named, price_of, whole_by_building, AreaPrice, DealKind,
         PriceBasis, SoldPart, ZoneGroup,
     },
     places::with,
@@ -185,14 +185,14 @@ fn by_region(
          WHERE d.deal_date BETWEEN DATE '{from}' AND DATE '{to}'"
     );
     let zone = match kind {
-        DealKind::Land => ZoneGroup::sql(),
-        DealKind::Commercial | DealKind::Factory => "NULL::INTEGER".to_owned(),
+        DealKind::Land => "d.zone",
+        DealKind::Commercial | DealKind::Factory => "NULL::INTEGER",
     };
     answer.regions = connection
         .prepare(&format!(
             "WITH of_year AS (SELECT {code} AS code, {zone} AS zone, sold, price_10k_krw_per_m2, \
                                      deal_amount_10k_krw, building_area_m2, share_dealing_type \
-                              FROM (SELECT *, {} FROM {deals}) d {of_year}), \
+                              FROM {deals} d {of_year}), \
                   sold(code, deals, units, unit_price, built, built_price) AS ( \
                     SELECT code, count(*), {}, {} FROM of_year GROUP BY 1), \
                   whole(code, zone, deals, price) AS ( \
@@ -204,7 +204,6 @@ fn by_region(
                     coalesce(p.deals, 0), s.built, s.built_price \
              FROM sold s JOIN {regions} r ON r.code = rpad(s.code, 10, '0') LEFT JOIN placed p ON p.code = s.code \
              LEFT JOIN most w ON w.code = s.code ORDER BY s.code",
-            priced(&format!("'{deals}' = 'land'")),
             price_of("unit"),
             whole_by_building(),
             price_of("whole"),
@@ -312,12 +311,10 @@ fn cell(
     most: i64,
 ) -> anyhow::Result<DealCell> {
     let mut query = connection.prepare(&format!(
-        "WITH listed AS ( \
-           SELECT *, count(*) OVER () AS every_deal FROM {mapped} \
-           WHERE x = ? AND y = ? ORDER BY deal_date DESC, pnu, deal_amount_10k_krw DESC LIMIT {most}) \
-         SELECT pnu, lat, lon, kind, strftime(deal_date, '%Y-%m-%d'), deal_amount_10k_krw, sold, price_10k_krw_per_m2, price_basis, every_deal \
-         FROM (SELECT *, {} FROM listed) ORDER BY pnu, deal_date DESC, deal_amount_10k_krw DESC, kind",
-        priced("kind = 'land'")
+        "SELECT pnu, lat, lon, kind, strftime(deal_date, '%Y-%m-%d'), deal_amount_10k_krw, sold, price_10k_krw_per_m2, price_basis, every_deal \
+         FROM (SELECT *, count(*) OVER () AS every_deal FROM {mapped} \
+               WHERE x = ? AND y = ? ORDER BY deal_date DESC, pnu, deal_amount_10k_krw DESC LIMIT {most}) \
+         ORDER BY pnu, deal_date DESC, deal_amount_10k_krw DESC, kind"
     ))?;
     let mut answer = DealCell::default();
     let mut rows = query.query(duckdb::params![x, y])?;
@@ -357,12 +354,12 @@ mod tests {
         connection.execute_batch(
             "CREATE TABLE land AS \
                SELECT code AS legal_dong_code, DATE '2099-06-01' AS deal_date, (10 * price)::BIGINT AS deal_amount_10k_krw, \
-                      10::DOUBLE AS land_area_m2, NULL::DOUBLE AS building_area_m2, NULL::VARCHAR AS building_type, \
-                      zone::VARCHAR AS land_use, share::VARCHAR AS share_dealing_type \
-               FROM (VALUES ('9999910100', '자연녹지지역', 3, NULL, 6), ('9999910100', '일반공업지역', 90, NULL, 5), \
-                            ('9999910100', '일반공업지역', 90, '지분', 9), ('9999910100', NULL, 500, NULL, 9), \
-                            ('9999920100', '자연녹지지역', 3, NULL, 5), ('9999920100', '준공업지역', 90, NULL, 5), \
-                            ('9999930100', NULL, 500, NULL, 5)) \
+                      NULL::DOUBLE AS building_area_m2, share::VARCHAR AS share_dealing_type, zone, \
+                      CASE WHEN share IS NULL THEN 'whole' ELSE 'share' END AS sold, price::DOUBLE AS price_10k_krw_per_m2 \
+               FROM (VALUES ('9999910100', 4, 3, NULL, 6), ('9999910100', 0, 90, NULL, 5), \
+                            ('9999910100', 0, 90, '지분', 9), ('9999910100', 7, 500, NULL, 9), \
+                            ('9999920100', 4, 3, NULL, 5), ('9999920100', 0, 90, NULL, 5), \
+                            ('9999930100', 7, 500, NULL, 5)) \
                     AS t(code, zone, price, share, times), range(times); \
              CREATE TABLE mapped (kind VARCHAR, legal_dong_code VARCHAR, deal_date DATE); \
              CREATE TABLE moves (code VARCHAR, current_code VARCHAR, status VARCHAR); \

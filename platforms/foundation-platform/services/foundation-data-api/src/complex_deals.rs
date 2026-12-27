@@ -8,7 +8,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
-    deals::{deals_of, priced, years_of, Deal, YearDeals, ZoneGroup},
+    deals::{deals_of, years_of, Deal, YearDeals, ZoneGroup},
     places::{crosses, holds},
 };
 
@@ -70,8 +70,7 @@ pub fn inside(
     }
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE standing AS \
-           SELECT row_number() OVER () AS deal, legal_dong_code AS code, {zone_of} AS zone, * EXCLUDE (legal_dong_code) \
-           FROM {placed}; \
+           SELECT place AS deal, legal_dong_code AS code, * EXCLUDE (legal_dong_code) FROM {placed}; \
          CREATE OR REPLACE TEMP TABLE touching AS \
            WITH spots AS (SELECT deal, candidates, unnest(spots, recursive := true) FROM standing), \
            points AS ( \
@@ -91,9 +90,7 @@ pub fn inside(
          CREATE OR REPLACE TEMP TABLE of_kind AS \
            SELECT s.*, t.within, t.official FROM standing s JOIN touching t ON t.deal = s.deal \
            WHERE s.kind = '{kind}' AND {of_zone}; \
-         CREATE OR REPLACE TEMP TABLE asked AS SELECT *, {priced} FROM of_kind WHERE within AND official;",
-        zone_of = ZoneGroup::sql(),
-        priced = priced(&format!("'{kind}' = 'land'")),
+         CREATE OR REPLACE TEMP TABLE asked AS SELECT * FROM of_kind WHERE within AND official;",
         of_zone = ZoneGroup::kept(zone),
         crossing = crosses("p.lon", "p.lat"),
     ))?;
@@ -113,7 +110,7 @@ pub fn inside(
     let inside = InsideDeals {
         deal_count,
         years: years_of(connection, "true")?,
-        deals: deals_of(connection, year, "true")?,
+        deals: deals_of(connection, "asked", year, "true")?,
         boundary_only_count,
         unknown_place_count,
         undrawn_complex_ids: undrawn,
