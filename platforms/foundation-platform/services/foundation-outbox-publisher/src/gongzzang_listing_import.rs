@@ -16,6 +16,9 @@
 //! private, never the edge-served store), and the listing names the stored key in its place. A photo the old site
 //! no longer serves, or that is no image a screen reads, is left out and counted.
 //!
+//! A listing whose land is no longer there is imported all the same, and counted by what its land is now ([`land`]): a
+//! number the registry could not carry on to today's stands on ended land, and nobody would see it.
+//!
 //! A rehearsal ([`REHEARSAL_ENV`], the lane's `rehearsal` job) writes and reads back each listing the same way and takes
 //! each write back, so it leaves no row and no photo.
 
@@ -53,6 +56,7 @@ const WORK_ENV: &str = "FOUNDATION_PLATFORM_GONGZZANG_LISTING_IMPORT_OUTPUT_DIR"
 #[derive(Debug, Deserialize)]
 struct Import {
     base_url: String,
+    places_url: String,
     markers_path: String,
     marker_type: String,
     listings_at_parcel_path: String,
@@ -559,6 +563,30 @@ async fn carry(
     Ok((done, differences(&served, &fields)))
 }
 
+/// The parcels with a public listing, by the old site's markers.
+async fn parcels(http: &reqwest::Client, import: &Import) -> anyhow::Result<BTreeSet<String>> {
+    let markers = get(http, &format!("{}{}", import.base_url, import.markers_path)).await?;
+    Ok(markers["markers"]
+        .as_array()
+        .context("the markers answer holds no markers")?
+        .iter()
+        .filter(|marker| marker["type"] == import.marker_type.as_str())
+        .filter_map(|marker| marker["details"]["pnu"].as_str().map(str::to_owned))
+        .collect())
+}
+
+/// What the lands of a listing are now, each said once: `current` alone when all of them are.
+async fn land(places: &place::Places, fields: &Fields) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for pnu in lines(fields, "parcels").filter_map(|parcel| parcel.get("pnu")?.as_str()) {
+        found.insert(places.standing(pnu).await);
+    }
+    if found.len() > 1 {
+        found.remove("current");
+    }
+    found
+}
+
 async fn get(http: &reqwest::Client, url: &str) -> anyhow::Result<Value> {
     http.get(url)
         .send()
@@ -597,22 +625,13 @@ pub async fn run() -> anyhow::Result<()> {
         )
     };
     let form = import.photos.key_form()?;
-    let markers = get(
-        &http,
-        &format!("{}{}", import.base_url, import.markers_path),
-    )
-    .await?;
-    let parcels: BTreeSet<String> = markers["markers"]
-        .as_array()
-        .context("the markers answer holds no markers")?
-        .iter()
-        .filter(|marker| marker["type"] == import.marker_type.as_str())
-        .filter_map(|marker| marker["details"]["pnu"].as_str().map(str::to_owned))
-        .collect();
+    let places = place::Places::new(&import.places_url, None)?;
+    let parcels = parcels(&http, &import).await?;
     let (mut read, mut skipped, mut written, mut unchanged, mut photos_missing) =
         (0_u64, 0_u64, 0_u64, 0_u64, 0_u64);
     let (mut held, mut tried) = (0_u64, 0_u64);
     let mut differing: BTreeMap<String, u64> = BTreeMap::new();
+    let mut lands: BTreeMap<String, u64> = BTreeMap::new();
     for pnu in &parcels {
         let path = import.listings_at_parcel_path.replace("{pnu}", pnu);
         let answer = get(&http, &format!("{}{path}", import.base_url)).await?;
@@ -625,6 +644,9 @@ pub async fn run() -> anyhow::Result<()> {
                 continue;
             };
             let id = old.listing_id;
+            for standing in land(&places, &old.fields).await {
+                *lands.entry(standing).or_default() += 1;
+            }
             if written_here(&pool, id).await? {
                 held += 1;
                 continue;
@@ -654,7 +676,7 @@ pub async fn run() -> anyhow::Result<()> {
     let summary = json!({
         "parcels": parcels.len(), "read": read, "not_published": skipped,
         "written": written, "unchanged": unchanged, "a_members": held, "photos_missing": photos_missing,
-        "differing_fields": differing,
+        "differing_fields": differing, "land": lands,
         // Every run reads every listing, so one under a new code version rebuilt what it owes.
         code_change::REBUILT_UNDER: code_change::rebuild()?,
     });
@@ -664,7 +686,8 @@ pub async fn run() -> anyhow::Result<()> {
     if rehearsal {
         ensure!(written + tried > 0, "no listing was written: {summary}");
         let counts = json!({"outcome": "rehearsed", "diff": {"read": read, "changed": written, "tried_unchanged": tried,
-            "unchanged": unchanged, "a_members": held, "not_published": skipped, "photos_missing": photos_missing}});
+            "unchanged": unchanged, "a_members": held, "not_published": skipped, "photos_missing": photos_missing,
+            "land": lands}});
         let said = std::path::Path::new(&settings::required(WORK_ENV)?).join("summary.json");
         std::fs::write(&said, counts.to_string())
             .with_context(|| format!("{} could not be written", said.display()))?;
@@ -933,6 +956,48 @@ mod tests {
             Ok(())
         })
         .await
+    }
+
+    #[tokio::test]
+    async fn a_listing_on_ended_land_is_told_by_what_became_of_it() -> anyhow::Result<()> {
+        use wiremock::{
+            matchers::{path, query_param},
+            Mock, MockServer, ResponseTemplate,
+        };
+        let registry = MockServer::start().await;
+        for (pnu, place, status) in [
+            ("9999910100100010000", "here", "current"),
+            ("9999910100100020000", "ended", "historic"),
+        ] {
+            Mock::given(path("/v1/places:lookup"))
+                .and(query_param("pnu", pnu))
+                .respond_with(
+                    ResponseTemplate::new(303)
+                        .insert_header("location", format!("/v1/places/{place}")),
+                )
+                .mount(&registry)
+                .await;
+            Mock::given(path(format!("/v1/places/{place}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": status })))
+                .mount(&registry)
+                .await;
+        }
+        let places = foundation_listing_api::place::Places::new(&registry.uri(), None)?;
+        for (pnus, said) in [
+            (vec!["9999910100100010000"], vec!["current"]),
+            (
+                vec!["9999910100100010000", "9999910100100020000"],
+                vec!["historic"],
+            ),
+            // No place ever had it: the registry answers 404.
+            (vec!["9999910100100030000"], vec!["no_place_id"]),
+        ] {
+            let parcels: Vec<Value> = pnus.iter().map(|pnu| json!({ "pnu": pnu })).collect();
+            let fields = Fields::from_iter([("parcels".to_owned(), json!(parcels))]);
+            let found: Vec<String> = super::land(&places, &fields).await.into_iter().collect();
+            assert_eq!(found, said);
+        }
+        Ok(())
     }
 
     #[test]
