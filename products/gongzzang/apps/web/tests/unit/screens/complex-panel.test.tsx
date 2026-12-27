@@ -303,23 +303,23 @@ describe("what a complex's notices state", () => {
     ).toBeVisible();
   });
 
+  const unread = { land_use: { standing: "unread", notice, rows: [] } };
   it.each([
-    ["no admitted facts", { ...facts(), kinds: {} }],
-    ["nothing read", undefined],
-  ])(
-    "says the industries were not found, not that there are none, with %s",
-    (_, document_facts) => {
-      show(complexInfo({ document_facts }));
-      expect(screen.queryByRole("heading", { name: "토지이용계획" })).toBeNull();
-      const industries = within(part("업종"));
-      expect(industries.getByText("고시에서 업종을 찾지 못했어요.")).toBeVisible();
-      expect(industries.queryByText(INCOMPLETE)).toBeNull();
-      expect(industries.getByRole("link", { name: /이 단지 보기/ })).toHaveAttribute(
-        "href",
-        "https://www.industryland.or.kr/il/danji/det/999010",
-      );
-    },
-  );
+    ["were not found once its notices were read", { ...facts(), kinds: unread }, 1],
+    ["are at the publisher while its notices are not read", undefined, 0],
+  ])("says the industries %s", (_, document_facts, said) => {
+    show(complexInfo({ document_facts }));
+    const industries = within(part("업종"));
+    expect(industries.queryAllByText("고시에서 업종을 찾지 못했어요.")).toHaveLength(said);
+    expect(industries.queryAllByRole("heading", { name: "고시에 적힌 유치업종" })).toHaveLength(
+      said,
+    );
+    expect(industries.queryByText(INCOMPLETE)).toBeNull();
+    expect(industries.getByRole("link", { name: /이 단지 보기/ })).toHaveAttribute(
+      "href",
+      "https://www.industryland.or.kr/il/danji/det/999010",
+    );
+  });
 });
 
 describe("the listings in a complex", () => {
