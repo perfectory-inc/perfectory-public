@@ -20,6 +20,8 @@ locals {
     local.data_api_running ? { (local.data_api_service.name) = local.data_api_service.scaling } : {},
     { (local.listing_api_service.name) = local.listing_api_service.scaling },
   )
+  # Those whose load fills memory before CPU (contract scaling.reason).
+  memory_scaled_services = { for name, scaling in local.scaled_services : name => scaling if can(scaling.memory_target_percent) }
 }
 
 # The bounds: Application Auto Scaling keeps the service's desired count between them (the services leave their
@@ -58,4 +60,42 @@ resource "aws_appautoscaling_policy" "service_cpu" {
       predefined_metric_type = "ECSServiceAverageCPUUtilization"
     }
   }
+}
+
+# The same on the service's average memory. With both policies the service takes the larger count of the two.
+resource "aws_appautoscaling_policy" "service_memory" {
+  for_each           = local.memory_scaled_services
+  name               = "${each.key}-memory"
+  policy_type        = "TargetTrackingScaling"
+  service_namespace  = aws_appautoscaling_target.service[each.key].service_namespace
+  scalable_dimension = aws_appautoscaling_target.service[each.key].scalable_dimension
+  resource_id        = aws_appautoscaling_target.service[each.key].resource_id
+  lifecycle {
+    replace_triggered_by = [aws_appautoscaling_target.service[each.key]]
+  }
+  target_tracking_scaling_policy_configuration {
+    target_value       = each.value.memory_target_percent
+    scale_out_cooldown = local.contract.scaling.scale_out_cooldown_seconds
+    scale_in_cooldown  = local.contract.scaling.scale_in_cooldown_seconds
+    predefined_metric_specification {
+      predefined_metric_type = "ECSServiceAverageMemoryUtilization"
+    }
+  }
+}
+
+# A leak would keep the added tasks (contract alarms.scaled_out). A task gives one CPU sample a minute, sixty an hour.
+resource "aws_cloudwatch_metric_alarm" "scaled_out" {
+  for_each            = local.memory_scaled_services
+  alarm_name          = "${each.key}-scaled-out"
+  alarm_description   = "The service ${each.key} has run more than its ${each.value.min_tasks} task(s) for ${local.contract.alarms.scaled_out.hours} hours: see whether its memory comes back when its visitors leave, or leaks."
+  namespace           = "AWS/ECS"
+  metric_name         = "CPUUtilization"
+  dimensions          = { ClusterName = aws_ecs_cluster.platform.name, ServiceName = each.key }
+  statistic           = "SampleCount"
+  period              = 3600
+  evaluation_periods  = local.contract.alarms.scaled_out.hours
+  datapoints_to_alarm = local.contract.alarms.scaled_out.hours
+  threshold           = 60 * each.value.min_tasks + 30
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
 }
