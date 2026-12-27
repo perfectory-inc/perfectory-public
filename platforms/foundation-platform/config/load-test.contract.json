@@ -235,6 +235,7 @@
       "kind": "gongzzang_talk",
       "app_from": "gongzzang_app.client_result",
       "members": 30,
+      "member_unread": "/api/platform/v1/me/notifications/unread",
       "member_stream": "/api/platform/v1/me/stream",
       "member_reads": [
         "/api/platform/v1/me/standing",
@@ -245,19 +246,21 @@
       "stream_timeout": "330s",
       "stream_seconds": 300,
       "whole_seconds": 295,
-      "again_after_seconds": 3,
+      "next_after_seconds": 1,
+      "back_within_seconds": 30,
+      "back_slack_seconds": 3,
       "refused_rate": 0.01,
       "cut_rate": 0.01,
       "abort_cut_rate": 0.05,
       "abort_p95_ms": 1000,
       "abort_after": "60s",
       "setup_requests": 242,
-      "max_requests_per_iteration": 3,
+      "max_requests_per_iteration": 5,
       "mean_requests_per_iteration": 3,
       "steps": {
         "beside": "gongzzang reads beside the talk"
       },
-      "reason": "Round 4: the conversations open on many screens at once, through the site and the edge in front of it. A virtual user is one screen: it opens the stream that tells it a conversation changed (member_stream), reads its conversations and one conversation as a screen does each time it connects, holds the stream until the member service ends it (stream_seconds) and opens the next after again_after_seconds. k6 hands over an answer when it ends, so the setup first opens one for first_look and gives it up: what had come by then must hold the first news and a sign of life, or something in front holds the stream back and no screen is opened. A stream shorter than whole_seconds was cut. `beside` is a scenario of other members' reads (member_reads, together) while the screens are open: its answers are the kind's SLO. The site's load token is not sent: the site counts a signed-in member by the member, not by the address, so the run stands under the same limits as everyone (a member has `members` in the run's screens, under the 20 the member service lets one person open). Nobody is written to, so how soon news arrives is not measured here: it is in CI."
+      "reason": "Round 4: the conversations open on many screens at once, through the site and the edge in front of it. A virtual user is one screen: it opens the stream that tells it a conversation changed (member_stream), reads its conversations, one conversation, its messages and what is unread as a screen does when it hears for the first time, holds the stream until the member service ends it (stream_seconds) and opens the next after next_after_seconds, saying what it heard last: nothing was missed, so it reads nothing again (read_again). At a scenario's cut_at every open stream is given up at once, as when a server is replaced, and each screen comes back at a moment of its own within back_within_seconds, as packages/ui/news.ts does (back_ms, and back_slack_seconds for the answer). k6 hands over an answer when it ends, so the setup first opens one for first_look and gives it up: what had come by then must hold the first news and the word that nothing was missed since, or something in front holds the stream back and no screen is opened. A stream shorter than whole_seconds was cut. `beside` is a scenario of other members' reads (member_reads, together) while the screens are open: its answers are the kind's SLO. The site's load token is not sent: the site counts a signed-in member by the member, not by the address, so the run stands under the same limits as everyone (a member has `members` in the run's screens, under the 20 the member service lets one person open). Nobody is written to, so how soon news arrives is not measured here: it is in CI."
     }
   },
   "slo": {
@@ -1100,6 +1103,7 @@
         "memory": 8192
       },
       "budget_requests": 16000,
+      "cut_at": 720,
       "executor": "ramping-vus",
       "startVUs": 0,
       "gracefulRampDown": "0s",
@@ -1119,30 +1123,22 @@
         },
         {
           "target": 500,
-          "duration": "480s"
-        },
-        {
-          "target": 0,
-          "duration": "5s"
-        },
-        {
-          "target": 0,
-          "duration": "30s"
+          "duration": "420s"
         },
         {
           "target": 500,
-          "duration": "5s"
+          "duration": "60s"
         },
         {
           "target": 500,
-          "duration": "360s"
+          "duration": "300s"
         }
       ],
       "beside": {
         "executor": "constant-arrival-rate",
         "rate": 2,
         "timeUnit": "1s",
-        "duration": "1180s",
+        "duration": "1080s",
         "preAllocatedVUs": 10,
         "maxVUs": 20
       }
@@ -1183,14 +1179,9 @@
         "stat": "Maximum"
       },
       {
-        "namespace": "ECS/ContainerInsights",
-        "metric": "RunningTaskCount",
-        "stat": "Maximum"
-      },
-      {
-        "namespace": "ECS/ContainerInsights",
-        "metric": "DesiredTaskCount",
-        "stat": "Maximum"
+        "namespace": "AWS/ECS",
+        "metric": "CPUUtilization",
+        "stat": "SampleCount"
       }
     ],
     "database_metrics": [
