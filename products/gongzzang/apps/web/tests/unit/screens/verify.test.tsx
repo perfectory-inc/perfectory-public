@@ -40,7 +40,7 @@ const claimed = (state: string, next_step: string | null = null, over = {}) => (
   being_checked: null as string | null,
   differing_fields: [] as string[],
   organization_id: state === "joined" ? "o" : null,
-  claimed_at: "2026-12-24T00:00:00Z",
+  claimed_at: new Date().toISOString(),
   decided_at: null,
   ...over,
 });
@@ -269,6 +269,20 @@ it("중개사무소는 번호와 이름만 내고, 명부에 없으면 저절로
   ]);
   press(new RegExp(T.answer.fixNumber));
   expect(await screen.findByRole("textbox", { name: T.office.number })).toBeTruthy();
+});
+
+it("주소 확인이 30분 넘게 끝나지 않으면 늦다고 말하고 물어볼 곳을 보여요", async () => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  claims = [claimed("checking", null, { claimed_at: ago(29) })];
+  show(<Verify more={false} />, { inquiry: "ask@example.invalid" });
+  expect(await screen.findByText(T.answer.checking.title)).toBeTruthy();
+  expect(screen.queryByText("ask@example.invalid")).toBeNull();
+  cleanup();
+
+  claims = [claimed("checking", null, { claimed_at: ago(31) })];
+  show(<Verify more={false} />, { inquiry: "ask@example.invalid" });
+  expect(await screen.findByText(T.answer.late.title)).toBeTruthy();
+  expect(screen.getByText("ask@example.invalid")).toBeTruthy();
 });
 
 it("하던 인증이 있으면 어느 쪽인지 다시 묻지 않고, 소속이 있으면 그 소속으로 가요", async () => {

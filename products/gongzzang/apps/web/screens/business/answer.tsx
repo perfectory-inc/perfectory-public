@@ -5,7 +5,7 @@ import type { Claim } from "@perfectory/platform/member";
 import { Button, List, ListRow, Panel, PanelSection, type PanelSectionProps } from "@perfectory/ui";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useNow, useTranslations } from "next-intl";
 import { Children, type ReactNode } from "react";
 import { type BusinessValues, formatBusinessNo } from "@/lib/data/business";
 import { wordOf } from "@/lib/i18n/word-of";
@@ -39,6 +39,8 @@ const NEXT: Record<Refused, { icon: NonNullable<Asset>["icon"]; grey?: true; to:
   leave_first: { icon: "warning", to: "organization" },
   contact_us: { icon: "chat", to: "inquiry" },
 };
+/** 보통 몇 분이면 끝나는 확인이 이만큼 지나도 끝나지 않으면 늦다고 말해요. */
+const LATE_MS = 30 * 60_000;
 interface Ways {
   readonly certificate: () => void;
   readonly office: () => void;
@@ -99,8 +101,11 @@ export function Answer(props: AnswerProps): React.ReactElement {
 function Waits({ claim, onGo }: Pick<AnswerProps, "claim" | "onGo">): React.ReactElement {
   const t = useTranslations("business.answer");
   const router = useRouter();
+  const inquiry = useInquiryAddress();
+  const waited = useNow({ updateInterval: 60_000 }).getTime() - Date.parse(claim.claimed_at);
+  const checking = waited > LATE_MS ? "late" : "checking";
   const by =
-    claim.state === "waiting" ? "waiting" : claim.kind === "brokerage" ? "unlisted" : "checking";
+    claim.state === "waiting" ? "waiting" : claim.kind === "brokerage" ? "unlisted" : checking;
   const checked = claim.being_checked;
   return (
     <Told
@@ -123,6 +128,9 @@ function Waits({ claim, onGo }: Pick<AnswerProps, "claim" | "onGo">): React.Reac
           note={t("clearerNote")}
           onPress={() => onGo("certificate")}
         />
+      )}
+      {by === "late" && inquiry && (
+        <ListRow icon="chat" title={t("inquiry")} note={inquiry} href={`mailto:${inquiry}`} />
       )}
     </Told>
   );
