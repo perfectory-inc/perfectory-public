@@ -310,11 +310,13 @@ fn cell(
     (x, y): (u16, u16),
     most: i64,
 ) -> anyhow::Result<DealCell> {
+    // By all that is said of a deal: two that are still alike are the same line, whichever comes first.
+    let told = "deal_amount_10k_krw DESC, kind, price_10k_krw_per_m2, sold, price_basis";
     let mut query = connection.prepare(&format!(
         "SELECT pnu, lat, lon, kind, strftime(deal_date, '%Y-%m-%d'), deal_amount_10k_krw, sold, price_10k_krw_per_m2, price_basis, every_deal \
          FROM (SELECT *, count(*) OVER () AS every_deal FROM {mapped} \
-               WHERE x = ? AND y = ? ORDER BY deal_date DESC, pnu, deal_amount_10k_krw DESC LIMIT {most}) \
-         ORDER BY pnu, deal_date DESC, deal_amount_10k_krw DESC, kind"
+               WHERE x = ? AND y = ? ORDER BY deal_date DESC, pnu, {told} LIMIT {most}) \
+         ORDER BY pnu, deal_date DESC, {told}"
     ))?;
     let mut answer = DealCell::default();
     let mut rows = query.query(duckdb::params![x, y])?;
@@ -346,6 +348,31 @@ fn cell(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Deals of one parcel, day and price that differ by their price per ㎡ alone.
+    #[test]
+    fn a_square_is_told_in_one_order_however_its_rows_lie() -> anyhow::Result<()> {
+        let connection = duckdb::Connection::open_in_memory()?;
+        for (name, order) in [("one", "ASC"), ("other", "DESC")] {
+            connection.execute_batch(&format!(
+                "CREATE TABLE {name} AS SELECT '9999910100100010000' AS pnu, 36.123::DOUBLE AS lat, 127.123::DOUBLE AS lon, \
+                        'factory' AS kind, DATE '2099-06-01' AS deal_date, 100::BIGINT AS deal_amount_10k_krw, \
+                        'unit' AS sold, n::DOUBLE AS price_10k_krw_per_m2, 'building' AS price_basis, \
+                        1::USMALLINT AS x, 2::USMALLINT AS y FROM range(1, 9) AS t(n) ORDER BY n {order}"
+            ))?;
+        }
+        for most in [3, 100] {
+            let told = |mapped: &str| -> anyhow::Result<Vec<Option<f64>>> {
+                Ok(cell(&connection, mapped, (1, 2), most)?
+                    .deals
+                    .price_10k_krw_per_m2)
+            };
+            let first = told("one")?;
+            assert_eq!(first.first(), Some(&Some(1.0)));
+            assert_eq!(first, told("other")?);
+        }
+        Ok(())
+    }
 
     /// Two 동 of land: in one 녹지 sold more than 공업, in the other as much, and a deal without a zoning in both.
     #[test]
