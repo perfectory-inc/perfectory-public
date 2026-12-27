@@ -40,6 +40,13 @@ export const IndustrialComplexGoldProfileSchema = z.object({
           notice_date: z.string().nullish(),
           url: z.string().nullish(),
         }),
+        newer_unread_notice: z.object({
+          notice_number: z.string().nullish(),
+          notice_title: z.string().nullish(),
+          notice_date: z.string().nullish(),
+          url: z.string().nullish(),
+          because: z.string(),
+        }).nullish(),
         standing: z.string(),
         plan: z.string().nullish(),
         total_m2: z.number().nullish(),
@@ -71,6 +78,7 @@ export const IndustrialComplexGoldProfileSchema = z.object({
           notice_title: z.string().nullish(),
           notice_date: z.string().nullish(),
           url: z.string().nullish(),
+          because: z.string(),
         }).nullish(),
         excerpt: z.object({
           sha256: z.string().regex(/^[0-9a-f]{64}$/),

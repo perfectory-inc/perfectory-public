@@ -43,7 +43,8 @@ pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v2+excerpt
 const KINDS: [&str; 1] = ["land_use_area"];
 /// Where a complex's 유치업종 are printed: a place to open, which states nothing a hand check admits.
 const INDUSTRY_PAGE: &str = "industry_page";
-/// The newest notice after that page whose words could not be read: the industries may have changed there.
+/// The newest notice after the one a kind was read from that may say otherwise, and why it is not that one:
+/// it could not be read (`unread`), or its table is of another area (`other_area`).
 const NEWER_UNREAD: &str = "newer_unread";
 /// The pages a kind was read on, cut out of its notice (`excerpt.py`); absent when a page is not to be
 /// shown or does not come out as it was.
@@ -273,17 +274,30 @@ fn industries(
     if !page[EXCERPT].is_null() {
         industries[EXCERPT] = page[EXCERPT].clone();
     }
+    Ok(with_newer_unread(industries, page, notices))
+}
+
+/// `kind` with the newer notice the reader's `said` names beside it.
+fn with_newer_unread(
+    mut kind: JsonValue,
+    said: &JsonValue,
+    notices: &HashMap<i64, Row>,
+) -> JsonValue {
+    let said = &said[NEWER_UNREAD];
+    let Some(sequence) = said["notice_sequence"].as_i64() else {
+        return kind;
+    };
+    let mut newer = notice(sequence, notices);
+    newer["because"] = said["because"].clone();
     // The notices' order is the source's own, so one numbered later may be dated earlier: that is not newer.
-    if let Some(unread) = page[NEWER_UNREAD].as_i64().map(|at| notice(at, notices)) {
-        let of = industries["source"]["notice_date"].as_str();
-        if !of
-            .zip(unread["notice_date"].as_str())
-            .is_some_and(|(page, unread)| unread < page)
-        {
-            industries[NEWER_UNREAD] = unread;
-        }
+    let of = kind["source"]["notice_date"].as_str();
+    if !of
+        .zip(newer["notice_date"].as_str())
+        .is_some_and(|(of, newer)| newer < of)
+    {
+        kind[NEWER_UNREAD] = newer;
     }
-    Ok(industries)
+    kind
 }
 
 /// The row of `gold.industrial_complex_document_fact` a reader's line becomes.
@@ -338,6 +352,7 @@ fn fact_row(
             land_use[EXCERPT] = table[EXCERPT].clone();
         }
     }
+    let land_use = with_newer_unread(land_use, line, notices);
     let read = Row::from_iter([("land_use_area".to_owned(), land_use)]);
     // What no hand check has admitted yet is kept apart: a person checks it there, and no screen reads it.
     let (mut kinds, unmeasured): (Row, Row) = read
@@ -527,7 +542,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
-    let (mut industry_pages, mut newer_unread, mut excerpts_named) = (0_usize, 0_usize, 0_usize);
+    let (mut industry_pages, mut excerpts_named) = (0_usize, 0_usize);
+    let mut newer_unread = BTreeMap::from([(KINDS[0], 0_usize), (INDUSTRY_PAGE, 0)]);
     let mut unreachable: BTreeMap<&str, String> = BTreeMap::new();
     for (number, batch) in owed.chunks(COMPLEXES_PER_BATCH).enumerate() {
         let plan = directory.join(format!("plan-{number}.jsonl"));
@@ -553,7 +569,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             }
             *outcomes.entry(outcome(line)).or_default() += 1;
             industry_pages += usize::from(!line[INDUSTRY_PAGE].is_null());
-            newer_unread += usize::from(!line[INDUSTRY_PAGE][NEWER_UNREAD].is_null());
+            for (kind, said) in [(KINDS[0], line), (INDUSTRY_PAGE, &line[INDUSTRY_PAGE])] {
+                *newer_unread.entry(kind).or_default() +=
+                    usize::from(!said[NEWER_UNREAD].is_null());
+            }
             excerpts_named += excerpts_of(line).len();
             let at = now.format("%Y-%m-%dT%H:%M:%SZ").to_string();
             rows.push_str(&fact_row(complex, line, &notices, &gate, &at)?.to_string());
@@ -771,17 +790,25 @@ mod tests {
         // A notice that could not be read is named beside it, unless its own date says it is no newer.
         for (date, named) in [("2099-01-02", true), ("2098-12-31", false)] {
             let mut line = line.clone();
-            line[INDUSTRY_PAGE][NEWER_UNREAD] = json!(9);
+            line[INDUSTRY_PAGE][NEWER_UNREAD] = json!({"notice_sequence": 9, "because": "unread"});
+            line[NEWER_UNREAD] = json!({"notice_sequence": 9, "because": "other_area"});
             let dated = |date: &str| json!([{"notice_number": "n", "notice_date": date}]);
             let notices = HashMap::from([
+                (7, rows(&dated("2099-01-01")).remove(0)),
                 (8, rows(&dated("2099-01-01")).remove(0)),
                 (9, rows(&dated(date)).remove(0)),
             ]);
             let row = fact_row(&owed[0], &line, &notices, &[], "t")?;
             let document: JsonValue =
                 serde_json::from_str(row["document_facts_json"].as_str().unwrap_or(""))?;
-            let unread = &document["kinds"][INDUSTRY_PAGE][NEWER_UNREAD];
-            assert_eq!(unread["notice_sequence"] == 9, named, "{date}");
+            for (kind, because) in [
+                (&document["kinds"][INDUSTRY_PAGE], "unread"),
+                (&document["unmeasured"][KINDS[0]], "other_area"),
+            ] {
+                let newer = &kind[NEWER_UNREAD];
+                assert_eq!(newer["notice_sequence"] == 9, named, "{date}");
+                assert_eq!(newer["because"] == because, named, "{date}");
+            }
         }
         line[INDUSTRY_PAGE]["sha256"] = json!("z");
         assert!(fact_row(&owed[0], &line, &notices, &[], "t").is_err());
