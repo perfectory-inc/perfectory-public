@@ -101,12 +101,32 @@ class AreaRunTest(unittest.TestCase):
 
     def test_the_industries_page_is_the_newest_documents_that_prints_them(self) -> None:
         old = "주요 유치업종\n가구 제조업(C32)"
-        line = self.said(None, None, TABLE, TABLE, texts=["", INDUSTRIES, old])
+        line = self.said(None, None, TABLE, TABLE, texts=["고시문의 글자는 스무 자가 넘는다. 그림이 아니다.", INDUSTRIES, old])
         self.assertEqual((line["outcome"], line["sha256"]), ("read", "2"))
         cut = {"sha256": hashlib.sha256(b"1-1()").hexdigest(), "first_page": 1, "last_page": 1}
         self.assertEqual(line["industry_page"], {"sha256": "1", "media_format": "pdf", "notice_sequence": 8, "page_number": 1, "excerpt": cut})
         self.assertEqual(line["excerpt"], cut)
-        self.assertIsNone(self.said(TABLE, TABLE, texts=["", INDUSTRIES])["industry_page"])  # no document is opened for it alone
+
+    def test_older_documents_are_opened_for_the_industries_and_change_nothing_said_of_the_area(self) -> None:
+        old = "주요 유치업종\n가구 제조업(C32)"
+        for grids, notices in (((TABLE, None), (9, 8, 7)), ((ENLARGED, None), (9, 8, 7)), ((None, TABLE), (9, 8, 7, 6))):
+            with self.subTest(grids=grids):
+                alone = self.said(*grids, notices=notices)
+                self.assertIsNone(alone.pop("industry_page"))
+                line = self.said(*grids, PART, TABLE, notices=(*notices[: len(grids)], 3, 2), texts=[*["고시문의 글자는 스무 자가 넘는다. 그림이 아니다."] * len(grids), INDUSTRIES, old])
+                page = line.pop("industry_page")
+                self.assertEqual((page["sha256"], page["notice_sequence"]), (str(len(grids)), 3))
+                self.assertNotIn("newer_unread", page)
+                self.assertEqual(line, alone)
+
+    def test_a_newer_notice_without_words_is_named_beside_the_industries(self) -> None:
+        words = "고시문의 글자는 스무 자가 넘는다. 그림으로 된 쪽이 아니다."
+        for lost in ("", area_run.TooSlow(), ValueError()):
+            self.assertEqual(self.said(None, None, None, TABLE, texts=[words, lost, lost, INDUSTRIES])["industry_page"]["newer_unread"], 8)
+        # Of the page's own notice, of an older one, and of one another file of which was read.
+        self.assertNotIn("newer_unread", self.said(None, None, None, notices=(9, 8, 8), texts=[words, "", INDUSTRIES])["industry_page"])
+        self.assertNotIn("newer_unread", self.said(None, None, texts=[INDUSTRIES, ""])["industry_page"])
+        self.assertNotIn("newer_unread", self.said(None, None, None, notices=(9, 9, 8), texts=[words, "", INDUSTRIES])["industry_page"])
 
     def test_a_table_that_fails_leaves_the_industries_page(self) -> None:
         for lost in (ValueError(), area_run.TooSlow()):

@@ -66,6 +66,12 @@ export const IndustrialComplexGoldProfileSchema = z.object({
           notice_date: z.string().nullish(),
           url: z.string().nullish(),
         }),
+        newer_unread_notice: z.object({
+          notice_number: z.string().nullish(),
+          notice_title: z.string().nullish(),
+          notice_date: z.string().nullish(),
+          url: z.string().nullish(),
+        }).nullish(),
         excerpt: z.object({
           sha256: z.string().regex(/^[0-9a-f]{64}$/),
           first_page: z.number().int(),
