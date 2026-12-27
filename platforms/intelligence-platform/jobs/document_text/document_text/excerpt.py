@@ -70,24 +70,28 @@ def cut(pdf: Path, pages: list[int], to: Path, *way: str) -> None:
     )
 
 
-def shows_the_same(pdf: Path, pages: list[int], cut_out: Path) -> bool:
+def come_out(pdf: Path, pages: list[int], cut_out: Path) -> list[int]:
+    """Those of `pages` that the file cut of them shows as they were."""
     import pypdfium2  # pdfplumber's own dependencies; unit tests never reach here
     from PIL import ImageChops
 
+    same = []
     with pypdfium2.PdfDocument(pdf) as whole, pypdfium2.PdfDocument(cut_out) as part:
         if len(part) != len(pages):
-            return False
+            return []
         for at, number in enumerate(pages):
             before, after = (page.render(scale=1, grayscale=True).to_pil() for page in (whole[number - 1], part[at]))
             if before.size != after.size:
-                return False
-            if ImageChops.difference(before.reduce(LETTER_POINTS), after.reduce(LETTER_POINTS)).getextrema()[1] > LOST_GREY:
-                return False
-    return True
+                continue
+            if ImageChops.difference(before.reduce(LETTER_POINTS), after.reduce(LETTER_POINTS)).getextrema()[1] <= LOST_GREY:
+                same.append(number)
+    return same
 
 
-def cut_out(pdf: Path, pages: list[int], folder: Path) -> str | None:
-    """The pages as a file in `folder` named by its hash, which is given; none when they do not come out as they were."""
+def cut_out(pdf: Path, pages: list[int], folder: Path, some: bool = False) -> str | None:
+    """The pages as a file in `folder` named by its hash, which is given; none when they do not come out as they were, or
+    with `some` those of them that do."""
+    most: list[int] = []
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         part = Path(scratch) / "pages.pdf"
         for way in WAYS:
@@ -97,10 +101,12 @@ def cut_out(pdf: Path, pages: list[int], folder: Path) -> str | None:
                 if error.returncode < 0:  # it crashed on this file, which the other way may not
                     continue
                 raise
-            if shows_the_same(pdf, pages, part):
+            same = come_out(pdf, pages, part)
+            if same == pages:
                 break
+            most = max(most, same, key=len)
         else:
-            return None
+            return cut_out(pdf, most, folder) if some and most else None
         digest = hashlib.sha256(part.read_bytes()).hexdigest()
         part.replace(folder / f"{digest}.pdf")
     return digest

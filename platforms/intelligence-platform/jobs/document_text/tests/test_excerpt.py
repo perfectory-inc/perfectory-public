@@ -31,29 +31,38 @@ class ExcerptTest(unittest.TestCase):
         self.assertEqual(excerpt.of_table(["글자가 달리 적힌 표", "다른 쪽"], 1, 400.0), 1)
 
     def test_the_pages_end_before_the_first_one_withheld(self) -> None:
-        same = unittest.mock.Mock(return_value=True)
+        def whole(_pdf: Path, pages: list[int], _cut: Path) -> list[int]:
+            return pages
+
+        same = unittest.mock.Mock(side_effect=whole)
         with (
             tempfile.TemporaryDirectory() as folder,
             unittest.mock.patch.object(excerpt, "cut", lambda _pdf, pages, to, *way: to.write_text(f"{pages}{way}")),
-            unittest.mock.patch.object(excerpt, "shows_the_same", same),
+            unittest.mock.patch.object(excerpt, "come_out", same),
         ):
             kept = excerpt.excerpt(Path("x"), ["제조업", "제조업", LEDGER], 1, 3, Path(folder))
             self.assertEqual((kept["first_page"], kept["last_page"]), (1, 2))
             self.assertEqual([file.name for file in Path(folder).iterdir()], [f"{kept['sha256']}.pdf"])
             self.assertIsNone(excerpt.excerpt(Path("x"), [LEDGER], 1, 1, Path(folder)))
-            same.side_effect = [False, True]
+            same.side_effect = [[], [1]]
             outlined = excerpt.excerpt(Path("x"), ["제조업"], 1, 1, Path(folder))
             self.assertEqual((Path(folder) / f"{outlined['sha256']}.pdf").read_text(), "[1]('-dNoOutputFonts',)")
-            same.side_effect = [False, False]
+            same.side_effect = [[], []]
             self.assertIsNone(excerpt.excerpt(Path("x"), ["제조업"], 1, 1, Path(folder)))
             self.assertEqual(len(list(Path(folder).iterdir())), 2)
             # Pages that stand apart are shown without the ones withheld among them.
-            same.side_effect = None
+            same.side_effect = whole
             apart = excerpt.excerpt_of(Path("x"), ["제조업", LEDGER, "제조업"], [1, 2, 3], Path(folder))
             self.assertEqual((apart["first_page"], apart["last_page"]), (1, 3))
             self.assertEqual((apart["pages"], (Path(folder) / f"{apart['sha256']}.pdf").read_text()), ([1, 3], "[1, 3]()"))
             self.assertIsNone(excerpt.excerpt_of(Path("x"), [LEDGER], [1], Path(folder)))
             self.assertIsNone(excerpt.excerpt_of(Path("x"), ["제조업"], [], Path(folder)))
+            # The pages that come out, where some are enough.
+            same.side_effect = [[1], [1, 3], [1, 3]]
+            some = excerpt.cut_out(Path("x"), [1, 2, 3], Path(folder), some=True)
+            self.assertEqual((Path(folder) / f"{some}.pdf").read_text(), "[1, 3]()")
+            same.side_effect = [[], []]
+            self.assertIsNone(excerpt.cut_out(Path("x"), [1, 2], Path(folder), some=True))
 
     def test_a_crash_on_one_file_is_that_files_and_a_refusal_is_told(self) -> None:
         for code, told in ((-11, None), (1, subprocess.CalledProcessError)):

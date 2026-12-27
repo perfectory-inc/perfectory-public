@@ -130,7 +130,8 @@ def check(source: Path, media_format: str, appraisal: bool, cut: Path) -> dict:
         return {"outcome": "unread", **counts}
     if appraisal or any(map(is_table, texts[:FRONT])):
         pages = shown_pages(source)
-        digest = cut_out(source, pages, cut) if pages else None
+        # A title in a font the file does not hold is lost with the page it heads, most often of photographs.
+        digest = cut_out(source, pages, cut, some=True) if pages else None
         return {"outcome": "shown", **counts, **file_shown(cut / f"{digest}.pdf", digest)} if digest else {"outcome": "withheld", **counts}
     if any(map(named, texts)):
         return {"outcome": "withheld", **counts}
