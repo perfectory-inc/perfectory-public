@@ -175,7 +175,7 @@
         "major": 1,
         "revision": 9,
         "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "reason": "document_facts.kinds.industries.newer_unread_notice, optional: the newest notice after the one named that could not be read, where the industries may have changed"
+        "reason": "document_facts.kinds.land_use and industries, newer_unread_notice, optional: the newest notice after the one named that may say otherwise, and why it is not the one shown"
       },
       "consumers": [
         {
@@ -308,6 +308,30 @@
               "required": false
             },
             {
+              "path": "document_facts.kinds.land_use.newer_unread_notice",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use.newer_unread_notice.because",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use.newer_unread_notice.notice_number",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use.newer_unread_notice.notice_title",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use.newer_unread_notice.notice_date",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use.newer_unread_notice.url",
+              "required": false
+            },
+            {
               "path": "document_facts.kinds.land_use.excerpt",
               "required": false
             },
@@ -357,6 +381,10 @@
             },
             {
               "path": "document_facts.kinds.industries.newer_unread_notice.notice_date",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.industries.newer_unread_notice.because",
               "required": false
             },
             {

@@ -125,6 +125,15 @@ fn notice(source: &JsonValue) -> JsonValue {
     })
 }
 
+/// The newer notice that may say otherwise, named as the kind's own is, and why it is not the one read.
+fn with_newer_unread(mut said: JsonValue, read: &JsonValue) -> JsonValue {
+    if let Some(newer) = read.get("newer_unread") {
+        said["newer_unread_notice"] = notice(newer);
+        said["newer_unread_notice"]["because"] = newer["because"].clone();
+    }
+    said
+}
+
 /// The excerpt's file and which pages of the notice it holds, when the reader could cut one.
 fn with_excerpt(mut said: JsonValue, read: &JsonValue) -> JsonValue {
     if let Some(excerpt) = read.get("excerpt") {
@@ -137,13 +146,11 @@ fn with_excerpt(mut said: JsonValue, read: &JsonValue) -> JsonValue {
 pub(super) fn for_readers(facts: DocumentFacts, row: &JsonMap<String, JsonValue>) -> DocumentFacts {
     let mut kinds = JsonMap::new();
     if let Some(read) = facts.kinds.get(READ_LAND_USE) {
-        kinds.insert(LAND_USE.to_owned(), against_register(read, row));
+        let said = with_newer_unread(against_register(read, row), read);
+        kinds.insert(LAND_USE.to_owned(), said);
     }
     if let Some(read) = facts.kinds.get(READ_INDUSTRIES) {
-        let mut said = json!({ "notice": notice(&read["source"]) });
-        if let Some(unread) = read.get("newer_unread") {
-            said["newer_unread_notice"] = notice(unread);
-        }
+        let said = with_newer_unread(json!({ "notice": notice(&read["source"]) }), read);
         kinds.insert(INDUSTRIES.to_owned(), with_excerpt(said, read));
     }
     DocumentFacts { kinds, ..facts }
@@ -360,15 +367,22 @@ mod tests {
                 "excerpt": {"sha256": "b".repeat(64), "first_page": 4, "last_page": 5},
             })
         );
-        read["industry_page"]["newer_unread"] =
-            json!({"notice_sequence": 99002, "notice_number": "m"});
-        assert_eq!(
-            given(&read, "1100.00", "p-210001")?["industries"]["newer_unread_notice"],
-            json!({
-                "notice_number": "m", "notice_title": null, "notice_date": null,
-                "url": "https://www.industryland.or.kr/il/danref/det/99002",
-            })
-        );
+        // Beside the table whether its figures are stated or not.
+        for (kind, given_as, because, area) in [
+            ("industry_page", "industries", "unread", "1100.00"),
+            ("land_use_area", "land_use", "other_area", "1100.00"),
+            ("land_use_area", "land_use", "other_area", "900.00"),
+        ] {
+            read[kind]["newer_unread"] =
+                json!({"notice_sequence": 99002, "notice_number": "m", "because": because});
+            assert_eq!(
+                given(&read, area, "p-210001")?[given_as]["newer_unread_notice"],
+                json!({
+                    "notice_number": "m", "notice_title": null, "notice_date": null,
+                    "url": "https://www.industryland.or.kr/il/danref/det/99002", "because": because,
+                })
+            );
+        }
         assert!(kinds.get("sale_price").is_none());
         assert!(!kinds.to_string().contains(&"a".repeat(64)));
         // A page that is not to be shown leaves the notice's name, and the figures read from it.
