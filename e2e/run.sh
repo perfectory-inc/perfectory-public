@@ -233,7 +233,8 @@ print(f"""CREATE TABLE realm (id varchar(36), name varchar(255));
 CREATE TABLE user_entity (id varchar(36), realm_id varchar(255), username varchar(255), email varchar(255),
                           email_verified boolean, enabled boolean);
 CREATE TABLE credential (user_id varchar(36), type varchar(255), credential_data text, secret_data text);
-INSERT INTO realm VALUES ('members', 'GongzzangPlatform');
+CREATE TABLE federated_identity (user_id varchar(36), identity_provider varchar(255));
+INSERT INTO realm VALUES ('members', 'gongzzang-platform');
 INSERT INTO user_entity VALUES ('00000000-0000-4000-8000-000000000001', 'members', :'login', :'login', true, true),
     ('00000000-0000-4000-8000-000000000002', 'members', :'unconfirmed', :'unconfirmed', false, true);
 INSERT INTO credential SELECT id, 'password', '{json.dumps(cost)}',

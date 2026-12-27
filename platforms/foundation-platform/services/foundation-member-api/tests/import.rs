@@ -142,6 +142,7 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
         email_dropped: 1,
         skipped: BTreeMap::new(),
         compared,
+        logins: BTreeMap::new(),
         passwords: 0,
         no_ci: 0,
         brokerages: 0,

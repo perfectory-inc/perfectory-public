@@ -169,6 +169,8 @@ pub struct Report {
     pub skipped: BTreeMap<String, u64>,
     /// Members read back and found as the copy holds them.
     pub compared: u64,
+    /// The members the copy gives, by the login they had (`import_logins::counted`).
+    pub logins: BTreeMap<String, u64>,
     /// Of the sign-ins made this run, those whose old password came with them.
     pub passwords: u64,
     /// Members held without a CI (the old service never verified them): they verify once at their next sign-in.
@@ -653,13 +655,13 @@ async fn make_sign_in(
     .await?;
     let hash = match &member.login.password {
         Password::Hash(hash) => Some(hash.as_str()),
-        Password::None | Password::Unread(_) => None,
+        _ => None,
     };
     if directory.ensure(&sub, hash).await? {
         match &member.login.password {
             Password::Hash(_) => report.passwords += 1,
-            Password::None => {}
             Password::Unread(kind) => skip(report, &format!("password:{kind}")),
+            _ => {}
         }
     }
     Ok(())
@@ -1205,6 +1207,8 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     for member in &mut members {
         member.login = logins.remove(&member.user_id).unwrap_or_default();
     }
+    let moving = members.iter().filter(|member| member.active);
+    let logins = crate::import_logins::counted(moving.map(|member| &member.login), &contract)?;
     let pool = PgPoolOptions::new()
         // A one-off task's share of the connection budget (database.connection_budget one_off).
         .max_connections(1)
@@ -1225,6 +1229,7 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     )?;
     let ledger = erasure::S3Ledger::new(&settings.erasure_ledger).await?;
     let mut report = import(&pool, &vault, &directory, &ledger, &members).await?;
+    report.logins = logins;
     let folders = crate::import_documents::DocumentFolders::of(&contract)?;
     let queries = Queries::from_contract(&crate::schema()?)?;
     let papers = Papers {
