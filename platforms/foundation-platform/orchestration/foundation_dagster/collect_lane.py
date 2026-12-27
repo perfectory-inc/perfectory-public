@@ -1059,6 +1059,13 @@ def engine_log_environment():
     return {"RUST_LOG": ENGINE_LOG_FILTER}
 
 
+def lakehouse_environment(credentials):
+    """Where the lakehouse bucket is, as the vendor answers it."""
+    return {env_name("R2_LAKEHOUSE_ENDPOINT"): endpoint(credentials),
+            env_name("R2_LAKEHOUSE_BUCKET"): credentials["bucket"],
+            env_name("R2_LAKEHOUSE_REGION"): "auto"}
+
+
 def reader_environment(reader, refresh):
     """The read-only keys of a lane with read prefixes (the RTMS lane's 법정동 table, a load's Bronze), with `refresh`,
     the command that renews them before they expire (credential_process(..., "reader")); a lane without read
@@ -1145,9 +1152,7 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
         # A lane's task (task_lane.py) runs in an image without the baked versions: its run gives it the version.
         CODE_VERSION_ENV: os.environ.get(CODE_VERSION_ENV) or code_version(lane),
         env_name("BRONZE_OBJECT_STORAGE_DRIVER"): "r2",
-        env_name("R2_LAKEHOUSE_ENDPOINT"): endpoint(credentials),
-        env_name("R2_LAKEHOUSE_BUCKET"): credentials["bucket"],
-        env_name("R2_LAKEHOUSE_REGION"): "auto",
+        **lakehouse_environment(credentials),
         env_name("LAKEHOUSE_WRITER_ACCESS_KEY_ID"): writer["access_key_id"],
         env_name("LAKEHOUSE_WRITER_SECRET_ACCESS_KEY"): writer["secret_access_key"],
         env_name("LAKEHOUSE_WRITER_SESSION_TOKEN"): writer["session_token"],

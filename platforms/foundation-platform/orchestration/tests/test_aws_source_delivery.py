@@ -38,15 +38,17 @@ with open(os.environ["RUN_RECORD"], "w") as out:
     json.dump({"argv": sys.argv[1:], "env": {k: v for k, v in os.environ.items()
                if k.startswith("FOUNDATION_PLATFORM_") or k == "DATABASE_URL"}}, out)
 with open_dagster_pipes() as pipes:
-    if "DAYS" in os.environ:
+    if "SUMMARY" in os.environ:
         pipes.report_asset_materialization(metadata={
             "outcome": {"raw_value": "unchanged", "type": "text"},
-            "summary": {"raw_value": {"days_since_delivery": json.loads(os.environ["DAYS"])}, "type": "json"}})
+            "summary": {"raw_value": json.loads(os.environ["SUMMARY"]), "type": "json"}})
 """
+VENDED = {"account_id": "synthetic-account", "bucket": "synthetic-bucket", "reader": {
+    "access_key_id": "synthetic-id", "secret_access_key": "synthetic-key", "session_token": "synthetic-session"}}
 
 
-class TheRunReadsTheDatabaseAndNoObjectStorage(unittest.TestCase):
-    def test_its_role_is_the_contracts_under_the_run_path_and_reads_the_database_role_only(self):
+class TheRunReadsTheDatabaseAndBronze(unittest.TestCase):
+    def test_its_role_is_the_contracts_under_the_run_path_and_reads_the_database_role_and_bronze_only(self):
         tags = source_delivery.run_tags(CONTRACT)
         role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
         self.assertEqual(role, f"arn:aws:iam::{CONTRACT['account']['id']}:role{CONTRACT['ecs']['run_role_path']}"
@@ -56,13 +58,18 @@ class TheRunReadsTheDatabaseAndNoObjectStorage(unittest.TestCase):
         self.assertEqual(tags[collect_lane.KIND_TAG], source_delivery.KIND)
         policy = aws_stack.statements("data.aws_iam_policy_document.source_delivery")
         self.assertEqual({sid: (each["actions"], each["resources"]) for sid, each in policy.items()}, {
-            "ReadTheDatabaseRole": (["secretsmanager:GetSecretValue"], ["${aws_secretsmanager_secret.foundation_runtime.arn}"])})
+            "ReadTheDatabaseRole": (["secretsmanager:GetSecretValue"], ["${aws_secretsmanager_secret.foundation_runtime.arn}"]),
+            "AskTheVendorForTheBronzeReader": (["lambda:InvokeFunction"], ["${aws_lambda_alias.source_delivery.arn}"])})
+        lanes = " ".join(aws_stack.body("local.vendor_lanes").split())
+        self.assertIn('(local.contract.source_delivery.vend_alias) = { write_prefixes = [] read_prefixes = '
+                      '[jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.bronze.prefix] }', lanes)
         self.assertIn("local.contract.source_delivery.role", aws_stack.references(aws_stack.body("aws_iam_role.source_delivery")))
         self.assertIn("local.contract.ecs.run_role_path", aws_stack.references(aws_stack.body("aws_iam_role.source_delivery")))
 
-    def test_the_publisher_gets_no_object_storage_so_it_writes_no_object(self):
-        env = source_delivery.environment("postgres://synthetic")
-        self.assertFalse([name for name in env if "R2" in name or "LAKEHOUSE" in name or "TILE" in name])
+    def test_the_publisher_gets_no_writer_so_it_writes_no_object(self):
+        env = source_delivery.environment("postgres://synthetic", VENDED, "renew")
+        self.assertFalse([name for name in env if "WRITER" in name or "TILE" in name])
+        self.assertEqual(env[collect_lane.env_name("R2_LAKEHOUSE_BUCKET")], VENDED["bucket"])
 
 
 @unittest.skipIf(dagster is None, "dagster is not installed")
@@ -79,8 +86,9 @@ class TheReadIsAnAssetAfterTheCollectors(unittest.TestCase):
         self.assertEqual(sensor.run_tags, source_delivery.run_tags(CONTRACT))
         self.assertEqual((job.name, job.run_tags), (source_delivery.JOB, source_delivery.run_tags(CONTRACT)))
 
-    def judged(self, **reported):
-        """The stand-in's record and the check of one run, whose command reports `reported`."""
+    def judged(self, summary=None):
+        """The stand-in's record and the checks of one run, whose command reports `summary`."""
+        reported = {} if summary is None else {"SUMMARY": json.dumps(summary)}
         defs = source_delivery.definitions(self.KEYS, self.CONDITION, CONTRACT)
         key = dagster.AssetKey(source_delivery.ASSET)
         with tempfile.TemporaryDirectory() as directory:
@@ -91,29 +99,39 @@ class TheReadIsAnAssetAfterTheCollectors(unittest.TestCase):
             with fake_boto3(), \
                     mock.patch.dict(os.environ, {"FOUNDATION_PLATFORM_PUBLISHER_BIN": str(program),
                                                  "RUN_RECORD": str(record), **reported}), \
-                    mock.patch.object(source_delivery.collect_lane, "database_url", lambda *_: "postgres://synthetic"):
+                    mock.patch.object(source_delivery.collect_lane, "database_url", lambda *_: "postgres://synthetic"), \
+                    mock.patch.object(source_delivery.collect_lane, "vended", lambda *_: VENDED):
                 result = dagster.materialize(defs.assets, selection=[key])
             self.assertTrue(result.success)
             self.assertEqual([event.asset_key for event in result.get_asset_materialization_events()], [key])
-            [check] = result.get_asset_check_evaluations()
-            self.assertEqual((check.check_name, check.severity), (source_delivery.CHECK, dagster.AssetCheckSeverity.WARN))
-            return json.loads(record.read_text(encoding="utf-8")), check
+            checks = {check.check_name: check for check in result.get_asset_check_evaluations()}
+            self.assertEqual(set(checks), {source_delivery.CHECK, source_delivery.LEDGER_CHECK})
+            self.assertEqual({check.severity for check in checks.values()}, {dagster.AssetCheckSeverity.WARN})
+            return json.loads(record.read_text(encoding="utf-8")), checks
 
-    def test_it_runs_the_publisher_with_the_database_alone_and_warns_when_a_source_is_silent(self):
+    def test_it_runs_the_publisher_and_warns_when_a_source_is_silent(self):
         from foundation_dagster import alerts
 
         collected = source_delivery.silent_sources({})
-        seen, check = self.judged(DAYS=json.dumps(dict.fromkeys(collected, 0)))
+        seen, checks = self.judged({"days_since_delivery": dict.fromkeys(collected, 0), "unledgered": {}})
         self.assertEqual(seen["argv"], [source_delivery.COMMAND])
         self.assertNotIn("FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER", seen["env"])
         self.assertEqual(seen["env"]["DATABASE_URL"], "postgres://synthetic")
-        self.assertTrue(check.passed)
-        _, check = self.judged(DAYS=json.dumps(dict.fromkeys(collected[1:], 0)))
-        self.assertFalse(check.passed)
-        self.assertEqual(check.metadata[alerts.NAMES].value, collected[0])
+        self.assertTrue(all(check.passed for check in checks.values()))
+        _, checks = self.judged({"days_since_delivery": dict.fromkeys(collected[1:], 0), "unledgered": {}})
+        self.assertEqual([name for name, check in checks.items() if not check.passed], [source_delivery.CHECK])
+        self.assertEqual(checks[source_delivery.CHECK].metadata[alerts.NAMES].value, collected[0])
 
-    def test_a_command_that_reported_nothing_passes_no_source(self):
-        self.assertFalse(self.judged()[1].passed)
+    def test_it_warns_when_bronze_holds_a_file_the_ledger_does_not_name(self):
+        from foundation_dagster import alerts
+
+        _, checks = self.judged({"unledgered": {"synthetic_b": {"objects": 1}, "synthetic_a": {"objects": 2}}})
+        check = checks[source_delivery.LEDGER_CHECK]
+        self.assertFalse(check.passed)
+        self.assertEqual(check.metadata[alerts.NAMES].value, "synthetic_a, synthetic_b")
+
+    def test_a_command_that_reported_nothing_passes_neither_check(self):
+        self.assertFalse(any(check.passed for check in self.judged()[1].values()))
 
 
 class ASourceThatStoppedDeliveringIsNamed(unittest.TestCase):
