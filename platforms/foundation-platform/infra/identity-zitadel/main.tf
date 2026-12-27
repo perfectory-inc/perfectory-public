@@ -905,8 +905,9 @@ locals {
   } }
 }
 
-# Every provider makes a Zitadel user on its first sign-in, a number and no profile (foundation-member-api
-# src/zitadel.rs), which is never freshened from the provider's; one may also be linked to an account by its owner. Linking by address is the policy file's, per provider.
+# No provider makes a Zitadel user: the member service does, a number and no profile (foundation-member-api src/sign_in.rs),
+# once the sign-up is open. One is never freshened from the provider's, and a provider's account may be linked to it by its
+# owner. Linking by address is the policy file's, per provider.
 resource "zitadel_org_idp_google" "member" {
   for_each            = local.member_kind.google
   org_id              = zitadel_org.members.id
@@ -915,8 +916,8 @@ resource "zitadel_org_idp_google" "member" {
   client_secret       = local.member_clients["${each.key}_client_secret"]
   scopes              = each.value.scopes
   is_linking_allowed  = true
-  is_creation_allowed = true
-  is_auto_creation    = true
+  is_creation_allowed = false
+  is_auto_creation    = false
   is_auto_update      = false
   auto_linking        = each.value.auto_linking
 }
@@ -931,8 +932,8 @@ resource "zitadel_org_idp_oidc" "member" {
   scopes              = each.value.scopes
   is_id_token_mapping = true
   is_linking_allowed  = true
-  is_creation_allowed = true
-  is_auto_creation    = true
+  is_creation_allowed = false
+  is_auto_creation    = false
   is_auto_update      = false
   auto_linking        = each.value.auto_linking
 }

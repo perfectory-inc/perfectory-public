@@ -564,6 +564,22 @@ pub async fn record(
     .await
 }
 
+/// Whether a new member can be taken: every required kind of `membership` has a version in force, and an identity can be
+/// verified.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn sign_up_open(state: &AppState) -> anyhow::Result<bool> {
+    if state.identity.is_none() {
+        return Ok(false);
+    }
+    let action = state
+        .queries
+        .action_terms(&state.pool, MEMBERSHIP, None)
+        .await?;
+    Ok(action.is_some_and(|action| action["published"] == true))
+}
+
 /// Checks a sign-up's consents, before the identity verification: its token is good for one redemption.
 ///
 /// # Errors

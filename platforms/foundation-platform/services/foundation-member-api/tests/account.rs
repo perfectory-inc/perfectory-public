@@ -150,9 +150,70 @@ async fn rig(admin: sqlx::PgPool, zitadel: &MockServer) -> TestResult<Rig> {
     .await
 }
 
+/// The terms a sign-up needs, in force.
+fn terms() -> Value {
+    let version = |id: &str, kind: &str| {
+        json!({ "terms_id": id, "kind": kind, "title": "합성 판", "effective_from": "2001-01-01", "major": true,
+            "body": "합성 전문", "recipients": [], "refusal_right": "", "refusal_consequence": "" })
+    };
+    json!([
+        version("tos-now", "terms_of_service"),
+        version("privacy-now", "privacy_policy")
+    ])
+}
+
 /// What `MINE` sends to finish the verification of the person whose CI is `ci`, agreeing to `consents` when it joins.
 fn finish(ci: &str, consents: Option<&[&str]>) -> Value {
     json!({ "browser": MINE, "identity_token": format!("browser:{MINE}.{ci}"), "consents": consents })
+}
+
+/// No account is made by a provider before the terms are published and an identity can be verified; a member whose account
+/// it is signs in all along.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_provider_makes_no_one_new_before_the_sign_up_is_open() -> TestResult {
+    run_in_production_database("member_provider_waits", |admin| async move {
+        let zitadel = zitadel().await;
+        for (intent, user) in [("new", ""), ("linked", "sub-new")] {
+            let known = json!({ "userId": user, "idpInformation": { "idpId": "idp", "userId": "synthetic-account" } });
+            Mock::given(method("POST"))
+                .and(path(format!("/v2/idp_intents/{intent}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(known))
+                .mount(&zitadel)
+                .await;
+        }
+        Mock::given(method("POST"))
+            .and(path("/v2/sessions"))
+            .and(body_partial_json(json!({
+                "checks": { "user": { "userId": "sub-new" }, "idpIntent": { "idpIntentToken": "synthetic" } },
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                json!({ "sessionId": "session", "sessionToken": "synthetic" }),
+            ))
+            .with_priority(1)
+            .mount(&zitadel)
+            .await;
+        let open = rig(admin.clone(), &zitadel).await?;
+        let no_agency = Rig::new(admin, |state| state.sign_in = sign_in(state, &zitadel).ok().map(Arc::new)).await?;
+        let enter = |intent: &str| json!({ "auth_request": "ours", "intent_id": intent, "intent_token": "synthetic" });
+        let finished = "/v1/sign-in/idp/finish";
+        for (rig, publish, wanted) in [
+            (&open, false, (503, "not_open")),
+            (&no_agency, true, (503, "not_open")),
+            (&open, false, (200, "")),
+        ] {
+            if publish {
+                rows::publish(&rig.admin, &terms()).await?;
+            }
+            assert_eq!(rig.post(GONGZZANG_SECRET, finished, enter("linked")).await?.0, 200);
+            assert_eq!(told(&rig.post(GONGZZANG_SECRET, finished, enter("new")).await?), wanted);
+            let asked = zitadel.received_requests().await.unwrap_or_default();
+            let made = asked.iter().filter(|one| one.url.path() == "/v2/users/human").count();
+            assert_eq!(made, usize::from(wanted.0 == 200));
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]
@@ -162,12 +223,7 @@ async fn a_person_joins_by_a_verification_and_signs_in_by_the_email_they_set() -
         let zitadel = zitadel().await;
         let rig = rig(admin, &zitadel).await?;
         let web = GONGZZANG_SECRET;
-        let version = |id: &str, kind: &str| {
-            json!({ "terms_id": id, "kind": kind, "title": "합성 판", "effective_from": "2001-01-01", "major": true,
-                "body": "합성 전문", "recipients": [], "refusal_right": "", "refusal_consequence": "" })
-        };
-        let terms = json!([version("tos-now", "terms_of_service"), version("privacy-now", "privacy_policy")]);
-        rows::publish(&rig.admin, &terms).await?;
+        rows::publish(&rig.admin, &terms()).await?;
         let holder = member(&rig.admin, "sub-other", "합성 다른 회원").await?;
         sqlx::query("UPDATE member.member SET sign_in_email = 'lookup:taken@example.com' WHERE member_id = $1")
             .bind(holder)

@@ -158,8 +158,8 @@ run "a_provider_is_made_once_its_client_is_put" {
     error_message = "a provider is made once both halves of its client are put, and no other"
   }
   assert {
-    condition     = zitadel_org_idp_google.member["google"].auto_linking == "AUTO_LINKING_OPTION_UNSPECIFIED" && zitadel_org_idp_google.member["google"].is_auto_creation && !zitadel_org_idp_google.member["google"].is_auto_update && tolist(zitadel_org_idp_google.member["google"].scopes) == tolist(["openid"])
-    error_message = "Google makes a user on the first sign-in, tells nothing but the account's id and links no account by its address"
+    condition     = zitadel_org_idp_google.member["google"].auto_linking == "AUTO_LINKING_OPTION_UNSPECIFIED" && !zitadel_org_idp_google.member["google"].is_creation_allowed && !zitadel_org_idp_google.member["google"].is_auto_creation && !zitadel_org_idp_google.member["google"].is_auto_update && tolist(zitadel_org_idp_google.member["google"].scopes) == tolist(["openid"])
+    error_message = "Google makes no user by itself, tells nothing but the account's id and links no account by its address"
   }
   # The providers whose client is not put yet, too: what they would be made of.
   assert {
