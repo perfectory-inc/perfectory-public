@@ -154,17 +154,15 @@ describe("what a court sells", () => {
     }
   });
 
-  it("shows the item itself, and its appraisal as a paper to open", () => {
+  it("shows the item itself, and its appraisal as a paper to come", () => {
     showCourt(round);
     const items = within(part("물건"));
     expect(items.getByText("토지 · 공장용지 · 330㎡")).toBeVisible();
     expect(items.getByText("합성 의견")).toBeVisible();
     expect(items.getByText("합성도 가나동 소재")).toBeVisible();
     expect(screen.queryByText("물건종류"), "no name, no row").toBeNull();
-    expect(screen.getByRole("link", { name: /감정평가서/ })).toHaveAttribute(
-      "href",
-      `${CATALOG}/media/display/sha256/${sha("a")}.pdf`,
-    );
+    expect(screen.getByText("감정평가서는 준비 중이에요")).toBeVisible();
+    expect(screen.queryByRole("link", { name: /감정평가서/ })).toBeNull();
   });
 
   it("folds the case's record: the role and kind of each, never a name", () => {
@@ -240,10 +238,9 @@ describe("what Onbid sells", () => {
     ]);
     fireEvent.click(viewer.getByRole("button", { name: "닫기" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("link", { name: "감정평가서 · 합성 감정평가법인" })).toHaveAttribute(
-      "href",
-      `${CATALOG}/media/display/sha256/${sha("b")}.pdf`,
-    );
+    expect(screen.getByText("감정평가서 · 합성 감정평가법인")).toBeVisible();
+    expect(screen.getByText("감정평가서는 준비 중이에요")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("asks the edge for a size of the original, and the stored file when it cannot make one", () => {
@@ -343,18 +340,16 @@ describe("what Onbid sells", () => {
     expect(screen.getAllByText("2099.01.01").length).toBeGreaterThan(0); // the provider's yyyyMMdd, as a date
     unfold("이전 회차 입찰결과");
     expect(screen.getByText("유찰")).toBeVisible();
-    expect(screen.getByRole("link", { name: /합성 감정평가법인/ })).toHaveAttribute(
-      "href",
-      `${CATALOG}/media/display/sha256/${sha("e")}.pdf`,
-    );
+    // An appraisal is to come, whether its file has landed or not.
+    expect(screen.getByText("감정평가서 · 합성 감정평가법인")).toBeVisible();
+    expect(screen.getByText("감정평가서 · 합성 다른 법인")).toBeVisible();
+    expect(screen.getAllByText("감정평가서는 준비 중이에요")).toHaveLength(3);
+    expect(screen.queryByRole("link", { name: /감정평가서/ })).toBeNull();
     unfold("공고");
     expect(screen.getByText("합성 공고문")).toBeVisible();
     expect(screen.getByRole("link", { name: "공고·입찰 안내 1" })).toBeVisible();
     // A file named twice is one paper, and leaves no gap in the numbers.
-    expect(screen.getByRole("link", { name: "감정평가서 1" })).toHaveAttribute(
-      "href",
-      `${CATALOG}/media/display/sha256/${sha("6")}.pdf`,
-    );
+    expect(screen.getByText("감정평가서 1")).toBeVisible();
     expect(screen.queryByText("감정평가서 2")).toBeNull();
     expect(screen.queryByText("공고·입찰 안내 3")).toBeNull();
     // Those whose kind the name does not say, or is not one of ours, are counted together.
@@ -363,8 +358,7 @@ describe("what Onbid sells", () => {
     // A paper we do not open: its name, and the announcement that has it.
     expect(screen.getByText("공고·입찰 안내 2")).toBeVisible();
     expect(screen.queryByRole("link", { name: "공고·입찰 안내 2" })).toBeNull();
-    expect(screen.getByText("감정평가서 · 합성 다른 법인")).toBeVisible();
-    expect(screen.getAllByText("온비드 공고에서 확인하세요 · 1")).toHaveLength(2);
+    expect(screen.getByText("온비드 공고에서 확인하세요 · 1")).toBeVisible();
     expect(screen.queryByText("감정평가서 · 합성 금액만")).toBeNull();
     // The map of where it is comes after the photos.
     expect(screen.getByRole("button", { name: /크게 보기/ })).toBeVisible();
