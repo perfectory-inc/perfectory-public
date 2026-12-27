@@ -271,8 +271,8 @@ fn setup(
     ))?;
     fill(connection, auction)?;
     connection.execute_batch(
-        "UPDATE silver_media_paper_check SET sha256 = 'paper-shown', outcome = 'shown'; \
-         INSERT INTO silver_media_paper_check SELECT base.* REPLACE ('paper-withheld' AS sha256, 'withheld' AS outcome) \
+        "UPDATE silver_media_paper_check SET sha256 = 'paper-received', shown_sha256 = 'paper-shown', shown_size_bytes = 1; \
+         INSERT INTO silver_media_paper_check SELECT base.* REPLACE ('paper-withheld' AS sha256, NULL AS shown_sha256, NULL AS shown_size_bytes) \
            FROM silver_media_paper_check base;",
     )?;
     connection.execute_batch(
@@ -420,7 +420,7 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
         for (change, shown) in [
             ("", true),
             (
-                "UPDATE silver_media_paper_check SET outcome = 'unread';",
+                "UPDATE silver_media_paper_check SET shown_sha256 = NULL;",
                 false,
             ),
             ("DELETE FROM silver_media_paper_check;", false),

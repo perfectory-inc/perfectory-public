@@ -3,7 +3,8 @@
 //! lane `media_reconcile`: the Silver indexes of `media.reconcile.index_tables`, a
 //! row a `(sha256, media_format)`, and the tables of `media.reconcile.key_list_tables`, whose JSON
 //! column holds a list of object keys, or with `hashed` a list of entries naming theirs by
-//! `sha256` and `media_format` (an announcement's attachments).
+//! `sha256` and `media_format` (an announcement's attachments). A row of `media.reconcile.shown_tables` names the file a
+//! screen opens in its `shown_sha256`.
 //!
 //! - missing: an index names a key R2 does not hold, a broken photo. The collector stores a file
 //!   before the Bronze line that names it, and the listing is taken after the indexes are read, so a
@@ -51,6 +52,7 @@ struct Store {
     received_prefix: String,
     index_tables: Vec<String>,
     received_tables: Vec<String>,
+    shown_tables: Vec<String>,
     key_list_tables: BTreeMap<String, KeyList>,
     orphan_min_age_hours: i64,
     kept_orphans: usize,
@@ -129,6 +131,7 @@ fn store() -> anyhow::Result<Store> {
     struct Reconcile {
         index_tables: Vec<String>,
         received_tables: Vec<String>,
+        shown_tables: Vec<String>,
         #[serde(default)]
         key_list_tables: BTreeMap<String, KeyList>,
         orphan_min_age_hours: i64,
@@ -152,6 +155,7 @@ fn store() -> anyhow::Result<Store> {
         ),
         index_tables: media.reconcile.index_tables,
         received_tables: media.reconcile.received_tables,
+        shown_tables: media.reconcile.shown_tables,
         key_list_tables: media.reconcile.key_list_tables,
         orphan_min_age_hours: media.reconcile.orphan_min_age_hours,
         kept_orphans: media.reconcile.kept_orphans,
@@ -289,6 +293,7 @@ pub async fn run() -> anyhow::Result<()> {
         .index_tables
         .iter()
         .chain(&store.received_tables)
+        .chain(&store.shown_tables)
         .map(|table| (table, None))
         .chain(lists)
     {
@@ -315,7 +320,14 @@ pub async fn run() -> anyhow::Result<()> {
                 },
             ),
             None => reader.each_row(
-                &format!("SELECT DISTINCT sha256, media_format FROM {source}"),
+                &if store.shown_tables.contains(table) {
+                    format!(
+                        "SELECT DISTINCT shown_sha256 AS sha256, media_format FROM {source} \
+                         WHERE shown_sha256 IS NOT NULL"
+                    )
+                } else {
+                    format!("SELECT DISTINCT sha256, media_format FROM {source}")
+                },
                 |row: IndexRow| {
                     referenced.insert(key_of(&store.prefix, &row.sha256, &row.media_format)?);
                     keys += 1;
@@ -443,6 +455,7 @@ mod tests {
         assert!(store
             .index_tables
             .contains(&"silver.onbid_real_estate_item_photo".to_owned()));
+        assert_eq!(store.shown_tables, ["silver.media_paper_check"]);
         assert_eq!(store.orphan_min_age_hours, 48);
     }
 

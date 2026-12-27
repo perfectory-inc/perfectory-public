@@ -1,0 +1,101 @@
+"""Which pages of an appraisal are its own, over texts made up for this: every name and number is synthetic."""
+
+import unittest
+
+from document_text.appraisal import owners, pages_to_show, people
+
+COVER = "감 정 평 가 서\n건명 산업단지 안의 공장\n의뢰인 한국자산관리공사"
+TABLE = "(토지) 감정평가표\n의 뢰 인 한국자산관리공사 제 출 처 한국자산관리공사\n소 유 자 홍길동\n(대상업체명) (2099-99999-A01)"
+OPINION = (
+    "감정평가액의 산출근거 및 결정 의견\n1. 대상물건 개요\n본건은 공장용지로 이용 중임."
+)
+MAP = "위 치 도\n본건"
+PHOTO = "사 진 용 지\n본건 전경"
+
+
+class PeopleTest(unittest.TestCase):
+    def test_a_person_is_told_from_a_company(self):
+        self.assertEqual(people("홍길동\n(2099-99999-A01) "), {"홍길동"})
+        self.assertEqual(people("홍 길 동\n(가상세무서 2099-99999)"), {"홍길동"})
+        self.assertEqual(people("홍길동, 임꺽정"), {"홍길동", "임꺽정"})
+        self.assertEqual(people("홍길동(망)\n[2099-99999-A01]"), {"홍길동"})
+        self.assertEqual(people("무궁화신탁(홍길동)"), {"홍길동"})
+        self.assertEqual(people("(주)가나다\n(2099-99999-A01)"), set())
+        self.assertEqual(people("주식회사 가나다\n(수탁자:라마신탁주식회사)"), set())
+        self.assertEqual(people(" - "), set())
+
+    def test_what_is_neither_is_not_guessed(self):
+        self.assertIsNone(people("홍길동 외 2인"))
+        self.assertIsNone(people("홍길동체납자및공유자"))
+        self.assertIsNone(owners(["-", ")"]))
+        self.assertIsNone(owners(["홍길동", "홍길동 외 2인"]))
+        self.assertEqual(
+            owners(["-", "홍길동\n[가상세무서2099-99999-A01]"]), {"홍길동"}
+        )
+
+
+class PagesTest(unittest.TestCase):
+    def shown(self, *texts, names=frozenset({"홍길동"}), picture=0.0):
+        return pages_to_show(
+            list(texts), [picture] * len(texts), None if names is None else set(names)
+        )
+
+    def test_the_appraisers_own_pages_are_shown_and_the_table_is_not(self):
+        self.assertEqual(self.shown(COVER, TABLE, OPINION, MAP, PHOTO), [1, 3, 4, 5])
+
+    def test_a_page_that_says_the_owners_name_is_left_out(self):
+        self.assertEqual(self.shown(OPINION + "\n홍 길 동 의 토지", OPINION), [2])
+        self.assertEqual(
+            self.shown(
+                OPINION + "\n소유자 임꺽정, 건물은 타인 소유임",
+                OPINION + "\n소유자 미상의 건물",
+            ),
+            [2],
+        )
+
+    def test_nothing_is_shown_of_one_whose_owner_was_not_read(self):
+        self.assertEqual(self.shown(COVER, OPINION, names=None), [])
+
+    def test_a_page_not_known_is_not_shown(self):
+        self.assertEqual(
+            self.shown("", "- 12 -", "공장 내부 모습입니다. 다른 설명은 없습니다."), []
+        )
+
+    def test_no_photograph_is_shown_of_land_with_graves(self):
+        self.assertEqual(self.shown("사 진 용 지", MAP, picture=0.7), [1, 2])
+        self.assertEqual(
+            self.shown("사 진 용 지", MAP, "지상에 분묘 2기 소재", picture=0.7), [2]
+        )
+
+    def test_the_sheet_that_names_who_signed_is_not_shown(self):
+        self.assertEqual(
+            self.shown(
+                "감정평가서\n평가자 가상감정평가사사무소 / 성춘향\n서명해쉬", OPINION
+            ),
+            [2],
+        )
+
+    def test_a_scan_is_not_known_by_the_text_laid_over_it(self):
+        self.assertEqual(self.shown(OPINION, MAP, picture=0.95), [])
+        self.assertEqual(self.shown(OPINION, MAP, picture=0.7), [2])
+
+    def test_a_plan_that_is_a_picture_is_not_shown(self):
+        self.assertEqual(self.shown("지 적 도\n축척", "호별배치도"), [1, 2])
+        self.assertEqual(self.shown("지 적 도\n축척", "호별배치도", picture=0.1), [])
+
+    def test_the_papers_bound_in_with_it_are_not_shown(self):
+        for page in (
+            "공매대상 재산 현황조사서\n감정평가서 붙임",
+            "등기사항전부증명서\n위치도",
+            "부동산 임대차계약서\n사진용지",
+            OPINION + "\n전입세대 열람 결과: 1세대",
+            OPINION + "\n세대주 임꺽정",
+            OPINION + "\n임꺽정 990101-*******",
+        ):
+            self.assertEqual(self.shown(page), [], page)
+        # A kind of house has the word in it.
+        self.assertEqual(self.shown(OPINION + "\n다세대주택 밀집지역임"), [1])
+
+
+if __name__ == "__main__":
+    unittest.main()

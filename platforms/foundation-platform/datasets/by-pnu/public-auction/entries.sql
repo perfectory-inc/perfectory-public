@@ -21,18 +21,18 @@ original_kinds AS (
     document ->> ('$.media.fields.list.' || field) AS thumbnail_kind
   FROM (SELECT document, unnest(json_keys(document, '$.media.fields.originals')) AS field FROM onbid)
 ),
--- 서류는 검사 표가 열어도 된다고 한 파일만 부르고, 나머지는 이름과 형식만 남긴다. 형식이 없는 줄은 처음부터 파일이 없다. 어느 종류가 서류인지는 원천 계약이 정하고, 다른 종류로 온 PDF 도 서류다.
+-- 서류는 검사 표가 보여 주는 파일로 적은 것만 부르고(감정평가서는 내도 되는 쪽만 모은 파일), 나머지는 이름과 형식만 남긴다. 형식이 없는 줄은 처음부터 파일이 없다. 어느 종류가 서류인지는 원천 계약이 정하고, 다른 종류로 온 PDF 도 서류다.
 shown_papers AS (
-  SELECT sha256 FROM paper_checks WHERE outcome = 'shown'
+  SELECT sha256, {'sha256': shown_sha256, 'size_bytes': CAST(shown_size_bytes AS BIGINT)} AS shown FROM paper_checks WHERE shown_sha256 IS NOT NULL
 ),
 paper_kinds AS (
   SELECT document ->> ('$.media.fields.list.' || field) AS paper_kind
   FROM (SELECT document, unnest(from_json(document -> '$.media.fields.papers', '["VARCHAR"]')) AS field FROM onbid)
 ),
 files AS (
-  SELECT * FROM photos
-  WHERE (media_format <> 'pdf' AND media_kind NOT IN (SELECT paper_kind FROM paper_kinds))
-    OR sha256 IN (SELECT sha256 FROM shown_papers)
+  SELECT photos.* REPLACE (coalesce(shown.sha256, photos.sha256) AS sha256, coalesce(shown.size_bytes, photos.size_bytes) AS size_bytes)
+  FROM photos LEFT JOIN shown_papers ON shown_papers.sha256 = photos.sha256
+  WHERE (media_format <> 'pdf' AND media_kind NOT IN (SELECT paper_kind FROM paper_kinds)) OR shown IS NOT NULL
 ),
 originals AS (
   SELECT
@@ -45,11 +45,11 @@ originals AS (
 ),
 -- DuckDB 는 lambda 안에서 다른 표를 읽지 못해 줄마다 열 파일을 먼저 모은다.
 detail_papers AS (
-  SELECT cltr_mng_no, list(sha256) AS papers
+  SELECT cltr_mng_no, map_from_entries(list((sha256, shown))) AS papers
   FROM (
-    SELECT cltr_mng_no, unnest(from_json(CASE WHEN starts_with(trim(apsl_evl_clg_list_json), '{') THEN '[' || apsl_evl_clg_list_json || ']' ELSE apsl_evl_clg_list_json END, '[{"sha256": "VARCHAR"}]')).sha256 AS sha256
+    SELECT DISTINCT cltr_mng_no, unnest(from_json(CASE WHEN starts_with(trim(apsl_evl_clg_list_json), '{') THEN '[' || apsl_evl_clg_list_json || ']' ELSE apsl_evl_clg_list_json END, '[{"sha256": "VARCHAR"}]')).sha256 AS sha256
     FROM details
-  ) SEMI JOIN shown_papers USING (sha256)
+  ) JOIN shown_papers USING (sha256)
   GROUP BY cltr_mng_no
 ),
 round_photos AS (
@@ -105,8 +105,8 @@ item_details AS (
         'apsl_evl_org_nm': entry."apslEvlOrgNm",
         'apsl_evl_ymd': entry."apslEvlYmd",
         'media_format': entry."media_format",
-        'sha256': CASE WHEN list_contains(papers, entry."sha256") THEN entry."sha256" END,
-        'size_bytes': CASE WHEN list_contains(papers, entry."sha256") THEN entry."size_bytes" END
+        'sha256': papers[entry."sha256"].sha256,
+        'size_bytes': CAST(papers[entry."sha256"].size_bytes AS VARCHAR)
       }), []),
     'batc_bid_cltr_clg_list': coalesce(list_transform(
       from_json(CASE WHEN starts_with(trim(details.batc_bid_cltr_clg_list_json), '{') THEN '[' || details.batc_bid_cltr_clg_list_json || ']' ELSE details.batc_bid_cltr_clg_list_json END,
@@ -343,11 +343,11 @@ announcement_detail AS (
   ) = 1
 ),
 announcement_papers AS (
-  SELECT onbid_pbanc_no, pbct_no, list(sha256) AS papers
+  SELECT onbid_pbanc_no, pbct_no, map_from_entries(list((sha256, shown))) AS papers
   FROM (
-    SELECT onbid_pbanc_no, pbct_no, unnest(from_json(CASE WHEN starts_with(trim(atch_file_list_json), '{') THEN '[' || atch_file_list_json || ']' ELSE atch_file_list_json END, '[{"sha256": "VARCHAR"}]')).sha256 AS sha256
+    SELECT DISTINCT onbid_pbanc_no, pbct_no, unnest(from_json(CASE WHEN starts_with(trim(atch_file_list_json), '{') THEN '[' || atch_file_list_json || ']' ELSE atch_file_list_json END, '[{"sha256": "VARCHAR"}]')).sha256 AS sha256
     FROM announcement_detail
-  ) SEMI JOIN shown_papers USING (sha256)
+  ) JOIN shown_papers USING (sha256)
   GROUP BY onbid_pbanc_no, pbct_no
 ),
 announcement_blocks AS (
@@ -360,8 +360,8 @@ announcement_blocks AS (
       lambda entry: {
         'media_format': entry."media_format",
         'paper_kind': onbid_paper_kind(entry."btbdAtchFileNm"),
-        'sha256': CASE WHEN list_contains(papers, entry."sha256") THEN entry."sha256" END,
-        'size_bytes': CASE WHEN list_contains(papers, entry."sha256") THEN entry."size_bytes" END
+        'sha256': papers[entry."sha256"].sha256,
+        'size_bytes': CAST(papers[entry."sha256"].size_bytes AS VARCHAR)
       }), []),
     'bid_amt_rls_yn': announcement_detail.bid_amt_rls_yn,
     'bid_div_cd': coalesce(announcements.bid_div_cd, announcement_detail.bid_div_cd),

@@ -31,6 +31,23 @@ class PersonTest(unittest.TestCase):
         ):
             self.assertFalse(person.named(text), text)
 
+    def test_a_days_shape_near_a_name_is_a_birth_date_whatever_it_is_called(self) -> None:
+        for text in (
+            "성명 합성인\n1959. 1. 1\n합성시",
+            "소유자\n합성인\n59.01.01",
+            "임차인 590101",
+            # Where birth dates are spoken of anywhere, any day may be one.
+            "주민등록번호\n\n\n\n\n\n합성인 200101",
+        ):
+            self.assertTrue(person.named(text), text)
+        for text in (
+            "공고일 1999. 1. 1.\n입찰 방법",
+            # Under a name alone, a day of the last years is a sale's or a register's.
+            "소유자 합성인\n2024. 1. 1",
+            "소유자 합성인\n관리번호 9959-010199-001",
+        ):
+            self.assertFalse(person.named(text), text)
+
 
 if __name__ == "__main__":
     unittest.main()

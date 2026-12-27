@@ -50,6 +50,8 @@
       "index_tables": ["silver.onbid_real_estate_item_photo", "silver.court_auction_item_photo", "silver.court_auction_appraisal_report"],
       "$received_tables": "받은 그대로 object_prefix 의 received/sha256/ 에 두는 파일의 색인. 고시와 분양공고의 첨부다. 엣지는 이 자리를 내보내지 않는다. 색인이 부르는데 이 자리에 없으면 없음(missing)이다. 다른 색인이 부르는 파일이 이 자리에만 있으면 화면이 열지 않는 서류라 없음으로 세지 않는다(received_only).",
       "received_tables": ["silver.industrial_complex_notice_attachment", "silver.industrial_land_sale_notice_attachment"],
+      "$shown_tables": "화면이 여는 파일을 shown_sha256 열로 부르는 표. 감정평가서는 내도 되는 쪽만 모은 파일이라 다른 색인에 없다.",
+      "shown_tables": ["silver.media_paper_check"],
       "$key_list_tables": "같은 저장소의 키를 행마다 객체 키 목록으로 부르는 표: 표 이름 → 그 JSON 열과 목록의 경로(열 자체가 목록이면 $). hashed 가 참이면 목록의 항목이 키 대신 sha256·media_format 으로 파일을 부른다(수집기가 받은 파일을 항목에 적은 것, 해시 없는 항목은 담긴 파일이 없다). 온비드 공고상세의 첨부(atchFileList)가 그렇다: 12-22 까지 이 표를 읽지 않아 공고 첨부 PDF 가 모두 고아로 세어졌다(11-27 옮긴 날 1,878개 가운데 상당수와 11-28~12-15 416개). 산업단지 고시에서 떼어 낸 쪽(complex_document_facts_lane.rs)도 같은 저장소에 담기고, 그 표의 줄이 excerpts 로 부른다. 이 저장소 밖의 키는 세기만 한다(keys_of_other_stores).",
       "key_list_tables": {"silver.onbid_announcement_detail": {"column": "atch_file_list_json", "path": "$", "hashed": true}, "gold.industrial_complex_document_fact": {"column": "document_facts_json", "path": "$.excerpts", "hashed": true}},
       "orphan_min_age_hours": 48,

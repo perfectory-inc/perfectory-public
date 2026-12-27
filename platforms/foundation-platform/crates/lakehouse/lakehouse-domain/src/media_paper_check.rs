@@ -1,4 +1,4 @@
-//! What the check of a sale's papers said of each file: a screen is given the address of those it says are `shown`.
+//! What the check of a sale's papers said of each file: a screen is given the address of the file it says is shown for it.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -11,6 +11,14 @@ const fn column(name: &'static str, logical_type: &'static str) -> LakehouseColu
         name,
         logical_type,
         required: true,
+    }
+}
+
+const fn optional(name: &'static str, logical_type: &'static str) -> LakehouseColumn {
+    LakehouseColumn {
+        name,
+        logical_type,
+        required: false,
     }
 }
 
@@ -43,6 +51,10 @@ pub const SILVER_MEDIA_PAPER_CHECK: LakehouseTableContract = LakehouseTableContr
         column("checker_version", "string"),
         column("checked_at_utc", "timestamp"),
         column("run_id", "string"),
+        // The file a screen opens for it: the paper itself, or of an appraisal the pages that may be shown as a file of
+        // their own. None of a paper that is not shown.
+        optional("shown_sha256", "string"),
+        optional("shown_size_bytes", "long"),
     ],
     partition_spec: &[],
     sort_order: KEY,

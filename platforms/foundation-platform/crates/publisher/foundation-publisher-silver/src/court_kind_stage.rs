@@ -35,7 +35,8 @@ use crate::kind_versions_stage::{
     CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS, SPOOL_SQL,
 };
 use crate::onbid_kind_stage::{
-    column_type, contract, load_current, load_shown_papers, value, PAPER_CHECK_SOURCE,
+    column_type, contract, load_current, load_shown_papers, name_the_shown, value,
+    PAPER_CHECK_SOURCE,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
@@ -719,11 +720,13 @@ impl KindVersionsStage for CourtAuctionKind {
             load_shown_papers(connection, source)?,
         );
         // An appraisal names its report when the report is a shown paper; a PDF among the photos is a paper too.
-        connection.execute_batch(
+        connection.execute_batch(&format!(
             "DELETE FROM report_rows WHERE sha256 NOT IN (SELECT sha256 FROM shown_papers); \
              DELETE FROM photo_rows WHERE media_format = 'pdf' \
-               AND sha256 NOT IN (SELECT sha256 FROM shown_papers);",
-        )?;
+               AND sha256 NOT IN (SELECT sha256 FROM shown_papers); {} {}",
+            name_the_shown("report_rows"),
+            name_the_shown("photo_rows"),
+        ))?;
         for (table, _) in DOCUMENTS {
             connection.execute_batch(&named_view(table)?)?;
         }

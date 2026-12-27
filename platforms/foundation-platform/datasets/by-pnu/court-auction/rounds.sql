@@ -29,9 +29,9 @@ placed AS (
   LEFT JOIN relabelled ON relabelled.pnu = located.pnu
   WHERE located.pnu IS NOT NULL
 ),
--- 서류는 검사 표가 열어도 된다고 한 파일만 부른다. 사진으로 온 PDF 도 서류다.
+-- 서류는 검사 표가 보여 주는 파일로 적은 것만 부른다(감정평가서는 내도 되는 쪽만 모은 파일). 사진으로 온 PDF 도 서류다.
 shown_papers AS (
-  SELECT sha256 FROM paper_checks WHERE outcome = 'shown'
+  SELECT sha256, {'sha256': shown_sha256, 'size_bytes': CAST(shown_size_bytes AS BIGINT)} AS shown FROM paper_checks WHERE shown_sha256 IS NOT NULL
 ),
 case_photos AS (
   SELECT court_office_code, case_no, list({
@@ -39,12 +39,12 @@ case_photos AS (
     'media_format': photos.media_format,
     'media_kind': 'photo',
     'sequence': photos.sequence,
-    'sha256': photos.sha256,
-    'size_bytes': CAST(size_bytes AS BIGINT),
+    'sha256': coalesce(shown.sha256, photos.sha256),
+    'size_bytes': coalesce(shown.size_bytes, CAST(size_bytes AS BIGINT)),
     'title': photos.title
-  } ORDER BY photo_kind_code NULLS FIRST, sequence NULLS FIRST, sha256) AS photos
-  FROM photos
-  WHERE media_format <> 'pdf' OR sha256 IN (SELECT sha256 FROM shown_papers)
+  } ORDER BY photo_kind_code NULLS FIRST, sequence NULLS FIRST, photos.sha256) AS photos
+  FROM photos LEFT JOIN shown_papers ON shown_papers.sha256 = photos.sha256
+  WHERE media_format <> 'pdf' OR shown IS NOT NULL
   GROUP BY ALL
 ),
 case_blocks AS (
@@ -205,9 +205,9 @@ survey_blocks AS (
   LEFT JOIN survey_object_blocks USING (court_office_code, case_no, round_seq)
   LEFT JOIN tenant_blocks USING (court_office_code, case_no, round_seq)
 ),
--- 감정평가서는 검사 표가 열어도 된다고 한 파일만 부른다.
 shown_reports AS (
-  SELECT * FROM appraisal_reports SEMI JOIN shown_papers USING (sha256)
+  SELECT appraisal_reports.* EXCLUDE (sha256, size_bytes), shown.sha256, shown.size_bytes
+  FROM appraisal_reports JOIN shown_papers USING (sha256)
 ),
 appraisal_blocks AS (
   SELECT court_office_code, case_no, {
