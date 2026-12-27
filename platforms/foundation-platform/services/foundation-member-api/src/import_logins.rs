@@ -119,25 +119,16 @@ fn password(credential_data: &str, secret_data: &str) -> anyhow::Result<Password
             .map(String::as_str)
     };
     let rounds = cost.hash_iterations;
-    let hash = match cost.algorithm.as_str() {
-        // passlib's form: `.` where base64 has `+`.
-        "pbkdf2" | "pbkdf2-sha256" | "pbkdf2-sha512" => Some(format!(
-            "${}${rounds}${}${}",
-            cost.algorithm,
-            salt.replace('+', "."),
-            value.replace('+', ".")
-        )),
-        "argon2" => match (
-            parameter("type"),
-            parameter("version"),
-            parameter("memory").and_then(|memory| memory.parse::<u32>().ok()),
-            parameter("parallelism").and_then(|threads| threads.parse::<u8>().ok()),
-        ) {
-            (Some(kind @ ("id" | "i")), Some("1.3"), Some(memory), Some(threads)) => Some(format!(
-                "$argon2{kind}$v=19$m={memory},t={rounds},p={threads}${salt}${value}"
-            )),
-            _ => None,
-        },
+    let hash = match (
+        cost.algorithm.as_str(),
+        parameter("type"),
+        parameter("version"),
+        parameter("memory").and_then(|memory| memory.parse::<u32>().ok()),
+        parameter("parallelism").and_then(|threads| threads.parse::<u8>().ok()),
+    ) {
+        ("argon2", Some(kind @ ("id" | "i")), Some("1.3"), Some(memory), Some(threads)) => Some(
+            format!("$argon2{kind}$v=19$m={memory},t={rounds},p={threads}${salt}${value}"),
+        ),
         _ => None,
     };
     Ok(hash
@@ -195,7 +186,7 @@ mod tests {
     use super::{counted, password, OldLogin, Password};
     use crate::import::{Directory as _, ZitadelDirectory};
 
-    const HASH: &str = "$pbkdf2$1$AAAA$AAAA";
+    const HASH: &str = "$argon2id$v=19$m=7168,t=5,p=1$AAAA$AAAA";
 
     /// Whether a member with [`HASH`] is made, by a login server that gives `answer` to `body` and to nothing else.
     async fn made(answer: ResponseTemplate, body: serde_json::Value) -> anyhow::Result<bool> {
@@ -266,7 +257,7 @@ mod tests {
             Password::NoLogin,
             Password::Disabled,
             Password::NoWayIn,
-            Password::Unread("scrypt".to_owned()),
+            Password::Unread("pbkdf2-sha256".to_owned()),
         ] {
             let kind = lost.kind();
             let mut members = held();
@@ -281,14 +272,8 @@ mod tests {
 
     #[test]
     fn a_keycloak_password_is_written_as_zitadel_reads_it() -> anyhow::Result<()> {
-        // Salt and hash of the bytes fb ef be ...: `+` and `/` and the padding are where the forms differ.
+        // Salt and hash of the bytes fb ef be ...: the padding is where the forms differ.
         let secret = r#"{"value":"++++//8=","salt":"++8=","additionalParameters":{}}"#;
-        let pbkdf2 =
-            r#"{"hashIterations":210000,"algorithm":"pbkdf2-sha512","additionalParameters":{}}"#;
-        assert!(
-            password(pbkdf2, secret)?
-                == Password::Hash("$pbkdf2-sha512$210000$..8$....//8".to_owned())
-        );
         let argon2 = r#"{"hashIterations":5,"algorithm":"argon2","additionalParameters":{"hashLength":["32"],
             "memory":["7168"],"type":["id"],"version":["1.3"],"parallelism":["1"]}}"#;
         assert!(
@@ -302,14 +287,16 @@ mod tests {
     fn a_kind_zitadel_does_not_read_is_named_and_no_error_says_a_value() -> anyhow::Result<()> {
         let secret = r#"{"value":"AAAA","salt":"AAAA"}"#;
         assert!(
-            password(r#"{"hashIterations":1,"algorithm":"scrypt"}"#, secret)?
-                == Password::Unread("scrypt".to_owned())
+            password(
+                r#"{"hashIterations":1,"algorithm":"pbkdf2-sha256"}"#,
+                secret
+            )? == Password::Unread("pbkdf2-sha256".to_owned())
         );
         for broken in [
             r#"{"value":5150,"salt":"AAAA"}"#,
             r#"{"value":"5150!","salt":"AAAA"}"#,
         ] {
-            let Err(error) = password(r#"{"hashIterations":1,"algorithm":"pbkdf2"}"#, broken)
+            let Err(error) = password(r#"{"hashIterations":1,"algorithm":"argon2"}"#, broken)
             else {
                 anyhow::bail!("a hash that is none was taken");
             };
