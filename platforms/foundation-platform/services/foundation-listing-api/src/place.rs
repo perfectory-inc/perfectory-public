@@ -6,6 +6,7 @@
 //! waits, and writes what it learns as its next version (`place`, by the service itself), what is out and what is being
 //! changed as they were. The resolution is the data API's: nothing here guesses a place.
 
+pub mod ended;
 pub mod values;
 
 use std::{
@@ -142,20 +143,23 @@ impl Places {
     /// What the land `pnu` names is now, as the registry says it (`current`, `historic`: divided, merged or closed,
     /// `redirected`); [`NO_PLACE`] when no place ever had the number, [`PENDING`] when the data API did not answer.
     pub async fn standing(&self, pnu: &str) -> String {
+        match self.look_up(pnu, IN_BACKGROUND).await {
+            Found::Place(id) => self.standing_of(&id).await,
+            Found::NoPlace => NO_PLACE.to_owned(),
+            Found::NotNow => PENDING.to_owned(),
+        }
+    }
+
+    /// As [`Self::standing`], of the place `place_id`; [`PENDING`] too when the registry does not have it.
+    async fn standing_of(&self, place_id: &str) -> String {
         #[derive(Deserialize)]
         struct Place {
             status: String,
         }
-        match self.look_up(pnu, IN_BACKGROUND).await {
-            Found::Place(id) => {
-                let url = format!("{}/v1/places/{id}", self.data_api);
-                match self.read::<Place>(&url).await {
-                    Ok(Some(place)) => place.status,
-                    Ok(None) | Err(_) => PENDING.to_owned(),
-                }
-            }
-            Found::NoPlace => NO_PLACE.to_owned(),
-            Found::NotNow => PENDING.to_owned(),
+        let url = format!("{}/v1/places/{place_id}", self.data_api);
+        match self.read::<Place>(&url).await {
+            Ok(Some(place)) => place.status,
+            Ok(None) | Err(_) => PENDING.to_owned(),
         }
     }
 

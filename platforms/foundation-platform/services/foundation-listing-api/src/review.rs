@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use service_shell::{Caller, Json, Page, PageQuery, Path, Problem, Query, Refused as _, Staff};
 use sqlx::{PgConnection, QueryBuilder};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
@@ -41,29 +41,58 @@ use crate::{
 /// The longest reason or note: what the review screens let one type.
 const MOST_CHARS: usize = 2000;
 
-/// 심사를 기다리는 매물. 오래 기다린 것부터.
+/// 직원이 어느 매물을 볼까.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StaffView {
+    /// 필지가 나뉘거나 합쳐져 없어진 매물(`land_ended`), 끝난 매물은 빼고. 먼저 없어진 것부터다.
+    LandEnded,
+}
+
+/// 직원이 볼 매물.
+#[derive(Clone, Copy, Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct StaffAsked {
+    /// 없으면 심사를 기다리는 매물이고, 오래 기다린 것부터다.
+    #[param(inline)]
+    view: Option<StaffView>,
+}
+
+/// 심사를 기다리는 매물이나 `view` 의 매물.
 #[utoipa::path(
     get,
     path = "/v1/staff/listings",
     operation_id = "staffListings",
-    params(PageQuery),
+    params(StaffAsked, PageQuery),
     responses((status = 200, description = "한 쪽.", body = Page<ListingView>))
 )]
 pub async fn waiting_listings(
     Shared(state): Shared<AppState>,
     caller: Caller<Staff>,
+    Query(asked): Query<StaffAsked>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<ListingView>>> {
     let mut sql = QueryBuilder::new("");
     view::select_own(None, &mut sql);
-    sql.push("WHERE l.revision = 'in_review' AND ")
-        .push(visible::LISTED_BY_SOMEONE);
+    let since = match asked.view {
+        None => {
+            sql.push("WHERE l.revision = 'in_review' AND ")
+                .push(visible::LISTED_BY_SOMEONE);
+            "updated_at"
+        }
+        Some(StaffView::LandEnded) => {
+            sql.push(
+                "WHERE l.land_ended_at IS NOT NULL AND NOT (l.publication = 'closed' AND l.revision = 'none')",
+            );
+            "land_ended_at"
+        }
+    };
     if let Some(after) = page.after()? {
-        sql.push(" AND (l.updated_at, l.listing_id) > (SELECT a.updated_at, a.listing_id FROM listing.listing a WHERE a.listing_id = ")
+        sql.push(format!(" AND (l.{since}, l.listing_id) > (SELECT a.{since}, a.listing_id FROM listing.listing a WHERE a.listing_id = "))
             .push_bind(after)
             .push(")");
     }
-    sql.push(" ORDER BY l.updated_at, l.listing_id LIMIT ")
+    sql.push(format!(" ORDER BY l.{since}, l.listing_id LIMIT "))
         .push_bind(page.read());
     let rows: Vec<OwnRow> = sql.build_query_as().fetch_all(&state.pool).await?;
     let Page {

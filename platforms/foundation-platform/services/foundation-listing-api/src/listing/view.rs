@@ -21,7 +21,7 @@ use super::{
     store::document,
 };
 use crate::{
-    fields::Fields,
+    fields::{lines, Fields},
     members::OrganizationKind,
     openapi, photo,
     refusal::Reason,
@@ -52,6 +52,10 @@ pub struct ListingView {
     /// 그린 단지면 그 구역의 번호. 없으면 null.
     #[schema(required = true)]
     pub enclosing_complex_id: Option<String>,
+    /// 매물이 적은 필지가 나뉘거나 합쳐져 없어진 것. 그대로 있으면 null. 있으면 면적·용도지역·주소 같은 땅의 값은 없어지기
+    /// 전에 마지막으로 알던 것이다. 필지를 다시 골라 그 판이 서면 null 이 된다.
+    #[schema(required = true)]
+    pub land_ended: Option<LandEnded>,
     /// ㎡당 값. 나눌 면적을 모르거나, 땅을 같이 파는지 말하지 않은 건물 매매이거나, 값이 0원이거나, 공개된 판이 아니면
     /// null.
     #[schema(required = true)]
@@ -67,6 +71,15 @@ pub struct ListingView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub state: Option<ListingState>,
+}
+
+/// 매물의 없어진 필지.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct LandEnded {
+    /// 없어진 것을 처음 본 때.
+    pub at: DateTime<Utc>,
+    /// 없어진 필지의 번호, 매물의 `parcels` 가 적은 대로.
+    pub pnus: Vec<String>,
 }
 
 /// 땅인가 건물인가.
@@ -120,7 +133,7 @@ pub struct UnitPrice {
 /// The columns of a [`Placed`] of `l`.
 const PLACED: &str = "public.ST_X(l.point) AS lon, public.ST_Y(l.point) AS lat, l.address, l.area_m2 AS land_m2, \
      l.floor_area_m2 AS floor_m2, CASE WHEN l.filterable ? 'form' THEN 'floor' ELSE 'land' END AS main, \
-     l.built_year, l.building_name, l.floor_label, l.zone_name, l.enclosing_complex_id, \
+     l.built_year, l.building_name, l.floor_label, l.zone_name, l.enclosing_complex_id, l.land_ended_at, l.ended_pnus, \
      l.unit_price_krw, listing.priced_by(l.filterable, l.body) AS priced_by, \
      CASE WHEN l.organization_kind = 'brokerage' THEN l.organization_id END AS office_id";
 
@@ -138,6 +151,8 @@ struct Placed {
     floor_label: Option<String>,
     zone_name: Option<String>,
     enclosing_complex_id: Option<String>,
+    land_ended_at: Option<DateTime<Utc>>,
+    ended_pnus: Option<Vec<String>>,
     unit_price_krw: Option<f64>,
     priced_by: Option<AreaOf>,
     office_id: Option<Uuid>,
@@ -163,6 +178,10 @@ impl Placed {
             },
             zone_name: self.zone_name,
             enclosing_complex_id: self.enclosing_complex_id,
+            land_ended: self
+                .land_ended_at
+                .zip(self.ended_pnus)
+                .map(|(at, pnus)| LandEnded { at, pnus }),
             unit_price: self
                 .unit_price_krw
                 .filter(|_| out)
@@ -409,8 +428,17 @@ impl OwnRow {
     ///
     /// # Errors
     /// The photo store's keys cannot be had.
-    pub async fn view(self, state: &AppState, most: usize) -> Answer<ListingView> {
+    pub async fn view(mut self, state: &AppState, most: usize) -> Answer<ListingView> {
         let photos = photo::signed(state, &self.body.0, most).await?;
+        // A version that names other land instead needs nothing more of its lister.
+        let ended = self.placed.ended_pnus.take().map(|mut pnus| {
+            pnus.retain(|ended| {
+                lines(&self.body.0, "parcels")
+                    .any(|parcel| parcel.get("pnu").and_then(Value::as_str) == Some(ended))
+            });
+            pnus
+        });
+        self.placed.ended_pnus = ended.filter(|pnus| !pnus.is_empty());
         let listing = document(
             self.listing_id,
             self.version,
