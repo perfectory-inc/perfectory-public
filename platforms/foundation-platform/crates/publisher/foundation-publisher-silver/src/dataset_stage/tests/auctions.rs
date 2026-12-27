@@ -86,14 +86,14 @@ INSERT INTO silver_onbid_real_estate_item SELECT base.* REPLACE ('unknown' AS cl
   FROM silver_onbid_real_estate_item base, range(910, 914) more(i) WHERE pbct_cdtn_no = 904; \
 UPDATE silver_onbid_real_estate_item_photo SET media_kind = 'photo'; \
 UPDATE silver_onbid_real_estate_item_detail SET apsl_evl_clg_list_json = \
-  '[{\"apslEvlOrgNm\":\"first\",\"sha256\":\"paper-shown\",\"media_format\":\"pdf\",\"size_bytes\":1},{\"apslEvlOrgNm\":\"second\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"apslEvlOrgNm\":\"third\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
+  '[{\"apslEvlOrgNm\":\"first\",\"sha256\":\"paper-received\",\"media_format\":\"pdf\",\"size_bytes\":9},{\"apslEvlOrgNm\":\"second\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"apslEvlOrgNm\":\"third\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
 UPDATE silver_onbid_announcement_detail SET atch_file_list_json = \
-  '[{\"btbdAtchFileNm\":\"1. 감정평가서(합성이름).pdf\",\"sha256\":\"paper-shown\",\"media_format\":\"pdf\",\"size_bytes\":1},{\"btbdAtchFileNm\":\"공고문.pdf\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"btbdAtchFileNm\":\"합성이름.pdf\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
+  '[{\"btbdAtchFileNm\":\"1. 감정평가서(합성이름).pdf\",\"sha256\":\"paper-received\",\"media_format\":\"pdf\",\"size_bytes\":9},{\"btbdAtchFileNm\":\"공고문.pdf\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"btbdAtchFileNm\":\"합성이름.pdf\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
 INSERT INTO silver_onbid_real_estate_item_photo SELECT base.* REPLACE (kind AS media_kind, sha AS sha256, seq AS sequence, \
     CASE WHEN starts_with(sha, 'paper-') THEN 'pdf' ELSE 'jpg' END AS media_format, \
     to_timestamp(epoch_us(ingested_at_utc) // 1000000 + seq * 3600) AS ingested_at_utc) \
   FROM silver_onbid_real_estate_item_photo base, (SELECT sequence AS first FROM silver_onbid_real_estate_item_photo), LATERAL (VALUES \
-    ('photo_original', 'b', first), ('map', 'c', first), ('map', 'd', NULL), ('appraisal', 'paper-shown', 902), \
+    ('photo_original', 'b', first), ('map', 'c', first), ('map', 'd', NULL), ('appraisal', 'paper-received', 902), \
     ('appraisal', 'paper-withheld', 904), ('appraisal', 'paper-unchecked', 905), ('photo', 'f', 903), \
     ('photo', 'paper-photo', 906), ('photo_original', 'paper-original', 903), ('map', 'paper-map', 907), \
     ('announcement_attachment', 'attached-image', 908)) more(kind, sha, seq); \
@@ -115,7 +115,7 @@ const COURT: Auction = Auction {
     items: "silver_court_auction_item",
     rows: "\
 UPDATE silver_court_auction_item SET item_in_progress_yn = 'Y'; \
-UPDATE silver_court_auction_appraisal_report SET sha256 = 'paper-shown'; \
+UPDATE silver_court_auction_appraisal_report SET sha256 = 'paper-received'; \
 INSERT INTO silver_court_auction_item SELECT base.* REPLACE (n AS item_seq, on_day AS sale_date, p AS pnu, raw AS source_code_pnu_raw, \
     listed AS item_in_progress_yn) \
   FROM silver_court_auction_item base, (VALUES \
@@ -370,7 +370,8 @@ fn a_folder_s_documents_are_the_stage_s() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A paper the checks withhold, or have not read, keeps its name, its format and its place in its list and loses its file.
+/// A paper is named by the file it is shown as. One the checks withhold, or have not read, keeps its name, its format and its
+/// place in its list and loses its file.
 #[test]
 fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
     let of = |entries: &Value, key: &str| -> Vec<Value> {
@@ -385,6 +386,7 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
         assert_eq!(named, [true, false, false]);
         // A PDF is a paper whatever list it came in, and a file of a paper list is one whatever its format.
         for file in [
+            "paper-received",
             "paper-photo",
             "paper-original",
             "paper-map",
@@ -428,6 +430,7 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
             let text = &documents_after(&COURT, stage, change)?[0].1;
             assert_eq!(text.contains("paper-shown"), shown, "{change}");
             assert!(!text.contains("paper-photo"));
+            assert!(!text.contains("paper-received"));
             let document: Value = serde_json::from_str(text)?;
             let appraisal = &document["rounds"][0]["detail"]["appraisal"];
             assert!(appraisal["opinion"].is_string());
