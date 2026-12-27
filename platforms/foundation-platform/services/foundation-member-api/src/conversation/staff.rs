@@ -6,6 +6,8 @@
 //! A `deal_staff` role reads and only a `deal_agents` role writes, as of the requests. Every answer that shows a person's
 //! words is on record.
 
+use std::collections::BTreeSet;
+
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
@@ -18,7 +20,7 @@ use uuid::Uuid;
 
 use super::{
     all_shown, as_written, found,
-    http::{at, mark, one, place, NewConversation, StartedConversation},
+    http::{at, mark, place, whose, NewConversation, StartedConversation},
     read, sealed, send,
     store::{self, Listed},
     unsend, words, write, Attached, Conversation, ConversationMessage, ConversationMessages,
@@ -68,6 +70,11 @@ pub(crate) async fn list(
     let rows = store::of_brokerage(&mut reads, &caller, listed, named, after, page.read()).await?;
     drop(reads);
     let rows = page.page(rows, at);
+    let members: BTreeSet<Uuid> = rows
+        .items
+        .iter()
+        .flat_map(|row| row.members.clone())
+        .collect();
     let items = all_shown(state.vault.as_ref(), Reader::Staff(&caller), rows.items).await?;
     if !items.is_empty() {
         let ids: Vec<Uuid> = items.iter().map(|item| item.conversation_id).collect();
@@ -76,7 +83,7 @@ pub(crate) async fn list(
             &caller.staff_id,
             "staff.conversation_list",
             "conversations",
-            &json!({ "conversation_ids": ids }),
+            &json!({ "conversation_ids": ids, "member_ids": members }),
         )
         .await?;
     }
@@ -102,16 +109,16 @@ pub(crate) async fn shown(
     caller: Caller<Staff>,
     Path(conversation_id): Path<Uuid>,
 ) -> Answer<Json<Conversation>> {
-    let conversation = one(&state, Reader::Staff(&caller), conversation_id).await?;
+    let (members, conversation) = whose(&state, Reader::Staff(&caller), conversation_id).await?;
     looked(
         &state.pool,
         &caller.staff_id,
         "staff.conversation_list",
         "conversations",
-        &json!({ "conversation_ids": [conversation_id] }),
+        &json!({ "conversation_ids": [conversation_id], "member_ids": members }),
     )
     .await?;
-    Ok(conversation)
+    Ok(Json(conversation))
 }
 
 /// 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 글이 실린 답마다 감사 기록이 남는다.
@@ -152,7 +159,7 @@ async fn was_read(
         staff_id,
         "staff.conversation_read",
         &row.conversation_id.to_string(),
-        &json!({ "member_id": row.seeker_member_id }),
+        &json!({ "member_ids": row.members }),
     )
     .await
 }
