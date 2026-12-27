@@ -353,10 +353,12 @@ function NoticePages({
                 .join(", "),
             })}
           </TextButton>
-          <Text as="p" typography="caption" color="tertiary">
-            {runs.length > 1 && `${t("gathered")} `}
-            {t("whole")}
-          </Text>
+          {/* 업종은 빠진 것이 있을 수 있다고 제목 아래에서 이미 말해요. */}
+          {(holds !== "industries" || runs.length > 1) && (
+            <Text as="p" typography="caption" color="tertiary">
+              {t(holds === "industries" ? "gathered" : "whole")}
+            </Text>
+          )}
         </>
       )}
       {notice.url && (

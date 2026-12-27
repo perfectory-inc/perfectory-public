@@ -127,6 +127,8 @@ describe("what a complex's notices state", () => {
       industries: { notice, excerpt: { ...excerpt(4, 7), pages: [4, 5, 7] } },
     },
   });
+  const INCOMPLETE =
+    "업종이나 입주제한 내용이 일부 빠져 있을 수 있어요. 계약 전에 고시 전체를 확인하세요.";
   const PAGES = `https://catalog.example.test/media/display/sha256/${SHA}.pdf`;
 
   it("labels what the notices state as read by machine and opens the pages it stands on", () => {
@@ -142,18 +144,17 @@ describe("what a complex's notices state", () => {
     ).toHaveAttribute("href", PAGES);
     const industries = within(part("업종"));
     expect(industries.getByRole("heading", { name: "고시에 적힌 유치업종" })).toBeVisible();
-    expect(
-      industries.getByText("일부 용지의 업종만 적은 고시일 수 있어요. 고시에서 확인하세요."),
-    ).toBeVisible();
+    expect(industries.getByText(INCOMPLETE)).toBeVisible();
     expect(industries.queryByText(/찾지 못했어요/)).toBeNull();
-    expect(industries.getByText(/^떨어져 있는 쪽을 한 파일로 모았어요/)).toBeVisible();
+    expect(industries.getByText("떨어져 있는 쪽을 한 파일로 모았어요.")).toBeVisible();
     expect(plan.queryByText(/한 파일로 모았어요/)).toBeNull();
     expect(
       industries.getByRole("link", { name: /^고시 원문 가운데 업종이 적힌 쪽 · 4–5, 7쪽/ }),
     ).toHaveAttribute("href", PAGES);
     expect(industries.getByText("합성 산업단지계획 변경 고시")).toBeVisible();
     expect(industries.getByText("합성시 고시 제2099-1호 · 2099.01.01")).toBeVisible();
-    expect(industries.getByText(/전체는 원문에서 확인하세요/)).toBeVisible();
+    expect(plan.getByText(/전체는 원문에서 확인하세요/)).toBeVisible();
+    expect(industries.queryByText(/전체는 원문에서 확인하세요/)).toBeNull();
     expect(industries.getByRole("link", { name: /고시 전체 보기/ })).toHaveAttribute(
       "href",
       AT_PUBLISHER,
@@ -229,6 +230,7 @@ describe("what a complex's notices state", () => {
       }),
     );
     expect(within(part("토지이용계획")).getByText("못 읽음")).toBeVisible();
+    expect(within(part("업종")).getByText(INCOMPLETE)).toBeVisible();
     for (const name of ["토지이용계획", "업종"]) {
       const said = within(part(name));
       expect(said.getByText("합성시 고시 제2099-1호 · 2099.01.01")).toBeVisible();
@@ -311,7 +313,7 @@ describe("what a complex's notices state", () => {
       expect(screen.queryByRole("heading", { name: "토지이용계획" })).toBeNull();
       const industries = within(part("업종"));
       expect(industries.getByText("고시에서 업종을 찾지 못했어요.")).toBeVisible();
-      expect(industries.queryByText(/일부 용지의 업종만/)).toBeNull();
+      expect(industries.queryByText(INCOMPLETE)).toBeNull();
       expect(industries.getByRole("link", { name: /이 단지 보기/ })).toHaveAttribute(
         "href",
         "https://www.industryland.or.kr/il/danji/det/999010",
