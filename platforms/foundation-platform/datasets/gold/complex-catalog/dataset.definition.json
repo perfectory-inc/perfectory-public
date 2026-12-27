@@ -173,9 +173,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 8,
+        "revision": 9,
         "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "reason": "document_facts.kinds.land_use and industries, optional, in place of land_use_area, sale_price and industry_page: each names its notice and, as a file of their own, the pages it stands on"
+        "reason": "document_facts.kinds.industries.newer_unread_notice, optional: the newest notice after the one named that could not be read, where the industries may have changed"
       },
       "consumers": [
         {
@@ -341,6 +341,26 @@
             },
             {
               "path": "document_facts.kinds.industries.notice.url",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.industries.newer_unread_notice",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.industries.newer_unread_notice.notice_number",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.industries.newer_unread_notice.notice_title",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.industries.newer_unread_notice.notice_date",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.industries.newer_unread_notice.url",
               "required": false
             },
             {

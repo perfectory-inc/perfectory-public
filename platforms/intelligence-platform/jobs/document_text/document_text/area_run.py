@@ -1,5 +1,5 @@
 """Each complex's 용지별 면적 from its notices: newest first, stopping at the first proven table; and the
-page of the first of those documents that prints the 유치업종.
+page of the newest document that prints the 유치업종.
 
     python -m document_text.area_run --plan plan.jsonl --out area.jsonl --excerpts DIR [--jobs N]
 
@@ -7,7 +7,9 @@ A plan line is one complex: its code, its official area and its attachments, new
 each with the address its bytes are fetched from. An output line is one complex: `read` with the
 table and where it stands, `unread` with what its documents were, or `unreachable` when one of them
 did not download, which says nothing of the complex. Its `industry_page` is found before the table is
-searched, so neither takes the other with it; no document is opened for it alone. The pages of the table and
+searched, so neither takes the other with it; once the table is settled, older documents are opened until one
+prints it. Its `newer_unread` is the newest notice after it that gave no words (a picture, or a file that failed):
+the industries may have changed there. The pages of the table and
 of the industries are cut out into DIR, each a small PDF its `excerpt` names (`excerpt.py`). A complex already in the
 output is not read again, so a stopped run goes on where it was.
 
@@ -181,14 +183,20 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
     line = {"official_complex_code": plan["official_complex_code"], "official_area_m2": plan["official_area_m2"], "outcome": "unread"}
     seen: list[dict] = []
     industries: dict | None = None
+    settled: dict | None = None  # what is said of the area; the documents after it are opened for the industries alone
+    worded: dict[int, bool] = {}  # by notice, whether any of its documents gave its words
 
     signal.signal(signal.SIGALRM, _expired)
     replaced_by = None
     zones: dict | None = None  # what the newest notice to print its 용도별 구역 says
     for attachment in plan["attachments"]:
-        if replaced_by not in (None, attachment["notice_sequence"]):
-            return {**line, "industry_page": industries, "before": seen}
+        if settled is None and replaced_by not in (None, attachment["notice_sequence"]):
+            settled = {**line, "before": seen}
+        if settled is not None and industries is not None:
+            break
         note = {key: attachment[key] for key in ("sha256", "media_format", "notice_sequence")}
+        found: dict = {}
+        worded.setdefault(note["notice_sequence"], False)
         with tempfile.TemporaryDirectory(prefix="area-") as scratch:
             source = Path(scratch) / f"document.{attachment['media_format']}"
             try:
@@ -197,14 +205,16 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
                 signal.alarm(DOCUMENT_SECONDS)
                 pdf = source if attachment["media_format"] == "pdf" else convert_to_pdf(source, Path(scratch), DOCUMENT_SECONDS // 2)
                 texts = pdf_page_words(pdf)
+                worded[note["notice_sequence"]] |= not mostly_pictures(texts)
                 if industries is None and (page := industry_page(texts)):
                     industries = {**note, "page_number": page, "excerpt": excerpt(pdf, texts, page, of_industries(texts, page), excerpts)}
-                found = read_table(pdf, texts, plan["official_area_m2"])
-                if zones is None and found["outcome"] not in ("read", *NEWER_PLAN):
-                    of_zones = read_table(pdf, texts, plan["official_area_m2"], ZONES)
-                    if of_zones["outcome"] in ("read", *NEWER_PLAN):
-                        zones = {**note, **with_excerpt(of_zones, pdf, texts, excerpts)}
-                found = with_excerpt(found, pdf, texts, excerpts)
+                if settled is None:
+                    found = read_table(pdf, texts, plan["official_area_m2"])
+                    if zones is None and found["outcome"] not in ("read", *NEWER_PLAN):
+                        of_zones = read_table(pdf, texts, plan["official_area_m2"], ZONES)
+                        if of_zones["outcome"] in ("read", *NEWER_PLAN):
+                            zones = {**note, **with_excerpt(of_zones, pdf, texts, excerpts)}
+                    found = with_excerpt(found, pdf, texts, excerpts)
             except TooSlow:
                 found = {"outcome": "too_slow"}
             except Unreachable as error:
@@ -213,14 +223,20 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
                 found = {"outcome": "failed", "error": type(error).__name__}  # not its text: it may hold the address
             finally:
                 signal.alarm(0)
+        if settled is not None:
+            continue
         if found["outcome"] == "read":
-            return {**line, **note, **found, "industry_page": industries, "before": seen}
+            settled = {**line, **note, **found, "before": seen}
+            continue
         seen.append({**note, **found})
         if found["outcome"] in NEWER_PLAN:
             replaced_by = attachment["notice_sequence"]
-    if replaced_by is None and zones and zones["outcome"] == "read":
-        return {**line, **zones, "industry_page": industries, "before": seen}
-    return {**line, "industry_page": industries, "before": seen}
+    if settled is None:
+        settled = {**line, **(zones if replaced_by is None and zones and zones["outcome"] == "read" else {}), "before": seen}
+    if industries:
+        unread = [notice for notice, words in worded.items() if not words and notice > industries["notice_sequence"]]
+        industries |= {"newer_unread": max(unread)} if unread else {}
+    return {**settled, "industry_page": industries}
 
 
 def main(argv: list[str] | None = None) -> int:
