@@ -11,6 +11,8 @@ import pathlib
 import re
 import unittest
 
+from aws_stack import body, naming, reaching, statements
+
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 AWS = PLATFORM / "infra" / "aws"
 CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
@@ -62,6 +64,39 @@ class ThePapers(unittest.TestCase):
                              text(PLATFORM / "infra" / "aws-ci" / "apply.tf"))
         self.assertEqual(len(allowed), 1)
         self.assertNotIn("Versioning", allowed[0])
+
+    def test_the_member_task_alone_reads_a_page(self):
+        """S3 opens a page to whoever may read the object and open the key it is kept under."""
+        policies = reaching("local.papers_arn")
+        readers = {address for address in policies for each in statements(address).values()
+                   if not {"s3:GetObject", "s3:GetObject*", "s3:Get*", "s3:*", "*"}.isdisjoint(each["actions"])}
+        self.assertEqual(readers, {"data.aws_iam_policy_document.member_papers_use"})
+        self.assertEqual(naming("data.aws_iam_policy_document.member_papers_use"), ["aws_iam_role_policy.member_api_papers"])
+        self.assertEqual(body("aws_iam_role_policy.member_api_papers")["role"], "${aws_iam_role.member_api.id}")
+
+        key = body("data.aws_iam_policy_document.member_contact_key")
+        opens = {}
+        for each in key["statement"] + [content for one in key["dynamic"]["statement"] for content in one["content"]]:
+            if "kms:Decrypt" in each["actions"]:
+                opens[each["sid"]] = {one["variable"]: one["values"] for one in each["condition"]}
+        role = "arn:aws:iam::${local.contract.account.id}:role/"
+        self.assertEqual(opens, {
+            "TheMemberTaskSealsAndOpens": {"aws:PrincipalArn": [role + "${local.member_api.task.task_role}"]},
+            # While the old members come over, and it reads no paper.
+            "TheMemberImportSealsAndOpens": {"aws:PrincipalArn": [role + "${local.contract.member_import.task_role}"]},
+            # The canary member's own key, and the bucket of the keys: neither is a paper.
+            "TheRestoreCheckOpensTheCanary${statement.key}": {
+                "aws:PrincipalArn": [role + "${statement.value}"],
+                "kms:EncryptionContext:member_id": ["${local.member_api.canary.member_id}"]},
+            "S3OpensTheCanarysObjectFor${statement.key}": {
+                "aws:PrincipalArn": [role + "${statement.value}"],
+                "kms:ViaService": ["s3.${local.contract.region}.amazonaws.com"],
+                "kms:EncryptionContext:aws:s3:arn": ["arn:aws:s3:::${local.member_api.contact_keys.bucket}"]}})
+        # The account's root administers the key and opens nothing with it.
+        administers = body("local.member_key_administration")
+        self.assertTrue(administers)
+        for action in administers:
+            self.assertNotRegex(action, r"^(\*|kms:(\*|Decrypt.*|ReEncrypt.*|Generate.*|CreateGrant))$")
 
     def test_the_folders_are_the_services(self):
         service = text(PLATFORM / "services" / "foundation-member-api" / "src" / "papers.rs")
