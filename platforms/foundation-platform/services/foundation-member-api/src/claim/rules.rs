@@ -23,7 +23,8 @@ pub struct Found<'a> {
     pub broker_sector: bool,
     /// What is at its address.
     pub building: Building,
-    /// The trade name has a broker office's word, or the roster has the claimant as a 대표 somewhere.
+    /// The trade name has a broker office's word, or the roster has the claimant's name as a 대표's where the claim's
+    /// address may be: in its 시군구, or anywhere when that is not known.
     pub broker_signs: bool,
     /// A company's agent claims, with the 대표's papers.
     pub delegated: bool,
@@ -89,6 +90,13 @@ pub fn decide(found: &Found<'_>) -> Outcome {
     } else {
         Outcome::Join
     }
+}
+
+/// Whether what a claim comes to depends on where its address is: only a claim that shows a broker's sign can be a broker
+/// office's by its building, and one refused already is not looked for.
+#[must_use]
+pub const fn needs_its_place(found: &Found<'_>) -> bool {
+    found.broker_signs && !found.broker_sector && !found.another_certificate
 }
 
 /// Whether a claim may go from one state to another: a decided one stays so, but a refused one whose papers are
@@ -331,6 +339,48 @@ mod tests {
             ),
         ] {
             assert_eq!(decide(&found), expected, "{found:?}");
+        }
+    }
+
+    #[test]
+    fn a_claim_decided_before_its_address_is_placed_comes_to_what_it_would_after() {
+        let bit = |case: u32, at: u32| (case >> at) & 1 == 1;
+        for case in 0..256 {
+            let earlier: &[StillRepresents] = if bit(case, 7) {
+                &[StillRepresents::NoAnswer]
+            } else {
+                &[]
+            };
+            let before = Found {
+                broker_sector: bit(case, 0),
+                building: Building::Unplaced,
+                broker_signs: bit(case, 1),
+                delegated: bit(case, 2),
+                co_representative: bit(case, 3),
+                another_certificate: bit(case, 4),
+                unconfirmed: bit(case, 5),
+                not_at_head_office: bit(case, 6),
+                test_member: false,
+                earlier,
+            };
+            // Without a sign no office in its building is its own (`Queries::broker_office`): two answers are left.
+            let after: &[Building] = if before.broker_signs {
+                &[
+                    Building::Unplaced,
+                    Building::NoOffice,
+                    Building::OfficeOfThatName,
+                    Building::OfficeOfThatPerson,
+                ]
+            } else {
+                &[Building::Unplaced, Building::NoOffice]
+            };
+            let same = after.iter().all(|building| {
+                decide(&Found {
+                    building: *building,
+                    ..before
+                }) == decide(&before)
+            });
+            assert_eq!(same, !needs_its_place(&before), "{before:?}");
         }
     }
 

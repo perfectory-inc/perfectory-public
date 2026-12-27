@@ -1,5 +1,7 @@
-//! What a claim to a business comes to once the roster lane has placed its address, and one to an office once the roster
-//! has it ([`super::office`]).
+//! What a claim to a business comes to, and one to an office once the roster has it ([`super::office`]).
+//!
+//! Where its address is, which the roster lane finds, is waited for only by a claim that may be a broker office's
+//! ([`rules::needs_its_place`]): the lane stopped for a day holds up no other.
 //!
 //! What [`super::rules::decide`] asks is found out here, each earlier representative asked of the tax office again, and
 //! the outcome written.
@@ -7,7 +9,7 @@
 //! Nothing outside is waited for with a transaction open: what was found is looked at again before it is written.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
@@ -18,11 +20,11 @@ use uuid::Uuid;
 use super::{
     compare::{says, whose, Whose},
     rules::{self, Building, Found, Outcome},
-    store::{self, Asked, Basis, Earlier, Met, Move, Row, NAME},
+    store::{self, Asked, Basis, Earlier, Met, Move, NamedOffice, Row, NAME},
     RefusalReason, StillRepresents,
 };
 use crate::{
-    document::{self, Field},
+    document::{self, addresses::AddressBook, Field},
     identity::{compact, name_is, NameIs},
     membership::{
         rules::JoinRefusal,
@@ -48,6 +50,11 @@ pub struct Decider {
     pub roster: VerifyRealEstateBroker,
     /// The tax office; none without its key, and no earlier representative can be asked of.
     pub registry: Option<Arc<dyn BusinessRegistry>>,
+    /// Says which 시군구 an address is in; none without the data API's URL, and a claim with a broker's sign waits for the
+    /// lane.
+    pub addresses: Option<Arc<AddressBook>>,
+    /// The claims found to wait for the lane: they are not looked at again before it placed them.
+    pub for_the_lane: Arc<Mutex<BTreeSet<Uuid>>>,
 }
 
 /// What a claim's certificate says beside the tax office.
@@ -88,6 +95,8 @@ impl Decider {
             vault: state.vault.clone(),
             roster: state.broker.clone(),
             registry: state.registry.clone(),
+            addresses: state.addresses.clone(),
+            for_the_lane: Arc::default(),
         }
     }
 
@@ -126,14 +135,22 @@ impl Decider {
         store::late(&mut *self.pool.acquire().await?, LATE_MINUTES).await
     }
 
-    /// Decides each claim whose address is placed, or whose office came on the roster or did not in time: how many were.
+    /// Decides each claim that can be, and each whose office came on the roster or did not in time: how many were.
     ///
     /// # Errors
     /// The claims cannot be read.
     pub async fn pass(&self) -> anyhow::Result<usize> {
         let ready = {
             let mut tx = self.pool.acquire().await?;
-            let mut ready = store::placed(&mut tx).await?;
+            let for_the_lane: Vec<Uuid> = {
+                let known = self.for_the_lane.lock();
+                known
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .iter()
+                    .copied()
+                    .collect()
+            };
+            let mut ready = store::undecided(&mut tx, &for_the_lane).await?;
             ready.extend(store::listed(&mut tx, self.queries.claim_roster_days).await?);
             ready
         };
@@ -159,6 +176,13 @@ impl Decider {
 
     async fn one(&self, claim: &Row) -> anyhow::Result<bool> {
         let (found, met) = self.found(claim).await?;
+        if !claim.placed && rules::needs_its_place(&found) {
+            self.for_the_lane
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(claim.claim_id);
+            return Ok(false);
+        }
         // A refused claim joins nothing and ends no one, so no one is asked of.
         if let Outcome::Refuse(reason) = rules::decide(&found) {
             let basis = Basis {
@@ -254,6 +278,7 @@ impl Decider {
         .bind(claim.member_id)
         .fetch_one(&mut *reads)
         .await?;
+        drop(reads);
         let by_name = claim
             .trade_name
             .as_deref()
@@ -264,6 +289,14 @@ impl Decider {
             .flatten()
             .chain(&photo.kinds)
             .any(|kind| self.queries.broker_sector(kind));
+        // A broker's trade name is one's in whatever building; a name alone only where the claim's address may be.
+        let named_offices = if by_name || claim.place_id.is_some() {
+            named_offices
+        } else {
+            self.near(claim, named_offices).await
+        };
+        let mut reads = self.pool.acquire().await?;
+        let named: Vec<String> = named_offices.into_iter().map(|office| office.key).collect();
         let office = match &claim.place_id {
             Some(place_id) => {
                 self.queries
@@ -272,7 +305,7 @@ impl Decider {
                         place_id,
                         claim.address_unit.as_deref(),
                         by_name,
-                        &named_offices,
+                        &named,
                     )
                     .await?
             }
@@ -295,7 +328,7 @@ impl Decider {
         let found = Found {
             broker_sector,
             building,
-            broker_signs: by_name || !named_offices.is_empty(),
+            broker_signs: by_name || !named.is_empty(),
             delegated,
             co_representative: !delegated && theirs == NameIs::Another,
             test_member,
@@ -305,6 +338,33 @@ impl Decider {
             earlier: &[],
         };
         Ok((found, met))
+    }
+
+    /// Those of `offices` that may be where `claim` is: in the 시군구 of its address, or all when that is not known.
+    ///
+    /// Two addresses in different 시군구 are not one building. The code is today's on both sides; an office placed before
+    /// its 시군구 changed codes is still known by its place.
+    async fn near(&self, claim: &Row, offices: Vec<NamedOffice>) -> Vec<NamedOffice> {
+        let (Some(addresses), Some(address), false) =
+            (&self.addresses, &claim.address, offices.is_empty())
+        else {
+            return offices;
+        };
+        match addresses.whereabouts(address).await {
+            Ok(Some(there)) => offices
+                .into_iter()
+                .filter(|office| {
+                    office.sigungu_code == there.sigungu_code
+                        || (office.place_id.as_ref())
+                            .is_some_and(|place_id| there.place_ids.contains(place_id))
+                })
+                .collect(),
+            Ok(None) => offices,
+            Err(error) => {
+                tracing::warn!(%error, "the address of a claim was not looked for");
+                offices
+            }
+        }
     }
 
     /// What the certificate of `claim` says of what the tax office did not confirm.

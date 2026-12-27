@@ -3,11 +3,12 @@
 
 mod shared;
 
-use std::sync::atomic::Ordering;
+use std::sync::{atomic::Ordering, Arc};
 
 use foundation_disposable_database::{run_in_production_database, TestResult};
 use foundation_member_api::{
-    claim::decide::Decider, membership::Role, nts::Registered, organization::Kind,
+    claim::decide::Decider, document::addresses::AddressBook, membership::Role, nts::Registered,
+    organization::Kind,
 };
 use serde_json::{json, Value};
 use shared::{
@@ -17,6 +18,7 @@ use shared::{
 };
 use sqlx::PgPool;
 use uuid::Uuid;
+use wiremock::{matchers::query_param, Mock, MockServer, ResponseTemplate};
 
 /// A claim's number, state, its reason, what met it and its 주업태.
 type Decided = (
@@ -80,11 +82,10 @@ async fn a_business_is_claimed_by_its_verified_representative_while_the_tax_offi
         ] {
             assert_eq!(told(&rig.post(&owner, CLAIMS, claim).await?), (200, "refused", next));
         }
-        // Confirmed, it waits for its place, and nothing joins before. Sent again it is the same claim.
+        // Confirmed, nothing joins before it is decided. Sent again it is the same claim.
         let (status, claim) = rig.post(&owner, CLAIMS, first.clone()).await?;
         assert_eq!((status, &claim["state"], &claim["name"]), (200, &json!("checking"), &json!("합성 상회")));
         assert_eq!(rig.post(&owner, CLAIMS, first.clone()).await?.1["claim_id"], claim["claim_id"]);
-        assert_eq!(rig.decide().await?, 0);
         // Half an hour later it is late, until it is decided.
         let decider = Decider::of(&rig.state);
         assert!(decider.late().await?.is_empty());
@@ -102,9 +103,10 @@ async fn a_business_is_claimed_by_its_verified_representative_while_the_tax_offi
         assert_eq!((kept.len(), kept[0].1.as_deref()), (4, Some("3층 301호")));
         assert!(kept[0].2.as_ref().is_some_and(|name| !String::from_utf8_lossy(name).contains(ONE)));
         assert!(kept[1..].iter().all(|(state, unit, name)| state == "refused" && unit.is_none() && name.is_none()));
-        // An address the lane could not place is no broker office's: they join, once.
+        // Nothing says a broker's office: they join before the lane looks for its address, once.
+        assert_eq!(rig.decide().await?, 1);
         placed(&rig.admin, &claim, None).await?;
-        assert_eq!((rig.decide().await?, rig.decide().await?), (1, 0));
+        assert_eq!(rig.decide().await?, 0);
         assert!(decider.late().await?.is_empty());
         let (_, claims) = rig.get(&owner, CLAIMS).await?;
         let stand: Vec<&Value> = claims.as_array().ok_or("no claims")?.iter().map(|one| &one["state"]).collect();
@@ -300,6 +302,69 @@ async fn a_broker_office_is_found_by_its_sector_or_in_its_building_and_staff_see
         let one = format!("/v1/staff/claims/{}", id(&page["items"][1], "claim_id")?);
         let (_, met) = rig.get(&staff, &one).await?;
         assert_eq!(met["roster_office"], json!({ "registration_number": "합성1", "units_compared": false }));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn only_a_claim_that_may_be_at_a_roster_office_of_that_name_waits_for_its_place() -> TestResult
+{
+    run_in_production_database("member_claim_waits_for_its_place", |admin| async move {
+        let rig = Rig::with(admin, TaxOffice::of(&[ONE])).await?;
+        roster_office(&rig.admin).await?;
+        let (theirs, _) = person(&rig, "sub-1", ONE).await?;
+        // Where the data API finds each address: in another 시군구, in the office's, at the office itself by a code
+        // of before, and nowhere.
+        let server = MockServer::start().await;
+        for (road, sigungu_code, place_id) in [
+            ("예시로 1", "99998", "a-place"),
+            ("예시로 2", SIGUNGU, "a-place"),
+            ("예시로 3", "99998", "place-of-office"),
+        ] {
+            let pnu = format!("{sigungu_code}00000100010000");
+            let address = format!("예시도 예시시 {road}");
+            let lot = json!({ "pnu": pnu, "place_id": place_id, "label": address, "matched": "exact" });
+            Mock::given(query_param("q", address))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "lots": [lot] })))
+                .mount(&server)
+                .await;
+        }
+        let mut decider = Decider::of(&rig.state);
+        decider.addresses = Some(Arc::new(AddressBook::new(&server.uri())?));
+        let mut claims = Vec::new();
+        for (number, road, trade_name) in [
+            ("9999900001", "예시로 1", "합성 상회"),
+            ("9999900004", "예시로 2", "합성 상회"),
+            ("9999900005", "예시로 3", "합성 상회"),
+            ("9999900006", "예시로 4", "합성 상회"),
+            // A broker's trade name is one's in whatever building.
+            ("9999900007", "예시로 1", "합성 공인중개사사무소"),
+        ] {
+            let fields = [
+                ("address", json!(format!("예시도 예시시 {road}, 3층"))),
+                ("trade_name", json!(trade_name)),
+            ];
+            let claim = with(business(number, ONE), &fields);
+            claims.push(rig.post(&theirs, CLAIMS, claim).await?.1);
+        }
+        assert_eq!((decider.pass().await?, decider.pass().await?), (1, 0));
+        let states = || async {
+            sqlx::query_scalar::<_, String>(
+                "SELECT c.state || (SELECT count(*) FROM member.claim_decision d WHERE d.claim_id = c.claim_id) \
+                 FROM member.claim c ORDER BY c.registration_number",
+            )
+            .fetch_all(&rig.admin)
+            .await
+        };
+        assert_eq!(states().await?, ["joined1", "checking0", "checking0", "checking0", "checking0"]);
+        // The lane places them all: the one decided is not decided again.
+        for claim in &claims {
+            placed(&rig.admin, claim, Some("a-place")).await?;
+        }
+        assert_eq!((decider.pass().await?, decider.pass().await?), (4, 0));
+        assert_eq!(states().await?, ["joined1", "joined1", "joined1", "joined1", "joined1"]);
         Ok(())
     })
     .await

@@ -407,6 +407,8 @@ pub struct Row {
     pub seal_certificate_id: Option<Uuid>,
     /// Where its address is.
     pub place_id: Option<String>,
+    /// The lane looked for where its address is.
+    pub placed: bool,
     /// The fields the tax office did not confirm.
     pub unconfirmed: Vec<Field>,
     /// Where its member is in by it.
@@ -431,7 +433,7 @@ const ROW: &str = "c.claim_id, c.member_id, c.kind, c.registration_number, c.rec
     CASE WHEN c.state = 'refused' THEN c.state_reason END AS refusal_reason, \
     c.opened_on, c.trade_name, c.address, c.address_unit, c.sector, c.item, c.corporate_registration_number, \
     c.representative_name, c.certificate_id, c.power_of_attorney_id, c.seal_certificate_id, c.place_id, \
-    c.unconfirmed, c.organization_id";
+    c.placed_at IS NOT NULL AS placed, c.unconfirmed, c.organization_id";
 
 /// The claim `claim_id`, of a member who has not left.
 ///
@@ -447,21 +449,24 @@ pub async fn one(reads: &mut PgConnection, claim_id: Uuid) -> sqlx::Result<Optio
     .await
 }
 
-/// The claims whose address the lane placed and nobody decided yet, the oldest first.
+/// The claims to a business nobody decided yet, those whose address the lane placed first and then the oldest, without
+/// `for_the_lane`: the ones that wait for it.
 ///
 /// One whose certificate stands for what the tax office did not confirm waits until it was read, a day at most
 /// (`document::read`).
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn placed(reads: &mut PgConnection) -> sqlx::Result<Vec<Row>> {
+pub async fn undecided(reads: &mut PgConnection, for_the_lane: &[Uuid]) -> sqlx::Result<Vec<Row>> {
     sqlx::query_as(&format!(
-        "SELECT {ROW} FROM member.claim c WHERE c.state = 'checking' AND c.placed_at IS NOT NULL \
+        "SELECT {ROW} FROM member.claim c WHERE c.state = 'checking' AND c.kind = 'business' \
+           AND (c.placed_at IS NOT NULL OR c.claim_id <> ALL ($1)) \
            AND NOT ((cardinality(c.unconfirmed) > 0 OR num_nonnulls(c.sector, c.item) = 0) AND EXISTS ( \
                SELECT FROM member.document_reading r \
                WHERE r.document_id = c.certificate_id AND r.finished_at IS NULL)) \
-         ORDER BY c.recorded_at LIMIT 100"
+         ORDER BY c.placed_at IS NULL, c.recorded_at LIMIT 100"
     ))
+    .bind(for_the_lane)
     .fetch_all(&mut *reads)
     .await
 }
@@ -765,14 +770,29 @@ pub async fn head_office(
     .await
 }
 
-/// Whether the roster has a person of the name `compact` as an open or closed office's 대표: the offices, as
-/// `<시군구>:<등록번호>`.
+/// A roster office by its 대표's name.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct NamedOffice {
+    /// `<시군구>:<등록번호>`.
+    pub key: String,
+    /// The code of the 시군구 its address is in, or of the one that registered it when its address was not placed.
+    pub sigungu_code: String,
+    /// Where it is.
+    pub place_id: Option<String>,
+}
+
+/// The open and closed offices whose 대표 has the name `compact`.
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn named_offices(reads: &mut PgConnection, compact: &str) -> sqlx::Result<Vec<String>> {
-    sqlx::query_scalar(
-        "SELECT sigungu_code || ':' || registration_no FROM member.real_estate_broker_office \
+pub async fn named_offices(
+    reads: &mut PgConnection,
+    compact: &str,
+) -> sqlx::Result<Vec<NamedOffice>> {
+    sqlx::query_as(
+        "SELECT sigungu_code || ':' || registration_no AS key, \
+                coalesce(left(pnu, 5), sigungu_code) AS sigungu_code, place_id \
+         FROM member.real_estate_broker_office \
          WHERE retired_by_load_id IS NULL AND $1 = ANY (regexp_split_to_array( \
                regexp_replace(coalesce(representative_name, ''), '\\s', '', 'g'), '[,·/]'))",
     )

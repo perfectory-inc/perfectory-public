@@ -1055,12 +1055,19 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     tokio::spawn(inbox::follow_listing_news(pool.clone()));
     tokio::spawn(deal::follow_agreements(pool.clone()));
     tokio::spawn(conversation::visit::follow(pool.clone()));
+    let addresses = settings
+        .data_api_url
+        .as_deref()
+        .map(|url| document::addresses::AddressBook::new(url).map(Arc::new))
+        .transpose()?;
     let decider = claim::decide::Decider {
         pool: pool.clone(),
         queries: queries.clone(),
         vault: vault.clone(),
         roster: broker.clone(),
         registry: registry.clone(),
+        addresses: addresses.clone(),
+        for_the_lane: Arc::default(),
     };
     tokio::spawn(decider.run());
     let listed = membership::roster::RosterWatch {
@@ -1085,11 +1092,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             reader: Arc::new(papers::reader::Textract::new().await),
             confidence_floor,
         }),
-        addresses: settings
-            .data_api_url
-            .as_deref()
-            .map(|url| document::addresses::AddressBook::new(url).map(Arc::new))
-            .transpose()?,
+        addresses,
         synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
         sign_in,
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
