@@ -7,16 +7,18 @@ use uuid::Uuid;
 
 /// Wire version of one baked building panel.
 ///
-/// v5 is v4 with the register's division (`register_division_name`); v4 is v2 with the register's names beside its
-/// codes (`purpose_name`, `structure_name`); v3 stays reserved for v2 without the unit prices. Every version's
-/// fields: `contracts/by-pnu-documents`.
-pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_profile.v5";
+/// v6 is v5 with the sewage facilities (`sewage_facilities`); v5 is v4 with the register's division
+/// (`register_division_name`); v4 is v2 with the register's names beside its codes (`purpose_name`,
+/// `structure_name`); v3 stays reserved for v2 without the unit prices. Every version's fields:
+/// `contracts/by-pnu-documents`.
+pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_profile.v6";
 
-/// The earlier versions v5 only adds optional fields to.
+/// The earlier versions v6 only adds optional fields to.
 ///
-/// A served base of one of them takes v5 patches, and its documents stay served beside them until the next whole
+/// A served base of one of them takes v6 patches, and its documents stay served beside them until the next whole
 /// generation. v3 has no record of its fields, so a v3 base is still rebaked whole.
 pub const BUILDING_DOCUMENT_SCHEMA_EXPANDS: &[&str] = &[
+    "foundation-platform.building_by_pnu_profile.v5",
     "foundation-platform.building_by_pnu_profile.v4",
     "foundation-platform.building_by_pnu_profile.v2",
 ];
@@ -25,10 +27,13 @@ pub const BUILDING_DOCUMENT_SCHEMA_EXPANDS: &[&str] = &[
 ///
 /// The document's fields cut into pages, each naming its index and the page count. Its own schema,
 /// so a reader that knows only the whole document refuses a page instead of taking it as whole.
-pub const BUILDING_PAGE_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_page.v2";
+pub const BUILDING_PAGE_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_page.v3";
 
-/// The earlier page versions a served generation may still answer with: v2 only adds optional fields to them.
-pub const BUILDING_PAGE_SCHEMA_EXPANDS: &[&str] = &["foundation-platform.building_by_pnu_page.v1"];
+/// The earlier page versions a served generation may still answer with: v3 only adds optional fields to them.
+pub const BUILDING_PAGE_SCHEMA_EXPANDS: &[&str] = &[
+    "foundation-platform.building_by_pnu_page.v2",
+    "foundation-platform.building_by_pnu_page.v1",
+];
 
 /// Canonical building response.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
@@ -75,10 +80,25 @@ pub struct BuildingPanelBuilding {
     /// Construction-approval year from the official source. `null` when the register states
     /// no plausible date — never fabricated.
     pub built_year: Option<i32>,
+    /// 오수정화시설 the register states for a 공장, 창고 or 상가, the most persons first. Absent
+    /// when it states none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sewage_facilities: Vec<BuildingPanelSewageFacility>,
     /// Current floor rows, including explicitly unresolved floor classifications.
     pub floors: Vec<BuildingPanelFloor>,
     /// Units whose register link resolves to this building.
     pub units: Vec<UnitResponse>,
+}
+
+/// One 오수정화시설 row of the register, `null` where it wrote 0 or nothing; at least one is stated.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct BuildingPanelSewageFacility {
+    /// The register's name of the method (형식코드명) exactly as it wrote it.
+    pub method_name: Option<String>,
+    /// How many persons the facility is sized for (인용).
+    pub capacity_persons: Option<f64>,
+    /// Its volume in cubic meters (루베).
+    pub capacity_m3: Option<f64>,
 }
 
 /// A current floor-register row; unknown classifications remain visible.

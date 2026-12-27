@@ -7,11 +7,12 @@
       "id": "gold_building_profile_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "Building panel Gold as a table of appended row versions, the building profile (W138; the owner's word of 12-10, as the parcel profile): gold.building_profile, computed by DuckDB inside the publisher (the publisher's build-building-profile-versions through run-gold-versions; the folder datasets/by-pnu/building-profile) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It reads the titles, floors, units, unit areas and unit prices once, nationally, by their contracts' current rows, places every unit whose link has evidence under its building's PNU (datasets/functions/evidenced_building.sql), and folds each PNU's buildings and unlinked units under the number the parcel stands under now. A run builds the PNUs whose rows moved, every PNU for a first build or a new code version, and appends the ones that changed, in one commit of the whole table. Built on AWS from its inputs' heads, never a shadow (Serves::Table): its first build holds every key, and the verdict is the T17 compare of one 시도 against the Spark gold.building_panel left in Basin. The building lane's bake still reads that Spark table until it moves (W129).",
+      "description": "Building panel Gold as a table of appended row versions, the building profile (W138; the owner's word of 12-10, as the parcel profile): gold.building_profile, computed by DuckDB inside the publisher (the publisher's build-building-profile-versions through run-gold-versions; the folder datasets/by-pnu/building-profile) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It reads the titles, floors, sewage facilities, units, unit areas and unit prices once, nationally, by their contracts' current rows, places every unit whose link has evidence under its building's PNU (datasets/functions/evidenced_building.sql), and folds each PNU's buildings and unlinked units under the number the parcel stands under now. A run builds the PNUs whose rows moved, every PNU for a first build or a new code version, and appends the ones that changed, in one commit of the whole table. Built on AWS from its inputs' heads, never a shadow (Serves::Table): its first build holds every key, and the verdict is the T17 compare of one 시도 against the Spark gold.building_panel left in Basin. The building lane's bake still reads that Spark table until it moves (W129).",
       "pipeline_graph_edges": [
         "gold-place-id-registry-to-gold-building-profile",
         "silver-building-register-title-to-gold-building-profile",
         "silver-building-register-floor-to-gold-building-profile",
+        "silver-building-register-sewage-facility-to-gold-building-profile",
         "silver-building-register-unit-to-gold-building-profile",
         "silver-building-register-unit-area-to-gold-building-profile",
         "silver-unit-official-price-to-gold-building-profile",
@@ -67,7 +68,7 @@
       "id": "gold-building-profile",
       "type": "gold_table",
       "title": "건물 프로필(판을 쌓는 표)",
-      "description": "필지마다 건물(표제부·층·옥탑)과 호(전유 면적·공시가격·연결 근거), 건물에 연결되지 못한 호를 담는 건물 패널을 판을 쌓는 표로: gold.building_panel 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 짓고 발행기가 추가 커밋으로 붙인다. PNU 는 필지가 지금 선 번호다. 이름은 건물 프로필이다(사장 12-10, 필지 프로필과 같은 말). 건물 레인의 AWS 굽기(by_pnu_building_bake)가 이 표를 읽는다(W129). 첫 굽기는 Basin 의 Spark 표 gold.building_panel 에서 구운 묶음을 넘겨받는다.",
+      "description": "필지마다 건물(표제부·층·옥탑·오수 처리)과 호(전유 면적·공시가격·연결 근거), 건물에 연결되지 못한 호를 담는 건물 패널을 판을 쌓는 표로: gold.building_panel 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 짓고 발행기가 추가 커밋으로 붙인다. PNU 는 필지가 지금 선 번호다. 이름은 건물 프로필이다(사장 12-10, 필지 프로필과 같은 말). 건물 레인의 AWS 굽기(by_pnu_building_bake)가 이 표를 읽는다(W129). 첫 굽기는 Basin 의 Spark 표 gold.building_panel 에서 구운 묶음을 넘겨받는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -142,6 +143,16 @@
         "platforms/foundation-platform/datasets/by-pnu/building-profile/document.sql"
       ],
       "description": "층별개요의 가장 새 판: 건물의 층과 옥탑을 단다."
+    },
+    {
+      "from": "silver-building-register-sewage-facility",
+      "to": "gold-building-profile",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/datasets/by-pnu/building-profile/sewage.sql"
+      ],
+      "description": "공장·창고·상가의 오수 처리 시설: 방식과 몇 명분, 용량만 단다."
     },
     {
       "from": "silver-building-register-unit",

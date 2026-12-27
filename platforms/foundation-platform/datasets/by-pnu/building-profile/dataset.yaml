@@ -64,6 +64,16 @@ steps:
         columns: [mgm_bldrgst_pk, floor_row_id, floor_kind, floor_number, floor_index, floor_display_ko]
     sql: floors.sql
     columns: [register_pk, floor_row_id, floor_kind, floor_number, floor_index, floor_display_ko]
+  sewage:
+    reads:
+      titles:
+        table: silver.building_register_title
+        columns: [pnu, mgm_bldrgst_pk, purpose_name_raw]
+      register_sewage:
+        table: silver.building_register_sewage_facility
+        columns: [mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube, source_line_number]
+    sql: sewage.sql
+    columns: [register_pk, method_name, capacity_persons, capacity_m3, source_line_number]
   units:
     reads:
       titles:

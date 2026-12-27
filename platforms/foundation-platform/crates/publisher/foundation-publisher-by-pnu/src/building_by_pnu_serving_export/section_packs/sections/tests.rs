@@ -103,6 +103,7 @@ fn a_served_document_is_held_to_the_schema_its_state_records() -> anyhow::Result
     // A page an earlier release baked answers beside them until the next whole generation.
     for (page, read) in [
         ("foundation-platform.building_by_pnu_page.v1", true),
+        ("foundation-platform.building_by_pnu_page.v2", true),
         (building_document::BUILDING_PAGE_SCHEMA_VERSION, true),
         ("foundation-platform.building_by_pnu_page.v999", false),
     ] {

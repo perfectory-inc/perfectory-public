@@ -39,6 +39,12 @@ export const EdgeFloorSchema = z.object({
   floor_number: z.number().int().nonnegative().nullable(),
   floor_index: z.number().int().nullable(),
 });
+// One 오수정화시설 the register states; at least one of the three is stated.
+const EdgeSewageFacilitySchema = z.object({
+  method_name: z.string().nullable(),
+  capacity_persons: z.number().positive().nullable(),
+  capacity_m3: z.number().positive().nullable(),
+});
 const EdgeSourceSchema = z.object({
   table: z.literal("gold.building_panel"),
   iceberg_snapshot_id: z.string().min(1),
@@ -63,17 +69,21 @@ const EdgeBuildingSchema = z.object({
   // A list of the source's usages in a kind lane; one server-joined string in a bundle document.
   rooftop_usage: z.union([z.array(z.string()), z.string()]),
   built_year: z.number().int().nullable(),
+  // A 공장, 창고 or 상가's, the most persons first; absent when the register states none. From v6 on.
+  sewage_facilities: z.array(EdgeSewageFacilitySchema).optional(),
   floors: z.array(EdgeFloorSchema),
   units: z.array(EdgeUnitSchema),
 });
 export const EdgeBuildingProfileSchema = z.object({
   // v3 is v2 without the unit prices; v4 is v2 with the register's names beside its
-  // codes; v5 is v4 with the register's division. All are read until v2 is no longer served.
+  // codes; v5 is v4 with the register's division; v6 is v5 with the sewage facilities. All are
+  // read until v2 is no longer served.
   schema_version: z.enum([
     "foundation-platform.building_by_pnu_profile.v2",
     "foundation-platform.building_by_pnu_profile.v3",
     "foundation-platform.building_by_pnu_profile.v4",
     "foundation-platform.building_by_pnu_profile.v5",
+    "foundation-platform.building_by_pnu_profile.v6",
   ]),
   pnu: PnuSchema,
   source: EdgeSourceSchema,
@@ -86,6 +96,7 @@ export type EdgeBuildingProfile = z.infer<typeof EdgeBuildingProfileSchema>;
 const PageSchemaVersionSchema = z.enum([
   "foundation-platform.building_by_pnu_page.v1",
   "foundation-platform.building_by_pnu_page.v2",
+  "foundation-platform.building_by_pnu_page.v3",
 ]);
 
 // One page of a building document too large for one request: page 1 answers the
@@ -130,9 +141,9 @@ function joinBuildingPages(pnu: string, pages: EdgeBuildingPage[]): EdgeBuilding
     }
     unlinked.push(...page.unlinked_units);
   }
-  // A page carries the v5 document's fields, cut; joined, it is that document.
+  // A page carries the v6 document's fields, cut; joined, it is that document.
   return {
-    schema_version: "foundation-platform.building_by_pnu_profile.v5",
+    schema_version: "foundation-platform.building_by_pnu_profile.v6",
     pnu,
     source: first.source,
     buildings,
