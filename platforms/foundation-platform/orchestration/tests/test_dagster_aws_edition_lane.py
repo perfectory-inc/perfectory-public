@@ -118,8 +118,14 @@ class ALaneByEdition(unittest.TestCase):
         now = self.collect_lane.asset_code_version(self.lane, table)
         self.assertEqual(given(tags), {self.module.code_change.REBUILD_ENV: now})
         self.assertEqual(given({}), {})
-        env, _ = self.run_step(self.edition_lane.editions_key(JOB_ID), {"editions": []}, rebuild=given(tags))
-        self.assertEqual(env[self.module.code_change.REBUILD_ENV], now)
+        # An export reads its edition under what it was listed under: the daily changes it holds are those the table lacks.
+        for under in (given(tags), given({})):
+            listed, _ = self.run_step(self.edition_lane.editions_key(JOB_ID), {"editions": ["20990101"]},
+                                      instance=instance, rebuild=under)
+            exported, _ = self.run_step(self.edition_lane.exports_key(JOB_ID), {"edition": "20990101", "handoffs": ["k"]},
+                                        partition="20990101", instance=instance)
+            for env in (listed, exported):
+                self.assertEqual({name: env[name] for name in env if name == self.module.code_change.REBUILD_ENV}, under)
 
     def test_a_rebuild_moves_the_exports_version_and_exports_nothing_by_itself(self):
         # Owner 2026-12-17: every edition again is a national run, which a person starts with the approval.

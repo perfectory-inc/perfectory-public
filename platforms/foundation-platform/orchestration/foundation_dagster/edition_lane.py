@@ -36,8 +36,8 @@ from foundation_dagster.collect_lane import EDITIONS, EXPORTS, by_edition
 
 # The metadata an export's materialization records: the rows it converted (None: a handoff was already there), its
 # handoffs and the rows its regions read and rejected, by reason (the commit's row account); the editions asset's: the
-# editions the table lacked.
-ROWS, HANDOFFS, REJECTED = "rows", "handoffs", "rejected_row_reasons"
+# editions the table lacked and the environment of the rebuild it listed them under.
+ROWS, HANDOFFS, REJECTED, REBUILD = "rows", "handoffs", "rejected_row_reasons", "rebuild"
 
 
 def editions_key(job_id):
@@ -80,11 +80,16 @@ def latest(instance, key, partition=None):
     return records[0].asset_materialization if records else None
 
 
+def said(instance, job_id, name):
+    """What the last editions run recorded as `name`; None without one."""
+    last = latest(instance, editions_key(job_id))
+    value = (last.metadata if last else {}).get(name)
+    return value.value if value is not None else None
+
+
 def listed(instance, job_id):
     """The editions the table lacked at the last editions run, oldest first."""
-    last = latest(instance, editions_key(job_id))
-    owed = (last.metadata if last else {}).get(EDITIONS)
-    return owed.value if owed is not None else []
+    return said(instance, job_id, EDITIONS) or []
 
 
 def unexported(instance, job_id, version):
@@ -156,7 +161,8 @@ def definitions(job_id, lane, platform, job_list, deps, version, rebuild, starte
            automation_condition=started, kinds={"iceberg"},
            description=f"The editions {job_id}'s table lacks, oldest first: each a partition of its exports.")
     def editions(context):
-        answer = run(context, owed_key, {**step_environment(lane, EDITIONS), **rebuild(context)})
+        under = rebuild(context)
+        answer = run(context, owed_key, {**step_environment(lane, EDITIONS), **under})
         owed = (answer["report"].summary or {}).get(EDITIONS)
         if not isinstance(owed, list):
             raise collect_lane.deterministic_failure(context, f"{job_id}: the editions step reported {answer['report'].summary!r}")
@@ -166,14 +172,17 @@ def definitions(job_id, lane, platform, job_list, deps, version, rebuild, starte
             context.instance.add_dynamic_partitions(parts.name, added)
             context.log.info(f"{job_id}: new editions {added}")
         return MaterializeResult(data_version=DataVersion(digest(owed)),
-                                 metadata={EDITIONS: owed, "added": added, "outcome": answer["outcome"]})
+                                 metadata={EDITIONS: owed, REBUILD: under, "added": added, "outcome": answer["outcome"]})
 
     @asset(key=export_key, group_name=group, partitions_def=parts, deps=[owed_key], code_version=version,
            retry_policy=retry_policy, automation_condition=export_condition(), kinds={"parquet"},
            description=f"One edition of {job_id} exported to the work store, in its own task.")
     def exports(context):
         edition = context.partition_key
-        answer = run(context, export_key, step_environment(lane, "export", edition=edition))
+        # Which daily changes an edition holds is told by what the table lacks (silver_refresh land.rs `change_releases`),
+        # so it is read under the rebuild it was listed under, whoever started this run.
+        answer = run(context, export_key, {**step_environment(lane, "export", edition=edition),
+                                           **(said(context.instance, job_id, REBUILD) or {})})
         summary = answer["report"].summary or {}
         if summary.get("edition") != edition or not summary.get(HANDOFFS):
             raise collect_lane.deterministic_failure(context, f"{job_id}: the export of {edition} reported {summary!r}")
