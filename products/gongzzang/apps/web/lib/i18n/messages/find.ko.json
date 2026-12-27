@@ -290,7 +290,9 @@
       "method": "개발 방식",
       "purpose": "조성 목적",
       "industriesInNotice": "고시에 적힌 유치업종",
-      "industriesAtNotice": "고시에서 확인하세요.",
+      "industriesAtNotice": "일부 용지의 업종만 적은 고시일 수 있어요. 고시에서 확인하세요.",
+      "industriesNotFound": "고시에서 업종을 찾지 못했어요.",
+      "atPublisher": "산업입지정보시스템에서 이 단지 보기",
       "askAgency": "이 단지에서 공장을 하려면 업종과 계약을 관리기관에 먼저 확인해야 해요.",
       "notice": {
         "extracted": "고시문에서 자동으로 읽음",

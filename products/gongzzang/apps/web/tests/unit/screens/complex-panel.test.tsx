@@ -69,7 +69,6 @@ describe("the complex panel", () => {
     for (const row of ["준공일", "착공일", "관리기관", "개발 방식"]) {
       expect(screen.queryByText(row)).toBeNull();
     }
-    expect(screen.queryByRole("heading", { name: "업종" })).toBeNull();
   });
 
   it("renders zero progress, because not-started is an answer", () => {
@@ -143,6 +142,10 @@ describe("what a complex's notices state", () => {
     ).toHaveAttribute("href", PAGES);
     const industries = within(part("업종"));
     expect(industries.getByRole("heading", { name: "고시에 적힌 유치업종" })).toBeVisible();
+    expect(
+      industries.getByText("일부 용지의 업종만 적은 고시일 수 있어요. 고시에서 확인하세요."),
+    ).toBeVisible();
+    expect(industries.queryByText(/찾지 못했어요/)).toBeNull();
     expect(industries.getByText(/^떨어져 있는 쪽을 한 파일로 모았어요/)).toBeVisible();
     expect(plan.queryByText(/한 파일로 모았어요/)).toBeNull();
     expect(
@@ -298,10 +301,23 @@ describe("what a complex's notices state", () => {
     ).toBeVisible();
   });
 
-  it("shows nothing for a complex with no admitted facts", () => {
-    show(complexInfo({ document_facts: { ...facts(), kinds: {} } }));
-    expect(screen.queryByRole("heading", { name: "토지이용계획" })).toBeNull();
-  });
+  it.each([
+    ["no admitted facts", { ...facts(), kinds: {} }],
+    ["nothing read", undefined],
+  ])(
+    "says the industries were not found, not that there are none, with %s",
+    (_, document_facts) => {
+      show(complexInfo({ document_facts }));
+      expect(screen.queryByRole("heading", { name: "토지이용계획" })).toBeNull();
+      const industries = within(part("업종"));
+      expect(industries.getByText("고시에서 업종을 찾지 못했어요.")).toBeVisible();
+      expect(industries.queryByText(/일부 용지의 업종만/)).toBeNull();
+      expect(industries.getByRole("link", { name: /이 단지 보기/ })).toHaveAttribute(
+        "href",
+        "https://www.industryland.or.kr/il/danji/det/999010",
+      );
+    },
+  );
 });
 
 describe("the listings in a complex", () => {
