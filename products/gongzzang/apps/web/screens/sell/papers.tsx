@@ -18,7 +18,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
-import { refusalDetail, refusalOf } from "@/lib/api/refusal";
+import { PaperRefused, refusalDetail, refusalOf } from "@/lib/api/refusal";
 import { uploadPaper } from "@/lib/data/business";
 import { firstLacking, isSaid } from "@/lib/listings/answers";
 import { actOnListing, editListing, type MyListing } from "@/lib/listings/mutations";
@@ -182,18 +182,18 @@ export function Papers({ held }: { readonly held: MyListing }): React.ReactEleme
         {...way}
         aside={aside}
         note={
-          papers.error ? (
-            <NotSent of={papers.error} failed={said("notSent")} />
-          ) : (
-            review.error &&
-            !isMoved(review.error) && (
-              <div role="alert">
-                <Alert color="red" icon="warning">
-                  {refusalDetail(review.error, t("failed"))}
-                </Alert>
-              </div>
-            )
-          )
+          papers.error
+            ? !(papers.error instanceof PaperRefused) && (
+                <NotSent of={papers.error} failed={said("notSent")} />
+              )
+            : review.error &&
+              !isMoved(review.error) && (
+                <div role="alert">
+                  <Alert color="red" icon="warning">
+                    {refusalDetail(review.error, t("failed"))}
+                  </Alert>
+                </div>
+              )
         }
         footer={
           <>
@@ -210,7 +210,7 @@ export function Papers({ held }: { readonly held: MyListing }): React.ReactEleme
         }
       >
         <PanelSection look="question" title={t("way.deed")} description={t("what")}>
-          <Paper kind="title_deed" file={deed} onPick={setDeed} />
+          <Paper kind="title_deed" file={deed} error={papers.error} onPick={setDeed} />
           <Checkbox
             label={t("others")}
             help={t("othersHelp")}
@@ -225,6 +225,7 @@ export function Papers({ held }: { readonly held: MyListing }): React.ReactEleme
                   key={kind}
                   kind={kind}
                   file={owner[kind]}
+                  error={papers.error}
                   onPick={(file) => setOwner(at, { [kind]: file })}
                 />
               ))}
@@ -247,10 +248,12 @@ export function Papers({ held }: { readonly held: MyListing }): React.ReactEleme
 function Paper({
   kind,
   file,
+  error,
   onPick,
 }: {
   readonly kind: Kind;
   readonly file: File | undefined;
+  readonly error: unknown;
   readonly onPick: (file: File | undefined) => void;
 }) {
   const t = useTranslations(`sell.papers.${kind}`);
@@ -258,7 +261,8 @@ function Paper({
     <PaperUpload
       label={t("name")}
       help={t("help")}
-      done={file?.name}
+      file={file}
+      error={error}
       onPick={onPick}
       {...(!file && { check: t("check") })}
     />

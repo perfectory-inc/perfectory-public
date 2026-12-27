@@ -14,6 +14,10 @@ export function useFilePick(
   useEffect(() => {
     input.current?.setCustomValidity(wrong ?? check ?? "");
   }, [check, wrong]);
+  // 보낸 뒤에 거절된 파일은 화면 밖에 있을 수 있다.
+  useEffect(() => {
+    if (wrong) button.current?.focus();
+  }, [wrong]);
   useEffect(() => {
     const own = input.current;
     const refuse = (event: Event) => {
