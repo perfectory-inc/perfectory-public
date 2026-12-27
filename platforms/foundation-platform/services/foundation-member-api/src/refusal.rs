@@ -667,6 +667,7 @@ impl Refused for Turned {
             Self::Wrong => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Locked => StatusCode::LOCKED,
             Self::Resting => StatusCode::TOO_MANY_REQUESTS,
+            Self::NotOpen => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 
@@ -677,6 +678,7 @@ impl Refused for Turned {
             Self::Wrong => "wrong",
             Self::Locked => "locked",
             Self::Resting => "resting",
+            Self::NotOpen => "not_open",
         }
     }
 
@@ -687,6 +689,7 @@ impl Refused for Turned {
             Self::Wrong => "로그인을 확인하지 못했습니다.",
             Self::Locked => "관리자가 잠근 계정입니다.",
             Self::Resting => "비밀번호를 여러 번 틀려 잠깐 쉽니다. 1분 뒤 다시 해 주세요.",
+            Self::NotOpen => "아직 가입을 받지 않습니다.",
         }
         .into()
     }

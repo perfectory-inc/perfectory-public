@@ -176,6 +176,7 @@ fn fake() -> Fake {
         requests: HashMap::from([
             ("ours", request(APP, MEMBERS)),
             ("ours-too", request(APP, MEMBERS)),
+            ("ours-three", request(APP, MEMBERS)),
             ("other-app", request("900000000000000011", MEMBERS)),
             ("staff-org", request(APP, STAFF)),
         ]),
@@ -218,7 +219,7 @@ async fn no_id_reaches_another_path() -> anyhow::Result<()> {
     );
     assert_eq!(
         sign_in
-            .finish_idp("ours", "linked/../x", "intent-token")
+            .finish_idp("ours", "linked/../x", "intent-token", true)
             .await?,
         Err(Turned::Refused)
     );
@@ -321,26 +322,40 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
     let directory = Arc::new(fake());
     let sign_in = sign_in(directory.clone());
     assert!(matches!(
-        sign_in.finish_idp("ours", "linked", "intent-token").await?,
+        sign_in.finish_idp("ours", "linked", "intent-token", true).await?,
         Ok(url) if url.contains("session=session-user-trial")
     ));
     assert_eq!(
         sign_in
-            .finish_idp("ours", "staff-linked", "intent-token")
+            .finish_idp("ours", "staff-linked", "intent-token", true)
             .await?,
         Err(Turned::Refused)
     );
     assert_eq!(
         sign_in
-            .finish_idp("ours", "linked", "another-token")
+            .finish_idp("ours", "linked", "another-token", true)
             .await?,
         Err(Turned::Refused)
     );
+    // Before the sign-up is open a member still signs in, and no one new is made.
     assert!(sign_in
-        .finish_idp("ours-too", "new", "intent-token")
+        .finish_idp("ours-three", "linked", "intent-token", false)
         .await?
         .is_ok());
-    assert_eq!(directory.recorded(), ["user-trial", "user-new"]);
+    assert_eq!(
+        sign_in
+            .finish_idp("ours-too", "new", "intent-token", false)
+            .await?,
+        Err(Turned::NotOpen)
+    );
+    assert!(sign_in
+        .finish_idp("ours-too", "new", "intent-token", true)
+        .await?
+        .is_ok());
+    assert_eq!(
+        directory.recorded(),
+        ["user-trial", "user-trial", "user-new"]
+    );
     let created = directory
         .created
         .lock()
@@ -363,7 +378,7 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
     );
     assert_eq!(
         sign_in
-            .finish_idp("staff-org", "linked", "intent-token")
+            .finish_idp("staff-org", "linked", "intent-token", true)
             .await?,
         Err(Turned::Refused)
     );
@@ -378,7 +393,7 @@ async fn a_request_finished_once_is_gone_the_second_time() -> anyhow::Result<()>
     assert!(ask().await?.is_ok());
     assert_eq!(ask().await?, Err(Turned::Gone));
     let by_provider = sign_in(Arc::new(fake()));
-    let ask = || by_provider.finish_idp("ours", "linked", "intent-token");
+    let ask = || by_provider.finish_idp("ours", "linked", "intent-token", true);
     assert!(ask().await?.is_ok());
     assert_eq!(ask().await?, Err(Turned::Gone));
     Ok(())

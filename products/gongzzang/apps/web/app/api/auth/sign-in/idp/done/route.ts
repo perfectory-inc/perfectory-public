@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { afterSignIn, backToLogin, signInStep } from "@/lib/auth/sign-in";
 
-/** 소셜 로그인 기관에서 돌아옴: Zitadel 이 붙인 intent 의 id·token 으로 로그인을 끝내요(처음이면 회원 조직에 만들어요). */
+/** 소셜 로그인 기관에서 돌아옴: Zitadel 이 붙인 intent 의 id·token 으로 로그인을 끝내요(처음이면 가입이 열린 뒤에만 회원 조직에 만들어요). */
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const authRequest = url.searchParams.get("authRequest") ?? "";

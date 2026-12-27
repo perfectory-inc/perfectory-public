@@ -5,6 +5,7 @@ export const LOGIN_FAILURES = [
   "resting",
   "gone",
   "refused",
+  "not_open",
   "idp",
   "unavailable",
   "internal",
