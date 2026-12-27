@@ -842,7 +842,9 @@ export interface paths {
         /**
          * 나의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 글은 싣지 않는다. 신호가 오면 화면이 그 대화를 다시 읽는다.
          * @description `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `{"conversation_id"}`. `again`: 놓친 신호가 있을 수
-         *     있으니 목록과 연 대화를 다시 읽는다. 이을 때마다 하나가 먼저 온다. 5분마다 서버가 끊고, 화면은 다시 잇는다.
+         *     있으니 목록과 연 대화를 다시 읽는다. `still`: 여기까지 놓친 것이 없다. 이을 때마다 `again` 이나 `still` 하나가 먼저 오고,
+         *     그 뒤로 `still` 이 15초마다 온다. 5분마다 `over` 가 오고 서버가 끊는다. 화면은 바로 다시 잇는다. `over` 없이 끊기면 여러
+         *     화면이 함께 끊긴 것일 수 있으니 저마다 다른 때에 잇는다.
          */
         get: operations["myStream"];
         put?: never;
@@ -7847,7 +7849,10 @@ export interface operations {
     };
     myStream: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `again` 대신 `still` 이 먼저 온다. */
+                last_event_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11082,7 +11087,10 @@ export interface operations {
     };
     staffStream: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `again` 대신 `still` 이 먼저 온다. */
+                last_event_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

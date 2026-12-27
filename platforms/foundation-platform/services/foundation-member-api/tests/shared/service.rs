@@ -380,7 +380,11 @@ impl Rig {
 }
 
 /// A screen that is open: what rings it.
-pub struct Screen(BodyDataStream);
+pub struct Screen {
+    news: BodyDataStream,
+    /// The `id` of what it last heard.
+    pub heard_to: String,
+}
 
 impl Screen {
     /// `token`'s holder opens the stream at `path`.
@@ -391,22 +395,30 @@ impl Screen {
         let answer = app.clone().oneshot(request).await?;
         assert_eq!(answer.status().as_u16(), 200);
         assert_eq!(answer.headers()[header::CONTENT_TYPE], "text/event-stream");
-        Ok(Self(answer.into_body().into_data_stream()))
+        Ok(Self {
+            news: answer.into_body().into_data_stream(),
+            heard_to: String::new(),
+        })
     }
 
     /// What rings it next, or none when nothing does within `wait`.
     pub async fn rung(&mut self, wait: Duration) -> TestResult<Option<String>> {
-        match timeout(wait, self.0.next()).await {
+        match timeout(wait, self.news.next()).await {
             Err(_) => Ok(None),
             Ok(None) => Err("the stream ended".into()),
-            Ok(Some(event)) => Ok(Some(String::from_utf8(event?.to_vec())?)),
+            Ok(Some(event)) => {
+                let event = String::from_utf8(event?.to_vec())?;
+                let (event, id) = event.split_once("id: ").ok_or("an event has no id")?;
+                id.trim().clone_into(&mut self.heard_to);
+                Ok(Some(event.to_owned()))
+            }
         }
     }
 
     /// Whether `event` with `data` rings it next.
     pub async fn hears(&mut self, event: &str, data: &Value) -> TestResult {
         let rung = self.rung(Duration::from_secs(10)).await?;
-        assert_eq!(rung, Some(format!("event: {event}\ndata: {data}\n\n")));
+        assert_eq!(rung, Some(format!("event: {event}\ndata: {data}\n")));
         Ok(())
     }
 }
