@@ -24,14 +24,15 @@ class SignInParameter:
 class WatchedMetrics:
     """GetMetricData answering one point a query, or refusing."""
 
-    def __init__(self, failing=False):
-        self.failing, self.asked = failing, []
+    def __init__(self, failing=False, value=1.0, at="2026-12-28T00:00:00Z"):
+        self.failing, self.asked, self.value, self.at = failing, [], value, at
 
     def get_metric_data(self, MetricDataQueries, **_):  # noqa: N803 - boto3's parameter name
         if self.failing:
             raise OSError("throttled")
         self.asked += MetricDataQueries
-        return {"MetricDataResults": [{"Label": query["Label"], "Timestamps": ["2026-12-28T00:00:00Z"], "Values": [1.0]}
+        return {"MetricDataResults": [{"Label": query["Label"], "Timestamps": [self.at][:self.value is not None],
+                                       "Values": [self.value][:self.value is not None]}
                                       for query in MetricDataQueries]}
 
 
@@ -41,9 +42,9 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
     def k6(self, code=0, held=True, write=True):
         ran = []
 
-        def fake(command, env=None):
+        def fake(command, env=None, stop=None):
             ran.append(command)
-            self.k6_env = env
+            self.k6_env, self.k6_stop = env, stop
             path = next(arg.split("=", 1)[1] for arg in command if arg.startswith("SUMMARY_PATH="))
             if write:
                 with open(path, "w", encoding="utf-8") as summary:
@@ -219,6 +220,41 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         code, lines = run(["load-test", '{"scenario": "smoke"}'], k6=fake, clients={"cloudwatch": WatchedMetrics(failing=True)})
         self.assertEqual(code, 0, lines)
         self.assertEqual((lines[-2]["slo_held"], lines[-2]["watch_error"]), (True, "OSError: throttled"))
+
+    def low_memory(self, **metrics):
+        self.clock, cloudwatch = [0.0], WatchedMetrics(**metrics)
+        context = prod_check.Context(ENV, CONTRACT, client=lambda name: {"cloudwatch": cloudwatch}[name], now=lambda: self.clock[0])
+        return cloudwatch, *prod_check.low_memory(CONTRACT, context)
+
+    def test_it_stops_once_the_database_s_free_memory_is_under_the_alarm_s_floor(self):
+        floor = CONTRACT["alarms"]["database"]["freeable_memory_floor_mb"] * 1024**2
+        cloudwatch, stop, seen = self.low_memory(value=floor, at="1970-01-01 00:00:00+00:00")
+        # Asked at every sample, it reads once a minute; at the floor it goes on.
+        self.assertEqual((stop(), len(cloudwatch.asked)), (False, 0))
+        self.clock[0] = 60.0
+        self.assertEqual((stop(), stop(), len(cloudwatch.asked), seen), (False, False, 1, {}))
+        # A minute that cannot be read does not stop it, and the next is asked.
+        self.clock[0], cloudwatch.failing = 120.0, True
+        self.assertEqual((stop(), seen), (False, {"error": "OSError: throttled"}))
+        self.clock[0], cloudwatch.failing, cloudwatch.value = 180.0, False, floor - 1024**2
+        self.assertTrue(stop())
+        self.assertIn("255 MB free at", seen["stopped"])
+
+    def test_it_stops_when_no_new_value_was_to_be_read_for_five_minutes(self):
+        for metrics in ({"failing": True}, {"value": None}, {"value": 1e12, "at": "1970-01-01 00:00:00+00:00"}):
+            _, stop, seen = self.low_memory(**metrics)
+            answers = []
+            for self.clock[0] in range(60, 420, 60):
+                answers.append(stop())
+            self.assertEqual(answers, [False] * 5 + [True], metrics)
+            self.assertEqual(seen["stopped"], "no value read for 360 seconds")
+
+    def test_a_run_asked_for_by_hand_alone_is_stopped(self):
+        # A deploy's sign-in proof is the same check with no run's name: low memory must not turn the deploy red.
+        for args, stops in (({}, False), ({"run": "prod-check-1"}, True)):
+            fake, _ = self.k6()
+            code, lines = run(["load-test", json.dumps({"scenario": "smoke", **args})], k6=fake, clients={"s3": S3()})
+            self.assertEqual((code, callable(self.k6_stop), lines[-2]["database_memory"]), (0, stops, {} if stops else None))
 
     def test_a_run_name_is_the_launcher_s_execution_name(self):
         for run_name in ("x", "prod-check-", "prod-check-1 x", "prod-check-1\nx", 5):

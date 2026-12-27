@@ -123,7 +123,8 @@ artifact, where a worker reads them with gh.
   itself), the files it put under the run's prefix (checks.load.results: the summary, every sample, k6's web dashboard
   report), the Workers whose load-test token it sent (checks.load.load_tokens: those Workers do not count the run as
   visitors, W139b) and the last lines k6 logged. The first instance then prints the database's and the watched
-  services' CloudWatch minutes over the run (load-test watch: connections, CPU, tasks). It runs in its own task
+  services' CloudWatch minutes over the run (load-test watch: connections, CPU, tasks). It stops itself once the
+  database's free memory is under its alarm's floor (alarms.database), or was not to be read for five minutes. It runs in its own task
   (contract checks.load: a role that only puts those files and reads those tokens, the sign-in apps' parameter and
   CloudWatch's metrics), so it reaches nothing else of the platform's.
 """
@@ -198,6 +199,8 @@ R2_LIST_PREFIXES = tuple(
 RUN_NAME = re.compile(r"^prod-check-[0-9]{1,20}$")
 # How far from now the launcher's start_at may be: its delay is minutes, and a clock this far off is not one to trust.
 START_SKEW_SECONDS = 900
+# How long a load test goes on with no new value of the database's free memory.
+MEMORY_UNREAD_SECONDS = 300
 # k6's exit codes (k6 errext/exitcodes): the run ended, a threshold failed, a signal stopped it (the task's SIGTERM,
 # passed on: k6 stops gracefully and still writes its summary), the script stopped itself (the budget).
 K6_ENDED = {0: "finished", 99: "thresholds crossed", 105: "stopped by a signal", 108: "stopped itself"}
@@ -1379,11 +1382,12 @@ def cpu_times():
     return sum(fields) - idle, sum(fields)
 
 
-def run_k6(command, env=None, sample_seconds=5):
+def run_k6(command, env=None, stop=None, sample_seconds=5):
     """(k6's exit code, its output, the busiest share of CPU in any sample): k6 runs while /proc/stat is sampled.
 
     ECS stops a task with SIGTERM to its first process, this one (a Spot reclaim gives two minutes, the task's stop
-    timeout): it is passed on to k6, whose first one stops the test gracefully and still runs handleSummary.
+    timeout): it is passed on to k6, whose first one stops the test gracefully and still runs handleSummary. So is it when
+    `stop()` says so, asked at each sample.
     """
     with tempfile.TemporaryFile(mode="w+") as output:
         process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, text=True,
@@ -1397,6 +1401,9 @@ def run_k6(command, env=None, sample_seconds=5):
                 if before and after and after[1] > before[1]:
                     busiest = max(busiest, (after[0] - before[0]) / (after[1] - before[1]))
                 before = after
+                if stop and stop():
+                    process.send_signal(signal.SIGTERM)
+                    stop = None
         finally:
             signal.signal(signal.SIGTERM, previous)
         output.seek(0)
@@ -1504,6 +1511,35 @@ def watch(spec, platform, started, context):
     return rows, None
 
 
+def low_memory(platform, context):
+    """(stop, seen): `stop()` once the database's free memory is under its alarm's floor, or no value newer than
+    MEMORY_UNREAD_SECONDS is to be had, read once a minute; `seen` holds what stopped it and why the last read failed."""
+    floor = platform["alarms"]["database"]["freeable_memory_floor_mb"]
+    asked = {"namespace": "AWS/RDS", "metric": "FreeableMemory", "stats": ["Minimum"], "minutes": 5, "period": 60,
+             "dimensions": {"DBInstanceIdentifier": platform["database"]["identifier"]}}
+    seen, due, known = {}, context.now() + 60, context.now()
+
+    def stop():
+        nonlocal due, known
+        now = context.now()
+        if now < due:
+            return False
+        due = now + 60
+        seen.clear()
+        try:
+            for newest in list(metric_stats(asked, context))[-1:]:
+                known = datetime.datetime.fromisoformat(newest["at"]).timestamp()
+                if newest["value"] < floor * 1024**2:
+                    seen["stopped"] = f"{round(newest['value'] / 1024**2)} MB free at {newest['at']}, under {floor} MB"
+        except Exception as error:  # noqa: BLE001 - one minute unread is asked again the next
+            seen["error"] = f"{type(error).__name__}: {error}"[:300]
+        if "stopped" not in seen and now - known > MEMORY_UNREAD_SECONDS:
+            seen["stopped"] = f"no value read for {round(now - known)} seconds"
+        return "stopped" in seen
+
+    return stop, seen
+
+
 def load_test(args, context):
     load = json.loads(LOAD_CONTRACT.read_text(encoding="utf-8"))
     platform = context.contract
@@ -1551,8 +1587,10 @@ def load_test(args, context):
                    "--execution-segment-sequence", sequence, "--out", f"csv={stream}", "-e", f"SCENARIO={name}",
                    "-e", f"INSTANCES={instances}", "-e", f"SUMMARY_PATH={summary}"]
         command += [str(script)]
+        # A run asked for by hand alone: the launcher names it. A deploy's own sign-in proof is never stopped.
+        stop, memory = low_memory(platform, context) if run else (None, None)
         code, output, busiest = context.run(command, {"K6_WEB_DASHBOARD": "true", "K6_WEB_DASHBOARD_HOST": "127.0.0.1",
-                                                      "K6_WEB_DASHBOARD_EXPORT": str(dashboard), **environment})
+                                                      "K6_WEB_DASHBOARD_EXPORT": str(dashboard), **environment}, stop)
         files = [(path.name, path) for path in (summary, stream, dashboard) if path.is_file()]
         keys, upload_error = upload(files, run, instance, platform, context) if run else ([], None)
         if code not in K6_ENDED or not summary.is_file():
@@ -1568,6 +1606,7 @@ def load_test(args, context):
            "slo_held": result["slo_held"], "duration_ms": result["state"].get("testRunDurationMs"), "cpu_busiest": busiest,
            "stream_bytes": streamed, "uploaded": keys, "upload_error": upload_error, "load_tokens": sorted(tokens),
            "stages": result.get("stages"), "watch_rows": len(watched), "watch_error": watch_error,
+           "database_memory": memory,
            "k6_log": output.strip().splitlines()[-K6_LOG_LINES:]}
 
 
