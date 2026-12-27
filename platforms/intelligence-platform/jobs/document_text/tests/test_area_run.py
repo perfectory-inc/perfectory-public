@@ -122,7 +122,7 @@ class AreaRunTest(unittest.TestCase):
     def test_a_newer_notice_without_words_is_named_beside_the_industries(self) -> None:
         words = "고시문의 글자는 스무 자가 넘는다. 그림으로 된 쪽이 아니다."
         for lost in ("", area_run.TooSlow(), ValueError()):
-            self.assertEqual(self.said(None, None, None, TABLE, texts=[words, lost, lost, INDUSTRIES])["industry_page"]["newer_unread"], {"notice_sequence": 8, "because": "unread"})
+            self.assertEqual(self.said(None, None, None, TABLE, texts=[words, lost, lost, INDUSTRIES])["industry_page"]["newer_unread"], [{"notice_sequence": n, "because": "unread"} for n in (7, 8)])
         # Of the page's own notice, of an older one, and of one another file of which was read.
         self.assertNotIn("newer_unread", self.said(None, None, None, notices=(9, 8, 8), texts=[words, "", INDUSTRIES])["industry_page"])
         self.assertNotIn("newer_unread", self.said(None, None, texts=[INDUSTRIES, ""])["industry_page"])
@@ -134,7 +134,7 @@ class AreaRunTest(unittest.TestCase):
             for table in (TABLE, ENLARGED):
                 with self.subTest(because=because, table=table):
                     line = self.said(newer, table, notices=(9, 8), texts=[text, words])
-                    self.assertEqual(line.get("newer_unread"), because and {"notice_sequence": 9, "because": because})
+                    self.assertEqual(line.get("newer_unread"), because and [{"notice_sequence": 9, "because": because}])
         # Of another file of the table's own notice, or of a complex without a table.
         self.assertNotIn("newer_unread", self.said(PART, TABLE, notices=(9, 9), texts=[words, words]))
         self.assertNotIn("newer_unread", self.said(None, PART, notices=(9, 8), texts=["", words]))
