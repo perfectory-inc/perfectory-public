@@ -97,6 +97,7 @@ impl Queries {
         )
         .await?;
         tx.commit().await?;
+        tell_of_many(pool, staff).await;
         Ok(members)
     }
 }
@@ -147,6 +148,70 @@ pub async fn names(
     Ok(opened.into_iter().flatten().collect())
 }
 
+/// The most members one staff member opens within an hour (their papers, contact, claims or words) before it is told.
+const OPENED_AN_HOUR: i64 = 60;
+/// The most they see within a day, the names of a list among them.
+const SEEN_A_DAY: i64 = 300;
+
+/// Tells, as an ERROR that the log's alarm watches, of a staff member who saw more members than work shows anyone.
+///
+/// Someone else may be using their account (README 「직원이 회원을 너무 많이 볼 때」). It refuses nothing, and says once an
+/// hour or a day who and how many, not whom. A look names its members in its audit event's `member_id` or `member_ids`.
+pub async fn tell_of_many(pool: &PgPool, staff: &str) {
+    if let Err(error) = count_seen(pool, staff).await {
+        let error = format!("{error:#}");
+        tracing::warn!(error, "whom a staff member saw was not counted");
+    }
+}
+
+async fn count_seen(pool: &PgPool, staff: &str) -> anyhow::Result<()> {
+    let actor = format!("staff:{staff}");
+    let (opened, seen, told_hour, told_day): (i64, i64, bool, bool) = sqlx::query_as(
+        "WITH look AS MATERIALIZED ( \
+             SELECT occurred_at, action, after FROM member.audit_event \
+             WHERE actor_subject = $1 AND occurred_at > now() - interval '1 day' AND action LIKE 'staff.%' \
+         ), saw AS ( \
+             SELECT look.occurred_at, look.action, whom.member_id FROM look CROSS JOIN LATERAL ( \
+                 SELECT look.after->>'member_id' AS member_id \
+                 UNION ALL SELECT jsonb_array_elements_text(look.after->'member_ids') \
+             ) whom WHERE whom.member_id IS NOT NULL \
+         ) \
+         SELECT count(DISTINCT member_id) FILTER (WHERE occurred_at > now() - interval '1 hour' \
+                    AND action NOT IN ('staff.documents_read', 'staff.conversation_list')), \
+                count(DISTINCT member_id), \
+                EXISTS (SELECT FROM look WHERE action = 'staff.saw_many' AND after->>'within' = 'hour' \
+                        AND occurred_at > now() - interval '1 hour'), \
+                EXISTS (SELECT FROM look WHERE action = 'staff.saw_many' AND after->>'within' = 'day') \
+         FROM saw",
+    )
+    .bind(&actor)
+    .fetch_one(pool)
+    .await?;
+    for (within, members, most, told) in [
+        ("hour", opened, OPENED_AN_HOUR, told_hour),
+        ("day", seen, SEEN_A_DAY, told_day),
+    ] {
+        if members > most && !told {
+            tracing::error!(
+                staff,
+                members,
+                within,
+                "a staff member saw more members than work shows anyone"
+            );
+            let what = json!({ "within": within, "members": members });
+            audit(
+                &mut *pool.acquire().await?,
+                "staff.saw_many",
+                &actor,
+                staff,
+                &what,
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 /// Audits `staff`'s look at `object_id` (what they saw in `after`): a look that cannot be recorded is not answered.
 ///
 /// # Errors
@@ -159,9 +224,10 @@ pub async fn looked(
     after: &Value,
 ) -> anyhow::Result<()> {
     let mut tx = pool.begin().await?;
-    let staff = format!("staff:{staff}");
-    audit(&mut tx, action, &staff, object_id, after).await?;
+    let actor = format!("staff:{staff}");
+    audit(&mut tx, action, &actor, object_id, after).await?;
     tx.commit().await?;
+    tell_of_many(pool, staff).await;
     Ok(())
 }
 
