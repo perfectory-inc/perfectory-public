@@ -139,6 +139,26 @@ impl Places {
         }
     }
 
+    /// What the land `pnu` names is now, as the registry says it (`current`, `historic`: divided, merged or closed,
+    /// `redirected`); [`NO_PLACE`] when no place ever had the number, [`PENDING`] when the data API did not answer.
+    pub async fn standing(&self, pnu: &str) -> String {
+        #[derive(Deserialize)]
+        struct Place {
+            status: String,
+        }
+        match self.look_up(pnu, IN_BACKGROUND).await {
+            Found::Place(id) => {
+                let place = self.read::<Place>(&format!("{}/v1/places/{id}", self.data_api));
+                match place.await {
+                    Ok(Some(place)) => place.status,
+                    Ok(None) | Err(_) => PENDING.to_owned(),
+                }
+            }
+            Found::NoPlace => NO_PLACE.to_owned(),
+            Found::NotNow => PENDING.to_owned(),
+        }
+    }
+
     /// The document at `url`; none when there is none (404).
     async fn read<T: DeserializeOwned>(&self, url: &str) -> anyhow::Result<Option<T>> {
         let answer = self.client.get(url).send().await?;
