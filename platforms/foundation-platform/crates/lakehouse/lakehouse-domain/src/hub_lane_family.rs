@@ -275,6 +275,13 @@ fn checked_columns<'e>(id: &str, entry: &'e Entry) -> Result<Vec<&'e str>, Strin
     if entry.columns.contains_key("mgmt_key") != (entry.key == Key::Column) {
         return Err("key column names a mgmt_key column; key sha256_of_row names none".to_owned());
     }
+    // A row's hash is no order the table's files keep, so every bucket reads all of them: two characters are 256 reads.
+    if entry.key == Key::Sha256OfRow && entry.bucket_prefix_length > 1 {
+        return Err(
+            "key sha256_of_row is compared in at most 16 buckets (bucket_prefix_length 1)"
+                .to_owned(),
+        );
+    }
     if [&entry.how_measured, &entry.title, &entry.description]
         .iter()
         .any(|text| text.trim().is_empty())
@@ -530,6 +537,13 @@ mod tests {
                 entry("sha256_of_row", r#", "mgmt_key": [0, "PK"]"#),
             ),
             ("column key without one", entry("column", "")),
+            (
+                "a hash cut into 256 buckets",
+                entry("sha256_of_row", "").replace(
+                    r#""bucket_prefix_length": 0"#,
+                    r#""bucket_prefix_length": 2"#,
+                ),
+            ),
             (
                 "two columns on one index",
                 entry("sha256_of_row", r#", "a": [2, "x"]"#),

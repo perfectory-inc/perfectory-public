@@ -33,7 +33,7 @@
       "inner_file": "mart_kcy_14.txt",
       "column_count": 19,
       "key": "sha256_of_row",
-      "bucket_prefix_length": 2,
+      "bucket_prefix_length": 1,
       "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 227,663,624 바이트, 멤버 mart_kcy_14.txt 2,198,233,191 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 12,820,196 줄, 19칸 12,820,196 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 11,595,611. 칸 0 채움 11,602,388·서로 다른 값 5,504,276 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 11,577,017. 칸 배치는 OpenAPI getApJijiguInfo 의 항목 19개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 750,
@@ -160,7 +160,7 @@
       "inner_file": "mart_kcy_09.txt",
       "column_count": 18,
       "key": "sha256_of_row",
-      "bucket_prefix_length": 2,
+      "bucket_prefix_length": 1,
       "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 74,239,006 바이트, 멤버 mart_kcy_09.txt 607,820,372 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 4,352,339 줄, 18칸 4,352,339 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 3,682,694. 칸 0 채움 3,654,029·서로 다른 값 3,554,790 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 3,646,614. 칸 배치는 OpenAPI getApWclfInfo 의 항목 18개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 640,

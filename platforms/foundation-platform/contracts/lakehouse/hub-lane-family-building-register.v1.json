@@ -70,7 +70,7 @@
       "inner_file": "mart_djy_07.txt",
       "column_count": 29,
       "key": "sha256_of_row",
-      "bucket_prefix_length": 2,
+      "bucket_prefix_length": 1,
       "how_measured": "제공자가 준 최신 판 ZIP(2026-12, 멤버 mart_djy_07.txt 1,603,259,338 바이트)을 끝까지 읽었다(2026-12-27): 6,616,849 줄, 29칸 6,616,849 행, 서로 다른 행 6,599,878, UTF-8, `|` 구분, 머리줄 없음. 형식·인용·루베 가운데 하나라도 있는 행 3,453,697. PNU 입력(칸 8–12) 다섯 칸이 모두 채워진 행 6,616,834. 칸 배치는 OpenAPI getBrWclfInfo 의 항목을 대용량 파일 순서로 놓고 칸마다 실측 모양과 맞췄다",
       "first_run": {
         "estimate_seconds": 750,
