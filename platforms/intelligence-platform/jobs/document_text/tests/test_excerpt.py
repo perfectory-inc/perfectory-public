@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import tempfile
 import unittest
 import unittest.mock
@@ -53,6 +54,16 @@ class ExcerptTest(unittest.TestCase):
             self.assertEqual((apart["pages"], (Path(folder) / f"{apart['sha256']}.pdf").read_text()), ([1, 3], "[1, 3]()"))
             self.assertIsNone(excerpt.excerpt_of(Path("x"), [LEDGER], [1], Path(folder)))
             self.assertIsNone(excerpt.excerpt_of(Path("x"), ["제조업"], [], Path(folder)))
+
+    def test_a_crash_on_one_file_is_that_files_and_a_refusal_is_told(self) -> None:
+        for code, told in ((-11, None), (1, subprocess.CalledProcessError)):
+            crash = unittest.mock.Mock(side_effect=subprocess.CalledProcessError(code, "gs"))
+            with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(excerpt, "cut", crash):
+                if told:
+                    self.assertRaises(told, excerpt.cut_out, Path("x"), [1], Path(folder))
+                else:
+                    self.assertIsNone(excerpt.cut_out(Path("x"), [1], Path(folder)))
+                    self.assertEqual(crash.call_count, len(excerpt.WAYS))
 
 
 if __name__ == "__main__":
