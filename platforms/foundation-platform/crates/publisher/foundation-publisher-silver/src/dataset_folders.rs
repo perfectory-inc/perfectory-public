@@ -120,6 +120,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/by-pnu/building-profile/floors.sql"),
             ),
             (
+                "sewage.sql",
+                include_str!("../../../../datasets/by-pnu/building-profile/sewage.sql"),
+            ),
+            (
                 "units.sql",
                 include_str!("../../../../datasets/by-pnu/building-profile/units.sql"),
             ),

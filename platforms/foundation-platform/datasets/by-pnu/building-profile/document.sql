@@ -46,6 +46,14 @@ floor_entries AS (
     bool_or(floor_kind = 'rooftop') AS has_rooftop
   FROM floors GROUP BY register_pk
 ),
+sewage_entries AS (
+  SELECT register_pk, to_json(list({
+    'method_name': method_name,
+    'capacity_persons': capacity_persons,
+    'capacity_m3': capacity_m3
+  } ORDER BY capacity_persons DESC NULLS LAST, capacity_m3 DESC NULLS LAST, source_line_number)) AS sewage_facilities
+  FROM sewage GROUP BY register_pk
+),
 parcel_buildings AS (
   SELECT buildings.pnu, to_json(list({
     'register_pk': buildings.register_pk,
@@ -63,11 +71,13 @@ parcel_buildings AS (
     'rooftop_area_m2': rooftop_area_m2,
     'rooftop_usage': rooftop_usage,
     'built_year': built_year,
+    'sewage_facilities': coalesce(sewage_facilities, CAST('[]' AS JSON)),
     'floors': coalesce(floors, CAST('[]' AS JSON)),
     'units': coalesce(units, CAST('[]' AS JSON))
   } ORDER BY buildings.register_pk)) AS buildings
   FROM buildings
   LEFT JOIN floor_entries ON floor_entries.register_pk = buildings.register_pk
+  LEFT JOIN sewage_entries ON sewage_entries.register_pk = buildings.register_pk
   LEFT JOIN unit_entries ON title_pk = buildings.register_pk
   GROUP BY buildings.pnu
 )

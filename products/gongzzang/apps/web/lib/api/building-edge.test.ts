@@ -159,7 +159,7 @@ describe("building edge transport", () => {
       }),
       joined: {
         ...whole,
-        schema_version: "foundation-platform.building_by_pnu_profile.v5",
+        schema_version: "foundation-platform.building_by_pnu_profile.v6",
         buildings: [{ ...building, units: [firstUnit, secondUnit] }],
       },
     };

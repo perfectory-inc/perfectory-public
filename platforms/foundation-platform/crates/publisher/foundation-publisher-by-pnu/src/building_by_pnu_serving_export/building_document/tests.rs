@@ -194,6 +194,8 @@ fn a_building_shows_the_registers_names_beside_its_codes() -> anyhow::Result<()>
             .context("buildings_json is a string")?,
     )?;
     buildings[0]["register_division_name"] = json!("synthetic-division");
+    let sewage = json!([{"method_name": null, "capacity_persons": 50.0, "capacity_m3": 1.5}]);
+    buildings[0]["sewage_facilities"] = sewage.clone();
     buildings[0]["purpose_name"] = json!("synthetic-purpose");
     buildings[0]["structure_code"] = json!("21");
     buildings[0]["structure_name"] = json!("synthetic-structure");
@@ -205,6 +207,7 @@ fn a_building_shows_the_registers_names_beside_its_codes() -> anyhow::Result<()>
     let document: JsonValue = serde_json::from_slice(&build(&provenance(), &named)?)?;
     let building = &document["buildings"][0];
     assert_eq!(building["register_division_name"], "synthetic-division");
+    assert_eq!(building["sewage_facilities"], sewage);
     assert_eq!(
         (&building["purpose_code"], &building["purpose_name"]),
         (&json!("03000"), &json!("synthetic-purpose"))
@@ -219,6 +222,7 @@ fn a_building_shows_the_registers_names_beside_its_codes() -> anyhow::Result<()>
     assert!(document["buildings"][0]
         .get("register_division_name")
         .is_none());
+    assert!(document["buildings"][0].get("sewage_facilities").is_none());
     assert!(document["buildings"][0].get("purpose_name").is_none());
     assert!(document["buildings"][0].get("structure_name").is_none());
     Ok(())

@@ -19,6 +19,7 @@ pub(super) const TITLES: &str = "silver.building_register_title";
 pub(super) const UNITS: &str = "silver.building_register_unit";
 const FLOORS: &str = "silver.building_register_floor";
 const AREAS: &str = "silver.building_register_unit_area";
+const SEWAGE: &str = "silver.building_register_sewage_facility";
 pub(super) const PRICES: &str = "silver.unit_official_price";
 /// The number the first parcel stood under before, in the test that gives it one.
 pub(super) const BEFORE: &str = "9999910100100990000";
@@ -32,7 +33,7 @@ CREATE OR REPLACE TEMP MACRO pick(seed, choices) AS choices[1 + CAST(hash(seed) 
 INSERT INTO silver_building_register_title BY NAME SELECT 't' || i AS mgm_bldrgst_pk, \
   pick('t1' || i, [@parcels@, NULL, ' 9999910100100020000 ', '9999910900100030000']) AS pnu, \
   pick('t2' || i, [' 02000 ', '', NULL, '01000']) AS purpose_code_raw, \
-  pick('t3' || i, ['공동주택', NULL]) AS purpose_name_raw, pick('t4' || i, ['11', NULL]) AS structure_code_raw, \
+  pick('t3' || i, ['공동주택', NULL, '공장']) AS purpose_name_raw, pick('t4' || i, ['11', NULL]) AS structure_code_raw, \
   pick('t5' || i, ['철근', '']) AS structure_name_raw, pick('t6' || i, [0.0, 120.5, NULL, 33.25]) AS floor_area_m2, \
   pick('t7' || i, [5, NULL, 2]) AS ground_floor_count, pick('t8' || i, [NULL, 1]) AS basement_floor_count, \
   pick('t9' || i, [1999, NULL]) AS approval_year FROM range(40) rows(i); \
@@ -40,6 +41,9 @@ INSERT INTO silver_building_register_floor BY NAME SELECT 't' || (i % 44) AS mgm
   'f' || i AS floor_row_id, pick('f1' || i, ['ground', 'basement', 'rooftop', NULL]) AS floor_kind, \
   pick('f2' || i, [1, 2, NULL]) AS floor_number, i % 5 AS floor_index, \
   pick('f3' || i, ['1층', NULL]) AS floor_display_ko FROM range(150) rows(i); \
+INSERT INTO silver_building_register_sewage_facility BY NAME SELECT 't' || (i % 44) AS mgm_bldrgst_pk, \
+  pick('s1' || i, ['부패탱크방법', NULL]) AS mode_cd_nm, pick('s2' || i, ['50', '0', NULL]) AS capa_psper, \
+  i AS source_line_number FROM range(120) rows(i); \
 INSERT INTO silver_building_register_unit BY NAME SELECT 'u' || i AS mgm_bldrgst_pk, \
   pick('u1' || i, [@parcels@, NULL, '9999910900100070000']) AS pnu, \
   pick('u2' || i, ['t' || (i % 42), 't' || (i % 42), 't' || (i % 42), NULL, '', ' t1 ']) AS building_mgm_bldrgst_pk, \
@@ -88,7 +92,7 @@ pub(super) fn setup(
         .collect::<Vec<_>>()
         .join(", ");
     let mut tables = String::new();
-    for table in [TITLES, UNITS, FLOORS, AREAS, PRICES] {
+    for table in [TITLES, UNITS, FLOORS, AREAS, SEWAGE, PRICES] {
         let columns = contract(table)?
             .columns
             .iter()
@@ -193,7 +197,7 @@ fn a_unit_is_under_a_building_by_its_source_row_alone() -> anyhow::Result<()> {
 const SPELLED: &str = "\
 DELETE FROM silver_building_register_title; DELETE FROM silver_building_register_floor; \
 DELETE FROM silver_building_register_unit; DELETE FROM silver_building_register_unit_area; \
-DELETE FROM silver_unit_official_price; \
+DELETE FROM silver_unit_official_price; DELETE FROM silver_building_register_sewage_facility; \
 INSERT INTO silver_building_register_title BY NAME SELECT * FROM (VALUES \
   ('t2', '9999910100100010000', '집합', ' 02000 ', '공동주택', '11', '철근콘크리트구조', 0.0, 5, NULL, 2001), \
   ('t1', '9999910100100010000', '', '', NULL, NULL, NULL, 120.5, 2, 1, 1999)) \
@@ -209,6 +213,9 @@ INSERT INTO silver_building_register_unit BY NAME SELECT *, 'parent_key' AS buil
 INSERT INTO silver_building_register_floor BY NAME SELECT * FROM (VALUES \
   ('t1', 'f2', 'rooftop', 1, 3, '옥탑1층'), ('t1', 'f1', 'ground', 1, 1, '1층'), ('gone', 'f9', 'ground', 1, 1, '1층')) \
   v(mgm_bldrgst_pk, floor_row_id, floor_kind, floor_number, floor_index, floor_display_ko); \
+INSERT INTO silver_building_register_sewage_facility BY NAME SELECT * FROM (VALUES \
+  ('t2', '부패탱크방법', NULL, '10', NULL, 1)) \
+  v(mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube, source_line_number); \
 INSERT INTO silver_building_register_unit_area BY NAME SELECT * FROM (VALUES \
   ('u1', 'a1', 'exclusive', 30.25, '주거', '철근', 'ground'), ('u1', 'a2', 'exclusive', 10.5, '창고', '철골', 'ground'), \
   ('u1', 'a3', 'common', 4.0, '계단실', NULL, 'rooftop'), ('t1', 'a4', 'common', 2.0, '물탱크', NULL, 'rooftop'), \
@@ -255,7 +262,7 @@ fn a_document_says_what_the_registers_say() -> anyhow::Result<()> {
     assert_eq!(named(t1, &expected), expected);
     let expected = json!({"register_pk": "t2", "register_division_name": "집합", "purpose_code": "02000", "purpose_name": "공동주택", "structure_code": "11",
         "structure_name": "철근콘크리트구조", "floor_area_m2": null, "stories": 5, "below_ground_floors": 0,
-        "has_rooftop": false, "rooftop_area_m2": null, "rooftop_usage": "", "floors": [], "units": []});
+        "has_rooftop": false, "rooftop_area_m2": null, "rooftop_usage": "", "floors": [], "units": [], "sewage_facilities": []});
     assert_eq!(named(t2, &expected), expected);
 
     // The units by 동 and 호: the exclusive areas summed, the largest one's use and structure, the prices newest first.
@@ -288,6 +295,43 @@ fn a_document_says_what_the_registers_say() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A factory's, warehouse's or shop's facilities: 0 and a number no facility has are null, a volume written in the persons
+/// column is a volume, a row that states nothing is not listed, and the largest comes first.
+#[test]
+fn a_building_lists_its_sewage_facilities_largest_first() -> anyhow::Result<()> {
+    for (purpose, shown) in [
+        ("공장", true),
+        ("제2종근린생활시설", true),
+        ("단독주택", false),
+    ] {
+        let change = format!(
+            "{SPELLED} UPDATE silver_building_register_title SET purpose_name_raw = '{purpose}'; \
+             DELETE FROM silver_building_register_sewage_facility; \
+             INSERT INTO silver_building_register_sewage_facility BY NAME SELECT * FROM (VALUES \
+               ('t1', '하수종말처리장연결', NULL, '0', '0', 1), ('t1', NULL, NULL, '0', NULL, 2), \
+               ('t1', '부패탱크방법', NULL, '20', '3.5', 3), ('t1', NULL, NULL, '20', '10', 4), \
+               ('t1', '접촉폭기방법', '루베', '60', '0', 5), ('t1', '폭기방법', '인용', '20001', '10001', 6), \
+               ('t1', NULL, NULL, '20001', NULL, 7), ('gone', '폭기방법', NULL, '5', NULL, 8)) \
+               v(mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube, source_line_number);"
+        );
+        let built = documents(folder()?, &[], &change)?;
+        let buildings: Value = serde_json::from_str(&built[&parcel(1)].0)?;
+        let listed = [
+            (Value::Null, json!(20.0), json!(10.0)),
+            (json!("부패탱크방법"), json!(20.0), json!(3.5)),
+            (json!("접촉폭기방법"), Value::Null, json!(60.0)),
+            (json!("하수종말처리장연결"), Value::Null, Value::Null),
+            (json!("폭기방법"), Value::Null, Value::Null),
+        ]
+        .map(|(name, persons, volume)| {
+            json!({"method_name": name, "capacity_persons": persons, "capacity_m3": volume})
+        });
+        let expected = if shown { json!(listed) } else { json!([]) };
+        assert_eq!(buildings[0]["sewage_facilities"], expected, "{purpose}");
+    }
+    Ok(())
+}
+
 /// One register row moves: the parcels a partial run names get the documents a whole run would give them, and no other
 /// parcel's document would differ.
 #[test]
@@ -300,6 +344,7 @@ fn a_partial_run_builds_what_a_whole_one_would() -> anyhow::Result<()> {
         (UNITS, "DELETE FROM silver_building_register_unit WHERE mgm_bldrgst_pk IN ('u4', 'u46');", true),
         (AREAS, "UPDATE silver_building_register_unit_area SET area_m2 = 77.5 WHERE area_row_id IN ('a5', 'a6', 'a7', 'a8');", true),
         (FLOORS, "UPDATE silver_building_register_floor SET floor_display_ko = '새 층' WHERE floor_row_id IN ('f5', 'f6');", false),
+        (SEWAGE, "UPDATE silver_building_register_sewage_facility SET capa_psper = '7' WHERE source_line_number IN (7, 29);", false),
         (PRICES, "UPDATE silver_unit_official_price SET price_won = 999 WHERE mgm_bldrgst_pk IN ('u5', 'u6', 'u7');", false),
     ] {
         let whole = documents(folder()?, &[], change)?;
