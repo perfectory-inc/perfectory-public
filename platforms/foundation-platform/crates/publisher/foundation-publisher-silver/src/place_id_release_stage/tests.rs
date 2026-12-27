@@ -371,8 +371,11 @@ fn the_bridge_closes_a_period_and_carries_an_open_pnu_under_its_current_code() -
     assert!(bridge
         .values()
         .all(|(from, _)| from.as_deref() != Some(PAIR_SOURCE)));
-    // A closed period is not carried.
-    assert!(!bridge.contains_key(&pair("b", "9999920200100080000")));
+    // So is a closed one: the lot had that number from the change until its period closed.
+    assert_eq!(
+        bridge[&pair("b", "9999920200100080000")],
+        (Some("2099-07-01".to_owned()), Some("2099-09-01".to_owned()))
+    );
     // Two merged old dongs with the same lot would give one new code two ids: neither is bridged.
     assert!(bridge.keys().all(|(_, code)| code != "9999920300100070000"));
     // A redirected id's period closes on its redirect.

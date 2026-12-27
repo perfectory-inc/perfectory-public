@@ -117,6 +117,10 @@ CREATE OR REPLACE VIEW registry_rows AS SELECT * FROM read_parquet('@dir@/regist
 const FORMER_NUMBERS_SQL: &str = include_str!("place_id_release_stage/former_numbers.sql");
 
 /// One region's registry and bridge from `registry_rows` and `former_numbers`, inserted into the built tables.
+///
+/// A number under a superseded code stands under the current one too (`scope_carried`), also when its
+/// period has closed: a lot renumbered with its 동 and then converted had the number in between, and
+/// the release before the conversion answered it. An open period's claim to a code goes before a closed one's.
 const PARCEL_SCOPE_SQL: &str = "\
 INSERT INTO built_registry \
 SELECT '@unit@', scope, parcel_id, status, \
@@ -137,17 +141,17 @@ FROM (SELECT scope, parcel_id, pnu, \
 WHERE opened IS NOT NULL; \
 CREATE OR REPLACE TEMP TABLE scope_carried AS \
 WITH carried AS ( \
-  SELECT p.scope, p.place_id, p.code AS old_pnu, p.valid_from AS old_from, \
+  SELECT p.scope, p.place_id, p.code AS old_pnu, p.valid_from AS old_from, p.valid_to AS closed, \
     r.current_code || substr(p.code, 11, 9) AS code, strftime(d.day, '%Y-%m-%d') AS day \
   FROM scope_periods p JOIN place_remap r ON substr(p.code, 1, 10) = r.old_code \
-  LEFT JOIN place_carry_days d ON d.old_code = r.old_code \
-  WHERE p.valid_to IS NULL), \
+  LEFT JOIN place_carry_days d ON d.old_code = r.old_code), \
 fresh AS (SELECT * FROM carried c WHERE NOT EXISTS (SELECT 1 FROM scope_periods p WHERE p.code = c.code)), \
-alone AS (SELECT code FROM fresh GROUP BY code HAVING count(DISTINCT place_id) = 1) \
-SELECT scope, place_id, old_pnu, code, \
-  CASE WHEN day IS NULL THEN old_from ELSE greatest(day, old_from) END AS valid_from, \
+alone AS (SELECT code, bool_or(closed IS NULL) AS held FROM fresh GROUP BY code \
+  HAVING count(DISTINCT place_id) FILTER (WHERE closed IS NULL) = 1 OR count(DISTINCT place_id) = 1) \
+SELECT scope, place_id, old_pnu, code, closed, \
+  least(CASE WHEN day IS NULL THEN old_from ELSE greatest(day, old_from) END, closed) AS valid_from, \
   day IS NOT NULL AS dated \
-FROM fresh WHERE code IN (SELECT code FROM alone); \
+FROM fresh JOIN alone USING (code) WHERE (closed IS NULL) = held; \
 INSERT INTO built_bridge \
 SELECT '@unit@', p.scope, p.place_id, p.code, p.valid_from, coalesce(p.valid_to, c.closes), \
   p.method \
@@ -156,13 +160,13 @@ FROM scope_periods p LEFT JOIN ( \
     GROUP BY place_id, old_pnu) c \
   ON p.valid_to IS NULL AND c.place_id = p.place_id AND c.old_pnu = p.code; \
 INSERT INTO built_bridge \
-SELECT '@unit@', scope, place_id, code, min(valid_from), CAST(NULL AS VARCHAR), '@method@' \
+SELECT '@unit@', scope, place_id, code, min(valid_from), max(closed), '@method@' \
 FROM scope_carried GROUP BY scope, place_id, code; \
 INSERT INTO built_bridge \
 SELECT '@unit@', b.scope, b.place_id, f.code, '@unknown@', f.day, f.method \
 FROM former_numbers f JOIN built_bridge b ON b.code = f.held WHERE b.unit = '@unit@' AND b.scope = '@scope@'; \
 UPDATE built_registry SET current_code = c.code \
-FROM (SELECT place_id, min(code) AS code FROM scope_carried WHERE dated \
+FROM (SELECT place_id, min(code) AS code FROM scope_carried WHERE dated AND closed IS NULL \
       GROUP BY place_id HAVING count(DISTINCT code) = 1) c \
 WHERE built_registry.unit = '@unit@' AND built_registry.scope = '@scope@' \
   AND built_registry.place_id = c.place_id AND built_registry.status = '@current@'; \
