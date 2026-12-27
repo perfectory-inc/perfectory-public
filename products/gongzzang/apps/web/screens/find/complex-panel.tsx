@@ -132,7 +132,12 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
           <Plan of={area} />
         </PanelSection>
       ))}
-      <Industries read={industries} invited={invited} code={of.official_complex_code} />
+      <Industries
+        read={industries}
+        looked={!!of.document_facts}
+        invited={invited}
+        code={of.official_complex_code}
+      />
     </Panel>
   );
 }
@@ -178,10 +183,13 @@ const COMPLEX_AT_PUBLISHER = "https://www.industryland.or.kr/il/danji/det/";
 /** 고시에서 업종이 적힌 쪽과, 장부에 적힌 업종. 고시의 업종을 옮겨 적지는 않아요: 하나만 빠져도 안 되는 업종으로 읽혀요. */
 function Industries({
   read,
+  looked,
   invited,
   code,
 }: {
   readonly read: Kinds["industries"];
+  /** 이 단지의 고시를 읽었는지. 읽지 않았으면 찾지 못했다고 말하지 않아요. */
+  readonly looked: boolean;
   readonly invited: string | undefined;
   readonly code: string;
 }) {
@@ -194,14 +202,16 @@ function Industries({
             {invited}
           </Text>
         )}
-        <Stack gap="4">
-          <Text as="h3" typography="body" strong>
-            {t("industriesInNotice")}
-          </Text>
-          <Text as="p" typography="body-small">
-            {t(read ? "industriesAtNotice" : "industriesNotFound")}
-          </Text>
-        </Stack>
+        {looked && (
+          <Stack gap="4">
+            <Text as="h3" typography="body" strong>
+              {t("industriesInNotice")}
+            </Text>
+            <Text as="p" typography="body-small">
+              {t(read ? "industriesAtNotice" : "industriesNotFound")}
+            </Text>
+          </Stack>
+        )}
         {read ? (
           <>
             <NewerNotice of={read.newer_unread_notice} holds="industries" />
