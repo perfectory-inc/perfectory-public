@@ -17,7 +17,7 @@ MARKS = rf"(?:\d{{1,2}}(?:-\d)?[.)]|\(?[{LETTER}][.)]|\(\d{{1,2}}\)|[①-⒇]|[I
 HEADING = re.compile(
     rf"^{MARKS}[{LETTER}]?(?:별표\d*)?(?:산업(?:시설|단지)?(?:용지|구역)?의?)?(?:주요|공통)?"
     r"(?:(?P<list>(?:유치|입주)(?:대상|허용|가능)?업종|(?<=주요)업종)|(?:유치?)?업종(?:의|별)?(?:공장)?(?:의)?배치계획|업종(?:유치|특화)계획)"
-    r"(?=$|[^가-힣\d]|및|또는|의?자격|계획|변경)(?!.*현행화)"
+    r"(?=$|[^가-힣\d]|및|또는|의?자격|계획|변경[있없]음)(?!.*현행화)"
 )
 # The title a plan goes on with after its industries; a line of theirs may hold the same words.
 NEXT = re.compile(

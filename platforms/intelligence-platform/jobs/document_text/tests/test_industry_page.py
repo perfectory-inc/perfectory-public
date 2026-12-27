@@ -30,11 +30,12 @@ class IndustryPageTest(unittest.TestCase):
         self.assertIsNone(industry_page(["나. 유치업종 배치계획(변경없음)\n6. 토지이용계획", "C28 전기장비"]))
 
     def test_the_names_a_heading_and_an_industry_go_by(self) -> None:
-        for heading in ("주요업종 계획", "○ 업종유치계획(변경)", "가. 업종특화계획", "다업종별배치계획", "유업종 배치계획", "1) 입주대상업종 변경 있음"):
+        for heading in ("주요업종 계획", "○ 업종유치계획(변경)", "가. 업종특화계획", "다업종별배치계획", "유업종 배치계획", "1) 입주대상업종 변경있음"):
             for industry in ("석유화학제품 1,000.0", "연구개발 및 전문서비스업(59,60)", "금속가공제품 제조업"):
                 with self.subTest(heading=heading, industry=industry):
                     self.assertEqual(industry_page(["표지", f"{heading}\n{industry}"]), 2)
-        self.assertIsNone(industry_page(["- 입주대상업종 및 입주기업체의 자격 현행화\n식료품 제조업"]))
+        for told in ("- 입주대상업종 및 입주기업체의 자격 현행화", "- 유치업종 변경"):  # a line of the plan's history
+            self.assertIsNone(industry_page([f"{told}\n식료품 제조업"]))
 
     def test_a_section_that_sends_the_reader_elsewhere_gives_way_to_the_list(self) -> None:
         sent = "2. 입주대상업종 및 입주자격\n○ 입주대상업종 (별표1과 같음)\n금속 제조업 우대\n가구 제조업 우대\n식품 제조업 우대"
