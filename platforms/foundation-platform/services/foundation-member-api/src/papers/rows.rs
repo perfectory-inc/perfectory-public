@@ -204,6 +204,65 @@ fn solved(mut equations: [[f64; 7]; 6]) -> [f64; 6] {
     known
 }
 
+/// A word and its corners on the page turned the way its text runs, in pixels.
+type Turned = (Word, [(f64, f64); 4]);
+
+/// `words` with those that stand down the page undone: the first letters of labels under one another, printed far apart,
+/// are read as one word (`상성개` of 상호, 성명 and 개업연월일). Each letter goes back to its row, unless it was read there
+/// as well. A number down the page stays whole: it may be one to paint over.
+#[allow(clippy::cast_precision_loss, reason = "a word has a few letters")]
+fn undone(words: &[Turned], on_page: impl Fn((f64, f64)) -> (f32, f32)) -> Vec<Turned> {
+    let bounds: Vec<_> = words
+        .iter()
+        .map(|(_, corners)| {
+            let start = (f64::INFINITY, f64::INFINITY);
+            let end = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+            corners.iter().fold((start, end), |(from, to), at| {
+                (
+                    (from.0.min(at.0), from.1.min(at.1)),
+                    (to.0.max(at.0), to.1.max(at.1)),
+                )
+            })
+        })
+        .collect();
+    let mut all = Vec::with_capacity(words.len());
+    for (at, (word, corners)) in words.iter().enumerate() {
+        let (from, to) = bounds[at];
+        let count = word.text.chars().count();
+        let hangul = word.text.chars().all(|c| matches!(c, '가'..='힣'));
+        if count < 2 || !hangul || to.1 - from.1 <= 1.5 * (to.0 - from.0) {
+            all.push((word.clone(), *corners));
+            continue;
+        }
+        let high = (to.1 - from.1) / count as f64;
+        for (nth, letter) in word.text.chars().enumerate() {
+            let top = from.1 + high * nth as f64;
+            let middle = (f64::midpoint(from.0, to.0), top + high / 2.0);
+            let is_read_twice = bounds.iter().enumerate().any(|(other, (from, to))| {
+                other != at
+                    && (from.0..to.0).contains(&middle.0)
+                    && (from.1..to.1).contains(&middle.1)
+            });
+            if is_read_twice {
+                continue;
+            }
+            let corners = [
+                (from.0, top),
+                (to.0, top),
+                (to.0, top + high),
+                (from.0, top + high),
+            ];
+            let word = Word {
+                text: letter.to_string(),
+                confidence: word.confidence,
+                corners: corners.map(&on_page),
+            };
+            all.push((word, corners));
+        }
+    }
+    all
+}
+
 /// `words`, a page's `size` pixels wide and high, each where it stands along and across the text.
 fn turned(words: Vec<Word>, size: (f32, f32)) -> Vec<Placed> {
     let pixels = |(x, y): (f32, f32)| (f64::from(x * size.0), f64::from(y * size.1));
@@ -224,13 +283,24 @@ fn turned(words: Vec<Word>, size: (f32, f32)) -> Vec<Placed> {
     } else {
         (1.0, 0.0)
     };
-    words
+    let words: Vec<Turned> = words
         .into_iter()
         .map(|word| {
-            let corners = word
-                .corners
-                .map(pixels)
-                .map(|at| (at.0 * x + at.1 * y, at.1 * x - at.0 * y));
+            let corners = word.corners.map(pixels);
+            let corners = corners.map(|at| (at.0 * x + at.1 * y, at.1 * x - at.0 * y));
+            (word, corners)
+        })
+        .collect();
+    #[allow(clippy::cast_possible_truncation, reason = "a ratio of the page")]
+    let on_page = |at: (f64, f64)| {
+        (
+            ((at.0 * x - at.1 * y) / f64::from(size.0)) as f32,
+            ((at.0 * y + at.1 * x) / f64::from(size.1)) as f32,
+        )
+    };
+    undone(&words, on_page)
+        .into_iter()
+        .map(|(word, corners)| {
             let [top_left, top_right, bottom_right, bottom_left] = corners;
             let edge = edges(corners);
             Placed {

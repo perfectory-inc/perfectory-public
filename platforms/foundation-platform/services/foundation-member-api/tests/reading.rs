@@ -196,6 +196,46 @@ fn the_colon_after_a_label_says_nothing_of_how_surely_its_value_was_read() {
 }
 
 #[test]
+fn labels_read_as_one_word_down_the_page_go_back_to_their_rows_and_a_number_stays_whole() {
+    let read = |down_the_page: &str| -> Vec<String> {
+        // Its letters run down the page: its own top left is on the right.
+        let mut page = vec![Word {
+            text: down_the_page.to_owned(),
+            confidence: 30.0,
+            corners: [(0.12, 0.1), (0.12, 0.4), (0.1, 0.4), (0.1, 0.1)],
+        }];
+        for (text, top) in [
+            ("첫째", 0.14),
+            ("둘째", 0.24),
+            ("셋째", 0.34),
+            ("넷째", 0.5),
+            ("다섯째", 0.6),
+            ("여섯째", 0.7),
+            ("일곱째", 0.8),
+        ] {
+            let bottom = top + 0.02;
+            page.push(Word {
+                text: text.to_owned(),
+                confidence: 99.0,
+                corners: [(0.2, top), (0.9, top), (0.9, bottom), (0.2, bottom)],
+            });
+        }
+        let text = |row: Row| {
+            let words: Vec<String> = row.words.into_iter().map(|word| word.word.text).collect();
+            words.join(" ")
+        };
+        rows(page, (900.0, 1200.0)).into_iter().map(text).collect()
+    };
+    assert_eq!(
+        read("가나다")[..4],
+        ["가 첫째", "나 둘째", "다 셋째", "넷째"]
+    );
+    let number = "990101-1234567";
+    let whole = read(number);
+    assert!(whole.iter().any(|row| row.contains(number)), "{whole:?}");
+}
+
+#[test]
 fn what_does_not_add_up_is_to_be_checked() {
     for (says, field, text) in [
         // A digit of a number read otherwise.

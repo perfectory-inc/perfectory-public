@@ -179,15 +179,26 @@ impl Reading<'_> {
         }
         let Some(first) = pieces.first() else { return };
         let page = self.paper.rows[first.row].page;
-        let words = pieces.iter().flat_map(|piece| {
-            let row = self.paper.rows[piece.row].row;
-            let mut last = None;
-            piece
-                .letters
-                .iter()
-                .filter(move |letter| last.replace(letter.word) != Some(letter.word))
-                .map(|letter| &row.words[letter.word].word)
+        let letters: Vec<(usize, &Letter)> = pieces
+            .iter()
+            .flat_map(|piece| piece.letters.iter().map(|letter| (piece.row, letter)))
+            .collect();
+        // Only the words the value is made of tell how surely it was read: not the area after an address, nor a role.
+        let all: String = letters.iter().map(|(_, letter)| letter.says).collect();
+        let bare = text.replace(' ', "");
+        let (from, count) = all.find(&bare).map_or((0, letters.len()), |at| {
+            (all[..at].chars().count(), bare.chars().count())
         });
+        let mut last = None;
+        let words = letters
+            .iter()
+            .skip(from)
+            .take(count)
+            .filter(|(row, letter)| {
+                let at = Some((*row, letter.word));
+                std::mem::replace(&mut last, at) != at
+            })
+            .map(|(row, letter)| &self.paper.rows[*row].row.words[letter.word].word);
         let value = Value::on(field, text, page, words, doubtful);
         self.values.values.extend(value);
     }

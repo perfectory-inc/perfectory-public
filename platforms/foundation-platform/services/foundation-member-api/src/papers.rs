@@ -247,14 +247,15 @@ pub(crate) fn page_name(name: &str, page: usize) -> String {
     format!("{name}/{page}.jpg")
 }
 
-/// Whether a page of `rows` was clear to the reader: it has words, most of them read with `floor` or more.
+/// Whether a page of `rows` was clear to the reader: it has words, and fewer than two in five were read below `floor`.
+/// Of 66 photos of drawn papers the blurred had 53–78 % below it and the others at most 21 %.
 fn is_clear(rows: &[Row], floor: f32) -> bool {
     let words = || rows.iter().flat_map(|row| &row.words);
     let blurred = words()
         .filter(|placed| placed.word.confidence < floor)
         .count();
     let all = words().count();
-    blurred * 2 < all
+    blurred * 5 < all * 2
 }
 
 impl Papers {

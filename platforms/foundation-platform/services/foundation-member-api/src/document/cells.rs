@@ -292,7 +292,8 @@ impl<'a> Paper<'a> {
             Box::new((0..hit.row).rev())
         };
         let mut heights = vec![at.row.down];
-        let mut found: Vec<Piece> = Vec::new();
+        // Each with its row's place in `heights`.
+        let mut found: Vec<(usize, Piece)> = Vec::new();
         let mut last = at.row.down;
         let mut stopped = false;
         for place in rows {
@@ -319,15 +320,17 @@ impl<'a> Paper<'a> {
                     bounds.0 < middle && middle < bounds.1
                 })
                 .collect();
-            let above = found.last().or(own).map_or(0.0, Piece::right);
+            let above = found.last().map(|(_, piece)| piece).or(own);
+            let above = above.map_or(0.0, Piece::right);
             let piece = Piece::of(place, &within).or_else(|| {
                 // Written on without a column of its own: the next row starts at the page's left.
                 let runs_on = down && self.next(hit).is_none() && above > row.margin - 2.0 * high;
                 runs_on.then(|| Piece::of(place, &row.letters)).flatten()
             });
+            // A row of another column is between the two labels as well: a bent page's rows part more and more.
+            heights.push(last);
             if let Some(piece) = piece {
-                heights.push(last);
-                found.push(piece);
+                found.push((heights.len() - 1, piece));
             }
         }
         // Rows between two labels go with the one they are nearer to: they part at the widest gap. As near to both, they are
@@ -346,8 +349,8 @@ impl<'a> Paper<'a> {
                     widest = (place, gap);
                 }
             }
-            found.truncate(widest.0);
+            found.retain(|(place, _)| *place <= widest.0);
         }
-        found
+        found.into_iter().map(|(_, piece)| piece).collect()
     }
 }
