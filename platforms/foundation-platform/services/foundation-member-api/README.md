@@ -56,6 +56,16 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 - 정지된 회원도 로그인합니다. Zitadel 사용자는 건드리지 않습니다. 로그인해서 까닭과 끝나는 때(`GET /v1/me/standing`), 내 정보, 동의를 보고 탈퇴할 수 있습니다. 이런 경로는 `MemberEvenSuspended` 문으로 엽니다.
 - 결정마다 판 하나(`member.member_suspension`: 누가, 언제, 까닭, 메모)가 쌓이고, 감사 기록에는 판 번호만 남습니다. 권한은 계약 `x-member.suspension_staff` 역할입니다.
 
+## 직원이 회원을 너무 많이 볼 때
+
+직원이 회원의 이름·연락처·서류·글을 볼 때마다 감사 기록이 남고, 그 자리에서 셉니다(`src/staff.rs` 의 `tell_of_many`). 한 사람이 한 시간에 연 회원이 60명을 넘거나, 하루에 본 회원이 목록의 이름까지 300명을 넘으면 ERROR 한 줄을 남깁니다. 막지는 않습니다. Slack 에는 "회원 서비스에 ERROR 줄이 있다"로만 옵니다.
+
+1. 로그에서 누구인지 봅니다: `a staff member saw more members than work shows anyone` 줄의 `staff`(직원 번호), `members`(몇 명), `within`(`hour`·`day`). 무엇을 보았는지는 그 직원의 감사 기록에 있습니다.
+2. 그 직원에게 본인이 한 일인지 묻습니다.
+3. 본인이 아니면 더니어의 직원 화면에서 그 계정을 내보냅니다. 다음 요청부터 더니어에 못 들어옵니다.
+
+직원이 보는 새 화면은 감사 기록의 `member_id` 나 `member_ids` 에 누구를 보여 주었는지 적습니다. 안 적으면 세지 않습니다.
+
 ## 탈퇴
 
 `DELETE /v1/me` 가 지우기 원장(감사 버킷)에 탈퇴를, `member.member_version` 에 탈퇴 판을 남기면 그 회원은 바로 없는 사람입니다. 정보는 `config/privacy-retention.contract.json` 의 `after_leave_days` 동안 두었다가 매일 도는 지우기 실행(`orchestration/foundation_dagster/privacy.py`)이 지웁니다.

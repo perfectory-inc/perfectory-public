@@ -1,5 +1,7 @@
 //! The routes of claims: a member's own, and staff's.
 
+use std::collections::BTreeSet;
+
 use axum::extract::State as Extracted;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -478,7 +480,8 @@ async fn opened(state: &AppState, staff_id: &str, claim_id: Uuid) -> Answer<Json
     let mut claim = staff::one(&mut reads, claim_id).await?;
     drop(reads);
     let earlier = claim.representatives.iter().map(|one| one.member_id);
-    let whose = earlier.chain([claim.row.member_id]).collect();
+    let whose: BTreeSet<Uuid> = earlier.chain([claim.row.member_id]).collect();
+    let seen = serde_json::json!({ "claim_id": claim_id, "member_ids": whose });
     let names = names(&state.pool, state.vault.as_ref(), whose).await?;
     claim.member_name = names.get(&claim.row.member_id).cloned();
     for one in &mut claim.representatives {
@@ -489,7 +492,7 @@ async fn opened(state: &AppState, staff_id: &str, claim_id: Uuid) -> Answer<Json
         staff_id,
         "staff.claim_view",
         &claim.row.member_id.to_string(),
-        &serde_json::json!({ "claim_id": claim_id }),
+        &seen,
     )
     .await?;
     Ok(Json(claim))

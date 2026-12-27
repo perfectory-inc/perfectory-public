@@ -4,7 +4,7 @@
 
 mod shared;
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use axum::http::Method;
 use foundation_disposable_database::{run_in_production_database, TestResult};
@@ -816,6 +816,19 @@ async fn an_agent_writes_to_who_lists_it_for_the_buyer_who_reads_none_of_it() ->
             ),
             (&json!(id), &json!(request_id), &json!("합성 답"))
         );
+        // Whom a look shows is on record: the buyer it is written for and the owner.
+        let read = format!("/v1/staff/conversations/{id}");
+        assert_eq!(direct.rig.get(agent, &read).await?.0, 200);
+        assert_eq!(direct.rig.get(agent, &format!("{read}/messages")).await?.0, 200);
+        for (action, looks) in [("staff.conversation_list", 2), ("staff.conversation_read", 1)] {
+            let on_record = direct.recorded(action).await?;
+            assert_eq!(on_record.len(), looks, "{action}");
+            for look in on_record {
+                let look: Value = serde_json::from_str(&look)?;
+                let seen: BTreeSet<Uuid> = serde_json::from_value(look["after"]["member_ids"].clone())?;
+                assert_eq!(seen, [direct.buyer_id, direct.seller_id].into(), "{action}");
+            }
+        }
         // The office's members, who do not read it, are told of it all the same.
         let broker = direct.rig.member("sub-broker")?;
         let (_, told) = direct.rig.get(&broker, "/v1/me/notifications").await?;

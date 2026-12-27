@@ -4,6 +4,8 @@
 //! while it is kept, and the few around it, never the rest of the conversation; every look is on record. The other side is
 //! not told, by anything here, that they were reported.
 
+use std::collections::BTreeSet;
+
 use axum::{extract::State, http::HeaderName};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -285,6 +287,9 @@ pub(crate) async fn case(
             .await?;
     // Opening asks S3 and KMS: no connection waits with it.
     drop(reads);
+    // A staff id is no uuid.
+    let writers = rows.iter().filter_map(|row| row.writer.parse().ok());
+    let members: BTreeSet<Uuid> = writers.chain([report.reporter_member_id]).collect();
     let messages = all_told(
         state.vault.as_ref(),
         (side, Reader::Member(report.reporter_member_id)),
@@ -298,7 +303,11 @@ pub(crate) async fn case(
         }
         None => None,
     };
-    let seen = json!({ "reporter_member_id": report.reporter_member_id, "member_id": report.writer_member_id });
+    let seen = json!({
+        "reporter_member_id": report.reporter_member_id,
+        "member_id": report.writer_member_id,
+        "member_ids": members,
+    });
     look(&state, &caller, report_id, &seen).await?;
     Ok(Json(ConversationReportCase {
         report,
@@ -359,7 +368,8 @@ pub(crate) async fn picture(
     .await?;
     let picture = photo::file(&state, owner, photo_id, size).await?;
     if size == PhotoSize::Large {
-        look(&state, &caller, report_id, &json!({ "photo_id": photo_id })).await?;
+        let seen = json!({ "member_id": owner, "photo_id": photo_id });
+        look(&state, &caller, report_id, &seen).await?;
     }
     Ok(picture)
 }

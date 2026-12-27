@@ -1032,3 +1032,63 @@ async fn a_token_from_before_opens_no_paper_of_one_suspended_or_gone() -> TestRe
     })
     .await
 }
+
+/// Puts on record that `staff-1` did `action`, `ago` before now, and saw `members` nobody else is.
+async fn saw(pool: &PgPool, action: &str, ago: &str, members: usize) -> TestResult {
+    let whose: Vec<Uuid> = std::iter::repeat_with(Uuid::now_v7).take(members).collect();
+    sqlx::query(
+        "SELECT member.audit($1, now() - $2::interval, 'member', $1::text, $3, 'access', 'unlinked', NULL, 'staff:staff-1', \
+         NULL, true, NULL, 'member', 'synthetic', NULL, $4, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(ago)
+    .bind(action)
+    .bind(json!({ "member_ids": whose }))
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_staff_member_who_sees_more_members_than_work_shows_is_told_of_once_and_not_stopped(
+) -> TestResult {
+    run_in_production_database("member_saw_many", |admin| async move {
+        let rig = Rig::new(admin, |_| {}).await?;
+        let mut papers = Vec::new();
+        for sub in ["sub-1", "sub-2", "sub-3"] {
+            let whose = member(&rig.admin, sub, "합성 회원").await?;
+            papers.push(rows::paper(&rig.admin, whose, "business_certificate", None).await?);
+        }
+        // 59 opened this hour and 299 seen this day, the names of a list and those of hours ago among them.
+        saw(&rig.state.pool, "staff.claim_view", "1 minute", 59).await?;
+        saw(&rig.state.pool, "staff.document_view", "2 hours", 120).await?;
+        saw(&rig.state.pool, "staff.documents_read", "1 minute", 120).await?;
+        saw(&rig.state.pool, "staff.document_view", "25 hours", 120).await?;
+        let none: [Value; 0] = [];
+        let told = [
+            json!({ "within": "hour", "members": 61 }),
+            json!({ "within": "day", "members": 301 }),
+        ];
+        for (sub, paper, expected) in [
+            ("staff-1", papers[0], &none[..]),
+            ("staff-1", papers[0], &none[..]),
+            ("staff-2", papers[1], &none[..]),
+            ("staff-1", papers[1], &told[..]),
+            ("staff-1", papers[2], &told[..]),
+        ] {
+            let staff = rig.staff(sub)?;
+            let (status, seen) = rig.get(&staff, &format!("{STAFF_DOCUMENTS}/{paper}")).await?;
+            assert_eq!(status, 200, "{seen}");
+            let said: Vec<Value> = sqlx::query_scalar(
+                "SELECT jsonb_build_object('within', after->'within', 'members', after->'members') \
+                 FROM member.audit_event WHERE action = 'staff.saw_many' AND object_id = 'staff-1' ORDER BY event_id",
+            )
+            .fetch_all(&rig.admin)
+            .await?;
+            assert_eq!(said, expected, "{sub} {paper}");
+        }
+        Ok(())
+    })
+    .await
+}
