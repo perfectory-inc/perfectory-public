@@ -337,9 +337,12 @@ resource "terraform_data" "gongzzang_sign_in_proof" {
     environment = merge(local.identity_run_environment, {
       TASK_DEFINITION = "${aws_ecs_task_definition.load.family}:${aws_ecs_task_definition.load.revision}"
       SECURITY_GROUP  = aws_security_group.load.id
-      OVERRIDES = jsonencode({ containerOverrides = [{
-        name = local.contract.checks.container, command = [local.contract.checks.load.name, jsonencode({ scenario = "gongzzang_smoke" })]
-      }] })
+      OVERRIDES = jsonencode({
+        cpu = tostring(local.load_sizes.gongzzang_smoke.cpu), memory = tostring(local.load_sizes.gongzzang_smoke.memory)
+        containerOverrides = [{
+          name = local.contract.checks.container, command = [local.contract.checks.load.name, jsonencode({ scenario = "gongzzang_smoke" })]
+        }]
+      })
     })
   }
   depends_on = [terraform_data.identity_sign_in_proof]
