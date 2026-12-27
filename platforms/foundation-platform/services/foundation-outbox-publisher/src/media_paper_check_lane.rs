@@ -243,7 +243,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &extraction,
     )?)?;
     let directory = PathBuf::from(setting("WORK_ROOT")?);
-    let reader = R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
     let table = SILVER_MEDIA_PAPER_CHECK.table_name.as_str();
     let lakehouse = Lakehouse::open(&directory, &[table]).await?;
 
@@ -262,6 +261,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let mut unreachable: BTreeMap<&str, String> = BTreeMap::new();
     let (mut pages, mut scans) = (0, 0);
     for (number, batch) in owed.chunks(PAPERS_PER_BATCH).enumerate() {
+        // An address dies with the key pair that signed it, which lives an hour: each batch signs with one of its own.
+        let reader =
+            R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
         let mut unserved = HashMap::new();
         let mut plan = String::new();
         for paper in batch {
