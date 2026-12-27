@@ -73,6 +73,8 @@ describe("what a signed-in browser may ask for", () => {
     "GET nowhere complexes",
     // Not an id, or something beside it.
     "GET foundation lineage-review/items/../../internal",
+    "GET foundation lineage-review/items/%2e%2e/%2e%2e/internal",
+    "GET foundation //other.example.test/complexes",
     `GET foundation lineage-review/items/${ID}/`,
     `GET foundation x/complexes/${ID}`,
     `GET foundation complexes/${ID}%0A`,

@@ -27,7 +27,7 @@ function refusal(error: Error): string {
 const sender = (mail: Head) => [mail.from_name, mail.from_address].filter(Boolean).join(" · ") || "보낸 사람 없음";
 /** A reply in the staff member's own mail program. The address is a stranger's: nothing in it may add a header. */
 const replyTo = (address: string, about: string | null) =>
-  `mailto:${encodeURIComponent(address).replace("%40", "@")}?subject=${encodeURIComponent(`Re: ${about ?? ""}`)}`;
+  `mailto:${encodeURIComponent(address).replaceAll("%40", "@")}?subject=${encodeURIComponent(`Re: ${about ?? ""}`)}`;
 const subject = (mail: Head) => mail.subject || "제목 없음";
 const kilobytes = (bytes: number) => `${formatNumber(Math.ceil(bytes / 1024))}KB`;
 

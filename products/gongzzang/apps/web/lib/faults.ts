@@ -11,8 +11,7 @@ const OURS = /\/_next\/static\/(chunks\/[\w.~/-]+?\.js)(?:\?[^\s:)]*)?(:\d+:\d+)
 
 const sent = new Map<string, string>();
 
-const fresh = () =>
-  String(10_000_000 + ((crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % 90_000_000));
+const fresh = () => String(10_000_000 + Math.floor(Math.random() * 90_000_000));
 
 const shaped = (shape: RegExp, value: unknown) =>
   typeof value === "string" && shape.test(value) ? value : undefined;
