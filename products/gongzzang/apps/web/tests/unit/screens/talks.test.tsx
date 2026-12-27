@@ -370,7 +370,11 @@ describe("신호", () => {
     expect(sent(SAID)).toHaveLength(1);
     await pass(20_000);
     expect(sent(SAID)).toHaveLength(1);
+    // 끊긴 화면은 곧 다시 이어지니, 그동안은 묻지 않아요.
     news.tell("error");
+    await pass(19_000);
+    expect(sent(SAID)).toHaveLength(1);
+    await pass(1_000);
     await pass(20_000);
     expect(sent(SAID).length).toBeGreaterThan(3);
   });
