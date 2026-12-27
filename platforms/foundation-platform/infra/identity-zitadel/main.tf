@@ -191,7 +191,7 @@ variable "administrators" {
 }
 
 variable "synthetic_members" {
-  description = "The contract's identity.synthetic_members (aws-platform.contract.json), as JSON: the load members' number and user name prefix, and whether the owner's temporary member exists."
+  description = "The contract's identity.synthetic_members (aws-platform.contract.json), as JSON: the load members' number and user name prefix, and the number of the owner's temporary members."
   type        = string
 }
 
@@ -202,7 +202,7 @@ variable "load_members_credentials" {
 }
 
 variable "owner_trial_credentials" {
-  description = "The owner's temporary member's password (identity.secrets.owner_trial), as JSON {\"password\": ...}."
+  description = "The owner's temporary members' one password (identity.secrets.owner_trial), as JSON {\"password\": ...}."
   type        = string
   sensitive   = true
 }
@@ -1203,11 +1203,13 @@ resource "zitadel_personal_access_token" "member_sign_in" {
 }
 
 # Synthetic members (contract identity.synthetic_members): human users of the members' organization, made here alone,
-# never by hand. The load members sign in with one password; the owner's temporary member, made while the staff
-# owner slot names an address, by its name. Their passwords are set as they are made (write-only: in no state). The member
+# never by hand. The load members sign in with one password; the owner's temporary members, made while the staff
+# owner slot names an address, with another, each by its name. Their passwords are set as they are made (write-only: in no state). The member
 # link output names each one's id and kind, and the member service marks the member it makes of such a sign-in.
 locals {
   synthetic_members = jsondecode(var.synthetic_members)
+  # The first has no number: it was made when there was one.
+  owner_trial_names = [for n in range(local.synthetic_members.owner_trial) : n == 0 ? "owner-trial" : "owner-trial-${n + 1}"]
 }
 
 resource "zitadel_human_user" "load_member" {
@@ -1223,12 +1225,12 @@ resource "zitadel_human_user" "load_member" {
 }
 
 resource "zitadel_human_user" "owner_trial" {
-  count                        = local.synthetic_members.owner_trial && local.owner_login_set ? 1 : 0
+  count                        = local.owner_login_set ? local.synthetic_members.owner_trial : 0
   org_id                       = zitadel_org.members.id
-  user_name                    = "owner-trial"
+  user_name                    = local.owner_trial_names[count.index]
   first_name                   = "Owner"
   last_name                    = "Trial"
-  email                        = "owner-trial@${zitadel_org.members.primary_domain}"
+  email                        = "${local.owner_trial_names[count.index]}@${zitadel_org.members.primary_domain}"
   is_email_verified            = true
   initial_password             = jsondecode(var.owner_trial_credentials).password
   initial_skip_password_change = true

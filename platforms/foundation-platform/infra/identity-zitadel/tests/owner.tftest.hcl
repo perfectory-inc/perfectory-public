@@ -239,8 +239,8 @@ run "a_renamed_owner_is_found_by_the_address" {
     error_message = "a renamed owner keeps their grants and is not renamed again"
   }
   assert {
-    condition     = length(zitadel_human_user.owner_trial) == 1 && zitadel_human_user.owner_trial[0].user_name == "owner-trial" && !strcontains(zitadel_human_user.owner_trial[0].email, "owner@example.test")
-    error_message = "the owner's temporary member has its own user name, and Zitadel no address of the owner's for it"
+    condition     = zitadel_human_user.owner_trial[*].user_name == ["owner-trial", "owner-trial-2"] && alltrue([for user in zitadel_human_user.owner_trial : startswith(user.email, "${user.user_name}@")])
+    error_message = "the owner's temporary members have their own user names, the first as it was made, and Zitadel no address of the owner's for them"
   }
 }
 
