@@ -4,9 +4,9 @@ import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { dayLabel } from "../../provider-values";
 import { ParcelDemolitionsByPnuSchema as Generated } from "./demolitions.generated";
 
-// A parcel's demolished and lost buildings are their own by-PNU document on the parcel edge
-// (`parcel-demolitions` lane), from the 건축인허가 철거멸실관리대장: each report in the
-// provider's words (data.go.kr 15044683). The document's shape is the schema registry's.
+// A parcel's buildings that are gone are their own by-PNU document on the parcel edge
+// (`parcel-demolitions` lane), from the 건축인허가 철거멸실관리대장 (data.go.kr 15044683) and the
+// 폐쇄말소대장, each in the provider's words. The document's shape is the schema registry's.
 export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
 
 export type Demolitions = z.infer<typeof DocumentSchema>["demolitions"] & {
@@ -14,7 +14,7 @@ export type Demolitions = z.infer<typeof DocumentSchema>["demolitions"] & {
 };
 export type DemolitionRecord = Demolitions["records"][number];
 
-/** A parcel the lane has no document for (not published yet, or no report): null, not a failure. */
+/** A parcel the lane has no document for (not published yet, or no building gone): null, not a failure. */
 export async function fetchDemolitions(
   pnu: string,
   signal?: AbortSignal,
