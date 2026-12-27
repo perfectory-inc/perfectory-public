@@ -38,11 +38,13 @@ use crate::silver_load_lane::{contract, head};
 /// The versions of the reader's rules (`document_text/area_table.py` with `area_run.py`,
 /// `industry_page.py`, and `excerpt.py`): raised with them, it reads every complex again. Those of [`KINDS`] come first,
 /// and are stated once the intelligence contract's hand check names them (`stated_kinds`).
-pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v1+excerpt.v1";
+pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v2+excerpt.v1";
 /// The values read of a complex, by their name in the contract and in the document.
 const KINDS: [&str; 1] = ["land_use_area"];
 /// Where a complex's 유치업종 are printed: a place to open, which states nothing a hand check admits.
 const INDUSTRY_PAGE: &str = "industry_page";
+/// The newest notice after that page whose words could not be read: the industries may have changed there.
+const NEWER_UNREAD: &str = "newer_unread";
 /// The pages a kind was read on, cut out of its notice (`excerpt.py`); absent when a page is not to be
 /// shown or does not come out as it was.
 const EXCERPT: &str = "excerpt";
@@ -197,19 +199,25 @@ fn document<'a>(owed: &'a Owed, line: &JsonValue) -> &'a Attachment {
         .unwrap_or(&owed.attachments[0])
 }
 
-/// The notice attachment a kind was read from, as the profile names it.
-fn source(file: &Attachment, notices: &HashMap<i64, Row>) -> JsonValue {
-    let notice = notices.get(&file.notice_sequence);
+/// A notice by its name, as the profile gives it.
+fn notice(sequence: i64, notices: &HashMap<i64, Row>) -> JsonValue {
+    let notice = notices.get(&sequence);
     let said = |name: &str| notice.and_then(|row| text(row, name));
     json!({
-        "notice_sequence": file.notice_sequence,
+        "notice_sequence": sequence,
         "notice_number": said("notice_number"),
         "notice_title": said("notice_title"),
         "notice_date": said("notice_date"),
-        "sha256": file.sha256,
-        "media_format": file.media_format,
-        "file_title": file.file_title,
     })
+}
+
+/// The notice attachment a kind was read from.
+fn source(file: &Attachment, notices: &HashMap<i64, Row>) -> JsonValue {
+    let mut source = notice(file.notice_sequence, notices);
+    source["sha256"] = json!(file.sha256);
+    source["media_format"] = json!(file.media_format);
+    source["file_title"] = json!(file.file_title);
+    source
 }
 
 /// The excerpts a reader's line names: the industries' and the table's.
@@ -242,6 +250,40 @@ async fn store_excerpts<'a>(
         }
     }
     Ok(())
+}
+
+/// Where the industries of a complex are printed, as its row keeps the reader's `page`.
+fn industries(
+    owed: &Owed,
+    page: &JsonValue,
+    notices: &HashMap<i64, Row>,
+) -> anyhow::Result<JsonValue> {
+    let file = owed
+        .attachments
+        .iter()
+        .find(|file| page["sha256"] == file.sha256.as_str())
+        .with_context(|| format!("{}: the industries' document is not its own", owed.code))?;
+    ensure!(
+        page["page_number"].is_u64(),
+        "{}: the industries' page has no number",
+        owed.code
+    );
+    let mut industries =
+        json!({ "source": source(file, notices), "page_number": page["page_number"] });
+    if !page[EXCERPT].is_null() {
+        industries[EXCERPT] = page[EXCERPT].clone();
+    }
+    // The notices' order is the source's own, so one numbered later may be dated earlier: that is not newer.
+    if let Some(unread) = page[NEWER_UNREAD].as_i64().map(|at| notice(at, notices)) {
+        let of = industries["source"]["notice_date"].as_str();
+        if !of
+            .zip(unread["notice_date"].as_str())
+            .is_some_and(|(page, unread)| unread < page)
+        {
+            industries[NEWER_UNREAD] = unread;
+        }
+    }
+    Ok(industries)
 }
 
 /// The row of `gold.industrial_complex_document_fact` a reader's line becomes.
@@ -308,22 +350,7 @@ fn fact_row(
         .sum();
     let page = &line[INDUSTRY_PAGE];
     if !page.is_null() {
-        let file = owed
-            .attachments
-            .iter()
-            .find(|file| page["sha256"] == file.sha256.as_str())
-            .with_context(|| format!("{}: the industries' document is not its own", owed.code))?;
-        ensure!(
-            page["page_number"].is_u64(),
-            "{}: the industries' page has no number",
-            owed.code
-        );
-        let mut industries =
-            json!({ "source": source(file, notices), "page_number": page["page_number"] });
-        if !page[EXCERPT].is_null() {
-            industries[EXCERPT] = page[EXCERPT].clone();
-        }
-        kinds.insert(INDUSTRY_PAGE.to_owned(), industries);
+        kinds.insert(INDUSTRY_PAGE.to_owned(), industries(owed, page, notices)?);
     }
     let excerpts: Vec<JsonValue> = excerpts_of(line)
         .iter()
@@ -500,7 +527,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
-    let (mut industry_pages, mut excerpts_named) = (0_usize, 0_usize);
+    let (mut industry_pages, mut newer_unread, mut excerpts_named) = (0_usize, 0_usize, 0_usize);
     let mut unreachable: BTreeMap<&str, String> = BTreeMap::new();
     for (number, batch) in owed.chunks(COMPLEXES_PER_BATCH).enumerate() {
         let plan = directory.join(format!("plan-{number}.jsonl"));
@@ -526,6 +553,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             }
             *outcomes.entry(outcome(line)).or_default() += 1;
             industry_pages += usize::from(!line[INDUSTRY_PAGE].is_null());
+            newer_unread += usize::from(!line[INDUSTRY_PAGE][NEWER_UNREAD].is_null());
             excerpts_named += excerpts_of(line).len();
             let at = now.format("%Y-%m-%dT%H:%M:%SZ").to_string();
             rows.push_str(&fact_row(complex, line, &notices, &gate, &at)?.to_string());
@@ -545,7 +573,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let read: usize = outcomes.values().sum();
     let mut summary = json!({
         "extractor_version": CODE_VERSION,
-        "owed": all, "read": read, "outcomes": outcomes, "industry_pages": industry_pages, "excerpts": excerpts_named,
+        "owed": all, "read": read, "outcomes": outcomes, "industry_pages": industry_pages,
+        "newer_unread": newer_unread, "excerpts": excerpts_named,
         "findings": { "to_see": unreachable },
     });
     // A row names the rules it was read with, so a code change that is not theirs owes nothing.
@@ -738,6 +767,21 @@ mod tests {
             assert_eq!(page["source"]["notice_sequence"], 8);
             assert_eq!(page["page_number"], 2);
             assert!(page.get(EXCERPT).is_none());
+        }
+        // A notice that could not be read is named beside it, unless its own date says it is no newer.
+        for (date, named) in [("2099-01-02", true), ("2098-12-31", false)] {
+            let mut line = line.clone();
+            line[INDUSTRY_PAGE][NEWER_UNREAD] = json!(9);
+            let dated = |date: &str| json!([{"notice_number": "n", "notice_date": date}]);
+            let notices = HashMap::from([
+                (8, rows(&dated("2099-01-01")).remove(0)),
+                (9, rows(&dated(date)).remove(0)),
+            ]);
+            let row = fact_row(&owed[0], &line, &notices, &[], "t")?;
+            let document: JsonValue =
+                serde_json::from_str(row["document_facts_json"].as_str().unwrap_or(""))?;
+            let unread = &document["kinds"][INDUSTRY_PAGE][NEWER_UNREAD];
+            assert_eq!(unread["notice_sequence"] == 9, named, "{date}");
         }
         line[INDUSTRY_PAGE]["sha256"] = json!("z");
         assert!(fact_row(&owed[0], &line, &notices, &[], "t").is_err());

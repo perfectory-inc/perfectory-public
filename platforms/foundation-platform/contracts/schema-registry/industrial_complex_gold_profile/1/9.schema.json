@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.industrial_complex_gold_profile major 1 revision 8",
+  "title": "foundation-platform.industrial_complex_gold_profile major 1 revision 9",
   "description": "One industrial complex's Gold profile (gold.complex_catalog's row, verbatim in attributes), written create-only at gold/industrial-complex/profiles/<artifact_id>.json and served immutable on the parcel edge. Decimals (official_area_sqm, calculated_area_sqm, development_progress_percent) are exact decimal text. A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
@@ -431,6 +431,38 @@
                 "notice": {
                   "type": "object",
                   "description": "The newest notice that states this kind, by its name; the file it was read from is not published.",
+                  "properties": {
+                    "notice_number": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notice_title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notice_date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "ISO date."
+                    },
+                    "url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The notice's page at its publisher, which holds the whole of it."
+                    }
+                  }
+                },
+                "newer_unread_notice": {
+                  "type": "object",
+                  "description": "The newest notice after `notice` that could not be read, a picture or a file that did not open: the industries may have changed there. Absent when every newer one was read.",
                   "properties": {
                     "notice_number": {
                       "type": [

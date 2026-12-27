@@ -114,10 +114,9 @@ const SAME_M2: f64 = 1.0;
 /// The notice's own page at its publisher (산업입지정보시스템), opened without signing in (2026-12-27).
 const NOTICE_PAGE: &str = "https://www.industryland.or.kr/il/danref/det/";
 
-/// What a reader is told of the notice a kind was read from: its name, number and date, and its page at
-/// its publisher. The attachment itself stays private, so nothing here says which file it is.
-fn notice(read: &JsonValue) -> JsonValue {
-    let source = &read["source"];
+/// What a reader is told of a notice: its name, number and date, and its page at its publisher. The
+/// attachment itself stays private, so nothing here says which file it is.
+fn notice(source: &JsonValue) -> JsonValue {
     json!({
         "notice_number": source["notice_number"],
         "notice_title": source["notice_title"],
@@ -141,7 +140,10 @@ pub(super) fn for_readers(facts: DocumentFacts, row: &JsonMap<String, JsonValue>
         kinds.insert(LAND_USE.to_owned(), against_register(read, row));
     }
     if let Some(read) = facts.kinds.get(READ_INDUSTRIES) {
-        let said = json!({ "notice": notice(read) });
+        let mut said = json!({ "notice": notice(&read["source"]) });
+        if let Some(unread) = read.get("newer_unread") {
+            said["newer_unread_notice"] = notice(unread);
+        }
         kinds.insert(INDUSTRIES.to_owned(), with_excerpt(said, read));
     }
     DocumentFacts { kinds, ..facts }
@@ -173,7 +175,7 @@ fn against_register(read: &JsonValue, row: &JsonMap<String, JsonValue>) -> JsonV
             .as_str()
             .is_some_and(|date| date > as_of)
     };
-    let mut said = json!({ "notice": notice(read), "standing": "unread", "rows": [] });
+    let mut said = json!({ "notice": notice(&read["source"]), "standing": "unread", "rows": [] });
     match (read["total_m2"].as_f64(), &register) {
         (Some(total), Some((area, _))) if is(total, *area) => said["standing"] = "official".into(),
         (Some(_), Some((area, as_of))) if replaces(*area) && dated_after(as_of) => {
@@ -356,6 +358,15 @@ mod tests {
                     "url": "https://www.industryland.or.kr/il/danref/det/99001",
                 },
                 "excerpt": {"sha256": "b".repeat(64), "first_page": 4, "last_page": 5},
+            })
+        );
+        read["industry_page"]["newer_unread"] =
+            json!({"notice_sequence": 99002, "notice_number": "m"});
+        assert_eq!(
+            given(&read, "1100.00", "p-210001")?["industries"]["newer_unread_notice"],
+            json!({
+                "notice_number": "m", "notice_title": null, "notice_date": null,
+                "url": "https://www.industryland.or.kr/il/danref/det/99002",
             })
         );
         assert!(kinds.get("sale_price").is_none());
