@@ -8,8 +8,8 @@ each with the address its bytes are fetched from. An output line is one complex:
 table and where it stands, `unread` with what its documents were, or `unreachable` when one of them
 did not download, which says nothing of the complex. Its `industry_page` is found before the table is
 searched, so neither takes the other with it; once the table is settled, older documents are opened until one
-prints it. The table and the industries each name in `newer_unread` the newest notice after their own that they may have
-changed in, and why it is not the one read: it gave no words (`unread`: a picture, or a file that failed), or its table
+prints it. The table and the industries each list in `newer_unread` the notices numbered after their own that they may have
+changed in (whether one is dated later is for who knows its date), and why it is not the one read: it gave no words (`unread`: a picture, or a file that failed), or its table
 is of another area (`other_area`, of the table alone). The pages of the table and
 of the industries are cut out into DIR, each a small PDF its `excerpt` names (`excerpt.py`). A complex already in the
 output is not read again, so a stopped run goes on where it was.
@@ -181,11 +181,11 @@ def read_clocked(plan: dict, excerpts: Path) -> tuple[dict, Counter]:
 
 
 def newer_unread(than: int, worded: dict[int, bool], seen: list[dict]) -> dict:
-    """The newest notice after `than` that may say otherwise, when there is one."""
+    """The notices numbered after `than` that may say otherwise, when there are any."""
     because = {notice: "unread" for notice, words in worded.items() if not words}
     because |= {document["notice_sequence"]: "other_area" for document in seen if document["outcome"] == "other_area"}
-    newest = max((notice for notice in because if notice > than), default=None)
-    return {} if newest is None else {"newer_unread": {"notice_sequence": newest, "because": because[newest]}}
+    newer = [{"notice_sequence": notice, "because": because[notice]} for notice in sorted(because) if notice > than]
+    return {"newer_unread": newer} if newer else {}
 
 
 def read_complex(plan: dict, excerpts: Path) -> dict:
