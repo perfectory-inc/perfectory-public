@@ -15,6 +15,19 @@ describe("client address", () => {
     );
   });
 
+  it.each([
+    ["2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64"],
+    ["2001:DB8:1:2:bbbb:0:0:9", "2001:db8:1:2::/64"],
+    ["2001:db8:1:3::1", "2001:db8:1:3::/64"],
+    ["2001:db8::1", "2001:db8:0:0::/64"],
+    ["fe80::1%eth0", "fe80:0:0:0::/64"],
+    ["::ffff:192.0.2.7", "192.0.2.7"],
+    ["::ffff:203.0.113.200", "203.0.113.200"],
+    ["not an address", "not an address"],
+  ])("counts a home's IPv6 addresses as one, and an IPv4 address by itself: %s", (sent, as) => {
+    expect(clientAddress(headers({ "x-forwarded-for": `6.6.6.6, ${sent}` }))).toBe(as);
+  });
+
   it("falls back to unknown without any forwarding header", () => {
     expect(clientAddress(headers({}))).toBe("unknown");
   });

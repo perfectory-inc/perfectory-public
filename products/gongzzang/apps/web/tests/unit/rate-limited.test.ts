@@ -69,12 +69,16 @@ describe("too many requests from one address", () => {
     });
   });
 
-  it("does not count the page itself", async () => {
-    const res = await ask("/busy?to=%2Flogin", "GET", TAB);
+  // robots.txt is what the container's health check reads: a database that stops must not stop the web.
+  it.each(["/busy?to=%2Flogin", "/robots.txt", "/fonts/pretendardvariable-dynamic-subset.css"])(
+    "does not count %s",
+    async (path) => {
+      const res = await ask(path, "GET", TAB);
 
-    expect(res.status).toBe(200);
-    expect(query).not.toHaveBeenCalled();
-  });
+      expect(res.status).toBe(200);
+      expect(query).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("how many a minute", () => {
@@ -88,6 +92,15 @@ describe("how many a minute", () => {
     ["/listings", 1200, "/listings"],
     ["/listings/new", 1200, "/listings"],
     ["/complexes", 1200, "/complexes"],
+    ["/", 1200, "page"],
+    ["/login", 1200, "page"],
+    ["/login/join", 1200, "page"],
+    ["/login/password", 1200, "page"],
+    ["/sign-up", 1200, "page"],
+    ["/invite/K7QM2XRD", 1200, "page"],
+    ["/me/listings", 1200, "page"],
+    ["/none-of-ours", 1200, "page"],
+    ["/busy/none-of-ours", 1200, "page"],
   ])("%s: %i from one address, counted as %s", async (path, limit, as) => {
     const counted = async (weighted: number) => {
       query.mockResolvedValueOnce({ rows: [{ weighted }] });

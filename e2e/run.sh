@@ -212,6 +212,14 @@ $WEB_HOST /login
 $CONSOLE_HOST /
 EOF
 
+echo "== nothing of the site is for a search engine until launch"
+# The site's host is gongzzang.com from then on, and this goes. A redirect, a missing page and a file say it as well.
+script="$(at "$WEB_HOST" /login | grep -o '/_next/static/[^"]*\.js' | sed -n 1p)"
+for path in / /login /login/none /me /none /robots.txt /opengraph-image.png /api/platform/none "$script" /_next/static/none.js; do
+  at "$WEB_HOST" "$path" --no-fail --output /dev/null --dump-header - | grep -i '^x-robots-tag: noindex' >/dev/null ||
+    { echo "$path may be indexed" >&2; exit 1; }
+done
+
 echo "== an old member"
 # The old service's tables, every column its contract names, and the old login server's as the import reads them: two
 # members, one of whom never confirmed their e-mail, their password kept as Keycloak keeps one.
