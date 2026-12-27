@@ -1,7 +1,6 @@
 # Gongzzang's edge (owner 2026-12-19, decision 8; contract gongzzang_app): its tunnel, the tunnel's route to the web on the
-# task's loopback, and the token in the task's secret. The task (infra/aws gongzzang.tf) runs the connector. Until launch
-# the site is the owner's to check (coordinator 2026-12-20): an Access application lets in only the staff the console's
-# policy lets in, and it goes at launch (docs/scale-ledger.md S85).
+# task's loopback, and the token in the task's secret. The task (infra/aws gongzzang.tf) runs the connector. Anyone
+# opens the site (owner 2026-12-27; docs/scale-ledger.md S85): the web counts each address's requests itself (proxy.ts).
 #
 # The hostname's record is made only once the service is to run (gongzzang_app.service.scaling.min_tasks above 0), so until
 # launch the zone keeps whatever answers there now and this stack does not touch it.
@@ -31,9 +30,6 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "gongzzang" {
       {
         hostname = local.gongzzang_hostname
         service  = "http://127.0.0.1:${local.gongzzang.service.web_port}"
-        origin_request = {
-          access = { required = true, team_name = local.access_team, aud_tag = [cloudflare_zero_trust_access_application.gongzzang.aud] }
-        }
       },
       { service = "http_status:404" },
     ]
@@ -47,26 +43,9 @@ data "cloudflare_zone" "gongzzang" {
   }
 }
 
-resource "cloudflare_zero_trust_access_application" "gongzzang" {
-  account_id                = var.account_id
-  name                      = "gongzzang-preview"
-  type                      = "self_hosted"
-  domain                    = local.gongzzang_hostname
-  destinations              = [{ type = "public", uri = local.gongzzang_hostname }]
-  session_duration          = "24h"
-  allowed_idps              = [cloudflare_zero_trust_access_identity_provider.console_zitadel.id]
-  auto_redirect_to_identity = true
-  app_launcher_visible      = false
-  policies = [
-    { id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 },
-    { id = cloudflare_zero_trust_access_policy.gongzzang_load.id, precedence = 2 },
-  ]
-}
-
-# Our load test's way past that application (contract gongzzang_app.load_access_secret, coordinator 2026-12-21): its own
-# Access service token, a non-identity policy of it, and the token's pair in a secret only the load role reads
-# (infra/aws check.tf). This stack owns the secret and its value, write-only, as the listing API's token. It goes with
-# the application at launch.
+# The load test's Access service token, a policy of it and its pair in a secret only the load role reads (infra/aws
+# check.tf). No application holds the policy since the site opened, and the load test still sends the pair, which nothing
+# checks; they go in the next landing, once this one has run: until then this commit alone is what closes the site again.
 # The state keeps its client_secret: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_zero_trust_access_service_token" "gongzzang_load" {
   account_id = var.account_id
@@ -97,18 +76,17 @@ resource "aws_secretsmanager_secret_version" "gongzzang_load_access" {
   secret_string_wo_version = 1
 }
 
-# Only once Access guards the hostname does the name resolve to the tunnel. The exact name wins over the zone's
-# wildcard, which serves another site (the edge apply token reaches this zone: infra/cloudflare-tokens).
+# The exact name wins over the zone's wildcard, which serves another site (the edge apply token reaches this zone:
+# infra/cloudflare-tokens).
 resource "cloudflare_dns_record" "gongzzang" {
-  count      = local.gongzzang_running ? 1 : 0
-  zone_id    = data.cloudflare_zone.gongzzang[0].zone_id
-  name       = local.gongzzang_hostname
-  type       = "CNAME"
-  content    = "${cloudflare_zero_trust_tunnel_cloudflared.gongzzang.id}.cfargotunnel.com"
-  proxied    = true
-  ttl        = 1
-  comment    = "Gongzzang web tunnel (owner decision 8, 2026-12-19)"
-  depends_on = [cloudflare_zero_trust_access_application.gongzzang]
+  count   = local.gongzzang_running ? 1 : 0
+  zone_id = data.cloudflare_zone.gongzzang[0].zone_id
+  name    = local.gongzzang_hostname
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.gongzzang.id}.cfargotunnel.com"
+  proxied = true
+  ttl     = 1
+  comment = "Gongzzang web tunnel (owner decision 8, 2026-12-19)"
 }
 
 # The state keeps its token: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
