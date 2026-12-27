@@ -76,7 +76,8 @@ def pdf_page_words(path: Path) -> list[str]:
     with pypdfium2.PdfDocument(path) as pdf:
         for number in range(len(pdf)):
             with contextlib.closing(pdf[number]) as page, contextlib.closing(page.get_textpage()) as text:
-                words.append(text.get_text_range().replace("\r\n", "\n"))
+                # A space some fonts do not name comes out as U+FFFE, and parts a label from the name after it.
+                words.append(text.get_text_range().replace("\r\n", "\n").replace("\ufffe", " "))
     return words
 
 

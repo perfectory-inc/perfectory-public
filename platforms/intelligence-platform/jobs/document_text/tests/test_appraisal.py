@@ -41,7 +41,7 @@ class PagesTest(unittest.TestCase):
         )
 
     def test_the_appraisers_own_pages_are_shown_and_the_table_is_not(self):
-        self.assertEqual(self.shown(COVER, TABLE, OPINION, MAP, PHOTO), [1, 3, 4, 5])
+        self.assertEqual(self.shown(COVER, TABLE, OPINION, MAP, PHOTO), [1, 3, 4])
 
     def test_a_page_that_says_the_owners_name_is_left_out(self):
         self.assertEqual(self.shown(OPINION + "\n홍 길 동 의 토지", OPINION), [2])
@@ -61,11 +61,39 @@ class PagesTest(unittest.TestCase):
             self.shown("", "- 12 -", "공장 내부 모습입니다. 다른 설명은 없습니다."), []
         )
 
-    def test_no_photograph_is_shown_of_land_with_graves(self):
-        self.assertEqual(self.shown("사 진 용 지", MAP, picture=0.7), [1, 2])
-        self.assertEqual(
-            self.shown("사 진 용 지", MAP, "지상에 분묘 2기 소재", picture=0.7), [2]
-        )
+    def test_no_photograph_is_shown_and_a_map_is(self):
+        self.assertEqual(self.shown(PHOTO, MAP, OPINION, picture=0.7), [2])
+        self.assertEqual(self.shown(PHOTO, OPINION, picture=0.02), [2])
+
+    def test_a_word_shaped_like_a_name_costs_its_page_whatever_it_is_said_of(self):
+        for said in (
+            "본건은 홍길순 외 3인 공유지분임",
+            "이해관계인 홍 길 순 의 부재",
+            "평가서번호 : 홍길순 담보물",
+            "가상지사 홍길순",
+            "담당 홍길동",
+        ):
+            self.assertEqual(self.shown(OPINION + "\n" + said, names=set()), [], said)
+        for said in (
+            "이해관계인의 부재 및 폐문",
+            "사 정 가 격과 표 준 지",
+            "가상시 신정동 99 및 신정리 산 9",
+            "가상구 신정동",
+        ):
+            self.assertEqual(self.shown(OPINION + "\n" + said, names=set()), [1], said)
+
+    def test_who_lives_there_or_rents_it_is_not_shown(self):
+        for said in (
+            "조카가 살고 있음",
+            "타인이 거주하고 있음",
+            "그에 따라 임차료가 지급 중임",
+            "각 호는 임대 중인 것으로 조사됨",
+            "무상으로 본건을 사용 중임",
+            "일부는 타인 점유 중으로 추정됨",
+            "권 리 내 역 근저당권",
+        ):
+            self.assertEqual(self.shown(OPINION + "\n" + said), [], said)
+        self.assertEqual(self.shown(OPINION + "\n임대관계 미상임"), [1])
 
     def test_the_sheet_that_names_who_signed_is_not_shown(self):
         self.assertEqual(
