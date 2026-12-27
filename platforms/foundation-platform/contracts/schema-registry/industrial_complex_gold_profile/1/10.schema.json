@@ -649,7 +649,7 @@
             },
             "industries": {
               "type": "object",
-              "description": "Where the 유치업종 of the complex are printed. No industry is read from it.",
+              "description": "The newest notice that prints the 유치업종 of the complex, and its pages that do: the lists as they were, as they become and by lot are not told apart. No industry is read from it.",
               "properties": {
                 "notice": {
                   "type": "object",
@@ -729,24 +729,23 @@
                 },
                 "excerpt": {
                   "type": "object",
-                  "description": "The pages of the notice it stands on, as a PDF of their own in the media store (display/sha256/<sha256>.pdf). Absent when a page is not shown, or could not be cut out as it was.",
+                  "description": "Every page of the notice that lists them, in its order, as a PDF of their own in the media store (display/sha256/<sha256>.pdf). Absent when they stand where they are not known to be this complex's, or no page is shown or could be cut out as it was: then the notice itself is where to look.",
                   "properties": {
                     "sha256": {
                       "type": "string",
                       "pattern": "^[0-9a-f]{64}$"
                     },
-                    "first_page": {
-                      "type": "integer",
-                      "description": "1-based page of the notice (of its printed PDF for HWP/HWPX)."
-                    },
-                    "last_page": {
-                      "type": "integer"
+                    "pages": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "integer"
+                      },
+                      "description": "The 1-based pages of the notice (of its printed PDF for HWP/HWPX) the PDF holds, one after another; they need not be neighbours. Absent in a profile written before it was said."
                     }
                   },
                   "required": [
-                    "sha256",
-                    "first_page",
-                    "last_page"
+                    "sha256"
                   ]
                 }
               },

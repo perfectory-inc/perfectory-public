@@ -39,7 +39,7 @@ use crate::silver_load_lane::{contract, head};
 /// The versions of the reader's rules (`document_text/area_table.py` with `area_run.py`,
 /// `industry_page.py`, and `excerpt.py`): raised with them, it reads every complex again. Those of [`KINDS`] come first,
 /// and are stated once the intelligence contract's hand check names them (`stated_kinds`).
-pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v3+excerpt.v1";
+pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v4+excerpt.v2";
 /// The values read of a complex, by their name in the contract and in the document.
 const KINDS: [&str; 1] = ["land_use_area"];
 /// The 구역 of its 관리기본계획, read by the rules of [`KINDS`] and admitted with them. It counts something
@@ -47,7 +47,7 @@ const KINDS: [&str; 1] = ["land_use_area"];
 const ZONES: &str = "management_zone_area";
 /// Where a reader's line keeps the table of [`ZONES`].
 const ZONES_READ: &str = "zones";
-/// Where a complex's 유치업종 are printed: a place to open, which states nothing a hand check admits.
+/// The pages of the newest notice that print a complex's 유치업종: a place to open, which states nothing a hand check admits.
 const INDUSTRY_PAGE: &str = "industry_page";
 /// The newest notice after the one a kind was read from that may say otherwise, and why it is not that one:
 /// it could not be read (`unread`), or its table is of another area (`other_area`).
@@ -77,11 +77,14 @@ struct Attachment {
     media_format: String,
     file_title: Option<String>,
     size_bytes: i64,
+    /// The other complexes whose notices hold the same file, as the reader tells their parts of it from this one's.
+    others: Vec<JsonValue>,
 }
 
-/// A complex owed a read: the area it is held to, and its attachments, newest notice first.
+/// A complex owed a read: its name and the area it is held to, and its attachments, newest notice first.
 struct Owed {
     code: String,
+    name: String,
     official_area_m2: f64,
     attachments: Vec<Attachment>,
 }
@@ -113,6 +116,27 @@ fn read_with(newest_notice: i64, official_area_m2: f64, gate: &[JsonValue]) -> J
     })
 }
 
+/// Each complex but `code` of `holders`: its name, its area, and whether it is `kin` (the whole, or a part of the same).
+fn others(code: &str, holders: &BTreeSet<&str>, catalog: &HashMap<&str, &Row>) -> Vec<JsonValue> {
+    let family = |code: &str| {
+        let row = catalog.get(code)?;
+        text(row, "parent_official_complex_code").or(text(row, "official_complex_code"))
+    };
+    holders
+        .iter()
+        .filter(|holder| **holder != code)
+        .filter_map(|holder| {
+            let row = catalog.get(holder)?;
+            let area = text(row, "official_area_sqm").and_then(|area| area.parse::<f64>().ok());
+            Some(json!({
+                "name": text(row, "name"),
+                "official_area_m2": area.unwrap_or_default(),
+                "kin": family(holder) == family(code),
+            }))
+        })
+        .collect()
+}
+
 /// The complexes whose row was not read with what is there now.
 fn owed(
     catalog: &[Row],
@@ -122,6 +146,11 @@ fn owed(
     gate: &[JsonValue],
 ) -> Vec<Owed> {
     let mut files: HashMap<&str, Vec<Attachment>> = HashMap::new();
+    let mut holders: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+    let by_code: HashMap<&str, &Row> = catalog
+        .iter()
+        .filter_map(|row| Some((text(row, "official_complex_code")?, row)))
+        .collect();
     for row in attachments {
         let (Some(code), Some(sha256), Some(format), Some(notice_sequence)) = (
             text(row, "official_complex_code"),
@@ -134,12 +163,14 @@ fn owed(
         if !formats.iter().any(|read| read == format) {
             continue;
         }
+        holders.entry(sha256).or_default().insert(code);
         files.entry(code).or_default().push(Attachment {
             notice_sequence,
             sha256: sha256.to_owned(),
             media_format: format.to_owned(),
             file_title: text(row, "file_title").map(ToOwned::to_owned),
             size_bytes: whole(row, "size_bytes").unwrap_or(i64::MAX),
+            others: Vec::new(),
         });
     }
     let held: HashMap<&str, JsonValue> = held
@@ -174,8 +205,15 @@ fn owed(
             let last = held.get(code).unwrap_or(&JsonValue::Null);
             let owes = code_change::moved(last["extractor_version"].as_str(), CODE_VERSION)
                 || *last != now;
-            (official_area_m2 > 0.0 && owes).then(|| Owed {
+            if official_area_m2 <= 0.0 || !owes {
+                return None;
+            }
+            for file in &mut attachments {
+                file.others = others(code, &holders[file.sha256.as_str()], &by_code);
+            }
+            Some(Owed {
                 code: code.to_owned(),
+                name: text(row, "name").unwrap_or_default().to_owned(),
                 official_area_m2,
                 attachments,
             })
@@ -265,21 +303,22 @@ fn own<'a>(owed: &'a Owed, part: &JsonValue) -> anyhow::Result<&'a Attachment> {
         .with_context(|| format!("{}: a document read is not its own", owed.code))
 }
 
-/// Where the industries of a complex are printed, as its row keeps the reader's `page`.
+/// The notice that prints the industries of a complex and its pages that do, as its row keeps the reader's `page`: a notice
+/// with no pages names them where they are not known to be this complex's, or not to be shown.
 fn industries(
     owed: &Owed,
     page: &JsonValue,
     notices: &HashMap<i64, Row>,
 ) -> anyhow::Result<JsonValue> {
-    let file = own(owed, page)?;
-    ensure!(
-        page["page_number"].is_u64(),
-        "{}: the industries' page has no number",
-        owed.code
-    );
-    let mut industries =
-        json!({ "source": source(file, notices), "page_number": page["page_number"] });
+    let mut industries = json!({ "source": source(own(owed, page)?, notices) });
     if !page[EXCERPT].is_null() {
+        ensure!(
+            page[EXCERPT]["pages"]
+                .as_array()
+                .is_some_and(|pages| !pages.is_empty()),
+            "{}: the industries' excerpt names no page",
+            owed.code
+        );
         industries[EXCERPT] = page[EXCERPT].clone();
     }
     Ok(with_newer_unread(industries, page, notices))
@@ -482,12 +521,13 @@ async fn write_plan(prefix: &str, batch: &[Owed], path: &Path) -> anyhow::Result
                 .context("a notice's address could not be signed")?;
             attachments.push(json!({
                 "sha256": file.sha256, "media_format": file.media_format,
-                "notice_sequence": file.notice_sequence, "url": address,
+                "notice_sequence": file.notice_sequence, "url": address, "others": file.others,
             }));
         }
         lines.push_str(
             &json!({
                 "official_complex_code": complex.code,
+                "name": complex.name,
                 "official_area_m2": complex.official_area_m2,
                 "attachments": attachments,
             })
@@ -700,8 +740,9 @@ mod tests {
 
     fn planned(attachments: &JsonValue, held: &JsonValue) -> Vec<Owed> {
         let catalog = json!([
-            {"official_complex_code": "999990", "official_area_sqm": "1000.00"},
-            {"official_complex_code": "999991", "official_area_sqm": "1000.00"},
+            {"official_complex_code": "999990", "name": "one", "official_area_sqm": "1000.00"},
+            {"official_complex_code": "999991", "name": "two", "official_area_sqm": "1000.00"},
+            {"official_complex_code": "999992", "name": "part", "official_area_sqm": "300.00", "parent_official_complex_code": "999990"},
         ]);
         owed(
             &rows(&catalog),
@@ -785,6 +826,33 @@ mod tests {
     }
 
     #[test]
+    fn a_file_names_the_other_complexes_that_hold_it() {
+        let held_by = |code: &str| {
+            let mut file = file(8, "a", 1);
+            file["official_complex_code"] = json!(code);
+            file
+        };
+        let files = json!([
+            held_by("999990"),
+            held_by("999991"),
+            held_by("999992"),
+            file(7, "b", 1)
+        ]);
+        let owed = planned(&files, &json!([]));
+        let other = |name: &str, area: f64, kin: bool| json!({"name": name, "official_area_m2": area, "kin": kin});
+        assert_eq!(owed[0].name, "one");
+        assert_eq!(
+            owed[0].attachments[0].others,
+            [other("two", 1000.0, false), other("part", 300.0, true)]
+        );
+        assert!(owed[0].attachments[1].others.is_empty());
+        assert_eq!(
+            owed[2].attachments[0].others,
+            [other("one", 1000.0, true), other("two", 1000.0, false)]
+        );
+    }
+
+    #[test]
     fn a_row_carries_the_table_its_notice_and_the_plan_it_changes() -> anyhow::Result<()> {
         let owed = planned(&json!([file(8, "c", 1), file(7, "a", 9)]), &json!([]));
         let notices = HashMap::from([(
@@ -843,7 +911,8 @@ mod tests {
         }
 
         // The page of the industries is its own document's, and no table's hand check holds it back.
-        line[INDUSTRY_PAGE] = json!({"sha256": "c", "media_format": "pdf", "notice_sequence": 8, "page_number": 2, "excerpt": null});
+        line[INDUSTRY_PAGE] =
+            json!({"sha256": "c", "media_format": "pdf", "notice_sequence": 8, "excerpt": null});
         for (admitted, fact_count) in [(gate(&[]), 0), (gate(&KINDS), 1)] {
             let row = fact_row(&owed[0], &line, &notices, &admitted, "t")?;
             assert_eq!(row["fact_count"], fact_count);
@@ -851,9 +920,19 @@ mod tests {
                 serde_json::from_str(row["document_facts_json"].as_str().unwrap_or(""))?;
             let page = &document["kinds"][INDUSTRY_PAGE];
             assert_eq!(page["source"]["notice_sequence"], 8);
-            assert_eq!(page["page_number"], 2);
             assert!(page.get(EXCERPT).is_none());
         }
+        let mut cut = line.clone();
+        cut[INDUSTRY_PAGE][EXCERPT] = json!({"sha256": "e3", "pages": [2, 5]});
+        let row = fact_row(&owed[0], &cut, &notices, &[], "t")?;
+        let document: JsonValue =
+            serde_json::from_str(row["document_facts_json"].as_str().unwrap_or(""))?;
+        assert_eq!(
+            document["kinds"][INDUSTRY_PAGE][EXCERPT]["pages"],
+            json!([2, 5])
+        );
+        cut[INDUSTRY_PAGE][EXCERPT]["pages"] = json!([]);
+        assert!(fact_row(&owed[0], &cut, &notices, &[], "t").is_err());
         // The latest dated of the notices that could not be read is named beside it, unless none is newer.
         for (date, named) in [
             ("2099-01-02", true),

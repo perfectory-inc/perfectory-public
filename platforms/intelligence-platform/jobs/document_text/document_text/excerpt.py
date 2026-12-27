@@ -13,7 +13,6 @@ import tempfile
 from pathlib import Path
 
 from . import person
-from .industry_page import INDUSTRY
 
 CUT_SECONDS = 60
 # A cut page is held to its original by the mean grey of each square about a letter wide: of 2,297 cut pages 2,294 are
@@ -44,14 +43,6 @@ def lines(text: str) -> list[str]:
     return [line for line in (re.sub(r"\s|\0", "", line) for line in text.split("\n")) if line]
 
 
-def of_industries(texts: list[str], first: int) -> int:
-    """The last page of the list that starts on page `first`: it goes on while industries end a page and start the next."""
-    last = first
-    while last < len(texts) and any(map(INDUSTRY.search, lines(texts[last - 1])[-8:])) and any(map(INDUSTRY.search, lines(texts[last])[:8])):
-        last += 1
-    return last
-
-
 def of_table(texts: list[str], first: int, last_area_m2: float) -> int:
     """The last page of the table that starts on page `first`: the next one when its last row is printed there."""
     figures = [f"{last_area_m2:,.{digits}f}" for digits in (4, 3, 2, 1, 0)]
@@ -63,26 +54,28 @@ def of_table(texts: list[str], first: int, last_area_m2: float) -> int:
     return first + 1 if first < len(texts) and not prints(first) and prints(first + 1) else first
 
 
-def cut(pdf: Path, first: int, last: int, to: Path, *way: str) -> None:
+def cut(pdf: Path, pages: list[int], to: Path, *way: str) -> None:
     """Ghostscript draws the pages anew, so the file holds what they show and nothing else: PDFium's import takes with a page
     every picture its file's shared resources name (140 of 2,288 excerpts, 2026-12-27). The same pages are the same bytes."""
     undated = ("-dOmitInfoDate=true", "-dOmitID=true", "-dOmitXMP=true")
-    pages = (f"-dFirstPage={first}", f"-dLastPage={last}")
+    listed = f"-sPageList={','.join(map(str, pages))}"
     subprocess.run(
-        ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dPreserveAnnots=false", *way, *undated, *pages, "-o", str(to), str(pdf)],
+        ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dPreserveAnnots=false", *way, *undated, listed, "-o", str(to), str(pdf)],
         check=True,
         timeout=CUT_SECONDS,
         capture_output=True,
     )
 
 
-def shows_the_same(pdf: Path, first: int, pages: Path) -> bool:
+def shows_the_same(pdf: Path, pages: list[int], cut_out: Path) -> bool:
     import pypdfium2  # pdfplumber's own dependencies; unit tests never reach here
     from PIL import ImageChops
 
-    with pypdfium2.PdfDocument(pdf) as whole, pypdfium2.PdfDocument(pages) as part:
-        for at in range(len(part)):
-            before, after = (page.render(scale=1, grayscale=True).to_pil() for page in (whole[first - 1 + at], part[at]))
+    with pypdfium2.PdfDocument(pdf) as whole, pypdfium2.PdfDocument(cut_out) as part:
+        if len(part) != len(pages):
+            return False
+        for at, number in enumerate(pages):
+            before, after = (page.render(scale=1, grayscale=True).to_pil() for page in (whole[number - 1], part[at]))
             if before.size != after.size:
                 return False
             if ImageChops.difference(before.reduce(LETTER_POINTS), after.reduce(LETTER_POINTS)).getextrema()[1] > LOST_GREY:
@@ -90,19 +83,30 @@ def shows_the_same(pdf: Path, first: int, pages: Path) -> bool:
     return True
 
 
-def excerpt(pdf: Path, texts: list[str], first: int, last: int, folder: Path) -> dict | None:
-    """Pages `first` to `last` as a file in `folder` named by its hash, up to the first one withheld; none when they do not come out as they were."""
-    shown = next((page - 1 for page in range(first, last + 1) if withheld(texts[page - 1])), last)
-    if shown < first:
-        return None
+def cut_out(pdf: Path, pages: list[int], folder: Path) -> str | None:
+    """The pages as a file in `folder` named by its hash, which is given; none when they do not come out as they were."""
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
-        pages = Path(scratch) / "pages.pdf"
+        part = Path(scratch) / "pages.pdf"
         for way in WAYS:
-            cut(pdf, first, shown, pages, *way)
-            if shows_the_same(pdf, first, pages):
+            cut(pdf, pages, part, *way)
+            if shows_the_same(pdf, pages, part):
                 break
         else:
             return None
-        digest = hashlib.sha256(pages.read_bytes()).hexdigest()
-        pages.replace(folder / f"{digest}.pdf")
-    return {"sha256": digest, "first_page": first, "last_page": shown}
+        digest = hashlib.sha256(part.read_bytes()).hexdigest()
+        part.replace(folder / f"{digest}.pdf")
+    return digest
+
+
+def excerpt(pdf: Path, texts: list[str], first: int, last: int, folder: Path) -> dict | None:
+    """Pages `first` to `last`, up to the first one withheld."""
+    shown = next((page - 1 for page in range(first, last + 1) if withheld(texts[page - 1])), last)
+    digest = cut_out(pdf, list(range(first, shown + 1)), folder) if shown >= first else None
+    return {"sha256": digest, "first_page": first, "last_page": shown} if digest else None
+
+
+def excerpt_of(pdf: Path, texts: list[str], pages: list[int], folder: Path) -> dict | None:
+    """Those of `pages` that are not withheld."""
+    shown = [page for page in pages if not withheld(texts[page - 1])]
+    digest = cut_out(pdf, shown, folder) if shown else None
+    return {"sha256": digest, "pages": shown} if digest else None

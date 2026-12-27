@@ -21,14 +21,15 @@ ENLARGED = [["구분", "기정", "변경"], ["합계", "1,000", "1,100"], ["산�
 
 
 class AreaRunTest(unittest.TestCase):
-    def said(self, *grids, notices=(9, 8, 7, 6), texts=(), zones=()) -> dict:
+    def said(self, *grids, notices=(9, 8, 7, 6), texts=(), zones=(), others=()) -> dict:
         """What a complex of 1,000 m2 becomes when its notices, newest first, hold these grids
         and these page texts (an error for one that cannot be read); `zones` are the grids of the pages that speak of
-        the 관리기본계획."""
+        the 관리기본계획, and `others` hold the newest one's file too."""
         plan = {
             "official_complex_code": "999990",
+            "name": "합성산업단지",
             "official_area_m2": 1000.0,
-            "attachments": [{"sha256": str(n), "media_format": "pdf", "notice_sequence": notices[n], "url": "x"} for n in range(len(grids))],
+            "attachments": [{"sha256": str(n), "media_format": "pdf", "notice_sequence": notices[n], "url": "x", "others": [] if n else [*others]} for n in range(len(grids))],
         }
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "source"
@@ -51,7 +52,7 @@ class AreaRunTest(unittest.TestCase):
                 unittest.mock.patch.object(area_run, "pdf_page_words", side_effect=[text if isinstance(text, Exception) else [text] for text in words]),
                 unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=lambda *_, **__: source.open("rb")),
                 unittest.mock.patch.object(area_run, "signal"),
-                unittest.mock.patch.object(excerpt, "cut", lambda _pdf, first, last, to, *way: to.write_text(f"{first}-{last}{way}")),
+                unittest.mock.patch.object(excerpt, "cut", lambda _pdf, pages, to, *way: to.write_text(f"{pages}{way}")),
                 unittest.mock.patch.object(excerpt, "shows_the_same", lambda *_: True),
             ):
                 return json.loads(json.dumps(area_run.read_complex(plan, Path(folder))))
@@ -114,9 +115,9 @@ class AreaRunTest(unittest.TestCase):
         old = "주요 유치업종\n가구 제조업(C32)"
         line = self.said(None, None, TABLE, TABLE, texts=["고시문의 글자는 스무 자가 넘는다. 그림이 아니다.", INDUSTRIES, old])
         self.assertEqual((line["outcome"], line["sha256"]), ("read", "2"))
-        cut = {"sha256": hashlib.sha256(b"1-1()").hexdigest(), "first_page": 1, "last_page": 1}
-        self.assertEqual(line["industry_page"], {"sha256": "1", "media_format": "pdf", "notice_sequence": 8, "page_number": 1, "excerpt": cut})
-        self.assertEqual(line["excerpt"], cut)
+        cut = {"sha256": hashlib.sha256(b"[1]()").hexdigest()}
+        self.assertEqual(line["industry_page"], {"sha256": "1", "media_format": "pdf", "notice_sequence": 8, "excerpt": {**cut, "pages": [1]}})
+        self.assertEqual(line["excerpt"], {**cut, "first_page": 1, "last_page": 1})
 
     def test_older_documents_are_opened_for_the_industries_and_change_nothing_said_of_the_area(self) -> None:
         old = "주요 유치업종\n가구 제조업(C32)"
@@ -129,6 +130,20 @@ class AreaRunTest(unittest.TestCase):
                 self.assertEqual((page["sha256"], page["notice_sequence"]), (str(len(grids)), 3))
                 self.assertNotIn("newer_unread", page)
                 self.assertEqual(line, alone)
+
+    def test_a_word_of_the_industries_gives_way_to_an_older_list_and_is_told_beside_it(self) -> None:
+        word = "용지별 허용용도\n※ 유치업종 : 가구 제조업, 나머지는 허용하지 않는다."
+        line = self.said(None, None, texts=[word, INDUSTRIES])["industry_page"]
+        self.assertEqual((line["notice_sequence"], line["newer_unread"]), (8, [{"notice_sequence": 9, "because": "unread"}]))
+        alone = self.said(None, None, texts=[word, "고시문의 글자는 스무 자가 넘는다. 그림이 아니다."])["industry_page"]
+        self.assertEqual((alone["notice_sequence"], alone["excerpt"]), (9, None))
+
+    def test_a_list_not_known_to_be_the_complexs_own_is_named_without_a_page(self) -> None:
+        others = [{"name": "견본산업단지", "official_area_m2": 2000.0, "kin": False}]
+        alone = self.said(None, texts=[INDUSTRIES], others=others)["industry_page"]
+        self.assertEqual((alone["notice_sequence"], alone["excerpt"]), (9, None))
+        older = self.said(None, None, texts=[INDUSTRIES, INDUSTRIES], others=others)["industry_page"]
+        self.assertEqual((older["notice_sequence"], older["newer_unread"]), (8, [{"notice_sequence": 9, "because": "unread"}]))
 
     def test_a_newer_notice_without_words_is_named_beside_the_industries(self) -> None:
         words = "고시문의 글자는 스무 자가 넘는다. 그림으로 된 쪽이 아니다."
@@ -156,7 +171,7 @@ class AreaRunTest(unittest.TestCase):
     def test_a_table_that_fails_leaves_the_industries_page(self) -> None:
         for lost in (ValueError(), area_run.TooSlow()):
             line = self.said(lost, texts=[INDUSTRIES])
-            self.assertEqual((line["outcome"], line["industry_page"]["page_number"]), ("unread", 1))
+            self.assertEqual((line["outcome"], line["industry_page"]["excerpt"]["pages"]), ("unread", [1]))
 
     def test_the_seconds_a_download_took_are_told_apart_and_stay_out_of_the_line(self) -> None:
         plan = {"official_complex_code": "999990", "official_area_m2": 1.0,

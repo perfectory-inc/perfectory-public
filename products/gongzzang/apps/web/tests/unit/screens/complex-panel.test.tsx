@@ -125,7 +125,7 @@ describe("what a complex's notices state", () => {
         ],
         excerpt: excerpt(4, 5),
       },
-      industries: { notice, excerpt: excerpt(7, 7) },
+      industries: { notice, excerpt: { sha256: SHA, pages: [4, 5, 7] } },
     },
   });
   const PAGES = `https://catalog.example.test/media/display/sha256/${SHA}.pdf`;
@@ -143,7 +143,7 @@ describe("what a complex's notices state", () => {
     ).toHaveAttribute("href", PAGES);
     const industries = within(part("업종"));
     expect(
-      industries.getByRole("link", { name: /^고시 원문 가운데 업종이 적힌 쪽 · 7쪽/ }),
+      industries.getByRole("link", { name: /^고시 원문 가운데 업종이 적힌 쪽 · 4–5쪽, 7쪽/ }),
     ).toHaveAttribute("href", PAGES);
     expect(industries.getByText("합성 산업단지계획 변경 고시")).toBeVisible();
     expect(industries.getByText("합성시 고시 제2099-1호 · 2099.01.01")).toBeVisible();

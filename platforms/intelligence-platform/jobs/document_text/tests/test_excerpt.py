@@ -24,11 +24,6 @@ class ExcerptTest(unittest.TestCase):
         ):
             self.assertFalse(excerpt.withheld(text), text)
 
-    def test_a_list_is_followed_to_the_page_it_ends_on(self) -> None:
-        listed = ["유치업종\n식료품 제조업", "음료 제조업\n가구 제조업", "4. 사업시행자\n합성시장", "제조업"]
-        self.assertEqual(excerpt.of_industries(listed, 1), 2)
-        self.assertEqual(excerpt.of_industries(listed, 4), 4)
-
     def test_a_table_takes_the_next_page_only_when_its_last_row_is_there(self) -> None:
         self.assertEqual(excerpt.of_table(["합계 1,000", "공공시설용지 400.0"], 1, 400.0), 2)
         self.assertEqual(excerpt.of_table(["합계 1,000\n공공시설용지 400", "400"], 1, 400.0), 1)
@@ -38,7 +33,7 @@ class ExcerptTest(unittest.TestCase):
         same = unittest.mock.Mock(return_value=True)
         with (
             tempfile.TemporaryDirectory() as folder,
-            unittest.mock.patch.object(excerpt, "cut", lambda _pdf, first, last, to, *way: to.write_text(f"{first}-{last}{way}")),
+            unittest.mock.patch.object(excerpt, "cut", lambda _pdf, pages, to, *way: to.write_text(f"{pages}{way}")),
             unittest.mock.patch.object(excerpt, "shows_the_same", same),
         ):
             kept = excerpt.excerpt(Path("x"), ["제조업", "제조업", LEDGER], 1, 3, Path(folder))
@@ -47,10 +42,16 @@ class ExcerptTest(unittest.TestCase):
             self.assertIsNone(excerpt.excerpt(Path("x"), [LEDGER], 1, 1, Path(folder)))
             same.side_effect = [False, True]
             outlined = excerpt.excerpt(Path("x"), ["제조업"], 1, 1, Path(folder))
-            self.assertEqual((Path(folder) / f"{outlined['sha256']}.pdf").read_text(), "1-1('-dNoOutputFonts',)")
+            self.assertEqual((Path(folder) / f"{outlined['sha256']}.pdf").read_text(), "[1]('-dNoOutputFonts',)")
             same.side_effect = [False, False]
             self.assertIsNone(excerpt.excerpt(Path("x"), ["제조업"], 1, 1, Path(folder)))
             self.assertEqual(len(list(Path(folder).iterdir())), 2)
+            # Pages that stand apart are shown without the ones withheld among them.
+            same.side_effect = None
+            apart = excerpt.excerpt_of(Path("x"), ["제조업", LEDGER, "제조업"], [1, 2, 3], Path(folder))
+            self.assertEqual((apart["pages"], (Path(folder) / f"{apart['sha256']}.pdf").read_text()), ([1, 3], "[1, 3]()"))
+            self.assertIsNone(excerpt.excerpt_of(Path("x"), [LEDGER], [1], Path(folder)))
+            self.assertIsNone(excerpt.excerpt_of(Path("x"), ["제조업"], [], Path(folder)))
 
 
 if __name__ == "__main__":
