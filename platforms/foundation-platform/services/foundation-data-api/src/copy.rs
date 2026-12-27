@@ -557,6 +557,7 @@ mod tests {
     fn record_of(dir: &Path, parts: &[(&str, i64)]) -> anyhow::Result<ServingParts<()>> {
         let mut record = ServingParts {
             parts: BTreeMap::new(),
+            retired: Vec::new(),
         };
         for (part, value) in parts {
             let sha256 = format!("{part}-{value}");

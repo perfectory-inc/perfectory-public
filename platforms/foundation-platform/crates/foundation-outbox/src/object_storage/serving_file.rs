@@ -95,6 +95,10 @@ pub struct ServingFile<T> {
 pub struct ServingParts<T> {
     /// Each part's newest file.
     pub parts: BTreeMap<String, ServingFile<T>>,
+    /// The files of the parts the record before named and this one does not: a task may still take them by that one, so
+    /// the next record's writer deletes them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retired: Vec<String>,
 }
 
 impl<T> ServingParts<T> {
@@ -274,8 +278,8 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
     }
 
     /// Leaves the files of `moved` (a part's name, its file, what is said about it) and then the record of every part:
-    /// those and the ones `kept` holds as they were. Deletes the files two records back. A part in neither leaves the
-    /// record and its file stays.
+    /// those and the ones `kept` holds as they were. Deletes the files two records back, those of a part that was in
+    /// neither then too.
     ///
     /// # Errors
     /// A file cannot be read, or the store refuses.
@@ -286,7 +290,10 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
         held: Option<&ServingParts<T>>,
         record_at: &Path,
     ) -> Result<(), PublishError> {
-        let mut record = ServingParts { parts: kept };
+        let mut record = ServingParts {
+            parts: kept,
+            retired: Vec::new(),
+        };
         let mut stale = Vec::new();
         for (part, path, about) in moved {
             let before = held.and_then(|held| held.parts.get(&part));
@@ -294,6 +301,9 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
             let (file, gone) = self.put(&name, &path, about, before).await?;
             stale.extend(gone);
             record.parts.insert(part, file);
+        }
+        if let Some(held) = held {
+            stale.extend(record.retire_after(held));
         }
         self.leave_record(&record, record_at).await?;
         self.retire(stale).await
@@ -443,6 +453,33 @@ fn succession<T>(held: Option<&ServingFile<T>>, key: &str) -> (Option<String>, O
     }
 }
 
+impl<T> ServingFile<T> {
+    /// The object it is and the one it took the place of.
+    fn keys(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.key).chain(&self.previous)
+    }
+}
+
+impl<T> ServingParts<T> {
+    /// Takes the files of the parts only `held`, the record before, names as [`Self::retired`], and returns the ones it
+    /// had retired: no task takes them now. A file this record names again is in neither.
+    fn retire_after(&mut self, held: &Self) -> Vec<String> {
+        let named: HashSet<&String> = self.parts.values().flat_map(ServingFile::keys).collect();
+        let gone = held.parts.iter();
+        let retired: Vec<String> = gone
+            .filter(|(part, _)| !self.parts.contains_key(*part))
+            .flat_map(|(_, file)| file.keys())
+            .filter(|key| !named.contains(key))
+            .cloned()
+            .collect();
+        let kept = |key: &&String| named.contains(key) || retired.contains(key);
+        let stale = held.retired.iter().filter(|key| !kept(key)).cloned();
+        let stale = stale.collect();
+        self.retired = retired;
+        stale
+    }
+}
+
 /// The record of the names snapshot written last under `prefix`, else under any scope.
 fn names_record_key(objects: &[R2InventoryObject], prefix: &str) -> Option<String> {
     let own: Vec<_> = objects
@@ -479,6 +516,46 @@ mod tests {
         );
     }
 
+    /// The years of a part that left are in another one: its files go with the record after the one it left.
+    #[test]
+    fn the_files_of_a_part_that_left_are_deleted_a_record_later() {
+        let record = |parts: &[(&str, &str, Option<&str>)]| ServingParts {
+            parts: parts
+                .iter()
+                .map(|(part, key, previous)| {
+                    let file = ServingFile {
+                        key: (*key).to_owned(),
+                        sha256: String::new(),
+                        bytes: 1,
+                        previous: previous.map(str::to_owned),
+                        about: (),
+                    };
+                    ((*part).to_owned(), file)
+                })
+                .collect(),
+            retired: Vec::new(),
+        };
+        let by_year = record(&[("land-2097", "b", Some("a")), ("land-2098", "c", None)]);
+        let mut together = record(&[("land-2098", "c", None), ("land-to-2097", "d", None)]);
+        assert!(
+            together.retire_after(&by_year).is_empty(),
+            "a task may still take them"
+        );
+        assert_eq!(together.retired, ["b", "a"]);
+
+        let mut next = record(&[("land-2098", "e", Some("c")), ("land-to-2097", "d", None)]);
+        assert_eq!(next.retire_after(&together), ["b", "a"]);
+        assert!(next.retired.is_empty());
+
+        let mut back = record(&[("land-2097", "b", None), ("land-2098", "c", None)]);
+        assert_eq!(
+            back.retire_after(&together),
+            ["a"],
+            "a file named again stays"
+        );
+        assert_eq!(back.retired, ["d"]);
+    }
+
     #[test]
     fn a_directory_holds_the_parts_settled_and_no_other() -> Result<(), Box<dyn std::error::Error>>
     {
@@ -495,6 +572,7 @@ mod tests {
                 ("land-2098".to_owned(), part("a")),
                 ("land-2099".to_owned(), part("b")),
             ]),
+            retired: Vec::new(),
         };
         for sha256 in ["a", "b", "c"] {
             std::fs::write(part_path(dir.path(), &part(sha256)), sha256)?;
