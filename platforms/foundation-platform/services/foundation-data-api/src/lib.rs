@@ -229,7 +229,7 @@ pub struct AppState {
     index: Arc<str>,
     kinds: Arc<[String]>,
     copy: copy::Copy,
-    /// The deals of each kind and year; none until their lane's first run.
+    /// The deals of each kind; none until their lane's first run.
     deal_years: copy::Copy,
     /// The facilities' copy; none until their lane's first run.
     nearby: copy::Copy,

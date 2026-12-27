@@ -1,14 +1,15 @@
-//! The deals' files (`sync-deals`): the standing land, commercial and factory deals, a `DuckDB` file for each kind and
-//! contract year in the work store, which the data API answers `GET /v1/deals` from.
+//! The deals' files (`sync-deals`): the standing land, commercial and factory deals, `DuckDB` files in the work store
+//! which the data API answers `GET /v1/deals` from. Each kind has three: its newest contract year, the one before, and
+//! all the years before those, for a request reads every file of its kind.
 //!
-//! A report or a cancellation is of one contract year, so a run writes the years whose rows moved since the last one
-//! and keeps the others' files as they are; the record puts them in service together, and a running data API task takes
-//! them by itself. A deal lies under the 법정동 code its report was given: the data API reads it under the one in force,
+//! A day's reports are of the two newest years, so a run writes the files whose rows moved since the last one and keeps
+//! the others' as they are; the record puts them in service together, and a running data API task takes them by itself.
+//! A file is named by the years it holds: the first deal of a new year leaves the last year's as it is. A deal lies under the 법정동 code its report was given: the data API reads it under the one in force,
 //! so a code's change writes nothing here. No deal is left out for its parcel: whether one was found is not looked at.
 //!
 //! Two more kinds of part say where: [`placed`] holds the deals on parcels inside the industrial complexes, and is
-//! written again when one of the tables it is read from moved; [`mapped`] holds a year's deals whose lot number is
-//! whole at their parcel's point, and is written again when its year, the points or the codes moved.
+//! written again when one of the tables it is read from moved; [`mapped`] holds the deals whose lot number is whole at
+//! their parcel's point, of the same years as the files, and is written again when they, the points or the codes moved.
 
 mod mapped;
 mod placed;
@@ -37,18 +38,56 @@ use crate::{
     },
 };
 
-/// What a file is written from: of a year, how many rows its table holds and when the newest came (the table only grows,
-/// so a year nothing was added to says the same again); of the placed deals, each table's snapshot; of the mapped, both.
+/// What a file is written from: of its years, how many rows the table holds and when the newest came (the table only grows,
+/// so years nothing was added to say the same again); of the placed deals, each table's snapshot; of the mapped, both.
 type ReadFrom = BTreeMap<String, i64>;
 
 /// What a deal sold and its price of a square metre, as the data API tells them of the same deal.
 const DEAL_PRICE: &str = include_str!("../../../config/deal-price.sql");
 
+/// The groups of zoning a price is told by, as the data API names them.
+const DEAL_ZONES: &str = include_str!("../../../config/deal-zones.json");
+
+/// How many of a kind's newest contract years have a file each; those before them have one.
+const YEARS_APART: usize = 2;
+
 /// The deals a file can say: those with a 법정동, a date and a price.
 const IN_A_FILE: &str =
     "legal_dong_code IS NOT NULL AND deal_date IS NOT NULL AND deal_amount_10k_krw IS NOT NULL";
 
-/// What the record says about one kind's year.
+/// What a file says of each deal so that no request works it out, as SQL columns: the place of its zoning's group,
+/// what it sold and its price of a square metre. `land` says whether the deal is of land alone, as SQL.
+fn told_of(land: &str) -> anyhow::Result<String> {
+    #[derive(Deserialize)]
+    struct Zone {
+        words: Vec<String>,
+    }
+    #[derive(Deserialize)]
+    struct Zones {
+        zones: Vec<Zone>,
+    }
+    let Zones { zones } = serde_json::from_str(DEAL_ZONES)?;
+    let groups = zones.iter().enumerate().map(|(place, zone)| {
+        let words = zone.words.iter();
+        let has: Vec<_> = words
+            .map(|word| format!("contains(land_use, '{word}')"))
+            .collect();
+        format!("WHEN {} THEN {place}", has.join(" OR "))
+    });
+    Ok(format!(
+        "CASE {} ELSE {} END AS zone, {}",
+        groups.collect::<Vec<_>>().join(" "),
+        zones.len(),
+        priced(land)
+    ))
+}
+
+/// The columns of [`DEAL_PRICE`], `land` as in [`told_of`].
+fn priced(land: &str) -> String {
+    DEAL_PRICE.replace("@land@", land)
+}
+
+/// What the record says about one file.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct YearAbout {
     /// The deals it holds.
@@ -61,28 +100,49 @@ pub struct YearAbout {
     from: ReadFrom,
 }
 
-/// One kind's contract year in the source.
+/// The contract years of one kind that are written in one file.
 #[derive(Clone)]
-struct KindYear {
+struct KindYears {
     kind: String,
     dataset_slug: String,
-    year: String,
+    first: String,
+    last: String,
+    /// Whether they are the ones before the newest.
+    past: bool,
     /// Whether the source gives the whole lot number of any of its deals.
     whole_lots: bool,
-    /// Its rows that are not of a cancellation: how many, and how many are of a share, do not say what was sold, or say it
+    /// The rows that are not of a cancellation: how many, and how many are of a share, do not say what was sold, or say it
     /// and give no area to price it over.
     sold: [usize; 4],
     from: ReadFrom,
 }
 
-impl KindYear {
-    /// The name of its part: the kind is also its table's.
+impl KindYears {
+    /// The name of their part: the kind is also its table's.
     fn part(&self) -> String {
-        format!("{}-{}", self.kind, self.year)
+        let to = if self.past { "to-" } else { "" };
+        format!("{}-{to}{}", self.kind, self.last)
+    }
+
+    /// These and the `later` ones, as one.
+    fn with(mut self, later: Self) -> Self {
+        self.last = later.last;
+        self.whole_lots |= later.whole_lots;
+        for (all, of_later) in self.sold.iter_mut().zip(later.sold) {
+            *all += of_later;
+        }
+        self.from = ReadFrom::from([
+            ("count".to_owned(), self.from["count"] + later.from["count"]),
+            (
+                "newest_us".to_owned(),
+                self.from["newest_us"].max(later.from["newest_us"]),
+            ),
+        ]);
+        self
     }
 }
 
-/// Writes the files of the years that moved.
+/// Writes the files whose years moved.
 ///
 /// # Errors
 /// A setting is missing, the lakehouse or the work store refuses, or the files would hold fewer deals of a kind than the
@@ -118,32 +178,32 @@ pub async fn run() -> anyhow::Result<()> {
             &contract.regions,
         );
         let mut to_map = Vec::new();
-        for year in years(connection, copy, &source)? {
-            let of_kind = sold.entry(year.kind.clone()).or_insert([0; 4]);
-            for (all, of_year) in of_kind.iter_mut().zip(year.sold) {
-                *all += of_year;
+        for years in years(connection, copy, &source)? {
+            let of_kind = sold.entry(years.kind.clone()).or_insert([0; 4]);
+            for (all, of_years) in of_kind.iter_mut().zip(years.sold) {
+                *all += of_years;
             }
-            if year.whole_lots {
-                let mut year = year.clone();
+            if years.whole_lots {
+                let mut years = years.clone();
                 for table in [&contract.parcels.markers, &contract.regions.codes] {
-                    year.from.insert(table.clone(), placed_from[table]);
+                    years.from.insert(table.clone(), placed_from[table]);
                 }
-                let part = mapped::part(&contract, &year);
+                let part = mapped::part(&contract, &years);
                 let held = last.as_ref().and_then(|last| last.parts.get(&part));
-                if let Some(held) = held.filter(|held| !whole && held.about.from == year.from) {
+                if let Some(held) = held.filter(|held| !whole && held.about.from == years.from) {
                     kept.insert(part, held.clone());
                 } else {
-                    to_map.push(year);
+                    to_map.push(years);
                 }
             }
-            let part = year.part();
+            let part = years.part();
             let held = last.as_ref().and_then(|last| last.parts.get(&part));
-            if let Some(held) = held.filter(|held| !whole && held.about.from == year.from) {
+            if let Some(held) = held.filter(|held| !whole && held.about.from == years.from) {
                 kept.insert(part, held.clone());
                 continue;
             }
             let path = work.join(format!("{part}.duckdb"));
-            let about = write_file(connection, copy, &source, &divided, year, &path)?;
+            let about = write_file(connection, copy, &source, &divided, years, &path)?;
             if about.deals > 0 {
                 moved.push((part, path, about));
             }
@@ -247,11 +307,16 @@ fn divided(codes: &str, regions: &RegionCopy) -> String {
     )
 }
 
-/// Every contract year of every kind in `source`, with what its rows are.
-fn years(connection: &Connection, copy: &DealYears, source: &str) -> anyhow::Result<Vec<KindYear>> {
+/// Every contract year of every kind in `source`, as they are written: the newest [`YEARS_APART`] of a kind each alone
+/// and those before them together.
+fn years(
+    connection: &Connection,
+    copy: &DealYears,
+    source: &str,
+) -> anyhow::Result<Vec<KindYears>> {
     let mut years = Vec::new();
     for (kind, dataset_slug) in &copy.kinds {
-        let priced = DEAL_PRICE.replace("@land@", &format!("'{kind}' = 'land'"));
+        let priced = priced(&format!("'{kind}' = 'land'"));
         let mut query = connection.prepare(&format!(
             "SELECT left(deal_ym, 4) AS y, count(*), epoch_us(max(ingested_at_utc)), count(pnu) > 0, \
                     count(*) FILTER (WHERE standing), count(*) FILTER (WHERE standing AND sold = 'share'), \
@@ -261,10 +326,12 @@ fn years(connection: &Connection, copy: &DealYears, source: &str) -> anyhow::Res
              WHERE dataset_slug = '{dataset_slug}' GROUP BY y ORDER BY y"
         ))?;
         let rows = query.query_map([], |row| {
-            Ok(KindYear {
+            Ok(KindYears {
                 kind: kind.clone(),
                 dataset_slug: dataset_slug.clone(),
-                year: row.get(0)?,
+                first: row.get(0)?,
+                last: row.get(0)?,
+                past: false,
                 whole_lots: row.get(3)?,
                 sold: [row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?],
                 from: ReadFrom::from([
@@ -273,22 +340,26 @@ fn years(connection: &Connection, copy: &DealYears, source: &str) -> anyhow::Res
                 ]),
             })
         })?;
-        for year in rows {
-            let year = year?;
+        let mut past = rows.collect::<Result<Vec<_>, _>>()?;
+        for KindYears { last: year, .. } in &past {
             ensure!(
-                year.year.len() == 4 && year.year.bytes().all(|byte| byte.is_ascii_digit()),
-                "{} has deals of {:?}, which is no year",
+                year.len() == 4 && year.bytes().all(|byte| byte.is_ascii_digit()),
+                "{} has deals of {year:?}, which is no year",
                 copy.source,
-                year.year
             );
-            years.push(year);
         }
+        let apart = past.split_off(past.len().saturating_sub(YEARS_APART));
+        if let Some(mut past) = past.into_iter().reduce(KindYears::with) {
+            past.past = true;
+            years.push(past);
+        }
+        years.extend(apart);
     }
     Ok(years)
 }
 
-/// The standing deals of `year` in `source`, as SQL.
-fn standing(copy: &DealYears, source: &str, year: &KindYear) -> anyhow::Result<String> {
+/// The standing deals of `years` in `source`, as SQL.
+fn standing(copy: &DealYears, source: &str, years: &KindYears) -> anyhow::Result<String> {
     let current = table_contract(&copy.source)?
         .current_rows_sql_template()
         .with_context(|| format!("{} keeps no versions per key", copy.source))?
@@ -302,9 +373,8 @@ fn standing(copy: &DealYears, source: &str, year: &KindYear) -> anyhow::Result<S
             CURRENT_ROWS_FILTER,
             // As the table's partitions are cut, so the other years' files are not read.
             &format!(
-                "dataset_slug = '{}' AND deal_ym >= '{year}' AND deal_ym < '{year}13'",
-                year.dataset_slug,
-                year = year.year
+                "dataset_slug = '{}' AND deal_ym >= '{}' AND deal_ym < '{}13'",
+                years.dataset_slug, years.first, years.last
             ),
         );
     Ok(format!(
@@ -312,14 +382,14 @@ fn standing(copy: &DealYears, source: &str, year: &KindYear) -> anyhow::Result<S
     ))
 }
 
-/// The file of `year` at `path`: its standing deals of `source` by their 법정동, the newest first in each, in a table of
-/// the kind's name. `divided` are the codes whose deals no 법정동 in force counts.
+/// The file of `years` at `path`: their standing deals of `source` by their 법정동, the newest first in each, in a table
+/// of the kind's name. `divided` are the codes whose deals no 법정동 in force counts.
 fn write_file(
     connection: &Connection,
     copy: &DealYears,
     source: &str,
     divided: &str,
-    year: KindYear,
+    years: KindYears,
     path: &Path,
 ) -> anyhow::Result<YearAbout> {
     let _ = std::fs::remove_file(path);
@@ -329,18 +399,19 @@ fn write_file(
          ATTACH '{path}' AS deal_part (ROW_GROUP_SIZE 16384); \
          CREATE TABLE deal_part.{kind} AS \
            SELECT legal_dong_code, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type, \
-                  building_use, land_use, jimok, build_year, floor, jibun_raw, share_dealing_type \
+                  building_use, land_use, jimok, build_year, floor, jibun_raw, share_dealing_type, {told} \
            FROM standing WHERE {IN_A_FILE} \
            ORDER BY legal_dong_code, deal_date DESC, row_key;",
-        standing = standing(copy, source, &year)?,
+        standing = standing(copy, source, &years)?,
         path = path.to_string_lossy().replace('\'', "''"),
-        kind = year.kind,
+        kind = years.kind,
+        told = told_of(&format!("'{}' = 'land'", years.kind))?,
     ))?;
     let (deals, no_dong, standing): (i64, i64, i64) = connection.query_row(
         &format!(
             "SELECT count(*), count(*) FILTER (WHERE legal_dong_code IN ({divided})), \
                     (SELECT count(*) FROM standing) FROM deal_part.{}",
-            year.kind
+            years.kind
         ),
         [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -350,7 +421,7 @@ fn write_file(
         deals: usize::try_from(deals)?,
         left_out: usize::try_from(standing - deals)?,
         no_dong_in_force: usize::try_from(no_dong)?,
-        from: year.from,
+        from: years.from,
     })
 }
 
@@ -364,7 +435,7 @@ pub mod tests {
     const CODES: &str =
         "(VALUES ('9999920101', 'current'), ('9999930101', 'split')) AS t(code, status)";
 
-    /// The files of every year of `source`, in `dir`, by their parts' names.
+    /// The files of `source`, in `dir`, by their parts' names.
     pub fn write_years(
         connection: &Connection,
         copy: &DealYears,
@@ -374,18 +445,18 @@ pub mod tests {
         let divided = divided(CODES, &index_contract()?.regions);
         years(connection, copy, source)?
             .into_iter()
-            .map(|year| {
-                let part = year.part();
+            .map(|years| {
+                let part = years.part();
                 let path = dir.join(&part);
                 Ok((
                     part,
-                    write_file(connection, copy, source, &divided, year, &path)?,
+                    write_file(connection, copy, source, &divided, years, &path)?,
                 ))
             })
             .collect()
     }
 
-    /// The parts of the mapped deals of every year of `deals`, in `dir`, each table read through the reference `source`
+    /// The parts of the mapped deals of `deals`, in `dir`, each table read through the reference `source`
     /// gives.
     pub fn write_mapped(
         connection: &Connection,
@@ -469,6 +540,87 @@ pub mod tests {
             "the placed, the masked and the one not found; no cancelled or removed one"
         );
         assert_eq!(prices(&dir.path().join("factory-2099"), "factory")?, [9]);
+        Ok(())
+    }
+
+    /// On the first of January the files' years move by themselves: every year is still in one file, the last year's file
+    /// is not written again, and a day's report of the new year leaves the past years' as it is.
+    #[test]
+    fn a_new_year_leaves_every_year_in_one_file() -> anyhow::Result<()> {
+        let copy = index_contract()?.deals_by_year;
+        let connection = Connection::open_in_memory()?;
+        create_contract_table(&connection, table_contract(&copy.source)?, "deals")?;
+        // A deal's price is its month: which file holds a year is read off the prices.
+        let reported = |months: &str| {
+            connection.execute_batch(&format!(
+                "INSERT INTO deals BY NAME SELECT '{}' AS dataset_slug, month::VARCHAR AS deal_ym, 'r' || month AS row_key, \
+                   '9999910101' AS legal_dong_code, strptime(month || '01', '%Y%m%d')::DATE AS deal_date, \
+                   month AS deal_amount_10k_krw, '1' AS source_snapshot_id, TIMESTAMP '2099-01-01' AS ingested_at_utc \
+                 FROM (VALUES {months}) AS t(month);",
+                copy.kinds["land"]
+            ))
+        };
+        let files = || -> anyhow::Result<BTreeMap<String, (ReadFrom, Vec<i64>)>> {
+            let dir = tempfile::tempdir()?;
+            write_years(&connection, &copy, "deals", dir.path())?
+                .into_iter()
+                .map(|(part, about)| {
+                    let held = prices(&dir.path().join(&part), "land")?;
+                    Ok((part, (about.from, held)))
+                })
+                .collect()
+        };
+        let held = |files: &BTreeMap<String, (ReadFrom, Vec<i64>)>| {
+            let of_file = |(part, (_, months)): (&String, &(ReadFrom, Vec<i64>))| {
+                (part.clone(), months.clone())
+            };
+            files.iter().map(of_file).collect::<Vec<_>>()
+        };
+        let named = |files: &[(&str, &[i64])]| {
+            let of_file = |(part, months): &(&str, &[i64])| ((*part).to_owned(), months.to_vec());
+            files.iter().map(of_file).collect::<Vec<_>>()
+        };
+
+        reported("(209512), (209601), (209612), (209701), (209712), (209801), (209812)")?;
+        let december = files()?;
+        assert_eq!(
+            held(&december),
+            named(&[
+                ("land-2097", &[209_712, 209_701]),
+                ("land-2098", &[209_812, 209_801]),
+                ("land-to-2096", &[209_612, 209_601, 209_512]),
+            ])
+        );
+        reported("(209901)")?;
+        let january = files()?;
+        assert_eq!(
+            held(&january),
+            named(&[
+                ("land-2098", &[209_812, 209_801]),
+                ("land-2099", &[209_901]),
+                (
+                    "land-to-2097",
+                    &[209_712, 209_701, 209_612, 209_601, 209_512]
+                ),
+            ])
+        );
+        let from =
+            |files: &BTreeMap<String, (ReadFrom, Vec<i64>)>, part: &str| files[part].0.clone();
+        assert_eq!(from(&january, "land-2098"), from(&december, "land-2098"));
+
+        reported("(209902)")?;
+        let next_day = files()?;
+        for (part, moved) in [
+            ("land-to-2097", false),
+            ("land-2098", false),
+            ("land-2099", true),
+        ] {
+            assert_eq!(
+                from(&next_day, part) != from(&january, part),
+                moved,
+                "{part}"
+            );
+        }
         Ok(())
     }
 
