@@ -16,7 +16,7 @@ export interface Tokens {
   /** What the access token says, its signature checked when it came. */
   readonly claims: JWTPayload;
   readonly refreshToken: string | null;
-  /** Kept only to hint the sign-out. */
+  /** Kept only to end the issuer's session. */
   readonly idToken: string | null;
 }
 

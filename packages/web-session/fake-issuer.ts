@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, jwtVerify, SignJWT } from "jose";
 
 export const CLIENT = "web-test-client";
 export const SECRET = "web-test-secret";
@@ -65,6 +65,10 @@ export async function fakeIssuer() {
     access: "",
     refresh: "",
     revoked: [] as string[],
+    /** The people whose session here was ended. */
+    ended: [] as string[],
+    /** Whether it asks the person which session to end, and ends none by itself. */
+    asksWhich: false,
     /** The hosts a token was asked about at. */
     asked: [] as (string | undefined)[],
     /** How many times a refresh was asked for. */
@@ -147,6 +151,14 @@ export async function fakeIssuer() {
     return [200, { keys: [key] }] as const;
   }
 
+  /** Where whoever asks to end a session is sent: back once it ended, else to the login pages. */
+  async function afterEnding(form: URLSearchParams) {
+    const token = form.get("id_token_hint");
+    if (issuer.asksWhich || !token) return `${issuer.base}/ui/v2/login/logout`;
+    issuer.ended.push(String((await jwtVerify(token, ours.publicKey)).payload.sub));
+    return form.get("post_logout_redirect_uri") ?? issuer.base;
+  }
+
   async function answer(req: IncomingMessage, form: URLSearchParams) {
     const { base } = issuer;
     if (!known(req, form, issuer.publicClient)) return [401, { error: "invalid_client" }] as const;
@@ -190,8 +202,12 @@ export async function fakeIssuer() {
   const server = createServer(async (req, res) => {
     const parts: Buffer[] = [];
     for await (const part of req) parts.push(part as Buffer);
-    const [status, body] = await answer(req, new URLSearchParams(Buffer.concat(parts).toString()));
-    res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+    const form = new URLSearchParams(Buffer.concat(parts).toString());
+    // The one address that asks for no client's secret.
+    if (req.url === "/oidc/v1/end_session")
+      return res.writeHead(302, { location: await afterEnding(form) }).end();
+    const [status, body] = await answer(req, form);
+    return res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   issuer.base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

@@ -289,14 +289,34 @@ export class Issuer {
     await oauth.processRevocationResponse(answer);
   }
 
-  /** Where the browser goes to sign out of the issuer too, when it has such a place. */
-  async signOutAt(idToken: string | null, backTo: string): Promise<string | null> {
+  /**
+   * Ends the issuer's own session, the one the ID token names. This server asks, so no browser carries a token in an
+   * address. Zitadel sends whoever asks back to `backTo` only once that session has ended.
+   */
+  async endSession(idToken: string | null, backTo: string): Promise<void> {
+    const { as } = await this.discover();
+    if (!as.end_session_endpoint || !idToken) throw new Error("no session of the issuer's to end");
+    const { status, headers } = await fetch(as.end_session_endpoint, {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: this.settings.clientId,
+        id_token_hint: idToken,
+        post_logout_redirect_uri: backTo,
+      }),
+      redirect: "manual",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (headers.get("location") !== backTo)
+      throw new Error(`the issuer answered ${status} and did not end its session`);
+  }
+
+  /** Where a browser ends the issuer's session itself, when this server could not. */
+  async signOutPage(backTo: string): Promise<string | null> {
     const { as } = await this.discover();
     if (!as.end_session_endpoint) return null;
     const location = new URL(as.end_session_endpoint);
     location.searchParams.set("client_id", this.settings.clientId);
     location.searchParams.set("post_logout_redirect_uri", backTo);
-    if (idToken) location.searchParams.set("id_token_hint", idToken);
     return location.href;
   }
 }
