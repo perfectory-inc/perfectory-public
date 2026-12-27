@@ -91,7 +91,12 @@ def cut_out(pdf: Path, pages: list[int], folder: Path) -> str | None:
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         part = Path(scratch) / "pages.pdf"
         for way in WAYS:
-            cut(pdf, pages, part, *way)
+            try:
+                cut(pdf, pages, part, *way)
+            except subprocess.CalledProcessError as error:
+                if error.returncode < 0:  # it crashed on this file, which the other way may not
+                    continue
+                raise
             if shows_the_same(pdf, pages, part):
                 break
         else:

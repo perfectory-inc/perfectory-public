@@ -233,7 +233,7 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
                         speaking.add(note["notice_sequence"])
                 if not listed and (found_in := sections(texts)):
                     speaking.add(note["notice_sequence"])
-                    pages = industry_pages(found_in, own_pages(texts, plan, attachment["others"]))
+                    pages = industry_pages(texts, found_in, own_pages(texts, plan, attachment["others"]))
                     if pages or industries is None:
                         listed = bool(pages)
                         industries = {**note, "excerpt": excerpt_of(pdf, texts, pages, excerpts)}

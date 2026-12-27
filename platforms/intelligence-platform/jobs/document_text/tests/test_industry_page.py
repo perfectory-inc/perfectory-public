@@ -11,7 +11,7 @@ TABLE = "식료품 제조업(C10)\n가구 제조업(C32)\n전기장비 제조업
 
 
 def pages(texts: list[str]) -> list[int]:
-    return industry_pages(sections(texts), set(range(1, len(texts) + 1)))
+    return industry_pages(texts, sections(texts), set(range(1, len(texts) + 1)))
 
 
 def held(name: str, area: float, *, kin: bool = False) -> dict:
@@ -48,7 +48,7 @@ class IndustryPageTest(unittest.TestCase):
             self.assertEqual(pages([f"{told}\n식료품 제조업"]), [])
 
     def test_a_section_that_is_not_the_list_is_none(self) -> None:
-        sent = "2. 입주대상업종 및 입주자격\n○ 입주대상업종 (별표1과 같음)\n금속 제조업 우대\n가구 제조업 우대\n식품 제조업 우대\n3. 토지이용계획"
+        sent = "2. 입주대상업종 및 입주자격\n○ 입주대상업종 (별표1과 같음)\n금속 제조업 우대\n가구 제조업 우대\n3. 토지이용계획"
         beside = "※ 유치업종 : 전자부품 제조업\n1) 지원시설용지"
         for other in (sent, beside):
             self.assertEqual(pages([other]), [])
@@ -95,6 +95,27 @@ class IndustryPageTest(unittest.TestCase):
         self.assertEqual(own_pages(["합성 외국인투자지역 9,999.0㎡"], part, [whole]), {1})
         self.assertEqual(own_pages(["합성 외국인투자지역 9,999.0㎡\n합성산업단지 100,001.0㎡"], whole, [part]), {1})
 
+    def test_a_notice_titled_with_a_part_is_not_the_whole_complexs(self) -> None:
+        title = "합성일반산업단지(제1공구)\n관리기본계획 변경\n911,639.0㎡"
+        whole = held("합성일반산업단지", 999999.0)
+        for told in (title, title.replace("1", "")):
+            self.assertEqual(own_pages([told], whole, []), set())
+        self.assertEqual(own_pages([title], held("합성(1공구)", 999999.0), []), {1})
+        self.assertEqual(own_pages([title, "총면적 999,999.0㎡"], whole, []), {1, 2})
+
+    def test_a_page_with_a_list_is_shown_whatever_its_title(self) -> None:
+        for page in (f"가. 업종재배치계획(변경없음)\n{TABLE}", f"2) 지원시설구역\n한국표준산업분류(중분류)\n{TABLE}", f"3. 입주대상업종 및 입주기업체의 자격에 관한 사항 (변경없음) 가. 입주대상업종 (변경없음) ○ 한국표준산업분류상 제조업으로 하되 환경오염이 우려되는 업체는 제외함\n{TABLE}"):
+            with self.subTest(page=page):
+                self.assertEqual(pages([page, "토지조서", LISTED]), [1, 3])
+        # Two lines of them, or a list nothing calls so, are none; nor is a list alone, which names no newest notice.
+        self.assertEqual(pages(["업종\n식료품 제조업\n가구 제조업", TABLE, LISTED]), [3])
+        self.assertEqual(pages([f"업종\n{TABLE}"]), [])
+
+    def test_a_section_that_runs_on_into_anothers_part_shows_nothing(self) -> None:
+        texts = [f"유치업종\n{TABLE}", f"업종\n{TABLE}\n6. 토지이용계획"]
+        self.assertEqual(industry_pages(texts, sections(texts), {1, 2}), [1, 2])
+        self.assertEqual(industry_pages(texts, sections(texts), {1}), [])
+
     def test_a_line_that_only_ends_like_an_industry_is_none(self) -> None:
         for line in ("제36조에 의한 사업", "12개 업종", "21. 농공업"):
             self.assertEqual(pages([f"1) 입주대상업종\n{line}\n2) 입주자격"]), [])
@@ -113,7 +134,7 @@ class IndustryPageTest(unittest.TestCase):
         ):
             with self.subTest(said=said):
                 self.assertTrue(silent_of_industries([said]))
-        for said in ("업종 현황표", "유\n치\n업\n종\n표", "유치업종을 다음과 같이 변경한다", "유치업종(연구개발업→교육서비스업)이 변경됨", "주요 유치업종(변경)"):
+        for said in ("업종 현황표", "유\n치\n업\n종\n표", "유치업종을 다음과 같이 변경한다", "유치업종(연구개발업→교육서비스업)이 변경됨", "주요 유치업종(변경)", f"기업 유치계획\n{TABLE}"):
             with self.subTest(said=said):
                 self.assertFalse(silent_of_industries([said]))
 
