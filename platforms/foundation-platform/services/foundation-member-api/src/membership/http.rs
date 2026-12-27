@@ -693,7 +693,7 @@ pub(crate) async fn staff_list(
         &caller.staff_id,
         "staff.member_read",
         &member_id.to_string(),
-        &json!({ "seen": "memberships" }),
+        &json!({ "seen": "memberships", "member_id": member_id }),
     )
     .await?;
     let vault = state.vault.as_ref();

@@ -246,7 +246,7 @@ async fn picture(
             &staff.staff_id,
             "staff.conversation_read",
             &conversation_id.to_string(),
-            &json!({ "member_id": row.seeker_member_id, "photo_id": photo_id }),
+            &json!({ "member_id": owner, "photo_id": photo_id }),
         )
         .await?;
     }

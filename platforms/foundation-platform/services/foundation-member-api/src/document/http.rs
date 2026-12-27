@@ -24,7 +24,7 @@ use crate::{
     audit, contract,
     identity::compact,
     refusal::Reason,
-    staff::{is_member, looked},
+    staff::{is_member, looked, tell_of_many},
     Answer, AppState,
 };
 
@@ -486,8 +486,9 @@ pub(crate) async fn staff_one(
 async fn seen(state: &AppState, document_id: Uuid, staff_id: &str) -> Answer<StaffDocument> {
     let one = opened(state, Which::One(document_id)).await?.pop();
     let one = one.ok_or(Reason::NoSuchDocument)?;
-    let what = json!({ "document_ids": [document_id] });
-    let (action, member) = ("staff.document_view", one.row.member_id.to_string());
+    let member_id = one.row.member_id;
+    let what = json!({ "document_ids": [document_id], "member_id": member_id });
+    let (action, member) = ("staff.document_view", member_id.to_string());
     looked(&state.pool, staff_id, action, &member, &what).await?;
     Ok(one)
 }
@@ -682,7 +683,7 @@ pub(crate) async fn staff_of_member(
         return Err(Reason::NoSuchMember.into());
     }
     let papers = opened(&state, Which::Member(member_id)).await?;
-    let what = json!({ "document_ids": ids(&papers) });
+    let what = json!({ "document_ids": ids(&papers), "member_id": member_id });
     let (staff, action) = (&caller.staff_id, "staff.document_view");
     looked(&state.pool, staff, action, &member_id.to_string(), &what).await?;
     Ok(Json(papers))
@@ -710,6 +711,7 @@ pub(crate) async fn staff_ownership(
     let papers = opened(&state, Which::Listing(listing_id)).await?;
     // One with no page to show yet was not looked at.
     let shown = ids(papers.iter().filter(|paper| !paper.pages.is_empty()));
+    let whose: BTreeSet<Uuid> = papers.iter().map(|paper| paper.row.member_id).collect();
     let mut tx = state.pool.begin().await?;
     store::looked(&mut tx, &shown, listing_id, &caller.staff_id).await?;
     audit(
@@ -717,10 +719,11 @@ pub(crate) async fn staff_ownership(
         "staff.document_view",
         &format!("staff:{}", caller.staff_id),
         &listing_id.to_string(),
-        &json!({ "listing_id": listing_id, "document_ids": ids(&papers) }),
+        &json!({ "listing_id": listing_id, "document_ids": ids(&papers), "member_ids": whose }),
     )
     .await?;
     tx.commit().await?;
+    tell_of_many(&state.pool, &caller.staff_id).await;
     Ok(Json(papers))
 }
 

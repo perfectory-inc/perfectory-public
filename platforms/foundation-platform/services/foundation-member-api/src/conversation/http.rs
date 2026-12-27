@@ -213,13 +213,23 @@ pub(super) async fn one(
     reader: Reader<'_>,
     conversation_id: Uuid,
 ) -> Answer<Json<Conversation>> {
+    Ok(Json(whose(state, reader, conversation_id).await?.1))
+}
+
+/// The same with whom staff see in it.
+pub(super) async fn whose(
+    state: &AppState,
+    reader: Reader<'_>,
+    conversation_id: Uuid,
+) -> Answer<(Vec<Uuid>, Conversation)> {
     let mut reads = state.pool.acquire().await?;
-    let row = theirs(&mut reads, reader, conversation_id).await?;
+    let mut row = theirs(&mut reads, reader, conversation_id).await?;
     drop(reads);
+    let members = std::mem::take(&mut row.members);
     let one = all_shown(state.vault.as_ref(), reader, vec![row])
         .await?
         .pop();
-    Ok(Json(one.context("a conversation was not shown")?))
+    Ok((members, one.context("a conversation was not shown")?))
 }
 
 /// 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다.
