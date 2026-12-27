@@ -310,12 +310,21 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     call(who, "POST", `${talk}/visits`, { json: { starts_at: new Date(starts).toISOString(), place: "합성 정문" } });
   const read = async (who: Page) => (await call(who, "GET", talk)).json;
   const day = 24 * 60 * 60 * 1000;
+  /** Writes `text` in the open conversation and sends it, as a person does. */
+  const write = async (who: Page, text: string) => {
+    await who.getByRole("textbox", { name: "보낼 글" }).fill(text);
+    await who.getByRole("button", { name: "보내기", exact: true }).click();
+  };
 
   await test.step("손님이 매물에 글을 보내고, 만날 약속을 서로 정한다", async () => {
     await signIn(buyer, "/me", setting("MEMBER_LOGIN").replace(/1$/, "3"));
-    const begun = await call(buyer, "POST", "/me/conversations", { json: { listing_id: id, text: "합성 물음" } });
-    expect(begun.status, JSON.stringify(begun.json)).toBe(200);
-    talk = `/me/conversations/${begun.json.conversation_id}`;
+    await buyer.goto(`/listings/${id}`);
+    await buyer.getByRole("button", { name: "연락하기", exact: true }).click();
+    await write(buyer, "합성 물음");
+    await buyer.waitForURL(/\/me\/contact\/[0-9a-f-]{36}$/);
+    talk = `/me/conversations/${new URL(buyer.url()).pathname.split("/").pop()}`;
+    await seller.goto(new URL(buyer.url()).pathname);
+    await expect(seller.getByText("합성 물음", { exact: true }).first()).toBeVisible();
     // The land is read after the listing is written, its address with it.
     await expect.poll(async () => (await read(buyer)).listing.address, { timeout: 60_000 }).toBe("가상도 가상시 가상동 1");
     const proposed = await meet(buyer, Date.now() + 2 * day);
@@ -401,6 +410,18 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     const again = await meet(seller, Date.now() + day + 20_000);
     expect(again.status, JSON.stringify(again.json)).toBe(200);
     expect((await call(buyer, "POST", `${talk}/visits/${again.json.number}/agree`)).status).toBe(200);
+  });
+
+  await test.step("두 사람이 대화를 열어 두면 서로의 글이 새로 고치지 않아도 나온다", async () => {
+    for (const who of [buyer, seller]) {
+      await who.goto(talk.replace("conversations", "contact"));
+      await expect(who.getByText("합성 물음", { exact: true }).first()).toBeVisible();
+    }
+    for (const [from, to, text] of [[seller, buyer, "합성 대답"], [buyer, seller, "합성 되물음"]] as const) {
+      await write(from, text);
+      // Rung by the store, or asked for by the screen itself five seconds later.
+      await expect(to.getByText(text, { exact: true }).first()).toBeVisible({ timeout: 10_000 });
+    }
   });
 
   expect(refused, "what a page's security policy refused").toEqual([]);
