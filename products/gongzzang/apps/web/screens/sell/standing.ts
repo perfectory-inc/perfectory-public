@@ -35,6 +35,14 @@ export const STANDING_COLORS = {
 export const nextOf = ({ listing }: Pick<MyListing, "listing">): "publish" | "submit" =>
   listing.transaction_method === "brokerage" ? "publish" : "submit";
 
+/** 심사하는 동안과 신고로 내린 뒤에는 고칠 수 없어요. */
+export const canChange = ({ state }: Pick<MyListing, "state">): boolean =>
+  state.can_edit && state.revision !== "in_review" && state.closed_reason !== "reported";
+
+/** 지번이 없어진 땅이 있어, 지금 다시 골라야 해요. */
+export const needsLand = (held: Pick<MyListing, "state" | "land_ended">): boolean =>
+  !!held.land_ended && canChange(held);
+
 /** 되돌리거나 내리는 일: 누르면 한 번 더 물어요. */
 export type Taking = "close" | "withdraw" | "discard" | "revert";
 

@@ -145,6 +145,32 @@ describe("목록", () => {
     expect(screen.getAllByRole("button", { name: /^토지 매매/ })).toHaveLength(1);
   });
 
+  it("땅의 지번이 없어진 매물은 그렇다고 말하고 땅부터 다시 고르게 해요. 내린 매물은 조르지 않아요", async () => {
+    const land_ended = { at: "2026-12-28T00:00:00Z", pnus: [PNU] };
+    const gone = (listing_id: string, state: object) => held({ listing_id }, state, { land_ended });
+    const card = async (item: MyListing) => {
+      cleanup();
+      pages["view=mine"] = page([item]);
+      list();
+      await screen.findByRole("button", { name: /^토지 매매/ });
+    };
+    const out = { publication: "published", revision: "none" };
+    for (const state of [out, {}]) {
+      await card(gone("one", state));
+      expect(screen.getByText(T.landEnded.title)).toBeTruthy();
+      press(T.landEnded.go);
+      expect(router.push).toHaveBeenLastCalledWith("/me/listings/one?edit=address");
+    }
+    // 확인하는 동안과 맡긴 동안에는 말만 해요.
+    for (const state of [{ revision: "in_review" }, { ...out, can_edit: false }]) {
+      await card(gone("one", state));
+      expect(screen.getByText(T.landEnded.title)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: T.landEnded.go })).toBeNull();
+    }
+    await card(gone("one", { publication: "closed", revision: "none", closed_reason: "sold" }));
+    expect(screen.queryByText(T.landEnded.title)).toBeNull();
+  });
+
   it("다음 쪽을 못 읽어도 앞의 것은 남고, 다시 불러와요", async () => {
     let tried = 0;
     pages["view=mine"] = page([held({ listing_id: "first" })], "second");
@@ -282,6 +308,21 @@ describe("매물 하나", () => {
       "mailto:help@example.invalid?subject=내려간 매물 문의: 가람시 다다동 12-3 (one)",
     );
     expect(screen.queryByRole("button", { name: T.act.again })).toBeNull();
+  });
+
+  it("땅의 지번이 없어졌으면 땅을 다시 고르러 가고, 다시 확인받는 매물이면 그것도 말해요", async () => {
+    const view = { land_ended: { at: "2026-12-28T00:00:00Z", pnus: [PNU] } };
+    await open(["published", "none"], { view });
+    expect(screen.getByText(T.landEnded.whatRecheck)).toBeTruthy();
+    press(T.landEnded.go);
+    expect(router.push).toHaveBeenLastCalledWith("/me/listings/one?edit=address");
+    cleanup();
+    await open(["published", "none"], { ...office, view });
+    expect(screen.getByText(T.landEnded.what)).toBeTruthy();
+    cleanup();
+    await open(["published", "in_review"], { view });
+    expect(screen.getByText(T.landEnded.title)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: T.landEnded.go })).toBeNull();
   });
 
   it("주소가 아직 없으면 확인하고 있다고 말해요", async () => {

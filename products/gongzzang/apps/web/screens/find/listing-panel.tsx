@@ -277,6 +277,11 @@ function Head({
         <Text typography="body-small" color="secondary">
           {address}
         </Text>
+        {view.land_ended && (
+          <Text typography="caption" color="tertiary">
+            {t("landEnded")}
+          </Text>
+        )}
         <Text as="h2" typography="title">
           {words(`DealType.${listing.deal_type}`)} {priceOf(listing)}
         </Text>
