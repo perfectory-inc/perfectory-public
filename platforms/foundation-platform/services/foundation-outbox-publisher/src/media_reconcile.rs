@@ -405,6 +405,10 @@ pub async fn run() -> anyhow::Result<()> {
         fields.insert(code_change::REBUILT_UNDER.to_owned(), json!(version));
     }
     println!("media-reconcile {summary}");
+    // Every orphan by name, a thousand to a line: no table names it, so only this listing can.
+    for keys in verdict.orphans.chunks(1_000) {
+        println!("media-reconcile orphans {}", json!(keys));
+    }
     foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
     Ok(())
 }
