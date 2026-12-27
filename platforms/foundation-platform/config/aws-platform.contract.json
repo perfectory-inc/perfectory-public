@@ -614,7 +614,7 @@
       "dagster_database": 1,
       "foundation_staff": 2,
       "gongzzang": 2,
-      "identity_database": 1
+      "identity_database": 2
     },
     "password_versions_reason": "The generation of each password a service holds from its start. The stack that makes the password writes a new one when its number rises (secret_string_wo_version), the bootstrap sets it on the database, and the stack that runs the service starts it again with it: two stacks read the one number, since a stack may not read a secret's value to see that it changed.",
     "foundation": {
