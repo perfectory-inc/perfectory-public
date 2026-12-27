@@ -41,9 +41,9 @@ INSERT INTO silver_building_register_floor BY NAME SELECT 't' || (i % 44) AS mgm
   'f' || i AS floor_row_id, pick('f1' || i, ['ground', 'basement', 'rooftop', NULL]) AS floor_kind, \
   pick('f2' || i, [1, 2, NULL]) AS floor_number, i % 5 AS floor_index, \
   pick('f3' || i, ['1층', NULL]) AS floor_display_ko FROM range(150) rows(i); \
-INSERT INTO silver_building_register_sewage_facility BY NAME SELECT 't' || (i % 44) AS mgm_bldrgst_pk, \
-  pick('s1' || i, ['부패탱크방법', NULL]) AS mode_cd_nm, pick('s2' || i, ['50', '0', NULL]) AS capa_psper, \
-  i AS source_line_number FROM range(120) rows(i); \
+INSERT INTO silver_building_register_sewage_facility BY NAME SELECT 'h' || (100 + i) AS mgmt_key, 't' || (i % 44) AS mgm_bldrgst_pk, \
+  pick('s1' || i, ['부패탱크방법', NULL]) AS mode_cd_nm, pick('s2' || i, ['50', '0', NULL]) AS capa_psper \
+  FROM range(120) rows(i); \
 INSERT INTO silver_building_register_unit BY NAME SELECT 'u' || i AS mgm_bldrgst_pk, \
   pick('u1' || i, [@parcels@, NULL, '9999910900100070000']) AS pnu, \
   pick('u2' || i, ['t' || (i % 42), 't' || (i % 42), 't' || (i % 42), NULL, '', ' t1 ']) AS building_mgm_bldrgst_pk, \
@@ -214,8 +214,8 @@ INSERT INTO silver_building_register_floor BY NAME SELECT * FROM (VALUES \
   ('t1', 'f2', 'rooftop', 1, 3, '옥탑1층'), ('t1', 'f1', 'ground', 1, 1, '1층'), ('gone', 'f9', 'ground', 1, 1, '1층')) \
   v(mgm_bldrgst_pk, floor_row_id, floor_kind, floor_number, floor_index, floor_display_ko); \
 INSERT INTO silver_building_register_sewage_facility BY NAME SELECT * FROM (VALUES \
-  ('t2', '부패탱크방법', NULL, '10', NULL, 1)) \
-  v(mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube, source_line_number); \
+  ('t2', '부패탱크방법', NULL, '10', NULL, 'h1')) \
+  v(mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube, mgmt_key); \
 INSERT INTO silver_building_register_unit_area BY NAME SELECT * FROM (VALUES \
   ('u1', 'a1', 'exclusive', 30.25, '주거', '철근', 'ground'), ('u1', 'a2', 'exclusive', 10.5, '창고', '철골', 'ground'), \
   ('u1', 'a3', 'common', 4.0, '계단실', NULL, 'rooftop'), ('t1', 'a4', 'common', 2.0, '물탱크', NULL, 'rooftop'), \
@@ -296,7 +296,8 @@ fn a_document_says_what_the_registers_say() -> anyhow::Result<()> {
 }
 
 /// A factory's, warehouse's or shop's facilities: 0 and a number no facility has are null, a volume written in the persons
-/// column is a volume, a row that states nothing is not listed, and the largest comes first.
+/// column is a volume, a row that states nothing is not listed, a row the source
+/// repeats whole is one facility and two rows alike in what is shown are two, and the largest comes first.
 #[test]
 fn a_building_lists_its_sewage_facilities_largest_first() -> anyhow::Result<()> {
     for (purpose, shown) in [
@@ -308,15 +309,17 @@ fn a_building_lists_its_sewage_facilities_largest_first() -> anyhow::Result<()> 
             "{SPELLED} UPDATE silver_building_register_title SET purpose_name_raw = '{purpose}'; \
              DELETE FROM silver_building_register_sewage_facility; \
              INSERT INTO silver_building_register_sewage_facility BY NAME SELECT * FROM (VALUES \
-               ('t1', '하수종말처리장연결', NULL, '0', '0', 1), ('t1', NULL, NULL, '0', NULL, 2), \
-               ('t1', '부패탱크방법', NULL, '20', '3.5', 3), ('t1', NULL, NULL, '20', '10', 4), \
-               ('t1', '접촉폭기방법', '루베', '60', '0', 5), ('t1', '폭기방법', '인용', '20001', '10001', 6), \
-               ('t1', NULL, NULL, '20001', NULL, 7), ('gone', '폭기방법', NULL, '5', NULL, 8)) \
-               v(mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube, source_line_number);"
+               ('t1', '하수종말처리장연결', NULL, '0', '0', 'h1'), ('t1', NULL, NULL, '0', NULL, 'h2'), \
+               ('t1', '부패탱크방법', NULL, '20', '3.5', 'h3'), ('t1', NULL, NULL, '20', '10', 'h4'), \
+               ('t1', '접촉폭기방법', '루베', '60', '0', 'h5'), ('t1', '폭기방법', '인용', '20001', '10001', 'h6'), \
+               ('t1', NULL, NULL, '20001', NULL, 'h7'), ('gone', '폭기방법', NULL, '5', NULL, 'h8'), \
+               ('t1', '부패탱크방법', NULL, '20', '3.5', 'h3'), ('t1', NULL, NULL, '20', '10', 'h9')) \
+               v(mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube, mgmt_key);"
         );
         let built = documents(folder()?, &[], &change)?;
         let buildings: Value = serde_json::from_str(&built[&parcel(1)].0)?;
         let listed = [
+            (Value::Null, json!(20.0), json!(10.0)),
             (Value::Null, json!(20.0), json!(10.0)),
             (json!("부패탱크방법"), json!(20.0), json!(3.5)),
             (json!("접촉폭기방법"), Value::Null, json!(60.0)),
@@ -344,7 +347,7 @@ fn a_partial_run_builds_what_a_whole_one_would() -> anyhow::Result<()> {
         (UNITS, "DELETE FROM silver_building_register_unit WHERE mgm_bldrgst_pk IN ('u4', 'u46');", true),
         (AREAS, "UPDATE silver_building_register_unit_area SET area_m2 = 77.5 WHERE area_row_id IN ('a5', 'a6', 'a7', 'a8');", true),
         (FLOORS, "UPDATE silver_building_register_floor SET floor_display_ko = '새 층' WHERE floor_row_id IN ('f5', 'f6');", false),
-        (SEWAGE, "UPDATE silver_building_register_sewage_facility SET capa_psper = '7' WHERE source_line_number IN (7, 29);", false),
+        (SEWAGE, "UPDATE silver_building_register_sewage_facility SET capa_psper = '7' WHERE mgmt_key IN ('h107', 'h129');", false),
         (PRICES, "UPDATE silver_unit_official_price SET price_won = 999 WHERE mgm_bldrgst_pk IN ('u5', 'u6', 'u7');", false),
     ] {
         let whole = documents(folder()?, &[], change)?;

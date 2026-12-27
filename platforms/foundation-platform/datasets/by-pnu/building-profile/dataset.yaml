@@ -71,9 +71,9 @@ steps:
         columns: [pnu, mgm_bldrgst_pk, purpose_name_raw]
       register_sewage:
         table: silver.building_register_sewage_facility
-        columns: [mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube, source_line_number]
+        columns: [mgmt_key, mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube]
     sql: sewage.sql
-    columns: [register_pk, method_name, capacity_persons, capacity_m3, source_line_number]
+    columns: [register_pk, mgmt_key, method_name, capacity_persons, capacity_m3]
   units:
     reads:
       titles:

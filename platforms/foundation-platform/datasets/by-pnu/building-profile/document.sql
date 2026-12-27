@@ -51,7 +51,7 @@ sewage_entries AS (
     'method_name': method_name,
     'capacity_persons': capacity_persons,
     'capacity_m3': capacity_m3
-  } ORDER BY capacity_persons DESC NULLS LAST, capacity_m3 DESC NULLS LAST, source_line_number)) AS sewage_facilities
+  } ORDER BY capacity_persons DESC NULLS LAST, capacity_m3 DESC NULLS LAST, mgmt_key)) AS sewage_facilities
   FROM sewage GROUP BY register_pk
 ),
 parcel_buildings AS (
