@@ -32,7 +32,6 @@
     "photos": "사진 {count, number}장",
     "write": {
       "note": "신분증, 통장, 계약서는 여기에 올리지 마세요.",
-      "notPhoto": "{name} 파일은 사진으로 열리지 않아요",
       "tooMany": "한 번에 {count}장까지 보낼 수 있어요"
     },
     "visit": {

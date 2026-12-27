@@ -47,3 +47,15 @@ export const refusal = (status: number, code: string): Response =>
 
 export const press = (name: string | RegExp): boolean =>
   fireEvent.click(screen.getByRole("button", { name }));
+
+/** 시험의 브라우저는 그림을 열지 못해요. 「photo」로 시작하는 파일만 사진으로 열어요, 이름과 형식이 무엇이든. */
+export function openPhotos(): void {
+  vi.stubGlobal("createImageBitmap", async (file: Blob) => {
+    if (!(await file.text()).startsWith("photo")) throw new DOMException("", "InvalidStateError");
+    return { width: 4, height: 3, close: () => {} };
+  });
+}
+
+/** 이름만 사진인 파일: 옛 주소가 사진 대신 준 쪽. */
+export const notPhoto = (name: string) =>
+  new File(["<html>403 Forbidden</html>"], name, { type: "image/jpeg" });

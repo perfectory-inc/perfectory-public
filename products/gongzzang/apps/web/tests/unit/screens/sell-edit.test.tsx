@@ -6,14 +6,10 @@ import type { MyListing } from "@/lib/listings/mutations";
 import { EditStep } from "@/screens/sell/edit-step";
 import { Papers } from "@/screens/sell/papers";
 import { held, landAnswer } from "../../selling";
-import { answerPlatform, press, show, words } from "../../show";
+import { answerPlatform, notPhoto, openPhotos, press, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
-vi.mock("@perfectory/ui/photo", async (original) => ({
-  ...(await original<typeof import("@perfectory/ui/photo")>()),
-  shrink: async (file: File) => file,
-}));
 const T = words.sell;
 
 let upload: (tried: number) => Response;
@@ -105,13 +101,18 @@ describe("물음 하나 고치기", () => {
 });
 
 describe("소유 확인 서류", () => {
-  const file = (name: string) => new File(["%PDF"], name, { type: "application/pdf" });
-  const pick = (...names: string[]) => {
-    const inputs = document.querySelectorAll('input[type="file"]');
-    names.forEach((name, at) => {
-      fireEvent.change(inputs[at] as Element, { target: { files: [file(name)] } });
+  const file = (name: string) => new File(["%PDF-1.7"], name, { type: "application/pdf" });
+  const choose = (file: File, at = 0) =>
+    fireEvent.change(document.querySelectorAll('input[type="file"]')[at] as Element, {
+      target: { files: [file] },
     });
+  const pick = async (...names: string[]) => {
+    names.forEach((name, at) => {
+      choose(file(name), at);
+    });
+    for (const name of names) await screen.findByText(name);
   };
+  const UNREADABLE = words.organization.refused.unreadable;
   const SUBMIT = "POST /listings/one/submit";
   const UPLOAD = "POST /me/documents";
 
@@ -125,12 +126,12 @@ describe("소유 확인 서류", () => {
 
   it("다른 소유자가 있으면 위임장과 인감증명서와 확인까지 있어야 내요", async () => {
     show(<Papers held={held()} />);
-    pick("deed.pdf");
+    await pick("deed.pdf");
     fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(T.papers.others) }));
     press(T.papers.submit);
     expect(await screen.findByText(T.papers.power_of_attorney.check)).toBeTruthy();
     expect(calls).toEqual([]);
-    pick("deed.pdf", "power.pdf", "seal.pdf");
+    await pick("deed.pdf", "power.pdf", "seal.pdf");
     fireEvent.click(screen.getAllByRole("checkbox").at(-1) as Element);
     press(T.papers.submit);
     await waitFor(() => expect(calls).toEqual([UPLOAD, UPLOAD, UPLOAD, SUBMIT]));
@@ -143,7 +144,7 @@ describe("소유 확인 서류", () => {
         ? Response.json({ code: "listing", detail: "합성: 내 매물이 아니에요" }, { status: 422 })
         : Response.json({ document_id: "d" }, { status: 201 });
     show(<Papers held={held()} />);
-    pick("deed.pdf");
+    await pick("deed.pdf");
     press(T.papers.submit);
     await vi.advanceTimersByTimeAsync(5_000);
     await waitFor(() => expect(calls).toEqual([UPLOAD, UPLOAD, UPLOAD, SUBMIT]));
@@ -162,7 +163,7 @@ describe("소유 확인 서류", () => {
       return answered(address, init);
     });
     show(<Papers held={held()} />);
-    pick("deed.pdf");
+    await pick("deed.pdf");
     press(T.papers.submit);
     expect(await screen.findByText("합성: 잠시 뒤에")).toBeTruthy();
     press(T.papers.submit);
@@ -171,9 +172,37 @@ describe("소유 확인 서류", () => {
 
   it("돌려보낸 매물은 같은 내용의 새 판을 만들어 보내요", async () => {
     show(<Papers held={held({}, { revision: "rejected" })} />);
-    pick("deed.pdf");
+    await pick("deed.pdf");
     press(T.papers.submit);
     await waitFor(() => expect(calls).toEqual([UPLOAD, "PUT /listings/one", SUBMIT]));
+  });
+
+  it("열리지 않는 파일은 고른 자리에서 말하고, 앞서 고른 것도 대신 내지 않아요", async () => {
+    openPhotos();
+    show(<Papers held={held()} />);
+    await pick("deed.pdf");
+    for (const wrong of [notPhoto("deed.jpg"), new File([], "deed.pdf")]) {
+      choose(wrong);
+      expect((await screen.findByRole("alert")).textContent).toBe(UNREADABLE);
+      expect(screen.queryByText(wrong.name)).toBeNull();
+      press(T.papers.submit);
+      expect(screen.getByRole("alert").textContent).toBe(UNREADABLE);
+    }
+    expect(calls).toEqual([]);
+    // 이름은 사진이어도 PDF 이면 열려요.
+    choose(new File(["%PDF-1.7"], "scan.jpg", { type: "image/jpeg" }));
+    expect(await screen.findByText("scan.jpg")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    press(T.papers.submit);
+    await waitFor(() => expect(calls).toEqual([UPLOAD, SUBMIT]));
+  });
+
+  it("서류를 못 보내면 인증이 아니라 서류를 못 보냈다고 말해요", async () => {
+    upload = () => Response.json({ status: 503, code: "unavailable" }, { status: 503 });
+    show(<Papers held={held()} />);
+    await pick("deed.pdf");
+    press(T.papers.submit);
+    expect(await screen.findByText(words.organization.paper.notSent)).toBeTruthy();
   });
 
   it("보낸 뒤에는 할 일이 없다고 말하고, 서류를 다시 묻지 않아요", async () => {

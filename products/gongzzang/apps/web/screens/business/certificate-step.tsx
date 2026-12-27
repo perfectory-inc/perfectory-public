@@ -2,16 +2,16 @@
 "use client";
 
 import type { CertificateReading } from "@perfectory/platform/member";
-import { Alert, Button, FileUpload, List, ListRow } from "@perfectory/ui";
-import { usePhotoAccept } from "@perfectory/ui/photo";
+import { Alert, Button, List, ListRow } from "@perfectory/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
-import { DOCUMENT_ACCEPT, isBeingRead, paperOptions, uploadPaper } from "@/lib/data/business";
+import { isBeingRead, paperOptions, uploadPaper } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { Inquiry } from "../inquiry";
 import { CertificatePaper } from "./certificate-paper";
+import { PaperUpload } from "./paper-upload";
 import { StepPanel } from "./step-panel";
 
 /** 이보다 오래 걸리면 직접 적으라고 권해요. */
@@ -37,7 +37,8 @@ export function useCertificate() {
   return {
     /** 인증과 함께 낼 등록증의 번호. */
     id: paper ? paper.document_id : null,
-    upload: upload.mutate,
+    /** 새로 고르는 동안과 고른 파일이 열리지 않은 뒤에는 `undefined`: 앞서 올리지 못한 이유를 지워요. */
+    upload: (file: File | undefined) => (file ? upload.mutate(file) : upload.reset()),
     uploadError: upload.error,
     /** 올리거나 읽는 중. */
     busy:
@@ -69,19 +70,17 @@ export function CertificateStep({
 }): React.ReactElement {
   const t = useTranslations("business.certificate");
   const refusal = useRefusal();
-  const accept = usePhotoAccept(DOCUMENT_ACCEPT);
   useEffect(() => {
     if (reading && id !== taken) onRead(reading);
   }, [reading, id, taken, onRead]);
 
   const pick = (label: string) => (
-    <FileUpload
+    <PaperUpload
       icon="camera"
       label={label}
       help={t("help")}
-      accept={accept.split(",")}
       {...(taken && { done: t("uploaded") })}
-      onPick={(file) => upload(file)}
+      onPick={upload}
     />
   );
   const byHand = (label: string) => (

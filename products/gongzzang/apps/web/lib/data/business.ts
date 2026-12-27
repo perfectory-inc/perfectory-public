@@ -21,7 +21,6 @@ import {
   myMembershipsQueryKey,
   organizationMembersQueryKey,
 } from "@perfectory/platform/member/query";
-import { shrink, withoutHeic } from "@perfectory/ui/photo";
 import type { QueryClient } from "@tanstack/react-query";
 import { ROUTES } from "@/lib/routes";
 
@@ -63,14 +62,14 @@ export const paperOptions = (document_id: string) => ({
     state.data && isBeingRead(state.data) ? READING_REFETCH_MS : (false as const),
 });
 
-/** 서류를 올려요: 사진은 줄이고 HEIC 는 JPEG 으로. `listingId` 를 주면 그 내 매물에 붙고, `stated` 는 회원이 `PAPER_STATEMENT` 의 글을 확인했다는 뜻이에요. */
+/** `PaperUpload` 가 열어 본 서류를 올려요. `listingId` 를 주면 그 내 매물에 붙고, `stated` 는 회원이 `PAPER_STATEMENT` 의 글을 확인했다는 뜻이에요. */
 export async function uploadPaper(
   kind: UploadDocumentData["query"]["kind"],
   file: File,
   { listingId, stated }: { listingId?: string | undefined; stated?: boolean | undefined } = {},
 ): Promise<MyDocument> {
   const { data } = await uploadDocument({
-    body: await shrink(await withoutHeic(file)),
+    body: file,
     query: {
       kind,
       ...(listingId && { listing_id: listingId }),

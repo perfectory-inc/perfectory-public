@@ -927,6 +927,28 @@ test("Form 은 빠진 칸마다 말하고 첫 칸으로 가며, 파일과 체크
   expect(send).toHaveBeenCalledOnce();
 });
 
+test("FileUpload 는 틀린 파일이면 할 일을 누르기 전에 말하고, 올린 표시를 거두고, 보내지 않는다", async () => {
+  const send = vi.fn();
+  const field = (wrong?: string) => (
+    <Form onSubmit={send}>
+      <FileUpload label="등기부" help="PDF" done="등기부.jpg" wrong={wrong} onPick={noop} />
+      <Button type="submit">다음</Button>
+    </Form>
+  );
+  const { rerender } = show(field());
+  expect(screen.getByText("등기부.jpg")).toBeTruthy();
+  rerender(field("이 파일은 열 수 없어요."));
+  expect(screen.getByRole("alert").textContent).toBe("이 파일은 열 수 없어요.");
+  expect(screen.queryByText("등기부.jpg")).toBeNull();
+  expect(screen.getByRole("button", { name: /등기부.*고르기/ })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "다음" }));
+  expect(send).not.toHaveBeenCalled();
+  rerender(field());
+  expect(screen.queryByRole("alert")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "다음" }));
+  expect(send).toHaveBeenCalledOnce();
+});
+
 test("글칸의 고칠 말은 다 고친 순간 사라지고, 다시 틀려도 떠나기 전에는 말하지 않는다", async () => {
   function Memo() {
     const [memo, setMemo] = useState("");

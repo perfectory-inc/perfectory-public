@@ -1,4 +1,4 @@
-import { closeSync, ftruncateSync, openSync } from "node:fs";
+import { truncateSync, writeFileSync } from "node:fs";
 import { type Browser, type BrowserContextOptions, devices, expect, type Page } from "@playwright/test";
 import { consoleUrl, enterConsole } from "./console.ts";
 import { call, send, setting, signIn, test, watchPolicy } from "./people.ts";
@@ -149,9 +149,15 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await asked("사진을 올려 주세요");
     const most = Number(setting("PHOTO_MAX_BYTES"));
     const tooLarge = test.info().outputPath("too-large.jpg");
-    const file = openSync(tooLarge, "w");
-    ftruncateSync(file, most + 1);
-    closeSync(file);
+    // A picture still, whatever follows it: what is none is told on the screen and goes nowhere.
+    writeFileSync(tooLarge, (await picture(member)).buffer);
+    truncateSync(tooLarge, most + 1);
+    await member.locator('input[type="file"]').setInputFiles({
+      name: "page.jpg",
+      mimeType: "image/jpeg",
+      buffer: Buffer.from("<html>403 Forbidden</html>"),
+    });
+    await expect(member.getByText("page.jpg 파일은 사진으로 열리지 않아요")).toBeVisible();
     await refusedPhoto(member, tooLarge, 422, `${most / 1024 / 1024}MB까지`);
     // The photo shows before it is kept, and its answer would be read as the next one's.
     const kept = member.waitForResponse((response) => /\/listings\/photos\/[^/]+$/.test(response.url()));

@@ -17,8 +17,10 @@ export type FileUploadProps = Pick<FieldCheck, "check"> & {
   icon?: IconName;
   /** 올린 파일의 이름. */
   done?: string | undefined;
-  /** 올리는 중. */
+  /** 고른 파일을 열어 보는 중. */
   loading?: boolean;
+  /** 방금 고른 파일이 틀린 이유와 할 일. 바로 보이고, 그동안 `done` 은 보이지 않는다. */
+  wrong?: string | undefined;
   /** 고르는 창에서 먼저 보일 형식: `image/*`, `application/pdf`. 받을지는 받는 쪽이 정한다. */
   accept?: string[];
   onPick: (file: File) => void;
@@ -29,13 +31,15 @@ export function FileUpload({
   label,
   help,
   icon = "document",
-  done,
+  done: picked,
   loading = false,
+  wrong,
   accept,
   check,
   onPick,
 }: FileUploadProps) {
-  const pick = useFilePick(check, ([file]) => file && onPick(file));
+  const pick = useFilePick(check, ([file]) => file && onPick(file), wrong);
+  const done = wrong ? undefined : picked;
   const note = useId();
   return (
     <div className="file-upload" {...pick.drop}>
@@ -58,7 +62,7 @@ export function FileUpload({
               {label}
             </Text>
             <Text typography="caption" color="tertiary">
-              {loading ? "올리고 있어요" : (done ?? help)}
+              {loading ? "열어 보고 있어요" : (done ?? help)}
               {loading || done ? null : <span className="drop-hint">. 끌어다 놓아도 돼요</span>}
             </Text>
           </span>
@@ -68,7 +72,12 @@ export function FileUpload({
         </Button>
       </FileTrigger>
       {pick.bad ? (
-        <span id={note} className="field-note field-note--bad">
+        <span
+          key={wrong}
+          id={note}
+          {...(wrong ? { role: "alert" } : {})}
+          className="field-note field-note--bad"
+        >
           {pick.bad}
         </span>
       ) : null}

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BusinessPage from "@/app/(authenticated)/me/business/page";
 import { ROUTES } from "@/lib/routes";
 import { Verify } from "@/screens/business/verify";
-import { answerPlatform, press, show, words } from "../../show";
+import { answerPlatform, notPhoto, openPhotos, press, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/me/business" }));
@@ -188,9 +188,11 @@ it("직원은 서류 두 장과 확인이 있어야 내고, 다시 낼 때 같�
 
   const files = document.querySelectorAll('input[type="file"]');
   for (const input of files) {
-    const file = new File(["%PDF"], "paper.pdf", { type: "application/pdf" });
+    const file = new File(["%PDF-1.7"], "paper.pdf", { type: "application/pdf" });
     fireEvent.change(input, { target: { files: [file] } });
   }
+  // 두 장을 잇달아 골라도 앞의 것이 남아요.
+  expect(await screen.findAllByText("paper.pdf")).toHaveLength(2);
   fireEvent.click(screen.getByRole("checkbox"));
   press(T.who.submit);
   expect(await screen.findByText(T.failed)).toBeTruthy();
@@ -343,13 +345,31 @@ it("맞지 않았던 서류는 그 자리에서 그것만 다시 보내요", asy
   expect(await screen.findByText(T.answer.replace_seal_certificate.title)).toBeTruthy();
   press(T.answer.sendPaper);
   expect(await screen.findByText(T.paper.seal_certificate.check)).toBeTruthy();
-  const file = new File(["%PDF"], "seal.pdf", { type: "application/pdf" });
+  const file = new File(["%PDF-1.7"], "seal.pdf", { type: "application/pdf" });
   fireEvent.change(document.querySelector('input[type="file"]') as HTMLElement, {
     target: { files: [file] },
   });
+  expect(await screen.findByText("seal.pdf")).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox"));
   claims = [claimed("waiting", null, { claim_id })];
   press(T.answer.sendPaper);
   expect(await screen.findByText(T.answer.waiting.title)).toBeTruthy();
   expect(sent("POST /me/claims/c/papers")).toEqual([{ seal_certificate_id: "paper-1" }]);
+});
+
+it("열리지 않는 등록증은 올리지 않고 바로 말하고, 다시 고르면 올려요", async () => {
+  openPhotos();
+  await start("business");
+  await screen.findByText(T.certificate.title);
+  const choose = (file: File) =>
+    fireEvent.change(document.querySelector('input[type="file"]') as Element, {
+      target: { files: [file] },
+    });
+  choose(notPhoto("등록증.jpg"));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    words.organization.refused.unreadable,
+  );
+  expect(uploads).toBe(0);
+  choose(new File(["photo"], "등록증.jpg", { type: "image/jpeg" }));
+  await waitFor(() => expect(uploads).toBe(1));
 });
