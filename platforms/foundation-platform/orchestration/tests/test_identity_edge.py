@@ -163,19 +163,11 @@ class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
         # Never a provider default: true denies every hostname no Access application matches.
         self.assertIs(organization["deny_unmatched_requests"], False)
 
-    def test_gongzzang_answers_only_behind_the_staff_access_until_launch(self) -> None:
-        app = body("cloudflare_zero_trust_access_application.gongzzang", EDGE)
-        self.assertEqual(app["domain"], "${local.gongzzang_hostname}")
-        self.assertEqual(app["policies"], [{"id": "${cloudflare_zero_trust_access_policy.console.id}", "precedence": 1},
-                                           {"id": "${cloudflare_zero_trust_access_policy.gongzzang_load.id}", "precedence": 2}])
-        # The load test's one other way in: its own service token, no person.
-        load = body("cloudflare_zero_trust_access_policy.gongzzang_load", EDGE)
-        self.assertEqual((load["decision"], load["include"]),
-                         ("non_identity", [{"service_token": {"token_id": "${cloudflare_zero_trust_access_service_token.gongzzang_load.id}"}}]))
-        self.assertEqual(body("aws_secretsmanager_secret.gongzzang_load_access", EDGE)["name"], "${local.gongzzang.load_access_secret}")
-        self.assertEqual(body("cloudflare_dns_record.gongzzang", EDGE)["depends_on"],
-                         ["${cloudflare_zero_trust_access_application.gongzzang}"])
-
+    def test_anyone_opens_gongzzang(self) -> None:
+        self.assertNotIn("gongzzang", aws_stack.stack(EDGE)["resource"]["cloudflare_zero_trust_access_application"])
+        ingress = body("cloudflare_zero_trust_tunnel_cloudflared_config.gongzzang", EDGE)["config"]["ingress"]
+        self.assertEqual((ingress[0]["hostname"], "origin_request" in ingress[0]), ("${local.gongzzang_hostname}", False))
+        self.assertEqual(ingress[1:], [{"service": "http_status:404"}])
 
 
 class TheIdentityProvidersMailDomain(unittest.TestCase):
@@ -229,7 +221,7 @@ class TheLoadTestSkipsTheLoginLimitForItsRunAlone(unittest.TestCase):
 class ATunnelBehindAccessChecksItsToken(unittest.TestCase):
     def test_every_access_hostname_s_route_requires_that_application_s_token(self) -> None:
         guarded = [name for name in aws_stack.stack(EDGE)["resource"]["cloudflare_zero_trust_access_application"]]
-        self.assertGreaterEqual(len(guarded), 5)
+        self.assertGreaterEqual(len(guarded), 4)
         for name in guarded:
             with self.subTest(name):
                 ingress = body(f"cloudflare_zero_trust_tunnel_cloudflared_config.{name}", EDGE)["config"]["ingress"]
