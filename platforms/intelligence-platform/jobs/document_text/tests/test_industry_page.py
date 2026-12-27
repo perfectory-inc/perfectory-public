@@ -51,6 +51,9 @@ class IndustryPageTest(unittest.TestCase):
             "사업종류 및 명칭",
             "유치업종 배치계획에 부합하는 공장",
             "첨단업종 유치를 통한 지역 발전",
+            "입주업종 첨단화·고부가가치화 방안을 추가한다",
+            "유치업종 배치계획(확장단지)(변경없음)",
+            "관리기본계획에 부합하는 업종 불허용도 변경없음",
         ):
             with self.subTest(said=said):
                 self.assertTrue(silent_of_industries([said]))
