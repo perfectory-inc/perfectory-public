@@ -954,6 +954,10 @@ def launch_run(args, context):
         # retry would spend it again.
         tags["dagster/max_runtime"] = str(whole_run_seconds(lane, entry, context.contract))
         tags["dagster/max_retries"] = "0"
+        # Nor may Spot take it back: what it wrote stands on its own candidate, so a run nothing retries loses it all.
+        # Its ceiling is priced on demand already (collect_lane.hourly_usd).
+        tags[collect_lane.RUN_TASK_KWARGS_TAG] = json.dumps(
+            {"capacityProviderStrategy": context.contract["ecs"]["long_run_capacity_provider_strategy"]})
     if approved:
         tags[collect_lane.APPROVED_TAG] = reason.strip()
     if verify is not None:

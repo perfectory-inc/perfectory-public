@@ -1186,6 +1186,9 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         # 0.01 USD at the small size (0.25 vCPU, 1 GB) on-demand: about 45 minutes.
         self.assertEqual(tags["dagster/max_runtime"], "2686")
         self.assertEqual(tags["dagster/max_retries"], "0")
+        self.assertEqual(json.loads(tags["ecs/run_task_kwargs"]),
+                         {"capacityProviderStrategy": [{"capacityProvider": "FARGATE", "weight": 1}]},
+                         "a run nothing retries is not on Spot")
         self.assertNotIn(prod_check.PARTITION_TAG, tags)
         self.assertEqual(launch["variables"]["params"]["runConfigData"], {})
         self.assertEqual(tags["perfectory-platform/approved-national"], "first fill")
