@@ -328,18 +328,20 @@ export function webSession(settings: Settings) {
     return (from === null || from === origin) && echoed !== null && same(echoed, session.csrf);
   }
 
-  /** Signs this browser out, here and at the issuer. `location` is the issuer's own sign-out, when it has one. */
+  /** Signs this browser out, here and at the issuer. `location` is the issuer's own page, when it did not end its session. */
   async function end(cookie: string | undefined) {
     const row = cookie ? await store.take(hashOf(cookie)) : null;
     const cookies = [signedOutCookie];
     if (!row) return { session: null, location: null, cookies };
     await revoke(row.held.refreshToken);
-    const location = await issuer
-      .signOutAt(row.held.idToken, new URL("/", origin).href)
-      .catch((error: unknown) => {
+    const backTo = new URL("/", origin).href;
+    const location = await issuer.endSession(row.held.idToken, backTo).then(
+      () => null,
+      (error: unknown) => {
         console.error("[session] signed out here alone:", said(error));
-        return null;
-      });
+        return issuer.signOutPage(backTo).catch(() => null);
+      },
+    );
     return { session: sessionOf(row), location, cookies };
   }
 

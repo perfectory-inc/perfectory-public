@@ -30,7 +30,7 @@ describe("logout route", () => {
     signedInAs(heldBy("user_1"));
   });
 
-  it("ends this browser's session and goes on to the issuer's sign-out", async () => {
+  it("ends this browser's session, and goes on to the issuer's page when there is one to go to", async () => {
     const response = await POST(signedInRequest());
 
     expect(web.end).toHaveBeenCalledExactlyOnceWith("cookie_1");

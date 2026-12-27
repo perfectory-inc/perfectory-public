@@ -28,10 +28,10 @@ test("회원: 로그아웃하면 그 전의 쿠키로는 아무것도 열리지 
   const cookie = (await page.context().cookies(home)).map(({ name, value }) => `${name}=${value}`).join("; ");
   const read = async () => (await request.get("/api/platform/v1/me/standing", { headers: { cookie } })).status();
   expect(await read()).toBe(200);
-  const ending = page.waitForResponse((answer) => new URL(answer.url()).pathname === "/oidc/v1/end_session");
+  const ending = page.waitForResponse((answer) => new URL(answer.url()).pathname === "/api/auth/logout");
   await page.getByRole("main").getByRole("button", { name: "로그아웃", exact: true }).click();
-  // The issuer ends its own session before it sends the browser back; one it cannot end goes to its own page.
-  expect(await (await ending).headerValue("location")).toBe(home);
+  // The site had the issuer end its own session; one it could not end goes to the issuer's page.
+  expect(await (await ending).headerValue("location")).toBe("/");
   await page.waitForURL((url) => url.pathname === "/listings");
   expect(await read()).toBe(401);
   await signIn(page, "/me");
