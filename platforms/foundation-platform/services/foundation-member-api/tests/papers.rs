@@ -428,6 +428,35 @@ async fn what_is_uploaded_opens_as_pictures_of_its_pages_or_not_at_all() -> Test
     Ok(())
 }
 
+/// Papers issued on the web are often PDFs that forbid printing or copying: encrypted, yet a reader opens them without
+/// asking for anything. Only one that asks for a password is a paper that does not open. The files are [`pdf`]'s one page
+/// encrypted by pypdf with an owner's password, and `asks-a-password` with a user's too.
+#[tokio::test]
+async fn a_pdf_that_forbids_printing_opens_and_one_that_asks_a_password_does_not() -> TestResult {
+    let papers = papers(Arc::new(MemoryPapers::default()), Arc::new(NoReader));
+    let plain = papers.opener.open(&pdf(1, "synthetic"), 1, SOON).await?;
+    assert!(plain.is_some());
+    for (kind, paper) in [
+        (
+            "RC4, 128 bits",
+            &include_bytes!("papers/no-print-rc4-128.pdf")[..],
+        ),
+        (
+            "AES, 128 bits",
+            include_bytes!("papers/no-print-aes-128.pdf"),
+        ),
+        (
+            "AES, 256 bits",
+            include_bytes!("papers/no-print-aes-256.pdf"),
+        ),
+    ] {
+        assert_eq!(papers.opener.open(paper, 1, SOON).await?, plain, "{kind}");
+    }
+    let locked = include_bytes!("papers/asks-a-password.pdf");
+    assert_eq!(papers.opener.open(locked, 1, SOON).await?, None);
+    Ok(())
+}
+
 /// `member_id`'s document of `kind` uploaded `days` ago, whose page staff are to paint: its id.
 async fn waiting(
     pool: &PgPool,
