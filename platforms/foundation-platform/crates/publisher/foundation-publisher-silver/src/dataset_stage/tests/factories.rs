@@ -279,7 +279,8 @@ fn a_partial_run_builds_the_places_whose_factories_or_number_changed() -> anyhow
         (place.as_str(), unit.as_str(), pnu.as_str(), *total),
         ("P-SITE", "9999910100", "9999910400100010000", 2)
     );
-    // A new edition where the renumbered place's factory left.
+    // A new edition where the renumbered place's factory left. An edition names every place either one holds, and
+    // only the site still has a document.
     let newer: Vec<_> = factories()
         .into_iter()
         .filter(|row| row[0] == NEWEST && row[3] != "' 다산업 '")
@@ -297,12 +298,11 @@ fn a_partial_run_builds_the_places_whose_factories_or_number_changed() -> anyhow
         .collect();
     load(&connection, &newer)?;
     read_for_test(folder()?, &connection, EDITION, "")?;
-    assert_eq!(changed_for_test(folder()?, &connection)?, 1);
-    let left: String =
-        connection.query_row("SELECT place_id FROM targets", [], |row| row.get(0))?;
-    assert_eq!(left, "P-MOVED");
+    assert_eq!(changed_for_test(folder()?, &connection)?, 2);
     build(&connection, false)?;
-    assert!(built(&connection)?.is_empty());
+    let rows = built(&connection)?;
+    let places: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
+    assert_eq!(places, ["P-SITE"]);
     Ok(())
 }
 

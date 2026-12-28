@@ -14,7 +14,7 @@ use foundation_shared_kernel::pnu::sido_range;
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
 
 use crate::input_source::Source;
-use crate::kind_versions_stage::{is_plain, served_sidos};
+use crate::kind_versions_stage::{is_plain, sidos_of};
 use crate::place_id_join::{leave_codes_of_places, BRIDGE_SOURCE, PLACES_SOURCE};
 
 /// The version of the rows this module shapes.
@@ -72,7 +72,10 @@ pub fn leave_elsewhere(
         "the edition {edition:?} is not a plain snapshot id"
     );
     let (parcels, held) = (source.of(PARCEL_SOURCE.as_str())?, held()?);
-    let sidos = served_sidos(connection, suffix, dir_text)?;
+    let sidos = sidos_of(
+        connection,
+        &format!("read_parquet('{dir_text}/served{suffix}/*/*.parquet')"),
+    )?;
     connection.execute_batch("CREATE OR REPLACE TEMP TABLE shape_missing (pnu VARCHAR);")?;
     for sido in &sidos {
         connection

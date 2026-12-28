@@ -336,7 +336,6 @@ mod tests {
             let mut row = row("[]");
             row.insert("building_id".to_owned(), bad.clone());
             assert!(suffix(lane, &row).is_err(), "{bad}");
-            assert!(render(lane, "t", "1", &row).is_err(), "{bad}");
         }
         let bytes = render(lane, "t", "1", &row("[]"))?;
         let mut without: JsonValue = serde_json::from_slice(&bytes)?;

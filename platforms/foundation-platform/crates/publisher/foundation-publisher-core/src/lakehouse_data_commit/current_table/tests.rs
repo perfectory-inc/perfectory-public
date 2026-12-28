@@ -62,8 +62,10 @@ async fn commit(
     parent: &LakehouseTableContract,
     codes: [&str; 2],
 ) -> anyhow::Result<i64> {
-    let mut states = PartitionStates::default();
-    states.owed = ["11", "28"].map(str::to_owned).into();
+    let mut states = PartitionStates {
+        owed: ["11", "28"].map(str::to_owned).into(),
+        ..PartitionStates::default()
+    };
     let built = ["11", "28"].into_iter().zip(codes);
     for (sido, code) in built.filter(|(_, code)| !code.is_empty()) {
         let from = BuiltFrom {
