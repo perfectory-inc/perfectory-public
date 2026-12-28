@@ -282,9 +282,6 @@ GRANT SELECT (claim_id, address, recorded_at, placed_at), UPDATE (pnu, place_id,
 GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)
     ON TABLE member.document_reading TO foundation_broker_roster;
 
--- The by-parcel bake asks which parcel each listing out or under review stands on, and reads no listing.
-GRANT SELECT ON TABLE listing.parcel_number TO foundation_api;
-
 -- The monthly restore check logs in to the restored copy as the instance's master login and reads the canary member's
 -- sealed contact through member.canary_contact() (SECURITY DEFINER, the canary's row alone), nothing else of the store.
 GRANT USAGE ON SCHEMA member TO platform_admin;
