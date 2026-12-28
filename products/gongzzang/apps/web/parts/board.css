@@ -45,7 +45,7 @@
   visibility: hidden;
 }
 
-/* 판이 가장 낮을 때 지도를 가리는 만큼. 지도가 읽는다(`inSight`). */
+/* 판이 가장 낮을 때 지도를 가리는 만큼. 지도가 읽는다(`inSight`). `%` 는 `.board` 의 몫이라 높이 없는 서랍의 밖에 둔다. */
 .board__low {
   position: absolute;
   visibility: hidden;
