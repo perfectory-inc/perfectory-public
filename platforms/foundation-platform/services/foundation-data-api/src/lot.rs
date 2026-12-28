@@ -154,11 +154,45 @@ pub fn names(
     full_name: &str,
     synonyms: &std::collections::BTreeMap<String, Vec<String>>,
 ) -> bool {
-    let typed: String = plain(place)
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect();
-    let forms: Vec<Vec<String>> = full_name
+    let typed = unspaced(place);
+    !typed.is_empty() && read_from(&typed, &forms(full_name, synonyms))
+}
+
+/// Whether `typed` is all of `name`, or a word `synonyms` gives for it, with the words `above` it as [`names`] reads them.
+///
+/// Part of a name is not it: `가상` is neither `가상동` nor `가상일반산업단지`.
+#[must_use]
+pub fn is_name(
+    typed: &str,
+    above: &str,
+    name: &str,
+    synonyms: &std::collections::BTreeMap<String, Vec<String>>,
+) -> bool {
+    let typed = unspaced(typed).to_lowercase();
+    let said = synonyms
+        .iter()
+        .filter(|(_, words)| words.iter().any(|named| named == name))
+        .map(|(said, _)| said.as_str());
+    let above = forms(above, synonyms);
+    std::iter::once(name).chain(said).any(|name| {
+        typed
+            .strip_suffix(&unspaced(name).to_lowercase())
+            .is_some_and(|rest| read_from(rest, &above))
+    })
+}
+
+/// `text` as one word, its digits and dashes as [`plain`] writes them.
+fn unspaced(text: &str) -> String {
+    plain(text).split_whitespace().collect()
+}
+
+/// What each word of `full_name` may be typed as: itself, it without its last [`NAME_SUFFIXES`] character, or a word
+/// `synonyms` gives for it.
+fn forms(
+    full_name: &str,
+    synonyms: &std::collections::BTreeMap<String, Vec<String>>,
+) -> Vec<Vec<String>> {
+    full_name
         .split_whitespace()
         .map(|word| {
             let mut forms = vec![word.to_owned()];
@@ -175,8 +209,7 @@ pub fn names(
             );
             forms
         })
-        .collect();
-    !typed.is_empty() && read_from(&typed, &forms)
+        .collect()
 }
 
 /// Whether the words typed above `place`'s last word name `full_name`'s words above its last.
@@ -303,6 +336,40 @@ mod tests {
         // A lot number's words end with its dong: no road is asked for.
         assert_eq!(road_words("가상도 나상시 다상동"), None);
         assert_eq!(road_words("마상3가"), None);
+    }
+
+    #[test]
+    fn a_name_is_named_by_all_of_it_and_never_by_a_part() {
+        let synonyms = std::collections::BTreeMap::from([(
+            "가상광역시".to_owned(),
+            vec!["가상특별시".to_owned()],
+        )]);
+        let above = "가상특별시 나상구";
+        for typed in [
+            "다상동",
+            "나상 다상동",
+            "가상광역시 나상구 다상동",
+            "가상특별시다상동",
+        ] {
+            assert!(is_name(typed, above, "다상동", &synonyms), "{typed}");
+        }
+        for typed in [
+            "다상",
+            "나상구",
+            "마상구 다상동",
+            "다상동 1",
+            "새다상동",
+            "",
+        ] {
+            assert!(!is_name(typed, above, "다상동", &synonyms), "{typed}");
+        }
+        assert!(
+            is_name("가상광역시", "", "가상특별시", &synonyms),
+            "a former name"
+        );
+        assert!(is_name("다상 ptc", "", "다상PTC", &synonyms));
+        assert!(!is_name("다상", "", "다상 PTC", &synonyms));
+        assert!(!is_name("PTC", "", "다상 PTC", &synonyms));
     }
 
     /// 2026-12-23: a lot under a 시도 that had been renamed was found by its new whole name alone.

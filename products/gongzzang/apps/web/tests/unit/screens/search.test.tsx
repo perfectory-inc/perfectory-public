@@ -79,3 +79,38 @@ it("적은 주소의 땅이 맨 위에 있고, 고르지 않고 Enter 를 치면
     view: "summary",
   });
 });
+
+it("이름을 꼭 맞게 적은 묶음이 먼저이고, 그 안에서도 꼭 맞는 이름이 먼저예요", async () => {
+  const hits = (kind: string, ...names: [string, string][]) => ({
+    kind,
+    hits: names.map(([name, matched]) => ({
+      name_id: `${kind}:${name}`,
+      name,
+      display_name: name,
+      matched,
+    })),
+  });
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      query: "가상동",
+      groups: [
+        hits("complex", ["나가상일반산업단지", "similar"]),
+        hits("region", ["다가상동", "similar"], ["가상동", "exact"]),
+        hits("factory", ["가상동", "exact"]),
+      ],
+      lots: [],
+      ended_lots: [],
+    }),
+  );
+  show(<Search />);
+  const box = screen.getByRole("combobox");
+  act(() => box.focus());
+  fireEvent.change(box, { target: { value: "가상동" } });
+  await screen.findByRole("option", { name: "나가상일반산업단지" });
+  expect(screen.getAllByRole("option").map(({ textContent }) => textContent)).toEqual([
+    "가상동",
+    "다가상동",
+    "가상동",
+    "나가상일반산업단지",
+  ]);
+});

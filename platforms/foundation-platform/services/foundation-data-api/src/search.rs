@@ -87,6 +87,8 @@ pub struct NameHit {
     pub lon: Option<f64>,
     /// What the factory register says of a factory whose parcel was not found: it has no place and no point.
     pub register: Option<FactoryRegister>,
+    /// Exact: the words typed are all of its name, a former one or one it goes by (`lot::is_name`). Similar: a near one.
+    pub matched: LotMatch,
 }
 
 /// A factory as its register writes it.
@@ -100,7 +102,7 @@ pub struct FactoryRegister {
     pub products: Option<String>,
 }
 
-/// How the typed words name a lot's dong or an address's road.
+/// How the typed words name a name, a lot's dong or an address's road.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum LotMatch {
@@ -184,20 +186,34 @@ struct Geo {
     lng: f64,
 }
 
-impl From<NameDocument> for NameHit {
-    fn from(document: NameDocument) -> Self {
-        Self {
-            name_id: document.name_id,
-            name: document.name,
-            display_name: document.display_name,
-            sido: document.sido,
-            sigungu: document.sigungu,
-            legal_dong_code: document.legal_dong_code,
-            place_id: document.place_id,
-            complex_id: document.complex_id,
-            lat: document.geo.as_ref().map(|geo| geo.lat),
-            lon: document.geo.as_ref().map(|geo| geo.lng),
-            register: document.register,
+impl NameDocument {
+    /// The name as `query`, the words typed, finds it.
+    fn found_by(self, query: &str, synonyms: &BTreeMap<String, Vec<String>>) -> NameHit {
+        // A region is shown after the regions it lies in; any other name has nothing above it.
+        let above = self
+            .display_name
+            .strip_suffix(&self.name)
+            .unwrap_or_default();
+        let exact = std::iter::once(&self.name)
+            .chain(&self.aliases)
+            .any(|name| lot::is_name(query, above, name, synonyms));
+        NameHit {
+            matched: if exact {
+                LotMatch::Exact
+            } else {
+                LotMatch::Similar
+            },
+            name_id: self.name_id,
+            name: self.name,
+            display_name: self.display_name,
+            sido: self.sido,
+            sigungu: self.sigungu,
+            legal_dong_code: self.legal_dong_code,
+            place_id: self.place_id,
+            complex_id: self.complex_id,
+            lat: self.geo.as_ref().map(|geo| geo.lat),
+            lon: self.geo.as_ref().map(|geo| geo.lng),
+            register: self.register,
         }
     }
 }
@@ -295,7 +311,7 @@ pub async fn search(
             hits: found
                 .hits
                 .into_iter()
-                .map(|hit| hit.result.into())
+                .map(|hit| hit.result.found_by(&query, &state.synonyms))
                 .collect(),
         })
         .collect();
@@ -1013,6 +1029,40 @@ mod tests {
             fit(typed, &named("마상도 바상군 사상읍 라문리"), &synonyms),
             None
         );
+    }
+
+    #[test]
+    fn a_name_is_an_answer_when_all_of_it_is_typed_and_a_near_one_otherwise() -> anyhow::Result<()>
+    {
+        let found = |query: &str, name: &str, display_name: &str| {
+            serde_json::from_value::<NameDocument>(serde_json::json!({
+                "name_id": "x:1", "name": name, "display_name": display_name, "aliases": ["옛상동"]
+            }))
+            .map(|document| document.found_by(query, &BTreeMap::new()).matched)
+        };
+        let region = ("다상동", "가상시 나상구 다상동");
+        for query in ["다상동", "나상구 다상동", "옛상동", "가상시 옛상동"] {
+            assert_eq!(
+                found(query, region.0, region.1)?,
+                LotMatch::Exact,
+                "{query}"
+            );
+        }
+        for query in ["다상", "나상구", "마상구 다상동"] {
+            assert_eq!(
+                found(query, region.0, region.1)?,
+                LotMatch::Similar,
+                "{query}"
+            );
+        }
+        // A factory is shown before the complex it stands in: the complex's name is not the factory's.
+        let factory = ("(주)가상", "(주)가상 · 나상산업단지");
+        assert_eq!(found("(주) 가상", factory.0, factory.1)?, LotMatch::Exact);
+        assert_eq!(
+            found("나상산업단지", factory.0, factory.1)?,
+            LotMatch::Similar
+        );
+        Ok(())
     }
 
     #[test]
