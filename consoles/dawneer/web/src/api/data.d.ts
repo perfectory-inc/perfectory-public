@@ -444,6 +444,8 @@ export interface components {
             lat: number[];
             /** @description The longitude of that point. */
             lon: number[];
+            /** @description Its place, for `/v1/places/{place_id}`; none until the deals' files are written with it. */
+            place_id: (string | null)[];
             /** @description Its number, by the 법정동 code in force. */
             pnu: string[];
         };

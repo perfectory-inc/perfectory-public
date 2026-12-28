@@ -48,7 +48,7 @@
       "id": "deals_sync",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The deals the data API answers (GET /v1/deals and the map's /v1/deals/regions and /v1/deals/cells): the publisher's sync-deals writes every standing land, commercial and factory deal into three DuckDB files for each kind in the work store (the newest contract year, the one before, and all the years before those), the files whose rows moved alone, when silver.real_transaction or the 법정동 code table moved (the codes only count the deals no 법정동 in force holds, so a day they alone moved writes none of them); one more file, placed, holds the deals the parcels' documents list on parcels inside an industrial complex and is written when the documents, the zoning lines, the complexes' boundaries, the marker points or the code table moved; and mapped files of the same years hold the deals with whole lot numbers at their parcels' marker points (GET /v1/deals/cells) and are written when their years, the marker points or the code table moved; the data API's running tasks take them by themselves.",
+      "description": "The deals the data API answers (GET /v1/deals and the map's /v1/deals/regions and /v1/deals/cells): the publisher's sync-deals writes every standing land, commercial and factory deal into three DuckDB files for each kind in the work store (the newest contract year, the one before, and all the years before those), the files whose rows moved alone, when silver.real_transaction or the 법정동 code table moved (the codes only count the deals no 법정동 in force holds, so a day they alone moved writes none of them); one more file, placed, holds the deals the parcels' documents list on parcels inside an industrial complex and is written when the documents, the zoning lines, the complexes' boundaries, the marker points or the parcels' numbers moved; and mapped files of the same years hold the deals with whole lot numbers at the marker point of the parcel their address names (GET /v1/deals/cells) and are written when their years, the marker points, the parcels' numbers or the code table moved. A parcel is its place in both: every number, of an address, a marker or a zoning line, becomes a place by gold.place_number, as in the documents; the data API's running tasks take them by themselves.",
       "pipeline_graph_edges": [
         "silver-real-transaction-to-deal-year-files",
         "silver-legal-dong-code-current-to-deal-year-files",
@@ -56,7 +56,9 @@
         "silver-land-use-plan-to-deal-year-files",
         "gold-industrial-complex-boundary-to-deal-year-files",
         "gold-parcel-marker-to-deal-year-files",
-        "gold-place-id-registry-to-deal-year-files"
+        "gold-place-number-to-deal-year-files",
+        "gold-place-id-registry-to-deal-year-files",
+        "silver-legal-dong-code-to-deal-year-files"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -274,7 +276,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync.rs"],
-      "description": "여러 동으로 나뉜 옛 법정동의 거래처럼 지금 어느 동의 수에도 들어가지 않는 거래를 센다. 파일의 코드는 바꾸지 않는다."
+      "description": "여러 동으로 나뉜 옛 법정동의 거래처럼 지금 어느 동의 수에도 들어가지 않는 거래를 센다. 파일의 코드는 바꾸지 않는다. 문이 모르는 더 오래된 코드로 적힌 주소의 필지를 한 번 더 찾을 때도 읽는다."
     },
     {
       "from": "gold-parcel-real-transaction",
@@ -301,6 +303,37 @@
       "description": "어느 산업단지의 경계든 그 안에 점이 있는 필지만 고른다. 어느 단지인지는 적지 않는다."
     },
     {
+      "from": "gold-place-number",
+      "to": "deal-year-files",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/mapped.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/placed.rs"
+      ],
+      "description": "번호가 장소가 되는 하나뿐인 문. 거래의 주소, 마커 점, 용도지역 줄이 저마다 적힌 때의 번호로 있어도 같은 필지로 만난다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "deal-year-files",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/edition_place.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/mapped.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/placed.rs"
+      ],
+      "description": "지금 있는 필지와 그 지금 번호. 파일에는 장소 번호와 이 번호를 함께 싣는다. 읽은 등록부의 스냅샷이 파일이 속하는 판도 정한다 — 등록부가 새로 나오면 거래가 그대로여도 새 판의 자리에 쓴다."
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "deal-year-files",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/mapped.rs"],
+      "description": "지번을 다 준 거래의 주소에 적힌 동 이름을 코드로 읽는다. 필지 문서와 같은 규칙이다."
+    },
+    {
       "from": "gold-parcel-marker",
       "to": "deal-year-files",
       "relation": "feeds",
@@ -310,14 +343,6 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/mapped.sql"
       ],
       "description": "필지의 마커 점을 함께 싣는다 — 물은 단지의 경계 안인지 이 점으로 셈하고, 지도는 지번을 다 준 거래를 이 점에 놓는다."
-    },
-    {
-      "from": "gold-place-id-registry",
-      "to": "deal-year-files",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/edition_place.rs"],
-      "description": "읽은 장소 등록부의 스냅샷이 파일이 속하는 판을 정한다 — 등록부가 새로 나오면 거래가 그대로여도 새 판의 자리에 쓴다."
     }
   ]
 }

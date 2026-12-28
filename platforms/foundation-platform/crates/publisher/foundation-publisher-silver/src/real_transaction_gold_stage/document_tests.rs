@@ -16,14 +16,12 @@ type Documents = BTreeMap<String, (Value, i64, Option<String>, String)>;
 /// One `gold_rows` row as read back.
 type GoldRow = (String, String, i64, Option<String>, String);
 
-/// Places the deals and builds the Gold rows with every parcel's place id `P-<pnu>`.
+/// Places the deals and builds the Gold rows; the place of a parcel is `P-<pnu>`.
 fn documents(connection: &Connection, scored: bool) -> anyhow::Result<Documents> {
     place(connection, &inference(scored))?;
     connection.execute_batch(
-        "CREATE OR REPLACE TABLE place_ids AS SELECT pnu, 'P-' || pnu AS place_id, \
-         CAST(NULL AS VARCHAR) AS place_unit, CAST(NULL AS VARCHAR) AS place_code_until FROM parcels; \
-         CREATE OR REPLACE TABLE factory_lots AS \
-         SELECT pnu FROM land WHERE land_category = '공장용지'",
+        "CREATE OR REPLACE TABLE factory_lots AS \
+         SELECT DISTINCT lot AS place_id FROM land WHERE land_category = '공장용지'",
     )?;
     gold_rows(connection)?;
     let rows: Vec<GoldRow> = connection
@@ -142,6 +140,30 @@ fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Res
 }
 
 #[test]
+fn a_deal_of_parcels_sold_together_names_each_by_its_number() -> anyhow::Result<()> {
+    let (first, second) = (pnu(OTHER, 300, 0), pnu(OTHER, 300, 1));
+    let deals = rows(&[Deal::new("m-1", OTHER_NAME, "3**", "2098-04-02").land(800.0)]);
+    let land = [
+        (first.clone(), "공장용지", 500.0),
+        (second.clone(), "공장용지", 300.0),
+    ];
+    let ownership = [
+        (first.clone(), "2098-05-01", "소유권이전"),
+        (second.clone(), "2098-05-01", "소유권이전"),
+    ];
+    let parcels = [first.clone(), second.clone()];
+    let docs = documents(&inputs(&deals, &[], &parcels, &land, &ownership)?, true)?;
+    let lots = json!([first, second]);
+    for parcel in &parcels {
+        assert_eq!(
+            docs[parcel].0["transactions"][0]["place_lots"], lots,
+            "{parcel}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn the_document_is_its_fields_in_order() -> anyhow::Result<()> {
     let factory = pnu(OTHER, 5, 0);
     let mut big = Deal::new("o-1", OTHER_NAME, "5", "2098-02-01").land(1000.0);
@@ -152,7 +174,7 @@ fn the_document_is_its_fields_in_order() -> anyhow::Result<()> {
     let connection = inputs(&deals, &[], std::slice::from_ref(&factory), &land, &[])?;
     documents(&connection, false)?;
     let (text, grade): (String, String) = connection.query_row(
-        "SELECT g.real_transaction_json, p.place_identity_grade FROM gold_rows g JOIN placed p USING (pnu)",
+        "SELECT g.real_transaction_json, p.place_identity_grade FROM gold_rows g JOIN placed p USING (place_id)",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
@@ -164,7 +186,7 @@ fn the_document_is_its_fields_in_order() -> anyhow::Result<()> {
          \"land_area_m2\":1000.0,\"land_area_kind\":\"plottage\",\"floor\":null,\"build_year\":2001,\
          \"land_use\":\"계획관리\",\"jimok\":null,\"jibun_raw\":\"5\",\"share_dealing_type\":null,\
          \"dealing_gbn\":\"중개거래\",\"cancelled\":false,\"cancel_date\":null,\
-         \"place_identity_grade\":\"{grade}\",\"attached_via\":null,\"place_tier\":null,\
+         \"place_identity_grade\":\"{grade}\",\"place_tier\":null,\
          \"place_accuracy\":null,\"place_accuracy_state\":null,\"place_lots\":null,\"place_area_as_of\":null,\"place_zone_as_of\":null,\"place_candidate_count\":null,\"place_probability\":null,\
          \"sold\":\"whole\",\"price_10k_krw_per_m2\":50.0,\"price_basis\":\"land\"}}],\
          \"transactions_omitted\":0}}"

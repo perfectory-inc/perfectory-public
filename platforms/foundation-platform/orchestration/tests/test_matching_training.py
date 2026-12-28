@@ -109,7 +109,7 @@ def synthetic_export(directory, deals=400):
         jimok_r, sold_on_r::DATE[] AS sold_on_r, owner_file_end_r::DATE AS owner_file_end_r,
         years_r::INTEGER[] AS years_r, floors_r::DOUBLE[] AS floors_r, floor_sum_r
         FROM read_json('{path.as_posix()}')) TO '{directory}/pairs.parquet' (FORMAT parquet)""")
-    con.execute(f"COPY (SELECT '' AS pnu, '' AS sub_pnu WHERE false) TO '{directory}/sub_parcels.parquet' (FORMAT parquet)")
+    con.execute(f"COPY (SELECT '' AS lot, '' AS sub_lot WHERE false) TO '{directory}/sub_parcels.parquet' (FORMAT parquet)")
     inference = json.loads(CONTRACT.read_text(encoding="utf-8"))["place_inference"]
     (pathlib.Path(directory) / "place_inference.json").write_text(json.dumps(inference, ensure_ascii=False), encoding="utf-8")
 
