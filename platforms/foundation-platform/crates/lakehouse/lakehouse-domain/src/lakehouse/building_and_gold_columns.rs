@@ -266,6 +266,21 @@ pub(super) const SILVER_BUILDING_REGISTER_TITLES_COLUMNS: &[LakehouseColumn] = &
         required: false,
     },
     LakehouseColumn {
+        name: "building_coverage_ratio",
+        logical_type: "double",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "floor_area_ratio",
+        logical_type: "double",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "height_m",
+        logical_type: "double",
+        required: false,
+    },
+    LakehouseColumn {
         name: "ground_floor_count",
         logical_type: "int",
         required: false,
@@ -276,7 +291,37 @@ pub(super) const SILVER_BUILDING_REGISTER_TITLES_COLUMNS: &[LakehouseColumn] = &
         required: false,
     },
     LakehouseColumn {
+        name: "passenger_elevator_count",
+        logical_type: "int",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "emergency_elevator_count",
+        logical_type: "int",
+        required: false,
+    },
+    LakehouseColumn {
         name: "title_unit_count",
+        logical_type: "int",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "indoor_mechanical_parking_count",
+        logical_type: "int",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "outdoor_mechanical_parking_count",
+        logical_type: "int",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "indoor_self_parking_count",
+        logical_type: "int",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "outdoor_self_parking_count",
         logical_type: "int",
         required: false,
     },

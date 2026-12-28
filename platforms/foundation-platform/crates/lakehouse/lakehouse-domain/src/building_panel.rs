@@ -10,6 +10,12 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: true,
     },
+    // What the registers say of all its buildings together. Null where no building of its own speaks for them.
+    LakehouseColumn {
+        name: "site_json",
+        logical_type: "string",
+        required: false,
+    },
     LakehouseColumn {
         name: "buildings_json",
         logical_type: "string",

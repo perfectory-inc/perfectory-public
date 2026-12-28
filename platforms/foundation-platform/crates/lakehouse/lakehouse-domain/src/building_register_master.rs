@@ -5,7 +5,7 @@ use crate::{
     lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
-const COLUMNS: [LakehouseColumn; 26] = hub_release_columns([
+const COLUMNS: [LakehouseColumn; 28] = hub_release_columns([
     "mgmt_key",
     "sigungu_cd",
     "bjdong_cd",
@@ -15,6 +15,8 @@ const COLUMNS: [LakehouseColumn; 26] = hub_release_columns([
     "plot_area_m2",
     "building_area_m2",
     "total_floor_area_m2",
+    "building_coverage_ratio",
+    "floor_area_ratio",
     "main_purpose_code",
     "main_purpose_name",
     "main_building_count",

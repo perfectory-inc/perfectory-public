@@ -7,7 +7,7 @@ use crate::building_link_evidence::BuildingLinkEvidence;
 use crate::document_pages::{self, PageOf, Paged, Served};
 use anyhow::{ensure, Context};
 use catalog_domain::{building_id_for_register_pk, building_unit_id_for_register_pk};
-use foundation_contracts::building_panel::BuildingPanelBuilding;
+use foundation_contracts::building_panel::{BuildingPanelBuilding, BuildingPanelSite};
 use foundation_contracts::catalog::UnitResponse;
 use foundation_shared_kernel::{ids::PlaceId, pnu::Pnu};
 use serde::{Deserialize, Serialize};
@@ -45,6 +45,8 @@ pub struct BuildingByPnuDocument {
     pub schema_version: String,
     pub pnu: String,
     pub source: ServingSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<BuildingPanelSite>,
     pub buildings: Vec<BuildingPanelBuilding>,
     pub unlinked_units: Vec<UnitResponse>,
 }
@@ -71,10 +73,13 @@ pub struct BuildingByPnuPage {
     pub pnu: String,
     pub source: ServingSource,
     pub page: PageOf,
+    /// The whole document's, on every page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<BuildingPanelSite>,
     pub buildings: Vec<BuildingPanelBuilding>,
     pub unlinked_units: Vec<UnitResponse>,
     /// Why the document is not served: it cannot be cut into pages within the
-    /// contract. The page then holds nothing else and is the only one.
+    /// contract. The page then holds no building and no unit and is the only one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withheld: Option<String>,
 }
@@ -136,6 +141,7 @@ impl<'a> Pager<'a> {
             pnu: self.document.pnu.clone(),
             source: self.document.source.clone(),
             page,
+            site: self.document.site.clone(),
             buildings: Vec::new(),
             unlinked_units: Vec::new(),
             withheld: None,
@@ -220,6 +226,7 @@ pub fn join_pages(pages: &[BuildingByPnuPage]) -> anyhow::Result<BuildingByPnuDo
             page.schema_version == BUILDING_PAGE_SCHEMA_VERSION
                 && page.pnu == first.pnu
                 && page.source == first.source
+                && page.site == first.site
                 && page.page == PageOf { index, count }
                 && page.withheld.is_none(),
             "page {index} of {} is not page {index} of {count} of the same document",
@@ -240,6 +247,7 @@ pub fn join_pages(pages: &[BuildingByPnuPage]) -> anyhow::Result<BuildingByPnuDo
         schema_version: BUILDING_DOCUMENT_SCHEMA_VERSION.to_owned(),
         pnu: first.pnu.clone(),
         source: first.source.clone(),
+        site: first.site.clone(),
         buildings,
         unlinked_units,
     })
@@ -263,6 +271,12 @@ pub(super) fn document(
         .as_uuid();
     let raw_buildings = section(row, "buildings_json")?;
     let raw_unlinked = section(row, "unlinked_units_json")?;
+    let site: Option<BuildingPanelSite> = row
+        .get("site_json")
+        .and_then(JsonValue::as_str)
+        .map(serde_json::from_str)
+        .transpose()
+        .context("site_json does not parse as the public site contract")?;
     let mut buildings_seen = BTreeSet::new();
     let mut units_seen = BTreeSet::new();
     let mut buildings = Vec::new();
@@ -338,6 +352,7 @@ pub(super) fn document(
             table: provenance.table.clone(),
             iceberg_snapshot_id: provenance.iceberg_snapshot_id.clone(),
         },
+        site: site.filter(|site| *site != BuildingPanelSite::default()),
         buildings,
         unlinked_units,
     })

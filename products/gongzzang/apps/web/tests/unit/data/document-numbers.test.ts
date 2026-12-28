@@ -20,7 +20,7 @@ const building = (pnu: string, extra: object) => ({
 });
 const page = (pnu: string, index: number) =>
   building(pnu, {
-    schema_version: "foundation-platform.building_by_pnu_page.v4",
+    schema_version: "foundation-platform.building_by_pnu_page.v5",
     page: { index, count: 2 },
   });
 
@@ -45,7 +45,7 @@ const documents = (written: string) => ({
     },
   },
   [`/buildings/by-pnu/${NOW}`]: building(NOW, {
-    schema_version: "foundation-platform.building_by_pnu_profile.v7",
+    schema_version: "foundation-platform.building_by_pnu_profile.v8",
   }),
   [`/unit-prices/by-pnu/${NOW}/${BUILDING}`]: {
     schema_version: "foundation-platform.unit_price_by_pnu.v1",
