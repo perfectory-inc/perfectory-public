@@ -136,7 +136,7 @@ export interface GatewayOptions {
 async function neverRenumbered(url: string): Promise<Response> {
   const codes = new URL(url).searchParams.get("codes");
   if (codes === null) throw new Error(`a test did not say what answers ${url}`);
-  return Response.json({ found: [{ asked: codes, region: { legal_dong_code: codes }, former_code: null }] });
+  return Response.json({ found: [{ asked: codes, region: { legal_dong_code: codes }, former_code: null, registered_code: null }] });
 }
 
 /// The lane's Worker, bundled as `wrangler.<lane>.jsonc` bundles it, in a Miniflare that binds

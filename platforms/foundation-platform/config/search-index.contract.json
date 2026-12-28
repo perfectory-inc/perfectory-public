@@ -34,7 +34,8 @@
     "current_table": "place_current",
     "versions_table": "place_versions",
     "bridge": "gold.place_id_bridge",
-    "codes_table": "place_of_code"
+    "codes_table": "place_of_code",
+    "other_codes_table": "other_codes"
   },
   "roads": {
   "kind": "road",

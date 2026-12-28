@@ -126,13 +126,15 @@ pub struct ParcelCopy {
 
 /// The registry tables the copy also holds for the place routes: every place's current row of the
 /// scope and every version the registry appended (its code history), and every parcel code's place
-/// as the one PNU-to-place rule gives it over the bridge (`place_id_join::place_ids_sql`).
+/// as the one PNU-to-place rule gives it over the bridge (`place_id_join::place_ids_sql`), with the
+/// other codes of the 동 those codes are of (`place_door::other_codes_sql`).
 #[derive(Debug, Deserialize)]
 struct PlaceCopy {
     current_table: String,
     versions_table: String,
     bridge: String,
     codes_table: String,
+    other_codes_table: String,
 }
 
 /// The regions the copy holds: the index table's region names nationwide, less the
@@ -665,8 +667,13 @@ fn write_parcel_copy(
         PLACE_PART_DIGITS,
     )?;
     connection.execute_batch(&format!(
-        "DROP TABLE {};",
-        contract.places.bridge.replace('.', "_")
+        "DROP TABLE {}; CREATE TABLE parcel_copy.{} AS {} ORDER BY code;",
+        contract.places.bridge.replace('.', "_"),
+        contract.places.other_codes_table,
+        foundation_publisher_silver::place_door::other_codes_sql(
+            &codes,
+            &format!("parcel_copy.{}", contract.places.codes_table)
+        )
     ))?;
     write_roads(
         connection,

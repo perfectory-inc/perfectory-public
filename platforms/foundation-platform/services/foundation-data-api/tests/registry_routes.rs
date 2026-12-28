@@ -94,6 +94,9 @@ fn write_copy(path: &std::path::Path, more: &str) -> Outcome {
            ('9999910101100050000', 'p4', '99999', '2025-06-01'), \
            ('9999910101100090000', 'p2', '99999', '2024-01-01')) \
            AS t(pnu, place_id, place_unit, place_code_until); \
+         CREATE TABLE other_codes AS SELECT * FROM (VALUES \
+           ('9999920000', '9999910000'), ('9999950101', '9999910101'), ('9999960101', '9999910101')) \
+           AS t(code, held); \
          CREATE TABLE region_moves AS SELECT * FROM (VALUES \
            ('9999920000', '9999910000', 'current'), ('9999930000', NULL, 'split'), \
            ('9999940001', '9999910001', 'current'), ('9999940002', '9999910001', 'current')) \
@@ -1053,6 +1056,34 @@ async fn a_pnu_leads_to_the_place_the_one_rule_names() -> Outcome {
     Ok(())
 }
 
+/// A number under a code its 동 had before the registry's first edition, or took after its last, is the lot's of the same
+/// other nine digits: the place that has the number today or had it. A lot the registry does not have is no place's.
+#[tokio::test]
+async fn a_pnu_under_another_code_of_its_dong_leads_to_the_same_lot_s_place() -> Outcome {
+    let (app, _dir) = service()?;
+    for (pnu, place) in [
+        ("9999950101100020000", "/v1/places/p2"),
+        ("9999960101100090000", "/v1/places/p2"),
+    ] {
+        let (status, location, _) = get(&app, &format!("/v1/places:lookup?pnu={pnu}")).await?;
+        assert_eq!(
+            (status, location.as_deref()),
+            (StatusCode::SEE_OTHER, Some(place)),
+            "{pnu}"
+        );
+    }
+    for pnu in ["9999950101100040000", "9999970101100020000"] {
+        let (status, _, answer) = get(&app, &format!("/v1/places:lookup?pnu={pnu}")).await?;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{pnu}");
+        assert_eq!(answer["error"], foundation_data_api::NO_PLACE_ID, "{pnu}");
+    }
+    // The service is deployed before the copy is written with the table.
+    let (before, _dir) = service_with("DROP TABLE other_codes;")?;
+    let (status, _, _) = get(&before, "/v1/places:lookup?pnu=9999950101100020000").await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_sido_the_copy_does_not_hold_is_not_known_rather_than_absent() -> Outcome {
     let asked = "/v1/places:lookup?pnu=9999910101100010000";
@@ -1179,7 +1210,12 @@ async fn a_code_answers_with_the_region_it_stands_for_today() -> Outcome {
         found[0]["former_code"], "9999920000",
         "it was renumbered whole"
     );
+    assert_eq!(
+        found[0]["registered_code"], "9999910000",
+        "its parcels are registered under the code of today"
+    );
     assert_eq!(found[1]["region"]["level"], "ri");
+    assert!(found[1]["registered_code"].is_null());
     assert!(
         found[1]["former_code"].is_null(),
         "two became it: neither is the same land"
@@ -1394,6 +1430,35 @@ async fn a_buildings_land_is_its_site_and_attached_parcels_from_either_end() -> 
     assert_eq!(attached["area_m2"], 50.25);
     assert_eq!(attached["sites"].as_array().map(Vec::len), Some(1));
     assert_eq!(attached["sites"][0], *site);
+    Ok(())
+}
+
+/// A register written before the registry's first edition names a lot under the codes its 동 had then.
+#[tokio::test]
+async fn an_attached_parcel_named_under_other_codes_of_its_dong_is_the_same_lot() -> Outcome {
+    let (p1, p2) = ("9999910101100010000", "9999910101100020000");
+    let k1 = |other| ("K1", "총괄표제부", other);
+    let served = vec![
+        sub_parcels(
+            p1,
+            &[k1("9999950101100020000"), k1("9999960101100020000")],
+            &[],
+        ),
+        parcel(p1, 100.5, &[]),
+        parcel(p2, 50.25, &[]),
+    ];
+    let (state, _dir) = state_over("", Some(documents(served).await?))?;
+    let (status, _, body) = get(&router(state), "/v1/places/p1/building-sites").await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let site = &body["sites"][0];
+    let places: Vec<_> = site["lots"]
+        .as_array()
+        .ok_or("no lots")?
+        .iter()
+        .map(|lot| lot["place_id"].clone())
+        .collect();
+    assert_eq!(places, ["p1", "p2"], "{site}");
+    assert_eq!(site["land_area_m2"], 150.75);
     Ok(())
 }
 

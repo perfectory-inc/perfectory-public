@@ -24,7 +24,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
-    places::{place_of, with_copy},
+    places::{legal_dong_of, place_of, registered_codes, registered_number, with_copy},
     search::Refusal,
     AppState,
 };
@@ -438,15 +438,49 @@ impl Facts {
 }
 
 /// What the registry says today of a PNU as some register wrote it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Today {
     pnu: String,
     place_id: String,
     gone: bool,
 }
 
-/// The parcels `numbers` name today, by the copy's one PNU-to-place rule; a PNU no place had is absent.
+/// The parcels `numbers` name today, by the copy's one PNU-to-place rule ([`crate::places::lookup_of`]); a PNU no place
+/// had is absent.
 fn today_of(
+    connection: &duckdb::Connection,
+    state: &AppState,
+    numbers: &BTreeSet<String>,
+) -> anyhow::Result<BTreeMap<String, Today>> {
+    let mut found = held_today(connection, state, numbers)?;
+    let unknown: Vec<&String> = numbers
+        .iter()
+        .filter(|pnu| is_pnu(pnu) && !found.contains_key(*pnu))
+        .collect();
+    if unknown.is_empty() {
+        return Ok(found);
+    }
+    let dongs: Vec<&str> = unknown.iter().map(|pnu| legal_dong_of(pnu)).collect();
+    let codes = registered_codes(connection, state, &dongs)?;
+    let others: Vec<(&String, String)> = unknown
+        .into_iter()
+        .filter_map(|pnu| Some((pnu, registered_number(pnu, &codes)?)))
+        .collect();
+    let held = held_today(
+        connection,
+        state,
+        &others.iter().map(|(_, other)| other.clone()).collect(),
+    )?;
+    for (pnu, other) in others {
+        if let Some(today) = held.get(&other) {
+            found.insert(pnu.clone(), today.clone());
+        }
+    }
+    Ok(found)
+}
+
+/// The parcels that have or had one of `numbers`, by the number.
+fn held_today(
     connection: &duckdb::Connection,
     state: &AppState,
     numbers: &BTreeSet<String>,
@@ -457,6 +491,9 @@ fn today_of(
         .filter(|pnu| is_pnu(pnu))
         .map(|pnu| format!("'{pnu}'"))
         .collect();
+    if asked.is_empty() {
+        return Ok(BTreeMap::new());
+    }
     let mut statement = connection.prepare(&format!(
         "SELECT codes.pnu, codes.place_id, \
                 CASE WHEN places.status = ?1 THEN places.current_code END, \

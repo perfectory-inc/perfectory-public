@@ -1,5 +1,6 @@
 import type { Edition } from "@perfectory/edge-worker/edition";
 import { cacheOrigin, lanePacks, OWN, packPolicy, PNU_KEYED_FORMAT, type ServedLane } from "./lane";
+import { underRegisteredCode } from "./renumbered";
 import { recordsReadableDocuments } from "./schemas";
 
 /// Section packs: one R2 object per (section, unit), head + index + body,
@@ -1019,7 +1020,12 @@ export async function resolvePacks(
     throw new PackFormatError("a plan serves exactly the contract's one documents section");
   }
   if (places === null) return findDocument(reads, plan, section, asked, page);
-  const found = await findPlace(reads, places, asked.slice(0, PNU_BYTES));
+  const pnu = asked.slice(0, PNU_BYTES);
+  let found = await findPlace(reads, places, pnu);
+  if (found === null) {
+    const other = await underRegisteredCode(reads.ctx, pnu);
+    if (other !== null) found = await findPlace(reads, places, other);
+  }
   if (found === null) return { kind: "absent" };
   return findDocument(reads, plan, section, placeKey(found.unit, found.place, asked.slice(PNU_BYTES)), page, found.place);
 }

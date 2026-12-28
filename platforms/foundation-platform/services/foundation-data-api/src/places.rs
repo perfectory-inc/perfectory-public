@@ -5,6 +5,8 @@
 //! place of the task's 시도, made by the registry contract's current-rows rule, and every version the
 //! registry appended: the service reads both and decides nothing about which row is current.
 
+use std::collections::HashMap;
+
 use anyhow::Context as _;
 use axum::{
     extract::{Path, Query, State},
@@ -22,6 +24,8 @@ use crate::{copy::Copy, search::Refusal, AppState};
 pub const NO_PLACE_ID: &str = "no_place_id";
 /// Why a lookup cannot say yet: the copy answering holds no code of the PNU's 시도.
 pub const SIDO_NOT_COVERED: &str = "sido_not_covered";
+/// The digits of a PNU that name its 동.
+const LEGAL_DONG_DIGITS: usize = 10;
 /// The longest place id taken, in bytes.
 const MAX_PLACE_ID: usize = 128;
 
@@ -433,7 +437,8 @@ fn complex_of(
 }
 
 /// The place `pnu` names, by the one PNU-to-place rule the copy was written with
-/// (`config/search-index.contract.json`'s `places.codes_table`); none when no place ever had it.
+/// (`config/search-index.contract.json`'s `places.codes_table`); a number no place ever had is its lot's
+/// under the code the registry knows its 동 by ([`registered_codes`]). None when that is no place's either.
 ///
 /// # Errors
 /// The copy cannot be read.
@@ -442,14 +447,59 @@ pub fn lookup_of(
     state: &AppState,
     pnu: &str,
 ) -> anyhow::Result<Option<String>> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT place_id FROM {} WHERE pnu = ?",
+        state.places.codes_table
+    ))?;
+    let mut held_by = |pnu: &str| {
+        statement
+            .query_map([pnu], |row| row.get::<_, String>(0))?
+            .next()
+            .transpose()
+    };
+    if let Some(found) = held_by(pnu)? {
+        return Ok(Some(found));
+    }
+    let codes = registered_codes(connection, state, &[legal_dong_of(pnu)])?;
+    match registered_number(pnu, &codes) {
+        Some(other) => Ok(held_by(&other)?),
+        None => Ok(None),
+    }
+}
+
+/// The code of the 동 a PNU lies in.
+pub(crate) fn legal_dong_of(pnu: &str) -> &str {
+    pnu.get(..LEGAL_DONG_DIGITS).unwrap_or(pnu)
+}
+
+/// Of `codes`, 10-digit 법정동 codes, each the registry knows the lots of its 동 by another code for, with that one. The 동
+/// changed its code whole, so a number under the one that no place ever had is its lot's under the other: the rule the
+/// lanes read a number by (`place_door::other_codes_sql`).
+///
+/// # Errors
+/// The copy cannot be read.
+pub(crate) fn registered_codes(
+    connection: &duckdb::Connection,
+    state: &AppState,
+    codes: &[&str],
+) -> anyhow::Result<HashMap<String, String>> {
+    // The service is deployed before the lane writes a copy with the table.
+    let table = &state.places.other_codes_table;
+    if !holds(connection, table)? {
+        return Ok(HashMap::new());
+    }
     Ok(connection
         .prepare(&format!(
-            "SELECT place_id FROM {} WHERE pnu = ?",
-            state.places.codes_table
+            "SELECT code, held FROM {table} WHERE code IN (SELECT unnest(string_split(?, ',')))"
         ))?
-        .query_map([pnu], |row| row.get(0))?
-        .next()
-        .transpose()?)
+        .query_map([codes.join(",")], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// `pnu` under the code `registered` ([`registered_codes`]) has for its 동's.
+pub(crate) fn registered_number(pnu: &str, registered: &HashMap<String, String>) -> Option<String> {
+    let dong = legal_dong_of(pnu);
+    Some(format!("{}{}", registered.get(dong)?, &pnu[dong.len()..]))
 }
 
 /// Whether the copy can say no place has `pnu`: it holds codes of the PNU's 시도, or of every 시도 in

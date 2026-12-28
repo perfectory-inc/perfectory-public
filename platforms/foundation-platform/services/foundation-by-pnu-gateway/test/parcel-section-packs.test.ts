@@ -67,8 +67,12 @@ describe("foundation parcel gateway section packs", () => {
   let runtime: Miniflare | undefined;
   let documents: { base: Record<string, string> };
 
-  async function start(bindings: Record<string, string> = {}, packRoot = PACKS.root): Promise<Miniflare> {
-    const started = await startGateway("parcel", { bindings });
+  async function start(
+    bindings: Record<string, string> = {},
+    packRoot = PACKS.root,
+    outbound?: (url: string) => Promise<Response>,
+  ): Promise<Miniflare> {
+    const started = await startGateway("parcel", { bindings, ...(outbound === undefined ? {} : { outbound }) });
     const bucket = await started.getR2Bucket(R2_BINDING);
     await bucket.put(packKey(packRoot), new Uint8Array(await readFile(new URL("g1-documents.pack", fixtures))));
     // The lane's own place index, beside its documents.
@@ -200,6 +204,26 @@ describe("foundation parcel gateway section packs", () => {
     await runtime.dispose();
     runtime = await servePatch([], [], {});
     expect((await runtime.dispatchFetch(url())).status).toBe(503);
+  });
+
+  it("a number no place ever had is asked for under the code the registry knows its dong by, once a dong", async () => {
+    const former = "9999900099";
+    const asked: string[] = [];
+    runtime = await start({}, PACKS.root, async (url) => {
+      const dong = new URL(url).searchParams.get("codes") ?? "";
+      asked.push(dong);
+      return Response.json({
+        found: [{ asked: dong, region: null, former_code: null, registered_code: dong === former ? UNIT : null }],
+      });
+    });
+    await serve(true);
+    const lot = PNU_A.slice(UNIT.length);
+    const answer = await runtime.dispatchFetch(at(`${former}${lot}`));
+    expect(answer.status).toBe(200);
+    expect(await answer.text()).toBe(documents.base[PNU_A]);
+    expect((await runtime.dispatchFetch(at(`${former}${NEW_NUMBER.slice(UNIT.length)}`))).status).toBe(404);
+    expect((await runtime.dispatchFetch(url())).status).toBe(200);
+    expect(asked).toEqual([former]);
   });
 
   it("a pack whose keys are of another shape is an outage, never an absence", async () => {

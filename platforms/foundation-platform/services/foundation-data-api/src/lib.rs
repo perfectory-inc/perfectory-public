@@ -160,6 +160,8 @@ pub struct PlaceCopy {
     pub versions_table: String,
     /// Every parcel code's place, as the one PNU-to-place rule gives it, sorted by code.
     pub codes_table: String,
+    /// The other codes of the 동 those codes are of, each with the one they are under.
+    pub other_codes_table: String,
 }
 
 /// The region tables of the copy.

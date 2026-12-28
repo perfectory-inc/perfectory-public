@@ -615,6 +615,7 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             "parcels",
             "complex_edges: complex_id VARCHAR, x1 DOUBLE, y1 DOUBLE, x2 DOUBLE, y2 DOUBLE\n\
              complex_regions: complex_id VARCHAR, code VARCHAR, partial BOOLEAN, drawn BOOLEAN\n\
+             other_codes: code VARCHAR, held VARCHAR\n\
              parcel_codes: pnu VARCHAR, place_id VARCHAR, lat DOUBLE, lon DOUBLE\n\
              place_current: unit VARCHAR, scope VARCHAR, place_id VARCHAR, status VARCHAR, current_code VARCHAR, \
              redirect_to VARCHAR, now_at VARCHAR, version_seq BIGINT\n\

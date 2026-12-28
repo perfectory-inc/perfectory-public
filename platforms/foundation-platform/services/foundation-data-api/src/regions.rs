@@ -15,7 +15,11 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::{places::with_copy, search::Refusal, AppState};
+use crate::{
+    places::{registered_codes, with_copy},
+    search::Refusal,
+    AppState,
+};
 
 /// The query.
 #[derive(Debug, Deserialize, IntoParams)]
@@ -81,6 +85,9 @@ pub struct FoundRegion {
     /// The one code that became the region's when the region was renumbered whole. None when it never was, or when
     /// several codes became it.
     pub former_code: Option<String>,
+    /// The code the place registry has the parcels of `asked` under, when that is another and the region changed its
+    /// code whole: a PNU under `asked` no place ever had names the parcel with the same other nine digits under this one.
+    pub registered_code: Option<String>,
 }
 
 /// How many codes one lookup takes.
@@ -402,11 +409,14 @@ pub fn in_force(
             ))
         })?
         .collect::<Result<_, _>>()?;
+    let asked: Vec<&str> = codes.iter().map(String::as_str).collect();
+    let mut registered = registered_codes(connection, state, &asked)?;
     Ok(codes
         .into_iter()
         .map(|asked| {
             let (region, former_code) = found.remove(&asked).unzip();
             FoundRegion {
+                registered_code: registered.remove(&asked),
                 asked,
                 region,
                 former_code: former_code.flatten(),

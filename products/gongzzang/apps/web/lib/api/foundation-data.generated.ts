@@ -561,6 +561,11 @@ export interface components {
              */
             former_code?: string | null;
             region?: null | components["schemas"]["Region"];
+            /**
+             * @description The code the place registry has the parcels of `asked` under, when that is another and the region changed its
+             *     code whole: a PNU under `asked` no place ever had names the parcel with the same other nine digits under this one.
+             */
+            registered_code?: string | null;
         };
         /** @description One highway access point. */
         HighwayAccessPoint: {
