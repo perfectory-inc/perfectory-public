@@ -4,13 +4,7 @@ import { useFault } from "@/lib/faults";
 // Every page loads this file: the whole of ko.json would come with it.
 import text from "@/lib/i18n/messages/error.ko.json";
 
-export default function GlobalError({
-  error,
-  retry,
-}: {
-  error: Error & { digest?: string };
-  retry: () => void;
-}) {
+export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   const number = useFault(error);
   const title = text.errorPage.title;
 
@@ -44,7 +38,7 @@ export default function GlobalError({
             </p>
           )}
           <button
-            onClick={retry}
+            onClick={() => location.reload()}
             style={{
               background: "#171717",
               border: 0,
