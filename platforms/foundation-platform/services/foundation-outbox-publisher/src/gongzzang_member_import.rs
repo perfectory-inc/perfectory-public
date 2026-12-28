@@ -9,6 +9,8 @@
 //! loads lazily), the members' profile: counts by group the mapping is written from (`PROFILE`), and the logins':
 //! how many hold each form of password hash and each social link (`LOGIN_PROFILE`), and how many members' logins are
 //! theirs and why a login is no member's ([`matched`]). No hash, id or e-mail leaves the command.
+//! It reads the published listings too, those for business members alone among them, which the old API only counts, and
+//! says by field name how the copy tells them otherwise than the API (`gongzzang_listing_import::compared`).
 //! Names and numbers are no person's values, and only they reach the run's metadata (prod-check asset-checks); the mapping into the member schema (config/gongzzang-member-import.contract.json) reads
 //! rows once it names their columns.
 
@@ -18,6 +20,8 @@ use anyhow::{ensure, Context};
 use foundation_shared_kernel::settings;
 use serde_json::{json, Value};
 use sqlx::PgConnection;
+
+use crate::gongzzang_listing_import;
 
 /// Where the run's restored copies answer.
 const SOURCE: &str = "FOUNDATION_PLATFORM_GONGZZANG_MEMBER_IMPORT_SOURCE_DATABASE_URL";
@@ -186,6 +190,9 @@ const LOGIN_USERS: &str = "SELECT e.id::text, lower(nullif(btrim(e.email), '')) 
      (SELECT string_agg(f.identity_provider, '+' ORDER BY f.identity_provider) FROM federated_identity f \
       WHERE f.user_id = e.id) AS social, e.created_timestamp AS created \
      FROM user_entity e JOIN realm r ON r.id = e.realm_id WHERE r.name = 'gongzzang-platform' ORDER BY 1";
+
+/// The copy's database that holds the old listings.
+const LISTINGS_DATABASE: &str = "gongzzang_db";
 
 /// How many active members' logins are found (by the member's own id, with the same e-mail or another, or closed; or by
 /// the e-mail alone), and how many hold each set of ways in: a CI, and the password and social link of the open login
@@ -375,8 +382,9 @@ async fn rows(conn: &mut PgConnection, schema: &str, query: &str) -> anyhow::Res
 
 /// `rows` as what they are. serde's own error would name a value.
 fn people<T: serde::de::DeserializeOwned>(rows: Value) -> anyhow::Result<Vec<T>> {
-    serde_json::from_value(rows)
-        .map_err(|_| anyhow::anyhow!("the old members or logins are not read as they are asked"))
+    serde_json::from_value(rows).map_err(|_| {
+        anyhow::anyhow!("the old members, logins or listings are not read as they are asked")
+    })
 }
 
 /// Reads the copy at `source` ([`report`]) and, in the database and schema that hold `table`, each count of `profile`
@@ -465,7 +473,18 @@ pub async fn run() -> anyhow::Result<()> {
         counts.insert(name.to_owned(), members.profile[name].clone());
     }
     let counts = Value::Object(counts);
+    let listings = {
+        let pool = foundation_publisher_core::ledger_pool::connect(&within_database(
+            &settings::required(SOURCE)?,
+            LISTINGS_DATABASE,
+        ))
+        .await
+        .context("the restored copy's listings do not connect")?;
+        let mut conn = pool.acquire().await?;
+        people(rows(&mut conn, "gz_core", gongzzang_listing_import::COPIED).await?)?
+    };
     let mut summary = members.report;
+    summary["listings"] = Box::pin(gongzzang_listing_import::compared(listings)).await?;
     summary["profile"] = Value::Object(members.profile);
     summary["logins"] = logins.report;
     summary["logins"]["profile"] = counts;
@@ -480,8 +499,8 @@ mod tests {
     use foundation_disposable_database::{run_in_disposable_database, TestResult};
 
     use super::{
-        count, matched, people, report, rows, Login, Member, LOGIN_PROFILE, LOGIN_USERS, MEMBERS,
-        PROFILE,
+        count, gongzzang_listing_import, matched, people, report, rows, Login, Member,
+        LOGIN_PROFILE, LOGIN_USERS, MEMBERS, PROFILE,
     };
 
     #[test]
@@ -638,6 +657,49 @@ mod tests {
                  ("active", false, false), ("left", false, false), ("staff", false, false)]
             );
             assert!(users.iter().all(|user| user.changed == Some(1_797_552_000_000)));
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn the_copys_listings_are_read_with_their_assets_and_no_one_is() -> TestResult {
+        run_in_disposable_database("old_listings", |pool| async move {
+            sqlx::raw_sql(
+                "CREATE SCHEMA gz_core;
+                CREATE TABLE gz_core.sale_property (id int, active boolean, review_status text, business_member_only boolean,
+                    category text, transaction_method text, occupancy_status text, sale_price bigint, deposit bigint,
+                    monthly_rent bigint, management_fee int, is_price_negotiable boolean, description_json jsonb,
+                    available_from date, listing_source text, is_move_in_date_negotiable boolean, move_in_type text,
+                    created_at timestamptz, last_modified_at timestamptz, deleted_at timestamptz, archived_at timestamptz,
+                    transaction_completed_at timestamptz, contact_phone text);
+                INSERT INTO gz_core.sale_property (id, active, review_status, business_member_only, deleted_at, contact_phone) VALUES
+                    (1, true, 'APPROVED', true, NULL, '1'), (2, true, 'APPROVED', false, now(), NULL),
+                    (3, true, 'PENDING', false, NULL, NULL), (4, false, 'APPROVED', false, NULL, NULL);
+                CREATE TABLE gz_core.sale_property_photo (sale_property_id int, order_number int, file_key text);
+                INSERT INTO gz_core.sale_property_photo VALUES (1, 2, 'b.jpg'), (1, 1, 'a.jpg');
+                CREATE TABLE gz_core.sale_property_tag (sale_property_id int, order_number int, tag text);
+                CREATE TABLE gz_core.sale_property_asset (id int, sale_property_id int, asset_type text, is_primary boolean,
+                    order_number int, pnu text, building_register_key text, building_register_type text, category text,
+                    options jsonb, multi_select_options jsonb);
+                INSERT INTO gz_core.sale_property_asset VALUES
+                    (1, 1, 'BUILDING', true, 1, '9999910100100010000', 'k', NULL, NULL, '{\"hasParking\": true}', NULL),
+                    (2, 1, 'LAND', false, 2, '9999910100100010000', NULL, NULL, NULL, NULL, NULL);
+                CREATE TABLE gz_core.sale_property_asset_hoist_crane (sale_property_asset_id int, capacity_ton int,
+                    structure_type text, operation_type text, lifting_height_m numeric, installation_type text,
+                    order_number int, lifting_type text);
+                INSERT INTO gz_core.sale_property_asset_hoist_crane (sale_property_asset_id, capacity_ton) VALUES (1, 5);",
+            )
+            .execute(&pool)
+            .await?;
+            let mut conn = pool.acquire().await?;
+            let found = rows(&mut conn, "gz_core", gongzzang_listing_import::COPIED).await?;
+            assert_eq!(found.as_array().map(Vec::len), Some(1));
+            assert_eq!(found[0]["photos"], json!(["a.jpg", "b.jpg"]));
+            assert_eq!(found[0]["assets"][0]["building_options"]["hasParking"], json!(true));
+            assert_eq!(found[0]["assets"][0]["building_options"]["hoist_cranes"][0]["capacity_ton"], json!(5));
+            assert_eq!(found[0]["assets"][1]["land_options"], json!({}));
+            assert!(!found.to_string().contains("contact"));
             Ok(())
         })
         .await
