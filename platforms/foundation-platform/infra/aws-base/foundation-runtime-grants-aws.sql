@@ -119,6 +119,8 @@ GRANT INSERT ON TABLE member.listing_document, member.listing_document_look TO f
 GRANT INSERT ON TABLE member.identity_verification, member.identity_record TO foundation_member;
 -- When an account signed in or out.
 GRANT INSERT ON TABLE member.access_record TO foundation_member;
+-- A pass that opens a member's news once, within a minute: used, it is gone.
+GRANT INSERT, DELETE ON TABLE member.stream_pass TO foundation_member;
 -- When a member read a notification.
 GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
 -- A member's request for help buying as it stands now, each of its steps, and the listings sent for it.

@@ -404,9 +404,13 @@ function asMember(data) {
   return Object.assign({ Accept: "application/json", Cookie: data.sessions[exec.vu.idInTest % data.sessions.length] }, siteHeaders);
 }
 
+// The site gives a signed-in screen a pass, and the screen opens its stream with it at the API's edge.
 function openStream(headers, timeout, heardTo) {
-  return ["GET", gongzzang.site + flow.member_stream + (heardTo ? "?last_event_id=" + heardTo : ""), null, {
-    headers: Object.assign({}, headers, { Accept: "text/event-stream" }),
+  const asked = Object.assign({ Origin: gongzzang.site }, headers);
+  const [given] = http.batch([request(gongzzang.site + flow.member_pass, asked, "stream pass", true, false, "POST")]);
+  const { pass } = json(given) || {};
+  return ["GET", api + flow.stream + (heardTo ? "?last_event_id=" + heardTo : ""), null, {
+    headers: Object.assign({}, apiHeaders, { Accept: "text/event-stream", Authorization: "Bearer " + pass }),
     tags: { kind: "stream", name: "conversation stream" }, responseType: "text", redirects: 0, timeout, responseCallback: http.expectedStatuses(200),
   }];
 }
@@ -432,6 +436,7 @@ export function gongzzang_stream(data) {
   const left = (scenario.cut_at || 0) * 1000 - (started - exec.scenario.startTime);
   const cut = left > 0 && left < flow.whole_seconds * 1000;
   const stream = openStream(headers, cut ? Math.ceil(left) + "ms" : flow.stream_timeout, heardTo);
+  const passed = Date.now() - started;
   // Given up, it has no status, which is no failure of the site's.
   if (cut) stream[3].responseCallback = null;
   const asked = heardTo ? [] : [
@@ -440,8 +445,8 @@ export function gongzzang_stream(data) {
   ];
   const [heard, ...reads] = http.batch([stream, ...asked]);
   const answered = (reads.length ? reads : [heard]).map(({ timings }) => timings.blocked + timings.connecting + timings.tls_handshaking + timings.sending + timings.waiting);
-  caughtUp.add(Math.max(...answered));
-  if (cutOff) back.add(started + answered[0] - cutOff);
+  caughtUp.add(passed + Math.max(...answered));
+  if (cutOff) back.add(started + passed + answered[0] - cutOff);
   const said = heard.body || "";
   // Nobody is written to, so nothing was missed.
   if (heardTo && said) readAgain.add(!/^event: ?still$/m.test(said.split("\n\n")[0]));
