@@ -182,7 +182,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await member.reload();
     await asked("누구에게 보여 줄까요?");
     await go("다음");
-    await asked("시설을 알려 주세요");
+    await asked("입주와 시설을 알려 주세요");
     await member.getByRole("textbox", { name: "층고" }).fill("8.5");
     await go("다음");
 

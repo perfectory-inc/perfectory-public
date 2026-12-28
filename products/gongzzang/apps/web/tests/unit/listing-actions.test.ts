@@ -28,6 +28,7 @@ const values: SaidAnswers = {
   deposit_krw: null,
   monthly_rent_krw: null,
   price_negotiable: false,
+  terms: {},
   photos: [],
   description: "",
 };

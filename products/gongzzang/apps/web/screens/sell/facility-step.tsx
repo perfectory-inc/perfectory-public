@@ -30,6 +30,7 @@ import { isUnit, type Place, type Space } from "@/lib/listings/schema";
 import { Named } from "./named";
 import { NumberField, unitOf } from "./number-field";
 import type { Asked } from "./steps";
+import { MoreTerms } from "./terms";
 
 /** 시설을 한 번에 적는 것 하나: 땅, 건물, 호, 또는 적은 것이 같은 한 층의 호들. */
 interface Line {
@@ -41,7 +42,7 @@ interface Line {
 
 const written = (options: Options) => Object.keys(options).length;
 
-/** 내놓는 것마다의 시설. 꼭 적어야 하는 것은 없어요. */
+/** 거래의 다른 조건과, 내놓는 것마다의 시설. 꼭 적어야 하는 것은 없어요. */
 export function FacilityStep({ answers, change }: Asked): React.ReactElement {
   const { places, category } = answers;
   const addresses = useAddresses(places);
@@ -56,11 +57,13 @@ export function FacilityStep({ answers, change }: Asked): React.ReactElement {
   );
   return (
     <Stack gap="24">
+      <MoreTerms answers={answers} change={change} />
       {asked.map(({ place, utilities }, at) => {
         const fields = (
           <PlaceFacilities
             key={place.pnu}
             place={place}
+            warehouse={category === "warehouse"}
             utilities={utilities}
             alone={count === 1}
             onChange={(to) =>
@@ -85,11 +88,13 @@ export function FacilityStep({ answers, change }: Asked): React.ReactElement {
 
 function PlaceFacilities({
   place,
+  warehouse,
   utilities,
   alone,
   onChange,
 }: {
   readonly place: Place;
+  readonly warehouse: boolean;
   readonly utilities: boolean;
   /** 매물에 하나뿐인 것: 이름도 접을 줄도 없이 칸을 바로 보여요. */
   readonly alone: boolean;
@@ -97,7 +102,7 @@ function PlaceFacilities({
 }) {
   const t = useTranslations("sell.facility");
   const lines: Line[] = [
-    ...useSpaceLines(place, (spaces) => onChange({ ...place, spaces })),
+    ...useSpaceLines(place, warehouse, (spaces) => onChange({ ...place, spaces })),
     ...(utilities
       ? [
           {
@@ -140,7 +145,11 @@ function PlaceFacilities({
 }
 
 /** 한 주소에서 내놓는 건물과 호. 이름은 대장의 것이고, 모르면 차례예요. */
-function useSpaceLines(place: Place, onChange: (spaces: Space[]) => void): Line[] {
+function useSpaceLines(
+  place: Place,
+  warehouse: boolean,
+  onChange: (spaces: Space[]) => void,
+): Line[] {
   const t = useTranslations("sell.facility");
   const buildingWords = useBuildingWords();
   const spaces = place.spaces ?? [];
@@ -160,7 +169,7 @@ function useSpaceLines(place: Place, onChange: (spaces: Space[]) => void): Line[
   };
   const alike = (some: readonly Space[]) =>
     new Set(some.map((space) => JSON.stringify(facilitiesOf(space)))).size === 1;
-  const line = (kind: "building" | "unit", name: string, of: readonly Space[]): Line[] =>
+  const line = (kind: Line["kind"], name: string, of: readonly Space[]): Line[] =>
     of.slice(0, 1).map((first) => ({
       kind,
       name,
@@ -173,7 +182,7 @@ function useSpaceLines(place: Place, onChange: (spaces: Space[]) => void): Line[
       .flatMap((part) =>
         alike(part.spaces) ? [part] : part.spaces.flatMap((unit) => partsOf([unit])),
       )
-      .flatMap((part) => line("unit", part.name, part.spaces)),
+      .flatMap((part) => line(warehouse ? "warehouseUnit" : "unit", part.name, part.spaces)),
     ...spaces
       .filter((space) => !isUnit(space))
       .flatMap((space, at) => line("building", nameOf(space, at), [space])),

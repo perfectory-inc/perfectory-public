@@ -6,6 +6,7 @@ import { AmountField, Checkbox, MultilineTextField, RadioCards, Stack } from "@p
 import { useTranslations } from "next-intl";
 import { wordOf } from "@/lib/i18n/word-of";
 import { lacksOf } from "@/lib/listings/answers";
+import { withOption } from "@/lib/listings/facilities";
 import {
   type Answers,
   CATEGORIES,
@@ -17,6 +18,7 @@ import {
   SCOPES,
   VISIBILITIES,
 } from "@/lib/listings/schema";
+import { type Terms, termsAsked } from "@/lib/listings/terms";
 import { Named } from "./named";
 import type { Change } from "./writing";
 
@@ -102,6 +104,19 @@ export function PriceStep({ answers, change }: Asked): React.ReactElement {
           {...lack(field)}
         />
       ))}
+      {termsAsked(answers).fee && (
+        <AmountField
+          label={t("terms.fee")}
+          value={answers.terms.management_fee_krw}
+          say={formatPriceKrw}
+          onChange={(fee) =>
+            change((now) => ({
+              ...now,
+              terms: withOption(now.terms, "management_fee_krw", fee ?? null) as Terms,
+            }))
+          }
+        />
+      )}
       <Checkbox
         label={t("negotiable")}
         checked={answers.price_negotiable}

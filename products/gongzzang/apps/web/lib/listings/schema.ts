@@ -8,6 +8,7 @@
 import type { ListingFields } from "@perfectory/platform/listing";
 import type { Utilities } from "@/lib/listings/facilities";
 import type { Space as ListedSpace, Listing } from "@/lib/listings/platform";
+import { TERMS, type Terms, termsOf } from "@/lib/listings/terms";
 
 export const CATEGORIES = ["factory", "warehouse", "land"] as const satisfies readonly NonNullable<
   Listing["category"]
@@ -144,6 +145,7 @@ export interface Answers {
   readonly deposit_krw: number | null;
   readonly monthly_rent_krw: number | null;
   readonly price_negotiable: boolean;
+  readonly terms: Terms;
   readonly photos: readonly Photo[];
   readonly description: string;
   readonly visibility: (typeof VISIBILITIES)[number];
@@ -213,6 +215,7 @@ export function createListingBody(values: SaidAnswers): ListingFields {
     visibility: values.visibility,
     ...amounts,
     price_negotiable: values.price_negotiable,
+    ...termsOf(values),
     // The description is a ProseMirror document: one paragraph of the text, or an empty document.
     description: {
       type: "doc",
@@ -263,6 +266,9 @@ export function answersOf(listing: Listing, photos: readonly Photo[] = []): Answ
     deposit_krw: listing.deposit_krw ?? null,
     monthly_rent_krw: listing.monthly_rent_krw ?? null,
     price_negotiable: listing.price_negotiable ?? false,
+    terms: Object.fromEntries(
+      TERMS.filter((field) => listing[field] !== undefined).map((field) => [field, listing[field]]),
+    ),
     description: documentText(listing.description),
   };
 }
@@ -283,8 +289,8 @@ export function editListingBody(listing: Listing, values: SaidAnswers): ListingF
     ...edited,
     photos: values.photos.map(({ key }) => key),
   };
-  const ofSales = values.deal_type === "sale" ? [] : ["leaseback", "whole_company"];
-  for (const field of [...AMOUNTS, "excluded_place_ids", ...ofSales]) {
+  const ofSales = values.deal_type === "sale" ? [] : ["whole_company"];
+  for (const field of [...AMOUNTS, ...TERMS, "excluded_place_ids", ...ofSales]) {
     if (!(field in edited)) delete body[field];
   }
   const before = answersOf(listing);
