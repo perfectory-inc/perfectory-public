@@ -133,19 +133,17 @@ pub fn superseded(contract: &LakehouseTableContract) -> anyhow::Result<String> {
         .current_row_latest()
         .with_context(|| format!("{} keeps no versions per key", contract.table_name))?;
     let order = &latest.newest_first[..latest.newest_first.len().saturating_sub(1)];
-    let newer = order
+    Ok(format!("{} AND {}", same(latest.key), newer(order)))
+}
+
+/// `c` is newer than `s` by the columns of `order`, compared in turn.
+fn newer(order: &[&str]) -> String {
+    order
         .iter()
         .rev()
         .fold("FALSE".to_owned(), |later, column| {
             format!("(c.{column} > s.{column} OR (c.{column} = s.{column} AND {later}))")
-        });
-    let key = latest
-        .key
-        .iter()
-        .map(|column| format!("c.{column} IS NOT DISTINCT FROM s.{column}"))
-        .collect::<Vec<_>>()
-        .join(" AND ");
-    Ok(format!("{key} AND {newer}"))
+        })
 }
 
 /// The query of `columns` of the current rows of `table` among the versions `filter` holds.
@@ -243,27 +241,25 @@ pub(crate) fn changed_of(
 
 /// Builds `out` from `staged` of an editions table: each group whose list is new or changed.
 ///
-/// Every staged row of each group (`per`) whose list differs from the rows of the group's newest
-/// edition in `table` (the table's rows the load compares with: a pass's relation,
-/// `silver_load_pass::PassRows::current`; `None`: it has no snapshot yet). Returns how many.
+/// Every staged row of each group (`per`) whose list differs from the one a reader takes of `table`
+/// ([`LakehouseTableContract::newest_edition_sql`]; the table's rows the load compares with: a pass's relation,
+/// `silver_load_pass::PassRows::current`; `None`: it has no snapshot yet). Under a re-derivation (`rederived`), a group
+/// whose list in the table is of a newer edition is not kept either, as [`changed_of`] keeps no such row. Returns how
+/// many.
 ///
 /// # Errors
-/// Refuses a table that does not append editions and a group whose newest editions tie; returns a
-/// `DuckDB` failure.
+/// Refuses a table whose reader takes no newest edition; returns a `DuckDB` failure.
 // `{name}` is a placeholder of the SQL text, not a format argument.
 #[allow(clippy::literal_string_with_formatting_args)]
 pub(crate) fn changed_editions_of(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
     table: Option<&str>,
-    staged: &str,
-    out: &str,
+    (staged, out): (&str, &str),
+    rederived: bool,
 ) -> anyhow::Result<u64> {
     let LakehouseRowVersions::Editions {
-        edition_column,
-        newest_first,
-        per,
-        ..
+        newest_first, per, ..
     } = contract.row_versions
     else {
         anyhow::bail!("{} does not append editions", contract.table_name);
@@ -278,23 +274,33 @@ pub(crate) fn changed_editions_of(
         .copied()
         .filter(|name| !per.contains(name) && !is_load_column(contract, name))
         .collect::<Vec<_>>();
-    let source = match table {
-        Some(table) => with_contract_columns(stage.connection(), contract, table)?,
-        None => format!("(SELECT {} FROM {staged} WHERE false)", columns.join(", ")),
+    let group = same(per);
+    let current = match table {
+        // `table` is read inside a subquery: named at its pinned head with a clause after it, it takes no alias.
+        Some(table) => {
+            let table = with_contract_columns(stage.connection(), contract, table)?;
+            let groups = format!(
+                "(SELECT * FROM (SELECT * FROM {table}) c WHERE EXISTS (SELECT 1 FROM {staged} s WHERE {group}))"
+            );
+            contract
+                .newest_edition_sql(&groups, &columns, "TRUE")
+                .with_context(|| {
+                    format!(
+                        "a reader of {} takes no newest edition",
+                        contract.table_name
+                    )
+                })?
+        }
+        None => format!("SELECT {} FROM {staged} WHERE false", columns.join(", ")),
     };
-    let per_match = per
-        .iter()
-        .map(|column| format!("r.{column} IS NOT DISTINCT FROM s.{column}"))
-        .collect::<Vec<_>>()
-        .join(" AND ");
-    let maxima = (0..newest_first.len())
-        .map(|index| format!("max({}) AS m{index}", newest_first[index]))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let order = (0..newest_first.len())
-        .map(|index| format!("m{index} DESC NULLS LAST"))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let superseded = if rederived {
+        format!(
+            "EXISTS (SELECT 1 FROM {out}_current c WHERE {group} AND {})",
+            newer(newest_first)
+        )
+    } else {
+        "FALSE".to_owned()
+    };
     let compared = |side: &str| {
         format!(
             "(SELECT {}, {} FROM {side})",
@@ -311,17 +317,12 @@ pub(crate) fn changed_editions_of(
         .connection()
         .execute_batch(
             &EDITIONS_SQL
+                .replace("{current}", &current)
                 .replace("{moved}", &moved)
-                .replace("{source}", &source)
+                .replace("{superseded}", &superseded)
                 .replace("{staged}", staged)
                 .replace("{out}", out)
-                .replace("{per}", &per.join(", "))
-                .replace("{edition}", edition_column)
-                .replace("{maxima}", &maxima)
-                .replace("{order}", &order)
-                .replace("{content}", &content.join(", "))
-                .replace("{per_match}", &per_match)
-                .replace("{columns}", &columns.join(", ")),
+                .replace("{group}", &group),
         )
         .with_context(|| {
             format!(
@@ -329,19 +330,6 @@ pub(crate) fn changed_editions_of(
                 contract.table_name
             )
         })?;
-    let tied: i64 = stage.connection().query_row(
-        &format!(
-            "SELECT count(*) FROM (SELECT {} FROM {out}_editions GROUP BY ALL HAVING count(*) > 1)",
-            per.join(", ")
-        ),
-        [],
-        |row| row.get(0),
-    )?;
-    ensure!(
-        tied == 0,
-        "{} holds editions tied on {newest_first:?} in {tied} group(s), so none is the newest",
-        contract.table_name
-    );
     let count: i64 =
         stage
             .connection()
