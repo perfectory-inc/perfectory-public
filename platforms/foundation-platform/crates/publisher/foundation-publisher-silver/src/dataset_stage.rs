@@ -26,46 +26,32 @@ use crate::{
     input_source::Source,
     kind_versions_stage::{
         current_rows_query, elapsed, fill, input_places_check, is_plain, KindVersionsStage,
-        ResultCheck, RowSet, BASE_SUFFIX, CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
+        ResultCheck, RowSet, BASE_SUFFIX, PLACES_SOURCE,
     },
     place_door::{CODES_SOURCE, DOOR, DOOR_NAMES, NUMBERS_SOURCE},
-    place_id_join::{official_pnus_sql, BRIDGE_SOURCE},
     row_fold::{changed_keys_sql, content_columns},
 };
 
 /// The version of the rows this module shapes: raise it in the change that changes a row here.
 pub const CODE_VERSION: &str = "1";
 
-/// The columns of a content row this module or the driver writes, not the dataset's SQL. Of a table kept per place
-/// `pnu` is one more: the number the place shows.
-const WRITTEN_HERE: [&str; 4] = ["attached_via", "place_id", "place_unit", "place_code_until"];
-
-/// The tables the driver and this module leave beside the inputs: no input takes one's name.
-const TAKEN_NAMES: [&str; 8] = [
-    "source",
-    "document",
-    "places",
-    "built",
-    "targets",
-    RELABELLED,
-    RENUMBERING,
-    ASKED,
+/// The columns of a content row this module writes, not the dataset's SQL: the place, with its number, and the two no
+/// table kept per place fills.
+const WRITTEN_HERE: [&str; 5] = [
+    "attached_via",
+    "place_code_until",
+    "place_id",
+    "place_unit",
+    "pnu",
 ];
 
-/// What a step's SQL reads beside its own inputs: each 법정동 code a reorganization replaced (`src`) with the one its
-/// parcels stand under (`dst`). The driver renumbers a row's own `pnu`; another parcel the row names is the step's to.
-const RENUMBERING: &str = "renumbering";
+/// The tables the driver and this module leave beside the inputs: no input takes one's name.
+const TAKEN_NAMES: [&str; 6] = ["source", "document", "places", "built", "targets", ASKED];
 
-/// What `parcels` gives beside `pnu` when a lookup is keyed by it: the 법정동 of the parcel's latest official
-/// number, the one a document shows (`place_id_join::official_pnus_sql`).
+/// What `parcels` gives beside a place and its number when a lookup is keyed by it: the 법정동 of that number.
 const LEGAL_DONG_KEY: &str = "legal_dong_code";
 
-/// The parcels whose latest official number is another one, each with that number and its 법정동. A step may read it as
-/// `(pnu, official_pnu)`: a row that names a parcel by a number it no longer stands under is served where it stands now.
-/// A step of a table kept per place reads [`DOOR`] instead, and only for another lot its row names.
-const RELABELLED: &str = "relabelled";
-
-/// The acceptance gate of the served parcels a build leaves without a current 법정동 name: a code change the bridge
+/// The acceptance gate of the served parcels a build leaves without a current 법정동 name: a code change the registry
 /// does not carry yet, said where the document is built and not by a person whose screen showed a raw code.
 const CURRENT_NAME_GATE: &str = "served_parcel_current_name";
 
@@ -77,17 +63,8 @@ const ASKED: &str = "documents_asked";
 // acceptance-gates: what a prepared table may hold in memory, not a bound on data.
 const LOOKUP_BOUND: i64 = 100_000;
 
+/// A document is its place's, and the number it shows is the place's own.
 const BUILD_SQL: &str = "\
-INSERT INTO built BY NAME \
-WITH @parcels@document AS (\n@sql@\n) \
-SELECT document.*, @attached@places.place_id, \
-  CASE WHEN places.place_id IS NULL THEN sha256(to_json({@content@})::VARCHAR) \
-    ELSE sha256(to_json({@content@, 'place_id': places.place_id})::VARCHAR) END AS row_digest, \
-  '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
-FROM document LEFT JOIN @place_ids@ places USING (pnu) WHERE @targets@@placed@";
-
-/// [`BUILD_SQL`] of a table kept per place: a document is its place's, and the number it shows is the place's own.
-const BUILD_BY_PLACE_SQL: &str = "\
 INSERT INTO built BY NAME \
 WITH @parcels@document AS (\n@sql@\n) \
 SELECT document.*, places.pnu, places.place_unit, \
@@ -102,8 +79,8 @@ FROM document JOIN served places USING (place_id) WHERE @targets@";
 pub(crate) struct Definition {
     /// The table the dataset writes.
     pub(crate) table: String,
-    /// The table's row key. One that begins with `place_id` is a table kept per place ([`crate::place_door`]): the SQL
-    /// reads and returns `place_id` where that of one begun with `pnu` reads and returns `pnu`.
+    /// The table's row key. Of a table split by 시도 it begins with `place_id`: the SQL reads and returns the place each
+    /// row's number became at the door ([`crate::place_door`]).
     pub(crate) key: Vec<String>,
     /// How a run is cut into the parts that carry state.
     pub(crate) split: Split,
@@ -213,7 +190,7 @@ struct Step {
     /// The rows of the contract files its SQL may read.
     contracts: Vec<String>,
     sql: &'static str,
-    /// Whether the SQL reads [`RELABELLED`], or [`DOOR`] of a table kept per place.
+    /// Whether the SQL reads [`DOOR`], for another lot its rows name.
     follows: bool,
 }
 
@@ -231,7 +208,6 @@ struct Lookup {
 #[derive(Debug)]
 pub struct DatasetStage {
     contract: &'static LakehouseTableContract,
-    by_place: bool,
     section: &'static str,
     /// The name the SQL reads the served parcels under, when it does.
     parcels: Option<String>,
@@ -379,18 +355,12 @@ fn beside(sql: &str, given: &[String]) -> String {
     format!("WITH {} FROM (\n{sql}\n)", given.join(", "))
 }
 
-/// What no row may lack: the document, or the place of a table that holds no document.
+/// What no row may lack: the document.
 fn section_of(contract: &'static LakehouseTableContract) -> anyhow::Result<&'static str> {
     content_columns(contract)
         .into_iter()
         .find(|column| column.ends_with("_json"))
-        .or_else(|| requires_place(contract).then_some("place_id"))
-        .with_context(|| {
-            format!(
-                "{} has neither a document column (*_json) nor a required place_id",
-                contract.table_name
-            )
-        })
+        .with_context(|| format!("{} has no document column (*_json)", contract.table_name))
 }
 
 /// Refuses `sql` when it reads anything but `inputs` and its own `WITH` names: a table by its catalog's
@@ -509,23 +479,20 @@ impl DatasetStage {
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
-        let by_place = key.first().is_some_and(|first| first == "place_id");
         ensure!(
             split == Split::Sido
-                && (by_place || key.first().is_some_and(|first| first == "pnu"))
+                && key.first().is_some_and(|first| first == "place_id")
                 && own_key.is_some_and(|own| key == own),
-            "{table} is split by 시도, so its key begins with the parcel's place_id or pnu: not {key:?}, the contract's \
-             is {own_key:?}"
+            "{table} is split by 시도, so its key begins with the parcel's place_id: not {key:?}, the contract's is \
+             {own_key:?}"
         );
         ensure!(
             removed_when.is_none() && parcel.is_none(),
             "{table} is not read from Bronze objects: no key leaves it by an object, and its parcels are its key"
         );
         ensure!(
-            documents_of
-                .iter()
-                .all(|name| by_place && steps.contains_key(name)),
-            "{table}: its documents are of {documents_of:?}, and not each is a step of a table kept per place"
+            documents_of.iter().all(|name| steps.contains_key(name)),
+            "{table}: its documents are of {documents_of:?}, and not each is a step"
         );
         let section = section_of(contract)?;
         let file = |wanted: &str| folder_file(&table, files, wanted);
@@ -554,8 +521,7 @@ impl DatasetStage {
         }
         let mut made = Vec::new();
         for (name, definition) in steps {
-            let (step, set) =
-                step_of(&name, definition, by_place, &held, &file).with_context(|| name)?;
+            let (step, set) = step_of(&name, definition, &held, &file).with_context(|| name)?;
             made.push(step);
             rows.push(set);
         }
@@ -575,7 +541,6 @@ impl DatasetStage {
         let sql = beside(sql, &held.into_values().collect::<Vec<_>>());
         Ok(Self {
             contract,
-            by_place,
             section,
             parcels,
             reads: rows,
@@ -598,19 +563,11 @@ impl DatasetStage {
         (!steps.is_empty()).then(|| steps.join(" UNION "))
     }
 
-    /// Whether the SQL reads the 법정동 of each parcel.
-    fn reads_legal_dong(&self) -> bool {
-        self.lookups
-            .iter()
-            .any(|lookup| lookup.key == LEGAL_DONG_KEY)
-    }
-
     /// The columns the SQL returns: the table's content but what is written here.
     fn returned(&self) -> Vec<&'static str> {
         content_columns(self.contract)
             .into_iter()
             .filter(|column| !WRITTEN_HERE.contains(column))
-            .filter(|column| !self.by_place || *column != "pnu")
             .collect()
     }
 }
@@ -673,19 +630,10 @@ pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'sta
     Ok((source.table_name.as_str(), columns))
 }
 
-/// Whether every row of the table stands on a place.
-fn requires_place(contract: &LakehouseTableContract) -> bool {
-    contract
-        .columns
-        .iter()
-        .any(|column| column.name == "place_id" && column.required)
-}
-
 /// The step `name` and the row set the dataset's SQL reads of it; `contracts` are the rows of the contract files.
 fn step_of(
     name: &str,
     definition: StepDefinition,
-    by_place: bool,
     contracts: &BTreeMap<String, String>,
     file: &impl Fn(&str) -> anyhow::Result<&'static str>,
 ) -> anyhow::Result<(Step, RowSet)> {
@@ -701,18 +649,13 @@ fn step_of(
         inputs.push((name, table, columns));
     }
     let sql = file(&definition.sql)?;
-    let elsewhere: &[&str] = if by_place {
-        &[DOOR]
-    } else {
-        &[RELABELLED, RENUMBERING]
-    };
     let given = inputs
         .iter()
         .map(|(name, ..)| name.as_str())
         .chain(contracts.keys().map(String::as_str))
-        .chain(elsewhere.iter().copied())
+        .chain([DOOR])
         .collect();
-    let follows = reads_only(sql, &given)?.contains(elsewhere[0]);
+    let follows = reads_only(sql, &given)?.contains(DOOR);
     for column in &definition.columns {
         ensure!(
             is_plain(column),
@@ -804,20 +747,12 @@ impl KindVersionsStage for DatasetStage {
             }
         }
         inputs.extend(self.lookups.iter().map(|lookup| lookup.source));
-        if self.by_place {
-            inputs.extend([NUMBERS_SOURCE.as_str(), CODES_SOURCE.as_str()]);
-        } else {
-            inputs.extend([CODE_CHANGE_SOURCE.as_str(), BRIDGE_SOURCE.as_str()]);
-        }
+        inputs.extend([NUMBERS_SOURCE.as_str(), CODES_SOURCE.as_str()]);
         inputs
     }
 
     fn whole_table_inputs(&self) -> Vec<&'static str> {
-        if self.by_place {
-            Vec::new()
-        } else {
-            vec![CODE_CHANGE_SOURCE.as_str()]
-        }
+        Vec::new()
     }
 
     fn row_sets(&self) -> Vec<RowSet> {
@@ -825,7 +760,7 @@ impl KindVersionsStage for DatasetStage {
     }
 
     fn by_place(&self) -> bool {
-        self.by_place
+        true
     }
 
     fn carries_place_id(&self) -> bool {
@@ -915,17 +850,6 @@ impl KindVersionsStage for DatasetStage {
             );
             read_millis.insert((*table).to_owned(), elapsed(at));
         }
-        if !self.by_place && (self.reads_legal_dong() || self.steps.iter().any(|step| step.follows))
-        {
-            let at = Instant::now();
-            connection.execute_batch(&format!(
-                "CREATE OR REPLACE TABLE {RELABELLED}{suffix} AS \
-                 SELECT pnu, official_pnu, substr(official_pnu, 1, 10) AS {LEGAL_DONG_KEY} FROM ({});",
-                official_pnus_sql(connection, source, "TRUE")?
-            ))?;
-            // Its own name: the bridge's is the time its place ids took.
-            read_millis.insert(format!("{BRIDGE_SOURCE} {RELABELLED}"), elapsed(at));
-        }
         for sql in &self.functions {
             connection.execute_batch(sql)?;
         }
@@ -946,11 +870,7 @@ impl KindVersionsStage for DatasetStage {
                 .collect::<Vec<_>>();
             given.extend(contracts.iter().cloned());
             if *follows {
-                given.push(if self.by_place {
-                    format!("{DOOR} AS (FROM {DOOR}{suffix})")
-                } else {
-                    format!("{RELABELLED} AS (SELECT pnu, official_pnu FROM {RELABELLED}{suffix})")
-                });
+                given.push(format!("{DOOR} AS (FROM {DOOR}{suffix})"));
             }
             // A view: its row set's spool reads it, once.
             connection
@@ -988,11 +908,6 @@ impl KindVersionsStage for DatasetStage {
         {
             let moved = changed_keys_sql(&[LEGAL_DONG_KEY], name, &format!("{name}{BASE_SUFFIX}"));
             for side in ["", BASE_SUFFIX] {
-                if !self.by_place {
-                    named.push(format!(
-                        "SELECT pnu FROM {RELABELLED}{side} WHERE {LEGAL_DONG_KEY} IN ({moved})"
-                    ));
-                }
                 named.push(format!(
                     "SELECT pnu FROM read_parquet('@dir@/served{side}/*/*.parquet', \
                      hive_partitioning = false) WHERE substr(pnu, 1, 10) IN ({moved})"
@@ -1000,24 +915,17 @@ impl KindVersionsStage for DatasetStage {
             }
         }
         // A place whose number moved is found by the driver: the number is the place's own.
-        if self.reads_legal_dong() && !self.by_place {
-            let shown =
-                |side: &str| format!("(SELECT pnu, {LEGAL_DONG_KEY} FROM {RELABELLED}{side})");
-            named.push(changed_keys_sql(&["pnu"], &shown(""), &shown(BASE_SUFFIX)));
-        }
         (!named.is_empty()).then(|| named.join(" UNION ALL "))
     }
 
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
-        // The driver adds the place's unit and code period after the build of a table kept per number, and the
-        // version columns when it appends.
+        // The driver adds the version columns when it appends.
         let columns = self
             .contract
             .columns
             .iter()
             .filter(|column| {
                 ![GOLD_VERSION_SEQ_COLUMN, GOLD_VERSIONS_REMOVAL_COLUMN].contains(&column.name)
-                    && (self.by_place || !["place_unit", "place_code_until"].contains(&column.name))
             })
             .map(|column| {
                 duckdb_type(column.logical_type)
@@ -1049,10 +957,10 @@ impl KindVersionsStage for DatasetStage {
             .map(|column| format!("'{column}': {column}"))
             .collect::<Vec<_>>()
             .join(", ");
-        let targets = match (all, self.by_place) {
-            (true, _) => "TRUE",
-            (false, true) => "place_id IN (SELECT place_id FROM targets)",
-            (false, false) => "pnu IN (SELECT pnu FROM targets)",
+        let targets = if all {
+            "TRUE"
+        } else {
+            "place_id IN (SELECT place_id FROM targets)"
         };
         if let Some(asked) = self.asked() {
             connection.execute_batch(&format!(
@@ -1060,56 +968,19 @@ impl KindVersionsStage for DatasetStage {
             ))?;
         }
         let parcels = self.parcels.as_ref().map_or_else(String::new, |name| {
-            if self.by_place {
-                format!(
-                    "{name} AS (SELECT place_id, pnu, substr(pnu, 1, 10) AS {LEGAL_DONG_KEY} FROM served), "
-                )
-            } else if self.reads_legal_dong() {
-                format!(
-                    "{name} AS (SELECT DISTINCT pnu, \
-                     coalesce({RELABELLED}.{LEGAL_DONG_KEY}, substr(pnu, 1, 10)) AS {LEGAL_DONG_KEY} \
-                     FROM served LEFT JOIN {RELABELLED} USING (pnu)), "
-                )
-            } else {
-                format!("{name} AS (SELECT DISTINCT pnu FROM served), ")
-            }
+            format!(
+                "{name} AS (SELECT place_id, pnu, substr(pnu, 1, 10) AS {LEGAL_DONG_KEY} FROM served), "
+            )
         });
-        let attached = self
-            .contract
-            .columns
-            .iter()
-            .any(|column| column.name == "attached_via");
         connection
             .execute_batch(&fill(
-                if self.by_place {
-                    BUILD_BY_PLACE_SQL
-                } else {
-                    BUILD_SQL
-                },
+                BUILD_SQL,
                 &[
                     ("content", &content),
                     ("source_snapshot_id", source_snapshot_id),
                     ("published_at_utc", published_at_utc),
-                    ("place_ids", PLACE_IDS),
                     ("targets", targets),
-                    (
-                        "placed",
-                        // A parcel the bridge places nowhere has no row where the table requires the place.
-                        if requires_place(self.contract) {
-                            " AND places.place_id IS NOT NULL"
-                        } else {
-                            ""
-                        },
-                    ),
                     ("parcels", &parcels),
-                    (
-                        "attached",
-                        if attached {
-                            "CAST(NULL AS VARCHAR) AS attached_via, "
-                        } else {
-                            ""
-                        },
-                    ),
                     // Last: nothing in the file's text is a placeholder.
                     ("sql", &self.sql),
                 ],
@@ -1119,12 +990,7 @@ impl KindVersionsStage for DatasetStage {
             .iter()
             .find(|lookup| lookup.key == LEGAL_DONG_KEY)
             .map_or(Ok(()), |names| {
-                judge_current_names(
-                    connection,
-                    self.contract.table_name.as_str(),
-                    &names.name,
-                    self.by_place,
-                )
+                judge_current_names(connection, self.contract.table_name.as_str(), &names.name)
             })
     }
 }
@@ -1135,14 +1001,9 @@ impl KindVersionsStage for DatasetStage {
 /// It counts every served parcel of the 시도, not only those a partial run builds again; the documents
 /// serve as built.
 #[allow(clippy::cast_precision_loss)] // parcel counts far below 2^52
-fn judge_current_names(
-    connection: &Connection,
-    table: &str,
-    names: &str,
-    by_place: bool,
-) -> anyhow::Result<()> {
+fn judge_current_names(connection: &Connection, table: &str, names: &str) -> anyhow::Result<()> {
     let bound = acceptance_gates::threshold(CURRENT_NAME_GATE, "unnamed_parcels")?;
-    for (sido, served, relabelled, unnamed) in current_names(connection, names, by_place)? {
+    for (sido, served, relabelled, unnamed) in current_names(connection, names)? {
         pipes::gate_verdict(
             CURRENT_NAME_GATE,
             table,
@@ -1159,30 +1020,18 @@ fn judge_current_names(
     Ok(())
 }
 
-/// Per 시도 of the loaded served parcels: how many, how many are shown under another official number (of a table kept
-/// per place, in another 동 than the one the place was born under), and how many find no name in `names`, the lookup
-/// keyed by the 법정동.
+/// Per 시도 of the loaded served parcels: how many, how many are shown in another 동 than the one their place was born
+/// under, and how many find no name in `names`, the lookup keyed by the 법정동.
 fn current_names(
     connection: &Connection,
     names: &str,
-    by_place: bool,
 ) -> anyhow::Result<Vec<(String, i64, i64, i64)>> {
-    let shown = if by_place {
-        "SELECT substr(place_unit, 1, 2) AS sido, substr(pnu, 1, 10) AS shown, \
-           nullif(substr(pnu, 1, 10), place_unit) AS moved FROM served"
-            .to_owned()
-    } else {
-        format!(
-            "SELECT substr(pnu, 1, 2) AS sido, coalesce({RELABELLED}.{LEGAL_DONG_KEY}, substr(pnu, 1, 10)) AS shown, \
-               {RELABELLED}.{LEGAL_DONG_KEY} AS moved \
-             FROM (SELECT DISTINCT pnu FROM served) LEFT JOIN {RELABELLED} USING (pnu)"
-        )
-    };
     Ok(connection
         .prepare(&format!(
             "SELECT sido, count(*), count(moved), count(*) FILTER (WHERE names.{LEGAL_DONG_KEY} IS NULL) \
-             FROM ({shown}) LEFT JOIN (SELECT DISTINCT {LEGAL_DONG_KEY} FROM {names}) names \
-               ON names.{LEGAL_DONG_KEY} = shown \
+             FROM (SELECT substr(place_unit, 1, 2) AS sido, substr(pnu, 1, 10) AS shown, \
+                     nullif(substr(pnu, 1, 10), place_unit) AS moved FROM served) \
+             LEFT JOIN (SELECT DISTINCT {LEGAL_DONG_KEY} FROM {names}) names ON names.{LEGAL_DONG_KEY} = shown \
              GROUP BY 1 ORDER BY 1"
         ))?
         .query_map([], |row| {
