@@ -59,6 +59,7 @@ parcel_buildings AS (
     'id': catalog_id('building', buildings.register_pk),
     'parcel_id': buildings.place_id,
     'register_division_name': register_division_name,
+    'dong_name': dong_name,
     'purpose_code': purpose_code,
     'purpose_name': purpose_name,
     'structure_code': structure_code,

@@ -55,6 +55,8 @@ const EdgeBuildingSchema = z.object({
   register_pk: z.string(),
   // The register's own word for the title (대장구분명, 일반·집합), from v5 on.
   register_division_name: z.string().nullish(),
+  // Its own name in the lot (동명칭), from v7 on.
+  dong_name: z.string().nullish(),
   purpose_code: z.string().nullable().default(null),
   structure_code: z.string().nullable().default(null),
   // The register's own names for the two codes (표제부 주용도코드명·구조코드명), once the bake
@@ -76,14 +78,15 @@ const EdgeBuildingSchema = z.object({
 });
 export const EdgeBuildingProfileSchema = z.object({
   // v3 is v2 without the unit prices; v4 is v2 with the register's names beside its
-  // codes; v5 is v4 with the register's division; v6 is v5 with the sewage facilities. All are
-  // read until v2 is no longer served.
+  // codes; v5 is v4 with the register's division; v6 is v5 with the sewage facilities; v7 is v6
+  // with the building's own name. All are read until v2 is no longer served.
   schema_version: z.enum([
     "foundation-platform.building_by_pnu_profile.v2",
     "foundation-platform.building_by_pnu_profile.v3",
     "foundation-platform.building_by_pnu_profile.v4",
     "foundation-platform.building_by_pnu_profile.v5",
     "foundation-platform.building_by_pnu_profile.v6",
+    "foundation-platform.building_by_pnu_profile.v7",
   ]),
   pnu: PnuSchema,
   source: EdgeSourceSchema,
@@ -97,6 +100,7 @@ const PageSchemaVersionSchema = z.enum([
   "foundation-platform.building_by_pnu_page.v1",
   "foundation-platform.building_by_pnu_page.v2",
   "foundation-platform.building_by_pnu_page.v3",
+  "foundation-platform.building_by_pnu_page.v4",
 ]);
 
 // One page of a building document too large for one request: page 1 answers the
@@ -141,9 +145,9 @@ function joinBuildingPages(pages: EdgeBuildingPage[]): EdgeBuildingProfile {
     }
     unlinked.push(...page.unlinked_units);
   }
-  // A page carries the v6 document's fields, cut; joined, it is that document.
+  // A page carries the v7 document's fields, cut; joined, it is that document.
   return {
-    schema_version: "foundation-platform.building_by_pnu_profile.v6",
+    schema_version: "foundation-platform.building_by_pnu_profile.v7",
     pnu: first.pnu,
     source: first.source,
     buildings,
