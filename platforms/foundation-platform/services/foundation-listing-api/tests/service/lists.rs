@@ -624,6 +624,55 @@ fn in_a_query(filter: &Value) -> String {
     })
 }
 
+/// What was known of a listing's land stays, and the listing is found by it still, when the registry does not answer and
+/// when it has no land standing today for the place.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn what_was_known_of_the_land_stays_when_the_registry_tells_none() -> TestResult {
+    run_in_production_database("listing_land_untold", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let others = &stage.others;
+        stage.placed(PNU, "p1").await;
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/parcels/by-pnu/{PNU}")))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "characteristics": { "area_m2": 500.0 } })),
+            )
+            .mount(others)
+            .await;
+        let places = Places::new(&others.uri(), Some(&others.uri()))?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let shown = stage.shown(broker, office, &land()).await?;
+        let large = in_a_query(&json!({ "op": ">=", "args": [{ "property": "area_m2" }, 100] }));
+        let stands = json!({ "current_code": PNU, "document": "there" });
+        for (answer, read) in [
+            (ResponseTemplate::new(200).set_body_json(stands), true),
+            (ResponseTemplate::new(503), false),
+            (
+                ResponseTemplate::new(200).set_body_json(json!({ "status": "historic" })),
+                true,
+            ),
+            (ResponseTemplate::new(404), true),
+        ] {
+            let _said = Mock::given(method("GET"))
+                .and(path("/v1/places/p1"))
+                .respond_with(answer)
+                .mount_as_scoped(others)
+                .await;
+            let done = values::read(&places, &stage.pool, shown).await;
+            assert_eq!(done.is_ok(), read);
+            let found = stage
+                .get(As::Guest, &format!("/v1/listings?filter={large}"))
+                .await?;
+            assert_eq!(found.listed(), [shown]);
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// What the brokerage's agent sends a member for their request opens to them alone, one by one and in no list, while it
 /// is out and the request open; and the listings that may be sent are out by this service's own rule.
 #[tokio::test]
