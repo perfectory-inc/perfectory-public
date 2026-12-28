@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Miniflare } from "miniflare";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
-import { findEntry, parseHead, parseSectionPacks } from "../src/packs";
+import { findEntry, parseHead, parseSectionPacks, placeKey } from "../src/packs";
 import { startGateway } from "./miniflare";
 import { putPlaces } from "./places";
 
@@ -391,22 +391,20 @@ describe("foundation building gateway section packs", () => {
 });
 
 describe("section pack format (golden bytes)", () => {
-  it("reads the publisher's golden pack: header, place keys, superseded table, tombstone", async () => {
+  it("reads the publisher's golden pack: header, place keys, tombstone", async () => {
     const bytes = new Uint8Array(await readFile(new URL("format.golden.pack", fixtures)));
     const head = parseHead(bytes, "");
     if (head === null) throw new Error("the golden head is incomplete");
-    const one = `${UNIT}99999999-9999-5999-9999-000000000001`;
-    const two = `${UNIT}99999999-9999-5999-9999-000000000002`;
+    const place = (last: number) => placeKey(UNIT, `99999999-9999-5999-9999-00000000000${last}`, "");
     expect(head.entryCount).toBe(3);
-    expect(head.keyLength).toBe(65);
-    expect(findEntry(head, `${one}9999900000100000000`)?.state).toBe(1);
-    expect(findEntry(head, `${one}9999900000100010000`)).toMatchObject({ state: 2, length: 0 });
-    expect(head.superseded).toEqual(new Map([[`${one}9999900000100000000`, "2025-01-01"]]));
-    // A PNU alone, or a key under another place, is in no entry.
+    expect(head.keyLength).toBe(place(1).length);
+    expect(findEntry(head, place(1))?.state).toBe(1);
+    expect(findEntry(head, place(2))).toMatchObject({ state: 2, length: 0 });
+    // A PNU, or another place, is in no entry.
     expect(findEntry(head, "9999900000100000000")).toBeNull();
-    expect(findEntry(head, `${two}9999900000100000000`)).toBeNull();
-    const entry = findEntry(head, `${two}9999900000200000000`);
-    if (entry === null) throw new Error("C is missing");
+    expect(findEntry(head, place(4))).toBeNull();
+    const entry = findEntry(head, place(3));
+    if (entry === null) throw new Error("the third place is missing");
     const member = bytes.slice(head.bodyStart + entry.offset, head.bodyStart + entry.offset + entry.length);
     const decoded = await new Response(new Blob([member]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
     expect(decoded).toBe("[]");

@@ -4,11 +4,9 @@ import { recordsReadableDocuments } from "./schemas";
 
 /// Section packs: one R2 object per (section, unit), head + index + body,
 /// or one per part of a large unit. Each lane has one document section, `documents`,
-/// keyed by place: a key is the place's birth unit, its id, then the Gold
-/// row's key (its PNU, then the lane's suffix). A request names a PNU; the parcel lane's `places`
-/// index, keyed by PNU, names its place and birth unit, and the document is the place's entry of
-/// that PNU, else its newest code's. Packs of the format before (`PNU_KEYED_FORMAT`) are keyed by the
-/// Gold row's key alone. The Worker answers with the entry's gzip member as it is
+/// keyed by place: a key is the place's birth unit, its id, then the lane's suffix. A request names a PNU, any its
+/// parcel ever had; the parcel lane's `places` index, keyed by PNU, names the place and its birth unit. Packs of the
+/// format before (`PNU_KEYED_FORMAT`) are keyed by the PNU and the suffix. The Worker answers with the entry's gzip member as it is
 /// (`Content-Encoding: gzip`), without decompressing or parsing it. The byte layout and the
 /// resolution order are the publisher's (`foundation-publisher-by-pnu/src/by_pnu_pack.rs`,
 /// `.../section_packs/{read,sections}.rs`); the golden packs in `test/fixtures/section-packs/` hold
@@ -246,9 +244,6 @@ export interface PackHead {
   /// The header's pages table: each paged key's page member lengths, the first
   /// the entry's own. Empty for a pack whose every document is whole.
   pages: ReadonlyMap<string, readonly number[]>;
-  /// The header's superseded table: each key whose PNU is no longer its
-  /// place's newest code, with the day that code ended. Empty where every key is the newest.
-  superseded: ReadonlyMap<string, string>;
 }
 
 /// What one pack read leaves behind: its head (every pack is read by head, then
@@ -425,22 +420,7 @@ export function parseHead(bytes: Uint8Array, etag: string): PackHead | null {
     etag,
     unit: String(header.unit),
     pages: pagesOf(header.pages),
-    superseded: supersededOf(header.superseded),
   };
-}
-
-const DAY_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
-
-/// The header's superseded table, held to the shape the publisher writes: a day by key.
-function supersededOf(raw: unknown): ReadonlyMap<string, string> {
-  if (raw === undefined) return new Map();
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new PackFormatError("superseded table is not an object");
-  const superseded = new Map<string, string>();
-  for (const [key, day] of Object.entries(raw)) {
-    if (typeof day !== "string" || !DAY_PATTERN.test(day)) throw new PackFormatError("superseded table names no day");
-    superseded.set(key, day);
-  }
-  return superseded;
 }
 
 const pagesPolicy = readPolicy.request_cpu_budget.pages;
@@ -777,13 +757,13 @@ async function partCounts(reads: PackReads, section: PackSection, unit: string):
 }
 
 /// The pack key of a place's document (the publisher's `by_pnu_packs::place_key`).
-export function placeKey(unit: string, place: string, goldKey: string): string {
-  return `${unit}${place}${goldKey}`;
+export function placeKey(unit: string, place: string, suffix: string): string {
+  return `${unit}${place}${suffix}`;
 }
 
 /// The unit of `key`: the unit it leads with, or `{unit}-{fnv1a32(anchor) mod K}` when the
-/// generation's index gives the unit K > 1 parts. A document's anchor is its place, so a place's
-/// keys share one part; a key that names no place is its own.
+/// generation's index gives the unit K > 1 parts. A document's anchor is its place; a key that
+/// names no place is its own.
 export function partUnit(counts: PartCounts, unitLength: number, key: string, anchor = key): string {
   const dong = key.slice(0, unitLength);
   const count = counts.get(dong) ?? 1;
@@ -926,50 +906,6 @@ function pageEntry(head: PackHead, key: string, entry: Entry, page: number): Ent
 /// The dong of a pack unit: `9999900001`, or `9999900001-0007` for a part of it.
 const dongOf = (unit: string) => unit.split("-", 1)[0];
 
-/// Every entry of the sorted index whose key starts with `prefix`: a place's keys sit side by
-/// side (its unit and id lead them).
-function entriesWithPrefix(head: PackHead, prefix: string): Array<[string, Entry]> {
-  const target = new TextEncoder().encode(prefix);
-  const entryBytes = head.keyLength + ENTRY_TAIL_BYTES;
-  const view = new DataView(head.index.buffer, head.index.byteOffset, head.index.byteLength);
-  const decoder = new TextDecoder();
-  let low = 0;
-  let high = head.entryCount;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (compareKey(head.index, middle * entryBytes, target, target.length) < 0) low = middle + 1;
-    else high = middle;
-  }
-  const found: Array<[string, Entry]> = [];
-  for (let at = low; at < head.entryCount; at += 1) {
-    const start = at * entryBytes;
-    if (compareKey(head.index, start, target, target.length) !== 0) break;
-    const tail = start + head.keyLength;
-    const state = head.index[tail + 8];
-    if (state !== STATE_DOCUMENT && state !== STATE_TOMBSTONE) throw new PackFormatError("unknown entry state");
-    const entry = { state, offset: view.getUint32(tail, true), length: view.getUint32(tail + 4, true) } as Entry;
-    if (entry.offset + entry.length > head.bodyLength) throw new PackFormatError("entry past the body");
-    found.push([decoder.decode(head.index.subarray(start, tail)), entry]);
-  }
-  return found;
-}
-
-/// Where a document is looked for: its exact key, and, in packs keyed by place, the place whose keys
-/// of the same suffix are looked at when it holds no entry of that key: the newest code's answers.
-interface Lookup {
-  key: string;
-  place?: Place & { suffix: string };
-}
-
-/// The newest code of a place among candidates: a key not superseded, else the latest day its
-/// code ended; the greater key breaks a tie.
-function newer(candidate: { key: string; until: string | null }, best: { key: string; until: string | null } | null): boolean {
-  if (best === null) return true;
-  if ((candidate.until === null) !== (best.until === null)) return candidate.until === null;
-  if (candidate.until !== null && best.until !== null && candidate.until !== best.until) return candidate.until > best.until;
-  return candidate.key > best.key;
-}
-
 /// The document of a key in one section: the newest patch naming its unit and holding it, else the
 /// base. A patch the manifest lists but R2 lacks is an outage, not an absence. The base and the
 /// patches of a parted generation share its parts, so a patch naming a parted
@@ -982,9 +918,15 @@ function newer(candidate: { key: string; until: string | null }, best: { key: st
 /// another (`r2-head+r2-head+r2-head+r2-head+range`, 141-1,593 ms of R2 waiting, W139b), which put the
 /// load test's cold panel p95 at 1.7 s. A read the walk never reaches decides nothing, as before: its
 /// failure is not the answer's.
-async function findDocument(reads: PackReads, plan: PackPlan, section: PackSection, lookup: Lookup, page: number): Promise<Resolved> {
-  const { key } = lookup;
-  const unit = partUnit(await partCounts(reads, section, plan.lane.unit), plan.unitLength, key, lookup.place?.place);
+async function findDocument(
+  reads: PackReads,
+  plan: PackPlan,
+  section: PackSection,
+  key: string,
+  page: number,
+  anchor?: string,
+): Promise<Resolved> {
+  const unit = partUnit(await partCounts(reads, section, plan.lane.unit), plan.unitLength, key, anchor);
   const dong = key.slice(0, plan.unitLength);
   const patchKeys: string[] = [];
   for (const patch of plan.patches) {
@@ -998,53 +940,31 @@ async function findDocument(reads: PackReads, plan: PackPlan, section: PackSecti
   const baseKey = packKey(section, null, unit, plan.lane.packRoot);
   const packKeys = [...patchKeys, baseKey];
   const copies = await Promise.allSettled(packKeys.map((at) => readPack(reads, section.name, at, plan.edgeHeads)));
-  const copyOf = (at: number): PackCopy | null => {
+  for (const [at, packAt] of packKeys.entries()) {
     const read = copies[at];
     if (read === undefined) throw new PackFormatError("a pack read went missing");
     if (read.status === "rejected") throw read.reason;
-    let copy = read.value;
-    if (copy !== null && dongOf(copy.head.unit) !== dong) {
-      // Another dong's documents under this one's name: nobody's answer here, and told.
-      console.log(JSON.stringify({ event: "pack_of_another_dong", unit, holds: copy.head.unit }));
-      copy = null;
+    const copy = read.value;
+    const ofAnother = copy !== null && dongOf(copy.head.unit) !== dong;
+    // Another dong's documents under this one's name: nobody's answer here, and told.
+    if (ofAnother) console.log(JSON.stringify({ event: "pack_of_another_dong", unit, holds: copy.head.unit }));
+    if (copy === null || ofAnother) {
+      if (at < patchKeys.length) throw new PackFormatError(`listed patch pack ${packAt} is missing`);
+      break;
     }
-    if (copy === null && at < patchKeys.length) throw new PackFormatError(`listed patch pack ${packKeys[at]} is missing`);
-    return copy;
-  };
-  const answer = async (at: number, copy: PackCopy, entryKey: string, entry: Entry): Promise<Resolved> => {
-    const paged = pageEntry(copy.head, entryKey, entry, page);
-    if (paged === null) return { kind: "absent" };
-    return { kind: "document", ...(await readDocument(reads, section.name, packKeys[at] ?? baseKey, copy, paged)) };
-  };
-  for (let at = 0; at < packKeys.length; at += 1) {
-    const copy = copyOf(at);
-    if (copy === null) break;
+    // Keys of another shape than the asked one hold none of what is asked: the bake's fault, never an absence.
+    if (copy.head.keyLength !== key.length) throw new PackFormatError(`pack ${packAt} is keyed otherwise`);
     const entry = findEntry(copy.head, key);
     if (entry === null) continue;
     if (entry.state === STATE_TOMBSTONE) {
       if (at === patchKeys.length) throw new PackFormatError("tombstone in a base pack");
       return { kind: "tombstone" };
     }
-    return answer(at, copy, key, entry);
+    const paged = pageEntry(copy.head, key, entry, page);
+    if (paged === null) return { kind: "absent" };
+    return { kind: "document", ...(await readDocument(reads, section.name, packAt, copy, paged)) };
   }
-  const place = lookup.place;
-  if (place === undefined) return { kind: "absent" };
-  // The place holds no entry of the requested code: its newest code's, newest layer first.
-  const seen = new Set<string>();
-  let best: { key: string; until: string | null; at: number; copy: PackCopy; entry: Entry } | null = null;
-  for (let at = 0; at < packKeys.length; at += 1) {
-    const copy = copyOf(at);
-    if (copy === null) break;
-    for (const [candidate, entry] of entriesWithPrefix(copy.head, `${place.unit}${place.place}`)) {
-      if (candidate.length !== key.length || !candidate.endsWith(place.suffix) || seen.has(candidate)) continue;
-      seen.add(candidate);
-      if (entry.state === STATE_TOMBSTONE) continue;
-      const found = { key: candidate, until: copy.head.superseded.get(candidate) ?? null, at, copy, entry };
-      if (newer(found, best)) best = found;
-    }
-  }
-  if (best === null) return { kind: "absent" };
-  return answer(best.at, best.copy, best.key, best.entry);
+  return { kind: "absent" };
 }
 
 /// Where a PNU's place is, by the parcel lane's `places` index.
@@ -1060,7 +980,7 @@ const PLACE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 export async function findPlace(reads: PackReads, places: PackPlan, pnu: string): Promise<Place | null> {
   const section = places.sections.find((candidate) => candidate.name === PLACES_SECTION);
   if (section === undefined) throw new PackFormatError(`the ${places.lane.name} packs hold no ${PLACES_SECTION} index`);
-  const found = await findDocument(reads, places, section, { key: pnu }, 1);
+  const found = await findDocument(reads, places, section, pnu, 1);
   if (found.kind !== "document") return null;
   const text = await new Response(new Blob([found.member]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
   let entry: unknown;
@@ -1082,15 +1002,15 @@ export async function findPlace(reads: PackReads, places: PackPlan, pnu: string)
   return { place, unit };
 }
 
-/// The answer to a request for `goldKey` (a PNU, then the lane's suffix) from the lane's document
-/// section (the contract's anchor): the place `places` names for its PNU, then that place's document
-/// of the key, else of its newest code; the key's own document where the packs are keyed by PNU
-/// (`places` is `null`). Page `page`, 1 unless the request names a later page.
+/// The answer to a request for `asked` (a PNU, then the lane's suffix) from the lane's document
+/// section (the contract's anchor): the document of the place `places` names for its PNU, or the
+/// asked key's own where the packs are keyed by PNU (`places` is `null`). Page `page`, 1 unless the
+/// request names a later page.
 export async function resolvePacks(
   reads: PackReads,
   plan: PackPlan,
   places: PackPlan | null,
-  goldKey: string,
+  asked: string,
   page = 1,
 ): Promise<Resolved> {
   const documents = plan.sections.filter((section) => !plan.lane.indexSections.includes(section.name));
@@ -1098,11 +1018,10 @@ export async function resolvePacks(
   if (section === undefined || others.length > 0 || section.name !== lanePacks.anchor_section) {
     throw new PackFormatError("a plan serves exactly the contract's one documents section");
   }
-  if (places === null) return findDocument(reads, plan, section, { key: goldKey }, page);
-  const place = await findPlace(reads, places, goldKey.slice(0, PNU_BYTES));
-  if (place === null) return { kind: "absent" };
-  const key = placeKey(place.unit, place.place, goldKey);
-  return findDocument(reads, plan, section, { key, place: { ...place, suffix: goldKey.slice(PNU_BYTES) } }, page);
+  if (places === null) return findDocument(reads, plan, section, asked, page);
+  const found = await findPlace(reads, places, asked.slice(0, PNU_BYTES));
+  if (found === null) return { kind: "absent" };
+  return findDocument(reads, plan, section, placeKey(found.unit, found.place, asked.slice(PNU_BYTES)), page, found.place);
 }
 
 /// A synthetic two-entry pack's head, parsed and searched for a hit and a miss: the isolate's
