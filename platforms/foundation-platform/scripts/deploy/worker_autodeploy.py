@@ -58,6 +58,9 @@ class Refused(Exception):
 # Wrangler by default reads each storage a Worker newly binds, and creates the one the account lacks (4.86.0). The stacks
 # make every storage, and the deploy's token has no right to one.
 NO_NEW_RESOURCES = "--no-experimental-provision"
+# Cloudflare's code for a version it does not know. For some seconds after an upload it says so of the new one too: Wrangler
+# waits for it in `versions deploy` from 4.166 (workers-sdk #17081), not in `versions view`.
+NO_SUCH_VERSION = "[code: 100146]"
 
 
 class Failed(Exception):
@@ -339,7 +342,14 @@ class Deploy:
         return full[0]
 
     def bindings(self, target: Target, version: str) -> dict[str, tuple[str, str]]:
-        out = self.wrangler("versions", "view", version, "--name", target.name, "--json", target=target).stdout
+        view = ("versions", "view", version, "--name", target.name, "--json")
+        # Until the version is known, in the smoke's own number of tries.
+        for _ in range(self.poll_tries - 1):
+            answer = self.wrangler(*view, target=target, check=False)
+            if answer.returncode == 0 or NO_SUCH_VERSION not in answer.stdout + answer.stderr:
+                break
+            time.sleep(self.poll_seconds)
+        out = self.wrangler(*view, target=target).stdout
         try:
             found = json.loads(out[out.index("{"):])["resources"]["bindings"]
         except (ValueError, KeyError) as error:
