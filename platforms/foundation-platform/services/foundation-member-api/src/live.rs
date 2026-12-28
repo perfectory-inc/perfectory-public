@@ -21,7 +21,7 @@ use axum::{
 use chrono::{DateTime, TimeDelta, Utc};
 use futures_util::{stream, Stream, StreamExt as _};
 use serde::{Deserialize, Serialize};
-use service_shell::{access::ActingMember, Caller, MemberEvenSuspended, Staff, Standing};
+use service_shell::{access::ActingMember, Caller, Staff, Standing};
 use sqlx::{postgres::PgListener, Executor as _, PgPool};
 use tokio::{
     sync::broadcast,
@@ -55,7 +55,7 @@ const KEPT_FOR: TimeDelta = TimeDelta::minutes(6);
 /// How long after a change was timed it may still be heard: its transaction commits after.
 const HEARD_WITHIN: TimeDelta = TimeDelta::seconds(10);
 /// How many screens members have open at once, and one person has; one more is answered `429` and reads every few seconds
-/// instead. 2000 took 34 MiB and a file each (a quarter of a CPU, axum 0.8.9).
+/// instead. 500 took 90 MiB, so as many as this fill 512 MiB to where a second server has been asked for.
 const OPEN_AT_ONCE: usize = 2000;
 const OPEN_BY_ONE: usize = 20;
 /// How many rings a slow screen may fall behind before it is told to read everything.
@@ -400,7 +400,7 @@ fn heard(
                 };
                 let event = match rung {
                     Ok(Rung::Conversation(changed)) if ear.hears(&changed) => {
-                        let told = of_one(&state, &ear, changed.conversation_id).await?;
+                        let told = Box::pin(of_one(&state, &ear, changed.conversation_id)).await?;
                         numbered(told, changed.rung_at)
                     }
                     Ok(Rung::SignedOut(who)) if ear.is(who) => return None,
@@ -423,41 +423,7 @@ fn heard(
     Sse::new(events)
 }
 
-/// 나의 대화가 바뀔 때마다 오는 신호(`text/event-stream`).
-///
-/// `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `ConversationNews` 이고, 지금의 그 대화와 새 글이
-/// 실려 있어 화면은 다시 읽지 않는다. 실려 있지 않으면 다시 읽는다. `again`: 놓친 신호가 있을 수
-/// 있으니 목록과 연 대화를 다시 읽는다. `still`: 여기까지 놓친 것이 없다. 이을 때마다 `again` 이나 `still` 하나가 먼저 오고,
-/// 그 뒤로 `still` 이 15초마다 온다. 5분마다 `over` 가 오고 서버가 끊는다. 화면은 바로 다시 잇는다. `over` 없이 끊기면 여러
-/// 화면이 함께 끊긴 것일 수 있으니 저마다 다른 때에 잇는다.
-#[utoipa::path(
-    get,
-    path = "/v1/me/stream",
-    operation_id = "myStream",
-    params(Back),
-    responses(
-        (status = 200, description = "신호들. `conversation` 의 자료.", body = ConversationNews, content_type = "text/event-stream"),
-        (status = 429, description = "이어진 화면이 너무 많거나 한 사람이 20개를 열었다(`too_many_screens`). 화면은 5초마다 읽는다."),
-    )
-)]
-pub(crate) async fn mine(
-    State(state): State<AppState>,
-    caller: Caller<MemberEvenSuspended>,
-    Query(back): Query<Back>,
-) -> Answer<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
-    // Listened to before the organizations are read, so that no ring falls between.
-    let listening = state.live.listen(Who::Member(caller.member_id))?;
-    let organizations = sqlx::query_scalar(
-        "SELECT organization_id FROM member.membership_current WHERE member_id = $1",
-    )
-    .bind(caller.member_id)
-    .fetch_all(&state.pool)
-    .await?;
-    let ear = Ear::Member(ActingMember::clone(&caller), organizations);
-    Ok(heard(state, ear, listening, back.heard_to()))
-}
-
-/// 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/me/stream`)과 같다.
+/// 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/stream`)과 같다.
 /// 다만 `conversation` 의 자료는 `{"conversation_id"}` 뿐이고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다.
 #[utoipa::path(
     get,

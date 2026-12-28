@@ -109,11 +109,14 @@ describe("withdraw route", () => {
   });
 
   it.each([
-    [200, { sub: "user_1" }, 204, [["user_1"]]],
-    [422, { code: "password_weak" }, 422, []],
+    [200, { sub: "user_1" }, 204, 1, [["user_1"]]],
+    [200, { sub: "user_1" }, 204, 0, [["user_1"]]],
+    [422, { code: "password_weak" }, 422, 1, []],
   ])(
     "ends every session once the password is another (%i)",
-    async (status, body, wanted, ended) => {
+    async (status, body, wanted, open, ended) => {
+      web.endAll.mockResolvedValue(open);
+      fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
       const passed: Record<string, unknown>[] = [];
       const answers = (answer: unknown, status: number) =>
         fetchMock.mockImplementationOnce(async (_address: string, init: { body: string }) => {
@@ -135,6 +138,9 @@ describe("withdraw route", () => {
       expect(passed[1]).toEqual({ ...chosen, browser });
       expect(response.status).toBe(wanted);
       expect(web.endAll.mock.calls).toEqual(ended);
+      // The member service records it, and ends what they had open, only when a session was.
+      const told = fetchMock.mock.calls.slice(2).map(([, init]) => JSON.parse(init.body).sub);
+      expect(told).toEqual(open ? ended.flat() : []);
       // Whose it was stays on the server, and the browser's value goes once it is used.
       expect(await response.text()).not.toContain("user_1");
       expect((response.headers.get("set-cookie") ?? "").includes("Max-Age=0")).toBe(status === 200);
