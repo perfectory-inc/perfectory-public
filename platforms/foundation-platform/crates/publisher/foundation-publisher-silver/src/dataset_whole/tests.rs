@@ -76,8 +76,9 @@ fn a_whole_table_names_its_key_its_reads_and_its_sql() {
     }
 }
 
-/// A number becomes its place by the one rule of every table: as written when a place has held it, else under the code
-/// the registry knows its 동 by.
+/// A number becomes its place by the one rule of every table: as written when a place has held it, else under the codes
+/// the registry knows its 동 by, when one place has it there. The registry knows 9999940101 by its former code too, where
+/// lot 3 was another place's.
 #[test]
 fn a_number_a_source_wrote_becomes_its_place_through_the_door() -> anyhow::Result<()> {
     let definition = |columns: &str| {
@@ -98,8 +99,8 @@ fn a_number_a_source_wrote_becomes_its_place_through_the_door() -> anyhow::Resul
     assert_eq!(
         dataset.inputs(),
         [
-            "silver.registered_factory",
             "silver.legal_dong_code_current",
+            "silver.registered_factory",
             "gold.place_id_registry",
             "gold.place_number"
         ],
@@ -119,8 +120,14 @@ fn a_number_a_source_wrote_becomes_its_place_through_the_door() -> anyhow::Resul
         ),
         ("P-HELD", "99999301", &["9999930101100030000"]),
         ("P-SITE", "99999401", &["9999940101100030000"]),
+        (
+            "P-BOTH",
+            "99999301",
+            &["9999940101100040000", "9999930101100040000"],
+        ),
+        ("P-NEW", "99999401", &["9999940101100050000"]),
     ]))?;
-    // The 동 9999940101 was 9999930101 once, and 9999950101 before that; another place holds a number of the former.
+    // The 동 9999940101 was 9999930101 once, and 9999950101 before that.
     connection.execute_batch(&place_door::test_codes(&[(
         "9999940101",
         &["9999930101", "9999950101"],
@@ -131,11 +138,12 @@ fn a_number_a_source_wrote_becomes_its_place_through_the_door() -> anyhow::Resul
         "SELECT *, 's' AS source_snapshot_id, TIMESTAMP '2099-01-01' AS ingested_at_utc \
          FROM (VALUES ('가', '9999910101100010000'), ('나', '9999910101100020000'), \
            ('다', '9999930101100030000'), ('라', '9999950101100030000'), ('마', '9999950101100990000'), \
-           ('바', NULL), ('사', '9999910101100010000')) AS t(company_name, pnu)",
+           ('바', NULL), ('사', '9999910101100010000'), ('아', '9999950101100040000'), \
+           ('자', '9999950101100050000'), ('차', '9999930101100050000')) AS t(company_name, pnu)",
     )?;
     assert_eq!(
         dataset.build_from(&connection, &Source::Local, "1/2", STAMP)?,
-        7
+        10
     );
     let placed = connection
         .prepare("SELECT name, place_id, register_json FROM built ORDER BY name")?
@@ -154,10 +162,13 @@ fn a_number_a_source_wrote_becomes_its_place_through_the_door() -> anyhow::Resul
             at("가", Some(("P-STAYS", "9999910101100010000"))),
             at("나", Some(("P-MOVED", "9999920101100020000"))),
             at("다", Some(("P-HELD", "9999930101100030000"))),
-            at("라", Some(("P-SITE", "9999940101100030000"))),
+            at("라", None),
             at("마", None),
             at("바", None),
             at("사", Some(("P-STAYS", "9999910101100010000"))),
+            at("아", Some(("P-BOTH", "9999940101100040000"))),
+            at("자", Some(("P-NEW", "9999940101100050000"))),
+            at("차", Some(("P-NEW", "9999940101100050000"))),
         ]
     );
     Ok(())

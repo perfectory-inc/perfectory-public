@@ -1056,8 +1056,14 @@ async fn a_pnu_leads_to_the_place_the_one_rule_names() -> Outcome {
     Ok(())
 }
 
+/// The registry knows the 동 of 9999950101 by 9999910201 too, where 0002 was p1's lot and 0009 p2's.
+const KNOWN_BY_TWO_CODES: &str = "INSERT INTO other_codes VALUES ('9999950101', '9999910201'); \
+     INSERT INTO place_of_code VALUES ('9999910201100020000', 'p1', '99999', NULL), \
+       ('9999910201100090000', 'p2', '99999', NULL);";
+
 /// A number under a code its 동 had before the registry's first edition, or took after its last, is the lot's of the same
-/// other nine digits: the place that has the number today or had it. A lot the registry does not have is no place's.
+/// other nine digits: the place that has the number today or had it. A lot the registry does not have is no place's, and
+/// neither is one two places have under the codes it knows the 동 by.
 #[tokio::test]
 async fn a_pnu_under_another_code_of_its_dong_leads_to_the_same_lot_s_place() -> Outcome {
     let (app, _dir) = service()?;
@@ -1077,6 +1083,11 @@ async fn a_pnu_under_another_code_of_its_dong_leads_to_the_same_lot_s_place() ->
         assert_eq!(status, StatusCode::NOT_FOUND, "{pnu}");
         assert_eq!(answer["error"], foundation_data_api::NO_PLACE_ID, "{pnu}");
     }
+    let (twice, _dir) = service_with(KNOWN_BY_TWO_CODES)?;
+    let (status, _, _) = get(&twice, "/v1/places:lookup?pnu=9999950101100020000").await?;
+    assert_eq!(status, StatusCode::NOT_FOUND, "p2's and p1's");
+    let (_, one, _) = get(&twice, "/v1/places:lookup?pnu=9999950101100090000").await?;
+    assert_eq!(one.as_deref(), Some("/v1/places/p2"));
     // The service is deployed before the copy is written with the table.
     let (before, _dir) = service_with("DROP TABLE other_codes;")?;
     let (status, _, _) = get(&before, "/v1/places:lookup?pnu=9999950101100020000").await?;
@@ -1211,11 +1222,12 @@ async fn a_code_answers_with_the_region_it_stands_for_today() -> Outcome {
         "it was renumbered whole"
     );
     assert_eq!(
-        found[0]["registered_code"], "9999910000",
+        found[0]["registered_codes"],
+        serde_json::json!(["9999910000"]),
         "its parcels are registered under the code of today"
     );
     assert_eq!(found[1]["region"]["level"], "ri");
-    assert!(found[1]["registered_code"].is_null());
+    assert_eq!(found[1]["registered_codes"], serde_json::json!([]));
     assert!(
         found[1]["former_code"].is_null(),
         "two became it: neither is the same land"
@@ -1433,7 +1445,8 @@ async fn a_buildings_land_is_its_site_and_attached_parcels_from_either_end() -> 
     Ok(())
 }
 
-/// A register written before the registry's first edition names a lot under the codes its 동 had then.
+/// A register written before the registry's first edition names a lot under the codes its 동 had then: the one parcel's
+/// that has it under the codes the registry knows, and nobody's when two have.
 #[tokio::test]
 async fn an_attached_parcel_named_under_other_codes_of_its_dong_is_the_same_lot() -> Outcome {
     let (p1, p2) = ("9999910101100010000", "9999910101100020000");
@@ -1447,6 +1460,11 @@ async fn an_attached_parcel_named_under_other_codes_of_its_dong_is_the_same_lot(
         parcel(p1, 100.5, &[]),
         parcel(p2, 50.25, &[]),
     ];
+    let (state, _dir) = state_over(KNOWN_BY_TWO_CODES, Some(documents(served.clone()).await?))?;
+    let (status, _, body) = get(&router(state), "/v1/places/p1/building-sites").await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["sites"][0]["land_area_unknown_reason"], "lot_unknown");
+
     let (state, _dir) = state_over("", Some(documents(served).await?))?;
     let (status, _, body) = get(&router(state), "/v1/places/p1/building-sites").await?;
     assert_eq!(status, StatusCode::OK, "{body}");
