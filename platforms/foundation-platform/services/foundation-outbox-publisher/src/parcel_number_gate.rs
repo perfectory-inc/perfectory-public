@@ -157,6 +157,8 @@ fn current(
     columns: &[&str],
     filter: &str,
 ) -> anyhow::Result<String> {
+    // By its name: the constant of a table that keeps row versions is only the shape of its rows.
+    let contract = contract_of(contract.table_name.as_str())?;
     let source = table_at(contract.table_name.as_str(), snapshot)?;
     let latest = contract
         .current_row_latest()
@@ -294,6 +296,24 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Read without its rule, a table's former rows and removals would count as standing ones.
+    #[test]
+    fn every_compared_table_says_which_row_is_current() -> anyhow::Result<()> {
+        for table in [
+            &GOLD_PLACE_NUMBER,
+            &GOLD_PLACE_ID_REGISTRY,
+            &GOLD_PLACE_ID_BRIDGE,
+            &SILVER_LAND_TRANSFER_HISTORY,
+        ] {
+            let name = table.table_name;
+            assert!(
+                contract_of(name.as_str())?.current_row_latest().is_some(),
+                "{name}"
+            );
+        }
+        Ok(())
+    }
 
     fn stage(sql: &str) -> anyhow::Result<Connection> {
         let connection = Connection::open_in_memory()?;
