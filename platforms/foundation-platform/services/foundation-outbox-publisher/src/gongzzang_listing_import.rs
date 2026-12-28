@@ -79,6 +79,8 @@ struct Import {
     official_asset_fields: BTreeSet<String>,
     renamed: BTreeMap<String, String>,
     lowercased: BTreeSet<String>,
+    /// The contract's word for an old code, by the field that holds it.
+    renamed_codes: BTreeMap<String, BTreeMap<String, String>>,
     left_empty: LeftEmpty,
     not_carried_without: BTreeSet<String>,
     verbatim: BTreeSet<String>,
@@ -478,8 +480,8 @@ impl Import {
         }))
     }
 
-    /// A value by the generic rule: nulls and nested ids dropped, names in snake case, codes in lower case, and what is
-    /// left empty (`left_empty`) told there.
+    /// A value by the generic rule: nulls and nested ids dropped, names in snake case, codes in lower case and by the
+    /// contract's word, and what is left empty (`left_empty`) told there.
     fn shaped(&self, name: &str, value: Value, left_empty: &mut BTreeSet<String>) -> Option<Value> {
         match value {
             Value::Null => None,
@@ -515,7 +517,11 @@ impl Import {
                     left_empty.insert(format!("{name} {code}"));
                     return None;
                 }
-                Some(Value::String(code))
+                let ours = self
+                    .renamed_codes
+                    .get(name)
+                    .and_then(|codes| codes.get(&code));
+                Some(Value::String(ours.unwrap_or(&code).clone()))
             }
             other => Some(other),
         }
@@ -1294,11 +1300,12 @@ mod tests {
                 read(
                     2,
                     json!({"occupancyStatus": "PARTIAL_OCCUPIED", "assets": unit(json!({"supplyVoltageV": 220,
-                        "heatingType": "ELECTRIC", "hasParking": true, "warehousePurposes": ["COLD_STORAGE"]}))}),
+                        "heatingType": "ELECTRIC", "hasParking": true, "warehousePurposes": ["BONDED_WAREHOUSE"]}))}),
                 )?,
                 read(
                     3,
-                    json!({"assets": unit(json!({"warehousePurposes": ["COLD_STORAGE", "GENERAL_STORAGE"]}))}),
+                    json!({"assets": unit(json!({"warehousePurposes": ["COLD_STORAGE", "BONDED_WAREHOUSE",
+                        "REFRIGERATED_STORAGE"]}))}),
                 )?,
                 read(4, json!({"monthlyRent": null}))?,
                 read(
@@ -1312,8 +1319,8 @@ mod tests {
         assert_eq!(
             checked.told(),
             json!({
-                "left_empty": {"heating_type electric": 1, "occupancy_status partial_occupied": 1,
-                    "supply_voltage_v 220": 1, "warehouse_purposes cold_storage": 2},
+                "left_empty": {"heating_type electric": 1, "supply_voltage_v 220": 1,
+                    "warehouse_purposes bonded_warehouse": 2},
                 "not_carried_without": {"monthly_rent_krw": [id(4)]},
                 "refused": {id(5): {"monthly_rent_krw": "-1", "occupancy.kind": "squatted", "memo": "no code",
                     "photos[0]": "no plain object path", "spaces[0].facilities.gas_type": "LPG",
@@ -1322,14 +1329,15 @@ mod tests {
         );
         let kept: Vec<&Fields> = checked.olds.iter().map(|old| &old.fields).collect();
         assert_eq!(kept.len(), 3);
-        assert!(!kept[1].contains_key("occupancy"));
+        assert_eq!(kept[1]["occupancy"], json!({"kind": "partly_occupied"}));
         assert_eq!(
             kept[1]["spaces"][0]["facilities"],
             json!({"has_parking": true})
         );
         assert_eq!(
             kept[2]["spaces"][0]["facilities"],
-            json!({"warehouse_purposes": ["general_storage"]})
+            json!({"warehouse_purposes": ["frozen_storage", "refrigerated_storage"]}),
+            "the two cold stores by the label their lister picked"
         );
         Ok(())
     }
