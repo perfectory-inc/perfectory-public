@@ -14,7 +14,7 @@ use lakehouse_domain::industrial_complex_lakehouse_contracts;
 
 use crate::input_source::Source;
 use crate::kind_versions_stage::{is_plain, sidos_of};
-use crate::place_door::{CODES_SOURCE, NUMBERS, NUMBERS_SOURCE, SERVED};
+use crate::place_door::{CODES_SOURCE, DOOR, NUMBERS_SOURCE, SERVED};
 use crate::place_id_join::PLACES_SOURCE;
 
 /// The version of the rows this module shapes.
@@ -47,7 +47,8 @@ pub(crate) fn held() -> anyhow::Result<&'static str> {
 
 /// Leaves [`ELSEWHERE`] for the places spooled under `dir_text` whose number `edition` does not draw.
 ///
-/// The edition's numbers are read a 시도 at a time, no shape with them.
+/// The edition's numbers are read a 시도 at a time, no shape with them. The numbers such a place has
+/// held are [`DOOR`]'s, which the shared read leaves before.
 ///
 /// # Errors
 /// Returns an error when the edition is not plain, an input is not pinned or `DuckDB` cannot read
@@ -63,18 +64,14 @@ pub fn leave_elsewhere(
         "the edition {edition:?} is not a plain snapshot id"
     );
     let (parcels, held) = (source.of(PARCEL_SOURCE.as_str())?, held()?);
-    let spool = |name: &str| {
-        format!("read_parquet('{dir_text}/{name}/*/*.parquet', hive_partitioning = false)")
-    };
-    let (served, numbers) = (spool(SERVED), spool(NUMBERS));
-    connection.execute_batch(
-        "CREATE OR REPLACE TEMP TABLE shape_missing (place_id VARCHAR, pnu VARCHAR);",
-    )?;
+    let served =
+        format!("read_parquet('{dir_text}/{SERVED}/*/*.parquet', hive_partitioning = false)");
+    connection.execute_batch("CREATE OR REPLACE TEMP TABLE shape_missing (place_id VARCHAR);")?;
     for sido in sidos_of(connection, &served)? {
         connection
             .execute_batch(&format!(
                 "INSERT INTO shape_missing \
-                 SELECT place_id, pnu FROM {served} WHERE {range} AND pnu NOT IN ( \
+                 SELECT place_id FROM {served} WHERE {range} AND pnu NOT IN ( \
                    SELECT pnu FROM {parcels} WHERE source_snapshot_id = '{edition}' AND ({held}) \
                      AND geometry_wkb IS NOT NULL AND pnu IS NOT NULL AND {range});",
                 range = sido_range("pnu", &sido).with_context(|| format!("{sido:?} is no 시도"))?,
@@ -86,8 +83,8 @@ pub fn leave_elsewhere(
     connection
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE shape_numbers AS \
-             SELECT m.place_id, n.pnu, n.pnu = m.pnu AS shown \
-             FROM {numbers} n JOIN shape_missing m USING (place_id); \
+             SELECT place_id, pnu, pnu = shown_pnu AS shown FROM {DOOR} \
+             WHERE place_id IN (SELECT place_id FROM shape_missing); \
              CREATE OR REPLACE TEMP TABLE shape_at AS \
              SELECT place_id, pnu, source_snapshot_id FROM ( \
                SELECT n.place_id, n.pnu, s.source_snapshot_id, row_number() OVER (PARTITION BY n.place_id \
@@ -173,16 +170,20 @@ pub fn shapes_template() -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{kind_versions_stage::fill, place_door::test_places};
+    use crate::{
+        kind_versions_stage::fill,
+        place_door::{test_codes, test_places},
+    };
 
     /// A place the served edition draws, one it left out, one born in another 시도 and renumbered
-    /// since, one it draws under a former number and one no edition ever drew. A number no place
-    /// holds, which the edition still draws, is no place's shape.
+    /// since, one it draws under a former number, one last drawn before its 동 took the code the
+    /// registry knows, and one no edition ever drew. A number no place holds, which the edition
+    /// still draws, is no place's shape.
     #[test]
     fn a_place_the_edition_left_out_keeps_its_last_shape_under_any_number_it_held(
     ) -> anyhow::Result<()> {
         let connection = Connection::open_in_memory()?;
-        let places: [(&str, &str, &[&str]); 5] = [
+        let places: [(&str, &str, &[&str]); 6] = [
             ("drawn", "9999910100", &["9999910100100010000"]),
             ("left-out", "9999910100", &["9999910100100020000"]),
             (
@@ -195,10 +196,11 @@ mod tests {
                 "9999910400",
                 &["9999910500100060000", "9999910400100060000"],
             ),
+            ("dong-renamed", "9999910600", &["9999910600100070000"]),
             ("never", "9999910100", &["9999910100100040000"]),
         ];
         connection.execute_batch(&format!(
-            "{} \
+            "{} {} \
              CREATE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, \
                geometry_checksum_sha256 VARCHAR, source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \
              INSERT INTO silver_parcel_boundary VALUES \
@@ -209,12 +211,15 @@ mod tests {
                ('9999910100100020000', '\\x01'::BLOB, 'later', 'parcel-04', NULL), \
                ('9999910200100030000', '\\x01'::BLOB, 'under-old-number', 'parcel-02', NULL), \
                ('9999910400100060000', '\\x01'::BLOB, 'drawn-under-old-number', 'parcel-03', NULL), \
+               ('9999910700100070000', '\\x01'::BLOB, 'before-the-registry', 'parcel-01', NULL), \
                ('9999910100100050000', '\\x01'::BLOB, 'no-place', 'parcel-03', NULL);",
             test_places(&places),
+            test_codes(&[("9999910600", &["9999910700"])]),
         ))?;
         let dir = tempfile::tempdir()?;
         let dir_text = crate::kind_versions_stage::sql_dir(dir.path())?;
         crate::place_door::spool_places(&connection, &Source::Local, "", &dir_text)?;
+        crate::place_door::leave_door(&connection, "", &dir_text)?;
         leave_elsewhere(&connection, &Source::Local, "parcel-03", &dir_text)?;
         // As the 시도's load leaves them.
         connection.execute_batch(
@@ -244,6 +249,12 @@ mod tests {
         assert_eq!(
             shapes("(place_unit >= '99' AND place_unit < '9:')")?,
             [
+                [
+                    "dong-renamed",
+                    "9999910600100070000",
+                    "before-the-registry",
+                    "parcel-01"
+                ],
                 ["drawn", "9999910100100010000", "new", "parcel-03"],
                 [
                     "drawn-before",
