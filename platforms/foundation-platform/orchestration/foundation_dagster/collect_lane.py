@@ -1054,13 +1054,15 @@ def attended_environment(lane, tags):
     return {f"{lane['env_prefix']}_{name}": value for name, value in given.items() if value}
 
 
-# The one line of the publisher's DuckDB setup that says what each engine was given (its memory limit, read from the
-# ECS task metadata endpoint on Fargate, its threads and spill ceiling): the evidence of a run killed for memory (W129).
-ENGINE_LOG_FILTER = "foundation_publisher_silver::duckdb_parquet_stage=info"
+# The lines a run's log keeps of the publisher's: what each DuckDB engine was given (its memory limit, read from the
+# ECS task metadata endpoint on Fargate, its threads and spill ceiling), the evidence of a run killed for memory (W129),
+# and how many rows a dataset folder was given empty because they name a person.
+ENGINE_LOG_FILTER = ("foundation_publisher_silver::duckdb_parquet_stage=info,"
+                     "foundation_publisher_silver::dataset_stage=info")
 
 
 def engine_log_environment():
-    """The log filter that lets the DuckDB engine line reach the task's log."""
+    """The log filter that lets those lines reach the task's log."""
     return {"RUST_LOG": ENGINE_LOG_FILTER}
 
 

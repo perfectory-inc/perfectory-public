@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::{
     dataset_stage::{contract, DatasetStage},
     duckdb_parquet_stage::{duckdb_type, open_engine},
+    input_source::Source,
     kind_versions_stage::{partial_for_test, read_for_test, KindVersionsStage},
     place_door::test_codes,
 };
@@ -284,6 +285,58 @@ fn a_document_says_what_the_registers_say() -> anyhow::Result<()> {
     assert_eq!(
         unlinked[0]["building_link_evidence"]["building_link_reason"],
         "unverified_building_link_evidence"
+    );
+    Ok(())
+}
+
+/// A unit's building is called what the register calls it, and never by a person's name.
+#[test]
+fn a_unit_s_building_is_never_called_by_a_person_s_name() -> anyhow::Result<()> {
+    for (written, shown) in [
+        (" 창고동 ", Some("창고동")),
+        ("전기실", Some("전기실")),
+        ("에이비씨 제2공장", Some("에이비씨 제2공장")),
+        // Of the shape of a name, but a number stands before it, or more is said after the 동.
+        ("2차나동", Some("2차나동")),
+        ("오합동 제2창고", Some("오합동 제2창고")),
+        ("", None),
+        ("홍길순", None),
+        ("남궁길순", None),
+        ("홍길순동", None),
+        ("가동(홍길순주택)", None),
+        ("홍길순씨 축사", None),
+        ("홍길순씨동물관련시설", None),
+        // 「주님」 ends a name, and is a church's word.
+        ("홍길주님 축사", None),
+        ("우리주님의교회", Some("우리주님의교회")),
+    ] {
+        let change = format!(
+            "{SPELLED} UPDATE silver_building_register_unit SET dong_name_raw = '{written}', \
+             dong_join_name = trim('{written}');"
+        );
+        let built = documents(folder()?, &[], &change)?;
+        let building: Value = serde_json::from_str::<Value>(&built[&place(1)].0)?[0].take();
+        let unit = &building["units"][0];
+        assert_eq!(unit["building_name"], shown.unwrap_or(""), "{written}");
+        let raw = if shown.is_some() { written } else { "" };
+        assert_eq!(unit["dong_name"], raw, "{written}");
+    }
+    Ok(())
+}
+
+/// A run says how many rows of each register column it was given empty.
+#[test]
+fn the_rows_that_name_a_person_are_counted() -> anyhow::Result<()> {
+    let connection = open_engine(None, None)?;
+    let change = format!(
+        "{SPELLED} UPDATE silver_building_register_unit SET dong_name_raw = '홍길순주택', dong_join_name = '합성공장';"
+    );
+    setup(&connection, &[], &change)?;
+    read_for_test(folder()?, &connection, EDITION, "")?;
+    assert_eq!(
+        json!(folder()?.emptied(&connection, &Source::Local)?),
+        json!({"silver.building_register_unit.dong_join_name": 0,
+               "silver.building_register_unit.dong_name_raw": 3})
     );
     Ok(())
 }
