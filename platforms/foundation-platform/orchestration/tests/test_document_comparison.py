@@ -43,6 +43,26 @@ DEMOLITIONS_BUILT = [("9999910101100010000", "A", 1, demolition((None, "20250101
                      ("9999910101100050000", "E", 1, demolition((None, "20250101")))]
 
 
+def land(zone="Z", moves=(1,), rights=(), more=0, years=None):
+    """The land document's columns of a place; `years` of prices are told by those built by place alone."""
+    price = {"price_per_m2": 5, "base_year": 2026, "base_month": 1, "announced_date": None}
+    return (json.dumps([{"zone_code": zone}]), json.dumps({"area_m2": 1.0}), None, None,
+            json.dumps(price | ({"history": [{"base_year": 2026 - year} for year in range(years)]} if years else {})),
+            json.dumps([{"history_seq": move} for move in moves]),
+            json.dumps([{"right_serial_no": f"{right:04}", "dong_name": ""} for right in rights]), len(rights) + more,
+            json.dumps([{"zone_code": "R"}]) if years else None, json.dumps([]))
+
+
+LAND_COLUMNS = ("zonings_json", "characteristics_json", "forest_ledger_json", "legal_dong_json", "price_json",
+                "transfer_history_json", "land_rights_json", "land_right_total", "regulations_json", "road_addresses_json")
+# The place's row read today and the one built: alike, an event told anew, an event lost, the zoning told otherwise, a
+# right past the 200 a document tells, a right lost before them.
+LANDS = {"1": (land(), land(years=2)), "2": (land(), land(moves=(2, 1), years=1)), "3": (land(moves=(1, 2)), land()),
+         "4": (land(), land(zone="Y", moves=(1, 2))),
+         "5": (land(rights=(1, 900)), land(rights=range(200), more=5)),
+         "6": (land(rights=(1, 5)), land(rights=range(6, 206), more=5))}
+
+
 def created(schema, table, document, rows):
     held = ", ".join(f"('{pnu}', {f"'{place}'" if place else 'NULL::VARCHAR'}, {version}, '{told}', NULL::VARCHAR)"
                      for pnu, place, version, told in rows)
@@ -62,6 +82,15 @@ class TheDocumentsReadTodayAndThoseBuiltByPlace(unittest.TestCase):
             document, _ = document_comparison.DOCUMENTS[table]
             engine.execute(created("lakehouse.gold", table, document, before))
             engine.execute(created("built", table, document, after))
+        for schema, at in (("lakehouse.gold", 0), ("built", 1)):
+            engine.execute(f"CREATE TABLE {schema}.parcel_profile (pnu VARCHAR, place_id VARCHAR, version_seq INTEGER, "
+                           f"row_state VARCHAR, {' JSON, '.join(LAND_COLUMNS)} JSON)")
+            engine.executemany(f"INSERT INTO {schema}.parcel_profile VALUES ({', '.join('?' * 14)})", [
+                (f"99999102011000{lot}0000", f"L{lot}" if at else None, 1, None, *rows[at]) for lot, rows in LANDS.items()])
+            engine.execute(created(schema, "gold.parcel_sub_parcel", "sub_parcels_json", ENERGY))
+        engine.executemany("INSERT INTO lakehouse.gold.place_number VALUES (?, ?, 1, NULL)",
+                           [(f"99999102011000{lot}0000", f"L{lot}") for lot in LANDS])
+        engine.execute("DELETE FROM built.parcel_sub_parcel")
 
         def read(queries):
             answers = []
@@ -80,17 +109,27 @@ class TheDocumentsReadTodayAndThoseBuiltByPlace(unittest.TestCase):
         with mock.patch.object(document_comparison, "OF_THEM", "pnu >= '99'"), \
                 self.assertRaisesRegex(contract_judge.NotCounted, "gold.parcel_ownership: Catalog Error"):
             document_comparison.ask(read, log=lines.append)
-        told = [json.loads(line.removeprefix("document_comparison: ")) for line in lines]
+        *told, lands = [json.loads(line.removeprefix("document_comparison: ")) for line in lines]
+        self.assertEqual(lands, {"table": "gold.parcel_profile", "sido": "99", "places": 6, "with_a_plan": 2,
+                                 "with_regulations": 2, "with_road_addresses": 0, "with_a_price": 6,
+                                 "with_several_years": 1, "most_years": 2})
+        self.assertIn({"table": "gold.parcel_sub_parcel", "why": "none of them is built yet"}, told)
+        self.assertEqual({(row["why"], *(row["parts"] or [])): [pnu[14] for pnu in row["sample"]]
+                          for row in told if row["table"] == "gold.parcel_profile"}, {
+            ("same",): ["1"], ("known", "transfers"): ["2"], ("differs", "transfers"): ["3"],
+            ("differs", "transfers", "zonings"): ["4"], ("known", "right_total", "rights"): ["5"],
+            ("differs", "right_total", "rights"): ["6"]})
+        told = [row for row in told if row["table"] in ("gold.parcel_energy_use", "gold.parcel_demolition")]
         self.assertEqual({(row["table"], row["why"], row["renumbered"]): (row["parts"], row["places"], row["sample"])
                           for row in told}, {
             ("gold.parcel_energy_use", "same", False): (None, 1, ["9999910101100010000"]),
             ("gold.parcel_energy_use", "several documents in one", True): (None, 1, ["9999910101100020000"]),
             ("gold.parcel_energy_use", "differs", False): (["months"], 1, ["9999910101100030000"]),
-            ("gold.parcel_energy_use", "known", False): (None, 1, ["9999910101100050000"]),
+            ("gold.parcel_energy_use", "known", False): (["latest_use_ym", "months"], 1, ["9999910101100050000"]),
             ("gold.parcel_energy_use", "gone", False): (None, 1, ["9999910101100040000"]),
             ("gold.parcel_energy_use", "new", True): (None, 1, ["9999910101100060000"]),
             ("gold.parcel_energy_use", "gone, its number has no place", None): (None, 1, ["9999990101100090000"]),
-            ("gold.parcel_demolition", "known", False): (None, 2, ["9999910101100010000", "9999910101100050000"]),
+            ("gold.parcel_demolition", "known", False): (["records"], 2, ["9999910101100010000", "9999910101100050000"]),
             ("gold.parcel_demolition", "differs", False): (["records"], 1, ["9999910101100030000"])})
         self.assertEqual({row["sido"] for row in told}, {"99"})
 

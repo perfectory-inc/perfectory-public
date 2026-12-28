@@ -33,6 +33,22 @@ OWNER = ["co_owner_serial_no", "ownership_kind_code", "ownership_kind_name", "st
 UNITS = ["unit_owner_total", "unit_owner_kinds", "latest_changed_on", "base_year_month", "data_reference_date"]
 REPORT = ["demolition_kind_name", "demolition_start_date", "demolition_end_date", "demolition_loss_date",
           "building_count"]
+LAND = "gold.parcel_profile"
+# The parts of the land document whose sources gave nothing since; its price is the newest year's, told before too.
+LAND_PARTS = ["zonings", "characteristics", "forest_ledger", "legal_dong", "price"]
+LAND_DOCUMENT = """to_json({'zonings': CAST(zonings_json AS JSON), 'characteristics': CAST(characteristics_json AS JSON),
+    'forest_ledger': CAST(forest_ledger_json AS JSON), 'legal_dong': CAST(legal_dong_json AS JSON),
+    'price': json_extract(price_json, ['price_per_m2', 'base_year', 'base_month', 'announced_date']),
+    'transfers': CAST(transfer_history_json AS JSON), 'rights': CAST(land_rights_json AS JSON),
+    'right_total': land_right_total})"""
+
+
+def right_order(right):
+    """Where `right` stands among a document's, which tells the first 200 alone."""
+    names = ["right_serial_no", "dong_name", "floor_name", "ho_name", "room_name"]
+    return f"[coalesce(name, '') FOR name IN json_extract_string({right}, {names})]"
+
+
 # {table: (its document, why one may differ though each source row hangs where it did)}: SQL over `was` and `built`.
 DOCUMENTS = {
     # The source's later month came on 2026-12-21: the months told before are told alike.
@@ -48,6 +64,13 @@ DOCUMENTS = {
     # With the closed registers since 2026-12-27: the reports told before are told alike.
     "gold.parcel_demolition": ("demolitions_json", alike(
         "records", REPORT, f"list_count(json_extract_string(r, {REPORT})) > 0")),
+    # Its transfers and rights are held one by one since 2026-12-26, where several had one key: each told before is told.
+    LAND: (LAND_DOCUMENT, f"""was IS NOT NULL AND json_extract(was, {LAND_PARTS}) = json_extract(built, {LAND_PARTS})
+      AND list_has_all(json_extract(built, '$.transfers[*]'), json_extract(was, '$.transfers[*]'))
+      AND CAST(json_extract(was, '$.right_total') AS BIGINT) <= CAST(json_extract(built, '$.right_total') AS BIGINT)
+      AND list_has_all(json_extract(built, '$.rights[*]'), [r FOR r IN json_extract(was, '$.rights[*]')
+        IF json_array_length(built, '$.rights') < 200
+          OR {right_order("r")} <= {right_order("json_extract(built, '$.rights[#-1]')")}])"""),
 }
 
 
@@ -59,7 +82,7 @@ def settings():
 
 
 def question(table):
-    """One SELECT: a 시도's places by what became of their document, `differs` naming the parts that do."""
+    """One SELECT: a 시도's places by what became of their document, and the parts that differ."""
     document, known = DOCUMENTS[table]
     columns = f"pnu, place_id, CAST({document} AS JSON) AS document"
     read_today = current_rows(table, columns, OF_THEM, "{table}").replace("PARTITION BY place_id", "PARTITION BY pnu")
@@ -76,7 +99,7 @@ compared AS (SELECT coalesce(after.pnu, before.pnu) AS pnu, was, built,
       WHEN documents > 1 THEN 'several documents in one' WHEN was = built THEN 'same'
       WHEN built IS NULL THEN 'gone' WHEN {known} THEN 'known' WHEN was IS NULL THEN 'new' ELSE 'differs' END AS why
   FROM before FULL JOIN after ON after.place_id = before.place_id)
-SELECT left(pnu, 2) AS sido, why, renumbered, CASE WHEN why = 'differs' THEN list_sort([part FOR part IN
+SELECT left(pnu, 2) AS sido, why, renumbered, CASE WHEN why IN ('differs', 'known') THEN list_sort([part FOR part IN
     list_distinct(list_concat(json_keys(was), json_keys(built)))
     IF json_extract(was, '$.' || part) IS DISTINCT FROM json_extract(built, '$.' || part)]) END AS parts,
   count(*) AS places, min(pnu, 5) AS sample
@@ -84,15 +107,28 @@ FROM compared WHERE left(pnu, 2) IN (SELECT left(pnu, 2) FROM after)
 GROUP BY sido, why, renumbered, parts ORDER BY sido, why, renumbered, places DESC"""
 
 
+def added():
+    """One SELECT: how many places of a 시도 tell what the land document did not tell before."""
+    built = current_rows(LAND, "pnu, regulations_json, road_addresses_json, price_json", OF_THEM, "{source}")
+    return f"""SELECT left(pnu, 2) AS sido, count(*) AS places, count(regulations_json) AS with_a_plan,
+  count(*) FILTER (json_array_length(regulations_json) > 0) AS with_regulations,
+  count(*) FILTER (json_array_length(road_addresses_json) > 0) AS with_road_addresses, count(price_json) AS with_a_price,
+  count(*) FILTER (json_array_length(price_json, '$.history') > 1) AS with_several_years,
+  max(json_array_length(price_json, '$.history')) AS most_years
+FROM ({built}) GROUP BY sido ORDER BY sido"""
+
+
 def ask(read, log):
     """The question of each table; a table that was not compared is named once the others are told."""
     from foundation_dagster import contract_judge  # reads YAML, which the image's code-versions stage has not
 
     refused = []
-    for answer in read([(table, question(table), None) for table in DOCUMENTS]):
-        for row in answer["rows"]:
-            log(f"{NAME}: " + json.dumps({"table": answer["table"], **row}, ensure_ascii=False))
+    for answer in read([(table, question(table), None) for table in DOCUMENTS] + [(LAND, added(), None)]):
         if answer.get("error") or answer.get("absent"):
             refused.append(f"{answer['table']}: {answer.get('error', 'no such table')}")
+        elif not answer["rows"]:
+            answer["rows"] = [{"why": "none of them is built yet"}]
+        for row in answer["rows"]:
+            log(f"{NAME}: " + json.dumps({"table": answer["table"], **row}, ensure_ascii=False))
     if refused:
         raise contract_judge.NotCounted(f"{NAME}: {'; '.join(refused)}")
