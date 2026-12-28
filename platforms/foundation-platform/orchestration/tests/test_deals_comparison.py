@@ -1,10 +1,11 @@
-"""The one question of the deals placed by the old rules and the new (orchestration/foundation_dagster/deals_comparison.py;
-deleted with it). Its numbers and names are synthetic."""
+"""The two questions of the deals (orchestration/foundation_dagster/deals_comparison.py; deleted with it): placed by the
+old rules and the new, and by a building's years as they are told and filled in. The numbers and names are synthetic."""
 
 import json
 import pathlib
 import tempfile
 import unittest
+from functools import partial
 
 try:
     import duckdb
@@ -62,15 +63,25 @@ ROWS = {
                                    "row_count": 1, "derived_at_utc": "2026-01-01", "marker_id": "m"}],
     "silver.land_ownership": [], "silver.building_register_title": [], "silver.building_register_sub_parcel": [],
     "silver.housing_permit_act_outline": [], "silver.real_transaction_rejected": []}
+# A house whose land's area says little, and the one building of the masked numbers that was approved in its year, which
+# the register tells as a year alone; and one the year does not find either.
+HOUSE = {"dataset_slug": "real_transaction_detached_house_trade", "jimok": None, "building_type": "단독"}
+HOUSES = {**ROWS, "silver.real_transaction": [*ROWS["silver.real_transaction"],
+                                              {**deal("found by its year", "새시", "1*"), **HOUSE, "build_year": 1978},
+                                              {**deal("found by none", "새시", "1*"), **HOUSE, "build_year": 1991}],
+          "silver.building_register_title": [
+              {"pnu": LOTS["D"][0], "mgm_bldrgst_pk": key, "main_or_annex_kind": "main", "floor_area_m2": 99.0,
+               "approval_year": year, "approval_date_raw": raw, "valid_from_utc": "2026-01-01", "ingested_at_utc": "2026-01-01"}
+              for key, year, raw in (("a", None, "1978"), ("b", 2001, "20010301"), ("c", None, "미상"), ("d", None, "0000"))]}
 
 
-def lakehouse(path):
-    """ROWS as the lakehouse holds them, every column typed as its contract types it."""
+def lakehouse(path, tables):
+    """`tables` as the lakehouse holds them, every column typed as its contract types it."""
     contracts = json.loads((collect_lane.LAKEHOUSE_CONTRACTS / "industrial_complex_lakehouse_contracts.json")
                            .read_text(encoding="utf-8"))["contracts"]
     engine = duckdb.connect()
     engine.execute(f"ATTACH '{path}' AS lakehouse; CREATE SCHEMA lakehouse.gold; CREATE SCHEMA lakehouse.silver;")
-    for table, rows in ROWS.items():
+    for table, rows in tables.items():
         columns = {column["name"]: TYPES[column["logical_type"]] for column in contracts[table]["columns"]}
         columns.setdefault("row_state", "VARCHAR")
         engine.execute(f"CREATE TABLE lakehouse.{table} ({', '.join(f'{name} {kind}' for name, kind in columns.items())})")
@@ -80,23 +91,29 @@ def lakehouse(path):
     engine.close()
 
 
+def answered(ask, tables):
+    """The lines `ask` logs of a lakehouse that holds `tables`."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = pathlib.Path(folder).as_posix() + "/lake.duckdb"
+        lakehouse(path, tables)
+
+        def read(queries):
+            """As the publisher answers: a process a call, one SELECT closed around each question."""
+            [(table, sql, _)] = queries
+            with duckdb.connect() as engine:
+                engine.execute(f"ATTACH '{path}' AS lakehouse (READ_ONLY)")
+                found = engine.execute(f"SELECT to_json(q)::VARCHAR FROM ({sql.replace('{source}', f'lakehouse.{table}')}) AS q")
+                return [{"table": table, "rows": [json.loads(row) for row, in found.fetchall()]}]
+
+        lines = []
+        ask(read, lines.append)
+        return lines
+
+
 @unittest.skipIf(duckdb is None, "duckdb is not installed")
 class EveryDealIsPlacedBothWays(unittest.TestCase):
     def test_what_moved_a_deal_is_counted_by_its_reason_and_no_deal_is_told(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = pathlib.Path(folder).as_posix() + "/lake.duckdb"
-            lakehouse(path)
-
-            def read(queries):
-                """As the publisher answers: a process a call, one SELECT closed around each question."""
-                [(table, sql, _)] = queries
-                with duckdb.connect() as engine:
-                    engine.execute(f"ATTACH '{path}' AS lakehouse (READ_ONLY)")
-                    found = engine.execute(f"SELECT to_json(q)::VARCHAR FROM ({sql.replace('{source}', f'lakehouse.{table}')}) AS q")
-                    return [{"table": table, "rows": [json.loads(row) for row, in found.fetchall()]}]
-
-            lines = []
-            deals_comparison.ask("silver.real_transaction_rejected", "99", 1, 60, read, lines.append)
+        lines = answered(partial(deals_comparison.ask, "silver.real_transaction_rejected", "99", 1, 60), ROWS)
         told = [json.loads(line.removeprefix("deals_comparison: ")) for line in lines]
         self.assertEqual({(row["masked"], row["what"], row["reason"]): row["deals"] for row in told if "what" in row}, {
             (False, "같음", None): 2, (False, "늘어남", "문이 아는 번호(지번이 바뀐 땅)"): 1,
@@ -104,6 +121,15 @@ class EveryDealIsPlacedBothWays(unittest.TestCase):
             (True, "늘어남", "대장의 옛 번호 줄이 제 땅에 붙음"): 1,
             (True, "수만 다름", "대장의 옛 번호 줄이 제 땅에 붙음"): 1})
         self.assertEqual((told[-1]["masked slices done"], told[-1]["of"]), (1, 1))
+        self.assertNotRegex("".join(lines), r"99999\d|가리")
+
+    def test_a_deal_the_filled_years_place_is_counted_and_no_deal_is_told(self):
+        lines = answered(partial(deals_comparison.ask_years, "silver.real_transaction_rejected", "99"), HOUSES)
+        told = [json.loads(line.removeprefix("deals_comparison: ")) for line in lines]
+        self.assertEqual([(row["titles"], row["without_year"], row["still_without"]) for row in told if row["step"] == "years"],
+                         [(4, 3, 2)])
+        self.assertEqual({(row["dataset_slug"], row["what"], row["was"], row["now"]): row["deals"] for row in told if "what" in row},
+                         {(HOUSE["dataset_slug"], "늘어남", None, "linked"): 1, (HOUSE["dataset_slug"], "같음", None, None): 1})
         self.assertNotRegex("".join(lines), r"99999\d|가리")
 
     def test_what_the_engine_says_of_a_value_leaves_the_value_out(self):

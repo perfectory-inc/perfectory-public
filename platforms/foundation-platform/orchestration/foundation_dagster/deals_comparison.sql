@@ -58,7 +58,7 @@ CREATE TABLE deals_raw AS SELECT dataset_slug, deal_ym, row_key, deal_date, deal
 CREATE TABLE land AS SELECT pnu, land_category, area_m2, zone_name_1, data_reference_date FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
   FROM lakehouse.silver.land_characteristic WHERE @pnu@)
   WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed');
-CREATE TABLE titles AS SELECT pnu, approval_year, floor_area_m2 FROM (SELECT pnu, approval_year, floor_area_m2, main_or_annex_kind FROM (SELECT *, rank() OVER (PARTITION BY mgm_bldrgst_pk ORDER BY valid_from_utc DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
+CREATE TABLE titles AS SELECT pnu, approval_year, approval_date_raw, floor_area_m2 FROM (SELECT pnu, approval_year, approval_date_raw, floor_area_m2, main_or_annex_kind FROM (SELECT *, rank() OVER (PARTITION BY mgm_bldrgst_pk ORDER BY valid_from_utc DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
   FROM lakehouse.silver.building_register_title WHERE @pnu@)
   WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed'))
   WHERE main_or_annex_kind = 'main';
@@ -448,7 +448,7 @@ FROM land t LEFT JOIN place_numbers n ON n.pnu = t.pnu
 LEFT JOIN crosswalk x ON x.old_code = substr(t.pnu, 1, 10);
 CREATE OR REPLACE TABLE titles AS
 SELECT t.*, coalesce(n.place_id, coalesce(x.current_code, substr(t.pnu, 1, 10)) || substr(t.pnu, 11)) AS lot
-FROM titles t LEFT JOIN place_numbers n ON n.pnu = t.pnu
+FROM @titles@ t LEFT JOIN place_numbers n ON n.pnu = t.pnu
 LEFT JOIN crosswalk x ON x.old_code = substr(t.pnu, 1, 10);
 CREATE OR REPLACE TABLE ownership AS
 SELECT t.*, coalesce(n.place_id, coalesce(x.current_code, substr(t.pnu, 1, 10)) || substr(t.pnu, 11)) AS lot
@@ -1247,13 +1247,22 @@ CREATE OR REPLACE TABLE kept.main.a_@side@ AS SELECT p.row_id, any_value(p.datas
           any_value(p.place_complex_key) AS complex
         FROM placed p LEFT JOIN served s USING (place_id) GROUP BY p.row_id;
 
+--! numbers dated
+SELECT * FROM doored
+
+--! years
+CREATE TABLE titles_dated AS SELECT * REPLACE (coalesce(approval_year, CASE WHEN regexp_full_match(approval_date_raw, '[0-9]{4,}')
+    AND TRY_CAST(left(approval_date_raw, 4) AS INTEGER) BETWEEN 1800 AND 2026 THEN TRY_CAST(left(approval_date_raw, 4) AS INTEGER) END) AS approval_year) FROM titles;
+--=
+SELECT count(*) AS titles, count(*) FILTER (WHERE approval_year IS NULL) AS without_year,
+  (SELECT count(*) FROM titles_dated WHERE approval_year IS NULL) AS still_without FROM titles
+
 --! carry
 CREATE TABLE kept.old.carry AS FROM kept.old.reached
   WHERE source_pnu IN (SELECT pnu_candidate FROM resolved WHERE pnu_candidate NOT IN (SELECT pnu FROM parcels));
 
---! twice
-CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug IN ('real_transaction_commercial_trade', 'real_transaction_detached_house_trade', 'real_transaction_industrial_trade', 'real_transaction_land_trade');
-CREATE OR REPLACE TABLE kept.main.twice_@side@ AS WITH l AS (
+--! pairs
+WITH l AS (
   SELECT row_id, legal_dong_code AS dong, CASE WHEN lot_mountain THEN '2' ELSE '1' END AS mtn, lot_low, lot_high,
          land_area_m2 AS area_l, zone AS zone_l, jimok AS jimok_l, deal_date AS deal_date_l,
          TRY_CAST(building_year AS INTEGER) AS building_year_l, TRY_CAST(floor_area_m2 AS DOUBLE) AS floor_area_l
@@ -1272,6 +1281,10 @@ pairs AS (
     ON c.dong = b.dong AND c.mtn = b.mtn AND c._bin = b._bin AND c.bon >= b.lot_low AND c.bon_max <= b.lot_high
    AND c.valid_from <= b.deal_date_l AND b.deal_date_l < c.valid_to
 )
+
+--! twice
+CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug IN ('real_transaction_commercial_trade', 'real_transaction_detached_house_trade', 'real_transaction_industrial_trade', 'real_transaction_land_trade');
+CREATE OR REPLACE TABLE kept.main.twice_@side@ AS @pairs@
 SELECT row_id, bool_or(t.lot IS NOT NULL) AS twice FROM (SELECT DISTINCT row_id, unnest(lots) AS lot FROM pairs)
 LEFT JOIN twice_written t USING (lot) GROUP BY row_id;
 
@@ -1280,6 +1293,9 @@ WHERE NOT contains(coalesce(jibun_raw, ''), '*')
 
 --! masked
 WHERE contains(coalesce(jibun_raw, ''), '*') AND hash(concat_ws('|', dataset_slug, deal_ym, row_key)) % @slices@ = @at@
+
+--! built
+WHERE contains(coalesce(jibun_raw, ''), '*') AND dataset_slug <> 'real_transaction_land_trade'
 
 --! differing
 SEMI JOIN kept.main.met m ON m.row_id = concat_ws('|', d.dataset_slug, d.deal_ym, d.row_key) AND m.what <> '같음'
@@ -1327,3 +1343,20 @@ FROM reasons;
 --=
 SELECT masked, what, reason, unknown, count(*) AS deals, count(*) FILTER (WHERE lots_differ) AS lots_differ,
   count(*) FILTER (WHERE complex_differs) AS complex_differs FROM met LEFT JOIN told USING (row_id) GROUP BY ALL ORDER BY ALL
+
+--! told by years
+CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug IN ('real_transaction_commercial_trade', 'real_transaction_detached_house_trade', 'real_transaction_industrial_trade', 'real_transaction_land_trade');
+CREATE OR REPLACE TABLE kept.main.sold_to AS @pairs@
+SELECT row_id, min(s.pnu) AS pnu FROM pairs JOIN served s ON s.place_id = lots[1]
+WHERE len(lots) = 1 AND abs(area_l - area_r) < 0.05 AND (jimok_l IS NULL OR jimok_l = jimok_r)
+  AND (zone_l IS NULL OR zone_l = zone_r OR (zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')))
+  AND len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0
+GROUP BY row_id HAVING count(DISTINCT lots[1]) = 1;
+SET search_path = 'kept.main';
+--=
+SELECT o.dataset_slug, CASE WHEN o.answer = n.answer THEN '같음' WHEN o.pnus IS NULL THEN '늘어남' WHEN n.pnus IS NULL THEN '없어짐'
+    WHEN o.pnus <> n.pnus THEN CASE WHEN list_has_any(o.pnus, n.pnus) THEN '땅 일부가 달라짐' ELSE '땅이 달라짐' END
+    WHEN o.placed_on <> n.placed_on THEN '등급만 달라짐' ELSE '수만 다름' END AS what,
+  CASE WHEN o.pnus IS NOT NULL THEN split_part(o.placed_on[1], ' ', 2) END AS was, CASE WHEN n.pnus IS NOT NULL THEN split_part(n.placed_on[1], ' ', 2) END AS now,
+  count(*) AS deals, count(t.pnu) AS known, count(*) FILTER (WHERE list_contains(o.pnus, t.pnu)) AS right_was, count(*) FILTER (WHERE list_contains(n.pnus, t.pnu)) AS right_now
+FROM a_new o JOIN a_dated n USING (row_id) LEFT JOIN sold_to t USING (row_id) GROUP BY ALL ORDER BY ALL
