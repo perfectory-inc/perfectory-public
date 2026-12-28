@@ -23,9 +23,7 @@ LETTER_POINTS = 12
 LOST_GREY = 40
 # Letters are lost of a font Ghostscript may not embed, or whose two subsets it joins: then they are drawn as outlines.
 WAYS = ((), ("-dNoOutputFonts",))
-# A line of a 토지조서: lot number, 지목, area. One may be a sentence; two are a list. Tesseract reads two such in a table of
-# roads (10 도로 37).
-ROWS_DRAWN = 3
+# A line of a 토지조서: lot number, 지목, area. One may be a sentence; two are a list.
 LOT = re.compile(
     r"(?:산\s?)?\d{1,4}(?:\s?-\s?\d{1,4})?\s?(?:번지)?\s*"
     r"(?:전|답|임야|임|대지|대|과수원|과|목장용지|목|잡종지|잡|도로|도|구거|구|하천|천|유지|유|묘지|묘|창고용지|창|공장용지|장|제방|제|종교용지|종|학교용지|학)"
@@ -38,6 +36,11 @@ SERVED = re.compile(r"공\s*시\s*송\s*달\s*공\s*고|청\s*문\s*통\s*지")
 BORN = re.compile(r"생\s*년\s*월\s*일|(?:19|20)\d\d\s?[.\-]\s?\*")
 
 
+# On a page as it is drawn a table of roads reads as such a list (its width, 도로, its length), and a count of kinds as two rows.
+ROWS_DRAWN = 3
+ROAD = "도로"
+
+
 def withheld(text: str, rows: int = 2) -> bool:
     lots = sum(LOT.search(line) is not None for line in text.split("\n"))
     return lots >= rows or any(rule.search(text) for rule in (HOME, SERVED, BORN)) or person.named(text)
@@ -48,7 +51,7 @@ def kept(pdf: Path, texts: list[str], pages: list[int]) -> Iterator[tuple[int, b
     word processor does its bold ones, are not in its text."""
     with tempfile.TemporaryDirectory(prefix="kept-") as scratch:
         for page in pages:
-            told = withheld(texts[page - 1]) or any(withheld(read_scan(image), ROWS_DRAWN) for image in drawn(pdf, [page], Path(scratch) / "page.pgm"))
+            told = withheld(texts[page - 1]) or any(withheld(read_scan(image).replace(ROAD, ""), ROWS_DRAWN) for image in drawn(pdf, [page], Path(scratch) / "page.pgm"))
             yield page, not told
 
 
