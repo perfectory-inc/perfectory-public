@@ -17,6 +17,10 @@
     {
       "binding": "FOUNDATION_PLATFORM_TILE_DERIVATIVES",
       "bucket_name": "foundation-platform-tile-derivatives-prod"
+    },
+    {
+      "binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
+      "bucket_name": "foundation-platform-lakehouse-prod"
     }
   ],
   "ratelimits": [
