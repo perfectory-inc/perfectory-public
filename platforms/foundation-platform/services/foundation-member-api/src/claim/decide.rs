@@ -6,6 +6,9 @@
 //! What [`super::rules::decide`] asks is found out here, each earlier representative asked of the tax office again, and
 //! the outcome written.
 //!
+//! A claim the tax office did not answer for is asked of again first, more and more seldom. After a day it is staff's to
+//! look at, and asked of still: whichever answers first decides.
+//!
 //! Nothing outside is waited for with a transaction open: what was found is looked at again before it is written.
 
 use std::collections::BTreeSet;
@@ -21,7 +24,7 @@ use super::{
     compare::{says, whose, Whose},
     rules::{self, Building, Found, Outcome},
     store::{self, Asked, Basis, Earlier, Met, Move, NamedOffice, Row, NAME},
-    RefusalReason, StillRepresents,
+    RefusalReason, StillRepresents, WaitReason,
 };
 use crate::{
     document::{self, addresses::AddressBook, Field},
@@ -135,11 +138,61 @@ impl Decider {
         store::late(&mut *self.pool.acquire().await?, LATE_MINUTES).await
     }
 
+    /// Asks the tax office again of each claim it is time to, until it does not answer once: it then answers no one, and is
+    /// asked by one claim a pass, so its day's quota lasts however many wait. How many it refused.
+    ///
+    /// # Errors
+    /// The claims cannot be read.
+    async fn ask_again_of_the_silent(&self) -> anyhow::Result<usize> {
+        let mut refused = 0;
+        let Some(registry) = self.registry.as_deref() else {
+            return Ok(refused);
+        };
+        loop {
+            let claim = store::to_ask(&mut *self.pool.acquire().await?).await?;
+            let Some(claim) = claim else {
+                return Ok(refused);
+            };
+            match self.ask_again(registry, &claim).await {
+                Ok(so) => refused += usize::from(so),
+                Err(error) => {
+                    tracing::warn!(
+                        claim_id = %claim.claim_id,
+                        error = format!("{error:#}"),
+                        "the tax office did not answer for a claim again"
+                    );
+                    return Ok(refused);
+                }
+            }
+        }
+    }
+
+    /// Leaves to staff the claims the tax office has not answered for in a day: how many.
+    ///
+    /// # Errors
+    /// The claims cannot be read or written.
+    async fn leave_the_silent_to_staff(&self) -> anyhow::Result<usize> {
+        let silent = store::unanswered_for_a_day(&mut *self.pool.acquire().await?).await?;
+        let mut left = 0;
+        for (claim_id, member_id) in silent {
+            let mut tx = self.pool.begin().await?;
+            places::hold(&mut tx, member_id).await?;
+            let to = Move::Wait(WaitReason::TaxOfficeSilent);
+            let moved =
+                store::decide(&mut tx, claim_id, to, &Basis::default(), By::Service).await?;
+            tx.commit().await?;
+            left += usize::from(moved);
+        }
+        Ok(left)
+    }
+
     /// Decides each claim that can be, and each whose office came on the roster or did not in time: how many were.
     ///
     /// # Errors
     /// The claims cannot be read.
     pub async fn pass(&self) -> anyhow::Result<usize> {
+        let refused = self.ask_again_of_the_silent().await?;
+        let mut decided = refused + self.leave_the_silent_to_staff().await?;
         let ready = {
             let mut tx = self.pool.acquire().await?;
             let for_the_lane: Vec<Uuid> = {
@@ -154,7 +207,6 @@ impl Decider {
             ready.extend(store::listed(&mut tx, self.queries.claim_roster_days).await?);
             ready
         };
-        let mut decided = 0;
         for claim in ready {
             let one = match claim.kind {
                 Kind::Business => self.one(&claim).await,
@@ -238,12 +290,17 @@ impl Decider {
                 }
             }
         };
-        let decided = store::decide(&mut tx, claim.claim_id, to, &basis, By::Service).await?;
+        if !store::decide(&mut tx, claim.claim_id, to, &basis, By::Service).await? {
+            // Taken back while the tax office was asked: what `admit` wrote goes back too.
+            tx.rollback().await?;
+            return Ok(false);
+        }
         if let Move::Join(organization_id) = to {
             review(&mut tx, organization_id, &earlier, &asked).await?;
         }
+        store::tell_decided(&mut tx, (claim.claim_id, claim.member_id), to, "nts").await?;
         tx.commit().await?;
-        Ok(decided)
+        Ok(true)
     }
 
     async fn refuse(
@@ -256,6 +313,9 @@ impl Decider {
         places::hold(&mut tx, claim.member_id).await?;
         let to = Move::Refuse(reason);
         let refused = store::decide(&mut tx, claim.claim_id, to, basis, By::Service).await?;
+        if refused {
+            store::tell_decided(&mut tx, (claim.claim_id, claim.member_id), to, "nts").await?;
+        }
         tx.commit().await?;
         Ok(refused)
     }

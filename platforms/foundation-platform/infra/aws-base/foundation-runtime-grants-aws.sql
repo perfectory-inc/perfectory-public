@@ -95,10 +95,12 @@ GRANT INSERT ON TABLE member.member, member.member_version, member.contact_versi
 -- A business's workplaces, what the tax office says of each, and the corporation's number it confirmed.
 GRANT INSERT ON TABLE member.workplace, member.workplace_standing TO foundation_member;
 GRANT UPDATE (corporate_registration_number) ON TABLE member.organization TO foundation_member;
--- A member's claim to an organization and each of its moves.
+-- A member's claim to an organization and each of its moves. What is written in one the tax office has not answered for is
+-- written anew: as its member puts it right, and as the tax office then has it.
 GRANT INSERT ON TABLE member.claim, member.claim_decision TO foundation_member;
-GRANT UPDATE (state, state_reason, organization_id, power_of_attorney_id, seal_certificate_id) ON TABLE member.claim
-    TO foundation_member;
+GRANT UPDATE (state, state_reason, organization_id, power_of_attorney_id, seal_certificate_id, certificate_id, opened_on,
+    trade_name, address, address_unit, sector, item, corporate_registration_number, representative_name, unconfirmed,
+    pnu, place_id, unresolved_reason, placed_at, ask_again_at) ON TABLE member.claim TO foundation_member;
 -- A member's papers, and each time one was read or painted.
 GRANT INSERT ON TABLE member.document, member.document_reading TO foundation_member;
 GRANT UPDATE (stored_at) ON TABLE member.document TO foundation_member;

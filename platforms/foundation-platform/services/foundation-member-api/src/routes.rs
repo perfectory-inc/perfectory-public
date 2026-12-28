@@ -260,6 +260,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             routes!(claim::http::new, claim::http::mine),
         )
         .route(Member, routes!(claim::http::replace_papers))
+        .route(Member, routes!(claim::http::withdraw))
         .route_within(
             TAKES_A_PHOTO,
             Member,

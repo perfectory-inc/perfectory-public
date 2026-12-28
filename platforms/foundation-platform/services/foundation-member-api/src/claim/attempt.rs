@@ -11,7 +11,7 @@ use crate::{audit, refusal::Reason, Queries};
 
 impl Queries {
     /// Lets the member's claim be answered, held while it is, or says why not now: their claims were refused
-    /// `x-member.claims.failures_per_day` times in the last day, office and business claims together, or another of
+    /// `x-member.claims.failures_per_day` times in the last day, one the tax office has yet to answer for counted too, office and business claims together, or another of
     /// theirs is being answered. One at a time, since claims sent together would all pass the count before any of them
     /// is counted.
     pub(crate) async fn may_claim(
@@ -34,8 +34,10 @@ impl Queries {
             member_id,
         };
         let failures: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM member.refused_attempt \
-             WHERE member_id = $1 AND refused_at > now() - interval '1 day'",
+            "SELECT (SELECT count(*) FROM member.refused_attempt \
+                     WHERE member_id = $1 AND refused_at > now() - interval '1 day') \
+                  + (SELECT count(*) FROM member.claim \
+                     WHERE member_id = $1 AND ask_again_at IS NOT NULL AND state IN ('checking', 'waiting'))",
         )
         .bind(member_id)
         .fetch_one(pool)

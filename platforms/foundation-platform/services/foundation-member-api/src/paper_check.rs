@@ -250,6 +250,7 @@ pub async fn claim(state: &AppState) -> anyhow::Result<String> {
         corporate_registration_number: Some(value(Field::CorporateRegistrationNumber)?),
         certificate_id: Some(paper.document_id),
         delegated: None,
+        instead_of: None,
     }));
     let claim_id = match claim::file::file(state, member_id, &new).await {
         Ok(claim_id) => claim_id,
@@ -262,6 +263,14 @@ pub async fn claim(state: &AppState) -> anyhow::Result<String> {
     let kept = claim::store::one(&mut reads, claim_id)
         .await?
         .context("the claim is not kept")?;
+    drop(reads);
+    if kept.ask_again_at.is_some() {
+        // Nobody waits for the answer: the next start asks anew.
+        claim::file::withdraw(state, member_id, claim_id)
+            .await
+            .map_err(|_| anyhow::anyhow!("the claim was not taken back"))?;
+        return Ok("unavailable".to_owned());
+    }
     let word = match kept.refusal_reason {
         Some(reason) => serde_json::to_value(reason)?,
         None => serde_json::to_value(kept.state)?,

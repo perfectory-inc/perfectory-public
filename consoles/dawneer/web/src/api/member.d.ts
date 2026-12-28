@@ -120,9 +120,26 @@ export interface paths {
         /** 나의 신청들, 새것부터 20건. */
         get: operations["myClaims"];
         put?: never;
-        /** 신청한다. 같은 곳의 기다리는 신청이 있으면 그 신청을 답한다. 아직 명부에 없는 번호의 중개사무소는 `checking` 으로 받아 두고, 명부에 오르면 저절로 정하고 알린다. 막힌 신청도 200 이고 `state` 가 `refused` 다(하루 실패 수에 센다). */
+        /** 신청한다. 같은 곳의 기다리는 신청이 있으면 그 신청을 답한다. 아직 명부에 없는 번호의 중개사무소는 `checking` 으로 받아 두고, 명부에 오르면 저절로 정하고 알린다. 막힌 신청도 200 이고 `state` 가 `refused` 다(하루 실패 수에 센다). 국세청이 답하지 않으면 적은 값 그대로 `checking` 으로 받아 두고(`tax_office_silent`) 저절로 다시 묻는다. */
         post: operations["claimOrganization"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/claims/{claim_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 아직 정해지지 않은 나의 신청을 거둔다. 적은 값은 지워지고, 나의 목록에 더는 없다. */
+        delete: operations["withdrawClaim"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2141,6 +2158,8 @@ export interface components {
             organization_id: string | null;
             /** @description 상태. */
             state: components["schemas"]["ClaimState"];
+            /** @description 참이면 국세청이 아직 답하지 않았다. 적은 값을 그대로 받아 두고 저절로 다시 물으며, 정해지면 알린다. 그동안 같은 번호로 다시 신청해 값을 고칠 수 있다. */
+            tax_office_silent: boolean;
         };
         /**
          * @description 직원이 확인하고 있는 것. 회원에게 보인다.
@@ -2172,7 +2191,7 @@ export interface components {
          * @description 신청을 받지 않은 까닭. 직원에게만 보인다.
          * @enum {string}
          */
-        ClaimRefusalReason: "certificate_unreadable" | "another_certificate" | "power_of_attorney_wrong" | "seal_certificate_wrong" | "broker_office" | "values_differ" | "representatives_not_shown" | "not_representative" | "not_open" | "head_office_number" | "name_differs" | "in_other_kind" | "other_representative" | "suspected_fraud" | "other";
+        ClaimRefusalReason: "certificate_unreadable" | "another_certificate" | "power_of_attorney_wrong" | "seal_certificate_wrong" | "broker_office" | "values_differ" | "representatives_not_shown" | "not_representative" | "not_open" | "head_office_number" | "name_differs" | "in_other_kind" | "other_representative" | "suspected_fraud" | "withdrawn" | "other";
         /**
          * @description 신청의 상태. 회원에게는 이 넷만 보인다.
          * @enum {string}
@@ -2182,7 +2201,7 @@ export interface components {
          * @description 신청이 직원을 기다리는 까닭. 직원에게만 보인다.
          * @enum {string}
          */
-        ClaimWaitReason: "other_representative" | "co_representative" | "delegated" | "address_unchecked" | "named_in_building" | "head_office" | "unconfirmed";
+        ClaimWaitReason: "other_representative" | "co_representative" | "delegated" | "address_unchecked" | "named_in_building" | "head_office" | "unconfirmed" | "tax_office_silent";
         /** @description 같은 조직에 있는 사람 하나. */
         Colleague: {
             /**
@@ -2237,18 +2256,18 @@ export interface components {
         ConfirmedBusiness: {
             /** @description 법인등록번호. 개인사업자면 null. */
             corporate_registration_number: string | null;
-            /** @description 종목. 국세청이 맞다고 하지 않았으면 null. */
+            /** @description 종목. 국세청이 답했는데 맞다고 하지 않았으면 null. */
             item: string | null;
             /**
              * Format: date
              * @description 개업일.
              */
             opened_on: string;
-            /** @description 업태. 국세청이 맞다고 하지 않았으면 null. */
+            /** @description 업태. 국세청이 답했는데 맞다고 하지 않았으면 null. */
             sector: string | null;
             /** @description 상호. */
             trade_name: string;
-            /** @description 국세청이 맞다고 하지 않은 칸. 등록증 사진에서 확인한다. */
+            /** @description 국세청이 맞다고 하지 않은 칸. 등록증 사진에서 확인한다. 국세청이 아직 답하지 않은 신청이면 적은 칸 전부다. */
             unconfirmed: components["schemas"]["DocumentField"][];
         };
         /** @description 회원이 동의서 판 하나에 준 지금의 동의 또는 철회. */
@@ -3581,6 +3600,11 @@ export interface components {
             /** @description 법인등록번호 13자리. 영리법인의 번호(가운데 두 자리 81·85·86·87·88)면 있어야 한다. 개인사업자의 번호면 보지 않는다. */
             corporate_registration_number?: string | null;
             delegated?: null | components["schemas"]["Delegation"];
+            /**
+             * Format: uuid
+             * @description 국세청이 답하지 않아 받아 둔 나의 신청을 다른 번호로 고쳐 내는 것이면 그 신청의 id: 그 신청은 거둔다. 같은 번호로 고쳐 내면 빼도 그 신청이 바뀐다.
+             */
+            instead_of?: string | null;
             /** @description 첫 종목. */
             item?: string | null;
             /**
@@ -3774,7 +3798,7 @@ export interface components {
                  */
                 until?: string;
                 /**
-                 * @description 무엇으로 확인됐나: 국세청(nts), 직원의 서류 확인(staff), 중개사 명부(roster: 명부에 오르기를 기다리던 중개사무소의 신청). 직원이 정한 신청의 알림에는 없다.
+                 * @description 무엇으로 확인됐나: 국세청(nts: 사업자를 이어받음, 직원 없이 정해진 사업자의 신청), 직원의 서류 확인(staff), 중개사 명부(roster: 명부에 오르기를 기다리던 중개사무소의 신청). 직원이 정한 신청의 알림에는 없다.
                  * @enum {unknown}
                  */
                 verified_by?: "nts" | "staff" | "roster";
@@ -3785,7 +3809,7 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 국세청 기록에서 내 사업자번호가 본점 번호로 합쳐져 본점 번호로 다시 인증해야 함(대상은 그 사업자, 한 번만. 소속과 매물은 그대로다), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 공개된 매물을 아직 내놓고 있는지 물음(직거래는 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나), 물었는데 오래 답이 없어 매물이 안 보이게 됨(같음), 직원이 내 매물을 내림, 직원이 내린 것을 거두어 매물이 돌아옴, 신고로 막힌 게시를 직원이 풀어 줌(막혔던 구성원 모두), 공장을 아직 찾는지 물음(의뢰한 회원에게, 답할 때까지 한 번), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번), 정해진 방문 약속이 하루 남음, 한 시간 남음(양쪽에 한 번씩).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 국세청 기록에서 내 사업자번호가 본점 번호로 합쳐져 본점 번호로 다시 인증해야 함(대상은 그 사업자, 한 번만. 소속과 매물은 그대로다), 내 인증 신청을 직원이나 명부, 국세청이 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 공개된 매물을 아직 내놓고 있는지 물음(직거래는 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나), 물었는데 오래 답이 없어 매물이 안 보이게 됨(같음), 직원이 내 매물을 내림, 직원이 내린 것을 거두어 매물이 돌아옴, 신고로 막힌 게시를 직원이 풀어 줌(막혔던 구성원 모두), 공장을 아직 찾는지 물음(의뢰한 회원에게, 답할 때까지 한 번), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번), 정해진 방문 약속이 하루 남음, 한 시간 남음(양쪽에 한 번씩).
              * @enum {unknown}
              */
             kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_number_merged" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "deal_lead_new" | "deal_proposed" | "deal_proposal_sent" | "listing_asked" | "listing_lapsed" | "listing_removed" | "listing_restored" | "posting_restriction_lifted" | "deal_still_looking" | "conversation_message" | "visit_in_a_day" | "visit_in_an_hour";
@@ -5595,8 +5619,51 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 명부·국세청이 답하지 않는다. */
+            /** @description 명부가 답하지 않는다. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    withdrawClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                claim_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 거뒀다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 신청이 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code: already_decided 이미 정해졌다. 다시 읽는다. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8928,7 +8995,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code: evidence_invalid 메모가 비었거나 길다, end_reason_missing 국세청이 아니라고 하지 않은 앞 대표를 끝내는 까닭이 없다, values_invalid 이 신청에 고를 수 없는 까닭이다. */
+            /** @description code: evidence_invalid 메모가 비었거나 길다, certificate_missing 국세청이 답하지 않은 신청인데 등록증이 없다, end_reason_missing 국세청이 아니라고 하지 않은 앞 대표를 끝내는 까닭이 없다, values_invalid 이 신청에 고를 수 없는 까닭이다. */
             422: {
                 headers: {
                     [name: string]: unknown;

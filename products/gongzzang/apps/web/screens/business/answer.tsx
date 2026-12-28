@@ -1,13 +1,23 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { Claim } from "@perfectory/platform/member";
-import { Button, List, ListRow, Panel, PanelSection, type PanelSectionProps } from "@perfectory/ui";
+import { type Claim, withdrawClaim } from "@perfectory/platform/member";
+import {
+  Button,
+  List,
+  ListRow,
+  Panel,
+  PanelSection,
+  type PanelSectionProps,
+  Stack,
+} from "@perfectory/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useNow, useTranslations } from "next-intl";
-import { Children, type ReactNode } from "react";
-import { type BusinessValues, formatBusinessNo } from "@/lib/data/business";
+import { Children, type ReactNode, useState } from "react";
+import { refusalOf } from "@/lib/api/refusal";
+import { type BusinessValues, businessChanged, formatBusinessNo } from "@/lib/data/business";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { ROUTES } from "@/lib/routes";
@@ -67,7 +77,13 @@ interface AnswerProps {
 /** 낸 인증의 답: 기다리는 중이면 무엇을 기다리는지, 받지 않았으면 다음에 할 일 하나. */
 export function Answer(props: AnswerProps): React.ReactElement {
   const { claim, values, certificate, delegated, files, again, onGo } = props;
-  if (claim.state !== "refused") return <Waits claim={claim} onGo={onGo} />;
+  if (claim.state !== "refused") {
+    return claim.tax_office_silent ? (
+      <Silent claim={claim} fresh={props.fresh} onGo={onGo} />
+    ) : (
+      <Waits claim={claim} onGo={onGo} />
+    );
+  }
   const step = claim.next_step ?? "contact_us";
   if (step === "replace_power_of_attorney" || step === "replace_seal_certificate") {
     return (
@@ -95,6 +111,84 @@ export function Answer(props: AnswerProps): React.ReactElement {
   }
   // 이 화면이 모르는 할 일이면 문의로 이끌어요.
   return <Next {...props} step={step in NEXT ? step : "contact_us"} onSend={send} />;
+}
+
+/** 국세청이 답하지 않아 적은 대로 받아 둔 동안. 저절로 다시 물으니 기다리기만 하면 되고, 고치거나 그만둘 수 있어요. */
+function Silent({
+  claim,
+  fresh,
+  onGo,
+}: Pick<AnswerProps, "claim" | "fresh" | "onGo">): React.ReactElement {
+  const t = useTranslations("business.answer");
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const close = () => router.push(ROUTES.me.index as Route);
+  const withdraw = useMutation({
+    mutationFn: () => withdrawClaim({ path: { claim_id: claim.claim_id } }),
+    onSuccess: async () => {
+      await businessChanged(queryClient);
+      close();
+    },
+    onError: async (error) => {
+      setAsking(false);
+      // 그 사이 정해졌으면 그 답을 보여요.
+      if (refusalOf(error).code === "already_decided") await businessChanged(queryClient);
+    },
+  });
+  return (
+    <Told
+      title={t("silent.title")}
+      what={t("silent.what")}
+      asset={{ icon: "document" }}
+      ask={
+        asking
+          ? {
+              title: t("askWithdraw.title"),
+              description: t("askWithdraw.what"),
+              onClose: () => setAsking(false),
+              children: (
+                <Stack gap="8">
+                  <Button
+                    block
+                    size="l"
+                    color="danger"
+                    loading={withdraw.isPending}
+                    onPress={() => withdraw.mutate()}
+                  >
+                    {t("askWithdraw.yes")}
+                  </Button>
+                  <Button
+                    block
+                    size="l"
+                    color="neutral"
+                    variant="weak"
+                    onPress={() => setAsking(false)}
+                  >
+                    {t("askWithdraw.stay")}
+                  </Button>
+                </Stack>
+              ),
+            }
+          : undefined
+      }
+      note={withdraw.error ? <Failure of={withdraw.error} fallback={t("failed")} /> : undefined}
+      footer={
+        <Button block size="l" onPress={close}>
+          {t("close")}
+        </Button>
+      }
+    >
+      {/* 적은 값은 그 화면에만 있어요. 다시 들어왔으면 등록증부터 다시. */}
+      <ListRow
+        icon="document"
+        title={t("fixValues")}
+        note={fresh ? undefined : t("fixValuesNote")}
+        onPress={() => onGo(fresh ? "values" : "certificate")}
+      />
+      <ListRow danger icon="close" title={t("withdraw")} onPress={() => setAsking(true)} />
+    </Told>
+  );
 }
 
 /** 확인이 끝나기를 기다리는 동안. */

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BusinessPage from "@/app/(authenticated)/me/business/page";
 import { ROUTES } from "@/lib/routes";
 import { Verify } from "@/screens/business/verify";
-import { answerPlatform, notPhoto, openPhotos, press, show, words } from "../../show";
+import { answerPlatform, notPhoto, openPhotos, press, refusal, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/me/business" }));
@@ -66,6 +66,8 @@ let answer: (body: unknown) => Response = () => Response.json(claimed("checking"
 let uploads = 0;
 /** 서류를 이 상태로 거절해요. */
 let refuse: number | undefined;
+/** 인증을 거두는 요청의 답. */
+let withdrawn: () => Response;
 let sent: ReturnType<typeof answerPlatform>;
 
 beforeEach(() => {
@@ -75,16 +77,21 @@ beforeEach(() => {
   claims = [];
   uploads = 0;
   refuse = undefined;
+  withdrawn = () => new Response(null, { status: 204 });
   sent = answerPlatform((call, body) => {
-    if (call === "GET /me/memberships") return Response.json(memberships);
-    if (call === "GET /me/claims") return Response.json(claims);
-    if (call === "GET /me/documents/d") return Response.json(READ);
+    const read = {
+      "GET /me/memberships": memberships,
+      "GET /me/claims": claims,
+      "GET /me/documents/d": READ,
+    }[call];
+    if (read) return Response.json(read);
     if (call.startsWith("POST /me/documents")) {
       if (refuse) return Response.json({ code: "body-too-large" }, { status: refuse });
       uploads += 1;
       return Response.json({ ...READ, document_id: `paper-${uploads}` }, { status: 201 });
     }
     if (call === "POST /me/claims") return answer(body);
+    if (call.startsWith("DELETE /me/claims/")) return withdrawn();
     if (call.startsWith("POST /me/claims/")) return Response.json(claimed("waiting"));
     return undefined;
   });
@@ -275,6 +282,60 @@ it("중개사무소는 번호와 이름만 내고, 명부에 없으면 저절로
   ]);
   press(new RegExp(T.answer.fixNumber));
   expect(await screen.findByRole("textbox", { name: T.office.number })).toBeTruthy();
+});
+
+it("국세청이 답하지 않으면 받아 뒀다고 말하고, 고쳐 내면 받아 둔 것을 대신해요", async () => {
+  const silent = claimed("checking", null, { tax_office_silent: true });
+  answer = () => Response.json(silent);
+  await toPerson();
+  await pick(T.who.self);
+  press(T.who.submit);
+  expect(await screen.findByText(T.answer.silent.title)).toBeTruthy();
+
+  // 방금 적은 값이 그대로 있어요.
+  press(new RegExp(T.answer.fixValues));
+  await screen.findByText(T.values.title);
+  press(T.values.same);
+  await pick(T.who.self);
+  press(T.who.submit);
+  await waitFor(() => expect(sent("POST /me/claims")).toHaveLength(2));
+  expect(sent("POST /me/claims")[0]).not.toHaveProperty("instead_of");
+  expect(sent("POST /me/claims")[1]).toMatchObject({ instead_of: silent.claim_id });
+});
+
+it("받아 둔 인증은 하루가 지나 직원이 봐도 늦다고 하지 않고, 한 번 묻고 거둬요", async () => {
+  const silent = claimed("waiting", null, {
+    tax_office_silent: true,
+    claimed_at: new Date(Date.now() - 25 * 3_600_000).toISOString(),
+  });
+  claims = [silent];
+  show(<Verify more={false} />);
+  expect(await screen.findByText(T.answer.silent.title)).toBeTruthy();
+  // 다시 들어왔으면 적은 값이 없어 등록증부터예요.
+  expect(screen.getByText(T.answer.fixValuesNote)).toBeTruthy();
+
+  press(new RegExp(T.answer.withdraw));
+  press(T.answer.askWithdraw.stay);
+  expect(sent(`DELETE /me/claims/${silent.claim_id}`)).toHaveLength(0);
+  press(new RegExp(T.answer.withdraw));
+  press(T.answer.askWithdraw.yes);
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith(ROUTES.me.index));
+  expect(sent(`DELETE /me/claims/${silent.claim_id}`)).toHaveLength(1);
+});
+
+it("거두는 사이에 정해졌으면 그 답을 보여요", async () => {
+  const silent = claimed("checking", null, { tax_office_silent: true });
+  claims = [silent];
+  withdrawn = () => {
+    claims = [{ ...claimed("refused", "contact_us"), claim_id: silent.claim_id }];
+    return refusal(409, "already_decided");
+  };
+  show(<Verify more={false} />);
+  await screen.findByText(T.answer.silent.title);
+  press(new RegExp(T.answer.withdraw));
+  press(T.answer.askWithdraw.yes);
+  expect(await screen.findByText(T.answer.contact_us.title)).toBeTruthy();
+  expect(router.push).not.toHaveBeenCalled();
 });
 
 it("주소 확인이 30분 넘게 끝나지 않으면 늦다고 말하고 물어볼 곳을 보여요", async () => {

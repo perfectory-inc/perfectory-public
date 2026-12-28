@@ -100,8 +100,10 @@ pub struct Basis<'a> {
 }
 
 /// A business claim's values: the tax office confirmed all but `unconfirmed`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Confirmed<'a> {
+    /// The claimed number.
+    pub registration_number: &'a str,
     /// The opening date.
     pub opened_on: NaiveDate,
     /// The trade name.
@@ -109,7 +111,7 @@ pub struct Confirmed<'a> {
     /// The address.
     pub address: &'a str,
     /// Its 동·층·호.
-    pub address_unit: Option<&'a str>,
+    pub address_unit: Option<String>,
     /// The 업태, when it confirmed that.
     pub sector: Option<&'a str>,
     /// The 종목, when it confirmed that.
@@ -119,7 +121,9 @@ pub struct Confirmed<'a> {
     /// The 대표's name it confirmed, sealed.
     pub representative_name: &'a [u8],
     /// The fields it did not confirm, for which the certificate stands.
-    pub unconfirmed: &'a [Field],
+    pub unconfirmed: Vec<Field>,
+    /// It did not answer: these are the values as the member wrote them, and it is asked again.
+    pub silent: bool,
 }
 
 /// The papers a claim names.
@@ -141,34 +145,95 @@ pub async fn check(
     tx: &mut PgConnection,
     claim_id: Uuid,
     member_id: Uuid,
-    registration_number: &str,
     confirmed: &Confirmed<'_>,
     papers: Papers,
 ) -> sqlx::Result<()> {
-    sqlx::query(
+    write(
+        tx,
         "INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, opened_on, trade_name, \
                 address, address_unit, sector, item, corporate_registration_number, representative_name, \
-                certificate_id, power_of_attorney_id, seal_certificate_id, unconfirmed) \
-         VALUES ($1, $2, 'business', $3, 'checking', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+                certificate_id, power_of_attorney_id, seal_certificate_id, unconfirmed, ask_again_at) \
+         VALUES ($1, $2, 'business', $3, 'checking', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, \
+                 CASE WHEN $16 THEN now() + interval '30 seconds' END)",
+        (claim_id, member_id),
+        confirmed,
+        papers,
     )
-    .bind(claim_id)
-    .bind(member_id)
-    .bind(registration_number)
-    .bind(confirmed.opened_on)
-    .bind(confirmed.trade_name)
-    .bind(confirmed.address)
-    .bind(confirmed.address_unit)
-    .bind(confirmed.sector)
-    .bind(confirmed.item)
-    .bind(confirmed.corporate_registration_number)
-    .bind(confirmed.representative_name)
-    .bind(papers.certificate_id)
-    .bind(papers.power_of_attorney_id)
-    .bind(papers.seal_certificate_id)
-    .bind(confirmed.unconfirmed)
-    .execute(&mut *tx)
     .await?;
     made(tx, claim_id, member_id).await
+}
+
+/// Writes a claim the tax office has not answered for anew, as it answered or as its member put it right: it is decided as
+/// one just made is. Whether it was still one.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn write_anew(
+    tx: &mut PgConnection,
+    claim_id: Uuid,
+    member_id: Uuid,
+    confirmed: &Confirmed<'_>,
+    papers: Papers,
+) -> sqlx::Result<bool> {
+    // Another address is another place, for the lane to find.
+    let written = write(
+        tx,
+        "UPDATE member.claim SET state = 'checking', state_reason = NULL, opened_on = $4, trade_name = $5, \
+                address = $6, address_unit = $7, sector = $8, item = $9, corporate_registration_number = $10, \
+                representative_name = $11, certificate_id = $12, power_of_attorney_id = $13, \
+                seal_certificate_id = $14, unconfirmed = $15, \
+                ask_again_at = CASE WHEN $16 THEN now() + interval '30 seconds' END, \
+                pnu = CASE WHEN address = $6 THEN pnu END, place_id = CASE WHEN address = $6 THEN place_id END, \
+                unresolved_reason = CASE WHEN address = $6 THEN unresolved_reason END, \
+                placed_at = CASE WHEN address = $6 THEN placed_at END \
+         WHERE claim_id = $1 AND member_id = $2 AND registration_number = $3 AND ask_again_at IS NOT NULL \
+           AND state IN ('checking', 'waiting')",
+        (claim_id, member_id),
+        confirmed,
+        papers,
+    )
+    .await?;
+    if written {
+        audit(
+            tx,
+            "claim.written_anew",
+            &format!("member:{member_id}"),
+            &member_id.to_string(),
+            &json!({ "claim_id": claim_id, "answered": !confirmed.silent }),
+        )
+        .await?;
+    }
+    Ok(written)
+}
+
+/// Runs `sql`, which writes a business claim's values in the order they are bound here. Whether it wrote it.
+async fn write(
+    tx: &mut PgConnection,
+    sql: &'static str,
+    (claim_id, member_id): (Uuid, Uuid),
+    confirmed: &Confirmed<'_>,
+    papers: Papers,
+) -> sqlx::Result<bool> {
+    let written = sqlx::query(sql)
+        .bind(claim_id)
+        .bind(member_id)
+        .bind(confirmed.registration_number)
+        .bind(confirmed.opened_on)
+        .bind(confirmed.trade_name)
+        .bind(confirmed.address)
+        .bind(&confirmed.address_unit)
+        .bind(confirmed.sector)
+        .bind(confirmed.item)
+        .bind(confirmed.corporate_registration_number)
+        .bind(confirmed.representative_name)
+        .bind(papers.certificate_id)
+        .bind(papers.power_of_attorney_id)
+        .bind(papers.seal_certificate_id)
+        .bind(&confirmed.unconfirmed)
+        .bind(confirmed.silent)
+        .execute(&mut *tx)
+        .await?;
+    Ok(written.rows_affected() == 1)
 }
 
 /// Keeps a claim to an office the roster does not have, under its 대표's sealed `name`.
@@ -270,7 +335,9 @@ pub async fn decide(
         return Ok(false);
     }
     sqlx::query(
-        "UPDATE member.claim SET state = $2, state_reason = $3, organization_id = $4 WHERE claim_id = $1",
+        // Refused before the tax office answered, it says so still: other papers may make it wait again.
+        "UPDATE member.claim SET state = $2, state_reason = $3, organization_id = $4, \
+                ask_again_at = CASE WHEN $2 <> 'joined' THEN ask_again_at END WHERE claim_id = $1",
     )
     .bind(claim_id)
     .bind(to.state())
@@ -280,6 +347,49 @@ pub async fn decide(
     .await?;
     step(tx, claim_id, member_id, to, basis, by).await?;
     Ok(true)
+}
+
+/// Refuses a claim the tax office has not answered for, or that its member takes back, and forgets what they wrote but the
+/// number, as one refused at once keeps none of it. Whether it could be.
+///
+/// # Errors
+/// The store cannot be read or written.
+pub async fn refuse_and_forget(
+    tx: &mut PgConnection,
+    claim_id: Uuid,
+    reason: RefusalReason,
+    differs: &[Field],
+    by: By<'_>,
+) -> sqlx::Result<bool> {
+    if !decide(tx, claim_id, Move::Refuse(reason), &Basis::default(), by).await? {
+        return Ok(false);
+    }
+    sqlx::query(
+        "UPDATE member.claim SET unconfirmed = $2, opened_on = NULL, trade_name = NULL, address = NULL, \
+                address_unit = NULL, sector = NULL, item = NULL, corporate_registration_number = NULL, \
+                representative_name = NULL, ask_again_at = NULL WHERE claim_id = $1",
+    )
+    .bind(claim_id)
+    .bind(differs)
+    .execute(&mut *tx)
+    .await?;
+    Ok(true)
+}
+
+/// Refuses a claim the tax office had not answered for by its answer, and counts it as one refused at once.
+///
+/// # Errors
+/// The store cannot be read or written.
+pub async fn refuse_silent(
+    tx: &mut PgConnection,
+    (claim_id, member_id): (Uuid, Uuid),
+    reason: RefusalReason,
+    differs: &[Field],
+) -> sqlx::Result<()> {
+    if refuse_and_forget(tx, claim_id, reason, differs, By::Service).await? {
+        attempt::count(tx, member_id, &word(reason).unwrap_or_default()).await?;
+    }
+    Ok(())
 }
 
 /// Adds what the tax office now says of the earlier representatives to a claim that waits, which stays as it is.
@@ -413,6 +523,8 @@ pub struct Row {
     pub unconfirmed: Vec<Field>,
     /// Where its member is in by it.
     pub organization_id: Option<Uuid>,
+    /// When the tax office is asked of it next; none when it answered.
+    pub ask_again_at: Option<DateTime<Utc>>,
 }
 
 impl Row {
@@ -433,7 +545,7 @@ const ROW: &str = "c.claim_id, c.member_id, c.kind, c.registration_number, c.rec
     CASE WHEN c.state = 'refused' THEN c.state_reason END AS refusal_reason, \
     c.opened_on, c.trade_name, c.address, c.address_unit, c.sector, c.item, c.corporate_registration_number, \
     c.representative_name, c.certificate_id, c.power_of_attorney_id, c.seal_certificate_id, c.place_id, \
-    c.placed_at IS NOT NULL AS placed, c.unconfirmed, c.organization_id";
+    c.placed_at IS NOT NULL AS placed, c.unconfirmed, c.organization_id, c.ask_again_at";
 
 /// The claim `claim_id`, of a member who has not left.
 ///
@@ -449,8 +561,56 @@ pub async fn one(reads: &mut PgConnection, claim_id: Uuid) -> sqlx::Result<Optio
     .await
 }
 
-/// The claims to a business nobody decided yet, those whose address the lane placed first and then the oldest, without
-/// `for_the_lane`: the ones that wait for it.
+/// The claim to a business the tax office is to be asked of again now, the longest due first, put off to the next time
+/// already: half as long as it has waited, 30 seconds at least and 10 minutes at most.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn to_ask(conn: &mut PgConnection) -> sqlx::Result<Option<Row>> {
+    sqlx::query_as(&format!(
+        "UPDATE member.claim c SET ask_again_at = now() \
+                + least(greatest((now() - c.recorded_at) / 2, interval '30 seconds'), interval '10 minutes') \
+         WHERE c.claim_id = (SELECT d.claim_id FROM member.claim d \
+              JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
+              WHERE d.ask_again_at <= now() AND d.state IN ('checking', 'waiting') ORDER BY d.ask_again_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED) \
+         RETURNING {ROW}"
+    ))
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// Whether the claim `claim` still waits for the tax office's answer to the values it was asked by.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn still_asked(tx: &mut PgConnection, claim: &Row) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.claim WHERE claim_id = $1 AND ask_again_at = $2 \
+                AND state IN ('checking', 'waiting'))",
+    )
+    .bind(claim.claim_id)
+    .bind(claim.ask_again_at)
+    .fetch_one(&mut *tx)
+    .await
+}
+
+/// The claims the tax office has not answered for in a day that are not staff's yet, and whose each is.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn unanswered_for_a_day(reads: &mut PgConnection) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
+    sqlx::query_as(
+        "SELECT c.claim_id, c.member_id FROM member.claim c \
+         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+         WHERE c.state = 'checking' AND c.ask_again_at IS NOT NULL AND c.recorded_at < now() - interval '1 day' \
+         ORDER BY c.recorded_at LIMIT 100",
+    )
+    .fetch_all(&mut *reads)
+    .await
+}
+
+/// The claims to a business the tax office answered for that nobody decided yet, those whose address the lane placed first
+/// and then the oldest, without `for_the_lane`: the ones that wait for it.
 ///
 /// One whose certificate stands for what the tax office did not confirm waits until it was read, a day at most
 /// (`document::read`).
@@ -459,7 +619,7 @@ pub async fn one(reads: &mut PgConnection, claim_id: Uuid) -> sqlx::Result<Optio
 /// The store cannot be read.
 pub async fn undecided(reads: &mut PgConnection, for_the_lane: &[Uuid]) -> sqlx::Result<Vec<Row>> {
     sqlx::query_as(&format!(
-        "SELECT {ROW} FROM member.claim c WHERE c.state = 'checking' AND c.kind = 'business' \
+        "SELECT {ROW} FROM member.claim c WHERE c.state = 'checking' AND c.kind = 'business' AND c.ask_again_at IS NULL \
            AND (c.placed_at IS NOT NULL OR c.claim_id <> ALL ($1)) \
            AND NOT ((cardinality(c.unconfirmed) > 0 OR num_nonnulls(c.sector, c.item) = 0) AND EXISTS ( \
                SELECT FROM member.document_reading r \
@@ -535,8 +695,18 @@ pub async fn unlisted_of(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Res
     .await
 }
 
-/// The claim of `member_id` to that number that still stands, and what it waits for: one not decided yet, or the one
-/// they are in by.
+/// A claim that still stands.
+#[derive(Clone, Copy, Debug, sqlx::FromRow)]
+pub struct Standing {
+    /// Which.
+    pub claim_id: Uuid,
+    /// What it waits for.
+    pub waits_for: Option<WaitReason>,
+    /// The tax office has not answered for it.
+    pub silent: bool,
+}
+
+/// The claim of `member_id` to that number that still stands: one not decided yet, or the one they are in by.
 ///
 /// # Errors
 /// The store cannot be read.
@@ -545,9 +715,10 @@ pub async fn standing(
     member_id: Uuid,
     kind: Kind,
     registration_number: &str,
-) -> sqlx::Result<Option<(Uuid, Option<WaitReason>)>> {
+) -> sqlx::Result<Option<Standing>> {
     sqlx::query_as(
-        "SELECT c.claim_id, CASE WHEN c.state = 'waiting' THEN c.state_reason END FROM member.claim c \
+        "SELECT c.claim_id, CASE WHEN c.state = 'waiting' THEN c.state_reason END AS waits_for, \
+                c.ask_again_at IS NOT NULL AS silent FROM member.claim c \
          LEFT JOIN member.membership m ON m.organization_id = c.organization_id AND m.member_id = c.member_id AND m.active \
          WHERE c.member_id = $1 AND c.kind = $2 AND c.registration_number = $3 \
            AND (c.state IN ('checking', 'waiting') OR (c.state = 'joined' AND m.member_id IS NOT NULL)) \
@@ -594,8 +765,10 @@ pub struct Told {
     pub waits_for: Option<WaitReason>,
     /// Why it was refused.
     pub refusal_reason: Option<RefusalReason>,
-    /// The fields the tax office did not confirm.
+    /// The fields the tax office did not confirm; none while it has not answered.
     pub unconfirmed: Vec<Field>,
+    /// The tax office has not answered for it.
+    pub silent: bool,
     /// Where they are in by it.
     pub organization_id: Option<Uuid>,
     /// When it was made.
@@ -604,7 +777,7 @@ pub struct Told {
     pub decided_at: Option<DateTime<Utc>>,
 }
 
-/// The twenty newest claims of `member_id`, or the one of `claim_id` alone.
+/// The twenty newest claims of `member_id` but those they took back, or the one of `claim_id` alone.
 ///
 /// # Errors
 /// The store cannot be read.
@@ -614,7 +787,9 @@ pub async fn told(
     claim_id: Option<Uuid>,
 ) -> sqlx::Result<Vec<Told>> {
     sqlx::query_as(
-        "SELECT c.claim_id, c.kind, coalesce(c.trade_name, s.name) AS name, c.state, c.unconfirmed, \
+        "SELECT c.claim_id, c.kind, coalesce(c.trade_name, s.name) AS name, c.state, \
+                CASE WHEN c.ask_again_at IS NULL THEN c.unconfirmed ELSE '{}' END AS unconfirmed, \
+                c.ask_again_at IS NOT NULL AND c.state <> 'refused' AS silent, \
                 CASE WHEN c.state = 'waiting' THEN c.state_reason END AS waits_for, \
                 CASE WHEN c.state = 'refused' THEN c.state_reason END AS refusal_reason, \
                 CASE WHEN c.state = 'joined' THEN c.organization_id END AS organization_id, \
@@ -623,6 +798,7 @@ pub async fn told(
                      FROM member.claim_decision d WHERE d.claim_id = c.claim_id) END AS decided_at \
          FROM member.claim c LEFT JOIN member.organization_standing s USING (organization_id) \
          WHERE c.member_id = $1 AND ($2::uuid IS NULL OR c.claim_id = $2) \
+           AND NOT (c.state = 'refused' AND c.state_reason = 'withdrawn') \
          ORDER BY c.recorded_at DESC, c.claim_id DESC LIMIT 20",
     )
     .bind(member_id)
@@ -821,6 +997,25 @@ pub async fn replace_papers(
     .execute(&mut *tx)
     .await
     .map(|_| ())
+}
+
+/// Tells the member of a claim that it was decided without staff, by what it was; nothing of one that goes to staff.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn tell_decided(
+    tx: &mut PgConnection,
+    (claim_id, member_id): (Uuid, Uuid),
+    to: Move,
+    verified_by: &str,
+) -> sqlx::Result<()> {
+    let kind = match to {
+        Move::Join(_) => "business_claim_approved",
+        Move::Refuse(_) => "business_claim_refused",
+        Move::Wait(_) | Move::Review(_) => return Ok(()),
+    };
+    let detail = Some(json!({ "verified_by": verified_by }));
+    tell(tx, member_id, kind, ("business_claim", claim_id), detail).await
 }
 
 /// Tells `member_id` of a claim of theirs or of a business they were in.

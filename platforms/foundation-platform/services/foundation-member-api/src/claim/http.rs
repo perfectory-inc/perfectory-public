@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use axum::extract::State as Extracted;
+use axum::{extract::State as Extracted, http::StatusCode};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use service_shell::{Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
@@ -76,6 +76,8 @@ pub struct NewBusinessClaim {
     pub certificate_id: Option<Uuid>,
     /// 대표를 대신하는 직원이면 낸다. 대표 본인이면 뺀다.
     pub delegated: Option<Delegation>,
+    /// 국세청이 답하지 않아 받아 둔 나의 신청을 다른 번호로 고쳐 내는 것이면 그 신청의 id: 그 신청은 거둔다. 같은 번호로 고쳐 내면 빼도 그 신청이 바뀐다.
+    pub instead_of: Option<Uuid>,
 }
 
 /// 대표를 대신하는 직원의 서류.
@@ -108,6 +110,8 @@ pub struct Claim {
     pub next_step: Option<NextStep>,
     /// 국세청 기록과 다른 칸. `next_step` 이 `check_values` 일 때만 있다. 앞의 셋(번호·개업일·대표자)이면 그 가운데 하나가 다르다.
     pub differing_fields: Vec<Field>,
+    /// 참이면 국세청이 아직 답하지 않았다. 적은 값을 그대로 받아 두고 저절로 다시 물으며, 정해지면 알린다. 그동안 같은 번호로 다시 신청해 값을 고칠 수 있다.
+    pub tax_office_silent: bool,
     /// 들어간 조직 id. `joined` 일 때만 있다.
     #[schema(required = true)]
     pub organization_id: Option<Uuid>,
@@ -137,6 +141,7 @@ impl From<Told> for Claim {
             being_checked: told.waits_for.map(WaitReason::being_checked),
             next_step,
             differing_fields,
+            tax_office_silent: told.silent,
             organization_id: told.organization_id,
             claimed_at: told.claimed_at,
             decided_at: told.decided_at,
@@ -240,16 +245,16 @@ pub struct ConfirmedBusiness {
     pub opened_on: NaiveDate,
     /// 상호.
     pub trade_name: String,
-    /// 업태. 국세청이 맞다고 하지 않았으면 null.
+    /// 업태. 국세청이 답했는데 맞다고 하지 않았으면 null.
     #[schema(required = true)]
     pub sector: Option<String>,
-    /// 종목. 국세청이 맞다고 하지 않았으면 null.
+    /// 종목. 국세청이 답했는데 맞다고 하지 않았으면 null.
     #[schema(required = true)]
     pub item: Option<String>,
     /// 법인등록번호. 개인사업자면 null.
     #[schema(required = true)]
     pub corporate_registration_number: Option<String>,
-    /// 국세청이 맞다고 하지 않은 칸. 등록증 사진에서 확인한다.
+    /// 국세청이 맞다고 하지 않은 칸. 등록증 사진에서 확인한다. 국세청이 아직 답하지 않은 신청이면 적은 칸 전부다.
     pub unconfirmed: Vec<Field>,
 }
 
@@ -336,7 +341,7 @@ pub struct RefusalOrder {
     pub fingerprint: String,
 }
 
-/// 신청한다. 같은 곳의 기다리는 신청이 있으면 그 신청을 답한다. 아직 명부에 없는 번호의 중개사무소는 `checking` 으로 받아 두고, 명부에 오르면 저절로 정하고 알린다. 막힌 신청도 200 이고 `state` 가 `refused` 다(하루 실패 수에 센다).
+/// 신청한다. 같은 곳의 기다리는 신청이 있으면 그 신청을 답한다. 아직 명부에 없는 번호의 중개사무소는 `checking` 으로 받아 두고, 명부에 오르면 저절로 정하고 알린다. 막힌 신청도 200 이고 `state` 가 `refused` 다(하루 실패 수에 센다). 국세청이 답하지 않으면 적은 값 그대로 `checking` 으로 받아 두고(`tax_office_silent`) 저절로 다시 묻는다.
 #[utoipa::path(
     post,
     path = "/v1/me/claims",
@@ -347,7 +352,7 @@ pub struct RefusalOrder {
         (status = 403, description = "code: not_verified 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다."),
         (status = 422, description = "code: corporate_number_missing 법인의 번호인데 법인등록번호가 없다. 그 밖에는 본문의 값이 모양에 맞지 않거나, 서류가 이 회원의 것이 아니다."),
         (status = 429, description = "code: too_many_failures 지난 하루 막힌 신청이 너무 많다, still_answering 앞의 신청에 답하는 중이다."),
-        (status = 503, description = "명부·국세청이 답하지 않는다."),
+        (status = 503, description = "명부가 답하지 않는다."),
     )
 )]
 pub(crate) async fn new(
@@ -382,6 +387,26 @@ pub(crate) async fn mine(
     let mut reads = state.pool.acquire().await?;
     let told = store::told(&mut reads, caller.member_id, None).await?;
     Ok(Json(told.into_iter().map(Claim::from).collect()))
+}
+
+/// 아직 정해지지 않은 나의 신청을 거둔다. 적은 값은 지워지고, 나의 목록에 더는 없다.
+#[utoipa::path(
+    delete,
+    path = "/v1/me/claims/{claim_id}",
+    operation_id = "withdrawClaim",
+    responses(
+        (status = 204, description = "거뒀다."),
+        (status = 404, description = "그런 신청이 없다."),
+        (status = 409, description = "code: already_decided 이미 정해졌다. 다시 읽는다."),
+    )
+)]
+pub(crate) async fn withdraw(
+    Extracted(state): Extracted<AppState>,
+    caller: Caller<Member>,
+    Path(claim_id): Path<Uuid>,
+) -> Answer<StatusCode> {
+    file::withdraw(&state, caller.member_id, claim_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// 맞지 않았던 위임장이나 인감증명서만 바꿔 다시 낸다. 직원 확인으로 돌아간다.
@@ -546,7 +571,7 @@ pub(crate) async fn staff_ask(
         (status = 200, description = "정한 뒤의 신청.", body = StaffClaim),
         (status = 404, description = "그런 신청이 없거나 회원이 탈퇴했다."),
         (status = 409, description = "code: changed 본 뒤에 바뀌었다(다시 연다), not_waiting 이미 정해졌다, masking_waits 서류의 번호를 먼저 가린다, in_other_kind 회원이 그 사이 다른 갈래의 조직에 들어갔다, organization_not_open 폐업했다, member_suspended 회원의 이용이 정지됐다."),
-        (status = 422, description = "code: evidence_invalid 메모가 비었거나 길다, end_reason_missing 국세청이 아니라고 하지 않은 앞 대표를 끝내는 까닭이 없다, values_invalid 이 신청에 고를 수 없는 까닭이다."),
+        (status = 422, description = "code: evidence_invalid 메모가 비었거나 길다, certificate_missing 국세청이 답하지 않은 신청인데 등록증이 없다, end_reason_missing 국세청이 아니라고 하지 않은 앞 대표를 끝내는 까닭이 없다, values_invalid 이 신청에 고를 수 없는 까닭이다."),
     )
 )]
 pub(crate) async fn staff_decide(

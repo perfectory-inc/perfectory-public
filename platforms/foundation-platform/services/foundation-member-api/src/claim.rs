@@ -19,7 +19,7 @@ use utoipa::ToSchema;
 #[schema(as = ClaimState)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
-    /// 저절로 정해지기를 기다린다. 사업자는 국세청이 맞다고 했고 주소를 장소로 놓는 중이고(몇 분), 중개사무소는 아직 명부에 없는 번호라 명부에 오르기를 기다린다(하루 이틀, 길어야 30일).
+    /// 저절로 정해지기를 기다린다. 사업자는 국세청이 맞다고 했고 주소를 장소로 놓는 중이거나(몇 분) 국세청이 아직 답하지 않아 다시 묻는 중이고(`tax_office_silent`), 중개사무소는 아직 명부에 없는 번호라 명부에 오르기를 기다린다(하루 이틀, 길어야 30일).
     Checking,
     /// 직원이 서류를 본다.
     Waiting,
@@ -96,6 +96,8 @@ pub enum RefusalReason {
     OtherRepresentative,
     /// 남의 이름이나 서류로 보인다.
     SuspectedFraud,
+    /// 회원이 스스로 거뒀다. 직원이 고르는 까닭이 아니고, 회원의 목록에도 더는 없다.
+    Withdrawn,
     /// 그 밖.
     Other,
 }
@@ -118,7 +120,9 @@ impl RefusalReason {
             Self::NameDiffers => NextStep::VerifyAgain,
             Self::InOtherKind => NextStep::LeaveFirst,
             // The member is not told these.
-            Self::OtherRepresentative | Self::SuspectedFraud | Self::Other => NextStep::ContactUs,
+            Self::OtherRepresentative | Self::SuspectedFraud | Self::Withdrawn | Self::Other => {
+                NextStep::ContactUs
+            }
         }
     }
 }
@@ -143,6 +147,8 @@ pub enum WaitReason {
     HeadOffice,
     /// 국세청이 맞다고 하지 않은 칸이 있고, 등록증 사진에서도 그 칸을 신청대로 읽지 못했다.
     Unconfirmed,
+    /// 국세청이 하루 동안 답하지 않았다. 계속 묻고 있고, 직원이 정하기 전에 답이 오면 그 답으로 정해진다.
+    TaxOfficeSilent,
 }
 
 /// 직원이 확인하고 있는 것. 회원에게 보인다.
@@ -165,9 +171,10 @@ impl WaitReason {
     #[must_use]
     pub const fn being_checked(self) -> BeingChecked {
         match self {
-            Self::OtherRepresentative | Self::CoRepresentative | Self::HeadOffice => {
-                BeingChecked::Authority
-            }
+            Self::OtherRepresentative
+            | Self::CoRepresentative
+            | Self::HeadOffice
+            | Self::TaxOfficeSilent => BeingChecked::Authority,
             Self::Delegated => BeingChecked::Papers,
             Self::AddressUnchecked | Self::NamedInBuilding => BeingChecked::Address,
             Self::Unconfirmed => BeingChecked::Certificate,

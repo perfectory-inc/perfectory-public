@@ -2,6 +2,7 @@
 //! (진위확인), and how a business stands now by its number alone (상태조회).
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::time::Duration;
 
 use anyhow::Context as _;
@@ -26,6 +27,18 @@ pub enum Registered {
     /// The record does not hold that number with that opening date, name, trade name and address.
     NoMatch,
 }
+
+/// The tax office answers, but takes no such values: asked again it says the same.
+#[derive(Debug)]
+pub struct NotTaken(String);
+
+impl fmt::Display for NotTaken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the tax office takes no such values: {}", self.0)
+    }
+}
+
+impl std::error::Error for NotTaken {}
 
 /// What a claim asks the tax office: all must match.
 #[derive(Clone, Copy)]
@@ -57,11 +70,16 @@ pub trait BusinessRegistry: Send + Sync {
     /// The record could not be asked, or answered what it does not document.
     async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered>;
 
-    /// [`Self::validate`] of each of `rows`, in their order, by one call where the record takes many.
+    /// [`Self::validate`] of each of `rows`, in their order, by one call where the record takes many, waited for at most
+    /// `within`.
     ///
     /// # Errors
     /// The record could not be asked, or answered what it does not document.
-    async fn validate_each(&self, rows: &[Asked<'_>]) -> anyhow::Result<Vec<Registered>> {
+    async fn validate_each(
+        &self,
+        rows: &[Asked<'_>],
+        _within: Duration,
+    ) -> anyhow::Result<Vec<Registered>> {
         let mut found = Vec::with_capacity(rows.len());
         for asked in rows {
             found.push(self.validate(asked).await?);
@@ -82,8 +100,11 @@ pub struct NtsRegistry {
 /// The validate operation of the tax office's API.
 pub const NTS_VALIDATE_URL: &str = "https://api.odcloud.kr/api/nts-businessman/v1/validate";
 
-/// The longest a member's claim waits for the tax office: past it the claim is unavailable, never refused.
-const ANSWER_WITHIN: Duration = Duration::from_secs(5);
+/// The longest a member's claim waits for the tax office: past it the claim is kept to ask again, never refused.
+pub const ANSWER_WITHIN: Duration = Duration::from_secs(5);
+
+/// The longest a claim nobody watches waits for it.
+pub const ANSWER_LATE_WITHIN: Duration = Duration::from_secs(20);
 
 impl NtsRegistry {
     /// The registry at `url` with the data.go.kr service key.
@@ -120,6 +141,10 @@ impl NtsRegistry {
             )
         })?;
         let status = response.status();
+        // Any other refusal is of the service, not of what it was asked: it says 401 of a good key as it fails.
+        if matches!(status.as_u16(), 400 | 413 | 422) {
+            return Err(NotTaken(status.to_string()).into());
+        }
         anyhow::ensure!(status.is_success(), "the tax office answered {status}");
         response
             .json()
@@ -135,11 +160,14 @@ impl BusinessRegistry for NtsRegistry {
         registered(&self.ask(&self.url, &body, ANSWER_WITHIN).await?)
     }
 
-    async fn validate_each(&self, rows: &[Asked<'_>]) -> anyhow::Result<Vec<Registered>> {
+    async fn validate_each(
+        &self,
+        rows: &[Asked<'_>],
+        within: Duration,
+    ) -> anyhow::Result<Vec<Registered>> {
         let sent: Vec<Value> = rows.iter().map(row).collect();
-        // A member does not wait past ANSWER_WITHIN.
         let body = json!({ "businesses": sent });
-        registered_each(&self.ask(&self.url, &body, ANSWER_WITHIN).await?, &sent)
+        registered_each(&self.ask(&self.url, &body, within).await?, &sent)
     }
 }
 
@@ -166,6 +194,11 @@ fn row(asked: &Asked<'_>) -> Value {
 
 /// The standing an answer gives each row of `sent`, told apart by the row it echoes: the spec promises no order.
 fn registered_each(answer: &Value, sent: &[Value]) -> anyhow::Result<Vec<Registered>> {
+    if let Some(code @ ("BAD_JSON_REQUEST" | "REQUEST_DATA_MALFORMED" | "TOO_LARGE_REQUEST")) =
+        answer["status_code"].as_str()
+    {
+        return Err(NotTaken(code.to_owned()).into());
+    }
     anyhow::ensure!(
         answer["status_code"] == "OK",
         "the tax office answered status_code {}",
@@ -484,5 +517,16 @@ mod tests {
         );
         // A row it says nothing of is no refusal: the claim is unavailable.
         assert!(registered_each(&answer, &[sent("합성상회", "")]).is_err());
+        // Nor is it one of the values, as an answer that takes none of them is.
+        let of_the_service = |answer: &Value| {
+            registered_each(answer, &[sent("합성상회", "")])
+                .is_err_and(|error| !error.is::<NotTaken>())
+        };
+        assert!(
+            of_the_service(&answer) && of_the_service(&json!({ "status_code": "INTERNAL_ERROR" }))
+        );
+        assert!(!of_the_service(
+            &json!({ "status_code": "BAD_JSON_REQUEST" })
+        ));
     }
 }

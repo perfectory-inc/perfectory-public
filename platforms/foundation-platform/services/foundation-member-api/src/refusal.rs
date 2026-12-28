@@ -138,6 +138,10 @@ pub enum Reason {
     NoSuchBrokerage,
     /// The claim does not wait for staff.
     ClaimNotWaiting,
+    /// The claim was decided already: its member takes it back no more.
+    ClaimDecided,
+    /// The tax office answered nothing of the claim, and it came without the certificate that would stand for it.
+    CertificateMissing,
     /// What staff saw changed since.
     ClaimChanged,
     /// An earlier representative the tax office has not denied is ended without a reason.
@@ -466,6 +470,12 @@ impl Reason {
                 CONFLICT,
                 "changed",
                 "그 사이 바뀌었습니다. 다시 열어 확인해 주세요.",
+            ),
+            Self::ClaimDecided => (CONFLICT, "already_decided", "이미 정해진 신청입니다."),
+            Self::CertificateMissing => (
+                INVALID,
+                "certificate_missing",
+                "국세청이 답하지 않은 신청은 등록증이 있어야 받을 수 있습니다.",
             ),
             Self::EndReasonMissing => (
                 INVALID,

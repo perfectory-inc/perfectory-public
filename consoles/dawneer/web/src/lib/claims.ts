@@ -54,6 +54,10 @@ export const WAITS_FOR: Record<
 		"등록증을 읽지 못함",
 		"번호·개업일·대표자는 국세청이 맞다고 했지만, 나머지 칸은 등록증에서 읽지 못했습니다. 사진에서 그 칸들이 맞는지 보세요.",
 	],
+	tax_office_silent: [
+		"국세청이 답하지 않음",
+		"국세청이 하루 넘게 답하지 않았습니다. 계속 묻고 있어, 답이 먼저 오면 저절로 정해집니다. 등록증 사진으로 모든 칸을 확인할 수 있을 때만 인증하세요.",
+	],
 };
 
 export const REFUSAL_LABEL: Record<Choice["reason"], string> = {
@@ -71,6 +75,7 @@ export const REFUSAL_LABEL: Record<Choice["reason"], string> = {
 	in_other_kind: "다른 갈래의 소속이 있음",
 	other_representative: "다른 대표가 맞음",
 	suspected_fraud: "남의 이름이나 서류로 보임",
+	withdrawn: "회원이 스스로 거둠",
 	other: "그 밖",
 };
 

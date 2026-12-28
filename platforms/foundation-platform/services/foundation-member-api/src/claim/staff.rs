@@ -362,7 +362,8 @@ pub(super) async fn decide(
         return Err(Reason::ClaimChanged.into());
     }
     let seen = see(&mut tx, claim_id).await?.ok_or(Reason::NoSuchClaim)?;
-    if seen.fingerprint != *fingerprint {
+    // Its member may have written it anew since it was read.
+    if seen.claim.state != State::Waiting || seen.fingerprint != *fingerprint {
         return Err(Reason::ClaimChanged.into());
     }
     if seen.row.masking_waits {
@@ -382,6 +383,10 @@ pub(super) async fn decide(
             (to, seen.asked, "business_claim_refused")
         }
         StaffDecision::Approve(approval) => {
+            // Nothing stands for its values but the certificate staff look at.
+            if claim.ask_again_at.is_some() && claim.certificate_id.is_none() {
+                return Err(Reason::CertificateMissing.into());
+            }
             // The store alone does not say it is of their own corporation: staff saw whom the last decision asked of.
             let whom = earlier.iter().map(|one| one.member_id);
             if company.held.is_none() && !whom.eq(seen.last_asked.iter().map(|one| one.member_id)) {

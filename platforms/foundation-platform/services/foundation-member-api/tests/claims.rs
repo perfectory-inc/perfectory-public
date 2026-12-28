@@ -4,7 +4,9 @@
 mod shared;
 
 use std::sync::{atomic::Ordering, Arc};
+use std::time::Duration;
 
+use axum::http::Method;
 use foundation_disposable_database::{run_in_production_database, TestResult};
 use foundation_member_api::{
     claim::decide::Decider, document::addresses::AddressBook, membership::Role, nts::Registered,
@@ -14,7 +16,7 @@ use serde_json::{json, Value};
 use shared::{
     claims::{business, decide, holders, id, person, placed, told, with, CLAIMS, ONE, OTHER},
     rows::{self, SIGUNGU},
-    service::{marked, member, verified, Rig, TaxOffice},
+    service::{ask, marked, member, verified, Rig, TaxOffice},
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -73,8 +75,14 @@ async fn a_business_is_claimed_by_its_verified_representative_while_the_tax_offi
         let owner = rig.member("sub-1")?;
         // A number of another shape is no claim, and no failure of theirs. A name other than the one they verified, a
         // date the tax office does not have and a closed business are.
-        let misshapen = rig.post(&owner, CLAIMS, business("99999-00001", ONE)).await?;
-        assert_eq!((misshapen.0, &misshapen.1["code"]), (422, &json!("values_invalid")));
+        for misshapen in [
+            business("99999-00001", ONE),
+            with(first.clone(), &[("opened_on", json!("0202-01-01"))]),
+            with(first.clone(), &[("trade_name", json!("합성\u{0}상회"))]),
+        ] {
+            let answer = rig.post(&owner, CLAIMS, misshapen).await?;
+            assert_eq!((answer.0, &answer.1["code"]), (422, &json!("values_invalid")));
+        }
         for (claim, next) in [
             (business("9999900001", OTHER), "verify_again"),
             (with(first.clone(), &[("opened_on", json!("2020-01-02"))]), "check_values"),
@@ -239,6 +247,298 @@ async fn a_claims_certificate_stands_for_what_the_tax_office_does_not_confirm() 
         assert_eq!(holders(&rig.admin, "9999900001").await?, [member_id]);
         assert_eq!(holders(&rig.admin, "9999900005").await?, [member_id]);
         assert_eq!(rig.get(&staff, "/v1/staff/claims").await?.1["items"], json!([]));
+        Ok(())
+    })
+    .await
+}
+
+/// It is time to ask the tax office again of every claim it did not answer for.
+async fn due(pool: &PgPool) -> TestResult {
+    sqlx::query("UPDATE member.claim SET ask_again_at = now() WHERE ask_again_at IS NOT NULL")
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// One member's claims while the tax office is silent, in order.
+#[allow(clippy::too_many_lines)]
+async fn a_claim_the_tax_office_does_not_answer_for_is_kept_and_asked_again() -> TestResult {
+    run_in_production_database("member_claim_silent", |admin| async move {
+        let office = TaxOffice::of(&[ONE]);
+        let rig = Rig::with(admin, office.clone()).await?;
+        let (theirs, member_id) = person(&rig, "sub-1", ONE).await?;
+        for number in ["9999900001", "9999900004", "9999900005"] {
+            office.says(number, None);
+        }
+        let claim = |number: &str, fields: &[(&str, Value)]| {
+            rig.post(&theirs, CLAIMS, with(business(number, ONE), fields))
+        };
+        let put_off = || async {
+            sqlx::query_scalar::<_, Option<bool>>(
+                "SELECT ask_again_at BETWEEN now() + interval '25 seconds' AND now() + interval '10 minutes' \
+                 FROM member.claim ORDER BY recorded_at",
+            )
+            .fetch_all(&rig.admin)
+            .await
+        };
+
+        // Kept, and asked again when it is time; written again it is the same claim with the new values.
+        let kept = claim("9999900001", &[]).await?;
+        assert_eq!((told(&kept), &kept.1["tax_office_silent"]), ((200, "checking", ""), &json!(true)));
+        assert_eq!(put_off().await?, [Some(true)]);
+        due(&rig.admin).await?;
+        assert_eq!(rig.decide().await?, 0);
+        assert_eq!(put_off().await?, [Some(true)]);
+        let again = claim("9999900001", &[("trade_name", json!("합성 새 상회"))]).await?;
+        assert_eq!((&again.1["claim_id"], &again.1["name"]), (&kept.1["claim_id"], &json!("합성 새 상회")));
+
+        // It answers: the claim is decided as any, and a date it does not have is a refusal that keeps nothing written.
+        let wrong = claim("9999900004", &[("opened_on", json!("2020-01-02"))]).await?;
+        assert_eq!(told(&wrong), (200, "checking", ""));
+        for number in ["9999900001", "9999900004"] {
+            office.says(number, Some(Registered::Open));
+        }
+        due(&rig.admin).await?;
+        assert_eq!(rig.decide().await?, 2);
+        let (_, claims) = rig.get(&theirs, CLAIMS).await?;
+        assert_eq!(
+            (&claims[0]["state"], &claims[0]["next_step"], &claims[0]["name"], &claims[0]["tax_office_silent"]),
+            (&json!("refused"), &json!("check_values"), &json!(null), &json!(false))
+        );
+        assert_eq!(claims[0]["differing_fields"], json!(["registration_number", "opened_on", "representative"]));
+        assert_eq!(claims[1]["state"], "joined");
+        assert_eq!(holders(&rig.admin, "9999900001").await?, [member_id]);
+        let heard: Vec<(String, String)> = sqlx::query_as(
+            "SELECT kind, detail->>'verified_by' FROM member.notification WHERE member_id = $1 ORDER BY kind",
+        )
+        .bind(member_id)
+        .fetch_all(&rig.admin)
+        .await?;
+        let nts = |kind: &str| (kind.to_owned(), "nts".to_owned());
+        assert_eq!(heard, [nts("business_claim_approved"), nts("business_claim_refused")]);
+
+        // Put right under another number, the one before is taken back; so is one its member takes back.
+        let mistyped = claim("9999900005", &[]).await?;
+        let right = claim("9999900006", &[("instead_of", mistyped.1["claim_id"].clone())]).await?;
+        assert_eq!((told(&right), &right.1["tax_office_silent"]), ((200, "checking", ""), &json!(false)));
+        let given_up = claim("9999900005", &[]).await?;
+        let of = |claim: &Value| TestResult::Ok(format!("{CLAIMS}/{}", id(claim, "claim_id")?));
+        let (other, _) = person(&rig, "sub-2", OTHER).await?;
+        for (who, claim, answer) in [
+            (&other, &given_up.1, (404, "no_such_claim")),
+            (&theirs, &given_up.1, (204, "")),
+            (&theirs, &given_up.1, (409, "already_decided")),
+            (&theirs, &kept.1, (409, "already_decided")),
+        ] {
+            let (status, body) = ask(&rig.app, Method::DELETE, &of(claim)?, who, None).await?;
+            assert_eq!((status, body["code"].as_str().unwrap_or_default()), answer);
+        }
+        let (_, claims) = rig.get(&theirs, CLAIMS).await?;
+        assert_eq!(claims.as_array().map(Vec::len), Some(3), "{claims}");
+        assert!(rows::told_in_other_words(&rig.admin).await?.is_empty());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_silent_claim_sent_again_with_other_papers_is_still_one_nobody_confirmed() -> TestResult {
+    run_in_production_database("member_claim_silent_papers", |admin| async move {
+        let office = TaxOffice::of(&[ONE]);
+        let rig = Rig::with(admin, office.clone()).await?;
+        let staff = rig.staff("staff-1")?;
+        let agent = member(&rig.admin, "sub-1", "합성 직원").await?;
+        verified(&rig.admin, agent, None).await?;
+        let token = rig.member("sub-1")?;
+        let attorney = rows::paper(&rig.admin, agent, "power_of_attorney", None).await?;
+        let seal = rows::paper(&rig.admin, agent, "seal_certificate", None).await?;
+        let papers = json!({ "power_of_attorney_id": attorney, "seal_certificate_id": seal });
+        office.says("9999900001", None);
+        let by = with(business("9999900001", ONE), &[("delegated", papers)]);
+        let (_, claim) = rig.post(&token, CLAIMS, by).await?;
+        sqlx::query("UPDATE member.claim SET recorded_at = recorded_at - interval '25 hours'")
+            .execute(&rig.admin)
+            .await?;
+        assert_eq!(rig.decide().await?, 1);
+        let claim_id = id(&claim, "claim_id")?;
+        let path = format!("/v1/staff/claims/{claim_id}");
+        let refuse = json!({ "decision": "refuse", "reason": "power_of_attorney_wrong" });
+        assert_eq!(decide(&rig, &staff, &path, refuse).await?.0, 200);
+        let (_, theirs) = rig.get(&token, CLAIMS).await?;
+        assert_eq!(theirs[0]["next_step"], "replace_power_of_attorney");
+        assert_eq!(
+            (
+                &theirs[0]["tax_office_silent"],
+                &theirs[0]["differing_fields"]
+            ),
+            (&json!(false), &json!([]))
+        );
+        // Refused, it is not asked of.
+        due(&rig.admin).await?;
+        assert_eq!(rig.decide().await?, 0);
+
+        let better = rows::paper(&rig.admin, agent, "power_of_attorney", None).await?;
+        let again = format!("{CLAIMS}/{claim_id}/papers");
+        let (status, claim) = rig
+            .post(&token, &again, json!({ "power_of_attorney_id": better }))
+            .await?;
+        assert_eq!((status, &claim["tax_office_silent"]), (200, &json!(true)));
+        let approve = json!({ "decision": "approve", "end_earlier_representatives": false });
+        let answer = decide(&rig, &staff, &path, approve.clone()).await?;
+        assert_eq!(
+            (answer.0, &answer.1["code"]),
+            (422, &json!("certificate_missing"))
+        );
+        // Once the tax office answers, its papers alone are left for staff.
+        office.says("9999900001", Some(Registered::Open));
+        due(&rig.admin).await?;
+        assert_eq!(rig.decide().await?, 1);
+        let (_, seen) = rig.get(&staff, &path).await?;
+        assert_eq!(
+            (&seen["waits_for"], &seen["confirmed"]["unconfirmed"]),
+            (&json!("delegated"), &json!([]))
+        );
+        assert_eq!(decide(&rig, &staff, &path, approve).await?.0, 200);
+        assert_eq!(holders(&rig.admin, "9999900001").await?, [agent]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_claim_taken_back_while_the_tax_office_is_asked_lets_no_one_in_and_ends_no_one(
+) -> TestResult {
+    run_in_production_database("member_claim_taken_back", |admin| async move {
+        let office = TaxOffice::of(&[ONE]);
+        let rig = Rig::with(admin, office.clone()).await?;
+        let (first, first_id) = person(&rig, "sub-1", ONE).await?;
+        rig.post(&first, CLAIMS, business("9999900001", ONE))
+            .await?;
+        assert_eq!(rig.decide().await?, 1);
+        // Another 대표 in the first's place, whom the decider asks the tax office of.
+        office.represented_by(&[OTHER]);
+        let (second, _) = person(&rig, "sub-2", OTHER).await?;
+        let (_, claim) = rig
+            .post(&second, CLAIMS, business("9999900001", OTHER))
+            .await?;
+        placed(&rig.admin, &claim, None).await?;
+        let path = format!("{CLAIMS}/{}", id(&claim, "claim_id")?);
+        office.slow.store(true, Ordering::Relaxed);
+        let (decided, taken_back) = tokio::join!(rig.decide(), async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            ask(&rig.app, Method::DELETE, &path, &second, None).await
+        });
+        assert_eq!((decided?, taken_back?.0), (0, 204));
+        assert_eq!(holders(&rig.admin, "9999900001").await?, [first_id]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn claims_the_tax_office_has_yet_to_answer_for_count_against_the_days_failures() -> TestResult
+{
+    run_in_production_database("member_claim_silent_cap", |admin| async move {
+        let office = TaxOffice::of(&[ONE]);
+        let rig = Rig::with(admin, office.clone()).await?;
+        let (theirs, _) = person(&rig, "sub-1", ONE).await?;
+        for number in [
+            "9999900001",
+            "9999900004",
+            "9999900005",
+            "9999900006",
+            "9999900007",
+        ] {
+            office.says(number, None);
+            let kept = rig.post(&theirs, CLAIMS, business(number, ONE)).await?;
+            assert_eq!(told(&kept), (200, "checking", ""));
+        }
+        let stopped = rig
+            .post(&theirs, CLAIMS, business("9999900002", ONE))
+            .await?;
+        assert_eq!(
+            (stopped.0, &stopped.1["code"]),
+            (429, &json!("too_many_failures"))
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_day_of_silence_leaves_a_claim_to_staff_or_the_tax_office_whichever_answers_first(
+) -> TestResult {
+    run_in_production_database("member_claim_silent_day", |admin| async move {
+        let office = TaxOffice::of(&[ONE]);
+        let rig = Rig::with(admin, office.clone()).await?;
+        let (theirs, member_id) = person(&rig, "sub-1", ONE).await?;
+        let staff = rig.staff("staff-1")?;
+        let said = [("registration_number", "9999900004")];
+        let photo = certificate(&rig.admin, member_id, &said).await?;
+        let mut paths = Vec::new();
+        for (number, fields) in [
+            ("9999900001", vec![]),
+            ("9999900004", vec![("certificate_id", photo)]),
+        ] {
+            office.says(number, None);
+            let (_, claim) = rig
+                .post(&theirs, CLAIMS, with(business(number, ONE), &fields))
+                .await?;
+            paths.push(format!("/v1/staff/claims/{}", id(&claim, "claim_id")?));
+        }
+        sqlx::query("UPDATE member.claim SET recorded_at = recorded_at - interval '25 hours'")
+            .execute(&rig.admin)
+            .await?;
+        assert_eq!((rig.decide().await?, rig.decide().await?), (2, 0));
+        let (_, seen) = rig.get(&staff, &paths[0]).await?;
+        assert_eq!(
+            (&seen["waits_for"], &seen["confirmed"]["unconfirmed"]),
+            (
+                &json!("tax_office_silent"),
+                &json!([
+                    "registration_number",
+                    "opened_on",
+                    "representative",
+                    "trade_name",
+                    "address"
+                ])
+            )
+        );
+        let (_, claims) = rig.get(&theirs, CLAIMS).await?;
+        assert_eq!(
+            (&claims[0]["state"], &claims[0]["tax_office_silent"]),
+            (&json!("waiting"), &json!(true))
+        );
+
+        // Staff take one by its certificate alone, and what the tax office says later changes nothing of it.
+        let approve = json!({ "decision": "approve", "end_earlier_representatives": false });
+        let bare = decide(&rig, &staff, &paths[0], approve.clone()).await?;
+        assert_eq!(
+            (bare.0, &bare.1["code"]),
+            (422, &json!("certificate_missing"))
+        );
+        let taken = decide(&rig, &staff, &paths[1], approve.clone()).await?;
+        assert_eq!(
+            (taken.0, &taken.1["state"]),
+            (200, &json!("joined")),
+            "{}",
+            taken.1
+        );
+        office.says("9999900004", Some(Registered::NoMatch));
+        office.says("9999900001", Some(Registered::Open));
+        due(&rig.admin).await?;
+        assert_eq!((rig.decide().await?, rig.decide().await?), (1, 0));
+        for number in ["9999900001", "9999900004"] {
+            assert_eq!(holders(&rig.admin, number).await?, [member_id]);
+        }
+        let late = decide(&rig, &staff, &paths[0], approve).await?;
+        assert_eq!((late.0, &late.1["code"]), (409, &json!("not_waiting")));
         Ok(())
     })
     .await

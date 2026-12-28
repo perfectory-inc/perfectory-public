@@ -44,7 +44,7 @@ ERASE_GRANTS = {
     "GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase",
     "GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase",
 }
-# How a claim stands (each move is a row of claim_decision too), when a paper's file was stored, a reading's start and
+# How a claim stands (each move is a row of claim_decision too) and what is written in one the tax office has not answered for, when a paper's file was stored, a reading's start and
 # finish, when a notification was read, how far the news of listings is told, and how a request for help buying and what
 # was sent for it stand (each move is a row of deal_request_step), how a conversation stands, when a message was taken
 # back, how a visit its two sides agree to stands, what a member is called in one, what they or an
@@ -53,8 +53,9 @@ MEMBER_REWRITES = {
     "GRANT UPDATE (corporate_registration_number) ON TABLE member.organization TO foundation_member",
     "GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member",
     "GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member",
-    "GRANT UPDATE (state, state_reason, organization_id, power_of_attorney_id, seal_certificate_id) "
-    "ON TABLE member.claim TO foundation_member",
+    "GRANT UPDATE (state, state_reason, organization_id, power_of_attorney_id, seal_certificate_id, certificate_id, opened_on, "
+    "trade_name, address, address_unit, sector, item, corporate_registration_number, representative_name, unconfirmed, "
+    "pnu, place_id, unresolved_reason, placed_at, ask_again_at) ON TABLE member.claim TO foundation_member",
     "GRANT UPDATE (stored_at) ON TABLE member.document TO foundation_member",
     "GRANT UPDATE (started_at, finished_at, pages, unread_fields, unread_reason, waits_for, rules, held, read_values, address) "
     "ON TABLE member.document_reading TO foundation_member",

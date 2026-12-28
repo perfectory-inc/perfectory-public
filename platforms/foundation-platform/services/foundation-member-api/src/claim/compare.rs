@@ -1,6 +1,8 @@
 //! Which fields of a business claim the tax office's record differs in. It says only whether every value it is sent
 //! matches, so one call sends the claim whole and its fields one by one.
 
+use std::time::Duration;
+
 use catalog_domain::real_estate_broker::unit_key;
 
 use crate::{
@@ -87,7 +89,7 @@ fn without_its_brackets(address: &str) -> Option<&str> {
     (!rest.trim().is_empty() && unit_key(bracketed).is_none()).then(|| rest.trim_end())
 }
 
-/// Asks `registry` of `asked` by one call that also tells which field differs.
+/// Asks `registry` of `asked` by one call that also tells which field differs, waited for at most `within`.
 ///
 /// It holds the whole claim, and each of its fields alone beside the three. A 주업태·주종목 written otherwise is no
 /// refusal, only unconfirmed.
@@ -97,6 +99,7 @@ fn without_its_brackets(address: &str) -> Option<&str> {
 pub(super) async fn compare(
     registry: &dyn BusinessRegistry,
     asked: &Asked<'_>,
+    within: Duration,
 ) -> anyhow::Result<Compared> {
     // The tax office ignores blanks around a trade name, not those within it, and a certificate may space its letters.
     let closed_up: String = asked.trade_name.split_whitespace().collect();
@@ -157,7 +160,7 @@ pub(super) async fn compare(
         ));
     }
     let rows: Vec<Asked<'_>> = parts.iter().map(|(_, row)| *row).collect();
-    let found = registry.validate_each(&rows).await?;
+    let found = registry.validate_each(&rows, within).await?;
     anyhow::ensure!(found.len() == rows.len(), "not every row was answered");
     let mut differs = Vec::new();
     let mut held = Vec::new();
@@ -335,7 +338,7 @@ mod tests {
                 ),
             ),
         ] {
-            assert_eq!(compare(&Holds, &asked).await?, expected);
+            assert_eq!(compare(&Holds, &asked, Duration::ZERO).await?, expected);
         }
         Ok(())
     }

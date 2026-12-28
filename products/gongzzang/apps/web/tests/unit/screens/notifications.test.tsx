@@ -87,6 +87,13 @@ describe("a notification", () => {
     ["business_claim_approved", null, "직원이 서류를 확인했어요", "/me/business"],
     ["business_claim_approved", { verified_by: "roster" }, "명부에 올라", "/me/business"],
     ["business_claim_refused", { verified_by: "roster" }, "확인하지 못했어요", "/me/business"],
+    [
+      "business_claim_approved",
+      { verified_by: "nts" },
+      "국세청 확인이 끝나 인증됐어요",
+      "/me/business",
+    ],
+    ["business_claim_refused", { verified_by: "nts" }, "국세청 확인이 끝났지만", "/me/business"],
     ["business_claim_refused", null, "인증할 수 없었어요", "/me/business"],
     ["deal_request_received", null, "담당자가 조건을 보고 전화해요", DEAL],
     ["deal_request_new", null, "새 의뢰가 들어왔어요", null],

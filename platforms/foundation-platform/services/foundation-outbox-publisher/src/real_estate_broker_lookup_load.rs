@@ -396,6 +396,7 @@ async fn placed_rows<T: serde::de::DeserializeOwned>(
 struct PlacedAddress {
     /// The claim's id, or the reading's.
     id: String,
+    address: String,
     pnu: Option<String>,
     place_id: Option<String>,
     place_unresolved_reason: Option<String>,
@@ -435,14 +436,16 @@ async fn place_waiting(
     let placed: Vec<PlacedAddress> =
         placed_rows(reader, "waiting_addresses", &["address".to_owned()]).await?;
     for place in &placed {
+        // Its member may have put the address right meanwhile: that one waits for the next run.
         sqlx::query(&format!(
             "UPDATE member.{table} SET pnu = $2, place_id = $3, unresolved_reason = $4, placed_at = now() \
-             WHERE {key} = $1::uuid AND placed_at IS NULL"
+             WHERE {key} = $1::uuid AND placed_at IS NULL AND address = $5"
         ))
         .bind(&place.id)
         .bind(&place.pnu)
         .bind(&place.place_id)
         .bind(&place.place_unresolved_reason)
+        .bind(&place.address)
         .execute(&mut *conn)
         .await?;
     }

@@ -82,8 +82,13 @@ function Steps({
     );
   };
   const claim = useMutation({
-    mutationFn: async (made: () => Promise<NewClaim>) =>
-      (await claimOrganization({ body: await made() })).data,
+    mutationFn: async (made: () => Promise<NewClaim>) => {
+      const body = await made();
+      // 국세청이 답하지 않아 받아 둔 인증을 보던 중이면 그것을 고친 것이에요: 번호를 바꿨어도 앞의 것은 거둬요.
+      const before = now?.tax_office_silent && body.kind === "business" && now.claim_id;
+      return (await claimOrganization({ body: before ? { ...body, instead_of: before } : body }))
+        .data;
+    },
     onSuccess: async (made) => {
       setFresh(true);
       setWatching(made);

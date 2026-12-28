@@ -596,8 +596,8 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         // The owner's temporary member, who goes on launch day: what they claimed and hold goes, the mark stays.
         sqlx::raw_sql(&format!(
             "INSERT INTO member.synthetic_member (member_id, kind) VALUES ('{leaving}', 'temporary');
-             INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, opened_on, trade_name, address)
-             VALUES ('{0}', '{leaving}', 'business', '9999900001', 'checking', '2020-01-01', '합성 상호', '예시도');
+             INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, opened_on, trade_name, address, ask_again_at)
+             VALUES ('{0}', '{leaving}', 'business', '9999900001', 'checking', '2020-01-01', '합성 상호', '예시도', now());
              INSERT INTO member.claim_decision (claim_id, step, state, state_reason)
              VALUES ('{0}', 1, 'waiting', 'address_unchecked');
              INSERT INTO member.refused_attempt (member_id) VALUES ('{leaving}');

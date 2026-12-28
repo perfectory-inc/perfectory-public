@@ -4,7 +4,6 @@
 use anyhow::{anyhow, Context as _};
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
-use serde_json::json;
 use service_shell::Problem;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -115,8 +114,8 @@ pub(super) async fn claim(
             let mut tx = state.pool.begin().await?;
             places::hold(&mut tx, member_id).await?;
             let standing = store::standing(&mut tx, member_id, Kind::Brokerage, number).await?;
-            if let Some((standing, _)) = standing {
-                return Ok(standing);
+            if let Some(standing) = standing {
+                return Ok(standing.claim_id);
             }
             // A member waits for one office at a time: another number is the one before, put right.
             for before in store::unlisted_of(&mut tx, member_id).await? {
@@ -214,13 +213,7 @@ impl Decider {
         if !store::decide(&mut tx, claim_id, to, &Basis::default(), By::Service).await? {
             return Ok(false);
         }
-        let told = match to {
-            Move::Join(_) => "business_claim_approved",
-            Move::Wait(_) | Move::Review(_) | Move::Refuse(_) => "business_claim_refused",
-        };
-        let about = ("business_claim", claim_id);
-        let detail = Some(json!({ "verified_by": "roster" }));
-        store::tell(&mut tx, member_id, told, about, detail).await?;
+        store::tell_decided(&mut tx, (claim_id, member_id), to, "roster").await?;
         tx.commit().await?;
         Ok(true)
     }
