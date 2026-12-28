@@ -14,6 +14,7 @@ from foundation_dagster.door_comparison import NUMBERS, REGISTRY, answered, curr
 
 NAME = "building_comparison"
 FOLDERS = {"gold.building_profile": "by-pnu/building-profile", "gold.unit_official_price": "by-pnu/unit-price"}
+BRIDGE = "gold.place_id_bridge"
 CODES = "silver.legal_dong_code_current"
 TITLES, UNITS = "silver.building_register_title", "silver.building_register_unit"
 SITES = "silver.building_register_master"
@@ -121,7 +122,10 @@ def script(table, sido):
     today = " UNION ALL FROM ".join(
         of(table, f"pnu, {texts}", rows).replace("PARTITION BY place_id", "PARTITION BY pnu")
         for rows in (ours, f"pnu IN (SELECT pnu FROM numbers WHERE NOT ({ours}))"))
-    yield f"""CREATE TEMP TABLE today AS SELECT n.place_id, d.* EXCLUDE (pnu)
+    # A number no standing place has held was that of a lot since ended, or never of one.
+    held_once = of(BRIDGE, "code", f"unit = 'parcel' AND scope = '{sido}'")
+    yield f"""CREATE TEMP TABLE today AS
+      SELECT coalesce(n.place_id, if(pnu IN (FROM {held_once}), 'ended ' || pnu, NULL)) AS place_id, d.* EXCLUDE (pnu)
       FROM (FROM {today}) d LEFT JOIN numbers n USING (pnu)"""
     # Every register row that names one of these places, or a building that does.
     yield f"""CREATE TEMP TABLE titled AS SELECT DISTINCT mgm_bldrgst_pk AS pk FROM lakehouse.{TITLES}
@@ -197,6 +201,7 @@ def script(table, sido):
               IS NOT NULL AND json_extract_string(was, '$.' || k) IS NULL]) AS said
             FROM pairs WHERE now IS NOT NULL AND (was IS NOT NULL OR part = 'whole site')),
           apart AS (SELECT p.*, CASE WHEN p.place_id IS NULL THEN 'its document is of no place'
+              WHEN starts_with(p.place_id, 'ended ') THEN 'its lot has ended'
               WHEN part IN ('document', 'whole site') THEN NULL WHEN newer IS NOT NULL THEN newer
               WHEN w.pnu IS NULL THEN 'no register row'
               WHEN d.place_id IS NULL THEN 'its number has no place'
