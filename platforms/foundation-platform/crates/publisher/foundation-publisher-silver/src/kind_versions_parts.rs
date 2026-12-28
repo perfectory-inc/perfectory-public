@@ -12,9 +12,9 @@
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 
-use crate::kind_versions_stage::{is_plain, KindVersionsStage, PLACE_IDS};
+use crate::kind_versions_stage::{is_plain, laid_by, KindVersionsStage, PLACE_IDS};
 
-/// The leading digits of a PNU one part of a 시도's build shares: its 시군구.
+/// The leading digits of a PNU, or of a place's unit, one part of a 시도's build shares: its 시군구.
 pub const PART_DIGITS: usize = 5;
 
 /// The leading digits a 시군구 past [`PART_ROWS`] is cut by: its 법정동 code (읍면동 and 리).
@@ -75,7 +75,8 @@ pub fn build_in_parts(
 /// [`build_in_parts`] with its parts cut by `cut`.
 ///
 /// The stage reads the same names: each table of the 시도 that has a `pnu` column (the served
-/// parcels, the row sets, what `load_more` left, the place ids) is renamed aside and a view of one
+/// parcels, the row sets, what `load_more` left, the place ids), or the unit of a kind kept per place
+/// ([`laid_by`]), is renamed aside and a view of one
 /// part's rows takes its name, then the tables take their names back, also when a part fails.
 /// A partial run builds only the parts `targets` names.
 pub(crate) fn build_cut(
@@ -87,7 +88,7 @@ pub(crate) fn build_cut(
     cut: &Cut,
 ) -> anyhow::Result<u64> {
     let tables = tables(stage, connection)?;
-    let (parts, digits) = parts(connection, &tables, all, cut)?;
+    let (parts, digits) = parts(connection, &tables, laid_by(stage).0, all, cut)?;
     for table in &tables {
         connection.execute_batch(&format!(
             "ALTER TABLE {name} RENAME TO {name}{WHOLE_REGION};",
@@ -122,7 +123,7 @@ pub(crate) fn build_cut(
     built?;
     // The resolver gives each built row its place's unit once the stage built them (PR 6): no
     // stage sets it.
-    if stage.carries_place_id() {
+    if stage.carries_place_id() && !stage.by_place() {
         crate::place_id_join::fill_place_units(connection, PLACE_IDS)?;
     }
     Ok(u64::try_from(parts.len())?)
@@ -131,22 +132,27 @@ pub(crate) fn build_cut(
 /// A table of the 시도 the build is shown a part of, and the code a row of it lies under.
 struct Table {
     name: String,
-    /// Its rows carry their part in a `part` column ([`KindVersionsStage::part_tables`]).
-    by_part: bool,
+    /// The column of its rows' code: `part` where they carry their part ([`KindVersionsStage::part_tables`]), else
+    /// the one the kind is laid by.
+    code: &'static str,
 }
 
 impl Table {
-    /// The code of a row, by `digits` of its PNU; empty for a row with none.
+    /// The code of a row, by `digits` of its PNU or unit; empty for a row with none.
     fn code(&self, digits: usize) -> String {
-        if self.by_part {
+        if self.by_part() {
             "coalesce(part, '')".to_owned()
         } else {
-            format!("coalesce(substr(pnu, 1, {digits}), '')")
+            format!("coalesce(substr({}, 1, {digits}), '')", self.code)
         }
+    }
+
+    fn by_part(&self) -> bool {
+        self.code == "part"
     }
 }
 
-/// The tables of the loaded 시도 that carry a part or a PNU.
+/// The tables of the loaded 시도 that carry a part or the code the kind is laid by.
 fn tables(stage: &dyn KindVersionsStage, connection: &Connection) -> anyhow::Result<Vec<Table>> {
     let mut names = vec!["served".to_owned()];
     names.extend(stage.row_sets().iter().map(|set| set.name.to_owned()));
@@ -170,9 +176,11 @@ fn tables(stage: &dyn KindVersionsStage, connection: &Connection) -> anyhow::Res
             )?;
             Ok(held == 1)
         };
-        let by_part = columns("part")?;
-        if by_part || columns("pnu")? {
-            tables.push(Table { name, by_part });
+        for code in ["part", laid_by(stage).0] {
+            if columns(code)? {
+                tables.push(Table { name, code });
+                break;
+            }
         }
     }
     Ok(tables)
@@ -185,7 +193,8 @@ struct Part {
     last: String,
 }
 
-/// The parts `tables` are built in, in code order, and the digits their codes have.
+/// The parts `tables` are built in, in code order, and the digits their codes have; `unit` is the column of
+/// `targets` that says which part a changed key lies in.
 ///
 /// Each 시군구 is one, or, past `cut.rows` rows, one for each time the running rows of its 법정동
 /// codes pass that. A 시군구 is not cut when a table carries its part
@@ -193,11 +202,12 @@ struct Part {
 fn parts(
     connection: &Connection,
     tables: &[Table],
+    unit: &str,
     all: bool,
     cut: &Cut,
 ) -> anyhow::Result<(Vec<Part>, usize)> {
     let digits = cut.digits;
-    let code_digits = if tables.iter().any(|table| table.by_part) {
+    let code_digits = if tables.iter().any(Table::by_part) {
         digits
     } else {
         CUT_DIGITS.max(digits)
@@ -217,7 +227,7 @@ fn parts(
     let wanted = if all {
         "true".to_owned()
     } else {
-        format!("code IN (SELECT substr(pnu, 1, {code_digits}) FROM targets)")
+        format!("code IN (SELECT substr({unit}, 1, {code_digits}) FROM targets)")
     };
     let found = connection
         .prepare(&format!(

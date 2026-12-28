@@ -324,13 +324,14 @@ pub(crate) fn keep_renumbered_codes(connection: &Connection) -> anyhow::Result<(
     Ok(())
 }
 
-/// What the range [`diff`] last left holds of changed keys under a renumbered code.
+/// What the range [`diff`] last left holds of changed keys a renumbering touched: those under a
+/// renumbered code, or of a table kept per place the places that show another number than before.
 ///
 /// Read from `appended` and `current_rows`, when the kind declares the fields a renumbering
 /// re-issues of its `section` document (`reissued`); `None` when it declares none.
 ///
 /// # Errors
-/// Refuses a declaration on a table not keyed by `pnu` alone and a name that is no plain
+/// Refuses a declaration on a table not keyed by the parcel alone and a name that is no plain
 /// identifier; returns an error when `DuckDB` refuses a statement.
 pub(crate) fn renumbered(
     connection: &Connection,
@@ -341,11 +342,18 @@ pub(crate) fn renumbered(
     if reissued.is_empty() {
         return Ok(None);
     }
-    ensure!(
-        commit.key()? == ["pnu"],
-        "{} declares the fields a renumbering re-issues, but a renumbering moves a PNU and its key is not the PNU alone",
-        commit.table
-    );
+    let (key, touched) = match commit.key()? {
+        ["place_id"] => ("place_id", "a.pnu <> c.pnu".to_owned()),
+        ["pnu"] => (
+            "pnu",
+            format!("substr(a.pnu, 1, 10) IN (SELECT code FROM {RENUMBERED_CODES})"),
+        ),
+        other => anyhow::bail!(
+            "{} declares the fields a renumbering re-issues, but a renumbering moves a parcel's number and its key is \
+             {other:?}, not the parcel alone",
+            commit.table
+        ),
+    };
     let plain = |name: &str| {
         !name.is_empty()
             && name
@@ -388,8 +396,8 @@ pub(crate) fn renumbered(
         "CREATE OR REPLACE TEMP TABLE renumbered_changes AS \
          SELECT CAST(c.{section} AS JSON) AS old_document, CAST(a.{section} AS JSON) AS new_document, \
                 {other_columns} AS other_columns \
-         FROM appended a JOIN current_rows c ON c.pnu = a.pnu \
-         WHERE a.change = 'changed' AND substr(a.pnu, 1, 10) IN (SELECT code FROM {RENUMBERED_CODES});"
+         FROM appended a JOIN current_rows c USING ({key}) \
+         WHERE a.change = 'changed' AND {touched};"
     ))?;
     let (changed, only_reissued): (i64, i64) = connection.query_row(
         &format!(
@@ -736,17 +744,17 @@ pub(crate) fn coverage_breaches(
     found
 }
 
-/// (section, 시도) counts of `relation`'s rows whose section column is non-empty.
+/// (section, 시도) counts of `relation`'s rows whose section column is non-empty, by the 시도 `unit` begins with.
 fn coverage_of(
     connection: &Connection,
     relation: &str,
-    key: &str,
+    unit: &str,
     sections: &[&str],
 ) -> anyhow::Result<Coverage> {
     let mut coverage = Coverage::new();
     for section in sections {
         let mut statement = connection.prepare(&format!(
-            "SELECT substr({key}, 1, 2), count(*) FROM {relation} \
+            "SELECT substr({unit}, 1, 2), count(*) FROM {relation} \
              WHERE coalesce({section}, '') NOT IN ({EMPTY_SECTION_VALUES}) GROUP BY 1"
         ))?;
         let rows = statement.query_map([], |row| {
@@ -792,18 +800,22 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
         .copied()
         .filter(|column| column.ends_with("_json"))
         .collect();
-    // The sections are a by-PNU table's: a table whose key does not start with the PNU serves no
+    // The sections are a parcel's: a table whose key starts with neither its place nor its PNU serves no
     // parcel a section. A table whose documents are its placed input's PNUs is held to them instead
     // (`input_pnus_check`): the gate's list does not name it.
+    let unit = match commit.key()?.first() {
+        Some(&"place_id") => "place_unit",
+        Some(&"pnu") => "pnu",
+        _ => return Ok(()),
+    };
     if sections.is_empty()
         || commit.head.is_none()
-        || commit.key()?.first() != Some(&"pnu")
         || !acceptance_gates::judges(COVERAGE_GATE, commit.table.as_str())?
     {
         return Ok(());
     }
-    let served = coverage_of(connection, "current_rows", "pnu", &sections)?;
-    let built = coverage_of(connection, "built", "pnu", &sections)?;
+    let served = coverage_of(connection, "current_rows", unit, &sections)?;
+    let built = coverage_of(connection, "built", unit, &sections)?;
     let bound = coverage_bound()?;
     let found = coverage_breaches(&served, &built, &region_pairs(connection)?, bound);
     pipes::gate_verdict(
@@ -916,9 +928,9 @@ fn partition_expression(spec: &str) -> anyhow::Result<String> {
     Ok(spec.to_owned())
 }
 
-/// Stages `appended` by the versions table's partition (the 시도 of a table keyed
-/// by PNU, the identity columns of any other), each file sorted by the key: one file a partition
-/// value, or for a value whose rows pass [`STAGED_FILE_BYTES`] one file for each of its
+/// Stages `appended` by the versions table's partition (the 시도 of a table laid out
+/// by PNU, the identity columns of any other), each file sorted by the key (after the PNU, when the
+/// table is laid out by it and keyed by the place): one file a partition value, or for a value whose rows pass [`STAGED_FILE_BYTES`] one file for each of its
 /// consecutive key ranges ([`key_ranges`]). Every file holds the rows counted for it, and the files
 /// together every row of `appended`.
 pub(crate) fn stage(
@@ -942,11 +954,18 @@ fn stage_in_ranges(
     let rule = versions
         .current_row_latest()
         .context("the versions table has no current-row rule")?;
-    let first = rule
-        .key
+    let mut order = rule.key.to_vec();
+    if versions
+        .partition_spec
+        .contains(&GOLD_VERSIONS_PNU_PARTITION)
+        && order.first() != Some(&"pnu")
+    {
+        order.insert(0, "pnu");
+    }
+    let first = order
         .first()
         .with_context(|| format!("{} has an empty key", versions.table_name))?;
-    let key = rule.key.join(", ");
+    let key = order.join(", ");
     let parts = versions
         .partition_spec
         .iter()
@@ -1042,7 +1061,7 @@ struct KeyRange {
     rows: u64,
 }
 
-/// What the rows of one value of a key's first column add up to.
+/// What the rows of one value of the first column the files are sorted by add up to.
 struct KeySize {
     value: Option<String>,
     bytes: u64,
@@ -1050,7 +1069,7 @@ struct KeySize {
 }
 
 /// The ranges that cut the rows of `appended` under `filter` into
-/// consecutive ranges of the key's first column `first`, each of at most `max_bytes` of column
+/// consecutive ranges of `first`, the first column the files are sorted by, each of at most `max_bytes` of column
 /// text unless one value of `first` alone passes it: one range, with no filter, when the rows fit.
 ///
 /// One file a 시도 sorted by its key ran `DuckDB` out of memory on 서울's

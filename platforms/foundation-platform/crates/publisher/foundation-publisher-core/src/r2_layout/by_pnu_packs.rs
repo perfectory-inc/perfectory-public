@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use anyhow::{ensure, Context};
+use foundation_shared_kernel::ids::PlaceId;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -68,8 +69,8 @@ pub fn check_unit(unit: &str) -> anyhow::Result<()> {
 
 /// The unit a pack key is packed under.
 ///
-/// Its first unit-length characters. A `places` key is a PNU, whose legal dong leads it; a panel
-/// key leads with its place's birth unit ([`place_key`]).
+/// Its first unit-length characters. A `places` key is a PNU, whose legal dong leads it; a document's
+/// key leads with the dong its place was born under ([`place_key`]).
 ///
 /// # Errors
 /// Refuses a key shorter than the unit, or one that does not lead with a unit.
@@ -82,85 +83,39 @@ pub fn unit_of(key: &str) -> anyhow::Result<&str> {
     Ok(unit)
 }
 
-/// Digits of a PNU.
-pub const PNU_DIGITS: usize = 19;
-/// Digits of a pack unit that leads a panel key.
+/// Digits of a pack unit that leads a document's key.
 ///
 /// The contract's `unit_prefix_length`, which a test holds it to.
-pub const UNIT_DIGITS: usize = 10;
-/// Characters of a place id (a UUID).
-pub const PLACE_ID_CHARS: usize = 36;
+const UNIT_DIGITS: usize = 10;
+/// Where a document's key ends its place id (a UUID) and starts its lane's suffix.
+const SUFFIX_AT: usize = UNIT_DIGITS + 36;
 
-/// The pack key of a panel document (PR 6).
+/// The pack key of a place's document.
 ///
-/// Its place's birth unit, its place id, then the Gold row's key (its PNU, then the lane's suffix
-/// when it has one). Every key of a panel pack has one length; a place's documents
-/// sit side by side in key order, and every reader finds a key's unit in the key.
+/// The dong the place was born under, its place id, then the lane's suffix when it has one. A renumbering moves none
+/// of them, so a document keeps its key, and every reader finds a key's unit in the key. Every key of one pack has one
+/// length.
 #[must_use]
-pub fn place_key(unit: &str, place_id: &str, gold_key: &str) -> String {
-    format!("{unit}{place_id}{gold_key}")
+pub fn place_key(unit: &str, place_id: &str, suffix: &str) -> String {
+    format!("{unit}{place_id}{suffix}")
 }
 
-/// Where a panel key's place id starts and its PNU starts.
-const PLACE_AT: usize = UNIT_DIGITS;
-const PNU_AT: usize = UNIT_DIGITS + PLACE_ID_CHARS;
-
-/// Whether `key` is a panel key ([`place_key`]) rather than the PNU key of a `places` entry.
-fn is_place_key(key: &str) -> bool {
-    key.len() >= PNU_AT + PNU_DIGITS
+/// What puts a key in its part: the place id of a document's key, or a `places` key (a PNU) itself.
+fn anchor_of(key: &str) -> &str {
+    key.get(UNIT_DIGITS..SUFFIX_AT).unwrap_or(key)
 }
 
-/// The place a panel key is of; a `places` key (a PNU) is its own anchor.
-pub fn anchor_of(key: &str) -> &str {
-    if is_place_key(key) {
-        &key[PLACE_AT..PNU_AT]
-    } else {
-        key.get(..PNU_DIGITS).unwrap_or(key)
-    }
-}
-
-/// The PNU a pack key names.
+/// What follows the place id in a document's key: its lane's suffix, or nothing.
 ///
-/// The Gold row's PNU after a panel key's place id, or a `places` key itself. Another lane read for
-/// the same PNU is read by this.
-pub fn pnu_of(key: &str) -> &str {
-    if is_place_key(key) {
-        &key[PNU_AT..PNU_AT + PNU_DIGITS]
-    } else {
-        key.get(..PNU_DIGITS).unwrap_or(key)
-    }
-}
-
-/// The Gold row's key a pack key names (its PNU, then the lane's suffix).
-///
-/// A panel key without its unit and place id, or a `places` key itself.
-pub fn gold_key_of(key: &str) -> &str {
-    if is_place_key(key) {
-        &key[PNU_AT..]
-    } else {
-        key
-    }
-}
-
-/// What follows the PNU in a key: the lane's suffix, or nothing.
-fn suffix_of(key: &str) -> &str {
-    let start = if is_place_key(key) {
-        PNU_AT + PNU_DIGITS
-    } else {
-        PNU_DIGITS
-    };
-    key.get(start..).unwrap_or_default()
-}
-
-/// The request path segment that names a pack key after the lane's prefix.
-///
-/// The PNU alone, or `<pnu>/<suffix>` for a key with a suffix. Requests still name PNUs; the
-/// Worker finds the place through the parcel lane's `places` section.
-pub fn request_path_of(key: &str) -> String {
-    match suffix_of(key) {
-        "" => pnu_of(key).to_owned(),
-        suffix => format!("{}/{suffix}", pnu_of(key)),
-    }
+/// # Errors
+/// Refuses a key a unit and a place id do not lead.
+pub fn suffix_of(key: &str) -> anyhow::Result<&str> {
+    unit_of(key)?;
+    ensure!(
+        PlaceId::parse(anchor_of(key)).is_some(),
+        "{key:?} is not a document's key: no place id follows its unit"
+    );
+    Ok(&key[SUFFIX_AT..])
 }
 
 /// The legal dong a unit belongs to (itself, or the dong a part is cut from).
@@ -170,7 +125,7 @@ pub fn dong_of(unit: &str) -> &str {
 
 /// The contract's part hash (`parts.hash_definition`).
 ///
-/// FNV-1a, 32 bit, over a key's anchor's ASCII bytes ([`anchor_of`]). The Worker computes the same
+/// FNV-1a, 32 bit, over the ASCII bytes of what puts a key in its part ([`Parts::part_of`]). The Worker computes the same
 /// number (`packs.ts`); both are held to `parts.hash_test_vectors`.
 pub fn fnv1a32(input: &str) -> u32 {
     input.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
@@ -235,15 +190,21 @@ impl Parts {
 
     /// The unit that holds `key`.
     ///
-    /// Its dong's ([`unit_of`]) part its anchor hashes to ([`anchor_of`]), so every document of one
-    /// place is in one part.
+    /// Its dong's ([`unit_of`]) part [`Self::part_of`] names.
     ///
     /// # Errors
     /// Refuses a key that does not lead with a unit.
     pub fn unit_of(&self, key: &str) -> anyhow::Result<String> {
         let dong = unit_of(key)?;
         let count = self.count(dong);
-        part_unit(dong, fnv1a32(anchor_of(key)) % count, count)
+        part_unit(dong, Self::part_of(key, count), count)
+    }
+
+    /// Which of a dong's `count` parts holds `key`: the hash of a document's place id, so that every document of one
+    /// place is in one part, or of a `places` key (a PNU) itself.
+    #[must_use]
+    pub fn part_of(key: &str, count: u32) -> u32 {
+        fnv1a32(anchor_of(key)) % count.max(1)
     }
 
     /// Every unit of `dong`: the dong itself, or each of its parts.
@@ -433,30 +394,26 @@ mod tests {
     const PLACE: &str = "99999999-9999-5999-9999-999999999999";
 
     #[test]
-    fn a_place_key_is_requested_under_its_pnu_and_parted_by_its_place() {
-        // A panel key is the place's birth unit, its id, the PNU, then a
-        // lane's suffix; the unit is the place's, not the PNU's.
-        let (born, pnu) = ("9999911111", "9999900000100000000");
+    fn a_document_s_key_is_its_place_s_unit_its_place_and_a_suffix() -> anyhow::Result<()> {
         let suffix = "00000000-0000-0000-0000-000000000000";
-        let key = place_key(born, PLACE, &format!("{pnu}{suffix}"));
-        assert_eq!(request_path_of(&key), format!("{pnu}/{suffix}"));
-        assert_eq!(pnu_of(&key), pnu);
+        let key = place_key(UNIT, PLACE, suffix);
+        assert_eq!(unit_of(&key)?, UNIT);
         assert_eq!(anchor_of(&key), PLACE);
-        assert_eq!(unit_of(&key).ok(), Some(born));
-        assert_eq!(gold_key_of(&key), format!("{pnu}{suffix}"));
-        let bare = place_key(born, PLACE, pnu);
-        assert_eq!(request_path_of(&bare), pnu);
-        assert_eq!(pnu_of(&bare), pnu);
-        assert_eq!(
-            section_pack_policy()
-                .map(|policy| policy.unit_prefix_length)
-                .ok(),
-            Some(UNIT_DIGITS)
-        );
-        // A `places` key is a PNU: its own path and anchor.
-        assert_eq!(request_path_of(pnu), pnu);
-        assert_eq!(pnu_of(pnu), pnu);
+        assert_eq!(suffix_of(&key)?, suffix);
+        assert_eq!(suffix_of(&place_key(UNIT, PLACE, ""))?, "");
+        assert_eq!(section_pack_policy()?.unit_prefix_length, UNIT_DIGITS);
+        // A `places` key is a PNU: its own anchor, and no document's key.
+        let pnu = "9999900000100000000";
         assert_eq!(anchor_of(pnu), pnu);
+        for bad in [
+            pnu.to_owned(),
+            // The number that stood in the key before.
+            format!("{UNIT}{pnu}{suffix}"),
+            place_key("99999", PLACE, suffix),
+        ] {
+            assert!(suffix_of(&bad).is_err(), "{bad} was taken");
+        }
+        Ok(())
     }
 
     #[test]
@@ -525,12 +482,9 @@ mod tests {
         let mut hit = BTreeSet::new();
         for n in 0..500_u32 {
             let place = format!("99999999-9999-5999-9999-{n:012}");
-            let unit = parts.unit_of(&place_key(UNIT, &place, &format!("{UNIT}1{n:04}0000")))?;
-            // Every key of one place is in its part, whatever its PNU.
-            assert_eq!(
-                parts.unit_of(&place_key(UNIT, &place, "9999911111100000000"))?,
-                unit
-            );
+            let unit = parts.unit_of(&place_key(UNIT, &place, ""))?;
+            // Every key of one place is in its part, whatever its suffix.
+            assert_eq!(parts.unit_of(&place_key(UNIT, &place, PLACE))?, unit);
             assert!(units.contains(&unit), "{unit}");
             assert_eq!(dong_of(&unit), UNIT);
             hit.insert(unit);

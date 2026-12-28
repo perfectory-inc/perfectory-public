@@ -26,6 +26,8 @@
 //!   is not where the place was born, so the place's unit stays. A number the land ledger holds after
 //!   that day was given to another lot and is not bridged, nor is one the land
 //!   transfer history shows used again, or whose lot was split or merged with the change or since.
+//!   The records are written again under the code in force, so the number is bridged under the code its
+//!   동 had before as well: the rows of that time carry it.
 //! - **Now at**: a parcel place that ended by a split or a merger names the place standing on its spot today
 //!   (`now_at.sql`, [`locate_ended`]). It is where to look, not the same land: no id, price or document is carried by it.
 //! - **Numbers**: every code a parcel place standing today has held, with that place

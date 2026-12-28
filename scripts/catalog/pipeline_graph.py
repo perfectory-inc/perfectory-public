@@ -27,15 +27,11 @@ RESOLVER_VIA = {
 }
 # A decision is named by its id: the root ADR-NNNN or a frozen area sequence (GZ-ADR-NNNN ...).
 DECISION_ID = re.compile(r"(?:[A-Z]+-)?ADR-\d{4}")
-# A lane's first AWS bake takes over the packs its replaced Gold served by reading that Gold once;
-# the one edge a replaced table keeps until then, and it leaves with the table.
-TAKEOVER_VIA = ("platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/"
-                "building_by_pnu_serving_export/section_packs/takeover.rs")
-# The stable place id is the join key of every parcel source. A PNU-keyed Gold
-# that a resolver-placed Silver feeds carries `place_id`, read from the place-id bridge by a feeds edge.
+# The stable place id is the join key of every parcel source. A Gold of parcels that a resolver-placed Silver
+# feeds carries `place_id`, read by a feeds edge from the door of the place, or from the bridge while its key is the PNU.
 # 2026-11-11 (read-only): no Gold carried one, so a join across a 법정동 code change fell back to the PNU.
 PLACE_ID_COLUMN = "place_id"
-PLACE_ID_BRIDGE = "gold.place_id_bridge"
+PLACE_ID_SOURCES = ("gold.place_number", "gold.place_id_bridge")
 # Why an endpoint is not collected. A deliberate verdict is a decision not to collect;
 # a waiting verdict is a collection blocked on someone outside the pipeline (the owner's application).
 COLLECTION_VERDICTS = {
@@ -301,8 +297,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
                 problems.append(f"edge source selector: {edge['id']}")
         elif selected is not None:
             problems.append(f"endpoint selector outside source data edge: {edge['id']}")
-        takeover = edge.get("via") == [TAKEOVER_VIA] and by_id[edge["from"]].get("unscheduled") == "replaced"
-        if edge.get("status") == "implemented" and not takeover and any(
+        if edge.get("status") == "implemented" and any(
                 by_id[edge[key]]["status"] in {"contract_only", "collected_only"}
                 or by_id[edge[key]].get("unscheduled") == "replaced" for key in ("from", "to")):
             problems.append(f"invented lane for unconnected dataset: {edge['id']}")
@@ -310,8 +305,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     # dataset must be produced and consumed, an active source must be consumed. contract_only
     # is one sanctioned island; its required description states why no lane exists. A table its
     # lane's `_versions` table took over (a Gold that says `unscheduled: replaced`) is the other:
-    # its producer was deleted, nothing reads it but its lane's takeover (TAKEOVER_VIA), and it stays until the
-    # runbook drops it.
+    # its producer was deleted, nothing reads it, and it stays until the runbook drops it.
     # A `load_record` is what its own load reads to know which Bronze it has taken: no other reader is owed.
     produced = {e["to"] for e in edges}
     consumed = {e["from"] for e in edges}
@@ -333,15 +327,15 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
 
 
 def place_id_problems(nodes: list[dict], edges: list[dict], columns_by_table: dict[str, set[str]]) -> list[str]:
-    """every PNU-keyed Gold a resolver-placed parcel source feeds carries `place_id` and reads it
-    from the place-id bridge. A parcel source is a Silver whose source edge goes through the resolver
+    """every Gold of parcels a resolver-placed parcel source feeds carries `place_id` and reads it
+    from the place release (PLACE_ID_SOURCES). A parcel source is a Silver whose source edge goes through the resolver
     (RESOLVER_VIA), the set held here; a Gold without `pnu` (a region's statistics) is keyed by
     something else and is not held here."""
     by_id = {n["id"]: n for n in nodes}
     live = [e for e in edges if e.get("relation") == DATA_RELATION and e["from"] in by_id and e["to"] in by_id]
     placed = {e["to"] for e in live if by_id[e["from"]]["type"] == "source_group"
               and isinstance(e.get("via"), list) and set(e["via"]) & RESOLVER_VIA}
-    bridge = {n["id"] for n in nodes if n.get("table_name") == PLACE_ID_BRIDGE}
+    doors = {n["id"] for n in nodes if n.get("table_name") in PLACE_ID_SOURCES}
     problems = []
     for gold_id in sorted({e["to"] for e in live if e["from"] in placed and by_id[e["to"]]["type"] == "gold_table"}):
         table = by_id[gold_id].get("table_name", "")
@@ -350,8 +344,8 @@ def place_id_problems(nodes: list[dict], edges: list[dict], columns_by_table: di
             continue
         if PLACE_ID_COLUMN not in columns:
             problems.append(f"parcel source Gold carries no {PLACE_ID_COLUMN}: {table}")
-        if not any(e["from"] in bridge and e["to"] == gold_id for e in live):
-            problems.append(f"parcel source Gold does not read {PLACE_ID_BRIDGE}: {table}")
+        if not any(e["from"] in doors and e["to"] == gold_id for e in live):
+            problems.append(f"parcel source Gold reads its places from none of {', '.join(PLACE_ID_SOURCES)}: {table}")
     return problems
 
 

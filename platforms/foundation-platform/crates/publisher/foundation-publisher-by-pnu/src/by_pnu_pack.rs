@@ -1,7 +1,7 @@
 //! The by-PNU section pack: one section of every document of one legal dong.
 //!
 //! A pack is one R2 object, written once. One range read of its head (prefix, header, index)
-//! answers which PNUs it holds; one more range read returns one document, gzip-compressed by
+//! answers which keys it holds; one more range read returns one document, gzip-compressed by
 //! itself so it can be decoded alone. The writer and the reader are both here so they share
 //! every constant; the gateway Worker's reader (`services/foundation-by-pnu-gateway`) is held
 //! to the same bytes by the golden pack the tests below pin and the Worker's tests read.
@@ -11,18 +11,17 @@
 //!        8   format_version    u16 LE    the contract's `format_version`
 //!       10   reserved          u16 LE    0
 //!       12   header_length     u32 LE    bytes of the header JSON
-//!       16   index_length      u32 LE    bytes of the index = entry_count x entry bytes (28)
+//!       16   index_length      u32 LE    bytes of the index = entry_count x entry bytes
 //!       20   header            JSON      [`PackHeader`], compact, UTF-8
-//!            index             entries   sorted by PNU, distinct
+//!            index             entries   sorted by key, distinct
 //!            body              bytes     the documents' gzip members back to back
 //! index entry: key (key_length ASCII bytes) | offset u32 LE (from the body start)
 //!              | length u32 LE | state u8 (1 document, 2 tombstone; a tombstone has length 0)
 //! ```
 //!
 //! The header states `key_length`; every key of one pack is that long, and an entry is
-//! `key_length + 9` bytes. A document section's key is its place id, the PNU of the
-//! Gold row it is of, then the lane's suffix (`by_pnu_packs::place_key`); an
-//! index section's key is a PNU. The PNU-keyed format 1 is gone (PR 6): no reader of it is left.
+//! `key_length + 9` bytes. A document section's key is the dong its place was born under, the place
+//! id, then the lane's suffix (`by_pnu_packs::place_key`); an index section's key is a PNU.
 //!
 //! A document past what one request may copy is served as pages: its entry's
 //! member is page 1, pages 2.. follow it in the body, and the header's `pages` table names every
@@ -85,15 +84,6 @@ pub struct PackHeader {
     /// Absent from a pack where every document is whole, so such a pack keeps its bytes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pages: BTreeMap<String, Vec<u32>>,
-    /// The document keys whose PNU is no longer its place's newest code, with the day it ended.
-    ///
-    /// The day is the resolver's `place_code_until`.
-    ///
-    /// A request for a code of the place that has no document of its own is answered by the place's
-    /// newest: a key not named here, else the latest of these. Absent where every key is its
-    /// place's newest code.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub superseded: BTreeMap<String, String>,
 }
 
 /// What the writer is told; the counts, lengths and checksum are the writer's to fill in.
@@ -118,20 +108,19 @@ pub enum EntryState {
 /// One index entry as read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndexEntry {
-    /// The entry's key: a place key (`by_pnu_packs::place_key`) or, in an index section, a PNU.
-    pub pnu: String,
+    /// The entry's key: a document's (`by_pnu_packs::place_key`) or, in an index section, a PNU.
+    pub key: String,
     pub offset: u32,
     pub length: u32,
     pub state: EntryState,
 }
 
-/// Collects one pack's entries in PNU order and lays out its bytes.
+/// Collects one pack's entries in key order and lays out its bytes.
 pub struct PackWriter {
     identity: PackIdentity,
     entries: Vec<IndexEntry>,
     body: Vec<u8>,
     pages: BTreeMap<String, Vec<u32>>,
-    superseded: BTreeMap<String, String>,
 }
 
 impl PackWriter {
@@ -151,35 +140,16 @@ impl PackWriter {
             entries: Vec::new(),
             body: Vec::new(),
             pages: BTreeMap::new(),
-            superseded: BTreeMap::new(),
         })
     }
 
-    /// Records that the document just pushed under `key` is of a code its place left on `until` (a `YYYY-MM-DD` day).
-    ///
-    /// [`PackHeader::superseded`].
+    /// Appends `key`'s document, compressed alone.
     ///
     /// # Errors
-    /// Refuses a key that is not the last document pushed, and a day of another form.
-    pub fn supersede(&mut self, key: &str, until: &str) -> anyhow::Result<()> {
-        ensure!(
-            self.entries
-                .last()
-                .is_some_and(|entry| entry.pnu == key && entry.state == EntryState::Document),
-            "{key} is superseded only right after its document"
-        );
-        ensure!(is_day(until), "{key} names {until:?}, not a YYYY-MM-DD day");
-        self.superseded.insert(key.to_owned(), until.to_owned());
-        Ok(())
-    }
-
-    /// Appends `pnu`'s document, compressed alone.
-    ///
-    /// # Errors
-    /// Refuses a PNU out of order or outside the unit, a body past 4 GiB, and a document whose
+    /// Refuses a key out of order or outside the unit, a body past 4 GiB, and a document whose
     /// member is past the contract's request CPU budget.
-    pub fn push_document(&mut self, pnu: &str, document: &[u8]) -> anyhow::Result<()> {
-        self.push_members(pnu, &[document])
+    pub fn push_document(&mut self, key: &str, document: &[u8]) -> anyhow::Result<()> {
+        self.push_members(key, &[document])
     }
 
     /// Appends `key`'s document served as pages: each page compressed alone, the
@@ -233,7 +203,7 @@ impl PackWriter {
             self.body.extend_from_slice(member);
         }
         self.entries.push(IndexEntry {
-            pnu: key.to_owned(),
+            key: key.to_owned(),
             offset,
             length: lengths[0],
             state: EntryState::Document,
@@ -244,18 +214,18 @@ impl PackWriter {
         Ok(())
     }
 
-    /// Appends a tombstone for `pnu`: a patch's record that the PNU no longer answers.
+    /// Appends a tombstone for `key`: a patch's record that the key no longer answers.
     ///
     /// # Errors
-    /// Refuses a PNU out of order or outside the unit, and a tombstone in a base pack.
-    pub fn push_tombstone(&mut self, pnu: &str) -> anyhow::Result<()> {
+    /// Refuses a key out of order or outside the unit, and a tombstone in a base pack.
+    pub fn push_tombstone(&mut self, key: &str) -> anyhow::Result<()> {
         ensure!(
             self.identity.patch.is_some(),
             "a base pack holds documents only; a tombstone belongs in a patch"
         );
-        self.check_next(pnu)?;
+        self.check_next(key)?;
         self.entries.push(IndexEntry {
-            pnu: pnu.to_owned(),
+            key: key.to_owned(),
             offset: u32::try_from(self.body.len()).context("pack body passed 4 GiB")?,
             length: 0,
             state: EntryState::Tombstone,
@@ -263,22 +233,22 @@ impl PackWriter {
         Ok(())
     }
 
-    fn check_next(&self, pnu: &str) -> anyhow::Result<()> {
+    fn check_next(&self, key: &str) -> anyhow::Result<()> {
         ensure!(
-            is_key(pnu, section_pack_policy()?.max_key_bytes),
-            "{pnu:?} is not a pack key: printable ASCII other than '/', at most the contract's \
+            is_key(key, section_pack_policy()?.max_key_bytes),
+            "{key:?} is not a pack key: printable ASCII other than '/', at most the contract's \
              max_key_bytes"
         );
         if let Some(last) = self.entries.last() {
             ensure!(
-                last.pnu.len() == pnu.len(),
-                "every key of one pack has one length: {pnu} after {}",
-                last.pnu
+                last.key.len() == key.len(),
+                "every key of one pack has one length: {key} after {}",
+                last.key
             );
             ensure!(
-                last.pnu.as_str() < pnu,
-                "pack entries must be in strictly ascending key order: {pnu} after {}",
-                last.pnu
+                last.key.as_str() < key,
+                "pack entries must be in strictly ascending key order: {key} after {}",
+                last.key
             );
         }
         Ok(())
@@ -298,11 +268,11 @@ impl PackWriter {
             self.entries.len(),
             policy.max_index_entries
         );
-        let key_length = self.entries[0].pnu.len();
+        let key_length = self.entries[0].key.len();
         let version = policy.format_version;
         let mut index = Vec::with_capacity(self.entries.len() * (key_length + ENTRY_TAIL_BYTES));
         for entry in &self.entries {
-            index.extend_from_slice(entry.pnu.as_bytes());
+            index.extend_from_slice(entry.key.as_bytes());
             index.extend_from_slice(&entry.offset.to_le_bytes());
             index.extend_from_slice(&entry.length.to_le_bytes());
             index.push(match entry.state {
@@ -333,15 +303,14 @@ impl PackWriter {
             body_sha256: format!("{:x}", Sha256::digest(&self.body)),
             key_length: u64::try_from(key_length)?,
             pages: self.pages,
-            superseded: self.superseded,
         };
         let header = serde_json::to_vec(&header).context("failed to serialize a pack header")?;
         let head = PREFIX_BYTES + header.len() + index.len();
         let bound = policy.read_path.request_cpu_budget.pack_head_max_bytes;
         ensure!(
             u64::try_from(head)? <= bound,
-            "the pack of {} has a {head}-byte head ({} entries), above the {bound} every read of              it copies (request_cpu_budget.pack_head_max_bytes)",
-            self.entries[0].pnu,
+            "the pack of {} has a {head}-byte head ({} entries), above the {bound} every read of it copies (request_cpu_budget.pack_head_max_bytes)",
+            self.entries[0].key,
             self.entries.len()
         );
         let mut pack =
@@ -467,7 +436,7 @@ pub fn read_head(bytes: &[u8]) -> anyhow::Result<(PackHeader, Vec<IndexEntry>)> 
     );
     let mut entries = Vec::with_capacity(prefix.index_length / entry_bytes);
     for raw in bytes[header_end..prefix.head_length()].chunks_exact(entry_bytes) {
-        let pnu = std::str::from_utf8(&raw[..key_length])
+        let key = std::str::from_utf8(&raw[..key_length])
             .ok()
             .filter(|key| is_key(key, policy.max_key_bytes))
             .context("a pack index entry names no pack key")?;
@@ -475,26 +444,26 @@ pub fn read_head(bytes: &[u8]) -> anyhow::Result<(PackHeader, Vec<IndexEntry>)> 
         let state = match tail[8] {
             STATE_DOCUMENT => EntryState::Document,
             STATE_TOMBSTONE => EntryState::Tombstone,
-            other => bail!("pack index entry {pnu} has unknown state {other}"),
+            other => bail!("pack index entry {key} has unknown state {other}"),
         };
         let entry = IndexEntry {
-            pnu: pnu.to_owned(),
+            key: key.to_owned(),
             offset: u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]),
             length: u32::from_le_bytes([tail[4], tail[5], tail[6], tail[7]]),
             state,
         };
         ensure!(
             entry.state == EntryState::Document || entry.length == 0,
-            "tombstone {pnu} has a body"
+            "tombstone {key} has a body"
         );
         ensure!(
             u64::from(entry.offset) + u64::from(entry.length) <= header.body_length,
-            "pack index entry {pnu} points past the body"
+            "pack index entry {key} points past the body"
         );
         if let Some(last) = entries.last() {
             let last: &IndexEntry = last;
             ensure!(
-                last.pnu < entry.pnu,
+                last.key < entry.key,
                 "the pack index is not in ascending key order"
             );
         }
@@ -513,26 +482,7 @@ pub fn read_head(bytes: &[u8]) -> anyhow::Result<(PackHeader, Vec<IndexEntry>)> 
         "a base pack holds a tombstone"
     );
     check_pages(&header, &entries, policy)?;
-    for (key, until) in &header.superseded {
-        ensure!(
-            is_day(until)
-                && entries
-                    .binary_search_by(|entry| entry.pnu.as_str().cmp(key))
-                    .ok()
-                    .is_some_and(|position| entries[position].state == EntryState::Document),
-            "the pack header supersedes {key} on {until:?}, no document of its index on a day"
-        );
-    }
     Ok((header, entries))
-}
-
-/// A `YYYY-MM-DD` day, as the resolver writes `place_code_until`.
-fn is_day(value: &str) -> bool {
-    value.len() == 10
-        && value.bytes().enumerate().all(|(index, byte)| match index {
-            4 | 7 => byte == b'-',
-            _ => byte.is_ascii_digit(),
-        })
 }
 
 /// The header's pages table names document entries only, each with 2 to
@@ -547,7 +497,7 @@ fn check_pages(
     let max_pages = usize::try_from(budget.pages.max_pages)?;
     for (key, lengths) in &header.pages {
         let entry = entries
-            .binary_search_by(|entry| entry.pnu.as_str().cmp(key))
+            .binary_search_by(|entry| entry.key.as_str().cmp(key))
             .ok()
             .and_then(|position| entries.get(position))
             .filter(|entry| entry.state == EntryState::Document)
@@ -592,10 +542,10 @@ impl Pack {
         })
     }
 
-    /// The entry of `pnu`, by binary search over the sorted index.
-    pub fn find(&self, pnu: &str) -> Option<&IndexEntry> {
+    /// The entry of `key`, by binary search over the sorted index.
+    pub fn find(&self, key: &str) -> Option<&IndexEntry> {
         self.entries
-            .binary_search_by(|entry| entry.pnu.as_str().cmp(pnu))
+            .binary_search_by(|entry| entry.key.as_str().cmp(key))
             .ok()
             .and_then(|position| self.entries.get(position))
     }
@@ -613,15 +563,15 @@ impl Pack {
         let compressed = self
             .body
             .get(start..end)
-            .with_context(|| format!("pack entry {} points past the body", entry.pnu))?;
+            .with_context(|| format!("pack entry {} points past the body", entry.key))?;
         gunzip(compressed)
             .map(Some)
-            .with_context(|| format!("pack entry {} does not decode", entry.pnu))
+            .with_context(|| format!("pack entry {} does not decode", entry.key))
     }
 
     /// How many pages the entry's document is served as: 1 when it is whole.
     pub fn page_count(&self, entry: &IndexEntry) -> usize {
-        self.header.pages.get(&entry.pnu).map_or(1, Vec::len)
+        self.header.pages.get(&entry.key).map_or(1, Vec::len)
     }
 
     /// Page `page` of the entry's document, decompressed: page 1 is the entry's own member,
@@ -633,7 +583,7 @@ impl Pack {
         if page == 1 {
             return self.document(entry);
         }
-        let Some(lengths) = self.header.pages.get(&entry.pnu) else {
+        let Some(lengths) = self.header.pages.get(&entry.key) else {
             return Ok(None);
         };
         let Some(length) = page.checked_sub(1).and_then(|at| lengths.get(at)) else {
@@ -647,10 +597,10 @@ impl Pack {
         let compressed = self
             .body
             .get(start..start + usize::try_from(*length)?)
-            .with_context(|| format!("page {page} of {} points past the body", entry.pnu))?;
+            .with_context(|| format!("page {page} of {} points past the body", entry.key))?;
         gunzip(compressed)
             .map(Some)
-            .with_context(|| format!("page {page} of {} does not decode", entry.pnu))
+            .with_context(|| format!("page {page} of {} does not decode", entry.key))
     }
 }
 

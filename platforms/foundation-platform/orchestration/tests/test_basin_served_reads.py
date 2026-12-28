@@ -1,12 +1,10 @@
-"""A bake lane reads the one Basin table its packs still answer from, and nothing of Basin is left once it is off.
+"""The stacks still name the one Basin table a bake lane's packs answer from, and nothing of Basin is left once it is off.
 
-A lane switching tables attributes each
-document its first whole generation changes to its Gold rows, so it reads its served Basin table at the snapshot its
-packs reflect. Basin's paths are its own ids, so the Lakekeeper stack's resolver (infra/aws-lakekeeper/basin.tf,
-probes/basin.py), which alone holds Basin's token, writes {lane: table, snapshot, prefix, metadata file} to one SSM
-parameter; the credential vendor (infra/aws/r2-vend) mints a lane marked `basin_reads` read-only on its own entry's
-prefix; collect_lane hands the run the table, snapshot and metadata file. At A9 every piece goes, and
-this file fails while one is left.
+Basin's paths are its own ids, so the Lakekeeper stack's resolver (infra/aws-lakekeeper/basin.tf, probes/basin.py),
+which alone holds Basin's token, writes {lane: table, snapshot, prefix, metadata file} to one SSM parameter; the
+credential vendor (infra/aws/r2-vend) mints a lane marked `basin_reads` read-only on its own entry's prefix. No bake
+reads it any more: the packs it serves are of a format no bake can read, so its first whole generation is held to nothing
+served. At A9 every piece goes, and this file fails while one is left.
 """
 
 import contextlib
@@ -14,7 +12,6 @@ import io
 import json
 import os
 import pathlib
-import re
 import sys
 import types
 import unittest
@@ -26,12 +23,7 @@ import aws_stack
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
 LAKEKEEPER = PLATFORM / "infra" / "aws-lakekeeper"
 NAMING = PLATFORM / "config" / "naming.contract.json"
-# The bake's half: the names it reads and the step that reads the table.
-RUST_SETTINGS = PLATFORM / "crates" / "publisher" / "foundation-publisher-core" / "src" / "by_pnu_gateway_contract.rs"
-TAKEOVER = (PLATFORM / "crates" / "publisher" / "foundation-publisher-by-pnu" / "src" / "building_by_pnu_serving_export" /
-            "section_packs" / "takeover.rs")
 BUCKET = "foundation-platform-lakehouse-prod"
-from foundation_dagster import collect_lane  # noqa: E402
 
 
 def basin_on():
@@ -47,10 +39,7 @@ def leftovers():
         found.append("infra/aws-lakekeeper basin.tf / probes/basin.py")
     for name, path in (("basin_reads", PLATFORM / "infra" / "aws" / "collect.tf"),
                        ("BASIN_PARAMETER", PLATFORM / "infra" / "aws" / "collect.tf"),
-                       ("basin_tables", PLATFORM / "infra" / "aws" / "r2-vend" / "vend.py"),
-                       ("basin_environment", PLATFORM / "orchestration" / "foundation_dagster" / "collect_lane.py"),
-                       ("BASIN_SETTINGS", RUST_SETTINGS),
-                       ("read_basin", TAKEOVER)):
+                       ("basin_tables", PLATFORM / "infra" / "aws" / "r2-vend" / "vend.py")):
         if name in path.read_text(encoding="utf-8"):
             found.append(f"{path.relative_to(PLATFORM).as_posix()}: {name}")
     return found
@@ -162,24 +151,6 @@ class TheResolverNamesALaneServingAnotherTableOnBasin(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.basin.no_other_lanes(lanes, {"a": {"table": "gold.a_versions"}, "b": {"table": "gold.b_old"}})
         self.assertEqual(self.common.FAILED, [])
-
-
-class TheRunIsToldItsServedTable(unittest.TestCase):
-    def test_the_table_snapshot_and_metadata_file_under_the_lane_s_prefix(self):
-        basin = {"table": "gold.example_versions", "snapshot": "101", "metadata_location": "s3://b/m.json"}
-        self.assertEqual(collect_lane.basin_environment("FOUNDATION_PLATFORM_BY_PNU_BAKE", basin), {
-            "FOUNDATION_PLATFORM_BY_PNU_BAKE_BASIN_TABLE": "gold.example_versions",
-            "FOUNDATION_PLATFORM_BY_PNU_BAKE_BASIN_SNAPSHOT_ID": "101",
-            "FOUNDATION_PLATFORM_BY_PNU_BAKE_BASIN_METADATA_LOCATION": "s3://b/m.json"})
-        self.assertEqual(collect_lane.basin_environment("FOUNDATION_PLATFORM_BY_PNU_BAKE", None), {})
-
-    def test_the_bake_reads_the_names_the_run_is_given(self):
-        # The bake lane passes them on under the lane's own prefix, and the bake reads them (takeover.rs, read_basin).
-        given = collect_lane.basin_environment("P", {"table": "t", "snapshot": "1", "metadata_location": "m"})
-        names = re.search(r"pub const BASIN_SETTINGS: \[&str; 3\] =\s*\[([^\]]*)\]",
-                          RUST_SETTINGS.read_text(encoding="utf-8"))
-        self.assertIsNotNone(names)
-        self.assertEqual(sorted(given), sorted(f"P_{name}" for name in re.findall(r'"([A-Z_]+)"', names.group(1))))
 
 
 class TheStacksAgreeOnTheParameterAndBasinOffLeavesNothing(unittest.TestCase):

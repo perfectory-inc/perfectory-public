@@ -4,12 +4,11 @@ const UNIT: &str = "9999900000";
 const PNU_A: &str = "9999900000100000000";
 const PNU_B: &str = "9999900000100010000";
 const PNU_C: &str = "9999900000200000000";
-const PLACE_ONE: &str = "99999999-9999-5999-9999-000000000001";
-const PLACE_TWO: &str = "99999999-9999-5999-9999-000000000002";
 
-/// A panel key of the dong: the unit, a place, then a PNU.
-fn placed(place: &str, pnu: &str) -> String {
-    crate::r2_layout::by_pnu_packs::place_key(UNIT, place, pnu)
+/// The key of the dong's place `n`.
+fn place(n: u8) -> String {
+    let id = format!("99999999-9999-5999-9999-{n:012}");
+    crate::r2_layout::by_pnu_packs::place_key(UNIT, &id, "")
 }
 
 /// Where the golden packs live: beside the Worker's tests, which read the same files.
@@ -62,16 +61,12 @@ fn identity(patch: Option<u64>) -> PackIdentity {
     }
 }
 
-/// A patch of two places: place one's code A (superseded), its code B deleted, place two's C.
+/// A patch of three places: the second's document deleted.
 fn sample_patch() -> anyhow::Result<Vec<u8>> {
     let mut writer = PackWriter::new(identity(Some(2)))?;
-    writer.push_document(
-        &placed(PLACE_ONE, PNU_A),
-        br#"[{"building_id":"a","floors":[]}]"#,
-    )?;
-    writer.supersede(&placed(PLACE_ONE, PNU_A), "2025-01-01")?;
-    writer.push_tombstone(&placed(PLACE_ONE, PNU_B))?;
-    writer.push_document(&placed(PLACE_TWO, PNU_C), br#"[]"#)?;
+    writer.push_document(&place(1), br#"[{"building_id":"a","floors":[]}]"#)?;
+    writer.push_tombstone(&place(2))?;
+    writer.push_document(&place(3), br#"[]"#)?;
     writer.finish()
 }
 
@@ -85,28 +80,17 @@ fn a_pack_reads_back_every_entry_by_binary_search() -> anyhow::Result<()> {
         (2, 1)
     );
     assert_eq!(pack.header.patch, Some(2));
-    assert_eq!(pack.header.key_length, 65);
+    assert_eq!(pack.header.key_length, 46);
+    let first = pack.find(&place(1)).context("the first is in the index")?;
     assert_eq!(
-        pack.header.superseded,
-        BTreeMap::from([(placed(PLACE_ONE, PNU_A), "2025-01-01".to_owned())])
-    );
-    let a = pack
-        .find(&placed(PLACE_ONE, PNU_A))
-        .context("A is in the index")?;
-    assert_eq!(
-        pack.document(a)?.as_deref(),
+        pack.document(first)?.as_deref(),
         Some(br#"[{"building_id":"a","floors":[]}]"#.as_slice())
     );
-    let b = pack
-        .find(&placed(PLACE_ONE, PNU_B))
-        .context("B is in the index")?;
-    assert_eq!(b.state, EntryState::Tombstone);
-    assert_eq!(pack.document(b)?, None);
-    assert!(
-        pack.find(PNU_A).is_none(),
-        "a PNU alone is not a key of this pack"
-    );
-    assert!(pack.find(&placed(PLACE_TWO, PNU_A)).is_none());
+    let deleted = pack.find(&place(2)).context("the second is in the index")?;
+    assert_eq!(deleted.state, EntryState::Tombstone);
+    assert_eq!(pack.document(deleted)?, None);
+    assert!(pack.find(PNU_A).is_none(), "a PNU is no key of this pack");
+    assert!(pack.find(&place(4)).is_none());
     // The head alone (one range read) is enough to search.
     let head = read_prefix(&bytes)?.head_length();
     let (header, entries) = read_head(&bytes[..head])?;
@@ -121,9 +105,7 @@ fn a_pack_reads_back_every_entry_by_binary_search() -> anyhow::Result<()> {
 fn one_entry_is_one_standalone_gzip_member() -> anyhow::Result<()> {
     let bytes = sample_patch()?;
     let pack = Pack::read(&bytes)?;
-    let entry = pack
-        .find(&placed(PLACE_TWO, PNU_C))
-        .context("C is in the index")?;
+    let entry = pack.find(&place(3)).context("the third is in the index")?;
     let start = read_prefix(&bytes)?.head_length() + usize::try_from(entry.offset)?;
     let member = &bytes[start..start + usize::try_from(entry.length)?];
     assert_eq!(&member[..2], &[0x1f, 0x8b]);
@@ -139,54 +121,26 @@ fn the_format_bytes_are_pinned() -> anyhow::Result<()> {
 #[test]
 fn the_writer_refuses_what_the_format_cannot_hold() -> anyhow::Result<()> {
     let mut writer = PackWriter::new(identity(None))?;
-    writer.push_document(&placed(PLACE_ONE, PNU_B), b"{}")?;
+    writer.push_document(&place(2), b"{}")?;
+    for (key, why) in [
+        (place(1), "out of order"),
+        (place(2), "repeated"),
+        (PNU_C.to_owned(), "a key of another length"),
+    ] {
+        assert!(writer.push_document(&key, b"{}").is_err(), "{why}");
+    }
     assert!(
-        writer
-            .push_document(&placed(PLACE_ONE, PNU_A), b"{}")
-            .is_err(),
-        "out of order"
-    );
-    assert!(
-        writer
-            .push_document(&placed(PLACE_ONE, PNU_B), b"{}")
-            .is_err(),
-        "repeated"
-    );
-    assert!(
-        writer.push_document(PNU_C, b"{}").is_err(),
-        "a key of another length"
-    );
-    assert!(
-        writer
-            .push_document(&format!("{UNIT}{PLACE_TWO}{PNU_A}/"), b"{}")
-            .is_err(),
-        "a slash"
-    );
-    assert!(
-        writer
-            .push_document(
-                &format!("{UNIT}{PLACE_TWO}{PNU_A}{}", "a".repeat(64)),
-                b"{}"
-            )
-            .is_err(),
-        "longer than max_key_bytes"
-    );
-    assert!(
-        writer.push_tombstone(&placed(PLACE_TWO, PNU_C)).is_err(),
+        writer.push_tombstone(&place(3)).is_err(),
         "a tombstone in a base pack"
     );
-    assert!(
-        writer
-            .supersede(&placed(PLACE_ONE, PNU_A), "2025-01-01")
-            .is_err(),
-        "a key that is not the last document pushed"
-    );
-    assert!(
-        writer
-            .supersede(&placed(PLACE_ONE, PNU_B), "2025-1-1")
-            .is_err(),
-        "a day of another form"
-    );
+    // As a first key, so that nothing but the grammar refuses it.
+    for (key, why) in [
+        (format!("{}/", place(1)), "a slash"),
+        (format!("{}{}", place(1), "a".repeat(128)), "too long"),
+    ] {
+        let mut writer = PackWriter::new(identity(None))?;
+        assert!(writer.push_document(&key, b"{}").is_err(), "{why}");
+    }
     assert!(
         PackWriter::new(identity(None))?.finish().is_err(),
         "an empty pack"
@@ -289,8 +243,8 @@ fn the_reader_refuses_a_corrupt_pack() -> anyhow::Result<()> {
     let header_length = usize::try_from(u32::from_le_bytes([
         bytes[12], bytes[13], bytes[14], bytes[15],
     ]))?;
-    // The first entry's state: after its 65-byte key, offset and length.
-    state[PREFIX_BYTES + header_length + 65 + 8] = 9;
+    // The first entry's state: after its 46-byte key, offset and length.
+    state[PREFIX_BYTES + header_length + 46 + 8] = 9;
     assert!(read_head(&state).is_err(), "an unknown entry state");
     Ok(())
 }
@@ -306,8 +260,6 @@ fn a_pack_of_pnu_keys_states_its_key_length() -> anyhow::Result<()> {
     let bytes = writer.finish()?;
     let pack = Pack::read(&bytes)?;
     assert_eq!(pack.header.key_length, 19);
-    assert!(pack.header.superseded.is_empty());
-    assert!(!String::from_utf8_lossy(&bytes).contains("\"superseded\""));
     assert_eq!(
         pack.document(pack.find(PNU_C).context("C is in the index")?)?
             .as_deref(),
@@ -462,9 +414,7 @@ fn a_pages_table_that_does_not_describe_the_body_is_refused() -> anyhow::Result<
     Ok(())
 }
 
-/// The header's key length and superseded table must describe the index.
-///
-/// A pack that claims another key length, or supersedes a key it holds no document of, is refused.
+/// The header's key length must describe the index.
 #[test]
 fn the_reader_holds_the_header_to_its_index() -> anyhow::Result<()> {
     let bytes = sample_patch()?;
@@ -479,20 +429,8 @@ fn the_reader_holds_the_header_to_its_index() -> anyhow::Result<()> {
         Ok(out)
     };
     read_head(&rewrite(&header)?)?;
-    let mut length = header.clone();
+    let mut length = header;
     length.key_length = 19;
     assert!(read_head(&rewrite(&length)?).is_err(), "another key length");
-    let mut tombstone = header.clone();
-    tombstone
-        .superseded
-        .insert(placed(PLACE_ONE, PNU_B), "2025-01-01".to_owned());
-    assert!(
-        read_head(&rewrite(&tombstone)?).is_err(),
-        "a superseded tombstone"
-    );
-    let mut day = header.clone();
-    day.superseded
-        .insert(placed(PLACE_ONE, PNU_A), "yesterday".to_owned());
-    assert!(read_head(&rewrite(&day)?).is_err(), "no day");
     Ok(())
 }

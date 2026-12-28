@@ -14,7 +14,7 @@ use foundation_publisher_core::refusal::Refused;
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::r2_layout::by_pnu;
 
-/// The patch generation a run writes, and the PNUs it must write tombstones for.
+/// The patch generation a run writes, and the keys it must write tombstones for.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PatchTarget {
     pub patch: u64,
@@ -25,7 +25,7 @@ pub struct PatchTarget {
 ///
 /// # Errors
 /// Refuses a patch without a delete list (an empty file is the empty list), a delete list
-/// without a patch, a patch below 1, and a list that is not one PNU of the contract grammar per
+/// without a patch, a patch below 1, and a list that is not one key of the contract grammar per
 /// line.
 pub fn from_env(
     lane: ByPnuLane,
@@ -46,7 +46,7 @@ pub fn from_env(
             );
             Ok(Some(PatchTarget {
                 patch,
-                deleted: read_pnu_list(lane, Path::new(&deletes))?,
+                deleted: read_key_list(lane, Path::new(&deletes))?,
             }))
         }
         _ => anyhow::bail!(
@@ -57,55 +57,69 @@ pub fn from_env(
     }
 }
 
-/// One key per line (a PNU, or a PNU and the lane's key suffix), in the contract
-/// grammar, each once. An empty file is the empty list.
+/// `lane`'s document keys (`by_pnu_packs::place_key`), one per line, each once. An empty file is
+/// the empty list.
 ///
 /// # Errors
-/// Refuses an unreadable file, a PNU outside the grammar and a repeated PNU.
+/// Refuses an unreadable file, a key outside the lane's grammar and a repeated key.
+pub fn read_key_list(lane: ByPnuLane, path: &Path) -> anyhow::Result<BTreeSet<String>> {
+    read_list(path, |key| by_pnu::check_key(lane, key))
+}
+
+/// The keys of the `places` index, which are PNUs: as [`read_key_list`].
+///
+/// # Errors
+/// As [`read_key_list`].
 pub fn read_pnu_list(lane: ByPnuLane, path: &Path) -> anyhow::Result<BTreeSet<String>> {
+    read_list(path, |pnu| by_pnu::check_pnu(lane, pnu))
+}
+
+fn read_list(
+    path: &Path,
+    check: impl Fn(&str) -> anyhow::Result<()>,
+) -> anyhow::Result<BTreeSet<String>> {
     let raw = std::fs::read_to_string(path)
-        .with_context(|| format!("failed to read the PNU list {}", path.display()))?;
-    let mut pnus = BTreeSet::new();
+        .with_context(|| format!("failed to read the key list {}", path.display()))?;
+    let mut keys = BTreeSet::new();
     for line in raw.lines().map(str::trim).filter(|line| !line.is_empty()) {
-        by_pnu::check_key(lane, line)?;
+        check(line)?;
         ensure!(
-            pnus.insert(line.to_owned()),
+            keys.insert(line.to_owned()),
             "{} names {line} twice",
             path.display()
         );
     }
-    Ok(pnus)
+    Ok(keys)
 }
 
-/// Whether the scan keeps a row with key `pnu` (a PNU, or for a lane keyed narrower than a PNU its
-/// PNU and key suffix): inside the shard, and — when a change set or an allowlist
-/// scopes the run — named by it. A patch keeps its deleted PNUs too, so a delete the
+/// Whether the scan keeps a row with key `key`: inside the shard, and — when a change set or an
+/// allowlist scopes the run — named by it. A patch keeps its deleted keys too, so a delete the
 /// table still holds is refused instead of tombstoned.
 pub fn keeps(
-    pnu: &str,
-    pnu_prefix: Option<&str>,
+    key: &str,
+    prefix: Option<&str>,
     allowlist: Option<&BTreeSet<String>>,
     patch: Option<&PatchTarget>,
 ) -> bool {
-    pnu_prefix.is_none_or(|prefix| pnu.starts_with(prefix))
-        && (allowlist.is_none_or(|list| list.contains(pnu))
-            || patch.is_some_and(|target| target.deleted.contains(pnu)))
+    prefix.is_none_or(|prefix| key.starts_with(prefix))
+        && (allowlist.is_none_or(|list| list.contains(key))
+            || patch.is_some_and(|target| target.deleted.contains(key)))
 }
 
-/// Refuses a delete-listed PNU the snapshot still holds.
+/// Refuses a delete-listed key the snapshot still holds.
 ///
 /// # Errors
-/// Names the first such PNU.
+/// Names the first such key.
 pub fn refuse_live_deletes<'a>(
     patch: Option<&PatchTarget>,
-    kept_pnus: impl Iterator<Item = &'a str>,
+    kept: impl Iterator<Item = &'a str>,
 ) -> anyhow::Result<()> {
     if let Some(target) = patch {
-        for pnu in kept_pnus {
+        for key in kept {
             ensure!(
-                !target.deleted.contains(pnu),
+                !target.deleted.contains(key),
                 Refused(format!(
-                    "{pnu} is on the delete list but the Gold snapshot still holds it; the change \
+                    "{key} is on the delete list but the Gold snapshot still holds it; the change \
                      set is not of this snapshot"
                 ))
             );

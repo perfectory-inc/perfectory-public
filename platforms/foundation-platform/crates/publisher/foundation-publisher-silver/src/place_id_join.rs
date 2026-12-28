@@ -135,8 +135,8 @@ fn listed(
         .with_context(|| format!("no lakehouse contract for {table}"))
 }
 
-/// The current rows of `table` (the registry or the bridge) at `source` among the keys `within`.
-fn current_lines_sql(
+/// The current rows of `table` (the registry, the bridge or the numbers) at `source` among the keys `within`.
+pub(crate) fn current_lines_sql(
     connection: &Connection,
     source: &Source<'_>,
     table: lakehouse_domain::TableName,

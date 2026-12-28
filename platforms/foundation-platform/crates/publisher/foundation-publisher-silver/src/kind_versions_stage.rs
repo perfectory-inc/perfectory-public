@@ -19,6 +19,7 @@ use lakehouse_domain::LakehouseRowVersions;
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::input_source::Source;
 use crate::legal_dong_code_change_stage::{PAIR_ROWS_SQL, RENUMBERED_INTO_SQL};
+use crate::place_door;
 use crate::place_id_join::{leave_current_places, place_ids_sql, BRIDGE_SOURCE};
 
 pub use crate::kind_versions_parts::{build_in_parts, BUILD_PART, PART_DIGITS};
@@ -246,6 +247,12 @@ pub trait KindVersionsStage: Sync {
     }
     /// The tables of the kind's rows (each loaded per 시도 by [`load_region`]).
     fn row_sets(&self) -> Vec<RowSet>;
+    /// Whether the kind's rows are kept per place, the table's key beginning with `place_id`: its rows go through the
+    /// door of the place ([`crate::place_door`]) instead of being re-keyed to a served PNU, so it has no renumbering, no
+    /// place ids to look up, and its tables carry `place_id` where another kind's carry `pnu`.
+    fn by_place(&self) -> bool {
+        false
+    }
     /// Whether each row carries its parcel's place id (the kind line's `place_identity`):
     /// [`spool`] then also writes the place ids of the PNUs the row sets hold, and
     /// [`load_region`] loads them as `place_ids<suffix>(pnu, place_id)`.
@@ -377,6 +384,17 @@ pub trait KindVersionsStage: Sync {
     ) -> anyhow::Result<()>;
 }
 
+/// The column whose leading digits say which 시도 and part a row of `stage`'s kind lies in, and the one that tells its
+/// parcels apart.
+#[must_use]
+pub fn laid_by(stage: &dyn KindVersionsStage) -> (&'static str, &'static str) {
+    if stage.by_place() {
+        ("place_unit", "place_id")
+    } else {
+        ("pnu", "pnu")
+    }
+}
+
 /// Whether `text` is safe to write into SQL as a literal or a name part.
 pub(crate) fn is_plain(text: &str) -> bool {
     !text.is_empty()
@@ -424,14 +442,9 @@ pub(crate) fn sql_dir(dir: &Path) -> anyhow::Result<String> {
     Ok(text)
 }
 
-/// `COPY` of `query` (which has a `pnu` column) to `<dir>/<name>`, one directory per 시도 of `pnu`.
-pub(crate) const SPOOL_SQL: &str =
-    "COPY (SELECT *, substr(pnu, 1, 2) AS sido FROM (@query@)) TO '@dir@/@name@' \
-    (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (sido), OVERWRITE_OR_IGNORE)";
-
 /// Writes `query` (which has a `pnu` column) as the spool `name` under `dir_text`.
 ///
-/// One directory per 시도 of its PNU (`SPOOL_SQL`, the one split of every spool): what a stage's
+/// One directory per 시도 of its PNU: what a stage's
 /// [`KindVersionsStage::spool_more`] reads by its own rule. A row without a PNU is written under no
 /// 시도 (`DuckDB` 2.0 names its directory `sido=__HIVE_DEFAULT_PARTITION__`): no region load reads
 /// it, and a stage that counts or refuses such rows reads them back by `pnu IS NULL`.
@@ -444,13 +457,24 @@ pub fn spool_by_sido(
     dir_text: &str,
     name: &str,
 ) -> anyhow::Result<()> {
+    spool_by(connection, query, "pnu", dir_text, name)
+}
+
+/// [`spool_by_sido`] of a query whose `column` begins with the 시도: the one split of every spool.
+pub(crate) fn spool_by(
+    connection: &Connection,
+    query: &str,
+    column: &str,
+    dir_text: &str,
+    name: &str,
+) -> anyhow::Result<()> {
     ensure!(is_plain(name), "{name:?} is not a plain spool name");
     connection
-        .execute_batch(&fill(
-            SPOOL_SQL,
-            &[("query", query), ("dir", dir_text), ("name", name)],
+        .execute_batch(&format!(
+            "COPY (SELECT *, substr({column}, 1, 2) AS sido FROM ({query})) TO '{dir_text}/{name}' \
+             (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (sido), OVERWRITE_OR_IGNORE);"
         ))
-        .with_context(|| format!("spooling {name} by the 시도 of its PNU"))
+        .with_context(|| format!("spooling {name} by the 시도 of its {column}"))
 }
 
 /// The 시도 of the parcels spooled as `served<suffix>` under `dir_text`.
@@ -540,9 +564,15 @@ fn spool_in_any_order(
     let mut read_millis = BTreeMap::new();
 
     // The served parcels, once.
-    let at = Instant::now();
-    spool_current_places(connection, source, suffix, &dir_text)?;
-    read_millis.insert(PLACES_SOURCE.to_string(), elapsed(at));
+    if stage.by_place() {
+        read_millis.extend(place_door::spool_places(
+            connection, source, suffix, &dir_text,
+        )?);
+    } else {
+        let at = Instant::now();
+        spool_current_places(connection, source, suffix, &dir_text)?;
+        read_millis.insert(PLACES_SOURCE.to_string(), elapsed(at));
+    }
     let served_glob = format!("'{dir_text}/served{suffix}/*/*.parquet'");
     let served: i64 = connection.query_row(
         &format!("SELECT count(*) FROM read_parquet({served_glob})"),
@@ -553,34 +583,15 @@ fn spool_in_any_order(
         served > 0,
         "{PLACES_SOURCE} holds no parcel that stands today"
     );
-    let sidos = served_sidos(connection, suffix, &dir_text)?;
-
-    // The code change table's pairs in force, and the codes of them a parcel stands under.
-    let at = Instant::now();
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE code_changes AS \
-         SELECT kind, old_code, new_code, level, effective_date, source \
-         FROM {changes} WHERE kind IN ('pair', 'supersession');",
-        changes = source.of(CODE_CHANGE_SOURCE.as_str())?
-    ))?;
-    read_millis.insert(CODE_CHANGE_SOURCE.to_string(), elapsed(at));
-    connection.execute_batch(PAIR_ROWS_SQL)?;
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE served_codes AS \
-         SELECT DISTINCT substr(pnu, 1, 10) AS code FROM read_parquet({served_glob}) \
-         WHERE substr(pnu, 1, 10) IN ( \
-           SELECT old_code FROM pair_rows WHERE level IN ('eupmyeondong', 'ri') \
-           UNION SELECT new_code FROM pair_rows WHERE level IN ('eupmyeondong', 'ri'));"
-    ))?;
-    connection.execute_batch(RENUMBERED_INTO_SQL)?;
-    if !suffix.is_empty() {
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE renumbering{suffix} AS SELECT src, dst FROM renumbering;"
-        ))?;
+    let sidos = spool_sidos(dir, &format!("served{suffix}"))?;
+    if !stage.by_place() {
+        let at = Instant::now();
+        leave_renumbering(connection, source, suffix, &served_glob)?;
+        read_millis.insert(CODE_CHANGE_SOURCE.to_string(), elapsed(at));
     }
 
-    // What the row sets read beside their Silver, then each row set, once, re-keyed to the served
-    // code.
+    // What the row sets read beside their Silver, then each row set, once: re-keyed to the served
+    // code, or as its source wrote it for the door.
     let sets = stage.row_sets();
     read_millis.extend(spool_row_sets(
         stage,
@@ -605,20 +616,15 @@ fn spool_in_any_order(
         })
         .collect::<Vec<_>>()
         .join(" UNION ");
-    if stage.carries_place_id() && !held.is_empty() {
+    if stage.carries_place_id() && !stage.by_place() && !held.is_empty() {
         crate::place_id_join::ensure_bridge_held(connection, source)?;
         let at = Instant::now();
-        connection.execute_batch(&fill(
-            SPOOL_SQL,
-            &[
-                (
-                    "query",
-                    &place_ids_sql(connection, source, &format!("code IN ({held})"))?,
-                ),
-                ("dir", &dir_text),
-                ("name", &format!("{PLACE_IDS}{suffix}")),
-            ],
-        ))?;
+        spool_by_sido(
+            connection,
+            &place_ids_sql(connection, source, &format!("code IN ({held})"))?,
+            &dir_text,
+            &format!("{PLACE_IDS}{suffix}"),
+        )?;
         read_millis.insert(BRIDGE_SOURCE.to_string(), elapsed(at));
     }
     Ok(Spooled {
@@ -626,6 +632,37 @@ fn spool_in_any_order(
         sidos,
         read_millis,
     })
+}
+
+/// Leaves `renumbering<suffix>(src, dst)`: the code change table's pairs in force, of the codes a served parcel stands
+/// under.
+fn leave_renumbering(
+    connection: &Connection,
+    source: &Source<'_>,
+    suffix: &str,
+    served_glob: &str,
+) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE code_changes AS \
+         SELECT kind, old_code, new_code, level, effective_date, source \
+         FROM {changes} WHERE kind IN ('pair', 'supersession');",
+        changes = source.of(CODE_CHANGE_SOURCE.as_str())?
+    ))?;
+    connection.execute_batch(PAIR_ROWS_SQL)?;
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE served_codes AS \
+         SELECT DISTINCT substr(pnu, 1, 10) AS code FROM read_parquet({served_glob}) \
+         WHERE substr(pnu, 1, 10) IN ( \
+           SELECT old_code FROM pair_rows WHERE level IN ('eupmyeondong', 'ri') \
+           UNION SELECT new_code FROM pair_rows WHERE level IN ('eupmyeondong', 'ri'));"
+    ))?;
+    connection.execute_batch(RENUMBERED_INTO_SQL)?;
+    if !suffix.is_empty() {
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE renumbering{suffix} AS SELECT src, dst FROM renumbering;"
+        ))?;
+    }
+    Ok(())
 }
 
 /// Spools `sets`, after what they read beside their Silver when it `prepares` that; returns each input's read time.
@@ -654,7 +691,7 @@ fn spool_row_sets(
     }
     for set in sets {
         let at = Instant::now();
-        spool_row_set(connection, source, set, suffix, &dir_text)?;
+        spool_row_set(connection, source, set, stage.by_place(), suffix, &dir_text)?;
         // Two sets may read one table.
         *read_millis.entry(set.source.to_owned()).or_default() += elapsed(at);
     }
@@ -730,9 +767,11 @@ pub fn spool_base(
         });
     }
     // The parcels and the code change table stand where the new side read them.
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE renumbering{BASE_SUFFIX} AS SELECT src, dst FROM renumbering;"
-    ))?;
+    if !stage.by_place() {
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE renumbering{BASE_SUFFIX} AS SELECT src, dst FROM renumbering;"
+        ))?;
+    }
     let mut base = BaseSpool::default();
     crate::duckdb_parquet_stage::in_any_order(connection, || {
         let of_moved = |set: &&RowSet| set.inputs().iter().any(|input| moved.contains(*input));
@@ -747,12 +786,17 @@ pub fn spool_base(
 }
 
 /// Every spool a read of `stage` may write: the served parcels, the row sets, the stage's own
-/// spools and the place ids.
+/// spools and the place ids, or the numbers of a kind kept per place.
 fn every_spool(stage: &dyn KindVersionsStage) -> Vec<String> {
     let mut names = vec!["served".to_owned()];
     names.extend(stage.row_sets().iter().map(|set| set.name.to_owned()));
     names.extend(stage.pnu_spools().iter().map(|name| (*name).to_owned()));
-    names.push(PLACE_IDS.to_owned());
+    let places = if stage.by_place() {
+        place_door::NUMBERS
+    } else {
+        PLACE_IDS
+    };
+    names.push(places.to_owned());
     names.sort();
     names.dedup();
     names
@@ -803,33 +847,14 @@ pub fn targets_from_spools(
     dir: &Path,
     compared: &[String],
 ) -> anyhow::Result<u64> {
+    if stage.by_place() {
+        return place_door::targets_from_spools(stage, connection, dir, compared);
+    }
     let dir_text = sql_dir(dir)?;
     connection.execute_batch("CREATE OR REPLACE TABLE changed_row_pnus (pnu VARCHAR);")?;
     for name in compared {
         ensure!(is_plain(name), "{name:?} is not a plain spool name");
-        let base_name = format!("{name}{BASE_SUFFIX}");
-        let (new, base) = (spool_sidos(dir, name)?, spool_sidos(dir, &base_name)?);
-        let read = |side: &str, sido: &str| {
-            format!(
-                "read_parquet('{dir_text}/{side}/sido={sido}/*.parquet', hive_partitioning = false)"
-            )
-        };
-        for sido in new.union(&base) {
-            let pnus = match (new.contains(sido), base.contains(sido)) {
-                (true, true) => crate::row_fold::changed_keys_sql(
-                    &["pnu"],
-                    &read(name, sido),
-                    &read(&base_name, sido),
-                ),
-                (true, false) => format!("SELECT pnu FROM {}", read(name, sido)),
-                _ => format!("SELECT pnu FROM {}", read(&base_name, sido)),
-            };
-            connection
-                .execute_batch(&format!(
-                    "INSERT INTO changed_row_pnus SELECT DISTINCT pnu FROM ({pnus});"
-                ))
-                .with_context(|| format!("comparing the two reads of {name} in 시도 {sido}"))?;
-        }
+        insert_changed_keys(connection, dir, name, "pnu", "changed_row_pnus")?;
     }
     if let Some(more) = stage.changed_keys_sql() {
         connection
@@ -865,6 +890,41 @@ pub fn targets_from_spools(
     ))?;
     let count: i64 = connection.query_row("SELECT count(*) FROM targets", [], |row| row.get(0))?;
     Ok(u64::try_from(count)?)
+}
+
+/// Adds to `into` each `key` whose rows the two sides of the spool `name` hold differently, 시도 by 시도.
+pub(crate) fn insert_changed_keys(
+    connection: &Connection,
+    dir: &Path,
+    name: &str,
+    key: &str,
+    into: &str,
+) -> anyhow::Result<()> {
+    let dir_text = sql_dir(dir)?;
+    let base_name = format!("{name}{BASE_SUFFIX}");
+    let (new, base) = (spool_sidos(dir, name)?, spool_sidos(dir, &base_name)?);
+    let read = |side: &str, sido: &str| {
+        format!(
+            "read_parquet('{dir_text}/{side}/sido={sido}/*.parquet', hive_partitioning = false)"
+        )
+    };
+    for sido in new.union(&base) {
+        let changed = match (new.contains(sido), base.contains(sido)) {
+            (true, true) => crate::row_fold::changed_keys_sql(
+                &[key],
+                &read(name, sido),
+                &read(&base_name, sido),
+            ),
+            (true, false) => format!("SELECT {key} FROM {}", read(name, sido)),
+            _ => format!("SELECT {key} FROM {}", read(&base_name, sido)),
+        };
+        connection
+            .execute_batch(&format!(
+                "INSERT INTO {into} SELECT DISTINCT {key} FROM ({changed});"
+            ))
+            .with_context(|| format!("comparing the two reads of {name} in 시도 {sido}"))?;
+    }
+    Ok(())
 }
 
 fn contract(table: &str) -> anyhow::Result<&'static lakehouse_domain::LakehouseTableContract> {
@@ -1026,6 +1086,7 @@ fn spool_row_set(
     connection: &Connection,
     source: &Source<'_>,
     set: &RowSet,
+    by_place: bool,
     suffix: &str,
     dir_text: &str,
 ) -> anyhow::Result<()> {
@@ -1084,22 +1145,23 @@ fn spool_row_set(
         .join(", ");
     let name = format!("{}{suffix}", set.name);
     let column = format!("m.{}", set.pnu);
-    connection.execute_batch(&fill(
-        SPOOL_SQL,
-        &[
-            (
-                "query",
-                &format!(
-                    "SELECT {pnu} AS pnu, {kept} FROM ({rows}) m {join} {joins} \
-                     WHERE {column} IS NOT NULL",
-                    pnu = served_pnu(&column, "r"),
-                    join = renumbering_join(&column, "r", suffix),
-                ),
-            ),
-            ("dir", dir_text),
-            ("name", &name),
-        ],
-    ))?;
+    // A kind kept per place spools the number its source wrote: the door is where it becomes the place.
+    let (pnu, join) = if by_place {
+        (column.clone(), String::new())
+    } else {
+        (
+            served_pnu(&column, "r"),
+            renumbering_join(&column, "r", suffix),
+        )
+    };
+    spool_by_sido(
+        connection,
+        &format!(
+            "SELECT {pnu} AS pnu, {kept} FROM ({rows}) m {join} {joins} WHERE {column} IS NOT NULL"
+        ),
+        dir_text,
+        &name,
+    )?;
     if let Some(rule) = rule.as_ref().filter(|rule| !rule.carried.is_empty()) {
         let glob = format!("'{dir_text}/{name}/*/*.parquet'");
         // A row set no row was written to leaves no file, and holds no tie.
@@ -1143,6 +1205,9 @@ pub fn load_region(
         sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
         "the 시도 {sido:?} is not two digits"
     );
+    if stage.by_place() {
+        return place_door::load_region(stage, connection, dir, suffix, sido);
+    }
     let dir_text = sql_dir(dir)?;
     let part = |name: &str| -> Option<String> {
         let path = dir.join(name).join(format!("sido={sido}"));

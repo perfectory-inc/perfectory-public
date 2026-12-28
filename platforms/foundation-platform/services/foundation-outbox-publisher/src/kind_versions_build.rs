@@ -31,8 +31,8 @@ use foundation_publisher_silver::{
     input_source::{InputPins, Source},
     kind_versions_spool_store::{self, Exported, Manifest, SpoolStore},
     kind_versions_stage::{
-        build_in_parts, ensure_no_commit_tables, load_ranged, load_region, spool, spool_base,
-        targets_from_spools, KindVersionsStage, ResultCheck, Spooled, PLACES_SOURCE,
+        build_in_parts, ensure_no_commit_tables, laid_by, load_ranged, load_region, spool,
+        spool_base, targets_from_spools, KindVersionsStage, ResultCheck, Spooled, PLACES_SOURCE,
     },
     onbid_kind_stage::PUBLIC_AUCTION,
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
@@ -449,7 +449,9 @@ async fn run_by_sido(
         }
     };
     let connection = duck.connection();
-    versions::keep_renumbered_codes(connection)?;
+    if !stage.by_place() {
+        versions::keep_renumbered_codes(connection)?;
+    }
     let mut sidos = read.sidos.clone();
     // What finding the changed keys took: once, nationally.
     let mut targets_millis = 0_u64;
@@ -481,7 +483,12 @@ async fn run_by_sido(
     // A 시도 the head holds and no parcel stands in any more (a merged 시도) is diffed too: its
     // keys get removal markers.
     if let Some(head) = head {
-        sidos.extend(head_sidos(connection, table.as_str(), head)?);
+        sidos.extend(head_sidos(
+            connection,
+            table.as_str(),
+            laid_by(stage).0,
+            head,
+        )?);
     }
     if per_sido_commits {
         states.owed.clone_from(&sidos);
@@ -562,7 +569,10 @@ async fn run_by_sido(
                 None
             } else {
                 let count: i64 = connection.query_row(
-                    &format!("SELECT count(*) FROM targets WHERE {}", sido_range(sido)?),
+                    &format!(
+                        "SELECT count(*) FROM targets WHERE {}",
+                        sido_range(laid_by(stage).0, sido)?
+                    ),
                     [],
                     |row| row.get(0),
                 )?;
@@ -574,13 +584,7 @@ async fn run_by_sido(
                 // What the stage reads by its ranges: the 시도's, or the 시군구 that hold a changed
                 // key.
                 if !ranged.is_empty() {
-                    let range = match named {
-                        None => sido_range(sido)?,
-                        Some(_) => format!(
-                            "({}) AND pnu IN (SELECT pnu FROM targets)",
-                            part_ranges(&target_parts(connection, sido)?)?
-                        ),
-                    };
+                    let range = built_range(connection, laid_by(stage), sido, named.is_some())?;
                     rows += load_ranged(stage, connection, &source, &edition, &range)?;
                 }
                 phases.add("load", at);
@@ -617,10 +621,11 @@ async fn run_by_sido(
             phases.add("build", at);
             let at = Instant::now();
             ensure_no_commit_tables(connection)?;
+            let (unit, key) = laid_by(stage);
             let invalid: i64 = connection.query_row(
                 &format!(
-                    "SELECT count(*) FROM built WHERE NOT is_pnu(pnu) \
-                     OR substr(pnu, 1, 2) <> '{sido}' OR {} IS NULL",
+                    "SELECT count(*) FROM built WHERE NOT is_pnu(pnu) OR {key} IS NULL \
+                     OR substr({unit}, 1, 2) IS DISTINCT FROM '{sido}' OR {} IS NULL",
                     stage.section_column()
                 ),
                 [],
@@ -628,19 +633,10 @@ async fn run_by_sido(
             )?;
             ensure!(
                 invalid == 0,
-                "{invalid} built rows of 시도 {sido} have a malformed PNU, another 시도's or no section: \
-                 nothing was appended"
+                "{invalid} built rows of 시도 {sido} have a malformed PNU, no {key}, another 시도's {unit} or no \
+                 section: nothing was appended"
             );
-            let range = match named {
-                None => sido_range(sido)?,
-                // The head is read by the literal ranges of the 시군구 that hold a changed key, so
-                // the scan skips every other row group; `pnu IN (subquery)` alone is a semi-join
-                // the scan does not see, and read the whole 시도 from the lakehouse.
-                Some(_) => format!(
-                    "({}) AND pnu IN (SELECT pnu FROM targets)",
-                    part_ranges(&target_parts(connection, sido)?)?
-                ),
-            };
+            let range = built_range(connection, (unit, key), sido, named.is_some())?;
             let sido_diff = versions::diff(connection, &commit, &range)?;
             let sido_renumbered = versions::renumbered(
                 connection,
@@ -1087,18 +1083,32 @@ fn serves_itself(table: &str) -> bool {
     })
 }
 
-/// The 시군구 (the first five digits) of `sido`'s changed keys in `targets`.
-fn target_parts(
+/// The rows of `sido` a build reads and replaces, of a kind laid by `unit` and told apart by `key`
+/// ([`laid_by`]): the whole 시도's, or when `changed` those of its changed keys in `targets`.
+///
+/// Changed keys are read by the literal ranges of the 시군구 (the first five digits) that hold one, so a scan
+/// skips every other row group; `IN (subquery)` alone is a semi-join the scan does not see, and read the
+/// whole 시도 from the lakehouse.
+fn built_range(
     connection: &foundation_publisher_silver::duckdb::Connection,
+    (unit, key): (&str, &str),
     sido: &str,
-) -> anyhow::Result<Vec<String>> {
-    Ok(connection
+    changed: bool,
+) -> anyhow::Result<String> {
+    let whole = sido_range(unit, sido)?;
+    if !changed {
+        return Ok(whole);
+    }
+    let parts = connection
         .prepare(&format!(
-            "SELECT DISTINCT substr(pnu, 1, 5) FROM targets WHERE {} ORDER BY 1",
-            sido_range(sido)?
+            "SELECT DISTINCT substr({unit}, 1, 5) FROM targets WHERE {whole} ORDER BY 1"
         ))?
         .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(format!(
+        "({}) AND {key} IN (SELECT {key} FROM targets)",
+        part_ranges(unit, &parts)?
+    ))
 }
 
 /// The properties every commit of a kind's table records: its number, the table's current rows and
@@ -1140,15 +1150,16 @@ fn commit_properties(
     ]))
 }
 
-/// The 시도 the head's rows lie in (a removal marker's too: a superset of its current rows').
-pub(crate) fn head_sidos(
+/// The 시도 the head's rows lie in by `unit` (a removal marker's too: a superset of its current rows').
+fn head_sidos(
     connection: &foundation_publisher_silver::duckdb::Connection,
     table: &str,
+    unit: &str,
     head: i64,
 ) -> anyhow::Result<BTreeSet<String>> {
     connection
         .prepare(&format!(
-            "SELECT DISTINCT substr(pnu, 1, 2) FROM {pinned}",
+            "SELECT DISTINCT substr({unit}, 1, 2) FROM {pinned}",
             pinned = foundation_publisher_silver::duckdb_parquet_stage::table_at(
                 table,
                 lakehouse_infrastructure::SnapshotPin::head(head)

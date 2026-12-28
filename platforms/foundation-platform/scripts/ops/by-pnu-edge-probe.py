@@ -47,7 +47,7 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM / "config/r2-connections.contract.json"
 DEPLOYS = PLATFORM / "config/worker-deploys.contract.json"
 ONBID = PLATFORM / "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
-# The PNU's digits; a longer key carries the lane's key suffix (request_path_of).
+# The PNU's digits; a longer sample entry carries the lane's key suffix (request_path_of).
 PNU_DIGITS = 19
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # A PNU of the reserved region (99999): never a real parcel, so no lane holds it.
@@ -90,10 +90,11 @@ def served_lanes(contract: dict[str, Any], lane: str) -> list[tuple[str, str, st
     return lanes
 
 
-def request_path_of(key: str) -> str:
-    """The publisher's request_path_of: `<pnu>/<suffix>` for a key longer than a PNU."""
+def request_path_of(entry: str) -> str:
+    """What a gate sample's entry is asked by: itself (`<pnu>`, `<pnu>/<suffix>`). The samples of pack format 1 name
+    `<pnu><suffix>`; no lane serves one after its first bake of format 2."""
 
-    return f"{key[:PNU_DIGITS]}/{key[PNU_DIGITS:]}" if len(key) > PNU_DIGITS else key
+    return entry if "/" in entry or len(entry) <= PNU_DIGITS else f"{entry[:PNU_DIGITS]}/{entry[PNU_DIGITS:]}"
 
 
 def sample_variable(lane: str) -> str:

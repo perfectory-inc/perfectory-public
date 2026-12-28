@@ -302,12 +302,14 @@ def built_before(module):
     return mock.patch.object(module.code_change, "awaited", module.code_change.changed)
 
 
-def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, settled=None, step_retry=ONE_ATTEMPT, tags=None):
+def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, settled=None, step_retry=ONE_ATTEMPT, tags=None,
+                             partition=None, patched=None):
     """A run of load `job_id` as its job runs it, the load step and then the contract step. `verdict(table)`: (passed,
     severity, findings) of each rule of a table, as contract_checks reports every rule of each table it judges.
     `settled(passed)`: what the publisher answers when the contract step settles the run's candidates
-    (collect_lane.settle_candidates; by default it does as asked). The result, every verdict reported, and the calls in
-    their order, the approval of a first build before the judging and the publish it goes with."""
+    (collect_lane.settle_candidates; by default it does as asked). `patched`: other names of collect_lane the run finds.
+    The result, every verdict reported, and the calls in their order, the approval of a first build before the judging and
+    the publish it goes with."""
     module, collect_lane = load(step_retry=step_retry)
     from foundation_dagster import contract_rules
 
@@ -332,13 +334,13 @@ def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, set
     definitions = [definition for definition in module.defs.assets
                    if getattr(definition, "node_def", None) and definition.node_def.name == job_id]
     checks = [definition for definition in module.defs.asset_checks if definition.node_def.name == f"{job_id}_contract"]
-    with mock.patch.object(collect_lane, "collect", collect), \
+    with mock.patch.multiple(collect_lane, collect=collect, **(patched or {})), \
             mock.patch.object(collect_lane, "contract_checks",
                               lambda job_id, tables, *rest, candidates=None, settings, **named: judged(tables, candidates, settings)), \
             mock.patch.object(collect_lane, "settle_candidates", settles), built_before(module), fake_boto3():
         job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
         result = job.execute_in_process(instance=instance or dagster.DagsterInstance.ephemeral(), raise_on_error=False,
-                                        tags=tags)
+                                        tags=tags, partition_key=partition)
     return result, reported, calls
 
 
@@ -1081,6 +1083,18 @@ class TheContractHoldsTheLoad(unittest.TestCase):
                        for name, each in (("loaded", loaded.tags), ("published", published.tags))}
             self.assertTrue(without["loaded"]["dagster/code_version"])
             self.assertEqual(without["published"], without["loaded"])
+
+    def test_a_table_rebuilt_a_sido_a_run_settles_every_sido_when_the_last_one_publishes_it(self):
+        module, _ = load()
+        job, table, instance = "gold_parcel_factories_versions_build", "gold.parcel_factory", dagster.DagsterInstance.ephemeral()
+        waits = {"table": table, "branch": "rebuild-x", "published": None, "waits_for": ["11"]}
+        for sido, answer, readable in (("36", waits, []), ("11", {"published": {"table": table}}, ["11", "36"])):
+            run, *_ = ran_through_its_contract(
+                job, lambda *a, **k: ran("changed", committed=[table]), instance=instance, partition=sido,
+                patched={"rebuild_branches": lambda *_: {table: "rebuild-x"}, "publish_rebuilds": lambda *_, line=answer: [line]})
+            self.assertTrue(run.success)
+            self.assertEqual([each for each in ("11", "36") if module.alerts.settled(instance, module.table_key(table), each)],
+                             readable)
 
     def test_a_refused_load_is_discarded_whole_and_nothing_reads_or_compares_with_it(self):
         module, _ = load()

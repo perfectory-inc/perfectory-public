@@ -170,7 +170,9 @@ fn every_lane_is_baked_at_a_candidate_rate_that_yields_the_sample() -> anyhow::R
         None,
         Some(sample::candidate_rate(3_000)?),
     )?;
-    assert_eq!(all.candidates.len(), documents.len());
+    // Each named as the gateway is asked for it, for the edge probe.
+    let paths = documents.iter().map(|document| &document.path);
+    assert!(all.candidates.iter().eq(paths));
     let contract = bake::check_round_trip(LANE, &[], &[], &documents, &[], None, None)?;
     assert!(
         contract.candidates.len() < documents.len() / 10,

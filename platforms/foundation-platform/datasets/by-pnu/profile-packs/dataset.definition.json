@@ -62,26 +62,6 @@
       "description": "공개 직전 검사가 사라진 번호의 까닭(합병·분할·말소)을 그 번호의 마지막 이동 연혁 문장에서 읽는다."
     },
     {
-      "from": "gold-parcel-panel",
-      "to": "parcel-by-pnu-section-packs",
-      "relation": "validates",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/takeover.rs"
-      ],
-      "description": "필지 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.parcel_panel 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다. 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
-    },
-    {
-      "from": "gold-building-panel",
-      "to": "building-by-pnu-section-packs",
-      "relation": "validates",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/takeover.rs"
-      ],
-      "description": "건물 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.building_panel 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다. 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
-    },
-    {
       "from": "gold-place-id-registry",
       "to": "parcel-by-pnu-section-packs",
       "relation": "validates",
@@ -111,7 +91,6 @@
       "description": "Reflect each new Gold snapshot of gold.parcel_profile, the parcel panel's table of appended row versions built on AWS, in R2 by-PNU serving as the parcel lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Its first run is the takeover from the host's gold.parcel_panel packs, an attended full bake: one 시도's shard first (the run tag perfectory-platform/bake-prefixes), then every shard into the same generation, published whole. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
       "pipeline_graph_edges": [
         "gold-parcel-profile-to-parcel-by-pnu-section-packs",
-        "gold-parcel-panel-to-parcel-by-pnu-section-packs",
         "gold-place-id-registry-to-parcel-by-pnu-section-packs",
         "gold-place-number-to-parcel-by-pnu-section-packs",
         "gold-place-id-bridge-to-parcel-by-pnu-section-packs",
@@ -130,7 +109,6 @@
       "description": "Reflect each new Gold snapshot of gold.building_profile, the building panel's table of appended row versions built on AWS, in R2 by-PNU serving as the building lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. A unit link that cites an operator's approval is refused: the AWS run reaches no ledger database, so every link must carry its source evidence (building_link_evidence). Its first run is the takeover from the host's gold.building_panel packs, an attended full bake, one 시도's shard first. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
       "pipeline_graph_edges": [
         "gold-building-profile-to-building-by-pnu-section-packs",
-        "gold-building-panel-to-building-by-pnu-section-packs",
         "gold-place-id-registry-to-building-by-pnu-section-packs"
       ],
       "expected_outcome": {

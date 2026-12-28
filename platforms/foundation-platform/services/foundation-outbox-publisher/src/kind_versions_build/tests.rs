@@ -5,16 +5,19 @@ mod opening;
 #[test]
 fn the_head_is_read_by_the_literal_ranges_of_the_changed_sigungu() -> anyhow::Result<()> {
     assert_eq!(
-        part_ranges(&["41110".to_owned(), "41199".to_owned(), "99999".to_owned()])?,
+        part_ranges("pnu", &["41110".to_owned(), "41199".to_owned(), "99999".to_owned()])?,
         "(pnu >= '41110' AND pnu < '41111') OR (pnu >= '41199' AND pnu < '41200') OR (pnu >= '99999')"
     );
     assert_eq!(
-        part_ranges(&["09999".to_owned()])?,
+        part_ranges("pnu", &["09999".to_owned()])?,
         "(pnu >= '09999' AND pnu < '10000')"
     );
-    assert!(part_ranges(&[]).is_err());
+    assert!(part_ranges("pnu", &[]).is_err());
     for bad in ["4111", "411100", "4111a", ""] {
-        assert!(part_ranges(&[bad.to_owned()]).is_err(), "{bad:?} was taken");
+        assert!(
+            part_ranges("pnu", &[bad.to_owned()]).is_err(),
+            "{bad:?} was taken"
+        );
     }
     Ok(())
 }
@@ -113,11 +116,11 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
 
 #[test]
 fn a_sido_s_range_bounds_its_keys_and_the_last_one_is_open() -> anyhow::Result<()> {
-    assert_eq!(sido_range("41")?, "(pnu >= '41' AND pnu < '42')");
-    assert_eq!(sido_range("09")?, "(pnu >= '09' AND pnu < '10')");
-    assert_eq!(sido_range("99")?, "(pnu >= '99' AND pnu < '9:')");
+    assert_eq!(sido_range("pnu", "41")?, "(pnu >= '41' AND pnu < '42')");
+    assert_eq!(sido_range("pnu", "09")?, "(pnu >= '09' AND pnu < '10')");
+    assert_eq!(sido_range("pnu", "99")?, "(pnu >= '99' AND pnu < '9:')");
     for bad in ["4", "411", "4'", "+1"] {
-        assert!(sido_range(bad).is_err(), "{bad} was taken");
+        assert!(sido_range("pnu", bad).is_err(), "{bad} was taken");
     }
     Ok(())
 }

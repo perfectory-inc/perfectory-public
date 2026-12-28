@@ -1,7 +1,7 @@
 //! `export-<lane>-by-pnu-section-packs`: Gold into section packs.
 //!
-//! One run reads one Gold snapshot (sharded by PNU prefix, as the object export is) and writes,
-//! per legal dong of the shard and per section asked for, one pack, create-only:
+//! One run reads one Gold snapshot, sharded by the prefix of the dong a place was born under, and
+//! writes, per legal dong of the shard and per section asked for, one pack, create-only:
 //!
 //! - **base** — every row of the shard into generation `PACK_GENERATION` of every section, or of
 //!   the sections `PACK_SECTIONS` names (a section re-baked alone, of the reflected snapshot only);
@@ -12,7 +12,7 @@
 //!
 //! The documents go through the lane's object export builder (`sections::Renderer`), so a pack
 //! holds exactly what an object would have held. Before a dong's packs are written, the gateway's
-//! answer for every PNU of the dong is joined from them and compared with that builder's object
+//! answer for every key of the dong is joined from them and compared with that builder's object
 //! document (gate 가). A section re-baked alone is joined with the other sections exactly as the
 //! lane serves them (their base and patches, read from the bucket), so a re-bake whose ids no
 //! longer line up with the served sections is refused before anything of the dong is written.
@@ -28,7 +28,6 @@
 use foundation_shared_kernel::settings;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{ensure, Context};
@@ -42,7 +41,6 @@ use sha2::{Digest, Sha256};
 use super::super::{select_rows_by, write_summary, MAX_ROWS_PER_RUN};
 use super::expansion::{self, ExpansionProbe, Probe};
 use super::sections::{self, PackDocument, PackProvenance, Renderer};
-use super::takeover::{BasinReader, BasinServed, Explained, Takeover, TakeoverCheck};
 use super::{numbers, read, sample};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_pack;
@@ -66,7 +64,7 @@ pub const fn summary_schema_version(lane: ByPnuLane) -> &'static str {
     }
 }
 pub(super) const DEFAULT_MAX_CONCURRENCY: usize = 16;
-/// How many differing PNUs a refusal names.
+/// How many differing keys a refusal names.
 const MAX_DIFFERING: usize = 20;
 
 /// What one pass of a run bakes (PR 6).
@@ -120,12 +118,26 @@ impl Pass {
             Self::Index => "pnu",
         }
     }
-}
 
-/// Each deleted key of a patch, with the unit and place key its document was packed under.
-///
-/// Read from the row versions the scan kept (the removal marker and the versions before it).
-pub(super) type Removed = BTreeMap<String, (String, String)>;
+    /// The key `row`'s entry is packed under: its document's, or in the index its PNU.
+    ///
+    /// # Errors
+    /// Refuses a row without one.
+    pub(super) fn key(
+        self,
+        renderer: &Renderer,
+        row: &JsonMap<String, JsonValue>,
+    ) -> anyhow::Result<String> {
+        match self {
+            Self::Documents => renderer.key(row),
+            Self::Index => row
+                .get("pnu")
+                .and_then(JsonValue::as_str)
+                .map(ToOwned::to_owned)
+                .context("a row of the numbers has no PNU"),
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct BakeConfig {
@@ -188,10 +200,6 @@ pub struct PackExportSummary {
     /// sampled and found served with the content it renders.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expansion_probe: Option<ExpansionProbe>,
-    /// The switch of a takeover: every document held to the one the replaced table's packs
-    /// serve.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub takeover: Option<TakeoverCheck>,
     /// Per section, the dongs this base bake cut into more than one part; empty
     /// for a patch, which follows the served generation's parts.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -261,8 +269,8 @@ pub struct ShardRead {
 /// What a run compared before writing, and the sample candidates it drew (base runs only).
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Equality {
-    /// PNUs whose answer was joined and compared with what it must be: every kept row against its
-    /// object document, and, when a section was re-baked alone, every other PNU the lane serves
+    /// Keys whose answer was joined and compared with what it must be: every kept row against its
+    /// object document, and, when a section was re-baked alone, every other key the lane serves
     /// in the run's dongs against "no document".
     pub compared: u64,
     /// Of those, the ones that matched; counted on its own, so `equal == compared` is a finding.
@@ -271,6 +279,7 @@ pub struct Equality {
     /// re-baked alone) rather than only with each other.
     #[serde(default)]
     pub joined_with_served: bool,
+    /// What the gateway is asked for each drawn document by (`PackDocument::path`).
     pub sample_candidates: Vec<String>,
 }
 
@@ -297,10 +306,14 @@ pub struct PackEntry {
     pub head_bytes: u64,
     pub documents: u64,
     pub tombstones: u64,
-    /// A patch pack's PNUs (documents and tombstones); empty for a base pack, whose PNUs are
+    /// A patch pack's keys (documents and tombstones); empty for a base pack, whose keys are
     /// counted, not listed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pnus: Vec<String>,
+    pub keys: Vec<String>,
+    /// What the gateway is asked for one of its documents by: the read that warms the pack's head
+    /// (`warm`). None for a pack of deletes alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     pub outcome: String,
 }
 
@@ -328,7 +341,10 @@ pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
     let lakehouse = TableReader::for_table(table).await?;
     let max_rows = u64::try_from(MAX_ROWS_PER_RUN)?;
     let (shards, records) = crate::lakehouse_snapshot_scan::plan_snapshot_shards(
-        &lakehouse, &snapshot, "pnu", max_rows,
+        &lakehouse,
+        &snapshot,
+        Pass::Documents.shard_column(),
+        max_rows,
     )
     .await?;
     let plan = serde_json::json!({
@@ -365,7 +381,7 @@ pub async fn plan_shards(lane: ByPnuLane) -> anyhow::Result<()> {
 ///
 /// # Errors
 /// Refuses on any failed check; packs already written stay (create-only, same bytes on re-run).
-pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result<()> {
+pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     sections::check_contract_sections(lane)?;
     let mut config = BakeConfig::from_env(lane)?;
     let table = sections::gold_table(lane).table_name;
@@ -391,28 +407,6 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
         Some(_) => Probe::needed(lane, served_state(lane, &store).await?),
         None => None,
     };
-    // Packs baked from another table: this is a takeover's switch.
-    let mut takeover = Takeover::needed(
-        lane,
-        table.as_str(),
-        served_state_if_any(lane, &store).await?,
-        config.patch.is_some(),
-        &store,
-    )
-    .await?;
-    // Across catalogs, its differences are explained by the served Basin table's rows (2026-12-10
-    // addendum of §6-5).
-    if let Some(takeover) = takeover.as_mut() {
-        takeover
-            .read_basin(
-                BasinServed::from_env(lane)?,
-                matches!(lakehouse, TableReader::Vended(_)),
-                config.pnu_prefix.as_deref(),
-                &|row| renderer.key(row),
-                &basin,
-            )
-            .await?;
-    }
     // The parcel lane's `places` index is a pass of its own, sharded by PNU (`Pass`).
     let contract = lane.section_packs()?;
     let (index_sections, document_sections): (Vec<String>, Vec<String>) = config
@@ -430,10 +424,9 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
         return Ok(());
     }
     config.sections = document_sections;
-    let (rows, gold_record_count, shard_read, removed) = scan(
+    let (rows, gold_record_count, shard_read) = scan(
         &config,
         Pass::Documents,
-        Pass::Documents.shard_column(),
         &renderer,
         &lakehouse,
         &snapshot,
@@ -458,16 +451,7 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
     };
     // A small lane draws its candidates at a rate that still yields the gate sample.
     config.sample_candidates_per_million = Some(sample::candidate_rate(gold_record_count)?);
-    let mut summary = bake(
-        &config,
-        &store,
-        &provenance,
-        &rows,
-        &removed,
-        &renderer,
-        takeover.as_ref(),
-    )
-    .await?;
+    let mut summary = bake(&config, &store, &provenance, &rows, &renderer).await?;
     drop(rows);
     summary.gold_record_count = Some(gold_record_count);
     summary.expansion_probe = expansion_probe;
@@ -520,16 +504,15 @@ pub(super) fn snapshot_provenance(snapshot: &IcebergSnapshotManifestList) -> Pac
 }
 
 /// The kept rows, the rows the whole snapshot holds (position deletes applied), and what the scan
-/// read: the rows under the shard's prefix of `shard_column`.
+/// read: the rows under the shard's prefix of the pass's column ([`Pass::shard_column`]).
 pub(super) async fn scan(
     config: &BakeConfig,
     pass: Pass,
-    shard_column: &str,
     renderer: &Renderer,
     lakehouse: &TableReader,
     snapshot: &IcebergSnapshotManifestList,
     probe: Option<&Probe>,
-) -> anyhow::Result<(Vec<JsonMap<String, JsonValue>>, u64, ShardRead, Removed)> {
+) -> anyhow::Result<(Vec<JsonMap<String, JsonValue>>, u64, ShardRead)> {
     let gold = pass.table(config.lane)?;
     // A patch whose change is all in the other pass keeps no row of this one.
     if probe.is_none()
@@ -540,13 +523,13 @@ pub(super) async fn scan(
         && config.upserts.as_ref().is_some_and(BTreeSet::is_empty)
     {
         let live = sample::record_count(gold.table_name, &snapshot.snapshot_id.to_string()).await?;
-        return Ok((Vec::new(), live, ShardRead::default(), Removed::new()));
+        return Ok((Vec::new(), live, ShardRead::default()));
     }
     let rows = scan_snapshot_rows_kept(
         gold,
         lakehouse,
         snapshot,
-        |row| scan_keeps(config, renderer, probe, row),
+        |row| scan_keeps(config, pass, renderer, probe, row),
         Some(MAX_ROWS_PER_RUN),
         // Only the data files whose bounds of the column can hold the shard are opened, and only
         // the rows of the shard are kept. A row the resolver has not placed has no place unit: it
@@ -554,9 +537,9 @@ pub(super) async fn scan(
         // place-unit shard of 2026-12-18 kept over the row cap of unplaced rows alone, so
         // splitting it never converged).
         config.pnu_prefix.as_deref().map(|prefix| KeptPrefix {
-            column: shard_column,
+            column: pass.shard_column(),
             prefix,
-            null_falls_back_to: (shard_column != "pnu").then_some("pnu"),
+            null_falls_back_to: (pass == Pass::Documents).then_some("pnu"),
         }),
     )
     .await?;
@@ -572,10 +555,6 @@ pub(super) async fn scan(
         data_files: rows.data_file_count,
         skipped_data_files: rows.skipped_data_file_count,
         bytes_read: rows.read_file_bytes,
-    };
-    let removed = match (pass, &config.patch) {
-        (Pass::Documents, Some(patch)) => removed_addresses(renderer, &rows.rows, patch)?,
-        _ => Removed::new(),
     };
     // A table of appended row versions holds every version of a kept key: the documents are of its
     // current rows, by the contract's one rule, and its rows are the current rows
@@ -595,46 +574,10 @@ pub(super) async fn scan(
     };
     let kept_keys = kept
         .iter()
-        .filter_map(|row| renderer.key(row).ok())
+        .filter_map(|row| pass.key(renderer, row).ok())
         .collect::<Vec<_>>();
     patch_export::refuse_live_deletes(config.patch.as_ref(), kept_keys.iter().map(String::as_str))?;
-    Ok((kept, live, read, removed))
-}
-
-/// Where each deleted key of the patch was packed.
-///
-/// The place of the row versions the scan kept of it (all of the shard's, the removal marker among
-/// them). A key of no placed version in the shard is another shard's, or was never packed by place;
-/// the run's count of tombstones against the change set's deletes (`plan::complete`) refuses a key
-/// no shard found.
-///
-/// # Errors
-/// Refuses a key whose versions were placed under two places: only a whole generation re-bakes it.
-fn removed_addresses(
-    renderer: &Renderer,
-    rows: &[JsonMap<String, JsonValue>],
-    patch: &PatchTarget,
-) -> anyhow::Result<Removed> {
-    let mut removed = Removed::new();
-    for row in rows {
-        let Ok(key) = renderer.key(row) else {
-            continue;
-        };
-        if !patch.deleted.contains(&key) {
-            continue;
-        }
-        let Ok(address) = renderer.address(row) else {
-            continue;
-        };
-        if let Some(earlier) = removed.insert(key.clone(), address.clone()) {
-            ensure!(
-                earlier == address,
-                "{key} was packed under two places, {earlier:?} and {address:?}; a whole generation \
-                 re-bakes it"
-            );
-        }
-    }
-    Ok(removed)
+    Ok((kept, live, read))
 }
 
 /// The `places` index pass of the parcel lane.
@@ -665,42 +608,29 @@ async fn bake_index(
     let snapshot =
         crate::by_pnu_serving_pins::load_baked_snapshot(catalog, table, Some(&pinned)).await?;
     let lakehouse = &TableReader::for_table(table).await?;
-    let (rows, _, read, removed) = scan(
-        config,
-        Pass::Index,
-        Pass::Index.shard_column(),
-        renderer,
-        lakehouse,
-        &snapshot,
-        None,
-    )
-    .await?;
-    let mut summary = bake(config, store, provenance, &rows, &removed, renderer, None).await?;
+    let (rows, _, read) = scan(config, Pass::Index, renderer, lakehouse, &snapshot, None).await?;
+    let mut summary = bake(config, store, provenance, &rows, renderer).await?;
     summary.read = Some(read);
     Ok(summary)
 }
 
-/// Whether the scan keeps `row`. The change set and the delete list name the lane's keys (root
-/// A PNU, then the key suffix), so the row is matched by its key, never by its bare PNU.
+/// Whether the scan keeps `row`, whose shard the scan's prefix has already held. The change set and
+/// the delete list name the pass's keys, so the row is matched by its key, never by its bare PNU.
 /// On 2026-10-30 the unit-price lane's first patch matched bare PNUs against `<pnu><building_id>`
 /// keys, kept none of its 283 upserts and refused them all as absent from the Gold snapshot.
 /// A row without a key is kept, so the selection refuses it by name.
 pub(super) fn scan_keeps(
     config: &BakeConfig,
+    pass: Pass,
     renderer: &Renderer,
     probe: Option<&Probe>,
     row: &JsonMap<String, JsonValue>,
 ) -> bool {
-    let (Some(pnu), Ok(key)) = (
-        row.get("pnu").and_then(JsonValue::as_str),
-        renderer.key(row),
-    ) else {
+    let Ok(key) = pass.key(renderer, row) else {
         return true;
     };
-    // The shard is the scan's prefix of the pass's column (`Pass::shard_column`): a document's
-    // place may be born in another dong than its key's PNU.
     patch_export::keeps(&key, None, config.upserts.as_ref(), config.patch.as_ref())
-        || probe.is_some_and(|probe| probe.keeps(pnu))
+        || probe.is_some_and(|probe| probe.keeps(&key))
 }
 
 /// Where each baked section goes, and what a section re-baked alone is joined with.
@@ -744,20 +674,6 @@ pub(super) async fn served_state(
     Ok(ServedManifest::parse(lane, &bytes)
         .context("the live manifest cannot be read")?
         .section_packs)
-}
-
-/// [`served_state`], or `None` before the lane's first publish.
-async fn served_state_if_any(
-    lane: ByPnuLane,
-    store: &ByPnuServingStore,
-) -> anyhow::Result<Option<SectionPacksState>> {
-    if !store
-        .exists(crate::r2_layout::by_pnu::manifest_key(lane)?)
-        .await?
-    {
-        return Ok(None);
-    }
-    served_state(lane, store).await
 }
 
 /// Each section's generation: a whole base bake writes `PACK_GENERATION`; a patch writes each
@@ -878,7 +794,6 @@ struct Run<'a> {
     provenance: &'a PackProvenance,
     renderer: &'a Renderer,
     plan: &'a Plan,
-    takeover: Option<&'a Takeover>,
     pass: Pass,
 }
 
@@ -892,15 +807,17 @@ pub async fn bake(
     store: &ByPnuServingStore,
     provenance: &PackProvenance,
     rows: &[JsonMap<String, JsonValue>],
-    removed: &Removed,
     renderer: &Renderer,
-    takeover: Option<&Takeover>,
 ) -> anyhow::Result<PackExportSummary> {
     let started = Instant::now();
     let pass = Pass::of(config)?;
-    // By key: a lane keyed narrower than a PNU has several rows per PNU, and its
-    // patch's upserts name keys.
-    let selected = select_pass_rows(config, pass, rows, renderer)?;
+    // A key leads with its unit, so a shard finds every listed key of its prefix.
+    let selected = select_rows_by(
+        rows,
+        config.upserts.as_ref(),
+        config.pnu_prefix.as_deref(),
+        |row| pass.key(renderer, row),
+    )?;
     let in_shard = |unit: &str| {
         config
             .pnu_prefix
@@ -911,27 +828,23 @@ pub async fn bake(
     // job: a shard's documents are never all in memory beside its rows.
     let mut units: BTreeMap<String, Vec<&JsonMap<String, JsonValue>>> = BTreeMap::new();
     for row in &selected {
-        let unit = match pass {
-            Pass::Documents => renderer.address(row)?.0,
-            Pass::Index => sections::places_entry(row)?.0,
-        };
+        let key = pass.key(renderer, row)?;
+        let unit = by_pnu_packs::unit_of(&key)?;
         ensure!(
-            in_shard(&unit),
+            in_shard(unit),
             "a row of unit {unit} was kept outside the shard {:?}",
             config.pnu_prefix
         );
-        units.entry(unit).or_default().push(row);
+        units.entry(unit.to_owned()).or_default().push(row);
     }
     let mut tombstones: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    if let Some(patch) = &config.patch {
-        for key in &patch.deleted {
-            let address = match pass {
-                Pass::Documents => removed.get(key).cloned(),
-                Pass::Index => Some((by_pnu_packs::unit_of(key)?.to_owned(), key.clone())),
-            };
-            if let Some((unit, packed)) = address.filter(|(unit, _)| in_shard(unit)) {
-                tombstones.entry(unit).or_default().push(packed);
-            }
+    for key in config.patch.iter().flat_map(|patch| &patch.deleted) {
+        let unit = by_pnu_packs::unit_of(key)?;
+        if in_shard(unit) {
+            tombstones
+                .entry(unit.to_owned())
+                .or_default()
+                .push(key.clone());
         }
     }
     let plan = plan(config, store, provenance).await?;
@@ -958,11 +871,6 @@ pub async fn bake(
             );
         }
     }
-    // The switch of a takeover holds every PNU the replaced table's packs serve, also in a dong
-    // the new table holds no row of.
-    if let Some(takeover) = takeover {
-        all_units.extend(takeover.served_dongs(store, &in_shard).await?);
-    }
     let (no_rows, no_deletes) = (Vec::new(), Vec::new());
     let run = Run {
         config,
@@ -970,7 +878,6 @@ pub async fn bake(
         provenance,
         renderer,
         plan: &plan,
-        takeover,
         pass,
     };
     // Futures are built in a loop, not in a `map` closure: a closure over borrowed rows makes
@@ -992,10 +899,7 @@ pub async fn bake(
     };
     let mut parts: BTreeMap<String, BTreeMap<String, u32>> = BTreeMap::new();
     let (mut paged_documents, mut withheld) = (0, Vec::new());
-    let (mut takeover_compared, mut takeover_explained) = (0, Explained::default());
     for (unit_packs, check, cut) in written {
-        takeover_compared += check.takeover_compared;
-        takeover_explained += &check.takeover_explained;
         packs.extend(unit_packs);
         for (section, (dong, count)) in cut {
             parts.entry(section).or_default().insert(dong, count);
@@ -1075,48 +979,11 @@ pub async fn bake(
         packs,
         equality,
         expansion_probe: None,
-        takeover: takeover.map(|takeover| takeover.record(takeover_compared, takeover_explained)),
         parts,
         paged_documents,
         withheld,
         elapsed_seconds: started.elapsed().as_secs_f64(),
     })
-}
-
-/// The rows a pass packs.
-///
-/// The kept rows a patch names (each key once), every kept row of a base. A shard of places finds
-/// only the listed keys whose place is born in it; the others are another shard's, and the run's
-/// count against the change set (`plan::complete`) refuses a key no shard found. Every other shard
-/// holds each listed key of its prefix.
-fn select_pass_rows<'a>(
-    config: &BakeConfig,
-    pass: Pass,
-    rows: &'a [JsonMap<String, JsonValue>],
-    renderer: &Renderer,
-) -> anyhow::Result<Vec<&'a JsonMap<String, JsonValue>>> {
-    let (Pass::Documents, Some(_), Some(listed)) =
-        (pass, config.pnu_prefix.as_deref(), config.upserts.as_ref())
-    else {
-        return select_rows_by(
-            rows,
-            config.upserts.as_ref(),
-            config.pnu_prefix.as_deref(),
-            |row| renderer.key(row),
-        );
-    };
-    let (mut seen, mut selected) = (BTreeSet::new(), Vec::new());
-    for row in rows {
-        let key = renderer.key(row)?;
-        if listed.contains(&key) {
-            ensure!(
-                seen.insert(key.clone()),
-                "Gold snapshot carries more than one row for {key}"
-            );
-            selected.push(row);
-        }
-    }
-    Ok(selected)
 }
 
 /// Refuses to add packs to a directory that holds packs of another Gold snapshot.
@@ -1182,8 +1049,6 @@ async fn write_or_resume(
             candidates: record.candidates,
             paged: record.paged,
             withheld: record.withheld,
-            takeover_compared: record.takeover_compared,
-            takeover_explained: record.takeover_explained,
         };
         let packs = record
             .packs
@@ -1205,8 +1070,6 @@ async fn write_or_resume(
         paged: check.paged,
         withheld: check.withheld.clone(),
         cut: cut.clone(),
-        takeover_compared: check.takeover_compared,
-        takeover_explained: check.takeover_explained.clone(),
     };
     write_dong_record(progress, &path, &record)?;
     Ok((packs, check, cut))
@@ -1221,10 +1084,9 @@ async fn write_unit(
     let documents = rows
         .iter()
         .map(|row| match run.pass {
-            Pass::Documents => run.renderer.placed(run.provenance, row),
+            Pass::Documents => run.renderer.render(run.provenance, row),
             Pass::Index => sections::places_entry(row),
         })
-        .map(|placed| placed.map(|(_, document)| document))
         .collect::<anyhow::Result<Vec<_>>>()?;
     let patch = run.config.patch.as_ref().map(|patch| patch.patch);
     let mut laid_out = Vec::with_capacity(run.config.sections.len());
@@ -1266,16 +1128,11 @@ async fn write_unit(
         run.config.sample_candidates_per_million,
     )?;
     check.require_equal(dong)?;
-    if let Some(takeover) = run.takeover {
-        (check.takeover_compared, check.takeover_explained) = takeover
-            .check_dong(run.store, dong, &documents, rows)
-            .await?;
-    }
     for document in &documents {
         check.paged += u64::from(!document.more_pages.is_empty());
         if let Some(reason) = &document.withheld {
             check.withheld.push(WithheldDocument {
-                key: document.pnu.clone(),
+                key: document.key.clone(),
                 reason: reason.clone(),
             });
         }
@@ -1321,18 +1178,15 @@ fn lay_out_parts(
     let mut laid_out = Vec::new();
     for part in 0..count {
         let unit = by_pnu_packs::part_unit(dong, part, count)?;
-        // A place's keys stay in one part (`Parts::unit_of`): it hashes the key's anchor.
-        let mine = |key: &str| {
-            count <= 1 || by_pnu_packs::fnv1a32(by_pnu_packs::anchor_of(key)) % count == part
-        };
+        let mine = |key: &str| by_pnu_packs::Parts::part_of(key, count) == part;
         let documents = documents
             .iter()
-            .filter(|document| mine(&document.pnu))
+            .filter(|document| mine(&document.key))
             .cloned()
             .collect::<Vec<_>>();
         let deleted = deleted
             .iter()
-            .filter(|pnu| mine(pnu))
+            .filter(|key| mine(key))
             .cloned()
             .collect::<Vec<_>>();
         if documents.is_empty() && deleted.is_empty() {
@@ -1368,10 +1222,10 @@ async fn write_pack(run: &Run<'_>, laid: LaidOut) -> anyhow::Result<PackEntry> {
     let (unit, documents, deleted) = (unit.as_str(), documents.as_slice(), deleted.as_slice());
     let patch = run.config.patch.as_ref().map(|patch| patch.patch);
     let generation = run.plan.generation(&section)?;
-    let pnus = if patch.is_some() {
+    let keys = if patch.is_some() {
         entries(documents, deleted)
             .iter()
-            .map(|(pnu, _)| (*pnu).to_owned())
+            .map(|(key, _)| (*key).to_owned())
             .collect()
     } else {
         Vec::new()
@@ -1392,7 +1246,8 @@ async fn write_pack(run: &Run<'_>, laid: LaidOut) -> anyhow::Result<PackEntry> {
         head_bytes: u64::try_from(head)?,
         documents: u64::try_from(documents.len())?,
         tombstones: u64::try_from(deleted.len())?,
-        pnus,
+        keys,
+        path: documents.first().map(|document| document.path.clone()),
         outcome: if created { "created" } else { "reused" }.to_owned(),
     })
 }

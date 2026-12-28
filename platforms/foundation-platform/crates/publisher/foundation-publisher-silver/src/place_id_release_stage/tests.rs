@@ -560,6 +560,33 @@ fn a_number_retired_before_the_first_edition_finds_the_place_official_links_lead
         ("9999910400100080000", of_d, "official", "2098-05-01"),
         // The ledger holds it today: another lot was given the number.
         ("9999910600100070000", of_c, "official", "1998-05-01"),
+        // Recorded again under the code in force: the lot had the number under the one before.
+        (
+            "9999920200100060000",
+            "9999920200100090000",
+            "official",
+            "1998-05-01",
+        ),
+        // The number the lot had then, and the one of today, are another lot's in the ledger.
+        (
+            "9999920200100050000",
+            "9999920200100060000",
+            "official",
+            "1997-05-01",
+        ),
+        (
+            "9999920200100040000",
+            "9999920200100050000",
+            "official",
+            "1996-05-01",
+        ),
+        // Two 동 were made into this one, and each may have had a lot of the number.
+        (
+            "9999920300100060000",
+            "9999910400100080000",
+            "official",
+            "1998-05-01",
+        ),
     ] {
         connection.execute_batch(&format!(
             "INSERT INTO silver_parcel_lineage VALUES ('{old}', '{new}', 'parcel_number_change', '{grade}', \
@@ -569,7 +596,9 @@ fn a_number_retired_before_the_first_edition_finds_the_place_official_links_lead
     connection.execute_batch(
         "INSERT INTO silver_land_forest_ledger VALUES \
            ('9999910400100080000', '2098-04-01', 's1', TIMESTAMP '2098-04-02', NULL), \
-           ('9999910600100070000', '2099-05-01', 's2', TIMESTAMP '2099-05-02', NULL);",
+           ('9999910600100070000', '2099-05-01', 's2', TIMESTAMP '2099-05-02', NULL), \
+           ('9999910200100050000', '2099-05-01', 's2', TIMESTAMP '2099-05-02', NULL), \
+           ('9999920200100040000', '2099-05-01', 's2', TIMESTAMP '2099-05-02', NULL);",
     )?;
     let (_, bridge) = release_of(&connection)?;
     let former: Vec<(&str, &str, Option<&str>)> = bridge
@@ -582,7 +611,11 @@ fn a_number_retired_before_the_first_edition_finds_the_place_official_links_lead
         [
             ("a", "9999910600100020000", Some("1998-05-01")),
             ("a", "9999910600100080000", Some("1991-03-01")),
+            ("b", "9999910200100060000", Some("1998-05-01")),
+            ("b", "9999920200100050000", Some("1997-05-01")),
+            ("b", "9999920200100060000", Some("1998-05-01")),
             ("d", "9999910400100080000", Some("2098-05-01")),
+            ("d", "9999920300100060000", Some("1998-05-01")),
             ("d", "9999920300100080000", Some("2098-05-01")),
         ]
     );

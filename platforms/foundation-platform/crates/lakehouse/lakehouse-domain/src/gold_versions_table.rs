@@ -32,6 +32,12 @@ pub const GOLD_VERSIONS_REMOVAL_COLUMN: &str = "row_state";
 /// other 시도's appended files by manifest bounds, and compaction merges files across versions,
 /// which a partition per commit (`source_snapshot_id`) would forbid.
 pub const GOLD_VERSIONS_PNU_PARTITION: &str = "truncate(2, pnu)";
+/// The replaced Golds whose versions are kept per place: `place_id` stands in the key where `pnu` stood.
+///
+/// A parcel number is the place's label and changes while the place stands, so a table keyed by it moves every row of
+/// a renumbered 동. `pnu` stays the label column, and with it the partition and the order of the files.
+// shortcut: named one by one while the by-PNU tables move; the list and the PNU key go with the last of them.
+const KEYED_BY_PLACE: &[&str] = &["gold.parcel_factories"];
 /// The partition column a replaced Gold has per commit, which its versions table drops.
 const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
 /// The replaced Golds whose versions table has no partition: not keyed by PNU, partitioned per
@@ -82,6 +88,12 @@ pub fn gold_versions_table(
     if replaced.layer != LakehouseLayer::Gold || key.is_empty() {
         return Err(format!("{name} is not a keyed Gold table"));
     }
+    let by_pnu = key.first() == Some(&"pnu");
+    let key = if by_pnu && KEYED_BY_PLACE.contains(&name.as_str()) {
+        leak_slice([&["place_id"], &key[1..]].concat())
+    } else {
+        key
+    };
     if let Some(taken) = replaced.columns.iter().find(|column| {
         [GOLD_VERSION_SEQ_COLUMN, GOLD_VERSIONS_REMOVAL_COLUMN].contains(&column.name)
     }) {
@@ -118,7 +130,7 @@ pub fn gold_versions_table(
             required: false,
         },
     ]);
-    let partition_spec = if key.first() == Some(&"pnu") {
+    let partition_spec = if by_pnu {
         vec![GOLD_VERSIONS_PNU_PARTITION]
     } else {
         replaced
@@ -241,7 +253,7 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
 /// names it. The steward queue is read by the steward database through its handoff, which the
 /// queue's producer writes. The place-id release's registry and bridge are keyed by (unit, scope,
 /// id): every kind row's `place_id` is read from the bridge (`place_id_join`), so they switch with
-/// that one reader; the release's numbers are read by the parcel lane's index bake alone. The industrial-complex catalog is read whole by the canonical load and the
+/// that one reader; the release's numbers are read by the parcel lane's index bake and, as the door of the place, by the kinds kept per place. The industrial-complex catalog is read whole by the canonical load and the
 /// profile and edge exports. The served administrative and
 /// complex boundaries are read by their tile bakes and the map-edit fold lane. The search names are read by the search index's sync alone. The places' filter
 /// attributes are read by the place list and count, the parcels' marker points by the listings' map, and the
@@ -360,6 +372,25 @@ mod tests {
                 "of the current rows: one row per key"
             ]
         );
+        Ok(())
+    }
+
+    /// The number is a label of the row: the partition and the order of the files are still by it.
+    #[test]
+    fn a_gold_kept_per_place_is_keyed_by_the_place_and_laid_out_by_its_number() -> Result<(), String>
+    {
+        let mut placed = replaced(&["pnu", "building_id"], BY_PNU, &["source_snapshot_id"]);
+        placed.table_name = crate::TableName::new(KEYED_BY_PLACE[0]);
+        let table = gold_versions_table(&placed)?;
+        assert_eq!(
+            table.current_row_latest().map(|latest| latest.key),
+            Some(["place_id", "building_id"].as_slice())
+        );
+        assert_eq!(table.partition_spec, [GOLD_VERSIONS_PNU_PARTITION]);
+        assert_eq!(table.sort_order, ["pnu", "building_id"]);
+        assert!(table
+            .quality_gates
+            .contains(&"(place_id, building_id, version_seq) unique"));
         Ok(())
     }
 

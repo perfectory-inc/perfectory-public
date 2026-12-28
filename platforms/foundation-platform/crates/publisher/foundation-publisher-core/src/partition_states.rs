@@ -139,13 +139,16 @@ impl PartitionStates {
         self.versions.retain(|version, _| named.contains(version));
     }
 
-    /// Whether every 시도 the states name was built at one code version from one served parcel
-    /// edition: a head a reader of the whole table may pin. A run that
+    /// Whether every 시도 the states owe is among them, and every one was built at one code version
+    /// from one served parcel edition: a head a reader of the whole table may pin. A run that
     /// commits a 시도 at a time leaves, between its first and its last 시도, a head where some 시도
-    /// stand at the new code or edition and the rest at the old one; a 시도's input pins may differ,
-    /// which is what a run of one 시도 leaves.
+    /// stand at the new code or edition and the rest at the old one, or, in a table built anew, not
+    /// at all; a 시도's input pins may differ, which is what a run of one 시도 leaves.
     #[must_use]
     pub fn settled(&self) -> bool {
+        if !self.missing().is_empty() {
+            return false;
+        }
         let mut built = self.sidos.values().map(|state| {
             self.versions
                 .get(&state.version)
@@ -155,6 +158,16 @@ impl PartitionStates {
             return true;
         };
         first.is_some() && built.all(|each| each == first)
+    }
+
+    /// The 시도 the last run set out to build ([`Self::owed`]) that no run has built yet.
+    #[must_use]
+    pub fn missing(&self) -> Vec<&str> {
+        self.owed
+            .iter()
+            .map(String::as_str)
+            .filter(|sido| !self.sidos.contains_key(*sido))
+            .collect()
     }
 
     /// The day the whole table reflects each `silver` dataset it was built from through: the oldest
@@ -236,13 +249,15 @@ pub fn settled_snapshot(history: &[IcebergSnapshotSummary]) -> anyhow::Result<Op
 /// no snapshot.
 ///
 /// # Errors
-/// Returns an error when the catalog cannot be read, a commit's states are not their JSON, or the
-/// table has snapshots and none of them is settled: a reader then waits for the run that commits
-/// the rest, rather than pin a head of two code versions or editions.
+/// Returns an error when the catalog cannot be read, a commit's states are not their JSON, a rebuild
+/// of the table is not published ([`IcebergRestCatalog::load_input_pin`]), or the table has snapshots
+/// and none of them is settled: a reader then waits for the run that commits the rest, rather than
+/// pin a head of two code versions or editions.
 pub async fn settled_head(
     catalog: &IcebergRestCatalog,
     table: lakehouse_domain::TableName,
 ) -> anyhow::Result<Option<i64>> {
+    catalog.load_input_pin(table).await?;
     let history = catalog
         .load_main_snapshot_history(table)
         .await
@@ -338,6 +353,13 @@ mod tests {
         assert!(states(&[("11", "c1", "e1"), ("26", "c1", "e1")]).settled());
         assert!(!states(&[("11", "c2", "e1"), ("26", "c1", "e1")]).settled());
         assert!(!states(&[("11", "c1", "e2"), ("26", "c1", "e1")]).settled());
+        // A table built anew holds the 시도 built so far, all at one code.
+        let mut first = states(&[("36", "c1", "e1")]);
+        first.owed = ["11", "36"].map(str::to_owned).into();
+        assert_eq!(first.missing(), ["11"]);
+        assert!(!first.settled());
+        first.owed.remove("11");
+        assert!(first.settled());
     }
 
     #[test]

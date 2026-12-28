@@ -34,8 +34,8 @@ use serde_json::Value;
 use crate::auction_placement_stage as placement;
 use crate::input_source::Source;
 use crate::kind_versions_stage::{
-    elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
-    CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS, SPOOL_SQL,
+    elapsed, fill, input_pnus_check, is_plain, spool_by_sido, KindVersionsStage, ResultCheck,
+    RowSet, CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
 };
 use crate::place_id_join::BRIDGE_SOURCE;
 
@@ -835,23 +835,18 @@ impl KindVersionsStage for PublicAuctionKind {
             .map(|k| format!("s.{k}"))
             .collect::<Vec<_>>()
             .join(", ");
-        connection.execute_batch(&fill(
-            SPOOL_SQL,
-            &[
-                (
-                    "query",
-                    &format!(
-                        "SELECT s.pnu, epoch_us(s.bid_ends_at) AS ends_us, {keys}, s.attached_via, \
-                           to_json({entry})::VARCHAR AS entry_json, i.item_json, a.announcement_json \
-                         FROM servable s LEFT JOIN round_photos ph USING (cltr_mng_no) \
-                         LEFT JOIN item_blocks i USING (cltr_mng_no) \
-                         LEFT JOIN announcement_blocks a USING (onbid_pbanc_no, pbct_no)"
-                    ),
-                ),
-                ("dir", dir_text),
-                ("name", &format!("{ENTRIES}{suffix}")),
-            ],
-        ))?;
+        spool_by_sido(
+            connection,
+            &format!(
+                "SELECT s.pnu, epoch_us(s.bid_ends_at) AS ends_us, {keys}, s.attached_via, \
+                   to_json({entry})::VARCHAR AS entry_json, i.item_json, a.announcement_json \
+                 FROM servable s LEFT JOIN round_photos ph USING (cltr_mng_no) \
+                 LEFT JOIN item_blocks i USING (cltr_mng_no) \
+                 LEFT JOIN announcement_blocks a USING (onbid_pbanc_no, pbct_no)"
+            ),
+            dir_text,
+            &format!("{ENTRIES}{suffix}"),
+        )?;
         Ok(read_millis)
     }
 

@@ -58,6 +58,30 @@ impl ComplexId {
         Self(Uuid::new_v5(&Uuid::NAMESPACE_URL, seed.as_bytes()))
     }
 }
+id_newtype!(
+    PlaceId,
+    "The one identity of a parcel: what its rows are keyed, joined and addressed by.\n\n\
+     A [`crate::Pnu`] is the label a place stands under today. It changes when a dong is renumbered, so it is\n\
+     turned into its place once, where a source's row is read (`gold.place_number`), and joins nothing after that:\n\n\
+     ```compile_fail,E0308\n\
+     use foundation_shared_kernel::{PlaceId, Pnu};\n\n\
+     fn document_of(_: PlaceId) {}\n\n\
+     fn asked(pnu: Pnu) {\n\
+         document_of(pnu);\n\
+     }\n\
+     ```"
+);
+
+impl PlaceId {
+    /// The place `text` names, as the place registry writes it (a hyphenated, lowercase UUID); none for any other text.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        Uuid::try_parse(text)
+            .ok()
+            .map(Self)
+            .filter(|place| place.to_string() == text)
+    }
+}
 id_newtype!(ParcelId, "Catalog parcel identifier.");
 id_newtype!(BuildingId, "Catalog building identifier.");
 id_newtype!(ManufacturerId, "Catalog manufacturer identifier.");
@@ -110,7 +134,24 @@ id_newtype!(StaffId, "Legacy-named Foundation audit staff identifier.");
 
 #[cfg(test)]
 mod tests {
-    use super::ComplexId;
+    use super::{ComplexId, PlaceId};
+
+    #[test]
+    fn a_place_id_is_read_as_the_registry_writes_it_and_no_other_way() {
+        let written = "00000000-0000-5000-8000-0000000000ab";
+        assert_eq!(
+            PlaceId::parse(written).map(|place| place.to_string()),
+            Some(written.to_owned())
+        );
+        for other in [
+            "00000000-0000-5000-8000-0000000000AB",
+            "000000000000500080000000000000ab",
+            "9999900101100010000",
+            "",
+        ] {
+            assert_eq!(PlaceId::parse(other), None, "{other}");
+        }
+    }
 
     /// The vectors the Spark job's test pinned (`RFC4122_VECTORS`, until the load left Spark) and the
     /// `catalog.industrial_complex_id_for` migration test checks: one derivation, two languages.

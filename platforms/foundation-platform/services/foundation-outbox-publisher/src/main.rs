@@ -56,7 +56,6 @@ mod search_engine;
 mod search_name_index_sync;
 mod search_said_names;
 mod search_serving_init;
-mod served_basin_rows;
 mod silver_load_lane;
 mod silver_load_objects;
 #[cfg(test)]
@@ -567,9 +566,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportIndustrialComplexGoldProfiles => {
             Box::pin(industrial_complex_gold_profile_export::run())
         }
-        Command::SectionPacks(Table(command)) => {
-            Box::pin(command.run(std::sync::Arc::new(served_basin_rows::ServedBasinRows)))
-        }
+        Command::SectionPacks(Table(command)) => Box::pin(command.run()),
         Command::ShowParcelByPnuServingState => Box::pin(by_pnu_serving_state::run_parcel()),
         Command::ShowBuildingByPnuServingState => Box::pin(by_pnu_serving_state::run_building()),
         Command::ExportBuildingRegisterExclusiveUnitSilverHandoff => {
