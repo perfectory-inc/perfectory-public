@@ -81,6 +81,18 @@ fn a_step_reads_the_columns_it_names_and_the_door_to_another_lot_alone() {
     ] {
         assert!(of(definition, refused).is_err(), "{refused}");
     }
+    let held = |steps: &str| {
+        definition.replacen(
+            "sql: document.sql",
+            &format!("sql: document.sql\ndocuments_of: [{steps}]"),
+            1,
+        )
+    };
+    assert!(of(&held("links"), taken).is_ok());
+    assert!(
+        of(&held("links, sub_parcels"), taken).is_err(),
+        "the documents are held to steps, never to an input"
+    );
     let document = "SELECT * FROM links LEFT JOIN door USING (pnu)";
     assert!(
         DatasetStage::of(
