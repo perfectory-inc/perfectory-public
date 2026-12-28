@@ -126,6 +126,14 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual(result.outcome, "failed")
         self.assertIn("no PDF", result.error)
 
+    def test_each_conversion_keeps_its_files_to_itself(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(extract_module.subprocess, "run") as run:
+            (Path(folder) / "x.pdf").touch()
+            extract_module.convert_to_pdf(Path("x.hwp"), Path(folder), 1)
+        own = run.call_args.kwargs["env"]
+        self.assertTrue(Path(own["XDG_CACHE_HOME"]).is_relative_to(folder))
+        self.assertIn("PATH", own)
+
 
 class ContractTest(unittest.TestCase):
     def test_rows_are_the_contract_columns(self) -> None:
