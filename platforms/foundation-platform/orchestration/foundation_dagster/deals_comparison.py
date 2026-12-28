@@ -1,8 +1,8 @@
 """One question of production, asked once and deleted with this file and its SQL: of one 시도's deals, which are placed
 elsewhere by the rules that hang a deal on its place than by the rules in force, which step between the two moved each,
-and which move again once a building's approval date that is a year alone tells its year. contract_check.py asks it
-beside the checks of a small table, as the reader principal, which writes nothing; what it reads and places stands in a
-file on the run's own disk. The run's log holds counts and reasons, never a deal, a lot or an address."""
+and which of the two is right where the sale after the deal tells its lot by itself. contract_check.py asks it beside
+the checks of a small table, as the reader principal, which writes nothing; what it reads and places stands in a file on
+the run's own disk. The run's log holds counts and reasons, never a deal, a lot or an address."""
 
 import contextlib
 import json
@@ -26,7 +26,6 @@ SIDES = {
     "code": ("new", "kept.code,kept.main"),
     "full": ("new", "kept.full,kept.main"),
     "new": ("new", "kept.new,kept.main"),
-    "dated": ("new", "kept.dated,kept.main"),  # `new`, with those years filled in
 }
 
 
@@ -50,27 +49,33 @@ def lots(side):
     """The step that stands `side`'s registers, for every deal it is asked of."""
     rule, _ = SIDES[side]
     return filled(TEXT["lots day" if side == "day" else f"lots {rule}"],
-                  {"side": side, "numbers": TEXT.get(f"numbers {side}"),
-                   "titles": "titles_dated" if side == "dated" else "titles"})
+                  {"side": side, "numbers": TEXT.get(f"numbers {side}")})
 
 
-def placed(side, which, carry=""):
-    """The statements that place, by `side`, the deals `which` keeps; `carry` leaves what the old rule follows."""
+def placed(side, which, carry="", most=5, answers=None):
+    """The statements that place, by `side`, the deals `which` keeps, a masked one on `most` candidates, and tell the
+    answers as `answers` (`side`'s own); `carry` leaves what the old rule follows."""
     rule, path = SIDES[side]
-    lot, bundle = ("lot", "lots") if rule == "new" else ("pnu", "place_lots")
-    return filled(TEXT[f"deals {rule}"], {"side": side, "path": path, "which": which, "scored": TEXT["scored"], "lot": lot,
-                                          "lots": bundle, "carry": carry})
+    lot, bundle, one, weighed = ("lot", "lots", TEXT["once"], "once") if rule == "new" else ("pnu", "place_lots", "", "weighed")
+    return filled(TEXT[f"deals {rule}"], {"side": answers or side, "path": path, "which": which, "scored": TEXT["scored"],
+                                          "lot": lot, "lots": bundle, "once": one, "weighed": weighed, "carry": carry,
+                                          "most": most})
 
 
 def slice_of(which, carry=""):
     """The step that places the deals `which` keeps by both rules, and those that differ by the sides between; of a masked
-    one that moved it says how far the land of either rule is what the deal says."""
+    one that moved it says how far the land of either rule is what the deal says, and of one no side explains, which land
+    either rule lists that the other does not."""
     differing, unexplained, pairs = TEXT["differing"], TEXT["unexplained deals"], TEXT["pairs"]
     return "".join([
         placed("old", which, carry), placed("new", which), TEXT["met"],
         placed("day", differing), filled(TEXT["twice"], {"side": "day", "pairs": pairs}), TEXT["unexplained"],
         placed("code", unexplained), filled(TEXT["twice"], {"side": "code", "pairs": pairs}),
-        placed("full", unexplained), filled(TEXT["fits"], {"pairs": pairs}), TEXT["told"]])
+        placed("full", unexplained), filled(TEXT["fits"], {"pairs": pairs}),
+        *[placed(side, TEXT["unknown deals"], most=most, answers="listed")
+          + filled(TEXT["listed"], {"side": side, "lot": lot, "most": most})
+          for side, lot in (("day", "pnu"), ("new", "lot")) for most in (5, 99)],
+        TEXT["told"]])
 
 
 @contextlib.contextmanager
@@ -105,23 +110,20 @@ def opened(table, sido, read, log):
 def ask(table, sido, slices, minutes, read, log):
     """What the new rules move in `sido`, asked beside the checks of `table`. The deals that give their lot come first,
     then the masked ones, each in `slices` drawn by their names' hash, as the engine holds a slice's answers in memory;
-    the masked ones done in `minutes` stand for all. Those of a building are placed again by the years filled in, which
-    a land deal's scoring does not read; `known` are the ones whose lot the sale after the deal tells by itself."""
+    the masked ones done in `minutes` stand for all."""
     began = time.monotonic()
     with opened(table, sido, read, log) as step:
-        step("years", TEXT["years"])
         for side in SIDES:
             step(f"lots {side}", lots(side))
         # First and all of them, as the old rule follows a number only when one of these gives it.
         for at in range(slices):
             step(f"deals that give their lot {at + 1}/{slices}",
                  slice_of(filled(TEXT["written"], {"slices": slices, "at": at}), TEXT["carry"]))
+        # From the last one down, as the first asking ran out of its minutes before it came to the last.
         done = 0
         while done < slices and time.monotonic() - began < 60 * minutes:
-            which = filled(TEXT["masked"], {"slices": slices, "at": done})
-            step(f"masked deals {done + 1}/{slices}", slice_of(which))
-            step(f"years of masked deals {done + 1}/{slices}", placed("dated", which + TEXT["built"])
-                 + filled(TEXT["told by years"], {"pairs": TEXT["pairs"]}))
+            at = slices - 1 - done
+            step(f"masked deals {at + 1}/{slices}", slice_of(filled(TEXT["masked"], {"slices": slices, "at": at})))
             done += 1
         log(f"{NAME}: " + json.dumps({"sido": sido, "step": "ended", "masked slices done": done, "of": slices,
                                       "seconds": round(time.monotonic() - began)}))
@@ -129,4 +131,4 @@ def ask(table, sido, slices, minutes, read, log):
 
 # {the table a run names: the question}. Small tables, so that a run can ask of one 시도 alone.
 ONCE = {"silver.real_transaction_rejected": partial(ask, "silver.real_transaction_rejected", "36", 4, 15),
-        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 21)}
+        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 24)}
