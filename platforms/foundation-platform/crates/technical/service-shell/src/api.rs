@@ -159,6 +159,7 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
         components.schemas.extend(nested);
         for (scheme, says) in [
             ("memberToken", "회원의 로그인 토큰."),
+            ("memberPass", "회원에게 준 한 번 쓰는 입장표."),
             (
                 "staffToken",
                 "직원의 로그인 토큰. 괄호 안은 이 가운데 하나를 가져야 하는 역할.",

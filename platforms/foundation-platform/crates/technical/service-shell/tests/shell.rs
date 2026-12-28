@@ -20,9 +20,10 @@ use foundation_identity_token::{IdentityTokenVerificationError, VerifiedMember};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{
+    access::{ActingMember, PassHolder},
     routes, Api, Behind, Caller, GuestOrMember, Identities, Json, Limits, Member,
-    MemberEvenSuspended, Members, Problem, Public, Query, RequestId, Service, SignedIn, Staff,
-    Standing, Tokens,
+    MemberEvenSuspended, Members, Passes, Problem, Public, Query, RequestId, Service, SignedIn,
+    Staff, Standing, Tokens, WithPass,
 };
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -61,6 +62,21 @@ impl Members for TestMembers {
             _ => return Ok(None),
         };
         Ok(Some((MEMBER, standing)))
+    }
+}
+
+struct TestPasses;
+
+#[async_trait]
+impl Passes for TestPasses {
+    async fn holder(&self, pass: &str) -> anyhow::Result<Option<PassHolder>> {
+        Ok((pass == "pass").then(|| PassHolder {
+            member: ActingMember {
+                member_id: MEMBER,
+                subject: "member".to_owned(),
+            },
+            pass: Vec::new(),
+        }))
     }
 }
 
@@ -118,6 +134,11 @@ async fn own(caller: Caller<MemberEvenSuspended>) -> String {
     caller.member_id.to_string()
 }
 
+#[utoipa::path(get, path = "/v1/news", responses((status = 200)))]
+async fn news(caller: Caller<WithPass>) -> String {
+    caller.member.member_id.to_string()
+}
+
 #[utoipa::path(get, path = "/v1/goods", responses((status = 200)))]
 async fn goods(caller: Caller<GuestOrMember>) -> String {
     caller
@@ -163,6 +184,7 @@ fn api() -> Api<App> {
         .route(SignedIn, routes!(login))
         .route(Member, routes!(me))
         .route(MemberEvenSuspended, routes!(own))
+        .route(WithPass, routes!(news))
         .route(GuestOrMember, routes!(goods))
         .route(Staff::any_of(["reviewer"]), routes!(reviews))
         .route(Service("gongzzang"), routes!(inside))
@@ -176,6 +198,7 @@ fn identities() -> Identities {
         member_tokens: Some(Arc::new(TestTokens)),
         staff_tokens: Some(Arc::new(TestTokens)),
         members: Some(Arc::new(TestMembers)),
+        passes: Some(Arc::new(TestPasses)),
         services: [("gongzzang", SECRET.to_owned())].into(),
     }
 }
@@ -228,6 +251,7 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         ("/v1/me/own", "suspended", member.as_str()),
         ("/v1/me/own", "member", member.as_str()),
         ("/v1/me", "member", member.as_str()),
+        ("/v1/news", "pass", member.as_str()),
         ("/v1/goods", "member", member.as_str()),
         // Whoever signed in and may not act as a member sees what anyone does.
         ("/v1/goods", "suspended", "guest"),
@@ -249,6 +273,10 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         ("/v1/login", None, 401, "signed_out"),
         ("/v1/login", Some("forged"), 401, "signed_out"),
         ("/v1/login", Some("keys-gone"), 503, "sign_in_unavailable"),
+        // A token is no pass, and a pass is no token.
+        ("/v1/news", None, 401, "signed_out"),
+        ("/v1/news", Some("member"), 401, "signed_out"),
+        ("/v1/me", Some("pass"), 401, "signed_out"),
         ("/v1/me", None, 401, "signed_out"),
         ("/v1/me", Some("suspended"), 403, "suspended"),
         ("/v1/me", Some("left"), 403, "left"),
@@ -286,6 +314,7 @@ async fn a_service_does_not_start_without_what_its_doors_ask() -> anyhow::Result
     assert!(without(|known| known.member_tokens = None));
     assert!(without(|known| known.staff_tokens = None));
     assert!(without(|known| known.members = None));
+    assert!(without(|known| known.passes = None));
     assert!(without(|known| known.services.clear()));
     assert!(without(|known| {
         known.services.insert("gongzzang", "short".to_owned());
