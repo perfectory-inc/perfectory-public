@@ -68,6 +68,12 @@ class PagesTest(unittest.TestCase):
             [2],
         )
 
+    def test_a_day_near_a_name_costs_its_page_though_no_birth_is_spoken_of(self):
+        # The word before the name is none that costs a page by itself.
+        self.assertEqual(
+            self.shown(OPINION + "\n성명 합성인\n1959. 1. 1", OPINION), [2]
+        )
+
     def test_nothing_is_shown_of_one_whose_owner_was_not_read(self):
         self.assertEqual(self.shown(COVER, OPINION, names=None), [])
 
