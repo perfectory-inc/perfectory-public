@@ -1330,9 +1330,12 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         for lane, entry in CHECKS["launch"]["lanes"].items():
             self.assertIn(lane, CONTRACT["collect"]["lanes"], lane)
             self.assertIn(entry["scope"], ("sido", "partition", "whole"), lane)
-            if entry["scope"] == "partition":
-                # A versions build that commits a 시도 at a time (sido_partitions.partitioned; no Dagster here).
-                self.assertEqual(CONTRACT["collect"]["lanes"][lane]["command"], "run-gold-versions", lane)
+            # A versions build that commits a 시도 at a time runs one 시도 a run, and no other lane does
+            # (sido_partitions.partitioned; no Dagster here): launched as the other kind, its run ends before it reads.
+            lanes = prod_check.collect_lane
+            cut = (CONTRACT["collect"]["lanes"][lane]["command"] == "run-gold-versions"
+                   and lanes.job(lane).get("commits") == lanes.AS_IT_GOES)
+            self.assertEqual(entry["scope"] == "partition", cut, lane)
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
                 self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs", "per_day", "tables"}, lane)
