@@ -569,6 +569,42 @@ fn a_main_building_whose_floor_area_is_the_deal_s_links_the_parcel_it_stands_on(
 }
 
 #[test]
+fn deals_scored_a_few_at_a_time_are_placed_as_all_at_once_are() -> anyhow::Result<()> {
+    // Two lots of one area leave a deal of it two candidates; each of the others links its one lot.
+    let areas = [500.0, 500.0, 600.0, 700.0, 800.0, 900.0];
+    let parcels: Vec<String> = (300..306).map(|main| pnu(OTHER, main, 0)).collect();
+    let land: Vec<(String, &str, f64)> = parcels
+        .iter()
+        .zip(areas)
+        .map(|(pnu, area)| (pnu.clone(), "공장용지", area))
+        .collect();
+    let deals: Vec<String> = areas
+        .iter()
+        .enumerate()
+        .map(|(at, area)| deal(&format!("m-{at}"), OTHER_NAME, "3**", "2098-04-02", *area))
+        .collect();
+    let connection = inputs(&deals, &[], &parcels, &land, &[])?;
+    let scoring = candidates_from(
+        &connection,
+        &inference(true),
+        "code_names",
+        "code_current_read",
+    )?;
+    let rows = |most_pairs: u64| -> anyhow::Result<Vec<String>> {
+        connection.execute_batch(INFERRED_SQL)?;
+        score(&connection, &scoring, most_pairs)?;
+        Ok(connection
+            .prepare("SELECT CAST(i AS VARCHAR) FROM inferred i ORDER BY 1")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?)
+    };
+    let whole = rows(u64::MAX)?;
+    assert_eq!(whole.len(), 8, "{whole:?}");
+    assert_eq!(rows(1)?, whole);
+    Ok(())
+}
+
+#[test]
 fn the_training_s_narrower_read_holds_every_masked_deal() -> anyhow::Result<()> {
     let lots = [
         "3**", "산3**", " 30* ", "산 3*", "300", "산300", "300-1", "",
