@@ -37,7 +37,7 @@ use foundation_member_api::{
     AppState, Queries, StoredMembers, GONGZZANG, LISTING,
 };
 use futures_util::StreamExt as _;
-use serde_json::Value;
+use serde_json::{json, Value};
 use service_shell::Identities;
 use sqlx::PgPool;
 use tokio::time::timeout;
