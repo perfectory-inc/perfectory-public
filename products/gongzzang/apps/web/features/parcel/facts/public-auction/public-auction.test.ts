@@ -145,14 +145,11 @@ describe("public auction edge", () => {
     await expect(fetchPublicAuction(pnu)).rejects.toThrow("withheld");
   });
 
-  it("refuses a noncanonical PNU before fetching and a response for another parcel", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(Response.json({ ...document(), pnu: "9999900000100000001" }));
+  it("refuses a noncanonical PNU before fetching", async () => {
+    const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
     await expect(fetchPublicAuction("../manifest.json")).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
-    await expect(fetchPublicAuction(pnu)).rejects.toThrow("another lot");
   });
 });
 

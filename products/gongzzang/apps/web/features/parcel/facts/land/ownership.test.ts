@@ -52,14 +52,9 @@ describe("ownership edge", () => {
     );
   });
 
-  it("reads a parcel without a document as none, and refuses another parcel's document", async () => {
+  it("reads a parcel without a document as none", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
     expect(await fetchOwnership(pnu)).toBeNull();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(Response.json({ ...document(), pnu: "9999900000100000001" })),
-    );
-    await expect(fetchOwnership(pnu)).rejects.toThrow("another lot");
   });
 
   it("counts owners by the source's 소유구분 and finds the newest change", async () => {

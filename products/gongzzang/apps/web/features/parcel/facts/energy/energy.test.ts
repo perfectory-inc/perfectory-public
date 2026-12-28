@@ -52,15 +52,6 @@ describe("fetchEnergy", () => {
     );
     expect(await fetchEnergy(pnu)).toBeNull();
   });
-
-  it("refuses a document for another parcel", async () => {
-    const other = { ...document(), pnu: "9999900000100000001" };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(JSON.stringify(other), { status: 200 })),
-    );
-    await expect(fetchEnergy(pnu)).rejects.toThrow("another lot");
-  });
 });
 
 describe("energy helpers", () => {

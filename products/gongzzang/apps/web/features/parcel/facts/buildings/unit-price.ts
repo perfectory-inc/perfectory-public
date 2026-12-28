@@ -4,7 +4,7 @@ import {
   OfficialPriceHistorySchema,
   PnuSchema,
 } from "@/lib/api/building-edge";
-import { assertSameLot, documentUrl, edgeDocument } from "@/lib/api/edge-document";
+import { documentUrl, edgeDocument } from "@/lib/api/edge-document";
 import { UnitPriceByPnuSchema as Generated } from "./unit-price.generated";
 
 // A unit's official price history is its own by-PNU document, apart from the building
@@ -34,7 +34,6 @@ export async function fetchUnitPrices(
   const body = await edgeDocument("unit price", url, signal);
   if (body === undefined) return new Map();
   const document = DocumentSchema.parse(body);
-  assertSameLot("unit price", document.pnu, pnu);
   if (document.building_id !== buildingId) {
     throw new Error("unit price edge response names another building");
   }

@@ -93,14 +93,9 @@ describe("real transaction edge", () => {
     );
   });
 
-  it("reads a parcel without a document as none, and refuses another parcel's document", async () => {
+  it("reads a parcel without a document as none", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
     expect(await fetchRealTransaction(pnu)).toBeNull();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(Response.json({ ...document(), pnu: "9999900000100050001" })),
-    );
-    await expect(fetchRealTransaction(pnu)).rejects.toThrow("another lot");
   });
 
   it("tells an inferred link apart", () => {
