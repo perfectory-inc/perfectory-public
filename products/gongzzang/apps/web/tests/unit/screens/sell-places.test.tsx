@@ -12,6 +12,8 @@ import { ADDRESS, building, LOT, landAnswer, PNU, register, unit } from "../../s
 import { answerPlatform, press, show, words } from "../../show";
 
 const T = words.sell;
+const USES = words.find.listing.deal.uses;
+const LISTINGS = words.listings;
 let answers: Answers;
 let go: (step: Step) => void;
 let next = 0;
@@ -366,5 +368,76 @@ describe("시설", () => {
       building_register_key: "99999-2",
       facilities: { floor_height_m: 8.5 },
     });
+  });
+});
+
+describe("입주와 그 밖의 조건", () => {
+  const choose = async (label: string, option: string) => {
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(label) }));
+    fireEvent.click(await screen.findByRole("option", { name: option }));
+  };
+  const all = { scope: "all", places: [at()] } as const;
+
+  it("주인이 쓰는 매매에만 팔고 더 쓸지 묻고, 세입자가 있으면 그 계약을 물어요", async () => {
+    await ask("facility", factory, all);
+    expect(screen.queryByRole("checkbox", { name: T.terms.leaseback })).toBeNull();
+    await choose(T.terms.user, USES.owner_occupied);
+    fireEvent.click(box(T.terms.leaseback));
+    write(T.terms.months, "12");
+    expect(answers.terms).toEqual({
+      occupancy: { kind: "owner_occupied" },
+      leaseback: { months: 12 },
+    });
+    await choose(T.terms.user, USES.tenant_occupied);
+    expect(screen.queryByRole("checkbox", { name: T.terms.leaseback })).toBeNull();
+    write(T.terms.tenant.deposit_krw, "10000000");
+    expect(answers.terms.occupancy).toEqual({ kind: "tenant_occupied", deposit_krw: 10_000_000 });
+    // 세입자가 없다고 하면 세입자의 보증금은 남지 않아요.
+    await choose(T.terms.user, USES.vacant);
+    expect(answers.terms.occupancy).toEqual({ kind: "vacant" });
+    await choose(T.terms.user, T.terms.unsaid);
+    expect(answers.terms.occupancy).toBeUndefined();
+  });
+
+  it("바로 들어올 수 있으면 날짜는 남지 않아요", async () => {
+    const terms = { move_in_type: "date_specified", available_from: "2099-01-02" } as const;
+    await ask("facility", factory, { ...all, terms });
+    await choose(T.terms.moveIn, T.terms.immediate);
+    fireEvent.click(box(T.terms.moveInAsk));
+    fireEvent.click(box(T.terms.equipment));
+    expect(answers.terms).toEqual({
+      move_in_type: "immediate",
+      move_in_negotiable: true,
+      equipment_included: true,
+    });
+  });
+
+  it("토지에는 누가 쓰는지만 물어요", async () => {
+    await ask("facility", factory, { category: "land", places: [at({ spaces: [] })] });
+    expect(screen.getByRole("button", { name: new RegExp(T.terms.user) })).toBeTruthy();
+    expect(screen.queryByText(T.terms.moveIn)).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: T.terms.equipment })).toBeNull();
+  });
+
+  it("관리비는 임대에 물어요", async () => {
+    await ask("price", factory, { ...all, deal_type: "lease" });
+    write(T.terms.fee, "300000");
+    expect(answers.terms).toEqual({ management_fee_krw: 300_000 });
+    cleanup();
+    sessionStorage.clear();
+    await ask("price", factory, all);
+    expect(screen.queryByRole("textbox", { name: T.terms.fee })).toBeNull();
+  });
+
+  it("창고인 호실에는 창고 용도도 물어요", async () => {
+    const unit = { pnu: PNU, unit_id: "00000000-0000-8000-8000-000000000201" };
+    const from = { scope: "part", places: [at({ spaces: [unit] })] } as const;
+    await ask("facility", factory, { ...from, category: "warehouse" });
+    expect(await screen.findByText(LISTINGS.fields.warehouse_purposes)).toBeTruthy();
+    cleanup();
+    sessionStorage.clear();
+    await ask("facility", factory, from);
+    expect(await screen.findByRole("textbox", { name: "층고" })).toBeTruthy();
+    expect(screen.queryByText(LISTINGS.fields.warehouse_purposes)).toBeNull();
   });
 });

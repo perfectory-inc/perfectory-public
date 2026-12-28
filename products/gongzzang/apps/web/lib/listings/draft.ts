@@ -56,6 +56,7 @@ export const keptAnswers = z
     deposit_krw: amount,
     monthly_rent_krw: amount,
     price_negotiable: z.boolean().catch(false),
+    terms: z.record(z.string(), z.unknown()).catch({}),
     photos: z.array(z.object({ key: z.string(), src: z.string().catch("") })).catch([]),
     description: z.string().catch(""),
     visibility: z.enum(VISIBILITIES).catch(BLANK.visibility),

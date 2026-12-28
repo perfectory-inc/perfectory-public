@@ -20,6 +20,7 @@ import {
   type Space,
   withSpaces,
 } from "@/lib/listings/schema";
+import { movesOn, termsAsked } from "@/lib/listings/terms";
 
 const PARCEL = "9999900101100010000";
 const OTHER = "9999900101100020000";
@@ -41,6 +42,7 @@ const sale = {
   deposit_krw: null,
   monthly_rent_krw: null,
   price_negotiable: false,
+  terms: {},
   visibility: "public",
   photos: [],
   description: "합성 설명",
@@ -192,6 +194,63 @@ describe("createListingBody", () => {
 
 /** The answers of a listing that says its category and its deal. */
 const said = (...of: Parameters<typeof answersOf>) => answersOf(...of) as SaidAnswers;
+
+describe("the terms that may be left unsaid", () => {
+  const owner = { occupancy: { kind: "owner_occupied" }, leaseback: { months: 12 } } as const;
+
+  it("asks land only who uses it, and a fee of a lease or a unit", () => {
+    expect(termsAsked({ ...sale, category: "land" })).toEqual({
+      moveIn: false,
+      fee: false,
+      leaseback: false,
+      equipment: false,
+    });
+    expect(termsAsked(sale)).toMatchObject({ moveIn: true, fee: false, equipment: true });
+    expect(termsAsked({ ...sale, deal_type: "lease" }).fee).toBe(true);
+    expect(termsAsked({ ...sale, scope: "part" }).fee).toBe(true);
+    // One an imported listing came with can be changed, wherever it is asked.
+    expect(termsAsked({ ...sale, terms: { management_fee_krw: 0 } }).fee).toBe(true);
+  });
+
+  it("sends a stay as a tenant only of a sale whose owner uses it", () => {
+    expect(createListingBody({ ...sale, terms: owner })).toMatchObject(owner);
+    const vacant = { ...owner, occupancy: { kind: "vacant" } } as const;
+    expect(createListingBody({ ...sale, terms: vacant })).not.toHaveProperty("leaseback");
+    const lease = { ...sale, deal_type: "lease", terms: owner } as const;
+    expect(createListingBody(lease)).not.toHaveProperty("leaseback");
+  });
+
+  it("sends a day to move in only with its day", () => {
+    const some = { ...sale, terms: { move_in_type: "date_specified" } } as const;
+    expect(createListingBody(some)).not.toHaveProperty("move_in_type");
+  });
+
+  it("takes off an edited listing what was emptied, and keeps what was not touched", () => {
+    const terms = {
+      occupancy: { kind: "tenant_occupied", ends_on: "2099-01-02" },
+      move_in_type: "immediate",
+      available_from: "2020-01-02",
+      management_fee_krw: 0,
+    } as const;
+    const listing = { ...createListingBody({ ...sale, terms }), tags: ["합성"] } as Listing;
+    const values = said(listing);
+    expect(values.terms).toEqual(terms);
+    expect(editListingBody(listing, values)).toMatchObject({ ...terms, tags: ["합성"] });
+    const emptied = editListingBody(listing, { ...values, terms: { move_in_type: "immediate" } });
+    expect(emptied).toMatchObject({ move_in_type: "immediate", tags: ["합성"] });
+    for (const field of ["occupancy", "available_from", "management_fee_krw"]) {
+      expect(emptied).not.toHaveProperty(field);
+    }
+  });
+
+  it("says a day gone by as now", () => {
+    expect(movesOn({ move_in_type: "immediate", available_from: "2020-01-02" })).toBe("now");
+    expect(movesOn({ move_in_type: "date_specified", available_from: "2099-01-02" })).toBe(
+      "2099-01-02",
+    );
+    expect(movesOn({ move_in_negotiable: true })).toBeNull();
+  });
+});
 
 describe("editListingBody", () => {
   const listing = {
