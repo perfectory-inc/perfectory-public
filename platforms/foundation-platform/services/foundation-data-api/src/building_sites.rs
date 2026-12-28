@@ -24,7 +24,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
-    places::{legal_dong_of, place_of, registered_codes, registered_numbers, with_copy},
+    places::{legal_dong_of, parcel_of, registered_codes, registered_numbers, with_copy},
     search::Refusal,
     AppState,
 };
@@ -114,9 +114,7 @@ pub async fn building_sites(
 ) -> Result<Json<BuildingSites>, Refusal> {
     let asked = place_id.clone();
     let pnu = with_copy(&state, move |state, connection| {
-        Ok(place_of(connection, state, &asked)?
-            .filter(|place| place.document.is_some())
-            .and_then(|place| place.current_code))
+        Ok(parcel_of(connection, state, &asked)?.map(|(pnu, _)| pnu))
     })
     .await?
     .ok_or_else(|| Refusal(StatusCode::NOT_FOUND, "no such parcel".to_owned()))?;
