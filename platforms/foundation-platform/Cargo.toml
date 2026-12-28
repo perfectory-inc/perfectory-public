@@ -280,7 +280,7 @@ opt-level = 3
 # the C++ took 24 minutes and the job's 30 ran out.
 # `debug = false` makes its build script define NDEBUG instead of DEBUG: the stage tests load the
 # released spatial extension (built NDEBUG, as production loads it), and a DEBUG core's allocation
-# check aborted on it (`allocation_count >= size`, regulation_zone_stage tests, 2026-12-16). The tests
+# check aborted on it (`allocation_count >= size`, 2026-12-16). The tests
 # now run the same DuckDB build mode as the release.
 [profile.dev.package.libduckdb-sys]
 opt-level = 1

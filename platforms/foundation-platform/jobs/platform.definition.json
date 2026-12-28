@@ -673,6 +673,7 @@
         "foundation-platform.parcel_land_rights_by_pnu",
         "foundation-platform.parcel_nearby_by_pnu",
         "foundation-platform.parcel_price_by_pnu",
+        "foundation-platform.parcel_regulation_zones_by_pnu",
         "foundation-platform.parcel_transfer_history_by_pnu",
         "foundation-platform.parcel_zoning_by_pnu"
       ],
@@ -965,7 +966,6 @@
           "gold.parcel_factories",
           "gold.parcel_panel",
           "gold.parcel_register_masters",
-          "gold.parcel_regulation_zones",
           "gold.parcel_sub_parcels",
           "gold.unit_price",
           "silver.building_register_apartment_price",
@@ -1061,7 +1061,6 @@
       "silver-building-register-unit-area",
       "gold-complex-catalog",
       "gold-parcel-panel",
-      "gold-parcel-regulation-zones",
       "gold-parcel-sub-parcels",
       "gold-parcel-energy",
       "gold-parcel-demolitions",
@@ -1111,7 +1110,6 @@
       "parcel-by-pnu-section-packs",
       "parcel-public-auction-by-pnu-section-packs",
       "parcel-ownership-by-pnu-section-packs",
-      "parcel-regulation-zones-by-pnu-section-packs",
       "parcel-sub-parcels-by-pnu-section-packs",
       "parcel-energy-by-pnu-section-packs",
       "parcel-demolitions-by-pnu-section-packs",
@@ -1231,7 +1229,6 @@
     "by_pnu_lanes": [
       "parcel-public-auction",
       "parcel-ownership",
-      "parcel-regulation-zones",
       "parcel-sub-parcels",
       "parcel-energy",
       "parcel-demolitions",
@@ -1240,7 +1237,6 @@
     "subjects": [
       "foundation-platform.parcel_public_auction_by_pnu",
       "foundation-platform.parcel_ownership_by_pnu",
-      "foundation-platform.parcel_regulation_zones_by_pnu",
       "foundation-platform.parcel_sub_parcels_by_pnu",
       "foundation-platform.parcel_energy_by_pnu",
       "foundation-platform.parcel_demolitions_by_pnu"
