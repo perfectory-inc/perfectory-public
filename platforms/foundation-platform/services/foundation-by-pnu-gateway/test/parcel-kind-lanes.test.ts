@@ -20,7 +20,7 @@ const RULE = connectionContract.by_pnu_lane_rule;
 const ENERGY = LANES.find((lane) => lane.name === "parcel-energy");
 const fixtures = new URL("fixtures/section-packs/", import.meta.url);
 
-function manifest(unit: string, withPacks: boolean): string {
+function manifest(unit: string, withPacks: boolean, generation = 1): string {
   // A lane the schema registry lists serves only its subject's strings.
   const subject = subjectOfLane(unit.replace(/-by-pnu$/, ""));
   const documentSchema = subject === null ? "foundation-platform.synthetic_by_pnu.v1" : `${subject.subject}.v1`;
@@ -49,7 +49,7 @@ function manifest(unit: string, withPacks: boolean): string {
             document_count: 2,
             sections: (unit === "parcel-by-pnu" ? PARCEL.section_packs.sections : ["documents"]).map((name) => ({
               name,
-              generation: 1,
+              generation,
               gold_iceberg_snapshot_id: "999990000000000001",
               document_count: 2,
               pack_count: 1,
@@ -87,7 +87,7 @@ describe("a kind lane on the parcel host", () => {
   }
 
   const pack = async () => new Uint8Array(await readFile(new URL("g1-documents.pack", fixtures)));
-  const packKey = (root: string) => `${root}/documents/g1/${UNIT}${PACK_POLICY.suffix}`;
+  const packKey = (root: string, generation = 1) => `${root}/documents/g${generation}/${UNIT}${PACK_POLICY.suffix}`;
   const read = (prefix: string) =>
     runtime!.dispatchFetch(`https://catalog.example.test${prefix}${PNU}`, { headers: { "Accept-Encoding": "gzip" } });
 
@@ -120,20 +120,28 @@ describe("a kind lane on the parcel host", () => {
     expect(((await capabilities.json()) as { unit: string }).unit).toBe("parcel-energy-by-pnu");
   });
 
-  it.each([...PAUSED])("refuses the paused %s with an answer nobody keeps, whatever its packs hold", async (name) => {
+  it.each([...PAUSED])("refuses %s through generation %i with an answer nobody keeps, and serves the next", async (name, last) => {
     const lane = LANES.find((one) => one.name === name)!;
     for (const preview of [false, true]) {
       runtime = await start(preview);
       await places();
-      await put(lane.manifestObject, manifest(lane.unit, true));
-      await put(packKey(lane.packRoot), await pack());
-      for (const query of ["", "?packs=g1", "?packs=g1-ra1"]) {
-        const answer = await runtime.dispatchFetch(`https://catalog.example.test${lane.prefix}${PNU}${query}`);
-        expect(answer.status).toBe(403);
+      for (const generation of [last, last + 1]) await put(packKey(lane.packRoot, generation), await pack());
+      const ask = (query: string) => runtime!.dispatchFetch(`https://catalog.example.test${lane.prefix}${PNU}${query}`);
+      await put(lane.manifestObject, manifest(lane.unit, true, last));
+      for (const query of ["", `?packs=g${last}`, ...(preview ? [`?packs=g${last}-ra1`, "?packs=g1"] : [])]) {
+        const answer = await ask(query);
+        expect(answer.status, query).toBe(403);
         expect(answer.headers.get("Cache-Control")).toBe("no-store");
         expect(answer.headers.get(PACK_POLICY.read_path.outage_header)).toBe("paused");
         expect(await answer.text()).toBe("");
       }
+      if (preview) expect((await ask(`?packs=g${last + 1}`)).status).toBe(200);
+      await runtime.dispose();
+      runtime = await start(preview);
+      await places();
+      await put(packKey(lane.packRoot, last + 1), await pack());
+      await put(lane.manifestObject, manifest(lane.unit, true, last + 1));
+      expect((await ask("")).status).toBe(200);
       await runtime.dispose();
       runtime = undefined;
     }
