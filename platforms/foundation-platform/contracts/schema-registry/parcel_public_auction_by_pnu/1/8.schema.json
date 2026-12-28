@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.parcel_public_auction_by_pnu major 1 revision 7",
+  "title": "foundation-platform.parcel_public_auction_by_pnu major 1 revision 8",
   "description": "A parcel's onbid public auction rounds, open or just ended, served by PNU on the parcel edge (lane parcel-public-auction). A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
@@ -1538,12 +1538,6 @@
               "apsl_prc_ctrs_lowst_bid_rto": {
                 "type": [
                   "number",
-                  "null"
-                ]
-              },
-              "attached_via": {
-                "type": [
-                  "string",
                   "null"
                 ]
               },

@@ -25,7 +25,7 @@ use crate::{
     duckdb_parquet_stage::{duckdb_type, open_engine, with_contract_columns},
     input_source::Source,
     kind_versions_stage::{
-        current_rows_query, elapsed, fill, input_pnus_check, is_plain, KindVersionsStage,
+        current_rows_query, elapsed, fill, input_places_check, is_plain, KindVersionsStage,
         ResultCheck, RowSet, BASE_SUFFIX, CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
     },
     place_door::{CODES_SOURCE, DOOR, DOOR_NAMES, NUMBERS_SOURCE},
@@ -134,7 +134,7 @@ pub(crate) struct Definition {
     /// ([`KindVersionsStage::renumbering_reissues`]).
     #[serde(default)]
     pub(crate) renumbering_reissues: Vec<String>,
-    /// The steps whose places are the documents', no more and no fewer ([`input_pnus_check`]): of a table whose rows
+    /// The steps whose places are the documents', no more and no fewer ([`input_places_check`]): of a table whose rows
     /// leave when their source takes them off its list, which no count of documents tells from a loss. Only of a table
     /// kept per place.
     #[serde(default)]
@@ -834,7 +834,7 @@ impl KindVersionsStage for DatasetStage {
 
     fn result_checks(&self) -> Vec<ResultCheck> {
         self.asked()
-            .map(|_| input_pnus_check(ASKED, "place_id", self.section))
+            .map(|_| input_places_check(ASKED, self.section))
             .into_iter()
             .collect()
     }

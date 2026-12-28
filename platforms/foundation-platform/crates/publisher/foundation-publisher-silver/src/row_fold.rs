@@ -50,27 +50,6 @@ pub fn changed_keys_sql(keys: &[&str], left: &str, right: &str) -> String {
     )
 }
 
-/// The query of how many rows each side holds that the other does not: one row, `(left_only,
-/// right_only)`, `(0, 0)` when both hold the same rows.
-///
-/// The counts are those of `EXCEPT ALL` both ways (a row held twice on one side and once on the
-/// other counts once), taken from how often each row's hash stands on each side, so no row is held.
-/// `left` and `right` are relations as [`changed_keys_sql`] takes them; a caller compares what the
-/// rows say by projecting both to [`content_columns`].
-#[must_use]
-pub fn rows_on_one_side_sql(left: &str, right: &str) -> String {
-    format!(
-        "SELECT CAST(coalesce(sum(greatest(left_rows - right_rows, 0)), 0) AS BIGINT) AS left_only, \
-         CAST(coalesce(sum(greatest(right_rows - left_rows, 0)), 0) AS BIGINT) AS right_only \
-         FROM (SELECT count(*) FILTER (fold_side = 0) AS left_rows, \
-                      count(*) FILTER (fold_side = 1) AS right_rows \
-               FROM (SELECT fold_side, hash(*COLUMNS(* EXCLUDE (fold_side))) AS fold_row \
-                     FROM (SELECT *, 0 AS fold_side FROM {left} \
-                           UNION ALL BY NAME SELECT *, 1 AS fold_side FROM {right})) \
-               GROUP BY fold_row)"
-    )
-}
-
 /// The columns of `contract` that hold a row's content.
 ///
 /// Every column but what a load or a build stamps on the row, and but the digest: it stands for the

@@ -1,6 +1,6 @@
 # 온비드 공매. 필지마다 온비드가 목록에 올려 둔 회차와, 그 회차가 부르는 물건·공고를 싣는다. 읽는 쪽이 입찰 마감으로 거른다.
 table: gold.parcel_public_auction
-key: [pnu]
+key: [place_id]
 split: sido
 contracts:
   onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
@@ -271,3 +271,4 @@ steps:
       - item_json
       - announcement_json
 sql: document.sql
+documents_of: [entries]
