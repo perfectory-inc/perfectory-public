@@ -427,7 +427,7 @@ async fn packs_of_documents_the_gateway_does_not_read_are_no_way_back() -> anyho
         let mut answer = serde_json::json!({
             "unit": lane.unit(),
             "manifest_schema_versions": [2],
-            "pack_format_version": policy.format_version,
+            "pack_format_versions": [policy.format_version],
         });
         answer
             .as_object_mut()

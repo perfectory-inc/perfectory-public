@@ -4,9 +4,10 @@ import type { Miniflare } from "miniflare";
 import { afterEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import registry from "../../../contracts/schema-registry/registry.json";
-import { LANES, packPolicy } from "../src/lane";
+import { LANES } from "../src/lane";
 import { recordsReadableDocuments, subjectOfLane } from "../src/schemas";
 import { startGateway } from "./miniflare";
+import { putPlaces } from "./places";
 
 // 2026-10-27..29: the public auction document went from v1 to v2 (an optional media
 // index per round) and every reader that held its own copy of the version string broke on its own.
@@ -16,10 +17,10 @@ import { startGateway } from "./miniflare";
 // sit in the repository-reserved synthetic namespace.
 const PNU = "9999900000100000000";
 const UNIT = "9999900000";
-const PACK_POLICY = packPolicy;
+const PACK_POLICY = connectionContract.by_pnu_section_packs;
 const AUCTION = LANES.find((lane) => lane.name === "parcel-public-auction");
 const SUBJECT = registry.subjects.find((subject) => subject.owner.lane === "parcel-public-auction")!.subject;
-const fixtures = new URL("fixtures/section-packs-format-1/", import.meta.url);
+const fixtures = new URL("fixtures/section-packs/", import.meta.url);
 
 function manifest(documentSchema: string, patchSchema?: string, format: number = PACK_POLICY.format_version): string {
   return `${JSON.stringify({
@@ -103,6 +104,7 @@ describe("the public auction subject's majors come from the registry", () => {
       if (live !== undefined) await bucket.put(AUCTION!.manifestObject, live);
       if (before !== undefined) await bucket.put(`${AUCTION!.manifestHistoryDir}/before-change.json`, before);
       await bucket.put(`${AUCTION!.packRoot}/documents/g1/${UNIT}${PACK_POLICY.suffix}`, pack);
+      await putPlaces(bucket, [PNU]);
       const response = await runtime.dispatchFetch(`https://catalog.example.test${AUCTION!.prefix}${PNU}`, {
         headers: { "Accept-Encoding": "gzip" },
       });

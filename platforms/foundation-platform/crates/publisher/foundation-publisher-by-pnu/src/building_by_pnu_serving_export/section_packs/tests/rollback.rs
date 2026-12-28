@@ -147,7 +147,7 @@ async fn serve_format(lane: &Lane, format: u16) -> anyhow::Result<()> {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "unit": super::LANE.unit(),
             "manifest_schema_versions": [2, 3, 4],
-            "pack_format_version": format,
+            "pack_format_versions": [format],
             "document_schema_versions": null,
         })))
         .mount(&lane.gateway)

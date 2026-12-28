@@ -3,8 +3,9 @@ import { readFile } from "node:fs/promises";
 import type { Miniflare } from "miniflare";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
-import { packPolicy } from "../src/lane";
+import { packKey as packKeyOf } from "../src/packs";
 import { startGateway, TEST_ALLOWED_ORIGIN } from "./miniflare";
+import { keyOf, placeOf, placesPack, putPlaces, writePack } from "./places";
 
 // The parcel lane reads section packs with the same code as the building lane;
 // these hold it to the parcel contract block: its pack root, its bindings, its manifest unit. The
@@ -14,16 +15,15 @@ const PNU_A = "9999900000100000000";
 const UNIT = "9999900000";
 const GATEWAY = connectionContract.parcel_by_pnu_gateway;
 const BUILDING = connectionContract.building_by_pnu_gateway;
-// The format 1 packs the Worker serves until January hold documents only (src/lane.ts packPolicy).
-const PACKS = { ...GATEWAY.section_packs, sections: [GATEWAY.section_packs.anchor_section] };
-const PACK_POLICY = packPolicy;
+const PACKS = GATEWAY.section_packs;
+const PACK_POLICY = connectionContract.by_pnu_section_packs;
 const R2_BINDING = GATEWAY.r2_binding;
-const fixtures = new URL("fixtures/section-packs-format-1/", import.meta.url);
+const fixtures = new URL("fixtures/section-packs/", import.meta.url);
 
 const packKey = (root: string) => `${root}/documents/g1/${UNIT}${PACK_POLICY.suffix}`;
 const url = (query = "") => `https://catalog.example.test${GATEWAY.request_path.prefix}${PNU_A}${query}`;
 
-function manifest(withPacks: boolean, editions?: Record<string, string>): string {
+function manifest(withPacks: boolean, editions?: Record<string, string>, packPatches: object[] = []): string {
   return `${JSON.stringify({
     schema_version: 2,
     unit: "parcel-by-pnu",
@@ -56,7 +56,7 @@ function manifest(withPacks: boolean, editions?: Record<string, string>): string
               pack_count: 1,
               patch_floor: 0,
             })),
-            patches: [],
+            patches: packPatches,
           },
         }
       : {}),
@@ -71,6 +71,8 @@ describe("foundation parcel gateway section packs", () => {
     const started = await startGateway("parcel", { bindings });
     const bucket = await started.getR2Bucket(R2_BINDING);
     await bucket.put(packKey(packRoot), new Uint8Array(await readFile(new URL("g1-documents.pack", fixtures))));
+    // The lane's own place index, beside its documents.
+    await putPlaces(bucket, [PNU_A], false);
     return started;
   }
 
@@ -152,6 +154,52 @@ describe("foundation parcel gateway section packs", () => {
     const outage = await runtime.dispatchFetch(url());
     expect(outage.status).toBe(503);
     expect(outage.headers.get("cache-control")).toBe("no-store");
+  });
+
+  /// Serves the generation under one patch of `units` (its documents) and `places` (its numbers).
+  async function servePatch(units: string[], places: string[], packs: Record<string, Uint8Array>): Promise<Miniflare> {
+    const started = await start();
+    const bucket = await started.getR2Bucket(R2_BINDING);
+    for (const [section, pack] of Object.entries(packs)) {
+      await bucket.put(packKeyOf({ name: section, generation: 1 }, 1, UNIT, PACKS.root), pack);
+    }
+    const patch = {
+      patch: 1,
+      gold_iceberg_snapshot_id: "999990000000000002",
+      upserted: units.length,
+      deleted: 0,
+      units,
+      index_units: { places },
+    };
+    await bucket.put(GATEWAY.object_key.manifest_object, manifest(true, undefined, [patch]));
+    return started;
+  }
+  const NEW_NUMBER = "9999900000100990000";
+  const at = (pnu: string) => `https://catalog.example.test${GATEWAY.request_path.prefix}${pnu}`;
+
+  it("a patch of numbers alone names a new number of a place, whose document answers it", async () => {
+    runtime = await servePatch([], [UNIT], { places: placesPack([NEW_NUMBER], { [NEW_NUMBER]: placeOf(PNU_A) }) });
+    const answer = await runtime.dispatchFetch(at(NEW_NUMBER));
+    expect(answer.status).toBe(200);
+    expect(await answer.text()).toBe(documents.base[PNU_A]);
+    expect((await runtime.dispatchFetch(url())).status).toBe(200);
+  });
+
+  it("a patch of documents alone leaves the numbers as they are", async () => {
+    const page = `{"pnu":"${PNU_A}","patched":true}`;
+    const pack = writePack([{ key: keyOf(PNU_A), pages: [page] }], { lane: "parcel-by-pnu", unit: UNIT, patch: 1, goldTable: "gold.parcel_panel" });
+    runtime = await servePatch([UNIT], [], { documents: pack });
+    const answer = await runtime.dispatchFetch(url());
+    expect(answer.status).toBe(200);
+    expect(await answer.text()).toBe(page);
+  });
+
+  it("a number whose place has no document is not found, and a patch of nothing is an outage", async () => {
+    runtime = await servePatch([], [UNIT], { places: placesPack([NEW_NUMBER]) });
+    expect((await runtime.dispatchFetch(at(NEW_NUMBER))).status).toBe(404);
+    await runtime.dispose();
+    runtime = await servePatch([], [], {});
+    expect((await runtime.dispatchFetch(url())).status).toBe(503);
   });
 
   it("refuses the building lane's schema query", async () => {

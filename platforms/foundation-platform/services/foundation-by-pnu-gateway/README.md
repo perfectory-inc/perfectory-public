@@ -39,8 +39,12 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
   manifest 를 쓰기 전에 이것을 확인한다 — 게이트웨이를 먼저 배포한다.
 - 번호가 통째로 바뀐 동(`src/renumbered.ts`): 물은 번호의 문서가 없으면 그 동의 다른 번호로 구운 문서를 준다. 동의 다른 번호는
   장소 API 의 `/v1/regions:lookup` 이 공식 1:1 변경에서만 답하고 엣지가 하루 둔다. 뒤 9자리는 그대로다. 다른 동의 묶음은 이름이
-  맞아도 답이 되지 않는다(`pack_of_another_dong` 기록). 문서 묶음이 장소 번호로 담기면 이 파일을 지운다.
+  맞아도 답이 되지 않는다(`pack_of_another_dong` 기록). 번호로 담긴 묶음(형식 1)에만 쓰고, 그 형식과 함께 지운다.
+- 묶음 형식 둘을 읽고, 어느 것인지는 목록(`section_packs.format_version`)이 말한다. 형식 2 는 장소 번호로 담긴 묶음이다: 물은 번호의
+  장소를 필지 레인의 `places` 색인에서 찾고 그 장소의 문서를 준다. 형식 1(`PNU_KEYED_FORMAT`)은 번호로 담긴 묶음이고, 그것을
+  적은 목록이 없어지면 `test/pnu-keyed.test.ts` 와 함께 지운다.
 - 공개된 판이 이 Worker 가 읽지 않는 묶음 형식이나 문서 판이면 바로 앞 상태(`manifest-history/before-change.json`)를 내보낸다.
+  장소로 담긴 레인도 필지 레인의 목록에 `places` 가 생기기 전에는 그렇게 한다.
   공개가 먼저, Worker 가 다음이다. 거꾸로 올리면(자료보다 Worker 가 먼저) 배포 확인이 되돌린다: 엣지 탐침이 이 Worker 의
   레인을 모두 묻고, 하나라도 manifest 를 읽지 못하면 실패한다. 한 번도 공개되지 않은 레인만 `manifest-absent` 로 지나간다.
 - 묶음 파일(`src/packs.ts`): v2 manifest 에 `section_packs` 블록(자체 schema 3)이 있으면
@@ -174,7 +178,7 @@ AWS 에서는 운영 확인의 `launch-run` 이 이 명령의 문이다. 굽기 
 `max-age`(1시간)까지 옛 답을 쓸 수 있다.
 
 팩 형식이나 문서 판이 바뀌는 자리를 넘어 되돌릴 때는 운영 Worker 에게 그것을 읽는지 먼저 묻는다(능력 답의
-`pack_format_version`·`document_schema_versions`). `previous` 는 Worker 가 읽는 상태를 고르고, 하나도 없으면 까닭을 말하며
+`pack_format_versions`·`document_schema_versions`). `previous` 는 Worker 가 읽는 상태를 고르고, 하나도 없으면 까닭을 말하며
 거절한다: 그때는 그것을 읽는 Worker 를 먼저 올린다. 되돌리기는 물린 상태를 `before-change.json` 에 남기지 않는다: 고정된
 동안 새 형식의 Worker 를 올리면 물린 문서가 다시 나가는 대신 배포 확인이 실패하고 앞 버전으로 돌아간다. `served` 와 `back` 의 `pack_format` 이 두 형식을 보여 준다.
 

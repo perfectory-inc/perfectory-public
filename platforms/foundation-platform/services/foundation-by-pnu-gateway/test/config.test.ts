@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import frontDoor from "../../../config/cdn-front-door.contract.json";
 import connectionContract from "../../../config/r2-connections.contract.json";
-import { packPolicy } from "../src/lane";
 
 describe("generated Wrangler configuration", () => {
   it("projects the single R2 contract without credentials", async () => {
