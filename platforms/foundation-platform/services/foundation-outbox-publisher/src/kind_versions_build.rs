@@ -449,9 +449,6 @@ async fn run_by_sido(
         }
     };
     let connection = duck.connection();
-    if !stage.by_place() {
-        versions::keep_renumbered_codes(connection)?;
-    }
     let mut sidos = read.sidos.clone();
     // What finding the changed keys took: once, nationally.
     let mut targets_millis = 0_u64;

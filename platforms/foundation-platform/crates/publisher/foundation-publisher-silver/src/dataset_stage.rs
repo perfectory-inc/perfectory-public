@@ -129,10 +129,6 @@ pub(crate) struct Definition {
     /// ([`KindVersionsStage::renumbering_reissues`]).
     #[serde(default)]
     pub(crate) renumbering_reissues: Vec<String>,
-    /// Tables the SQL does not read: the lane's bake does, at the snapshot this table's commit pins, so that what it
-    /// bakes together is of one release.
-    #[serde(default)]
-    pub(crate) pins: Vec<String>,
 }
 
 impl Definition {
@@ -236,7 +232,6 @@ pub struct DatasetStage {
     steps: Vec<Step>,
     sql: String,
     renumbering_reissues: Vec<&'static str>,
-    pins: Vec<&'static str>,
 }
 
 /// The table functions a folder's SQL may call: those that read nothing from outside the statement.
@@ -499,7 +494,6 @@ impl DatasetStage {
             removed_when,
             parcel,
             renumbering_reissues,
-            pins,
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
@@ -572,10 +566,6 @@ impl DatasetStage {
             steps: made,
             sql,
             renumbering_reissues: renumbering_reissues.into_iter().map(kept).collect(),
-            pins: pins
-                .iter()
-                .map(|table| Ok(self::contract(table)?.table_name.as_str()))
-                .collect::<anyhow::Result<_>>()?,
         })
     }
 
@@ -789,12 +779,6 @@ impl KindVersionsStage for DatasetStage {
             inputs.extend([NUMBERS_SOURCE.as_str(), CODES_SOURCE.as_str()]);
         } else {
             inputs.extend([CODE_CHANGE_SOURCE.as_str(), BRIDGE_SOURCE.as_str()]);
-        }
-        for table in &self.pins {
-            // A bake may read what the build did.
-            if !inputs.contains(table) {
-                inputs.push(table);
-            }
         }
         inputs
     }

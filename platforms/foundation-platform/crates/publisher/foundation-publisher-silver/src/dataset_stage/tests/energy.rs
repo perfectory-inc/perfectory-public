@@ -6,7 +6,9 @@ use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
 use super::{json_paths, schema_paths};
-use crate::{dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage};
+use crate::{
+    dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage, place_door::test_places,
+};
 
 const EDITION: &str = "synthetic__parcel-209906";
 const PNU: &str = "9999910100100010000";
@@ -37,13 +39,9 @@ fn load(connection: &Connection, electricity: &[String], gas: &[String]) -> anyh
                usage_amount VARCHAR, vintage VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR); {insert}"
         )
     };
-    connection.execute_batch(crate::place_id_join::TEST_BRIDGE)?;
-    let places = crate::place_id_join::test_places(&[PNU], &[]);
     connection.execute_batch(&format!(
-        "{places} \
-         CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
-           new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
-         {} {}",
+        "{} {} {}",
+        test_places(&[("P-SITE", "9999910100", &[PNU])]),
         table("silver_building_energy_monthly_electricity", electricity),
         table("silver_building_energy_monthly_gas", gas)
     ))?;
@@ -89,7 +87,7 @@ fn a_document_is_spark_s_bytes_with_the_decimal_scale_written() -> anyhow::Resul
         \"electricity_unit\":\"kWh\",\"latest_use_ym\":\"202501\",\"unparsed_usage_rows\":1}";
     assert_eq!(json, expected);
     let content = format!(
-        "{{\"pnu\":\"{PNU}\",\"energy_json\":{}}}",
+        "{{\"energy_json\":{},\"place_id\":\"P-SITE\",\"pnu\":\"{PNU}\",\"place_unit\":\"9999910100\"}}",
         serde_json::to_string(expected)?
     );
     assert_eq!(digest, format!("{:x}", Sha256::digest(content.as_bytes())));
@@ -121,7 +119,7 @@ fn a_document_keeps_the_newest_twelve_months() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_partial_run_names_the_pnus_whose_rows_changed() -> anyhow::Result<()> {
+fn a_partial_run_names_the_places_whose_rows_changed() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     let rows = [usage("b1", "202501", "1")];
     load(&connection, &rows, &[])?;
