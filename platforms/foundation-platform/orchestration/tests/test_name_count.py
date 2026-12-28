@@ -17,8 +17,9 @@ class TheNamesInFreeTextsAreCounted(unittest.TestCase):
     def asked(self, table, texts):
         """{whether the rule takes it: (rows, texts)} and the lines the log holds, of a table with `texts`."""
         engine, lines = duckdb.connect(), []
-        engine.execute(f"CREATE TABLE held ({name_count.TEXTS[table][0]} VARCHAR)")
-        engine.executemany("INSERT INTO held VALUES (?)", [[text] for text in texts])
+        columns = list(name_count.TEXTS[table])
+        engine.execute(f"CREATE TABLE held ({', '.join(f'{column} VARCHAR' for column in columns)})")
+        engine.executemany(f"INSERT INTO held ({columns[-1]}) VALUES (?)", [[text] for text in texts])
 
         def read(queries):
             [(of, sql, _)] = queries
@@ -48,7 +49,14 @@ class TheNamesInFreeTextsAreCounted(unittest.TestCase):
 
     def test_a_column_with_no_text_says_so(self):
         _, lines = self.asked("silver.land_use_plan", [None, ""])
-        self.assertEqual(lines, ['name_count: {"table": "silver.land_use_plan", "rows": 0}'])
+        self.assertEqual(lines, ['name_count: {"table": "silver.land_use_plan", "column": "remark", "rows": 0}'])
+
+    def test_each_column_of_a_table_is_asked(self):
+        counts, lines = self.asked("silver.land_right_registration", ["홍길순", "101호"])
+        self.assertEqual(counts, {True: (1, 1), False: (1, 1)})
+        self.assertEqual([json.loads(line.removeprefix("name_count: "))["column"] for line in lines[:2]],
+                         ["floor_name", "ho_name"])
+        self.assertEqual({json.loads(line.removeprefix("name_count: "))["column"] for line in lines[2:]}, {"room_name"})
 
     def test_a_lane_writes_each_table(self):
         self.assertLessEqual(set(name_count.TEXTS), set(contract_check.writers()))
