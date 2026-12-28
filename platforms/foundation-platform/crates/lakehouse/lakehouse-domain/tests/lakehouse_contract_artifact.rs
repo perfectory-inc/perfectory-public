@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, error::Error, path::Path};
 
 use lakehouse_domain::{
     bronze_industrial_complexes_raw_jsonl_columns, industrial_complex_lakehouse_contracts,
-    LakehouseEditionRead, LakehouseLoadUnit, LakehouseRowKey, LakehouseRowVersions,
+    ChangedSource, LakehouseEditionRead, LakehouseLoadUnit, LakehouseRowKey, LakehouseRowVersions,
     LakehouseTableContract, BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL, COMPUTED_DAY_CRON,
     COMPUTED_DAY_TIMEZONE, INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES,
     INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES, INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES,
@@ -178,6 +178,10 @@ fn contract_json(contract: &LakehouseTableContract) -> Value {
     // The table that keeps its current rows, named only where one is kept.
     if let Some(current) = contract.current_table() {
         value["current_table"] = Value::String(current.table_name.as_str().to_owned());
+    }
+    // The source its editions were of before another took its place: a rebuild has none of them.
+    if let Some(changed) = ChangedSource::of(contract.table_name) {
+        value["changed_source"] = serde_json::json!({"from": changed.from, "to": changed.to});
     }
     // A computed current table: what it reads and, where it follows the day, when that moves
     // (its lane's beat).

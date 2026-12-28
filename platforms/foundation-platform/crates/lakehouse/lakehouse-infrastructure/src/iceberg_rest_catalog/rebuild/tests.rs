@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
+use lakehouse_domain::ChangedSource;
+
 use super::super::{data_head, lineage, main_history, IcebergTableMetadata};
 use super::{
     onto_branch, publication, stale_copies, start_body, started, view_branch, RebuildBranches,
@@ -292,6 +294,66 @@ fn a_branch_that_lost_an_edition_main_holds_is_not_published() -> Outcome {
     .err()
     .ok_or("an edition lost")?;
     assert!(refused.to_string().contains("202609"), "{refused}");
+    Ok(())
+}
+
+/// `table`, its editions `main`'s, the reloaded and the loaded one, as the lanes name them.
+fn editions_named(
+    main: &str,
+    reloaded: &str,
+    loaded: &str,
+) -> Result<IcebergTableMetadata, serde_json::Error> {
+    let mut metadata = table(None)?;
+    metadata.properties.remove("foundation.edition.202610");
+    metadata
+        .properties
+        .insert(format!("foundation.edition.{main}"), OLD.to_string());
+    for (id, edition) in [(OLD, main), (RELOADED, reloaded), (LOADED, loaded)] {
+        metadata
+            .snapshots
+            .iter_mut()
+            .filter(|snapshot| snapshot.snapshot_id == id)
+            .for_each(|snapshot| {
+                snapshot
+                    .summary
+                    .insert("foundation.edition".to_owned(), json!(edition));
+            });
+    }
+    Ok(metadata)
+}
+
+#[test]
+fn editions_of_a_source_the_contract_says_was_replaced_are_not_lost() -> Outcome {
+    let juso = lakehouse_domain::SILVER_JUSO_ROAD_ADDRESS.table_name;
+    let changed = ChangedSource::of(juso).ok_or("its source changed")?;
+    let (from, to) = (changed.from, changed.to);
+    let old = format!("{from}:20991031");
+    let next = [format!("{to}:20991130"), format!("{to}:20991231")];
+    let published = publication(
+        juso,
+        &editions_named(&old, &next[0], &next[1])?,
+        "rebuild-r1",
+    )?
+    .ok_or("a branch")?;
+    assert_eq!(published.published.editions, 2);
+    assert!(
+        published.body["updates"][2]["removals"]
+            .as_array()
+            .is_some_and(|gone| gone.contains(&json!(format!("foundation.edition.{old}")))),
+        "main names no edition it no longer holds"
+    );
+    let refused = |table, metadata: &IcebergTableMetadata| {
+        publication(table, metadata, "rebuild-r1")
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_default()
+    };
+    // Another table, an edition of the source it reads now, and a branch without that source.
+    let other = lakehouse_domain::TableName::fixture("silver.t");
+    assert!(refused(other, &editions_named(&old, &next[0], &next[1])?).contains(&old));
+    let lost = format!("{to}:20991029");
+    assert!(refused(juso, &editions_named(&lost, &next[0], &next[1])?).contains(&lost));
+    assert!(refused(juso, &editions_named(&old, "x:1", "x:2")?).contains(&old));
     Ok(())
 }
 

@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use foundation_shared_kernel::settings::{self, non_blank};
-use lakehouse_domain::LakehouseError;
+use lakehouse_domain::{ChangedSource, LakehouseError};
 use serde_json::{json, Map, Value};
 
 use super::{
@@ -319,7 +319,9 @@ fn editions<'a>(
 ///
 /// The audit: the branch starts at a rebuild's mark on a snapshot `main` has, and `main` took no
 /// commit since but compactions (`replace`, which change no row); the branch holds rows; and it
-/// holds every edition `main` holds (a rebuild loads a table's history again, it loses none of it).
+/// holds every edition `main` holds (a rebuild loads a table's history again, it loses none of it),
+/// but those of a source the table's contract says another took the place of
+/// ([`ChangedSource`]), once the branch holds an edition of that other.
 fn publication(
     table: lakehouse_domain::TableName,
     metadata: &IcebergTableMetadata,
@@ -354,7 +356,12 @@ fn publication(
             .filter(|key| !stale.contains(*key)),
     );
     let on_main = editions(lineage(metadata, main), metadata.properties.keys());
-    let lost: Vec<&String> = on_main.difference(&on_branch).collect();
+    let changed = ChangedSource::of(table)
+        .filter(|changed| on_branch.iter().any(|edition| changed.reads(edition)));
+    let lost: Vec<&String> = on_main
+        .difference(&on_branch)
+        .filter(|edition| !changed.is_some_and(|changed| changed.left(edition)))
+        .collect();
     if !lost.is_empty() {
         return Err(refuse(format!("it lacks editions main holds: {lost:?}")));
     }
