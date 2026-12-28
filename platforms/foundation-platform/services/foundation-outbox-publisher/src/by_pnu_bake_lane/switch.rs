@@ -6,9 +6,10 @@
 //! once and every door changes. Until then nothing does and the lane is not ready, so the waiting tick asks again; no
 //! person approves it.
 //!
-//! By hand (`switch-parcel-edition`) it writes the first file, before which every list is where it always was, and goes back
-//! to the edition before the one in service. The lane then leaves the one it went back from alone, and says it is held,
-//! until a person lets it go, after which it is compared as any newer one, or the next release comes.
+//! By hand (`switch-parcel-edition`) it writes the first file, before which every list is where it always was, once every
+//! door has answered from here as the switch will need, and goes back to the edition before the one in service. The lane
+//! then leaves the one it went back from alone, and says it is held, until a person lets it go, after which it is compared
+//! as any newer one, or the next release comes.
 
 use std::{
     collections::BTreeMap,
@@ -540,6 +541,31 @@ impl Stores {
         Map::parse(&self.tiles.get_object_bytes(key).await?)
     }
 
+    /// Asks every door for what it has in the edition `first`, whose tiles are `map`'s: the switch is else the first to
+    /// ask them, after everything is built.
+    ///
+    /// # Errors
+    /// A door is not reached from here, or its list does not read.
+    async fn reach(&self, first: &Edition, map: &Map) -> anyhow::Result<()> {
+        let policy = policy()?;
+        let none = || "none yet".to_owned();
+        for lane in ByPnuLane::all()? {
+            let list = self.list(lane, &first.documents(lane)?).await?;
+            let list = list.map_or_else(none, |(table, at)| format!("{table} {at}"));
+            println!("{}: {list}", policy.documents(lane));
+        }
+        for kind in COPIES {
+            let record = self.record(first.place(&kind)?).await?;
+            println!("{}: {}", policy.copy(&kind), record.unwrap_or_else(none));
+        }
+        if let Some(why) = closed(&map.tile).await? {
+            bail!("{}: {why}", policy.tiles());
+        }
+        let lacks = asked(&client()?, &data_api()?, &first.name).await?;
+        println!("the data API answers: {}", lacks.unwrap_or_default());
+        Ok(())
+    }
+
     /// Waits until the data API has `next` open, then looks for its lists a last time: by then whoever clears the files of
     /// an edition nobody names has read this one's name, and what was cleared before is gone.
     async fn ready(&self, next: &Edition) -> anyhow::Result<()> {
@@ -560,23 +586,14 @@ impl Stores {
 /// Waits until every task of the data API says it has `edition` open beside the one it answers from, and for longer than a
 /// door answers from the edition file it last read.
 async fn opened(edition: &str) -> anyhow::Result<()> {
-    let api = format!(
-        "{}.{}:{}",
-        lane_env("DATA_API")?,
-        lane_env("DATA_API_DOMAIN")?,
-        lane_env("DATA_API_PORT")?
-    );
-    let path = lane_env("DATA_API_PATH")?;
     let hold = Duration::from_secs(policy()?.hold_seconds);
-    let client = client()?;
+    let (client, api) = (client()?, data_api()?);
     let named = Instant::now();
     loop {
         tokio::time::sleep(ASK_EVERY).await;
-        // One address a task that runs; a task that starts later opens what the file names by itself.
-        let lacks = match tokio::net::lookup_host(&api).await {
-            Ok(tasks) => unopened(&client, &tasks.collect::<Vec<_>>(), &path, edition).await?,
-            Err(error) => Some(format!("no address of its tasks: {error}")),
-        };
+        let lacks = asked(&client, &api, edition)
+            .await
+            .unwrap_or_else(|error| Some(format!("{error:#}")));
         let Some(lacks) = lacks.or_else(|| {
             (named.elapsed() <= hold)
                 .then(|| "the doors may still answer from the file before".to_owned())
@@ -591,28 +608,55 @@ async fn opened(edition: &str) -> anyhow::Result<()> {
     }
 }
 
+/// The name and port the data API's tasks answer at from inside, and the path they are asked.
+fn data_api() -> anyhow::Result<(String, String)> {
+    let name = lane_env("DATA_API")?;
+    let (domain, port) = (lane_env("DATA_API_DOMAIN")?, lane_env("DATA_API_PORT")?);
+    Ok((
+        format!("{name}.{domain}:{port}"),
+        lane_env("DATA_API_PATH")?,
+    ))
+}
+
+/// [`unopened`] of the tasks of the data API that run: a task that starts later opens what the file names by itself.
+async fn asked(
+    client: &reqwest::Client,
+    (api, path): &(String, String),
+    edition: &str,
+) -> anyhow::Result<Option<String>> {
+    // One address a task.
+    let tasks = tokio::net::lookup_host(api)
+        .await
+        .context("no address of its tasks")?;
+    unopened(client, &tasks.collect::<Vec<_>>(), path, edition).await
+}
+
 /// The first of `tasks` that does not say it has `edition` open, and what it says; `None` when every one does.
+///
+/// # Errors
+/// There is no task, or one does not answer.
 async fn unopened(
     client: &reqwest::Client,
     tasks: &[SocketAddr],
     path: &str,
     edition: &str,
 ) -> anyhow::Result<Option<String>> {
+    ensure!(!tasks.is_empty(), "it has no task");
     let header = policy()?.next_header.as_str();
     for task in tasks {
-        let open = match client.get(format!("http://{task}{path}")).send().await {
-            Ok(answer) => answer
-                .headers()
-                .get(header)
-                .map(|open| String::from_utf8_lossy(open.as_bytes()).into_owned()),
-            Err(error) => return Ok(Some(format!("a task does not answer: {error:#}"))),
-        };
+        let answer = client
+            .get(format!("http://{task}{path}"))
+            .send()
+            .await
+            .context("a task does not answer")?;
+        let open = answer.headers().get(header);
+        let open = open.map(|open| String::from_utf8_lossy(open.as_bytes()));
         if open.as_deref() != Some(edition) {
             let open = open.as_deref().unwrap_or("no next edition");
             return Ok(Some(format!("a task has {open} open")));
         }
     }
-    Ok(tasks.is_empty().then(|| "it has no task".to_owned()))
+    Ok(None)
 }
 
 /// `switch-parcel-edition`: what a person asks of the edition file (`EDITION_TO`: [`FIRST`], the name of the edition
@@ -639,10 +683,11 @@ pub(super) async fn by_hand() -> anyhow::Result<()> {
             let file = ServingEdition::first(
                 Edition {
                     name: name_of(&served_edition(&catalog).await?, BEFORE_EVERY_RELEASE)?,
-                    files: BTreeMap::from([(policy()?.tiles().to_owned(), map.key)]),
+                    files: BTreeMap::from([(policy()?.tiles().to_owned(), map.key.clone())]),
                 },
                 now(),
             )?;
+            stores.reach(&file.in_service, &map).await?;
             if !dry_run {
                 stores.write(&file, None).await?;
             }
@@ -857,7 +902,11 @@ mod tests {
             .await?
             .is_some_and(|why| why.contains("209911-31")));
         assert!(lacks(&[&none]).await?.is_some());
-        assert!(lacks(&[]).await?.is_some(), "no task is not every task");
+        assert!(lacks(&[]).await.is_err(), "no task is not every task");
+        // Nobody listens there any more: a task that does not answer is not one that lacks the edition.
+        let gone = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+        let silent = unopened(&client, &[gone], "/v1/regions", "209912-32").await;
+        assert!(silent.is_err());
         Ok(())
     }
 
