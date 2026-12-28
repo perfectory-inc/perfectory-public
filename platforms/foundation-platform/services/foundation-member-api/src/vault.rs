@@ -3,7 +3,10 @@
 //!
 //! The store holds ciphertext, and each member's data key, wrapped by the contact KMS key, is kept outside every
 //! database backup (`MemberKeys`). Erasing a member deletes their key, after which nothing sealed with it, in the store
-//! or in any backup, opens again (envelope encryption: KMS `GenerateDataKey`, AES-256-GCM here).
+//! or in any backup, opens again (envelope encryption: KMS `GenerateDataKey`, AES-256-GCM here). A service that opened
+//! the key a moment before holds it in memory a little longer ([`KEPT_OPEN`]).
+
+use std::{future::Future, sync::Arc, time::Duration};
 
 use anyhow::{bail, Context};
 use async_trait::async_trait;
@@ -13,6 +16,7 @@ use aws_sdk_kms::{
     types::{DataKeySpec, MacAlgorithmSpec},
     Client,
 };
+use moka::future::Cache;
 use uuid::Uuid;
 
 /// Seals and opens a contact's column values, and makes what an e-mail or a phone is found by.
@@ -106,19 +110,19 @@ async fn key_to_seal(
     wrap: &dyn KeyWrap,
     keys: &dyn MemberKeys,
     member_id: Uuid,
-) -> anyhow::Result<Vec<u8>> {
+) -> anyhow::Result<RandomizedNonceKey> {
     if let Some(wrapped) = keys.get(member_id).await? {
-        return wrap.unwrap(member_id, &wrapped).await;
+        return cipher(&wrap.unwrap(member_id, &wrapped).await?);
     }
     let (key, wrapped) = wrap.generate(member_id).await?;
     if keys.create(member_id, &wrapped).await? {
-        return Ok(key);
+        return cipher(&key);
     }
     let kept = keys
         .get(member_id)
         .await?
         .context("a member's key was kept and is gone")?;
-    wrap.unwrap(member_id, &kept).await
+    cipher(&wrap.unwrap(member_id, &kept).await?)
 }
 
 /// `value` sealed with `member_id`'s key to `column` of `contact_id`: `SEALED_V1`, the nonce, the ciphertext and tag.
@@ -133,7 +137,18 @@ pub async fn seal_with(
     contact_id: Uuid,
     value: &str,
 ) -> anyhow::Result<Vec<u8>> {
-    let key = cipher(&key_to_seal(wrap, keys, member_id).await?)?;
+    let key = key_to_seal(wrap, keys, member_id).await?;
+    sealed(&key, member_id, column, contact_id, value)
+}
+
+/// `value` sealed with `key`, `member_id`'s, as [`seal_with`] says.
+fn sealed(
+    key: &RandomizedNonceKey,
+    member_id: Uuid,
+    column: &str,
+    contact_id: Uuid,
+    value: &str,
+) -> anyhow::Result<Vec<u8>> {
     let mut body = value.as_bytes().to_vec();
     let nonce = key
         .seal_in_place_append_tag(
@@ -188,9 +203,19 @@ pub async fn open_all_with(
     sealed: &[(Uuid, Vec<u8>)],
 ) -> anyhow::Result<Vec<String>> {
     let key = key_to_open(wrap, keys, member_id).await?;
+    all_opened(&key, member_id, column, sealed)
+}
+
+/// The values sealed with `key`, `member_id`'s, to `column`, each beside its id.
+fn all_opened(
+    key: &RandomizedNonceKey,
+    member_id: Uuid,
+    column: &str,
+    sealed: &[(Uuid, Vec<u8>)],
+) -> anyhow::Result<Vec<String>> {
     sealed
         .iter()
-        .map(|(id, sealed)| opened(&key, member_id, column, *id, sealed))
+        .map(|(id, sealed)| opened(key, member_id, column, *id, sealed))
         .collect()
 }
 
@@ -315,6 +340,36 @@ impl MemberKeys for S3MemberKeys {
     }
 }
 
+/// How long a member's key once opened is kept in memory, so that what is said one after another asks S3 and KMS once.
+const KEPT_OPEN: Duration = Duration::from_secs(300);
+const KEPT_AT_MOST: u64 = 10_000;
+
+/// The members' keys opened lately. One that did not open is asked for again.
+struct Opened(Cache<Uuid, Arc<RandomizedNonceKey>>);
+
+impl Opened {
+    fn new() -> Self {
+        Self(
+            Cache::builder()
+                .max_capacity(KEPT_AT_MOST)
+                .time_to_live(KEPT_OPEN)
+                .build(),
+        )
+    }
+
+    /// `member_id`'s key: kept, or as `opening` has it. Many who ask at once wait for one asking.
+    async fn key(
+        &self,
+        member_id: Uuid,
+        opening: impl Future<Output = anyhow::Result<RandomizedNonceKey>> + Send,
+    ) -> anyhow::Result<Arc<RandomizedNonceKey>> {
+        self.0
+            .try_get_with(member_id, async { opening.await.map(Arc::new) })
+            .await
+            .map_err(|error| anyhow::anyhow!("{error:#}"))
+    }
+}
+
 /// The vault of two KMS keys and the members' keys.
 ///
 /// The contact key wraps each member's data key (`GenerateDataKey`, `Decrypt`, the member id as the encryption
@@ -325,6 +380,7 @@ pub struct KmsVault {
     contact_key: String,
     lookup_key: String,
     keys: S3MemberKeys,
+    opened: Opened,
 }
 
 impl KmsVault {
@@ -344,6 +400,7 @@ impl KmsVault {
             contact_key,
             lookup_key,
             keys: S3MemberKeys::new(member_keys).await?,
+            opened: Opened::new(),
         })
     }
 }
@@ -413,8 +470,6 @@ impl KmsVault {
 
 #[async_trait]
 impl Vault for KmsVault {
-    // shortcut: every value asks S3 and KMS for its member's key (three values, three asks), until a contact write is
-    // slow enough to keep opened keys a moment (the Encryption SDK's caching).
     async fn seal(
         &self,
         member_id: Uuid,
@@ -422,7 +477,9 @@ impl Vault for KmsVault {
         contact_id: Uuid,
         value: &str,
     ) -> anyhow::Result<Vec<u8>> {
-        seal_with(self, &self.keys, member_id, column, contact_id, value).await
+        let asked = key_to_seal(self, &self.keys, member_id);
+        let key = self.opened.key(member_id, asked).await?;
+        self::sealed(&key, member_id, column, contact_id, value)
     }
 
     async fn open(
@@ -432,7 +489,9 @@ impl Vault for KmsVault {
         contact_id: Uuid,
         sealed: &[u8],
     ) -> anyhow::Result<String> {
-        open_with(self, &self.keys, member_id, column, contact_id, sealed).await
+        let asked = key_to_open(self, &self.keys, member_id);
+        let key = self.opened.key(member_id, asked).await?;
+        opened(&key, member_id, column, contact_id, sealed)
     }
 
     async fn open_all(
@@ -441,7 +500,9 @@ impl Vault for KmsVault {
         column: &str,
         sealed: &[(Uuid, Vec<u8>)],
     ) -> anyhow::Result<Vec<String>> {
-        open_all_with(self, &self.keys, member_id, column, sealed).await
+        let asked = key_to_open(self, &self.keys, member_id);
+        let key = self.opened.key(member_id, asked).await?;
+        all_opened(&key, member_id, column, sealed)
     }
 
     // One key and three kinds of message, none another's: a contact is digits alone or an e-mail, which holds no `:`.
@@ -468,7 +529,7 @@ mod tests {
     use async_trait::async_trait;
     use uuid::Uuid;
 
-    use super::{open_all_with, open_with, seal_with, KeyWrap, MemberKeys};
+    use super::{key_to_open, open_all_with, open_with, seal_with, KeyWrap, MemberKeys, Opened};
 
     /// Wraps a key as the member id and the key, and opens it only for that member.
     struct Wrap;
@@ -537,6 +598,19 @@ mod tests {
         ] {
             assert_eq!(super::found_by(contact), by);
         }
+    }
+
+    #[tokio::test]
+    async fn a_key_once_opened_is_not_asked_for_again_and_one_that_did_not_open_is(
+    ) -> anyhow::Result<()> {
+        let (keys, opened, member) = (Keys::default(), Opened::new(), Uuid::now_v7());
+        let asked = || opened.key(member, key_to_open(&Wrap, &keys, member));
+        assert!(asked().await.is_err());
+        seal_with(&Wrap, &keys, member, "name", member, "홍길동").await?;
+        asked().await?;
+        keys.shred(member).await?;
+        assert!(asked().await.is_ok());
+        Ok(())
     }
 
     #[tokio::test]

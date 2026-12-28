@@ -3036,6 +3036,7 @@ dependencies = [
  "hayro",
  "image",
  "mail-parser",
+ "moka",
  "outbound-http-infrastructure",
  "regex",
  "reqwest 0.12.28",

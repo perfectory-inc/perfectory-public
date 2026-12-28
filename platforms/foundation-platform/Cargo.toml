@@ -120,6 +120,7 @@ duckdb = { version = "=1.20000.1", default-features = false }
 # no reference is fetched over HTTP or from files, and no IDNA formats (the registry admits none).
 jsonschema = { version = "=0.62.0", default-features = false }
 futures-util = "0.3"
+moka = { version = "0.12.16", features = ["future"] }
 # Netflix-style AIMD for a provider's requests in flight (foundation-provider-pace).
 # Only the controller: no tower layers, no metrics.
 tower-resilience-core = { version = "0.14.0", default-features = false }

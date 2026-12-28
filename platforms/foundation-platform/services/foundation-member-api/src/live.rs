@@ -1,7 +1,8 @@
-//! What tells an open screen to read again: that a conversation of its reader's changed, never what was written in it.
+//! What tells an open screen that a conversation of its reader's changed, and to a member's what it is now.
 //!
-//! The store says so as each change is committed (`member.ring_conversation`). Every read stays behind its own door, so a
-//! ring lost or heard too often costs a read and shows nobody anything.
+//! The store says so as each change is committed (`member.ring_conversation`), never what was written. For each screen that
+//! hears it the conversation is then read as its member reads it themselves, who they are now asked anew. Staff's reads are
+//! recorded, so theirs is told that it changed alone. A ring lost or heard too often costs a read and shows nobody anything.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -17,17 +18,22 @@ use axum::{
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use futures_util::{stream, Stream, StreamExt as _};
-use serde::Deserialize;
-use service_shell::{Caller, MemberEvenSuspended, Staff};
+use serde::{Deserialize, Serialize};
+use service_shell::{access::ActingMember, Caller, MemberEvenSuspended, Staff, Standing};
 use sqlx::{postgres::PgListener, Executor as _, PgPool};
 use tokio::{
     sync::broadcast,
     time::{timeout, Instant},
 };
-use utoipa::IntoParams;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::{refusal::Reason, Answer, AppState};
+use crate::{
+    conversation::{self, ConversationNow},
+    me,
+    refusal::Reason,
+    Answer, AppState,
+};
 
 /// The channel `member.ring_conversation` rings.
 const CHANNEL: &str = "member_conversation";
@@ -253,7 +259,7 @@ async fn hear(
 /// Whose conversations a screen shows.
 enum Ear {
     /// A member's own, and those of the organizations they are in.
-    Member(Uuid, Vec<Uuid>),
+    Member(ActingMember, Vec<Uuid>),
     /// The brokerage's that takes requests.
     Staff(Option<Uuid>),
 }
@@ -261,8 +267,8 @@ enum Ear {
 impl Ear {
     fn hears(&self, changed: &Changed) -> bool {
         match self {
-            Self::Member(member_id, organizations) => {
-                changed.members.contains(member_id)
+            Self::Member(member, organizations) => {
+                changed.members.contains(&member.member_id)
                     || changed
                         .organizations
                         .iter()
@@ -285,11 +291,40 @@ fn over() -> Event {
     Event::default().event("over").data("{}")
 }
 
-fn of_one(changed: &Changed) -> Event {
-    Event::default().event("conversation").data(format!(
-        "{{\"conversation_id\":\"{}\"}}",
-        changed.conversation_id
-    ))
+/// 신호 `conversation` 의 자료.
+// No `Debug`: persons' words.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ConversationNews {
+    /// 바뀐 대화.
+    conversation_id: Uuid,
+    /// 그 대화를 지금 읽은 것. 회원의 신호에만 있고, 읽지 못했으면 없다. 없으면 화면이 다시 읽는다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false, nullable = false)]
+    now: Option<ConversationNow>,
+}
+
+/// What `ear` is told of `conversation_id`, which changed; none when whose it is left, and is told nothing more.
+async fn of_one(state: &AppState, ear: &Ear, conversation_id: Uuid) -> Option<Event> {
+    let mut now = None;
+    if let Ear::Member(member, _) = ear {
+        match me::known(&state.pool, &member.subject).await {
+            Ok(Some(known)) if known.standing != Standing::Left => {
+                let reader = (member.member_id, known.standing == Standing::Acting);
+                now = (conversation::now(state, reader, conversation_id).await)
+                    .inspect_err(|problem| tracing::warn!(?problem, "a change is told alone"))
+                    .ok();
+            }
+            Ok(_) => return None,
+            Err(error) => tracing::warn!(%error, "a change is told alone"),
+        }
+    }
+    let news = ConversationNews {
+        conversation_id,
+        now,
+    };
+    (Event::default().event("conversation").json_data(news))
+        .inspect_err(|error| tracing::error!(%error, "a change was not written"))
+        .ok()
 }
 
 /// `event`, as what its screen heard to `at`: it says so when it comes back ([`Back`]).
@@ -318,30 +353,32 @@ impl Back {
 /// One who left an organization since may be rung for its conversations until the stream ends ([`LASTS`]): that one they
 /// knew changed, by its id alone. Every read asks who they are now.
 fn heard(
-    bell: &Bell,
+    state: AppState,
     ear: Ear,
     listening: Listening,
     heard_to: Option<DateTime<Utc>>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let now = Utc::now();
-    let missed = heard_to.is_none_or(|at| bell.lately().missed(&ear, at, now));
+    let missed = heard_to.is_none_or(|at| state.live.lately().missed(&ear, at, now));
     let first = numbered(if missed { again() } else { still() }, now);
     let quiet = tokio::time::interval_at(Instant::now() + SAYS_IT_IS_THERE, SAYS_IT_IS_THERE);
     let news = stream::unfold(
-        (ear, listening, quiet),
-        |(ear, mut listening, mut quiet)| async move {
+        (state, ear, listening, quiet),
+        |(state, ear, mut listening, mut quiet)| async move {
             loop {
                 let rung = tokio::select! {
                     // Told that it missed nothing only once nothing waits to be told.
                     biased;
                     rung = listening.rungs.recv() => rung,
                     _ = quiet.tick() => {
-                        return Some((numbered(still(), Utc::now()), (ear, listening, quiet)));
+                        let event = numbered(still(), Utc::now());
+                        return Some((event, (state, ear, listening, quiet)));
                     }
                 };
                 let event = match rung {
                     Ok(Rung::Conversation(changed)) if ear.hears(&changed) => {
-                        numbered(of_one(&changed), changed.rung_at)
+                        let told = of_one(&state, &ear, changed.conversation_id).await?;
+                        numbered(told, changed.rung_at)
                     }
                     Ok(Rung::Conversation(_)) => continue,
                     Ok(Rung::Everything) | Err(broadcast::error::RecvError::Lagged(_)) => {
@@ -349,7 +386,7 @@ fn heard(
                     }
                     Err(broadcast::error::RecvError::Closed) => return None,
                 };
-                return Some((event, (ear, listening, quiet)));
+                return Some((event, (state, ear, listening, quiet)));
             }
         },
     );
@@ -362,9 +399,10 @@ fn heard(
     Sse::new(events)
 }
 
-/// 나의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 글은 싣지 않는다. 신호가 오면 화면이 그 대화를 다시 읽는다.
+/// 나의 대화가 바뀔 때마다 오는 신호(`text/event-stream`).
 ///
-/// `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `{"conversation_id"}`. `again`: 놓친 신호가 있을 수
+/// `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `ConversationNews` 이고, 지금의 그 대화와 새 글이
+/// 실려 있어 화면은 다시 읽지 않는다. 실려 있지 않으면 다시 읽는다. `again`: 놓친 신호가 있을 수
 /// 있으니 목록과 연 대화를 다시 읽는다. `still`: 여기까지 놓친 것이 없다. 이을 때마다 `again` 이나 `still` 하나가 먼저 오고,
 /// 그 뒤로 `still` 이 15초마다 온다. 5분마다 `over` 가 오고 서버가 끊는다. 화면은 바로 다시 잇는다. `over` 없이 끊기면 여러
 /// 화면이 함께 끊긴 것일 수 있으니 저마다 다른 때에 잇는다.
@@ -374,7 +412,7 @@ fn heard(
     operation_id = "myStream",
     params(Back),
     responses(
-        (status = 200, description = "신호들.", body = String, content_type = "text/event-stream"),
+        (status = 200, description = "신호들. `conversation` 의 자료.", body = ConversationNews, content_type = "text/event-stream"),
         (status = 429, description = "이어진 화면이 너무 많거나 한 사람이 20개를 열었다(`too_many_screens`). 화면은 5초마다 읽는다."),
     )
 )]
@@ -391,15 +429,12 @@ pub(crate) async fn mine(
     .bind(caller.member_id)
     .fetch_all(&state.pool)
     .await?;
-    Ok(heard(
-        &state.live,
-        Ear::Member(caller.member_id, organizations),
-        listening,
-        back.heard_to(),
-    ))
+    let ear = Ear::Member(ActingMember::clone(&caller), organizations);
+    Ok(heard(state, ear, listening, back.heard_to()))
 }
 
 /// 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/me/stream`)과 같다.
+/// 다만 `conversation` 의 자료는 `{"conversation_id"}` 뿐이고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다.
 #[utoipa::path(
     get,
     path = "/v1/staff/stream",
@@ -420,7 +455,7 @@ pub(crate) async fn staff(
         .fetch_optional(&state.pool)
         .await?;
     Ok(heard(
-        &state.live,
+        state,
         Ear::Staff(brokerage),
         listening,
         back.heard_to(),
@@ -430,6 +465,7 @@ pub(crate) async fn staff(
 #[cfg(test)]
 mod tests {
     use chrono::{DateTime, TimeDelta, Utc};
+    use service_shell::access::ActingMember;
     use uuid::Uuid;
 
     use super::{
@@ -440,7 +476,11 @@ mod tests {
     fn a_screen_that_comes_back_reads_everything_only_when_it_may_have_missed_something() {
         let now = Utc::now();
         let one = Uuid::from_u128(1);
-        let ear = Ear::Member(one, Vec::new());
+        let member = ActingMember {
+            member_id: one,
+            subject: "one".to_owned(),
+        };
+        let ear = Ear::Member(member, Vec::new());
         let changed = |of: Uuid, ago: TimeDelta| Changed {
             conversation_id: Uuid::nil(),
             rung_at: now - ago,

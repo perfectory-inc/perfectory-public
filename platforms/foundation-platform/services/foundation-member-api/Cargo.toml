@@ -27,6 +27,7 @@ futures-util = { workspace = true }
 hayro = "0.10.0"
 image = { workspace = true }
 mail-parser = { version = "1.0.6", features = ["full_encoding"] }
+moka = { workspace = true }
 regex = { workspace = true }
 reqwest = { workspace = true }
 rustix = { workspace = true, features = ["process"] }

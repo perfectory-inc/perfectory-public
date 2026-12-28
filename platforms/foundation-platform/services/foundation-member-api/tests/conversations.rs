@@ -1311,19 +1311,19 @@ async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_wh
         }
         let conversation = talk.begun("합성 물음").await?;
         let changed = json!({ "conversation_id": conversation });
-        let read = format!("{PATH}/{conversation}/read");
+        let read_path = format!("{PATH}/{conversation}/read");
         let first = format!("{PATH}/{conversation}/messages/1");
         for step in ["written", "read", "taken back"] {
             if step == "read" {
                 let body = json!({ "number": 1 });
-                assert_eq!(rig.post(&talk.broker, &read, body).await?.0, 204);
+                assert_eq!(rig.post(&talk.broker, &read_path, body).await?.0, 204);
             }
             if step == "taken back" {
                 let (status, _) = ask(&rig.app, Method::DELETE, &first, &talk.buyer, None).await?;
                 assert_eq!(status, 204);
             }
-            for screen in &mut screens[..2] {
-                screen.hears("conversation", &changed).await?;
+            for (screen, who) in screens.iter_mut().zip([&talk.buyer, &talk.colleague]) {
+                screen.reads(rig, who, &conversation).await?;
             }
         }
         for screen in &mut screens {
@@ -1342,12 +1342,12 @@ async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_wh
         .await?;
         assert_eq!(lost, 1);
         // What changed about when it was lost is said again, once.
-        screens[0].hears("conversation", &changed).await?;
+        screens[0].reads(rig, &talk.buyer, &conversation).await?;
         assert_eq!(
             talk.say(&talk.broker, &conversation, "합성 답").await?.0,
             200
         );
-        screens[0].hears("conversation", &changed).await?;
+        screens[0].reads(rig, &talk.buyer, &conversation).await?;
 
         // The stranger's was cut off too, and missed nothing of theirs: they read nothing again.
         let back = |heard_to: &str| format!("/v1/me/stream?last_event_id={heard_to}");
@@ -1370,6 +1370,24 @@ async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_wh
         let (_, read) = rig.get(&talk.buyer, &unread).await?;
         assert_eq!(read["messages"].as_array().map(Vec::len), Some(1), "{read}");
         assert_eq!(read["messages"][0]["text"], "합성 놓친 글");
+
+        // One who left the office is told of what they knew by its id alone, and one who left us of nothing more.
+        let mut colleague = screens.remove(0);
+        while (colleague.rung(Duration::from_secs(1)).await?).is_some() {}
+        rows::end(&rig.admin, talk.office, talk.colleague_id).await?;
+        let broker_reads = |number: i32| {
+            let body = json!({ "number": number });
+            rig.post(&talk.broker, &read_path, body)
+        };
+        assert_eq!(broker_reads(2).await?.0, 204);
+        colleague.hears("conversation", &changed).await?;
+        opened.reads(rig, &talk.buyer, &conversation).await?;
+        left(&rig.admin, talk.buyer_id).await?;
+        assert_eq!(broker_reads(3).await?.0, 204);
+        assert_eq!(
+            opened.rung(Duration::from_secs(10)).await?.as_deref(),
+            Some("event: over\ndata: {}")
+        );
         store.abort();
         Ok(())
     })
