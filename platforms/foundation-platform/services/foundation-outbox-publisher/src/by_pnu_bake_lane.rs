@@ -63,6 +63,7 @@ use foundation_publisher_core::{
     code_change,
     lakehouse_catalog::{CatalogSettings, TokenHandover},
     pipes,
+    public_data_control_support::read_json,
     r2_layout::by_pnu,
     serving_edition::{self, ServingEdition},
 };
@@ -71,10 +72,7 @@ use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{
-    industrial_complex_gold_profile_store::{ProfileObjectStore, ProfileStoreConfig},
-    lineage_stewardship_lane::read_json,
-};
+use crate::industrial_complex_gold_profile_store::{ProfileObjectStore, ProfileStoreConfig};
 use foundation_shared_kernel::settings;
 
 mod follow;
@@ -311,7 +309,7 @@ impl Lane {
             )],
             "state",
         )?;
-        let served = match plan::served(&read_json(&state_path)?)? {
+        let served = match plan::served(&read_json(&state_path, "the lane's state")?)? {
             LaneState::NotCutOver { gold } => {
                 self.log("nothing to do: the lane is not cut over yet; its first packs are baked and published by command (bake-section-packs, publish-section-packs)");
                 findings.gold_snapshot = gold;
@@ -347,7 +345,10 @@ impl Lane {
         }
         let progress_path = self.state.join(PROGRESS);
         let earlier: Option<Progress> = if progress_path.is_file() {
-            Some(serde_json::from_value(read_json(&progress_path)?)?)
+            Some(serde_json::from_value(read_json(
+                &progress_path,
+                "the bake's progress",
+            )?)?)
         } else {
             None
         };
@@ -557,7 +558,10 @@ impl Lane {
             .map(|prefix| {
                 Ok((
                     prefix.clone(),
-                    read_json(&summaries.join(format!("shard-{prefix}.json")))?,
+                    read_json(
+                        &summaries.join(format!("shard-{prefix}.json")),
+                        "a shard's summary",
+                    )?,
                 ))
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
@@ -638,7 +642,10 @@ impl Lane {
         let mut documents = 0;
         let mut withheld = 0;
         for prefix in done {
-            let summary = read_json(&summaries.join(format!("shard-{prefix}.json")))?;
+            let summary = read_json(
+                &summaries.join(format!("shard-{prefix}.json")),
+                "a shard's summary",
+            )?;
             documents += summary["exported_row_count"].as_u64().unwrap_or(0);
             withheld += summary["withheld"].as_array().map_or(0, Vec::len);
         }
@@ -719,7 +726,7 @@ impl Lane {
             .collect::<Vec<_>>(),
             &format!("{}-state", followed.name()),
         )?;
-        let served = match plan::served(&read_json(&state_path)?)? {
+        let served = match plan::served(&read_json(&state_path, "the lane's state")?)? {
             LaneState::NotCutOver { .. } => {
                 return Ok(Some(format!(
                     "the {} lane it follows serves nothing yet",
@@ -774,7 +781,9 @@ impl Lane {
                     .and_then(|name| name.to_str())
                     .unwrap_or_default();
                 if shard.starts_with("shard-") && shard.ends_with(".json") {
-                    if let Some(schema) = read_json(&path)?["document_schema_version"].as_str() {
+                    if let Some(schema) =
+                        read_json(&path, "a shard's summary")?["document_schema_version"].as_str()
+                    {
                         schemas.insert(schema.to_owned());
                     }
                 }
@@ -822,7 +831,10 @@ impl Lane {
         let mut changes = Vec::new();
         for (files, table, before, now) in tables {
             self.change_set(served, (table, &before, &now), &delta, files)?;
-            let summary = read_json(&delta.join(format!("{files}change-set.json")))?;
+            let summary = read_json(
+                &delta.join(format!("{files}change-set.json")),
+                "the change set",
+            )?;
             match plan::change_set(&summary, served, (&before, &now))
                 .with_context(|| format!("the change set of {table}"))?
             {
@@ -1012,7 +1024,7 @@ impl Lane {
             &env,
             "publish",
         )?;
-        if let Ok(warmed) = read_json(&report) {
+        if let Ok(warmed) = read_json(&report, "the warm report") {
             findings.heads_warmed = warmed["heads_warmed"].as_u64();
             findings.heads_unwarmed = warmed["heads_unwarmed"].as_u64();
             // The check holds counts alone, and the publish says these below the level the log keeps.

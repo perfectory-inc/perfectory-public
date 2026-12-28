@@ -603,7 +603,7 @@ fn a_number_retired_before_the_first_edition_finds_the_place_official_links_lead
     let (_, bridge) = release_of(&connection)?;
     let former: Vec<(&str, &str, Option<&str>)> = bridge
         .iter()
-        .filter(|(_, (from, _))| from.as_deref() == Some(UNKNOWN_START))
+        .filter(|(_, (from, _))| from.as_deref() == Some(PLACE_ID_BRIDGE_UNKNOWN_START))
         .map(|((id, code), (_, to))| (id.as_str(), code.as_str(), to.as_deref()))
         .collect();
     assert_eq!(

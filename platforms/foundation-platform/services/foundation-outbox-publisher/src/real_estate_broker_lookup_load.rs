@@ -47,6 +47,7 @@ use foundation_publisher_silver::duckdb_parquet_stage::LAKEHOUSE_CATALOG;
 use foundation_publisher_silver::input_source::{InputPins, Source};
 use foundation_publisher_silver::place_id_join::{place_ids_sql, BRIDGE_SOURCE};
 use foundation_publisher_silver::place_identity_stage::{self, PlacePins};
+use foundation_publisher_silver::silver_load_pass;
 use lakehouse_domain::lakehouse::LakehouseTableContract;
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, SILVER_BUILDING_REGISTER_TITLES,
@@ -355,7 +356,7 @@ async fn placed_rows<T: serde::de::DeserializeOwned>(
         .and_then(LakehouseTableContract::current_table)
         .with_context(|| format!("{BRIDGE_SOURCE} keeps no current table"))?
         .table_name;
-    let bridge = place_identity_stage::pinned(reader.catalog(), lines).await?;
+    let bridge = silver_load_pass::pinned(reader.catalog(), lines).await?;
     reader.with_stage(|stage| {
         place_identity_stage::load_reference(stage, &pins)?;
         place_identity_stage::place_addresses(

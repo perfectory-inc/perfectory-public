@@ -41,7 +41,7 @@ pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableCon
         .with_context(|| format!("no contract for {table}"))
 }
 
-pub(crate) use foundation_publisher_silver::place_identity_stage::{head, input_pin, pinned};
+pub(crate) use foundation_publisher_silver::silver_load_pass::{head, input_pin, pinned};
 
 /// Seconds since `started`, to a tenth.
 pub(crate) fn seconds(started: Instant) -> f64 {

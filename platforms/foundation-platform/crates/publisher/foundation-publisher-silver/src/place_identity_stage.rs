@@ -17,7 +17,10 @@ use anyhow::Context;
 
 use lakehouse_domain::LakehouseTableContract;
 
-use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage};
+use crate::{
+    duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
+    silver_load_pass::pinned,
+};
 
 /// The version of the rows this module shapes.
 ///
@@ -118,52 +121,6 @@ impl PlacePins {
             "administrative_dongs": self.administrative_dongs, "served": self.served_snapshot_id,
         })
     }
-}
-
-/// The snapshot `main` of `table` is at now; `None` for a table with none.
-///
-/// # Errors
-/// A table that is missing or outside the run's list, or a catalog that cannot be asked.
-pub async fn head(
-    catalog: &lakehouse_infrastructure::IcebergRestCatalog,
-    table: lakehouse_domain::TableName,
-) -> anyhow::Result<Option<i64>> {
-    Ok(catalog
-        .load_main_snapshot_history(table)
-        .await?
-        .with_context(|| format!("{table} does not exist"))?
-        .first()
-        .map(|snapshot| snapshot.snapshot_id))
-}
-
-/// The snapshot an input `table` is read and pinned at.
-///
-/// The newest that changed its rows (`lakehouse_infrastructure::data_head`), so a compaction moves
-/// no pin; `None` for a table with none. A table's own head, which a commit follows, is [`head`].
-///
-/// # Errors
-/// A table that is missing or outside the run's list, or a catalog that cannot be asked.
-pub async fn input_pin(
-    catalog: &lakehouse_infrastructure::IcebergRestCatalog,
-    table: lakehouse_domain::TableName,
-) -> anyhow::Result<Option<i64>> {
-    catalog
-        .load_input_pin(table)
-        .await?
-        .with_context(|| format!("{table} does not exist"))
-}
-
-/// [`input_pin`], refusing a table that holds no row to place others by.
-///
-/// # Errors
-/// As [`input_pin`], and a table that holds no row.
-pub async fn pinned(
-    catalog: &lakehouse_infrastructure::IcebergRestCatalog,
-    table: lakehouse_domain::TableName,
-) -> anyhow::Result<i64> {
-    input_pin(catalog, table)
-        .await?
-        .with_context(|| format!("{table} holds no rows to place rows by"))
 }
 
 fn source(table: &str, snapshot: i64) -> anyhow::Result<String> {

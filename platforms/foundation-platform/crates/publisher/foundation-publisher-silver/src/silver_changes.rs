@@ -48,6 +48,20 @@ pub fn removed(contract: &LakehouseTableContract) -> String {
     )
 }
 
+/// Columns of a row that follow from its others and cost too much to work out for every row a run
+/// reads.
+///
+/// `built` holds them as null and the diff fills them in on the rows it appends: a new or changed
+/// row, and one whose `rule` is not the build's. An unchanged row keeps what the head holds. They
+/// are no part of the row's digest.
+#[derive(Clone, Copy, Debug)]
+pub struct AppendedColumns {
+    /// The column of the rule they were worked out by, which `built` holds on every row.
+    pub rule: &'static str,
+    /// Each column, and its SQL over the row `b` of `built`.
+    pub values: &'static [(&'static str, &'static str)],
+}
+
 const CHANGED_SQL: &str = include_str!("silver_changes/changed.sql");
 const EDITIONS_SQL: &str = include_str!("silver_changes/editions.sql");
 const REMOVALS_SQL: &str = include_str!("silver_changes/removals.sql");

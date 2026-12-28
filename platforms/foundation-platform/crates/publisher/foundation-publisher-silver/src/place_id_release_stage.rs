@@ -22,7 +22,8 @@
 //!   registry is its dated line's code.
 //! - **Former numbers**: a number retired before the first parcel edition we hold has no registry row.
 //!   One that official 1:1 records lead from to a registered number is bridged to that number's place
-//!   (`former_numbers.sql`): a line with no start ([`UNKNOWN_START`]), closed on the day of the record. It
+//!   (`former_numbers.sql`): a line with no start ([`PLACE_ID_BRIDGE_UNKNOWN_START`]), closed on the day of the
+//!   record. It
 //!   is not where the place was born, so the place's unit stays. A number the land ledger holds after
 //!   that day was given to another lot and is not bridged, nor is one the land
 //!   transfer history shows used again, or whose lot was split or merged with the change or since.
@@ -41,7 +42,8 @@ use std::{
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{
-    LakehouseTableContract, SILVER_LAND_FOREST_LEDGER, SILVER_LAND_TRANSFER_HISTORY,
+    LakehouseTableContract, PLACE_ID_BRIDGE_UNKNOWN_START, SILVER_LAND_FOREST_LEDGER,
+    SILVER_LAND_TRANSFER_HISTORY,
 };
 
 use crate::{
@@ -71,8 +73,6 @@ pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
 pub const LEDGER_SOURCE: lakehouse_domain::TableName = SILVER_LAND_FOREST_LEDGER.table_name;
 /// The land transfer history, which tells a split or a merge no edition we hold saw.
 pub const HISTORY_SOURCE: lakehouse_domain::TableName = SILVER_LAND_TRANSFER_HISTORY.table_name;
-/// `valid_from` of a number no edition we hold drew: when it began is not known.
-pub const UNKNOWN_START: &str = "";
 /// The unit of the parcel ids.
 pub const PARCEL_UNIT: &str = "parcel";
 /// The unit of the 읍면동 ids.
@@ -572,7 +572,7 @@ pub fn build_parcel_scope(connection: &Connection, scope: &str) -> anyhow::Resul
             ("current", CURRENT),
             ("redirected", REDIRECTED),
             ("method", CODE_CHANGE_METHOD),
-            ("unknown", UNKNOWN_START),
+            ("unknown", PLACE_ID_BRIDGE_UNKNOWN_START),
         ],
     ))?;
     Ok(())
@@ -599,7 +599,7 @@ pub fn add_number_lines(connection: &Connection) -> anyhow::Result<()> {
         &[
             ("digits", &digits),
             ("current", CURRENT),
-            ("unknown", UNKNOWN_START),
+            ("unknown", PLACE_ID_BRIDGE_UNKNOWN_START),
         ],
     ))?)
 }
