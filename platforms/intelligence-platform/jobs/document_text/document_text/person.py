@@ -13,8 +13,7 @@ BORN = re.compile(
     r"|생\s?년\s?월\s?일\s?[:：)]?\s*\(?(?:\d{6}|(?:19|20)?\d\d\s?[.\-/년])"
 )
 WEIGHTS = (1, 2) * 6
-# What is asked of a page is whether a birth date may stand beside a person, not in which words: any day's shape is one
-# where a column of names is near, or where the page speaks of birth dates anywhere.
+# What is asked of a page is whether a birth date may stand beside a person, not in which words, so any day's shape counts.
 # Not inside a longer number, and not a year cut short ('99), which no birth date is.
 _START = rf"(?<![\dA-Za-z'‘’`´])(?<![\dA-Za-z][.,/{DASH}])"
 WRITTEN = re.compile(
@@ -54,17 +53,19 @@ def named(text: str) -> bool:
         year, month, day, rest = found.groups()
         if _is_day(month, day) and not of_company(year + month + day, re.sub(r"\s", "", rest)):
             return True
-    return BORN.search(text) is not None or beside_a_name(text)
+    # Where a page speaks of birth dates, any day's shape may be one.
+    return BORN.search(text) is not None or BIRTH.search(text) is not None and any(list(_days(line)) for line in text.split("\n"))
 
 
 def beside_a_name(text: str) -> bool:
-    speaks_of_birth = BIRTH.search(text) is not None
+    """A day's shape near a column of names, which a sale's papers hold birth dates in. A notice is not asked this: beside
+    its developer's name stands the period it builds in."""
     lines = text.split("\n")
     for at, line in enumerate(lines):
         for year in _days(line):
             # Under a name alone, a day of the last years is a sale's or a register's.
             grown = not 11 <= year % 100 <= 26 or year < 2000 and year > 99
-            if speaks_of_birth or grown and NAMES.search("\n".join(lines[max(0, at - NEAR_LINES) : at + NEAR_LINES + 1])):
+            if grown and NAMES.search("\n".join(lines[max(0, at - NEAR_LINES) : at + NEAR_LINES + 1])):
                 return True
     return False
 

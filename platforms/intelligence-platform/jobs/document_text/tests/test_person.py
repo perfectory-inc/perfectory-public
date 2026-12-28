@@ -16,6 +16,8 @@ class PersonTest(unittest.TestCase):
             "990101-1234568",
             "합성인(1999. 1. 1.생)",
             "생년월일: 990101",
+            # Where birth dates are spoken of anywhere, any day may be one.
+            "주민등록번호\n\n\n\n\n\n합성인 200101",
         ):
             self.assertTrue(person.named(text), text)
 
@@ -36,17 +38,15 @@ class PersonTest(unittest.TestCase):
             "성명 합성인\n1959. 1. 1\n합성시",
             "소유자\n합성인\n59.01.01",
             "임차인 590101",
-            # Where birth dates are spoken of anywhere, any day may be one.
-            "주민등록번호\n\n\n\n\n\n합성인 200101",
         ):
-            self.assertTrue(person.named(text), text)
+            self.assertTrue(person.beside_a_name(text), text)
         for text in (
             "공고일 1999. 1. 1.\n입찰 방법",
             # Under a name alone, a day of the last years is a sale's or a register's.
             "소유자 합성인\n2024. 1. 1",
             "소유자 합성인\n관리번호 9959-010199-001",
         ):
-            self.assertFalse(person.named(text), text)
+            self.assertFalse(person.beside_a_name(text), text)
 
 
 if __name__ == "__main__":
