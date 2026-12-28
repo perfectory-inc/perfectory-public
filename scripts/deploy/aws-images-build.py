@@ -189,7 +189,7 @@ def mirror_images(repository: str) -> None:
             continue
         source = f"{name if '/' in name else DOCKER_HUB + name}@{digest}"
         mirror_tag = images["mirror_tag"].replace("<repository>", name.replace("/", "-")).replace("<tag>", tag)
-        run("skopeo", "copy", "--quiet", "--retry-times", "3", "--all", "--preserve-digests",
+        run("skopeo", "copy", "--command-timeout", "10m", "--quiet", "--retry-times", "3", "--all", "--preserve-digests",
             f"docker://{source}", f"docker://{repository}:{mirror_tag}")
         if not readable(target, digest):
             raise SystemExit(f"FAIL aws-images: the mirror of {reference} is not readable as the contract's {digest}")

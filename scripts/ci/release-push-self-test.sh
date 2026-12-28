@@ -32,7 +32,7 @@ case "$1" in
     shift
     digestfile=""
     while [[ "$1" == --* ]]; do
-      case "$1" in --retry-times) shift ;; --digestfile) digestfile="$2"; shift ;; esac
+      case "$1" in --retry-times | --command-timeout) shift ;; --digestfile) digestfile="$2"; shift ;; esac
       shift
     done
     source="$1" destination="$2"
