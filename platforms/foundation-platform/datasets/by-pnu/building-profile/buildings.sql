@@ -22,10 +22,15 @@ SELECT
   nullif(trim(purpose_name_raw, ' '), '') AS purpose_name,
   nullif(trim(structure_code_raw, ' '), '') AS structure_code,
   nullif(trim(structure_name_raw, ' '), '') AS structure_name,
+  building_area_m2,
   CASE
     WHEN floor_area_m2 < 0 OR NOT isfinite(CAST(floor_area_m2 AS DOUBLE))
       THEN error('표제부: 연면적이 0보다 작거나 수가 아니다')
-    WHEN floor_area_m2 > 0 THEN CAST(floor_area_m2 AS DOUBLE)
+    ELSE stated_floor_area(
+      floor_area_m2,
+      building_area_m2,
+      coalesce(ground_floor_count, 0) + coalesce(basement_floor_count, 0)
+    )
   END AS floor_area_m2,
   CASE
     WHEN ground_floor_count NOT BETWEEN 0 AND 32767 THEN error('표제부: 지상 층수가 범위를 벗어난다')

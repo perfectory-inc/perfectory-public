@@ -171,6 +171,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/functions/names_a_person.sql"),
             ),
             (
+                "datasets/functions/stated_floor_area.sql",
+                include_str!("../../../../datasets/functions/stated_floor_area.sql"),
+            ),
+            (
                 "contracts/lakehouse/building-unit-handoff.json",
                 include_str!("../../../../contracts/lakehouse/building-unit-handoff.json"),
             ),

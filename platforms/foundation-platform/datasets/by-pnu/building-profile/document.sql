@@ -59,6 +59,8 @@ site_cards AS (
   SELECT
     place_id,
     turn,
+    floors,
+    CASE WHEN building_area_m2 > 0 THEN building_area_m2 END AS building_area_m2,
     CASE WHEN floor_area_m2 > 0 THEN floor_area_m2 END AS floor_area_m2,
     CASE WHEN parking_count > 0 THEN parking_count END AS parking_count,
     CASE WHEN building_coverage_ratio BETWEEN 0.01 AND 100 THEN building_coverage_ratio END AS building_coverage_ratio,
@@ -68,6 +70,8 @@ site_cards AS (
     SELECT
       place_id,
       1 AS turn,
+      CAST(building_area_m2 AS DOUBLE) AS building_area_m2,
+      NULL AS floors,
       CAST(floor_area_m2 AS DOUBLE) AS floor_area_m2,
       CAST(parking_count AS INTEGER) AS parking_count,
       CAST(building_coverage_ratio AS DOUBLE) AS building_coverage_ratio,
@@ -77,6 +81,8 @@ site_cards AS (
     SELECT
       place_id,
       2 AS turn,
+      CAST(building_area_m2 AS DOUBLE) AS building_area_m2,
+      coalesce(CAST(stories AS INTEGER), 0) + CAST(below_ground_floors AS INTEGER) AS floors,
       CAST(floor_area_m2 AS DOUBLE) AS floor_area_m2,
       CAST(parking_count AS INTEGER) AS parking_count,
       CAST(building_coverage_ratio AS DOUBLE) AS building_coverage_ratio,
@@ -89,6 +95,8 @@ site_words AS (
   SELECT
     place_id,
     turn,
+    sum(building_area_m2) AS building_area_m2,
+    max(floors) AS floors,
     CASE
       WHEN count(floor_area_m2) = count(*) THEN CAST(sum(CAST(floor_area_m2 AS DECIMAL(38, 6))) AS DOUBLE)
     END AS floor_area_m2,
@@ -97,10 +105,15 @@ site_words AS (
     CASE WHEN count(*) = 1 THEN any_value(floor_area_ratio) END AS floor_area_ratio
   FROM site_cards GROUP BY place_id, turn
 ),
--- 총괄표제부가 연면적을 적지 않으면 주건축물의 합이지만, 나머지는 비운다: 대지가 다른 필지에도 걸쳐 있을 수 있다.
+-- 총괄표제부가 연면적을 적지 않으면 주건축물의 합이지만, 나머지는 비운다: 대지가 다른 필지에도 걸쳐 있을 수 있다. 적은 값이
+-- 소수점이 빠진 것이면 합으로 채우지 않는다: 따로 선 지하주차장은 어느 주건축물의 연면적에도 없어 합이 모자란다.
 site_entries AS (
   SELECT place_id, to_json({
-    'floor_area_m2': any_value(floor_area_m2 ORDER BY turn),
+    'floor_area_m2': stated_floor_area(
+      any_value(floor_area_m2 ORDER BY turn),
+      any_value(building_area_m2 ORDER BY turn),
+      max(floors)
+    ),
     'parking_count': first(parking_count ORDER BY turn),
     'building_coverage_ratio': first(building_coverage_ratio ORDER BY turn),
     'floor_area_ratio': first(floor_area_ratio ORDER BY turn)
