@@ -103,6 +103,9 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
                 """As the publisher answers: a process a call, one SELECT closed around each question."""
                 [(table, sql, _)] = queries
                 with duckdb.connect() as engine:
+                    # Its session holds this macro already (duckdb_parquet_stage.rs): made once more, it is refused.
+                    engine.execute("CREATE TEMP MACRO is_pnu(v) AS "
+                                   "coalesce(regexp_full_match(v, '[0-9]{10}[1289][0-9]{8}'), false)")
                     engine.execute(f"ATTACH '{path}' AS lakehouse (READ_ONLY)")
                     sql = sql.replace("{source}", f"lakehouse.{table}")
                     found = engine.execute(f"SELECT to_json(q)::VARCHAR FROM ({sql}) AS q").fetchall()
