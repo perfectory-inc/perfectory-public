@@ -5,7 +5,8 @@
 //! data API gathers them (`GET /v1/places/{place_id}/building-sites`). Each parcel's values are its served documents'.
 //! They are read when the listing is written, and of a published one once a day after. A value one parcel does not tell is left out, never
 //! guessed from the others; a document that did not answer leaves the listing's values as they were, to be read again. So
-//! does a parcel the registry names no land of today for: what was known of the land stays.
+//! does a parcel the registry names no land of today for: what was known of the land stays, and the listing is found at
+//! the number of the parcel standing on its spot now too.
 
 use std::{
     cmp::Ordering,
@@ -62,6 +63,8 @@ static CATEGORY: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
 
 #[derive(Deserialize)]
 struct Place {
+    /// The place standing on its spot today: where to look, and not the same land.
+    now_at: Option<String>,
     current_code: Option<String>,
     document: Option<String>,
     lat: Option<f64>,
@@ -255,6 +258,8 @@ struct Land {
     /// Whether the registry has land standing today for every place the listing names.
     stands: bool,
     first: Option<First>,
+    /// The number of the parcel standing where the first one did, when that one does not.
+    now_at: Option<String>,
 }
 
 /// Where a listing's first parcel is.
@@ -425,6 +430,7 @@ impl Places {
             let url = format!("{}/v1/places/{place_id}", self.data_api);
             // `document` is there for a parcel standing today alone.
             let place = self.read::<Place>(&url).await?;
+            let now_at = place.as_ref().and_then(|place| place.now_at.clone());
             let Some(first) = place.and_then(|place| {
                 Some(First {
                     pnu: place.document.and(place.current_code)?,
@@ -434,6 +440,11 @@ impl Places {
             }) else {
                 land.whole = false;
                 land.stands = false;
+                if let Some(now_at) = now_at.filter(|_| at == 0) {
+                    let url = format!("{}/v1/places/{now_at}", self.data_api);
+                    let there = self.read::<Place>(&url).await?;
+                    land.now_at = there.and_then(|there| there.document.and(there.current_code));
+                }
                 continue;
             };
             land.pnus.insert(first.pnu.clone());
@@ -644,7 +655,7 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
     })
     .concat();
     sqlx::query(&format!(
-        "UPDATE listing.listing SET {columns} pnu = coalesce($3, pnu), \
+        "UPDATE listing.listing SET {columns} pnu = coalesce($3, $21, pnu), \
              point = coalesce(public.ST_SetSRID(public.ST_MakePoint($4, $5), 4326), point), \
              address = coalesce($12, address), \
              enclosing_complex_id = CASE WHEN $3 IS NULL THEN enclosing_complex_id ELSE $14 END, \
@@ -671,6 +682,7 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
     .bind(offer.floor_label)
     .bind(READING)
     .bind(land.stands)
+    .bind(land.now_at)
     .execute(pool)
     .await?;
     Ok(())

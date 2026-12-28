@@ -768,6 +768,60 @@ async fn an_edit_keeps_what_was_known_of_the_same_parcels_alone() -> TestResult 
     .await
 }
 
+/// A listing of land that ended is found at the parcel the registry says stands on its spot, and at no other of a divided
+/// one; one of land that stands is found there once.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_of_ended_land_is_found_at_the_parcel_on_its_spot_now() -> TestResult {
+    run_in_production_database("listing_now_at", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let number = |at: usize| format!("999991010010{at:03}0000");
+        // 1 and 2 were merged into 3; 4 was divided into 5, which its spot is in, and 6.
+        let now = [(1, 3), (2, 3), (3, 3), (4, 5), (5, 5), (6, 6)];
+        for (at, there) in now {
+            stage.placed(&number(at), &format!("p{at}")).await;
+            let place = if at == there {
+                json!({ "status": "current", "current_code": number(at), "document": "there", "now_at": format!("p{at}") })
+            } else {
+                json!({ "status": "historic", "current_code": number(at), "now_at": format!("p{there}") })
+            };
+            Mock::given(method("GET"))
+                .and(path(format!("/v1/places/p{at}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(place))
+                .mount(&stage.others)
+                .await;
+        }
+        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let mut listed = Vec::new();
+        for at in 1..=4 {
+            let fields = land_but(&json!({ "parcels": [{ "pnu": number(at) }] }));
+            let listing = stage.shown(broker, office, &fields).await?;
+            values::read(&places, &stage.pool, listing).await?;
+            listed.push(listing);
+        }
+        for (at, found) in [
+            (1, vec![listed[0]]),
+            (3, vec![listed[2], listed[1], listed[0]]),
+            (4, vec![listed[3]]),
+            (5, vec![listed[3]]),
+            (6, vec![]),
+        ] {
+            let there = stage
+                .get(As::Guest, &format!("/v1/listings?pnu={}", number(at)))
+                .await?;
+            assert_eq!(there.listed(), found, "{at}");
+        }
+        let said = stage
+            .get(As::Guest, &format!("/v1/listings/{}", listed[0]))
+            .await?;
+        assert_eq!(said.body["listing"]["parcels"][0]["pnu"], json!(number(1)));
+        Ok(())
+    })
+    .await
+}
+
 /// What the brokerage's agent sends a member for their request opens to them alone, one by one and in no list, while it
 /// is out and the request open; and the listings that may be sent are out by this service's own rule.
 #[tokio::test]
