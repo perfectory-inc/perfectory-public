@@ -663,6 +663,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
     async fn the_copys_listings_are_read_with_their_assets_and_no_one_is() -> TestResult {
         run_in_disposable_database("old_listings", |pool| async move {
             sqlx::raw_sql(
