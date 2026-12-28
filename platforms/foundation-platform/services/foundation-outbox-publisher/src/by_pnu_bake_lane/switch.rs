@@ -7,9 +7,10 @@
 //! person approves it.
 //!
 //! By hand (`switch-parcel-edition`) it writes the first file, before which every list is where it always was, once every
-//! door has answered from here as the switch will need (its dry run also compares today's tables as the switch will), and
-//! goes back to the edition before the one in service. The lane then leaves the one it went back from alone, and says it
-//! is held, until a person lets it go, after which it is compared as any newer one, or the next release comes.
+//! door has answered from here as the switch will need (its dry run also compares the tables as the switch will: as they
+//! stand, and one being built again as far as it is built), and goes back to the edition before the one in service. The
+//! lane then leaves the one it went back from alone, and says it is held, until a person lets it go, after which it is
+//! compared as any newer one, or the next release comes.
 
 use std::{
     collections::BTreeMap,
@@ -33,7 +34,7 @@ use foundation_publisher_by_pnu::{
 use foundation_publisher_core::{
     by_pnu_gateway_contract::ByPnuLane,
     lakehouse_catalog::catalog_from_env,
-    partition_states::settled_snapshot,
+    partition_states::{settled_snapshot, PartitionStates},
     r2_layout::by_pnu,
     serving_edition::{policy, proof_tile, Edition, ServingEdition},
 };
@@ -46,7 +47,8 @@ use foundation_shared_kernel::{
 };
 use lakehouse_domain::{TableName, GOLD_PLACE_ID_REGISTRY, GOLD_PLACE_NUMBER};
 use lakehouse_infrastructure::{
-    reader_tag, same_rows, IcebergRestCatalog, IcebergSnapshotSummary, SnapshotPin,
+    data_head, iceberg_rest_catalog::rebuild_branch, reader_tag, same_rows, IcebergRestCatalog,
+    IcebergSnapshotSummary, SnapshotPin,
 };
 use serde_json::{json, Value};
 
@@ -314,6 +316,7 @@ async fn compare(
         gold: (gold, served(at)),
         numbers: numbers_at(catalog, at).await?,
         before,
+        partial: false,
     };
     let found = parcel_number_gate::check(catalog, work, &bundle, doors).await?;
     found.hold()?;
@@ -326,21 +329,54 @@ fn mapped() -> anyhow::Result<TableName> {
         .with_context(|| format!("no contract of {}", BOUNDARY_SERVED_BUILD.table))
 }
 
-/// Compares every table as it stands now, as a switch does the parts of an edition, and says what is apart: the switch's own
-/// is else the first of them, after everything is built. Nothing is refused.
+/// Where a table stands: what its rebuild under way (`rebuilt`, the past of its branch) holds once it holds a row, and
+/// whether some 시도 are not built there yet; else the last whole build of `main`.
+fn standing(
+    rebuilt: &[IcebergSnapshotSummary],
+    main: &[IcebergSnapshotSummary],
+) -> anyhow::Result<Option<(SnapshotPin, bool)>> {
+    if let Some(head) = data_head(rebuilt) {
+        let partial = !PartitionStates::of(rebuilt)?.missing().is_empty();
+        return Ok(Some((SnapshotPin::head(head.snapshot_id), partial)));
+    }
+    Ok(settled_snapshot(main)?.map(|head| (SnapshotPin::head(head), false)))
+}
+
+/// Compares every table as it stands now ([`standing`]), as a switch does the parts of an edition, and says what is apart:
+/// the switch's own is else the first of them, after everything is built. Nothing is refused.
 async fn rehearse(catalog: &IcebergRestCatalog) -> anyhow::Result<()> {
     let policy = policy()?;
-    let stands = async |table: TableName| -> anyhow::Result<SnapshotPin> {
-        settled_snapshot(&history(catalog, table).await?)?
-            .map(SnapshotPin::head)
-            .with_context(|| format!("{table} holds no whole build"))
+    let stands = async |table: TableName| -> anyhow::Result<Option<(SnapshotPin, bool)>> {
+        let refs = catalog.load_snapshot_refs(table).await?;
+        let refs = refs
+            .with_context(|| format!("{table} does not exist"))?
+            .refs;
+        // The name of every rebuild's branch is this and the rebuild's id.
+        let rebuild = rebuild_branch("");
+        let rebuilt = match refs.iter().find(|(name, _)| name.starts_with(&rebuild)) {
+            Some((_, branch)) => past_of(catalog, table, branch.snapshot_id).await?,
+            None => Vec::new(),
+        };
+        let stands = standing(&rebuilt, &history(catalog, table).await?)?;
+        let said = match stands {
+            Some((at, true)) => format!("{at}, built in part"),
+            Some((at, false)) => at.to_string(),
+            None => "nothing built whole, not compared".to_owned(),
+        };
+        println!("{table}: {said}");
+        Ok(stands)
     };
-    let numbers = stands(GOLD_PLACE_NUMBER.table_name).await?;
-    let gold = ByPnuLane::Parcel.gold().table_name;
+    let (table, gold) = (
+        GOLD_PLACE_NUMBER.table_name,
+        ByPnuLane::Parcel.gold().table_name,
+    );
+    let (numbers, _) = stands(table).await?.context("no numbers to compare")?;
+    let (documents, partial) = stands(gold).await?.context("no documents to compare")?;
     let bundle = Bundle {
-        gold: (gold, stands(gold).await?),
+        gold: (gold, documents),
         numbers,
         before: Some(numbers),
+        partial,
     };
     let mut doors = vec![
         ("search".to_owned(), GOLD_PLACE_ID_REGISTRY.table_name),
@@ -353,8 +389,9 @@ async fn rehearse(catalog: &IcebergRestCatalog) -> anyhow::Result<()> {
     }
     let mut parts = Vec::new();
     for (name, table) in doors {
-        let at = stands(table).await?;
-        parts.push(Door { name, table, at });
+        if let Some((at, _)) = stands(table).await? {
+            parts.push(Door { name, table, at });
+        }
     }
     let (work, started) = (lane_env("OUTPUT_DIR")?, Instant::now());
     let found = parcel_number_gate::check(catalog, Path::new(&work), &bundle, &parts).await?;
@@ -848,6 +885,9 @@ fn said(file: &ServingEdition, dry_run: bool) -> anyhow::Result<()> {
 mod tests {
     use std::cell::RefCell;
 
+    use foundation_publisher_core::partition_states::{
+        BuiltFrom, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY,
+    };
     use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
 
     use super::*;
@@ -917,6 +957,51 @@ mod tests {
             None,
             "a commit that says no time is not taken for an older one"
         );
+        Ok(())
+    }
+
+    /// Until a rebuild's branch holds a row the table stands on `main`, and only where every 시도 of it is of one build.
+    #[test]
+    fn a_table_being_built_again_stands_at_what_is_built_of_it() -> anyhow::Result<()> {
+        let from = BuiltFrom {
+            pins: BTreeMap::new(),
+            code_version: "code".to_owned(),
+            served_edition: "edition".to_owned(),
+            editions: BTreeMap::new(),
+        };
+        let commit = |snapshot_id, rows: &str, built: &[&str]| -> anyhow::Result<_> {
+            let mut states = PartitionStates {
+                owed: ["98", "99"].map(str::to_owned).into(),
+                ..PartitionStates::default()
+            };
+            for sido in built {
+                states.record(sido, "v1", &from, 1, None);
+            }
+            let summary = [
+                (VERSION_SEQ_PROPERTY, "1".to_owned()),
+                (PARTITION_STATE_PROPERTY, states.property()?),
+                ("total-records", rows.to_owned()),
+            ];
+            Ok(IcebergSnapshotSummary {
+                snapshot_id,
+                timestamp_ms: None,
+                summary: summary.map(|(key, text)| (key.to_owned(), text)).into(),
+            })
+        };
+        let head = |at, partial| Some((SnapshotPin::head(at), partial));
+        let (main, mark) = ([commit(1, "2", &["98", "99"])?], commit(2, "0", &[])?);
+        assert_eq!(standing(&[], &main)?, head(1, false));
+        assert_eq!(
+            standing(std::slice::from_ref(&mark), &main)?,
+            head(1, false)
+        );
+        let part = [commit(3, "1", &["99"])?, mark];
+        assert_eq!(standing(&part, &main)?, head(3, true));
+        assert_eq!(
+            standing(&[commit(4, "2", &["98", "99"])?], &main)?,
+            head(4, false)
+        );
+        assert_eq!(standing(&[], &part)?, None);
         Ok(())
     }
 
