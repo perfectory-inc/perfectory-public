@@ -203,6 +203,41 @@ fn a_copy_that_lost_the_points_of_one_sido_is_refused() -> anyhow::Result<()> {
     parcels_have_points(&connection, "parcels")
 }
 
+/// A marker is found by its place: a row that names none, as before its table is built again, is no point.
+#[test]
+fn a_copy_of_markers_that_name_no_place_is_refused_for_each_such_sido() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    connection.execute_batch(
+        "CREATE TABLE copy_parcel_codes AS SELECT sido || '99910101100010000' AS pnu, 'p' || sido AS place_id, \
+           sido AS scope FROM (VALUES ('98'), ('99')) held(sido); \
+         CREATE TABLE markers AS SELECT pnu, NULL::VARCHAR AS place_id, NULL::VARCHAR AS place_unit, \
+           127.1231 AS marker_lon, 36.1231 AS marker_lat, 1 AS version_seq, NULL::VARCHAR AS row_state \
+         FROM copy_parcel_codes;",
+    )?;
+    let markers = index_contract()?.parcels.markers;
+    let sidos = ["98", "99"].map(str::to_owned);
+    let refused = || -> anyhow::Result<String> {
+        connection.execute_batch("DROP TABLE IF EXISTS parcels;")?;
+        write_parcels(&connection, "parcels", &markers, "markers", &sidos)?;
+        let refused = parcels_have_points(&connection, "parcels");
+        Ok(refused.expect_err("parcels without a point").to_string())
+    };
+    let whole = refused()?;
+    assert!(
+        whole.contains("1 parcels of 시도 98") && whole.contains("1 parcels of 시도 99"),
+        "{whole}"
+    );
+    connection.execute_batch(
+        "UPDATE markers SET place_id = 'p98', place_unit = '9899910101' WHERE starts_with(pnu, '98');",
+    )?;
+    let half = refused()?;
+    assert!(
+        half.contains("1 parcels of 시도 99") && !half.contains("시도 98"),
+        "{half}"
+    );
+    Ok(())
+}
+
 /// Little-endian WKB of one polygon of `rings`.
 fn polygon(rings: &[&[(f64, f64)]]) -> anyhow::Result<Vec<u8>> {
     let mut wkb = vec![1, 3, 0, 0, 0];
