@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { floorAreaOf } from "./floor-area";
+import { floorAreaOf } from "./site";
 
 const buildings = (...areas: (number | null)[]) =>
   areas.map((total_area_m2) => ({ total_area_m2 }));
@@ -15,11 +15,22 @@ describe("the floor area of a parcel", () => {
     ["the buildings added up where the record gives no area", [1200, null, 300], [null, "0"], 1500],
     ["a lone building's own", [700], ["1200"], 700],
   ] as const)("is %s", (_, areas, sites, said) => {
-    expect(floorAreaOf(buildings(...areas), sites && masters(...sites))).toBe(said);
+    expect(floorAreaOf({ buildings: buildings(...areas) }, sites && masters(...sites))).toBe(said);
+  });
+
+  it.each([
+    ["what the document says of the site", { floor_area_m2: 1250.5 }, [1200, 300], 1250.5],
+    ["left out where the document leaves it out", { parking_count: 3 }, [1200, 300], undefined],
+    ["left out so of a lone building too", {}, [700], undefined],
+    ["none where nothing stands", {}, [], 0],
+  ])("is %s", (_, site, areas, said) => {
+    const standing = { site, buildings: buildings(...areas) };
+    expect(floorAreaOf(standing, masters("9999"))).toBe(said);
+    expect(floorAreaOf(standing, undefined)).toBe(said);
   });
 
   it("is not told before both are read", () => {
     expect(floorAreaOf(undefined, null)).toBeUndefined();
-    expect(floorAreaOf(buildings(1200, 300), undefined)).toBeUndefined();
+    expect(floorAreaOf({ buildings: buildings(1200, 300) }, undefined)).toBeUndefined();
   });
 });
