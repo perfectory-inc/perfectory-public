@@ -103,6 +103,20 @@ it("lists its units by floor and number, and one floor's alone once chosen", asy
   expect(screen.getByText("호실 2개")).toBeVisible();
 });
 
+it("calls a unit without a number by its building's name alone", () => {
+  const nowhere = { floor_kind: null, floor_number: null, exclusive_area_m2: null };
+  show(BUILDING, [
+    building([
+      unit(1, { ho_name: "", dong_name: "경비실1", ...nowhere }),
+      unit(101, { dong_name: "상가동", ...nowhere }),
+    ]),
+  ]);
+  expect(folds()).toEqual([
+    ["경비실1", ""],
+    ["상가동 101호", "층 정보 없음"],
+  ]);
+});
+
 it("shows twenty units at a time", () => {
   show(BUILDING, [building(Array.from({ length: 25 }, (_, at) => unit(101 + at)))]);
   expect(folds()).toHaveLength(20);
