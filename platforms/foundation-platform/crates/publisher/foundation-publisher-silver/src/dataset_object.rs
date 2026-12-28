@@ -205,6 +205,7 @@ impl ObjectDataset {
             removed_when,
             parcel,
             renumbering_reissues,
+            documents_of,
             pins,
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
@@ -212,6 +213,7 @@ impl ObjectDataset {
             split == Split::Object
                 && steps.is_empty()
                 && renumbering_reissues.is_empty()
+                && documents_of.is_empty()
                 && pins.is_empty(),
             "{table} is read from Bronze objects: it names one source and its sql"
         );

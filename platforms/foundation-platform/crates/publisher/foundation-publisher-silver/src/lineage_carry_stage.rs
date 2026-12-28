@@ -2,8 +2,7 @@
 //!
 //! Which current parcels a retired source PNU's value may move to, nearest first, with the path its
 //! screen names (`lineage_carry`), over the official 1:1 links only.
-//! One walk for every producer that places rows on parcels: the 실거래 placement (W81c) and the
-//! auctions (공매, 경매).
+//! One walk for every producer that places rows on parcels: the 실거래 placement (W81c) and the 공매.
 
 use std::collections::BTreeSet;
 

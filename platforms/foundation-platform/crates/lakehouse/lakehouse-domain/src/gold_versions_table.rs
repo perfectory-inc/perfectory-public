@@ -39,6 +39,7 @@ pub const GOLD_VERSIONS_PNU_PARTITION: &str = "truncate(2, pnu)";
 // shortcut: named one by one while the by-PNU tables move; the list and the PNU key go with the last of them.
 const KEYED_BY_PLACE: &[&str] = &[
     "gold.building_panel",
+    "gold.parcel_court_auction",
     "gold.parcel_demolitions",
     "gold.parcel_factories",
     "gold.parcel_sub_parcels",

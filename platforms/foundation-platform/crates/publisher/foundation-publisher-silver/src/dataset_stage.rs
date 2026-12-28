@@ -25,8 +25,8 @@ use crate::{
     duckdb_parquet_stage::{duckdb_type, open_engine, with_contract_columns},
     input_source::Source,
     kind_versions_stage::{
-        current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, BASE_SUFFIX,
-        CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
+        current_rows_query, elapsed, fill, input_pnus_check, is_plain, KindVersionsStage,
+        ResultCheck, RowSet, BASE_SUFFIX, CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
     },
     place_door::{CODES_SOURCE, DOOR, DOOR_NAMES, NUMBERS_SOURCE},
     place_id_join::{official_pnus_sql, BRIDGE_SOURCE},
@@ -41,7 +41,7 @@ pub const CODE_VERSION: &str = "1";
 const WRITTEN_HERE: [&str; 4] = ["attached_via", "place_id", "place_unit", "place_code_until"];
 
 /// The tables the driver and this module leave beside the inputs: no input takes one's name.
-const TAKEN_NAMES: [&str; 7] = [
+const TAKEN_NAMES: [&str; 8] = [
     "source",
     "document",
     "places",
@@ -49,6 +49,7 @@ const TAKEN_NAMES: [&str; 7] = [
     "targets",
     RELABELLED,
     RENUMBERING,
+    ASKED,
 ];
 
 /// What a step's SQL reads beside its own inputs: each 법정동 code a reorganization replaced (`src`) with the one its
@@ -67,6 +68,10 @@ const RELABELLED: &str = "relabelled";
 /// The acceptance gate of the served parcels a build leaves without a current 법정동 name: a code change the bridge
 /// does not carry yet, said where the document is built and not by a person whose screen showed a raw code.
 const CURRENT_NAME_GATE: &str = "served_parcel_current_name";
+
+/// The places a build was asked for a document of ([`Definition::documents_of`]), part by part: of a partial run, those of
+/// its targets.
+const ASKED: &str = "documents_asked";
 
 /// The most rows a lookup holds: it is one table for the nation, in memory.
 // acceptance-gates: what a prepared table may hold in memory, not a bound on data.
@@ -129,6 +134,11 @@ pub(crate) struct Definition {
     /// ([`KindVersionsStage::renumbering_reissues`]).
     #[serde(default)]
     pub(crate) renumbering_reissues: Vec<String>,
+    /// The steps whose places are the documents', no more and no fewer ([`input_pnus_check`]): of a table whose rows
+    /// leave when their source takes them off its list, which no count of documents tells from a loss. Only of a table
+    /// kept per place.
+    #[serde(default)]
+    pub(crate) documents_of: Vec<String>,
     /// Tables the SQL does not read: the lane's bake does, at the snapshot this table's commit pins, so that what it
     /// bakes together is of one release.
     #[serde(default)]
@@ -236,6 +246,7 @@ pub struct DatasetStage {
     steps: Vec<Step>,
     sql: String,
     renumbering_reissues: Vec<&'static str>,
+    documents_of: Vec<String>,
     pins: Vec<&'static str>,
 }
 
@@ -499,6 +510,7 @@ impl DatasetStage {
             removed_when,
             parcel,
             renumbering_reissues,
+            documents_of,
             pins,
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
@@ -514,6 +526,12 @@ impl DatasetStage {
         ensure!(
             removed_when.is_none() && parcel.is_none(),
             "{table} is not read from Bronze objects: no key leaves it by an object, and its parcels are its key"
+        );
+        ensure!(
+            documents_of
+                .iter()
+                .all(|name| by_place && steps.contains_key(name)),
+            "{table}: its documents are of {documents_of:?}, and not each is a step of a table kept per place"
         );
         let section = section_of(contract)?;
         let file = |wanted: &str| folder_file(&table, files, wanted);
@@ -572,11 +590,22 @@ impl DatasetStage {
             steps: made,
             sql,
             renumbering_reissues: renumbering_reissues.into_iter().map(kept).collect(),
+            documents_of,
             pins: pins
                 .iter()
                 .map(|table| Ok(self::contract(table)?.table_name.as_str()))
                 .collect::<anyhow::Result<_>>()?,
         })
+    }
+
+    /// The places of the steps [`Definition::documents_of`] names; `None` when it names none.
+    fn asked(&self) -> Option<String> {
+        let steps: Vec<_> = self
+            .documents_of
+            .iter()
+            .map(|step| format!("SELECT place_id FROM {step}"))
+            .collect();
+        (!steps.is_empty()).then(|| steps.join(" UNION "))
     }
 
     /// Whether the SQL reads the 법정동 of each parcel.
@@ -819,6 +848,13 @@ impl KindVersionsStage for DatasetStage {
         true
     }
 
+    fn result_checks(&self) -> Vec<ResultCheck> {
+        self.asked()
+            .map(|_| input_pnus_check(ASKED, "place_id", self.section))
+            .into_iter()
+            .collect()
+    }
+
     // A view per table the steps read, over the columns any of them names. The registers are tens of millions of rows:
     // one that several of the steps read this time is read from the lakehouse once, into a file and not a table, which
     // the engine would hold in memory.
@@ -1006,7 +1042,7 @@ impl KindVersionsStage for DatasetStage {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE built ({});",
+            "CREATE OR REPLACE TABLE built ({}); CREATE OR REPLACE TABLE {ASKED} (place_id VARCHAR);",
             columns.join(", ")
         ))?;
         Ok(())
@@ -1034,6 +1070,11 @@ impl KindVersionsStage for DatasetStage {
             (false, true) => "place_id IN (SELECT place_id FROM targets)",
             (false, false) => "pnu IN (SELECT pnu FROM targets)",
         };
+        if let Some(asked) = self.asked() {
+            connection.execute_batch(&format!(
+                "INSERT INTO {ASKED} SELECT place_id FROM ({asked}) WHERE {targets};"
+            ))?;
+        }
         let parcels = self.parcels.as_ref().map_or_else(String::new, |name| {
             if self.by_place {
                 format!(

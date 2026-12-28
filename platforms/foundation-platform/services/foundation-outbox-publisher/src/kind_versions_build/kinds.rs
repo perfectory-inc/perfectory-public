@@ -172,10 +172,7 @@ pub(crate) const COURT_AUCTION_BUILD: KindBuild = KindBuild {
     lane: Serves::ByPnuLane("parcel-court-auction"),
     replaced: "gold.parcel_court_auction",
     job: "build-parcel-court-auction-versions",
-    partitioning: Partitioning::Sido {
-        stage: &COURT_AUCTION,
-        per_sido_commits: false,
-    },
+    partitioning: Partitioning::FolderAtOnce("by-pnu/court-auction"),
 };
 
 /// The industrial-complex catalog: one partition, keyed by its complex (revision 2026-11-26). Its

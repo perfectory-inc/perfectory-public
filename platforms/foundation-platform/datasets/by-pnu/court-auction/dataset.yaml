@@ -1,6 +1,6 @@
 # 법원경매. 필지마다 사이트가 진행 중으로 올려 둔 물건과 지난 매각결과를 싣는다. 읽는 쪽이 매각기일로 거른다.
 table: gold.parcel_court_auction
-key: [pnu]
+key: [place_id]
 split: sido
 contracts:
   court_site: datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json
@@ -295,3 +295,4 @@ steps:
     sql: sale_results.sql
     columns: [sale_date, court_office_code, case_no, property_seq, item_seq, entry_json]
 sql: document.sql
+documents_of: [rounds, sale_results]
