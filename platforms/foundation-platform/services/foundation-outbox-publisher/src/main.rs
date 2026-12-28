@@ -386,6 +386,7 @@ enum Command {
 }
 
 fn main() -> anyhow::Result<()> {
+    foundation_shared_kernel::panics::end_the_process();
     let command = match Cli::parse().invocation {
         Invocation::Run(command) => command,
         Invocation::DescribeChecks { commands } => {

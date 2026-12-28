@@ -12,7 +12,7 @@ use anyhow::{anyhow, bail, Context};
 use axum::{extract::State, http::StatusCode};
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use foundation_identity_token::IdentityTokenVerifier;
-use foundation_shared_kernel::settings::non_blank;
+use foundation_shared_kernel::{panics::in_background, settings::non_blank};
 use roster::PgRealEstateBrokerRoster;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -1032,7 +1032,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     });
     if let Some((api, organization)) = user_manager(settings)? {
         let watch = password_watch::PasswordWatch::new(api, organization, pool.clone());
-        tokio::spawn(watch.run());
+        in_background(watch.run());
     }
     // One registry, so a claim's 진위확인 and a listing's 상태조회 share the tax office's one pace.
     let tax_office = settings
@@ -1052,9 +1052,9 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         vault: vault.clone(),
     };
     let sign_in = members_sign_in(settings, emails)?;
-    tokio::spawn(inbox::follow_listing_news(pool.clone()));
-    tokio::spawn(deal::follow_agreements(pool.clone()));
-    tokio::spawn(conversation::visit::follow(pool.clone()));
+    in_background(inbox::follow_listing_news(pool.clone()));
+    in_background(deal::follow_agreements(pool.clone()));
+    in_background(conversation::visit::follow(pool.clone()));
     let addresses = settings
         .data_api_url
         .as_deref()
@@ -1069,13 +1069,13 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         addresses: addresses.clone(),
         for_the_lane: Arc::default(),
     };
-    tokio::spawn(decider.run());
+    in_background(decider.run());
     let listed = membership::roster::RosterWatch {
         pool: pool.clone(),
         vault: vault.clone(),
         roster: broker.clone(),
     };
-    tokio::spawn(listed.run());
+    in_background(listed.run());
     let state = AppState {
         pool,
         queries,
@@ -1098,13 +1098,13 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
         live: live::Bell::default(),
     };
-    tokio::spawn(live::follow_the_store(
+    in_background(live::follow_the_store(
         state.pool.clone(),
         state.live.clone(),
     ));
-    tokio::spawn(document::read::run(state.clone()));
+    in_background(document::read::run(state.clone()));
     if settings.check_papers {
-        tokio::spawn(paper_check::run(state.clone()));
+        in_background(paper_check::run(state.clone()));
     }
     service_shell::serve(&settings.at.listen, router(&state, identities)?).await
 }
