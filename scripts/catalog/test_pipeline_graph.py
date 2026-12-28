@@ -45,9 +45,9 @@ def pnu_resolution_off_a_parcel_edge(graph: dict) -> None:
     next(e for e in graph["edges"] if e.get("relation") != "feeds")["pnu_resolution"] = "x"
 
 
-def drop_place_id_bridge_edge(graph: dict) -> None:
-    """A parcel source Gold stops reading the place-id bridge."""
-    graph["edges"] = [e for e in graph["edges"] if e["id"] != "gold-place-id-bridge-to-gold-parcel-court-auction"]
+def drop_place_edge(graph: dict) -> None:
+    """A parcel source Gold stops reading its places."""
+    graph["edges"] = [e for e in graph["edges"] if e["id"] != "gold-place-number-to-gold-parcel-court-auction"]
 
 
 class TheGraphCoversEveryDataset(unittest.TestCase):
@@ -89,7 +89,7 @@ def plant_faults() -> None:
             ("empty pnu_resolution", "empty pnu_resolution", blank_pnu_resolution),
             ("pnu_resolution off a parcel edge", "non-parcel-source edge", pnu_resolution_off_a_parcel_edge),
             ("parcel source Gold without its places",
-             "from none of gold.place_number, gold.place_id_bridge: gold.parcel_court_auction", drop_place_id_bridge_edge),
+             "from none of gold.place_number, gold.place_id_bridge: gold.parcel_court_auction", drop_place_edge),
             ("wrong source selector", "edge source selector", lambda g: next(e for e in g["edges"] if "source_slugs" in e).update(source_slugs=["nonexistent-source"])),
             # W101c 2026-12-02: a collector that lands only some of its group's Bronze names it, from that group.
             ("wrong scheduler selector", "edge source selector", lambda g: next(e for e in g["edges"] if e["relation"] == "schedules" and "source_slugs" in e).update(source_slugs=["nonexistent-source"])),

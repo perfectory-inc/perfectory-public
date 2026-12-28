@@ -1,4 +1,4 @@
--- 진행 중인 물건마다 한 줄: 지금 서는 필지와, 사건·물건 상세까지 담은 조각.
+-- 진행 중인 물건마다 한 줄: 사이트가 적은 필지 번호와, 사건·물건 상세까지 담은 조각.
 -- 문서의 칸은 이름 순이다. 차례를 바꾸면 내용이 같은 문서도 지문이 달라져 모두 다시 쓰인다.
 -- 코드의 이름은 사이트의 공통코드 표에서 온다. 어느 칸이 어느 묶음의 코드인지는 원천 계약이 정한다.
 WITH names AS (
@@ -16,18 +16,11 @@ WITH names AS (
     AND codes.owner_code = coalesce(rules.owner, rules.system)
     AND codes.group_code = rules.group
 ),
--- 사이트가 진행 중으로 올려 둔 물건. 번호가 바뀐 필지의 물건은 그 필지가 지금 서 있는 번호에 싣는다.
+-- 사이트가 진행 중으로 올려 둔 물건. 적재가 필지를 찾지 못한 물건은 사이트가 적은 번호로 싣는다.
 placed AS (
-  SELECT
-    located.* REPLACE (coalesce(official_pnu, located.pnu) AS pnu),
-    CASE WHEN official_pnu IS NOT NULL THEN 'lineage:official' END AS attached_via
-  FROM (
-    SELECT * REPLACE (coalesce(pnu, CASE WHEN is_pnu(source_code_pnu_raw) THEN source_code_pnu_raw END) AS pnu)
-    FROM items
-    WHERE item_in_progress_yn = 'Y' AND sale_date IS NOT NULL
-  ) AS located
-  LEFT JOIN relabelled ON relabelled.pnu = located.pnu
-  WHERE located.pnu IS NOT NULL
+  SELECT * REPLACE (coalesce(pnu, CASE WHEN is_pnu(source_code_pnu_raw) THEN source_code_pnu_raw END) AS pnu)
+  FROM items
+  WHERE item_in_progress_yn = 'Y' AND sale_date IS NOT NULL
 ),
 -- 서류는 검사 표가 보여 주는 파일로 적은 것만 부른다(감정평가서는 내도 되는 쪽만 모은 파일). 사진으로 온 PDF 도 서류다.
 shown_papers AS (
@@ -316,7 +309,6 @@ SELECT
   placed.item_seq,
   to_json({
     'appraisal_amount_krw': placed.appraisal_amount_krw,
-    'attached_via': placed.attached_via,
     'building_name': placed.building_name,
     'case_no': placed.case_no,
     'case_status_code': placed.case_status_code,

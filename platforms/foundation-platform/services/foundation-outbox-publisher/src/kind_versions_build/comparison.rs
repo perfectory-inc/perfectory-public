@@ -66,47 +66,23 @@ struct Placed {
     ceiling: u32,
 }
 
-static COMPARISONS: [Comparison; 2] = [
-    Comparison {
-        job: "build-parcel-public-auction-versions",
-        folder: "by-pnu/public-auction",
-        held: "json_array_length(public_auction_json, '$.rounds')",
-        placed: Some(Placed {
-            steps: &["entries"],
-            rounds: "entries",
-            closes: "ends_us",
-            open: "CAST(ends_us AS BIGINT) >= epoch_us(now())",
-            shared: ["[entry->'$.photos']", "[item_json, announcement_json]"],
-            ceiling: 261_120,
-        }),
-        listed: Some(Listed {
-            entries: "json_extract(public_auction_json, '$.rounds[*]')",
-            key: "[entry->>'cltr_mng_no', entry->>'pbct_cdtn_no']",
-        }),
-    },
-    Comparison {
-        job: "build-parcel-court-auction-versions",
-        folder: "by-pnu/court-auction",
-        held: "json_array_length(court_auction_json, '$.rounds') \
-               + json_array_length(court_auction_json, '$.sale_results')",
-        placed: Some(Placed {
-            steps: &["rounds", "sale_results"],
-            rounds: "rounds",
-            closes: "sale_date",
-            // The day in Korea. A 시도 of no round is loaded with text columns, so the column says its type.
-            open: "CAST(sale_date AS DATE) >= CAST(make_timestamp(epoch_us(now())) + INTERVAL 9 HOUR AS DATE)",
-            shared: ["list_concat([entry->'$.photos'], json_extract(entry, '$.detail.*'))", "[]"],
-            ceiling: 195_584,
-        }),
-        // An item in progress has photos, if none; a sale result has no such field.
-        listed: Some(Listed {
-            entries: "list_concat(json_extract(court_auction_json, '$.rounds[*]'), \
-               json_extract(court_auction_json, '$.sale_results[*]'))",
-            key: "[CAST(json_exists(entry, '$.photos') AS VARCHAR), entry->>'court_office_code', entry->>'case_no', \
-               entry->>'property_seq', entry->>'item_seq']",
-        }),
-    },
-];
+static COMPARISONS: [Comparison; 1] = [Comparison {
+    job: "build-parcel-public-auction-versions",
+    folder: "by-pnu/public-auction",
+    held: "json_array_length(public_auction_json, '$.rounds')",
+    placed: Some(Placed {
+        steps: &["entries"],
+        rounds: "entries",
+        closes: "ends_us",
+        open: "CAST(ends_us AS BIGINT) >= epoch_us(now())",
+        shared: ["[entry->'$.photos']", "[item_json, announcement_json]"],
+        ceiling: 261_120,
+    }),
+    listed: Some(Listed {
+        entries: "json_extract(public_auction_json, '$.rounds[*]')",
+        key: "[entry->>'cltr_mng_no', entry->>'pbct_cdtn_no']",
+    }),
+}];
 
 /// 세종, the 시도 of the fewest parcels.
 const SIDO: &str = "36";
@@ -684,62 +660,46 @@ mod tests {
     /// A round the folder leaves out, one it adds and one it places by another path, each counted by its cause.
     #[test]
     fn what_the_two_sides_place_apart_is_counted_by_how_each_placed_it() -> anyhow::Result<()> {
-        for (job, column, list) in [
+        let [Comparison {
+            listed: Some(listed),
+            ..
+        }] = &COMPARISONS
+        else {
+            anyhow::bail!("the one lane that waits compares its placement");
+        };
+        let entry = |item: u8, via: Option<&str>| json!({"cltr_mng_no": item.to_string(), "pbct_cdtn_no": 1, "attached_via": via});
+        let connection = Connection::open_in_memory()?;
+        for (rows, held) in [
             (
-                "build-parcel-public-auction-versions",
-                "public_auction_json",
-                "rounds",
+                "stage_rows",
+                [
+                    entry(1, None),
+                    entry(2, Some("earlier")),
+                    entry(3, Some("code")),
+                ],
             ),
             (
-                "build-parcel-court-auction-versions",
-                "court_auction_json",
-                "sale_results",
+                "folder_rows",
+                [
+                    entry(1, None),
+                    entry(4, Some("later")),
+                    entry(3, Some("later")),
+                ],
             ),
         ] {
-            let listed = COMPARISONS
-                .iter()
-                .find(|waits| waits.job == job)
-                .and_then(|waits| waits.listed.as_ref())
-                .with_context(|| format!("{job} compares no placement"))?;
-            let entry = |item: u8, via: Option<&str>| {
-                json!({"cltr_mng_no": item.to_string(), "pbct_cdtn_no": 1, "court_office_code": "B999999",
-                       "case_no": item.to_string(), "property_seq": 1, "item_seq": 1, "attached_via": via})
-            };
-            let connection = Connection::open_in_memory()?;
-            for (rows, held) in [
-                (
-                    "stage_rows",
-                    [
-                        entry(1, None),
-                        entry(2, Some("earlier")),
-                        entry(3, Some("code")),
-                    ],
-                ),
-                (
-                    "folder_rows",
-                    [
-                        entry(1, None),
-                        entry(4, Some("later")),
-                        entry(3, Some("later")),
-                    ],
-                ),
-            ] {
-                let mut document = json!({"rounds": [], "sale_results": []});
-                document[list] = json!(held);
-                connection.execute_batch(&format!(
-                    "CREATE TABLE {rows} AS SELECT '9999900001' AS pnu, '{document}' AS {column};"
-                ))?;
-            }
-            assert_eq!(
-                placed_apart(&connection, &listed.keyed())?,
-                [
-                    json!({"stage": "code", "folder": "later", "entries": 1}),
-                    json!({"stage": "earlier", "folder": "not_there", "entries": 1}),
-                    json!({"stage": "not_there", "folder": "later", "entries": 1}),
-                ],
-                "{job}"
-            );
+            let document = json!({"rounds": held});
+            connection.execute_batch(&format!(
+                "CREATE TABLE {rows} AS SELECT '9999900001' AS pnu, '{document}' AS public_auction_json;"
+            ))?;
         }
+        assert_eq!(
+            placed_apart(&connection, &listed.keyed())?,
+            [
+                json!({"stage": "code", "folder": "later", "entries": 1}),
+                json!({"stage": "earlier", "folder": "not_there", "entries": 1}),
+                json!({"stage": "not_there", "folder": "later", "entries": 1}),
+            ]
+        );
         Ok(())
     }
 

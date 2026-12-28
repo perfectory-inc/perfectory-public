@@ -1,8 +1,7 @@
-//! Where an auction's rows are served, in `DuckDB`.
+//! Where the 공매 rounds are served, in `DuckDB`.
 //!
 //! The twin of `onbid_public_auction_silver_to_gold.placed`, `parcels_named` and
-//! `place_identity_resolver.served_form_candidates`, which the 공매 and the 경매 Gold both place
-//! by.
+//! `place_identity_resolver.served_form_candidates`.
 //!
 //! A row comes with `source_pnu`, the PNU it is located by on this build (the load's resolved PNU,
 //! else the source's own, carried to the current legal-dong code: [`LOCATED_PNU`]). It is served

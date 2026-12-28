@@ -40,6 +40,7 @@ pub const GOLD_VERSIONS_PNU_PARTITION: &str = "truncate(2, pnu)";
 const KEYED_BY_PLACE: &[&str] = &[
     "gold.building_panel",
     "gold.parcel_building_permits",
+    "gold.parcel_court_auction",
     "gold.parcel_demolitions",
     "gold.parcel_energy",
     "gold.parcel_factories",
