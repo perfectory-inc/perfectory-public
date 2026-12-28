@@ -1,110 +1,155 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useConversationNews } from "./news";
 
-class Source extends EventTarget {
-  static all: Source[] = [];
-  closed = false;
-  constructor(readonly address: string) {
-    super();
-    Source.all.push(this);
-  }
-  close() {
-    this.closed = true;
-  }
-  says(type: string, data = "{}", lastEventId = "") {
-    act(() => void this.dispatchEvent(new MessageEvent(type, { data, lastEventId })));
-  }
+/** A stream that was opened, and what its service says on it. */
+interface Opened {
+  readonly since: string;
+  readonly signal: AbortSignal;
+  readonly says: (type: string, data?: string, id?: string) => Promise<void>;
+  readonly writes: (piece: string) => Promise<void>;
+  readonly breaks: () => Promise<void>;
 }
-const seen = (hidden: boolean) => {
+let all: Opened[];
+const open = async (since: string, signal: AbortSignal): Promise<Response> => {
+  let out: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start: (its) => {
+      out = its;
+    },
+  });
+  const gone = new DOMException("", "AbortError");
+  signal.addEventListener("abort", () => out?.error(gone));
+  const writes = (piece: string) =>
+    act(async () => {
+      out?.enqueue(new TextEncoder().encode(piece));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  all.push({
+    since,
+    signal,
+    writes,
+    says: (type, data = "{}", id = "") =>
+      writes(`event: ${type}\ndata: ${data}\n${id && `id: ${id}\n`}\n`),
+    breaks: () =>
+      act(async () => {
+        out?.error(new TypeError("network error"));
+        await vi.advanceTimersByTimeAsync(0);
+      }),
+  });
+  return new Response(body);
+};
+const passes = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+const seen = async (hidden: boolean) => {
   vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
-  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  document.dispatchEvent(new Event("visibilitychange"));
+  await passes(0);
+};
+const newest = () => all.at(-1) as Opened;
+const hears = async (onNews: Parameters<typeof useConversationNews>[1] = () => {}, by = open) => {
+  const screen = renderHook(() => useConversationNews(by, onNews));
+  await passes(0);
+  return screen;
 };
 
 beforeEach(() => {
-  Source.all = [];
-  vi.stubGlobal("EventSource", Source);
+  all = [];
+  vi.useFakeTimers();
 });
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
-const newest = () => Source.all.at(-1) as Source;
-const passes = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
-
-it("is heard from its first word, and says which conversation changed and what it is now", () => {
+it("is heard from its first word, and says which conversation changed and what it is now", async () => {
   const onNews = vi.fn();
-  const { result, unmount } = renderHook(() => useConversationNews("/news", onNews));
-  expect([newest().address, result.current]).toEqual(["/news", false]);
+  const { result, unmount } = await hears(onNews);
+  expect([newest().since, result.current]).toEqual(["", false]);
 
-  newest().says("again");
+  await newest().says("again");
   expect(result.current).toBe(true);
-  newest().says("conversation", '{"conversation_id":"one","now":{"unread":1}}');
-  newest().says("still");
-  expect(onNews.mock.calls).toEqual([[], ["one", { unread: 1 }]]);
+  await newest().says("conversation", '{"conversation_id":"one","now":{"text":"a: b"}}');
+  await newest().says("still");
+  expect(onNews.mock.calls).toEqual([[], ["one", { text: "a: b" }]]);
 
   unmount();
-  expect(newest().closed).toBe(true);
+  expect(newest().signal.aborted).toBe(true);
 });
 
-it("hears nothing while the tab is hidden, and says how far it heard when it is seen", () => {
-  const { result } = renderHook(() => useConversationNews("/news", () => {}));
-  newest().says("again", "{}", "7");
-  seen(true);
-  expect([Source.all.length, newest().closed, result.current]).toEqual([1, true, false]);
-  seen(false);
-  expect([Source.all.length, newest().address]).toEqual([2, "/news?last_event_id=7"]);
+it("hears events however they are cut up on their way", async () => {
+  const onNews = vi.fn();
+  await hears(onNews);
+  await newest().writes("event: aga");
+  expect(onNews).not.toHaveBeenCalled();
+  await newest().writes(
+    'in\ndata: {}\nid: 1\n\nevent: conversation\ndata: {"conversation_id":"one"}\nid: 2\n',
+  );
+  await newest().writes('\nevent: conversation\ndata: {"conversation_id":"two"}\nid: 3\n\n');
+  expect(onNews.mock.calls).toEqual([[], ["one", undefined], ["two", undefined]]);
 });
 
-it("comes back at a moment of its own once it is cut off, and nobody asks by themselves meanwhile", () => {
-  vi.useFakeTimers();
+it("hears nothing while the tab is hidden, and says how far it heard when it is seen", async () => {
+  const { result } = await hears();
+  await newest().says("again", "{}", "7");
+  await seen(true);
+  expect([all.length, newest().signal.aborted, result.current]).toEqual([1, true, false]);
+  await seen(false);
+  expect([all.length, newest().since]).toEqual([2, "?last_event_id=7"]);
+});
+
+it("comes back at a moment of its own once it is cut off, and nobody asks by themselves meanwhile", async () => {
   const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
   const onNews = vi.fn();
-  const { result, unmount } = renderHook(() => useConversationNews("/news", onNews));
-  newest().says("still", "{}", "7");
+  const { result, unmount } = await hears(onNews);
+  await newest().says("still", "{}", "7");
 
-  newest().says("error");
-  passes(14_000);
-  expect([Source.all.length, newest().closed]).toEqual([1, true]);
-  passes(1_000);
-  expect([Source.all.length, newest().address]).toEqual([2, "/news?last_event_id=7"]);
-  // Refused by a server that is being replaced, it is tried again.
+  await newest().breaks();
+  await passes(14_000);
+  expect(all.length).toBe(1);
+  await passes(1_000);
+  expect([all.length, newest().since]).toEqual([2, "?last_event_id=7"]);
+  // Cut off again by a server that is being replaced, it is tried again.
   random.mockReturnValue(0.1);
-  newest().says("error");
-  passes(3_000);
-  expect([Source.all.length, result.current]).toEqual([3, true]);
-  newest().says("still", "{}", "8");
-  passes(39_000);
-  expect([Source.all.length, result.current]).toEqual([3, true]);
+  await newest().breaks();
+  await passes(3_000);
+  expect([all.length, result.current]).toEqual([3, true]);
+  await newest().says("still", "{}", "8");
+  await passes(39_000);
+  expect([all.length, result.current]).toEqual([3, true]);
   expect(onNews).not.toHaveBeenCalled();
 
-  newest().says("error");
+  await newest().breaks();
   unmount();
-  passes(60_000);
-  expect(Source.all.length).toBe(3);
+  await passes(60_000);
+  expect(all.length).toBe(3);
 });
 
-it("opens the next at once when one is over by itself", () => {
-  vi.useFakeTimers();
-  renderHook(() => useConversationNews("/news", () => {}));
-  newest().says("over", "{}", "");
-  passes(1_000);
-  expect(Source.all.length).toBe(2);
+it("opens the next at once when one is over by itself", async () => {
+  await hears();
+  await newest().says("over");
+  await passes(1_000);
+  expect(all.length).toBe(2);
 });
 
-it("is not heard when it was refused from the start, nor once it was silent too long", () => {
-  vi.useFakeTimers();
+it("is not heard when it was refused from the start, nor once it was silent too long", async () => {
   vi.spyOn(Math, "random").mockReturnValue(0.5);
-  const { result } = renderHook(() => useConversationNews("/news", () => {}));
-  newest().says("error");
-  expect(result.current).toBe(false);
+  let refused = 0;
+  const answers = [
+    async () => new Response("event: again\ndata: {}\n\n", { status: 429 }),
+    () => Promise.reject(new Error("nobody is signed in")),
+  ];
+  const { result } = await hears(undefined, (since, signal) => {
+    const answer = answers[refused++];
+    return answer ? answer() : open(since, signal);
+  });
+  await passes(15_000);
+  expect([refused, result.current]).toEqual([2, false]);
 
-  passes(15_000);
-  newest().says("still", "{}", "7");
+  await passes(15_000);
+  await newest().says("still", "{}", "7");
   expect(result.current).toBe(true);
   // Still open by its own word: it is opened again.
-  passes(40_000);
-  expect([result.current, Source.all.length]).toEqual([false, 3]);
+  await passes(40_000);
+  expect([result.current, all.length]).toEqual([false, 2]);
 });
