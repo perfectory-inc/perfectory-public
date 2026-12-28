@@ -20,7 +20,6 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context as _};
-use catalog_domain::{ActiveTileSource, VectorTileRuntimeManifest};
 use foundation_outbox::object_storage::{
     ConditionalWrite, ObjectStorageService as _, ObjectWriteMode, PutObjectRequest,
     R2ObjectStorage, R2ObjectStorageConfig, ServingFileKind, ServingFileStore, WorkStoreSettings,
@@ -40,6 +39,7 @@ use foundation_publisher_core::{
 };
 use foundation_publisher_tiles::tile_derivative_object_storage::TileDerivativeR2Config;
 use foundation_shared_kernel::{
+    ids::VectorTileRuntimeManifestId,
     settings,
     vector_tile_manifest::{
         vector_tile_runtime_manifest_object_key, VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY,
@@ -509,22 +509,22 @@ struct Map {
 }
 
 impl Map {
+    /// Reads the three values it needs and no more: the list in service may be of an older writer, whose other names the
+    /// type written today no longer has.
     fn parse(bytes: &[u8]) -> anyhow::Result<Self> {
-        let list: VectorTileRuntimeManifest =
-            serde_json::from_slice(bytes).context("the map's list does not read")?;
-        let unit = &policy()?.tiles_unit;
-        let unit = list
-            .publication_units
-            .get(unit)
-            .with_context(|| format!("the map's list has no {unit}"))?;
-        let address = match &unit.source {
-            ActiveTileSource::DynamicPostgis(source) => &source.tiles_url_template,
-            ActiveTileSource::StaticPmtiles(source) => &source.tiles_url_template,
+        let list: Value = serde_json::from_slice(bytes).context("the map's list does not read")?;
+        let said = |name: &str| {
+            list.pointer(name)
+                .and_then(Value::as_str)
+                .with_context(|| format!("the map's list has no {name}"))
         };
+        let unit = format!("/publication_units/{}", policy()?.tiles_unit);
+        let version = said("/current_version")?.parse()?;
+        let address = said(&format!("{unit}/source/tiles_url_template"))?;
         Ok(Self {
-            key: vector_tile_runtime_manifest_object_key(list.current_version),
-            at: parse_snapshot(unit.canonical_iceberg_snapshot_id.as_str())?,
-            tile: address.as_str().replace("{z}/{x}/{y}", proof_tile()?),
+            key: vector_tile_runtime_manifest_object_key(VectorTileRuntimeManifestId::new(version)),
+            at: parse_snapshot(said(&format!("{unit}/canonical_iceberg_snapshot_id"))?)?,
+            tile: address.replace("{z}/{x}/{y}", proof_tile()?),
         })
     }
 }
@@ -1118,7 +1118,8 @@ mod tests {
     #[test]
     fn the_map_s_list_says_what_its_parcels_are_cut_from() -> anyhow::Result<()> {
         const LIST: &str = r#"{"schema_version": 2, "current_version": "0196e7e0-3c20-7000-8000-000000000052",
-            "manifest_generation": 108, "published_at": "2099-12-01T00:00:00Z", "publication_units": {"parcels": {
+            "manifest_generation": 108, "published_at": "2099-12-01T00:00:00Z", "refresh_after_seconds": 4,
+            "publication_units": {"parcels": {
               "data_revision": "0196e7e0-3c20-7000-8000-000000000061", "serving_generation": 42,
               "active_release_id": "0196e7e0-3c20-7000-8000-000000000062",
               "canonical_iceberg_snapshot_id": "70000000000000001",
@@ -1126,7 +1127,7 @@ mod tests {
                 "tiles_url_template": "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
                 "pmtiles_object_key": "gold/vector-tiles/releases/parcels-0196e7e0-3c20-7000-8000-000000000062.pmtiles",
                 "pmtiles_file_asset_id": "0196e7e0-3c20-7000-8000-000000000063", "pmtiles_sha256": "@digest@",
-                "pmtiles_bytes": 1},
+                "pmtiles_bytes": 1, "patch_generation": null},
               "layers": {"parcels": {"source_layer": "parcels", "feature_id_property": "pnu", "tile_min_zoom": 14,
                 "tile_max_zoom": 17, "render_min_zoom": 14, "render_max_zoom": 22}},
               "lineage": {"source_record_id": "0196e7e0-3c20-7000-8000-000000000064",
