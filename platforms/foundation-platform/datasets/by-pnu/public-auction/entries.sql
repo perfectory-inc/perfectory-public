@@ -14,9 +14,10 @@ original_kinds AS (
     document ->> ('$.media.fields.list.' || field) AS thumbnail_kind
   FROM (SELECT document, unnest(json_keys(document, '$.media.fields.originals')) AS field FROM onbid)
 ),
--- 서류는 검사 표가 보여 주는 파일로 적은 것만 부르고(감정평가서는 내도 되는 쪽만 모은 파일), 나머지는 이름과 형식만 남긴다. 형식이 없는 줄은 처음부터 파일이 없다. 어느 종류가 서류인지는 원천 계약이 정하고, 다른 종류로 온 PDF 도 서류다.
+-- 서류는 검사 표가 보여 주는 파일로 적은 것만 부르고(감정평가서는 내도 되는 쪽만 모은 파일), 나머지는 이름과 형식만 남긴다. 형식이 없는 줄은 처음부터 파일이 없다. 어느 종류가 서류인지는 원천 계약이 정하고, 다른 종류로 온 PDF 도 서류다. 서류든 사진이든 앞문이 내지 않는 파일은 부르지 않는다.
 shown_papers AS (
-  SELECT sha256, {'sha256': shown_sha256, 'size_bytes': CAST(shown_size_bytes AS BIGINT)} AS shown FROM paper_checks WHERE shown_sha256 IS NOT NULL
+  SELECT sha256, {'sha256': shown_sha256, 'size_bytes': CAST(shown_size_bytes AS BIGINT)} AS shown FROM paper_checks
+  WHERE shown_sha256 IS NOT NULL AND NOT not_served(shown_sha256)
 ),
 paper_kinds AS (
   SELECT document ->> ('$.media.fields.list.' || field) AS paper_kind
@@ -25,7 +26,7 @@ paper_kinds AS (
 files AS (
   SELECT photos.* REPLACE (coalesce(shown.sha256, photos.sha256) AS sha256, coalesce(shown.size_bytes, photos.size_bytes) AS size_bytes)
   FROM photos LEFT JOIN shown_papers ON shown_papers.sha256 = photos.sha256
-  WHERE (media_format <> 'pdf' AND media_kind NOT IN (SELECT paper_kind FROM paper_kinds)) OR shown IS NOT NULL
+  WHERE (media_format <> 'pdf' AND media_kind NOT IN (SELECT paper_kind FROM paper_kinds) AND NOT not_served(photos.sha256)) OR shown IS NOT NULL
 ),
 originals AS (
   SELECT

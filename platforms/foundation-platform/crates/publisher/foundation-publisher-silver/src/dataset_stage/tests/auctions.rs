@@ -535,6 +535,27 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A file the front serves nobody is named by no document, be it the file a paper is shown as or a photo.
+#[test]
+fn a_document_names_no_file_the_front_serves_nobody() -> anyhow::Result<()> {
+    for (auction, photos) in [
+        (&COURT, "silver_court_auction_item_photo"),
+        (&PUBLIC, "silver_onbid_real_estate_item_photo"),
+    ] {
+        // The front's list keeps 64 nines for tests.
+        for (file, named) in [("8".repeat(64), true), ("9".repeat(64), false)] {
+            for change in [
+                format!("UPDATE silver_media_paper_check SET shown_sha256 = '{file}' WHERE sha256 = 'paper-received';"),
+                format!("UPDATE {photos} SET sha256 = '{file}' WHERE sha256 = 'b';"),
+            ] {
+                let text = &documents(auction, &change)?[0].1;
+                assert_eq!(text.contains(&file), named, "{} {change}", auction.lane);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A person's numbers in what a site wrote lose their digits. A day, another number, an office's telephone and the digest of a
 /// file stay.
 #[test]

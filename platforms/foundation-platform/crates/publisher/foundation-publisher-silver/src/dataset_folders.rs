@@ -197,12 +197,20 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/functions/html_plain.sql"),
             ),
             (
+                "datasets/functions/not_served.sql",
+                include_str!("../../../../datasets/functions/not_served.sql"),
+            ),
+            (
                 "datasets/functions/personal_numbers_hidden.sql",
                 include_str!("../../../../datasets/functions/personal_numbers_hidden.sql"),
             ),
             (
                 "datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json",
                 include_str!("../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"),
+            ),
+            (
+                "services/foundation-by-pnu-gateway/src/originals.json",
+                include_str!("../../../../services/foundation-by-pnu-gateway/src/originals.json"),
             ),
         ],
     ),
@@ -277,6 +285,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/functions/html_plain.sql"),
             ),
             (
+                "datasets/functions/not_served.sql",
+                include_str!("../../../../datasets/functions/not_served.sql"),
+            ),
+            (
                 "datasets/functions/onbid_paper_kind.sql",
                 include_str!("../../../../datasets/functions/onbid_paper_kind.sql"),
             ),
@@ -287,6 +299,10 @@ static FOLDERS: [Folder; 46] = [
             (
                 "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
                 include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
+            ),
+            (
+                "services/foundation-by-pnu-gateway/src/originals.json",
+                include_str!("../../../../services/foundation-by-pnu-gateway/src/originals.json"),
             ),
         ],
     ),
