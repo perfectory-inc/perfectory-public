@@ -816,6 +816,13 @@ fn every_land_contract_is_a_land_lane_of_its_export() -> anyhow::Result<()> {
             rule.snapshot_label,
             rule.source.replace("__", "-").replace('_', "-")
         );
+        // The source the contract says took another's place is the one the lane reads.
+        let changed = lakehouse_domain::ChangedSource::of(contract.table);
+        assert!(
+            changed.is_none_or(|changed| changed.to == rule.snapshot_label),
+            "{}",
+            lane.id()
+        );
     }
     Ok(())
 }
