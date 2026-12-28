@@ -348,18 +348,27 @@ fn a_building_says_its_approval_day_only_when_the_register_wrote_one() -> anyhow
     Ok(())
 }
 
-/// The register writes 0 where it states nothing, so a 0 is no number of elevators; nor is a height no building has one.
+/// The register writes 0 where it states nothing, so a 0 is no number of elevators; nor is what the building's two floors
+/// have no room for its height or its elevators.
 #[test]
-fn a_building_says_its_height_and_elevators_but_never_a_0() -> anyhow::Result<()> {
+fn a_building_says_a_height_and_elevators_its_floors_have_room_for() -> anyhow::Result<()> {
     for (written, height, passenger, emergency) in [
-        ("12.5, 2, 1", json!(12.5), json!(2), json!(1)),
-        ("0.5, 0, 0", Value::Null, Value::Null, Value::Null),
-        ("601, 101, 101", Value::Null, Value::Null, Value::Null),
-        ("NULL, NULL, NULL", Value::Null, Value::Null, Value::Null),
+        ("120.5, 12.5, 2, 1", json!(12.5), json!(2), json!(1)),
+        ("120.5, 0.5, 0, 0", Value::Null, Value::Null, Value::Null),
+        ("120.5, 35.5, 3, 3", json!(35.5), json!(3), json!(3)),
+        ("120.5, 35.6, 4, 4", Value::Null, Value::Null, Value::Null),
+        ("NULL, 20, 1, 2", json!(20.0), json!(1), Value::Null),
+        ("NULL, 20.5, 2, 1", Value::Null, Value::Null, json!(1)),
+        (
+            "120.5, NULL, NULL, NULL",
+            Value::Null,
+            Value::Null,
+            Value::Null,
+        ),
     ] {
         let change = format!(
             "{SPELLED} UPDATE silver_building_register_title \
-             SET (height_m, passenger_elevator_count, emergency_elevator_count) = ({written});"
+             SET (floor_area_m2, height_m, passenger_elevator_count, emergency_elevator_count) = ({written});"
         );
         let built = documents(folder()?, &[], &change)?;
         let building: Value = serde_json::from_str::<Value>(&built[&place(1)].0)?[0].take();
@@ -370,9 +379,11 @@ fn a_building_says_its_height_and_elevators_but_never_a_0() -> anyhow::Result<()
     Ok(())
 }
 
-/// What the first parcel's document says of its site. Of each building its kind and floor area, then its spaces, coverage
-/// and ratio; of each 총괄표제부 the same in text.
-fn site(buildings: &[(&str, &str)], cards: &[&str]) -> anyhow::Result<Value> {
+/// A building's kind, then the floor area, spaces, coverage and ratio its card says.
+type Card<'a> = (&'a str, &'a str);
+
+/// What the first parcel's document says of its site; of each 총괄표제부 the same numbers in text.
+fn site(buildings: &[Card<'_>], cards: &[&str]) -> anyhow::Result<Value> {
     let buildings = buildings.iter().enumerate().map(|(at, (kind, said))| {
         format!(
             "INSERT INTO silver_building_register_title (mgm_bldrgst_pk, pnu, main_or_annex_kind, floor_area_m2, \
@@ -413,7 +424,7 @@ fn site(buildings: &[(&str, &str)], cards: &[&str]) -> anyhow::Result<Value> {
 /// ratios are one card's word or nobody's.
 #[test]
 fn a_site_with_no_card_is_said_by_its_main_buildings() -> anyhow::Result<()> {
-    let cases: [(&str, &[(&str, &str)], Value); 6] = [
+    let cases: [(&str, &[Card<'_>], Value); 7] = [
         (
             "one main building, whose card is the whole site's",
             &[("main", "120.5, 7, 55.5, 80")],
@@ -450,6 +461,11 @@ fn a_site_with_no_card_is_said_by_its_main_buildings() -> anyhow::Result<()> {
             json!([100.0, null, null, null]),
         ),
         (
+            "ratios that read as 0",
+            &[("main", "100, 0, 0.009, 0.009")],
+            json!([100.0, null, null, null]),
+        ),
+        (
             "an annex whose main building stands on another parcel",
             &[("annex", "20.5, 7, 55.5, 80")],
             Value::Null,
@@ -463,9 +479,9 @@ fn a_site_with_no_card_is_said_by_its_main_buildings() -> anyhow::Result<()> {
 
 #[test]
 fn a_site_is_said_by_its_own_card_first() -> anyhow::Result<()> {
-    let one: &[(&str, &str)] = &[("main", "100, 7, 55.5, 80")];
+    let one: &[Card<'_>] = &[("main", "100, 7, 55.5, 80")];
     let card = "'170.5', '12', '40.2', '90.1'";
-    let cases: [(&str, &[(&str, &str)], &[&str], Value); 5] = [
+    let cases: [(&str, &[Card<'_>], &[&str], Value); 5] = [
         (
             "the site's card says it for all of them",
             &[("main", "100, 7, 55.5, 80"), ("main", "50, 7, 55.5, 80")],
