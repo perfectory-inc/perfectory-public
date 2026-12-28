@@ -29,6 +29,7 @@ import {
 } from "@/lib/map/listing-points";
 import { useOpenedParcel, useOpenedRegion, usePressInSight } from "@/lib/map/use-opened-parcel";
 import { loadNaverMaps } from "@/lib/naver-maps";
+import { landOf } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { FOCUS_ZOOM, useMapStore } from "@/stores/map";
 
@@ -249,7 +250,7 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
     bring({ lat, lon }, marked === linked.current && !placed ? FOCUS_ZOOM : undefined);
   }, [mapbox, marked, lon, lat, depth, bring]);
 
-  const opened = stack.entries.findLast(({ kind }) => kind === "parcel")?.id;
+  const opened = landOf(stack);
   const pressedParcel = useOpenedParcel(
     picking?.pnus ?? (opened === undefined ? [] : [opened]),
     mapbox,

@@ -4,6 +4,7 @@ import {
   BUILDING_ID_PATTERN,
   LAKEHOUSE_COMPLEX_ID_PATTERN,
   LISTING_ID_PATTERN,
+  OF_PARCEL_PATTERN,
   PARCEL_NAME_PATTERN,
   REPORT_ID_PATTERN,
   SALE_ID_PATTERN,
@@ -130,3 +131,11 @@ export const g1Codec: PanelStackCodec = {
     return { ok: true, value: { v: 1, entries } };
   },
 };
+
+/** The parcel the panels are about: the last one opened, or that of the building or the sale a link opened by itself. */
+export function landOf({ entries: [first, ...rest] }: PanelStack): string | undefined {
+  const parcel = [first, ...rest].findLast((entry) => entry?.kind === "parcel");
+  if (parcel || !first) return parcel?.id;
+  const { kind, id } = first;
+  return kind === "building" || kind === "sale" ? OF_PARCEL_PATTERN.exec(id)?.[1] : undefined;
+}

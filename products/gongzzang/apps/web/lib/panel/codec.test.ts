@@ -1,6 +1,6 @@
 // apps/web/lib/panel/codec.test.ts
 import { describe, expect, it } from "vitest";
-import { g1Codec, ParseError } from "./codec";
+import { g1Codec, landOf, ParseError } from "./codec";
 import type { PanelStack } from "./types";
 
 describe("g1Codec", () => {
@@ -81,6 +81,17 @@ describe("g1Codec", () => {
       expect(parsed.ok && g1Codec.serialize(parsed.value)).toBe(s);
     },
   );
+
+  it.each([
+    ["building:%-loose.summary", true],
+    ["sale:%-court-1-2.summary", true],
+    ["complex:0a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d.summary>sale:%-court-1-2.summary", false],
+    ["listing:0193b1e2-7c4a-7d3e-8f21-9a0b1c2d3e4f.summary", false],
+  ])("knows the land of %s: %s", (address, known) => {
+    const name = "9999900501107370000";
+    const parsed = g1Codec.deserialize(address.replace("%", name));
+    expect(parsed.ok && landOf(parsed.value)).toBe(known ? name : undefined);
+  });
 
   it.each(["parcel:%.summary", "building:%-loose.summary"])(
     "rejects an id of another registry in %s",
