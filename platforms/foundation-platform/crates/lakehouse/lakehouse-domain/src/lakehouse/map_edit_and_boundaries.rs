@@ -483,6 +483,19 @@ pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = Lakehous
 };
 
 pub(super) const GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn] = &[
+    // Null only on the rows written before the table was kept per place.
+    LakehouseColumn {
+        name: "place_id",
+        logical_type: "string",
+        required: false,
+    },
+    // The 법정동 the place was born in, which never changes: the build's part.
+    LakehouseColumn {
+        name: "place_unit",
+        logical_type: "string",
+        required: false,
+    },
+    // The place's current number: a label, which changes while the place stands.
     LakehouseColumn {
         name: "pnu",
         logical_type: "string",
