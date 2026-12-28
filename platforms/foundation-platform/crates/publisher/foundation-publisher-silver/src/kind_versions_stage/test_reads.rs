@@ -66,6 +66,14 @@ fn test_spool_dir() -> anyhow::Result<std::path::PathBuf> {
     })
 }
 
+/// What the door did in the last whole read of [`read_for_test`].
+pub fn account_for_test(
+    stage: &dyn KindVersionsStage,
+    connection: &Connection,
+) -> anyhow::Result<serde_json::Value> {
+    place_door::account(stage, connection, &test_spool_dir()?)
+}
+
 /// Leaves `targets` from the two sides [`read_for_test`] last read (`_old` and none), comparing
 /// every spool as a run whose whole base side was read does; returns the PNUs named.
 pub fn changed_for_test(

@@ -1337,7 +1337,7 @@ pub fn ensure_no_commit_tables(connection: &Connection) -> anyhow::Result<()> {
 #[cfg(test)]
 mod test_reads;
 #[cfg(test)]
-pub(crate) use test_reads::{changed_for_test, partial_for_test, read_for_test};
+pub(crate) use test_reads::{account_for_test, changed_for_test, partial_for_test, read_for_test};
 
 #[cfg(test)]
 mod commit_table_tests;

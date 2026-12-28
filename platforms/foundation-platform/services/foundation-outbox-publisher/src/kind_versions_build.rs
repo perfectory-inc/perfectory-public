@@ -38,7 +38,7 @@ use foundation_publisher_silver::{
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
     parcel_marker_stage,
     parcel_shape::PARCEL_SOURCE,
-    process_memory,
+    place_door, process_memory,
     real_transaction_versions_stage::REAL_TRANSACTION,
     regulation_zone_stage::REGULATION_ZONES,
     whole_table_stage::WholeTableStage,
@@ -826,6 +826,10 @@ async fn run_by_sido(
         commit.version_seq += 1;
         newest = Some(snapshot);
         state_owed = false;
+    }
+    if stage.by_place() && every_pnu && requested.is_none() && current_sidos.is_empty() {
+        let door = place_door::account(stage, duck.connection(), spool_dir.path())?;
+        println!("gold-versions {table} door {door}");
     }
     drop(spool_dir);
     println!(
