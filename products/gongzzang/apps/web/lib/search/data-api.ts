@@ -7,6 +7,7 @@ import { env } from "@/lib/public-env";
 
 // The platform's data API, area 1: text search and places, typed from its OpenAPI document
 // (pnpm api:generate), read through the API edge like the listings.
+export type SearchResponse = components["schemas"]["SearchResponse"];
 /** What the factory register says of a factory whose place is not found. shortcut: written by hand, drop it once the API's document has `register`. */
 type FactoryRegister = {
   address?: string | null;
@@ -15,7 +16,6 @@ type FactoryRegister = {
 };
 export type NameHit = components["schemas"]["NameHit"] & { register?: FactoryRegister | null };
 export type LotHit = components["schemas"]["LotHit"];
-export type SearchResponse = components["schemas"]["SearchResponse"];
 export type Place = components["schemas"]["Place"];
 export type BuildingSites = components["schemas"]["BuildingSites"];
 export type Nearby = components["schemas"]["Nearby"];
@@ -153,13 +153,6 @@ export type HitTarget =
   | { focus: { lat: number; lon: number } }
   | { unplaced: Unplaced }
   | null;
-
-/** The number the parcel had, when its lot number is another now: not when only its 동's code moved. */
-export const oldNumber = ({ pnu, was }: LotHit): string | null =>
-  was && was.slice(10) !== pnu.slice(10) ? was : null;
-
-/** The parcels no more under the number typed. An API deployed after this page leaves them out until then. */
-export const endedLots = (found: SearchResponse): LotHit[] => found.ended_lots ?? [];
 
 export function lotTarget(hit: LotHit): HitTarget {
   return PNU_PATTERN.test(hit.pnu)

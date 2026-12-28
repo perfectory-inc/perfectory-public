@@ -15,6 +15,7 @@ import {
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { parcelPlaceQuery } from "@/features/parcel";
 import type { Parcel } from "@/features/parcel/fact";
 import { courtAuction } from "@/features/parcel/facts/court-auction";
 import { listings } from "@/features/parcel/facts/listings";
@@ -22,24 +23,22 @@ import { ListingRows } from "@/features/parcel/facts/listings/rows";
 import { publicAuction } from "@/features/parcel/facts/public-auction";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
-import { mainZoning, type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
-import { jibunOf } from "@/lib/identity/jibun";
+import { jibunOf, mainZoning, type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Deals, Folds, Lost, useFolded } from "./land-facts";
-import { Gone, useOfToday, useOldJibun } from "./of-today";
 import { Sales } from "./sale-rows";
 import { ShareButton } from "./share";
 
 const won = new Intl.NumberFormat("ko-KR", { notation: "compact", maximumFractionDigits: 1 });
 
 /** 땅 하나: 여기 나온 매물, 경매와 공매, 실거래, 그리고 공공 기록에 적힌 땅과 건물. */
-export default function ParcelPanel({ id: asked }: { readonly id: string }): React.ReactElement {
+export default function ParcelPanel({ id: pnu }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("find.parcel");
   const way = usePanelWay();
-  const { pnu, place, gone, reading } = useOfToday(asked);
   const read = useQuery(parcelQuery(pnu));
+  const place = useQuery(parcelPlaceQuery(pnu)).data;
   const [here, court, onbid, deals] = [
     useQuery(listings.query(pnu)),
     useQuery(courtAuction.query(pnu)),
@@ -47,13 +46,12 @@ export default function ParcelPanel({ id: asked }: { readonly id: string }): Rea
     useQuery(realTransaction.query(pnu)),
   ];
   const folded = useFolded(pnu);
-  if (gone) return <Gone title={t("title")} />;
   if (!read.data)
     return (
       <WaitingPanel
         title={t("title")}
         way={way}
-        read={waitOn({ ...read, isPending: read.isPending || (read.isSuccess && reading) })}
+        read={waitOn(read)}
         none={{ title: t("none"), what: t("noneWhat") }}
       />
     );
@@ -61,7 +59,7 @@ export default function ParcelPanel({ id: asked }: { readonly id: string }): Rea
   return (
     <Panel title={t("title")} actions={<ShareButton />} {...way}>
       <PanelSection>
-        <Head asked={asked} pnu={pnu} data={read.data} complex={place?.enclosing_complex_id} />
+        <Head pnu={pnu} data={read.data} complex={place?.enclosing_complex_id} />
       </PanelSection>
       <Lost
         reads={[
@@ -118,12 +116,10 @@ export default function ParcelPanel({ id: asked }: { readonly id: string }): Rea
 }
 
 function Head({
-  asked,
   pnu,
   data,
   complex,
 }: {
-  readonly asked: string;
   readonly pnu: string;
   readonly data: ParcelDocument;
   readonly complex: string | null | undefined;
@@ -133,7 +129,6 @@ function Head({
   const { push } = usePanelStack();
   const around = useQuery({ ...complexQuery(complex ?? ""), enabled: Boolean(complex) }).data;
   const { name, lowest_name: lowest } = data.legal_dong ?? {};
-  const old = useOldJibun(asked, pnu, lowest ?? undefined);
   const region = lowest && name?.endsWith(lowest) ? name.slice(0, -lowest.length).trim() : name;
   const area = data.characteristics?.area_m2;
   const price = data.price?.price_per_m2;
@@ -146,11 +141,6 @@ function Head({
           </Text>
         )}
         <PanelName>{lowest ? `${lowest} ${jibun}` : jibun}</PanelName>
-        {old && (
-          <Text as="p" typography="body-small" color="secondary" role="status">
-            {t("renumbered", { old })}
-          </Text>
-        )}
         {complex && around && (
           <TextButton
             size="body-small"

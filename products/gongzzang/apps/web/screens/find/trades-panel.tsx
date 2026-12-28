@@ -15,25 +15,20 @@ import { type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { firstKind, landUseOf, ownPrices } from "./land-facts";
-import { Gone, useOfToday } from "./of-today";
 import { TownChart, TownDealsOf, TownPicks, useTown } from "./town-deals";
 
 /** 이 땅의 실거래와, 같은 동의 실거래 모두. */
-export default function TradesPanel({ id: asked }: { readonly id: string }): React.ReactElement {
+export default function TradesPanel({ id: pnu }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("find.trades");
   const way = usePanelWay();
-  const { pnu, gone, reading } = useOfToday(asked);
   const read = useQuery(realTransaction.query(pnu));
   const land = useQuery(parcelQuery(pnu));
-  if (gone) return <Gone title={t("title")} />;
   if (!read.data || land.isPending) {
     return (
       <WaitingPanel
         title={t("title")}
         way={way}
-        read={waitOn(
-          read.data ? land : { ...read, isPending: read.isPending || (read.isSuccess && reading) },
-        )}
+        read={waitOn(read.data ? land : read)}
         none={{ title: t("none"), what: t("noneWhat") }}
       />
     );

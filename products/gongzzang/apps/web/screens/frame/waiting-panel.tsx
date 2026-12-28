@@ -36,7 +36,7 @@ export function WaitingPanel({
   readonly way: { readonly onBack?: () => void; readonly onClose?: () => void };
   readonly read: Wait;
   /** 볼 것이 없을 때의 말. */
-  readonly none?: { readonly title: string; readonly what?: string };
+  readonly none?: { readonly title: string; readonly what: string };
 }): React.ReactElement {
   const t = useTranslations("frame.waiting");
   return (
@@ -59,7 +59,7 @@ export function WaitingPanel({
         ) : (
           <Result
             title={none?.title ?? t("gone.title")}
-            description={none ? none.what : t("gone.what")}
+            description={none?.what ?? t("gone.what")}
           />
         )}
       </PanelSection>
