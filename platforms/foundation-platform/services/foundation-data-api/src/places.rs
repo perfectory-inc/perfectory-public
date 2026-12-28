@@ -5,7 +5,7 @@
 //! place of the task's 시도, made by the registry contract's current-rows rule, and every version the
 //! registry appended: the service reads both and decides nothing about which row is current.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use anyhow::Context as _;
 use axum::{
@@ -439,8 +439,8 @@ fn complex_of(
 /// The place `pnu` names, by the one PNU-to-place rule the copy was written with
 /// (`config/search-index.contract.json`'s `places.codes_table`).
 ///
-/// A number no place ever had is its lot's under the code the registry knows its 동 by ([`registered_codes`]). None when
-/// that is no place's either.
+/// A number no place ever had is its lot's under the codes the registry knows its 동 by ([`registered_codes`]). None when
+/// that is no place's either, or two places'.
 ///
 /// # Errors
 /// The copy cannot be read.
@@ -463,10 +463,11 @@ pub fn lookup_of(
         return Ok(Some(found));
     }
     let codes = registered_codes(connection, state, &[legal_dong_of(pnu)])?;
-    match registered_number(pnu, &codes) {
-        Some(other) => Ok(held_by(&other)?),
-        None => Ok(None),
+    let mut places = BTreeSet::new();
+    for other in registered_numbers(pnu, &codes) {
+        places.extend(held_by(&other)?);
     }
+    Ok(places.pop_first().filter(|_| places.is_empty()))
 }
 
 /// The code of the 동 a PNU lies in.
@@ -474,8 +475,8 @@ pub(crate) fn legal_dong_of(pnu: &str) -> &str {
     pnu.get(..LEGAL_DONG_DIGITS).unwrap_or(pnu)
 }
 
-/// Of `codes`, 10-digit 법정동 codes, each the registry knows the lots of its 동 by another code for, with that one. The 동
-/// changed its code whole, so a number under the one that no place ever had is its lot's under the other: the rule the
+/// Of `codes`, 10-digit 법정동 codes, each the registry knows the lots of its 동 by other codes for, with them. The 동
+/// changed its code whole, so a number under the one that no place ever had is its lot's under the others: the rule the
 /// lanes read a number by (`place_door::other_codes_sql`).
 ///
 /// # Errors
@@ -484,24 +485,36 @@ pub(crate) fn registered_codes(
     connection: &duckdb::Connection,
     state: &AppState,
     codes: &[&str],
-) -> anyhow::Result<HashMap<String, String>> {
+) -> anyhow::Result<HashMap<String, Vec<String>>> {
+    let mut registered: HashMap<String, Vec<String>> = HashMap::new();
     // The service is deployed before the lane writes a copy with the table.
     let table = &state.places.other_codes_table;
     if !holds(connection, table)? {
-        return Ok(HashMap::new());
+        return Ok(registered);
     }
-    Ok(connection
-        .prepare(&format!(
-            "SELECT code, held FROM {table} WHERE code IN (SELECT unnest(string_split(?, ',')))"
-        ))?
-        .query_map([codes.join(",")], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<_, _>>()?)
+    let mut statement = connection.prepare(&format!(
+        "SELECT code, held FROM {table} WHERE code IN (SELECT unnest(string_split(?, ','))) ORDER BY held"
+    ))?;
+    for row in statement.query_map([codes.join(",")], |row| Ok((row.get(0)?, row.get(1)?)))? {
+        let (code, held): (String, String) = row?;
+        registered.entry(code).or_default().push(held);
+    }
+    Ok(registered)
 }
 
-/// `pnu` under the code `registered` ([`registered_codes`]) has for its 동's.
-pub(crate) fn registered_number(pnu: &str, registered: &HashMap<String, String>) -> Option<String> {
+/// `pnu` under each code `registered` ([`registered_codes`]) has for its 동's.
+pub(crate) fn registered_numbers(
+    pnu: &str,
+    registered: &HashMap<String, Vec<String>>,
+) -> Vec<String> {
     let dong = legal_dong_of(pnu);
-    Some(format!("{}{}", registered.get(dong)?, &pnu[dong.len()..]))
+    let lot = &pnu[dong.len()..];
+    registered
+        .get(dong)
+        .into_iter()
+        .flatten()
+        .map(|held| format!("{held}{lot}"))
+        .collect()
 }
 
 /// Whether the copy can say no place has `pnu`: it holds codes of the PNU's 시도, or of every 시도 in

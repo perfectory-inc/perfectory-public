@@ -24,7 +24,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
-    places::{legal_dong_of, place_of, registered_codes, registered_number, with_copy},
+    places::{legal_dong_of, place_of, registered_codes, registered_numbers, with_copy},
     search::Refusal,
     AppState,
 };
@@ -445,8 +445,8 @@ struct Today {
     gone: bool,
 }
 
-/// The parcels `numbers` name today, by the copy's one PNU-to-place rule ([`crate::places::lookup_of`]); a PNU no place
-/// had is absent.
+/// The parcels `numbers` name today, by the copy's one PNU-to-place rule ([`crate::places::lookup_of`]); a PNU that names
+/// no place, or two, is absent.
 fn today_of(
     connection: &duckdb::Connection,
     state: &AppState,
@@ -462,17 +462,23 @@ fn today_of(
     }
     let dongs: Vec<&str> = unknown.iter().map(|pnu| legal_dong_of(pnu)).collect();
     let codes = registered_codes(connection, state, &dongs)?;
-    let others: Vec<(&String, String)> = unknown
+    let others: Vec<(&String, Vec<String>)> = unknown
         .into_iter()
-        .filter_map(|pnu| Some((pnu, registered_number(pnu, &codes)?)))
+        .map(|pnu| (pnu, registered_numbers(pnu, &codes)))
         .collect();
     let held = held_today(
         connection,
         state,
-        &others.iter().map(|(_, other)| other.clone()).collect(),
+        &others
+            .iter()
+            .flat_map(|(_, others)| others)
+            .cloned()
+            .collect(),
     )?;
-    for (pnu, other) in others {
-        if let Some(today) = held.get(&other) {
+    for (pnu, others) in others {
+        let mut lots = others.iter().filter_map(|other| held.get(other));
+        let Some(today) = lots.next() else { continue };
+        if lots.all(|lot| lot.place_id == today.place_id) {
             found.insert(pnu.clone(), today.clone());
         }
     }

@@ -1,6 +1,6 @@
 import type { Edition } from "@perfectory/edge-worker/edition";
 import { cacheOrigin, lanePacks, OWN, packPolicy, PNU_KEYED_FORMAT, type ServedLane } from "./lane";
-import { underRegisteredCode } from "./renumbered";
+import { underRegisteredCodes } from "./renumbered";
 import { recordsReadableDocuments } from "./schemas";
 
 /// Section packs: one R2 object per (section, unit), head + index + body,
@@ -1003,6 +1003,15 @@ export async function findPlace(reads: PackReads, places: PackPlan, pnu: string)
   return { place, unit };
 }
 
+/// The one place that has `pnu`, a number no place ever had, under the codes the registry knows its dong by; `null` when
+/// none has it, or two: a lot number given again is another lot's under each code.
+async function findUnderRegisteredCodes(reads: PackReads, places: PackPlan, pnu: string): Promise<Place | null> {
+  const numbers = await underRegisteredCodes(reads.ctx, pnu);
+  const held = await Promise.all(numbers.map((number) => findPlace(reads, places, number)));
+  const [found, ...others] = held.filter((place) => place !== null);
+  return found !== undefined && others.every((other) => other.place === found.place) ? found : null;
+}
+
 /// The answer to a request for `asked` (a PNU, then the lane's suffix) from the lane's document
 /// section (the contract's anchor): the document of the place `places` names for its PNU, or the
 /// asked key's own where the packs are keyed by PNU (`places` is `null`). Page `page`, 1 unless the
@@ -1021,11 +1030,7 @@ export async function resolvePacks(
   }
   if (places === null) return findDocument(reads, plan, section, asked, page);
   const pnu = asked.slice(0, PNU_BYTES);
-  let found = await findPlace(reads, places, pnu);
-  if (found === null) {
-    const other = await underRegisteredCode(reads.ctx, pnu);
-    if (other !== null) found = await findPlace(reads, places, other);
-  }
+  const found = (await findPlace(reads, places, pnu)) ?? (await findUnderRegisteredCodes(reads, places, pnu));
   if (found === null) return { kind: "absent" };
   return findDocument(reads, plan, section, placeKey(found.unit, found.place, asked.slice(PNU_BYTES)), page, found.place);
 }

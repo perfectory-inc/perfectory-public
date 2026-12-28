@@ -667,7 +667,7 @@ fn write_parcel_copy(
         PLACE_PART_DIGITS,
     )?;
     connection.execute_batch(&format!(
-        "DROP TABLE {}; CREATE TABLE parcel_copy.{} AS {} ORDER BY code;",
+        "DROP TABLE {}; CREATE TABLE parcel_copy.{} AS {} ORDER BY code, held;",
         contract.places.bridge.replace('.', "_"),
         contract.places.other_codes_table,
         foundation_publisher_silver::place_door::other_codes_sql(

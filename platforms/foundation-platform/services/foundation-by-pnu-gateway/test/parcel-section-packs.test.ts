@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { packKey as packKeyOf } from "../src/packs";
 import { startGateway, TEST_ALLOWED_ORIGIN } from "./miniflare";
-import { keyOf, placeOf, placesPack, putPlaces, writePack } from "./places";
+import { keyOf, placeOf, placesKey, placesPack, putPlaces, writePack } from "./places";
 
 // The parcel lane reads section packs with the same code as the building lane;
 // these hold it to the parcel contract block: its pack root, its bindings, its manifest unit. The
@@ -213,7 +213,7 @@ describe("foundation parcel gateway section packs", () => {
       const dong = new URL(url).searchParams.get("codes") ?? "";
       asked.push(dong);
       return Response.json({
-        found: [{ asked: dong, region: null, former_code: null, registered_code: dong === former ? UNIT : null }],
+        found: [{ asked: dong, region: null, former_code: null, registered_codes: dong === former ? [UNIT] : [] }],
       });
     });
     await serve(true);
@@ -224,6 +224,23 @@ describe("foundation parcel gateway section packs", () => {
     expect((await runtime.dispatchFetch(at(`${former}${NEW_NUMBER.slice(UNIT.length)}`))).status).toBe(404);
     expect((await runtime.dispatchFetch(url())).status).toBe(200);
     expect(asked).toEqual([former]);
+  });
+
+  it("a number two places have under the codes the registry knows its dong by names neither", async () => {
+    const [former, second] = ["9999900099", "9999900001"];
+    runtime = await start({}, PACKS.root, async () =>
+      Response.json({ found: [{ asked: former, region: null, former_code: null, registered_codes: [UNIT, second] }] }),
+    );
+    const under = (dong: string, pnu: string) => `${dong}${pnu.slice(UNIT.length)}`;
+    const bucket = await runtime.getR2Bucket(R2_BINDING);
+    const held = { [NEW_NUMBER]: placeOf(PNU_A), [under(second, NEW_NUMBER)]: placeOf(PNU_A) };
+    for (const dong of [UNIT, second]) {
+      await bucket.put(placesKey(dong), placesPack([under(dong, PNU_A), under(dong, NEW_NUMBER)], held));
+    }
+    await serve(true);
+    expect((await runtime.dispatchFetch(at(under(former, PNU_A)))).status).toBe(404);
+    const answer = await runtime.dispatchFetch(at(under(former, NEW_NUMBER)));
+    expect(await answer.text()).toBe(documents.base[PNU_A]);
   });
 
   it("a pack whose keys are of another shape is an outage, never an absence", async () => {
