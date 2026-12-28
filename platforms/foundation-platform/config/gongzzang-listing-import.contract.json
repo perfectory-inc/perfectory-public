@@ -1,5 +1,5 @@
 {
-  "$comment": "One-off (one-off: 옛 공짱 매물 이전 완료): the old Gongzzang's published listings, read through its public API and nothing else (owner 2026-12-17: read-only, its settings and deployments untouched, no personal data), mapped to config/listing.contract.json and appended to the listing store, then each read back through the listing API's own read and compared field by field. The AWS lane gongzzang_listing_import runs import-gongzzang-listings (services/foundation-outbox-publisher/src/gongzzang_listing_import.rs). The markers name every parcel with a public listing, asked area by area (markers_within, markers_at_most); one request a parcel returns its listings whole (a parcel may hold several; the markers only count business-member-only listings: they are in the old database's copy alone, which the members' import restores, compares listing by listing with this API and writes them from: src/gongzzang_listing_import.rs `from_copy`). A field is mapped by its name: personal_fields are dropped where they are read; ignored_fields are not carried: the old site's own state, and what only this service's review says of a listing; official_asset_fields are an asset's copies of official facts (addresses, areas, floors, the building's names), which a listing does not hold: its place_id joins the newest official values; renamed maps a name the generic rule (camelCase to snake_case, Sqm to m2, nested ids dropped) does not; lowercased fields hold code values; verbatim fields are taken as they are (the description is a ProseMirror document). left_empty names what the contract has no word of the same meaning for. A field none of these name and the contract lacks stops the run before it writes, every listing's told at once, so nothing new passes unseen. places_url: our own data API, asked what the land of each listing is now; the counts by its answer are in the run's summary (land).",
+  "$comment": "One-off (one-off: 옛 공짱 매물 이전 완료): the old Gongzzang's published listings, read through its public API and nothing else (owner 2026-12-17: read-only, its settings and deployments untouched, no personal data), mapped to config/listing.contract.json and appended to the listing store, then each read back through the listing API's own read and compared field by field. The AWS lane gongzzang_listing_import runs import-gongzzang-listings (services/foundation-outbox-publisher/src/gongzzang_listing_import.rs). The markers name every parcel with a public listing, asked area by area (markers_within, markers_at_most); one request a parcel returns its listings whole (a parcel may hold several; the markers only count business-member-only listings: they are in the old database's copy alone, which the members' import restores, compares listing by listing with this API and writes them from: src/gongzzang_listing_import.rs `from_copy`). A field is mapped by its name: personal_fields are dropped where they are read; ignored_fields are not carried: the old site's own state, and what only this service's review says of a listing; official_asset_fields are an asset's copies of official facts (addresses, areas, floors, the building's names), which a listing does not hold: its place_id joins the newest official values; renamed maps a name the generic rule (camelCase to snake_case, Sqm to m2, nested ids dropped) does not; lowercased fields hold code values, and renamed_codes the ones the contract calls by another word; verbatim fields are taken as they are (the description is a ProseMirror document). left_empty names what the contract has no word of the same meaning for. A field none of these name and the contract lacks stops the run before it writes, every listing's told at once, so nothing new passes unseen. places_url: our own data API, asked what the land of each listing is now; the counts by its answer are in the run's summary (land).",
   "base_url": "https://api.gongzzang.com",
   "places_url": "https://api.perfectory.io",
   "markers_path": "/api/public/unified-map/markers/bbox?minLat={south}&minLon={west}&maxLat={north}&maxLon={east}&zoom=7",
@@ -79,25 +79,22 @@
     "vehicle_access_types",
     "warehouse_purposes"
   ],
+  "renamed_codes": {
+    "occupancy_status": { "partial_occupied": "partly_occupied" },
+    "warehouse_purposes": { "cold_storage": "frozen_storage" }
+  },
+  "renamed_codes_reason": "The old site's two cold stores are what the label their lister picked says, and the listing's page after it: COLD_STORAGE is 냉동창고 and REFRIGERATED_STORAGE 냉장창고. The small line under each label in the old form alone says the other's.",
   "left_empty": {
     "fields": ["allowed_parking_count", "heating_type", "supply_voltage_v"],
     "codes": {
       "category": ["apt", "detached", "multi_household", "officetel"],
       "drive_in_structure": ["direct", "dock", "elevator"],
-      "occupancy_status": ["partial_occupied"],
       "operation_type": ["four_point"],
       "power_rate_type": ["high_voltage_a", "high_voltage_b", "low_voltage"],
       "structure_type": ["gantry", "other"],
-      "warehouse_purposes": [
-        "automated_warehouse",
-        "bonded_warehouse",
-        "cold_storage",
-        "hazardous_material",
-        "other",
-        "refrigerated_storage"
-      ]
+      "warehouse_purposes": ["automated_warehouse", "bonded_warehouse", "hazardous_material", "other"]
     },
-    "reason": "What an old listing says and the listing contract has no word of the same meaning for is left empty, never guessed at and never read out of the listing's text, and the run's summary counts each (contract.left_empty). These are every code of the old site's own public screens the contract lacks (read 2026-12-28), so one no listing says today is decided too. Its two cold stores are not told apart: their labels and their descriptions there say each other's."
+    "reason": "What an old listing says and the listing contract has no word of the same meaning for is left empty, never guessed at and never read out of the listing's text, and the run's summary counts each (contract.left_empty). These are every code of the old site's own public screens the contract lacks (read 2026-12-28), so one no listing says today is decided too."
   },
   "not_carried_without": ["monthly_rent_krw"],
   "not_carried_reason": "A lease that says a deposit and no rent is no lease our contract has, and no number is made up for it: it is not written, and the run's summary names it (contract.not_carried_without) for its lister to list again.",
