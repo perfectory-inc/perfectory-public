@@ -41,6 +41,8 @@ use crate::{
 const CHANNEL: &str = "member_conversation";
 /// The channel that says which member signed out somewhere.
 const SIGNED_OUT: &str = "member_signed_out";
+/// The channel that says one side writes, to the other alone ([`crate::conversation::typing`]).
+pub(crate) const TYPING: &str = "member_typing";
 /// How long a stream lasts: the screen opens another, through its door, as whoever it then is.
 const LASTS: Duration = Duration::from_secs(300);
 /// How often a stream nothing happens on says it is there, so that nothing between closes it.
@@ -79,6 +81,8 @@ struct Changed {
 enum Rung {
     /// Of a conversation.
     Conversation(Changed),
+    /// The other side writes in it now. Never said again: by then they may have stopped.
+    Typing(Changed),
     /// This member signed out somewhere: their screens open again, each as whoever it then is.
     SignedOut(Uuid),
     /// Rings may have been lost.
@@ -205,7 +209,7 @@ async fn follow(
     heard_to: &mut DateTime<Utc>,
 ) -> anyhow::Result<Infallible> {
     let mut store = PgListener::connect_with(pool).await?;
-    store.listen_all([CHANNEL, SIGNED_OUT]).await?;
+    store.listen_all([CHANNEL, SIGNED_OUT, TYPING]).await?;
     loop {
         // What changed while nobody heard: it listens again already, so none falls between.
         let from = *heard_to - HEARD_WITHIN;
@@ -256,6 +260,9 @@ async fn hear(
     match timeout(QUIET, store.try_recv()).await {
         Ok(Ok(Some(news))) if news.channel() == SIGNED_OUT => {
             bell.ring(Rung::SignedOut(news.payload().parse()?));
+        }
+        Ok(Ok(Some(news))) if news.channel() == TYPING => {
+            bell.ring(Rung::Typing(serde_json::from_str(news.payload())?));
         }
         Ok(Ok(Some(news))) => {
             let changed: Changed = serde_json::from_str(news.payload())?;
@@ -308,6 +315,28 @@ fn again() -> Event {
 
 fn still() -> Event {
     Event::default().event("still").data("{}")
+}
+
+fn typing(conversation_id: Uuid) -> Event {
+    Event::default()
+        .event("typing")
+        .data(format!(r#"{{"conversation_id":"{conversation_id}"}}"#))
+}
+
+/// Whether whose ear it is may read `conversation_id` now.
+async fn reads(state: &AppState, ear: &Ear, conversation_id: Uuid) -> bool {
+    let Ear::Member(member, _) = ear else {
+        return true;
+    };
+    let asked = async {
+        let known = me::known(&state.pool, &member.subject).await?;
+        Ok(known.is_some_and(|known| known.standing != Standing::Left)
+            && conversation::may_read(state, member.member_id, conversation_id).await?)
+    };
+    asked.await.unwrap_or_else(|error: sqlx::Error| {
+        tracing::warn!(%error, "that one side writes is not told");
+        false
+    })
 }
 
 fn over() -> Event {
@@ -403,8 +432,15 @@ fn heard(
                         let told = Box::pin(of_one(&state, &ear, changed.conversation_id)).await?;
                         numbered(told, changed.rung_at)
                     }
+                    Ok(Rung::Typing(of)) if ear.hears(&of) => {
+                        if !Box::pin(reads(&state, &ear, of.conversation_id)).await {
+                            continue;
+                        }
+                        // Unnumbered: it is nothing to have missed.
+                        typing(of.conversation_id)
+                    }
                     Ok(Rung::SignedOut(who)) if ear.is(who) => return None,
-                    Ok(Rung::Conversation(_) | Rung::SignedOut(_)) => continue,
+                    Ok(Rung::Conversation(_) | Rung::Typing(_) | Rung::SignedOut(_)) => continue,
                     Ok(Rung::Everything) | Err(broadcast::error::RecvError::Lagged(_)) => {
                         numbered(again(), Utc::now())
                     }
@@ -424,7 +460,7 @@ fn heard(
 }
 
 /// 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/stream`)과 같다.
-/// 다만 `conversation` 의 자료는 `{"conversation_id"}` 뿐이고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다.
+/// 다만 `conversation` 의 자료는 `{"conversation_id"}` 뿐이고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다. `typing` 도 회원의 것과 같다.
 #[utoipa::path(
     get,
     path = "/v1/staff/stream",
