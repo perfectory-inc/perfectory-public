@@ -202,6 +202,13 @@ describe("foundation parcel gateway section packs", () => {
     expect((await runtime.dispatchFetch(url())).status).toBe(503);
   });
 
+  it("a pack whose keys are of another shape is an outage, never an absence", async () => {
+    const pack = writePack([{ key: `${keyOf(PNU_A)}${PNU_A}`, pages: ["{}"] }], { lane: "parcel-by-pnu", unit: UNIT, patch: 1 });
+    runtime = await servePatch([UNIT], [], { documents: pack });
+    const answer = await runtime.dispatchFetch(url());
+    expect([answer.status, answer.headers.get(PACK_POLICY.read_path.outage_header)]).toEqual([503, "pack-inconsistent"]);
+  });
+
   it("refuses the building lane's schema query", async () => {
     runtime = await start();
     await serve(true);

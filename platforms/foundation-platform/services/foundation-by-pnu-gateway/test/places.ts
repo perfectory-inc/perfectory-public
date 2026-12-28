@@ -16,9 +16,9 @@ export function placeOf(pnu: string): string {
   return `99999999-9999-5999-9999-${pnu.slice(7)}`;
 }
 
-/// The pack key of `pnu`'s document (and the lane's `suffix`): its dong, its place, the key.
+/// The pack key of `pnu`'s document (and the lane's `suffix`): its dong, its place, the suffix.
 export function keyOf(pnu: string, suffix = ""): string {
-  return placeKey(pnu.slice(0, UNIT_LENGTH), placeOf(pnu), `${pnu}${suffix}`);
+  return placeKey(pnu.slice(0, UNIT_LENGTH), placeOf(pnu), suffix);
 }
 
 export interface Written {
@@ -35,8 +35,6 @@ export interface Identity {
   unit: string;
   patch?: number | null;
   goldTable?: string;
-  /// The header's superseded table.
-  superseded?: Record<string, string>;
 }
 
 /// A pack as the publisher's `PackWriter` lays it out: prefix, header, index (each key, then its
@@ -63,7 +61,6 @@ export function writePack(entries: Written[], identity: Identity): Uint8Array {
     offset += own.reduce((total, member) => total + member.length, 0);
   }
   const tombstones = entries.filter((entry) => entry.tombstone === true).length;
-  const superseded = identity.superseded ?? {};
   const header = encoder.encode(
     JSON.stringify({
       format_version: POLICY.format_version,
@@ -83,7 +80,6 @@ export function writePack(entries: Written[], identity: Identity): Uint8Array {
       body_length: offset,
       body_sha256: "0".repeat(64),
       ...(Object.keys(pages).length === 0 ? {} : { pages }),
-      ...(Object.keys(superseded).length === 0 ? {} : { superseded }),
     }),
   );
   const pack = new Uint8Array(20 + header.length + index.length + offset);
