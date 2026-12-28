@@ -1,5 +1,6 @@
 import { useConversationNews } from "@perfectory/ui/news";
 import { forgetUploads, type ReadyPhoto, uploadOnce } from "@perfectory/ui/photo";
+import { useSaysTyping, useTyped, useTyping } from "@perfectory/ui/typing";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -38,9 +39,14 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
   const queries = useQueryClient();
   const key = ["talk", id];
   const held = () => queries.getQueryData<Held>(key);
-  const heard = useConversationNews((...stream) => client.conversationNews(...stream), (changed) => {
-    if (!changed || changed === id) void talk.refetch();
-  });
+  const [typed, hearTyping] = useTyped();
+  const heard = useConversationNews(
+    (...stream) => client.conversationNews(...stream),
+    (changed) => {
+      if (!changed || changed === id) void talk.refetch();
+    },
+    hearTyping,
+  );
   const talk = useQuery({
     queryKey: key,
     queryFn: async (): Promise<Held> => {
@@ -93,6 +99,7 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
 
   const messages = talk.data?.messages ?? NONE;
   const theirs = messages.findLast(({ mine }) => !mine)?.number;
+  const typing = useTyping(typed.get(id), theirs);
   useEffect(() => {
     if (!acts || theirs === undefined) return;
     client.readConversation(id, theirs).then(
@@ -108,6 +115,8 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
   return {
     talk,
     messages,
+    typing: typing && talk.data?.state === "open",
+    onTyping: useSaysTyping(() => client.sayTyping(id)),
     outgoing,
     wrote: (number: number) => written.get(number),
     earlier: talk.data?.earlier ? { onLoad: () => earlier.mutate(), failed: earlier.isError } : undefined,

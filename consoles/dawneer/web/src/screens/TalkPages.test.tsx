@@ -76,7 +76,7 @@ function show(screenOf: (client: DawneerClient) => ReactNode, client: Partial<Re
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <I18nProvider locale="ko-KR">
-      <QueryClientProvider client={queries}>{screenOf({ readConversation: async () => {}, conversationNews: () => new Promise(() => {}), ...client } as unknown as DawneerClient)}</QueryClientProvider>
+      <QueryClientProvider client={queries}>{screenOf({ readConversation: async () => {}, sayTyping: async () => {}, conversationNews: () => new Promise(() => {}), ...client } as unknown as DawneerClient)}</QueryClientProvider>
     </I18nProvider>,
   );
   return { user: userEvent.setup({ delay: null }), again: () => queries.refetchQueries({ queryKey: ["talk", id(70)] }) };
@@ -119,6 +119,27 @@ it("reads the conversation again as soon as its news comes, and not for another'
   await changed(70);
   await waitFor(() => expect(log()).toContain("토요일도 되나요"));
   expect(conversationMessages).toHaveBeenCalledTimes(2);
+});
+
+it("shows that the member types until their message comes, and says that an agent types", async () => {
+  const news = new TransformStream<string, string>();
+  const said = news.writable.getWriter();
+  const says = (event: string) => said.write(`event: ${event}\ndata: ${JSON.stringify({ conversation_id: id(70) })}\n\n`);
+  const conversationMessages = vi
+    .fn()
+    .mockResolvedValueOnce(page([message(1, "안녕하세요")]))
+    .mockResolvedValueOnce(page([message(2, "토요일도 되나요")]));
+  const sayTyping = vi.fn(async () => {});
+  const { user } = talk({ conversationMessages, sayTyping, conversationNews: async () => new Response(news.readable.pipeThrough(new TextEncoderStream())) });
+  await waitFor(() => expect(log()).toContain("안녕하세요"));
+  await says("typing");
+  expect(await screen.findByText("의뢰한 회원 입력 중")).toBeTruthy();
+  await says("conversation");
+  await waitFor(() => expect(log()).toContain("토요일도 되나요"));
+  expect(screen.queryByText("의뢰한 회원 입력 중")).toBeNull();
+  expect(sayTyping).not.toHaveBeenCalled();
+  await user.type(await field(), "네");
+  expect(sayTyping.mock.calls).toEqual([[id(70)]]);
 });
 
 it("sends a message that did not go again with the same key", async () => {
