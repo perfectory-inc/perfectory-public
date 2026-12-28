@@ -3,6 +3,7 @@ infra/aws/contract-check.tf).
 
 What failing this prevents: a check that could write what it judges, or a launch of tables nothing judges."""
 
+import inspect
 import json
 import unittest
 from unittest import mock
@@ -38,6 +39,12 @@ class TheRunReadsAsTheReaderAndWritesNothing(unittest.TestCase):
 
         self.assertIsNone(lists(CONTRACT["checks"]["catalog_principal"]))
         self.assertIn("gold.search_name", lists(None).split(","))
+
+    def test_no_question_takes_anothers_place(self):
+        # ONCE is keyed by table, so a second question of one table would drop the first without a word.
+        asking = {name for name, each in vars(contract_check).items() if inspect.ismodule(each) and hasattr(each, "ask")}
+        asked = {getattr(ask, "func", ask).__module__.rpartition(".")[2] for ask in contract_check.ONCE.values()}
+        self.assertEqual(asked, asking)
 
     def test_a_launch_names_tables_a_contract_step_judges(self):
         self.assertEqual(contract_check.run_config("contract_check", {"tables": [*TABLES[::-1], TABLES[0]]}),
