@@ -155,8 +155,9 @@ impl Contract {
         let mut found: Vec<Violation> = self
             .validator
             .iter_errors(&Value::Object(fields.clone()))
-            .map(|error| Violation {
-                field: field_at(&error),
+            .flat_map(|error| fields_at(&error))
+            .map(|field| Violation {
+                field,
                 detail: "값이 맞지 않습니다.".to_owned(),
             })
             .collect();
@@ -197,8 +198,8 @@ impl Contract {
     }
 }
 
-/// The field an error of the contract is about, `a.b[0]`.
-fn field_at(error: &jsonschema::ValidationError<'_>) -> String {
+/// The fields an error of the contract is about, each `a.b[0]`.
+fn fields_at(error: &jsonschema::ValidationError<'_>) -> Vec<String> {
     use jsonschema::error::ValidationErrorKind;
     let mut field = String::new();
     for part in error.instance_path().as_str().split('/').skip(1) {
@@ -213,16 +214,24 @@ fn field_at(error: &jsonschema::ValidationError<'_>) -> String {
             field.push_str(part);
         }
     }
-    // One that is missing is named by what lacks it.
-    if let ValidationErrorKind::Required { property } = error.kind() {
-        if let Some(name) = property.as_str() {
-            if !field.is_empty() {
-                field.push('.');
-            }
-            field.push_str(name);
+    // One that is missing, and one the contract does not have, is named itself and not what holds it.
+    let names: Vec<&str> = match error.kind() {
+        ValidationErrorKind::Required { property } => property.as_str().into_iter().collect(),
+        ValidationErrorKind::AdditionalProperties { unexpected } => {
+            unexpected.iter().map(String::as_str).collect()
         }
+        _ => Vec::new(),
+    };
+    if names.is_empty() {
+        return vec![field];
     }
-    field
+    if !field.is_empty() {
+        field.push('.');
+    }
+    names
+        .into_iter()
+        .map(|name| format!("{field}{name}"))
+        .collect()
 }
 
 /// The lines of the list `name`.
@@ -490,6 +499,11 @@ mod tests {
             ),
             // One imported before the question was asked.
             (json!({ "scope": null, "category": null }), None),
+            (json!({ "heating": 1 }), Some("heating")),
+            (
+                json!({ "spaces": [{ "pnu": PNU, "facilities": { "has_dock": true, "heating": 1 } }] }),
+                Some("spaces[0].facilities.heating"),
+            ),
         ] {
             let found = contract.violations(&fields(&changed));
             let named: Vec<&str> = found.iter().map(|one| one.field.as_str()).collect();

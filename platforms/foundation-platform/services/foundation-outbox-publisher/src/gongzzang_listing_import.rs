@@ -8,10 +8,12 @@
 //! are as many as the markers count ([`tally`]). The personal fields are dropped where they are read. What to drop, what to
 //! rename and which values are codes is `config/gongzzang-listing-import.contract.json`; no listing field is
 //! spelled here, and no official fact is copied (an asset keeps its PNU for the resolver; its place joins
-//! the official values). A mapped listing the contract refuses fails the run, so an old field nothing names never
-//! passes unseen. A listing the store holds unchanged is not written again; a changed one is its next
-//! version, but not one a member has written since it came: that one is theirs. Its result is the run's outcome (`changed` when it wrote a version, else `unchanged`) with the
-//! counts as its summary; a listing the store serves otherwise than it was written fails the run.
+//! the official values). What the declaration says the contract has no word for (`left_empty`) is left empty and counted;
+//! anything else the contract refuses, of every listing, is told at once and stops a run before it writes ([`checked`]),
+//! so an old field nothing names never passes unseen. A listing the store holds unchanged is not written again; a
+//! changed one is its next version, but not one a member has written since it came: that one is theirs. Its result is
+//! the run's outcome (`changed` when it wrote a version, else `unchanged`) with the counts as its summary; a listing the
+//! store serves otherwise than it was written fails the run.
 //!
 //! The listings the old site showed business members alone it only counts: the members' import reads them in the copy of
 //! the old database it restores, and this writes them ([`from_copy`]).
@@ -77,9 +79,19 @@ struct Import {
     official_asset_fields: BTreeSet<String>,
     renamed: BTreeMap<String, String>,
     lowercased: BTreeSet<String>,
+    left_empty: LeftEmpty,
+    not_carried_without: BTreeSet<String>,
     verbatim: BTreeSet<String>,
     visibility: Visibility,
     photos: Photos,
+}
+
+/// What an old listing says that the contract has no word of the same meaning for.
+#[derive(Debug, Deserialize)]
+struct LeftEmpty {
+    fields: BTreeSet<String>,
+    /// The codes, by the field that holds them.
+    codes: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// A box of the map, in degrees.
@@ -265,6 +277,8 @@ struct Old {
     published_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     fields: Fields,
+    /// What it says that was left empty ([`LeftEmpty`]), each `<field> <value>`.
+    left_empty: BTreeSet<String>,
 }
 
 /// Says the old listing's `assets` as the contract does: a line of land is its parcel's, a building's or a unit's a space,
@@ -397,7 +411,7 @@ impl Import {
         {
             return Ok(None);
         }
-        let mut listing = Map::new();
+        let (mut listing, mut left_empty) = (Map::new(), BTreeSet::new());
         let visibility = if old.get(&self.visibility.from) == Some(&Value::Bool(true)) {
             &self.visibility.when_true
         } else {
@@ -419,7 +433,7 @@ impl Import {
             let value = if self.verbatim.contains(&key) {
                 Some(value)
             } else {
-                self.shaped(&name, value)
+                self.shaped(&name, value, &mut left_empty)
             };
             if let Some(value) = value.filter(|value| !value.is_null()) {
                 listing.insert(name, value);
@@ -460,34 +474,131 @@ impl Import {
             updated_at: serde_json::from_value(row("updated_at")?)
                 .context("an old listing's last change is no time")?,
             fields: listing,
+            left_empty,
         }))
     }
 
-    /// A value by the generic rule: nulls and nested ids dropped, names in snake case, codes in lower case.
-    fn shaped(&self, name: &str, value: Value) -> Option<Value> {
+    /// A value by the generic rule: nulls and nested ids dropped, names in snake case, codes in lower case, and what is
+    /// left empty (`left_empty`) told there.
+    fn shaped(&self, name: &str, value: Value, left_empty: &mut BTreeSet<String>) -> Option<Value> {
         match value {
             Value::Null => None,
+            said if self.left_empty.fields.contains(name) => {
+                let said = said
+                    .as_str()
+                    .map_or_else(|| said.to_string(), str::to_lowercase);
+                left_empty.insert(format!("{name} {said}"));
+                None
+            }
             Value::Object(map) => Some(Value::Object(
                 map.into_iter()
                     .filter(|(key, _)| key != "id")
                     .filter_map(|(key, value)| {
                         let key = snake(&key);
-                        self.shaped(&key, value).map(|value| (key, value))
+                        self.shaped(&key, value, left_empty)
+                            .map(|value| (key, value))
                     })
                     .collect(),
             )),
-            Value::Array(items) => Some(Value::Array(
-                items
+            Value::Array(items) => {
+                let empty = items.is_empty();
+                let kept: Vec<Value> = items
                     .into_iter()
-                    .filter_map(|item| self.shaped(name, item))
-                    .collect(),
-            )),
+                    .filter_map(|item| self.shaped(name, item, left_empty))
+                    .collect();
+                (empty || !kept.is_empty()).then_some(Value::Array(kept))
+            }
             Value::String(text) if self.lowercased.contains(name) => {
-                Some(Value::String(text.to_lowercase()))
+                let code = text.to_lowercase();
+                let codes = self.left_empty.codes.get(name);
+                if codes.is_some_and(|codes| codes.contains(&code)) {
+                    left_empty.insert(format!("{name} {code}"));
+                    return None;
+                }
+                Some(Value::String(code))
             }
             other => Some(other),
         }
     }
+
+    /// What the contract refuses of `old`: each field and what it says there. A number, a yes or no and a code are told
+    /// as they are; another text may be a person's. The photos are named by the old site's keys until they are carried,
+    /// so a key is refused only when it could not be asked for.
+    fn refusals(&self, contract: &Contract, old: &Old) -> BTreeMap<String, String> {
+        let mut fields = old.fields.clone();
+        let photos = fields.remove("photos");
+        let wrong = contract.violations(&fields);
+        let fields = Value::Object(fields);
+        let keys = photos.iter().filter_map(Value::as_array).flatten();
+        let unasked = keys
+            .enumerate()
+            .filter(|(_, key)| key.as_str().is_none_or(|key| self.photos.url(key).is_err()))
+            .map(|(at, _)| (format!("photos[{at}]"), "no plain object path".to_owned()));
+        wrong
+            .into_iter()
+            .map(|wrong| {
+                let at = format!("/{}", wrong.field.replace(['.', '['], "/").replace(']', ""));
+                let mut names = at.rsplit('/').filter(|part| part.parse::<usize>().is_err());
+                let name = names.next().unwrap_or_default();
+                let coded = name == "kind" || self.lowercased.contains(name);
+                let told = match fields.pointer(&at) {
+                    None => "nothing".to_owned(),
+                    Some(said @ (Value::Bool(_) | Value::Number(_))) => said.to_string(),
+                    Some(Value::String(said)) if coded || is_old_code(said) => said.clone(),
+                    Some(_) => "no code".to_owned(),
+                };
+                (wrong.field, told)
+            })
+            .chain(unasked)
+            .collect()
+    }
+}
+
+/// Whether `said` is written as the old site writes a code: a person's name is not.
+fn is_old_code(said: &str) -> bool {
+    !said.is_empty() && said.bytes().all(|b| b.is_ascii_uppercase() || b == b'_')
+}
+
+/// Old listings, and what of them our contract does not take.
+#[derive(Debug, Default)]
+struct Checked {
+    /// Those to write.
+    olds: Vec<Old>,
+    /// How many of them say each thing that was left empty ([`LeftEmpty`]).
+    left_empty: BTreeMap<String, u64>,
+    /// Those not written for want of a field no value is made up for (`not_carried_without`), by the field.
+    not_carried: BTreeMap<String, Vec<Uuid>>,
+    /// What else the contract refuses, by the listing ([`Import::refusals`]).
+    refused: BTreeMap<Uuid, BTreeMap<String, String>>,
+}
+
+impl Checked {
+    fn told(&self) -> Value {
+        json!({"left_empty": self.left_empty, "not_carried_without": self.not_carried, "refused": self.refused})
+    }
+}
+
+/// Every one of `olds` held against the contract, to the last, so one run tells all there is to decide.
+fn checked(import: &Import, contract: &Contract, olds: Vec<Old>) -> Checked {
+    let mut read = Checked::default();
+    for old in olds {
+        let refused = import.refusals(contract, &old);
+        let lacks = |field: &String| {
+            import.not_carried_without.contains(field) && !old.fields.contains_key(field)
+        };
+        if let Some(lacking) = refused.keys().next().filter(|_| refused.keys().all(lacks)) {
+            let of_it = read.not_carried.entry(lacking.clone()).or_default();
+            of_it.push(old.listing_id);
+        } else if refused.is_empty() {
+            for said in &old.left_empty {
+                *read.left_empty.entry(said.clone()).or_default() += 1;
+            }
+            read.olds.push(old);
+        } else {
+            read.refused.insert(old.listing_id, refused);
+        }
+    }
+    read
 }
 
 /// `camelCase` as `snake_case`, a square-metre suffix (`Sqm`) as the contract's `m2`.
@@ -775,7 +886,8 @@ fn paths(at: &str, here: &Value, there: &Value, found: &mut BTreeSet<String>) {
 }
 
 /// The copy's listings for business members alone that the contract takes, and how the copy's published listings
-/// (`copied`, the rows of [`COPIED`]) read beside those the old API `marked` and `answered`: by name and number alone.
+/// (`copied`, the rows of [`COPIED`]) read beside those the old API `marked` and `answered`: by name, number and code
+/// alone.
 ///
 /// They agree when every listing the API counts is read, and those both hold say the same: only then is one written.
 fn beside(
@@ -784,9 +896,9 @@ fn beside(
     copied: Vec<Map<String, Value>>,
     marked: &Marked,
     answered: &[Old],
-) -> anyhow::Result<(Vec<Old>, Value)> {
+) -> (Vec<Old>, Value) {
     let (mut copies, mut hidden) = (BTreeMap::new(), Vec::new());
-    let (mut business_only, mut refused) = (0_u64, BTreeMap::<String, u64>::new());
+    let (mut business_only, mut unread) = (0_u64, BTreeMap::<String, u64>::new());
     let mut options_said = BTreeSet::new();
     for row in copied {
         for asset in row
@@ -805,22 +917,23 @@ fn beside(
             continue;
         };
         let business = row.get(&import.visibility.from) == Some(&Value::Bool(true));
-        // The error would name a value.
-        let old = import
-            .to_contract(row)
-            .map_err(|_| anyhow::anyhow!("a listing of the copy does not read as the API's"))?
-            .context("a listing of the copy is not published")?;
-        let violations = contract.violations(&old.fields);
         business_only += u64::from(business);
-        if business && violations.is_empty() {
-            hidden.push(old);
-        } else if !business {
-            copies.insert(old.listing_id, old);
-        }
-        for wrong in violations {
-            *refused.entry(wrong.field).or_default() += 1;
-        }
+        // The error's own words alone: what it came of would name a value.
+        let why = match import.to_contract(row) {
+            Ok(Some(old)) if business => {
+                hidden.push(old);
+                continue;
+            }
+            Ok(Some(old)) => {
+                copies.insert(old.listing_id, old);
+                continue;
+            }
+            Ok(None) => "it is not published".to_owned(),
+            Err(error) => error.to_string(),
+        };
+        *unread.entry(why).or_default() += 1;
     }
+    let hidden = checked(import, contract, hidden);
     let (mut same, mut changed_since, mut not_copied) = (0_u64, 0_u64, 0_u64);
     let mut differing = BTreeMap::<String, u64>::new();
     let public = copies.len();
@@ -844,17 +957,19 @@ fn beside(
         }
     }
     let said: u64 = marked.parcels.values().sum();
+    let taken = hidden.olds.len() + hidden.not_carried.values().map(Vec::len).sum::<usize>();
     let agree = said == answered.len() as u64
-        && marked.business_only == hidden.len() as u64
+        && marked.business_only == taken as u64
+        && unread.is_empty()
         && differing.is_empty();
     let told = json!({
         "agree": agree, "answered": {"public": said, "business_only": marked.business_only},
-        "copied": {"public": public, "business_only": business_only},
+        "copied": {"public": public, "business_only": business_only}, "unread": unread,
         "read_alike": same, "differing_fields": differing, "changed_since_the_copy": changed_since,
-        "not_in_the_copy": not_copied, "out_in_the_copy_alone": copies.len(), "contract_refuses": refused,
+        "not_in_the_copy": not_copied, "out_in_the_copy_alone": copies.len(), "contract": hidden.told(),
         "options": options_said,
     });
-    Ok((hidden, told))
+    (hidden.olds, told)
 }
 
 /// Writes the copy's listings for business members alone, which the old API only counts, and says by name and number how
@@ -871,13 +986,16 @@ pub async fn from_copy(copied: Vec<Map<String, Value>>, hands_on: bool) -> anyho
     let http = import.client()?;
     let marked = markers(&http, &import).await?;
     let (answered, _) = listings(&http, &import, &marked).await?;
-    let (mut olds, mut told) = beside(&import, &contract, copied, &marked, &answered)?;
+    let (mut olds, mut told) = beside(&import, &contract, copied, &marked, &answered);
+    let answered = checked(&import, &contract, answered);
+    told["contract_of_the_public"] = answered.told();
     if hands_on {
         ensure!(
-            told["agree"] == true,
-            "the copy does not tell the old listings as the old API does, so none is written: {told}"
+            told["agree"] == true && answered.refused.is_empty(),
+            "the copy does not tell the old listings as the old API does, or our contract refuses one, so none is \
+             written: {told}"
         );
-        olds.extend(answered);
+        olds.extend(answered.olds);
     }
     let done = Box::pin(carry_all(&import, &contract, &http, olds, !hands_on)).await?;
     told[if hands_on { "imported" } else { "rehearsed" }] = json!(done);
@@ -1018,8 +1136,8 @@ async fn carry_all(
 ///
 /// # Errors
 /// Refuses a declaration or contract that does not read, a failed request, listings other in number than the old site
-/// counts, a listing the contract refuses, a failed write, a listing served otherwise than it was written, and a
-/// rehearsal that wrote none.
+/// counts, a listing the contract refuses (a rehearsal tells them and tries the others), a failed write, a listing served
+/// otherwise than it was written, and a rehearsal that wrote none.
 pub async fn run() -> anyhow::Result<()> {
     let import = Import::declared()?;
     let contract = Contract::load()?;
@@ -1029,9 +1147,23 @@ pub async fn run() -> anyhow::Result<()> {
     let (olds, read) = listings(&http, &import, &marked).await?;
     let skipped = read - olds.len() as u64;
     let tally = tally(&marked, olds.len() as u64)?;
-    let done = Box::pin(carry_all(&import, &contract, &http, olds, rehearsal)).await?;
+    let read_as = checked(&import, &contract, olds);
+    let told = read_as.told();
+    ensure!(
+        rehearsal || read_as.refused.is_empty(),
+        "the contract refuses what these old listings say, so none is written: {told}"
+    );
+    let done = Box::pin(carry_all(
+        &import,
+        &contract,
+        &http,
+        read_as.olds,
+        rehearsal,
+    ))
+    .await?;
     let summary = json!({
-        "parcels": marked.parcels.len(), "tally": tally, "read": read, "not_published": skipped, "listings": done,
+        "parcels": marked.parcels.len(), "tally": tally, "read": read, "not_published": skipped, "contract": told,
+        "listings": done,
         // Every run reads every listing, so one under a new code version rebuilt what it owes.
         code_change::REBUILT_UNDER: code_change::rebuild()?,
     });
@@ -1130,6 +1262,102 @@ mod tests {
             "real_ownership_verified",
         ] {
             assert!(listing.get(gone).is_none(), "{gone} was carried");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn what_the_contract_has_no_word_for_is_left_empty_and_every_other_refusal_told_at_once(
+    ) -> anyhow::Result<()> {
+        let (import, contract) = (Import::declared()?, Contract::load()?);
+        let read = |last: u8, changed: Value| {
+            let mut old = old();
+            old.insert(
+                "id".to_owned(),
+                json!(format!("019e244b-3bcb-72f3-9b1e-d7ee187fed{last:02}")),
+            );
+            old.insert("photos".to_owned(), json!(["media/images/a.jpg"]));
+            for (name, value) in changed.as_object().into_iter().flatten() {
+                old.insert(name.clone(), value.clone());
+            }
+            import.to_contract(old)?.context("published")
+        };
+        let unit = |options: Value| {
+            json!([{"assetType": "UNIT", "isPrimary": true, "orderNumber": 0, "pnu": "9999910100100010000",
+                "unitOptions": options}])
+        };
+        let checked = checked(
+            &import,
+            &contract,
+            vec![
+                read(1, json!({}))?,
+                read(
+                    2,
+                    json!({"occupancyStatus": "PARTIAL_OCCUPIED", "assets": unit(json!({"supplyVoltageV": 220,
+                        "heatingType": "ELECTRIC", "hasParking": true, "warehousePurposes": ["COLD_STORAGE"]}))}),
+                )?,
+                read(
+                    3,
+                    json!({"assets": unit(json!({"warehousePurposes": ["COLD_STORAGE", "GENERAL_STORAGE"]}))}),
+                )?,
+                read(4, json!({"monthlyRent": null}))?,
+                read(
+                    5,
+                    json!({"monthlyRent": -1, "occupancyStatus": "SQUATTED", "photos": ["a b.jpg"], "memo": "a person",
+                        "assets": unit(json!({"gasType": "LPG", "lamps": 3}))}),
+                )?,
+            ],
+        );
+        let id = |last: u8| format!("019e244b-3bcb-72f3-9b1e-d7ee187fed{last:02}");
+        assert_eq!(
+            checked.told(),
+            json!({
+                "left_empty": {"heating_type electric": 1, "occupancy_status partial_occupied": 1,
+                    "supply_voltage_v 220": 1, "warehouse_purposes cold_storage": 2},
+                "not_carried_without": {"monthly_rent_krw": [id(4)]},
+                "refused": {id(5): {"monthly_rent_krw": "-1", "occupancy.kind": "squatted", "memo": "no code",
+                    "photos[0]": "no plain object path", "spaces[0].facilities.gas_type": "LPG",
+                    "spaces[0].facilities.lamps": "3"}},
+            })
+        );
+        let kept: Vec<&Fields> = checked.olds.iter().map(|old| &old.fields).collect();
+        assert_eq!(kept.len(), 3);
+        assert!(!kept[1].contains_key("occupancy"));
+        assert_eq!(
+            kept[1]["spaces"][0]["facilities"],
+            json!({"has_parking": true})
+        );
+        assert_eq!(
+            kept[2]["spaces"][0]["facilities"],
+            json!({"warehouse_purposes": ["general_storage"]})
+        );
+        Ok(())
+    }
+
+    /// A code the contract takes is no longer one to leave empty.
+    #[test]
+    fn no_code_left_empty_is_one_the_contract_has() -> anyhow::Result<()> {
+        fn codes(at: &Value, field: &str, found: &mut BTreeSet<String>) {
+            for (name, inner) in at.as_object().into_iter().flatten() {
+                if name == field {
+                    let said = [&inner["enum"], &inner["items"]["enum"]];
+                    let said = said.into_iter().filter_map(Value::as_array).flatten();
+                    found.extend(said.filter_map(Value::as_str).map(str::to_owned));
+                }
+                codes(inner, field, found);
+            }
+        }
+        let contract = foundation_listing_api::fields::schema()?;
+        for (field, left) in Import::declared()?.left_empty.codes {
+            let mut ours = BTreeSet::new();
+            let field = if field == "occupancy_status" {
+                "kind"
+            } else {
+                &field
+            };
+            codes(&contract, field, &mut ours);
+            assert!(!ours.is_empty(), "the contract has no codes of {field}");
+            assert!(left.is_disjoint(&ours), "{field}: {left:?} {ours:?}");
         }
         Ok(())
     }
@@ -1251,13 +1479,13 @@ mod tests {
         let read = |copied, business_only, deposit| {
             let answered = import.to_contract(row(1, false, deposit))?;
             let answered = [answered.context("published")?];
-            beside(
+            anyhow::Ok(beside(
                 &import,
                 &contract,
                 copied,
                 &marked(business_only),
                 &answered,
-            )
+            ))
         };
         let both = || vec![row(1, false, 1000), row(2, true, 1000)];
         let (hidden, told) = read(both(), 1, 1000)?;
@@ -1281,8 +1509,24 @@ mod tests {
         let (hidden, told) = read(vec![row(1, false, 1000), row(2, true, -1)], 1, 1000)?;
         assert!(hidden.is_empty());
         assert_eq!(
-            (&told["agree"], &told["contract_refuses"]),
-            (&json!(false), &json!({"deposit_krw": 1}))
+            (&told["agree"], &told["contract"]["refused"]),
+            (
+                &json!(false),
+                &json!({"019e244b-3bcb-72f3-9b1e-d7ee187fed02": {"deposit_krw": "-1"}})
+            )
+        );
+        // One that names no day is told by that, and the others are read.
+        let mut undated = row(2, true, 1000);
+        undated.insert("createdAt".to_owned(), json!("a day"));
+        let (hidden, told) = read(vec![row(1, false, 1000), undated], 1, 1000)?;
+        assert!(hidden.is_empty());
+        assert_eq!(
+            (&told["agree"], &told["read_alike"], &told["unread"]),
+            (
+                &json!(false),
+                &json!(1),
+                &json!({"an old listing's day is no time": 1})
+            )
         );
         Ok(())
     }
