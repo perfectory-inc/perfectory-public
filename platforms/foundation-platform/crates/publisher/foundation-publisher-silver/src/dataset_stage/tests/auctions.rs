@@ -367,9 +367,12 @@ fn a_public_auction_document_says_what_onbid_lists() -> anyhow::Result<()> {
     assert_eq!(detail["leas_inf_list"], json!([]));
     assert_eq!(own["announcements"].as_array().map(Vec::len), Some(1));
     assert_eq!(own["source_datasets"].as_array().map(Vec::len), Some(7));
-    // Neither what has no end nor what Onbid took off, and of the rest what the ceiling lets in; an item never read has no
-    // detail.
-    assert_eq!(each(&other["rounds"], "pbct_cdtn_no"), [904, 910, 911]);
+    // Neither what has no end nor what Onbid took off; however long the rest are, none is left out, and an item never read
+    // has no detail.
+    assert_eq!(
+        each(&other["rounds"], "pbct_cdtn_no"),
+        [904, 910, 911, 912, 913]
+    );
     let unread = &other["items"][1];
     assert_eq!(
         (&unread["cltr_mng_no"], &unread["detail"]),
@@ -453,9 +456,9 @@ fn a_court_auction_document_says_what_the_site_lists() -> anyhow::Result<()> {
     assert_eq!(own["sale_result_total"], 60);
     assert_eq!((sales.len(), &sales[1]), (50, &json!("2098-01-07")));
     assert_eq!(own["source_datasets"], json!(["courtauction.go.kr"]));
-    // Neither what is not in progress nor what the site took off, and of the rest what the ceiling lets in; an item never
-    // read has no detail.
-    assert_eq!(each(&other["rounds"], "item_seq"), [904, 910, 911]);
+    // Neither what is not in progress nor what the site took off; however long the rest are, none is left out, and an item
+    // never read has no detail.
+    assert_eq!(each(&other["rounds"], "item_seq"), [904, 910, 911, 912]);
     assert_eq!(other["rounds"][1]["detail"], Value::Null);
     Ok(())
 }
