@@ -27,13 +27,14 @@ for line in "${steps[@]}"; do
   IFS=$'\t' read -r -a fields <<<"$line"
   test="${fields[0]}" expected="${fields[1]}" run=("${fields[@]:2}")
   log="$logs/$test-${run[0]}-${run[1]}.log"
-  if "${runner[@]}" "${run[@]}" >"$log" 2>&1; then got=pass; else got=fail; fi
+  if "${runner[@]}" "${run[@]}" >"$log" 2>&1; then got=pass exit=0; else exit=$? got=fail; fi
   verdict=ok
   [ "$got" = "$expected" ] || { verdict=WRONG; wrong=$((wrong + 1)); }
   printf '{"test": "%s", "run": "%s", "expected": "%s", "got": "%s", "verdict": "%s", "log": "%s"}\n' \
     "$test" "${run[*]}" "$expected" "$got" "$verdict" "$log"
   # Why, before the runner and its logs are gone: the probe's own judgements that failed, never a raw line.
-  [ "$verdict" = ok ] || grep '^{.*"ok": *false' "$log" || true
+  # A probe that never judged (docker's own exit is 125) says that much.
+  [ "$verdict" = ok ] || grep '^{.*"ok": *false' "$log" || printf '{"judgement": "none", "exit": %d}\n' "$exit"
 done
 result=fail
 [ "$wrong" != 0 ] || result=pass

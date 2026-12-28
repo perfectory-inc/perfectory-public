@@ -170,6 +170,23 @@ echo '{"check": "another", "ok": true}'
         self.assertNotIn("a raw line", ran.stdout)
         self.assertNotIn('"check": "another"', ran.stdout)
 
+    def test_a_probe_that_never_judged_says_its_exit(self) -> None:
+        with tempfile.TemporaryDirectory() as made:
+            probe = pathlib.Path(made, "probe.sh")
+            probe.write_text("echo 'a raw line'\nexit 125\n", encoding="utf-8", newline="\n")
+            ran = subprocess.run([shutil.which("bash"), (STACK / "canary.sh").as_posix()], capture_output=True, text=True, encoding="utf-8",
+                                 env={**os.environ, "PROBE_RUNNER": f"bash {probe.as_posix()}"}, check=False)
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertIn('{"judgement": "none", "exit": 125}', ran.stdout, ran.stderr)
+        self.assertNotIn("a raw line", ran.stdout)
+
+    def test_no_container_fetches_its_own_image(self) -> None:
+        text = SCRIPT.read_text(encoding="utf-8")
+        starts = re.findall(r'"run", ([A-Z_"-]+)', text)
+        self.assertGreater(len(starts), 5)
+        self.assertEqual(set(starts), {"NO_PULL"})
+        self.assertIn("docker-pull.sh", text)
+
     def test_the_canary_inputs_name_the_reconciler_and_files_that_exist(self) -> None:
         """W126h: the canary runs only when terraform_data.canary_inputs changes, so a pattern that names nothing
         would silently drop what it should watch (the stack's precondition refuses that at plan time too)."""
