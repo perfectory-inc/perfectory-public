@@ -1,7 +1,7 @@
 //! Each source's names: a complex and the words said for it, every 법정동 level with its centre (a 리 takes its
-//! 읍면동's, a 시도 and a 시군구 that of the 읍면동 nearest its middle) and its former names, one row a company at a
-//! place, or as its register writes it where no place holds its number, a road once in its 시군구, the 초성, and a
-//! digest that ignores the build's stamps.
+//! 읍면동's, a 시도 and a 시군구 that of the 읍면동 nearest its middle) and its former names, where the map goes for a
+//! complex without a boundary, one row a company at a place, or as its register writes it where no place holds its
+//! number, a road once in its 시군구, the 초성, and a digest that ignores the build's stamps.
 
 use duckdb::Connection;
 
@@ -119,7 +119,7 @@ fn rows(connection: &Connection, columns: &str, filter: &str) -> anyhow::Result<
 #[test]
 fn every_source_gives_its_names() -> anyhow::Result<()> {
     let connection = loaded("", "")?;
-    assert_eq!(build(&connection, "1/2/3/4/5/6/7/8", STAMP)?, 13);
+    assert_eq!(build(&connection, "1/2/3/4/5/6/7/8/9", STAMP)?, 13);
     assert_eq!(
         rows(
             &connection,
@@ -159,9 +159,9 @@ fn every_source_gives_its_names() -> anyhow::Result<()> {
 #[test]
 fn the_digest_ignores_the_stamps() -> anyhow::Result<()> {
     let connection = loaded("", "")?;
-    build(&connection, "1/2/3/4/5/6/7/8", STAMP)?;
+    build(&connection, "1/2/3/4/5/6/7/8/9", STAMP)?;
     let first = digests(&connection, "name_id")?;
-    build(&connection, "8/7/6/5/4/3/2/1", "2099-02-03T04:05:06Z")?;
+    build(&connection, "9/8/7/6/5/4/3/2/1", "2099-02-03T04:05:06Z")?;
     assert_eq!(digests(&connection, "name_id")?, first);
     Ok(())
 }
@@ -197,7 +197,7 @@ fn a_region_above_the_dongs_is_at_the_dong_nearest_its_middle() -> anyhow::Resul
         "gold.administrative_boundary",
         &shapes.join(" UNION ALL "),
     )?;
-    build(&connection, "1/2/3/4/5/6/7/8", STAMP)?;
+    build(&connection, "1/2/3/4/5/6/7/8/9", STAMP)?;
     assert_eq!(
         rows(
             &connection,
@@ -229,7 +229,7 @@ fn a_district_is_found_by_the_district_its_dongs_came_from() -> anyhow::Result<(
         ", ('9999700000', NULL), ('9999710100', '9999810100'), ('9999710200', '9999910100'), \
            ('9999810300', '9999910100')",
     )?;
-    build(&connection, "1/2/3/4/5/6/7/8", STAMP)?;
+    build(&connection, "1/2/3/4/5/6/7/8/9", STAMP)?;
     assert_eq!(
         rows(
             &connection,
@@ -240,6 +240,63 @@ fn a_district_is_found_by_the_district_its_dongs_came_from() -> anyhow::Result<(
             "9900000000 | []",
             "9999800000 | [\"옛구\"]",
             "9999900000 | [\"옛구\"]",
+        ]
+    );
+    Ok(())
+}
+
+/// 99 complexes have no boundary of their own, so choosing one in the search moved no map (2026-12-28).
+#[test]
+fn a_complex_without_a_boundary_is_at_its_parts_or_at_its_address() -> anyhow::Result<()> {
+    let connection = loaded(
+        ", ('9999910300', '가상도 하나시 넷동', '폐지', '넷동'), \
+           ('9999910400', '가상도 하나시 넷1동', '존재', '넷1동'), \
+           ('9999910500', '가상도 하나시 넷2동', '존재', '넷2동')",
+        "",
+    )?;
+    fill(
+        &connection,
+        "gold.industrial_complex_profile",
+        "SELECT *, complex_id AS name, 1 AS version_seq \
+         FROM (VALUES ('near', '999911', NULL, 127.1231, 36.123), ('wide', '999912', NULL, 127.1233, 36.123), \
+           ('whole', '999910', '가상도 하나시 둘동 일원', NULL, NULL), \
+           ('zone', '99991A', '가상도 하나시 둘동, 셋동 일원', NULL, NULL), \
+           ('told', '999920', '가상도 하나시 넷동 산1 일원', NULL, NULL), \
+           ('dark', '999930', '가상도 하나시 일원', NULL, NULL)) \
+           t(complex_id, official_complex_code, address_text, lon, lat)",
+    )?;
+    // Each a square in EPSG:4326 around the point it is named with.
+    let square = "4326 AS geometry_srid, 1 AS version_seq, \
+         ST_AsWKB(ST_Buffer(ST_Point(lon, 36.123), size, 1)) AS geometry_wkb";
+    fill(
+        &connection,
+        "gold.industrial_complex_boundary",
+        &format!(
+            "SELECT complex_id, {square} FROM (VALUES ('near', 127.1231, 0.00001), ('wide', 127.1233, 0.00005)) \
+               t(complex_id, lon, size)"
+        ),
+    )?;
+    fill(
+        &connection,
+        "gold.administrative_boundary",
+        &format!(
+            "SELECT canonical_code, canonical_code AS administrative_unit_id, 'legal_dong' AS scope_kind, {square} \
+             FROM (VALUES ('9999910100', 127.12312, 0.00003), ('9999910400', 127.1235, 0.00003), \
+               ('9999910500', 127.1237, 0.00003)) \
+               t(canonical_code, lon, size)"
+        ),
+    )?;
+    build(&connection, "1/2/3/4/5/6/7/8/9", STAMP)?;
+    // A whole is at its largest part, a zone at the outline nearest the 읍면동 its address names first.
+    assert_eq!(
+        rows(&connection, "complex_id, round(lon, 4)", "kind = 'complex'")?,
+        [
+            "dark",
+            "near | 127.1231",
+            "told | 127.1235",
+            "whole | 127.1233",
+            "wide | 127.1233",
+            "zone | 127.1231"
         ]
     );
     Ok(())
