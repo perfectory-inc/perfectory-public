@@ -141,7 +141,7 @@ def script(table, sido):
         for given in step["reads"].values():
             reads.setdefault(given["table"], {}).update(dict.fromkeys(given["columns"]))
     if SITES in reads:
-        reads[SITES] |= dict.fromkeys(("plot_area_m2", "building_area_m2"))
+        reads[SITES]["plot_area_m2"] = None
     yield "CREATE TEMP TABLE moved (source VARCHAR, mgm_bldrgst_pk VARCHAR)"
     for source, columns in reads.items():
         now = source.replace(".", "_")
@@ -221,6 +221,19 @@ def script(table, sido):
               AND {ratio} < 100 * {floors} / {plot} + 1, 'as its areas say', 'not as its areas say'), NULL, NULL, count(*),
             count(DISTINCT pnu)
           FROM {SITES.replace(".", "_")} WHERE {" AND ".join(f"{number} > 0" for number in numbers)} GROUP BY ALL"""
+        # Of the nation's cards, those whose floor area the document leaves out.
+        cards = of(SITES, "pnu, building_area_m2, total_floor_area_m2", "TRUE")
+        yield f"""CREATE TEMP TABLE cards AS SELECT {trimmed('pnu')} AS pnu, {floors} AS area, {built} AS footprint
+          FROM {cards} WHERE {floors} > 0"""
+        there = f"{trimmed('pnu')} IN (SELECT pnu FROM cards WHERE area > 100000)"
+        yield f"""INSERT INTO told SELECT 'card of a whole site in the nation',
+            if(stated_floor_area(area, coalesce(nullif(footprint, 0), theirs), floors) IS NULL, 'its area is left out',
+              'its area is kept'), NULL, min(area)::BIGINT || ' to ' || max(area)::BIGINT, count(*), count(DISTINCT pnu)
+          FROM cards LEFT JOIN (SELECT {trimmed('pnu')} AS pnu, sum(building_area_m2) AS theirs,
+              max(coalesce(ground_floor_count, 0) + coalesce(basement_floor_count, 0)) AS floors
+            FROM {of(TITLES, 'pnu, main_or_annex_kind, building_area_m2, ground_floor_count, basement_floor_count', there)}
+            WHERE main_or_annex_kind IS DISTINCT FROM 'annex' GROUP BY 1) USING (pnu)
+          GROUP BY ALL"""
 
 
 ANSWER = """SELECT part, what, differs, why, sum(entries)::BIGINT AS entries, sum(places)::BIGINT AS places

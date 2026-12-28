@@ -10,6 +10,7 @@ functions:
   checked_register: datasets/functions/checked_register.sql
   evidenced_building: datasets/functions/evidenced_building.sql
   names_a_person: datasets/functions/names_a_person.sql
+  stated_floor_area: datasets/functions/stated_floor_area.sql
 steps:
   buildings:
     reads:
@@ -25,6 +26,7 @@ steps:
           - purpose_name_raw
           - structure_code_raw
           - structure_name_raw
+          - building_area_m2
           - floor_area_m2
           - ground_floor_count
           - basement_floor_count
@@ -64,6 +66,7 @@ steps:
       - purpose_name
       - structure_code
       - structure_name
+      - building_area_m2
       - floor_area_m2
       - stories
       - below_ground_floors
@@ -81,9 +84,16 @@ steps:
     reads:
       registers:
         table: silver.building_register_master
-        columns: [pnu, mgmt_key, total_floor_area_m2, parking_count, building_coverage_ratio, floor_area_ratio]
+        columns:
+          - pnu
+          - mgmt_key
+          - building_area_m2
+          - total_floor_area_m2
+          - parking_count
+          - building_coverage_ratio
+          - floor_area_ratio
     sql: sites.sql
-    columns: [mgmt_key, floor_area_m2, parking_count, building_coverage_ratio, floor_area_ratio]
+    columns: [mgmt_key, building_area_m2, floor_area_m2, parking_count, building_coverage_ratio, floor_area_ratio]
   floors:
     reads:
       titles:
