@@ -20,7 +20,8 @@ export default defineConfig({
     proxy: { server: "http://127.0.0.1:9", bypass: process.env.EDGE_NAMES },
   },
   projects: [
-    { name: "chrome", use: devices["Desktop Chrome"] },
+    { name: "chrome", use: devices["Desktop Chrome"], testIgnore: ["screens.spec.ts", "back.spec.ts"] },
     { name: "iphone", use: devices["iPhone 15"], testMatch: "member.spec.ts" },
+    { name: "back", use: devices["Desktop Chrome"], testMatch: "back.spec.ts", dependencies: ["chrome", "iphone"], fullyParallel: false },
   ],
 });
