@@ -1,3 +1,3 @@
 /** What the rest of the app reads of a parcel. Its panels are `screens/find/`. */
 export { useBuildingWords } from "./building-words";
-export { parcelBuildingSitesQuery, parcelBuildingsQuery, parcelPlaceQuery } from "./queries";
+export { parcelBuildingSitesQuery, parcelBuildingsQuery } from "./queries";

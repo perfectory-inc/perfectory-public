@@ -77,6 +77,21 @@ describe("usePanelStack", () => {
     expect(went).not.toHaveBeenCalled();
   });
 
+  it("rename calls the parcel by its new name in every panel of it, in place", () => {
+    const [ended, today] = [
+      "1a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d",
+      "2a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d",
+    ];
+    const other = "parcel:9999900501107370001.summary";
+    const at = (name: string) =>
+      `parcel:${name}.trades>${other}>building:${name}-loose.summary>sale:${name}-court-1-2.summary`;
+    mockSearchParams.set("p", at(ended));
+    const { result } = renderHook(() => usePanelStack());
+    act(() => result.current.rename(ended, today));
+    expect(new URLSearchParams(window.location.search).get("p")).toBe(at(today));
+    expect(went).not.toHaveBeenCalled();
+  });
+
   it("silent recover from broken url (empty stack)", () => {
     mockSearchParams.set("p", "invalid:bad.thing");
     const { result } = renderHook(() => usePanelStack());

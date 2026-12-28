@@ -20,10 +20,9 @@ import {
   Text,
   TextButton,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
-import { parcelPlaceQuery } from "@/features/parcel";
 import { Group, Records, Rows } from "@/features/parcel/fact";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
@@ -45,6 +44,8 @@ import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { type MediaStore, type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
+import { parcelPlaceQuery, tellNumber } from "@/lib/parcels/place";
+import { parcelPanel } from "@/lib/search/data-api";
 import { Split } from "@/parts/card";
 import { Photos } from "@/parts/photos";
 import { useMapStore } from "@/stores/map";
@@ -119,7 +120,7 @@ function Sheet({
     enabled: brokered && organization_id !== "",
   });
   const parcel = useQuery(parcelQuery(pnu));
-  const place = useQuery(parcelPlaceQuery(pnu)).data;
+  const place = useQuery(parcelPlaceQuery(listing.parcels[0]?.place_id ?? pnu)).data;
   const trades = useQuery(realTransaction.query(pnu));
   const folded = useFolded(pnu);
   const deal = useDealRows(listing);
@@ -382,7 +383,13 @@ function Where({
   const t = useTranslations("find.listing");
   const { push } = usePanelStack();
   const around = useQuery({ ...complexQuery(complex ?? ""), enabled: Boolean(complex) }).data;
-  const open = (pnu: string) => push({ kind: "parcel", id: pnu, view: "summary" });
+  const client = useQueryClient();
+  const open = (lot: Listing["parcels"][number]) => {
+    const panel = parcelPanel(lot);
+    if (!panel) return;
+    tellNumber(client, panel.id, lot.pnu);
+    push(panel);
+  };
   const [only, ...others] = parcels;
   return (
     <PanelSection
@@ -391,7 +398,7 @@ function Where({
       side={
         only &&
         others.length === 0 && (
-          <TextButton size="caption" color="neutral" onPress={() => open(only.pnu)}>
+          <TextButton size="caption" color="neutral" onPress={() => open(only)}>
             {t("openParcel")}
           </TextButton>
         )
@@ -406,8 +413,8 @@ function Where({
               addresses[0]
             ) : (
               <Stack key="lots" gap="8" align="end">
-                {parcels.map(({ pnu }, at) => (
-                  <TextButton key={pnu} onPress={() => open(pnu)}>
+                {parcels.map((lot, at) => (
+                  <TextButton key={lot.pnu} onPress={() => open(lot)}>
                     {addresses[at]}
                   </TextButton>
                 ))}

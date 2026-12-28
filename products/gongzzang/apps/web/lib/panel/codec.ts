@@ -4,7 +4,7 @@ import {
   BUILDING_ID_PATTERN,
   LAKEHOUSE_COMPLEX_ID_PATTERN,
   LISTING_ID_PATTERN,
-  PNU_PATTERN,
+  PARCEL_NAME_PATTERN,
   REPORT_ID_PATTERN,
   SALE_ID_PATTERN,
   TOWN_ID_PATTERN,
@@ -39,7 +39,7 @@ export interface KindMeta {
 export const KINDS: Record<PanelKind, KindMeta> = {
   parcel: {
     views: new Set(["summary", "trades"]),
-    idPattern: PNU_PATTERN,
+    idPattern: PARCEL_NAME_PATTERN,
   },
   listing: {
     views: new Set(["summary"]),

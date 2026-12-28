@@ -1,5 +1,6 @@
 /** @jsxImportSource @perfectory/ui */
 import { Badge, InfoList, List, ListRow, Stack, Text } from "@perfectory/ui";
+import type { QueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import type { DataThrough } from "@/lib/api/edge-document";
@@ -27,8 +28,8 @@ export type Said = {
   open?: boolean;
 };
 
-/** The parcel the panel is open on: its number, its own document, and the place its number stands for once read. */
-export type Parcel = { pnu: string; data: ParcelDocument; place: Place | undefined };
+/** The parcel the panel is open on: its number, its own document, and the place its number stands for once read, or null. */
+export type Parcel = { pnu: string; data: ParcelDocument; place: Place | null | undefined };
 
 /** The names of a fact's words. */
 type WordOf<Id extends keyof ParcelWords> = Parameters<
@@ -49,7 +50,7 @@ export interface ParcelFact<Answer = unknown, Id extends keyof ParcelWords = key
   text: ParcelWords[Id];
   query(pnu: string): {
     queryKey: readonly string[];
-    queryFn: (context: { signal: AbortSignal }) => Promise<Answer>;
+    queryFn: (context: { client: QueryClient; signal: AbortSignal }) => Promise<Answer>;
     staleTime: number;
   };
   /** Its folded row; without one the panel has a section of its own for it. */

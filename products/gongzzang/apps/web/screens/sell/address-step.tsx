@@ -17,33 +17,38 @@ import {
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect } from "react";
-import { parcelBuildingSitesQuery, parcelPlaceQuery } from "@/features/parcel";
+import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { parcelQuery } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
+import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { countedIn, type Land, type Lot, landOf, parcelKey } from "@/lib/listings/land";
 import { keepsLand, newPlace, type Place } from "@/lib/listings/schema";
+import { parcelPlaceQuery } from "@/lib/parcels/place";
 import {
   type BuildingSites,
-  type HitTarget,
+  lotsFound,
   lotTarget,
   nameTarget,
   type SearchResponse,
+  standingAt,
 } from "@/lib/search/data-api";
-import { targetOf, useSearch } from "@/lib/search/use-search";
+import { useSearch } from "@/lib/search/use-search";
 import { Split } from "@/parts/card";
 import { useMapStore } from "@/stores/map";
 import { type Asked, useLacks } from "./steps";
 
-type Hit = { readonly id: string; readonly label: string; readonly target: HitTarget };
-
 /** 찾은 것 가운데 땅을 가리키는 것: 주소와, 그 자리에 선 공장의 이름. */
-const hitsOf = ({ lots, groups }: SearchResponse): Hit[] => [
-  ...lots.map((lot) => ({ id: lot.pnu, label: lot.label, target: lotTarget(lot) })),
-  ...groups
-    .flatMap(({ hits }) => hits)
-    .map((hit) => ({ id: hit.name_id, label: hit.display_name, target: nameTarget(hit) }))
-    .filter(({ target }) => target && "place" in target),
-];
+const hitsOf = (found: SearchResponse) =>
+  [
+    ...lotsFound(found).map((lot) => ({ id: lot.pnu, label: lot.label, target: lotTarget(lot) })),
+    ...found.groups
+      .flatMap(({ hits }) => hits)
+      .map((hit) => ({ id: hit.name_id, label: hit.display_name, target: nameTarget(hit) })),
+  ].flatMap(({ target, ...hit }) =>
+    target && "panel" in target && target.panel.kind === "parcel"
+      ? [{ ...hit, parcel: target.panel.id }]
+      : [],
+  );
 
 /** 주소를 적어 찾거나 지도에서 땅을 눌러 골라요. 첫 주소가 매물의 주소예요. */
 export function AddressStep({ answers, change }: Asked): React.ReactElement {
@@ -54,25 +59,30 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
   const land = category === "land";
   const keeps = keepsLand(answers);
   const client = useQueryClient();
-  // 지도에는 예전 번호가 남아 있어서, 지금 번호로 담고 어느 번호로 골랐던 땅이든 한 번만 담아요.
+  // 지도에는 예전 번호가 남아 있고, 나뉘거나 합쳐진 땅을 고를 수도 있어요. 지금 그 자리의 땅을 지금 번호로 담고,
+  // 어느 이름으로 골랐든 한 땅은 한 번만 담아요.
   const add = useCallback(
     async (asked: string, label?: string) => {
-      const found = await client.fetchQuery(parcelPlaceQuery(asked)).catch(() => null);
-      const pnu = found?.current_code ?? asked;
-      const numbers = [pnu, asked, ...(found?.history ?? []).map(({ code }) => code)];
+      const read = (name: string) => client.fetchQuery(parcelPlaceQuery(name)).catch(() => null);
+      const found = await read(asked);
+      const today = found && standingAt(found);
+      const place = today ? await read(today) : found;
+      const pnu = place?.current_code ?? asked;
+      if (!PNU_PATTERN.test(pnu)) return void toast(t("unavailable"), { done: false });
+      const numbers = [pnu, asked, ...(place?.history ?? []).map(({ code }) => code)];
       change((now) =>
-        now.places.some((place) => numbers.includes(place.pnu))
+        now.places.some((one) => numbers.includes(one.pnu))
           ? now
           : {
               ...now,
               places: [
                 ...now.places,
-                { ...newPlace(pnu, now.category === "land"), ...(label && { label }) },
+                { ...newPlace(pnu, now.category === "land"), ...(label && !today && { label }) },
               ],
             },
       );
     },
-    [change, client],
+    [change, client, t],
   );
   const pnus = places.map(({ pnu }) => pnu).join();
   useEffect(
@@ -99,12 +109,6 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
 
   const hits = search.found ? hitsOf(search.found) : [];
   const searched = search.text.trim() !== "" && !search.loading;
-  const pick = async ({ label, target: hit }: Hit) => {
-    const target = await targetOf(hit);
-    if (!target || !("panel" in target)) return void toast(t("unavailable"), { done: false });
-    search.setText("");
-    void add(target.panel.id, label);
-  };
   return (
     <Stack gap="16">
       <TextField
@@ -118,7 +122,15 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
       {hits.length > 0 && (
         <List>
           {hits.map((hit) => (
-            <ListRow key={hit.id} icon="locate" title={hit.label} onPress={() => void pick(hit)} />
+            <ListRow
+              key={hit.id}
+              icon="locate"
+              title={hit.label}
+              onPress={() => {
+                search.setText("");
+                void add(hit.parcel, hit.label);
+              }}
+            />
           ))}
         </List>
       )}

@@ -1,8 +1,10 @@
 // The parcel views' reads, keyed as `PanelEntryView` keys a view (`["panel", kind, view, id]`), so
 // the panel's own sections and the pushed views share one cache entry per read.
 
+import type { QueryClient } from "@tanstack/react-query";
 import { fetchBuildings } from "@/lib/api/buildings";
-import { fetchBuildingSites, fetchParcelPlace } from "@/lib/search/data-api";
+import { placeOf } from "@/lib/parcels/place";
+import { fetchBuildingSites } from "@/lib/search/data-api";
 
 export const parcelBuildingsQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "buildings", pnu] as const,
@@ -10,14 +12,9 @@ export const parcelBuildingsQuery = (pnu: string) => ({
   staleTime: 5 * 60_000,
 });
 
-export const parcelPlaceQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "place", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchParcelPlace(pnu, signal),
-  staleTime: 60 * 60_000,
-});
-
 export const parcelBuildingSitesQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "building-sites", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildingSites(pnu, signal),
+  queryFn: async ({ client, signal }: { client: QueryClient; signal: AbortSignal }) =>
+    fetchBuildingSites((await placeOf(client, pnu)).place_id, signal),
   staleTime: 60 * 60_000,
 });

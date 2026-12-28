@@ -5,6 +5,7 @@ import { Button, Form, SegmentedControl, Skeleton, Stack, Text, TextField } from
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { placeOf } from "@/lib/parcels/place";
 import { fetchNearby, type Nearby } from "@/lib/search/data-api";
 import { Group, Quiet } from "../../fact";
 
@@ -24,8 +25,8 @@ export function Stores({ pnu, around }: { pnu: string; around: Nearby["stores"] 
   const own = picked === OWN;
   const read = useQuery({
     queryKey: ["panel", "parcel", "nearby", pnu, asked],
-    queryFn: async ({ signal }) => {
-      const { stores } = await fetchNearby(pnu, asked, signal);
+    queryFn: async ({ client, signal }) => {
+      const { stores } = await fetchNearby((await placeOf(client, pnu)).place_id, asked, signal);
       const counted = stores.find(({ reach_m }) => reach_m === asked);
       // A server that does not know the question yet answers its own distances.
       if (!counted) throw new Error(`stores were not counted within ${asked}m`);

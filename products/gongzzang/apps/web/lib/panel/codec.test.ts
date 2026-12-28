@@ -72,6 +72,24 @@ describe("g1Codec", () => {
     if (!r.ok) expect(r.error).toBe(ParseError.IdPatternViolation);
   });
 
+  it.each(["9999900501107370000", "0a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d"])(
+    "names a parcel, its building and its sale by a number or by its place: %s",
+    (name) => {
+      const building = "00000000-0000-8000-8000-000000000003";
+      const s = `parcel:${name}.trades>building:${name}-${building}.summary>sale:${name}-onbid-1-2.summary`;
+      const parsed = g1Codec.deserialize(s);
+      expect(parsed.ok && g1Codec.serialize(parsed.value)).toBe(s);
+    },
+  );
+
+  it.each(["parcel:%.summary", "building:%-loose.summary"])(
+    "rejects an id of another registry in %s",
+    (entry) => {
+      const r = g1Codec.deserialize(entry.replace("%", "01a0136d-2b3c-7e61-8f90-a1b2c3d4e5f6"));
+      expect(r).toEqual({ ok: false, error: ParseError.IdPatternViolation });
+    },
+  );
+
   it("rejects UUID listing ids because Listing ids are lst-prefixed ULIDs", () => {
     const r = g1Codec.deserialize("listing:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.summary");
     expect(r.ok).toBe(false);

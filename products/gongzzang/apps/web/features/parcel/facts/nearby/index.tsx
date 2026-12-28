@@ -4,6 +4,7 @@
 import { Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { placeOf } from "@/lib/parcels/place";
 import { fetchNearby, type Nearby } from "@/lib/search/data-api";
 import { Group, type ParcelFact, Quiet, Rows } from "../../fact";
 import text from "./ko.json";
@@ -35,7 +36,8 @@ export const nearby: ParcelFact<Nearby | null, "nearby"> = {
   text,
   query: (pnu) => ({
     queryKey: ["panel", "parcel", "nearby", pnu],
-    queryFn: ({ signal }) => fetchNearby(pnu, undefined, signal),
+    queryFn: async ({ client, signal }) =>
+      fetchNearby((await placeOf(client, pnu)).place_id, undefined, signal),
     // The facility files change monthly at the most.
     staleTime: 60 * 60_000,
   }),

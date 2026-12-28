@@ -13,12 +13,13 @@ import {
 } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
+import type { OfParcel } from "@/lib/parcels/place";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { firstKind, landUseOf, ownPrices } from "./land-facts";
 import { TownChart, TownDealsOf, TownPicks, useTown } from "./town-deals";
 
 /** 이 땅의 실거래와, 같은 동의 실거래 모두. */
-export default function TradesPanel({ id: pnu }: { readonly id: string }): React.ReactElement {
+export default function TradesPanel({ id: pnu, place }: OfParcel): React.ReactElement {
   const t = useTranslations("find.trades");
   const way = usePanelWay();
   const read = useQuery(realTransaction.query(pnu));
@@ -28,7 +29,7 @@ export default function TradesPanel({ id: pnu }: { readonly id: string }): React
       <WaitingPanel
         title={t("title")}
         way={way}
-        read={waitOn(read.data ? land : read)}
+        read={waitOn(read.data ? land : read, place === undefined)}
         none={{ title: t("none"), what: t("noneWhat") }}
       />
     );

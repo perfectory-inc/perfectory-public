@@ -3,6 +3,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
+import { OF_PARCEL_PATTERN } from "@/lib/identity/patterns";
 import { g1Codec } from "./codec";
 import type { PanelStack, PanelStackEntry } from "./types";
 import { EMPTY_STACK, PANEL_DEPTH_MAX } from "./types";
@@ -33,6 +34,8 @@ export interface UsePanelStackResult {
   pop: () => void;
   /** stack 을 명시적 길이로 자름 (모두 닫을 때 0). */
   truncate: (depth: number) => void;
+  /** Calls a parcel by another name wherever the address names it: its panels, its buildings' and its sales'. */
+  rename: (from: string, to: string) => void;
 }
 
 export function usePanelStack(): UsePanelStackResult {
@@ -81,5 +84,17 @@ export function usePanelStack(): UsePanelStackResult {
     if (stack.entries.length > 0) truncate(stack.entries.length - 1);
   }, [stack, truncate]);
 
-  return { stack, open, push, pop, truncate };
+  const rename = useCallback(
+    (from: string, to: string) => {
+      const entries = stack.entries.map((entry) =>
+        OF_PARCEL_PATTERN.exec(entry.id)?.[1] === from
+          ? { ...entry, id: to + entry.id.slice(from.length) }
+          : entry,
+      );
+      go({ v: 1, entries }, "replaceState");
+    },
+    [stack],
+  );
+
+  return { stack, open, push, pop, truncate, rename };
 }

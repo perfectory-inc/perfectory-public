@@ -20,7 +20,12 @@ async function standInParcel(page: Page): Promise<void> {
   await page.route("**/v1/search?*", (route) =>
     route.fulfill({
       headers,
-      json: { lots: [{ pnu, place_id: "p1", label: "가상도 가상시 가상동 1", matched: "exact" }], groups: [] },
+      json: {
+        query: "가상동 1",
+        lots: [{ pnu, place_id: "p1", label: "가상도 가상시 가상동 1", matched: "exact" }],
+        ended_lots: [],
+        groups: [],
+      },
     }),
   );
   await page.route(`**/v1/parcels/by-pnu/${pnu}`, (route) =>
