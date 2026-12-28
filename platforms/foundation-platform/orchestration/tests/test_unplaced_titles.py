@@ -24,12 +24,16 @@ ENTRIES = {number(3): [("40", "지목변경", "2001-01-01"), ("31", "2번과 합
            number(4): [("31", "9번과 합병되어 말소", "2010-01-01")], number(9): [("31", "1번과 합병되어 말소", "2012-01-01")],
            number(5, 2): [("11", "1번으로 등록전환되어 말소", "2010-01-01")],
            number(1): [("10", "산 5번에서 등록전환", "2010-01-01"), ("20", "분할되어 본번에 -1을 부함", "2010-01-01")],
+           number(2): [("30", "10, 산 11번과 합병", "2011-01-01"), ("10", "산 12번에서 등록전환", "2012-01-01")],
            number(7): [("51", "옛군에서 행정관할구역변경", "2015-01-01")], number(8): [("63", "구획정리되어 폐쇄", "2015-01-01")]}
 # (key, the lot it writes, purpose, floor area, approval)
 TITLES = [("t2", number(2), "17000", 100.0, "20000101"), ("t3", number(3), " 17000", 100.0, "2000-01-01"),
           ("t3b", number(3), "18000", 50.0, "20000101"), ("t4", number(4), "18000", 30.0, "19900101"),
           ("t5", number(5, 2), "01000", 0.0, ""), ("t6", number(6), "01000", 10.0, "19900101"),
-          ("t7", number(7), "01000", 70.0, "19900101"), ("t8", number(8), "01000", 80.0, "19900101")]
+          ("t7", number(7), "01000", 70.0, "19900101"), ("t8", number(8), "01000", 80.0, "19900101"),
+          # Their own pages say nothing: the page of lot 2 does.
+          ("t10", number(10), "18000", 20.0, "19900101"), ("t11", number(11, 2), "01000", 20.0, "19900101"),
+          ("t12", number(12, 2), "01000", 20.0, "19900101")]
 
 
 @unittest.skipIf(duckdb is None, "duckdb is not installed")
@@ -80,25 +84,32 @@ CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (
         lines = []
         contract_check.ONCE["silver.building_register_title"](read, log=lines.append)
         rows = [json.loads(line.removeprefix("unplaced_titles: ")) for line in lines]
-        told = {tuple(row.get(key) for key in ("ended", "entry", "renamed_last", "in_steps", "conversion", "reached", "use")):
+        told = {tuple(row.get(key) for key in ("ended", "other_page", "entry", "renamed_last", "in_steps", "conversion", "reached", "use")):
                 row["rows"] for row in rows if row["part"] == "why"}
         self.assertEqual(told, {
-            ("merged", None, True, False, None, True, "factory"): 1, ("merged", None, True, False, None, True, "warehouse"): 1,
-            ("merged", None, False, True, None, True, "warehouse"): 1,
-            ("converted", None, False, False, "linked, split that day or later", True, "other"): 1,
-            ("no entry", None, False, False, None, False, "other"): 1,
-            ("erased, no closing entry", "51", True, False, None, False, "other"): 1,
-            ("closed, names no lot", "63", False, False, None, False, "other"): 1})
-        told = {tuple(row.get(key) for key in ("ended", "there", "closed", "razed", "use")): (row["rows"], row["places"])
+            ("merged", False, None, True, False, None, True, "factory"): 1,
+            ("merged", False, None, True, False, None, True, "warehouse"): 1,
+            ("merged", False, None, False, True, None, True, "warehouse"): 1,
+            ("merged", True, None, False, False, None, True, "warehouse"): 1,
+            ("merged", True, None, False, False, None, True, "other"): 1,
+            ("converted", False, None, False, False, "linked, split that day or later", True, "other"): 1,
+            ("converted", True, None, False, False, "not linked", True, "other"): 1,
+            ("no entry", False, None, False, False, None, False, "other"): 1,
+            ("erased, no closing entry", False, "51", True, False, None, False, "other"): 1,
+            ("closed, names no lot", False, "63", False, False, None, False, "other"): 1})
+        told = {tuple(row.get(key) for key in ("ended", "other_page", "there", "closed", "razed", "use")): (row["rows"], row["places"])
                 for row in rows if row["part"] == "there"}
         self.assertEqual(told, {
-            ("merged", "the same building", None, None, "factory"): (1, 1),
-            ("merged", "another building", None, None, "warehouse"): (1, 1),
-            ("merged", "no building there", None, "razed after it went, the same area", "warehouse"): (1, 1),
-            ("converted", "no building there", None, None, "other"): (1, 1),
-            ("no entry", "no lot reached", "closed itself", None, "other"): (1, 0),
-            ("erased, no closing entry", "no lot reached", None, "razed, the same area", "other"): (1, 0),
-            ("closed, names no lot", "no lot reached", None, None, "other"): (1, 0)})
+            ("merged", False, "the same building", None, None, "factory"): (1, 1),
+            ("merged", False, "another building", None, None, "warehouse"): (1, 1),
+            ("merged", False, "no building there", None, "razed after it went, the same area", "warehouse"): (1, 1),
+            ("merged", True, "another building", None, None, "warehouse"): (1, 1),
+            ("merged", True, "another building", None, None, "other"): (1, 1),
+            ("converted", False, "no building there", None, None, "other"): (1, 1),
+            ("converted", True, "another building", None, None, "other"): (1, 1),
+            ("no entry", False, "no lot reached", "closed itself", None, "other"): (1, 0),
+            ("erased, no closing entry", False, "no lot reached", None, "razed, the same area", "other"): (1, 0),
+            ("closed, names no lot", False, "no lot reached", None, None, "other"): (1, 0)})
         self.assertEqual([row for row in rows if row["part"] == "factories"], [
             {"part": "factories", "built": "by number", "documents": 2, "factories": 7},
             {"part": "factories", "built": "by place", "documents": 1, "factories": 3}])
