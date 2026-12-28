@@ -101,7 +101,11 @@ resource "aws_ecs_task_definition" "privacy_erase" {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
   }
+  volume {
+    name = module.database_trust.volume
+  }
   container_definitions = jsonencode([
+    merge(module.database_trust.container, { logConfiguration = local.identity_logs }),
     {
       # The service's Zitadel, for this task alone.
       name             = "zitadel"
@@ -111,6 +115,8 @@ resource "aws_ecs_task_definition" "privacy_erase" {
       environment      = local.zitadel_environment
       secrets          = local.zitadel_secrets
       linuxParameters  = { initProcessEnabled = true }
+      dependsOn        = [module.database_trust.after]
+      mountPoints      = [module.database_trust.mount]
       healthCheck      = merge(local.health_check, { command = local.health_commands["zitadel"], startPeriod = 60 })
       logConfiguration = local.identity_logs
     },

@@ -10,6 +10,7 @@ x-trust: &trust
   # The one certificate authority: a call to a host nobody stands in for fails.
   SSL_CERT_FILE: /e2e/ca.pem
   NODE_EXTRA_CA_CERTS: /e2e/ca.pem
+  PGSSLROOTCERT: /e2e/ca.pem
 x-aws: &aws
   AWS_REGION: ${REGION}
   AWS_ACCESS_KEY_ID: ${SECRET:?run.sh sets it}
@@ -27,10 +28,12 @@ x-zitadel: &zitadel
   ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel
   ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel
   ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: ${SECRET:?run.sh sets it}
-  ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: require
+  ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: verify-full
+  ZITADEL_DATABASE_POSTGRES_USER_SSL_ROOTCERT: /e2e/ca.pem
   ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME: zitadel
   ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: ${SECRET:?run.sh sets it}
-  ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: require
+  ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: verify-full
+  ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_ROOTCERT: /e2e/ca.pem
   ZITADEL_DATABASE_POSTGRES_ADMIN_EXISTINGDATABASE: zitadel
   ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: "true"
   ZITADEL_OIDC_DEFAULTLOGINURLV2: /ui/v2/login/login?authRequest=
@@ -41,8 +44,11 @@ services:
     <<: *service
     image: e2e-db:local
     build: { context: ., dockerfile: db.Dockerfile }
-    # RDS answers TLS alone (rds.force_ssl); every client here asks for it as there.
-    command: [postgres, -c, ssl=on, -c, ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem, -c, ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key]
+    # RDS answers TLS alone (rds.force_ssl), by a certificate every client checks; every client here does as there.
+    # The server refuses a key that is not its own user's.
+    entrypoint: [sh, -c, 'install -o postgres -m 600 /e2e/db.key /db.key && exec docker-entrypoint.sh "$$@"', --]
+    command: [postgres, -c, ssl=on, -c, ssl_cert_file=/e2e/db.pem, -c, ssl_key_file=/db.key]
+    volumes: ["${RUN}/db.pem:/e2e/db.pem:ro", "${RUN}/db.key:/e2e/db.key:ro"]
     env_file: ["${RUN}/passwords.env"]
     environment: { POSTGRES_USER: "${DB_ADMIN}", POSTGRES_DB: postgres, POSTGRES_PASSWORD: "${SECRET:?run.sh sets it}" }
     healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -d, postgres], interval: 2s, retries: 30 }
@@ -99,7 +105,7 @@ services:
     image: e2e-zitadel:local
     user: "0"
     command: [setup, --masterkeyFromEnv, --tlsMode, external, --init-projections=true]
-    volumes: ["${RUN}/tokens:/tokens"]
+    volumes: ["${RUN}/ca.pem:/e2e/ca.pem:ro", "${RUN}/tokens:/tokens"]
     environment:
       <<: *zitadel
       ZITADEL_FIRSTINSTANCE_ORG_NAME: Perfectory
@@ -119,7 +125,7 @@ services:
     <<: *service
     profiles: [once]
     image: e2e-identity-config:local
-    volumes: ["${RUN}/results:/results"]
+    volumes: ["${RUN}/ca.pem:/e2e/ca.pem:ro", "${RUN}/results:/results"]
     entrypoint: [/bin/sh, -ec]
     command:
       - |
@@ -148,13 +154,13 @@ services:
     profiles: [once]
     image: e2e-identity:local
     entrypoint: [/usr/local/bin/identity-database-migrator]
-    environment: { IDENTITY_MIGRATOR_DATABASE_URL: "postgres://identity_migrator:${SECRET}@db:5432/identity?sslmode=require" }
+    environment: { <<: *trust, IDENTITY_MIGRATOR_DATABASE_URL: "postgres://identity_migrator:${SECRET}@db:5432/identity?sslmode=verify-full" }
   foundation-migrate:
     <<: *service
     profiles: [once]
     image: e2e-runtime:local
     entrypoint: [/usr/local/bin/foundation-migrate]
-    environment: { FOUNDATION_MIGRATOR_DATABASE_URL: "postgres://foundation_migrator:${SECRET}@db:5432/foundation?sslmode=require" }
+    environment: { <<: *trust, FOUNDATION_MIGRATOR_DATABASE_URL: "postgres://foundation_migrator:${SECRET}@db:5432/foundation?sslmode=verify-full" }
 
   # The staff service is one task: its three containers meet on the loopback. Its identity API is open to this machine too,
   # for the calls whose screens are not there yet (staff.spec.ts).
@@ -165,7 +171,7 @@ services:
     environment:
       <<: *trust
       IDENTITY_API_BIND_ADDR: 0.0.0.0:18082
-      IDENTITY_DATABASE_URL: postgres://identity_api@db:5432/identity?sslmode=require
+      IDENTITY_DATABASE_URL: postgres://identity_api@db:5432/identity?sslmode=verify-full
       PGPASSWORD: ${SECRET:?run.sh sets it}
       IDENTITY_ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
       IDENTITY_API_AUDIENCE: ${PROJECT_ID:-}
@@ -182,7 +188,7 @@ services:
     network_mode: service:identity-api
     environment:
       <<: *trust
-      DATABASE_URL: postgres://foundation_staff@db:5432/foundation?sslmode=require
+      DATABASE_URL: postgres://foundation_staff@db:5432/foundation?sslmode=verify-full
       PGPASSWORD: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_API_BIND_ADDR: 127.0.0.1:8080
       FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS: "4"
@@ -209,7 +215,7 @@ services:
       DAWNEER_LISTING_API_BASE_URL: https://${API_HOST}
       DAWNEER_DOCUMENT_PHOTO_ORIGIN: https://${MEMBER_PAPERS_BUCKET}.s3.${REGION}.amazonaws.com
       DAWNEER_GONGZZANG_BASE_URL: https://${WEB_HOST}
-      DAWNEER_DATABASE_URL: postgres://dawneer_session@db:5432/foundation?sslmode=require&uselibpqcompat=true
+      DAWNEER_DATABASE_URL: postgres://dawneer_session@db:5432/foundation?sslmode=verify-full&sslrootcert=/e2e/ca.pem
       PGPASSWORD: ${SECRET:?run.sh sets it}
       DAWNEER_ZITADEL_PROJECT_ID: ${PROJECT_ID:-}
       DAWNEER_ZITADEL_ORG_ID: ${STAFF_ORG_ID:-}
@@ -224,7 +230,7 @@ services:
     environment:
       <<: [*trust, *aws]
       FOUNDATION_PLATFORM_MEMBER_API_LISTEN: 0.0.0.0:8080
-      FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL: postgres://foundation_member@db:5432/foundation?sslmode=require
+      FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL: postgres://foundation_member@db:5432/foundation?sslmode=verify-full
       PGPASSWORD: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER: https://${ISSUER_HOST}
       FOUNDATION_PLATFORM_MEMBER_API_OIDC_AUDIENCE: ${MEMBER_API_AUDIENCE:-}
@@ -255,9 +261,9 @@ services:
       ISSUER_HOST: ${ISSUER_HOST}
       ZITADEL_TOKEN: ${MEMBER_IMPORT_TOKEN:?run.sh sets it}
       ZITADEL_ORGANIZATION: ${MEMBER_ORG_ID:-}
-      FOUNDATION_PLATFORM_MEMBER_IMPORT_SOURCE_DATABASE_URL: postgres://${DB_ADMIN}:${SECRET}@db:5432/old_service?sslmode=require
-      FOUNDATION_PLATFORM_MEMBER_IMPORT_LOGINS_DATABASE_URL: postgres://${DB_ADMIN}:${SECRET}@db:5432/old_logins?sslmode=require
-      FOUNDATION_PLATFORM_MEMBER_IMPORT_DATABASE_URL: postgres://foundation_member_import@db:5432/foundation?sslmode=require
+      FOUNDATION_PLATFORM_MEMBER_IMPORT_SOURCE_DATABASE_URL: postgres://${DB_ADMIN}:${SECRET}@db:5432/old_service?sslmode=verify-full
+      FOUNDATION_PLATFORM_MEMBER_IMPORT_LOGINS_DATABASE_URL: postgres://${DB_ADMIN}:${SECRET}@db:5432/old_logins?sslmode=verify-full
+      FOUNDATION_PLATFORM_MEMBER_IMPORT_DATABASE_URL: postgres://foundation_member_import@db:5432/foundation?sslmode=verify-full
       PGPASSWORD: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY: ${CONTACT_KEY:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY: ${LOOKUP_KEY:?run.sh sets it}
@@ -274,7 +280,7 @@ services:
       <<: [*trust, *aws]
       FOUNDATION_PLATFORM_LISTING_API_LISTEN: 0.0.0.0:8080
       FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS: "4"
-      FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL: postgres://foundation_listing@db:5432/foundation?sslmode=require
+      FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL: postgres://foundation_listing@db:5432/foundation?sslmode=verify-full
       PGPASSWORD: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER: https://${ISSUER_HOST}
       FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE: ${LISTING_API_AUDIENCE:-}
@@ -328,7 +334,7 @@ services:
       GONGZZANG_LOAD_TOKEN: ${SECRET:?run.sh sets it}
       PGPASSWORD: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: ${SECRET}
-      DATABASE_URL: postgres://gongzzang_web@db:5432/${GONGZZANG_DB}?sslmode=require&uselibpqcompat=true
+      DATABASE_URL: postgres://gongzzang_web@db:5432/${GONGZZANG_DB}?sslmode=verify-full&sslrootcert=/e2e/ca.pem
       DB_POOL_MAX: "2"
       ZITADEL_CLIENT_ID: ${GONGZZANG_CLIENT_ID:-}
       ZITADEL_ORGANIZATION_ID: ${MEMBER_ORG_ID:-}

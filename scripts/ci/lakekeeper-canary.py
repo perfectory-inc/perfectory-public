@@ -52,6 +52,7 @@ ISSUER_PORT = 8080
 # Every image is in the engine before a container starts (scripts/ci/docker-pull.sh, which tries again): on 2026-12-28 the
 # first probe fetched its own, and one refused fetch failed the canary.
 NO_PULL = "--pull=never"
+DATABASE_ROOT = "/trust/ca.pem"
 # The containers of a run, by role: each one's network alias is its role.
 ROLES = ("postgres", "authz", "issuer", "catalog")
 
@@ -156,7 +157,8 @@ def catalog_settings(c: dict, s: dict) -> dict:
         "LAKEKEEPER__PG_USER": "lakekeeper",
         "LAKEKEEPER__PG_DATABASE": "lakekeeper",
         "LAKEKEEPER__PG_PASSWORD": s["catalog_db"],
-        "LAKEKEEPER__PG_SSL_MODE": "disable",
+        "LAKEKEEPER__PG_SSL_MODE": "verify-full",
+        "LAKEKEEPER__PG_SSL_ROOT_CERT": DATABASE_ROOT,
         "LAKEKEEPER__PG_READ_POOL_CONNECTIONS": str(c["catalog"]["read_pool_connections"]),
         "LAKEKEEPER__PG_WRITE_POOL_CONNECTIONS": str(c["catalog"]["write_pool_connections"]),
         "LAKEKEEPER__PG_ENCRYPTION_KEY": s["encryption_key"],
@@ -182,7 +184,7 @@ def catalog_settings(c: dict, s: dict) -> dict:
 def authz_datastore(s: dict) -> dict:
     return {
         "OPENFGA_DATASTORE_ENGINE": "postgres",
-        "OPENFGA_DATASTORE_URI": "postgres://postgres:5432/openfga?sslmode=disable",
+        "OPENFGA_DATASTORE_URI": f"postgres://postgres:5432/openfga?sslmode=verify-full&sslrootcert={DATABASE_ROOT}",
         "OPENFGA_DATASTORE_USERNAME": "openfga",
         "OPENFGA_DATASTORE_PASSWORD": s["authz_db"],
         "OPENFGA_LOG_FORMAT": "json",
@@ -336,18 +338,39 @@ def up(commit: str, run: str) -> int:
         raise fail("the run's images could not be fetched")
     docker("network", "create", n["network"])
     r2_parts()
-    stand(c, n, s, state["image"], declaration(c, run), os.environ[R2_ENV])
+    stand(work(), c, n, s, state["image"], declaration(c, run), os.environ[R2_ENV])
     return 0
 
 
-def stand(c: dict, n: dict, s: dict, image: str, declared_lake: dict, r2_credential: str, trust: tuple = ()) -> None:
+def database_certificate(directory: pathlib.Path) -> None:
+    """A root of this run's own (ca.pem) and the certificate it signs for the database (db.pem, db.key)."""
+    def openssl(*args: str) -> None:
+        subprocess.run(["openssl", *args], cwd=directory, check=True, capture_output=True)
+
+    openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=canary", "-keyout", "ca.key", "-out", "ca.pem")
+    openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=postgres", "-keyout", "db.key", "-out", "db.csr")
+    (directory / "db.ext").write_text("subjectAltName=DNS:postgres", encoding="ascii")
+    openssl("x509", "-req", "-in", "db.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "2",
+            "-extfile", "db.ext", "-out", "db.pem")
+    for name in ("ca.pem", "db.pem"):
+        (directory / name).chmod(0o644)
+
+
+def stand(directory: pathlib.Path, c: dict, n: dict, s: dict, image: str, declared_lake: dict, r2_credential: str, trust: tuple = ()) -> None:
     """The databases, OpenFGA, the issuer and the catalog of a run on the network it names, and in the catalog what the
     reconciler of the release's `image` makes of `declared_lake`. `trust`: docker's arguments that give a container
-    another certificate authority (e2e/lanes/run.py, whose R2 is a stand-in's); none for the canary."""
+    another certificate authority (e2e/lanes/run.py, whose R2 is a stand-in's); none for the canary. `directory` keeps
+    the database's certificate."""
+    database_certificate(directory)
+    root = ("--volume", f"{directory / 'ca.pem'}:{DATABASE_ROOT}:ro")
     images = c["images"]
     network = ["--network", n["network"]]
+    # The server refuses a key that is not its own user's.
     docker("run", NO_PULL, "-d", "--name", n["postgres"], *network, "--network-alias", "postgres",
-           *env_args({"POSTGRES_PASSWORD": s["master"]}), images["postgres"], env=with_env({"POSTGRES_PASSWORD": s["master"]}))
+           "--volume", f"{directory / 'db.pem'}:/trust/db.pem:ro", "--volume", f"{directory / 'db.key'}:/trust/db.key:ro",
+           *env_args({"POSTGRES_PASSWORD": s["master"]}), "--entrypoint", "sh", images["postgres"], "-c",
+           "install -o postgres -m 600 /trust/db.key /db.key && exec docker-entrypoint.sh postgres"
+           " -c ssl=on -c ssl_cert_file=/trust/db.pem -c ssl_key_file=/db.key", env=with_env({"POSTGRES_PASSWORD": s["master"]}))
     # By its address: the server its image starts first, to initialise itself, answers on the socket alone and stops.
     wait_until("postgres", lambda: subprocess.run(["docker", "exec", n["postgres"], "pg_isready", "-U", "postgres", "-h", "127.0.0.1"],
                                                   capture_output=True, check=False).returncode == 0)
@@ -362,11 +385,11 @@ def stand(c: dict, n: dict, s: dict, image: str, declared_lake: dict, r2_credent
            stdin=sql, env=with_env(bootstrap), quiet=True)
     print("lakekeeper-canary: the databases are made (database-bootstrap.sql)", flush=True)
 
-    docker("run", NO_PULL, "--rm", *network, *env_args(authz_datastore(s)), images["authz"], "migrate",
+    docker("run", NO_PULL, "--rm", *network, *root, *env_args(authz_datastore(s)), images["authz"], "migrate",
            env=with_env(authz_datastore(s)), quiet=True)
     # At prod's size: a canary on the whole runner passes what prod's task refuses.
     size = ["--cpus", str(prod_authz()["cpu"] / 1024), "--memory", f"{prod_authz()['memory']}m"]
-    docker("run", NO_PULL, "-d", "--name", n["authz"], *network, "--network-alias", "authz", *size, *env_args(authz_settings(c, s)),
+    docker("run", NO_PULL, "-d", "--name", n["authz"], *network, *root, "--network-alias", "authz", *size, *env_args(authz_settings(c, s)),
            images["authz"], "run", env=with_env(authz_settings(c, s)), quiet=True)
 
     issuer = {"JSON_CONFIG": json.dumps(issuer_config(c)), "SERVER_PORT": str(ISSUER_PORT)}
@@ -376,9 +399,9 @@ def stand(c: dict, n: dict, s: dict, image: str, declared_lake: dict, r2_credent
     wait_until("issuer", lambda: http_ok(f"http://{issuer_host}/{c['identity']['issuer_id']}/.well-known/openid-configuration"))
 
     settings = catalog_settings(c, s)
-    docker("run", NO_PULL, "--rm", *network, *env_args(settings), images["catalog"], "migrate", env=with_env(settings), quiet=True)
+    docker("run", NO_PULL, "--rm", *network, *root, *env_args(settings), images["catalog"], "migrate", env=with_env(settings), quiet=True)
     port = c["catalog"]["port"]
-    docker("run", NO_PULL, "-d", "--name", n["catalog"], *network, *trust, "--network-alias", "catalog", "-p", f"127.0.0.1::{port}",
+    docker("run", NO_PULL, "-d", "--name", n["catalog"], *network, *root, *trust, "--network-alias", "catalog", "-p", f"127.0.0.1::{port}",
            *env_args(settings), images["catalog"], "serve", env=with_env(settings), quiet=True)
     catalog_host = published(n["catalog"], port)
     wait_until("catalog", lambda: http_ok(f"http://{catalog_host}/health"))

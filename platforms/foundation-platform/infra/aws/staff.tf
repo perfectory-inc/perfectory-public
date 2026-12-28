@@ -171,7 +171,11 @@ resource "aws_ecs_task_definition" "staff" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
+  volume {
+    name = module.database_trust.volume
+  }
   container_definitions = jsonencode(concat([
+    merge(module.database_trust.container, { logConfiguration = local.staff_logs }),
     {
       # identity-api, as the identity service ran it but on the loopback beside its one caller:
       # it verifies Zitadel's access tokens for the configuration's project with the issuer's published keys and
@@ -183,7 +187,7 @@ resource "aws_ecs_task_definition" "staff" {
       essential = true
       environment = [
         { name = "IDENTITY_API_BIND_ADDR", value = "127.0.0.1:${local.identity_service.api_port}" },
-        { name = "IDENTITY_DATABASE_URL", value = "postgres://${local.identity.database.api}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.identity.database.name}?sslmode=require" },
+        { name = "IDENTITY_DATABASE_URL", value = "postgres://${local.identity.database.api}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.identity.database.name}?sslmode=verify-full&sslrootcert=${module.database_trust.file}" },
         { name = "IDENTITY_ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         # Staff accounts are changed over Zitadel's private name.
         { name = "IDENTITY_ZITADEL_INTERNAL_URL", value = local.identity_internal_url },
@@ -194,6 +198,8 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "IDENTITY_STAFF_DIRECTORY", valueFrom = aws_ssm_parameter.identity_staff_rights.arn },
         { name = "IDENTITY_AUDIT_READER", valueFrom = aws_ssm_parameter.identity_audit_reader.arn },
       ]
+      dependsOn        = [module.database_trust.after]
+      mountPoints      = [module.database_trust.mount]
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = merge(local.health_check, { command = local.health_commands["identity-api"], startPeriod = 30 })
       logConfiguration = local.staff_logs
@@ -208,7 +214,7 @@ resource "aws_ecs_task_definition" "staff" {
       environment = concat([
         { name = "MALLOC_ARENA_MAX", value = "2" },
         # Its own role (contract database.foundation.staff_username): the runtime role's rights and alone the operator ledger's INSERT.
-        { name = "DATABASE_URL", value = "postgres://${local.foundation.staff_username}@${local.staff_database}?sslmode=require&application_name=foundation-api" },
+        { name = "DATABASE_URL", value = "postgres://${local.foundation.staff_username}@${local.staff_database}?sslmode=verify-full&sslrootcert=${module.database_trust.file}&application_name=foundation-api" },
         { name = "FOUNDATION_PLATFORM_API_BIND_ADDR", value = "127.0.0.1:${local.staff_service.api_port}" },
         # Its pool, from the instance's one connection budget (contract database.connection_budget).
         { name = "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.staff_foundation_api.per_task) },
@@ -227,6 +233,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn },
       ] : [])
       dependsOn        = [{ containerName = "identity", condition = "HEALTHY" }]
+      mountPoints      = [module.database_trust.mount]
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = merge(local.health_check, { command = local.health_commands["foundation-api"], startPeriod = 30 })
       logConfiguration = local.staff_logs
@@ -254,8 +261,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "DAWNEER_DOCUMENT_PHOTO_ORIGIN", value = local.member_documents_origin },
         # A listing's own page is on the member site.
         { name = "DAWNEER_GONGZZANG_BASE_URL", value = regex("^https://[^/]+", local.gongzzang_callback) },
-        # node-postgres with libpq's meaning of require (encrypted, the server's certificate not checked).
-        { name = "DAWNEER_DATABASE_URL", value = "postgres://${local.staff.session_username}@${local.staff_database}?sslmode=require&uselibpqcompat=true&application_name=dawneer" },
+        { name = "DAWNEER_DATABASE_URL", value = "postgres://${local.staff.session_username}@${local.staff_database}?sslmode=verify-full&sslrootcert=${module.database_trust.file}&application_name=dawneer" },
       ]
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_staff.arn}:session_password::" },
@@ -265,6 +271,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "OIDC_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.staff.console_name}_client_secret::" },
       ]
       dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
+      mountPoints      = [module.database_trust.mount]
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = merge(local.health_check, { command = local.health_commands["console"], startPeriod = 30 })
       logConfiguration = local.staff_logs

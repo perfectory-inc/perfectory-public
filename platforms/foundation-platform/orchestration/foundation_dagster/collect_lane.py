@@ -968,7 +968,7 @@ def database_url(client, platform, role="runtime"):
     shared = role in ("member_erase", "listing_eraser")
     secret = json.loads(client.get_secret_value(SecretId=foundation["erasure_secret" if shared else f"{role}_secret"])["SecretString"])
     username, password = (secret[f"{role}_{key}" if shared else key] for key in ("username", "password"))
-    return "postgres://{}:{}@{}:{}/{}?sslmode=require".format(
+    return "postgres://{}:{}@{}:{}/{}?sslmode=verify-full".format(
         urllib.parse.quote(username, safe=""), urllib.parse.quote(password, safe=""),
         secret["host"], secret["port"], secret["dbname"])
 

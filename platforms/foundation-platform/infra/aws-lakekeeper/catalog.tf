@@ -23,7 +23,8 @@ locals {
     LAKEKEEPER__PG_PORT                   = tostring(local.database.port)
     LAKEKEEPER__PG_USER                   = local.databases.catalog.username
     LAKEKEEPER__PG_DATABASE               = local.databases.catalog.name
-    LAKEKEEPER__PG_SSL_MODE               = "require"
+    LAKEKEEPER__PG_SSL_MODE               = "verify-full"
+    LAKEKEEPER__PG_SSL_ROOT_CERT          = module.database_trust.file
     LAKEKEEPER__PG_READ_POOL_CONNECTIONS  = tostring(local.catalog.read_pool_connections)
     LAKEKEEPER__PG_WRITE_POOL_CONNECTIONS = tostring(local.catalog.write_pool_connections)
     LAKEKEEPER__LISTEN_PORT               = tostring(local.catalog.port)
@@ -242,13 +243,18 @@ resource "aws_ecs_task_definition" "catalog_migrate" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([{
+  volume {
+    name = module.database_trust.volume
+  }
+  container_definitions = jsonencode([merge(module.database_trust.container, { logConfiguration = local.logs["catalog-migrate"] }), {
     name             = "migrate"
     image            = local.catalog_image
     essential        = true
     command          = ["migrate"]
     environment      = local.catalog_environment
     secrets          = local.catalog_secrets
+    dependsOn        = [module.database_trust.after]
+    mountPoints      = [module.database_trust.mount]
     logConfiguration = local.logs["catalog-migrate"]
   }])
   depends_on = [aws_secretsmanager_secret_version.database, aws_secretsmanager_secret_version.catalog_encryption_key]
@@ -291,7 +297,10 @@ resource "aws_ecs_task_definition" "catalog" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([{
+  volume {
+    name = module.database_trust.volume
+  }
+  container_definitions = jsonencode([merge(module.database_trust.container, { logConfiguration = local.logs["catalog"] }), {
     name                   = "lakekeeper"
     image                  = local.catalog_image
     essential              = true
@@ -310,6 +319,8 @@ resource "aws_ecs_task_definition" "catalog" {
       retries     = 10
       startPeriod = 30
     }
+    dependsOn        = [module.database_trust.after]
+    mountPoints      = [module.database_trust.mount]
     logConfiguration = local.logs["catalog"]
   }])
   depends_on = [aws_secretsmanager_secret_version.database, aws_secretsmanager_secret_version.catalog_encryption_key]

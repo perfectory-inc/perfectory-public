@@ -145,7 +145,11 @@ resource "aws_ecs_task_definition" "gongzzang" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
+  volume {
+    name = module.database_trust.volume
+  }
   container_definitions = jsonencode([
+    merge(module.database_trust.container, { logConfiguration = local.gongzzang_logs }),
     {
       name      = "web"
       image     = var.gongzzang_web_image
@@ -156,8 +160,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         # The platform's services, for the sign-in steps and what the pages read and write (lib/platform/server.ts).
         { name = "FOUNDATION_PLATFORM_LISTING_API_URL", value = local.internal_urls["listing_api"] },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_URL", value = local.internal_urls["member_api"] },
-        # node-postgres with libpq's meaning of require (encrypted, the server's certificate not checked).
-        { name = "DATABASE_URL", value = "${local.gongzzang_db_url}?sslmode=require&uselibpqcompat=true&application_name=gongzzang-web" },
+        { name = "DATABASE_URL", value = "${local.gongzzang_db_url}?sslmode=verify-full&sslrootcert=${module.database_trust.file}&application_name=gongzzang-web" },
         { name = "DB_POOL_MAX", value = tostring(local.contract.database.connection_budget.clients.gongzzang_web.per_task) },
         { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
         { name = "ZITADEL_REDIRECT_URI", value = local.gongzzang_callback },
@@ -181,6 +184,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "NAVER_MAPS_CLIENT_ID", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.NAVER_MAPS_CLIENT_ID}::" },
       ]
       # The image has bash and no curl. robots.txt answers 200 with no session; / is a redirect.
+      dependsOn        = [module.database_trust.after]
+      mountPoints      = [module.database_trust.mount]
       healthCheck      = merge(local.health_check, { command = local.health_commands["gongzzang-web"], startPeriod = 30 })
       logConfiguration = local.gongzzang_logs
     },

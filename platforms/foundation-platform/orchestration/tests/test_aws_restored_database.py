@@ -103,7 +103,7 @@ class LeaseTest(unittest.TestCase):
             self.assertEqual(list(copies), ["source", "logins"])
             for name, url in copies.items():
                 self.assertTrue(url.startswith("postgres://old_admin:"))
-                self.assertTrue(url.endswith(f"@{name}.internal:5432/gongzzang?sslmode=require"))
+                self.assertTrue(url.endswith(f"@{name}.internal:5432/gongzzang?sslmode=verify-full"))
         # Both are asked for before either is waited for.
         self.assertEqual([call for call, _ in rds.calls], ["restore", "restore", "modify", "modify", "delete", "delete"])
         restore = rds.calls[0][1]
@@ -138,7 +138,7 @@ class LeaseTest(unittest.TestCase):
         rds = FakeRds({name: {"DBInstanceIdentifier": name, "DBInstanceStatus": "creating", "TagList": [],
                               "MasterUsername": "old_admin", "Endpoint": {"Address": "restored.internal", "Port": 5432}}})
         with lease(rds, []) as copies:
-            self.assertTrue(copies["source"].endswith("@restored.internal:5432/postgres?sslmode=require"))
+            self.assertTrue(copies["source"].endswith("@restored.internal:5432/postgres?sslmode=verify-full"))
         self.assertEqual([call for call, _ in rds.calls], ["restore", "restore", "modify", "modify", "delete", "delete"])
         self.assertEqual(list(rds.instances), ["platform-db"])
 
