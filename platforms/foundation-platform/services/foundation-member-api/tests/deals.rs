@@ -1217,7 +1217,19 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         agents
             .hears("conversation", &json!({ "conversation_id": id }))
             .await?;
-        assert_eq!(office.rung(Duration::from_secs(1)).await?, None);
+        let mut asker = Screen::of(&deals.rig, &deals.theirs, "").await?;
+        asker.hears("again", &json!({})).await?;
+        for (who, of, screen) in [
+            (&deals.theirs, "/v1/me/conversations", &mut agents),
+            (&deals.agent, staff, &mut asker),
+        ] {
+            let typing = format!("{of}/{id}/typing");
+            assert_eq!(deals.rig.post(who, &typing, json!({})).await?.0, 204);
+            screen.typed(id).await?;
+        }
+        for screen in [&mut agents, &mut asker, &mut office] {
+            assert_eq!(screen.rung(Duration::from_secs(1)).await?, None);
+        }
         rings.abort();
         let (_, page) = listed("?unread=true").await?;
         let one = &page["items"][0];
