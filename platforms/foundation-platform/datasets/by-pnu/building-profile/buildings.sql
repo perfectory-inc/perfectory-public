@@ -51,10 +51,22 @@ SELECT
   ]) AS INTEGER) AS parking_count,
   building_coverage_ratio,
   floor_area_ratio,
-  -- 대장은 안 적은 칸에도 0 을 적는다. 그래서 0 은 "없음"이 아니라 모르는 값이고, 있을 수 없는 값도 비운다.
-  CASE WHEN height_m BETWEEN 1 AND 600 THEN height_m END AS height_m,
-  CASE WHEN passenger_elevator_count BETWEEN 1 AND 100 THEN passenger_elevator_count END AS passenger_elevator_count,
-  CASE WHEN emergency_elevator_count BETWEEN 1 AND 100 THEN emergency_elevator_count END AS emergency_elevator_count
+  -- 대장은 안 적은 칸에도 0 을 적어 0 은 "없음"이 아니라 모르는 값이다. 카드의 층수와 면적이 받아 주지 못하는 높이(거의 다
+  -- 소수점이 빠졌다)와 승강기(단지 전체의 수를 동마다 적기도 한다)도 비운다: 층마다 10m 에 건물 폭의 두 배, 한 대에 20㎡.
+  CASE
+    WHEN height_m BETWEEN 1 AND 10 * greatest(ground_floor_count, 1)
+      + 2 * sqrt(coalesce(floor_area_m2, 0) / greatest(ground_floor_count, 1)) THEN height_m
+  END AS height_m,
+  CASE
+    WHEN passenger_elevator_count = 1
+      OR passenger_elevator_count BETWEEN 2 AND floor_area_m2 / (20 * greatest(ground_floor_count, 1))
+      THEN passenger_elevator_count
+  END AS passenger_elevator_count,
+  CASE
+    WHEN emergency_elevator_count = 1
+      OR emergency_elevator_count BETWEEN 2 AND floor_area_m2 / (20 * greatest(ground_floor_count, 1))
+      THEN emergency_elevator_count
+  END AS emergency_elevator_count
 FROM titles
 LEFT JOIN rooftops ON title_pk = mgm_bldrgst_pk
 WHERE trim(titles.pnu, ' ') <> ''
