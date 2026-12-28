@@ -1,6 +1,7 @@
 """One question of production, asked once and deleted with this file (contract_check.ONCE): of the building registers'
 titles whose number no lot holds, how the land history says that lot ended, the lot its land went to, whether that lot
-has the building already, and whether a closure or demolition record tells of it. The door and its second look are
+has the building already, and whether a closure or demolition record tells of it. Beside it, how many of the documents
+made by number a lot keeps, which bounds what their rebuild by place may lose. The door and its second look are
 door_comparison.py's; the answer is counts alone."""
 
 import json
@@ -20,6 +21,9 @@ MADE = "coalesce(date_diff('day', DATE '1900-01-01', TRY_CAST(moved_at AS DATE))
 NAMED = """(lot // 1000000000 * 1000000000 + coalesce(TRY_CAST(named.main AS UBIGINT), 0) * 10000
     + coalesce(TRY_CAST(named.sub AS UBIGINT), 0) + 100000000 * CASE WHEN named.hill = '산' OR reason_code = '10' THEN 2
       WHEN reason_code = '11' THEN 1 ELSE lot // 100000000 % 10 END)"""
+# The tables served by number whose rebuild by place is still to come.
+BY_NUMBER = ("gold.building_profile", "gold.parcel_building_permit", "gold.parcel_demolition", "gold.parcel_energy_use",
+             "gold.parcel_ownership", "gold.parcel_register_master", "gold.parcel_sub_parcel", "gold.unit_official_price")
 SENTENCE = "regexp_extract(trim(reason), '^(산)? ?([0-9]{1,4})(?:-([0-9]{1,4}))? ?번', ['hill', 'main', 'sub']) AS named"
 DIGITS = "nullif(regexp_replace(coalesce({}, ''), '[^0-9]', '', 'g'), '')"
 
@@ -132,8 +136,19 @@ UNION ALL BY NAME SELECT 'there' AS part, ended, there, closed, razed, use, {COU
 UNION ALL BY NAME SELECT 'all' AS part, use, {COUNTS} FROM judged GROUP BY ALL ORDER BY ALL"""
 
 
+def on_a_lot(table):
+    """The documents of `table` by 시도, those whose number a lot holds, and how many lots hold them."""
+    rows = door_comparison.current_rows(table, "pnu", "TRUE", f"lakehouse.{table}")
+    return f"""SELECT 'documents' AS part, '{table}' AS "table", left(served.pnu, 2) AS sido, count(*) AS documents,
+  count(place) AS on_a_lot, count(DISTINCT place) AS lots
+FROM (SELECT DISTINCT pnu FROM ({rows.replace("PARTITION BY place_id", "PARTITION BY pnu")})) AS served
+  LEFT JOIN numbers ON numbers.pnu = TRY_CAST(served.pnu AS UBIGINT) GROUP BY ALL ORDER BY sido"""
+
+
 def ask(read, log):
     with tempfile.TemporaryDirectory(prefix=f"{NAME}-") as work:
-        kept = [f"ATTACH IF NOT EXISTS '{work}/kept.duckdb' AS kept", "USE kept", *statements()]
-        for row in door_comparison.answered(read, NAME, TITLES, door_comparison.script(kept, ANSWER)):
-            log(f"{NAME}: " + json.dumps({key: value for key, value in row.items() if value is not None}, ensure_ascii=False))
+        kept = [f"ATTACH IF NOT EXISTS '{work}/kept.duckdb' AS kept", "USE kept"]
+        for made, answer in ((list(statements()), ANSWER), *(([], on_a_lot(table)) for table in BY_NUMBER)):
+            for row in door_comparison.answered(read, NAME, TITLES, door_comparison.script(kept + made, answer)):
+                log(f"{NAME}: " + json.dumps({key: value for key, value in row.items() if value is not None},
+                                             ensure_ascii=False))

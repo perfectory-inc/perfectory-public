@@ -9,7 +9,7 @@ try:
 except ImportError:  # pragma: no cover - CI installs it
     duckdb = None
 
-from foundation_dagster import contract_check
+from foundation_dagster import contract_check, unplaced_titles
 
 DONG = "9999910101"
 
@@ -58,6 +58,12 @@ CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (
                 engine.execute("INSERT INTO lakehouse.silver.land_transfer_history VALUES (?, ?, ?, ?, ?, ?, NULL)",
                                [lot, code, reason, moved, seq, "2015-01-01" if lot == number(7) else ""])
 
+        # A document read today, an older version of it, one whose number is of no lot, one taken away.
+        for table in unplaced_titles.BY_NUMBER:
+            engine.execute(f"""CREATE TABLE lakehouse.{table} AS SELECT *, NULL::VARCHAR AS place_id, 'b' AS building_id FROM (VALUES
+              ('{number(1)}', 2, NULL), ('{number(1)}', 1, NULL), ('{number(6)}', 1, NULL), ('{number(2)}', 1, 'removed'))
+              AS r(pnu, version_seq, row_state)""")
+
         def read(queries):
             [(table, sql, _)] = queries
             found = engine.execute(f"SELECT to_json(q)::VARCHAR FROM ({sql.replace('{source}', f'lakehouse.{table}')}) AS q")
@@ -85,6 +91,9 @@ CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (
             ("no entry", "no lot reached", "closed itself", None, "other"): (1, 0),
             ("erased, no closing entry", "no lot reached", None, "razed, the same area", "other"): (1, 0),
             ("closed, names no lot", "no lot reached", None, None, "other"): (1, 0)})
+        self.assertEqual([row for row in rows if row["part"] == "documents"], [
+            {"part": "documents", "table": table, "sido": "99", "documents": 2, "on_a_lot": 1, "lots": 1}
+            for table in unplaced_titles.BY_NUMBER])
 
 
 if __name__ == "__main__":
