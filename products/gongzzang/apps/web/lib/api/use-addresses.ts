@@ -11,7 +11,7 @@ export function useAddresses(lots: readonly Lot[]): string[] {
   const asked = lots.map((lot) => (typeof lot === "string" ? { pnu: lot, label: undefined } : lot));
   const read = useQueries({ queries: asked.map(({ pnu }) => dongQuery(pnu)) });
   return asked.map(({ pnu, label }, at) => {
-    const dong = read[at]?.data ?? undefined;
+    const dong = read[at]?.data?.full_name;
     return (!dong && label) || parcelAddress(pnu, dong, mountain);
   });
 }

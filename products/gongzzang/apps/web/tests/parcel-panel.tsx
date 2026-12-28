@@ -96,7 +96,7 @@ export function renderFound(
   if (unknown.length > 0) throw new Error(`the panel has no fact ${unknown.join(", ")}`);
   const told = { ...NOTHING, ...answers };
   client.setQueryData(parcelQuery(PNU).queryKey, data);
-  if (dong) client.setQueryData(dongQuery(PNU).queryKey, dong);
+  if (dong) client.setQueryData([...dongQuery(PNU).queryKey], { full_name: dong });
   for (const { id, query } of FACTS) {
     client.setQueryData(query(PNU).queryKey, id in told ? told[id] : null);
   }
