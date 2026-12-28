@@ -24,7 +24,8 @@ async function passwordChangedAt(token: string, signal: AbortSignal): Promise<Da
 export const staff = once(() => {
   const { origin, issuer, issuerInternal, project, organization, clientId, clientSecret, database } = settings();
   // Each use is one statement, never held across a wait: four are the login's share of the database's connections.
-  const pool = new Pool({ connectionString: database, max: 3 });
+  // Without the limit a request waits for one forever.
+  const pool = new Pool({ connectionString: database, max: 3, connectionTimeoutMillis: 3_000 });
   // An idle connection's end would otherwise stop the server; the next statement opens another.
   pool.on("error", (error) => console.warn("[db] an idle connection ended:", error.message));
   return webSession({
