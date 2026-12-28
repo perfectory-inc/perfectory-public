@@ -22,7 +22,7 @@
     {
       "id": "gold_court_auction_versions_build",
       "dagster_group": "gold",
-      "description": "경매 kind Gold as a table of appended row versions (publisher build-parcel-court-auction-versions, DuckDB inside the publisher, the folder datasets/by-pnu/court-auction): gold.parcel_court_auction, a row a place: the items the site lists in progress (its flag, a sale date, not removed), soonest sale first (an item whose sale date passed stays until the site takes it off its list, and the reader leaves it out by sale_date), each with its case's photos and its detail (the 물건상세 and case documents, each code with the site's name), and the place's 매각결과 (newest first, at most 50 within 64 KiB, with their total). The number the load found for an item, or else the one the site wrote, becomes its place at the one door (gold.place_number), and the number a row shows is its place's current one; an item whose number no place has held is in no document. A run builds the places whose rows moved and appends those whose digest changed; it is refused when a place an item stands on has no document, or a document no item.",
+      "description": "경매 kind Gold as a table of appended row versions (publisher build-parcel-court-auction-versions, DuckDB inside the publisher, the folder datasets/by-pnu/court-auction): gold.parcel_court_auction, a row a place: the items the site lists in progress (its flag, a sale date, not removed), soonest sale first and none left out (an item whose sale date passed stays until the site takes it off its list, and the reader leaves it out by sale_date), each with its case's photos and its detail (the 물건상세 and case documents, each code with the site's name), and the place's 매각결과 (the newest 50, with their total). The number the load found for an item, or else the one the site wrote, becomes its place at the one door (gold.place_number), and the number a row shows is its place's current one; an item whose number no place has held is in no document. A run builds the places whose rows moved and appends those whose digest changed; it is refused when a place an item stands on has no document, or a document no item.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-court-auction-item-to-gold-parcel-court-auction",
@@ -108,7 +108,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/court-auction/document.sql"
       ],
-      "description": "매각결과의 현재 행: 장소마다 최근 매각기일 순 50 건까지(64 KiB 안), 총수와 함께."
+      "description": "매각결과의 현재 행: 장소마다 최근 매각기일 순 50 건까지, 총수와 함께."
     },
     {
       "from": "silver-court-auction-item-photo",
