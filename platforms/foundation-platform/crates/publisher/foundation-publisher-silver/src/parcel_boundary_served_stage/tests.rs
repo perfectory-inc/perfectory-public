@@ -1,6 +1,6 @@
 use super::*;
+use crate::input_source::Source;
 use crate::kind_versions_stage::{load_ranged, read_for_test};
-use crate::parcel_nearby_stage::Source;
 
 #[test]
 fn a_handoff_line_is_the_one_the_spark_job_wrote() {

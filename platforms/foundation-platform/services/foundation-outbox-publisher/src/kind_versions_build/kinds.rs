@@ -131,20 +131,6 @@ pub(crate) const REAL_TRANSACTION_BUILD: KindBuild = KindBuild {
     },
 };
 
-/// The parcel nearby kind: the nearest facilities, the store count and the highway
-/// list of each served parcel. A commit that only the stores moved records why (the stage's
-/// `change_explanation`). Committed whole: the explanation judges every 시도's diff.
-pub(crate) const NEARBY_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_nearby_facility",
-    lane: Serves::ByPnuLane("parcel-nearby"),
-    replaced: "gold.parcel_nearby",
-    job: "build-parcel-nearby-versions",
-    partitioning: Partitioning::Sido {
-        stage: &NEARBY,
-        per_sido_commits: false,
-    },
-};
-
 /// The served parcel boundaries: one edition as the source holds it (parcel geometry takes no
 /// edits), read a 시도 at a time by its key ranges (the stage's ranged read). A 시도 is its own
 /// commit: the tile bake's inputs are each 시도's state. The tile bake reads this table: the build
@@ -262,7 +248,7 @@ pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
 };
 
 /// Every lane the driver builds, by its command (`describe-checks` answers for them).
-pub(crate) const KIND_BUILDS: [&KindBuild; 22] = [
+pub(crate) const KIND_BUILDS: [&KindBuild; 21] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
@@ -275,7 +261,6 @@ pub(crate) const KIND_BUILDS: [&KindBuild; 22] = [
     &FACTORIES_BUILD,
     &PUBLIC_AUCTION_BUILD,
     &REAL_TRANSACTION_BUILD,
-    &NEARBY_BUILD,
     &BOUNDARY_SERVED_BUILD,
     &UNIT_PRICE_BUILD,
     &COURT_AUCTION_BUILD,

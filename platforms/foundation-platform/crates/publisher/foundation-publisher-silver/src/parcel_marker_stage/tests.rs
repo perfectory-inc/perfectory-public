@@ -1,9 +1,9 @@
 use sha2::{Digest, Sha256};
 
 use super::*;
+use crate::input_source::Source;
 use crate::kind_versions_stage::load_ranged;
 use crate::parcel_boundary_served_stage::row_digest;
-use crate::parcel_nearby_stage::Source;
 
 fn spatial() -> anyhow::Result<Connection> {
     let connection = Connection::open_in_memory()?;

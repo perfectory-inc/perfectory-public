@@ -12,7 +12,7 @@
     "iceberg",
     "spatial"
   ],
-  "load_order_reason": "iceberg reads manifests through avro and data files through httpfs. With automatic loading off it does not load them itself, so they are loaded first. aws renews the stores' credentials while a statement runs (duckdb_parquet_stage work_store_secret, object_secret). spatial (geometries, the spheroid distance) stands alone; the parcel nearby Gold reads it. H3 is computed in the publisher (h3o): DuckDB's community h3 extension loads only with unsigned extensions allowed.",
+  "load_order_reason": "iceberg reads manifests through avro and data files through httpfs. With automatic loading off it does not load them itself, so they are loaded first. aws renews the stores' credentials while a statement runs (duckdb_parquet_stage work_store_secret, object_secret). spatial (geometries, the spheroid distance) stands alone.",
   "distributions": {
     "httpfs": {
       "extension_version": "77392a7207",
