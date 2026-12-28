@@ -69,6 +69,10 @@
   padding: 8px;
 }
 
+.search-suggest__list--empty {
+  display: none;
+}
+
 .search-suggest__group {
   padding: 12px 12px 4px;
   color: var(--fg-tertiary);
@@ -116,7 +120,7 @@
 }
 
 .search-suggest__empty {
-  padding: 12px;
+  padding: 20px;
   color: var(--fg-tertiary);
   font-size: var(--text-body-small-size);
   line-height: var(--text-body-small-line);

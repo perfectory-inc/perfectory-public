@@ -410,6 +410,7 @@ export type ClassName =
   | "search-suggest__item"
   | "search-suggest__key"
   | "search-suggest__list"
+  | "search-suggest__list--empty"
   | "search-suggest__mark"
   | "search-suggest__mark--on"
   | "search-suggest__words"
