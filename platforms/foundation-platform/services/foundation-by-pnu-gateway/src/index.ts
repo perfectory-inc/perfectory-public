@@ -33,6 +33,7 @@ import {
   OWN,
   packPolicy,
   PARCEL,
+  PAUSED,
   PNU_KEYED_FORMAT,
   policy,
   type ServedLane,
@@ -313,9 +314,9 @@ class LaneOutage extends Error {
 }
 
 /// A 503 that says why (contract `read_path.outage_header`), live and preview alike.
-function outageResponse(outage: string): Response {
+function outageResponse(outage: string, status = 503): Response {
   return new Response(null, {
-    status: 503,
+    status,
     headers: { "Cache-Control": "no-store", [packPolicy.read_path.outage_header]: outage },
   });
 }
@@ -704,6 +705,7 @@ async function answerByPnu(
   const origin = request.headers.get("Origin");
   if (origin !== null && !allowed.has(origin)) return new Response(null, { status: 403 });
   if (request.method === "OPTIONS") return preflight(request, origin, allowed);
+  if (PAUSED.has(lane.name)) return withCors(outageResponse("paused", 403), origin, allowed);
   // Each visitor's allowance (contract visitor_rate_limit, W139b): counted before any manifest or pack read.
   // A lane no load test asks (unit-price) has no token: every request it gets is counted.
   const loadToken = "load_token_binding" in policy ? env[policy.load_token_binding] : undefined;
