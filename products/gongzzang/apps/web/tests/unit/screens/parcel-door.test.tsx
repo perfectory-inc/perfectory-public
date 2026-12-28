@@ -258,9 +258,9 @@ describe("a parcel that ended", () => {
     const seen = watch();
     open(`parcel:${GONE}.summary`);
     expect(await land("44")).toBeVisible();
-    await act(async () => tell());
+    tell();
+    await expect.poll(address).toBe(`parcel:${TODAY}.summary`);
     expect(screen.queryByRole("heading", { name: "44" })).toBeNull();
-    expect(address()).toBe(`parcel:${TODAY}.summary`);
     expect(await land("44-2")).toBeVisible();
     // Never the two together, nor one under the other's address.
     expect(seen).toEqual([`${ENDED} under parcel:${GONE}.summary`, today]);
@@ -270,13 +270,15 @@ describe("a parcel that ended", () => {
     ["the number it had", GONE],
     ["its place", ENDED],
   ])("is never shown when its place is known first, opened by %s", async (_, name) => {
-    until = (path) =>
-      path.endsWith(GONE) && !path.startsWith("/v1/places")
-        ? new Promise((late) => setTimeout(late, 10))
-        : undefined;
+    let come = () => {};
+    const late = new Promise<void>((answered) => {
+      come = answered;
+    });
+    until = (path) => (path.endsWith(GONE) && !path.startsWith("/v1/places") ? late : undefined);
     const seen = watch();
     open(`parcel:${name}.summary`);
     expect(await land("44-2")).toBeVisible();
+    come();
     await act(() => new Promise((late) => setTimeout(late, 20)));
     expect(seen).toEqual([today]);
   });
