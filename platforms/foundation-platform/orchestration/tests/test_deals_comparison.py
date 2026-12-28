@@ -1,5 +1,5 @@
 """The question of the deals (orchestration/foundation_dagster/deals_comparison.py; deleted with it): placed by the old
-rules and the new, and by a building's years as they are told and filled in. The numbers and names are synthetic."""
+rules and the new. The numbers and names are synthetic."""
 
 import json
 import pathlib
@@ -54,32 +54,40 @@ ROWS = {
         deal("the lineage alone knows it", "새시", "21"), deal("masked, same", "새시", "3*", 500.0),
         deal("masked, by a row under the former number", "새시", "1*", 660.0),
         deal("masked, that row a candidate more", "새시", "1*", 420.0), deal("masked, both its lands ended", "새시", "4*", 330.0),
-        deal("masked, its land under another number then", "새시", "7*", 777.0), deal("masked, another land", "새시", "9*", 888.0)],
+        deal("masked, its land under two numbers then", "새시", "7*", 777.0), deal("masked, a second land", "새시", "9*", 888.0),
+        deal("masked, the lineage alone knows its land", "새시", "2*", 321.0)],
     "silver.land_characteristic": [land(shown, 420.0 if lot == "C" else 500.0, zone_name_1="자연녹지지역",
                                         data_reference_date="2026-01-01") for lot, (shown, _) in LOTS.items()],
     # D and H sold at the area they had then, which the register says under the dong's former code alone. F and G had their
-    # other number by then, though a row under today's stands open too. Two lands no place has are 41 and 42.
+    # other number by then, though a row under today's stands open too. Three lands no place has are 21, 41 and 42.
     "silver.land_transfer_history": [
         land(pnu, area, moved_at=day, transfer_history_seq=at, parcel_history_seq=str(at)) for at, (pnu, area, day) in enumerate([
             (LOTS["C"][0], 420.0, "1990-01-01"), (LOTS["D"][1][0], 660.0, "1990-01-01"), (LOTS["D"][0], 500.0, "2024-01-01"),
             (LOTS["F"][0], 777.0, "1990-01-01"), (LOTS["F"][1][0], 700.0, "2010-01-01"), (LOTS["G"][0], 888.0, "1990-01-01"),
             (LOTS["G"][1][0], 650.0, "2010-01-01"), (LOTS["H"][1][0], 888.0, "1990-01-01"), (LOTS["H"][0], 500.0, "2024-01-01"),
-            (f"{NOW}100410000", 330.0, "1990-01-01"), (f"{NOW}100420000", 330.0, "1990-01-01")])],
+            (LINEAGE["predecessor_pnu"], 321.0, "1990-01-01"), (f"{NOW}100410000", 330.0, "1990-01-01"),
+            (f"{NOW}100420000", 330.0, "1990-01-01")])],
     "silver.parcel_lineage": [LINEAGE],
     "silver.parcel_lineage_run": [{"from_snapshot_id": "s1", "to_snapshot_id": "s2", "sido": "99", "derivation_run_id": "run",
                                    "row_count": 1, "derived_at_utc": "2026-01-01", "marker_id": "m"}],
-    "silver.land_ownership": [], "silver.building_register_title": [], "silver.building_register_sub_parcel": [],
+    # D's owner changed in the month after its deal: no other land of its block has all the deal says.
+    "silver.land_ownership": [{"pnu": LOTS["D"][0], "ownership_changed_on": "2020-02-01", "ownership_change_reason": "소유권이전",
+                               "data_reference_date": "2026-01-01", **READ}],
+    "silver.building_register_title": [], "silver.building_register_sub_parcel": [],
     "silver.housing_permit_act_outline": [], "silver.real_transaction_rejected": []}
-# A house whose land's area says little, and the one building of the masked numbers that was approved in its year, which
-# the register tells as a year alone; and one the year does not find either.
-HOUSE = {"dataset_slug": "real_transaction_detached_house_trade", "jimok": None, "building_type": "단독"}
-HOUSES = {**ROWS, "silver.real_transaction": [*ROWS["silver.real_transaction"],
-                                              {**deal("found by its year", "새시", "1*"), **HOUSE, "build_year": 1978},
-                                              {**deal("found by none", "새시", "1*"), **HOUSE, "build_year": 1991}],
-          "silver.building_register_title": [
-              {"pnu": LOTS["D"][0], "mgm_bldrgst_pk": key, "main_or_annex_kind": "main", "floor_area_m2": 99.0,
-               "approval_year": year, "approval_date_raw": raw, "valid_from_utc": "2026-01-01", "ingested_at_utc": "2026-01-01"}
-              for key, year, raw in (("a", None, "1978"), ("b", 2001, "20010301"), ("c", None, "미상"), ("d", None, "0000"))]}
+# Six lands alike, of which one is gone since and written under both codes of its dong: a deal lists five, and the old
+# rule gave the one gone two of them.
+ALIKE = [f"{NOW}1005{at}0000" for at in range(1, 6)]
+SIX = {**ROWS,
+       "gold.place_number": [*ROWS["gold.place_number"], *({"pnu": pnu, "place_id": pnu[14], "place_unit": NOW, "version_seq": 1}
+                                                           for pnu in ALIKE)],
+       "gold.place_id_registry": [*ROWS["gold.place_id_registry"], *(
+           {"unit": "parcel", "scope": "99", "place_id": pnu[14], "status": "current", "current_code": pnu, "version_seq": 1}
+           for pnu in ALIKE)],
+       "silver.real_transaction": [deal("masked, one of six", "새시", "5*", 555.0)],
+       "silver.land_transfer_history": [
+           land(pnu, 555.0, moved_at="1990-01-01", transfer_history_seq=at, parcel_history_seq=str(at))
+           for at, pnu in enumerate([*ALIKE, f"{WAS}100500000", f"{NOW}100500000"])]}
 
 
 def lakehouse(path, tables):
@@ -124,27 +132,31 @@ class EveryDealIsPlacedBothWays(unittest.TestCase):
         told = [json.loads(line.removeprefix("deals_comparison: ")) for line in lines]
         self.assertEqual({(row["masked"], row["what"], row["reason"]): row["deals"] for row in told if "what" in row}, {
             (False, "같음", None): 2, (False, "늘어남", "문이 아는 번호(지번이 바뀐 땅)"): 1,
-            (False, "없어짐", "계보를 따라갔던 것"): 1, (True, "같음", None): 1,
+            (False, "없어짐", "계보를 따라갔던 것"): 1, (True, "같음", None): 2,
             (True, "늘어남", "대장의 옛 번호 줄이 제 땅에 붙음"): 1,
             (True, "수만 다름", "대장의 옛 번호 줄이 제 땅에 붙음"): 1, (True, "땅 없이 여러 줄이던 것", None): 1,
-            (True, "없어짐", "문이 아는 번호(지번이 바뀐 땅)"): 1,
-            (True, "달라짐", "대장의 옛 번호 줄이 제 땅에 붙음 + 문이 아는 번호(지번이 바뀐 땅)"): 1})
+            (True, "없어짐", "계보를 따라갔던 것"): 1, (True, "달라짐", "대장의 옛 번호 줄이 제 땅에 붙음"): 1})
         every = "앞자리○ 면적○ 지목○ 용도○ 이전일×"
         self.assertEqual({row["what"]: [row[name] for name in ("old_fits", "new_fits", "shares_a_lot", "why", "old_candidates", "new_candidates",
                                                                "old_land_still_a_candidate", "old_land_under_two_numbers")]
                           for row in told if row.get("old_fits") or row.get("new_fits")}, {
-            "늘어남": [None, every, None, None, None, None, None, None], "달라짐": [every, every, False, None, None, None, False, True],
-            "없어짐": [every, None, None, "그 지번대에 후보가 없음", 1, 0, False, True]})
+            "늘어남": [None, every.replace("이전일×", "이전일○"), None, None, None, None, None, None], "달라짐": [every, every, True, None, None, None, True, True],
+            "없어짐": ["앞자리× 면적× 지목○ 용도○ 이전일×", None, None, "맞는 땅이 지금은 없는 지번", 1, 1, False, False]})
+        self.assertEqual([(row["what"], row["old_right"], row["new_right"], row["both_right"]) for row in told if row.get("known")],
+                         [("늘어남", 0, 1, 0)])
+        # D, F, G and H have a history under two numbers, and the one shown tells none of them whole.
+        self.assertEqual([(row["lands_of_a_history_under_two_numbers"], row["lands_of_an_older_history_under_a_former_number"])
+                          for row in told if row["step"] == "lots new"], [(4, 4)])
         self.assertEqual((told[-1]["masked slices done"], told[-1]["of"]), (1, 1))
         self.assertNotRegex("".join(lines), r"99999\d|가리")
 
-    def test_a_deal_the_filled_years_place_is_counted_and_no_deal_is_told(self):
-        lines = answered(partial(deals_comparison.ask, "silver.real_transaction_rejected", "99", 1, 60), HOUSES)
-        told = [json.loads(line.removeprefix("deals_comparison: ")) for line in lines]
-        self.assertEqual([(row["titles"], row["without_year"], row["still_without"]) for row in told if row["step"] == "years"],
-                         [(4, 3, 2)])
-        self.assertEqual({(row["dataset_slug"], row["what"], row["was"], row["now"]): row["deals"] for row in told if "was" in row},
-                         {(HOUSE["dataset_slug"], "늘어남", None, "linked"): 1, (HOUSE["dataset_slug"], "같음", None, None): 1})
+    def test_a_deal_of_a_rare_reason_says_which_land_left_its_five_and_which_came(self):
+        lines = answered(partial(deals_comparison.ask, "silver.real_transaction_rejected", "99", 1, 60), SIX)
+        [row] = [row for row in (json.loads(line.removeprefix("deals_comparison: ")) for line in lines) if row.get("cut")]
+        self.assertEqual((row["what"], row["reason"], row["cut"]), (
+            "달라짐", "지금 없는 땅이 두 번호로 적혀 후보가 둘이던 것",
+            "후보 7 -> 6, 그 가운데 지금 없는 땅 2 -> 1: 빠진 지금 없는 땅 0.1429(같은 값 7) -> 없음, "
+            "든 지금 있는 땅 0.1429(같은 값 7) -> 0.1667(같은 값 6)"))
         self.assertNotRegex("".join(lines), r"99999\d|가리")
 
     def test_what_the_engine_says_of_a_value_leaves_the_value_out(self):
