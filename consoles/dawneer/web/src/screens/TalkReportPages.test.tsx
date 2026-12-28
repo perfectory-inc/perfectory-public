@@ -27,6 +27,7 @@ const said = (number: number, text: string, more: Partial<ConversationMessage> =
   text,
   mine: false,
   by_me: false,
+  idempotency_key: null,
   author: null,
   photos: [],
   unsent: false,
