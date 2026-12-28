@@ -94,6 +94,14 @@ def workspaces(changed: list[str], root: Path = ROOT) -> list[str]:
     return sorted(found)
 
 
+# The folders the tests import from: outside them a changed test stops at "No module named".
+TEST_PATHS = (
+    "platforms/foundation-platform/orchestration",
+    "platforms/foundation-platform/orchestration/tests",
+    "platforms/intelligence-platform/jobs/document_text",
+)
+
+
 def named_tests(changed: list[str], root: Path = ROOT) -> list[str]:
     """A changed test file, and test_<name>.py of a changed <name>.py or .sh beside it or in a tests/ directory
     above it. shortcut: a test named otherwise is CI's, which selects by what the test reads."""
@@ -160,7 +168,8 @@ def main(argv: list[str]) -> int:
     results["clippy"] = clippy([(w, c) for w in workspaces(changed) for c in changed_crates(w, env)])
     tests = named_tests(changed)
     if tests:
-        results["tests"] = run([PYTHON, "-m", "pytest", "-q", "-p", "no:cacheprovider", *tests])
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join(str(ROOT / path) for path in TEST_PATHS)}
+        results["tests"] = run([PYTHON, "-m", "pytest", "-q", "-p", "no:cacheprovider", *tests], env=env)
     for name, ok in results.items():
         print(f"verify-change: {'ok  ' if ok else 'FAIL'} {name}")
     return 0 if all(results.values()) else 1
