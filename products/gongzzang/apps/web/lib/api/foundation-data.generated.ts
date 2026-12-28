@@ -693,7 +693,7 @@ export interface components {
             was?: string | null;
         };
         /**
-         * @description How the typed words name a lot's dong or an address's road.
+         * @description How the typed words name a name, a lot's dong or an address's road.
          * @enum {string}
          */
         LotMatch: "exact" | "similar";
@@ -715,6 +715,8 @@ export interface components {
              * @description Where it is.
              */
             lon?: number | null;
+            /** @description Exact: the words typed are all of its name, a former one or one it goes by (`lot::is_name`). Similar: a near one. */
+            matched: components["schemas"]["LotMatch"];
             /** @description The name. */
             name: string;
             /** @description The name's id (`<kind>:<source key>`). */
