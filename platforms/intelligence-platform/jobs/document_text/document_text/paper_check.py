@@ -11,12 +11,10 @@ known of it) or `unreachable` (it did not download, which says nothing of the fi
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import re
 import tempfile
 from collections import Counter
-from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
@@ -24,7 +22,7 @@ from . import household, person
 from .appraisal import FRONT, is_table, shown_pages
 from .area_run import Unreachable, download
 from .excerpt import cut_out
-from .extract import draw_page, pages_needing_ocr, pdf_page_words, read_image
+from .extract import drawn, pages_needing_ocr, pdf_page_words, read_scan
 
 IMAGES = ("jpg", "png", "gif")
 # A page whose own text is a number or a stamp is a scan under it.
@@ -84,21 +82,6 @@ def scan_named(text: str) -> bool:
 
 def _holds(words: list[re.Pattern[str]], text: str) -> int:
     return sum(word.search(text) is not None for word in words)
-
-
-def drawn(pdf: Path, pages: list[int], to: Path) -> Iterator[Path]:
-    """Each of `pages` drawn into `to` by PDFium, which is what a browser shows of it."""
-    import pypdfium2  # pdfplumber's own dependency; unit tests never reach here
-
-    with pypdfium2.PdfDocument(pdf) as document:
-        for number in pages:
-            with contextlib.closing(document[number - 1]) as page:
-                draw_page(page).save(to)
-            yield to
-
-
-def read_scan(image: Path) -> str:
-    return read_image(image, "kor+eng", 6)
 
 
 def check(source: Path, media_format: str, appraisal: bool, cut: Path) -> dict:

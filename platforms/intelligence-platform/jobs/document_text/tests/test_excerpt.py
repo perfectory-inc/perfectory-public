@@ -10,10 +10,21 @@ from pathlib import Path
 
 from document_text import excerpt
 
+# What is drawn on a page is what a test says of it: none, unless it does.
+AS_DRAWN = {"drawn": lambda _pdf, pages, _to: iter(pages), "read_scan": lambda _page: ""}
 LEDGER = "연번 지번 지목 면적 소유자\n1 999-1 전 1,234 합성인\n2 산 99-2 임 567 합성인"
 
 
 class ExcerptTest(unittest.TestCase):
+    def setUp(self) -> None:
+        drawn = unittest.mock.patch.multiple(excerpt, **AS_DRAWN)
+        drawn.start()
+        self.addCleanup(drawn.stop)
+
+    def test_a_page_is_withheld_for_what_is_drawn_on_it_and_not_in_its_text(self) -> None:
+        with unittest.mock.patch.object(excerpt, "read_scan", lambda page: LEDGER if page == 2 else "제조업"):
+            self.assertEqual(list(excerpt.kept(Path("x"), ["제조업"] * 3, [1, 2, 3])), [(1, True), (2, False), (3, True)])
+
     def test_a_page_of_lots_a_home_or_a_birth_date_is_withheld_and_a_name_alone_is_not(self) -> None:
         for text in (LEDGER, "합성시 합성로 9 합성아파트 999동 9999호", "주민등록번호 990101-1******", "청문통지서 공시송달 공고", "합성인 2099.**.** 남 합성시", "한국명 생년월일 성별"):
             self.assertTrue(excerpt.withheld(text), text)

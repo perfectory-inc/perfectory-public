@@ -10,9 +10,11 @@ import hashlib
 import re
 import subprocess
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 from . import person
+from .extract import drawn, read_scan
 
 CUT_SECONDS = 60
 # A cut page is held to its original by the mean grey of each square about a letter wide: of 2,297 cut pages 2,294 are
@@ -37,6 +39,15 @@ BORN = re.compile(r"생\s*년\s*월\s*일|(?:19|20)\d\d\s?[.\-]\s?\*")
 def withheld(text: str) -> bool:
     lots = sum(LOT.search(line) is not None for line in text.split("\n"))
     return lots >= 2 or any(rule.search(text) for rule in (HOME, SERVED, BORN)) or person.named(text)
+
+
+def kept(pdf: Path, texts: list[str], pages: list[int]) -> Iterator[tuple[int, bool]]:
+    """Each of `pages`, and whether it may be shown. It is read as it is drawn too: letters a file draws as lines, as a
+    word processor does its bold ones, are not in its text."""
+    with tempfile.TemporaryDirectory(prefix="kept-") as scratch:
+        for page in pages:
+            told = withheld(texts[page - 1]) or any(withheld(read_scan(image)) for image in drawn(pdf, [page], Path(scratch) / "page.pgm"))
+            yield page, not told
 
 
 def lines(text: str) -> list[str]:
@@ -111,13 +122,13 @@ def cut_out(pdf: Path, pages: list[int], folder: Path, some: bool = False) -> st
 
 def excerpt(pdf: Path, texts: list[str], first: int, last: int, folder: Path) -> dict | None:
     """Pages `first` to `last`, up to the first one withheld."""
-    shown = next((page - 1 for page in range(first, last + 1) if withheld(texts[page - 1])), last)
+    shown = next((page - 1 for page, may in kept(pdf, texts, list(range(first, last + 1))) if not may), last)
     digest = cut_out(pdf, list(range(first, shown + 1)), folder) if shown >= first else None
     return {"sha256": digest, "first_page": first, "last_page": shown} if digest else None
 
 
 def excerpt_of(pdf: Path, texts: list[str], pages: list[int], folder: Path) -> dict | None:
     """Those of `pages` that are not withheld."""
-    shown = [page for page in pages if not withheld(texts[page - 1])]
+    shown = [page for page, may in kept(pdf, texts, pages) if may]
     digest = cut_out(pdf, shown, folder) if shown else None
     return {"sha256": digest, "first_page": shown[0], "last_page": shown[-1], "pages": shown} if digest else None
