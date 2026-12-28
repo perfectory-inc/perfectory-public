@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::{
-    asset_check, asset_key, child_of_the_run, decode_param, done_check, gate_check,
+    append, asset_check, asset_key, child_of_the_run, decode_param, done_check, gate_check,
     materialization, record, recorded, relayed, relayed_record, Judgment, Session, Severity,
     BOOTSTRAP_ENV, GATE_RELAY_ENV,
 };
@@ -87,6 +87,27 @@ fn session_writing_to(path: &std::path::Path) -> anyhow::Result<Session> {
         extras: serde_json::Map::new(),
         gates: std::sync::Mutex::default(),
     })
+}
+
+/// Dagster's reader takes a half-written line as a whole one, and dies of it.
+#[test]
+fn messages_reach_the_file_in_one_write_of_whole_lines() -> std::io::Result<()> {
+    #[derive(Default)]
+    struct Writes(Vec<String>);
+    impl std::io::Write for Writes {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.push(String::from_utf8_lossy(bytes).into_owned());
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let (first, second) = (json!({"a": [1, "b"]}), json!({"c": null}));
+    let mut file = Writes::default();
+    append(&mut file, [&first, &second])?;
+    assert_eq!(file.0, [format!("{first}\n{second}\n")]);
+    Ok(())
 }
 
 fn judged(passed: bool, entries: serde_json::Value) -> Judgment {
