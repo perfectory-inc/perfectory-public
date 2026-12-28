@@ -1026,6 +1026,11 @@ export class DawneerClient {
 		);
 	}
 
+	/** Says that an agent types in a conversation. Its member is not told which. */
+	sayTyping(id: string): Promise<void> {
+		return this.call(`staff/conversations/${encodeURIComponent(id)}/typing`, { method: "POST" }, "member");
+	}
+
 	/** A write of the member API that asking again, while no answer came, does once. */
 	private async once<T>(
 		path: string,
