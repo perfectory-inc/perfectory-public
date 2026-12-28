@@ -11,7 +11,8 @@
       "pipeline_graph_edges": [
         "silver-registered-factory-to-gold-parcel-factory",
         "gold-place-id-registry-to-gold-parcel-factory",
-        "gold-place-number-to-gold-parcel-factory"
+        "gold-place-number-to-gold-parcel-factory",
+        "silver-legal-dong-code-current-to-gold-parcel-factory"
       ],
       "commits": "as_it_goes",
       "expected_outcome": {
@@ -108,6 +109,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_door.rs"
       ],
       "description": "원천이 적은 번호가 장소가 되는 하나뿐인 문. 장소가 지금까지 가진 번호를 모두 알아서 옛 번호로 적힌 행도 제 장소에 놓이고, 어느 장소도 갖지 않은 번호의 행은 문서에 들지 않는다. 번호가 바뀐 장소만 다시 짓는다."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "gold-parcel-factory",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_door.rs"
+      ],
+      "description": "동이 통째로 코드를 바꾼 뒤의 번호와 그 전의 번호는 같은 지번이다. 등록부에 없는 코드로 적힌 행은 등록부가 아는 코드의 같은 지번으로 찾고, 합쳐지거나 갈라진 동의 행은 잇지 않는다."
     },
     {
       "from": "gold-parcel-factory",

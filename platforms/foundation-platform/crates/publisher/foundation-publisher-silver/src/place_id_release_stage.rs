@@ -422,6 +422,10 @@ pub fn load_former_numbers(connection: &Connection, source: &Source<'_>) -> anyh
             ("lineage", &lineage),
             ("history", &history),
             ("ledger", &ledger),
+            (
+                "former_codes",
+                &crate::legal_dong_code_change_stage::former_codes_sql("code_current"),
+            ),
             ("current", CURRENT),
         ],
     ))?;

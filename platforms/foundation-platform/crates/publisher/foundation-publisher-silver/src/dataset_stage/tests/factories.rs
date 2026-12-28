@@ -1,14 +1,15 @@
 //! The registered-factory kind's rules on synthetic inputs (PNUs under `99999`, editions in 2099):
-//! the newest edition only, factories by name, a repeat once, blanks null, a place's former number, a number no
-//! place holds and an unplaced row left out, the bytes, the bound, and the partial diff.
+//! the newest edition only, factories by name, a repeat once, blanks null, a place's former number, a number under
+//! another code of its 동, a number no place holds and an unplaced row left out, the bytes, the bound, and the partial
+//! diff.
 
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
 use crate::{
     dataset_stage::DatasetStage,
-    kind_versions_stage::{changed_for_test, read_for_test, KindVersionsStage},
-    place_door::test_places,
+    kind_versions_stage::{changed_for_test, partial_for_test, read_for_test, KindVersionsStage},
+    place_door::{test_codes, test_places},
 };
 
 const EDITION: &str = "synthetic__parcel-209906";
@@ -38,6 +39,11 @@ fn factory(line: usize, row: Factory<'_>) -> String {
 
 /// The factories, and the two standing places: the site and one a reorganization renumbered.
 fn load(connection: &Connection, factories: &[Factory<'_>]) -> anyhow::Result<()> {
+    list(connection, factories)?;
+    stand(connection, &[SITE_PNU])
+}
+
+fn list(connection: &Connection, factories: &[Factory<'_>]) -> anyhow::Result<()> {
     let rows = factories
         .iter()
         .enumerate()
@@ -50,7 +56,7 @@ fn load(connection: &Connection, factories: &[Factory<'_>]) -> anyhow::Result<()
            source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP); \
          INSERT INTO silver_registered_factory VALUES {rows};"
     ))?;
-    stand(connection, &[SITE_PNU])
+    Ok(())
 }
 
 /// The site under the numbers `site`, its current one first, beside the renumbered place.
@@ -203,6 +209,95 @@ fn a_document_is_its_place_s_factories_by_name_with_blanks_null() -> anyhow::Res
         &mut written,
     );
     assert_eq!(written, recorded);
+    Ok(())
+}
+
+/// The registry knows the numbers of its own editions. A row under a code its 동 had before the first of them, or took
+/// after the last, lies on the lot of the same other nine digits, where every change took the 동 whole and the
+/// registry has that lot.
+#[test]
+fn a_number_under_another_code_of_its_dong_is_the_same_lot_s() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    let listed = [
+        // Under the code before the one in force, and the one before that.
+        ("'9999930100100010000'", "'가'"),
+        ("'9999940100100010000'", "'나'"),
+        // Under the code the 동 took after the registry's last edition.
+        ("'9999910700100010000'", "'다'"),
+        // A number a place has held is that place's.
+        ("'9999930100100030000'", "'라'"),
+        // The registry has no such lot, and of two 동 made into one each had a lot of the number.
+        ("'9999930100100020000'", "'마'"),
+        ("'9999950100100010000'", "'바'"),
+    ]
+    .map(|(pnu, name)| {
+        [
+            NEWEST,
+            "2099-12-31",
+            pnu,
+            name,
+            "NULL",
+            "NULL",
+            "'road_address'",
+        ]
+    });
+    list(&connection, &listed)?;
+    connection.execute_batch(&test_places(&[
+        ("P-SITE", "9999910100", &[SITE_PNU]),
+        ("P-LATER", "9999910600", &["9999910600100010000"]),
+        ("P-HELD", "9999930100", &["9999930100100030000"]),
+        ("P-SAME-LOT", "9999910100", &["9999910100100030000"]),
+        ("P-JOINED", "9999910300", &["9999910300100010000"]),
+    ]))?;
+    let factories_of = || -> anyhow::Result<Vec<(String, String)>> {
+        Ok(connection
+            .prepare(
+                "SELECT place_id, array_to_string(\
+                   json_extract_string(factories_json, '$.records[*].company_name'), ' ') \
+                 FROM built ORDER BY place_id",
+            )?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?)
+    };
+    let of = |place: &str, names: &str| (place.to_owned(), names.to_owned());
+    read_for_test(folder()?, &connection, EDITION, "_old")?;
+    build(&connection, true)?;
+    assert_eq!(factories_of()?, [of("P-HELD", "라")]);
+    // The codes come to be known: the two places they give a factory are all that is built again.
+    connection.execute_batch(&test_codes(&[
+        ("9999910100", &["9999930100", "9999940100"]),
+        ("9999910700", &["9999910600"]),
+        ("9999910300", &["9999950100"]),
+        ("9999910300", &["9999950200"]),
+    ]))?;
+    read_for_test(folder()?, &connection, EDITION, "")?;
+    assert_eq!(changed_for_test(folder()?, &connection)?, 2);
+    build(&connection, true)?;
+    assert_eq!(
+        factories_of()?,
+        [
+            of("P-HELD", "라"),
+            of("P-LATER", "다"),
+            of("P-SITE", "가 나")
+        ]
+    );
+    // A row that is gone names its place by the number it was written under, which nothing else holds.
+    let left: Vec<_> = listed
+        .iter()
+        .copied()
+        .filter(|row| row[3] != "'나'")
+        .collect();
+    let (_, places) = partial_for_test(
+        folder()?,
+        &connection,
+        EDITION,
+        &["silver.registered_factory"],
+        &|| list(&connection, &listed),
+        &|| list(&connection, &left),
+    )?;
+    assert_eq!(places, 1);
+    build(&connection, false)?;
+    assert_eq!(factories_of()?, [of("P-SITE", "가")]);
     Ok(())
 }
 

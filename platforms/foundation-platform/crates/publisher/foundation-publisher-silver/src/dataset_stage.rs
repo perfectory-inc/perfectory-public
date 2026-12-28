@@ -28,7 +28,7 @@ use crate::{
         current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, BASE_SUFFIX,
         CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
     },
-    place_door::{DOOR, NUMBERS_SOURCE},
+    place_door::{CODES_SOURCE, DOOR, NUMBERS_SOURCE},
     place_id_join::{official_pnus_sql, BRIDGE_SOURCE},
     row_fold::{changed_keys_sql, content_columns},
 };
@@ -161,9 +161,9 @@ pub(crate) enum Split {
 /// One input: a table's current rows, and the columns the SQL reads of them beside `pnu`. The parcels
 /// are the served ones, by their `pnu` alone. Or the lines of a Bronze object, and the fields of a line it reads.
 ///
-/// Of a table kept per place the SQL reads `place_id` in `pnu`'s stead. An input that names `pnu` among its columns has
-/// the number its source wrote, and the places have the one each shows: of two rows of one place, the row under that
-/// number is the newer word.
+/// Of a table kept per place the SQL reads `place_id` in `pnu`'s stead, and a table whose key is the lot gives a place
+/// the rows of one number. An input that names `pnu` among its columns gives those of every number the place has held,
+/// each with the number its source wrote; the parcels have the one each place shows.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Read {
@@ -788,7 +788,7 @@ impl KindVersionsStage for DatasetStage {
         }
         inputs.extend(self.lookups.iter().map(|lookup| lookup.source));
         if self.by_place {
-            inputs.push(NUMBERS_SOURCE.as_str());
+            inputs.extend([NUMBERS_SOURCE.as_str(), CODES_SOURCE.as_str()]);
         } else {
             inputs.extend([CODE_CHANGE_SOURCE.as_str(), BRIDGE_SOURCE.as_str()]);
         }

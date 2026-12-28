@@ -3,7 +3,8 @@
 //! A source names its parcel by the number the lot had then (a PNU, often a former one). `gold.place_number` says which
 //! standing place each number belongs to, and a 시도's load reads every row through it: after the door a row is kept,
 //! joined and written by its `place_id`, and the number a document shows is its place's current one, a label. A number
-//! no standing place holds passes into no document.
+//! under a code its 동 had before the registry's first edition, or took after its last, is looked up under the code the
+//! registry knows ([`other_codes_sql`]). One no standing place holds either way passes into no document.
 //!
 //! The 시도 here is the one a place was born in (the first digits of its `place_unit`, which nothing moves), so a place
 //! is built in one 시도 for good, whatever 시도 the numbers of its rows begin with.
@@ -16,13 +17,15 @@ use std::{
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
+use lakehouse_domain::LakehouseRowVersions;
 
 use crate::{
     input_source::Source,
     kind_versions_stage::{
-        elapsed, fill, insert_changed_keys, is_plain, sidos_of, spool_by, sql_dir,
-        KindVersionsStage, BASE_SUFFIX,
+        contract, elapsed, fill, holds_parquet, insert_changed_keys, is_plain, sidos_of, spool_by,
+        sql_dir, KindVersionsStage, RowSet, BASE_SUFFIX,
     },
+    legal_dong_code_change_stage::former_codes_sql,
     place_id_join::{current_lines_sql, PLACES_SOURCE},
 };
 
@@ -33,15 +36,53 @@ pub const CODE_VERSION: &str = "1";
 pub const NUMBERS_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::GOLD_PLACE_NUMBER.table_name;
 
+/// The code in force each 법정동 code stands for.
+pub const CODES_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LEGAL_DONG_CODE_CURRENT.table_name;
+
 /// The spool of the standing places, each with the number it shows, and the one of every number with its place.
 pub(crate) const SERVED: &str = "served";
 pub(crate) const NUMBERS: &str = "numbers";
+
+/// [`other_codes_sql`] of the read, and the numbers it adds: each no place has held as written, with the place that has it
+/// under the 동's code the registry knows (the columns of [`NUMBERS`]).
+const OTHER_CODES: &str = "other_codes";
+const OTHER_NUMBERS: &str = "other_numbers";
+
+/// The numbers of the places that have held more than one, each with its place and whether the place shows it.
+const SEVERAL: &str = "several";
 
 /// What a step reads to follow another lot its row names: each number a standing place has held (`pnu`), its `place_id`
 /// and `shown_pnu`, the number that place shows.
 pub(crate) const DOOR: &str = "door";
 
-/// Spools [`SERVED`] and [`NUMBERS`] at `source` under `dir_text`; returns each table's read time.
+/// `(code, held)`: every other code of a 동 the registry knows, and the code it knows the 동's lots by, the newest of them.
+///
+/// `numbers` are the registry's (a `pnu` each), `codes` the rows of [`CODES_SOURCE`]. Only a 동 that each change took whole
+/// has any ([`former_codes_sql`]): its lots kept the other nine digits of their numbers, so a number under `code` no
+/// place has held names the lot that has it under `held`. Every reader that turns a number into a place asks by this.
+#[must_use]
+pub fn other_codes_sql(codes: &str, numbers: &str) -> String {
+    format!(
+        "WITH former AS ({former}), \
+         dong AS (\
+           SELECT old_code AS code, current_code, hops FROM former \
+           UNION ALL SELECT DISTINCT current_code, current_code, 0 FROM former), \
+         known AS (\
+           SELECT current_code, arg_min(code, hops) AS held FROM dong \
+           WHERE code IN (SELECT DISTINCT substr(pnu, 1, 10) FROM {numbers}) GROUP BY current_code) \
+         SELECT code, held FROM dong JOIN known USING (current_code) WHERE code <> held",
+        former = former_codes_sql(codes)
+    )
+}
+
+/// Every file of the spool `name` under `dir_text`.
+fn spooled(dir_text: &str, name: &str) -> String {
+    format!("read_parquet('{dir_text}/{name}/*/*.parquet', hive_partitioning = false)")
+}
+
+/// Spools [`SERVED`] and [`NUMBERS`] at `source` under `dir_text` and leaves the [`OTHER_NUMBERS`] beside them; returns
+/// each table's read time.
 ///
 /// # Errors
 /// Returns an error when `source` does not pin a table or `DuckDB` cannot read it.
@@ -84,7 +125,57 @@ pub(crate) fn spool_places(
         )?;
         read_millis.insert(table.to_string(), elapsed(at));
     }
+    let at = Instant::now();
+    let numbers = spooled(dir_text, &format!("{NUMBERS}{suffix}"));
+    let codes = format!("{OTHER_CODES}{suffix}");
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE {codes} AS {other}; \
+             CREATE OR REPLACE TEMP VIEW {OTHER_NUMBERS}{suffix} AS \
+               SELECT o.pnu, o.place_id, o.place_unit FROM (\
+                 SELECT c.code || substr(n.pnu, 11, 9) AS pnu, n.place_id, n.place_unit \
+                 FROM {numbers} n JOIN {codes} c ON c.held = substr(n.pnu, 1, 10)) o \
+               ANTI JOIN (\
+                 SELECT pnu FROM {numbers} WHERE substr(pnu, 1, 10) IN (SELECT code FROM {codes})) held \
+               ON held.pnu = o.pnu;",
+            other = other_codes_sql(&source.of(CODES_SOURCE.as_str())?, &numbers)
+        ))
+        .context("the other codes of the 동 the registry knows")?;
+    read_millis.insert(CODES_SOURCE.to_string(), elapsed(at));
     Ok(read_millis)
+}
+
+/// Adds to the numbers of `side` those of [`OTHER_NUMBERS`] (as `read` left them) that the rows of `spools` were written
+/// under: what a 시도's load places a row by, and a partial run finds a changed row's place by.
+///
+/// # Errors
+/// Returns an error when `DuckDB` cannot read a spool or write the numbers.
+pub(crate) fn keep_other_numbers(
+    connection: &Connection,
+    dir: &Path,
+    spools: &[String],
+    read: &str,
+    side: &str,
+) -> anyhow::Result<()> {
+    let dir_text = sql_dir(dir)?;
+    let written = spools
+        .iter()
+        .filter(|name| holds_parquet(&dir.join(name)))
+        .map(|name| format!("SELECT pnu FROM {}", spooled(&dir_text, name)))
+        .collect::<Vec<_>>();
+    if written.is_empty() {
+        return Ok(());
+    }
+    // Beside the registry's own numbers, under a file name of its own.
+    connection
+        .execute_batch(&format!(
+            "COPY (SELECT *, substr(place_unit, 1, 2) AS sido FROM {OTHER_NUMBERS}{read} WHERE pnu IN (\
+               SELECT pnu FROM ({written}) WHERE substr(pnu, 1, 10) IN (SELECT code FROM {OTHER_CODES}{read}))) \
+             TO '{dir_text}/{NUMBERS}{side}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (sido), \
+               OVERWRITE_OR_IGNORE, FILENAME_PATTERN 'other_{{i}}');",
+            written = written.join(" UNION ALL ")
+        ))
+        .context("the numbers written under another code of their 동")
 }
 
 /// Leaves [`DOOR`] over the spools of [`spool_places`]. A row's own number needs none of it: the 시도's load places it.
@@ -96,21 +187,20 @@ pub(crate) fn leave_door(
     suffix: &str,
     dir_text: &str,
 ) -> anyhow::Result<()> {
-    let spool = |name: &str| {
-        format!("read_parquet('{dir_text}/{name}{suffix}/*/*.parquet', hive_partitioning = false)")
-    };
     Ok(connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP VIEW {DOOR}{suffix} AS \
-         SELECT n.pnu, n.place_id, s.pnu AS shown_pnu FROM {} n JOIN {} s USING (place_id);",
-        spool(NUMBERS),
-        spool(SERVED)
+         SELECT n.pnu, n.place_id, s.pnu AS shown_pnu FROM (\
+           SELECT pnu, place_id FROM {} UNION ALL SELECT pnu, place_id FROM {OTHER_NUMBERS}{suffix}) n \
+         JOIN {} s USING (place_id);",
+        spooled(dir_text, &format!("{NUMBERS}{suffix}")),
+        spooled(dir_text, &format!("{SERVED}{suffix}"))
     ))?)
 }
 
 /// `load_region` (`kind_versions_stage`) of a kind kept per place: `served<suffix>(place_id, place_unit, pnu)`, the
 /// places born in `sido` with the number each shows, and each row set as `<name><suffix>`, its rows on those places by
-/// `place_id` in the column's place. A set that reads its own `pnu` keeps it: the number its source wrote.
-/// `numbers<suffix>` stays for what [`KindVersionsStage::load_more`] places.
+/// `place_id` in the column's place ([`one_number_a_place`]). A set that reads its own `pnu` keeps it: the number its
+/// source wrote. `numbers<suffix>` stays for what [`KindVersionsStage::load_more`] places.
 ///
 /// # Errors
 /// Returns an error when a standing place's own number is not among the numbers (the two tables are of two releases) or
@@ -148,7 +238,12 @@ pub(crate) fn load_region(
         "CREATE OR REPLACE TEMP VIEW {NUMBERS}{suffix} AS {numbers}; \
          CREATE OR REPLACE TABLE {SERVED}{suffix} AS \
            SELECT s.place_id, n.place_unit, s.pnu FROM ({served}) s \
-           LEFT JOIN {NUMBERS}{suffix} n ON n.pnu = s.pnu AND n.place_id = s.place_id;",
+           LEFT JOIN {NUMBERS}{suffix} n ON n.pnu = s.pnu AND n.place_id = s.place_id; \
+         CREATE OR REPLACE TABLE {SEVERAL} AS \
+           WITH former AS (\
+             SELECT n.pnu, place_id, s.pnu AS shown FROM {NUMBERS}{suffix} n JOIN {SERVED}{suffix} s USING (place_id) \
+             WHERE n.pnu <> s.pnu) \
+           SELECT pnu, place_id, false AS own FROM former UNION ALL SELECT DISTINCT shown, place_id, true FROM former;",
         numbers = rows_of(NUMBERS, &["pnu", "place_id", "place_unit"]),
         served = rows_of(SERVED, &["place_id", "pnu"]),
     ))?;
@@ -167,6 +262,7 @@ pub(crate) fn load_region(
     let mut rows = 0;
     for set in stage.row_sets() {
         let name = format!("{}{suffix}", set.name);
+        let one_number = one_number_a_place(&set)?;
         let written_number = set.reads.contains(&"pnu").then_some("pnu");
         let columns = written_number
             .into_iter()
@@ -187,8 +283,17 @@ pub(crate) fn load_region(
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!(
-                    "SELECT {}{columns} FROM {spooled} r JOIN {NUMBERS}{suffix} n ON n.pnu = r.pnu",
-                    if set.distinct { "DISTINCT " } else { "" }
+                    "SELECT {}{columns} FROM {spooled} r JOIN {NUMBERS}{suffix} n ON n.pnu = r.pnu{}",
+                    if set.distinct { "DISTINCT " } else { "" },
+                    if one_number {
+                        format!(
+                            " ANTI JOIN (SELECT pnu FROM {SEVERAL} WHERE pnu IN (SELECT pnu FROM {spooled}) \
+                               QUALIFY row_number() OVER (PARTITION BY place_id ORDER BY own DESC, pnu DESC) > 1) \
+                             other ON other.pnu = r.pnu"
+                        )
+                    } else {
+                        String::new()
+                    }
                 )
             },
         );
@@ -199,11 +304,26 @@ pub(crate) fn load_region(
             })?;
         rows += u64::try_from(held)?;
     }
+    connection.execute_batch(&format!("DROP TABLE {SEVERAL};"))?;
     rows += stage.load_more(connection, &|name| read(name, &written), suffix)?;
     if suffix.is_empty() {
         stage.create_built(connection)?;
     }
     Ok(rows)
+}
+
+/// Whether a place takes the rows of `set` under one of its numbers: the one it shows when the source wrote it. A table
+/// whose key holds the lot says what the lot is, so where a source still carries a lot under its former number beside
+/// the new one, those rows are the older word and not more rows. An SQL that asks which number was written settles it
+/// itself: a price of an earlier year stands under the number the lot had then.
+fn one_number_a_place(set: &RowSet) -> anyhow::Result<bool> {
+    if set.prepared.is_some() || set.reads.contains(&"pnu") {
+        return Ok(false);
+    }
+    Ok(matches!(
+        contract(set.source)?.row_versions,
+        LakehouseRowVersions::LatestPerKey(latest) if latest.key.contains(&"pnu")
+    ))
 }
 
 /// A `SELECT` of no row with `columns`.
@@ -249,11 +369,12 @@ pub(crate) fn targets_from_spools(
     }
     let numbers = ["", BASE_SUFFIX]
         .into_iter()
-        .filter(|side| dir.join(format!("{NUMBERS}{side}")).is_dir())
-        .map(|side| {
+        .map(|side| format!("{NUMBERS}{side}"))
+        .filter(|name| holds_parquet(&dir.join(name)))
+        .map(|name| {
             format!(
-                "SELECT pnu, place_id, place_unit \
-                 FROM read_parquet('{dir_text}/{NUMBERS}{side}/*/*.parquet', hive_partitioning = false)"
+                "SELECT pnu, place_id, place_unit FROM {}",
+                spooled(&dir_text, &name)
             )
         })
         .collect::<Vec<_>>();
@@ -274,7 +395,7 @@ pub(crate) fn targets_from_spools(
 }
 
 /// The registry and the numbers of `places`, for a test: each its place id, the 동 it was born under, and the numbers it
-/// has held, its current one first.
+/// has held, its current one first. No 동 changed its code, unless the test says so.
 #[cfg(test)]
 #[must_use]
 pub fn test_places(places: &[(&str, &str, &[&str])]) -> String {
@@ -301,9 +422,34 @@ pub fn test_places(places: &[(&str, &str, &[&str])]) -> String {
            status VARCHAR, current_code VARCHAR, version_seq BIGINT); \
          CREATE OR REPLACE TABLE gold_place_number (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, \
            version_seq BIGINT); \
+         CREATE TABLE IF NOT EXISTS silver_legal_dong_code_current (code VARCHAR, level VARCHAR, \
+           current_code VARCHAR, status VARCHAR, hops BIGINT, last_hop_effective VARCHAR); \
          INSERT INTO gold_place_id_registry VALUES {}; \
          INSERT INTO gold_place_number VALUES {};",
         standing.join(", "),
         held.join(", ")
+    )
+}
+
+/// The 법정동 codes in force for a test, over the empty table [`test_places`] leaves: each with those its 동 had before,
+/// the newest first. A code written twice is of two 동 made into one.
+#[cfg(test)]
+#[must_use]
+pub fn test_codes(codes: &[(&str, &[&str])]) -> String {
+    let rows = codes
+        .iter()
+        .flat_map(|(code, former)| {
+            std::iter::once(code)
+                .chain(former.iter())
+                .enumerate()
+                .map(move |(hops, of)| {
+                    format!("('{of}', 'dong', '{code}', 'current', {hops}, NULL)")
+                })
+        })
+        .collect::<Vec<_>>();
+    format!(
+        "DELETE FROM silver_legal_dong_code_current; \
+         INSERT INTO silver_legal_dong_code_current VALUES {};",
+        rows.join(", ")
     )
 }

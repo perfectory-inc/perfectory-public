@@ -601,6 +601,14 @@ fn spool_in_any_order(
         dir,
     )?);
     read_millis.extend(stage.spool_more(connection, source, edition, suffix, &dir_text)?);
+    if stage.by_place() {
+        let spools: Vec<_> = stage
+            .pnu_spools()
+            .iter()
+            .map(|name| format!("{name}{suffix}"))
+            .collect();
+        place_door::keep_other_numbers(connection, dir, &spools, suffix, suffix)?;
+    }
     // The place ids of the PNUs the kind's rows hold, once (`place_id_join`): the others have no
     // document to carry one.
     // A spool no row was written to holds no file (`COPY … PARTITION_BY` of no rows may still leave
@@ -781,6 +789,14 @@ pub fn spool_base(
         base.read_millis =
             spool_row_sets(stage, connection, source, &read, prepares, BASE_SUFFIX, dir)?;
         base.compared = read.iter().map(|set| set.name.to_owned()).collect();
+        if stage.by_place() {
+            // A row that is gone still names its place by the number it was written under.
+            let spools: Vec<_> = read
+                .iter()
+                .map(|set| format!("{}{BASE_SUFFIX}", set.name))
+                .collect();
+            place_door::keep_other_numbers(connection, dir, &spools, "", BASE_SUFFIX)?;
+        }
         Ok(())
     })?;
     Ok(base)
@@ -928,7 +944,9 @@ pub(crate) fn insert_changed_keys(
     Ok(())
 }
 
-fn contract(table: &str) -> anyhow::Result<&'static lakehouse_domain::LakehouseTableContract> {
+pub(crate) fn contract(
+    table: &str,
+) -> anyhow::Result<&'static lakehouse_domain::LakehouseTableContract> {
     lakehouse_domain::industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == table)
@@ -1069,7 +1087,7 @@ impl CurrentRule {
 }
 
 /// Whether a spool directory holds a Parquet file in one of its partitions.
-fn holds_parquet(spool: &Path) -> bool {
+pub(crate) fn holds_parquet(spool: &Path) -> bool {
     std::fs::read_dir(spool)
         .into_iter()
         .flatten()
