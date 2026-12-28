@@ -9,11 +9,11 @@
 //! `by_pnu_panel_delta.py` (Spark) on a lane whose Gold is such a table and writes the same three
 //! files: `upserts.txt`, `deletes.txt` and a summary the bake and the publish read
 //! (`quality_metrics`, `input`), with its verdict in `verdict`: `delta`, `comparison_gone`
-//! (the reflected snapshot is not in `main`'s lineage any more), `not_a_delta` (more than the
-//! contract's `max_delta_fraction` changed and nothing moved that explains it) or `explained_full`
-//! (one rule, SSOT item 22: the code version, the bake's document schema revision or the input
-//! snapshots the two commits record moved). The bake maps the
-//! verdict to the delta job's exit codes.
+//! (the reflected snapshot is not in `main`'s lineage any more, and no rebuild of the table says
+//! why), `not_a_delta` (more than the contract's `max_delta_fraction` changed and nothing moved that
+//! explains it) or `explained_full` (one rule, SSOT item 22: the code version, the bake's document
+//! schema revision or the input snapshots the two commits record moved; a rebuild is another code's
+//! rows). The bake maps the verdict to the delta job's exit codes.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -25,7 +25,7 @@ use foundation_publisher_silver::duckdb_parquet_stage::{
     with_contract_columns, DuckDbParquetStage, LakehouseRead,
 };
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
-use lakehouse_infrastructure::IcebergSnapshotSummary;
+use lakehouse_infrastructure::{iceberg_rest_catalog::REBUILD_MARK, IcebergSnapshotSummary};
 use serde_json::json;
 
 use crate::gold_versions_commit::{
@@ -154,6 +154,23 @@ pub(crate) fn verdict(
     }
 }
 
+/// The verdict when `main`'s lineage (`history`, newest first) does not hold the reflected snapshot, and what explains it:
+/// a rebuild of the table starts a lineage of its own, whose rows are all of another build.
+fn without_baseline(
+    history: &[IcebergSnapshotSummary],
+) -> (&'static str, BTreeMap<&'static str, String>) {
+    let rebuilt = history
+        .last()
+        .and_then(|first| first.summary.get(REBUILD_MARK));
+    rebuilt.map_or_else(
+        || ("comparison_gone", BTreeMap::new()),
+        |id| {
+            let why = format!("the table was built again ({id})");
+            ("explained_full", BTreeMap::from([("code_version", why)]))
+        },
+    )
+}
+
 /// The SQL of the pack key of `table`'s row, a document's for a table a lane bakes: its place (the 동 it was born
 /// under, then its id) and the column the lane suffixes its keys with (the unit price lane's building id). A table no
 /// lane bakes documents of is the numbers of the `places` index, each its own key. The table's row key must be exactly
@@ -237,11 +254,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             .with_context(|| format!("cannot write {summary_path}"))
     };
     let Some((before, before_code, _)) = version_at(&history, baseline)? else {
+        let (verdict, explained) = without_baseline(&history);
         write(&json!({
             "schema_version": SUMMARY_SCHEMA_VERSION, "job_name": JOB_NAME, "contract": table,
-            "verdict": "comparison_gone", "input": input,
+            "verdict": verdict, "explained_by": explained, "input": input,
         }))?;
-        println!("{JOB_NAME} comparison_gone: {table} main no longer holds snapshot {baseline}");
+        println!("{JOB_NAME} {verdict}: {table} main no longer holds snapshot {baseline}");
         return Ok(());
     };
     let (after, after_code, after_rows) = version_at(&history, current)?
@@ -442,6 +460,23 @@ mod tests {
             "a snapshot main no longer holds"
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_rebuild_of_the_table_explains_a_reflected_snapshot_main_does_not_hold() {
+        let built = |first: &[(&str, &str)]| {
+            [
+                snapshot(3, &[(VERSION_SEQ_PROPERTY, "1")]),
+                snapshot(2, first),
+            ]
+        };
+        let (verdict, explained) = without_baseline(&built(&[(REBUILD_MARK, "place-in-key")]));
+        assert_eq!(verdict, "explained_full");
+        assert!(explained["code_version"].contains("place-in-key"));
+        // Expired, or of another catalog: nothing says what changed.
+        for lost in [&built(&[("operation", "append")])[..], &[]] {
+            assert_eq!(without_baseline(lost).0, "comparison_gone");
+        }
     }
 
     #[test]
