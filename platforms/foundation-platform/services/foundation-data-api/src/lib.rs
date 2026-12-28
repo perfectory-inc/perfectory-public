@@ -326,7 +326,6 @@ pub struct AppState {
     parcel_status: Arc<str>,
     places: Arc<PlaceCopy>,
     regions: Arc<RegionCopy>,
-    document_base: Arc<str>,
     documents: building_sites::Documents,
     queryables: Arc<[u8]>,
     /// The words said for the regions in that index.
@@ -413,7 +412,6 @@ impl AppState {
             parcel_status: contract.parcels.status.into(),
             places: Arc::new(contract.places),
             regions: Arc::new(contract.regions),
-            document_base: format!("{public_url}{}", gateway.request_path.prefix).into(),
             documents,
             queryables: queryables::document()?,
             synonyms,

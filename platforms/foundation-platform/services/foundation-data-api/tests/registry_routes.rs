@@ -147,7 +147,7 @@ async fn get(
 }
 
 #[tokio::test]
-async fn a_place_answers_with_its_code_history_and_its_document() -> Outcome {
+async fn a_place_answers_with_its_code_and_its_history() -> Outcome {
     let (app, _dir) = service()?;
     let (status, _, place) = get(&app, "/v1/places/p2").await?;
     assert_eq!(status, StatusCode::OK);
@@ -159,10 +159,6 @@ async fn a_place_answers_with_its_code_history_and_its_document() -> Outcome {
         .filter_map(|version| version["code"].as_str())
         .collect();
     assert_eq!(codes, ["9999910101100090000", "9999910101100020000"]);
-    assert!(place["document"]
-        .as_str()
-        .ok_or("no document")?
-        .ends_with("/9999910101100020000"));
     assert_eq!(
         (&place["lat"], &place["lon"]),
         (&serde_json::json!(36.1235), &serde_json::json!(127.1235))
@@ -172,7 +168,6 @@ async fn a_place_answers_with_its_code_history_and_its_document() -> Outcome {
     let (status, _, redirected) = get(&app, "/v1/places/p3").await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(redirected["redirect_to"], "p1");
-    assert!(redirected["document"].is_null());
     assert!(redirected["lat"].is_null());
     assert_eq!(get(&app, "/v1/places/none").await?.0, StatusCode::NOT_FOUND);
     Ok(())
