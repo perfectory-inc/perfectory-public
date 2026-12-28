@@ -1288,8 +1288,6 @@
         "command": "run-gold-versions",
         "size": "xlarge",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "A run built all the nation's parcels for 5 hours and changed none (2026-12-16): a commit of no row had moved an input it reads whole, which moves no pin any more. It waits for the national run, which builds its new shape (a parcel's own deals alone; a changed deal builds the parcels of its group of lots, not its 시군구) once over all the nation; the commit after that run unpauses it.",
         "state": "table",
         "secrets": [],
         "environment": {
@@ -1899,8 +1897,6 @@
         "command": "run-by-pnu-bake",
         "size": "large",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "The 실거래 Gold is in its shadow on the Lakekeeper catalog (one 시도, then the nation; coordinator 2026-12-10): the packs stay the host's last bake until that verdict, and the takeover is the attended full bake that unpauses this lane (its served state names the Basin table's snapshot, which the new table does not hold, so an unattended run would stop at no_comparison_snapshot).",
         "secrets": [],
         "environment": {
           "LANE": "parcel-real-transaction"
@@ -1916,8 +1912,6 @@
         "command": "run-by-pnu-bake",
         "size": "large",
         "handover": "none",
-        "paused": true,
-        "paused_reason": "The new table's first build is from empty on the Lakekeeper catalog: the packs stay the host's last bake until that build is compared with the Basin table (T17, one 시도); the PR that records the verdict unpauses this lane, whose first run is a takeover (the served Gold names the old table), so it bakes every pack once.",
         "secrets": [],
         "environment": {
           "LANE": "parcel-factories"
@@ -3737,6 +3731,7 @@
         "gold_place_id_versions_build": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-28: one run that takes back the places a release of a later edition left on numbers of the served one, within 28 minutes: it computes every place again and appends about sixteen thousand rows" },
         "gold_administrative_boundary_versions_build": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-23: listed for one run, started only on the coordinator's word: the chain that brings road addresses and former names back to the search (thread 3), at most 0.15 USD for its five runs together: the served boundaries (10,134 rows) and the first fill of their current table" },
         "gold_industrial_complex_boundary_versions_build": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-23: listed for one run, started only on the coordinator's word: the chain that brings road addresses and former names back to the search (thread 3), at most 0.15 USD for its five runs together: the served complex boundaries (1,343 rows) and the first fill of their current table" },
+        "gold_parcel_real_transaction_versions_build": { "scope": "partition", "max_cost_usd": 0.8, "approved": "coordinator 2026-12-26 and 12-27: 세종, then 인천, each built to the end and its counts read before the other 시도 are approved; at most 0.80 USD a run, and none before the owner approved the national run (thread 4)" },
         "gold_parcel_factories_versions_build": { "scope": "partition", "max_cost_usd": 0.06, "approved": "coordinator 2026-12-28: the registered factories built whole once under their place key, every 시도 in one run of at most 0.06 USD, which the tables read from them wait for (thread 3)" },
         "gold_parcel_building_permits_versions_build": { "scope": "partition", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-28: 세종, then 인천, built to the end under the place key and their documents held to those read today, once the national run's loads made the current tables they read and before its documents are approved (coordinator 2026-12-29); at most 0.10 USD in all, and a table with one difference nobody can explain stops (thread 3)" },
         "gold_parcel_demolitions_versions_build": { "scope": "partition", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-28: 세종, then 인천, built to the end under the place key and their documents held to those read today, once the national run's loads made the current tables they read and before its documents are approved (coordinator 2026-12-29); at most 0.10 USD in all, and a table with one difference nobody can explain stops (thread 3)" },
