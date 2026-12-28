@@ -31,7 +31,7 @@ import {
   onbidSales,
   type Sale,
 } from "@/features/parcel/sales";
-import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
+import { useAddresses } from "@/lib/api/use-addresses";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import type { OfParcel } from "@/lib/parcels/place";
@@ -56,7 +56,9 @@ function Court({ id, place }: OfParcel) {
     const wait = waitOn(read, place === undefined);
     return <WaitingPanel title={t("way.court")} way={way} read={wait} />;
   }
-  return <CourtSheet sale={sale} pnu={pnu} receivedOn={read.data?.receivedOn} />;
+  return (
+    <CourtSheet sale={sale} pnu={place?.current_code ?? pnu} receivedOn={read.data?.receivedOn} />
+  );
 }
 
 type SheetProps<Of extends Sale> = {
@@ -81,7 +83,9 @@ function Onbid({ id, place }: OfParcel) {
     const wait = waitOn(read, place === undefined);
     return <WaitingPanel title={t("way.onbid")} way={way} read={wait} />;
   }
-  return <OnbidSheet sale={sale} pnu={pnu} receivedOn={read.data?.receivedOn} />;
+  return (
+    <OnbidSheet sale={sale} pnu={place?.current_code ?? pnu} receivedOn={read.data?.receivedOn} />
+  );
 }
 
 function OnbidSheet({ sale, ...rest }: SheetProps<OnbidSale>) {
@@ -105,8 +109,7 @@ function Sheet({
   readonly details: SaleDetails;
 }) {
   const t = useTranslations("find.sale");
-  const mountain = useTranslations("panels.parcel.summary")("mountain");
-  const dong = useQuery(parcelQuery(pnu)).data?.legal_dong?.name;
+  const [address] = useAddresses([pnu]);
   const waits = useWaitWords();
   const received = useReceivedWords();
   const { way } = sale;
@@ -139,7 +142,7 @@ function Sheet({
         <Stack gap="16">
           <Stack gap="4">
             <Text typography="body-small" color="secondary">
-              {details.address ?? parcelAddress(pnu, dong, mountain)}
+              {details.address ?? address}
             </Text>
             <Text as="h2" typography="title">
               {sale.minimum === null

@@ -22,8 +22,8 @@ import { NO_BUILDING, unitPricesQuery } from "@/features/parcel/facts/buildings/
 import { dayLabel } from "@/features/parcel/provider-values";
 import type { BuildingUnit } from "@/lib/api/building-units";
 import type { Building } from "@/lib/api/buildings";
-import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
+import { useAddresses } from "@/lib/api/use-addresses";
 import { useUnitWords } from "@/lib/listings/units";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import type { OfParcel } from "@/lib/parcels/place";
@@ -36,18 +36,16 @@ const UNITS = 20;
 /** 필지의 건물 하나와 그 호실. `…-loose` 는 어느 동인지 모르는 호실들이에요. */
 export default function BuildingPanel({ id, place }: OfParcel): React.ReactElement {
   const t = useTranslations("find.building");
-  const mountain = useTranslations("panels.parcel.summary")("mountain");
   const pnu = id.slice(0, PNU_LENGTH);
   const key = id.slice(PNU_LENGTH + 1);
   const way = usePanelWay();
   const read = useQuery(parcelBuildingsQuery(pnu));
-  const dong = useQuery(parcelQuery(pnu)).data?.legal_dong?.name;
+  const [address = ""] = useAddresses([place?.current_code ?? pnu]);
   const loose = key === "loose";
   const building = read.data?.buildings.find((one) => one.id === key);
   const title = t(loose ? "looseTitle" : "title");
   if (!read.data || (!building && !loose))
     return <WaitingPanel title={title} way={way} read={waitOn(read, place === undefined)} />;
-  const address = parcelAddress(pnu, dong, mountain);
   return (
     <Panel title={title} {...way}>
       {building ? <About of={building} address={address} /> : <Loose address={address} />}
