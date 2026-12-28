@@ -348,6 +348,28 @@ fn a_building_says_its_approval_day_only_when_the_register_wrote_one() -> anyhow
     Ok(())
 }
 
+/// A floor area is over 100,000 m² a floor only on a footprint a tenth of it: else its decimal point was lost.
+#[test]
+fn a_building_says_a_floor_area_its_floors_and_footprint_hold() -> anyhow::Result<()> {
+    for (written, area) in [
+        ("200000, NULL, 1, 1", json!(200_000.0)),
+        ("200000.5, NULL, 1, 1", Value::Null),
+        ("200000.5, 10000.1, 1, 1", json!(200_000.5)),
+        ("200000.5, 9999.9, 1, 1", Value::Null),
+        ("100000.5, 0, 0, NULL", Value::Null),
+        ("0, 100, 1, 1", Value::Null),
+    ] {
+        let change = format!(
+            "{SPELLED} UPDATE silver_building_register_title \
+             SET (floor_area_m2, building_area_m2, ground_floor_count, basement_floor_count) = ({written});"
+        );
+        let built = documents(folder()?, &[], &change)?;
+        let building: Value = serde_json::from_str::<Value>(&built[&place(1)].0)?[0].take();
+        assert_eq!(building["floor_area_m2"], area, "{written}");
+    }
+    Ok(())
+}
+
 /// The register writes 0 where it states nothing, so a 0 is no number of elevators; nor is what the building's two floors
 /// have no room for its height or its elevators.
 #[test]
@@ -382,8 +404,8 @@ fn a_building_says_a_height_and_elevators_its_floors_have_room_for() -> anyhow::
 /// A building's kind, then the floor area, spaces, coverage and ratio its card says.
 type Card<'a> = (&'a str, &'a str);
 
-/// What the first parcel's document says of its site; of each 총괄표제부 the same numbers in text.
-fn site(buildings: &[Card<'_>], cards: &[&str]) -> anyhow::Result<Value> {
+/// What the first parcel's document says of its site after `change`; of each 총괄표제부 the same numbers in text.
+fn site(buildings: &[Card<'_>], cards: &[&str], change: &str) -> anyhow::Result<Value> {
     let buildings = buildings.iter().enumerate().map(|(at, (kind, said))| {
         format!(
             "INSERT INTO silver_building_register_title (mgm_bldrgst_pk, pnu, main_or_annex_kind, floor_area_m2, \
@@ -399,7 +421,7 @@ fn site(buildings: &[Card<'_>], cards: &[&str]) -> anyhow::Result<Value> {
     });
     let rows = buildings.chain(cards).collect::<Vec<_>>().concat();
     let connection = open_engine(None, None)?;
-    let change = format!("{SPELLED} DELETE FROM silver_building_register_title; {rows}");
+    let change = format!("{SPELLED} DELETE FROM silver_building_register_title; {rows} {change}");
     setup(&connection, &[], &change)?;
     read_for_test(folder()?, &connection, EDITION, "")?;
     build(folder()?, &connection, true)?;
@@ -424,7 +446,7 @@ fn site(buildings: &[Card<'_>], cards: &[&str]) -> anyhow::Result<Value> {
 /// ratios are one card's word or nobody's.
 #[test]
 fn a_site_with_no_card_is_said_by_its_main_buildings() -> anyhow::Result<()> {
-    let cases: [(&str, &[Card<'_>], Value); 7] = [
+    let cases: [(&str, &[Card<'_>], Value); 8] = [
         (
             "one main building, whose card is the whole site's",
             &[("main", "120.5, 7, 55.5, 80")],
@@ -456,6 +478,14 @@ fn a_site_with_no_card_is_said_by_its_main_buildings() -> anyhow::Result<()> {
             json!([null, null, null, null]),
         ),
         (
+            "one of them states an area it cannot have",
+            &[
+                ("main", "100, 7, 55.5, 80"),
+                ("main", "100000.5, 7, 55.5, 80"),
+            ],
+            json!([null, null, null, null]),
+        ),
+        (
             "ratios no site has",
             &[("main", "100, 0, 100.5, 1500.5")],
             json!([100.0, null, null, null]),
@@ -472,7 +502,7 @@ fn a_site_with_no_card_is_said_by_its_main_buildings() -> anyhow::Result<()> {
         ),
     ];
     for (case, buildings, expected) in cases {
-        assert_eq!(site(buildings, &[])?, expected, "{case}");
+        assert_eq!(site(buildings, &[], "")?, expected, "{case}");
     }
     Ok(())
 }
@@ -481,12 +511,24 @@ fn a_site_with_no_card_is_said_by_its_main_buildings() -> anyhow::Result<()> {
 fn a_site_is_said_by_its_own_card_first() -> anyhow::Result<()> {
     let one: &[Card<'_>] = &[("main", "100, 7, 55.5, 80")];
     let card = "'170.5', '12', '40.2', '90.1'";
-    let cases: [(&str, &[Card<'_>], &[&str], Value); 5] = [
+    let cases: [(&str, &[Card<'_>], &[&str], Value); 7] = [
         (
             "the site's card says it for all of them",
             &[("main", "100, 7, 55.5, 80"), ("main", "50, 7, 55.5, 80")],
             &[card],
             json!([170.5, 12, 40.2, 90.1]),
+        ),
+        (
+            "even one whose own card states an area it cannot have",
+            &[("main", "100000.5, 7, 55.5, 80")],
+            &[card],
+            json!([170.5, 12, 40.2, 90.1]),
+        ),
+        (
+            "a card that states such an area: what the buildings add up to is no site's",
+            one,
+            &["'100000.5', '12', '40.2', '90.1'"],
+            json!([null, 12, 40.2, 90.1]),
         ),
         (
             "a card that wrote 0: the area is still the buildings', the rest is the site's to say",
@@ -510,7 +552,27 @@ fn a_site_is_said_by_its_own_card_first() -> anyhow::Result<()> {
         ("no building", &[], &[card], Value::Null),
     ];
     for (case, buildings, cards, expected) in cases {
-        assert_eq!(site(buildings, cards)?, expected, "{case}");
+        assert_eq!(site(buildings, cards, "")?, expected, "{case}");
+    }
+    Ok(())
+}
+
+/// A site's floor area is held to the footprint its card states, or to its main buildings' together when it states none.
+#[test]
+fn a_site_says_a_floor_area_its_footprint_holds() -> anyhow::Result<()> {
+    let buildings: &[Card<'_>] = &[("main", "100, 7, 55.5, 80"), ("main", "50, 7, 55.5, 80")];
+    for (stated, theirs, area) in [
+        ("'50000.1'", "NULL", json!(1_000_001.0)),
+        ("'49999.9'", "90000", Value::Null),
+        ("'0'", "25000.1", json!(1_000_001.0)),
+        ("NULL", "24999.9", Value::Null),
+    ] {
+        let footprints = format!(
+            "UPDATE silver_building_register_master SET building_area_m2 = {stated}; \
+             UPDATE silver_building_register_title SET building_area_m2 = {theirs}, ground_floor_count = 2;"
+        );
+        let said = site(buildings, &["'1000001', '12', '40.2', '90.1'"], &footprints)?;
+        assert_eq!(said[0], area, "{stated} {theirs}");
     }
     Ok(())
 }
