@@ -37,6 +37,7 @@ const message = (number: number, text: string, mine = false): ConversationMessag
   text,
   mine,
   by_me: mine,
+  idempotency_key: null,
   author: null,
   photos: [],
   unsent: false,

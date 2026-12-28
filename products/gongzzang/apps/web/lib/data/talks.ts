@@ -7,6 +7,7 @@ import {
   type ConversationListing,
   type ConversationMessage,
   type ConversationMessages,
+  type ConversationNow,
   closeConversation,
   myConversation,
   myConversationMessages,
@@ -25,6 +26,7 @@ import { unreadNotificationsQueryKey } from "@perfectory/platform/member/query";
 import { useConversationNews } from "@perfectory/ui/news";
 import type { ReadyPhoto } from "@perfectory/ui/photo";
 import {
+  type InfiniteData,
   keepPreviousData,
   type QueryClient,
   queryOptions,
@@ -52,10 +54,61 @@ export const saidKey = (id: string) => ["talk", id, "said"] as const;
 const sayKey = (id: string) => ["talk", id, "say"] as const;
 const at = (conversation_id: string) => ({ path: { conversation_id } });
 
-/** 대화가 바뀌었다는 신호를 듣고 바로 다시 읽어요. 듣고 있는지를 답해요. */
+type Talks = InfiniteData<{
+  readonly items: Conversation[];
+  readonly next_page_token: string | null;
+}>;
+const wroteAt = (talk: Conversation | undefined) =>
+  Date.parse(talk?.last_message?.sent_at ?? "") || 0;
+
+/** 목록의 그 줄을 `talk` 로 고쳐요. 가장 새 글이면 맨 위로 올려요. 찾은 목록에는 새 줄을 끼우지 않아요. */
+function inTalks(had: Talks, talk: Conversation, found: boolean): Talks {
+  const id = talk.conversation_id;
+  const rises = !found && wroteAt(talk) > wroteAt(had.pages[0]?.items[0]);
+  return {
+    ...had,
+    pages: had.pages.map((page, nth) => {
+      const items = rises
+        ? page.items.filter((each) => each.conversation_id !== id)
+        : page.items.map((each) => (each.conversation_id === id ? talk : each));
+      return { ...page, items: rises && nth === 0 ? [talk, ...items] : items };
+    }),
+  };
+}
+
+/** 실려 온 새 글을 가진 글에 이어요. 그 사이의 순번이 비면 잇지 않아요. */
+function withNew(had: ConversationMessages, news: ConversationMessages) {
+  const last = had.messages.at(-1)?.number ?? 0;
+  const first = news.messages[0]?.number ?? 0;
+  if (news.more && first > last + 1) return;
+  return withoutUnsent({ ...news, more: had.more, messages: joined(had.messages, news.messages) });
+}
+
+/** 신호에 실려 온 지금의 대화로 가진 값을 고쳐요. 아직 읽지 않았거나, 읽는 중이거나, 이을 수 없는 것만 다시 읽어요. */
+function take(
+  client: QueryClient,
+  id: string,
+  { conversation, messages, unread }: ConversationNow,
+) {
+  function change<Had>(queryKey: readonly unknown[], to: (had: Had) => Had | undefined) {
+    const had = client.getQueryData<Had>(queryKey);
+    const now = had && !client.isFetching({ queryKey, exact: true }) ? to(had) : undefined;
+    if (now) client.setQueryData(queryKey, now);
+    else void client.invalidateQueries({ queryKey, exact: true });
+  }
+  for (const { queryKey } of client.getQueryCache().findAll({ queryKey: TALKS_KEY })) {
+    change<Talks>(queryKey, (had) => inTalks(had, conversation, Boolean(queryKey[1])));
+  }
+  change(talkKey(id), () => conversation);
+  change<ConversationMessages>(saidKey(id), (had) => withNew(had, messages));
+  if (unread) change(unreadNotificationsQueryKey(), () => unread);
+}
+
+/** 대화가 바뀌었다는 신호를 듣고 바로 고쳐요. 듣고 있는지를 답해요. */
 export function useTalkNews(): boolean {
   const client = useQueryClient();
-  return useConversationNews(`${RELAY_BASE}/v1/me/stream`, (id) => {
+  return useConversationNews<ConversationNow>(`${RELAY_BASE}/v1/me/stream`, (id, now) => {
+    if (id && now) return take(client, id, now);
     for (const queryKey of [TALKS_KEY, id ? saidKey(id) : ["talk"], unreadNotificationsQueryKey()])
       void client.invalidateQueries({ queryKey });
   });
@@ -214,7 +267,8 @@ const withoutUnsent = (page: ConversationMessages): ConversationMessages => {
 /** 대화의 글을 읽고, 쓰고, 읽은 것을 알려요. 못 보낸 글은 다른 화면에 다녀와도 남아 있어요. */
 export function useSaid(id: string) {
   const client = useQueryClient();
-  const refetchInterval = useContext(TalksHeard) ? HEARD_MS : TALK_MS;
+  const heard = useContext(TalksHeard);
+  const refetchInterval = heard ? HEARD_MS : TALK_MS;
   const read = useQuery({ ...saidQuery(id), refetchInterval });
   const earlier = useMutation({ mutationFn: () => readEarlier(client, id) });
   const reach = useMutation({ mutationFn: (number: number) => readBackTo(client, id, number) });
@@ -235,7 +289,9 @@ export function useSaid(id: string) {
       return (await sendMessage({ ...at(id), body, headers })).data;
     },
     onError: (error, { photos }) => forgetStale(error, photos),
-    onSettled: () => {
+    onSettled: (sent) => {
+      // 듣는 동안에는 이 글도 신호에 실려 와요.
+      if (heard && sent) return;
       void client.invalidateQueries({ queryKey: TALKS_KEY });
       void client.invalidateQueries({ queryKey: saidKey(id) });
     },
@@ -250,21 +306,25 @@ export function useSaid(id: string) {
   });
   // 같은 글을 다시 보냈으면 마지막 것만.
   const mine = [...new Map(tries.map((each) => [each.key, each])).values()];
-  const mineOf = new Map(mine.map((each) => [each.data?.number, each]));
+  const mineOf = new Map<string | null, (typeof mine)[number]>(
+    mine.map((each) => [each.key, each]),
+  );
   const messages = joined(
     mine.flatMap(({ data }) => data ?? []),
     read.data?.messages ?? [],
   );
   const lines: Line[] = [
     ...messages.map((said) => {
-      const { key, photos } = mineOf.get(said.number) ?? {};
+      const { key, photos } = mineOf.get(said.idempotency_key) ?? {};
       return { id: key ?? String(said.number), said, photos };
     }),
+    // 신호가 답보다 먼저 오면 이미 위에 있어요.
     ...mine
-      .filter(({ data }) => !data)
+      .filter(({ data, key }) => !data && !messages.some((said) => said.idempotency_key === key))
       .map(({ key, data: _, ...saying }) => ({ id: key, ...saying })),
   ];
-  useRead(id, read.data?.messages.at(-1)?.number);
+  const held = read.data?.messages ?? [];
+  useRead(id, (held.findLast(({ mine }) => !mine) ?? held.at(-1))?.number, heard);
   return {
     read,
     lines,
@@ -284,15 +344,18 @@ export function useSaid(id: string) {
   };
 }
 
-/** 마지막 글까지 읽었다고 알려요. 목록과 메뉴의 숫자가 줄어요. */
-function useRead(id: string, last: number | undefined): void {
+/** 상대의 마지막 글까지 읽었다고 알려요. 목록과 메뉴의 숫자가 줄어요. */
+function useRead(id: string, last: number | undefined, heard: boolean): void {
   const client = useQueryClient();
   const told = useRef(0);
   useEffect(() => {
     if (last === undefined || last <= told.current) return;
     told.current = last;
+    // 안 읽은 글이 있던 대화는 읽으면 바뀌고, 듣는 동안에는 그 신호가 와요.
+    const comes = heard && Boolean(client.getQueryData<Conversation>(talkKey(id))?.unread);
     readConversation({ ...at(id), body: { number: last } })
       .then(() => {
+        if (comes) return;
         void client.invalidateQueries({ queryKey: TALKS_KEY });
         void client.invalidateQueries({ queryKey: unreadNotificationsQueryKey() });
       })
@@ -300,7 +363,7 @@ function useRead(id: string, last: number | undefined): void {
       .catch(() => {
         told.current = 0;
       });
-  }, [client, id, last]);
+  }, [client, heard, id, last]);
 }
 
 const TURNS = {

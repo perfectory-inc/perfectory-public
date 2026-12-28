@@ -30,7 +30,7 @@ export function show(ui: React.ReactNode, { inquiry }: { inquiry?: string } = {}
 
 /** 회원 서비스를 대신해 답해요: `"POST /me/claims"` 처럼 부른 것과 보낸 것을 받아요. 답이 없으면 204. */
 export function answerPlatform(
-  answer: (call: string, body: unknown) => Response | undefined,
+  answer: (call: string, body: unknown) => Response | Promise<Response> | undefined,
 ): (call: string) => unknown[] {
   const sent: [string, unknown][] = [];
   vi.stubGlobal("fetch", async (address: string, { method = "GET", body }: RequestInit = {}) => {

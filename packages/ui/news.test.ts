@@ -34,16 +34,16 @@ afterEach(() => {
 const newest = () => Source.all.at(-1) as Source;
 const passes = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 
-it("is heard from its first word, and says which conversation changed", () => {
+it("is heard from its first word, and says which conversation changed and what it is now", () => {
   const onNews = vi.fn();
   const { result, unmount } = renderHook(() => useConversationNews("/news", onNews));
   expect([newest().address, result.current]).toEqual(["/news", false]);
 
   newest().says("again");
   expect(result.current).toBe(true);
-  newest().says("conversation", '{"conversation_id":"one"}');
+  newest().says("conversation", '{"conversation_id":"one","now":{"unread":1}}');
   newest().says("still");
-  expect(onNews.mock.calls).toEqual([[], ["one"]]);
+  expect(onNews.mock.calls).toEqual([[], ["one", { unread: 1 }]]);
 
   unmount();
   expect(newest().closed).toBe(true);

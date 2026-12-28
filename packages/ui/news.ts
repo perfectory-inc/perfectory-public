@@ -11,12 +11,13 @@ const NEXT_AFTER_MS = 1_000;
 const SILENT_MS = 40_000;
 
 /**
- * Hears, while the tab is seen, that conversations change: `onNews` is given which one, or nothing when any may have.
- * Whether it is heard is the answer; while it is not, the caller asks by itself.
+ * Hears, while the tab is seen, that conversations change: `onNews` is given which one and, when the service sent it along,
+ * what it is now, or nothing when any may have. Whether it is heard is the answer; while it is not, the caller asks by
+ * itself.
  */
-export function useConversationNews(
+export function useConversationNews<Now>(
   address: string,
-  onNews: (conversation?: string) => void,
+  onNews: (conversation?: string, now?: Now) => void,
 ): boolean {
   const [heard, setHeard] = useState(false);
   const tell = useEffectEvent(onNews);
@@ -52,7 +53,10 @@ export function useConversationNews(
         });
       on("again", () => tell());
       on("still");
-      on("conversation", (data) => tell(JSON.parse(data).conversation_id));
+      on("conversation", (data) => {
+        const { conversation_id, now } = JSON.parse(data);
+        tell(conversation_id, now);
+      });
       const comesBackAfter = (wait: number) => {
         stop();
         later = setTimeout(listen, wait);

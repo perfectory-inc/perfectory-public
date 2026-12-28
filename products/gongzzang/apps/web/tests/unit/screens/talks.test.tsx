@@ -74,6 +74,7 @@ const said = (number: number, text: string, mine = false, author: object | null 
     text,
     mine,
     by_me: mine,
+    idempotency_key: null,
     author,
     photos: [],
     unsent: false,
@@ -87,7 +88,7 @@ let talk: Conversation;
 let page: ConversationMessages;
 let talks: Conversation[];
 let memberships: unknown[];
-let write: (text: string) => Response;
+let write: (text: string) => Response | Promise<Response>;
 let visit: () => Response;
 let visibility: string;
 let replies: string[];
@@ -142,7 +143,7 @@ beforeEach(() => {
   own = [];
   older = [];
   // 앞에서부터 처음 맞는 것이 답해요.
-  const answers: [RegExp, (body: never, call: string) => Response][] = [
+  const answers: [RegExp, (body: never, call: string) => Response | Promise<Response>][] = [
     [/^GET \/me$/, () => Response.json({ contact: { phone } })],
     [/^GET \/me\/memberships$/, () => Response.json(memberships)],
     [/^GET \/listings\?/, () => Response.json({ items: own, next_page_token: null })],
@@ -351,6 +352,66 @@ describe("신호", () => {
     news.tell("conversation", { conversation_id: "c1" });
     expect(await screen.findByText("합성: 방금 온 글")).toBeTruthy();
     expect(sent(SAID)).toHaveLength(1);
+  });
+
+  /** `c1` 이 이렇게 바뀌었다는 신호의 자료. */
+  const changed = (messages: object[], unread: number, changes: object = {}) => {
+    const { text, sent_at } = messages.at(-1) as { text: string; sent_at: string };
+    return {
+      conversation_id: "c1",
+      now: {
+        conversation: talkOf({
+          unread,
+          last_message: { ...(talkOf().last_message as object), text, sent_at } as never,
+        }),
+        messages: { ...page, more: true, messages, ...changes },
+        unread: { count: unread, contacts: unread, deal_leads: 0 },
+      },
+    };
+  };
+  const READ = "POST /me/conversations/c1/read";
+
+  it("신호에 실려 온 글은 다시 읽지 않고 바로 보이고, 읽었다고만 알려요", async () => {
+    const news = await hear();
+    news.tell("still");
+    news.tell(
+      "conversation",
+      changed([said(2, "합성: 아직 있어요"), said(3, "합성: 방금 온 글")], 1),
+    );
+    expect((await screen.findAllByText("합성: 방금 온 글")).length).toBe(2);
+    await waitFor(() => expect(sent(READ).at(-1)).toEqual({ number: 3 }));
+    news.tell("conversation", changed([said(3, "", false)], 0, { unsent: [3] }));
+    await waitFor(() => expect(screen.queryByText("합성: 방금 온 글")).toBeNull());
+    expect([sent(LIST).length, sent(SAID).length, sent(READ).length]).toEqual([2, 0, 2]);
+  });
+
+  it("실려 온 글과 가진 글 사이가 비면 그 사이를 읽어요", async () => {
+    const news = await hear();
+    page = { ...page, messages: [said(3, "합성: 빠진 글"), said(4, "합성: 새 글")] };
+    news.tell("conversation", changed([said(4, "합성: 새 글")], 2));
+    expect(await screen.findByText("합성: 빠진 글")).toBeTruthy();
+    expect([sent(LIST).length, sent(SAID).length]).toEqual([2, 1]);
+  });
+
+  it("내 글의 신호가 답보다 먼저 와도 글은 하나예요", async () => {
+    let answer = (_: Response) => {};
+    write = () =>
+      new Promise<Response>((done) => {
+        answer = done;
+      });
+    const news = await hear();
+    news.tell("still");
+    const key = "00000000-0000-4000-8000-000000000001";
+    vi.spyOn(crypto, "randomUUID").mockReturnValue(key);
+    await writes("합성: 내가 쓴 글");
+    const mine = { ...(said(3, "합성: 내가 쓴 글", true) as object), idempotency_key: key };
+    await waitFor(() => expect(sent("POST /me/conversations/c1/messages")).toHaveLength(1));
+    news.tell("conversation", changed([mine], 0));
+    // 목록과 대화에 하나씩이에요.
+    expect(screen.getAllByText(/내가 쓴 글/)).toHaveLength(2);
+    await act(async () => answer(Response.json(mine)));
+    expect(screen.getAllByText(/내가 쓴 글/)).toHaveLength(2);
+    expect([sent(LIST).length, sent(SAID).length, sent(READ).length]).toEqual([2, 0, 1]);
   });
 
   it("듣는 동안에는 몇 초마다 묻지 않고, 못 듣게 되면 다시 그렇게 물어요", async () => {
