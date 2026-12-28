@@ -124,7 +124,7 @@ export interface paths {
         };
         /** 매물 하나. 부른 사람이 볼 수 있는 것만 답하고, 나머지는 없는 것과 같다. */
         get: operations["listing"];
-        /** 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다. */
+        /** 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다. 공개된 중개 매물에서 꼭 적어야 하는 것을 지울 수는 없다(`missing`). */
         put: operations["editListing"];
         post?: never;
         delete?: never;
@@ -210,7 +210,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 사무소 매물의 고친 것을 바로 공개한다. */
+        /** 사무소 매물의 고친 것을 바로 공개한다. 중개 매물에 꼭 적어야 하는 것이 빠졌으면 공개하지 않고 무엇이 빠졌는지 돌려준다(`missing`). */
         post: operations["publishListing"];
         delete?: never;
         options?: never;
@@ -244,7 +244,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 공개된 매물을 아직 내놓고 있다고 답한다. 답이 없어 안 보이던 매물은 바로 다시 보인다. 묻기 전에 답해도 된다. */
+        /** 공개된 매물을 아직 내놓고 있다고 답한다. 답이 없어 안 보이던 매물은 바로 다시 보인다. 묻기 전에 답해도 된다. 중개 매물에 꼭 적어야 하는 것이 빠졌으면 답을 받지 않고 무엇이 빠졌는지 돌려준다(`missing`). 그것을 채워 고치면 그 고침이 답이 된다. */
         post: operations["listingStillOffered"];
         delete?: never;
         options?: never;
@@ -398,7 +398,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 매물을 의뢰를 받는 중개법인으로 옮기고 중개 계약의 기간을 적는다. 이미 옮긴 매물이면 새 기간이 앞의 것을 대신하고, 중개법인이 처음부터 올린 매물이면 기간만 적는다. 매물의 내용, 사진, 공개 범위는 그대로다. */
+        /** 매물을 의뢰를 받는 중개법인으로 옮기고 중개 계약의 기간을 적는다. 이미 옮긴 매물이면 새 기간이 앞의 것을 대신하고, 중개법인이 처음부터 올린 매물이면 기간만 적는다. 매물의 내용, 사진, 공개 범위는 그대로다. 중개 매물에 꼭 적어야 하는 것이 빠졌으면 옮기지 않고 무엇이 빠졌는지 돌려준다(`missing`). */
         post: operations["entrustListing"];
         delete?: never;
         options?: never;
@@ -667,7 +667,7 @@ export interface components {
             /** @description 계약 전력 (kW). */
             contract_power_kw?: number;
             daily_power_usage_kwh?: number;
-            /** @description 향. */
+            /** @description 방향, 주된 출입구를 기준으로. */
             directions?: components["schemas"]["Direction"][];
             dock_count?: number;
             dock_height_m?: number;
@@ -716,6 +716,8 @@ export interface components {
             power_rate_type?: "industrial" | "general";
             sewage_treatment_capacity_ton?: number;
             sewage_treatment_methods?: ("sewage_treatment_plant" | "septic_tank" | "public_sewer" | "self_treatment")[];
+            /** @description 화장실 수. 없으면 0. */
+            toilet_count?: number;
             /** @description 진입 가능한 차량. */
             vehicle_access_types?: ("one_ton_or_less" | "five_ton" | "eleven_ton" | "twenty_five_ton")[];
             /** @description 창고 용도. */
@@ -1007,6 +1009,8 @@ export interface components {
             co_brokerage: boolean;
             contract: null | components["schemas"]["ContractTerm"];
             hidden: null | components["schemas"]["Hidden"];
+            /** @description 중개 매물에 꼭 적어야 하는데 이 판에 빠진 것. 남아 있으면 사무소의 매물은 공개할 수 없고, 이미 공개된 매물이면 아직 내놓고 있다는 답을 받지 않는다. 직거래 매물은 중개법인에 맡기려 할 때만 채운다. */
+            missing: components["schemas"]["Violation"][];
             /** @description 물은 지 15일이 지나도록 답이 없다. 45일이 지나면 안 보일 수 있다. */
             needs_answer: boolean;
             /**
@@ -1496,6 +1500,8 @@ export interface components {
              * @description 호실의 id: 필지의 공개 건물 문서(GET /v1/buildings/by-pnu/{pnu})가 그 호에 단 id. 호 이름·층·전용면적은 거기서 읽는다.
              */
             unit_id?: string;
+            /** @description 건축물대장에 위반건축물로 적혀 있다. 중개 매물이면 그렇다고 보여야 한다. 적지 않은 것은 아니라는 뜻이 아니다. */
+            violation_on_register?: boolean;
         };
         /** @description 네, 아직 내놓고 있어요. */
         StillOffered: {

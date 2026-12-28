@@ -33,6 +33,8 @@ pub enum Reason {
     BadAskDay(i32),
     /// The fields are not a listing's, and where.
     BadFields(Vec<Violation>),
+    /// What an office must advertise ([`crate::fields::Contract::missing`]) is not said, and where.
+    Missing(Vec<Violation>),
     /// A maker's name for a new listing that is empty or too long.
     BadIdempotencyKey,
     /// A write that names no version.
@@ -118,6 +120,18 @@ impl From<rules::Refusal> for service_shell::Problem {
 }
 
 impl Reason {
+    /// Refuses when something is `missing` of what an office must advertise.
+    ///
+    /// # Errors
+    /// Something is.
+    pub fn unless_said(missing: Vec<Violation>) -> Result<(), Self> {
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(Self::Missing(missing))
+        }
+    }
+
     #[allow(clippy::too_many_lines)] // One table of codes and words.
     fn told(&self) -> (StatusCode, &'static str, Cow<'static, str>) {
         use StatusCode as S;
@@ -171,6 +185,11 @@ impl Reason {
                 S::UNPROCESSABLE_ENTITY,
                 "bad_fields",
                 "매물에 적은 값을 확인해 주세요.",
+            ),
+            Self::Missing(_) => (
+                S::UNPROCESSABLE_ENTITY,
+                "missing",
+                "중개 매물에 꼭 적어야 하는 것이 빠졌습니다. 매물에 적으면 할 수 있습니다.",
             ),
             Self::BadIdempotencyKey => (
                 S::BAD_REQUEST,
@@ -393,7 +412,7 @@ impl Refused for Reason {
 
     fn violations(&self) -> Vec<Violation> {
         match self {
-            Self::BadFields(violations) => violations.clone(),
+            Self::BadFields(violations) | Self::Missing(violations) => violations.clone(),
             _ => Vec::new(),
         }
     }

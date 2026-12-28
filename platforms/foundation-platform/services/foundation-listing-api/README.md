@@ -13,7 +13,7 @@ last_reviewed: 2026-12-28
 
 | 알고 싶은 것 | 정본 |
 |---|---|
-| 매물에 적는 칸, 필터, 한도, 사진 규칙, 신고의 까닭과 결정 | [`config/listing.contract.json`](../../config/listing.contract.json) |
+| 매물에 적는 칸, 중개 매물에 꼭 적을 것(`x-listing.advertised`), 필터, 한도, 사진 규칙, 신고의 까닭과 결정 | [`config/listing.contract.json`](../../config/listing.contract.json) |
 | 길과 답의 모양 | [`generated/openapi/listing.v1.json`](../../generated/openapi/listing.v1.json) |
 | 매물이 서 있는 자리와 한 걸음마다 갈 수 있는 곳 | `src/listing/state.rs` (순수 함수 하나) |
 | 누가 할 수 있나, 다시 심사가 필요한가 | `src/listing/rules.rs` |

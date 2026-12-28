@@ -9,6 +9,13 @@
     "review_again_on_reason": "What a reviewer checked when they let a direct listing out: where the property is and how much of it is offered, against the 등기부 they read for it. An edit of a published direct listing that changes any of these (a field, or these fields of each line of a list, a line compared whole and the lines in no order; a parcel by its place, so the same land under a new number is the same) waits for a review, the published version staying out, and loses real_ownership_verified; any other edit (price, description, photos) is out at once and keeps it. The first answer to `scope` on a listing that never said is no change of it, nor are the buildings it then names where it had left one unnamed; anything else changed with it is. An office's listing has no review: its edits are out at once.",
     "validity": { "first_ask_days": { "direct": 7, "brokerage": 30 }, "ask_again_days": 30, "ask_again_at_most_days": 90, "needs_answer_after_days": 15, "lapses_after_days": 45, "lapses_from": null },
     "validity_reason": "Whether a published listing is offered still (src/validity.rs). Its lister is asked first_ask_days after it goes out and ask_again_days after they said so or gave out a change, or on a day they choose within ask_again_at_most_days. A question unanswered for needs_answer_after_days says it needs an answer; for lapses_after_days, the listing is shown no more until they answer. Those days count from lapses_from at the earliest: null hides nothing, and a day set later hides none at once that waited before it.",
+    "advertised": [
+      { "field": "move_in_type", "ask": "입주할 수 있는 날을 적어 주세요." },
+      { "field": "spaces", "ask": "내놓은 건물을 골라 주세요." },
+      { "field": "spaces/*/facilities/directions", "ask": "주된 출입구의 방향을 골라 주세요." },
+      { "field": "spaces/*/facilities/toilet_count", "ask": "화장실 수를 적어 주세요. 없으면 0입니다." }
+    ],
+    "advertised_reason": "What only the lister can say of a building and an office's advertisement on the internet must say (공인중개사법 제18조의2 제2항, 국토교통부고시 중개대상물의 표시·광고 명시사항 세부기준 제6조). The rest it must say is a listing's anyway (the price, the deal, the kind) or read from the registers when it is shown (the location, the area, the floors, the day of its approval, the parking) and from the broker roster (the office); of a building that is no home the rooms and the management fee may stay unsaid, and of land nothing here is asked (제5조). Of a list, one line that says it is enough. An office's listing goes out, is taken over from its owner or is answered for as offered still only when none of these is missing, and one that is out does not lose one it had; one put out before this was asked stays out until then (src/fields.rs Contract::missing).",
     "computed": {
       "form": { "description": "형태: 건물을 통째로 내놓나(whole_building), 호실이나 건물 일부인가(unit_or_part). 내놓은 줄에서 셈한다. 건물을 적지 않은 매물에는 없다.", "enum": ["whole_building", "unit_or_part"], "x-listing": { "filter": { "op": "in" } } },
       "floor_area_m2": { "description": "건물 면적 (㎡): 통째로 내놓은 건물은 대장의 연면적, 호실은 대장의 전용면적, 대장이 나누지 않은 일부는 적은 넓이의 합. 하나라도 모르면 없다.", "type": "number", "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 100, 200, 300, 500, 700, 1000, 1500, 2000, 3000, 5000, 7000, 10000, 20000, 30000, 50000, 100000], "unit": "m2" } } } },
@@ -152,6 +159,7 @@
         },
         "area_m2": { "description": "대장이 호로 나누지 않은 일부의 넓이 (㎡), 적은 그대로.", "type": "number", "exclusiveMinimum": 0 },
         "facility_type": { "description": "시설 종류.", "enum": ["manufacturing", "warehouse", "other"] },
+        "violation_on_register": { "description": "건축물대장에 위반건축물로 적혀 있다. 중개 매물이면 그렇다고 보여야 한다. 적지 않은 것은 아니라는 뜻이 아니다.", "type": "boolean" },
         "facilities": { "$ref": "#/$defs/Facilities" }
       }
     },
@@ -173,7 +181,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "directions": { "description": "향.", "type": "array", "items": { "$ref": "#/$defs/Direction" } },
+        "directions": { "description": "방향, 주된 출입구를 기준으로.", "type": "array", "items": { "$ref": "#/$defs/Direction" } },
+        "toilet_count": { "description": "화장실 수. 없으면 0.", "type": "integer", "minimum": 0 },
         "industry_codes": { "description": "업종 코드.", "type": "array", "items": { "type": "string" } },
         "warehouse_purposes": { "description": "창고 용도.", "type": "array", "items": { "enum": ["general_storage", "distribution_center", "frozen_storage", "refrigerated_storage", "warehouse_type_store", "warehouse_type_factory"] } },
         "has_floor_height": { "type": "boolean" },

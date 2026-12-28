@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::stage::{approve, land, land_but, Answer, As, Stage, HOLDER, OTHER_PNU};
+use crate::stage::{approve, land, land_but, Answer, As, Stage, HOLDER, OTHER_PNU, PNU};
 
 const NONE: Asked = Asked {
     asked: 0,
@@ -262,6 +262,91 @@ async fn an_office_answers_for_all_it_has_out_but_what_lacks_a_field() -> TestRe
         let business = format!("/v1/organizations/{firm}/still-offered");
         let refused = stage.post(As::Member(owner), &business, &json!({})).await?;
         assert_eq!(refused.refused(), (403, "not_their_organization"));
+        Ok(())
+    })
+    .await
+}
+
+/// What an office must say of a building is asked for where the listing goes out, and of one that is out already where it
+/// is answered for.
+// One story, read top to bottom: each step stands on the one before.
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_office_says_what_it_must_of_a_building_before_it_is_out_or_answered_for() -> TestResult
+{
+    run_in_production_database("listing_advertised", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let (broker, owner) = (stage.member().await?, stage.member().await?);
+        let office = stage.office(&[(broker, "representative")]).await?;
+        stage.takes_requests(office).await?;
+        let firm = stage.business(&[owner]).await?;
+        let factory = |facilities: Value| {
+            land_but(&json!({ "category": "factory", "move_in_type": "immediate",
+                "spaces": [{ "pnu": PNU, "building_register_key": "9", "facilities": facilities }] }))
+        };
+        let said = factory(json!({ "directions": ["south"], "toilet_count": 0 }));
+        let unsaid = factory(json!({ "directions": ["south"] }));
+        let bare = land_but(&json!({ "category": "factory", "spaces": [{ "pnu": PNU }] }));
+        let toilets = "spaces[0].facilities.toilet_count";
+        let every = ["move_in_type", "spaces[0].facilities.directions", toilets];
+        let named = |told: &Value| -> Vec<String> {
+            let told = told.as_array().into_iter().flatten();
+            told.filter_map(|one| one["field"].as_str().map(str::to_owned))
+                .collect()
+        };
+
+        // A draft may lack them and says which; it goes out once it has them all.
+        let listing = stage.draft(broker, office, &bare).await?;
+        let draft = mine(&stage, broker, listing).await?;
+        assert_eq!(named(&draft["missing"]), every);
+        let refused = stage.step(broker, listing, "publish", None).await?;
+        assert_eq!(refused.refused(), (422, "missing"));
+        assert_eq!(named(&refused.body["violations"]), every);
+        stage.edit(broker, listing, &unsaid).await?.ok()?;
+        let refused = stage.step(broker, listing, "publish", None).await?;
+        assert_eq!(named(&refused.body["violations"]), [toilets]);
+        stage.edit(broker, listing, &said).await?.ok()?;
+        stage.step(broker, listing, "publish", None).await?.ok()?;
+        let out = mine(&stage, broker, listing).await?;
+        assert_eq!(out["missing"], json!([]));
+
+        // One that is out loses none of them.
+        let refused = stage.edit(broker, listing, &unsaid).await?;
+        assert_eq!(refused.refused(), (422, "missing"));
+        assert_eq!(named(&refused.body["violations"]), [toilets]);
+
+        // As one put out before they were asked for: it stays out and changes, but is answered for only once it says them.
+        for sql in [
+            "UPDATE listing.listing_version SET body = body #- '{spaces,0,facilities,toilet_count}' WHERE listing_id = $1",
+            "UPDATE listing.listing SET body = body #- '{spaces,0,facilities,toilet_count}' WHERE listing_id = $1",
+        ] {
+            sqlx::query(sql).bind(listing).execute(&stage.admin).await?;
+        }
+        unanswered(&stage.admin, listing, 3).await?;
+        let mut cheaper = unsaid.clone();
+        cheaper["sale_price_krw"] = json!(900);
+        stage.edit(broker, listing, &cheaper).await?.ok()?;
+        assert!(stage.sees(As::Guest, listing).await?);
+        let refused = says(&stage, broker, listing, &json!({})).await?;
+        assert_eq!(refused.refused(), (422, "missing"));
+        let uri = format!("/v1/organizations/{office}/still-offered");
+        let all = stage.post(As::Member(broker), &uri, &json!({})).await?.ok()?;
+        assert_eq!(all["answered"], 0);
+        assert_eq!(named(&all["unfinished"][0]["violations"]), [toilets]);
+        assert_eq!(asked_in(&stage.admin, listing).await?, (-3, true));
+        stage.edit(broker, listing, &said).await?.ok()?;
+        assert_eq!(asked_in(&stage.admin, listing).await?, (30, false));
+
+        // An owner's own is out without them, and goes to the brokerage with them.
+        let owners = stage.shown(owner, firm, &unsaid).await?;
+        let request = stage.asks_to_sell(owner, owners).await?;
+        let runs = ("2001-01-01", "2999-01-01");
+        let refused = stage.entrust(owners, request, runs).await?;
+        assert_eq!(refused.refused(), (422, "missing"));
+        assert_eq!(named(&refused.body["violations"]), [toilets]);
+        stage.edit(owner, owners, &said).await?.ok()?;
+        stage.entrust(owners, request, runs).await?.ok()?;
         Ok(())
     })
     .await
