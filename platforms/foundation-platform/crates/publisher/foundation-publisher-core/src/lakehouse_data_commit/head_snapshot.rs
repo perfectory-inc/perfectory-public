@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use anyhow::ensure;
 use iceberg::{
-    spec::{ManifestContentType, ManifestFile, SnapshotRef},
+    spec::{ManifestContentType, ManifestFile, SnapshotRef, MAIN_BRANCH},
     table::Table,
 };
 use lakehouse_infrastructure::iceberg_rest_catalog::{
@@ -73,6 +73,7 @@ pub async fn forget_start(
         .get(lakehouse_domain::CURRENT_SNAPSHOT_PROPERTY)
         .is_some_and(|mark| *mark == head.snapshot_id().to_string());
     Ok(Some(Reshape {
+        branch: MAIN_BRANCH.to_owned(),
         start: snapshot_on_head(table, head, "forget", kept).await?,
         totals,
         operation: "overwrite",
@@ -80,15 +81,15 @@ pub async fn forget_start(
     }))
 }
 
-/// `table`'s head rows under its current schema ([`Reshape`]), written but not committed; `None` when
-/// the table has no snapshot or its head was written under its current schema.
+/// The head rows of `table`'s `branch` under its current schema ([`Reshape`]), written but not committed; `None` when
+/// the table has no such branch or its head was written under its current schema.
 ///
 /// # Errors
 /// Returns the store's refusal.
-pub async fn reshape_start(table: &Table) -> anyhow::Result<Option<Reshape>> {
+pub async fn reshape_start(table: &Table, branch: &str) -> anyhow::Result<Option<Reshape>> {
     let metadata = table.metadata();
     let Some(head) = metadata
-        .current_snapshot()
+        .snapshot_for_ref(branch)
         .filter(|head| head.schema_id() != Some(metadata.current_schema_id()))
     else {
         return Ok(None);
@@ -111,6 +112,7 @@ pub async fn reshape_start(table: &Table) -> anyhow::Result<Option<Reshape>> {
         .get(lakehouse_domain::CURRENT_SNAPSHOT_PROPERTY)
         .is_some_and(|mark| *mark == head.snapshot_id().to_string());
     Ok(Some(Reshape {
+        branch: branch.to_owned(),
         start,
         totals,
         operation: COMPACTION_OPERATION,
