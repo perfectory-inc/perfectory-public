@@ -41,7 +41,8 @@ class PersonTest(unittest.TestCase):
             "전부및 제99호 설정계약 채무자 김합성\n김가명지분전부 경상남도 합성시 합성구 합성읍\n 99, 999동 999호",
             "공유자\n 김합성\n 광주 합성구 합성동 99-9 합성아파트\n 999-9999",
             "소유자 김합성 경기도 합성시 합성동 99",
-            "김합성\n 합성시 합성구 합성로 99",
+            "김합성\n 합성군 합성읍 합성로 99",
+            "근저당권설정 채무자 김합성\n",
         ):
             self.assertTrue(person.at_home(column + text), text)
             self.assertFalse(person.at_home(text), "not in a register")
@@ -53,6 +54,7 @@ class PersonTest(unittest.TestCase):
             "합성지원의 가압류\n 경상남도 합성군 합성면 합성로 99",
             "권리자 합성시 9999\n[토지] 경기도 합성시 합성동 99-9 임야",
             "채무자 김합성\n채권최고액 금99,999,999원",
+            "압류 권리자 합성시\n",
         ):
             self.assertFalse(person.at_home(column + text), text)
 
