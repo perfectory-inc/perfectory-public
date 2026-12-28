@@ -348,11 +348,12 @@ const KEPT_AT_MOST: u64 = 10_000;
 struct Opened(Cache<Uuid, Arc<RandomizedNonceKey>>);
 
 impl Opened {
-    fn new() -> Self {
+    /// None is kept past `kept`, however often it is used: a member who left is let go of.
+    fn new(kept: Duration) -> Self {
         Self(
             Cache::builder()
                 .max_capacity(KEPT_AT_MOST)
-                .time_to_live(KEPT_OPEN)
+                .time_to_live(kept)
                 .build(),
         )
     }
@@ -400,7 +401,7 @@ impl KmsVault {
             contact_key,
             lookup_key,
             keys: S3MemberKeys::new(member_keys).await?,
-            opened: Opened::new(),
+            opened: Opened::new(KEPT_OPEN),
         })
     }
 }
@@ -524,12 +525,16 @@ mod tests {
     use std::{
         collections::{btree_map::Entry, BTreeMap},
         sync::Mutex,
+        time::Duration,
     };
 
     use async_trait::async_trait;
     use uuid::Uuid;
 
-    use super::{key_to_open, open_all_with, open_with, seal_with, KeyWrap, MemberKeys, Opened};
+    use super::{
+        key_to_open, key_to_seal, open_all_with, open_with, seal_with, KeyWrap, MemberKeys, Opened,
+        KEPT_OPEN,
+    };
 
     /// Wraps a key as the member id and the key, and opens it only for that member.
     struct Wrap;
@@ -538,6 +543,8 @@ mod tests {
     impl KeyWrap for Wrap {
         async fn generate(&self, member_id: Uuid) -> anyhow::Result<(Vec<u8>, Vec<u8>)> {
             let key = Uuid::now_v7().as_bytes().repeat(2);
+            // KMS is away: another may be making one meanwhile.
+            tokio::task::yield_now().await;
             Ok((
                 key.clone(),
                 [member_id.as_bytes().as_slice(), &key].concat(),
@@ -601,15 +608,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_key_once_opened_is_not_asked_for_again_and_one_that_did_not_open_is(
+    async fn a_key_once_opened_is_kept_a_while_and_one_that_did_not_open_is_not(
     ) -> anyhow::Result<()> {
-        let (keys, opened, member) = (Keys::default(), Opened::new(), Uuid::now_v7());
+        let (keys, member) = (Keys::default(), Uuid::now_v7());
+        let while_kept = Duration::from_millis(200);
+        let opened = Opened::new(while_kept);
         let asked = || opened.key(member, key_to_open(&Wrap, &keys, member));
         assert!(asked().await.is_err());
         seal_with(&Wrap, &keys, member, "name", member, "홍길동").await?;
         asked().await?;
         keys.shred(member).await?;
         assert!(asked().await.is_ok());
+        tokio::time::sleep(while_kept * 2).await;
+        assert!(asked().await.is_err(), "it is asked for again");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn two_who_seal_first_at_once_seal_with_the_one_key_that_is_kept() -> anyhow::Result<()> {
+        let (keys, member) = (Keys::default(), Uuid::now_v7());
+        // Two services, each keeping its own.
+        let (here, there) = (Opened::new(KEPT_OPEN), Opened::new(KEPT_OPEN));
+        let sealing = async |opened: &Opened, said: &str| {
+            let key = opened
+                .key(member, key_to_seal(&Wrap, &keys, member))
+                .await?;
+            super::sealed(&key, member, "name", member, said)
+        };
+        let (one, two) = tokio::try_join!(sealing(&here, "하나"), sealing(&there, "둘"))?;
+        for (value, said) in [(one, "하나"), (two, "둘")] {
+            assert_eq!(
+                open_with(&Wrap, &keys, member, "name", member, &value).await?,
+                said
+            );
+        }
         Ok(())
     }
 
