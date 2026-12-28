@@ -1,6 +1,6 @@
 # 건축 인허가와 그에 딸린 자료. 인허가가 없어도 딸린 자료가 하나라도 있으면 그 필지의 문서가 있다.
 table: gold.parcel_building_permit
-key: [pnu]
+key: [place_id]
 split: sido
 reads:
   building_outlines:

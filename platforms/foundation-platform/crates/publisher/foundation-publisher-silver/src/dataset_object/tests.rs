@@ -92,7 +92,10 @@ fn a_folder_read_from_bronze_names_one_source_its_fields_and_its_sql() {
     assert!(ObjectDataset::of(DEFINITION, &files).is_ok());
     for (from, to) in [
         ("split: object", "split: whole"),
-        ("split: object", "split: object\npins: [gold.place_number]"),
+        (
+            "split: object",
+            "split: object\nrenumbering_reissues: [body]",
+        ),
         // The table keeps every round's result: its contract names no removal column.
         ("sql: rows.sql", "sql: rows.sql\nremoved_when: rows.sql"),
         ("key: [cltr_mng_no, pbct_cdtn_no]", "key: [cltr_mng_no]"),
