@@ -10,7 +10,8 @@ Each run, for every enabled service, its health: a by-PNU Worker is read with th
   cut over and gives no metric), any other service is asked its declared path and held to its declared status, then the
   path it answers PNUs at, when it declares one (probe_sampled), and the tile gateway's current tiles are read as the web
   app reads them (probe_tiles). Then a few towns whose code changed are opened the way a visitor opens a parcel, search
-  to place to document to tile (probe_renumbered), on the parcel documents' metric.
+  to place to document to tile (probe_renumbered), on the parcel documents' metric, and every answer on that way must
+  be of the edition that serves now (other_editions).
 It puts one metric per service (1 failing, 0 not) and the number it probed; CloudWatch alarms judge the change and tell
 the alarm topic. No state is kept here, and no PNU leaves this function (the metrics name services).
 """
@@ -18,6 +19,7 @@ the alarm topic. No state is kept here, and no PNU leaves this function (the met
 from __future__ import annotations
 
 import importlib.util
+import datetime
 import functools
 import json
 import math
@@ -43,6 +45,12 @@ TOWNS_A_RUN = 3
 LOOKUP_CODES = 200
 LOT_NUMBERS = (1, 10, 100, 200, 300)
 TILE_ZOOM = 16
+# The one edition that serves, the header each answer made from it says it in, the addresses that say it, and how long
+# after a switch the copies kept at the edge may still say the one before.
+EDITION = "/v1/parcels/edition"
+EDITION_HEADER = "foundation-parcel-edition"
+SAY_THEIR_EDITION = ("/v1/search", "/v1/places/", "/v1/deals", "/v1/parcels/by-pnu/", "/v1/tiles/")
+SWITCH_SECONDS = 600
 # The sign-in check's service (contract edge_probe.sign_in) and RFC 7636's example challenge: a public client must send
 # one, and the walk stops at the login page, so no code is ever redeemed.
 SIGN_IN = "identity.sign_in"
@@ -286,11 +294,37 @@ def open_as_a_visitor(one, town: dict, turn: int, tiles: str) -> bool:
     return True
 
 
+def other_editions(one, said: dict[str, str | None], now: float) -> list[str]:
+    """Whose answers were not of the edition that serves: `said` is {address: the edition its answers named}. None
+    before the first edition is written (404) and while a switch reaches the edge."""
+
+    status, _, body = one.get(EDITION)
+    if status == 404:
+        return []
+    if status != 200:
+        return [f"GET {EDITION} answered {status or 'nothing'}, not 200"]
+    serving = json.loads(body)
+    if now - datetime.datetime.fromisoformat(serving["switched_at_utc"]).timestamp() < SWITCH_SECONDS:
+        return []
+    return [f"{address} answers from edition {edition}, not {serving['edition']}"
+            for address, edition in sorted(said.items()) if edition != serving["edition"]]
+
+
 def probe_renumbered(probe, now: float) -> list[str]:
     """A few towns whose code changed, others each run (2026-12-28: the map gave such a parcel's old number, the page
     asked under its new one, and each service answered its own health all along)."""
 
     one = probe.Probe(probe.load(probe.CONTRACT), base_url())
+    said, ask = {}, one.get
+
+    def get(path):
+        answer = ask(path)
+        address = next((start for start in SAY_THEIR_EDITION if path.startswith(start)), None)
+        if address and answer[0] == 200 and path != gateway["runtime_manifest"]["path"]:
+            said[address] = answer[1].get(EDITION_HEADER)
+        return answer
+
+    one.get = get
     try:
         gateway = probe.load(probe.CONTRACT)[TILE_GATEWAY]
         parcels = answered(one, gateway["runtime_manifest"]["path"])["publication_units"]["parcels"]
@@ -303,6 +337,10 @@ def probe_renumbered(probe, now: float) -> list[str]:
                 break
         if towns and not opened:
             one.fail("a search finds no lot in any of the renumbered towns asked for")
+        if towns:
+            answered(one, f"/v1/deals?kind=land&legal_dong_code={towns[0]['legal_dong_code']}")
+        for failure in other_editions(one, said, now):
+            one.fail(failure)
     except (LookupError, ValueError) as error:
         one.fail(str(error))
     return one.failures

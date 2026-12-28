@@ -242,7 +242,7 @@ class ARenumberedTown(unittest.TestCase):
 
     OLD, NEW, TOWN = "9999910100100010000", "9999920100100010000", "9999920100"
 
-    def answers(self, tile=None, gone=(), found_at=10):
+    def answers(self, tile=None, gone=(), found_at=10, edition=None, named="one"):
         gateway = TileProbe.load(TileProbe.CONTRACT)["vector_tile_gateway"]
         tiles = f"{gateway['request_path']['prefix']}/parcels-1"
         place = {"lat": 36.123, "lon": 127.123, "current_code": self.NEW,
@@ -261,17 +261,29 @@ class ARenumberedTown(unittest.TestCase):
                for lot in handler.LOT_NUMBERS},
             "/v1/places/p": place,
             f"/v1/parcels/by-pnu/{self.OLD}": {}, f"/v1/parcels/by-pnu/{self.NEW}": {},
+            f"/v1/deals?kind=land&legal_dong_code={self.TOWN}": {},
+            **({handler.EDITION: edition} if edition else {}),
         }
-        answers = {handler.base_url() + path: (200, {}, json.dumps(body).encode())
+        headers = {handler.EDITION_HEADER: named}
+        answers = {handler.base_url() + path: (200, headers, json.dumps(body).encode())
                    for path, body in said.items() if path.rpartition("/")[2] not in gone}
         answers[f"{handler.base_url()}{tiles}/{handler.tile_at(36.123, 127.123, handler.TILE_ZOOM)}"] = (
-            200, {}, b"mvt " + (self.OLD if tile is None else tile).encode())
+            200, {handler.EDITION_HEADER: "one"}, b"mvt " + (self.OLD if tile is None else tile).encode())
         return answers
 
     def failures(self, **given):
         with mock.patch.object(handler, "SERVICES", PLATFORM / "config/public-services.v1.json"):
             handler.renumbered_towns.cache_clear()
             return handler.probe_renumbered(TileProbe(self.answers(**given)), 0.0)
+
+    def test_every_answer_is_of_the_edition_that_serves(self):
+        long_ago, just_now = ({"edition": "one", "switched_at_utc": at} for at in ("1969-12-31T00:00:00Z", "1969-12-31T23:55:00Z"))
+        self.assertEqual(self.failures(edition=long_ago), [])
+        self.assertEqual(self.failures(edition=just_now, named="before"), [])
+        for named in ("before", None):
+            failures = self.failures(edition=long_ago, named=named)
+            self.assertEqual(len(failures), 4, failures)
+            self.assertNotIn("/v1/tiles/", " ".join(failures))
 
     def test_it_opens_under_the_number_of_the_search_and_of_the_tile(self):
         self.assertEqual(self.failures(), [])
