@@ -92,6 +92,8 @@ const EXPORT_REFUSED: i32 = 65;
 const PROGRESS: &str = "in-progress-packs.json";
 /// What the change set of an index's numbers puts before its files' names.
 const NUMBERS: &str = "numbers-";
+/// The shards of one full bake, baked and left, in that bake's own folder: a bake that starts over
+/// splits its own table afresh, not as a cut bake of another Gold had to.
 const SHARD_PLAN: &str = "shard-plan.txt";
 /// The store of the lane's packs: the lakehouse bucket. Decided once for the run, given to every step
 /// by [`Lane::child`], and opened before anything is baked, so a run that cannot reach its bucket stops
@@ -386,7 +388,11 @@ impl Lane {
             }
         }
 
-        let first = plan::takeover_first(&served, earlier.as_ref(), &self.prefixes)?;
+        // A first 시도 that held is of the Gold it was baked from alone.
+        let under_way = earlier
+            .as_ref()
+            .filter(|earlier| earlier.gold_iceberg_snapshot_id == gold);
+        let first = plan::takeover_first(&served, under_way, &self.prefixes)?;
         if let Some(first) = &first {
             self.log(&format!(
                 "the takeover from {} bakes {first:?} alone first; it bakes the rest and publishes only when first_sido_held holds",
@@ -472,7 +478,7 @@ impl Lane {
         let (plan_path, queue) = match mode {
             Mode::Full => {
                 export_env.push((self.env("PACK_GENERATION"), generation.to_string().into()));
-                let plan_path = self.state.join(SHARD_PLAN);
+                let plan_path = run.join(SHARD_PLAN);
                 let queue = if plan_path.is_file() {
                     lines(&plan_path)?
                 } else {
@@ -599,9 +605,6 @@ impl Lane {
             .collect();
         // What a cut run would resume is published: none of it is kept.
         std::fs::remove_file(&progress_path).ok();
-        if let Some(plan_path) = &plan_path {
-            std::fs::remove_file(plan_path).ok();
-        }
         std::fs::remove_dir_all(self.state.join("runs")).ok();
         self.log(&format!(
             "published {documents} documents, {tombstones} tombstones from Gold snapshot {gold}"
