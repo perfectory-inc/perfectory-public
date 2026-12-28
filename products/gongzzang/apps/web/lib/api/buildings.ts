@@ -43,7 +43,8 @@ export function toBuildingsResponse(profile: ParcelBuildings): BuildingsResponse
     buildings: profile.buildings.map((building) => ({
       id: building.id,
       register_pk: building.register_pk,
-      name: "",
+      // Its own name in the lot (동명칭), empty where the register writes none.
+      name: building.dong_name?.trim() ?? "",
       // The register's name for the purpose, never its code (screen labels use source words).
       purpose: building.purpose_name ?? null,
       structure: building.structure_name ?? null,
@@ -51,7 +52,7 @@ export function toBuildingsResponse(profile: ParcelBuildings): BuildingsResponse
       stories: building.stories,
       below_ground_floors: building.below_ground_floors,
       built_year: building.built_year,
-      // A source year is not an approval date. Neither a name nor date is invented.
+      // A source year is not an approval date. It is not invented.
       approved_at: null,
       sewage_facilities: building.sewage_facilities,
       floors: building.floors,

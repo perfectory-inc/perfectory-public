@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { NO_BUILDING } from "@/features/parcel/facts/buildings/price-query";
-import { folds, PNU, renderFound, unfold } from "@/tests/parcel-panel";
+import { folds, PNU, parcel, renderFound, renderParcel, unfold } from "@/tests/parcel-panel";
 import { press } from "@/tests/show";
 
 const BUILDING = "00000000-0000-8000-8000-000000000003";
@@ -170,4 +170,20 @@ it("says a building the document no longer has is gone, once it knows the land s
   const panel = screen.getByRole("region", { name: "건물" });
   expect(panel).not.toHaveTextContent("없어요");
   await waitFor(() => expect(panel).toHaveTextContent("없어요"));
+});
+
+it("lists buildings of one purpose by the names the register gives them", () => {
+  const second = { id: idOf(2), purpose: "공동주택", name: "" };
+  renderParcel(parcel(), {
+    buildings: {
+      buildings: [building([], { purpose: "공동주택", name: "907동" }), building([], second)],
+      unlinked_units: [],
+    },
+  });
+  unfold("건물");
+  const rows = screen.getAllByText(/일반철골구조/).map((note) => note.closest("button"));
+  expect(rows.map((row) => row?.textContent)).toEqual([
+    expect.stringMatching(/^907동공동주택 · 일반철골구조/),
+    expect.stringMatching(/^공동주택일반철골구조/),
+  ]);
 });

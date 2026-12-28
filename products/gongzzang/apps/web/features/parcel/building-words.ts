@@ -2,12 +2,13 @@ import { formatArea } from "@perfectory/korean";
 import { useTranslations } from "next-intl";
 import type { Building } from "@/lib/api/buildings";
 
-/** A building in the register's words, to be told from its neighbours: its purpose, and its floors, area and year. */
+/** A building in the register's words, to be told from its neighbours: its name, or its purpose where it has none, and the rest. */
 export function useBuildingWords(): (building: Building) => { name: string; facts: string[] } {
   const t = useTranslations("panels.parcel.buildings");
   return (b) => ({
-    name: [b.name, b.purpose].filter(Boolean).join(" · ") || t("fallbackName"),
+    name: b.name || b.purpose || t("fallbackName"),
     facts: [
+      (b.name && b.purpose) || null,
       b.structure || null,
       b.total_area_m2 != null ? t("floorArea", { area: formatArea(b.total_area_m2) }) : null,
       b.stories != null
