@@ -1,18 +1,42 @@
 import { readdirSync, readFileSync } from "node:fs";
 const dir = process.argv[2];
 const lines = (f) => readFileSync(`${dir}/${f}`, "utf8").trim().split("\n");
-const w = lines("main.log").map((l) => JSON.parse(l.slice(2)));
+function profile(run, t0, phases, secs) {
+  let got; try { got = JSON.parse(readFileSync(`${dir}/${run}.cpu.json`, "utf8")); } catch (e) { return console.log("no profile", String(e)); }
+  const { from, profile: p } = got; const node = new Map(p.nodes.map((n) => [n.id, n])); const parent = new Map();
+  for (const n of p.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const label = ({ callFrame: f }) => `${f.functionName || "?"} ${f.url.split("/").slice(-2).join("/").slice(-46)}:${f.lineNumber}:${f.columnNumber}`;
+  let t = from; const samples = p.samples.map((id, i) => [id, (t += p.timeDeltas[i] / 1000)]);
+  const tell = (name, set) => {
+    const self = new Map(), all = new Map(); let busy = 0;
+    for (const [id] of set) {
+      const own = node.get(id); if (own.callFrame.functionName === "(idle)") continue; busy++;
+      self.set(label(own), (self.get(label(own)) ?? 0) + 1);
+      const seen = new Set(); for (let x = id; x !== undefined; x = parent.get(x)) seen.add(label(node.get(x)));
+      for (const l of seen) all.set(l, (all.get(l) ?? 0) + 1);
+    }
+    console.log(`-- ${run} ${name}: ${set.length} samples, ${busy} busy`);
+    const top = (m, n) => [...m].sort((x, y) => y[1] - x[1]).slice(0, n).map(([l, c]) => `   ${(100 * c / busy).toFixed(1).padStart(5)}% ${l}`).join("\n");
+    console.log("  self\n" + top(self, 18)); console.log("  with what it calls\n" + top(all, 45));
+  };
+  for (const [name, a, b] of phases.filter(([n]) => ["open 300", "open 500", "500 idle", "back"].includes(n))) tell(name, samples.filter(([, at]) => at >= t0 + a * 1000 && at < t0 + b * 1000));
+  const held = secs.filter((s) => s.at > t0 && s.loop >= 300);
+  tell("seconds the loop was held 300 ms", samples.filter(([, at]) => held.some((s) => at > s.at - 1000 && at <= s.at)));
+}
+for (const run of ["main", "apart"]) {
+console.log("=====", run);
+const w = lines(`${run}.log`).map((l) => JSON.parse(l.slice(2)));
 const gcs = w.filter((x) => x.gc !== undefined);
 const secs = w.filter((x) => x.loop !== undefined);
 const KIND = { 1: "scavenge", 4: "major", 8: "incremental", 16: "weak", 2: "minor-ms" };
-const [head, ...rows] = lines("main.csv").map((l) => l.split(","));
+const [head, ...rows] = lines(`${run}.csv`).map((l) => l.split(","));
 const col = Object.fromEntries(head.map((n, i) => [n, i]));
 const at = (r) => { const t = Number(r[col.timestamp]); return t < 1e11 ? t * 1000 : t; };
 const reads = rows.filter((r) => r[0] === "http_req_duration" && /gongzzang_talk/.test(r.join(","))).map((r) => ({ end: at(r), ms: Number(r[col.metric_value]), name: r[col.name] }));
 const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? Math.round(s[Math.ceil(p * s.length) - 1]) : null; };
 const t0 = Math.min(...rows.filter((r) => r[0] === "vus_active").map(at));
 console.log("start", new Date(t0).toISOString(), "reads", reads.length, "csv time sample", rows[0][col.timestamp]);
-const phases = [["open 300", 0, 60], ["300 idle", 60, 150], ["open 500", 150, 210], ["500 idle", 210, 300], ["500 renewing", 300, 480], ["back", 480, 540], ["after", 540, 630]];
+const phases = [["open 300", 0, 60], ["300 idle", 60, 90], ["open 500", 90, 150], ["500 idle", 150, 210], ["back", 210, 240], ["after", 240, 300], ["minute after", 210, 270]];
 const delta = (list, k) => (list.length ? (list.at(-1)[k] ?? 0) - (list[0][k] ?? 0) : 0);
 for (const [name, a, b] of phases) {
   const inside = (t) => t >= t0 + a * 1000 && t < t0 + b * 1000;
@@ -31,8 +55,11 @@ for (const [name, set] of [["slow", reads.filter((x) => x.ms > 300)], ["others",
 console.log("longest gc", [...gcs].sort((a, b) => b.ms - a.ms).slice(0, 12).map((g) => `${Math.round((g.at - t0) / 1000)}s ${KIND[g.gc] ?? g.gc} ${Math.round(g.ms)}ms`).join("; "));
 console.log("slowest reads", [...reads].sort((a, b) => b.ms - a.ms).slice(0, 15).map((r) => `${Math.round((r.end - t0) / 1000)}s ${Math.round(r.ms)}ms`).join("; "));
 console.log("worst seconds", [...secs].filter((s) => s.at > t0).sort((a, b) => b.loop - a.loop).slice(0, 15).map((s) => `${Math.round((s.at - t0) / 1000)}s ${s.loop}ms`).join("; "));
-const s = JSON.parse(readFileSync(`${dir}/main.json`, "utf8")).metrics;
+const s = JSON.parse(readFileSync(`${dir}/${run}.json`, "utf8")).metrics;
 for (const n of ["back_ms", "read_again", "stream_cut", "stream_refused", "caught_up_ms"]) console.log(n, JSON.stringify(s[n]?.values));
+
+profile(run, t0, phases, secs);
+}
 
 console.log("== held");
 const held = lines("held.log").map((l) => JSON.parse(l.slice(2)));
