@@ -258,6 +258,11 @@ fn a_place_written_under_two_numbers_has_the_owners_of_the_one_it_shows() -> any
         &[row(OLD_CODE, None, "000001"), row(MOVED, None, "000002")],
     )?;
     crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
+    // The row left for the newer one is on its place still: the door stopped none.
+    assert_eq!(
+        crate::kind_versions_stage::account_for_test(folder()?, &connection)?["rows"],
+        serde_json::json!({"owners": {"written": 2, "unplaced": 0}})
+    );
     let rows = build_all(&connection)?;
     let documents: Vec<_> = rows
         .iter()

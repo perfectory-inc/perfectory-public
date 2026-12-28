@@ -8,7 +8,9 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     dataset_stage::DatasetStage,
-    kind_versions_stage::{changed_for_test, partial_for_test, read_for_test, KindVersionsStage},
+    kind_versions_stage::{
+        account_for_test, changed_for_test, partial_for_test, read_for_test, KindVersionsStage,
+    },
     place_door::{test_codes, test_places},
 };
 
@@ -273,6 +275,13 @@ fn a_number_under_another_code_of_its_dong_is_the_same_lot_s() -> anyhow::Result
     ]))?;
     read_for_test(folder()?, &connection, EDITION, "")?;
     assert_eq!(changed_for_test(folder()?, &connection)?, 2);
+    // '마' and '바' are in no document. Under the 동's oldest code, lot 3 is two places'.
+    assert_eq!(
+        account_for_test(folder()?, &connection)?,
+        serde_json::json!({
+            "rows": {"factories": {"written": 6, "unplaced": 2}}, "numbers_of_two_places": 1
+        })
+    );
     build(&connection, true)?;
     assert_eq!(
         factories_of()?,

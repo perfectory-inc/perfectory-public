@@ -52,16 +52,24 @@ const OTHER_NUMBERS: &str = "other_numbers";
 /// The numbers of the places that have held more than one, each with its place and whether the place shows it.
 const SEVERAL: &str = "several";
 
+/// Of a row set under [`one_number_a_place`], the numbers whose rows are left for another number of their place.
+const OLDER: &str = "older";
+
+/// `(name, sido, passed)`: the rows of a row set each 시도's load let through ([`account`] sums them).
+const PASSED: &str = "passed_rows";
+
 /// The numbers the rows of a table no PNU cuts were written under.
 const WRITTEN: &str = "written";
 
 /// What this module leaves beside a build's inputs: no input takes one's name.
-pub(crate) const DOOR_NAMES: [&str; 7] = [
+pub(crate) const DOOR_NAMES: [&str; 9] = [
     SERVED,
     NUMBERS,
     OTHER_CODES,
     OTHER_NUMBERS,
     SEVERAL,
+    OLDER,
+    PASSED,
     WRITTEN,
     DOOR,
 ];
@@ -94,26 +102,29 @@ pub fn other_codes_sql(codes: &str, numbers: &str) -> String {
 }
 
 /// `(pnu, place_id, place_unit)`: each number under a code of [`other_codes_sql`] (`codes`) that no place has held as
-/// written, with the one place that has it among `numbers` under the codes the registry knows.
+/// written, with every place that has it among `numbers` under the codes the registry knows: one at most of a 동 it knows
+/// by one code (`held` `=`), as many as the codes of one it knows by several (`held` `>`).
+fn under_other_codes_sql(numbers: &str, codes: &str, held: &str) -> String {
+    let codes = format!(
+        "(SELECT code, held FROM {codes} QUALIFY count(*) OVER (PARTITION BY code) {held} 1)"
+    );
+    format!(
+        "SELECT o.pnu, o.place_id, o.place_unit FROM (\
+           SELECT c.code || substr(n.pnu, 11, 9) AS pnu, n.place_id, n.place_unit \
+           FROM {numbers} n JOIN {codes} c ON c.held = substr(n.pnu, 1, 10)) o \
+         ANTI JOIN (SELECT pnu FROM {numbers} WHERE substr(pnu, 1, 10) IN (SELECT code FROM {codes})) own \
+         ON own.pnu = o.pnu"
+    )
+}
+
+/// The numbers of [`under_other_codes_sql`] that name one place, with it.
 fn other_numbers_sql(numbers: &str, codes: &str) -> String {
-    let under = |held: &str| {
-        let codes = format!(
-            "(SELECT code, held FROM {codes} QUALIFY count(*) OVER (PARTITION BY code) {held} 1)"
-        );
-        format!(
-            "SELECT o.pnu, o.place_id, o.place_unit FROM (\
-               SELECT c.code || substr(n.pnu, 11, 9) AS pnu, n.place_id, n.place_unit \
-               FROM {numbers} n JOIN {codes} c ON c.held = substr(n.pnu, 1, 10)) o \
-             ANTI JOIN (SELECT pnu FROM {numbers} WHERE substr(pnu, 1, 10) IN (SELECT code FROM {codes})) own \
-             ON own.pnu = o.pnu"
-        )
-    };
     // Only the few 동 held under several codes are grouped: the others' lots are tens of millions.
     format!(
         "{} UNION ALL SELECT pnu, min(place_id), min(place_unit) FROM ({}) GROUP BY pnu \
          HAVING min(place_id) = max(place_id)",
-        under("="),
-        under(">")
+        under_other_codes_sql(numbers, codes, "="),
+        under_other_codes_sql(numbers, codes, ">")
     )
 }
 
@@ -350,6 +361,10 @@ pub(crate) fn load_region(
     );
     // The rows of these places were spooled by the numbers their sources wrote.
     let written = sidos_of(connection, &format!("{NUMBERS}{suffix}"))?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE IF NOT EXISTS {PASSED} \
+           (name VARCHAR, sido VARCHAR, passed UBIGINT, PRIMARY KEY (name, sido));"
+    ))?;
     let mut rows = 0;
     for set in stage.row_sets() {
         let name = format!("{}{suffix}", set.name);
@@ -358,7 +373,15 @@ pub(crate) fn load_region(
         let columns = written_number
             .into_iter()
             .chain(set.columns.iter().map(|(_, column)| *column));
-        let body = read(&name, &written).map_or_else(
+        let spooled = read(&name, &written);
+        if let (true, Some(spooled)) = (one_number, &spooled) {
+            connection.execute_batch(&format!(
+                "CREATE OR REPLACE TABLE {OLDER} AS \
+                 SELECT pnu FROM {SEVERAL} WHERE pnu IN (SELECT pnu FROM {spooled}) \
+                 QUALIFY row_number() OVER (PARTITION BY place_id ORDER BY own DESC, pnu DESC) > 1;"
+            ))?;
+        }
+        let body = spooled.as_ref().map_or_else(
             || {
                 none_of(
                     ["place_id", "place_unit"]
@@ -377,11 +400,7 @@ pub(crate) fn load_region(
                     "SELECT {}{columns} FROM {spooled} r JOIN {NUMBERS}{suffix} n ON n.pnu = r.pnu{}",
                     if set.distinct { "DISTINCT " } else { "" },
                     if one_number {
-                        format!(
-                            " ANTI JOIN (SELECT pnu FROM {SEVERAL} WHERE pnu IN (SELECT pnu FROM {spooled}) \
-                               QUALIFY row_number() OVER (PARTITION BY place_id ORDER BY own DESC, pnu DESC) > 1) \
-                             other ON other.pnu = r.pnu"
-                        )
+                        format!(" ANTI JOIN {OLDER} o ON o.pnu = r.pnu")
                     } else {
                         String::new()
                     }
@@ -389,18 +408,85 @@ pub(crate) fn load_region(
             },
         );
         connection.execute_batch(&format!("CREATE OR REPLACE TABLE {name} AS {body};"))?;
-        let held: i64 =
-            connection.query_row(&format!("SELECT count(*) FROM {name}"), [], |row| {
-                row.get(0)
-            })?;
-        rows += u64::try_from(held)?;
+        let held = count(connection, &name)?;
+        // What the door let through, before a table kept a row once or a place's rows under one of its numbers.
+        let passed = match &spooled {
+            Some(spooled) if set.distinct => count(
+                connection,
+                &format!("{spooled} SEMI JOIN {NUMBERS}{suffix} USING (pnu)"),
+            )?,
+            Some(spooled) if one_number => {
+                held + count(
+                    connection,
+                    &format!("{spooled} SEMI JOIN {OLDER} USING (pnu)"),
+                )?
+            }
+            _ => held,
+        };
+        connection.execute(
+            &format!("INSERT OR REPLACE INTO {PASSED} VALUES (?, ?, ?)"),
+            duckdb::params![name, sido, passed],
+        )?;
+        rows += held;
     }
-    connection.execute_batch(&format!("DROP TABLE {SEVERAL};"))?;
+    connection.execute_batch(&format!(
+        "DROP TABLE {SEVERAL}; DROP TABLE IF EXISTS {OLDER};"
+    ))?;
     rows += stage.load_more(connection, &|name| read(name, &written), suffix)?;
     if suffix.is_empty() {
         stage.create_built(connection)?;
     }
     Ok(rows)
+}
+
+/// What the door did in a build that loaded every 시도 whole from the spools in `dir`.
+///
+/// Of each row set, the rows its source wrote and those under a number no standing place has; and the numbers two places
+/// have under the codes the registry knows, which name neither. A row it stops is in no document, and nothing else says
+/// how many there were.
+///
+/// # Errors
+/// Returns an error when `DuckDB` cannot read a spool.
+pub fn account(
+    stage: &dyn KindVersionsStage,
+    connection: &Connection,
+    dir: &Path,
+) -> anyhow::Result<serde_json::Value> {
+    let dir_text = sql_dir(dir)?;
+    let mut rows = BTreeMap::new();
+    for set in stage.row_sets() {
+        let written = if holds_parquet(&dir.join(set.name)) {
+            count(connection, &spooled(&dir_text, set.name))?
+        } else {
+            0
+        };
+        let passed: u64 = connection.query_row(
+            &format!("SELECT coalesce(sum(passed), 0)::UBIGINT FROM {PASSED} WHERE name = ?"),
+            [set.name],
+            |row| row.get(0),
+        )?;
+        rows.insert(
+            set.name,
+            serde_json::json!({"written": written, "unplaced": written.saturating_sub(passed)}),
+        );
+    }
+    let two_places = count(
+        connection,
+        &format!(
+            "(SELECT pnu FROM ({}) GROUP BY pnu HAVING min(place_id) < max(place_id))",
+            under_other_codes_sql(&spooled(&dir_text, NUMBERS), OTHER_CODES, ">")
+        ),
+    )?;
+    Ok(serde_json::json!({"rows": rows, "numbers_of_two_places": two_places}))
+}
+
+/// How many rows the `FROM` item `rows` has.
+fn count(connection: &Connection, rows: &str) -> anyhow::Result<u64> {
+    Ok(connection.query_row(
+        &format!("SELECT count(*)::UBIGINT FROM {rows}"),
+        [],
+        |row| row.get(0),
+    )?)
 }
 
 /// Whether a place takes the rows of `set` under one of its numbers: the one it shows when the source wrote it. A table
