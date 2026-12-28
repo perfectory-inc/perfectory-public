@@ -17,7 +17,7 @@ BUILDINGS, PRICES = building_comparison.FOLDERS
 TYPES = {"string": "VARCHAR", "timestamp": "TIMESTAMP", "long": "BIGINT", "double": "DOUBLE", "int": "INTEGER",
          "array<string>": "VARCHAR[]"}
 WAS, NOW = "9999910900", "9999910100"
-A, B, C, NOWHERE = f"{NOW}100010000", f"{NOW}100020000", f"{NOW}100030000", f"{NOW}100090000"
+A, B, C, ENDED, NOWHERE = (f"{NOW}1000{lot}0000" for lot in (1, 2, 3, 4, 9))
 # B's title is written under the code its dong had, which the numbers do not hold: the codes in force say it.
 FORMER = f"{WAS}100020000"
 OF_A_PERSON = "홍길순씨 축사"
@@ -43,6 +43,8 @@ ROWS = {
                           for place, pnu in PLACES.items()],
     "gold.place_id_registry": [{"unit": "parcel", "scope": "99", "place_id": place, "status": "current",
                                 "current_code": pnu, "version_seq": 1} for place, pnu in PLACES.items()],
+    "gold.place_id_bridge": [{"unit": "parcel", "scope": "99", "place_id": place, "code": pnu, "valid_from": "",
+                              "version_seq": 1} for place, pnu in {**PLACES, "D": ENDED}.items()],
     "silver.legal_dong_code_current": [{"code": WAS, "current_code": NOW, "status": "current", "hops": 1}],
     "silver.building_register_title": [
         title("t1", A), title("t2", FORMER), title("t3", C, purpose_name_raw="창고시설"),
@@ -97,7 +99,7 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
             (A, [{"register_pk": "t1", **factory, "units": [told_of("u1", A, **history)]},
                  *({"register_pk": pk, **factory} for pk in ("t4", "t5", "t6"))], []),
             (C, [{"register_pk": pk, **factory} for pk in ("t3", "t9")], [told_of("u2", C, ho_name="2호")]),
-            (NOWHERE, [{"register_pk": "t8", **factory}], [])]
+            (ENDED, [{"register_pk": "t7", **factory}], []), (NOWHERE, [{"register_pk": "t8", **factory}], [])]
         prices = [(A, ids["t1"], [{"id": ids["u1"], **history}]),
                   (C, "00000000-0000-0000-0000-000000000000", [{"id": ids["u2"], "official_price_history": []}]),
                   (NOWHERE, "a building", [{"id": "a unit", **history}])]
@@ -140,6 +142,7 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
             (BUILDINGS, "document", "same", None): (2, 2),
             (BUILDINGS, "document", "came", None): (1, 1),
             (BUILDINGS, "document", "gone", "its document is of no place"): (1, 0),
+            (BUILDINGS, "document", "gone", "its lot has ended"): (1, 1),
             (BUILDINGS, "whole site", "came", None): (3, 3),
             (BUILDINGS, "card of a whole site", "as its areas say", None): (1, 1),
             (BUILDINGS, "card of a whole site in the nation", "its area is kept", "500 to 500"): (1, 1),
@@ -152,6 +155,7 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
             (BUILDINGS, "building", "came", "its number is a former one of this place"): (1, 1),
             (BUILDINGS, "building", "gone", "no register row"): (1, 1),
             (BUILDINGS, "building", "gone", "its document is of no place"): (1, 0),
+            (BUILDINGS, "building", "gone", "its lot has ended"): (1, 1),
             (BUILDINGS, "unit of a building", "same", None): (1, 1),
             (BUILDINGS, "unit of no building", "differs", "ho_name", None): (1, 1),
             (PRICES, "document", "same", None): (2, 2),
