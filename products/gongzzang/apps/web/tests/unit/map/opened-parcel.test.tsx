@@ -3,8 +3,10 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { bringToSight } from "@/lib/map/bring-to-sight";
-import { useOpenedParcel, usePressInSight } from "@/lib/map/use-opened-parcel";
+import { useOpenedParcel, useOpenedRegion, usePressInSight } from "@/lib/map/use-opened-parcel";
+import type { PanelStackEntry } from "@/lib/panel/types";
 import { parcelPlaceQuery } from "@/lib/parcels/place";
+import { complexPointKey } from "@/lib/search/data-api";
 import { useMapStore } from "@/stores/map";
 
 const NOW = "9999900501107370000";
@@ -192,3 +194,44 @@ it("forgets a press on what was open already", () => {
   for (const opened of [undefined, NOW]) rerender({ opened });
   expect(told).toEqual([]);
 });
+
+const COMPLEX = { kind: "complex", id: "c1", view: "summary" } as const;
+const TOWN = { kind: "town", id: "99999005", view: "summary" } as const;
+
+it.each([
+  ["a complex", COMPLEX, 15],
+  ["a 읍면동, asked for by its whole code", TOWN, 13],
+])(
+  "comes to %s opened by a link once there is a map, and stays when it was pressed",
+  async (_, entry, zoom) => {
+    const found = { found: [{ region: { full_name: "가상시 가상동", ...at } }] };
+    vi.stubGlobal("fetch", async (url: string | URL) =>
+      String(url).endsWith("regions:lookup?codes=9999900500")
+        ? Response.json(found)
+        : new Response(null, { status: 404 }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(complexPointKey(COMPLEX.id), at);
+    const { map, told } = mapAt(8);
+    const bring = (to: { lat: number; lon: number }, closer: number) =>
+      void bringToSight(map, container, to, closer);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { rerender } = renderHook(
+      ({ first, built }: { first: PanelStackEntry | undefined; built: boolean }) => {
+        useOpenedRegion(first, built ? {} : null, bring);
+        usePressInSight(first?.id, () => {});
+      },
+      { wrapper, initialProps: { first: entry as PanelStackEntry | undefined, built: false } },
+    );
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(told).toEqual([]);
+    rerender({ first: entry, built: true });
+    expect(told).toEqual([["morph", expect.anything(), zoom]]);
+    rerender({ first: undefined, built: true });
+    useMapStore.setState({ pressed: { id: entry.id } });
+    rerender({ first: entry, built: true });
+    expect(told).toHaveLength(1);
+  },
+);
