@@ -55,6 +55,11 @@ class Refused(Exception):
         self.status = status
 
 
+# Wrangler by default reads each storage a Worker newly binds, and creates the one the account lacks (4.86.0). The stacks
+# make every storage, and the deploy's token has no right to one.
+NO_NEW_RESOURCES = "--no-experimental-provision"
+
+
 class Failed(Exception):
     """One Worker's deploy did not complete."""
 
@@ -435,7 +440,8 @@ class Deploy:
         return new
 
     def upload_version(self, target: Target, message: str) -> str:
-        out = self.wrangler("versions", "upload", "--message", message, "--tag", self.commit[:12], target=target)
+        out = self.wrangler("versions", "upload", "--message", message, "--tag", self.commit[:12], NO_NEW_RESOURCES,
+                            target=target)
         found = VERSION_ID.findall(out.stdout + out.stderr)
         if not found:
             raise Failed(f"{target.name}: the upload printed no version id; nothing was deployed")
@@ -446,7 +452,7 @@ class Deploy:
         the config's routes and custom domains (`versions upload` cannot). The version it serves is
         then the one a failed smoke rolls back to; it carries no secret, so the config must not need one."""
 
-        self.wrangler("deploy", "--message", f"autodeploy {self.commit} (first deploy)", target=target)
+        self.wrangler("deploy", "--message", f"autodeploy {self.commit} (first deploy)", NO_NEW_RESOURCES, target=target)
         created = self.serving(target)
         if created is None:
             raise Failed(f"{target.name}: still absent after its first deploy")

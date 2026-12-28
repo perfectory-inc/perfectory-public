@@ -98,6 +98,9 @@ if name not in cloud and action != "deploy":
           "  This Worker does not exist on your account. [code: 10007]", file=sys.stderr)
     sys.exit(1)
 worker = cloud.setdefault(name, {"versions": {}})
+if action in ("deploy", "versions upload"):
+    # Without it Wrangler 4.86.0 reads each newly bound bucket, and the deploy's token may not (2026-12-28).
+    assert "--no-experimental-provision" in args, "Wrangler would make the storage the config names"
 # Wrangler 4.86.0 on a D1 binding without an id (2026-10-10).
 databases = json.loads(os.environ.get("FIXTURE_D1", "[]"))
 if action != "d1 list" and any(not d.get("database_id") for d in config.get("d1_databases") or []):
