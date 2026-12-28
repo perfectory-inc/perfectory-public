@@ -1,5 +1,4 @@
-//! The checks a run judges: each 시도's counts and result checks, and the declared explanation of a
-//! commit.
+//! The checks a run judges: each 시도's counts and result checks.
 //!
 //! Every check a run can report is in [`declared`], read from the same places the run reads it, and
 //! `describe-checks` answers with it: the code location declares the checks from that answer, never
@@ -8,8 +7,6 @@
 //! [`CHECK_LINE_PREFIX`]: ai-server's runner fails a run that reports a check no declaration names,
 //! so the message goes out bare in the same PR that declares the checks (the lanes' Dagster assets on
 //! AWS).
-
-use foundation_publisher_silver::kind_versions_stage::ChangeExplanation;
 
 use super::*;
 
@@ -156,22 +153,4 @@ pub(super) fn run_result_checks(
         }
     }
     Ok(refused)
-}
-
-/// The explanation a run gathers and judges: the kind's, on a run it can explain, one with a base
-/// in which the code did not move (`unexplained`) and exactly the inputs it names did.
-pub(super) fn explaining(
-    explanation: Option<ChangeExplanation>,
-    moved: &BTreeSet<String>,
-    unexplained: bool,
-) -> Option<ChangeExplanation> {
-    explanation.filter(|explanation| {
-        unexplained
-            && *moved
-                == explanation
-                    .moved
-                    .iter()
-                    .map(|input| (*input).to_owned())
-                    .collect::<BTreeSet<_>>()
-    })
 }

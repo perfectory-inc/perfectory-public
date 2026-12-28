@@ -22,7 +22,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
-    parcel_nearby_stage::{NearbyPins, Source},
+    input_source::{InputPins, Source},
     real_transaction_placement_stage as placement, real_transaction_versions_stage as versions,
 };
 use foundation_shared_kernel::settings;
@@ -148,7 +148,7 @@ async fn export(
         .unwrap_or_else(|| std::path::Path::new("."));
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let connection = stage.connection();
-    let pins = NearbyPins(pins);
+    let pins = InputPins(pins);
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
         pins: &pins,

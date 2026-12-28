@@ -13,7 +13,7 @@ use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
 
-use crate::parcel_nearby_stage::Source;
+use crate::input_source::Source;
 
 /// The version of the rows this module shapes.
 ///

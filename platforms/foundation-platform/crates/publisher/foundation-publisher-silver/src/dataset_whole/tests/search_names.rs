@@ -5,7 +5,7 @@
 use duckdb::Connection;
 
 use super::{digests, empty_inputs, fill, folder, STAMP};
-use crate::parcel_nearby_stage::Source;
+use crate::input_source::Source;
 
 const FOLDER: &str = "national/search-names";
 

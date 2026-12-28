@@ -36,9 +36,9 @@ pub struct WholeBuilt {
 /// # Errors
 /// Returns an error when `table` or its current table is not pinned.
 pub fn current_input(table: &str, pins: &BTreeMap<String, i64>) -> anyhow::Result<String> {
-    crate::parcel_nearby_stage::Source::Pinned {
+    crate::input_source::Source::Pinned {
         catalog: crate::duckdb_parquet_stage::LAKEHOUSE_CATALOG,
-        pins: &crate::parcel_nearby_stage::NearbyPins(pins.clone()),
+        pins: &crate::input_source::InputPins(pins.clone()),
     }
     .current(table)
 }
