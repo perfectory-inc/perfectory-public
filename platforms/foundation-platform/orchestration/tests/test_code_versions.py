@@ -12,7 +12,7 @@ from unittest import mock
 
 AWS = pathlib.Path(__file__).resolve().parents[1] / "foundation_dagster"
 
-from foundation_dagster import code_versions  # noqa: E402
+from foundation_dagster import code_versions, collect_lane  # noqa: E402
 
 PLATFORM = code_versions.PLATFORM_ROOT
 LANES = code_versions.lanes(PLATFORM)
@@ -250,8 +250,9 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                              {"KindBuild", "declared", "named", "report", "sido_range"})
 
     def test_a_lane_counts_the_shared_reader_of_every_table_it_reads(self):
-        # The tables are the lane's grants (the Lakekeeper declaration), which no reading of the Rust makes: a raise of
-        # a shared rule must reach every lane that applies it, or that lane's old rows stay served.
+        # The tables are the lane's grants (the Lakekeeper declaration) but those only a check reads, which no reading of
+        # the Rust makes: a raise of a shared rule must reach every lane that applies it, or that lane's old rows stay
+        # served.
         readers = {
             "silver.legal_dong_code_change": {"legal_dong_code_change_stage"},
             "silver.legal_dong_code_current": {"legal_dong_code_change_stage"},
@@ -267,10 +268,19 @@ class EveryLaneHasItsVersion(unittest.TestCase):
         for name in sorted(granted.keys() & LANES.keys()):
             found = code_versions.parts(PLATFORM, LANES[name])
             counted = {pathlib.PurePosixPath(path).stem for path in [*found["entry"], *found["declared"]]}
-            for table in readers.keys() & set(granted[name].get("select", [])):
+            inputs = set(granted[name].get("select", [])) - collect_lane.check_reads(name)
+            for table in readers.keys() & inputs:
                 seen.add(table)
                 with self.subTest(lane=name, table=table):
                     self.assertTrue(readers[table] & counted)
+            # And no rule for a helper beside it, whose every raise would run the lane again: the address rule reads the
+            # codes in force (the file lanes share one command), and a bake makes no row.
+            with self.subTest(lane=name):
+                if "place_identity_stage" in counted and LANES[name]["command"] != "run-data-go-kr-file-data-silver":
+                    self.assertIn("silver.legal_dong_code_current", inputs)
+                if LANES[name]["command"] == "run-by-pnu-bake":
+                    self.assertEqual({each for each in counted if each.endswith("_stage")},
+                                     {"duckdb_parquet_stage", "release_compare_stage"})
         self.assertEqual(seen, readers.keys())
 
     def test_a_shared_runner_that_declares_counts_by_its_declaration(self):

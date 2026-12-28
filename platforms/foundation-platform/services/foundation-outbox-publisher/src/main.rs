@@ -105,7 +105,6 @@ use foundation_publisher_collection::provider_acquisition_import;
 use foundation_publisher_core::public_data_control_support;
 mod source_delivery;
 use foundation_publisher_core::r2_layout;
-use foundation_publisher_silver::remote_lakehouse_job;
 mod audit_digest;
 mod audit_import;
 mod audit_import_file;
@@ -665,7 +664,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::LoadIndustrialComplexCanonical => {
             Box::pin(industrial_complex_canonical_load::run())
         }
-        Command::RunSilverRefresh => Box::pin(remote_lakehouse_job::run_silver_refresh()),
+        Command::RunSilverRefresh => {
+            Box::pin(foundation_publisher_silver::remote_lakehouse_job::run_silver_refresh())
+        }
         Command::RunMapEditFold => Box::pin(map_edit_fold_lane::run()),
         Command::RunTileStep => Box::pin(tile_assets::run_step()),
         Command::LoadRealEstateBrokerLookup => Box::pin(real_estate_broker_lookup_load::run()),

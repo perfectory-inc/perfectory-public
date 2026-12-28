@@ -21,6 +21,7 @@ use crate::input_source::Source;
 use crate::legal_dong_code_change_stage::{PAIR_ROWS_SQL, RENUMBERED_INTO_SQL};
 use crate::place_door;
 use crate::place_id_join::{leave_current_places, place_ids_sql, BRIDGE_SOURCE};
+use crate::silver_changes::AppendedColumns;
 
 pub use crate::kind_versions_parts::{build_in_parts, BUILD_PART, PART_DIGITS};
 
@@ -200,20 +201,6 @@ pub fn load_ranged(
         rows += u64::try_from(count)?;
     }
     Ok(rows)
-}
-
-/// Columns of a row that follow from its others and cost too much to work out for every row a run
-/// reads.
-///
-/// `built` holds them as null and the diff fills them in on the rows it appends: a new or changed
-/// row, and one whose `rule` is not the build's. An unchanged row keeps what the head holds. They
-/// are no part of the row's digest.
-#[derive(Clone, Copy, Debug)]
-pub struct AppendedColumns {
-    /// The column of the rule they were worked out by, which `built` holds on every row.
-    pub rule: &'static str,
-    /// Each column, and its SQL over the row `b` of `built`.
-    pub values: &'static [(&'static str, &'static str)],
 }
 
 /// One parcel kind's Gold in `DuckDB`.

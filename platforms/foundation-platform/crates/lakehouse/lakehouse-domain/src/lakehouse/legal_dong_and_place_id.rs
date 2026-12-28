@@ -751,6 +751,10 @@ pub(super) const GOLD_PLACE_ID_BRIDGE_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
+/// `valid_from` of a line of [`GOLD_PLACE_ID_BRIDGE`] whose number no edition we hold drew: when it began
+/// is not known.
+pub const PLACE_ID_BRIDGE_UNKNOWN_START: &str = "";
+
 /// Id <-> source code (PNU or legal-dong code) with the period the pair held.
 pub const GOLD_PLACE_ID_BRIDGE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("gold.place_id_bridge"),

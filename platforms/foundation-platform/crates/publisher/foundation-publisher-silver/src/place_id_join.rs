@@ -11,7 +11,7 @@
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
-use lakehouse_domain::industrial_complex_lakehouse_contracts;
+use lakehouse_domain::{industrial_complex_lakehouse_contracts, PLACE_ID_BRIDGE_UNKNOWN_START};
 
 use crate::input_source::Source;
 
@@ -187,7 +187,7 @@ pub fn place_ids_sql(
             &["code", "place_id", "valid_from"],
             "place_id IN (SELECT place_id FROM own)"
         )?,
-        unknown = crate::place_id_release_stage::UNKNOWN_START
+        unknown = PLACE_ID_BRIDGE_UNKNOWN_START
     ))
 }
 

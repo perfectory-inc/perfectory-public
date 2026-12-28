@@ -18,8 +18,8 @@ use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     with_contract_columns, DuckDbParquetStage, STAGED_FILE_BYTES,
 };
-use foundation_publisher_silver::kind_versions_stage::AppendedColumns;
 use foundation_publisher_silver::row_account_count::rows_by_group;
+use foundation_publisher_silver::silver_changes::AppendedColumns;
 use lakehouse_domain::{LakehouseError, LakehouseTableContract, GOLD_VERSIONS_PNU_PARTITION};
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use serde_json::{json, Value};

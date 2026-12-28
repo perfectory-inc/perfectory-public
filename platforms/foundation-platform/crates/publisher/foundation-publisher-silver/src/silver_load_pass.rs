@@ -11,10 +11,11 @@
 //! through instead ([`PassRows::open_read`]): the head is the same snapshot for the whole pass, so
 //! each compare reads only what it filters, as the load did before the pass.
 
+use anyhow::Context;
 use foundation_publisher_core::lakehouse_data_commit::{
     CurrentTableUnbuilt, StagedFile, TableShape,
 };
-use lakehouse_domain::LakehouseTableContract;
+use lakehouse_domain::{LakehouseTableContract, TableName};
 use lakehouse_infrastructure::{
     iceberg_rest_catalog::CurrentRowsAt, IcebergRestCatalog, SnapshotPin,
 };
@@ -24,6 +25,46 @@ use crate::duckdb_parquet_stage::{
     appended_rows, create_contract_table, table_at, with_contract_columns, DuckDbParquetStage,
     STAGED_FILE_BYTES,
 };
+
+/// The snapshot `main` of `table` is at now; `None` for a table with none.
+///
+/// # Errors
+/// A table that is missing or outside the run's list, or a catalog that cannot be asked.
+pub async fn head(catalog: &IcebergRestCatalog, table: TableName) -> anyhow::Result<Option<i64>> {
+    Ok(catalog
+        .load_main_snapshot_history(table)
+        .await?
+        .with_context(|| format!("{table} does not exist"))?
+        .first()
+        .map(|snapshot| snapshot.snapshot_id))
+}
+
+/// The snapshot an input `table` is read and pinned at.
+///
+/// The newest that changed its rows (`lakehouse_infrastructure::data_head`), so a compaction moves
+/// no pin; `None` for a table with none. A table's own head, which a commit follows, is [`head`].
+///
+/// # Errors
+/// A table that is missing or outside the run's list, or a catalog that cannot be asked.
+pub async fn input_pin(
+    catalog: &IcebergRestCatalog,
+    table: TableName,
+) -> anyhow::Result<Option<i64>> {
+    catalog
+        .load_input_pin(table)
+        .await?
+        .with_context(|| format!("{table} does not exist"))
+}
+
+/// [`input_pin`], refusing a table that holds no row to place others by.
+///
+/// # Errors
+/// As [`input_pin`], and a table that holds no row.
+pub async fn pinned(catalog: &IcebergRestCatalog, table: TableName) -> anyhow::Result<i64> {
+    input_pin(catalog, table)
+        .await?
+        .with_context(|| format!("{table} holds no rows to place rows by"))
+}
 
 /// `contract`'s rows at its snapshot `head` as a writer compares with them.
 ///

@@ -633,7 +633,8 @@ fn media_paper_check_command_is_explicit() -> anyhow::Result<()> {
 
 #[test]
 fn every_silver_refresh_lane_exports_through_a_publisher_command() -> anyhow::Result<()> {
-    let exports = crate::remote_lakehouse_job::silver_refresh_export_commands()?;
+    let exports =
+        foundation_publisher_silver::remote_lakehouse_job::silver_refresh_export_commands()?;
     assert!(!exports.is_empty());
     for export in exports {
         // The export is a publisher command the release can start.
