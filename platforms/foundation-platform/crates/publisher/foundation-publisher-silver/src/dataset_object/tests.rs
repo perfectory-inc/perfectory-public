@@ -448,11 +448,10 @@ fn moved(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<String>> {
         .collect::<Result<_, _>>()?)
 }
 
-/// 합성도 가상시 다라동 (9999910200) became 가나동 (9999910100). Only the rows of the two and those on no parcel are asked
-/// about, only those that stand elsewhere now are appended, and of them nothing but the parcel and the load's instant
-/// differs.
+/// 합성도 가상시 다라동 (9999910200) became 가나동 (9999910100). Every current row is asked about, only those that stand
+/// elsewhere now are appended, and of them nothing but the parcel and the load's instant differs.
 #[test]
-fn the_rows_a_code_change_moves_are_appended_with_only_their_parcel_changed() -> anyhow::Result<()>
+fn the_rows_that_stand_elsewhere_are_appended_with_only_their_parcel_changed() -> anyhow::Result<()>
 {
     let folder = placed(
         "",
@@ -466,8 +465,7 @@ fn the_rows_a_code_change_moves_are_appended_with_only_their_parcel_changed() ->
     connection.execute_batch(&format!(
         "INSERT INTO place_code_changes VALUES \
            ('pair', '9999910200', '9999910100', 'eupmyeondong', '2099-01-01', 'derived:x');
-         {};
-         CREATE TEMP TABLE file_prefixes AS SELECT unnest(['9999910100', '9999910200']) AS prefix;",
+         {}",
         place_identity_stage::reference_sql()?
     ))?;
     contract_table(
@@ -485,18 +483,16 @@ fn the_rows_a_code_change_moves_are_appended_with_only_their_parcel_changed() ->
          ) t(cltr_mng_no, ltno_pnu_raw, item_name, pnu, pnu_basis, pnu_unresolved_reason, row_state)",
     )?;
     let at = DateTime::from_timestamp(86_400, 0).context("an instant")?;
-    let follow = |prefixes_known: bool| -> anyhow::Result<(u64, u64)> {
-        let checked = folder.ask_again(&stage, "head_rows", prefixes_known, at)?;
-        connection.execute_batch(
-            "CREATE OR REPLACE TEMP TABLE place_parcels AS \
-             SELECT pnu FROM place_asked WHERE starts_with(pnu, '9999910100');",
-        )?;
-        Ok((checked, folder.moved(&stage, "head_rows")?))
-    };
-    assert_eq!(follow(true)?, (3, 2));
+    assert_eq!(folder.ask_again(&stage, "head_rows", at)?, 4);
+    connection.execute_batch(
+        "CREATE OR REPLACE TEMP TABLE place_parcels AS \
+         SELECT pnu FROM place_asked WHERE starts_with(pnu, '9999910100');",
+    )?;
+    assert_eq!(folder.moved(&stage, "head_rows")?, 3);
     let expected = [
         "a 9999910100100070000 legal_dong_code_superseded",
         "b 9999910100100080000 jibun_address",
+        "c 9999910100100070000 legal_dong_code",
     ];
     assert_eq!(moved(&stage)?, expected);
     let (other, stamped): (i64, i64) = connection.query_row(
@@ -509,11 +505,7 @@ fn the_rows_a_code_change_moves_are_appended_with_only_their_parcel_changed() ->
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    assert_eq!((other, stamped), (0, 2));
-
-    // The changes since the last follow are unknown: every current row is asked about.
-    assert_eq!(follow(false)?, (4, 3));
-    assert_eq!(moved(&stage)?.len(), 3);
+    assert_eq!((other, stamped), (0, 3));
 
     // The edition no longer holds the parcel `a` stood on, and still holds the one `c` lost.
     connection.execute_batch(&format!(
