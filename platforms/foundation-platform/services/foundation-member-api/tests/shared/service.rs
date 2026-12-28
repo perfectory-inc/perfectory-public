@@ -417,11 +417,13 @@ impl Screen {
             Ok(None) => Err("the stream ended".into()),
             Ok(Some(event)) => {
                 let event = String::from_utf8(event?.to_vec())?;
-                // The last one, that it is over, has none.
+                // That it is over, or that the other side writes, has none.
                 let (event, id) = event
                     .split_once("id: ")
                     .unwrap_or_else(|| (event.trim_end(), ""));
-                id.trim().clone_into(&mut self.heard_to);
+                if !id.is_empty() {
+                    id.trim().clone_into(&mut self.heard_to);
+                }
                 Ok(Some(event.to_owned()))
             }
         }
@@ -431,6 +433,14 @@ impl Screen {
     pub async fn hears(&mut self, event: &str, data: &Value) -> TestResult {
         let rung = self.rung(Duration::from_secs(10)).await?;
         assert_eq!(rung, Some(format!("event: {event}\ndata: {data}\n")));
+        Ok(())
+    }
+
+    /// That the other side writes in `conversation` rings it next.
+    pub async fn typed(&mut self, conversation: &str) -> TestResult {
+        let rung = self.rung(Duration::from_secs(10)).await?;
+        let typing = json!({ "conversation_id": conversation });
+        assert_eq!(rung, Some(format!("event: typing\ndata: {typing}")));
         Ok(())
     }
 

@@ -350,6 +350,7 @@ async fn nothing_is_written_once_a_side_closed_blocked_or_may_not_act() -> TestR
         assert_eq!(talk.does(buyer, &id, "close").await?.1["state"], "closed");
         for who in [buyer, broker] {
             assert_eq!(code(&talk.say(who, &id, "합성").await?), (409, "conversation_closed"));
+            assert_eq!(code(&talk.does(who, &id, "typing").await?), (409, "conversation_closed"));
         }
         assert_eq!(talk.does(broker, &id, "close").await?.0, 200);
         assert_eq!(code(&talk.does(broker, &id, "reopen").await?), (409, "conversation_closed"));
@@ -1428,6 +1429,20 @@ async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_wh
                 "each change once, and the stranger none"
             );
         }
+
+        // That one side writes is told to the other alone, and to nobody who comes back.
+        for (who, hears) in [(&talk.broker, 0), (&talk.buyer, 1)] {
+            assert_eq!(talk.does(who, &conversation, "typing").await?.0, 204);
+            screens[hears].typed(&conversation).await?;
+        }
+        let refused = talk.does(&stranger, &conversation, "typing").await?;
+        assert_eq!(code(&refused), (404, "no_such_conversation"));
+        let mut back = Screen::of(rig, &talk.buyer, "").await?;
+        back.hears("again", &json!({})).await?;
+        for screen in screens.iter_mut().chain([&mut back]) {
+            assert_eq!(screen.rung(Duration::from_secs(1)).await?, None);
+        }
+        drop(back);
 
         lose_the_store(&rig.admin, 1).await?;
         // What changed about when it was lost is said again, once.
