@@ -175,8 +175,6 @@ class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
         # Nothing but the front reaches the web on it: the zone's custom rules refuse whoever is not Amazon's network.
         rules = body("cloudflare_ruleset.photo_widths", PLATFORM / "infra" / "cdn")["rules"]
         self.assertIn("ip.src.asnum ne ${local.r2.visitor_rate_limit.viewer_address_asn}", rules)
-        web = (PLATFORM / "infra" / "aws" / "gongzzang.tf").read_text(encoding="utf-8")
-        self.assertRegex(web, r'"VIEWER_ADDRESS_HEADER", value = .*visitor_rate_limit\.viewer_address_header')
 
 
 class TheIdentityProvidersMailDomain(unittest.TestCase):

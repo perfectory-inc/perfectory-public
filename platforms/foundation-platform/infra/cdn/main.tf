@@ -427,10 +427,18 @@ resource "cloudflare_dns_record" "front" {
   zone_id  = data.cloudflare_zone.served[each.value.zone].zone_id
   name     = each.value.public_hostname
   type     = "CNAME"
-  content  = aws_cloudfront_distribution.front[each.key].domain_name
-  proxied  = false
-  ttl      = 60
-  comment  = "${each.key} front: CloudFront"
+  # The product's web is answered by its tunnel again, past its front.
+  content = each.key == "gongzzang" ? one(data.cloudflare_dns_records.gongzzang_tunnel.result).content : aws_cloudfront_distribution.front[each.key].domain_name
+  proxied = each.key == "gongzzang"
+  ttl     = each.key == "gongzzang" ? 1 : 60
+  comment = each.key == "gongzzang" ? "Gongzzang web tunnel" : "${each.key} front: CloudFront"
+}
+
+data "cloudflare_dns_records" "gongzzang_tunnel" {
+  zone_id = data.cloudflare_zone.front.zone_id
+  name = {
+    exact = local.doors.gongzzang.origin_hostname
+  }
 }
 
 # Visitors meet errors (contract errors_alarm). No action of its own: the account's one rule tells every alarm.
