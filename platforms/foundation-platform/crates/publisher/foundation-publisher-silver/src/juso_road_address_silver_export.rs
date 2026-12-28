@@ -28,7 +28,7 @@ use serde_json::json;
 use crate::duckdb_parquet_stage::{literal, sql_path, DuckDbParquetStage};
 use crate::silver_changes::{self, ENDED, REMOVED};
 use crate::silver_handoff_io::{
-    already_exported_in, bronze_reader, one_of_path_or_key, open_sink, open_source,
+    already_exported_in, bronze_reader, listed_objects, one_of_path_or_key, open_sink, open_source,
     refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource,
 };
 use foundation_shared_kernel::settings::{self, setting};
@@ -159,7 +159,7 @@ impl ExportConfig {
             [
                 "INPUT_PATH",
                 "INPUT_OBJECT_KEY",
-                "CHANGE_OBJECT_KEYS",
+                "CHANGE_LIST_PATH",
                 "CHANGES_BEFORE",
                 "OUTPUT_PATH",
                 "OUTPUT_OBJECT_KEY",
@@ -169,12 +169,9 @@ impl ExportConfig {
             ]
             .map(|suffix| setting(&name(suffix))),
         )?;
-        let changes = given.optional(&name("CHANGE_OBJECT_KEYS"));
+        let changes = given.optional(&name("CHANGE_LIST_PATH"));
         let inputs = match &changes {
-            Some(keys) => keys
-                .lines()
-                .map(|key| InputSource::R2Object(key.to_owned()))
-                .collect(),
+            Some(list) => listed_objects(Path::new(list))?,
             None => vec![match one_of_path_or_key(
                 &given,
                 &name("INPUT_PATH"),

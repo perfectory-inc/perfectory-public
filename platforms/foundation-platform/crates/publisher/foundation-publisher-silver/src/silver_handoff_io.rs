@@ -72,6 +72,20 @@ impl InputSource {
     }
 }
 
+/// The R2 objects a file names, one key a line: a list that grows by a day outgrows the 128 KiB Linux takes in one
+/// environment variable.
+///
+/// # Errors
+/// Returns an error when the file cannot be read.
+pub fn listed_objects(path: &Path) -> anyhow::Result<Vec<InputSource>> {
+    let keys = fs::read_to_string(path)
+        .with_context(|| format!("failed to read the object list {}", path.display()))?;
+    Ok(keys
+        .lines()
+        .map(|key| InputSource::R2Object(key.to_owned()))
+        .collect())
+}
+
 /// Where the handoff output is written.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OutputSink {

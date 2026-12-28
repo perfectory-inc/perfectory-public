@@ -1109,6 +1109,37 @@ fn each_object_is_exported_to_its_own_handoff_under_the_release_id() -> anyhow::
 }
 
 #[test]
+fn an_export_of_years_of_daily_changes_is_told_them_in_a_file_it_reads_back() -> anyhow::Result<()>
+{
+    let files: Vec<LedgerObject> = (0..3000)
+        .map(|day| LedgerObject {
+            slug: "jusogokr__road_address_korean".to_owned(),
+            object_key: format!(
+                "bronze/source=jusogokr__road_address_korean/{day:05}--sha256-{}.zip",
+                "c".repeat(64)
+            ),
+            snapshot_date: NaiveDate::default(),
+            provider_updated_at: None,
+            size_bytes: 1,
+            checksum_sha256: "c".repeat(64),
+        })
+        .collect();
+    let work = std::env::temp_dir().join(format!("change-list-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&work)?;
+    let (name, list) = land::change_list(&work, &files)?;
+    let read = crate::silver_handoff_io::listed_objects(Path::new(&list));
+    std::fs::remove_dir_all(&work)?;
+    assert_eq!(name, "CHANGE_LIST_PATH");
+    // Linux starts no program with an environment variable of 128 KiB.
+    assert!(list.len() < 4096);
+    let keys = files
+        .iter()
+        .map(|file| crate::silver_handoff_io::InputSource::R2Object(file.object_key.clone()));
+    assert_eq!(read?, keys.collect::<Vec<_>>());
+    Ok(())
+}
+
+#[test]
 fn the_daily_changes_a_table_lacks_are_read_in_order_through_any_day_not_before_one_it_holds(
 ) -> anyhow::Result<()> {
     let file = |day: u32| -> anyhow::Result<LedgerObject> {
