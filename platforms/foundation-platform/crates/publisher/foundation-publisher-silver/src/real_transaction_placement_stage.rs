@@ -1,11 +1,10 @@
 //! Where each 실거래 deal belongs, in `DuckDB` inside the publisher.
 //!
-//! The rules of `placed_deals` in `real_transaction_silver_to_gold.py` and the resolver functions it
-//! calls (W81c slice 1): an unmasked lot is carried to its current parcel (`deals.sql`, `resolve.sql`);
-//! a masked lot (`3**`) is scored by the Fellegi-Sunter weights the 실거래 contract holds (`scoring`,
-//! rendered from `place_inference`) and takes its linked parcel or its listed
-//! candidates; a deal on a retired parcel follows the lineage (`placed.sql`, over the candidates
-//! `lineage_carry` walks).
+//! An unmasked lot is the parcel its address names (`deals.sql`), found among every number a parcel standing today has
+//! had (`resolve.sql`, over `gold.place_number`: [`crate::place_door`]). A masked lot (`3**`) is scored by the
+//! Fellegi-Sunter weights the 실거래 contract holds (`scoring`, rendered from `place_inference`) and takes its linked
+//! parcel or its listed candidates. A parcel gone since (merged, divided) is a candidate and no place: a deal on it stays
+//! unplaced (`placed.sql`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,21 +15,18 @@ use lakehouse_domain::{
 };
 use serde_json::Value;
 
-use crate::input_source::Source;
+use crate::{input_source::Source, place_door::door_sql};
 
 /// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "9";
+pub const CODE_VERSION: &str = "10";
 
 /// The 실거래 Silver.
 pub const RT_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_REAL_TRANSACTION.table_name;
-/// The parcels; the served edition's are the ones a deal is placed on.
-pub const PARCEL_SOURCE: lakehouse_domain::TableName =
-    lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
 /// Each code's resolution the crosswalk is read from (SSOT item 1).
 pub const CODE_CURRENT_SOURCE: lakehouse_domain::TableName =
     crate::place_identity_stage::CODE_CURRENT_TABLE;
@@ -52,11 +48,6 @@ pub const LAND_HISTORY_SOURCE: lakehouse_domain::TableName =
 /// The building registers' 부속지번: a register's site is its main parcel and these.
 pub const SUB_PARCEL_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_BUILDING_REGISTER_SUB_PARCEL.table_name;
-/// The parcel lineage.
-pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
-/// The lineage's run markers, read with it (`current_lineage`).
-pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
-    crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The HUB family lane whose table is the 주택인허가 행위개요: each housing project's 단지명 and
 /// 대표지번, which an apartment deal no parcel takes is linked to (`complex.sql`).
 const PERMIT_LANE: &str = "housing-permit-act-outline";
@@ -71,8 +62,7 @@ pub fn permit_source() -> &'static str {
 }
 
 /// The PNU-keyed inputs and the tables `place` reads them as.
-pub const PNU_INPUTS: [(&str, &str); 6] = [
-    (PARCEL_SOURCE.as_str(), "parcels"),
+pub const PNU_INPUTS: [(&str, &str); 5] = [
     (LAND_SOURCE.as_str(), "land"),
     (TITLE_SOURCE.as_str(), "titles"),
     (OWNERSHIP_SOURCE.as_str(), "ownership"),
@@ -114,7 +104,7 @@ pub const LOT_MACROS: &str = "CREATE OR REPLACE MACRO rt_lot_number(jibun, bon) 
 
 /// `deals.sql`: the deals with their address codes, `row_id` and source PNU.
 pub const DEALS_SQL: &str = include_str!("real_transaction_placement_stage/deals.sql");
-/// `resolve.sql`: each source PNU carried to the current parcel.
+/// `resolve.sql`: each deal at the parcel its address names.
 pub const RESOLVE_SQL: &str = include_str!("real_transaction_placement_stage/resolve.sql");
 /// `masked.sql`: the masked lots as the inference reads them.
 pub const MASKED_SQL: &str = include_str!("real_transaction_placement_stage/masked.sql");
@@ -130,7 +120,7 @@ pub use scoring::{
 /// `complex.sql`: an apartment deal no parcel takes, linked to its 주택인허가 project by an exact key.
 pub const COMPLEX_SQL: &str = include_str!("real_transaction_placement_stage/complex.sql");
 
-/// `placed.sql`: every deal with the PNU it is placed on.
+/// `placed.sql`: every deal with the place it is on.
 pub const PLACED_SQL: &str = include_str!("real_transaction_placement_stage/placed.sql");
 
 /// What one placement counted.
@@ -138,14 +128,10 @@ pub const PLACED_SQL: &str = include_str!("real_transaction_placement_stage/plac
 pub struct PlacementCounts {
     /// Deals read.
     pub deals: u64,
-    /// Rows `placed` holds (a lineage or group deal is a row per parcel).
+    /// Rows `placed` holds (a masked deal is a row per candidate or parcel sold with it).
     pub placed_rows: u64,
     /// Deals placed on at least one parcel.
     pub placed_deals: u64,
-    /// Retired source PNUs the lineage walk started from.
-    pub lineage_sources: u64,
-    /// Candidates the walk found for them.
-    pub lineage_candidates: u64,
     /// Apartment deals no parcel takes that an exact key links to one 주택인허가 project.
     pub complex_linked: u64,
 }
@@ -153,16 +139,6 @@ pub struct PlacementCounts {
 fn count(connection: &duckdb::Connection, sql: &str) -> anyhow::Result<u64> {
     let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
     Ok(u64::try_from(value)?)
-}
-
-fn has_table(connection: &duckdb::Connection, name: &str) -> anyhow::Result<bool> {
-    Ok(count(
-        connection,
-        &format!(
-            "SELECT count(*) FROM duckdb_tables() WHERE table_name = {}",
-            scoring::quoted(name)
-        ),
-    )? > 0)
 }
 
 /// The code crosswalk as tables (`crosswalk`, `ambiguous`, `served_forms`): the one place-identity
@@ -285,40 +261,115 @@ pub(crate) fn address_code_table_from(
     Ok(())
 }
 
-const CARRY_SOURCES_SQL: &str = "
-CREATE OR REPLACE TEMP TABLE carry_sources AS
-  SELECT DISTINCT pnu_candidate AS pnu FROM resolved WHERE pnu_candidate IS NOT NULL
-  AND pnu_candidate NOT IN (SELECT pnu FROM parcels WHERE pnu IS NOT NULL);
-";
+/// The newest code snapshot, whole, as [`code_tables_into`] leaves it.
+pub(crate) const CODE_NAMES: &str = "rt_code_names";
+/// The codes' resolution ([`CODE_CURRENT_SOURCE`]), whole, beside it.
+pub(crate) const CODE_CURRENT: &str = "rt_code_current";
 
-/// `registers.sql` for one register (`@table@`): its rows on the served parcels.
-pub const REGISTERS_SQL: &str = include_str!("real_transaction_placement_stage/registers.sql");
+/// Leaves the newest code snapshot and the codes' resolution, whole (small), and what an address is read by
+/// ([`address_tables`]).
+///
+/// # Errors
+/// A pin missing or a SQL error.
+pub fn code_tables_into(
+    connection: &duckdb::Connection,
+    source: &Source<'_>,
+) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE {CODE_NAMES} AS \
+           SELECT region_cd, full_name, status FROM {names} \
+           WHERE snapshot_date = (SELECT max(snapshot_date) FROM {names}); \
+         CREATE OR REPLACE TABLE {CODE_CURRENT} AS SELECT * FROM {current};",
+        names = source.of(LEGAL_DONG_SOURCE.as_str())?,
+        current = source.of(CODE_CURRENT_SOURCE.as_str())?,
+    ))?;
+    address_tables(connection)
+}
+
+/// Leaves the crosswalk, the codes that split and the address codes, of the tables [`code_tables_into`] leaves.
+pub(crate) fn address_tables(connection: &duckdb::Connection) -> anyhow::Result<()> {
+    let (remap, ambiguous) = crosswalk_tables_from(connection, CODE_NAMES, CODE_CURRENT)?;
+    address_code_table_from(connection, CODE_NAMES, &remap, &ambiguous)
+}
+
+/// Leaves `place_numbers` ([`door_sql`]): the places of the numbers the relations `written` hold in their `pnu`.
+///
+/// # Errors
+/// A pin missing or a SQL error.
+pub fn place_numbers_of(
+    connection: &duckdb::Connection,
+    source: &Source<'_>,
+    written: &[&str],
+) -> anyhow::Result<()> {
+    let door = door_sql(connection, source, written)?;
+    Ok(connection.execute_batch(&format!("CREATE OR REPLACE TABLE place_numbers AS {door};"))?)
+}
+
+/// [`place_numbers_of`] the numbers the registers ([`REGISTERS`]), which the caller loaded, are written under.
+///
+/// # Errors
+/// As [`place_numbers_of`].
+pub fn place_numbers_of_registers(
+    connection: &duckdb::Connection,
+    source: &Source<'_>,
+) -> anyhow::Result<()> {
+    let written =
+        REGISTERS.map(|(table, number, _)| format!("(SELECT {number} AS pnu FROM {table})"));
+    place_numbers_of(connection, source, &written.each_ref().map(String::as_str))
+}
+
+/// Leaves `resolved` (`resolve.sql`): each deal of `deals_raw`, what `deals.sql` reads and the caller's own columns, at
+/// the parcel its address names, for a reader that places no masked lot.
+///
+/// # Errors
+/// A pin missing or a SQL error.
+pub fn resolve_addresses(
+    connection: &duckdb::Connection,
+    source: &Source<'_>,
+) -> anyhow::Result<()> {
+    code_tables_into(connection, source)?;
+    connection.execute_batch(DEALS_SQL)?;
+    place_numbers_of(connection, source, &["deals"])?;
+    connection.execute_batch(RESOLVE_SQL)?;
+    connection.execute_batch("DROP TABLE deals;")?;
+    Ok(())
+}
+
+/// `registers.sql` for the number `@number@` of one register (`@table@`): the `@lot@` it is of.
+const REGISTERS_SQL: &str = include_str!("real_transaction_placement_stage/registers.sql");
 
 /// 공장·창고, whose deals an area a little off leaves without a parcel are counted.
 const INDUSTRIAL: &str = "real_transaction_industrial_trade";
 
-/// The registers [`REGISTERS_SQL`] reads on the served parcels.
-const REGISTERS: [&str; 4] = ["land", "titles", "ownership", "land_history"];
+/// Each number a register writes, and the column [`REGISTERS_SQL`] tells its lot in.
+const REGISTERS: [(&str, &str, &str); 6] = [
+    ("land", "pnu", "lot"),
+    ("titles", "pnu", "lot"),
+    ("ownership", "pnu", "lot"),
+    ("land_history", "pnu", "lot"),
+    ("sub_parcels", "pnu", "lot"),
+    ("sub_parcels", "sub_pnu", "sub_lot"),
+];
 
 const INFERRED_SQL: &str = "
-CREATE OR REPLACE TABLE inferred (row_id VARCHAR, pnu VARCHAR, place_lots VARCHAR[],
+CREATE OR REPLACE TABLE inferred (row_id VARCHAR, lot VARCHAR, lots VARCHAR[],
   place_identity_grade VARCHAR, place_tier VARCHAR, place_accuracy DOUBLE, place_accuracy_state VARCHAR, place_area_as_of DATE,
   place_zone_as_of DATE, place_candidate_count BIGINT, place_probability DOUBLE);";
 
 /// Places every deal and leaves `placed`.
 ///
 /// The caller has loaded `deals_raw` (the Silver's current rows, the job's `DEAL_COLUMNS`),
-/// `code_changes`, `code_names` (the newest code snapshot), `code_current_read` (the codes'
-/// resolution), `parcels` (`pnu`), `land` (`pnu`,
+/// `code_names` (the newest code snapshot), `code_current_read` (the codes' resolution), `place_numbers` (`pnu`,
+/// `place_id`, `shown_pnu`: every number a parcel standing today has had, with the one it shows), `land` (`pnu`,
 /// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `titles` (the main buildings' `pnu`,
 /// `approval_year`, `floor_area_m2`), `ownership` (every edition's `pnu`, `ownership_changed_on`,
 /// `ownership_change_reason`, `data_reference_date`: the sales), `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`,
-/// `erased_at`), `sub_parcels` (`mgmt_key`, `pnu`, `sub_pnu`: a register's site), `permits`
-/// (`mgmt_key`, `pnu`, `cmplx_nm`: the housing projects, [`permit_rows_into`]) and, to follow the lineage, `lineage` (`predecessor_pnu`, `successor_pnu`, `relation`,
-/// `grade`, `evidence_kind`, `evidence_ref`). The registers are left on the served parcels (`registers.sql`).
+/// `erased_at`), `sub_parcels` (`mgmt_key`, `pnu`, `sub_pnu`: a register's site) and `permits`
+/// (`mgmt_key`, `pnu`, `cmplx_nm`: the housing projects, [`permit_rows_into`]). The registers are left with the `lot` of
+/// each row (`registers.sql`).
 ///
 /// # Errors
-/// A malformed `place_inference`, a lineage grade not known, or a SQL error.
+/// A malformed `place_inference` or a SQL error.
 pub fn place(
     connection: &duckdb::Connection,
     inference: &Value,
@@ -330,7 +381,7 @@ pub fn place(
 ///
 /// Leaves `masked_all` (every masked deal) and `score_candidates` (with the `score_*` tables they
 /// are built from) and returns the contract's scoring. The training's export reads the pairs of these
-/// ([`pairs_sql`]), so a model is trained on the candidates it scores.
+/// ([`pairs_sql`]), so a model is trained on the candidates it scores. `place_numbers` needs no `shown_pnu` here.
 ///
 /// # Errors
 /// As [`place`].
@@ -342,8 +393,11 @@ pub fn candidates_from(
 ) -> anyhow::Result<Scoring> {
     let (remap, ambiguous) = crosswalk_tables_from(connection, code_names, code_current)?;
     address_code_table_from(connection, code_names, &remap, &ambiguous)?;
-    for register in REGISTERS {
-        connection.execute_batch(&REGISTERS_SQL.replace("@table@", register))?;
+    for (table, number, lot) in REGISTERS {
+        connection.execute_batch(&crate::kind_versions_stage::fill(
+            REGISTERS_SQL,
+            &[("table", table), ("number", number), ("lot", lot)],
+        ))?;
     }
     connection.execute_batch(DEALS_SQL)?;
     connection.execute_batch(RESOLVE_SQL)?;
@@ -390,11 +444,6 @@ pub fn place_from(
     }
     log_tiers(connection, scoring.max_candidates)?;
     log_taken(connection)?;
-    if has_table(connection, "lineage")? {
-        connection.execute_batch(CARRY_SOURCES_SQL)?;
-    }
-    let (lineage_sources, lineage_candidates) =
-        crate::lineage_carry_stage::carry_tables(connection)?;
     connection.execute_batch(COMPLEX_SQL)?;
     connection.execute_batch(PLACED_SQL)?;
     Ok(PlacementCounts {
@@ -402,10 +451,8 @@ pub fn place_from(
         placed_rows: count(connection, "SELECT count(*) FROM placed")?,
         placed_deals: count(
             connection,
-            "SELECT count(DISTINCT row_id) FROM placed WHERE pnu IS NOT NULL",
+            "SELECT count(DISTINCT row_id) FROM placed WHERE place_id IS NOT NULL",
         )?,
-        lineage_sources,
-        lineage_candidates,
         complex_linked: count(connection, "SELECT count(*) FROM complex_links")?,
     })
 }
@@ -461,16 +508,16 @@ fn log_taken(connection: &duckdb::Connection) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE taken AS
          WITH lots AS (
-           SELECT row_id, place_tier, unnest(lots) AS pnu
-           FROM (SELECT DISTINCT row_id, place_tier, coalesce(place_lots, [pnu]) AS lots
+           SELECT row_id, place_tier, unnest(lots) AS lot
+           FROM (SELECT DISTINCT row_id, place_tier, coalesce(lots, [lot]) AS lots
                  FROM inferred WHERE place_tier IN ('{LINKED}', '{SOLE}'))
          )
          SELECT l.row_id, any_value(l.place_tier) AS tier, count(*) AS parcels, sum(v.area) AS area,
                 sum(t.floor_sum) AS floors, max(o.last_change) AS changed, min(o.known_until) AS known_until
          FROM lots l JOIN deals d USING (row_id)
-         LEFT JOIN score_versions v ON v.pnu = l.pnu AND v.valid_from <= d.deal_date AND d.deal_date < v.valid_to
-         LEFT JOIN score_titles t ON t.pnu = l.pnu
-         LEFT JOIN score_owner_changed o ON o.pnu = l.pnu
+         LEFT JOIN score_versions v ON v.lot = l.lot AND v.valid_from <= d.deal_date AND d.deal_date < v.valid_to
+         LEFT JOIN score_titles t ON t.lot = l.lot
+         LEFT JOIN score_owner_changed o ON o.lot = l.lot
          GROUP BY l.row_id;"
     ))?;
     let log = |sql: &str, what: &str| -> anyhow::Result<()> {
@@ -713,43 +760,23 @@ pub fn masked_deal_rows_into(
 
 /// Leaves `table` (one of [`PNU_INPUTS`]) as `place` reads it, from `input` at the pin of `source`.
 ///
-/// The served `edition`'s parcels, or a register's current rows; `rows` keeps rows by their `pnu`
+/// A register's current rows (the owners' of every edition); `rows` keeps rows by their `pnu`
 /// (`TRUE` for all, a 시도's range for the training's export).
 ///
 /// # Errors
-/// An edition that is not a plain snapshot id, an input that is not one of [`PNU_INPUTS`], a pin
-/// missing, or a SQL error.
+/// An input that is not one of [`PNU_INPUTS`], a pin missing, or a SQL error.
 pub fn pnu_rows_into(
     connection: &duckdb::Connection,
     source: &Source<'_>,
     input: &str,
     table: &str,
-    edition: &str,
     rows: &str,
 ) -> anyhow::Result<()> {
-    ensure!(
-        !edition.is_empty()
-            && edition
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-')),
-        "the edition {edition:?} is not a plain snapshot id"
-    );
     ensure!(
         PNU_INPUTS.contains(&(input, table)),
         "{input} as {table} is not an input place reads by PNU"
     );
     match lakehouse_domain::TableName::known(input) {
-        Some(PARCEL_SOURCE) => {
-            let predicate = contract_of(PARCEL_SOURCE.as_str())?
-                .current_row_predicate
-                .context("silver.parcel_boundary names its current rows by a predicate")?;
-            connection.execute_batch(&format!(
-                "CREATE OR REPLACE TABLE {table} AS
-                   SELECT DISTINCT pnu FROM {parcels}
-                   WHERE source_snapshot_id = '{edition}' AND ({predicate}) AND pnu IS NOT NULL AND {rows};",
-                parcels = source.of(PARCEL_SOURCE.as_str())?,
-            ))?;
-        }
         Some(LAND_SOURCE) => current_rows_into(
             connection,
             source,
@@ -791,8 +818,6 @@ pub fn pnu_rows_into(
             table,
             rows,
         )?,
-        // Not carried to the served codes (`registers.sql` moves `pnu` only): a site whose members a
-        // code change split is no site of one 법정동, and the scoring leaves it out.
         Some(SUB_PARCEL_SOURCE) => current_rows_into(
             connection,
             source,

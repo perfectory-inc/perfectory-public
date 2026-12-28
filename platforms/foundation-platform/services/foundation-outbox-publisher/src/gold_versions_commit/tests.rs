@@ -117,7 +117,7 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         let values = content
             .iter()
             .map(|name| match *name {
-                "pnu" => format!("'{pnu}'"),
+                "pnu" | "place_id" => format!("'{pnu}'"),
                 "row_digest" => format!("'{}'", digest(n)),
                 "transaction_total" => "1".to_owned(),
                 "source_snapshot_id" => "'s2'".to_owned(),
@@ -146,9 +146,8 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         published_at_utc: "t2".to_owned(),
         appended_columns: None,
     };
-    // A by-PNU table: its key is the PNU, as before the Golds outside the lanes came to the same
-    // commit.
-    assert_eq!(commit.key()?, ["pnu"]);
+    // Each parcel here is the place of its number.
+    assert_eq!(commit.key()?, ["place_id"]);
     // A first commit: every key is new.
     let first = diff(&connection, &commit, "TRUE")?;
     assert_eq!((first.added, first.changed, first.removed), (3, 0, 0));
@@ -607,7 +606,7 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
         let values = content
             .iter()
             .map(|name| match *name {
-                "pnu" => format!("'{pnu}'"),
+                "pnu" | "place_id" => format!("'{pnu}'"),
                 "row_digest" => format!("'{}'", digest(n)),
                 "transaction_total" => "1".to_owned(),
                 "source_snapshot_id" => "'s2'".to_owned(),
