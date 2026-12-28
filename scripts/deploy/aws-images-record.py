@@ -83,7 +83,7 @@ def push(layout: Path, name: str, digest: str, reference: str) -> None:
     registry is read back by that digest (release-push.sh's two checks)."""
     with tempfile.TemporaryDirectory(prefix="aws-images-push-") as temporary:
         answer = Path(temporary) / "pushed"
-        run("skopeo", "copy", "--quiet", "--retry-times", "3", "--preserve-digests", "--digestfile", str(answer),
+        run("skopeo", "copy", "--command-timeout", "10m", "--quiet", "--retry-times", "3", "--preserve-digests", "--digestfile", str(answer),
             f"oci:{layout}:{name}", f"docker://{reference}")
         pushed = answer.read_text(encoding="utf-8").strip()
     if pushed != digest:

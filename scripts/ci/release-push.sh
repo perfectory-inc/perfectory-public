@@ -58,7 +58,7 @@ readable() {
 images="$(json 'print("\n".join(n + " " + i["oci_manifest"] for n, i in m["images"].items()))')"
 [ -n "$images" ] || { echo "FAIL release-push: the manifest names no images" >&2; exit 1; }
 while read -r name digest; do
-  skopeo copy --quiet --retry-times 3 --preserve-digests --digestfile "$work/pushed" "oci:$release:$name" "docker://$repository:$commit-$name"
+  skopeo copy --command-timeout 10m --quiet --retry-times 3 --preserve-digests --digestfile "$work/pushed" "oci:$release:$name" "docker://$repository:$commit-$name"
   pushed="$(tr -d '\r\n' <"$work/pushed")"
   [ "$pushed" = "$digest" ] || { echo "FAIL release-push: $name went up as $pushed, not $digest" >&2; exit 1; }
   readable "$repository@$digest" "$digest" || {
@@ -71,7 +71,7 @@ done <<<"$images"
 tag="$repository:release-$commit"
 if skopeo inspect --raw "docker://$tag" >/dev/null 2>&1; then
   mkdir "$work/existing"
-  skopeo copy --quiet "docker://$tag" "dir:$work/existing"
+  skopeo copy --command-timeout 10m --quiet "docker://$tag" "dir:$work/existing"
   # The manifest is one small layer of two files; it must be this manifest, byte for byte.
   layer="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["layers"][0]["digest"].split(":")[1])' "$work/existing/manifest.json")"
   tar -xzf "$work/existing/$layer" -C "$work/existing" manifest.json
@@ -83,5 +83,5 @@ if skopeo inspect --raw "docker://$tag" >/dev/null 2>&1; then
   exit 0
 fi
 python3 "$(dirname "$0")/release-manifest-image.py" "$release" "$work/layout"
-skopeo copy --quiet --retry-times 3 --preserve-digests "oci:$work/layout:release" "docker://$tag"
+skopeo copy --command-timeout 10m --quiet --retry-times 3 --preserve-digests "oci:$work/layout:release" "docker://$tag"
 echo "release-push: $tag"

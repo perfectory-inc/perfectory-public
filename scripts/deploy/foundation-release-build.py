@@ -200,7 +200,7 @@ def push_cache(cache_ref: str, name: str, exported: Path, subjects: Path) -> Non
         raise ValueError(f"{name}: expected one cache manifest, the export has {len(manifests)}")
     pushed = exported.parent / f"{exported.name}.pushed"
     try:
-        run("skopeo", "copy", "--quiet", "--retry-times", "3", "--preserve-digests", "--digestfile", str(pushed),
+        run("skopeo", "copy", "--command-timeout", "10m", "--quiet", "--retry-times", "3", "--preserve-digests", "--digestfile", str(pushed),
             f"oci:{exported}", f"docker://{cache_ref}:buildcache-{name}")
     except subprocess.CalledProcessError:  # a cache that cannot be written costs the next build its cache, not this one
         print(f"::warning::release-build {name}: buildcache-{name} was not pushed; the next build is cold", flush=True)
