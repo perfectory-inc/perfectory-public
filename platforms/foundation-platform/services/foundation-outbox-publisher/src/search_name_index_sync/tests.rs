@@ -133,8 +133,8 @@ fn the_registry_is_ranked_in_every_scope_it_holds() -> anyhow::Result<()> {
             .collect::<Result<Vec<_>, _>>()?)
     };
     assert_eq!(
-        rows("SELECT pnu || ' ' || place_id FROM copy_parcel_codes")?,
-        ["9999910101100020000 p1"],
+        rows("SELECT pnu || ' ' || place_id || ' ' || scope FROM copy_parcel_codes")?,
+        ["9999910101100020000 p1 99"],
         "the newest code of a current parcel alone, and no 읍면동 place"
     );
     assert_eq!(
@@ -145,31 +145,29 @@ fn the_registry_is_ranked_in_every_scope_it_holds() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_parcel_is_copied_with_its_newest_point_or_none() -> anyhow::Result<()> {
+fn a_parcel_is_copied_with_the_newest_point_of_its_place_or_none() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
+    // `p4` was born in 시도 98 and its marker still stands under a number it had before; a place that stands no longer
+    // had the number of `p3`.
     connection.execute_batch(
-        "CREATE TABLE copy_parcel_codes (pnu VARCHAR, place_id VARCHAR); \
-         INSERT INTO copy_parcel_codes VALUES ('9999910101100020000', 'p2'), \
-           ('9999910101100010000', 'p1'), ('9999920101100030000', 'p3'), ('9999930101100010000', 'p4'); \
-         CREATE TABLE codes AS SELECT * FROM (VALUES ('9999940101', '9999930101'), ('9999910101', '9999910101')) \
-           t(code, current_code); \
-         CREATE TABLE markers (pnu VARCHAR, marker_lon DOUBLE, marker_lat DOUBLE, marker_rule VARCHAR, \
-           row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc TIMESTAMP, version_seq BIGINT, \
-           row_state VARCHAR); \
-         INSERT INTO markers VALUES \
-           ('9999910101100010000', 127.1231, 36.1231, 'r', 'a', 's', TIMESTAMP '2099-01-01', 1, NULL), \
-           ('9999910101100010000', 127.12345678, 36.1235, 'r', 'b', 's', TIMESTAMP '2099-01-02', 2, NULL), \
-           ('9999940101100010000', 127.1236, 36.1236, 'r', 'd', 's', TIMESTAMP '2099-01-01', 1, NULL), \
-           ('9999910101100020000', 127.1233, 36.1233, 'r', 'c', 's', TIMESTAMP '2099-01-01', 1, NULL), \
-           ('9999910101100020000', NULL, NULL, 'r', 'c', 's', TIMESTAMP '2099-01-02', 2, 'removed');",
+        "CREATE TABLE copy_parcel_codes (pnu VARCHAR, place_id VARCHAR, scope VARCHAR); \
+         INSERT INTO copy_parcel_codes VALUES ('9999910101100020000', 'p2', '99'), \
+           ('9999910101100010000', 'p1', '99'), ('9999920101100030000', 'p3', '99'), \
+           ('9999930101100010000', 'p4', '98'); \
+         CREATE TABLE markers AS SELECT * FROM (VALUES \
+           ('9999910101100010000', 'p1', '9999910101', 127.1231, 36.1231, 1, NULL), \
+           ('9999910101100010000', 'p1', '9999910101', 127.12345678, 36.1235, 2, NULL), \
+           ('9999940101100010000', 'p4', '9899910101', 127.1236, 36.1236, 1, NULL), \
+           ('9999920101100030000', 'gone', '9999920101', 127.1239, 36.1239, 1, NULL), \
+           ('9999910101100020000', 'p2', '9999910101', 127.1233, 36.1233, 1, NULL), \
+           ('9999910101100020000', 'p2', '9999910101', NULL, NULL, 2, 'removed')) \
+           t(pnu, place_id, place_unit, marker_lon, marker_lat, version_seq, row_state);",
     )?;
     write_parcels(
         &connection,
         "parcels",
         &index_contract()?.parcels.markers,
         "markers",
-        "codes",
-        // The old number of `p4` stands outside its part.
         &["999991", "999992", "999993"].map(str::to_owned),
     )?;
     let copied = connection
@@ -179,8 +177,8 @@ fn a_parcel_is_copied_with_its_newest_point_or_none() -> anyhow::Result<()> {
     assert_eq!(
         copied,
         ["p1 36.1235 127.123457", "p2", "p3", "p4 36.1236 127.1236"],
-        "in code order: the newest point, none for a parcel without one or whose point was removed, and the point of \
-         its old number for a renumbered one"
+        "in code order: the newest point of the place, whatever number it stands under, and none for a parcel whose \
+         place has none or lost it"
     );
     Ok(())
 }

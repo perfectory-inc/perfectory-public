@@ -46,13 +46,11 @@ pub struct PointsAbout {
 }
 
 /// The tables it is written from; the registry's snapshot also says which edition it is of (`edition_place`).
-fn inputs(contract: &IndexContract) -> [&str; 5] {
+fn inputs(contract: &IndexContract) -> [&str; 3] {
     [
         &contract.parcels.registry,
         &contract.factory_points.factories,
-        &contract.factory_points.parcels,
         &contract.parcels.markers,
-        &contract.regions.codes,
     ]
 }
 
@@ -140,30 +138,22 @@ pub fn write_file(
     let _ = std::fs::remove_file(path);
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE point_industries AS SELECT * FROM (VALUES {known}) AS t(code); \
-         CREATE OR REPLACE TEMP TABLE point_codes AS \
-           WITH moved AS (SELECT code, current_code FROM {codes} WHERE status = '{in_force}') \
-           SELECT * FROM moved UNION SELECT current_code, current_code FROM moved; \
+         CREATE OR REPLACE TEMP TABLE point_register AS {factories}; \
          ATTACH '{path}' AS points_file;",
-        codes = source(&contract.regions.codes)?,
-        in_force = contract.regions.current_status,
+        factories = current(
+            &copy.factories,
+            "place_id, legal_dong_code, in_complex, factory_count, worker_count, industry_codes_json",
+            "TRUE",
+        )?,
         path = path.to_string_lossy().replace('\'', "''"),
     ))?;
     let sql = [
         (
-            "@factories@",
-            current(
-                &copy.factories,
-                "place_id, legal_dong_code, in_complex, factory_count, worker_count, industry_codes_json",
-                "TRUE",
-            )?,
-        ),
-        ("@parcels@", current(&copy.parcels, "pnu, place_id", "TRUE")?),
-        (
             "@points@",
             current(
                 &contract.parcels.markers,
-                "pnu, marker_lat, marker_lon",
-                "pnu IN (SELECT held FROM point_held)",
+                "place_id, pnu, marker_lat, marker_lon",
+                "place_id IN (SELECT place_id FROM point_register)",
             )?,
         ),
         ("@points_table@", copy.points_table.clone()),
@@ -187,7 +177,7 @@ pub fn write_file(
         |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?]),
     )?;
     connection.execute_batch(
-        "DETACH points_file; DROP TABLE point_factories; DROP TABLE point_held; DROP TABLE point_parcels;",
+        "DETACH points_file; DROP TABLE point_factories; DROP TABLE point_register;",
     )?;
     ensure!(counted[0] > 0, "no registered factory stands at a point");
     let [points, factories, unknown_industry, unplaced] = counted.map(usize::try_from);
@@ -239,16 +229,11 @@ pub mod tests {
         let source = |table: &str| Ok(names[table].clone());
         let write = || write_file(&connection, &contract, &source, BTreeMap::new(), &path);
         assert!(write().is_err(), "a file without a point");
-        // 9999920100 became 9999910100: p2's marker stands under the number it was drawn with. p3 has none.
+        // p3 has no marker, and no factory stands on p9.
         connection.execute_batch(&format!(
-            "INSERT INTO {parcels} BY NAME SELECT *, 1 AS version_seq FROM (VALUES \
-               ('9999910100100010000', 'p1'), ('9999910100100020000', 'p2'), ('9999910100100030000', 'p3')) \
-               AS t(pnu, place_id); \
-             INSERT INTO {markers} BY NAME SELECT *, 36.1235 AS marker_lat, 1 AS version_seq FROM (VALUES \
-               ('9999910100100010000', 127.1231), ('9999920100100020000', 127.1232), \
-               ('9999910100100090000', 127.1239)) AS t(pnu, marker_lon); \
-             INSERT INTO {codes} BY NAME SELECT * FROM (VALUES ('9999920100', '9999910100', 'current')) \
-               AS t(code, current_code, status); \
+            "INSERT INTO {markers} BY NAME SELECT *, 36.1235 AS marker_lat, 1 AS version_seq FROM (VALUES \
+               ('9999910100100010000', 'p1', 127.1231), ('9999910100100020000', 'p2', 127.1232), \
+               ('9999910100100090000', 'p9', 127.1239)) AS t(pnu, place_id, marker_lon); \
              INSERT INTO {factories} BY NAME SELECT *, 1 AS version_seq FROM (VALUES \
                ('a', 'p1', '9999910100', true, 1, '[\"25922\"]', 9), \
                ('b', 'p1', '9999910100', true, 2, '[\"25922\"]', 3), \
@@ -258,9 +243,7 @@ pub mod tests {
                ('f', NULL, '9999900000', false, 1, '[]', NULL), \
                ('g', NULL, NULL, false, 1, '[]', NULL)) \
                AS t(factory_id, place_id, legal_dong_code, in_complex, factory_count, industry_codes_json, worker_count);",
-            parcels = names[&contract.factory_points.parcels],
             markers = names[&contract.parcels.markers],
-            codes = names[&contract.regions.codes],
             factories = names[&contract.factory_points.factories],
         ))?;
         let about = write()?;

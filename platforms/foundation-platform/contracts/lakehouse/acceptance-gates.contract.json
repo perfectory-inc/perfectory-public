@@ -470,7 +470,7 @@
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "error",
-      "description": "Per 시도 (the PNU's first two digits), the share of the current parcels of the search's served copy that no current row of gold.parcel_marker gives a point, under their own number or the one their 법정동 had before it was renumbered. A copy past it is not left, and the last one serves.",
+      "description": "Per 시도 (the PNU's first two digits), the share of the current parcels of the search's served copy whose place no current row of gold.parcel_marker gives a point. A copy past it is not left, and the last one serves.",
       "businessImpact": "A renumbered 시도 whose parcels lose their points is refused: a parcel without one is on no map and in no nearby search, and a listing on it is left off the map, with nothing said.",
       "authoritativeDefinitions": [
         {
