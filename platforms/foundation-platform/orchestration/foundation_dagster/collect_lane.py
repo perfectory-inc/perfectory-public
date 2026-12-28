@@ -347,10 +347,10 @@ def candidate_setting(job_id, root_run_id, declaration=None):
         job_id, contract()["collect"]["lanes"][job_id], declaration)) or NO_TABLES
 
 
-# A lane by edition's two steps before its own job (edition_lane.py), and an edition's name: its vintage (silver_refresh
-# land.rs), its partition there. Here, for prod-check launches them where Dagster is not installed.
+# A lane by edition's two steps before its own job (edition_lane.py), and an edition's name, its partition there: its
+# vintage, and for daily changes laid on one the last day and how many files up to it (silver_refresh land.rs `change_releases`). Here, for prod-check launches them where Dagster is not installed.
 EDITIONS, EXPORTS = "editions", "exports"
-EDITION = re.compile(r"\d{8}\Z")
+EDITION = re.compile(r"\d{8}(n\d{8}n\d{5})?\Z")
 
 
 def by_edition(lane):

@@ -1063,7 +1063,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         lane = "silver_refresh_real_estate_broker_office"
         jobs = tuple(f"{lane}_{step}" for step in ("editions", "exports", "job"))
         args = {"lane": lane, "reason": "rebuild it as the approved plan would", "approved": True}
-        for given in ({"job": "editions"}, {"job": "exports", "edition": "20990101"}, {"job": "job"}):
+        for given in ({"job": "editions"}, {"job": "exports", "edition": "20990101"},
+                      {"job": "exports", "edition": "20990101n20990228n00012"}, {"job": "job"}):
             code, _, sent = self.launch({**args, **given}, jobs=jobs)
             self.assertEqual(code, 0, given)
             params = sent[-1]["variables"]["params"]
@@ -1072,10 +1073,11 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(tags.get(prod_check.PARTITION_TAG), given.get("edition"))
             # An edition's export is held beside its own runs alone, going and of the day.
             asked = [call["variables"]["filter"].get("tags", []) for call in sent if call["query"] == prod_check.RUNS_QUERY]
-            own = {"key": prod_check.PARTITION_TAG, "value": "20990101"}
+            own = {"key": prod_check.PARTITION_TAG, "value": given.get("edition")}
             self.assertEqual([own in tags for tags in asked], ["edition" in given] * 2, given)
         # The lane's own job alone would commit nothing and call it done; an export is of one named edition.
         for refused in ({}, {"job": "exports"}, {"job": "exports", "edition": "2099"}, {"job": "exports", "edition": 20990101},
+                        {"job": "exports", "edition": "20990101n"}, {"job": "exports", "edition": "20990101n20990228n12"},
                         {"job": "job", "edition": "20990101"}, {"job": "editions", "edition": None}, {"job": "other"},
                         {"lane": "legal_dong_code_current", "edition": "20990101"}):
             code, _, sent = self.launch({**args, **refused}, jobs=jobs)
@@ -1096,6 +1098,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                              {"X_PAST_EDITIONS": ",".join(named)} if named else {})
         for refused in ({"lane": by_month, "past_editions": []}, {"lane": by_month, "past_editions": "209904"},
                         {"lane": by_month, "past_editions": ["20990401"]}, {"lane": by_day, "job": "editions", "past_editions": ["209904"]},
+                        {"lane": by_day, "job": "editions", "past_editions": ["20990401n20990430n00012"]},
                         {"lane": by_day, "job": "exports", "edition": "20990401", "past_editions": ["20990401"]},
                         {"lane": "legal_dong_code_current", "past_editions": ["209904"]}):
             code, _, sent = self.launch({"reason": "x", **refused}, jobs=(f"{refused['lane']}_job",))

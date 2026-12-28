@@ -786,7 +786,7 @@ TILE_PREFIX = re.compile(r"^[A-Za-z0-9]{2,4}$")
 # A collect lane's job of provider files (lanes.files_definitions), and a release as the collect engine names one: its
 # number and, unless the provider never uses a number again, the day it was uploaded.
 FILES = "files_job"
-MONTH = re.compile(r"\d{6}\Z")
+MONTH, DAY = re.compile(r"\d{6}\Z"), re.compile(r"\d{8}\Z")
 RELEASE = re.compile(r"^[0-9A-Za-z]{4,40}(-[0-9]{1,8}-[0-9]{8})?$")
 # Why a person launched the run (launch-run's `reason`), on the run; and that launch-run launched it.
 OPERATOR_REASON_TAG = "perfectory-platform/operator-reason"
@@ -882,7 +882,7 @@ def past_editions(lane, args, collector):
     if collector.get("command") != "run-silver-refresh" or args.get("job") == collect_lane.EXPORTS:
         raise Refused(f"past_editions is for a Silver lane by release, and not for its exports: {lane}")
     if not isinstance(named, list) or not named or not all(
-            isinstance(each, str) and (collect_lane.EDITION if days else MONTH).match(each) for each in named):
+            isinstance(each, str) and (DAY if days else MONTH).match(each) for each in named):
         raise Refused(f"past_editions is a list of {'days (YYYYMMDD)' if days else 'months (YYYYMM)'}")
     return named
 
@@ -902,7 +902,7 @@ def edition_stage(lane, args, collector):
     edition = args.get("edition")
     if (args["job"] == collect_lane.EXPORTS) != (isinstance(edition, str) and bool(collect_lane.EDITION.match(edition))) \
             or args["job"] != collect_lane.EXPORTS and "edition" in args:
-        raise Refused(f"edition (YYYYMMDD) goes with job {collect_lane.EXPORTS}, and only with it")
+        raise Refused(f"edition, named as the editions run listed it, goes with job {collect_lane.EXPORTS}, and only with it")
     return jobs, edition
 
 
