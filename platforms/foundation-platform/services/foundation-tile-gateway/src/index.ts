@@ -1,5 +1,6 @@
 import { Compression, PMTiles, ResolvedValueCache, TileType, type RangeResponse, type Source } from "pmtiles";
 import { corsHeaders, parseAllowedOrigins, preflight } from "@perfectory/edge-worker/cors";
+import { parcelEdition, parcelEditionBinding, parcelEditionHeader } from "@perfectory/edge-worker/edition";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "@perfectory/edge-worker/visitor";
 
@@ -175,19 +176,22 @@ async function admit(request: Request, env: Env): Promise<Response | Admitted> {
   return { bucket, origin, allowed };
 }
 
-/// The runtime manifest as its pointer object holds it: it moves with every publication, so the client asks
+/// The runtime manifest of the parcel edition in use, or the pointer object's while no file names an edition: it moves with every publication, so the client asks
 /// again each time (contract runtime_manifest.cache_control) and an unchanged one is a 304 by its ETag.
 async function fetchRuntimeManifest(request: Request, env: Env): Promise<Response> {
   const admitted = await admit(request, env);
   if (admitted instanceof Response) return admitted;
   const { bucket, origin, allowed } = admitted;
-  const object = await bucket.get(runtimeManifest.object_key);
+  const edition = await parcelEdition(env[parcelEditionBinding]);
+  const named = edition?.files[connectionContract.parcel_edition.tiles_file];
+  const object = await bucket.get(named ?? runtimeManifest.object_key);
   if (object === null || !("body" in object)) return new Response(null, { status: 404, headers: corsHeaders(origin, allowed) });
   const headers = new Headers({
     "Content-Type": runtimeManifest.content_type,
     ETag: object.httpEtag,
     "X-Content-Type-Options": "nosniff",
   });
+  if (edition !== null && named !== undefined) headers.set(parcelEditionHeader, edition.edition);
   return clientResponse(new Response(object.body, { headers }), request, origin, allowed, runtimeManifest.cache_control);
 }
 

@@ -487,6 +487,16 @@
         ],
         "reason": "The browser apps that read the edge Workers of this contract (the tile, profile, map-edit and by-PNU gateways, the by-PNU previews too, and the API edge, whose public listing list the Gongzzang web reads from the browser), the one list: each renderer writes it, comma-joined, as the Worker's variable its gateway block names in allowed_origins_binding, so the deploy sets it and nothing is kept by hand in the dashboard (worker_autodeploy refuses keep_vars and drops a variable the config lacks). The Gongzzang web on its check address (identity-platform config/member-applications.v1.json redirect URIs; gongzzang.com joins on launch day, when that domain comes over) and on a developer's machine, which reads production's public data. Each origin is exactly its URL's origin: the Workers parse the variable strictly and answer 500 to every request when one field is not."
       },
+      "parcel_edition": {
+        "connection": "lakehouse",
+        "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
+        "object_key": "serving/parcel-edition.json",
+        "schema_version": 1,
+        "held_seconds": 60,
+        "header": "X-Parcel-Edition",
+        "tiles_file": "tiles",
+        "reason": "The parcel edition everything that shows a parcel answers from: one file, whose files name each lane's own list file, so documents, tiles, search and transactions turn to a new edition by one write. An unchanged lane keeps naming the file it did. services/edge-worker/edition.ts reads it for the Workers and holds it held_seconds; where there is none, or none was ever read, a Worker reads the place it did before there were editions. header names the edition on the answer. tiles_file is the name in files whose object, in the tile derivatives bucket, is that edition's runtime manifest."
+      },
       "vector_tile_gateway": {
         "worker_name": "foundation-tile-gateway",
         "public_hostname": "api.perfectory.io",

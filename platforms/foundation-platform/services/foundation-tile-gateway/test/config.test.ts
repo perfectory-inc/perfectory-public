@@ -12,7 +12,7 @@ import { rateLimitBinding } from "@perfectory/edge-worker/limits";
 const gateway = connectionContract.vector_tile_gateway;
 
 describe("generated Wrangler configuration", () => {
-  it("projects exactly the contract's private bucket and custom domains without credentials", async () => {
+  it("projects exactly the contract's private buckets and custom domains without credentials", async () => {
     const text = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
     const config = JSON.parse(text);
     expect(config).toEqual({
@@ -28,6 +28,10 @@ describe("generated Wrangler configuration", () => {
       r2_buckets: [{
         binding: gateway.r2_binding,
         bucket_name: connectionContract.connections.tile_derivatives.expected_values.FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET,
+      }, {
+        // Where the parcel edition in use is said (parcel_edition).
+        binding: connectionContract.parcel_edition.r2_binding,
+        bucket_name: connectionContract.connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET,
       }],
       // Each visitor's allowance (visitor_rate_limit, W139b), derived from the load test's visitor.
       ratelimits: [rateLimitBinding(connectionContract, load, "vector_tile_gateway")],

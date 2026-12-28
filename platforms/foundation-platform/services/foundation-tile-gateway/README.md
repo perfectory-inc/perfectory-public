@@ -18,7 +18,7 @@ last_reviewed: 2026-11-11
 해당 연결의 `expected_values`에 있는 PREFIX 키를 참조하므로 객체 경로를 중복 정의하지 않는다.
 `wrangler.jsonc`는 `config:render`의 산출물이며 `config:check`가 drift를 차단한다.
 
-- 경로: `/v1/tiles/{source_id}/{z}/{x}/{y}`(prefix 는 계약 값, 밖의 경로는 404). runtime manifest 는 `/v1/tiles/runtime-manifest`. `source_id`는 `{unit}-{release_uuid}`이며 unit 목록은
+- 경로: `/v1/tiles/{source_id}/{z}/{x}/{y}`(prefix 는 계약 값, 밖의 경로는 404). runtime manifest 는 `/v1/tiles/runtime-manifest` 이고, 필지의 지금 판 파일(계약 `parcel_edition`)이 있으면 그 판이 가리키는 것을, 없으면 고정된 자리의 것을 준다. `source_id`는 `{unit}-{release_uuid}`이며 unit 목록은
   catalog 소유다. Worker는 특정 unit을 열거하지 않는다. 확장자·query·선행 0·범위 밖 좌표는 404다.
 - 객체: 연결 PREFIX 아래 `{source_id}.pmtiles`. binding은 R2 `get` range 읽기만 노출한다.
   [`pmtiles`](https://github.com/protomaps/PMTiles/tree/main/js) 공식 라이브러리가 header,

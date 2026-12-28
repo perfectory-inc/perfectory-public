@@ -22,6 +22,12 @@ export function render(contract, frontDoor) {
   if (typeof root !== "string" || root === "" || root.startsWith("/") || root.endsWith("/")) {
     throw new Error("vector_tile_gateway.object_key.root must reference a relative connection prefix");
   }
+  // The parcel edition's file lies in another bucket than the tiles (parcel_edition).
+  const edition = contract.parcel_edition;
+  const editionBucket = contract.connections[edition.connection]?.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET;
+  if (typeof editionBucket !== "string" || editionBucket === "") {
+    throw new Error("parcel_edition.connection names no bucket");
+  }
   // The Worker answers only its front door's origin hostname (config/cdn-front-door.contract.json): the
   // public hostname is CloudFront's CNAME, and the deploy attaches exactly the domains this config names
   // (Wrangler drops the rest).
@@ -51,7 +57,10 @@ export function render(contract, frontDoor) {
       workers_dev: false,
       vars,
       routes: hostnames.map((hostname) => ({ pattern: hostname, custom_domain: true })),
-      r2_buckets: [{ binding: gateway.r2_binding, bucket_name: bucket }],
+      r2_buckets: [
+        { binding: gateway.r2_binding, bucket_name: bucket },
+        { binding: edition.r2_binding, bucket_name: editionBucket },
+      ],
       ratelimits: [rateLimitBinding(contract, load, "vector_tile_gateway")],
       // Workers Logs (r2-connections worker_observability, W141): the contract's setting, verbatim.
       observability: contract.worker_observability.wrangler,
