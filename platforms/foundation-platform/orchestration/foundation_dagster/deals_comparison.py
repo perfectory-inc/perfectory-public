@@ -104,16 +104,18 @@ def opened(table, sido, read, log):
 
 def ask(table, sido, slices, minutes, read, log):
     """What the new rules move in `sido`, asked beside the checks of `table`. The deals that give their lot come first,
-    then the masked ones in `slices` drawn by their names' hash, so those done in `minutes` stand for all. Those of a
-    building are placed again by the years filled in, which a land deal's scoring does not read; `known` are the ones
-    whose lot the sale after the deal tells by itself."""
+    then the masked ones, each in `slices` drawn by their names' hash, as the engine holds a slice's answers in memory;
+    the masked ones done in `minutes` stand for all. Those of a building are placed again by the years filled in, which
+    a land deal's scoring does not read; `known` are the ones whose lot the sale after the deal tells by itself."""
     began = time.monotonic()
     with opened(table, sido, read, log) as step:
         step("years", TEXT["years"])
         for side in SIDES:
             step(f"lots {side}", lots(side))
-        # First, as the old rule follows a number only when one of these gives it.
-        step("deals that give their lot", slice_of(TEXT["written"], TEXT["carry"]))
+        # First and all of them, as the old rule follows a number only when one of these gives it.
+        for at in range(slices):
+            step(f"deals that give their lot {at + 1}/{slices}",
+                 slice_of(filled(TEXT["written"], {"slices": slices, "at": at}), TEXT["carry"]))
         done = 0
         while done < slices and time.monotonic() - began < 60 * minutes:
             which = filled(TEXT["masked"], {"slices": slices, "at": done})
