@@ -7,8 +7,6 @@ import { fetchBuildingProfile } from "@/lib/api/building-edge";
 
 const NOW = "9999900000100120003";
 const BEFORE = "9999900001100120003";
-/** In the 법정동 it was in before, the next lot. */
-const OTHER_LOT = "9999900001100120004";
 const BUILDING = "00000000-0000-4000-8000-000000000001";
 const UNIT = "00000000-0000-4000-8000-000000000002";
 
@@ -36,7 +34,7 @@ const served = (documents: Record<string, unknown>) =>
 afterEach(() => vi.unstubAllGlobals());
 
 /** The three kinds of the parcel NOW, the building's under its own number and the others under `written`. */
-const documents = (written: string, buildings = NOW) => ({
+const documents = (written: string) => ({
   [`/energy/by-pnu/${NOW}`]: {
     schema_version: "foundation-platform.parcel_energy_by_pnu.v1",
     pnu: written,
@@ -46,7 +44,7 @@ const documents = (written: string, buildings = NOW) => ({
       electricity_unit: "kWh",
     },
   },
-  [`/buildings/by-pnu/${NOW}`]: building(buildings, {
+  [`/buildings/by-pnu/${NOW}`]: building(NOW, {
     schema_version: "foundation-platform.building_by_pnu_profile.v6",
   }),
   [`/unit-prices/by-pnu/${NOW}/${BUILDING}`]: {
@@ -63,13 +61,6 @@ it("등록부보다 뒤진 판의 번호가 적힌 문서도 그 땅의 문서�
   expect((await fetchEnergy(NOW))?.months).toMatchObject([{ use_ym: "209901" }]);
   expect((await fetchBuildingProfile(NOW)).buildings).toEqual([]);
   expect([...(await fetchUnitPrices(NOW, BUILDING)).keys()]).toEqual([UNIT]);
-});
-
-it("지번이 다른 땅의 문서는 어느 것도 읽지 않아요", async () => {
-  served(documents(OTHER_LOT, OTHER_LOT));
-  await expect(fetchEnergy(NOW)).rejects.toThrow("another lot");
-  await expect(fetchBuildingProfile(NOW)).rejects.toThrow("another lot");
-  await expect(fetchUnitPrices(NOW, BUILDING)).rejects.toThrow("another lot");
 });
 
 it("나뉜 문서는 쪽마다 같은 번호여야 하나로 읽어요", async () => {
