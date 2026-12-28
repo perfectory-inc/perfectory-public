@@ -6,7 +6,7 @@ import { Stack, Text } from "@perfectory/ui";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
+import { parcelBuildingsQuery, useBuildingWords, useFloorArea } from "@/features/parcel";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { formatDay } from "@/lib/data/business";
@@ -147,14 +147,14 @@ function useUnsaidBuilding(listing: Listing): string | null {
   const t = useTranslations("find.listing.deal");
   const pnus = lacksBuilding(listing) ? listing.parcels.map(({ pnu }) => pnu) : [];
   const read = useQueries({ queries: pnus.map(parcelBuildingsQuery) });
+  const area = useFloorArea(pnus);
   if (pnus.length === 0) return null;
   const registered = read.map(({ data }) => data?.buildings);
   if (registered.includes(undefined)) return t("buildingUnsaid");
   const buildings = registered.flatMap((there) => there ?? []);
   if (buildings.length === 0) return t("buildingNone");
-  const area = buildings.reduce((sum, { total_area_m2 }) => sum + (total_area_m2 ?? 0), 0);
   return t("buildingThere", {
-    found: said([t("buildings", { count: buildings.length }), area > 0 && formatArea(area)]),
+    found: said([t("buildings", { count: buildings.length }), area && formatArea(area)]),
   });
 }
 

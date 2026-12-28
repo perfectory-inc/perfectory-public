@@ -31,6 +31,21 @@ describe("a parcel's buildings", () => {
     expect(screen.queryByText("건축물대장에서 찾은 건물이 없어요")).toBeNull();
   });
 
+  it("says the floor area its site's record says, not its buildings added up", () => {
+    const building = (id: string, total_area_m2: number) => ({
+      id,
+      name: "",
+      purpose: "공장",
+      total_area_m2,
+      units: [],
+    });
+    renderParcel(parcel(), {
+      buildings: { buildings: [building("b1", 1200), building("b2", 300)], unlinked_units: [] },
+      registerMasters: { records: [{ total_floor_area_m2: "1200" }], total: 1 },
+    });
+    expect(folds()[1]).toEqual(["건물", "건축물 2동 · 연면적 합계 1,200㎡"]);
+  });
+
   it("counts the parcel's buildings, and opens the one pressed", () => {
     renderParcel(parcel(), {
       buildings: {

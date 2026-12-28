@@ -13,6 +13,7 @@ import {
   type RealTransaction,
   splitDeals,
 } from "@/features/parcel/facts/real-transaction/real-transaction";
+import { useFloorArea } from "@/features/parcel/floor-area";
 import { mainZoning, type ParcelDocument } from "@/lib/api/parcels";
 import { wordOf } from "@/lib/i18n/word-of";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -174,6 +175,7 @@ export function Folds({
 }) {
   const t = useTranslations("find.parcel");
   const words = useTranslations("parcel");
+  const floorArea = useFloorArea([parcel.pnu]);
   const items = FOLDS.flatMap((id) => {
     const here = reads.filter(({ fact }) => fact.fold?.under === id);
     const title = t(`fold.${id}`);
@@ -183,7 +185,7 @@ export function Folds({
     const said = here.flatMap(({ fact, read }) => {
       const say = fact.fold?.say(
         read.data,
-        parcel,
+        { ...parcel, floorArea },
         (key, values) => wordOf(words, `${fact.id}.${key}`, values) ?? "",
       );
       return say ? [{ id: fact.id, ...say }] : [];

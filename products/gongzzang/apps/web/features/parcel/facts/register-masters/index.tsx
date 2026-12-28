@@ -4,18 +4,14 @@
 import { useTranslations } from "next-intl";
 import { Group, type ParcelFact, Records, UNSAID } from "../../fact";
 import { day, figure, labelled, squareMetres } from "../../provider-values";
+import { parcelRegisterMastersQuery } from "../../queries";
 import text from "./ko.json";
-import { fetchRegisterMasters, type RegisterMasters } from "./register-masters";
+import type { RegisterMasters } from "./register-masters";
 
 export const registerMasters: ParcelFact<RegisterMasters | null, "registerMasters"> = {
   id: "registerMasters",
   text,
-  query: (pnu) => ({
-    queryKey: ["panel", "parcel", "register-masters", pnu],
-    queryFn: ({ signal }) => fetchRegisterMasters(pnu, signal),
-    // The 총괄표제부 is a monthly hub.go.kr release.
-    staleTime: 60 * 60_000,
-  }),
+  query: parcelRegisterMastersQuery,
   fold: {
     under: "building",
     say: (answer) =>

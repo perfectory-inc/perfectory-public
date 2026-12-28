@@ -32,7 +32,6 @@ export const buildings: ParcelFact<BuildingsResponse, "buildings"> = {
         return { summary: t("list.none"), content: <Quiet>{t("list.noneMore")}</Quiet> };
       }
       if (all.length + loose.length + rights === 0) return null;
-      const area = all.reduce((sum, { total_area_m2 }) => sum + (total_area_m2 ?? 0), 0);
       const [only] = all.length === 1 ? all : [];
       return {
         summary: only
@@ -42,7 +41,7 @@ export const buildings: ParcelFact<BuildingsResponse, "buildings"> = {
           : all.length > 1
             ? [
                 t("title", { count: all.length }),
-                area > 0 && t("areaSum", { area: formatAreaM2(area) }),
+                parcel.floorArea && t("areaSum", { area: formatAreaM2(parcel.floorArea) }),
               ]
                 .filter(Boolean)
                 .join(" · ")
