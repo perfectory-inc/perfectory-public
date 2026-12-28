@@ -265,6 +265,45 @@ class InTheCodeLocation(unittest.TestCase):
         export("20990201", exports_at)
         self.assertEqual(tick(), [(f"{job_id}_job", None)])
 
+    def test_the_edition_is_switched_by_a_run_after_every_part_of_it_is_built(self):
+        # The parcel lane's own run ends before the last part is built, and only this sensor starts runs meanwhile.
+        module, collect_lane = collectors.load()
+        real = collect_lane.contract
+        switches, part, other = real()["collect"]["serving_edition_lane"], "by_pnu_court_auction_bake", "industrial_land_sale_notice_silver"
+        parts = module.approved_rebuilds.edition_lanes(real())
+        self.assertLessEqual({switches, part, "search_name_index_sync", "deals_sync", "factory_points_sync", "parcel_tile_bake"}, parts)
+        self.assertFalse({other, "zoning_tile_bake"} & parts)
+        graph = module.defs.get_repository_def().asset_graph
+        assets = {switches: module.asset_key(switches), part: module.asset_key(part),
+                  other: dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_attachment"])}
+        versions = {lane: graph.get(key).code_version for lane, key in assets.items()}
+
+        def approving():
+            platform = real()
+            platform["checks"]["code_changed"]["approved"] = {
+                lane: {"version": version, "approved": "owner 2099-01", "max_cost_usd": 0.1} for lane, version in versions.items()}
+            return platform
+
+        module, _ = collectors.load(contract=approving)
+        ask, tag = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR), module.approved_rebuilds.PLAN_TAG
+        instance = dagster.DagsterInstance.ephemeral()
+
+        def tick(*ended):
+            for request in ended:
+                instance.add_run(dagster.DagsterRun(job_name=request.job_name, tags={tag: request.tags[tag]},
+                                                    status=dagster.DagsterRunStatus.SUCCESS))
+            found = ask.evaluate_tick(dagster.build_sensor_context(instance=instance, definitions=module.defs)).run_requests
+            return {request.run_key.split("@")[0]: request for request in found}
+
+        # What builds no part of it, never ended here, is not waited for.
+        first = tick()
+        self.assertEqual(set(first), {switches, part, other})
+        self.assertEqual(set(tick(first[switches])), {part, other}, "a part is not built yet")
+        last = tick(first[part])
+        self.assertEqual(set(last), {module.approved_rebuilds.SWITCH, other})
+        self.assertEqual(last[module.approved_rebuilds.SWITCH].job_name, module.lane_job_name(switches))
+        self.assertEqual(set(tick(last[module.approved_rebuilds.SWITCH])), {other}, "asked for once")
+
     def test_the_plan_starts_every_step_a_lane_computes_in(self):
         # A lane's own job may hold its last step alone (2026-12-27: thirteen lanes by edition were asked to commit what
         # no approved run had exported). A step is an asset the lane's last ones stand on that no other lane makes; it
