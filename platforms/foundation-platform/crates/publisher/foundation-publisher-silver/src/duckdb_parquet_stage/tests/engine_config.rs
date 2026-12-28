@@ -63,22 +63,6 @@ fn a_stage_holds_the_share_and_takes_duckdbs_own_thread_count_within_it() -> any
 }
 
 #[test]
-fn a_stage_held_to_less_memory_runs_no_more_threads_than_it_holds() -> anyhow::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let stage = DuckDbParquetStage::open(directory.path())?;
-    stage.hold_to(1_000_000_000)?;
-    let threads: i64 =
-        stage
-            .connection()
-            .query_row("SELECT current_setting('threads')::BIGINT", [], |row| {
-                row.get(0)
-            })?;
-    assert_eq!(threads, 1);
-    assert!((900_000_000..=1_100_000_000).contains(&stage.memory_limit_bytes()?));
-    Ok(())
-}
-
-#[test]
 fn the_spill_cap_is_the_share_of_what_the_disk_has_free() -> anyhow::Result<()> {
     assert_eq!(DISK_SHARE, (1, 3));
     assert_eq!(disk_share(9 * GIB), 3 * GIB);

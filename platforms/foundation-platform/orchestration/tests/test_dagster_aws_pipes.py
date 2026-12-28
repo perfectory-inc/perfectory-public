@@ -98,7 +98,7 @@ prefix = "FOUNDATION_PLATFORM_GOLD_VERSIONS"
 assert os.environ[prefix + "_REHEARSAL"] == "1"
 (pathlib.Path(os.environ[prefix + "_OUTPUT_DIR"]) / "summary.json").write_text(json.dumps({
     "outcome": os.environ["FAKE_OUTCOME"], "diff": {"added": 0, "changed": 0, "removed": 0}, "moved_inputs": [],
-    "compared": os.environ[prefix + "_BUILD"], "checks": [{"samples": ["a row"]}]}))
+    "checks": [{"samples": ["a row"]}]}))
 print("foundation-job-outcome unchanged")
 """
 

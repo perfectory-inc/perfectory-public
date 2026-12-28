@@ -1,18 +1,11 @@
--- 회차마다 한 줄: 지금 서는 필지와, 문서에 실릴 조각 셋(회차, 그 물건, 그 공고).
+-- 회차마다 한 줄: 온비드가 적은 필지 번호와, 문서에 실릴 조각 셋(회차, 그 물건, 그 공고).
 -- 문서의 칸은 이름 순이다(사진과 물건 묶음의 겉만 빼고). 차례를 바꾸면 내용이 같은 문서도 지문이 달라져 모두 다시 쓰인다.
 -- 온비드가 목록에 올려 둔 회차를 모두 싣는다. 입찰 마감이 없는 회차는 열렸는지 알 수 없어 뺀다.
-WITH named AS (
+-- 적재가 필지를 찾지 못한 회차는 온비드가 적은 번호로 싣는다.
+WITH rounds AS (
   SELECT * REPLACE (coalesce(pnu, CASE WHEN is_pnu(ltno_pnu_raw) THEN ltno_pnu_raw END) AS pnu)
   FROM items
   WHERE bid_ends_at IS NOT NULL
-),
--- 번호가 바뀐 필지의 회차는 그 필지가 지금 서 있는 번호에 싣는다.
-rounds AS (
-  SELECT
-    named.* REPLACE (coalesce(official_pnu, named.pnu) AS pnu),
-    CASE WHEN official_pnu IS NOT NULL THEN 'lineage:official' END AS attached_via
-  FROM named LEFT JOIN relabelled ON relabelled.pnu = named.pnu
-  WHERE named.pnu IS NOT NULL
 ),
 -- 목록 사진은 축소본이고 원본은 따로 받아 둔 같은 순번의 파일이다. 어느 종류가 어느 축소본의 원본인지는 원천 계약이 정한다.
 original_kinds AS (
@@ -419,7 +412,6 @@ SELECT
   to_json({
     'appraisal_amount_krw': rounds.appraisal_amount_krw,
     'apsl_prc_ctrs_lowst_bid_rto': rounds.apsl_prc_ctrs_lowst_bid_rto,
-    'attached_via': rounds.attached_via,
     'batc_bid_yn': rounds.batc_bid_yn,
     'bid_begins_at': strftime(make_timestamp(epoch_us(rounds.bid_begins_at)), '%Y-%m-%dT%H:%M:%SZ'),
     'bid_div_cd': rounds.bid_div_cd,

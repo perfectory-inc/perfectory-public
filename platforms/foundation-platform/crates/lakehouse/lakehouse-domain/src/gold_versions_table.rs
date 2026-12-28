@@ -41,6 +41,7 @@ const KEYED_BY_PLACE: &[&str] = &[
     "gold.parcel_court_auction",
     "gold.parcel_demolitions",
     "gold.parcel_factories",
+    "gold.parcel_public_auction",
     "gold.parcel_sub_parcels",
 ];
 /// The partition column a replaced Gold has per commit, which its versions table drops.

@@ -83,37 +83,36 @@ impl RowSet {
     }
 }
 
-/// The check of a kind whose documents are exactly its placed input's PNUs.
+/// The check of a kind whose documents are exactly its input's places.
 ///
-/// Every parcel the input holds is built with a non-empty section, and no other is: the auctions
+/// Every place the input holds is built with a non-empty section, and no other is: the auctions
 /// serve the Silver current set, so a round the source took off its list leaves by rule and no count
-/// of parcels can tell that from a loss.
-pub const INPUT_PNUS_CHECK: &str = "every_input_pnu_is_built_and_no_other";
+/// of places can tell that from a loss.
+pub const INPUT_PLACES_CHECK: &str = "every_input_place_is_built_and_no_other";
 
-/// [`INPUT_PNUS_CHECK`] over the loaded input `inputs` and `built`'s `section`, by `key`: the column that tells the
-/// kind's parcels apart ([`laid_by`]).
+/// [`INPUT_PLACES_CHECK`] over the loaded input `inputs` and `built`'s `section`.
 #[must_use]
-pub fn input_pnus_check(inputs: &str, key: &str, section: &str) -> ResultCheck {
+pub fn input_places_check(inputs: &str, section: &str) -> ResultCheck {
     let breaches = |select: &str, missing: &str, extra: &str| {
         format!(
             "SELECT {select} FROM ( \
-               SELECT {missing} AS breach FROM (SELECT DISTINCT {key} FROM {inputs}) i \
-               WHERE NOT EXISTS (SELECT 1 FROM built b WHERE b.{key} = i.{key} \
+               SELECT {missing} AS breach FROM (SELECT DISTINCT place_id FROM {inputs}) i \
+               WHERE NOT EXISTS (SELECT 1 FROM built b WHERE b.place_id = i.place_id \
                  AND coalesce(b.{section}, '') NOT IN ('[]', '{{}}', 'null', '')) \
                UNION ALL \
                SELECT {extra} AS breach FROM built b \
                WHERE coalesce(b.{section}, '') NOT IN ('[]', '{{}}', 'null', '') \
-                 AND NOT EXISTS (SELECT 1 FROM {inputs} i WHERE i.{key} = b.{key}))"
+                 AND NOT EXISTS (SELECT 1 FROM {inputs} i WHERE i.place_id = b.place_id))"
         )
     };
     ResultCheck {
-        name: INPUT_PNUS_CHECK,
-        sql: breaches("count(*)", &format!("i.{key}"), &format!("b.{key}")),
+        name: INPUT_PLACES_CHECK,
+        sql: breaches("count(*)", "i.place_id", "b.place_id"),
         blocking: true,
         samples_sql: Some(breaches(
             "breach",
-            &format!("'not built: ' || i.{key}"),
-            &format!("'no input: ' || b.{key}"),
+            "'not built: ' || i.place_id",
+            "'no input: ' || b.place_id",
         )),
     }
 }
@@ -1343,9 +1342,9 @@ pub(crate) use test_reads::{changed_for_test, partial_for_test, read_for_test};
 #[cfg(test)]
 mod commit_table_tests;
 
-/// The check of a kind held to its placed input's PNUs, on synthetic rows.
+/// The check of a kind held to its input's places, on synthetic rows.
 #[cfg(test)]
-mod input_pnus_tests;
+mod input_places_tests;
 
 #[cfg(test)]
 mod rule_tests;

@@ -198,10 +198,10 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
             );
         }
         // The coverage is judged on a table keyed by the parcel first (its place, or its PNU) that serves
-        // sections (`*_json`), but for one held to its placed input's PNUs (`input_pnus_check`).
+        // sections (`*_json`), but for one held to its input's places (`input_places_check`).
         let versions = contract(kind.table)?;
         let held_to_input = kind.result_checks()?.iter().any(|check| {
-            check.name == foundation_publisher_silver::kind_versions_stage::INPUT_PNUS_CHECK
+            check.name == foundation_publisher_silver::kind_versions_stage::INPUT_PLACES_CHECK
         });
         let sections = content_columns(versions)
             .iter()

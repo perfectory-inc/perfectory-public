@@ -33,7 +33,6 @@ use foundation_publisher_silver::{
         build_in_parts, ensure_no_commit_tables, laid_by, load_ranged, load_region, spool,
         spool_base, targets_from_spools, KindVersionsStage, ResultCheck, Spooled, PLACES_SOURCE,
     },
-    onbid_kind_stage::PUBLIC_AUCTION,
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
     parcel_marker_stage,
     parcel_shape::PARCEL_SOURCE,
@@ -46,7 +45,7 @@ use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
-use self::plan::{content_columns, plan, rehearses, whole_table_bounds, Opened, Plan};
+use self::plan::{content_columns, plan, whole_table_bounds, Opened, Plan};
 use crate::{
     gold_documents_check::DocumentRules,
     gold_versions_commit::{
@@ -61,7 +60,6 @@ use crate::{
 };
 
 mod checks;
-mod comparison;
 mod kinds;
 mod plan;
 pub(crate) use plan::{part_ranges, requested_partitions, sido_range};
@@ -193,9 +191,6 @@ pub(crate) async fn run_named(job: &str) -> anyhow::Result<()> {
 
 /// Builds and appends `kind`'s changed keys.
 pub(crate) async fn run(kind: &KindBuild) -> anyhow::Result<()> {
-    if let Some(waits) = comparison::asked(kind)? {
-        return comparison::run(kind, waits).await;
-    }
     let built = match kind.partitioning {
         Partitioning::Folder(path) => match dataset_folders::dataset(path)? {
             Dataset::Sido(stage) => run_by_sido(kind, stage, true).await,
