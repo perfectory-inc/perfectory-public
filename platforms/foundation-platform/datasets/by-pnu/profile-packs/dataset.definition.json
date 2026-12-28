@@ -192,16 +192,6 @@
       "description": "판을 바꾸기 직전의 견주기가, 이 표가 적은 필지가 모두 필지 문서에 있는지 센다. 하나라도 없으면 판이 바뀌지 않는다. 이 표의 새 스냅숏이 굽기를 깨우지는 않는다."
     },
     {
-      "from": "gold-parcel-regulation-zone",
-      "to": "parcel-by-pnu-section-packs",
-      "relation": "validates",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane/switch.rs"
-      ],
-      "description": "판을 바꾸기 직전의 견주기가, 이 표가 적은 필지가 모두 필지 문서에 있는지 센다. 하나라도 없으면 판이 바뀌지 않는다. 이 표의 새 스냅숏이 굽기를 깨우지는 않는다."
-    },
-    {
       "from": "gold-parcel-sub-parcel",
       "to": "parcel-by-pnu-section-packs",
       "relation": "validates",
@@ -257,7 +247,6 @@
         "gold-parcel-public-auction-to-parcel-by-pnu-section-packs",
         "gold-parcel-real-transaction-to-parcel-by-pnu-section-packs",
         "gold-parcel-register-master-to-parcel-by-pnu-section-packs",
-        "gold-parcel-regulation-zone-to-parcel-by-pnu-section-packs",
         "gold-parcel-sub-parcel-to-parcel-by-pnu-section-packs",
         "gold-parcel-boundary-to-parcel-by-pnu-section-packs"
       ],
