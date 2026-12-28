@@ -90,6 +90,7 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	savedReplies: (c) => c.savedReplies(),
 	changeSavedReplies: (c) => c.changeSavedReplies([]),
 	readConversation: (c) => c.readConversation(ID, 1),
+	sayTyping: (c) => c.sayTyping(ID),
 	takeBackMessage: (c) => c.takeBackMessage(ID, 1),
 	proposeVisit: (c) => c.proposeVisit(ID, { starts_at: "", place: "x" }),
 	answerVisit: async (c) => {

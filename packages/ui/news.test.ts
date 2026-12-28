@@ -46,8 +46,12 @@ const seen = async (hidden: boolean) => {
   await passes(0);
 };
 const newest = () => all.at(-1) as Opened;
-const hears = async (onNews: Parameters<typeof useConversationNews>[1] = () => {}, by = open) => {
-  const screen = renderHook(() => useConversationNews(by, onNews));
+const hears = async (
+  onNews: Parameters<typeof useConversationNews>[1] = () => {},
+  by = open,
+  onTyping?: (conversation: string) => void,
+) => {
+  const screen = renderHook(() => useConversationNews(by, onNews, onTyping));
   await passes(0);
   return screen;
 };
@@ -64,14 +68,17 @@ afterEach(() => {
 
 it("is heard from its first word, and says which conversation changed and what it is now", async () => {
   const onNews = vi.fn();
-  const { result, unmount } = await hears(onNews);
+  const onTyping = vi.fn();
+  const { result, unmount } = await hears(onNews, open, onTyping);
   expect([newest().since, result.current]).toEqual(["", false]);
 
   await newest().says("again");
   expect(result.current).toBe(true);
   await newest().says("conversation", '{"conversation_id":"one","now":{"text":"a: b"}}');
   await newest().says("still");
+  await newest().says("typing", '{"conversation_id":"two"}');
   expect(onNews.mock.calls).toEqual([[], ["one", { text: "a: b" }]]);
+  expect(onTyping.mock.calls).toEqual([["two"]]);
 
   unmount();
   expect(newest().signal.aborted).toBe(true);

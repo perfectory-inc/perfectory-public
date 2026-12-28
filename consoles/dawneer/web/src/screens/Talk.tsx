@@ -31,7 +31,7 @@ export function Talk({
   who: string;
   acts: boolean;
 }) {
-  const { talk, messages, outgoing, wrote, earlier, send, resend, takeBack } = useTalk(client, id, acts);
+  const { talk, messages, typing, onTyping, outgoing, wrote, earlier, send, resend, takeBack } = useTalk(client, id, acts);
   const [text, setText] = useState("");
   const [asked, setAsked] = useState<number>();
   const [answered, setAnswers] = useState<Quoted>();
@@ -92,6 +92,7 @@ export function Talk({
                 onResend={resend}
                 earlier={earlier}
                 about={visits.ahead}
+                typing={typing}
                 none="아직 주고받은 글이 없습니다."
               />
             </TalkBox>
@@ -124,7 +125,10 @@ export function Talk({
               <MultilineTextField
                 label="보낼 글"
                 value={text}
-                onChange={setText}
+                onChange={(now) => {
+                  setText(now);
+                  onTyping(now);
+                }}
                 maxLength={5000}
                 more={[...visits.more, ...saved.more]}
                 quote={answers && { ...answers, onRemove: () => setAnswers(undefined) }}

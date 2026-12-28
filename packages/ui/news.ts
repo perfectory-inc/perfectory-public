@@ -54,7 +54,7 @@ async function follow(
 /**
  * Hears, while the tab is seen, that conversations change: `onNews` is given which one and, when the service sent it along,
  * what it is now, or nothing when any may have. Whether it is heard is the answer; while it is not, the caller asks by
- * itself.
+ * itself. `onTyping` is given one whose other side types.
  *
  * `open` asks for the stream (`text/event-stream`) at its address with `since`, a query or nothing, until `signal`. It is not
  * an `EventSource`, which sends no `Authorization`.
@@ -62,10 +62,12 @@ async function follow(
 export function useConversationNews<Now>(
   open: (since: string, signal: AbortSignal) => Promise<Response>,
   onNews: (conversation?: string, now?: Now) => void,
+  onTyping?: (conversation: string) => void,
 ): boolean {
   const [heard, setHeard] = useState(false);
   const ask = useEffectEvent(open);
   const tell = useEffectEvent(onNews);
+  const type = useEffectEvent((conversation: string) => onTyping?.(conversation));
   useEffect(() => {
     let news = new AbortController();
     let later: ReturnType<typeof setTimeout> | undefined;
@@ -89,9 +91,9 @@ export function useConversationNews<Now>(
       }, SILENT_MS);
       setHeard(true);
       if (event === "again") tell();
-      if (event !== "conversation") return;
       const { conversation_id, now } = JSON.parse(data);
-      tell(conversation_id, now);
+      if (event === "conversation") tell(conversation_id, now);
+      if (event === "typing") type(conversation_id);
     };
     // A hidden tab hears nothing, so nothing is read in it that its person has not seen.
     const listen = async () => {
