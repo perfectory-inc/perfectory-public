@@ -14,10 +14,19 @@ use crate::by_pnu_serving_pins::{self as pins, parse_snapshot, pins_at, Snapshot
 
 /// The table `lane`'s index section is baked from; `None` for a lane of documents alone.
 ///
+/// It keeps every version of a number's row, so it is given by the contract that says which one is
+/// current: [`GOLD_PLACE_NUMBER`] itself is only the shape of those rows.
+///
 /// # Errors
 /// Returns an error when the lane names no section packs.
 pub fn table(lane: ByPnuLane) -> anyhow::Result<Option<&'static LakehouseTableContract>> {
-    Ok((!lane.section_packs()?.index_sections.is_empty()).then_some(&GOLD_PLACE_NUMBER))
+    if lane.section_packs()?.index_sections.is_empty() {
+        return Ok(None);
+    }
+    let name = GOLD_PLACE_NUMBER.table_name;
+    lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(name.as_str())
+        .map(Some)
+        .with_context(|| format!("no lakehouse contract for {name}"))
 }
 
 /// The snapshot of the numbers the Gold snapshot `gold` of `lane` was built with, by its commit's
@@ -67,4 +76,19 @@ pub async fn pin(
         .await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Read without the rule, a number that moved to another place is two rows, and one that is gone is still there.
+    #[test]
+    fn the_index_is_baked_from_the_current_row_of_each_number() -> anyhow::Result<()> {
+        let numbers = table(ByPnuLane::Parcel)?.context("the parcel lane has an index")?;
+        assert_eq!(numbers.table_name, GOLD_PLACE_NUMBER.table_name);
+        assert!(numbers.current_row_latest().is_some());
+        assert!(table(ByPnuLane::Building)?.is_none());
+        Ok(())
+    }
 }
