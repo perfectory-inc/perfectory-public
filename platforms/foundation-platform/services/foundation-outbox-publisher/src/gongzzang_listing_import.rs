@@ -3,7 +3,9 @@
 //!
 //! It reads the old public API and nothing else (owner 2026-12-17: read-only, the old account's settings and
 //! deployments untouched): the markers name the parcels with a public listing, and one request a parcel
-//! returns its listings whole. The personal fields are dropped where they are read. What to drop, what to
+//! returns its listings whole. The old server gives a few markers at most an answer and says nothing of the rest, so an
+//! answer that holds as many is asked again in quarters ([`markers`]), and nothing is written unless the listings read
+//! are as many as the markers count ([`tally`]). The personal fields are dropped where they are read. What to drop, what to
 //! rename and which values are codes is `config/gongzzang-listing-import.contract.json`; no listing field is
 //! spelled here, and no official fact is copied (an asset keeps its PNU for the resolver; its place joins
 //! the official values). A mapped listing the contract refuses fails the run, so an old field nothing names never
@@ -13,8 +15,9 @@
 //!
 //! Its photos are the old site's public files (the declaration's `photos`): each is fetched and stored once, as
 //! received, at the customers' listing photo key of its bytes (the naming contract's form the declaration names,
-//! private, never the edge-served store), and the listing names the stored key in its place. A photo the old site
-//! no longer serves, or that is no image a screen reads, is left out and counted.
+//! private, never the edge-served store), and the listing names the stored key in its place. An image no screen reads
+//! (a BMP under a .jpg name) is stored as its lossless PNG. A photo the old site no longer serves, or that is no image,
+//! is left out and counted.
 //!
 //! A listing whose land is no longer there is imported all the same, and counted by what its land is now ([`land`]): a
 //! number the registry could not carry on to today's stands on ended land, and nobody would see it.
@@ -22,6 +25,7 @@
 //! A rehearsal ([`REHEARSAL_ENV`], the lane's `rehearsal` job) writes and reads back each listing the same way and takes
 //! each write back, so it leaves no row and no photo.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -44,7 +48,7 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use crate::bronze_object_storage::live_write_bronze_object_storage_from_env;
-use collect::media_store::put_once;
+use collect::media_store::{put_once, shown_master};
 
 const IMPORT: &str = include_str!("../../../config/gongzzang-listing-import.contract.json");
 const NAMING: &str = include_str!("../../../config/naming.contract.json");
@@ -58,6 +62,8 @@ struct Import {
     base_url: String,
     places_url: String,
     markers_path: String,
+    markers_within: Area,
+    markers_at_most: usize,
     marker_type: String,
     listings_at_parcel_path: String,
     user_agent: String,
@@ -71,6 +77,45 @@ struct Import {
     verbatim: BTreeSet<String>,
     visibility: Visibility,
     photos: Photos,
+}
+
+/// A box of the map, in degrees.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+struct Area {
+    south: f64,
+    west: f64,
+    north: f64,
+    east: f64,
+}
+
+impl Area {
+    fn quarters(self) -> [Self; 4] {
+        let (lat, lon) = (
+            f64::midpoint(self.south, self.north),
+            f64::midpoint(self.west, self.east),
+        );
+        let (low, high) = (Self { north: lat, ..self }, Self { south: lat, ..self });
+        [
+            Self { east: lon, ..low },
+            Self { west: lon, ..low },
+            Self { east: lon, ..high },
+            Self { west: lon, ..high },
+        ]
+    }
+
+    /// `path` with this box in it.
+    fn asked(self, path: &str) -> String {
+        [
+            ("{south}", self.south),
+            ("{west}", self.west),
+            ("{north}", self.north),
+            ("{east}", self.east),
+        ]
+        .into_iter()
+        .fold(path.to_owned(), |path, (name, at)| {
+            path.replace(name, &at.to_string())
+        })
+    }
 }
 
 /// The old flag `from` as the contract's visibility: `when_true` where it is true, `otherwise` where not or absent.
@@ -139,30 +184,38 @@ fn photo_key(form: &str, hash: &Sha256Hex, format: MediaFormat) -> anyhow::Resul
     .context("the photo key is not a valid object key")
 }
 
-/// Stores `bytes` once, as received, at its key in `form`; `None` when over the cap or no image a screen reads. Without
-/// a `storage` it names the key alone.
+/// Stores `bytes` once at its key in `form`: as received, or the lossless PNG of an image no screen reads. `None` when
+/// over the cap or no image. Without a `storage` it names the key alone.
 async fn store_photo(
     bytes: &[u8],
     form: &str,
     storage: Option<&dyn ObjectStorageService>,
     max_file_bytes: u64,
 ) -> anyhow::Result<Option<String>> {
-    let Some(format) = MediaFormat::sniff(bytes).filter(|f| f.is_image() && f.is_served()) else {
+    let Some(received) = MediaFormat::sniff(bytes).filter(|format| format.is_image()) else {
         return Ok(None);
     };
     if bytes.len() as u64 > max_file_bytes {
         return Ok(None);
     }
-    let hash = Sha256Hex::of(bytes);
+    let (bytes, format) = if received.is_served() {
+        (Cow::Borrowed(bytes), received)
+    } else {
+        let Some(shown) = shown_master(bytes).await? else {
+            return Ok(None);
+        };
+        (Cow::Owned(shown), MediaFormat::Png)
+    };
+    let hash = Sha256Hex::of(&bytes);
     let key = photo_key(form, &hash, format)?;
     if let Some(storage) = storage {
-        put_once(storage, &key, bytes.to_vec(), format, &hash).await?;
+        put_once(storage, &key, bytes.into_owned(), format, &hash).await?;
     }
     Ok(Some(key.as_str().to_owned()))
 }
 
 /// `listing`'s old photo keys replaced, in order, by the stored keys of the same files; a photo the old site
-/// no longer serves (4xx), over the cap or no image is left out and counted in `missing`.
+/// no longer serves, over the cap or no image is left out and counted in `missing`.
 async fn carry_photos(
     http: &reqwest::Client,
     photos: &Photos,
@@ -182,7 +235,8 @@ async fn carry_photos(
             .send()
             .await
             .with_context(|| format!("GET {url}"))?;
-        if response.status().is_client_error() {
+        // The old store answers 403 for a file it does not hold.
+        if matches!(response.status().as_u16(), 403 | 404 | 410) {
             *missing += 1;
             continue;
         }
@@ -563,16 +617,88 @@ async fn carry(
     Ok((done, differences(&served, &fields)))
 }
 
-/// The parcels with a public listing, by the old site's markers.
-async fn parcels(http: &reqwest::Client, import: &Import) -> anyhow::Result<BTreeSet<String>> {
-    let markers = get(http, &format!("{}{}", import.base_url, import.markers_path)).await?;
-    Ok(markers["markers"]
+/// What the old site's markers say is out.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Marked {
+    /// Each parcel with a public listing, and how many it has.
+    parcels: BTreeMap<String, u64>,
+    /// Listings the markers only count: those for business members alone.
+    business_only: u64,
+}
+
+/// Adds `answer`'s markers to `marked`; `false`, and nothing added, when it holds as many as the old server gives at
+/// most: it names no one it left out.
+fn add_markers(import: &Import, answer: &Value, marked: &mut Marked) -> anyhow::Result<bool> {
+    let listings: Vec<&Value> = answer["markers"]
         .as_array()
         .context("the markers answer holds no markers")?
         .iter()
         .filter(|marker| marker["type"] == import.marker_type.as_str())
-        .filter_map(|marker| marker["details"]["pnu"].as_str().map(str::to_owned))
-        .collect())
+        .collect();
+    if listings.len() >= import.markers_at_most {
+        return Ok(false);
+    }
+    for marker in listings {
+        let at = &marker["details"];
+        let pnu = at["pnu"].as_str().context("a marker names no parcel")?;
+        let count = at["pnuPropertyCount"]
+            .as_u64()
+            .context("a marker counts no listing")?;
+        marked.parcels.insert(pnu.to_owned(), count);
+    }
+    marked.business_only += answer["metadata"]["hiddenBusinessMemberOnlyCount"]
+        .as_u64()
+        .context("the markers answer does not count the listings it hides")?;
+    Ok(true)
+}
+
+/// Every parcel with a public listing, by the old site's markers: a full answer's area is asked again in quarters.
+async fn markers(http: &reqwest::Client, import: &Import) -> anyhow::Result<Marked> {
+    let mut marked = Marked::default();
+    let mut areas = vec![import.markers_within];
+    while let Some(area) = areas.pop() {
+        let url = format!("{}{}", import.base_url, area.asked(&import.markers_path));
+        if !add_markers(import, &get(http, &url).await?, &mut marked)? {
+            // Some 100 m: that many parcels are not in it.
+            ensure!(
+                area.north - area.south > 0.001,
+                "an area too small to be full is: the old server's answers cannot be told apart"
+            );
+            areas.extend(area.quarters());
+        }
+    }
+    Ok(marked)
+}
+
+/// The listings the old site says are out against those `read` and out: as many, or the run stops before it writes.
+fn tally(marked: &Marked, out: u64) -> anyhow::Result<Value> {
+    let said: u64 = marked.parcels.values().sum();
+    ensure!(
+        said == out,
+        "the old site counts {said} public listings and {out} were read"
+    );
+    Ok(json!({"said": said + marked.business_only, "read": out,
+        "not_read": {"business_only": marked.business_only}}))
+}
+
+/// The listings out at the `marked` parcels, mapped, and how many were answered.
+async fn listings(
+    http: &reqwest::Client,
+    import: &Import,
+    marked: &Marked,
+) -> anyhow::Result<(Vec<Old>, u64)> {
+    let (mut out, mut read) = (Vec::new(), 0);
+    for pnu in marked.parcels.keys() {
+        let path = import.listings_at_parcel_path.replace("{pnu}", pnu);
+        let answer = get(http, &format!("{}{path}", import.base_url)).await?;
+        let olds: Vec<Map<String, Value>> = serde_json::from_value(answer)
+            .with_context(|| format!("{path} is not a list of listings"))?;
+        for old in olds {
+            read += 1;
+            out.extend(import.to_contract(old)?);
+        }
+    }
+    Ok((out, read))
 }
 
 /// What the lands of a listing are now, each said once: `current` alone when all of them are.
@@ -601,8 +727,9 @@ async fn get(http: &reqwest::Client, url: &str) -> anyhow::Result<Value> {
 /// Imports the old published listings and compares what the listing service reads with what was written.
 ///
 /// # Errors
-/// Refuses a declaration or contract that does not read, a failed request, a listing the contract
-/// refuses, a failed write, a listing served otherwise than it was written, and a rehearsal that wrote none.
+/// Refuses a declaration or contract that does not read, a failed request, listings other in number than the old site
+/// counts, one of them it cannot read (but in a rehearsal, which counts them), a listing the contract refuses, a failed
+/// write, a listing served otherwise than it was written, and a rehearsal that wrote none.
 pub async fn run() -> anyhow::Result<()> {
     let import = Import::declared()?;
     let contract = Contract::load()?;
@@ -626,55 +753,50 @@ pub async fn run() -> anyhow::Result<()> {
     };
     let form = import.photos.key_form()?;
     let places = place::Places::new(&import.places_url, None)?;
-    let parcels = parcels(&http, &import).await?;
-    let (mut read, mut skipped, mut written, mut unchanged, mut photos_missing) =
-        (0_u64, 0_u64, 0_u64, 0_u64, 0_u64);
+    let marked = markers(&http, &import).await?;
+    let (olds, read) = listings(&http, &import, &marked).await?;
+    let skipped = read - olds.len() as u64;
+    let tally = tally(&marked, olds.len() as u64)?;
+    ensure!(
+        rehearsal || marked.business_only == 0,
+        "not every listing out can be read, so none is written: {tally}"
+    );
+    let (mut written, mut unchanged, mut photos_missing) = (0_u64, 0_u64, 0_u64);
     let (mut held, mut tried) = (0_u64, 0_u64);
     let mut differing: BTreeMap<String, u64> = BTreeMap::new();
     let mut lands: BTreeMap<String, u64> = BTreeMap::new();
-    for pnu in &parcels {
-        let path = import.listings_at_parcel_path.replace("{pnu}", pnu);
-        let answer = get(&http, &format!("{}{path}", import.base_url)).await?;
-        let olds: Vec<Map<String, Value>> = serde_json::from_value(answer)
-            .with_context(|| format!("{path} is not a list of listings"))?;
-        for old in olds {
-            read += 1;
-            let Some(mut old) = import.to_contract(old)? else {
-                skipped += 1;
-                continue;
-            };
-            let id = old.listing_id;
-            for standing in land(&places, &old.fields).await {
-                *lands.entry(standing).or_default() += 1;
-            }
-            if written_here(&pool, id).await? {
-                held += 1;
-                continue;
-            }
-            carry_photos(
-                &http,
-                &import.photos,
-                &form,
-                storage.as_deref(),
-                &mut old.fields,
-                &mut photos_missing,
-            )
-            .await
-            .with_context(|| format!("listing {id}'s photos"))?;
-            let (done, otherwise) = carry(&pool, &contract, &old, rehearsal, tried == 0).await?;
-            match done {
-                Carried::Held => held += 1,
-                Carried::Unchanged => unchanged += 1,
-                Carried::Tried => tried += 1,
-                Carried::Written => written += 1,
-            }
-            for field in otherwise {
-                *differing.entry(field).or_default() += 1;
-            }
+    for mut old in olds {
+        let id = old.listing_id;
+        for standing in land(&places, &old.fields).await {
+            *lands.entry(standing).or_default() += 1;
+        }
+        if written_here(&pool, id).await? {
+            held += 1;
+            continue;
+        }
+        carry_photos(
+            &http,
+            &import.photos,
+            &form,
+            storage.as_deref(),
+            &mut old.fields,
+            &mut photos_missing,
+        )
+        .await
+        .with_context(|| format!("listing {id}'s photos"))?;
+        let (done, otherwise) = carry(&pool, &contract, &old, rehearsal, tried == 0).await?;
+        match done {
+            Carried::Held => held += 1,
+            Carried::Unchanged => unchanged += 1,
+            Carried::Tried => tried += 1,
+            Carried::Written => written += 1,
+        }
+        for field in otherwise {
+            *differing.entry(field).or_default() += 1;
         }
     }
     let summary = json!({
-        "parcels": parcels.len(), "read": read, "not_published": skipped,
+        "parcels": marked.parcels.len(), "tally": tally, "read": read, "not_published": skipped,
         "written": written, "unchanged": unchanged, "a_members": held, "photos_missing": photos_missing,
         "differing_fields": differing, "land": lands,
         // Every run reads every listing, so one under a new code version rebuilt what it owes.
@@ -685,7 +807,7 @@ pub async fn run() -> anyhow::Result<()> {
     }
     if rehearsal {
         ensure!(written + tried > 0, "no listing was written: {summary}");
-        let counts = json!({"outcome": "rehearsed", "diff": {"read": read, "changed": written, "tried_unchanged": tried,
+        let counts = json!({"outcome": "rehearsed", "diff": {"tally": tally, "read": read, "changed": written, "tried_unchanged": tried,
             "unchanged": unchanged, "a_members": held, "not_published": skipped, "photos_missing": photos_missing,
             "land": lands}});
         let said = std::path::Path::new(&settings::required(WORK_ENV)?).join("summary.json");
@@ -804,6 +926,67 @@ mod tests {
         ] {
             assert!(photos.url(bad).is_err(), "{bad} passed");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_full_answer_adds_nothing_and_its_area_is_asked_in_quarters() -> anyhow::Result<()> {
+        let import = Import::declared()?;
+        let answer = |markers: usize| {
+            let listing = |at: usize| {
+                json!({"type": "SALE_PROPERTY",
+                    "details": {"pnu": format!("99999{at:014}"), "pnuPropertyCount": 2}})
+            };
+            let mut all: Vec<Value> = (0..markers).map(listing).collect();
+            all.push(json!({"type": "ONBID", "details": {}}));
+            json!({"markers": all, "metadata": {"hiddenBusinessMemberOnlyCount": 1}})
+        };
+        let mut marked = Marked::default();
+        assert!(!add_markers(&import, &answer(100), &mut marked)?);
+        assert_eq!(marked, Marked::default());
+        assert!(add_markers(&import, &answer(99), &mut marked)?);
+        assert_eq!((marked.parcels.len(), marked.business_only), (99, 1));
+
+        let whole = import.markers_within;
+        let quarters = whole.quarters();
+        assert_eq!(
+            quarters[0].asked("{south},{west},{north},{east}"),
+            "33,124,36,128"
+        );
+        assert_eq!(
+            quarters[3].asked("{south},{west},{north},{east}"),
+            "36,128,39,132"
+        );
+        assert!(!whole.asked(&import.markers_path).contains('{'));
+
+        assert_eq!(
+            tally(&marked, 198)?,
+            json!({"said": 199, "read": 198, "not_read": {"business_only": 1}})
+        );
+        assert!(tally(&marked, 197).is_err());
+        Ok(())
+    }
+
+    /// The old site holds photos named .jpg whose bytes are a BMP.
+    #[tokio::test]
+    async fn a_photo_no_screen_reads_is_kept_as_a_png() -> anyhow::Result<()> {
+        let form = Import::declared()?.photos.key_form()?;
+        let mut bmp = b"BM\x3a\0\0\0\0\0\0\0\x36\0\0\0".to_vec();
+        for word in [40_u32, 1, 1, 1 | (24 << 16), 0, 4, 0, 0, 0, 0, 0x0033_2211] {
+            bmp.extend_from_slice(&word.to_le_bytes());
+        }
+        let key = store_photo(&bmp, &form, None, 1_000).await?;
+        assert!(
+            key.is_some_and(|key| key.starts_with("media/listing-photo/sha256/")
+                && std::path::Path::new(&key)
+                    .extension()
+                    .is_some_and(|is| is == "png"))
+        );
+        assert_eq!(store_photo(&bmp, &form, None, 10).await?, None);
+        assert_eq!(
+            store_photo(b"<html>gone</html>", &form, None, 1_000).await?,
+            None
+        );
         Ok(())
     }
 

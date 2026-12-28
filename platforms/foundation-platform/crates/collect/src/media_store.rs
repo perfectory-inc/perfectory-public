@@ -112,20 +112,8 @@ pub async fn store_bytes(
         media_format: format.extension().to_owned(),
         size_bytes: bytes.len() as u64,
     };
-    let max_pixels = parcel_media()?.max_source_pixels;
-    let received = bytes.to_vec();
-    // Decoding and PNG encoding are CPU work: off the async workers.
-    let master = match tokio::task::spawn_blocking(move || {
-        foundation_media_originals::display_master(&received, max_pixels)
-    })
-    .await
-    .context("the display master task panicked")?
-    {
-        Ok(master) => master,
-        Err(error) => {
-            tracing::warn!(error = %error, sha256 = source.sha256, "a kept source gives no display master");
-            return Ok(Stored::UnknownFormat);
-        }
+    let Some(master) = shown_master(bytes).await? else {
+        return Ok(Stored::UnknownFormat);
     };
     Ok(
         match store_served(&master, MediaFormat::Png, prefix, storage).await? {
@@ -140,6 +128,26 @@ pub async fn store_bytes(
             other => other,
         },
     )
+}
+
+/// The lossless PNG every screen reads in place of a raster none does (BMP, TIFF); `None` when it does not decode.
+///
+/// # Errors
+/// The connection contract does not parse, or the decoding task panicked.
+pub async fn shown_master(received: &[u8]) -> anyhow::Result<Option<Vec<u8>>> {
+    let max_pixels = parcel_media()?.max_source_pixels;
+    let bytes = received.to_vec();
+    // Decoding and PNG encoding are CPU work: off the async workers.
+    let master = tokio::task::spawn_blocking(move || {
+        foundation_media_originals::display_master(&bytes, max_pixels)
+    })
+    .await
+    .context("the display master task panicked")?;
+    if let Err(error) = &master {
+        let sha256 = Sha256Hex::of(received);
+        tracing::warn!(error = %error, sha256 = sha256.as_str(), "a raster gives no display master");
+    }
+    Ok(master.ok())
 }
 
 /// The two ports an attachment is stored through: the HEAD that finds its content key already there,
