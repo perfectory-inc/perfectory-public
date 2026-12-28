@@ -29,7 +29,7 @@ use foundation_outbox::object_storage::{
 use foundation_publisher_by_pnu::{
     building_by_pnu_serving_export::section_packs::numbers,
     by_pnu_serving_manifest::ServedManifest,
-    by_pnu_serving_pins::{parse_snapshot, past_of},
+    by_pnu_serving_pins::{parse_snapshot, past_of, pin, SnapshotPins},
 };
 use foundation_publisher_core::{
     by_pnu_gateway_contract::ByPnuLane,
@@ -290,7 +290,8 @@ async fn newer_tiles(
     ))
 }
 
-/// The snapshot a list was baked from, or the numbers it answers: the publish of the list tagged both.
+/// The snapshot a list was baked from, or the numbers it answers: the publish of the list tagged both, and the write of
+/// the first file its numbers.
 fn served(at: i64) -> SnapshotPin {
     SnapshotPin::tagged(at, reader_tag!("served-"))
 }
@@ -626,7 +627,8 @@ impl Stores {
     }
 
     /// The numbers the edition in service of `file` answers, in the number table: those its list of the parcels was baked
-    /// with. The first edition's was baked before the table was, so for it what the table held when it was put in service.
+    /// with. The first edition's was baked before the table was, so for it what the table held when it was put in service,
+    /// tagged then ([`by_hand`]).
     async fn numbers(
         &self,
         catalog: &IcebergRestCatalog,
@@ -638,10 +640,7 @@ impl Stores {
         let (table, when) = (GOLD_PLACE_NUMBER.table_name, &file.switched_at_utc);
         let at = stood(&history(catalog, table).await?, when)?
             .with_context(|| format!("{table} holds no commit made by {when}"))?;
-        Ok(SnapshotPin::unkept(
-            at,
-            "the first switch is refused: nothing else says what was answered before it",
-        ))
+        Ok(served(at))
     }
 
     /// The record of the data API's files of `kind`, once a lane has written it.
@@ -666,7 +665,7 @@ impl Stores {
         map: &Map,
     ) -> anyhow::Result<()> {
         let numbers = self.numbers(catalog, first).await?;
-        println!("{}: {numbers}", GOLD_PLACE_NUMBER.table_name);
+        println!("{}: {}", GOLD_PLACE_NUMBER.table_name, numbers.id());
         let (first, policy) = (&first.in_service, policy()?);
         let none = || "none yet".to_owned();
         for lane in ByPnuLane::all()? {
@@ -811,6 +810,15 @@ pub(super) async fn by_hand() -> anyhow::Result<()> {
             if dry_run {
                 rehearse(&catalog).await?;
             } else {
+                // Only the first switch reads them, and a snapshot is let go 30 days after its commit: this one was made
+                // before the file is written, and the switch comes once everything is built.
+                let numbers = stores.numbers(&catalog, &file).await?.id().to_string();
+                let (tags, table) = (
+                    SnapshotPins::Catalog(Box::new(catalog)),
+                    GOLD_PLACE_NUMBER.table_name,
+                );
+                let when = &file.switched_at_utc;
+                pin(&tags, ByPnuLane::Parcel, table, &numbers, when).await?;
                 stores.write(&file, None).await?;
             }
             file
