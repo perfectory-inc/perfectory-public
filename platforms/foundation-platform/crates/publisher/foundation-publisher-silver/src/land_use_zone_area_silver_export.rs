@@ -29,8 +29,7 @@ use lakehouse_domain::SILVER_LAND_USE_ZONE_AREA;
 use regex::Regex;
 use serde_json::json;
 
-use crate::data_go_kr_file_data_stage::literal;
-use crate::duckdb_parquet_stage::{sql_path, DuckDbParquetStage};
+use crate::duckdb_parquet_stage::{literal, sql_path, DuckDbParquetStage};
 use crate::silver_handoff_io::{
     already_exported_in, bronze_reader, one_of_path_or_key, open_sink, open_source,
     refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource,

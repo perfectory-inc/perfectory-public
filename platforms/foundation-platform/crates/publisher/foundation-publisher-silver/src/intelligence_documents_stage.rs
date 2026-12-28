@@ -21,10 +21,7 @@ use foundation_shared_kernel::{source_key, MediaFormat, ObjectKeyPrefix, Sha256H
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::{json, Value};
 
-use crate::{
-    data_go_kr_file_data_stage::literal,
-    duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
-};
+use crate::duckdb_parquet_stage::{literal, with_contract_columns, DuckDbParquetStage};
 
 /// The version of the rows this module shapes.
 ///

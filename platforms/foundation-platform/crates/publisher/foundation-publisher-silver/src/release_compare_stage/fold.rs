@@ -12,10 +12,7 @@ use foundation_publisher_core::lakehouse_data_commit::{RowAccount, Unit};
 use lakehouse_domain::LakehouseTableContract;
 
 use super::{fingerprint, release_relation, Bucket, LOAD_COLUMNS};
-use crate::{
-    data_go_kr_file_data_stage::column_names,
-    duckdb_parquet_stage::{sql_path, DuckDbParquetStage},
-};
+use crate::duckdb_parquet_stage::{column_names, sql_path, DuckDbParquetStage};
 
 /// A row's place in its source file: two rows of a table that has it are never the same row.
 const SOURCE_LINE_COLUMN: &str = "source_line_number";

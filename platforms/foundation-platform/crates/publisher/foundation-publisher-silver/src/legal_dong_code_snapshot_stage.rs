@@ -12,9 +12,8 @@ use foundation_publisher_core::legal_dong_table::CodeRow;
 pub use foundation_publisher_core::legal_dong_table::{ABOLISHED, EXISTS};
 use lakehouse_domain::LakehouseTableContract;
 
-use crate::{
-    data_go_kr_file_data_stage::{column_names, count, epoch, literal},
-    duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
+use crate::duckdb_parquet_stage::{
+    column_names, count, epoch, literal, with_contract_columns, DuckDbParquetStage,
 };
 
 /// The table this load appends to.

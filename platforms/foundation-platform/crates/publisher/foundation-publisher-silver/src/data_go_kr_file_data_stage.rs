@@ -35,7 +35,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    duckdb_parquet_stage::DuckDbParquetStage,
+    duckdb_parquet_stage::{column_names, count, epoch, literal, DuckDbParquetStage},
     place_identity_stage::{self, PlacePins, CODE_CHANGE_TABLE},
     silver_changes::{self, REMOVED},
     silver_load_plan::PLAN_SCHEMA,
@@ -308,11 +308,6 @@ pub const fn keeps_editions(contract: &LakehouseTableContract) -> bool {
 #[must_use]
 pub const fn keeps_events(contract: &LakehouseTableContract) -> bool {
     matches!(contract.row_versions, LakehouseRowVersions::Events { .. })
-}
-
-/// `'text'` as a SQL literal.
-pub(crate) fn literal(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
 }
 
 impl FileEntry {
@@ -785,16 +780,6 @@ pub fn edition_id(
     ids.pop_first().context("one edition id")
 }
 
-pub(crate) fn count(stage: &DuckDbParquetStage, query: &str) -> anyhow::Result<u64> {
-    let value: i64 =
-        stage
-            .connection()
-            .query_row(&format!("SELECT count(*) FROM {query}"), [], |row| {
-                row.get(0)
-            })?;
-    Ok(u64::try_from(value)?)
-}
-
 /// The cells of a row's list `c`, each under its header name.
 fn named_cells(header: &[String]) -> anyhow::Result<String> {
     Ok(header
@@ -1003,10 +988,6 @@ pub fn edition_filter(file: &FileEntry) -> anyhow::Result<String> {
     })
 }
 
-pub(crate) fn column_names(contract: &LakehouseTableContract) -> Vec<&'static str> {
-    contract.columns.iter().map(|column| column.name).collect()
-}
-
 /// What the parcel links read: the pins of the run and the register titles' contract.
 #[derive(Clone, Copy, Debug)]
 pub struct PlaceInputs<'a> {
@@ -1129,10 +1110,6 @@ pub fn link(
     connection
         .execute_batch(&sql)
         .with_context(|| format!("DuckDB failed to link the rows of {}", file.slug))
-}
-
-pub(crate) fn epoch(instant: DateTime<Utc>) -> String {
-    format!("to_timestamp({})", instant.timestamp())
 }
 
 /// `, NULL::VARCHAR AS <removal column>` of a staged row, which is never a removal marker; nothing

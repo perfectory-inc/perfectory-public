@@ -27,11 +27,10 @@ use lakehouse_domain::{LakehouseTableContract, SILVER_LAND_FOREST_LEDGER};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::lineage_carry::GRADES;
-use crate::{
-    data_go_kr_file_data_stage::{column_names, count, epoch, literal},
-    duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
+use crate::duckdb_parquet_stage::{
+    column_names, count, epoch, literal, with_contract_columns, DuckDbParquetStage,
 };
+use crate::lineage_carry::GRADES;
 
 /// The table this step appends to.
 pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::SILVER_PARCEL_REGISTRY.table_name;
