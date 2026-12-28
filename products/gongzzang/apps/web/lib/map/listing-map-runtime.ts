@@ -55,7 +55,9 @@ export type MapboxGLLike = {
   ) => readonly unknown[];
 };
 
-type LngLat = { readonly lng: number; readonly lat: number };
+export type LngLat = { readonly lng: number; readonly lat: number };
+/** What was pressed, and where. */
+type OnPress = (id: string, at: LngLat | undefined) => void;
 
 type MapboxLayerApi = MapboxGLLike & {
   addSource: NonNullable<MapboxGLLike["addSource"]>;
@@ -71,10 +73,10 @@ export async function setupMapboxRuntime(
   map: naver.maps.Map,
   cleanups: Array<() => void>,
   isCancelled: () => boolean,
-  onParcelClick: (pnu: string) => void,
+  onParcelClick: OnPress,
   onListingClick: (point: ListingPoint, at: LngLat | undefined) => void,
   onMapboxReady: (mb: MapboxGLLike) => void,
-  onComplexClick: (lakehouseComplexId: string) => void,
+  onComplexClick: OnPress,
 ): Promise<void> {
   cleanups.push(dropDrags(map.getElement()));
   const mb = await waitForMapbox(map, isCancelled);
@@ -195,9 +197,9 @@ async function waitForMapboxStyle(mb: MapboxGLLike, isCancelled: () => boolean):
  */
 export function setupPolygonLayers(
   mb: MapboxGLLike,
-  onParcelClick: (pnu: string) => void,
+  onParcelClick: OnPress,
   runtimeManifest: VectorTileRuntimeManifest | null,
-  onComplexClick: (lakehouseComplexId: string) => void,
+  onComplexClick: OnPress,
 ): void {
   if (!hasMapboxLayerApi(mb)) {
     console.warn("[ListingMap] mapbox addSource/addLayer unavailable; polygon layer setup skipped");
@@ -241,7 +243,7 @@ function hasMapboxLayerApi(mb: MapboxGLLike): mb is MapboxLayerApi {
 
 function setupParcelLayers(
   mb: MapboxLayerApi,
-  onParcelClick: (pnu: string) => void,
+  onParcelClick: OnPress,
   runtimeManifest: VectorTileRuntimeManifest,
 ): void {
   try {
@@ -256,14 +258,18 @@ function setupParcelLayers(
   }
 }
 
-export function registerParcelClick(mb: MapboxGLLike, onParcelClick: (pnu: string) => void): void {
+export function registerParcelClick(mb: MapboxGLLike, onParcelClick: OnPress): void {
   if (typeof mb.on !== "function") return;
   const handler = (e: unknown) => {
-    const evt = e as { point?: unknown; features?: Array<{ properties?: { pnu?: string } }> };
+    const evt = e as {
+      point?: unknown;
+      lngLat?: LngLat;
+      features?: Array<{ properties?: { pnu?: string } }>;
+    };
     // A press on a listing's dot or a price opens that, not the parcel under it as well.
     if (standsAt(mb, evt.point)) return;
     const pnu = evt.features?.[0]?.properties?.pnu;
-    if (typeof pnu === "string" && pnu.length > 0) onParcelClick(pnu);
+    if (typeof pnu === "string" && pnu.length > 0) onParcelClick(pnu, evt.lngLat);
   };
   for (const layerId of fillsOf(mb, "parcels")) mb.on("click", layerId, handler);
 }
@@ -312,7 +318,7 @@ function setupZoningLayers(mb: MapboxLayerApi, runtimeManifest: VectorTileRuntim
 function setupComplexLayers(
   mb: MapboxLayerApi,
   runtimeManifest: VectorTileRuntimeManifest,
-  onComplexClick: (lakehouseComplexId: string) => void,
+  onComplexClick: OnPress,
 ): void {
   try {
     if (!runtimeManifest.publication_units.complex) {
@@ -335,14 +341,12 @@ function setupComplexLayers(
  * Exported because the precedence rule — not the registration — is the part worth testing, and a
  * live Naver GL bridge is not available to a unit test.
  */
-export function registerComplexClick(
-  mb: MapboxGLLike,
-  onComplexClick: (lakehouseComplexId: string) => void,
-): void {
+export function registerComplexClick(mb: MapboxGLLike, onComplexClick: OnPress): void {
   if (typeof mb.on !== "function") return;
   const handler = (e: unknown) => {
     const evt = e as {
       point?: unknown;
+      lngLat?: LngLat;
       features?: Array<{ id?: string | number; properties?: { complex_id?: string } }>;
     };
     if (aMoreSpecificLayerOwnsTheClick(mb, evt.point)) return;
@@ -352,7 +356,7 @@ export function registerComplexClick(
     // `promoteId`, so only the property is guaranteed to be there.
     const id =
       feature?.properties?.complex_id ?? (typeof feature?.id === "string" ? feature.id : undefined);
-    if (typeof id === "string" && id.length > 0) onComplexClick(id);
+    if (typeof id === "string" && id.length > 0) onComplexClick(id, evt.lngLat);
   };
   for (const layerId of fillsOf(mb, "complex")) mb.on("click", layerId, handler);
   // An edited complex is drawn from the edit overlay while its base polygon is hidden, so the same

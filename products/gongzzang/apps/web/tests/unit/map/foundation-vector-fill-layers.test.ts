@@ -551,6 +551,21 @@ describe("industrial-complex boundary click", () => {
     }
   });
 
+  it("says where a parcel and a complex were pressed", () => {
+    const at = { lng: 127.123, lat: 36.123 };
+    const told: unknown[] = [];
+    const mb = clickableMapbox();
+    registerParcelClick(mb, (...press) => told.push(press));
+    registerComplexClick(mb, (...press) => told.push(press));
+    const pnu = "9999900501107370000";
+    mb.handlers.get("parcels-fill")?.({ lngLat: at, features: [{ properties: { pnu } }] });
+    mb.handlers.get("complex-fill")?.({ lngLat: at, features: [{ id: COMPLEX_ID }] });
+    expect(told).toEqual([
+      [pnu, at],
+      [COMPLEX_ID, at],
+    ]);
+  });
+
   it("hears a press on a parcel in every zoom it is drawn at", () => {
     const opened: string[] = [];
     const far = foundationVectorFillLayerId("parcels", 14);

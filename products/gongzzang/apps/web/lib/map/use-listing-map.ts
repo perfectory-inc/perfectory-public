@@ -15,6 +15,7 @@ import { LETTER_FONT } from "@/lib/map/lettering";
 import { type TagWords, tagLetters } from "@/lib/map/listing-images";
 import {
   faultOf,
+  type LngLat,
   type MapboxGLLike,
   rebuildWhenLost,
   setupMapboxRuntime,
@@ -26,7 +27,7 @@ import {
   measureTags,
   tagsFrom,
 } from "@/lib/map/listing-points";
-import { useOpenedParcel } from "@/lib/map/use-opened-parcel";
+import { useOpenedParcel, usePressInSight } from "@/lib/map/use-opened-parcel";
 import { loadNaverMaps } from "@/lib/naver-maps";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { FOCUS_ZOOM, useMapStore } from "@/stores/map";
@@ -250,6 +251,7 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
     mapbox,
     bring,
   );
+  usePressInSight(stack.entries.at(-1)?.id, bring);
 
   // What the search found moves the map to it.
   useEffect(() => {
@@ -313,6 +315,8 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
         (window as unknown as Record<string, unknown>).__listingMap = map;
       }
 
+      const pressedAt = (id: string, at: LngLat | undefined) =>
+        useMapStore.setState({ pressed: at ? { id, at: { lat: at.lat, lon: at.lng } } : null });
       /** The parcel pressed while an address is asked for goes to who asks. */
       const onParcel = (pnu: string) => {
         const { picking } = useMapStore.getState();
@@ -323,8 +327,9 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
         map,
         cleanups,
         () => cancelled,
-        (pnu) => {
+        (pnu, at) => {
           pressedParcel.current = pnu;
+          pressedAt(pnu, at);
           onParcel(pnu);
         },
         ({ listingId, pnu }, at) => {
@@ -339,9 +344,11 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
           cleanups.push(rebuildWhenLost(ready, () => now.current.again(), lost));
           setDrawn({ map, mapbox: ready });
         },
-        (id) =>
-          useMapStore.getState().picking ||
-          now.current.open({ kind: "complex", id, view: "summary" }),
+        (id, at) => {
+          if (useMapStore.getState().picking) return;
+          pressedAt(id, at);
+          now.current.open({ kind: "complex", id, view: "summary" });
+        },
       );
     };
     build().catch(fail);
