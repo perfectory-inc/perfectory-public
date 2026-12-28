@@ -93,9 +93,12 @@ pub fn other_codes_sql(codes: &str, numbers: &str) -> String {
     )
 }
 
-/// `(pnu, place_id, place_unit)`: each number under a code of [`other_codes_sql`] (`codes`) that no place has held as
-/// written, with the one place that has it among `numbers` under the codes the registry knows.
-fn other_numbers_sql(numbers: &str, codes: &str) -> String {
+/// `(pnu, place_id, place_unit)`: the numbers no place has held as written, each with the one place that has it.
+///
+/// Each is under a code of [`other_codes_sql`] (`codes`), and its place has it among `numbers` under the codes the
+/// registry knows.
+#[must_use]
+pub fn other_numbers_sql(numbers: &str, codes: &str) -> String {
     let under = |held: &str| {
         let codes = format!(
             "(SELECT code, held FROM {codes} QUALIFY count(*) OVER (PARTITION BY code) {held} 1)"

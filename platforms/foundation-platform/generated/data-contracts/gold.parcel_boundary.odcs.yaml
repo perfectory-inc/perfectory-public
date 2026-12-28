@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "지금 서 있는 필지마다 필지 경계 Silver 의 도형을 원천 그대로(고른 판에 없는 필지는 그 필지를 담은 마지막 판의 것) 판을 쌓는 표로(필지 도형은 편집하지 않는다): 옛 gold.parcel_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용(PNU·기하 체크섬·좌표계·출처)이 바뀐 필지의 행만 덧붙인다. 발행기 안의 DuckDB 가 시도마다 계산하고 시도마다 커밋한다. 필지 타일 굽기가 이 표를 읽는다."
+  purpose: "지금 있는 장소마다 필지 경계 Silver 의 도형을 원천 그대로(고른 판에 없는 장소는 그 장소를 담은 마지막 판의 것) 한 줄로 쌓는 표(필지 도형은 편집하지 않는다). 열쇠는 장소 번호이고 pnu 는 그 장소의 지금 번호를 적은 이름표라, 번호가 바뀌면 같은 장소의 새 판이 된다. 내용(번호·기하 체크섬·좌표계·출처)이 바뀐 장소의 행만 덧붙인다. 발행기 안의 DuckDB 가 장소가 태어난 시도마다 계산하고 커밋한다. 필지 타일 굽기가 이 표를 읽는다."
 team:
   name: "foundation-platform"
 servers:
@@ -21,12 +21,20 @@ schema:
     logicalType: "object"
     physicalType: "table"
     properties:
+      - name: "place_id"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+        primaryKey: true
+        primaryKeyPosition: 1
+      - name: "place_unit"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "pnu"
         physicalType: "string"
         logicalType: "string"
         required: true
-        primaryKey: true
-        primaryKeyPosition: 1
       - name: "geometry_wkb"
         physicalType: "binary"
         required: true
@@ -74,7 +82,7 @@ schema:
       - type: "text"
         description: "append_only"
       - type: "text"
-        description: "(pnu, version_seq) unique"
+        description: "(place_id, version_seq) unique"
       - type: "text"
         description: "of the current rows: geometry_srid = 4326"
       - type: "text"
@@ -89,7 +97,7 @@ schema:
         metric: "duplicateValues"
         arguments:
           properties:
-            - "pnu"
+            - "place_id"
         mustBe: 0
         description: "one current row per key"
       - type: "custom"
@@ -102,8 +110,8 @@ schema:
         engine: "foundation"
         implementation:
           check: "resolution"
-          identity: "pnu"
-        description: "the rows with a pnu and those placed by an inferred method do not worsen"
+          identity: "place_id"
+        description: "the rows with a place_id and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-parcel-boundary"
@@ -118,9 +126,9 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
-      - "gold.place_id_bridge"
       - "gold.place_id_registry"
-      - "silver.legal_dong_code_change"
+      - "gold.place_number"
+      - "silver.legal_dong_code_current"
       - "silver.parcel_boundary"
   - property: "currentRowsSql"
-    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

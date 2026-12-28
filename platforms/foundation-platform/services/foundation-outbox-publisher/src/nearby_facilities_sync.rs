@@ -20,6 +20,7 @@ use foundation_publisher_silver::nearby_facilities::{
     field, inside, HIGHWAY_FIELDS, HIGHWAY_SOURCE, POINT_FILES, STORE_COORDINATES, STORE_SOURCE,
     UNIVERSITY, UNIVERSITY_SOURCE,
 };
+use foundation_publisher_silver::place_door::{other_codes_sql, other_numbers_sql, NUMBERS_SOURCE};
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 use serde::{Deserialize, Serialize};
@@ -60,7 +61,11 @@ pub async fn run() -> anyhow::Result<()> {
     let (markers, regions) = (&contract.parcels.markers, &contract.regions);
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let mut heads = BTreeMap::new();
-    for table in sources().chain([markers.as_str(), regions.codes.as_str()]) {
+    for table in sources().chain([
+        NUMBERS_SOURCE.as_str(),
+        markers.as_str(),
+        regions.codes.as_str(),
+    ]) {
         heads.insert(
             table.to_owned(),
             copy_pin(&catalog, table, "facilities").await?,
@@ -211,38 +216,40 @@ impl FacilityFile<'_> {
         )?)
     }
 
-    /// The 대학 at the marker point of the parcel their address names: the file gives no point. The markers keep the
-    /// numbers of the edition they were drawn from, so both are met by the code in force.
+    /// The 대학 at the marker point of the place their address's number belongs to: the file gives no point. A number no
+    /// place has held is the one place's that has it under the codes the registry knows the 동 by ([`other_numbers_sql`]).
     fn university_points(&self) -> anyhow::Result<String> {
+        let codes = (self.source)(self.codes)?;
+        // The numbers they were written under, and every number of a 동 among theirs that changed its code.
+        let asked = format!(
+            "pnu IN (SELECT pnu FROM nearby_universities) OR left(pnu, 10) IN ( \
+               SELECT code FROM {codes} WHERE current_code IN ( \
+                 SELECT c.current_code FROM {codes} c JOIN nearby_universities u ON c.code = left(u.pnu, 10)))"
+        );
         self.connection.execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE nearby_universities AS \
-               SELECT u.row_key, u.provider_fields_json, \
-                      coalesce(m.current_code || substr(u.pnu, 11), u.pnu) AS pnu \
-               FROM ({universities}) u LEFT JOIN nearby_moves m ON m.code = left(u.pnu, 10) \
-               WHERE u.pnu IS NOT NULL; \
-             CREATE OR REPLACE TEMP TABLE nearby_university_numbers AS \
-               SELECT pnu, pnu AS current_pnu FROM nearby_universities UNION \
-               SELECT m.code || substr(u.pnu, 11), u.pnu \
-               FROM nearby_universities u JOIN nearby_moves m ON m.current_code = left(u.pnu, 10);",
+            "CREATE OR REPLACE TEMP TABLE nearby_universities AS {universities}; \
+             CREATE OR REPLACE TEMP TABLE nearby_numbers AS {numbers}; \
+             CREATE OR REPLACE TEMP TABLE nearby_other_codes AS {other_codes}; \
+             CREATE OR REPLACE TEMP TABLE nearby_university_places AS \
+               SELECT row_key, provider_fields_json, place_id FROM nearby_universities \
+               JOIN (FROM nearby_numbers UNION ALL {other_numbers}) USING (pnu);",
             universities = self.current(
                 UNIVERSITY_SOURCE.as_str(),
                 "row_key, provider_fields_json, pnu",
                 "TRUE"
             )?,
+            numbers = self.current(NUMBERS_SOURCE.as_str(), "pnu, place_id, place_unit", &asked)?,
+            other_codes = other_codes_sql(&codes, "nearby_numbers"),
+            other_numbers = other_numbers_sql("nearby_numbers", "nearby_other_codes"),
         ))?;
-        let markers = self.current(
-            self.markers,
-            "pnu, marker_lat, marker_lon",
-            "pnu IN (SELECT pnu FROM nearby_university_numbers)",
-        )?;
-        // The parcel's own marker before one under a number it had.
         Ok(format!(
-            "SELECT u.row_key, u.provider_fields_json, p.at.marker_lat AS lat, p.at.marker_lon AS lon \
-             FROM nearby_universities u JOIN ( \
-               SELECT n.current_pnu, \
-                      arg_min({{'marker_lat': k.marker_lat, 'marker_lon': k.marker_lon}}, k.pnu <> n.current_pnu) AS at \
-               FROM ({markers}) k JOIN nearby_university_numbers n ON n.pnu = k.pnu GROUP BY 1) p \
-             ON p.current_pnu = u.pnu"
+            "SELECT row_key, provider_fields_json, marker_lat AS lat, marker_lon AS lon \
+             FROM nearby_university_places JOIN ({markers}) USING (place_id)",
+            markers = self.current(
+                self.markers,
+                "place_id, marker_lat, marker_lon",
+                "place_id IN (SELECT place_id FROM nearby_university_places)",
+            )?,
         ))
     }
 
@@ -347,7 +354,11 @@ mod tests {
             "silver.university",
             r#"('u1', '{"SCHL_NM": "U1", "SCHL_SE_NM": "대학교"}', '9999920100100010000', '2099-01-01', NULL),
                ('u2', '{"SCHL_NM": "U2"}', '9999910100100020000', '2099-01-01', NULL),
-               ('u3', '{"SCHL_NM": "점 없는 필지"}', '9999910100100030000', '2099-01-01', NULL)"#,
+               ('u3', '{"SCHL_NM": "점 없는 필지"}', '9999910100100030000', '2099-01-01', NULL),
+               ('u4', '{"SCHL_NM": "U4"}', '9999920100100050000', '2099-01-01', NULL),
+               ('u5', '{"SCHL_NM": "없는 번호"}', '9999920100100060000', '2099-01-01', NULL),
+               ('u6', '{"SCHL_NM": "U6"}', '9999930100100010000', '2099-01-01', NULL),
+               ('u7', '{"SCHL_NM": "두 땅의 번호"}', '9999930100100020000', '2099-01-01', NULL)"#,
         )?;
         source_file(
             connection,
@@ -365,16 +376,21 @@ mod tests {
                ('h3', '{"노선명": "가상선", "출입시설": "나IC"}', '9999910100', '2099-01-01', NULL),
                ('h4', '{"노선명": "가상선", "출입시설": "동 모름"}', NULL, '2099-01-01', NULL)"#,
         )?;
-        // 9999920100 became 9999910100; the first 대학's address is under it and its marker under another it had.
+        // 9999930100 became 9999920100, and that 9999910100. The first 대학's address is under the number its place had
+        // there, the fourth's and the sixth's under ones the registry never saw their place have, and the last's under
+        // one that is another lot's under each code.
         connection.execute_batch(
             "CREATE TABLE moves AS SELECT * FROM (VALUES \
-               ('9999920100', '9999910100', 'current'), ('9999930100', '9999910100', 'current'), \
-               ('9999910100', '9999910100', 'current'), ('9999940100', NULL, 'split')) AS t(code, current_code, status); \
-             CREATE TABLE markers AS SELECT pnu, lat AS marker_lat, lon AS marker_lon, 1 AS version_seq, \
-                 NULL::VARCHAR AS row_state FROM (VALUES \
-               ('9999930100100010000', 36.6::DOUBLE, 127.1235::DOUBLE), \
-               ('9999910100100020000', 36.7, 127.1235), \
-               ('9999930100100020000', 36.8, 127.1235)) AS t(pnu, lat, lon);",
+               ('9999930100', '9999910100', 'current', 2), ('9999920100', '9999910100', 'current', 1), \
+               ('9999910100', '9999910100', 'current', 0), ('9999940100', NULL, 'split', 0)) AS t(code, current_code, status, hops); \
+             CREATE TABLE gold_place_number AS SELECT *, '9999910100' AS place_unit, 1 AS version_seq, \
+                 NULL::VARCHAR AS row_state \
+             FROM (VALUES \
+               ('9999920100100010000', 'p1'), ('9999910100100010000', 'p1'), ('9999910100100020000', 'p2'), \
+               ('9999920100100020000', 'p1'), ('9999910100100030000', 'p3'), ('9999910100100050000', 'p5')) AS t(pnu, place_id); \
+             CREATE TABLE markers AS SELECT place_id, lat AS marker_lat, 127.1235 AS marker_lon, 1 AS version_seq, \
+                 NULL::VARCHAR AS row_state \
+             FROM (VALUES ('p1', 36.6), ('p2', 36.7), ('p4', 36.8), ('p5', 36.75)) AS t(place_id, lat);",
         )?;
         Ok(())
     }
@@ -404,7 +420,7 @@ mod tests {
             moved: &contract.regions.current_status,
         };
         let rows = file.write(&path)?;
-        assert_eq!(rows.values().sum::<usize>(), 1 + 1 + 1 + 1 + 2 + 3 + 2);
+        assert_eq!(rows.values().sum::<usize>(), 1 + 1 + 1 + 1 + 4 + 3 + 2);
         let copied = Connection::open(&path)?;
         let texts = |sql: String| -> anyhow::Result<Vec<String>> {
             Ok(copied
@@ -414,7 +430,7 @@ mod tests {
         };
         assert_eq!(
             texts(format!(
-                "SELECT concat_ws(' ', kind, name, detail, lat) FROM {} ORDER BY lat",
+                "SELECT concat_ws(' ', kind, name, detail, lat) FROM {} ORDER BY lat, name",
                 contract.nearby.facilities
             ))?,
             [
@@ -423,7 +439,9 @@ mod tests {
                 "school K 초등학교 36.4",
                 "airport A 36.5",
                 "university U1 대학교 36.6",
+                "university U6 36.6",
                 "university U2 36.7",
+                "university U4 36.75",
             ]
         );
         assert_eq!(
