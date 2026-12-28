@@ -36,14 +36,14 @@
         "brokerage": "중개"
       },
       "OccupancyKind": {
-        "owner_occupied": "자가 사용",
-        "tenant_occupied": "임차인 사용",
-        "partly_occupied": "일부 공실",
-        "vacant": "공실"
+        "owner_occupied": "주인이 쓰고 있어요",
+        "tenant_occupied": "세입자가 쓰고 있어요",
+        "partly_occupied": "일부는 쓰고 있고 일부는 비어 있어요",
+        "vacant": "비어 있어요"
       },
       "MoveInType": {
-        "immediate": "즉시 입주",
-        "date_specified": "날짜 지정"
+        "immediate": "바로 입주할 수 있어요",
+        "date_specified": "날짜를 정할게요"
       },
       "FacilityType": {
         "manufacturing": "제조",

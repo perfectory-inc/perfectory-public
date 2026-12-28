@@ -33,8 +33,6 @@ export type TextFieldProps = MultilineTextFieldProps & {
   size?: "m" | "l";
   /** 칸 안 오른쪽 끝의 단위: `m`, `kW`. */
   unit?: string;
-  /** 이름은 왼쪽, 짧은 칸은 오른쪽 끝. 짧은 수가 줄줄이 있을 때. */
-  row?: boolean;
   /** 비밀번호. 「보기」를 눌러야 보인다. */
   secret?: boolean;
   /** 브라우저가 채워 줄 것: `username`, `current-password`, `new-password`. */
@@ -48,7 +46,6 @@ export function TextField({
   inputMode = "text",
   size = "m",
   unit,
-  row,
   secret = false,
   autoComplete,
   action,
@@ -56,8 +53,8 @@ export function TextField({
 }: TextFieldProps) {
   const [seen, setSeen] = useState(false);
   const box = (
-    <FieldBox size={size} row={row}>
-      <Input inputMode={inputMode} className={cls("text-field__input", { row })} />
+    <FieldBox size={size}>
+      <Input inputMode={inputMode} className="text-field__input" />
       {unit ? <span className="text-field__unit">{unit}</span> : null}
       {secret ? (
         <Button
@@ -75,7 +72,6 @@ export function TextField({
   return (
     <Field
       {...field}
-      row={row}
       type={secret && !seen ? "password" : "text"}
       {...(autoComplete ? { autoComplete } : {})}
     >
@@ -274,19 +270,11 @@ function objectOf(label: string) {
   return label + (last % 28 ? "을" : "를");
 }
 
-export function FieldBox({
-  size,
-  row,
-  children,
-}: {
-  size: "m" | "l" | "xl";
-  row?: boolean | undefined;
-  children: ReactNode;
-}) {
+export function FieldBox({ size, children }: { size: "m" | "l" | "xl"; children: ReactNode }) {
   return (
     <Group
       className={({ isHovered, isFocusWithin, isInvalid, isDisabled }) =>
-        cls("text-field__box", { size, row }, { isHovered, isFocusWithin, isInvalid, isDisabled })
+        cls("text-field__box", { size }, { isHovered, isFocusWithin, isInvalid, isDisabled })
       }
     >
       {children}
@@ -301,14 +289,12 @@ export function Field({
   maxLength = 2000,
   check,
   name,
-  row,
   type = "text",
   value,
   onChange,
   children,
   ...field
 }: MultilineTextFieldProps & {
-  row?: boolean | undefined;
   type?: "text" | "password";
   autoComplete?: string;
   children: ReactNode;
@@ -334,7 +320,7 @@ export function Field({
       onChange={onChange}
       isRequired={required}
       maxLength={maxLength}
-      className={cls("text-field", { row })}
+      className="text-field"
     >
       {({ isInvalid }) => (
         <>

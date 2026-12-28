@@ -41,6 +41,7 @@ export function useDealRows(listing: Listing): {
   readonly reads: ReturnType<typeof useListingLand>["reads"];
 } {
   const t = useTranslations("find.listing.deal");
+  const words = useTranslations("listings.values");
   const rent = useRentWords();
   const landWords = useLandWords();
   const badges = useOfferedBadges(listing);
@@ -52,10 +53,10 @@ export function useDealRows(listing: Listing): {
     ...badges,
     listing.category === "land" && t("lots", { count: listing.parcels.length }),
   ]);
-  const uses = occupancy && t(`uses.${occupancy.kind}`);
+  const uses = occupancy && words(`OccupancyKind.${occupancy.kind}`);
   const from = movesOn(listing);
   const moves = said([
-    from && (from === "now" ? t("now") : t("from", { day: dayLabel(from) })),
+    from && (from === "now" ? words("MoveInType.immediate") : t("from", { day: dayLabel(from) })),
     listing.move_in_negotiable && t("moveInAsk"),
   ]);
   const leased = ({ months, ...rests }: NonNullable<Listing["leaseback"]>) =>
