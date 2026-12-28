@@ -37,6 +37,10 @@ pub const NUMBERS_SOURCE: lakehouse_domain::TableName =
 pub(crate) const SERVED: &str = "served";
 pub(crate) const NUMBERS: &str = "numbers";
 
+/// What a step reads to follow another lot its row names: each number a standing place has held (`pnu`), its `place_id`
+/// and `shown_pnu`, the number that place shows.
+pub(crate) const DOOR: &str = "door";
+
 /// Spools [`SERVED`] and [`NUMBERS`] at `source` under `dir_text`; returns each table's read time.
 ///
 /// # Errors
@@ -83,9 +87,30 @@ pub(crate) fn spool_places(
     Ok(read_millis)
 }
 
+/// Leaves [`DOOR`] over the spools of [`spool_places`]. A row's own number needs none of it: the 시도's load places it.
+///
+/// # Errors
+/// Returns an error when `DuckDB` cannot read a spool.
+pub(crate) fn leave_door(
+    connection: &Connection,
+    suffix: &str,
+    dir_text: &str,
+) -> anyhow::Result<()> {
+    let spool = |name: &str| {
+        format!("read_parquet('{dir_text}/{name}{suffix}/*/*.parquet', hive_partitioning = false)")
+    };
+    Ok(connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP VIEW {DOOR}{suffix} AS \
+         SELECT n.pnu, n.place_id, s.pnu AS shown_pnu FROM {} n JOIN {} s USING (place_id);",
+        spool(NUMBERS),
+        spool(SERVED)
+    ))?)
+}
+
 /// `load_region` (`kind_versions_stage`) of a kind kept per place: `served<suffix>(place_id, place_unit, pnu)`, the
 /// places born in `sido` with the number each shows, and each row set as `<name><suffix>`, its rows on those places by
-/// `place_id` in the column's place. `numbers<suffix>` stays for what [`KindVersionsStage::load_more`] places.
+/// `place_id` in the column's place. A set that reads its own `pnu` keeps it: the number its source wrote.
+/// `numbers<suffix>` stays for what [`KindVersionsStage::load_more`] places.
 ///
 /// # Errors
 /// Returns an error when a standing place's own number is not among the numbers (the two tables are of two releases) or
@@ -142,7 +167,10 @@ pub(crate) fn load_region(
     let mut rows = 0;
     for set in stage.row_sets() {
         let name = format!("{}{suffix}", set.name);
-        let columns = set.columns.iter().map(|(_, column)| *column);
+        let written_number = set.reads.contains(&"pnu").then_some("pnu");
+        let columns = written_number
+            .into_iter()
+            .chain(set.columns.iter().map(|(_, column)| *column));
         let body = read(&name, &written).map_or_else(
             || {
                 none_of(

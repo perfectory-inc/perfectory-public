@@ -448,7 +448,7 @@ INSERT INTO gold_place_id_bridge VALUES
         "2099-03-01T00:00:00Z",
     )?;
     assert_eq!(
-        current_names(&connection, "legal_dongs")?,
+        current_names(&connection, "legal_dongs", false)?,
         [("99".to_owned(), 7, 1, 2)]
     );
     ensure_no_commit_tables(&connection)?;
