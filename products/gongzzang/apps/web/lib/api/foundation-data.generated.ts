@@ -767,8 +767,6 @@ export interface components {
         Place: {
             /** @description Its code now (a parcel's PNU), when it has one. */
             current_code?: string | null;
-            /** @description The baked document of a current parcel, on the parcel edge. */
-            document?: string | null;
             /**
              * @description The industrial complex whose boundary that point lies in, by its id, or the part of one drawn by its parts:
              *     where the parcel stands, not a record that it belongs to the complex. None when the point lies in none or in
