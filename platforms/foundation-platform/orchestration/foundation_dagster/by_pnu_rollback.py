@@ -13,7 +13,8 @@ goes back to (`to`). By default it only says what would change; with `dry_run` f
 key a dry run named. It reads no row and bakes nothing: the command writes the manifest and its history alone.
 
 The job of the lane that switches the edition every door answers from (contract collect.serving_edition_lane) also takes
-the edition file by hand (the publisher's switch-parcel-edition): `to` first_edition writes the first one, and `to` the
+the edition file by hand (the publisher's switch-parcel-edition): `to` first_edition writes the first one (its dry run
+compares every table as it stands now, as the switch will, which takes some minutes of the lane's size), and `to` the
 edition before the one in service, which a dry run to previous_edition names, puts that one back in service for every
 door at once. The lane then ends held in the same way, and leaves the edition it was taken back from alone until the next
 release of the places, or until `to` release_edition: its next run compares that edition again and puts it in service."""
