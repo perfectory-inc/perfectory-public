@@ -58,7 +58,7 @@ AFFAIRS = re.compile(
     r"|서명해쉬|서명시간|사법보좌관"
     # What a unit is let for, and an owner whose name is hidden in part.
     r"|보증금[약₩@,/만원\d]*월세|(?:보증금|월세|월임료|월차임)/?[약₩@]*\d|소유자[가는은인]?[가-힣]{1,3}[*＊○●]"
-    r"|[가-힣][*＊○●]{1,2}['’\"”]?(?:씨|氏|님|지분|소유|공유)|\d[가-힣]{2}[*＊○●]{1,2}\d{4}"
+    r"|[가-힣][*＊○●]{1,2}['’\"”]?.?(?:씨|氏|님|지분|소유|공유)|(?:['‘\"“]|분의\d*)[가-힣]{1,3}[*＊○●]{1,2}|\d[가-힣]{2}[*＊○●]{1,2}\d{4}"
     # How its owner lives there, named or not.
     r"|(?:소유자|소유주|공유자|채무자).{0,20}(?:들러|왕래|살고|상주|체류|[이사]용하는)"
     # A cover that has another title on it too, and a table with a column for owners.
