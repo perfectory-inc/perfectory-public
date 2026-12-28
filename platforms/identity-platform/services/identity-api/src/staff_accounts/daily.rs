@@ -24,6 +24,18 @@ const APART: TimeDelta = TimeDelta::minutes(2);
 const PASSWORD_SET: &str = "user.human.password.changed";
 const PASSWORD_CODE: &str = "user.human.password.code.added";
 
+/// Ends the process when the daily look's panic unwinds past it: the service would look healthy and never look again. A
+/// request's panic ends that request alone.
+struct EndsWithItsPanic;
+
+impl Drop for EndsWithItsPanic {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            std::process::abort();
+        }
+    }
+}
+
 /// What the record and Zitadel say of one account together.
 #[derive(Debug, PartialEq, Eq)]
 enum Verdict {
@@ -74,6 +86,7 @@ fn strange<'a>(
 impl StaffAccounts {
     /// Looks once a day for as long as the program runs, from a day after the last look, whichever copy made it.
     pub(crate) async fn look_daily(self: Arc<Self>) {
+        let _ends = EndsWithItsPanic;
         loop {
             let wait = match self.look_when_due().await {
                 Ok(wait) => wait,
