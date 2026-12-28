@@ -16,6 +16,7 @@ import {
   type HitTarget,
   lotsFound,
   lotTarget,
+  type NameHit,
   nameTarget,
   type SearchResponse,
   type Unplaced,
@@ -27,7 +28,13 @@ type Found = { id: string; icon: IconName; label: string; target: HitTarget };
 
 const ICONS: Record<string, IconName> = { complex: "factory", region: "map", factory: "factory" };
 
-/** 찾은 것을 묶음으로: 적은 글과 꼭 맞는 주소가 먼저고, 비슷하기만 한 주소는 맨 뒤예요. */
+/** 꼭 맞는 것을 앞에. 꼭 맞는 것끼리, 아닌 것끼리는 온 차례 그대로예요. */
+const exactFirst = <T,>(items: readonly T[], exact: (item: T) => boolean): T[] =>
+  [...items].sort((a, b) => Number(exact(b)) - Number(exact(a)));
+
+const isExact = ({ matched }: NameHit) => matched === "exact";
+
+/** 찾은 것을 묶음으로: 적은 글과 꼭 맞는 주소, 꼭 맞는 이름이 있는 묶음의 차례이고, 비슷하기만 한 주소는 맨 뒤예요. */
 function groupsOf(found: SearchResponse, title: (kind: string) => string) {
   const lots = (matched: "exact" | "similar") =>
     lotsFound(found)
@@ -42,9 +49,9 @@ function groupsOf(found: SearchResponse, title: (kind: string) => string) {
       );
   return [
     { title: title("lot"), items: lots("exact") },
-    ...found.groups.map(({ kind, hits }) => ({
+    ...exactFirst(found.groups, ({ hits }) => hits.some(isExact)).map(({ kind, hits }) => ({
       title: title(kind),
-      items: hits.map(
+      items: exactFirst(hits, isExact).map(
         (hit): Found => ({
           id: `name:${hit.name_id}`,
           icon: ICONS[kind] ?? "locate",
