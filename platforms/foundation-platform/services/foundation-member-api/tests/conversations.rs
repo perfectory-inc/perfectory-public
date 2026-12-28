@@ -1300,15 +1300,15 @@ async fn what_a_member_and_an_agent_often_write_is_each_ones_own() -> TestResult
     .await
 }
 
-/// Ends the connection the store's rings come by.
-async fn lose_the_store(admin: &PgPool) -> TestResult {
+/// Ends the connection each of `servers` hears the store's rings by.
+async fn lose_the_store(admin: &PgPool, servers: i64) -> TestResult {
     let lost: i64 = sqlx::query_scalar(
         "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity \
          WHERE datname = current_database() AND query LIKE 'SELECT member.rung(%'",
     )
     .fetch_one(admin)
     .await?;
-    assert_eq!(lost, 1);
+    assert_eq!(lost, servers);
     Ok(())
 }
 
@@ -1332,7 +1332,9 @@ async fn a_pass_opens_a_members_news_once_and_signing_out_ends_what_they_have_op
             TestResult::Ok(())
         };
         let (first, other) = (give(&talk.buyer).await?, give(&talk.broker).await?);
-        let mut buyer = Screen::open(&rig.app, &first, "/v1/stream").await?;
+        // The buyer's screen is open on another server than the one that gave the pass and hears what they do.
+        let second = Rig::on(rig.admin.clone(), rig.state.pool.clone(), |_| ()).await?;
+        let mut buyer = Screen::open(&second.app, &first, "/v1/stream").await?;
         let mut broker = Screen::open(&rig.app, &other, "/v1/stream").await?;
         // Neither a pass that was used, nor one that is over, nor what is no pass opens another.
         refused(first).await?;
@@ -1343,10 +1345,10 @@ async fn a_pass_opens_a_members_news_once_and_signing_out_ends_what_they_have_op
             .await?;
         refused(late).await?;
 
-        let store = tokio::spawn(follow_the_store(
-            rig.state.pool.clone(),
-            rig.state.live.clone(),
-        ));
+        let stores = [rig, &second].map(|on| {
+            let (pool, bell) = (on.state.pool.clone(), on.state.live.clone());
+            tokio::spawn(follow_the_store(pool, bell))
+        });
         for screen in [&mut buyer, &mut broker] {
             screen.hears("again", &json!({})).await?;
             screen.hears("again", &json!({})).await?;
@@ -1354,6 +1356,9 @@ async fn a_pass_opens_a_members_news_once_and_signing_out_ends_what_they_have_op
         let conversation = talk.begun("합성 물음").await?;
         buyer.reads(rig, &talk.buyer, &conversation).await?;
         broker.reads(rig, &talk.broker, &conversation).await?;
+        for screen in [&mut buyer, &mut broker] {
+            assert_eq!(screen.rung(Duration::from_secs(1)).await?, None, "once");
+        }
 
         let unused = give(&talk.buyer).await?;
         let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM member.stream_pass")
@@ -1377,12 +1382,14 @@ async fn a_pass_opens_a_members_news_once_and_signing_out_ends_what_they_have_op
             .execute(&rig.admin)
             .await?;
         assert_eq!(broker.rung(Duration::from_secs(1)).await?, None);
-        lose_the_store(&rig.admin).await?;
+        lose_the_store(&rig.admin, 2).await?;
         assert_eq!(
             broker.rung(Duration::from_secs(10)).await?.as_deref(),
             Some("event: over\ndata: {}")
         );
-        store.abort();
+        for store in stores {
+            store.abort();
+        }
         Ok(())
     })
     .await
@@ -1399,7 +1406,7 @@ async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_wh
         let stranger = rig.member("sub-stranger")?;
         let mut screens = Vec::new();
         for who in [&talk.buyer, &talk.colleague, &stranger] {
-            screens.push(Screen::open(&rig.app, who, "/v1/me/stream").await?);
+            screens.push(Screen::of(rig, who, "").await?);
         }
         let store = tokio::spawn(follow_the_store(
             rig.state.pool.clone(),
@@ -1435,7 +1442,7 @@ async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_wh
             );
         }
 
-        lose_the_store(&rig.admin).await?;
+        lose_the_store(&rig.admin, 1).await?;
         // What changed about when it was lost is said again, once.
         screens[0].reads(rig, &talk.buyer, &conversation).await?;
         assert_eq!(
@@ -1445,12 +1452,12 @@ async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_wh
         screens[0].reads(rig, &talk.buyer, &conversation).await?;
 
         // The stranger's was cut off too, and missed nothing of theirs: they read nothing again.
-        let back = |heard_to: &str| format!("/v1/me/stream?last_event_id={heard_to}");
+        let back = |heard_to: &str| format!("?last_event_id={heard_to}");
         let cut = screens.remove(2);
-        let mut opened = Screen::open(&rig.app, &stranger, &back(&cut.heard_to)).await?;
+        let mut opened = Screen::of(rig, &stranger, &back(&cut.heard_to)).await?;
         opened.hears("still", &json!({})).await?;
         // A number nobody gave says nothing of what was heard.
-        let mut opened = Screen::open(&rig.app, &stranger, &back("none")).await?;
+        let mut opened = Screen::of(rig, &stranger, &back("none")).await?;
         opened.hears("again", &json!({})).await?;
 
         // Written while a screen was cut off, it is read once the screen is open again: it is told to, first.
@@ -1459,7 +1466,7 @@ async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_wh
             .say(&talk.broker, &conversation, "합성 놓친 글")
             .await?;
         assert_eq!(missed.0, 200);
-        let mut opened = Screen::open(&rig.app, &talk.buyer, &back(&cut.heard_to)).await?;
+        let mut opened = Screen::of(rig, &talk.buyer, &back(&cut.heard_to)).await?;
         opened.hears("again", &json!({})).await?;
         let unread = format!("{PATH}/{conversation}/messages?after=2");
         let (_, read) = rig.get(&talk.buyer, &unread).await?;
