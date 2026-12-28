@@ -49,7 +49,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_number_gate.rs"
       ],
-      "description": "공개 직전 검사가 지난 묶음에 있던 번호가 사라진 까닭을 센다: 그 번호를 마지막으로 가졌던 장소를 필지 Gold 의 커밋이 적은 스냅숏에서 찾는다."
+      "description": "공개 직전 검사가 지난 묶음에 있던 번호가 사라진 까닭을 센다: 그 번호를 마지막으로 가졌던 장소를 여기서 찾는다."
     },
     {
       "from": "silver-land-transfer-history",
