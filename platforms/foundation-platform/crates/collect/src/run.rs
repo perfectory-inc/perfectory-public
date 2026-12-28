@@ -1,6 +1,6 @@
 //! One collection run: the datasets a lane names of one source, each planned, fetched and landed.
 
-use std::path::PathBuf;
+use std::{collections::BTreeSet, path::PathBuf};
 
 use anyhow::{bail, ensure, Context as _};
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -23,6 +23,7 @@ use crate::{
     },
     content_spool::SpoolDir,
     http::Http,
+    lane,
     media_store::MediaStore,
     mode::{
         posts::{self, walk},
@@ -32,7 +33,7 @@ use crate::{
     seen::Seen,
     source::Source,
     sources::{self, code_go_kr, court_auction, ilis, Make},
-    spec::{Dataset, Mode, Spec},
+    spec::{Dataset, FileFormat, Files, Mode, Spec},
 };
 
 /// Collects the datasets `FOUNDATION_PLATFORM_COLLECT_DATASETS` names of the source `FOUNDATION_PLATFORM_COLLECT_SOURCE`.
@@ -78,6 +79,7 @@ pub async fn run() -> anyhow::Result<()> {
         Some(_) => Some(live_write_bronze_streaming_object_storage_from_env().await?),
         None => None,
     };
+    let zipped = zipped_editions(&spec, &datasets)?;
     let (mut failed, mut counted) = (Vec::new(), Vec::new());
     for dataset in datasets {
         let seen = seen_of(&pool, &spec, dataset, storage.as_ref(), kind).await?;
@@ -165,7 +167,30 @@ pub async fn run() -> anyhow::Result<()> {
         pipes::outcome("waiting", None);
         return Ok(());
     }
+    if !zipped.is_empty() {
+        // Also when nothing landed: what an earlier run left unmeasured is measured now.
+        let measured = lane::measured(&zipped).await?;
+        tracing::info!(%measured, "measured the ZIPs");
+    }
     end(&held, failed)
+}
+
+/// The sources of `datasets` whose files are ZIPs, each an edition: a load tells the edition by the names inside, and
+/// refuses the source while one ZIP is not measured.
+fn zipped_editions(spec: &Spec, datasets: &[&Dataset]) -> anyhow::Result<BTreeSet<String>> {
+    datasets
+        .iter()
+        .filter(|dataset| {
+            matches!(
+                dataset.mode,
+                Mode::Files(Files {
+                    format: FileFormat::Zip,
+                    ..
+                })
+            )
+        })
+        .map(|dataset| spec.bronze_source(dataset))
+        .collect()
 }
 
 /// Collects a site asked as its own screens ask it, on browser sessions.

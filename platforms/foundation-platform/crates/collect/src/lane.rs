@@ -369,7 +369,10 @@ pub async fn release_files(
 }
 
 /// Measures the ZIPs of `sources` not measured yet.
-async fn measured(sources: &BTreeSet<String>) -> anyhow::Result<JsonValue> {
+///
+/// # Errors
+/// The ledger or the store is out of reach. A ZIP that cannot be read is counted, and the next run reads it again.
+pub async fn measured(sources: &BTreeSet<String>) -> anyhow::Result<JsonValue> {
     let members = RunConfig::for_sources(sources.iter().map(String::as_str))?;
     // The measurement records members.concurrency objects at a time.
     let pool =
